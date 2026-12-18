@@ -63,12 +63,20 @@ it("resolves every public group against Desktop listings without granting Get", 
     expect(canGet(editor("openslide"))).toBe(true);
     expect(canGet(editor("mailspring"))).toBe(false);
     expect(canGet(editor("worldmonitor"))).toBe(false);
-    expect(canGet(editor("drawdb"))).toBe(false);
-    expect(canImportEditor(editor("drawdb"))).toBe(true);
+    for (const id of ["drawdb", "stackedit", "mermaid"]) {
+      expect(canGet(editor(id))).toBe(true);
+      expect(canImportEditor(editor(id))).toBe(false);
+    }
     expect(source).not.toHaveBeenCalled();
     vi.resetModules();
     vi.stubGlobal("launcherPackages", { source, t3Supported: false, macToolsSupported: false });
     const restricted = await import("./library");
+    for (const id of ["drawdb", "stackedit", "mermaid"]) {
+      const app = restricted.editors.find((entry) => entry.id === id)!;
+      expect(restricted.canGet(app)).toBe(false);
+      expect(restricted.canImportEditor(app)).toBe(true);
+      expect(restricted.supportsStoreMods(id)).toBe(false);
+    }
     expect(restricted.supportsStoreMods("posthog")).toBe(true);
     expect(restricted.supportsStoreMods("opencode")).toBe(false);
     for (const slug of ["zen", "brave", "zed", "ghostty"]) {
@@ -156,8 +164,24 @@ it("round-trips public mod aliases and nested details", () => {
     "designcraft-weigh-copies",
     "cadcraft-total-paths",
     "cadcraft-group-circles",
+    "filmcraft-copy-chapters",
+    "filmcraft-zoom-clicks",
+    "soundcraft-select-alternates",
+    "soundcraft-strum-chords",
+    "materialcraft-find-dead-ends",
+    "materialcraft-trace-impact",
+    "effectcraft-find-gaps",
+    "effectcraft-find-busy-frames",
     "gridcraft-unpivot-columns",
     "gridcraft-compare-sheets",
+    "notecraft-show-backlinks",
+    "notecraft-find-broken-links",
+    "mailcraft-split-inbox",
+    "mailcraft-check-audience",
+    "vectorcraft-compare-gaps",
+    "vectorcraft-flag-fractional-edges",
+    "lightcraft-focus-peaking",
+    "lightcraft-blink-compare",
     "solidcraft-check-bed-fit",
     "solidcraft-compare-blanks",
     "texturecraft-check-seams",
@@ -279,6 +303,12 @@ it.each(["rank-sharpness", "compare-details"])("opens the Immich %s listing", (i
 });
 
 it.each([
+  ["drawdb", "copy-join"],
+  ["drawdb", "find-unindexed-keys"],
+  ["stackedit", "paste-table"],
+  ["stackedit", "check-anchors"],
+  ["mermaid", "rename-node"],
+  ["mermaid", "number-edges"],
   ["svgedit", "select-matching-paint"],
   ["svgedit", "merge-shades"],
   ["graphviz", "trace-branch"],

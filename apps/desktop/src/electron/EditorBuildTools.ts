@@ -837,6 +837,23 @@ export function createEditorBuildTools(
     confirm: (plan: EditorSetupPlan) => Promise<boolean>,
   ) {
     await NodeFSP.mkdir(root, { recursive: true, mode: 0o700 });
+    if (spec.kind === "static") {
+      const git = await findGit();
+      if (git && !checkout) return;
+      if (!git && !canAutoInstall())
+        throw new Error(`Install git to edit ${spec.name} source on this platform.`);
+      const approved = await confirm({
+        appId: spec.id,
+        appName: spec.name,
+        tools: git ? [] : [gitRelease.title],
+        downloadBytes: git ? 0 : gitRelease.bytes,
+        checkout,
+      });
+      if (!approved) throw new Error(`${spec.name} source setup was cancelled.`);
+      if (!git) await installGit(root, gitDir());
+      return;
+    }
+
     if (spec.kind === "npm-vite" || spec.kind === "npm-wasm") {
       const [git] = await Promise.all([
         findGit(),
@@ -965,16 +982,17 @@ export function createEditorBuildTools(
       return;
     }
 
+    const needsTrunk = spec.build !== "xtask-web" && spec.id !== "effectcraft";
     const [git, rust, trunk, bindgen] = await Promise.all([
       findGit(),
       findRust(spec.minRustMinor),
-      findTrunk(),
+      needsTrunk ? findTrunk() : Promise.resolve(undefined),
       findWasmBindgen(spec.wasmBindgen),
     ]);
     const missing: Array<"git" | "rust" | "trunk" | "wasm-bindgen"> = [];
     if (!git) missing.push("git");
     if (!rust) missing.push("rust");
-    if (!trunk) missing.push("trunk");
+    if (needsTrunk && !trunk) missing.push("trunk");
     if (!bindgen) missing.push("wasm-bindgen");
     if (!missing.length && !checkout) return;
     if (missing.length && !canAutoInstall()) {
@@ -1023,7 +1041,7 @@ export function createEditorBuildTools(
 
   async function command(
     spec: EditorSourceSpec,
-    program: "git" | "trunk" | "node" | "yarn" | "bun" | "npm" | "pnpm",
+    program: "git" | "cargo" | "wasm-bindgen" | "trunk" | "node" | "yarn" | "bun" | "npm" | "pnpm",
   ): Promise<{
     readonly program: string;
     readonly prefixArgs?: readonly string[];
@@ -1164,17 +1182,18 @@ export function createEditorBuildTools(
     if (spec.kind !== "rust-trunk") {
       throw new Error(`trunk is not used for ${spec.name}.`);
     }
+    const needsTrunk = spec.build !== "xtask-web" && spec.id !== "effectcraft";
     const [rust, trunk, bindgen] = await Promise.all([
       findRust(spec.minRustMinor),
-      findTrunk(),
+      needsTrunk ? findTrunk() : Promise.resolve(undefined),
       findWasmBindgen(spec.wasmBindgen),
     ]);
-    if (!rust || !trunk || !bindgen) {
+    if (!rust || (needsTrunk && !trunk) || !bindgen || (program === "trunk" && !trunk)) {
       throw new Error(`Set up ${spec.name} source editing to finish installing build tools.`);
     }
     const path = [
       NodePath.dirname(bindgen),
-      NodePath.dirname(trunk),
+      trunk && NodePath.dirname(trunk),
       NodePath.dirname(rust.rustc),
       NodePath.dirname(git),
       env.PATH,
@@ -1182,7 +1201,7 @@ export function createEditorBuildTools(
       .filter(Boolean)
       .join(NodePath.delimiter);
     return {
-      program: trunk,
+      program: program === "cargo" ? rust.cargo : program === "wasm-bindgen" ? bindgen : trunk!,
       env: {
         ...env,
         PATH: path,

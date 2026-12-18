@@ -20,7 +20,7 @@ import {
 } from "@agent-native/shell/editorSources";
 import { skylineRelease } from "@agent-native/shell/skylineSource";
 import { jspaintSource } from "@agent-native/shell/jspaintSource";
-import { isLocalWebId, needsAppleSilicon } from "@t3tools/shared/localWebApps";
+import { isLocalWebId, isStaticEditor, needsAppleSilicon } from "@t3tools/shared/localWebApps";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { appflowyEditionVersion, appflowyLaunch, ensureAppFlowy } from "./appflowyClient";
@@ -42,6 +42,7 @@ type Runtime = {
   readonly immichSupported?: boolean;
   onControl?(listener: (command: LauncherControl) => LauncherResult): () => void;
   ensure(id: string, frequency: Schedule | "now"): Promise<Edition>;
+  appOpened?(id: string): Promise<void>;
   status?(id: string): Promise<{
     version?: string;
     previousVersion?: string;
@@ -387,13 +388,17 @@ export const editors = [
   ...openApps,
   ...artcraftCatalog.slice(2),
 ];
+export function usesLocalWeb(id: string) {
+  return isLocalWebId(id) && (!isStaticEditor(id) || hasMacTools);
+}
+
 export function isAppTab(id: string) {
   return (
     id === "hyperframes" ||
     id === "plannotator" ||
     id === "opencode" ||
     isolatedSourceTabs.has(id) ||
-    isLocalWebId(id) ||
+    usesLocalWeb(id) ||
     isDeveloperToolApp(id) ||
     id === "worldmonitor" ||
     id === "drawdb"
@@ -433,7 +438,7 @@ export function canGet(app: ArtcraftApp) {
     return false;
   if (localPackage(app)) return true;
   if (app.id === t3App.id || isNativeApp(app)) return hasT3;
-  if (isLocalWebId(app.id)) return canLaunch(app);
+  if (usesLocalWeb(app.id)) return canLaunch(app);
   if (isAppTab(app.id)) return app.id !== "worldmonitor" && app.id !== "drawdb" && hasMacTools;
   return canOpenSourceEdition(app);
 }
@@ -443,8 +448,8 @@ const githubEditors = new Set(["drawdb", "mermaid", "stackedit", "jspaint"]);
 export function canImportEditor(app: ArtcraftApp) {
   return hasSource && githubEditors.has(app.id) && !canGet(app) && !opensWebsite(app);
 }
-// JS Paint opens its website until its package is published. It must work with no AI
-// connection, so it never goes through the GitHub import.
+// JS Paint opens its website when desktop source editing is unavailable and no release package
+// is pinned. It must work with no AI connection, so it never goes through the GitHub import.
 export function opensWebsite(app: ArtcraftApp) {
   return app.id === jspaintSource.id && !app.web && !!app.url;
 }
@@ -460,6 +465,7 @@ type Library = {
 };
 export type LocalApp = ArtcraftApp & {
   localId: string;
+  cliMods?: readonly { id: string; name: string }[];
   saved: boolean;
   canRollback: boolean;
 };
@@ -487,7 +493,10 @@ function localApp(id: string, name: string, saved: boolean, canRollback = false)
 export async function readLocalApps() {
   const { apps } = await source({ action: "localList" });
   if (!apps) throw new Error("Missing local app list");
-  return apps.map((app) => localApp(app.id, app.name, !app.draft, app.canRollback));
+  return apps.map((app) => {
+    const entry = localApp(app.id, app.name, !app.draft, app.canRollback);
+    return app.cliMods ? { ...entry, name: app.name + " (an-mod)", cliMods: app.cliMods } : entry;
+  });
 }
 
 type Tab = {
@@ -762,7 +771,7 @@ async function restoreLocalTab(id: string, chat: boolean, hidden: boolean) {
   const requestedFrom = selection;
   try {
     const app = (await readLocalApps()).find((entry) => entry.id === id);
-    if (!app || requestedFrom !== selection) return;
+    if (!app || app.cliMods || requestedFrom !== selection) return;
     const tab = await loadLocalTab(app);
     if (requestedFrom !== selection) return;
     patch({ tabs: [...session.tabs, tab] });
@@ -1064,6 +1073,21 @@ async function loadLocalTab(app: LocalApp): Promise<Tab> {
 
 export async function openLocalApp(app: LocalApp) {
   if (session.busy) return;
+  if (app.cliMods) {
+    patch({ busy: app.id, error: "" });
+    try {
+      const result = await source({ action: "cliOpen", id: app.localId });
+      if (result.opened) recordLaunch(app.id, "an-mod");
+      patch({ busy: null });
+      return result.opened;
+    } catch (error) {
+      patch({
+        busy: null,
+        error: formatLauncherError(error, m(msg("Could not open this app. Try again."))),
+      });
+    }
+    return;
+  }
   // A direct open supersedes a pending Recent lookup before its URL is ready.
   const requestedFrom = ++selection;
   if (!session.tabs.some((t) => t.app.id === app.id)) {
@@ -1142,6 +1166,9 @@ export function recordLaunch(
   sourceKind = "launcher",
 ) {
   const id = typeof app === "string" ? app : app.profileId;
+  if (typeof app === "string" && !id.startsWith("local:")) {
+    void runtime?.appOpened?.(id).catch(() => {});
+  }
   markStoreStep("app-opened");
   trackDesktopEvent("desktop.app.opened", {
     appId: id,
@@ -1197,6 +1224,13 @@ export function preferences(id: string, change: Partial<Pick<Install, "mods" | "
       },
       { requireSave: true },
     );
+}
+/** The app's runtime mod flags, as subscribeEditorMod reads them. */
+export function appModFlags(id: string): readonly string[] {
+  return session.library.installed[id]?.mods ?? defaultMods(id);
+}
+export function isAppInstalled(id: string) {
+  return !!session.library.installed[id];
 }
 export function toggleMod(id: string, mod: string, enabled: boolean) {
   const mods = session.library.installed[id]?.mods ?? [];
@@ -1396,7 +1430,7 @@ export function pendingAppSetup(appId: string, jobId?: string) {
 // switches tabs, even if the original Store view unmounts during the download.
 export async function acquireForMod(app: ArtcraftApp, signal: AbortSignal): Promise<boolean> {
   if (signal.aborted || !canLaunch(app)) return false;
-  if (app.id === "worldmonitor" || app.id === "drawdb") return true;
+  if (app.id === "worldmonitor" || (app.id === "drawdb" && !hasMacTools)) return true;
   if (session.library.installed[app.id]) return true;
   const opening = pendingAppSetup(app.id);
   if (opening) {
@@ -1469,6 +1503,19 @@ function appBusy(id: string) {
 
 /** Chat entry to the same acquire the Get and Open buttons run: same target, progress and retry. */
 export async function acquireById(id: string, action: "get" | "open") {
+  if (action === "open" && hasSource && /^app-[a-f0-9]{24}$/.test(id)) {
+    const requestedFrom = selection;
+    const projects = await readLocalApps().catch(() => []);
+    const project = projects.find((item) => item.localId === id && item.saved && !item.cliMods);
+    if (!project) return { status: "unavailable" as const };
+    if (session.busy) return { status: "busy" as const };
+    if (selection !== requestedFrom) return { status: "superseded" as const, detail: project.name };
+    await openLocalApp(project);
+    if (session.error) return { status: "failed" as const, detail: session.error };
+    return session.active === project.id
+      ? { status: "opened" as const, detail: project.name }
+      : { status: "superseded" as const, detail: project.name };
+  }
   const app = editors.find((entry) => entry.id === id);
   return acquireCatalogApp(app, action);
 }
@@ -1657,7 +1704,7 @@ export async function acquire(
         : prerequisite &&
             (app.id === "hyperframes" ||
               app.id === "opencode" ||
-              isLocalWebId(app.id) ||
+              usesLocalWeb(app.id) ||
               app.id === "plannotator" ||
               app.id === t3App.id)
           ? await prepareGuest(app, prerequisite)
@@ -2238,7 +2285,7 @@ export async function removeEditor(app: ArtcraftApp) {
     if (app.id === studioApp.id) await source({ action: "studioRemove" });
     else if (app.id === plannotator.id) await source({ action: "reviewRemove" });
     else if (app.id === opencodeApp.id) await source({ action: "opencodeRemove" });
-    else if (isLocalWebId(app.id)) await source({ action: "localWebRemove", id: app.id });
+    else if (usesLocalWeb(app.id)) await source({ action: "localWebRemove", id: app.id });
     else if (isDeveloperToolApp(app.id))
       await source({ action: "developerToolRemove", id: app.id });
     else if (app.id === appflowyApp.id) await source({ action: "appflowyRemove" });

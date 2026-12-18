@@ -51,8 +51,12 @@ import {
   createNativeExternalApps,
   defaultNativeExternalRunner,
   isNativeExternalAppId,
+  NATIVE_EXTERNAL_APP_MANIFESTS,
 } from "./NativeExternalApp.ts";
+import { createNativeAppReload, type NativeReloadAdapter } from "./NativeAppReload.ts";
 import { createEditorBuildTools, EditorPrerequisiteError } from "./EditorBuildTools.ts";
+import { createCliApps } from "./CliApps.ts";
+import { createAppUsage } from "./AppUsage.ts";
 import { checkListing, createGitHubApps } from "./GitHubApps.ts";
 import { createCommunityApps, type CommunityTransport } from "./CommunityApps.ts";
 import { createProductionBuilds } from "./ProductionBuild.ts";
@@ -368,6 +372,8 @@ export const sourceRequest = Schema.Struct({
     "teamWithdraw",
     "updates",
     "localList",
+    "cliOpen",
+    "appOpened",
     "localWorkspace",
     "localPreview",
     "localOpen",
@@ -529,6 +535,9 @@ export const sourceRequest = Schema.Struct({
     "nativeExternalPrepareEdit",
     "nativeExternalRollbackEdit",
     "nativeExternalRemove",
+    "nativeReloadStatus",
+    "nativeReload",
+    "nativeReloadAuto",
     "captureView",
   ]),
   captureKind: Schema.optional(
@@ -665,9 +674,11 @@ export function createSourceLauncher(
   const modReview = createModReview(NodePath.join(root, "review-receipts"), transport);
   const drafts = privateAppDrafts(apps, transport);
   const community = createCommunityApps(apps, github, transport ? { transport } : {});
-  const check = () => void github.checkUpdates().catch(() => {});
+  const cli = createCliApps();
+  const usage = createAppUsage(root);
+  const check = () => void github.checkUpdates(usage.recent).catch(() => {});
   // @effect-diagnostics-next-line globalTimers:off -- The polling timer belongs to the launcher and stops on disposal.
-  const appUpdates = setInterval(check, 12 * 60 * 60 * 1000);
+  const appUpdates = setInterval(check, 24 * 60 * 60 * 1000);
   appUpdates.unref();
   check();
   const reviewApp = createPlannotator(NodePath.join(root, "plannotator"));
@@ -737,6 +748,58 @@ export function createSourceLauncher(
       reportGetStage(appId, stage, Date.now());
     }, ghosttyHudBackend),
   );
+  const reloadAdapters = new Map<string, NativeReloadAdapter>([
+    [
+      "appflowy",
+      {
+        runningPid: appflowy.runningPid,
+        fingerprint: appflowy.reloadFingerprint,
+        launch: async (owner) => {
+          await appflowy.launch();
+          tileNativeApp(owner as Electron.WebContents | undefined, "AppFlowy");
+        },
+      },
+    ],
+    [
+      "dbeaver",
+      {
+        runningPid: dbeaver.runningPid,
+        fingerprint: dbeaver.reloadFingerprint,
+        launch: async (owner) => {
+          await dbeaver.launch();
+          tileNativeApp(owner as Electron.WebContents | undefined, "DBeaver");
+        },
+      },
+    ],
+    [
+      "blender",
+      {
+        runningPid: blender.runningPid,
+        fingerprint: blender.reloadFingerprint,
+        launch: () => blender.launch(),
+      },
+    ],
+    ...Object.keys(NATIVE_EXTERNAL_APP_MANIFESTS)
+      .filter(isNativeExternalAppId)
+      .map((id): [string, NativeReloadAdapter] => [
+        id,
+        {
+          runningPid: () => nativeExternalApps.runningPid(id),
+          fingerprint: () => nativeExternalApps.reloadFingerprint(id),
+          launch: async (owner) => {
+            const launched = await nativeExternalApps.launch(id);
+            if (id === "zen" && launched.enabledMods.includes("agent-split-view")) {
+              const pid = await nativeExternalApps.runningPid(id);
+              if (pid) tileNativeApp(owner as Electron.WebContents | undefined, pid);
+            }
+          },
+        },
+      ]),
+  ]);
+  const nativeAppReload = createNativeAppReload({
+    filePath: NodePath.join(root, "native-reload.json"),
+    adapters: reloadAdapters,
+  });
   const styles = createEditorStyles(NodePath.join(root, "editor-styles"));
   const photoDefault = resolveBundledEditorDir("editor-defaults", "photocraft");
   const warned = new Set<string>();
@@ -1567,6 +1630,9 @@ export function createSourceLauncher(
     owner?: Electron.WebContents,
     commit?: (flip: () => void) => void | Promise<void>,
   ) {
+    if (request.action === "appOpened" && request.id && !disposed) {
+      return usage.opened(request.id).then(() => ({ recorded: true }));
+    }
     if (request.action === "productionBuild") {
       const { id, command } = request;
       if (
@@ -1653,6 +1719,7 @@ export function createSourceLauncher(
       case "dbeaverSourceStatus":
       case "nativeExternalConsumeGhosttyDraft":
       case "nativeExternalStatus":
+      case "nativeReloadStatus":
         return dispatch(request, owner);
       default:
         return withLocalModWork(() => dispatch(request, owner, undefined, commit));
@@ -2326,6 +2393,19 @@ export function createSourceLauncher(
       await dbeaverSource.rollback();
       return { dbeaverSource: await dbeaverSource.status() };
     }
+    if (
+      action === "nativeReloadStatus" ||
+      action === "nativeReload" ||
+      action === "nativeReloadAuto"
+    ) {
+      if (!id) throw new Error("Choose a supported native app.");
+      if (action === "nativeReloadStatus")
+        return { nativeReload: await nativeAppReload.status(id) };
+      if (action === "nativeReloadAuto") {
+        return { nativeReload: await nativeAppReload.setAutoReload(id, enabled === true) };
+      }
+      return { nativeReload: await nativeAppReload.reload(id, owner) };
+    }
     if (action === "nativeExternalConsumeGhosttyDraft") {
       if (
         !owner ||
@@ -2546,7 +2626,32 @@ export function createSourceLauncher(
       return { verification: await verifyLocalApp({ apps, id: localId, waitMs }) };
     }
     if (action === "create") return apps.create();
-    if (action === "localList") return { apps: await apps.list() };
+    if (action === "localList") {
+      const [projects, installed] = await Promise.all([apps.list(), cli.list().catch(() => [])]);
+      return { apps: [...projects, ...installed] };
+    }
+    if (action === "cliOpen") {
+      if (!id || !owner || owner.isDestroyed()) throw new Error("Choose an installed app.");
+      const opened = await cli.open(id, async (name, folder) => {
+        const { m } = await import("../i18n/messages.ts");
+        const approved = await showSetupDialog(
+          {
+            type: "question",
+            message: m(msg("Open {name} with an-mod?"), { name }),
+            detail:
+              m(msg("This runs project code on your Mac. Only open it if you trust this folder.")) +
+              "\n\n" +
+              folder,
+            buttons: [m(msg("Open")), m(msg("Cancel"))],
+            defaultId: 1,
+            cancelId: 1,
+          },
+          owner,
+        );
+        return approved && !disposed;
+      });
+      return { opened };
+    }
     if (action === "localImport") {
       const folder = await chooseFolder("Import app", "Import", owner);
       return folder ? apps.create(folder) : {};
@@ -2566,6 +2671,7 @@ export function createSourceLauncher(
         case "localOpen": {
           const url = await apps.open(id);
           const caps = await apps.capabilities(id, "saved");
+          await usage.opened(id).catch(() => {});
           return {
             url,
             ...(caps?.crossOriginIsolated ? { crossOriginIsolated: true } : {}),

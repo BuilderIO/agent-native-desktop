@@ -504,6 +504,8 @@ function createRawNewThreadHandler(router: AnyRouter) {
     return (async () => {
       const defaultEnvMode = options?.envMode === undefined ? resolveDefaultEnvMode() : null;
       const initialEnvMode = options?.envMode ?? defaultEnvMode?.envMode ?? "local";
+      // Register open tabs before replacing the project's otherwise disposable blank draft.
+      options?.onFreshDraft?.(threadId);
       setLogicalProjectDraftThreadId(logicalProjectKey, projectRef, draftId, {
         threadId,
         createdAt,
@@ -533,7 +535,6 @@ function createRawNewThreadHandler(router: AnyRouter) {
       }
       seedPrompt(draftId);
       defaultEnvMode?.applyProjectFile(draftId);
-      options?.onFreshDraft?.(threadId);
       await router.navigate({
         to: "/draft/$draftId",
         params: { draftId },

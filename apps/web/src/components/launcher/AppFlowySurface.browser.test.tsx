@@ -10,6 +10,15 @@ const { source, confirm } = vi.hoisted(() => ({ source: vi.fn(), confirm: vi.fn(
 const rememberNativeInstall = vi.hoisted(() => vi.fn());
 vi.mock("./library", () => ({ rememberNativeInstall, pendingAppSetup: () => undefined }));
 vi.mock("./sourceClient", () => ({ hasT3: true, hasSource: true, source }));
+vi.mock("./nativeReloadClient", () => ({
+  useNativeReload: () => ({
+    status: null,
+    busy: false,
+    blocked: false,
+    reload: vi.fn(),
+    setAutoReload: vi.fn(),
+  }),
+}));
 vi.mock("~/confirmDialog", () => ({ requestConfirmDialog: confirm }));
 
 const none: AppFlowyStatus = {
@@ -189,8 +198,9 @@ it("gets the local AppFlowy edition first and never builds user edits", async ()
       <AppFlowyDetailMods />
     </GTProvider>,
   );
-  await expect.element(screen.getByText("Installs AppFlowy first").first()).toBeVisible();
   const get = screen.getByRole("button", { name: "Get Ask an assistant about selected text" });
+  await expect.element(get).toBeVisible();
+  expect(screen.container.textContent).not.toMatch(/Installs AppFlowy first/);
   source.mockResolvedValueOnce({ setupIssue: "cancelled" });
   await get.click();
   await expect.element(get).toBeEnabled();

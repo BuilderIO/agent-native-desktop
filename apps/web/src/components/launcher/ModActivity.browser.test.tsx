@@ -184,7 +184,7 @@ it("offers help for a failed Get while another builds and follows Retry in the o
   const projected = projectUserMessageForProvider({ text, context });
   expect(projected).toContain(first.id);
   expect(projected).toContain(inbox.id);
-  expect(projected).toContain("Your draft changed while the mod was installing.");
+  expect(projected).toContain("Your edits changed while this installed. Nothing was overwritten.");
   expect(projected).not.toContain(second.id);
   expect(projected).toContain("diff --git a/private b/private");
   expect(projected).not.toContain("Tools");
@@ -524,7 +524,9 @@ it("keeps a failed repair in its running thread without starting a scratch conve
     </GTProvider>
   );
   await using screen = await render(view());
-  await expect.element(screen.getByRole("status")).toHaveTextContent("Fixing with agent");
+  await expect
+    .element(screen.getByRole("status"))
+    .toHaveTextContent("Resolving conflict with agent");
   repairShell.hasPendingApprovals = true;
   await screen.rerender(view());
   await expect.element(screen.getByRole("status")).toHaveTextContent("Waiting for approval");
@@ -544,7 +546,9 @@ it("keeps a failed repair in its running thread without starting a scratch conve
   repairShell.hasPendingApprovals = false;
   await screen.rerender(view());
   await expect.element(screen.getByRole("button", { name: "Retry" })).toBeVisible();
-  expect(screen.getByRole("status").element().textContent).toContain("overlaps installed changes");
+  expect(screen.getByRole("status").element().textContent).toContain(
+    "overlaps another one you installed",
+  );
   expect(createThread).not.toHaveBeenCalled();
   expect(sendTurn).not.toHaveBeenCalled();
   expect(navigate).not.toHaveBeenCalled();

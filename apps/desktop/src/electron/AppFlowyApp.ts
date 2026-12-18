@@ -549,5 +549,11 @@ export function createAppFlowyApp(root: string, supported: boolean, runner: AppF
     action,
     remove,
     homeDir,
+    runningPid,
+    /** Changes when a setting that AppFlowy reads only at start changes. */
+    reloadFingerprint: async () => {
+      const state = await readState();
+      return JSON.stringify([state.mentionsEnabled, state.markdownEnabled, state.assistantEnabled]);
+    },
   };
 }

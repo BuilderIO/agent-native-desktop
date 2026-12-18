@@ -702,6 +702,62 @@ const actions = {
   remove: (id: string) => request("reviewedRemove", [id]),
   undo: (id: string) => request("reviewedUndo", [id]),
 };
+
+type GetContext = {
+  readonly appId?: string | undefined;
+  readonly router: ReturnType<typeof useRouter>;
+  readonly host: ReturnType<typeof useAdaptationHost>;
+};
+
+// Get buttons and agent tools share one queue, so stacking, conflicts and retries behave the same.
+async function installMods(
+  ids: readonly string[],
+  items: readonly ReviewedMod[],
+  { appId, router, host }: GetContext,
+  retry = false,
+) {
+  await Promise.all(
+    [...new Set(ids)].map(async (id) => {
+      const item = items.find((row) => row.id === id);
+      if (!item || item.installed || (item.disabledReason && !item.canAdapt)) return;
+      let attempt: ModJob | undefined;
+      await enqueueGet({
+        item,
+        catalog: items,
+        appId,
+        router,
+        host,
+        latest: () => state.items.find((row) => row.id === id),
+        install: (selected, jobId) => {
+          if (!hasSource || state.items.some((row) => row.id === selected && row.submitting)) {
+            rejectGetSubmission(selected, "The install status could not be verified.");
+            return Promise.resolve();
+          }
+          attempt = modJobStore.get(jobId);
+          return request("reviewedInstall", [selected], { id: jobId, retry });
+        },
+        refresh,
+      });
+      // The queue can settle after the last host reply (including a
+      // conflict that continued in chat). Use the same once-per-attempt
+      // accounting as the host observer, only for the job we started.
+      if (attempt) trackFinishedModJobs([attempt], modJobStore.list());
+    }),
+  );
+}
+
+/** The installer for agent tools: a fresh catalog, and the same Get queue and Remove as the Store. */
+export const reviewedModsForAgent = {
+  async read(): Promise<ReviewedStatus> {
+    if (!subscribers.size || contact.phase !== "live") await refresh();
+    return state;
+  },
+  /** Queues the Gets and returns at once; installs finish in the background like a Store Get. */
+  install(ids: readonly string[], context: Omit<GetContext, "appId">) {
+    void installMods(ids, state.items, context);
+  },
+  remove: actions.remove,
+};
 const skip = () => () => {};
 export function useReviewedMods(enabled = true, appId?: string): ReviewedMods {
   const router = useRouter();
@@ -752,36 +808,8 @@ export function useReviewedMods(enabled = true, appId?: string): ReviewedMods {
       ? { ...item, name: m(idea.name), description: m(idea.patchSummary) ?? item.description }
       : item;
   });
-  const install = async (ids: readonly string[], retry = false) => {
-    await Promise.all(
-      [...new Set(ids)].map(async (id) => {
-        const item = items.find((row) => row.id === id);
-        if (!item || item.installed || (item.disabledReason && !item.canAdapt)) return;
-        let attempt: ModJob | undefined;
-        await enqueueGet({
-          item,
-          catalog: items,
-          appId,
-          router,
-          host,
-          latest: () => state.items.find((row) => row.id === id),
-          install: (selected, jobId) => {
-            if (!hasSource || state.items.some((row) => row.id === selected && row.submitting)) {
-              rejectGetSubmission(selected, "The install status could not be verified.");
-              return Promise.resolve();
-            }
-            attempt = modJobStore.get(jobId);
-            return request("reviewedInstall", [selected], { id: jobId, retry });
-          },
-          refresh,
-        });
-        // The queue can settle after the last host reply (including a
-        // conflict that continued in chat). Use the same once-per-attempt
-        // accounting as the host observer, only for the job we started.
-        if (attempt) trackFinishedModJobs([attempt], modJobStore.list());
-      }),
-    );
-  };
+  const install = (ids: readonly string[], retry = false) =>
+    installMods(ids, items, { appId, router, host }, retry);
   return {
     ...actions,
     ...current,

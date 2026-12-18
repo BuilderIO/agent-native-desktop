@@ -659,7 +659,10 @@ it.each([
   ],
   ["Apps", /^PdfCraft (?!View app)/, null, /Mods run in a local copy of the web app/],
   ["Apps", /^Squoosh (?!View app)/, null, /Save your file before switching/],
-  ["Apps", /^FilmCraft (?!View app)/, null, /Use the original app/],
+  ["Apps", /^JS Paint (?!View app)/, null, /Mods run in a local copy of the web app/],
+  ["Apps", /^FilmCraft (?!View app)/, null, /Mods run in a local copy of the web app/],
+  ["Apps", /^SoundCraft (?!View app)/, null, /Mods run in a local copy of the web app/],
+  ["Apps", /^EffectCraft (?!View app)/, null, /Mods run in a local copy of the web app/],
 ] as const)(
   "keeps the %s listing %s free of badges and shows limits on both detail tabs",
   async (tab, name, scope, note) => {
@@ -1392,7 +1395,7 @@ it("opens the app menu with a right click and closes the running editor on unins
   }
 });
 
-it("offers JS Paint as a website Open that needs no AI connection or GitHub import", async () => {
+it("offers JS Paint as a local static edition Get that needs no AI connection or GitHub import", async () => {
   const app = editors.find((editor) => editor.id === "jspaint")!;
   source.mockClear();
   try {
@@ -1404,19 +1407,9 @@ it("offers JS Paint as a website Open that needs no AI connection or GitHub impo
       </GTProvider>,
     );
     await screen.getByRole("tab", { name: "Apps" }).click();
-    const open = screen.getByRole("button", { name: "Open JS Paint", exact: true }).first();
-    await expect.element(open).toBeVisible();
-    await expect
-      .element(screen.getByRole("button", { name: "Get JS Paint", exact: true }))
-      .not.toBeInTheDocument();
+    const get = screen.getByRole("button", { name: "Get JS Paint", exact: true }).first();
+    await expect.element(get).toBeVisible();
     await expect.element(screen.getByText(/Connect ChatGPT or Claude/)).not.toBeInTheDocument();
-    await open.click();
-    await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
-    expect(
-      source.mock.calls.every(([request]) =>
-        ["localList", "communityList", "catalog", "reviewedList"].includes(request.action),
-      ),
-    ).toBe(true);
   } finally {
     closeEditor(app.id);
     await removeEditor(app);

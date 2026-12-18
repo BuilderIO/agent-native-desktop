@@ -68,8 +68,9 @@ export function NativeExternalDetailMods({
     return current;
   }
 
-  async function toggle(modId: string, enabled: boolean) {
+  async function toggle(modId: string, enabled: boolean, signal?: AbortSignal) {
     if (enabled) await ensureInstalled();
+    signal?.throwIfAborted();
     setState(await nativeExternalSetMod(appId, modId, enabled));
   }
 
@@ -160,7 +161,7 @@ export function NativeExternalDetailMods({
         ? gt("Press ⌘I in Ghostty to open the floating command overlay.")
         : ghosttyFix
           ? gt("Select an error and press ⇧⌘I in Ghostty to open the floating fix overlay.")
-          : gt("Active in your isolated {name} profile. Reopen {name} to apply.", {
+          : gt("Active in your isolated {name} profile.", {
               name: appName,
             });
     return {
@@ -174,7 +175,8 @@ export function NativeExternalDetailMods({
       unavailable: !state?.supported
         ? gt("Requires Agent-Native on an Apple silicon Mac.")
         : undefined,
-      get: () => toggle(mod.id, true),
+      abortable: true,
+      get: (signal) => toggle(mod.id, true, signal),
       remove: () => toggle(mod.id, false),
     };
   });

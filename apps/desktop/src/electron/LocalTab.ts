@@ -18,6 +18,7 @@ export interface LocalGuest {
   readonly storage: string;
   readonly headers: Readonly<Record<string, string>>;
   readonly downloadFilenames?: readonly string[];
+  readonly exportExtensions?: readonly string[];
   readonly blobUrls?: boolean;
   readonly allowedReadOrigins?: readonly string[];
 }
@@ -60,7 +61,13 @@ export function createLocalTab(origin: string, preload?: string, guest?: LocalGu
         if (
           url?.protocol !== "blob:" ||
           url.origin !== origin ||
-          !guest.downloadFilenames?.includes(item.getFilename())
+          (!guest.downloadFilenames?.includes(item.getFilename()) &&
+            !guest.exportExtensions?.some((ext) =>
+              item
+                .getFilename()
+                .toLowerCase()
+                .endsWith("." + ext),
+            ))
         )
           blockDownload(event);
       },
