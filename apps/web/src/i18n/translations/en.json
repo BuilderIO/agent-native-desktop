@@ -981,6 +981,7 @@
   "10e3b1efa85ed4b3": "Branches",
   "10ee5f312e08a366": "Use the original app. Source editing isn’t available here.",
   "10feb68552356a08": "This repository is on the {term, select, mr {merge request} cr {change request} other {pull request}}'s branch, with a thread open on it.",
+  "10ffc47706fe935a": "Compare gaps",
   "110790fd779efb2e": "This connection cannot add projects.",
   "1119a2b45988a069": "On this Mac",
   "111a44209dc6e701": "Remove",
@@ -8880,6 +8881,7 @@
     ". This choice applies only to this device."
   ],
   "91547f3c1c36c209": "No icons found.",
+  "91559e9f23c14019": "Stress test text",
   "9163e71da0b6362f": "{count, plural, one {Could not update {count} machine} other {Could not update {count} machines}}",
   "91688a74a7e860d1": "Failed to fork this response.",
   "9170b24b6e8d9975": "Each run starts a fresh session in this thread, without earlier runs' context.",

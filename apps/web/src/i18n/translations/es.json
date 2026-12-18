@@ -981,6 +981,7 @@
   "10e3b1efa85ed4b3": "Ramas",
   "10ee5f312e08a366": "Usa la app original. Aquí no puedes editar el código fuente.",
   "10feb68552356a08": "Este repositorio está en la rama de la {term, select, mr {merge request} cr {solicitud de cambios} other {pull request}}, con un hilo abierto en ella.",
+  "10ffc47706fe935a": "Comparar espacios",
   "110790fd779efb2e": "Esta conexión no puede añadir proyectos.",
   "1119a2b45988a069": "En este Mac",
   "111a44209dc6e701": "Quitar",
@@ -8871,6 +8872,7 @@
     ". Esta elección solo se aplica a este dispositivo."
   ],
   "91547f3c1c36c209": "No se encontraron iconos.",
+  "91559e9f23c14019": "Probar texto ampliado",
   "9163e71da0b6362f": "{count, plural, one {No se pudo actualizar {count} máquina} other {No se pudieron actualizar {count} máquinas}}",
   "91688a74a7e860d1": "No se pudo bifurcar esta respuesta.",
   "9170b24b6e8d9975": "Cada ejecución inicia una sesión nueva en este hilo, sin el contexto de las anteriores.",
