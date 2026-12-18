@@ -844,6 +844,7 @@ export function summarizeAgentNativeToolCall(toolName: string, input: unknown): 
       const described = describeAppTool("agent_native_app_open", record, undefined, "running");
       return described?.title ?? "Open an app.";
     }
+    case "agent_native_app_pin_to_dock":
     case "agent_native_app_get": {
       const app =
         typeof record.query === "string" && record.query.trim()
@@ -851,6 +852,8 @@ export function summarizeAgentNativeToolCall(toolName: string, input: unknown): 
           : typeof record.app === "string" && record.app.trim()
             ? shortText(record.app, 60)
             : "";
+      if (canonical === "agent_native_app_pin_to_dock")
+        return `Pin ${app || "an app"} to the Dock.`;
       const action = record.action === "open" ? "Open" : "Install";
       return app ? `${action} ${app}.` : `${action} an app.`;
     }
