@@ -133,11 +133,11 @@ const noOverlayLock = (root: HTMLElement) => {
 it("opens T3 Code on first use without an extensions sheet or a locked Store", async () => {
   await page.viewport(1180, 780);
   await using job = fixture();
-  requestStoreDetail("t3");
+  requestStoreDetail({ tab: "apps", app: "t3" });
   await using screen = await render(<Store />);
   const root = document.querySelector<HTMLElement>(".h-screen")!;
-  expect(screen.getByRole("button", { name: "Get T3 Code" }).query()).toBeNull();
-  await screen.getByRole("button", { name: "Open T3 Code", exact: true }).first().click();
+  expect(screen.getByRole("button", { name: "Open T3 Code" }).query()).toBeNull();
+  await screen.getByRole("button", { name: "Get T3 Code", exact: true }).first().click();
   await expect.element(screen.getByText("Preparing T3 Code…").first()).toBeVisible();
   noOverlayLock(root);
   await act(async () => {
@@ -157,7 +157,7 @@ it("retries a failed app download from the Store without any extension step", as
   await using job = fixture();
   requestStoreDetail("t3");
   await using screen = await render(<Store />);
-  await screen.getByRole("button", { name: "Open T3 Code", exact: true }).first().click();
+  await screen.getByRole("button", { name: "Get T3 Code", exact: true }).first().click();
   await act(() => job.opening.reject(new Error("T3 download failed (503).")));
   await expect.element(screen.getByText("Could not download T3 Code")).toBeVisible();
   expect(screen.getByRole("alert").element().textContent).not.toContain("503");
@@ -173,7 +173,7 @@ it("opens an installed app from the Store without any extension step", async () 
   await using job = fixture();
   requestStoreDetail("t3");
   await using screen = await render(<Store />);
-  await screen.getByRole("button", { name: "Open T3 Code", exact: true }).first().click();
+  await screen.getByRole("button", { name: "Get T3 Code", exact: true }).first().click();
   await act(async () => {
     job.opening.resolve({ version: "1" });
     await job.opening.promise;

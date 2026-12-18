@@ -233,9 +233,6 @@ it("gets Excalidraw by building its local edition, then labels it by its live ed
         /Reviewed mods|Mods in Preview|Local review|Source only|Website only/,
       );
     }
-    await expect
-      .element(screen.getByRole("button", { name: "Get T3 Code" }))
-      .not.toBeInTheDocument();
     await expect.element(screen.getByRole("button", { name: /Orca/ })).not.toBeInTheDocument();
     await expect.element(screen.getByRole("link", { name: /website/i })).not.toBeInTheDocument();
     const get = screen.getByRole("button", { name: "Get Excalidraw", exact: true });
@@ -527,20 +524,6 @@ it("opens the Store on Discover with its four tabs and no duplicate My Apps butt
   await expect
     .element(screen.getByRole("button", { name: "My Apps", exact: true }))
     .not.toBeInTheDocument();
-});
-
-it("keeps the host out of Discover, Apps and search on first use", async () => {
-  await using screen = await renderStore("store");
-  const host = screen.getByRole("button", { name: /^(Get|Install) (Agent[ -]Native|T3 Code)$/ });
-  await expect.element(screen.getByRole("tab", { name: "Discover" })).toBeVisible();
-  expect(host.query()).toBeNull();
-  await screen.getByRole("tab", { name: "Apps" }).click();
-  await expect.element(screen.getByRole("button", { name: "Get FigCraft" }).first()).toBeVisible();
-  expect(host.query()).toBeNull();
-  for (const query of ["T3 Code", "Agent Native"]) {
-    await screen.getByRole("searchbox").fill(query);
-    expect(host.query()).toBeNull();
-  }
 });
 
 it("sends each Discover View all link to its full list", async () => {
@@ -890,6 +873,40 @@ it("shows the PhotoCraft download notice without locking the Store, then opens i
   }
 });
 
+it("lists the T3 Code guest but keeps the host out of Discover, Apps and search", async () => {
+  const { entries } = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST);
+  await page.viewport(1100, 760);
+  const { commands } = mockReviewedStore();
+  try {
+    await using screen = await renderStore("store", entries);
+    const host = screen.getByRole("button", { name: /^(Get|Open|Install) Agent[ -]Native$/ });
+    const get = screen.getByRole("button", { name: "Get T3 Code", exact: true });
+    const search = screen.getByRole("searchbox");
+    const listing = screen.getByRole("button", { name: /^T3 Code / });
+    for (const tab of ["Discover", "Apps"]) {
+      await screen.getByRole("tab", { name: tab }).click();
+      await expect.element(listing.first()).toBeVisible();
+      expect(host.query()).toBeNull();
+      for (const query of ["t3", "t3 cod", "T3 Code"]) {
+        await search.fill(query);
+        await expect.element(get).toBeVisible();
+        await expect.element(screen.getByRole("button", { name: "View mods" })).toBeVisible();
+      }
+      await search.fill("Agent Native");
+      expect(host.query()).toBeNull();
+      await search.fill("");
+    }
+    await listing.first().click();
+    await expect.element(screen.getByRole("heading", { name: "T3 Code" })).toBeVisible();
+    await expect.element(get).toBeEnabled();
+    await screen.getByRole("tab", { name: "Mods" }).click();
+    await expect.element(screen.getByRole("button", { name: "Get Simple Sidebar" })).toBeVisible();
+    expect(commands).toEqual([]);
+  } finally {
+    source.mockResolvedValue({ apps: [] });
+  }
+});
+
 it("scopes reviewed mods and their previews to the selected Store app", async () => {
   const { commands } = mockReviewedStore();
   try {
@@ -982,7 +999,8 @@ it("queues Gets from uninstalled Store entries and restores progress on return",
     await expect.element(button("Open T3 Code")).toBeVisible();
     await expect.element(button("Get T3 Code")).not.toBeInTheDocument();
     await button("Back").click();
-    await expect.element(button("Open T3 Code")).not.toBeInTheDocument();
+    await screen.getByRole("searchbox").fill("t3");
+    await expect.element(button("Open T3 Code")).toBeVisible();
     await act(() => requestStoreDetail("t3"));
     await tab.click();
     await button("Retry Browser Element Picker").click();
@@ -1154,12 +1172,10 @@ it("shows the connected service and Design pitch in narrow workspace search resu
     expect(subtitle.scrollWidth).toBeLessThanOrEqual(subtitle.clientWidth);
     expect(subtitle.scrollHeight).toBeLessThanOrEqual(subtitle.clientHeight);
   }
-  for (const name of ["Notion", "Agent-Native Merge", "T3 Code"]) {
+  for (const name of ["Notion", "Agent-Native Merge"]) {
     await screen.getByRole("searchbox").fill(name);
     await expect
-      .element(
-        screen.getByRole("button", { name: /^(Agent-Native Docs|Agent-Native Merge|T3 Code) / }),
-      )
+      .element(screen.getByRole("button", { name: /^(Agent-Native Docs|Agent-Native Merge) / }))
       .not.toBeInTheDocument();
   }
 });
