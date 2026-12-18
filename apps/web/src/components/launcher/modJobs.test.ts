@@ -64,6 +64,7 @@ describe("mod jobs", () => {
       busy: false,
       items: [{ ...row, phase: "failed", attempt: { ...attempt, phase: "failed" } }],
     });
+    const delayedRetry = createModJobStore(storage);
     expect(restored.resume([row.id])?.id).toBe(job.id);
     // The original window can still receive the last failure before the new host acknowledgement.
     store.observe({
@@ -108,6 +109,8 @@ describe("mod jobs", () => {
       items: [{ ...row, phase: "failed", attempt: { ...attempt, phase: "failed" } }],
     });
     expect(stale.get(job.id)?.status).toBe("succeeded");
+    expect(delayedRetry.resume([row.id], job.id)).toBeUndefined();
+    expect(createModJobStore(storage).get(job.id)?.status).toBe("succeeded");
   });
 
   it("uses the typed host failure even when diagnostic text suggests a different cause", () => {

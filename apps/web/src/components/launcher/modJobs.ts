@@ -647,27 +647,38 @@ export function createModJobStore(
             : job.status === "failed"),
       );
       if (!previous) return undefined;
-      patch(previous.id, (job) => ({
-        ...job,
-        status: "running",
-        repair: undefined,
-        detail: undefined,
-        failure: undefined,
-        items: job.items.map((item) =>
-          retryable(item) && (ids.length ? ids.includes(item.id) : item.phase === "failed")
-            ? {
-                ...item,
-                name: displayName(item),
-                phase: "waiting",
-                failure: undefined,
-                previousAttemptId: item.attemptId,
-                attemptId: undefined,
-              }
-            : item,
-        ),
-        updatedAt: Date.now(),
-      }));
-      return jobs.find((job) => job.id === previous.id);
+      let resumed: ModJob | undefined;
+      patch(previous.id, (job) => {
+        if (
+          job.superseded ||
+          job.status !== previous.status ||
+          job.updatedAt !== previous.updatedAt ||
+          job.items.some((item, index) => item.attemptId !== previous.items[index]?.attemptId)
+        )
+          return job;
+        resumed = {
+          ...job,
+          status: "running",
+          repair: undefined,
+          detail: undefined,
+          failure: undefined,
+          items: job.items.map((item) =>
+            retryable(item) && (ids.length ? ids.includes(item.id) : item.phase === "failed")
+              ? {
+                  ...item,
+                  name: displayName(item),
+                  phase: "waiting",
+                  failure: undefined,
+                  previousAttemptId: item.attemptId,
+                  attemptId: undefined,
+                }
+              : item,
+          ),
+          updatedAt: Date.now(),
+        };
+        return resumed;
+      });
+      return resumed;
     },
     observe(status: InstallerStatus) {
       const activated = (item: ModJobItem) =>
