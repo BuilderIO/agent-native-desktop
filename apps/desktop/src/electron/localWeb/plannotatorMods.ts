@@ -469,3 +469,35 @@ export const plannotatorMods: readonly LocalWebMod[] = [
     script: script(installAnchors),
   },
 ];
+
+// Install each pinned observer once per document. Adding a sibling must leave the
+// current selection, editor, annotation draft and existing observers alone.
+export function updatePlannotatorMods(enabled: readonly LocalWebMod[]) {
+  const selected = plannotatorMods.filter((mod) => enabled.includes(mod));
+  return `(() => {
+    if (!document.querySelector('script[src="${plannotatorBundle}"]')) return [];
+    const mounted = window.__anReviewMods ??= new Map();
+    const selected = ${JSON.stringify(selected.map((mod) => mod.id))};
+    for (const [id, dispose] of mounted) {
+      if (selected.includes(id)) continue;
+      dispose();
+      mounted.delete(id);
+    }
+    ${selected
+      .map(
+        (mod) => `if (!mounted.has("${mod.id}")) {
+      const dispose = ${mod.script}
+      if (typeof dispose === "function") mounted.set("${mod.id}", dispose);
+    }`,
+      )
+      .join("\n")}
+    let style = document.getElementById("an-review-mod-style");
+    if (mounted.has("check-overlaps") && !style) {
+      style = document.createElement("style");
+      style.id = "an-review-mod-style";
+      style.textContent = ${JSON.stringify(style)};
+      document.head.append(style);
+    } else if (!mounted.has("check-overlaps")) style?.remove();
+    return [...mounted.keys()];
+  })()`;
+}

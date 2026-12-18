@@ -144,7 +144,35 @@ it("reopens an app with unsaved mod changes from the notice", async () => {
   expect(host.restore).toHaveBeenCalledWith("excalidraw", true);
 });
 
+function buildFrame(dirty: boolean | undefined) {
+  const frame = document.createElement("iframe");
+  frame.hidden = true;
+  frame.dataset.editorId = "posthog";
+  frame.srcdoc = "<p>Other chat</p>";
+  frame.src = window.location.origin;
+  document.body.append(frame);
+  const guest = frame.contentWindow!;
+  const probe = vi.spyOn(guest, "postMessage").mockImplementation((message) => {
+    if (dirty === undefined) return;
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        source: guest,
+        origin: window.location.origin,
+        data: { ...message, dirty },
+      }),
+    );
+  });
+  return {
+    probe,
+    [Symbol.dispose]() {
+      probe.mockRestore();
+      frame.remove();
+    },
+  };
+}
+
 it("reloads PostHog once on its saved build after an automatic save", async () => {
+  using frame = buildFrame(false);
   const reload = vi.fn();
   const pending = new Set(["posthog:buttons"]);
   host.busy = true;
@@ -154,9 +182,33 @@ it("reloads PostHog once on its saved build after an automatic save", async () =
   host.busy = false;
   await screen.rerender(posthog());
   await screen.rerender(posthog());
-  expect(reload).toHaveBeenCalledTimes(1);
+  await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+  expect(frame.probe).toHaveBeenCalledOnce();
   expect(host.source).not.toHaveBeenCalledWith({ action: "reopenT3" });
 });
+
+it.each([true, undefined])(
+  "leaves the other chat’s hidden PostHog editor intact when dirty is %s",
+  async (dirty) => {
+    using _clock = fakeTimers();
+    using frame = buildFrame(dirty);
+    host.busy = false;
+    const pending = new Set(["posthog:buttons"]);
+    host.tabs = [{ app: { id: "posthog", name: "PostHog" }, url: "", pendingMods: pending }];
+    const reload = vi.fn();
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <ReviewedActivation appId="posthog" pending={pending} onReload={reload} notice />
+      </GTProvider>,
+    );
+    await expect.element(screen.getByRole("button", { name: "Reopen" })).toBeVisible();
+    expect(frame.probe).toHaveBeenCalledOnce();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(450);
+    });
+    expect(reload).not.toHaveBeenCalled();
+  },
+);
 
 it("offers Reopen on a tab the host cannot reload, without reloading it", async () => {
   host.close.mockClear();
@@ -207,4 +259,23 @@ it("reopens the named PhotoCraft tab, never a photo copy listed first", async ()
     .element(screen.getByText(/Save your work, then close and reopen PhotoCraft/))
     .toBeVisible();
   expect(screen.getByRole("button").query()).toBeNull();
+});
+
+it("keeps a local web document untouched until the user chooses Reopen for a startup-only change", async () => {
+  host.close.mockClear();
+  host.busy = false;
+  const pending = new Set(["host:paste-table"]);
+  host.tabs = [{ app: { id: "stackedit", name: "StackEdit" }, url: "", pendingMods: pending }];
+  const reload = vi.fn();
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ReviewedActivation appId="stackedit" pending={pending} onReload={reload} notice />
+    </GTProvider>,
+  );
+  const reopen = screen.getByRole("button", { name: "Reopen" });
+  await expect.element(reopen).toBeVisible();
+  expect(reload).not.toHaveBeenCalled();
+  expect(host.close).not.toHaveBeenCalled();
+  await reopen.click();
+  expect(host.close).toHaveBeenCalledExactlyOnceWith("stackedit");
 });

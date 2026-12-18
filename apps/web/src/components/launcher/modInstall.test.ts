@@ -130,3 +130,20 @@ it("never credits a late success to a stopped tool", async () => {
   expect(await work).toBe(false);
   expect(item.finish).toHaveBeenCalledWith("cancelled");
 });
+
+it("returns a saved-only receipt and finishes with Reopen when the live guest stayed on its old edition", async () => {
+  const item = session();
+  chat.claimInstallMod.mockReturnValue(true);
+  const apply = vi.fn(async () => "reload" as const);
+  const work = runModInstall("t3", "pending", "Pending", router, apply);
+  await item.thread;
+  expect(await claimModTool(thread, request("pending"))).toMatchObject({
+    status: "ok",
+    message: expect.stringMatching(/not active.*Reopen/),
+  });
+  item.turn.resolve(true);
+  expect(await work).toBe(true);
+  expect(item.finish).toHaveBeenCalledExactlyOnceWith("reload");
+  expect(await claimModTool(thread, request("pending"))).toMatchObject({ status: "unavailable" });
+  expect(apply).toHaveBeenCalledOnce();
+});
