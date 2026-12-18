@@ -671,6 +671,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         sha256: sourcePackages["openpencil-simulate-colorblindness"].patchId,
       },
       {
+        name: "Export sets",
+        description: sourcePackages["openpencil-export-sets"].manifest.description,
+        sha256: sourcePackages["openpencil-export-sets"].patchId,
+      },
+      {
         name: "Merge shades",
         description: sourcePackages["openpencil-merge-shades"].manifest.description,
         sha256: sourcePackages["openpencil-merge-shades"].patchId,

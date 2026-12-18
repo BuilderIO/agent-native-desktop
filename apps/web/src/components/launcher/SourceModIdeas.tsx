@@ -275,6 +275,15 @@ const ideas = new Map(
         instructions: sourcePackages["openpencil-simulate-colorblindness"].manifest.metadata.intent,
       },
       {
+        name: msg("Export sets"),
+        patchSha256: sourcePackages["openpencil-export-sets"].patchId,
+        patchSummary: msg(
+          "Add 1x, 2x and 3x PNGs plus SVG in one click. Export them together as a ZIP.",
+        ),
+        icon: DownloadIcon,
+        instructions: sourcePackages["openpencil-export-sets"].manifest.metadata.intent,
+      },
+      {
         name: msg("Merge shades"),
         patchSha256: sourcePackages["openpencil-merge-shades"].patchId,
         patchSummary: msg(

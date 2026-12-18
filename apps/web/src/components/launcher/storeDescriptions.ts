@@ -138,6 +138,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "openpencil-simulate-colorblindness": msg(
     "See which red and green chart lines become indistinguishable without changing a single fill.",
   ),
+  "openpencil-export-sets": msg(
+    "Add 1x, 2x and 3x PNGs plus SVG in one click. Export them together as a ZIP.",
+  ),
   "openpencil-merge-shades": msg(
     "Turn six nearly identical grays into one consistent fill across the selection.",
   ),
