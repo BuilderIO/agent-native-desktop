@@ -191,3 +191,16 @@ Zen Browser icon from https://zen-browser.app/favicon.svg, rasterized at 256px.
 brave.png
 Brave Browser icon from https://brave.com/static-assets/images/cropped-brave_appicon_release-192x192.png.
 Browser names and marks belong to their respective owners.
+
+musescore.png
+Official MuseScore Studio 4.7.8 icon (GPL-3.0-only), extracted at 256 pixels from Contents/Resources/AppIcon.icns of MuseScore-Studio-4.7.8.261202124.dmg.
+
+helio.png
+Official Helio 3.18 icon (GPL-3.0-only), extracted at 256 pixels from Contents/Resources/Icon.icns of helio-3.18.dmg.
+
+audacity.png
+Official Audacity 4.0.2 icon (GPL-3.0-only), extracted at 256 pixels from Contents/Resources/AppIcon.icns of audacity-macOS-4.0.2-arm64.dmg.
+
+mixxx.png
+Official Mixxx 2.5.6 icon (GPL-2.0-or-later), extracted at 256 pixels from Contents/Resources/application.icns of mixxx-2.5.6-macosarm.dmg.
+App names and marks belong to their respective owners.

@@ -72,6 +72,16 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
   univer: [
     "Ask about selection: Ask your agent about the cells you selected. You see exactly what is shared before it is sent.",
   ],
+  musescore: [
+    "New score on launch: Open the new score wizard at startup. Recovering unfinished work comes first.",
+  ],
+  helio: [
+    "Custom scale: Add a blues scale you can edit. Use this if you haven’t added custom scales yet.",
+  ],
+  audacity: [
+    "New project on launch: Start with a blank project after first-time setup and any project recovery.",
+    "Larger controls: Make text and controls 25% larger, or choose a size that suits you.",
+  ],
 };
 
 type BaseStoreApp = Omit<StoreApp, "mods">;
@@ -138,6 +148,24 @@ const curatedExtraApps: readonly BaseStoreApp[] = toBaseApps([
     "openDAW",
     "Music",
     "Compose, sequence and mix music in a free open-source multitrack digital audio workstation.",
+  ],
+  [
+    "musescore",
+    "MuseScore Studio",
+    "Audio",
+    "Write sheet music, arrange full scores and audition parts on an Apple silicon Mac.",
+  ],
+  [
+    "helio",
+    "Helio",
+    "Audio",
+    "Sketch melodies and arrange music in a piano roll sequencer on an Apple silicon Mac.",
+  ],
+  [
+    "audacity",
+    "Audacity",
+    "Audio",
+    "Edit multitrack audio offline in an isolated workspace on an Apple silicon Mac.",
   ],
   [
     "plannotator",
@@ -282,6 +310,9 @@ const searchAliases: Readonly<Record<string, readonly string[]>> = {
   zen: ["Arc", "Aside", "Firefox", "browser"],
   brave: ["Chrome", "Chromium", "browser"],
   opendaw: ["DAW", "Ableton", "Ableton Live", "Logic Pro", "GarageBand", "synth", "music studio"],
+  musescore: ["Sibelius", "Finale", "Dorico", "sheet music", "music notation", "score"],
+  helio: ["FL Studio", "piano roll", "MIDI sequencer", "sequencer"],
+  audacity: ["Adobe Audition", "waveform", "audio editor", "podcast editor", "multitrack audio"],
 };
 
 // Plain words people use for a job that the tagline words do not cover.

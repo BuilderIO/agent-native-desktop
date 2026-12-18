@@ -152,6 +152,42 @@ const desktopTools: readonly {
     aliases: ["DAW", "Ableton", "Ableton Live", "Logic Pro", "GarageBand"],
   },
   {
+    id: "musescore",
+    name: "MuseScore Studio",
+    category: "Audio",
+    get summary() {
+      return m(
+        msg("Write sheet music, arrange full scores and audition parts on an Apple silicon Mac."),
+      );
+    },
+    source: "https://github.com/musescore/MuseScore",
+    aliases: ["Sibelius", "Finale", "Dorico", "sheet music", "notation"],
+  },
+  {
+    id: "helio",
+    name: "Helio",
+    category: "Audio",
+    get summary() {
+      return m(
+        msg("Sketch melodies and arrange music in a piano roll sequencer on an Apple silicon Mac."),
+      );
+    },
+    source: "https://github.com/helio-fm/helio-sequencer",
+    aliases: ["FL Studio", "piano roll", "MIDI sequencer"],
+  },
+  {
+    id: "audacity",
+    name: "Audacity",
+    category: "Audio",
+    get summary() {
+      return m(
+        msg("Edit multitrack audio offline in an isolated workspace on an Apple silicon Mac."),
+      );
+    },
+    source: "https://github.com/audacity/audacity",
+    aliases: ["Adobe Audition", "GarageBand", "audio editor", "podcast"],
+  },
+  {
     id: "plannotator",
     name: "Plannotator",
     category: "Developer tools",
