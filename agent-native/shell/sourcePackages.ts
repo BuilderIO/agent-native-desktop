@@ -2,12 +2,15 @@ import opendawCountIn from "../mods/opendaw/opendaw-count-in/mod.json" with { ty
 import opendawStripSilence from "../mods/opendaw/opendaw-strip-silence/mod.json" with { type: "json" };
 import openpencilAgentMentions from "../mods/openpencil/openpencil-agent-mentions/mod.json" with { type: "json" };
 import openpencilSpacingGuides from "../mods/openpencil/openpencil-spacing-guides/mod.json" with { type: "json" };
+import openpencilRemapFonts from "../mods/openpencil/openpencil-remap-fonts/mod.json" with { type: "json" };
 import openpencilStressTestText from "../mods/openpencil/openpencil-stress-test-text/mod.json" with { type: "json" };
 import openpencilSimulateColorblindness from "../mods/openpencil/openpencil-simulate-colorblindness/mod.json" with { type: "json" };
 import openpencilMergeShades from "../mods/openpencil/openpencil-merge-shades/mod.json" with { type: "json" };
 import openslideAgentMentions from "../mods/openslide/openslide-agent-mentions/mod.json" with { type: "json" };
 import openslideSkipSlides from "../mods/openslide/openslide-skip-slides/mod.json" with { type: "json" };
 import openslideSpeakerNotes from "../mods/openslide/openslide-speaker-notes/mod.json" with { type: "json" };
+import openslidePrintHandouts from "../mods/openslide/openslide-print-handouts/mod.json" with { type: "json" };
+import openslideLoopSlides from "../mods/openslide/openslide-loop-slides/mod.json" with { type: "json" };
 import univerAgentMentions from "../mods/univer/univer-agent-mentions/mod.json" with { type: "json" };
 import univerFormulaAuditor from "../mods/univer/univer-formula-auditor/mod.json" with { type: "json" };
 import univerUnpivotColumns from "../mods/univer/univer-unpivot-columns/mod.json" with { type: "json" };
@@ -19,6 +22,7 @@ import figcraftClassic from "../mods/figcraft/figcraft-classic/mod.json" with { 
 import figcraftSwatchPinning from "../mods/figcraft/figcraft-swatch-pinning/mod.json" with { type: "json" };
 import figcraftExportPresets from "../mods/figcraft/figcraft-export-presets/mod.json" with { type: "json" };
 import photocraftHistory from "../mods/photocraft/photocraft-history/mod.json" with { type: "json" };
+import photocraftSeparateTexture from "../mods/photocraft/photocraft-separate-texture/mod.json" with { type: "json" };
 import pdfcraftOcr from "../mods/pdfcraft/pdfcraft-ocr/mod.json" with { type: "json" };
 import hyperframesNarration from "../mods/hyperframes/hyperframes-narration/mod.json" with { type: "json" };
 import squooshBatch from "../mods/squoosh/squoosh-batch/mod.json" with { type: "json" };
@@ -34,6 +38,8 @@ import excalidrawFrameNavigator from "../mods/excalidraw/excalidraw-frame-naviga
 import excalidrawMermaidImport from "../mods/excalidraw/excalidraw-mermaid-import/mod.json" with { type: "json" };
 import excalidrawPasteTable from "../mods/excalidraw/excalidraw-paste-table/mod.json" with { type: "json" };
 import excalidrawInsertEquation from "../mods/excalidraw/excalidraw-insert-equation/mod.json" with { type: "json" };
+import excalidrawExportGrid from "../mods/excalidraw/excalidraw-export-grid/mod.json" with { type: "json" };
+import excalidrawHighlightWords from "../mods/excalidraw/excalidraw-highlight-words/mod.json" with { type: "json" };
 import superProductivityFocus3 from "../mods/super-productivity/super-productivity-focus3/mod.json" with { type: "json" };
 import superProductivityAlltasks from "../mods/super-productivity/super-productivity-alltasks/mod.json" with { type: "json" };
 import superProductivityFreshstart from "../mods/super-productivity/super-productivity-freshstart/mod.json" with { type: "json" };
@@ -61,6 +67,10 @@ export const sourcePackages = {
     patchId: "595fbcbfec41fd4625816c6830b2b6bc84c3fd801fae151f76c6e8e42f5892c4",
     previousPatchIds: ["cc6638076581cd29b9ed105b5f9ad5e50d4266a3463cadcdb5713ef6e238a9bf"],
   },
+  "openpencil-remap-fonts": {
+    manifest: openpencilRemapFonts,
+    patchId: "14a8a52194a041e8760a868f438cb489e168a5e9a7384c4277c7a6efbedaf264",
+  },
   "openpencil-stress-test-text": {
     manifest: openpencilStressTestText,
     patchId: "0f9286a34f97a05d1eb0fafb5e5e1e921e83f0caa627d3061fb02ea8b3d7e241",
@@ -85,6 +95,14 @@ export const sourcePackages = {
   "openslide-speaker-notes": {
     manifest: openslideSpeakerNotes,
     patchId: "c1f12283f4366d98a92f272648c6376a2d2ca1cd88a613310494a8893d012f97",
+  },
+  "openslide-print-handouts": {
+    manifest: openslidePrintHandouts,
+    patchId: "db5879ff0063a7dac520d8221629a11264641c2fe588308cd2a98b9dd4501184",
+  },
+  "openslide-loop-slides": {
+    manifest: openslideLoopSlides,
+    patchId: "c297769eb7f963de5212afd6a68eed5effa9eae3bf1d96846c7f22f734baa08a",
   },
   "univer-agent-mentions": {
     manifest: univerAgentMentions,
@@ -129,11 +147,16 @@ export const sourcePackages = {
   },
   "figcraft-export-presets": {
     manifest: figcraftExportPresets,
-    patchId: "686f52b2c3646d99ad0992a943d0d0aa92c121ee67009c9415972f5d3c385d98",
+    patchId: "a446f1223163035ff6acd6970cb93e8473a899ca8d8637dffb5234fbce1a80d6",
+    previousPatchIds: ["686f52b2c3646d99ad0992a943d0d0aa92c121ee67009c9415972f5d3c385d98"],
   },
   "photocraft-history": {
     manifest: photocraftHistory,
     patchId: "22b3ad8861012460954cb47f156b2aa493764cec0ca7acd845b0844ed2ab8a41",
+  },
+  "photocraft-separate-texture": {
+    manifest: photocraftSeparateTexture,
+    patchId: "601ffe157937547391341216ca31bb63cd2f030733b9a31478d9a0fd33e413c3",
   },
   "pdfcraft-ocr": {
     manifest: pdfcraftOcr,
@@ -211,6 +234,14 @@ export const sourcePackages = {
   "excalidraw-insert-equation": {
     manifest: excalidrawInsertEquation,
     patchId: "0ad59bb14189faafda700a3ef62c739b9f5f12da54ed4ae67b48df0b29b5e3e7",
+  },
+  "excalidraw-export-grid": {
+    manifest: excalidrawExportGrid,
+    patchId: "b245ad4a8e69622852f4ee6a7b629b4aab144170832a1d6e27a002436160c8eb",
+  },
+  "excalidraw-highlight-words": {
+    manifest: excalidrawHighlightWords,
+    patchId: "b809c326e8b0b632cb34bc8686fee14eef3cd514cdf3dc6f773e917cc4ec6647",
   },
   "super-productivity-focus3": {
     manifest: superProductivityFocus3,

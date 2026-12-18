@@ -278,3 +278,34 @@ summary,
   gap: 8px;
   margin-block: 12px;
 }
+.snooze-choice {
+  border: 0;
+  padding: 7px;
+  margin-block: -3px;
+}
+.snoozed {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  max-height: 178px;
+}
+.snoozed .tab {
+  justify-content: space-between;
+  cursor: default;
+}
+.snoozed button {
+  flex: none;
+  color: var(--accent);
+}
+.page-header {
+  gap: 1px;
+}
+.page-header small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.scroll-pages div.tab {
+  padding: 0;
+  background: transparent;
+  cursor: default;
+}

@@ -5,6 +5,7 @@ import reviewSince from "../../../../../agent-native/mods/github-desktop/review-
 import { packageForPatch, sourcePackages } from "@agent-native/shell/sourcePackages";
 import keyboard from "../../../../../agent-native/mods/mailspring/keyboard-triage/mod.json";
 import smartFollowups from "../../../../../agent-native/mods/mailspring/mailspring-smart-followups/mod.json";
+import checkRecipients from "../../../../../agent-native/mods/mailspring/mailspring-check-recipients/mod.json";
 import dbeaver from "../../../../../agent-native/mods/dbeaver/dbeaver-assistant/mod.json";
 import zedOpenWorkspace from "../../../../../agent-native/mods/zed/zed-open-workspace/mod.json" with { type: "json" };
 import { descriptionFor } from "./storeDescriptions";
@@ -41,6 +42,7 @@ const packaged = new Map<
 >(Object.values(sourcePackages).map(({ manifest }) => [manifest.id, manifest]));
 packaged.set("mailspring-palette", keyboard);
 packaged.set(smartFollowups.id, smartFollowups);
+packaged.set(checkRecipients.id, checkRecipients);
 packaged.set(dbeaver.id, dbeaver);
 packaged.set(zedOpenWorkspace.id, zedOpenWorkspace);
 packaged.set(prChecklist.id, prChecklist);
@@ -73,6 +75,14 @@ const summaries = new Map([
     msg("Type a LaTeX fraction and get a sharp equation you can reopen and edit on the board."),
   ],
   ["excalidraw-mermaid-import", msg("Paste Mermaid syntax into editable Excalidraw shapes.")],
+  [
+    "excalidraw-export-grid",
+    msg("Keep the graph paper behind a floor plan when saving it as a PNG."),
+  ],
+  [
+    "excalidraw-highlight-words",
+    msg("Mark just the deadline in yellow without breaking a paragraph into separate boxes."),
+  ],
   ["simple-sidebar", msg("Keep chats in order as agents finish.")],
   ["browser-element-picker", msg("Attach page elements to chat.")],
   ["agent-inbox", msg("Find chats that need a response.")],
@@ -81,11 +91,9 @@ const summaries = new Map([
     "figcraft-swatch-pinning",
     msg("Pin favorite color swatches in the color picker and reuse them across files."),
   ],
-  [
-    "figcraft-export-presets",
-    msg("1-click @1x, @2x, @3x PNG, SVG, WebP, and Retina export presets."),
-  ],
+  ["figcraft-export-presets", msg("Three PNG sizes in one step")],
   ["photocraft-history", msg("Slide across your canvas to compare edits.")],
+  ["photocraft-separate-texture", msg("Retouch skin texture and tone separately.")],
   ["photocraft-darkroom", msg("Edit edge to edge in PhotoCraft.")],
   ["pdfcraft-ocr", msg("Choose which scanned words to replace.")],
   ["hyperframes-narration", msg("Replace a caption and its audio together.")],
@@ -154,6 +162,10 @@ const summaries = new Map([
   ["appflowy-assistant", msg("Ask about selected text on a page.")],
   ["dbeaver-assistant", msg("Ask about selected SQL without running it.")],
   ["mailspring-palette", msg("Type an action and apply it to the selected message.")],
+  [
+    "mailspring-check-recipients",
+    msg("Catch a reply headed to the whole group and switch to the sender before sending."),
+  ],
   [
     "mailspring-smart-followups",
     msg("Flag sent threads still awaiting a reply with one-click snooze or follow-up draft."),
@@ -230,8 +242,17 @@ const summaries = new Map([
     msg("Give the short version of a talk without deleting the technical slides from your deck."),
   ],
   ["openslide-speaker-notes", msg("See which slides run long before you present.")],
+  ["openslide-print-handouts", msg("Put three slides beside ruled note space on each PDF page.")],
+  [
+    "openslide-loop-slides",
+    msg("Let a product demo repeat on a booth screen while the opening slides play only once."),
+  ],
   ["openpencil-agent-mentions", msg("Apply layout and copy fixes from design comments.")],
   ["openpencil-spacing-guides", msg("Spot the one uneven gap in a row of cards.")],
+  [
+    "openpencil-remap-fonts",
+    msg("Switch a page to a new typeface and map missing Semibold to Medium in one pass."),
+  ],
   [
     "openpencil-stress-test-text",
     msg("Stretch labels by 35% to see which buttons break when the design gets translated."),
@@ -258,6 +279,11 @@ const summaries = new Map([
     "zen-little-browser",
     msg("Preview links in a compact floating window before promoting to a tab."),
   ],
+  [
+    "zen-snooze-tabs",
+    msg("Send a research tab away until tomorrow morning and have it reopen in its workspace."),
+  ],
+  ["zen-link-scrolling", msg("Scroll two versions of a document together in split view.")],
   ["zen-smart-history", msg("Search local browsing history by topic, domain or date on demand.")],
   [
     "brave-command-center",
@@ -305,6 +331,7 @@ const nativeKeys = new Map([
   ["dbeaver:assistant", "dbeaver-assistant"],
   ["mailspring:keyboard-palette", "mailspring-palette"],
   ["mailspring:mailspring-smart-followups", "mailspring-smart-followups"],
+  ["mailspring:check-recipients", "mailspring-check-recipients"],
   ["mailspring:local-agents", "mailspring-agents"],
   ["zen:arc-command-chrome", "zen-arc-command-chrome"],
   ["zed:open-workspace", "zed-open-workspace"],
@@ -329,6 +356,8 @@ const nativeKeys = new Map([
   ["zen:website-redesign", "zen-website-redesign"],
   ["zen:tab-cleanup", "zen-tab-cleanup"],
   ["zen:little-browser", "zen-little-browser"],
+  ["zen:snooze-tabs", "zen-snooze-tabs"],
+  ["zen:link-scrolling", "zen-link-scrolling"],
   ["zen:smart-history", "zen-smart-history"],
   ["brave:command-center", "brave-command-center"],
   ["brave:ask-my-tabs", "brave-ask-my-tabs"],

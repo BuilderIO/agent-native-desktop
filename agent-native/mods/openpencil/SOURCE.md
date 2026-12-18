@@ -18,6 +18,8 @@ The base patch and reviewed mods in this folder are licensed under the MIT Licen
     Suggestions can be applied from the same thread and undone through the editor.
     The previous Canvas comments patch is retained for existing installations.
   - `Compare gaps` (`openpencil-spacing-guides/changes.patch`): compare adjacent gaps in free-positioned rows and columns from View or with Alt+Shift+R.
+  - `Remap fonts` (`openpencil-remap-fonts/changes.patch`): replace font families and
+    individual weights on the page or selection in one undo step from the Text menu.
   - `Stress test text` (`openpencil-stress-test-text/changes.patch`): compare a selected frame with longer labels from Text or with Alt+Shift+T.
   - `Simulate colorblindness` (`openpencil-simulate-colorblindness/changes.patch`) adds
     View > Color vision to simulate four types of color vision deficiency on the canvas only.
