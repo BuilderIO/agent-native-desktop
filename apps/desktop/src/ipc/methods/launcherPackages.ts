@@ -63,6 +63,7 @@ export interface DesktopLauncherHandoffRuntime {
       id: string,
       frequency: "daily" | "weekly" | "manual" | "now",
       request?: LauncherRequest,
+      closedVersion?: string,
     ) => Promise<{ readonly url: string; readonly version: string; readonly checkedAt: number }>;
     readonly status: (id: string) => Promise<{
       readonly version?: string;
@@ -74,6 +75,7 @@ export interface DesktopLauncherHandoffRuntime {
     }>;
     readonly rollback: (
       id: string,
+      expectedVersion: string,
     ) => Promise<{ readonly url: string; readonly version: string; readonly checkedAt: number }>;
   };
   readonly source?: {
@@ -214,13 +216,15 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
       payload: Schema.Struct({
         id: Schema.String,
         frequency: Schema.Literals(["daily", "weekly", "manual", "now"]),
+        closedVersion: Schema.optional(Schema.NonEmptyString),
       }),
       result: Schema.Struct({
         url: Schema.String,
         version: Schema.String,
         checkedAt: Schema.Number,
       }),
-      handler: ({ id, frequency }, event) => invoke(event, () => packages.ensure(id, frequency)),
+      handler: ({ id, frequency, closedVersion }, event) =>
+        invoke(event, () => packages.ensure(id, frequency, undefined, closedVersion)),
     }),
   );
   yield* ipc.handle(
@@ -241,13 +245,14 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
   yield* ipc.handle(
     DesktopIpc.makeIpcMethod({
       channel: Channels.LAUNCHER_ROLLBACK_CHANNEL,
-      payload: Schema.String,
+      payload: Schema.Struct({ id: Schema.String, expectedVersion: Schema.NonEmptyString }),
       result: Schema.Struct({
         url: Schema.String,
         version: Schema.String,
         checkedAt: Schema.Number,
       }),
-      handler: (id, event) => invoke(event, () => packages.rollback(id)),
+      handler: ({ id, expectedVersion }, event) =>
+        invoke(event, () => packages.rollback(id, expectedVersion)),
     }),
   );
   yield* ipc.handle(

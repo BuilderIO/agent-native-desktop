@@ -6,6 +6,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeZlib from "node:zlib";
 import { expect, it, vi } from "vite-plus/test";
+import { presentonRequestGate, PRESENTON_FRAME_HEADER } from "./PosthogRequestGate.ts";
 import { createLauncherPackages } from "./LauncherPackages.ts";
 
 vi.mock("node:fs/promises", async (original) => ({
@@ -406,6 +407,60 @@ it("lets only Skyline reach Telegram's web transport", async () => {
   }
 });
 
+it("provides the missing PhotoCraft 0.24.6 font manifest on the publisher ZIP and checks the font", async () => {
+  await using cache = await tempCache();
+  const data = zip({ "index.html": "upstream" });
+  const app = { id: "photocraft", web: pin(data, "0.24.6") };
+  using download = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(new Response(data))
+    .mockResolvedValueOnce(new Response("incorrect font"));
+  const packages = createLauncherPackages(cache.path, origin, [app]);
+  try {
+    const { url } = await packages.ensure(app.id, "weekly");
+    const manifest = await packages.serve(new Request(url + "fonts/manifest.txt"));
+    expect(manifest.status).toBe(200);
+    const row = (await manifest.text()).split(" | ");
+    expect(row[3]).toBe("Jpan,Hans,Latn");
+    expect(download).toHaveBeenCalledOnce();
+    await expect(packages.serve(new Request(url + row[2]))).rejects.toThrow(
+      "font SHA-256 mismatch",
+    );
+    expect((await packages.serve(new Request(url + "fonts/unknown.ttf"))).status).toBe(404);
+  } finally {
+    packages.close();
+  }
+});
+
+it("serves PhotoCraft's downloaded manifest and font to a custom build, never downloaded code", async () => {
+  await using cache = await tempCache();
+  const edited = NodePath.join(cache.path, "edited");
+  await NodeFSP.mkdir(edited);
+  const font = "fonts/biz-ud-pgothic/BIZUDPGothic-Regular.ttf";
+  const data = zip({
+    "index.html": "stock",
+    "agent-native.js": "stock",
+    "fonts/manifest.txt": font,
+    [font]: "offline font",
+  });
+  const app = { id: "photocraft", web: pin(data, "0.24.6") };
+  using download = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(data));
+  const packages = createLauncherPackages(cache.path, origin, [app], Date.now, {
+    resolveEdition: async () => ({ dir: edited, id: "modified" }),
+  });
+  try {
+    const { url } = await packages.ensure(app.id, "weekly");
+    const get = (path: string) => packages.serve(new Request(url + path));
+    expect(await (await get("fonts/manifest.txt")).text()).toBe(font);
+    expect(await (await get(font)).text()).toBe("offline font");
+    expect((await get("agent-native.js")).status).toBe(404);
+    expect((await get("index.html")).status).toBe(404);
+    expect(download).toHaveBeenCalledOnce();
+  } finally {
+    packages.close();
+  }
+});
+
 it("loads offline PhotoCraft fonts across editions without falling back to bundled code", async () => {
   await using cache = await tempCache();
   const bundled = NodePath.join(cache.path, "bundled");
@@ -757,7 +812,12 @@ it("persists fallback metadata after active archive truncation or removal so col
       previousVersion: "0.24.5",
       canRollback: true,
     });
-    expect((await packages.rollback("figcraft")).version).toBe("0.19.0");
+    await expect(packages.rollback("figcraft", "0.18.0")).rejects.toThrow("No previous");
+    await expect(packages.ensure("figcraft", "now", undefined, "0.18.0")).rejects.toThrow(
+      "installed package changed",
+    );
+    expect(await packages.status("figcraft")).toMatchObject({ version: "0.20.0" });
+    expect((await packages.rollback("figcraft", "0.19.0")).version).toBe("0.19.0");
     expect((await packages.rollback("photocraft")).version).toBe("0.24.5");
   } finally {
     packages.close();
@@ -1339,6 +1399,82 @@ it("updates a closed package only while the reviewed request is still authorized
       canRollback: true,
     });
     expect(download).toHaveBeenCalledTimes(2);
+  } finally {
+    packages.close();
+  }
+});
+
+it("routes only the active OpenDesign service paths and keeps source assets read-only", async () => {
+  await using cache = await tempCache();
+  await NodeFSP.writeFile(NodePath.join(cache.path, "index.html"), "<body>editor</body>");
+  const handleRuntime = vi.fn(async () => new Response("daemon"));
+  let active = true;
+  const packages = createLauncherPackages(cache.path, origin, [], Date.now, {
+    resolveEdition: async () =>
+      active ? { dir: cache.path, id: "edition", handleRuntime } : undefined,
+  });
+  const serve = (id: string, path: string, method = "GET") =>
+    packages.serve(new Request("t3code-dev://" + id + ".artcraft.invalid/" + path, { method }));
+  for (const path of ["api/projects", "artifacts/deck", "frames/slide"]) {
+    expect(await (await serve("opendesign", path)).text()).toBe("daemon");
+  }
+  expect((await serve("opendesign", "api/projects", "POST")).status).toBe(200);
+  expect((await serve("opendesign", "index.html", "POST")).status).toBe(405);
+  expect((await serve("opendesign", "api-other/projects", "POST")).status).toBe(405);
+  expect((await serve("openpencil", "api/projects", "POST")).status).toBe(405);
+  expect((await serve("openpencil", "")).headers.get("content-security-policy")).toContain(
+    "frame-src 'none'",
+  );
+  expect((await serve("opendesign", "")).headers.get("content-security-policy")).toContain(
+    "frame-src 'self' blob:",
+  );
+  active = false;
+  expect((await serve("opendesign", "api/projects")).status).toBe(404);
+  expect(handleRuntime).toHaveBeenCalledTimes(4);
+});
+
+it("keeps Presenton server files private and only lets its editor use the local service", async () => {
+  await using cache = await tempCache();
+  const guest = "t3code-dev://presenton.artcraft.invalid";
+  await NodeFSP.writeFile(NodePath.join(cache.path, "server.js"), "private");
+  const handleRuntime = vi.fn(async (request: Request) => {
+    expect(request.headers.has(PRESENTON_FRAME_HEADER)).toBe(false);
+    if (["/", "/app_data/uploads/example.html"].includes(new URL(request.url).pathname))
+      return new Response("<html><body>Deck</body></html>", {
+        headers: { "Content-Type": "text/html" },
+      });
+    return new Response("saved");
+  });
+  const packages = createLauncherPackages(cache.path, origin, [], Date.now, {
+    resolveEdition: async () => ({ dir: cache.path, id: "edition", handleRuntime }),
+  });
+  try {
+    const index = await packages.serve(new Request(guest + "/"));
+    expect(await index.text()).toContain("<script>");
+    expect(index.headers.get("content-security-policy")).toContain("frame-ancestors");
+    expect((await packages.serve(new Request(guest + "/server.js"))).status).toBe(403);
+    const url = guest + "/api/v1/presentation";
+    for (const frameUrl of [guest + "/", "t3code-dev://openpencil.artcraft.invalid/"]) {
+      const headers = presentonRequestGate.stamp({
+        url,
+        requestHeaders: { [PRESENTON_FRAME_HEADER]: "forged" },
+        frame: { url: frameUrl },
+      });
+      const result = await packages.serve(
+        new Request(url, { method: "POST", headers, body: "test" }),
+      );
+      expect(result.status).toBe(frameUrl === guest + "/" ? 200 : 403);
+    }
+    const upload = guest + "/app_data/uploads/example.html";
+    const uploadHeaders = presentonRequestGate.stamp({
+      url: upload,
+      frame: { url: guest + "/" },
+      requestHeaders: {},
+    });
+    expect((await packages.serve(new Request(upload, { headers: uploadHeaders }))).status).toBe(
+      403,
+    );
+    expect(handleRuntime).toHaveBeenCalledTimes(3);
   } finally {
     packages.close();
   }

@@ -20,8 +20,11 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("./backgroundAction", () => ({
-  runBackgroundAction: mocks.recover,
-  hasBackgroundAction: () => mocks.recover.mock.calls.length > 0,
+  runBackgroundAction: (request: Parameters<typeof mocks.recover>[0]) =>
+    request.action === "update"
+      ? request.execute(new AbortController().signal)
+      : mocks.recover(request),
+  useBackgroundAction: () => null,
   openBackgroundAction: mocks.open,
 }));
 vi.mock("./sourceClient", () => ({ hasSource: true, hasT3: false, source: mocks.source }));
@@ -319,6 +322,7 @@ it("shows actionable conflict advice instead of preview build failure when Updat
         updatePending: true,
       };
     }
+    if (request.action === "editorCheckpoints") return { dirty: false };
     if (request.action === "editorUpgrade") {
       throw new Error(
         "Error invoking remote method 'desktop:launcher-source': Error: Could not merge saved FigCraft changes with the update. Check for conflicts. Your current edition is still active; update or roll back your edits in Mods, then try again.",
@@ -335,7 +339,7 @@ it("shows actionable conflict advice instead of preview build failure when Updat
   await expect
     .element(
       screen.getByText(
-        "Could not merge saved FigCraft changes with the update. Check for conflicts. Your current edition is still active; update or roll back your edits in Mods, then try again.",
+        "Could not merge saved edits. Inspect the conflicting changes and preserve the working edition.",
       ),
     )
     .toBeVisible();
@@ -344,7 +348,7 @@ it("shows actionable conflict advice instead of preview build failure when Updat
       type: "error",
       title: "FigCraft update stopped",
       description:
-        "Could not merge saved FigCraft changes with the update. Check for conflicts. Your current edition is still active; update or roll back your edits in Mods, then try again.",
+        "Could not merge saved edits. Inspect the conflicting changes and preserve the working edition.",
     }),
   );
   expect(mocks.toastAdd).not.toHaveBeenCalledWith(
@@ -514,3 +518,28 @@ it.each(["changed", "recovered", "cancelled"] as const)(
     expect(mocks.chat).not.toHaveBeenCalled();
   },
 );
+
+it("keeps edits made before the upgrade tool runs and refuses a stale saved build", async () => {
+  const { applyEditorUpdate } = await import("./installedAction");
+  const signal = new AbortController().signal;
+  const current = {
+    prepared: true,
+    saved: true,
+    updatePending: true,
+    version: "2",
+    activeVersion: "1",
+  };
+  mocks.source.mockReset().mockResolvedValueOnce(current).mockResolvedValueOnce({ dirty: true });
+  expect(await applyEditorUpdate("figcraft", signal)).toMatchObject({ status: "busy" });
+  expect(mocks.source).not.toHaveBeenCalledWith({ action: "editorUpgrade", id: "figcraft" });
+  for (const version of ["1", "2"]) {
+    mocks.source
+      .mockResolvedValueOnce(current)
+      .mockResolvedValueOnce({ dirty: false })
+      .mockResolvedValueOnce({})
+      .mockResolvedValueOnce({ ...current, updatePending: false, activeVersion: version });
+    expect(await applyEditorUpdate("figcraft", signal)).toMatchObject(
+      version === "2" ? { status: "ok", version } : { status: "failed" },
+    );
+  }
+});

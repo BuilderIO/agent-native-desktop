@@ -2,8 +2,9 @@ import { packageForPatch } from "@agent-native/shell/sourcePackages";
 import { useGT } from "gt-react";
 import { ModCard } from "./ModCard";
 import { Button } from "../ui/button";
-import { type ModCapture } from "./ModScreenshot";
+import { ModScreenshot, type ModCapture } from "./ModScreenshot";
 import {
+  ReviewedAction,
   ReviewedButton,
   useFirstSetupNote,
   useReviewedError,
@@ -13,7 +14,7 @@ import { reviewedEditorIdea } from "./reviewedEditorIdea";
 import { StoreHighlights } from "./StoreHighlights";
 import { artworkForDigest, InstalledMod, T3ModComparison } from "./T3ModCard";
 import { summaryFor } from "./storeDescriptions";
-import { isPending, type ReviewedMod, type ReviewedMods } from "./useReviewedMods";
+import type { ReviewedMod, ReviewedMods } from "./useReviewedMods";
 
 export function sidebarListing(item: ReviewedMod) {
   const { id, appId } = item;
@@ -33,6 +34,47 @@ export function sidebarListing(item: ReviewedMod) {
   const promoId =
     packageForPatch(appId, digest)?.id ?? capture ?? (kind && kind !== "custom" ? kind : id);
   return { item, kind, capture, summary, promoId };
+}
+
+export function reviewedCardProps(item: ReviewedMod) {
+  return {
+    promoId: sidebarListing(item).promoId,
+    compact: item.installed || !!item.reopenRequired,
+  };
+}
+
+export function ReviewedCard({
+  item,
+  mods,
+  batchRow = false,
+  appName,
+  onDetail,
+}: {
+  item: ReviewedMod;
+  mods: ReviewedMods;
+  batchRow?: boolean;
+  appName?: string | undefined;
+  onDetail?: (() => void) | undefined;
+}) {
+  const listing = sidebarListing(item);
+  const setupNote = useFirstSetupNote(item);
+  return (
+    <ModCard
+      name={item.name}
+      appName={appName}
+      batchRow={batchRow}
+      onDetail={onDetail}
+      fallbackGallery={listing.capture && <ModScreenshot id={listing.capture} name={item.name} />}
+      summary={listing.summary}
+      appId={item.appId}
+      promoId={listing.promoId}
+      compact={item.installed || !!item.reopenRequired}
+      action={<ReviewedAction item={item} controller={mods} />}
+      setupNote={setupNote}
+    >
+      <ReviewedModDetails listing={listing} />
+    </ModCard>
+  );
 }
 
 function InstallAction({
@@ -124,7 +166,7 @@ export function SidebarModCard({
       onDetail={onSelect}
       detailOnly={!onSelect}
       action={action}
-      compact={!!item.reopenRequired || isPending(item)}
+      compact={!!item.reopenRequired}
       installedStatus={item.installed && action}
       setupNote={setupNote}
       error={error}
@@ -134,7 +176,7 @@ export function SidebarModCard({
   );
 }
 
-export function ReviewedModDetails({ listing }: { listing: ReturnType<typeof sidebarListing> }) {
+function ReviewedModDetails({ listing }: { listing: ReturnType<typeof sidebarListing> }) {
   const { item, kind } = listing;
   return (
     <>

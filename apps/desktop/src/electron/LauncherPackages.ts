@@ -1,4 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- The desktop cache streams verified zip entries directly into Electron responses.
+import { isOpenDesignBackendPath } from "./OpenDesignRuntime.ts";
+import { PRESENTON_FRAME_HEADER, presentonRequestGate } from "./PosthogRequestGate.ts";
 import { withLocalModWork } from "./LocalModActivity.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -560,10 +562,34 @@ async function download(
 }
 
 export interface LauncherEditionOverride {
+  readonly handleRuntime?: ((request: Request) => Promise<Response>) | undefined;
   readonly verifyAsset?: ((name: string, data: Uint8Array) => boolean) | undefined;
   readonly dir: string;
   readonly id: string;
   readonly bundledFonts?: string | undefined;
+}
+
+// Upstream PhotoCraft 0.24.6 requests these files but omits them from its ZIP.
+// New team releases carry both files inside their verified editor download.
+const photoFont = "fonts/biz-ud-pgothic/BIZUDPGothic-Regular.ttf";
+const photoFontDigest = "258d7156c165f2ff774b6efee637c22c3b950de0d8a10e501137061bc8085d01";
+const photoFontManifest = `BIZ UDPGothic | Regular | ${photoFont} | Jpan,Hans,Latn | OFL-1.1 | fonts/biz-ud-pgothic/OFL.txt | ${photoFontDigest} | https://github.com/googlefonts/morisawa-biz-ud-gothic/tree/18934af56b9c003ca58c54bffbf226848cb11032\n`;
+
+async function upstreamPhotoFont(signal: AbortSignal) {
+  // @effect-diagnostics-next-line globalFetch:off -- Download the pinned fallback font without session cookies.
+  const response = await fetch(
+    "https://raw.githubusercontent.com/storytold/craft-fonts/cc9269cd8d8258785dac603fba3122e5d2556795/" +
+      photoFont,
+    {
+      credentials: "omit",
+      signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
+    },
+  );
+  if (!response.ok) throw new Error("PhotoCraft font download failed");
+  const data = new Uint8Array(await response.arrayBuffer());
+  if (NodeCrypto.hash("sha256", data) !== photoFontDigest)
+    throw new Error("PhotoCraft font SHA-256 mismatch");
+  return data;
 }
 
 function isSafePdfcraftModelPath(name: string): boolean {
@@ -629,7 +655,7 @@ export function createLauncherPackages(
       "worker-src 'self' blob:",
       "media-src 'self' blob: data:",
       "font-src 'self' data:",
-      "frame-src 'none'",
+      id === "opendesign" ? "frame-src 'self' blob:" : "frame-src 'none'",
       "object-src 'none'",
       "base-uri 'none'",
       "form-action 'none'",
@@ -779,14 +805,24 @@ export function createLauncherPackages(
         }
       });
     },
-    ensure(id: string, frequency: Frequency, transfer?: LauncherTransfer | LauncherRequest) {
+    ensure(
+      id: string,
+      frequency: Frequency,
+      transfer?: LauncherTransfer | LauncherRequest,
+      closedVersion?: string,
+    ) {
       const request = transfer && "expectedVersion" in transfer ? transfer : undefined;
-      return serialize(id, transfer ? undefined : frequency, async (directory, release) => {
+      const coalesce = transfer || closedVersion ? undefined : frequency;
+      return serialize(id, coalesce, async (directory, release) => {
         const url = `${scheme}//${id}.artcraft.invalid/`;
         transfer?.signal.throwIfAborted();
         // Cold recovery can reuse a ZIP without downloading, including after an interrupted index write.
         let priorZips = mounted.has(id) ? undefined : await pruneInterruptedDownloads(directory);
         const current = mounted.get(id) ?? (await cached(directory, release, id, hooks));
+        if (closedVersion && current?.version !== closedVersion) {
+          if (current && !mounted.has(id)) current.zip.close();
+          throw new Error("The installed package changed.");
+        }
         if (
           request &&
           ((current?.version ?? null) !== request.expectedVersion ||
@@ -804,7 +840,11 @@ export function createLauncherPackages(
         }
         transfer?.signal.throwIfAborted();
         const checkedAt = now();
-        const existing = current && { url, version: current.version, checkedAt: current.checkedAt };
+        const existing = current && {
+          url,
+          version: current.version,
+          checkedAt: current.checkedAt,
+        };
         const stagingJob = staging.get(id);
         if (
           existing &&
@@ -830,7 +870,7 @@ export function createLauncherPackages(
                 verifyArchive: hooks?.verifyArchive,
               }));
         if (current !== staged) priorZips ??= await pruneInterruptedDownloads(directory);
-        if (!staged && existing && frequency !== "now") {
+        if (!staged && existing && frequency !== "now" && !closedVersion) {
           // Keep the mounted release serving every request for this session. A later open
           // verifies and promotes the staged bytes, without reloading a live canvas.
           const controller = new AbortController();
@@ -930,7 +970,7 @@ export function createLauncherPackages(
       });
     },
 
-    rollback(id: string) {
+    rollback(id: string, expectedVersion?: string) {
       return serialize(id, undefined, async (directory, release) => {
         const job = staging.get(id);
         job?.controller.abort();
@@ -939,7 +979,7 @@ export function createLauncherPackages(
         const wasMounted = mounted.has(id);
         const current = mounted.get(id) ?? (await cached(directory, release, id, hooks));
         const target = current ? validPrevious(current, current.previous) : undefined;
-        if (!current || !target) {
+        if (!current || !target || (expectedVersion && target.version !== expectedVersion)) {
           if (!wasMounted && current) current.zip.close();
           throw new Error("No previous package version available to roll back.");
         }
@@ -1023,8 +1063,15 @@ export function createLauncherPackages(
       const url = new URL(request.url);
       const id = /^([a-z0-9-]+)\.artcraft\.invalid$/.exec(url.host)?.[1];
       if (!id || url.protocol !== scheme) return new Response(null, { status: 404 });
-      // PostHog's page also posts to its API, which the host proxies. Everything else is read-only.
-      if (request.method !== "GET" && request.method !== "HEAD" && id !== "posthog")
+      const runtimeRequest =
+        id === "presenton" || (id === "opendesign" && isOpenDesignBackendPath(url.pathname));
+      // Only the application gateways accept writes. Edition assets stay read-only.
+      if (
+        request.method !== "GET" &&
+        request.method !== "HEAD" &&
+        id !== "posthog" &&
+        !runtimeRequest
+      )
         return new Response(null, { status: 405 });
       const app = mounted.get(id);
       const documentRequest =
@@ -1039,6 +1086,10 @@ export function createLauncherPackages(
       const edition =
         (!copy ? fallbacks.get(id)?.edition : undefined) ??
         (await hooks?.resolveEdition?.(id, app?.version ?? ""));
+      if (runtimeRequest && id !== "presenton") {
+        if (!edition?.handleRuntime) return new Response(null, { status: 404 });
+        return edition.handleRuntime(request);
+      }
       if (!app && !edition) return new Response(null, { status: 404 });
       const name = Option.getOrNull(
         Option.liftThrowable(decodeURIComponent)(
@@ -1078,6 +1129,34 @@ export function createLauncherPackages(
           (app ? photoImportScript(url, app, origin) : "");
         return script ? html.replace(/<\/body>/i, () => script + "</body>") : html;
       };
+      // Never serve the standalone Node bundle as public files. Next owns
+      // routing, including server components. Only HTML gets the desktop hooks.
+      if (id === "presenton") {
+        if (!edition?.handleRuntime) return new Response(null, { status: 404 });
+        if (
+          !(url.pathname === "/" && !url.search && request.method === "GET") &&
+          !presentonRequestGate.authorize(request)
+        )
+          return new Response(null, { status: 403 });
+        const forwarded = new Headers(request.headers);
+        forwarded.delete(PRESENTON_FRAME_HEADER);
+        const reply = await edition.handleRuntime(new Request(request, { headers: forwarded }));
+        // The API and uploaded documents are data, never executable editor pages.
+        const html = /^text\/html(?:;|$)/i.test(reply.headers.get("content-type") ?? "");
+        if (!html) return reply;
+        if (
+          !reply.ok ||
+          request.method !== "GET" ||
+          /^\/(?:api|app_data|static|_next)(?:\/|$)/i.test("/" + name)
+        ) {
+          await reply.body?.cancel();
+          return new Response(null, { status: reply.ok ? 403 : reply.status });
+        }
+        return new Response(injectIndex(await reply.text()), {
+          status: reply.status,
+          headers: { ...headers, "Content-Type": "text/html; charset=utf-8" },
+        });
+      }
       if (edition && id === "posthog") {
         const target = posthogTarget(url.pathname);
         const posthogHeaders = {
@@ -1155,28 +1234,28 @@ export function createLauncherPackages(
           }
           return new Response(content, { headers });
         }
-        // PdfCraft source builds emit index/JS/WASM without duplicating the 12 MB ONNX OCR models.
-        // Fall back to the verified pinned stock ZIP strictly for normalized models/* assets;
-        // never fall back to stock index.html or app JS/WASM while a managed edition is active.
-        if (id === "pdfcraft" && app && isSafePdfcraftModelPath(name)) {
-          const modelEntry = app.files.get(app.root + name);
-          if (modelEntry) {
-            const body =
-              request.method === "HEAD"
-                ? null
-                : (NodeStream.Readable.toWeb(
-                    await app.zip.openReadStreamPromise(modelEntry),
-                  ) as ReadableStream<Uint8Array>);
-            return new Response(body, { headers });
-          }
-        }
-        return new Response(null, { status: 404 });
+        // Managed builds can omit large data files. Borrow only known data from the
+        // verified archive, never its index or executable code.
+        if (
+          !(id === "pdfcraft" && isSafePdfcraftModelPath(name)) &&
+          !(id === "photocraft" && (name === "fonts/manifest.txt" || name === photoFont))
+        )
+          return new Response(null, { status: 404 });
       }
       if (!app) return new Response(null, { status: 404 });
       let entry = app.files.get(app.root + name);
       // PhotoCraft 0.24.6 imports its root snippets relative to app/photocraft-web.js.
       if (!entry && id === "photocraft" && name.startsWith("app/snippets/")) {
         entry = app.files.get(app.root + name.slice(4));
+      }
+      if (!entry && id === "photocraft" && app.version === "0.24.6") {
+        if (name === "fonts/manifest.txt")
+          return new Response(request.method === "HEAD" ? null : photoFontManifest, { headers });
+        if (name === photoFont)
+          return new Response(
+            request.method === "HEAD" ? null : await upstreamPhotoFont(request.signal),
+            { headers },
+          );
       }
       if (!entry) return new Response(null, { status: 404 });
       const body =

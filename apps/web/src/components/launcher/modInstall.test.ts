@@ -1,0 +1,132 @@
+import { EnvironmentId, ThreadId, type AppControlRequest } from "@t3tools/contracts";
+import type { AnyRouter } from "@tanstack/react-router";
+import { expect, it, vi } from "vite-plus/test";
+import { claimModTool, runModInstall, startModInstall } from "./modInstall";
+
+vi.mock("~/launcherThreadTabs", () => ({ threadSelection: { current: null } }));
+const chat = vi.hoisted(() => ({
+  isInstallThread: () => true,
+  startAppInstall: vi.fn(),
+  claimInstallMod: vi.fn(),
+}));
+vi.mock("./installSession", () => chat);
+const router = {} as AnyRouter;
+const thread = { environmentId: EnvironmentId.make("local"), threadId: ThreadId.make("chat") };
+function request(id: string): AppControlRequest {
+  return { operation: "appControl", action: "installMod", app: "t3", mods: [id] };
+}
+
+function session() {
+  const controller = new AbortController();
+  const turn = Promise.withResolvers<boolean>();
+  const handle = {
+    thread: Promise.resolve(thread),
+    run: vi.fn(() => turn.promise),
+    finish: vi.fn(),
+    signal: controller.signal,
+  };
+  chat.startAppInstall.mockReturnValueOnce(handle);
+  return { ...handle, controller, turn };
+}
+
+it("waits for a real scoped tool call after reconnect and consumes only the selected item once", async () => {
+  const first = session();
+  const second = session();
+  const write = vi.fn(async () => true);
+  const a = runModInstall("t3", "a", "A", router, write);
+  const b = runModInstall("t3", "b", "B", router, write);
+  await second.thread;
+  expect(first.run).toHaveBeenCalledOnce();
+  expect(second.run).toHaveBeenCalledOnce();
+  expect(write).not.toHaveBeenCalled();
+  chat.claimInstallMod.mockReturnValue(false);
+  await claimModTool(thread, request("a"));
+  first.controller.abort();
+  first.turn.resolve(false);
+  expect(await a).toBe(false);
+  expect(first.finish).toHaveBeenCalledWith("cancelled");
+  chat.claimInstallMod.mockReturnValue(true);
+  await claimModTool(thread, request("a"));
+  await claimModTool({ ...thread, environmentId: EnvironmentId.make("other") }, request("b"));
+  await claimModTool({ ...thread, threadId: ThreadId.make("other") }, request("b"));
+  await claimModTool(thread, { ...request("b"), app: "other" });
+  await claimModTool(thread, { ...request("b"), mods: ["b", "a"] });
+  expect(write).not.toHaveBeenCalled();
+  expect(await claimModTool(thread, request("b"))).toMatchObject({ status: "ok" });
+  await claimModTool(thread, request("b"));
+  second.turn.resolve(true);
+  expect(await b).toBe(true);
+  expect(second.finish).toHaveBeenCalledWith("installed");
+  await claimModTool(thread, request("b"));
+  expect(write).toHaveBeenCalledOnce();
+});
+
+it("does not treat a successful turn as an installation receipt", async () => {
+  const item = session();
+  const apply = vi.fn(async () => true);
+  const work = runModInstall("t3", "c", "C", router, apply);
+  item.turn.resolve(true);
+  expect(await work).toBe(false);
+  expect(item.finish).toHaveBeenCalledWith("unverified");
+  await claimModTool(thread, request("c"));
+  expect(apply).not.toHaveBeenCalled();
+});
+
+it("withdraws a queued selection on external cancellation before the tool can claim it", async () => {
+  const item = session();
+  const cancel = new AbortController();
+  const selection = startModInstall("t3", "d", "D", router, { signal: cancel.signal });
+  await selection.thread;
+  cancel.abort();
+  expect(await selection.claimed).toBeUndefined();
+  expect(await claimModTool(thread, request("d"))).toMatchObject({ status: "unavailable" });
+  selection.finish("cancelled");
+  item.turn.resolve(false);
+  expect(item.finish).toHaveBeenCalledWith("cancelled");
+});
+
+it("withdraws a claimed tool on Stop without allowing a delayed write or a second claim", async () => {
+  const item = session();
+  chat.claimInstallMod.mockReturnValue(true);
+  const entered = Promise.withResolvers<void>();
+  const permission = Promise.withResolvers<void>();
+  const save = vi.fn();
+  const work = runModInstall("t3", "held", "Held", router, async (signal) => {
+    entered.resolve();
+    await permission.promise;
+    signal.throwIfAborted();
+    save();
+    return true;
+  });
+  await item.thread;
+  const response = claimModTool(thread, request("held"));
+  await entered.promise;
+  item.controller.abort();
+  expect(await response).toMatchObject({ status: "unavailable" });
+  expect(await claimModTool(thread, request("held"))).toMatchObject({ status: "unavailable" });
+  permission.resolve();
+  item.turn.resolve(false);
+  expect(await work).toBe(false);
+  expect(save).not.toHaveBeenCalled();
+  expect(item.finish).toHaveBeenCalledWith("cancelled");
+});
+
+it("never credits a late success to a stopped tool", async () => {
+  const item = session();
+  chat.claimInstallMod.mockReturnValue(true);
+  const started = Promise.withResolvers<void>();
+  const late = Promise.withResolvers<boolean>();
+  const work = runModInstall("t3", "late", "Late", router, async () => {
+    started.resolve();
+    return late.promise;
+  });
+  await item.thread;
+  const result = claimModTool(thread, request("late"));
+  await started.promise;
+  item.controller.abort();
+  late.resolve(true);
+  item.turn.resolve(false);
+  expect(await result).toMatchObject({ status: "unavailable" });
+  expect(await work).toBe(false);
+  expect(item.finish).toHaveBeenCalledWith("cancelled");
+});

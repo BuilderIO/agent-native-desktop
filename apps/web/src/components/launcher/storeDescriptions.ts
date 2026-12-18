@@ -285,11 +285,23 @@ const descriptions: Readonly<Record<string, string>> = {
   "openslide-speaker-teleprompter": msg(
     "Read scrolling speaker notes while keeping the next slide and elapsed time in view.",
   ),
+  "opendesign-comments": msg(
+    "Pin a question to a design and tag @Claude. The answer appears beside the element you asked about.",
+  ),
+  "presenton-comments": msg(
+    "Review the slide text before sending your question to @Claude. Replies stay attached to that slide.",
+  ),
   openpencil: msg(
     "OpenPencil is an open-source alternative to Figma for interface design, components and design systems. Open and save .fig, .pen and .sketch files locally on your Mac with no account required, complete with auto layout, CSS Grid and Tailwind code export.",
   ),
+  opendesign: msg(
+    "Review a prototype and pin questions to individual elements. This unofficial local build uses OpenDesign’s Apache-2.0 source.",
+  ),
   openslide: msg(
     "Open Slide is an open-source presentation editor and an alternative to Keynote and PowerPoint where every slide is a real React component you can also edit visually. Arrange layouts on the canvas, add speaker notes and present full screen from a private local workspace.",
+  ),
+  presenton: msg(
+    "Build a slide deck by hand or generate one with a model you configure. This unofficial local build uses Presenton’s Apache-2.0 source.",
   ),
   "super-productivity": msg(
     "Super Productivity is an open-source daily planner, to-do list and time tracker, an alternative to Todoist and Things for focused work. Organize projects, timebox your day and track estimates against actuals with all data kept locally and no account required.",
@@ -1243,6 +1255,18 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Build and test check statuses beside proposed changes"),
     msg("Thread tracking for unresolved feedback and merge readiness"),
   ],
+  opendesign: [
+    msg("View the prototype alongside its source code"),
+    msg("Compare typography and layout choices"),
+    msg("Reopen saved projects on the same Mac"),
+    msg("Ask @Claude about a pinned element with the optional Design feedback mod"),
+  ],
+  presenton: [
+    msg("Start from a presentation template"),
+    msg("Review the outline before generating slides"),
+    msg("Edit slide text and adjust layouts"),
+    msg("Get feedback from @Claude on a single slide with the optional Deck feedback mod"),
+  ],
   opendaw: [
     msg("Multitrack timeline arrangement, piano roll editing and clip automation"),
     msg("Built-in synthesizers, drum machines, samplers, reverb, EQ and mastering"),
@@ -1286,6 +1310,9 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Keep alternate takes and arrangement revisions with built-in versioning"),
     msg("Import and export standard MIDI files alongside lightweight .helio projects"),
     msg("Optional Custom scale mod adds an editable Studio Blues scale to the picker"),
+    msg(
+      "Optional Arpeggio patterns mod fills the Arpeggiate menu with five ready-to-play patterns",
+    ),
   ],
   audacity: [
     msg("Edit multitrack waveforms with non-destructive clip trimming and snapping"),
@@ -1429,6 +1456,8 @@ const summaries: Readonly<Record<string, string>> = {
   stay: msg("Keep working threads in the main sidebar list."),
   corners: msg("Give buttons and inputs tighter corners."),
   scrollbar: msg("Make scrollbars ten pixels wide."),
+  "opendesign-comments": msg("Mention @Claude in OpenDesign comments."),
+  "presenton-comments": msg("Ask @Claude about a slide in Presenton."),
   "openpencil-agent-mentions": msg("Apply layout and copy fixes from design comments."),
 };
 export function summaryFor(id: string) {

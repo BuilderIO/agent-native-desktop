@@ -693,7 +693,7 @@ type StarterState = Pick<
   "state" | "activity" | "resolved"
 >;
 
-export function starterInUse(workspace: StarterState, id: string) {
+function starterInUse(workspace: StarterState, id: string) {
   return (
     modStatus(workspace.state, id) !== "available" ||
     !!workspace.activity?.some(
@@ -707,17 +707,25 @@ export function featuredMods(
   resolve: MessageResolver,
   items: readonly ReviewedMod[],
   workspace: StarterState,
+  shuffle: <T>(items: readonly T[]) => readonly T[],
+  listings: ReadonlySet<string>,
 ) {
-  const unavailable = new Set(
+  const eligible = new Set(
     items
-      .filter((item) => item.installed || item.reopenRequired || isPending(item))
+      .filter((item) => !item.installed && !item.reopenRequired && !isPending(item))
       .map((item) => sidebarListing(item).promoId),
   );
   const starter = new Set(
     storeStarterMods.filter((mod) => !mod.requiresCatalog).map((mod) => mod.id),
   );
-  return picks.flatMap((pick) => {
-    if (unavailable.has(pick.id)) return [];
+  return shuffle(picks).flatMap((pick) => {
+    if (pick.appId === "t3") return [];
+    if (
+      "listingId" in pick
+        ? !listings.has(pick.listingId)
+        : !("starter" in pick) && !eligible.has(pick.id)
+    )
+      return [];
     if ("starter" in pick && (!workspace.resolved || starterInUse(workspace, pick.id))) return [];
     const image = modImages(pick.id)[0];
     const runnable = "starter" in pick ? starter.has(pick.id) : supportsStoreMods(pick.appId);

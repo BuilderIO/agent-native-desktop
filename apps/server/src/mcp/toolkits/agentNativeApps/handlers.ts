@@ -1479,7 +1479,7 @@ const manageApp = Effect.fn("AgentNativeApps.manageApp")(function* (
     });
   if (
     input.target === "installed"
-      ? !input.app || !["update", "uninstall", "restore"].includes(input.action)
+      ? !input.app || !["update", "uninstall", "restore", "status"].includes(input.action)
       : input.app || input.modId || input.action === "uninstall" || input.action === "restore"
   )
     return { status: "unavailable" as const, message: "Use the requested app and action only." };

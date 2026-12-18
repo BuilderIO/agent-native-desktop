@@ -1,3 +1,4 @@
+import type { StorePalette } from "./storePalette";
 import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { t3Artwork } from "@agent-native/shell/sourcePackages";
 import { ReviewedProgress } from "./ReviewedProgress";
@@ -202,6 +203,7 @@ export function reviewedT3Item(mod: SourceMod, reviewed?: ReviewedMods) {
 }
 
 export function T3ModCard({
+  palette,
   mod,
   kind = modArtwork(mod),
   featured = false,
@@ -217,6 +219,7 @@ export function T3ModCard({
   readonly mod: SourceMod;
   readonly kind?: Artwork;
   readonly featured?: boolean;
+  readonly palette?: StorePalette | undefined;
   readonly grouped?: boolean;
   readonly reviewed?: ReviewedMods;
   readonly installed: boolean;
@@ -244,13 +247,12 @@ export function T3ModCard({
       icon={<T3ModArtwork kind={kind} />}
       onDetail={onDetail}
       appId="t3"
+      palette={palette}
       appName={T3_APP_NAME}
       grouped={grouped}
       actionsDisabled={actionsDisabled}
       promoId={guestCrops.has(kind) || kind === "last-project" ? kind : undefined}
-      compact={
-        !featured || installed || !!current?.installed || !!reopen || !!action?.pending || !!pending
-      }
+      compact={!featured || installed || !!current?.installed || !!reopen}
       action={
         opening ??
         (item && reviewed ? (

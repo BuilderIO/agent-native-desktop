@@ -25,7 +25,8 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("./backgroundAction", () => ({
   runBackgroundAction: mocks.recover,
-  hasBackgroundAction: () => mocks.recover.mock.calls.length > 0,
+  hasBackgroundAction: () => false,
+  useBackgroundAction: () => null,
   openBackgroundAction: mocks.open,
 }));
 vi.mock("./sourceClient", async (original) => ({

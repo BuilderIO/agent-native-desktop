@@ -1,3 +1,4 @@
+import "../../../test/storeAgent";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { sourcePackages } from "@agent-native/shell/sourcePackages";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";

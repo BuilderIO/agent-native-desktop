@@ -9,36 +9,6 @@ type App = ArtcraftApp | ShellAppEntry;
 // this device can browse. IDs are stable across languages and workspace renames.
 const collections = [
   {
-    id: "productivity",
-    title: msg("Productivity"),
-    apps: ["calendar-2", "super-productivity", "forms-2", "meeting-notes-2", "voice-2"],
-  },
-  {
-    id: "documents",
-    title: msg("Documents and notes"),
-    apps: [
-      "content-2",
-      "appflowy",
-      "memos",
-      "wordcraft",
-      "gridcraft",
-      "univer",
-      "deckcraft",
-      "decks-2",
-      "openslide",
-      "pdfcraft",
-      "notecraft",
-      "brain-2",
-      "stackedit",
-      "readest",
-    ],
-  },
-  {
-    id: "communication",
-    title: msg("Communication"),
-    apps: ["mail-2", "slack-2", "mailspring", "mailcraft", "clips", "skyline"],
-  },
-  {
     id: "creative",
     title: msg("Creative tools"),
     apps: [
@@ -47,6 +17,7 @@ const collections = [
       "photocraft",
       "immich",
       "openpencil",
+      "opendesign",
       "excalidraw",
       "vectorcraft",
       "lightcraft",
@@ -64,24 +35,6 @@ const collections = [
       "svgedit",
       "jspaint",
       "compositor",
-    ],
-  },
-  {
-    id: "media",
-    title: msg("Audio and video"),
-    apps: [
-      "opendaw",
-      "musescore",
-      "helio",
-      "audacity",
-      "hyperframes",
-      "pireel",
-      "filmcraft",
-      "soundcraft",
-      "opencut",
-      "effectcraft",
-      "loopcraft",
-      "anicraft",
     ],
   },
   {
@@ -105,6 +58,45 @@ const collections = [
     ],
   },
   {
+    id: "media",
+    title: msg("Audio and video"),
+    apps: [
+      "opendaw",
+      "musescore",
+      "helio",
+      "audacity",
+      "hyperframes",
+      "pireel",
+      "filmcraft",
+      "soundcraft",
+      "opencut",
+      "effectcraft",
+      "loopcraft",
+      "anicraft",
+    ],
+  },
+  {
+    id: "documents",
+    title: msg("Documents and notes"),
+    apps: [
+      "content-2",
+      "appflowy",
+      "memos",
+      "wordcraft",
+      "gridcraft",
+      "univer",
+      "deckcraft",
+      "decks-2",
+      "openslide",
+      "presenton",
+      "pdfcraft",
+      "notecraft",
+      "brain-2",
+      "stackedit",
+      "readest",
+    ],
+  },
+  {
     id: "data",
     title: msg("Data and diagrams"),
     apps: [
@@ -123,12 +115,22 @@ const collections = [
     title: msg("Browsers and utilities"),
     apps: ["zen", "brave", "rustyfiles", "syncthing", "open-webui", "worldmonitor"],
   },
+  {
+    id: "communication",
+    title: msg("Communication"),
+    apps: ["mail-2", "slack-2", "mailspring", "mailcraft", "clips", "skyline"],
+  },
+  {
+    id: "productivity",
+    title: msg("Productivity"),
+    apps: ["calendar-2", "super-productivity", "forms-2", "meeting-notes-2", "voice-2"],
+  },
 ];
 
 /** Every app a category lists, in display order. */
 export const categorizedAppIds: readonly string[] = collections.flatMap(({ apps }) => apps);
 
-function storeId(app: App) {
+export function storeId(app: App) {
   return "appId" in app ? app.catalogId : app.id;
 }
 

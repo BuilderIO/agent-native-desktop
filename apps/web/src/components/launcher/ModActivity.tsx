@@ -1,3 +1,4 @@
+import { ModInstallReview } from "./ModInstallReview";
 import { useRouter } from "@tanstack/react-router";
 import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
@@ -20,9 +21,14 @@ import { getQueueSnapshot, subscribeToGets } from "./reviewedGetQueue";
 import { useReviewedMods } from "./useReviewedMods";
 import { modJobGateway } from "./modJobGateway";
 
-export function beginReplay() {
+function startReplay(mode: "automatic" | "confirmed" | "mac") {
+  return import("./t3Update").then(({ requestT3Update }) => requestT3Update(mode));
+}
+
+export function beginReplay(thread?: ScopedThreadRef) {
   const job = modJobStore.beginT3Update();
-  void attachModJobChat(modJobStore, job.id, modJobGateway);
+  if (thread) modJobStore.patch(job.id, (current) => ({ ...current, thread, chat: "ready" }));
+  else if (!job.thread) void attachModJobChat(modJobStore, job.id, modJobGateway);
 }
 
 function warrantsRecovery(job: ModJob) {
@@ -86,7 +92,9 @@ export function ModNotifications() {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Subscribe once to replay events from Electron, including standalone launches.
   useEffect(() => {
     return subscribeToT3Update((phase) => {
-      if (phase === "running") beginReplay();
+      if (phase === "automatic" || phase === "confirmed" || phase === "mac") {
+        void startReplay(phase);
+      } else if (phase === "running") beginReplay();
       else modJobStore.finishT3Update(phase);
     });
   }, []);
@@ -98,7 +106,9 @@ export function ModNotifications() {
       const next = modJobStore.list();
       const changed = next.filter(
         (job) =>
-          job.status === "failed" && prior.find((old) => old.id === job.id)?.status === "running",
+          !job.installChat &&
+          job.status === "failed" &&
+          prior.find((old) => old.id === job.id)?.status === "running",
       );
       prior = next;
       for (const job of next) {
@@ -237,33 +247,13 @@ export function ModChatStatus({
     (shell.hasPendingApprovals ||
       shell.hasPendingUserInput ||
       threadRuntimeIsActive(shell.runtime));
-  const jobs = useSyncExternalStore(modJobStore.subscribe, modJobStore.list);
-  if (job?.installChat && job.status !== "failed" && !writing) {
-    const selection = jobs.filter(
-      (other) =>
-        other.installChat &&
-        !other.superseded &&
-        other.thread?.environmentId === environmentId &&
-        other.thread.threadId === threadId &&
-        other.status === job.status,
-    );
-    const items = selection.flatMap((other) => other.items).reverse();
+  // Shared installs have one progress surface and one verified outcome per selection.
+  if (!job || job.installChat)
     return (
-      <div
-        role="status"
-        className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2 text-sm"
-      >
-        {job.asked && job.status === "running"
-          ? job.repair?.phase === "applying"
-            ? gt("Building app")
-            : gt("{count, plural, =1 {Installing mod} other {Installing {count} mods}}", {
-                count: items.length,
-              })
-          : jobSummary({ ...job, items }, messages)}
-        {job.status === "running" && <Elapsed startedAt={job.createdAt} />}
-      </div>
+      <ModInstallReview
+        thread={{ environmentId: environmentId as EnvironmentId, threadId: threadId as ThreadId }}
+      />
     );
-  }
   if (job && ((job.status === "running" && repair) || writing))
     return (
       <RepairProgress

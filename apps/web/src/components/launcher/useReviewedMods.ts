@@ -8,7 +8,7 @@ import type {
 import { useRouter } from "@tanstack/react-router";
 import { readPrimaryEnvironmentId } from "~/state/environments";
 import { useAdaptationHost } from "./useAdaptationHost";
-import { connected, diagnoseReviewedGet } from "./reviewedGet";
+import { diagnoseReviewedGet } from "./reviewedGet";
 import {
   cancelGet,
   cancelUpdate,
@@ -25,6 +25,7 @@ import {
 } from "./reviewedGetQueue";
 
 export type ReviewedMod = {
+  installChat?: boolean;
   adaptationChat?: ScopedThreadRef;
   diagnosisThread?: ScopedThreadRef;
   connectAI?: boolean;
@@ -729,7 +730,9 @@ async function installMods(
         item,
         catalog: items,
         appId,
-        ...(background && { background }),
+        ...(background
+          ? { background }
+          : { cancelNative: () => void request("reviewedCancel", [id]) }),
         router,
         host,
         latest: () => state.items.find((row) => row.id === id),
@@ -742,7 +745,7 @@ async function installMods(
           return request("reviewedInstall", [selected], {
             id: jobId,
             retry,
-            agent: connected(host, null),
+            agent: true,
           });
         },
         refresh,
@@ -766,7 +769,11 @@ function withStoreCopy(item: ReviewedMod, m: typeof message) {
 export const reviewedModsForAgent = {
   async read(): Promise<ReviewedStatus> {
     if (!subscribers.size || contact.phase !== "live") await refresh();
-    return { ...state, items: state.items.map((item) => withStoreCopy(item, message)) };
+    const queue = getQueueSnapshot();
+    return {
+      ...state,
+      items: state.items.map((item) => withStoreCopy(getRow(item, queue), message)),
+    };
   },
   /** Queues the Gets and returns at once; installs finish in the background like a Store Get. */
   install(ids: readonly string[], context: Omit<GetContext, "appId">) {
@@ -860,6 +867,8 @@ export function useReviewedMods(enabled = true, appId?: string): ReviewedMods {
           ? updateMod(host, row.id, router)
           : request("reviewedRetry", [row.id]);
       }
+      if (row && !row.installed && (!row.operation || row.operation === "install"))
+        return install([row.id], true);
       return id && hasGet(id) ? install([id], true) : request("reviewedRetry", id ? [id] : []);
     },
   };
