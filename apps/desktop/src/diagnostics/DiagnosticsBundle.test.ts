@@ -35,6 +35,18 @@ describe("scrubText", () => {
     );
   });
 
+  it("keeps package versions, flags and unquoted token counts", () => {
+    for (const line of [
+      "electron@44.10.1 at node_modules/.pnpm/@radix-ui+react-menu@2.2.1_@types+react@19.3.0/dist",
+      "{ inputTokens: 1200, maxTokens: 4096, hasApiKey: true, refreshToken: false }",
+    ]) {
+      expect(scrubText(line)).toBe(line);
+    }
+    expect(scrubText("password=123456 refreshToken: abcd1234efgh")).toBe(
+      "password=[redacted] refreshToken: [redacted]",
+    );
+  });
+
   it("keeps session ids and token counts", () => {
     expect(scrubText("{ providerSessionId: 'abc-123' }")).toBe("{ providerSessionId: 'abc-123' }");
     const line = '{"name":"server.start","input_tokens":1200,"durationMs":42,"path":"/api/health"}';
@@ -85,6 +97,22 @@ describe("selectLogGroups", () => {
       },
       { group: "server.trace.ndjson", files: ["server.trace.ndjson"] },
       { group: "server-child.log", files: ["server-child.log"] },
+    ]);
+  });
+
+  it("keeps secondary backend logs as their own groups", () => {
+    expect(
+      selectLogGroups([
+        "server-child-wsl_Ubuntu.log.1",
+        "server-child-wsl_Ubuntu.log",
+        "server-child.log",
+      ]),
+    ).toEqual([
+      { group: "server-child.log", files: ["server-child.log"] },
+      {
+        group: "server-child-wsl_Ubuntu.log",
+        files: ["server-child-wsl_Ubuntu.log", "server-child-wsl_Ubuntu.log.1"],
+      },
     ]);
   });
 });

@@ -52,7 +52,7 @@ const OS_CRASH_REPORT = /^Agent-Native.*\.(?:ips|crash)$/;
 const RECENT_CRASH_REPORTS = 3;
 const SMALL_FILE_MAX_BYTES = 1024 * 1024;
 
-const electronPath = (name: "logs" | "crashDumps") =>
+const electronPath = (name: "logs" | "crashDumps" | "downloads") =>
   Effect.try({ try: () => Electron.app.getPath(name), catch: () => "unavailable" as const }).pipe(
     Effect.orElseSucceed(() => null),
   );
@@ -198,7 +198,6 @@ export const make = Effect.gen(function* () {
         name: environment.displayName,
         version: environment.appVersion,
         builtAt: environment.appBuiltAt ?? null,
-        commit: Option.getOrNull(environment.commitHashOverride),
         stage: environment.branding.stageLabel,
         packaged: environment.isPackaged,
       },
@@ -230,11 +229,12 @@ export const make = Effect.gen(function* () {
   const exportBundle = Effect.gen(function* () {
     const exportedAt = DateTime.formatIso(yield* DateTime.now);
     const stamp = exportedAt.slice(0, 19).replaceAll(":", "-").replace("T", "-");
+    const downloads =
+      (yield* electronPath("downloads")) ?? path.join(environment.homeDirectory, "Downloads");
     const picked = yield* dialog.showSaveDialog({
       title: m(msg("Export Diagnostics")),
       defaultPath: path.join(
-        environment.homeDirectory,
-        "Downloads",
+        downloads,
         `agent-native-diagnostics-${environment.appVersion}-${stamp}.zip`,
       ),
       filters: [{ name: m(msg("Zip archive")), extensions: ["zip"] }],

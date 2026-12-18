@@ -2283,6 +2283,7 @@
   "2646adf365c2b504": "Switch to production app",
   "264d9bfa6806e746": "Bläddra till en mapp på disken",
   "264fee88f2e4bb7f": "Standard",
+  "265acd0cebb84665": "Diagnostik sparad",
   "265b9bcb1e4d29de": "{label}: Inte redo. {message}",
   "26684694c93ae9bd": "Finjustera den delade energipolicyn och bakgrundsintervallen som matar den.",
   "2678550365a59e17": "Rensning av worktrees",
@@ -7101,6 +7102,7 @@
   "7841f029ad83593d": "Det gick inte att lägga till i chatten",
   "7844f44f3bb73c8b": "Röd",
   "7853bd9e23f25bb6": "Totalt",
+  "785afc23ff63fc61": "Exportera diagnostik",
   "7869f98d80c5be6e": "{provider} är inte autentiserad",
   "786ef8887cde4dad": [
     {
@@ -9305,6 +9307,7 @@
   "9ca929444b3489f2": "Skriptet togs bort, men dess kortkommando kunde inte tas bort eftersom behörigheten ändrades.",
   "9cab5bd6475291cf": "Kontrollera den här adressen",
   "9cad397f779cc665": "Bifogade bilder",
+  "9cae7089b354533c": "Spara en .zip med app- och systemuppgifter och senaste loggar, utan tokens och e-postadresser, att skicka till teamet. Chattar, filer och inloggningsuppgifter ingår aldrig.",
   "9cb08c60b0c88155": "{count, plural, one {Försökte använda din dator {count} gång} other {Försökte använda din dator {count} gånger}}",
   "9cbe499992c294b6": "Tillämpad",
   "9cbfd0a9836230fb": "Skicka meddelande",
@@ -11560,6 +11563,7 @@
     }
   ],
   "c1c9ebabaa960f8c": "Återställ och behåll ändringar",
+  "c1d428d8499a89bf": "Exportera…",
   "c1e03a860c856245": "Stoppad",
   "c1e91be79d67fe14": "Den här sessionen saknar behörighet att skapa parkopplingskoder.",
   "c1ea7882fa0a2342": "{count, plural, one {Förberedde {count} uppladdning av bilaga} other {Förberedde {count} uppladdningar av bilagor}}",
@@ -13773,6 +13777,7 @@
   "e7f35f60e6229cf5": "Skrivbordsapp",
   "e7f9e31365849b9f": "Den här leverantören stöder inte att konversationshistoriken återställs. Starta en ny tråd i stället.",
   "e7fe51eaeb7a356a": "The approval service is unavailable.",
+  "e80028c61fbe16f3": "Dela diagnostik",
   "e8047c882dd8c8df": "QR-kod för mobilparkoppling",
   "e80b0936736a6dd8": "Öppna Integritet och säkerhet → Full skivåtkomst manuellt.",
   "e80f1a3dfabdbae1": "Lägg till ljus palett",

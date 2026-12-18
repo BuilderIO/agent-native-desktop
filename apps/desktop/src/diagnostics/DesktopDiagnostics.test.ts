@@ -8,9 +8,13 @@ import * as Option from "effect/Option";
 import * as Yauzl from "yauzl";
 import { vi } from "vite-plus/test";
 
-const electronPaths = vi.hoisted(() => ({ logs: "", crashDumps: "" }));
+const electronPaths = vi.hoisted(() => ({
+  logs: "",
+  crashDumps: "",
+  downloads: "/Users/jane/Downloads",
+}));
 vi.mock("electron", () => ({
-  app: { getPath: (name: "logs" | "crashDumps") => electronPaths[name] },
+  app: { getPath: (name: "logs" | "crashDumps" | "downloads") => electronPaths[name] },
   dialog: {},
   shell: {},
 }));

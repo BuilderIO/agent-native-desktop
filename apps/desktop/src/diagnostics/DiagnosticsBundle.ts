@@ -6,14 +6,17 @@ export const DIAGNOSTICS_LOG_GROUP_MAX_BYTES = 8 * 1024 * 1024;
 
 /**
  * Only these names ever enter a bundle, so heap snapshots, databases, auth files and anything
- * else dropped into the log directory stay out by construction. A trailing `.N` is a rotated backup.
+ * else dropped into the log directory stay out by construction. A trailing `.N` is a rotated
+ * backup; `server-child-<instance>.log` belongs to a secondary backend (WSL and others).
  */
-const LOG_GROUPS = [
-  { name: "desktop.trace.ndjson", pattern: /^desktop\.trace\.ndjson(?:\.(\d+))?$/ },
-  { name: "server.trace.ndjson", pattern: /^server\.trace\.ndjson(?:\.(\d+))?$/ },
-  { name: "event-loop-stalls.ndjson", pattern: /^event-loop-stalls\.ndjson(?:\.(\d+))?$/ },
-  { name: "server-child.log", pattern: /^server-child\.log(?:\.(\d+))?$/ },
-] as const;
+const LOG_FILE =
+  /^(desktop\.trace\.ndjson|server\.trace\.ndjson|event-loop-stalls\.ndjson|server-child(?:-[\w.-]+?)?\.log)(?:\.(\d+))?$/;
+const LOG_GROUP_ORDER = [
+  "desktop.trace.ndjson",
+  "server.trace.ndjson",
+  "event-loop-stalls.ndjson",
+  "server-child.log",
+];
 
 export interface LogGroupFiles {
   readonly group: string;
@@ -22,16 +25,23 @@ export interface LogGroupFiles {
 }
 
 export function selectLogGroups(fileNames: readonly string[]): readonly LogGroupFiles[] {
-  return LOG_GROUPS.flatMap(({ name, pattern }) => {
-    const files = fileNames
-      .flatMap((file) => {
-        const match = pattern.exec(file);
-        return match === null ? [] : [{ file, age: Number(match[1] ?? 0) }];
-      })
-      .toSorted((a, b) => a.age - b.age)
-      .map(({ file }) => file);
-    return files.length === 0 ? [] : [{ group: name, files }];
-  });
+  const groups = new Map<string, Array<{ file: string; age: number }>>();
+  for (const file of fileNames) {
+    const match = LOG_FILE.exec(file);
+    if (match === null) continue;
+    const group = match[1] ?? file;
+    groups.set(group, [...(groups.get(group) ?? []), { file, age: Number(match[2] ?? 0) }]);
+  }
+  const rank = (group: string) => {
+    const index = LOG_GROUP_ORDER.indexOf(group);
+    return index === -1 ? LOG_GROUP_ORDER.length : index;
+  };
+  return [...groups]
+    .toSorted(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b))
+    .map(([group, files]) => ({
+      group,
+      files: files.toSorted((a, b) => a.age - b.age).map(({ file }) => file),
+    }));
 }
 
 /** Joins chunks (newest first) oldest-to-newest, keeping the last `maxBytes` from a whole line. */
@@ -55,6 +65,11 @@ const REDACTED = "[redacted]";
 const SECRET_KEY =
   "(?:[\\w.-]*(?:token|secret|password|passwd|passphrase|api[_-]?key|apikey|private[_-]?key|credential|authorization|cookie)[\\w.-]*)";
 
+// Flags and token counts ("inputTokens: 1200", "hasApiKey: true") are not credentials.
+const isHarmlessValue = (head: string, value: string) =>
+  /^(?:true|false|null|undefined)$/i.test(value) ||
+  (/^\d+$/.test(value) && /tokens\s*[:=]\s*$/i.test(head));
+
 /** Order matters: structured forms run before bare token shapes. */
 const SCRUB_RULES: ReadonlyArray<readonly [RegExp, string | ((...match: string[]) => string)]> = [
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, REDACTED],
@@ -70,8 +85,8 @@ const SCRUB_RULES: ReadonlyArray<readonly [RegExp, string | ((...match: string[]
     (_m, head, open, close) => `${head}${open}${REDACTED}${close}`,
   ],
   [
-    new RegExp(`(\\b${SECRET_KEY}\\s*[:=]\\s*)(?!\\[redacted\\])[^\\s"',;&]+`, "gi"),
-    (_m, head) => `${head}${REDACTED}`,
+    new RegExp(`(\\b${SECRET_KEY}\\s*[:=]\\s*)(?!\\[redacted\\])([^\\s"',;&]+)`, "gi"),
+    (match, head, value) => (isHarmlessValue(head, value) ? match : `${head}${REDACTED}`),
   ],
   [
     /(--[\w-]*(?:token|secret|password|api-?key|credential)[\w-]*[ =])(?!\[redacted\])\S+/gi,
@@ -84,7 +99,7 @@ const SCRUB_RULES: ReadonlyArray<readonly [RegExp, string | ((...match: string[]
   [/\bxox[abposr]-[A-Za-z0-9-]{10,}/g, REDACTED],
   [/\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g, REDACTED],
   [/\bAIza[\w-]{30,}/g, REDACTED],
-  [/\b[\w.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+\b/g, "[email]"],
+  [/\b[\w.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b/g, "[email]"],
 ];
 
 /** Redacts credentials and personal identifiers from log text before it leaves the machine. */
