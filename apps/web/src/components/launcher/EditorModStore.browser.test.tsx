@@ -1,3 +1,4 @@
+import "../../../test/storeAgent";
 import { sha256 } from "@noble/hashes/sha2";
 import { hasAdvancedAction } from "./customModAdvanced";
 import { bytesToHex } from "@noble/hashes/utils";
@@ -109,7 +110,13 @@ it("keeps a prepared workspace separate while searching, installing and undoing 
     .element(screen.getByRole("button", { name: /^Enlarge Classic UI/ }).first())
     .toBeVisible();
   await button("Get Classic UI").click();
-  expect(source).toHaveBeenCalledWith({ action: "reviewedInstall", ids: [item.id] });
+  await vi.waitFor(() =>
+    expect(source).toHaveBeenCalledWith({
+      action: "reviewedInstall",
+      authorized: true,
+      ids: [item.id],
+    }),
+  );
   await button("Back to mods").click();
   await expect.element(input).toHaveValue("top bar");
   const row = screen.getByRole("article", { name: "Classic UI" });
@@ -196,14 +203,14 @@ it("queues another T3 Get while the first is building and retries only the faile
     .element(screen.getByRole("progressbar", { name: "Queued Short titles" }))
     .toBeVisible();
   expect(source.mock.calls.filter(([request]) => request.action === "reviewedInstall")).toEqual([
-    [{ action: "reviewedInstall", ids: [first.id] }],
+    [{ action: "reviewedInstall", authorized: true, ids: [first.id] }],
   ]);
   Object.assign(first, { phase: "installed", installed: true, canUndo: true });
   await act(() => {
     window.dispatchEvent(new Event("launcher-mods-changed"));
   });
-  await expect.element(screen.getByRole("alert")).toHaveTextContent("Free space and retry.");
-  await button("Retry Short titles").click();
+  expect(screen.getByRole("alert").query()).toBeNull();
+  await button("Get Short titles").click();
   await vi.waitFor(() =>
     expect(
       source.mock.calls
@@ -622,9 +629,9 @@ it("shows a single Code window ring through Get, failure, retry and success", as
   await act(() => {
     window.dispatchEvent(new Event("launcher-mods-changed"));
   });
-  await expect.element(screen.getByRole("alert")).toHaveTextContent("Free space and retry.");
+  expect(screen.getByRole("alert").query()).toBeNull();
   await expect.element(screen.getByRole("progressbar")).not.toBeInTheDocument();
-  await button("Retry Code window").click();
+  await button("Get Code window").click();
   await expect.element(pending).toBeVisible();
   expect(screen.getByRole("alert").query()).toBeNull();
   retry.resolve();
@@ -654,7 +661,13 @@ it.each([
     await expect.element(get).toBeVisible();
     await button(title).click();
     await get.click();
-    expect(source).toHaveBeenCalledWith({ action: "reviewedInstall", ids: [item.id] });
+    await vi.waitFor(() =>
+      expect(source).toHaveBeenCalledWith({
+        action: "reviewedInstall",
+        authorized: true,
+        ids: [item.id],
+      }),
+    );
     await button("Roll back").click();
     expect(source).toHaveBeenCalledWith({ action: "reviewedUndo", ids: [id] });
     await expect.element(get).toBeVisible();
