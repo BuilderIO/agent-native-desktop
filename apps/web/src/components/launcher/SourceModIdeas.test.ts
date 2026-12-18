@@ -167,6 +167,38 @@ it("maps GridCraft source patches to their own distinct cards", () => {
   expect(editorPatchIdea("gridcraft", "unknown")).toBeNull();
 });
 
+it("maps NoteCraft and MailCraft source patches to their own distinct cards", () => {
+  const backlinks = sourcePackages["notecraft-show-backlinks"];
+  const ncPrimary = editorPatchIdea("notecraft");
+  expect(ncPrimary).not.toBeNull();
+  expect(ncPrimary!.name).toBe("Show backlinks");
+  expect(ncPrimary!.patchSummary).toBe(backlinks.manifest.description);
+  expect(ncPrimary!.instructions).toBe(backlinks.manifest.metadata.intent);
+
+  const broken = sourcePackages["notecraft-find-broken-links"];
+  const ncAdditional = editorPatchIdea("notecraft", broken.patchId);
+  expect(ncAdditional).not.toBeNull();
+  expect(ncAdditional!.name).toBe("Find broken links");
+  expect(ncAdditional!.patchSummary).toBe(broken.manifest.description);
+  expect(ncAdditional!.instructions).toBe(broken.manifest.metadata.intent);
+  expect(editorPatchIdea("notecraft", "unknown")).toBeNull();
+
+  const split = sourcePackages["mailcraft-split-inbox"];
+  const mcPrimary = editorPatchIdea("mailcraft");
+  expect(mcPrimary).not.toBeNull();
+  expect(mcPrimary!.name).toBe("Split inbox");
+  expect(mcPrimary!.patchSummary).toBe(split.manifest.description);
+  expect(mcPrimary!.instructions).toBe(split.manifest.metadata.intent);
+
+  const audience = sourcePackages["mailcraft-check-audience"];
+  const mcAdditional = editorPatchIdea("mailcraft", audience.patchId);
+  expect(mcAdditional).not.toBeNull();
+  expect(mcAdditional!.name).toBe("Check audience");
+  expect(mcAdditional!.patchSummary).toBe(audience.manifest.description);
+  expect(mcAdditional!.instructions).toBe(audience.manifest.metadata.intent);
+  expect(editorPatchIdea("mailcraft", "unknown")).toBeNull();
+});
+
 it.each([
   ["deckcraft", "deckcraft-estimate-pacing", "deckcraft-flag-overflow"],
   ["wordcraft", "wordcraft-find-repeats", "wordcraft-check-acronyms"],

@@ -48,7 +48,9 @@ export interface RustTrunkEditorSourceSpec {
     | "cadcraft"
     | "gridcraft"
     | "deckcraft"
-    | "wordcraft";
+    | "wordcraft"
+    | "notecraft"
+    | "mailcraft";
   readonly name: string;
   readonly source: string;
   readonly version: string;
@@ -617,6 +619,68 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     editableRoots: ["apps/gridcraft-web/", "crates/"],
   },
   {
+    kind: "rust-trunk",
+    id: "notecraft",
+    name: "NoteCraft",
+    source: "https://github.com/AlienTechSoftware/notecraft",
+    version: "0.0.34",
+    revision: "f3b267d4c2e13ea82058001ad140839b9d851b0e",
+    reviewedPatchSha256: sourcePackages["notecraft-show-backlinks"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["notecraft-find-broken-links"].manifest.title,
+        description: sourcePackages["notecraft-find-broken-links"].manifest.description,
+        sha256: sourcePackages["notecraft-find-broken-links"].patchId,
+      },
+    ],
+    webDir: "apps/notecraft-web",
+    cargoBin: "notecraft-web",
+    cargoProfile: "release",
+    wasmBindgen: "0.2.129",
+    minRustMinor: 95,
+    fontsSource: "https://github.com/storytold/craft-fonts",
+    fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
+    canvasId: "notecraft_canvas",
+    editableRoots: ["apps/notecraft-web/", "crates/"],
+    baseOnlyPaths: [
+      "Cargo.lock",
+      "Cargo.toml",
+      "apps/notecraft-web/Cargo.toml",
+      "apps/notecraft-web/Trunk.toml",
+      "crates/model/Cargo.toml",
+      "crates/ocr/Cargo.toml",
+      "crates/ui-egui/Cargo.toml",
+      "rust-toolchain.toml",
+      "vendor/eframe/src/web/events.rs",
+      "vendor/eframe/src/web/input.rs",
+    ],
+  },
+  {
+    kind: "rust-trunk",
+    id: "mailcraft",
+    name: "MailCraft",
+    source: "https://github.com/UCSLabs/mailcraft",
+    version: "0.17.1",
+    revision: "6fb3439400eccf50ff2627dd4f4383fc1e433c46",
+    reviewedPatchSha256: sourcePackages["mailcraft-split-inbox"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["mailcraft-check-audience"].manifest.title,
+        description: sourcePackages["mailcraft-check-audience"].manifest.description,
+        sha256: sourcePackages["mailcraft-check-audience"].patchId,
+      },
+    ],
+    webDir: "apps/mailcraft-web",
+    cargoBin: "mailcraft-web",
+    cargoProfile: "release",
+    wasmBindgen: "0.2.129",
+    minRustMinor: 95,
+    fontsSource: "https://github.com/storytold/craft-fonts",
+    fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
+    canvasId: "mailcraft_canvas",
+    editableRoots: ["apps/mailcraft-web/", "crates/"],
+  },
+  {
     kind: "node-vite",
     ...drawingCapabilities,
     baseOnlyPaths: ["packages/excalidraw/tests/__snapshots__/regressionTests.test.tsx.snap"],
@@ -1011,6 +1075,8 @@ export const editorPatchIntents = {
   designcraft: sourcePackages["designcraft-size-cover"].manifest.metadata.intent,
   cadcraft: sourcePackages["cadcraft-total-paths"].manifest.metadata.intent,
   gridcraft: sourcePackages["gridcraft-unpivot-columns"].manifest.metadata.intent,
+  notecraft: sourcePackages["notecraft-show-backlinks"].manifest.metadata.intent,
+  mailcraft: sourcePackages["mailcraft-split-inbox"].manifest.metadata.intent,
   hyperframes: sourcePackages["hyperframes-narration"].manifest.metadata.intent,
   opencode: sourcePackages["opencode-review"].manifest.metadata.intent,
   squoosh: sourcePackages["squoosh-batch"].manifest.metadata.intent,

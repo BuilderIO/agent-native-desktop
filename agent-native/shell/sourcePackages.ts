@@ -55,6 +55,10 @@ import cadcraftTotalPaths from "../mods/cadcraft/cadcraft-total-paths/mod.json" 
 import cadcraftGroupCircles from "../mods/cadcraft/cadcraft-group-circles/mod.json" with { type: "json" };
 import gridcraftUnpivotColumns from "../mods/gridcraft/gridcraft-unpivot-columns/mod.json" with { type: "json" };
 import gridcraftCompareSheets from "../mods/gridcraft/gridcraft-compare-sheets/mod.json" with { type: "json" };
+import notecraftShowBacklinks from "../mods/notecraft/notecraft-show-backlinks/mod.json" with { type: "json" };
+import notecraftFindBrokenLinks from "../mods/notecraft/notecraft-find-broken-links/mod.json" with { type: "json" };
+import mailcraftSplitInbox from "../mods/mailcraft/mailcraft-split-inbox/mod.json" with { type: "json" };
+import mailcraftCheckAudience from "../mods/mailcraft/mailcraft-check-audience/mod.json" with { type: "json" };
 import hyperframesZoomClicks from "../mods/hyperframes/hyperframes-zoom-clicks/mod.json" with { type: "json" };
 import hyperframesCopyChapters from "../mods/hyperframes/hyperframes-copy-chapters/mod.json" with { type: "json" };
 import hyperframesNarration from "../mods/hyperframes/hyperframes-narration/mod.json" with { type: "json" };
@@ -332,6 +336,22 @@ export const sourcePackages = {
   "gridcraft-compare-sheets": {
     manifest: gridcraftCompareSheets,
     patchId: "ecf5efba5565c7a1ca232ca3e2f9e58a253f835ecaabc9f16d6d6a4f6e5d6376",
+  },
+  "notecraft-show-backlinks": {
+    manifest: notecraftShowBacklinks,
+    patchId: "62e4d21ea55fb05a1c07c34b884d2d1232b49c37595cb99890cb9220412bf15f",
+  },
+  "notecraft-find-broken-links": {
+    manifest: notecraftFindBrokenLinks,
+    patchId: "4916df6043c5dc2fc48c6898e540caabbedd4cb9d950f838310078ba67d0cf75",
+  },
+  "mailcraft-split-inbox": {
+    manifest: mailcraftSplitInbox,
+    patchId: "d1289fb176461c0d4f8b5b618154fd2592e23b23d40b21d198fb124f4ab508ea",
+  },
+  "mailcraft-check-audience": {
+    manifest: mailcraftCheckAudience,
+    patchId: "be4b805c0934307f5affab6c80afb87e9755dc55b4d0102690f990f473171e24",
   },
   "hyperframes-zoom-clicks": {
     manifest: hyperframesZoomClicks,

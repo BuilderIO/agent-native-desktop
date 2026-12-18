@@ -2282,3 +2282,21 @@ agent-native/mods/wordcraft/wordcraft-check-acronyms/assets/preview-{1,2}.webp
 Captured from locally compiled WebAssembly builds with the review commands enabled, using
 DeckCraft's Northern Lights sample with edited timings, notes and shapes, and a synthetic
 WordCraft launch brief. The four original icons are licensed under this repository's MIT license.
+
+NoteCraft 0.0.34, https://github.com/AlienTechSoftware/notecraft (MIT OR Apache-2.0)
+agent-native/mods/notecraft/notecraft-show-backlinks/assets/preview-1.webp
+agent-native/mods/notecraft/notecraft-show-backlinks/assets/preview-2.webp
+agent-native/mods/notecraft/notecraft-find-broken-links/assets/preview-1.webp
+agent-native/mods/notecraft/notecraft-find-broken-links/assets/preview-2.webp
+Captured locally from the compiled NoteCraft 0.0.34 WebAssembly build running synthetic project
+notebooks with each source mod applied. Icon SVGs are original artwork under the MIT license of
+this repository.
+
+MailCraft 0.17.1, https://github.com/UCSLabs/mailcraft (MIT OR Apache-2.0)
+agent-native/mods/mailcraft/mailcraft-split-inbox/assets/preview-1.webp
+agent-native/mods/mailcraft/mailcraft-split-inbox/assets/preview-2.webp
+agent-native/mods/mailcraft/mailcraft-check-audience/assets/preview-1.webp
+agent-native/mods/mailcraft/mailcraft-check-audience/assets/preview-2.webp
+Captured locally from the compiled MailCraft 0.17.1 WebAssembly build running the built-in sample
+mailbox with each source mod applied. Icon SVGs are original artwork under the MIT license of
+this repository.

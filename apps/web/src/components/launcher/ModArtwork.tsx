@@ -175,6 +175,30 @@ const summaries = new Map([
   ],
   ["hyperframes-zoom-clicks", msg("Zoom in on clicked controls using a recording’s click log.")],
   [
+    "notecraft-show-backlinks",
+    msg(
+      "Open referring paragraphs from other pages in your notebooks that link to the current page.",
+    ),
+  ],
+  [
+    "notecraft-find-broken-links",
+    msg(
+      "Scan your notebooks from search and list unresolved local link targets without creating new pages.",
+    ),
+  ],
+  [
+    "mailcraft-split-inbox",
+    msg(
+      "Separate mailing lists and automated notices from direct conversations inside your Inbox.",
+    ),
+  ],
+  [
+    "mailcraft-check-audience",
+    msg(
+      "Highlight recipients added since the previous reply alongside external and lookalike checks on Reply All.",
+    ),
+  ],
+  [
     "hyperframes-copy-chapters",
     msg(
       "Paste a finished list of chapter titles and timestamps straight into a video description.",

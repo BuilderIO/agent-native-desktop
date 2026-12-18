@@ -41,6 +41,10 @@ const captures = [
   "cadcraft-group-circles",
   "gridcraft-unpivot-columns",
   "gridcraft-compare-sheets",
+  "notecraft-show-backlinks",
+  "notecraft-find-broken-links",
+  "mailcraft-split-inbox",
+  "mailcraft-check-audience",
   "squoosh-batch",
   "squoosh-presets",
   "super-productivity-focus3",
@@ -110,6 +114,10 @@ export function modScreenshots(id: string): readonly string[] {
     id === "cadcraft-group-circles" ||
     id === "gridcraft-unpivot-columns" ||
     id === "gridcraft-compare-sheets" ||
+    id === "notecraft-show-backlinks" ||
+    id === "notecraft-find-broken-links" ||
+    id === "mailcraft-split-inbox" ||
+    id === "mailcraft-check-audience" ||
     id === "photocraft-darkroom"
   )
     return images;

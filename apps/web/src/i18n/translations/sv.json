@@ -15654,5 +15654,12 @@
   "166fc824e7d983b1": "Hoppa till sidbrytningar med för lite paus för att hinna vända blad.",
   "012ef422d8cdbb6b": "Analysera två valda enstämmiga stämmor vid gemensamma anslag för att hitta parallella kvinter, oktaver och primparalleller utan att skriva färger eller text i partituret. Öppna Plugins > Find parallels för att stega mellan varje misstänkt par med Föregående och Nästa via MuseScores inbyggda notmarkering. Stäng av när som helst för att ta bort QML-tillägget rent.",
   "aa0000ba16fcfb74": "Granska utlagda sidgränser i ditt partitur eller din stämma och flagga varje sidvändning som saknar tillräcklig paus före och efter brytningen (eller har en överbindning över sidbytet). Öppna Plugins > Check page turns, välj minsta paus i slag och hoppa direkt till varje trång sidbrytning med inbyggd markering utan att ändra noterna. Stäng av när som helst för att ta bort QML-tillägget rent.",
-  "73f64f9e5ddd091f": "Valfria QML-moddar för parallella kvinter/oktaver och trånga sidvändningar"
+  "73f64f9e5ddd091f": "Valfria QML-moddar för parallella kvinter/oktaver och trånga sidvändningar",
+  "ed0da3bae65f5fe1": "Visa bakåtlänkar",
+  "0a6f869d869d8784": "Hitta trasiga länkar",
+  "8ba2ff42f81bfd55": "Kontrollera mottagare",
+  "06df6913f3f9bcfa": "Öppna hänvisande stycken från andra sidor i dina anteckningsböcker som länkar till den aktuella sidan.",
+  "e1350df680fcd321": "Skanna dina anteckningsböcker från sökningen och lista olösta lokala länkmål utan att skapa nya sidor.",
+  "a1e5a3fe0f1fd731": "Separera e-postlistor och automatiska meddelanden från direkta konversationer i inkorgen.",
+  "0934fa07b6df38b8": "Markera mottagare som lagts till sedan föregående svar tillsammans med kontroller för externa och förväxlingsbara adresser vid Svara alla."
 }

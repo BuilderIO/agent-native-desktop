@@ -15647,5 +15647,12 @@
   "166fc824e7d983b1": "Accédez aux sauts de page manquant de silence pour tourner la page.",
   "012ef422d8cdbb6b": "Analyse deux parties monodiques sélectionnées aux attaques communes pour repérer les quintes, octaves et unissons parallèles sans écrire de couleurs ni de texte dans la partition. Ouvrez Plugins > Find parallels pour parcourir chaque paire suspecte avec Précédent et Suivant via la sélection native de MuseScore. Désactivez-le à tout moment pour retirer proprement le plugin QML.",
   "aa0000ba16fcfb74": "Inspecte les limites de page mises en page dans votre partition ou partie séparée et signale chaque tourne manquant de silence avant et après (ou avec une note liée par-dessus le saut). Ouvrez Plugins > Check page turns, choisissez votre silence minimal en temps et accédez directement à chaque tourne serrée via la sélection native sans modifier la partition. Désactivez-le à tout moment pour retirer proprement le plugin QML.",
-  "73f64f9e5ddd091f": "Mods QML optionnels pour repérer les quintes/octaves parallèles et les tournes serrées"
+  "73f64f9e5ddd091f": "Mods QML optionnels pour repérer les quintes/octaves parallèles et les tournes serrées",
+  "ed0da3bae65f5fe1": "Afficher les rétroliens",
+  "0a6f869d869d8784": "Trouver les liens cassés",
+  "8ba2ff42f81bfd55": "Vérifier les destinataires",
+  "06df6913f3f9bcfa": "Ouvre les paragraphes d'autres pages de vos carnets qui pointent vers la page actuelle.",
+  "e1350df680fcd321": "Analyse vos carnets depuis la recherche et liste les cibles locales introuvables sans créer de nouvelles pages.",
+  "a1e5a3fe0f1fd731": "Sépare les listes de diffusion et messages automatisés des conversations directes dans votre boîte de réception.",
+  "0934fa07b6df38b8": "Met en évidence les destinataires ajoutés depuis la réponse précédente ainsi que les vérifications d'adresses externes et sosies dans Répondre à tous."
 }

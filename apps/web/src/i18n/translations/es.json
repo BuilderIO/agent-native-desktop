@@ -15643,5 +15643,12 @@
   "166fc824e7d983b1": "Salta a los saltos de página con muy poco silencio para pasar la hoja.",
   "012ef422d8cdbb6b": "Analiza dos partes monofónicas seleccionadas en los ataques compartidos para detectar quintas, octavas y unísonos paralelos sin escribir colores ni texto en la partitura. Abre Plugins > Find parallels para recorrer cada par sospechoso con Anterior y Siguiente usando la selección nativa de MuseScore. Desactívalo en cualquier momento para eliminar el complemento QML de forma limpia.",
   "aa0000ba16fcfb74": "Inspecciona los límites de página maquetados en tu partitura o particella y señala cada paso de página sin suficiente silencio antes y después (o con una nota ligada en el corte). Abre Plugins > Check page turns, elige el silencio mínimo en pulsos y salta directo a cada cambio ajustado con la selección nativa sin editar la partitura. Desactívalo en cualquier momento para eliminar el complemento QML de forma limpia.",
-  "73f64f9e5ddd091f": "Mods QML opcionales para revisar quintas/octavas paralelas y pasos de página ajustados"
+  "73f64f9e5ddd091f": "Mods QML opcionales para revisar quintas/octavas paralelas y pasos de página ajustados",
+  "ed0da3bae65f5fe1": "Mostrar vínculos entrantes",
+  "0a6f869d869d8784": "Buscar enlaces rotos",
+  "8ba2ff42f81bfd55": "Revisar destinatarios",
+  "06df6913f3f9bcfa": "Abre los párrafos de otras páginas de tus cuadernos que enlazan con la página actual.",
+  "e1350df680fcd321": "Explora tus cuadernos desde la búsqueda y enumera destinos locales sin resolver sin crear páginas nuevas.",
+  "a1e5a3fe0f1fd731": "Separa las listas de correo y avisos automáticos de las conversaciones directas en tu Bandeja de entrada.",
+  "0934fa07b6df38b8": "Resalta los destinatarios añadidos desde la respuesta anterior junto con las comprobaciones de direcciones externas y similares en Responder a todos."
 }

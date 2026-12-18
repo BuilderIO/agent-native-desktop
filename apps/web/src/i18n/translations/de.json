@@ -15649,5 +15649,12 @@
   "166fc824e7d983b1": "Zu Seitenumbrüchen in Stimmen springen, an denen zu wenig Pause zum Umblättern bleibt.",
   "012ef422d8cdbb6b": "Analysiert zwei ausgewählte einstimmige Stimmen an gemeinsamen Noteneinsätzen auf parallele Quinten, Oktaven und Einklänge, ohne Farben oder Text in die Partitur zu schreiben. Öffne Plugins > Find parallels, um jedes verdächtige Paar mit Vorherige und Nächste über die native Notenauswahl von MuseScore durchzugehen. Deaktiviere die Mod jederzeit, um das QML-Plugin sauber zu entfernen.",
   "aa0000ba16fcfb74": "Prüft gesetzte Seitengrenzen in deiner Partitur oder Einzelstimme und markiert jeden Seitenwechsel ohne ausreichende Pause davor und danach (oder mit übergebundener Note). Öffne Plugins > Check page turns, wähle die Mindestpause in Schlägen und springe per nativer Auswahl direkt zu jedem knappen Umbruch, ohne die Partitur zu verändern. Deaktiviere die Mod jederzeit, um das QML-Plugin sauber zu entfernen.",
-  "73f64f9e5ddd091f": "Optionale QML-Mods für parallele Quinten/Oktaven und knappe Seitenwechsel"
+  "73f64f9e5ddd091f": "Optionale QML-Mods für parallele Quinten/Oktaven und knappe Seitenwechsel",
+  "ed0da3bae65f5fe1": "Rückverweise anzeigen",
+  "0a6f869d869d8784": "Defekte Links finden",
+  "8ba2ff42f81bfd55": "Empfänger prüfen",
+  "06df6913f3f9bcfa": "Öffne verweisende Absätze auf anderen Seiten deiner Notizbücher, die auf die aktuelle Seite verlinken.",
+  "e1350df680fcd321": "Durchsuche deine Notizbücher aus der Suche und liste unaufgelöste lokale Linkziele auf, ohne neue Seiten anzulegen.",
+  "a1e5a3fe0f1fd731": "Trenne Mailinglisten und automatische Benachrichtigungen im Posteingang sauber von direkten Unterhaltungen.",
+  "0934fa07b6df38b8": "Hebe bei Allen antworten seit der letzten Antwort hinzugefügte Empfänger samt Prüfungen auf externe und ähnliche Adressen hervor."
 }

@@ -15654,5 +15654,12 @@
   "166fc824e7d983b1": "Jump to part page breaks with too little rest to turn the page.",
   "012ef422d8cdbb6b": "Analyze two selected monophonic parts at shared note attacks to spot parallel 5ths, parallel octaves and parallel unisons without writing colors or text into your score. Open Plugins > Find parallels to step through each suspect pair with Previous and Next using MuseScore's native note selection. Turn it off anytime to remove the QML plugin cleanly.",
   "aa0000ba16fcfb74": "Inspect laid-out page boundaries across your score or instrumental part and flag every page turn that lacks enough trailing and leading rest (or has a note tied across the break). Open Plugins > Check page turns, pick your minimum rest in beats, and jump straight to each tight page break with native selection without editing the score. Turn it off anytime to remove the QML plugin cleanly.",
-  "73f64f9e5ddd091f": "Optional QML mods to step through parallel 5ths/octaves and tight page turns"
+  "73f64f9e5ddd091f": "Optional QML mods to step through parallel 5ths/octaves and tight page turns",
+  "ed0da3bae65f5fe1": "Show backlinks",
+  "0a6f869d869d8784": "Find broken links",
+  "8ba2ff42f81bfd55": "Check audience",
+  "06df6913f3f9bcfa": "Open referring paragraphs from other pages in your notebooks that link to the current page.",
+  "e1350df680fcd321": "Scan your notebooks from search and list unresolved local link targets without creating new pages.",
+  "a1e5a3fe0f1fd731": "Separate mailing lists and automated notices from direct conversations inside your Inbox.",
+  "0934fa07b6df38b8": "Highlight recipients added since the previous reply alongside external and lookalike checks on Reply All."
 }

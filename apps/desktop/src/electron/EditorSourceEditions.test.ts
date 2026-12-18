@@ -2530,6 +2530,77 @@ it("registers managed GridCraft 0.20.0 rust-trunk source spec and enforces edita
   expect(validEditorPatch(spec, blockedPatch)).toBe(false);
 });
 
+it("registers managed NoteCraft 0.0.34 and MailCraft 0.17.1 rust-trunk specs and enforces patch boundaries", async () => {
+  const { editorSourceById, isSourceEditableEditor } =
+    await import("@agent-native/shell/editorSources");
+
+  const notecraft = editorSourceById("notecraft");
+  expect(notecraft?.kind).toBe("rust-trunk");
+  expect(notecraft?.version).toBe("0.0.34");
+  expect(notecraft?.revision).toBe("f3b267d4c2e13ea82058001ad140839b9d851b0e");
+  expect(isSourceEditableEditor("notecraft")).toBe(true);
+  if (!notecraft || notecraft.kind !== "rust-trunk") {
+    throw new Error("Expected rust-trunk notecraft spec");
+  }
+  expect(notecraft.wasmBindgen).toBe("0.2.129");
+  expect(notecraft.minRustMinor).toBe(95);
+  expect(notecraft.canvasId).toBe("notecraft_canvas");
+
+  const notecraftBasePatch = await NodeFSP.readFile(
+    NodePath.resolve(
+      import.meta.dirname,
+      "../../../../agent-native/mods/notecraft/001-web-build.patch",
+    ),
+    "utf8",
+  );
+  expect(validEditorPatch(notecraft, notecraftBasePatch, "base")).toBe(true);
+  expect(validEditorPatch(notecraft, notecraftBasePatch, "mod")).toBe(false);
+
+  const notecraftAllowed = [
+    "diff --git a/crates/store/src/backlinks.rs b/crates/store/src/backlinks.rs",
+    "--- a/crates/store/src/backlinks.rs",
+    "+++ b/crates/store/src/backlinks.rs",
+    "@@ -1 +1 @@",
+    "-old",
+    "+new",
+    "",
+  ].join("\n");
+  expect(validEditorPatch(notecraft, notecraftAllowed)).toBe(true);
+
+  const mailcraft = editorSourceById("mailcraft");
+  expect(mailcraft?.kind).toBe("rust-trunk");
+  expect(mailcraft?.version).toBe("0.17.1");
+  expect(mailcraft?.revision).toBe("6fb3439400eccf50ff2627dd4f4383fc1e433c46");
+  expect(isSourceEditableEditor("mailcraft")).toBe(true);
+  if (!mailcraft || mailcraft.kind !== "rust-trunk") {
+    throw new Error("Expected rust-trunk mailcraft spec");
+  }
+  expect(mailcraft.wasmBindgen).toBe("0.2.129");
+  expect(mailcraft.minRustMinor).toBe(95);
+  expect(mailcraft.canvasId).toBe("mailcraft_canvas");
+
+  const mailcraftAllowed = [
+    "diff --git a/crates/ui-egui/src/mail_view/split_inbox.rs b/crates/ui-egui/src/mail_view/split_inbox.rs",
+    "--- a/crates/ui-egui/src/mail_view/split_inbox.rs",
+    "+++ b/crates/ui-egui/src/mail_view/split_inbox.rs",
+    "@@ -1 +1 @@",
+    "-old",
+    "+new",
+    "",
+  ].join("\n");
+  const mailcraftBlocked = [
+    "diff --git a/apps/mailcraft-web/Trunk.toml b/apps/mailcraft-web/Trunk.toml",
+    "--- a/apps/mailcraft-web/Trunk.toml",
+    "+++ b/apps/mailcraft-web/Trunk.toml",
+    "@@ -1 +1 @@",
+    "-old",
+    "+new",
+    "",
+  ].join("\n");
+  expect(validEditorPatch(mailcraft, mailcraftAllowed)).toBe(true);
+  expect(validEditorPatch(mailcraft, mailcraftBlocked)).toBe(false);
+});
+
 it("enforces HyperFrames Studio allowlist and supports prepare, preview, keep, cold reopen, and rollback", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "hf-src-"));
   const upstreamDir = NodePath.join(tmp.path, "hyperframes-upstream");

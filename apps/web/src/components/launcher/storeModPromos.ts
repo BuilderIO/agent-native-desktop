@@ -120,6 +120,30 @@ const picks = [
     search: "compare sheets",
   },
   {
+    id: "notecraft-show-backlinks",
+    appId: "notecraft",
+    name: msg("Show backlinks"),
+    search: "show backlinks",
+  },
+  {
+    id: "notecraft-find-broken-links",
+    appId: "notecraft",
+    name: msg("Find broken links"),
+    search: "find broken links",
+  },
+  {
+    id: "mailcraft-split-inbox",
+    appId: "mailcraft",
+    name: msg("Split inbox"),
+    search: "split inbox",
+  },
+  {
+    id: "mailcraft-check-audience",
+    appId: "mailcraft",
+    name: msg("Check audience"),
+    search: "check audience",
+  },
+  {
     id: "zed-open-workspace",
     appId: "zed",
     name: msg("Open workspace"),

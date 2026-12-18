@@ -15647,5 +15647,12 @@
   "166fc824e7d983b1": "Vá direto às quebras de página com pouca pausa para virar a folha.",
   "012ef422d8cdbb6b": "Analise duas partes monofônicas selecionadas nos ataques em comum para encontrar quintas, oitavas e uníssonos paralelos sem escrever cores ou texto na partitura. Abra Plugins > Find parallels para percorrer cada par suspeito com Anterior e Próximo usando a seleção nativa do MuseScore. Desative quando quiser para remover o plugin QML de forma limpa.",
   "aa0000ba16fcfb74": "Inspecione os limites de página diagramados da sua partitura ou parte cavada e sinalize toda virada sem pausa suficiente antes e depois (ou com nota ligada na quebra). Abra Plugins > Check page turns, escolha a pausa mínima em tempos e salte direto para cada quebra apertada com a seleção nativa sem editar a partitura. Desative quando quiser para remover o plugin QML de forma limpa.",
-  "73f64f9e5ddd091f": "Mods QML opcionais para revisar quintas/oitavas paralelas e viradas de página apertadas"
+  "73f64f9e5ddd091f": "Mods QML opcionais para revisar quintas/oitavas paralelas e viradas de página apertadas",
+  "ed0da3bae65f5fe1": "Mostrar backlinks",
+  "0a6f869d869d8784": "Encontrar links quebrados",
+  "8ba2ff42f81bfd55": "Verificar destinatários",
+  "06df6913f3f9bcfa": "Abra os parágrafos de outras páginas dos seus cadernos que apontam para a página atual.",
+  "e1350df680fcd321": "Examine seus cadernos a partir da busca e liste destinos locais não resolvidos sem criar novas páginas.",
+  "a1e5a3fe0f1fd731": "Separe listas de discussão e avisos automáticos das conversas diretas na sua Caixa de Entrada.",
+  "0934fa07b6df38b8": "Destaque destinatários adicionados desde a resposta anterior junto com verificações de endereços externos e parecidos em Responder a todos."
 }
