@@ -504,15 +504,15 @@ const descriptions: Readonly<Record<string, string>> = {
     "Send a research tab away until tomorrow morning and have it reopen in its workspace.",
   ),
   "zen-link-scrolling": msg("Scroll two versions of a document together in split view."),
-  "zen-smart-history": msg(
-    "Search your local Zen Browser history on demand by keyword, site domain or date range without uploading browsing records to any external server. History access stays off until you explicitly grant it and can be revoked anytime.",
+  "openclaw-prompt-preflight": msg("Spot a risky action in your prompt before it runs."),
+  "openclaw-session-brief-export": msg(
+    "Take a clean summary of this session into another workspace.",
   ),
+  "zen-smart-history": msg("Search a site within a date range from your keyboard."),
   "brave-command-center": msg(
     "Navigate open tabs and trigger Agent Native workflows from a fast keyboard command palette inside Brave Browser, an open-source alternative to Chrome. It loads automatically inside your isolated Brave profile while keeping Brave Shields and security settings untouched.",
   ),
-  "brave-ask-my-tabs": msg(
-    "Select multiple open tabs in Brave Browser to compare options, extract notes or summarize research in Agent Native. Nothing is sent automatically: URL parameters are omitted and you review every line before copying it into your chat.",
-  ),
+  "brave-ask-my-tabs": msg("Check the sources and wording before sharing a question."),
   "chrome-devtools": msg(
     "Chrome DevTools opens an isolated local page beside Chromium DevTools right inside Agent Native, or in a dedicated unprivileged window. Inspect DOM layout, computed styles, console logs and network requests on your localhost dev server without opening a remote debugging port or touching personal browser profiles.",
   ),

@@ -82,7 +82,7 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
     "Site reading styles: Save a type size and contrast setting for one site.",
     "Archive idle tabs: Close duplicate and idle tabs in one pass and restore them later.",
     "Little Browser: Preview external links in a lightweight floating window and promote keepers to a full tab.",
-    "Smart History: Search local browsing history by topic, site or date range without uploading data.",
+    "Find a past visit: Search a site within a date range from your keyboard.",
     "Snooze tabs: Send a research tab away until tomorrow morning and have it reopen in its workspace.",
     "Link scrolling: Scroll two versions of a document together in split view.",
     "Compact sidebar: Hide the sidebar until you hover over it. Keep the address bar visible.",
@@ -92,13 +92,17 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
   ],
   brave: [
     "Browser Command Center: Switch tabs, run quick actions and open Agent Native workflows from one keyboard palette.",
-    "Ask My Tabs: Choose open Brave tabs to compare or summarize in Agent Native after reviewing what is shared.",
+    "Compare selected tabs: Check the sources and wording before sharing a question.",
     "Vertical tabs: Move tabs to the left and show a button to switch layouts.",
     "Quiet toolbar and new tab: Hide promotional cards and the Rewards, Wallet, VPN and Leo shortcuts. Keep Shields visible.",
     "Compact tabs and bookmarks: Use smaller horizontal tabs and keep bookmarks in view.",
   ],
   univer: [
     "Ask about selection: Ask your agent about the cells you selected. You see exactly what is shared before it is sent.",
+  ],
+  openclaw: [
+    "Check before sending: Spot a risky action in your prompt before it runs.",
+    "Copy a handoff: Take a clean summary of this session into another workspace.",
   ],
   immich: [
     "Library shortcuts: Open Photos, Albums or Favorites with Alt + Shift + 1, 2 or 3.",

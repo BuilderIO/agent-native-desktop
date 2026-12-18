@@ -13,13 +13,6 @@
     { id: "30d", label: "30d", ms: 30 * 24 * 60 * 60 * 1000 },
   ];
 
-  const HISTORY_PRESETS = [
-    { id: "any", label: "Any" },
-    { id: "today", label: "Today" },
-    { id: "7d", label: "7d" },
-    { id: "30d", label: "30d" },
-  ];
-
   const DIRTY_HOSTS = new Set([
     "meet.google.com",
     "forms.google.com",
@@ -1177,20 +1170,12 @@
     let startTime = null;
     let endTime = null;
 
-    if (options.preset === "today") {
-      startTime = dayBounds(new Date(now), "start");
-    } else if (options.preset === "7d") {
-      startTime = Math.max(0, now - 7 * 24 * 60 * 60 * 1000);
-    } else if (options.preset === "30d") {
-      startTime = Math.max(0, now - 30 * 24 * 60 * 60 * 1000);
-    }
-
     if (options.fromDate && options.fromDate.trim()) {
       const parsedFrom = parseDateValue(options.fromDate, "start", now, false);
       if (parsedFrom === null) {
         return { error: `Invalid start date "${options.fromDate}".` };
       }
-      startTime = startTime === null ? parsedFrom : Math.max(startTime, parsedFrom);
+      startTime = parsedFrom;
     }
 
     if (options.toDate && options.toDate.trim()) {
@@ -1198,7 +1183,7 @@
       if (parsedTo === null) {
         return { error: `Invalid end date "${options.toDate}".` };
       }
-      endTime = endTime === null ? parsedTo : Math.min(endTime, parsedTo);
+      endTime = parsedTo;
     }
 
     const tokens = tokenizeQuery(rawQuery);
@@ -1367,19 +1352,14 @@
     const root = api && api.root;
     const doc = (root && root.ownerDocument) || document;
 
-    let disposed = false;
-    let searchSeq = 0;
     let busy = false;
     let permissionChecked = false;
     let hasPermission = false;
     let queryText = "";
-    let preset = "any";
     let fromDate = "";
     let toDate = "";
-    let hasSearched = false;
     let results = [];
-    let totalMatches = 0;
-    let statusMessage = "Search runs locally on demand. Nothing is stored.";
+    let statusMessage = "";
 
     async function checkPermission() {
       try {
@@ -1393,53 +1373,32 @@
       } catch {
         hasPermission = false;
       }
-      if (disposed) return;
+      if (root.isConnected === false) return;
       permissionChecked = true;
       render();
     }
 
-    function requestHistoryPermissionOnClick() {
+    async function requestHistoryPermissionOnClick() {
       if (busy) return;
-      if (!browser || !browser.permissions || typeof browser.permissions.request !== "function") {
-        statusMessage = "Optional history permission API is unavailable in this browser.";
-        render();
-        notifyFail(api, statusMessage);
-        return;
-      }
-      // Firefox MV3 requires permissions.request synchronously inside a direct click gesture.
-      let requestPromise;
-      try {
-        requestPromise = browser.permissions.request({ permissions: ["history"] });
-      } catch (err) {
-        statusMessage = formatError(err, "Could not request history permission.");
-        render();
-        notifyFail(api, statusMessage);
+      if (typeof browser?.permissions?.request !== "function") {
+        notifyFail(api, "This browser can’t grant history access.");
         return;
       }
       busy = true;
-      render();
-      Promise.resolve(requestPromise)
-        .then((granted) => {
-          if (disposed) return;
-          busy = false;
-          if (granted) {
-            hasPermission = true;
-            statusMessage = "Search runs locally on demand. Nothing is stored.";
-            render();
-            notifyDone(api, "History search enabled");
-          } else {
-            statusMessage = "History permission was declined. History was not accessed.";
-            render();
-            notifyFail(api, statusMessage);
-          }
-        })
-        .catch((err) => {
-          if (disposed) return;
-          busy = false;
-          statusMessage = formatError(err, "Could not request history permission.");
-          render();
-          notifyFail(api, statusMessage);
-        });
+      try {
+        // Firefox requires the request to start inside the click gesture.
+        const request = browser.permissions.request({ permissions: ["history"] });
+        render();
+        hasPermission = Boolean(await request);
+        if (root.isConnected === false) return;
+        if (hasPermission) notifyDone(api, "History search enabled");
+        else notifyFail(api, "History access was declined.");
+      } catch (err) {
+        notifyFail(api, formatError(err, "Could not request history access."));
+      } finally {
+        busy = false;
+        render();
+      }
     }
 
     async function revokeHistoryPermission() {
@@ -1450,52 +1409,47 @@
       busy = true;
       render();
       try {
-        await browser.permissions.remove({ permissions: ["history"] });
-        if (disposed) return;
+        const removed = await browser.permissions.remove({ permissions: ["history"] });
+        if (!removed) throw new Error("Could not revoke history access.");
+        if (root.isConnected === false) return;
         hasPermission = false;
-        hasSearched = false;
         results = [];
-        totalMatches = 0;
         queryText = "";
-        preset = "any";
         fromDate = "";
         toDate = "";
         busy = false;
-        statusMessage = "History access revoked.";
+        statusMessage = "";
         render();
-        notifyDone(api, statusMessage);
+        notifyDone(api, "History access revoked.");
       } catch (err) {
-        if (disposed) return;
+        if (root.isConnected === false) return;
         busy = false;
-        statusMessage = formatError(err, "Could not revoke history permission.");
         render();
-        notifyFail(api, statusMessage);
+        notifyFail(api, formatError(err, "Could not revoke history permission."));
       }
     }
 
     async function runSearch() {
-      if (!hasPermission) return;
+      if (!hasPermission || busy) return;
       if (!browser || !browser.history || typeof browser.history.search !== "function") {
-        statusMessage = "Browser history API is unavailable.";
-        render();
-        notifyFail(api, statusMessage);
+        notifyFail(api, "History search is unavailable.");
         return;
       }
 
+      notifyDone(api, "");
       const now = Date.now();
-      const parsed = parseHistoryQuery(queryText, { now, preset, fromDate, toDate });
+      const parsed = parseHistoryQuery(queryText, { now, fromDate, toDate });
       if (parsed.error) {
-        statusMessage = parsed.error;
+        statusMessage = "";
         results = [];
-        totalMatches = 0;
         render();
         notifyFail(api, parsed.error);
         return;
       }
 
-      const seq = ++searchSeq;
       busy = true;
-      statusMessage = "Searching history...";
+      results = [];
+      statusMessage = "Searching…";
       render();
 
       try {
@@ -1509,12 +1463,11 @@
           searchParams.endTime = parsed.endTime;
         }
         const rawItems = await browser.history.search(searchParams);
-        if (disposed || seq !== searchSeq) return;
+        if (root.isConnected === false) return;
 
         const ranked = filterAndRankHistory(Array.isArray(rawItems) ? rawItems : [], parsed);
-        totalMatches = ranked.length;
+        const totalMatches = ranked.length;
         results = ranked.slice(0, MAX_HISTORY_RENDER);
-        hasSearched = true;
         busy = false;
         if (totalMatches === 0) {
           statusMessage = "No matching history entries.";
@@ -1525,11 +1478,11 @@
         }
         render();
       } catch (err) {
-        if (disposed || seq !== searchSeq) return;
+        if (root.isConnected === false) return;
         busy = false;
-        statusMessage = formatError(err, "Could not search browser history.");
+        statusMessage = "";
         render();
-        notifyFail(api, statusMessage);
+        notifyFail(api, formatError(err, "Could not search browser history."));
       }
     }
 
@@ -1544,16 +1497,16 @@
       }
       try {
         await browser.tabs.create({ url: item.url });
-        if (disposed) return;
+        if (root.isConnected === false) return;
         notifyDone(api, `Opened ${item.host || item.title}`);
       } catch (err) {
-        if (disposed) return;
+        if (root.isConnected === false) return;
         notifyFail(api, formatError(err, "Could not open history entry."));
       }
     }
 
     function render() {
-      if (disposed || !root) return;
+      if (!root || root.isConnected === false) return;
       clearNode(root);
 
       const now = Date.now();
@@ -1568,50 +1521,6 @@
         className: "stack",
         attrs: { "data-view": "history" },
       });
-
-      const headerChildren = [
-        createEl(doc, "div", { className: "row", style: { alignItems: "center" } }, [
-          createEl(doc, "button", {
-            type: "button",
-            text: "Back",
-            attrs: { "data-action": "back" },
-            on: {
-              click: () => {
-                disposed = true;
-                if (api && typeof api.back === "function") api.back();
-              },
-            },
-          }),
-          createEl(doc, "strong", { text: "Smart History" }),
-        ]),
-      ];
-      if (canRevoke) {
-        headerChildren.push(
-          createEl(doc, "button", {
-            type: "button",
-            text: "Revoke",
-            disabled: busy,
-            attrs: { "data-action": "revoke-history" },
-            on: {
-              click: () => {
-                void revokeHistoryPermission();
-              },
-            },
-          }),
-        );
-      }
-
-      container.appendChild(
-        createEl(
-          doc,
-          "div",
-          {
-            className: "row",
-            style: SPLIT_ROW_STYLE,
-          },
-          headerChildren,
-        ),
-      );
 
       if (!permissionChecked) {
         container.appendChild(
@@ -1632,17 +1541,13 @@
             },
             [
               createEl(doc, "div", {
-                text: "Search browser history locally by keywords, domains, and dates.",
-              }),
-              createEl(doc, "div", {
-                className: "muted",
-                text: "On-demand only. Nothing is saved or sent to any provider.",
+                text: "Allow access to search your history on this device.",
               }),
               createEl(doc, "div", { className: "row" }, [
                 createEl(doc, "button", {
                   type: "button",
                   className: "primary",
-                  text: "Enable History Search",
+                  text: "Allow access",
                   disabled: busy,
                   attrs: { "data-action": "enable-history" },
                   on: {
@@ -1650,13 +1555,6 @@
                   },
                 }),
               ]),
-              statusMessage
-                ? createEl(doc, "div", {
-                    className: "muted",
-                    text: statusMessage,
-                    attrs: { "data-role": "status" },
-                  })
-                : null,
             ],
           ),
         );
@@ -1664,189 +1562,118 @@
         return;
       }
 
+      const rows = results.map((item, index) =>
+        createEl(
+          doc,
+          "button",
+          {
+            type: "button",
+            className: "command",
+            attrs: { "data-history-url": item.url, title: item.url },
+            on: {
+              click: () => openHistoryItem(item),
+              keydown: (event) => {
+                if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+                event.preventDefault();
+                const next = event.key === "ArrowUp" ? index - 1 : index + 1;
+                (next < 0 ? queryInput : rows[next])?.focus();
+              },
+            },
+          },
+          [
+            createEl(doc, "span", { text: item.title }),
+            createEl(doc, "small", {
+              text: [item.host, formatTimestamp(item.lastVisitTime, now)]
+                .filter(Boolean)
+                .join(" · "),
+            }),
+          ],
+        ),
+      );
+
       const queryInput = createEl(doc, "input", {
         type: "search",
         value: queryText,
-        placeholder: "Keywords, site:domain, -exclude, after:YYYY-MM-DD",
-        attrs: { "data-field": "query" },
-        style: { flex: "1", minWidth: "0" },
+        placeholder: "Search titles or site:example.com",
+        disabled: busy,
+        attrs: { "data-field": "query", "aria-label": "Search history" },
         on: {
-          input: () => {
-            queryText = queryInput.value;
+          keydown: (event) => {
+            if (event.key !== "ArrowDown" || event.isComposing || !rows.length) return;
+            event.preventDefault();
+            rows[0].focus();
           },
         },
       });
-
-      const fromInput = createEl(doc, "input", {
-        type: "date",
-        value: fromDate,
-        attrs: { "data-field": "from-date" },
-        on: {
-          change: () => {
-            fromDate = fromInput.value;
-            if (fromDate) preset = "any";
-          },
-        },
-      });
-
-      const toInput = createEl(doc, "input", {
-        type: "date",
-        value: toDate,
-        attrs: { "data-field": "to-date" },
-        on: {
-          change: () => {
-            toDate = toInput.value;
-            if (toDate) preset = "any";
-          },
-        },
-      });
-
-      const form = createEl(
-        doc,
-        "form",
-        {
-          className: "stack",
-          attrs: { "data-role": "history-form" },
-          on: {
-            submit: (event) => {
-              if (event && typeof event.preventDefault === "function") {
+      function dateField(label, field, value) {
+        return createEl(doc, "input", {
+          type: "date",
+          value,
+          disabled: busy,
+          attrs: { "data-field": field, "aria-label": label },
+        });
+      }
+      const fromInput = dateField("From", "from-date", fromDate);
+      const toInput = dateField("To", "to-date", toDate);
+      container.appendChild(
+        createEl(
+          doc,
+          "form",
+          {
+            className: "stack",
+            attrs: { "data-role": "history-form" },
+            on: {
+              submit: (event) => {
                 event.preventDefault();
-              }
-              queryText = queryInput.value;
-              const nextFrom = fromInput.value;
-              const nextTo = toInput.value;
-              if (nextFrom !== fromDate || nextTo !== toDate) {
-                fromDate = nextFrom;
-                toDate = nextTo;
-                if (fromDate || toDate) preset = "any";
-              }
-              void runSearch();
+                queryText = queryInput.value;
+                fromDate = fromInput.value;
+                toDate = toInput.value;
+                void runSearch();
+              },
             },
           },
-        },
-        [
-          createEl(doc, "div", { className: "row" }, [
-            queryInput,
-            createEl(doc, "button", {
-              type: "submit",
-              className: "primary",
-              text: "Search",
-              disabled: busy,
-              attrs: { "data-action": "search-history" },
-            }),
-          ]),
-          createEl(
-            doc,
-            "div",
-            { className: "row" },
-            HISTORY_PRESETS.map((item) =>
+          [
+            createEl(doc, "div", { className: "row" }, [
+              queryInput,
               createEl(doc, "button", {
-                type: "button",
-                className: preset === item.id ? "primary" : "",
-                text: item.label,
+                type: "submit",
+                className: "primary",
+                text: "Search",
                 disabled: busy,
-                attrs: { "data-preset": item.id },
-                on: {
-                  click: () => {
-                    preset = item.id;
-                    fromDate = "";
-                    toDate = "";
-                    queryText = queryInput.value;
-                    void runSearch();
-                  },
-                },
+                attrs: { "data-action": "search-history" },
               }),
-            ),
-          ),
-          createEl(doc, "div", { className: "row", style: { alignItems: "center" } }, [
-            createEl(doc, "span", { className: "muted", text: "From" }),
-            fromInput,
-            createEl(doc, "span", { className: "muted", text: "To" }),
-            toInput,
-            createEl(doc, "button", {
-              type: "button",
-              text: "Clear",
-              disabled: busy,
-              attrs: { "data-action": "clear-history" },
-              on: {
-                click: () => {
-                  queryText = "";
-                  preset = "any";
-                  fromDate = "";
-                  toDate = "";
-                  hasSearched = false;
-                  results = [];
-                  totalMatches = 0;
-                  statusMessage = "Search runs locally on demand. Nothing is stored.";
-                  render();
-                },
-              },
-            }),
-          ]),
-        ],
+            ]),
+            createEl(doc, "div", { className: "row history-dates" }, [
+              createEl(doc, "label", { className: "row muted", text: "From" }, [fromInput]),
+              createEl(doc, "label", { className: "row muted", text: "To" }, [toInput]),
+            ]),
+          ],
+        ),
       );
-      container.appendChild(form);
 
       container.appendChild(
-        createEl(doc, "div", {
-          className: "muted",
-          text: statusMessage,
-          attrs: { "data-role": "status" },
-        }),
+        createEl(doc, "div", { className: "row toolbar" }, [
+          createEl(doc, "span", {
+            className: "muted",
+            text: statusMessage,
+            attrs: { role: "status" },
+          }),
+          canRevoke
+            ? createEl(doc, "button", {
+                type: "button",
+                text: "Revoke access",
+                disabled: busy,
+                attrs: { "data-action": "revoke-history" },
+                on: { click: revokeHistoryPermission },
+              })
+            : null,
+        ]),
       );
-
-      if (hasSearched) {
-        const resultList = createEl(doc, "div", {
-          className: "list",
-          attrs: { "data-role": "history-results" },
-        });
-        for (const item of results) {
-          const metaParts = [];
-          if (item.host) metaParts.push(item.host);
-          const formattedTime = formatTimestamp(item.lastVisitTime, now);
-          if (formattedTime) metaParts.push(formattedTime);
-          if (item.visitCount > 0) {
-            metaParts.push(`${item.visitCount} visit${item.visitCount === 1 ? "" : "s"}`);
-          }
-          resultList.appendChild(
-            createEl(
-              doc,
-              "div",
-              {
-                className: "row",
-                attrs: { "data-history-url": item.url },
-                style: SPLIT_ROW_STYLE,
-              },
-              [
-                createEl(doc, "div", { className: "stack", style: { flex: "1", minWidth: "0" } }, [
-                  createEl(doc, "span", {
-                    text: item.title,
-                    style: TRUNCATE_STYLE,
-                  }),
-                  createEl(doc, "span", {
-                    className: "muted",
-                    text: metaParts.join(" - "),
-                    style: TRUNCATE_STYLE,
-                  }),
-                ]),
-                createEl(doc, "button", {
-                  type: "button",
-                  text: "Open",
-                  attrs: { "data-action": "open-history", "data-url": item.url },
-                  on: {
-                    click: () => {
-                      void openHistoryItem(item);
-                    },
-                  },
-                }),
-              ],
-            ),
-          );
-        }
-        container.appendChild(resultList);
+      if (rows.length) {
+        container.appendChild(createEl(doc, "div", { className: "list history-results" }, rows));
       }
-
       root.appendChild(container);
+      if (!busy) (rows[0] ?? queryInput).focus();
     }
 
     render();

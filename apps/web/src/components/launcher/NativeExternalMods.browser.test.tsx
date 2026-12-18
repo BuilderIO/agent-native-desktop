@@ -265,7 +265,7 @@ it("renders custom icons, 2-image 16:10 galleries and independent toggles for al
         ["little-browser", "Little Browser"],
         ["snooze-tabs", "Snooze tabs"],
         ["link-scrolling", "Link scrolling"],
-        ["smart-history", "Smart History"],
+        ["smart-history", "Find a past visit"],
       ],
     ],
     [
@@ -273,7 +273,7 @@ it("renders custom icons, 2-image 16:10 galleries and independent toggles for al
       "Brave Browser",
       [
         ["command-center", "Browser Command Center"],
-        ["ask-my-tabs", "Ask My Tabs"],
+        ["ask-my-tabs", "Compare selected tabs"],
       ],
     ],
   ] as const) {

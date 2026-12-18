@@ -113,8 +113,8 @@ const picks = [
     id: "zen-smart-history",
     listingId: "zen:smart-history",
     appId: "zen",
-    name: msg("Smart History"),
-    search: "smart history",
+    name: msg("Find a past visit"),
+    search: "find a past visit",
   },
   {
     id: "zen-snooze-tabs",
@@ -132,8 +132,8 @@ const picks = [
     id: "brave-ask-my-tabs",
     listingId: "brave:ask-my-tabs",
     appId: "brave",
-    name: msg("Ask My Tabs"),
-    search: "brave ask my tabs",
+    name: msg("Compare selected tabs"),
+    search: "compare selected tabs",
   },
   {
     id: "brave-command-center",
@@ -190,6 +190,20 @@ const picks = [
     appId: "univer",
     name: msg("Match names"),
     search: "match names",
+  },
+  {
+    id: "openclaw-prompt-preflight",
+    listingId: "openclaw:prompt-preflight",
+    appId: "openclaw",
+    name: msg("Check before sending"),
+    search: "check before sending",
+  },
+  {
+    id: "openclaw-session-brief-export",
+    listingId: "openclaw:session-brief-export",
+    appId: "openclaw",
+    name: msg("Copy a handoff"),
+    search: "copy a handoff",
   },
   {
     id: "chrome-devtools-responsive-bar",

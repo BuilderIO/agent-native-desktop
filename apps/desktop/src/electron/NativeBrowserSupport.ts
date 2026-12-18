@@ -176,9 +176,8 @@ const ZEN_MOD_SPECS: readonly NativeExternalModSpec[] = [
   },
   {
     id: "smart-history",
-    name: "Smart History",
-    summary:
-      "Search local browser history on demand by topic, site or date range without uploading data.",
+    name: "Find a past visit",
+    summary: "Search a site within a date range from your keyboard.",
   },
   {
     id: "snooze-tabs",
@@ -279,9 +278,8 @@ const BRAVE_MOD_SPECS: readonly NativeExternalModSpec[] = [
   },
   {
     id: "ask-my-tabs",
-    name: "Ask My Tabs",
-    summary:
-      "Pick open tabs to compare, summarize or synthesize in Agent Native after reviewing what is shared.",
+    name: "Compare selected tabs",
+    summary: "Check the sources and wording before sharing a question.",
   },
   {
     id: "vertical-tabs",

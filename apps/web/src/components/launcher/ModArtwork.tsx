@@ -279,15 +279,17 @@ const summaries = new Map([
     msg("Send a research tab away until tomorrow morning and have it reopen in its workspace."),
   ],
   ["zen-link-scrolling", msg("Scroll two versions of a document together in split view.")],
-  ["zen-smart-history", msg("Search local browsing history by topic, domain or date on demand.")],
+  ["openclaw-prompt-preflight", msg("Spot a risky action in your prompt before it runs.")],
+  [
+    "openclaw-session-brief-export",
+    msg("Take a clean summary of this session into another workspace."),
+  ],
+  ["zen-smart-history", msg("Search a site within a date range from your keyboard.")],
   [
     "brave-command-center",
     msg("Switch Brave tabs and run Agent Native workflows from one palette."),
   ],
-  [
-    "brave-ask-my-tabs",
-    msg("Compare and synthesize chosen Brave tabs with explicit pre-send review."),
-  ],
+  ["brave-ask-my-tabs", msg("Check the sources and wording before sharing a question.")],
   [
     "chrome-devtools-responsive-bar",
     msg(
@@ -355,6 +357,8 @@ const nativeKeys = new Map([
   ["zen:link-scrolling", "zen-link-scrolling"],
   ["zen:smart-history", "zen-smart-history"],
   ["brave:command-center", "brave-command-center"],
+  ["openclaw:prompt-preflight", "openclaw-prompt-preflight"],
+  ["openclaw:session-brief-export", "openclaw-session-brief-export"],
   ["brave:ask-my-tabs", "brave-ask-my-tabs"],
   ["chrome-devtools:responsive-bar", "chrome-devtools-responsive-bar"],
   ["chrome-devtools:quick-ports", "chrome-devtools-quick-ports"],
