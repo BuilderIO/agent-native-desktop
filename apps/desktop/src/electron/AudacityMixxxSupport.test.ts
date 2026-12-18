@@ -120,7 +120,7 @@ describe.each(cases)("$manifest.name Store launch", ({ manifest, mod, extra, fil
         await NodeFSP.writeFile(NodePath.join(workspace, "scale.json"), "150");
         await apps.setMod(id, "large-controls", true);
       } else {
-        expect(installed.mods).toEqual([]);
+        expect(installed.mods.map(({ id }) => id)).toEqual(["detect-plosives", "tame-sibilance"]);
         expect(installed.editableWorkspace).toBe("");
         await expect(apps.prepareEdit(id)).rejects.toThrow(/no editable profile settings/);
       }

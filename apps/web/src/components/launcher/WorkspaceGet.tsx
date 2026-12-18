@@ -1,3 +1,4 @@
+import { useStoreGet } from "./storeGet";
 import type { ShellAppEntry } from "@agent-native/shell/appProfile";
 import { useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
@@ -35,6 +36,7 @@ export function WorkspaceGet({
     });
     void acquireWorkspace(app, install, open);
   }
+  useStoreGet("workspace:" + app.profileId, !pending && !installed ? start : undefined);
   if (pending)
     return (
       <ReviewedProgress

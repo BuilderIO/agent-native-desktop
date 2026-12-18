@@ -13,6 +13,7 @@ import { readEditionFile } from "../LauncherPackages.ts";
 import { createLocalWebModStore, directory } from "../LocalWebApp.ts";
 import { LOCAL_WEB_TOKEN_HEADER, startLocalWebGateway } from "../LocalWebGateway.ts";
 import { downloadPinned, verifyTool } from "../T3BuildTools.ts";
+import { trackedAssets } from "./liveMods.ts";
 import { importDrawDB } from "./drawdbStorage.ts";
 import { mods as drawdb, updateDrawMods } from "./drawdbMods.ts";
 import { mods as mermaid } from "./mermaidMods.ts";
@@ -99,7 +100,6 @@ export async function editorFile(
 
 export function createStaticEditor(editor: StaticEditor, base: string) {
   const store = createLocalWebModStore(base, async () => catalogs[editor.id]);
-  let refresh: (() => Promise<void>) | undefined;
   const tab = createAppTab({
     id: editor.id,
     name: editor.name,
@@ -109,12 +109,12 @@ export function createStaticEditor(editor: StaticEditor, base: string) {
       const storage = await directory(NodePath.join(root, "web"));
       const runtime = NodePath.join(root, "runtime");
       const stage = await NodeFSP.mkdtemp(NodePath.join(runtime, ".site-"));
-      let active = await store.enabled();
+      const active = await store.enabled();
+      const assets = editor.id === "drawdb" ? [] : trackedAssets(active);
       const token = NodeCrypto.randomBytes(32).toString("base64url");
       const closed = Promise.withResolvers<void>();
       let close: (() => Promise<void>) | undefined;
       async function stop() {
-        refresh = undefined;
         await close?.();
         closed.resolve();
         await NodeFSP.rm(stage, { recursive: true, force: true });
@@ -130,11 +130,17 @@ export function createStaticEditor(editor: StaticEditor, base: string) {
           startLocalWebGateway({
             port,
             token,
-            mods: () => active,
+            mods: () => assets,
             staticFile: (path) => editorFile(editor, folder, path, active.length > 0),
           }),
         );
         close = gateway.close;
+        const loaded = store.live.open(
+          signal,
+          gateway.origin,
+          active,
+          editor.id === "drawdb" ? { enabled: store.enabled, script: updateDrawMods } : undefined,
+        );
         signal.throwIfAborted();
         return {
           origin: gateway.origin,
@@ -143,20 +149,10 @@ export function createStaticEditor(editor: StaticEditor, base: string) {
           exited: closed.promise,
           stop,
           async onLoaded(contents: Electron.WebContents) {
-            if (editor.id !== "drawdb") return;
-            if (await importDrawDB(root, contents)) {
+            if (editor.id === "drawdb" && (await importDrawDB(root, contents))) {
               await loadLocalGuest(contents, gateway.origin + editor.path, { signal });
             }
-            refresh = async () => {
-              const next = await store.enabled();
-              if (contents.isDestroyed() || new URL(contents.getURL()).origin !== gateway.origin)
-                return;
-              if (next.length === active.length && next.every((mod, i) => mod === active[i]))
-                return;
-              await contents.executeJavaScript(updateDrawMods(next));
-              active = next;
-            };
-            await refresh();
+            await loaded(contents);
           },
           guest: {
             storage,
@@ -182,9 +178,6 @@ export function createStaticEditor(editor: StaticEditor, base: string) {
   return {
     tab,
     mods: store.mods,
-    async setMod(id: string, enabled: boolean) {
-      await store.setMod(id, enabled);
-      await refresh?.();
-    },
+    setMod: store.setMod,
   };
 }

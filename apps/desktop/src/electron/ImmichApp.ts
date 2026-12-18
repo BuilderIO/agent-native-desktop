@@ -3,6 +3,7 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
+import { createLiveMods, trackedAssets } from "./localWeb/liveMods.ts";
 import { bindAppGateway } from "./AppGateway.ts";
 import {
   IMMICH_VERSION,
@@ -70,6 +71,7 @@ export function createImmichApp(base: string, options: { modsRoot?: string | und
   const assets =
     options.modsRoot ??
     NodePath.resolve(import.meta.dirname, "../../../../agent-native/mods/immich");
+  const live = createLiveMods();
   const file = NodePath.join(base, "mods.json");
   async function mods() {
     const saved: unknown = await NodeFSP.readFile(file, "utf8").then(
@@ -84,6 +86,7 @@ export function createImmichApp(base: string, options: { modsRoot?: string | und
       name,
       description,
       enabled: Array.isArray(saved) && saved.includes(id),
+      ...live.state(id, Array.isArray(saved) && saved.includes(id)),
     }));
   }
   let writes = Promise.resolve();
@@ -136,6 +139,7 @@ export function createImmichApp(base: string, options: { modsRoot?: string | und
     const root = await immichDirectory(base);
     const storage = await immichDirectory(NodePath.join(root, "web"));
     const selected = await enabledMods();
+    const assets = trackedAssets(selected);
     const token = NodeCrypto.randomBytes(32).toString("base64url");
     const headers = { [LOCAL_WEB_TOKEN_HEADER]: token };
     const runtime = await startImmichRuntime(root, signal);
@@ -155,7 +159,7 @@ export function createImmichApp(base: string, options: { modsRoot?: string | und
           token,
           socket: runtime.socket,
           websockets: true,
-          mods: () => selected,
+          mods: () => assets,
         }),
       );
       await verifyVersion(gateway.origin, headers, signal);
@@ -163,6 +167,7 @@ export function createImmichApp(base: string, options: { modsRoot?: string | und
         origin: gateway.origin,
         url: gateway.url,
         version: IMMICH_VERSION,
+        onLoaded: live.open(signal, gateway.origin, selected),
         guest: { storage, headers },
         exited: runtime.exited,
         stop,

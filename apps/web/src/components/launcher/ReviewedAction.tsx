@@ -1,3 +1,5 @@
+import { hasBackgroundAction, openBackgroundAction } from "./backgroundAction";
+import { useStoreGet } from "./storeGet";
 import { requestConfirmDialog } from "../../confirmDialog";
 import { requestConnectAi } from "~/lib/connectAi";
 import { ReviewedProgress, useRepairPhase } from "./ReviewedProgress";
@@ -55,10 +57,16 @@ function repairChat(item: ReviewedMod) {
     : (item.adaptationChat ?? savedRepair(item));
 }
 
+function savedUpdate(item: ReviewedMod) {
+  if (!item.installed || item.operation !== "update" || item.phase !== "failed") return;
+  const target = { appId: item.appId, modId: item.id, action: "update" as const };
+  return hasBackgroundAction(target) ? target : undefined;
+}
+
 export function useReviewedError(item: ReviewedMod) {
   const m = useMessages();
   const gt = useGT();
-  if (item.installChat) return;
+  if (item.installChat || savedUpdate(item)) return;
   if (item.connectAI) return gt("Connect AI to finish installing {name}", { name: item.name });
   if ((item.canAdapt && !item.installed) || item.submitting) return;
   if (item.phase !== "failed") {
@@ -311,7 +319,28 @@ function ViewChat({ chat, primary }: { chat: ScopedThreadRef; primary?: boolean 
 
 export function ReviewedButton({ action, item }: { action: ModActionState; item: ReviewedMod }) {
   const gt = useGT();
+  const router = useRouter();
   const chat = action.chat ?? repairChat(item);
+  useStoreGet(
+    item.id,
+    !chat &&
+      !action.connectAI &&
+      !action.retry &&
+      !item.installed &&
+      (action.adapt || !item.disabledReason)
+      ? action.run
+      : undefined,
+  );
+  const target = savedUpdate(item);
+  if (target)
+    return (
+      <StoreActionButton
+        installed={false}
+        onClick={() => void openBackgroundAction(target, router)}
+      >
+        {gt("Continue in chat")}
+      </StoreActionButton>
+    );
   if (action.pending) return <PendingAction action={action} item={item} chat={chat} />;
   if (chat && !item.connectAI && item.phase !== "cancelled")
     return <ViewChat chat={chat} primary />;

@@ -18,6 +18,7 @@ const domTests = [
   "src/electron/localWeb/codeServer.test.ts",
   "src/electron/localWeb/openclaw.test.ts",
   "src/electron/localWeb/openWebui.test.ts",
+  "src/electron/localWeb/liveMods.test.ts",
   "src/electron/localWeb/plannotator.test.ts",
   "src/electron/localWeb/staticInteractions.test.ts",
   "src/electron/T3SidebarUpdate.test.ts",
