@@ -1,3 +1,4 @@
+import { environmentThreadDetails } from "~/state/threads";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentServerConfigsAtom } from "~/state/server";
 import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
@@ -265,11 +266,24 @@ it("only opens the latest chat import when two requests name the same repository
   const start = setup();
   nav.mockClear();
   broker.respond.mockClear();
+  const detail = Atom.make({
+    projection: {
+      runs: [{ id: "import", userMessageId: "request", status: "running" }],
+      messages: [{ id: "request", role: "user", runId: "import" }],
+    },
+  });
+  using _detail = vi
+    .spyOn(environmentThreadDetails, "quietThreadAtom")
+    .mockReturnValue(detail as never);
   const request = (requestId: string, repo = listing.repo) =>
     AsyncResult.success({
       type: "request",
       connectionId: "connection",
-      request: { requestId, threadId: "chat", input: { operation: "importGithubApp", repo } },
+      request: {
+        requestId,
+        threadId: "chat",
+        input: { operation: "importGithubApp", installRunId: "import", repo },
+      },
     });
   const requests = Atom.make(request("invalid", "example/.."));
   broker.requests = requests;

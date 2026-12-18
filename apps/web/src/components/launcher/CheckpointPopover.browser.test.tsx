@@ -7,6 +7,21 @@ import { render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { CheckpointHistoryHost, type CheckpointHistory } from "./CheckpointPopover";
 
+const recovery = vi.hoisted(() => ({
+  hasBackgroundAction: vi.fn(() => false),
+  useBackgroundAction: () => ({ threadId: "restore" }),
+  openBackgroundAction: vi.fn(async () => true),
+  runBackgroundAction: vi.fn(
+    async (request: Parameters<typeof import("./backgroundAction").runBackgroundAction>[0]) => {
+      request.onThread?.({} as Parameters<NonNullable<typeof request.onThread>>[0]);
+      return request.execute(new AbortController().signal);
+    },
+  ),
+}));
+vi.mock("./backgroundAction", async (original) => ({
+  ...(await original<typeof import("./backgroundAction")>()),
+  ...recovery,
+}));
 const turn = vi.hoisted(() => vi.fn());
 vi.mock("./publicationChat", () => ({ publicationTurn: turn }));
 
@@ -21,10 +36,12 @@ const timeline = {
 };
 
 function fakeHistory(fits = true) {
+  vi.clearAllMocks();
   return {
+    restored: vi.fn(),
     load: vi.fn(async () => timeline),
-    save: vi.fn(async () => {}),
-    restore: vi.fn(async () => fits),
+    save: vi.fn(async () => "c".repeat(40)),
+    restore: vi.fn<CheckpointHistory["restore"]>(async () => (fits ? {} : "conflict")),
     ask: vi.fn(async () => {}),
   } satisfies CheckpointHistory;
 }
@@ -33,24 +50,27 @@ function fakeHistory(fits = true) {
 const hoverRow = (index: number) => userEvent.hover(page.getByRole("listitem").nth(index));
 
 async function open(history: CheckpointHistory) {
-  const screen = await render(
-    <GTProvider translations={{ en: {} }} locale="en">
-      <TooltipProvider>
-        <CheckpointHistoryHost history={history} appName="Excalidraw">
-          {(slot) => (
-            <AppOptionsMenu label="More" history={slot}>
-              {slot.compare}
-              {slot.item}
-            </AppOptionsMenu>
-          )}
-        </CheckpointHistoryHost>
-      </TooltipProvider>
-    </GTProvider>,
+  await using stack = new AsyncDisposableStack();
+  stack.use(
+    await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <CheckpointHistoryHost history={history} appId="excalidraw" appName="Excalidraw">
+            {(slot) => (
+              <AppOptionsMenu label="More" history={slot}>
+                {slot.compare}
+                {slot.item}
+              </AppOptionsMenu>
+            )}
+          </CheckpointHistoryHost>
+        </TooltipProvider>
+      </GTProvider>,
+    ),
   );
   await page.getByRole("button", { name: "More" }).click();
   await page.getByRole("menuitem", { name: "History" }).click();
   await expect.element(page.getByText("Added dark canvas")).toBeVisible();
-  return screen;
+  return stack.move();
 }
 
 it("lists versions newest first with Original last and marks the current one", async () => {
@@ -74,13 +94,40 @@ it("saves a checkpoint and restores a version in one click", async () => {
   await userEvent.click(page.getByRole("button", { name: "Save checkpoint" }));
   expect(history.save).toHaveBeenCalledOnce();
   await hoverRow(1);
+  history.load.mockResolvedValueOnce({
+    dirty: false,
+    checkpoints: timeline.checkpoints.map((item, index) => ({ ...item, current: index === 1 })),
+  });
   const restore = page.getByRole("button", { name: "Restore", exact: true });
   await userEvent.click(restore.first());
   expect(history.restore).toHaveBeenCalledWith("b".repeat(40));
-  await expect.poll(() => history.load.mock.calls.length).toBeGreaterThanOrEqual(3);
+  await expect.element(page.getByRole("listitem").nth(1)).toHaveAttribute("data-current", "true");
+  expect(history.restored).toHaveBeenCalledOnce();
+  expect(recovery.runBackgroundAction).not.toHaveBeenCalled();
 });
 
-it("asks the agent to undo after a version, and to fix one that no longer fits", async () => {
+it("retains the last history and blocks writes when reopening cannot read the app", async () => {
+  const history = fakeHistory();
+  const saved = { ...timeline, publication: { id: "excalidraw", digest: "d".repeat(64) } };
+  history.load.mockResolvedValueOnce(saved);
+  await using _ = await open(history);
+  const publish = page.getByRole("button", { name: "Publish mod" });
+  await expect.element(publish).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  history.load.mockRejectedValue(new Error("private workspace path"));
+  await page.getByRole("button", { name: "More" }).click();
+  await page.getByRole("menuitem", { name: "History" }).click();
+  await expect.element(page.getByRole("button", { name: "Save checkpoint" })).toBeDisabled();
+  await expect.element(page.getByText("Added dark canvas")).toBeVisible();
+  await expect.element(page.getByRole("alert")).toBeVisible();
+  await expect.element(publish).not.toBeInTheDocument();
+  expect(turn).not.toHaveBeenCalled();
+  expect(document.body.textContent).not.toContain("private workspace path");
+  await page.screenshot({ path: "test-results/history-stale.png" });
+});
+
+it("keeps explicit undo separate and automatically diagnoses a conflict without replaying it", async () => {
+  await page.viewport(360, 640);
   const history = fakeHistory(false);
   await using _ = await open(history);
   await hoverRow(1);
@@ -94,8 +141,78 @@ it("asks the agent to undo after a version, and to fix one that no longer fits",
       page.getByText("Installed Classic UI no longer fits the current version of Excalidraw."),
     )
     .toBeVisible();
-  await userEvent.click(page.getByRole("button", { name: "Ask agent to fix" }));
-  expect(history.ask).toHaveBeenLastCalledWith(expect.stringContaining("Bring back"));
+  await expect.element(page.getByRole("button", { name: "View restore chat" })).toBeVisible();
+  for (const name of ["View restore chat", "Save checkpoint"]) {
+    const bounds = page.getByRole("button", { name }).element().getBoundingClientRect();
+    expect(bounds.left).toBeGreaterThanOrEqual(0);
+    expect(bounds.right).toBeLessThanOrEqual(window.innerWidth);
+  }
+  expect(history.restore).toHaveBeenCalledOnce();
+  expect(history.restored).not.toHaveBeenCalled();
+  expect(history.ask).toHaveBeenCalledOnce();
+  expect(recovery.openBackgroundAction).not.toHaveBeenCalled();
+  expect(recovery.runBackgroundAction).toHaveBeenCalledOnce();
+  await page.screenshot({ path: "test-results/history-conflict.png" });
+  expect(await recovery.runBackgroundAction.mock.results[0]?.value).toMatchObject({
+    status: "failed",
+  });
+});
+
+it("recovers a failed read and reveals the same scoped conversation on remount", async () => {
+  const history = fakeHistory();
+  history.load.mockRejectedValueOnce(new Error("private path"));
+  {
+    await using _ = await open(history);
+    expect(history.load).toHaveBeenCalledTimes(2);
+    expect(history.restore).not.toHaveBeenCalled();
+    expect(history.ask).not.toHaveBeenCalled();
+    expect(recovery.openBackgroundAction).not.toHaveBeenCalled();
+    expect(await recovery.runBackgroundAction.mock.results[0]?.value).toMatchObject({
+      status: "ok",
+    });
+  }
+  recovery.hasBackgroundAction.mockReturnValueOnce(true);
+  history.load.mockRejectedValueOnce(new Error("Still reconnecting"));
+  await using _ = await open(history);
+  await page.getByRole("button", { name: "View restore chat" }).click();
+  expect(recovery.runBackgroundAction).toHaveBeenCalledOnce();
+  expect(recovery.openBackgroundAction).toHaveBeenCalledWith(
+    { appId: "excalidraw", action: "restore", modId: "checkpoint-history" },
+    expect.anything(),
+  );
+});
+
+it.each(["unchanged", "unrelated", "lost reply"])(
+  "does not repeat an unverified restore (%s)",
+  async (scenario) => {
+    const history = fakeHistory();
+    await using _ = await open(history);
+    if (scenario === "lost reply")
+      history.restore.mockRejectedValueOnce(new Error("private failure"));
+    if (scenario === "unrelated")
+      history.load.mockResolvedValue({
+        dirty: false,
+        checkpoints: [{ id: "a".repeat(40), title: "Concurrent edit", current: true, at: now }],
+      });
+    await hoverRow(1);
+    await page.getByRole("button", { name: "Restore", exact: true }).first().click();
+    await expect.element(page.getByRole("alert")).toBeVisible();
+    expect(history.restore).toHaveBeenCalledOnce();
+    expect(history.restored).not.toHaveBeenCalled();
+    expect(recovery.runBackgroundAction).toHaveBeenCalledOnce();
+    expect(history.ask).not.toHaveBeenCalled();
+  },
+);
+
+it("respects a declined setup without starting recovery", async () => {
+  const history = fakeHistory();
+  history.restore.mockResolvedValueOnce("declined");
+  await using _ = await open(history);
+  await hoverRow(1);
+  await page.getByRole("button", { name: "Restore", exact: true }).first().click();
+  await expect.element(page.getByRole("button", { name: "Save checkpoint" })).toBeEnabled();
+  expect(history.restore).toHaveBeenCalledOnce();
+  expect(recovery.runBackgroundAction).not.toHaveBeenCalled();
 });
 
 it("starts publication for only the current authored change, leaving older versions alone", async () => {

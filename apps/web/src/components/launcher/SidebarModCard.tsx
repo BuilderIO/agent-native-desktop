@@ -4,6 +4,7 @@ import { ModCard } from "./ModCard";
 import { Button } from "../ui/button";
 import { ModScreenshot, type ModCapture } from "./ModScreenshot";
 import {
+  InstalledModChat,
   ReviewedAction,
   ReviewedButton,
   useFirstSetupNote,
@@ -103,6 +104,7 @@ function InstallAction({
       ) : action.reopen && hideReopen ? null : (
         <ReviewedButton item={item} action={action} />
       )}
+      {item.installed && !action.pending && <InstalledModChat item={item} />}
       {!action.pending && !action.adapt && (
         <>
           {detail && action.rollback && (
