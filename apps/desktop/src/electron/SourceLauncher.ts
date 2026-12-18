@@ -2523,7 +2523,9 @@ export function createSourceLauncher(
       if (action === "nativeReloadAuto") {
         return { nativeReload: await nativeAppReload.setAutoReload(id, enabled === true) };
       }
-      return { nativeReload: await nativeAppReload.reload(id, owner) };
+      return {
+        nativeReload: await nativeAppReload.reload(id, owner, { background: background === true }),
+      };
     }
     if (action === "nativeExternalConsumeGhosttyDraft") {
       if (
