@@ -102,9 +102,7 @@ const descriptions: Readonly<Record<string, string>> = {
   "openpencil-spacing-guides": msg(
     "Hold Alt/Option or toggle Redlines to inspect live pixel distances between layers, parent frame padding and sibling gaps in OpenPencil, the free open-source Figma alternative. Draws Figma-style redlines, alignment extensions and Tailwind spacing tokens with zero cloud lock-in.",
   ),
-  "openslide-speaker-notes": msg(
-    "Add a toggleable speaker notes drawer and live presentation timer bar per slide in Open Slide, the open-source alternative to PowerPoint, Keynote and Pitch. Track total talk time, per-slide elapsed time, pacing targets, speaking duration estimates and quick presenter cues locally.",
-  ),
+  "openslide-speaker-notes": msg("See which slides run long before you present."),
   openpencil: msg(
     "OpenPencil is an open-source alternative to Figma for interface design, components and design systems. Open and save .fig, .pen and .sketch files locally on your Mac with no account required, complete with auto layout, CSS Grid and Tailwind code export.",
   ),
@@ -449,6 +447,24 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   "brave-ask-my-tabs": msg(
     "Select multiple open tabs in Brave Browser to compare options, extract notes or summarize research in Agent Native. Nothing is sent automatically: URL parameters are omitted and you review every line before copying it into your chat.",
+  ),
+  "chrome-devtools": msg(
+    "Chrome DevTools opens an isolated local page beside Chromium DevTools right inside Agent Native, or in a dedicated unprivileged window. Inspect DOM layout, computed styles, console logs and network requests on your localhost dev server without opening a remote debugging port or touching personal browser profiles.",
+  ),
+  storybook: msg(
+    "Storybook connects directly to your running local Storybook server inside an isolated workspace tab, keeping your component stories, interactive controls and starter CSF3 examples right beside your coding agents. It verifies only the exact localhost URL you enter and never scans ports or executes project scripts automatically.",
+  ),
+  "chrome-devtools-responsive-bar": msg(
+    "Add 390px mobile, 768px tablet and full-width viewport controls right to the Chrome DevTools top bar. Resize the inspected localhost page cleanly inside the split pane without injecting scripts into your app, and turn the mod off anytime to return to stock full-split bounds.",
+  ),
+  "chrome-devtools-quick-ports": msg(
+    "Speed up local web debugging with one-click localhost port presets for Vite (:5173), Next.js (:3000), Astro (:4321) and Storybook (:6006) right on the Chrome DevTools Connect screen. Clicking a chip fills the URL field without scanning ports or probing background servers.",
+  ),
+  "storybook-story-jump": msg(
+    "Add a Quick Story Jump selector directly to the connected Storybook top bar, populated from your local Storybook's /index.json or /stories.json manifest. Switch between component stories in one click while keeping all navigation strictly locked to your localhost origin.",
+  ),
+  "storybook-viewport-bar": msg(
+    "Check how components behave across phone, tablet and desktop widths right inside the Storybook tab. Toggle 390px, 768px and Full viewport frames from the top bar without injecting scripts into your stories, and disable the mod anytime to restore stock full-width framing.",
   ),
 };
 // Mac App Store style key features: a few scannable lines per app, shown under its overview.
@@ -972,6 +988,20 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Built locally from pinned AGPL-3.0-or-later source with zero telemetry"),
     msg("Optional reversible mods like Compact count-in and direct agent edits"),
   ],
+  "chrome-devtools": [
+    msg("Live DOM, CSS, Console and Network inspection via Electron's built-in Chromium DevTools"),
+    msg("Dock DevTools on the right or bottom in-tab, or open a dedicated isolated window"),
+    msg("Strict loopback-only origin lock with ephemeral sessions cleared on disconnect"),
+    msg("Zero remote debugging ports and zero access to personal browser profiles"),
+    msg("Optional reversible mods for Responsive Viewport Bar and Quick Dev Server Presets"),
+  ],
+  storybook: [
+    msg("Connect directly to your running local Storybook v5, v3 or iframe server"),
+    msg("Isolated ephemeral browser session locked strictly to your localhost origin"),
+    msg("Bundled TypeScript CSF3 starter story examples ready to copy into any project"),
+    msg("Never scans ports, follows redirects or executes package.json scripts automatically"),
+    msg("Optional reversible mods for Quick Story Jump and Responsive Viewport Bar"),
+  ],
   musescore: [
     msg("Engrave orchestral scores, lead sheets, chord symbols and guitar tablature"),
     msg("Edit with palettes for clefs, key signatures, dynamics and articulations"),
@@ -1111,6 +1141,12 @@ const notes: Readonly<Record<string, string>> = {
   ),
   "merge-2": msg(
     "Connects to your GitHub account to sync pull requests, reviews and status checks.",
+  ),
+  "chrome-devtools": msg(
+    "Reuses Chromium DevTools bundled with Electron in an ephemeral session. Connects only to explicit localhost HTTP URLs you enter and never opens a remote debugging port.",
+  ),
+  storybook: msg(
+    "Connects only to a local Storybook server you start yourself. Never scans ports or runs project scripts automatically.",
   ),
 };
 // One line for rows, featured cards and detail headers. `descriptions` keeps the longer text.

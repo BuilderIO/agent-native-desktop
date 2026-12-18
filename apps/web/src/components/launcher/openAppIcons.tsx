@@ -2,6 +2,7 @@ import { guestIcon } from "@agent-native/shell/t3Guest";
 import agentNativeGit from "./icons/hosted/agent-native-git.png";
 import appflowy from "./icons/hosted/appflowy.png";
 import audacity from "./icons/hosted/audacity.png";
+import chromeDevtools from "./icons/hosted/chrome-devtools.svg";
 import codeServer from "./icons/hosted/code-server.png";
 import dbeaver from "./icons/hosted/dbeaver.png";
 import drawdb from "./icons/hosted/drawdb.png";
@@ -45,6 +46,7 @@ import univer from "./icons/hosted/univer.svg";
 import skyline from "./icons/hosted/skyline.svg";
 import squoosh from "./icons/hosted/squoosh.svg";
 import stackedit from "./icons/hosted/stackedit.svg";
+import storybook from "./icons/hosted/storybook.svg";
 import superproductivity from "./icons/hosted/super-productivity.png";
 import svgedit from "./icons/hosted/svgedit.svg";
 import worldmonitor from "./icons/hosted/worldmonitor.svg";
@@ -62,6 +64,7 @@ const artwork = new Map([
   ["sculta", sculta],
   ["agent-native-git", agentNativeGit],
   ["appflowy", appflowy],
+  ["chrome-devtools", chromeDevtools],
   ["code-server", codeServer],
   ["dbeaver", dbeaver],
   ["zen", zen],
@@ -102,6 +105,7 @@ const artwork = new Map([
   ["skyline", skyline],
   ["squoosh", squoosh],
   ["stackedit", stackedit],
+  ["storybook", storybook],
   ["svgedit", svgedit],
   ["t3", `data:image/svg+xml,${encodeURIComponent(guestIcon())}`],
 ]);

@@ -16,6 +16,7 @@ import { Button } from "../ui/button";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useGT } from "gt-react";
 import { isLocalWebId } from "@t3tools/shared/localWebApps";
+import { isDeveloperToolApp } from "./developerToolsCatalog";
 import { activeWorkspaceNotes, useWorkspaceApp } from "@agent-native/shell";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { RESIZABLE_WIDTH_PROPERTY, useResizableWidth } from "~/hooks/useResizableWidth";
@@ -199,7 +200,7 @@ function AppTab({ id, name, visible }: { id: string; name: string; visible: bool
         ? gt("HyperFrames stopped. Reopen it to continue editing.")
         : id === "opencode"
           ? gt("OpenCode stopped. Reopen it to continue.")
-          : isLocalWebId(id) || id === "opendaw"
+          : isLocalWebId(id) || id === "opendaw" || isDeveloperToolApp(id)
             ? gt("{name} stopped. Reopen it to continue.", { name })
             : gt("Could not open this app. Try again."),
     ),

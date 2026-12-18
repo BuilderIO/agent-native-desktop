@@ -18,9 +18,8 @@ The base patch and reviewed mod in this folder are licensed under the MIT Licens
     picker over the desktop shell's `editorBridge.ts` MessagePort. Nothing is sent until you
     explicitly post a comment or reply that names an available assistant, and each reply lands
     strictly in that exact comment thread and deck.
-  - `Presenter Speaker Notes & Timer` (`openslide-speaker-notes/changes.patch`): upgrades
-    the bottom speaker notes drawer with a live presentation timer, per-slide clock, talk
-    pacing targets, speaking-time estimates, font-size controls and quick presenter cues.
+  - `Rehearse slide timing` (`openslide-speaker-notes/changes.patch`): set a target
+    for each slide in Presenter view and see when a slide runs long.
 
 Agent Native does not redistribute a prebuilt open-slide. Get fetches the pinned upstream
 revision, installs `demo...` workspace dependencies with `--frozen-lockfile --ignore-scripts`,

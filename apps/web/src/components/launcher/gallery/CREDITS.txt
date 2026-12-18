@@ -2162,7 +2162,8 @@ agent-native/mods/univer/univer-formula-auditor/assets/preview-2.webp
   Local Univer Sheets build with Formula Auditor enabled on a synthetic Q4 budget.
 
 agent-native/mods/openslide/openslide-speaker-notes/assets/preview-1.webp
-  Captured from the local Open Slide build with Presenter Speaker Notes & Timer enabled.
+agent-native/mods/openslide/openslide-speaker-notes/assets/preview-2.webp
+  Captured from the local Open Slide build with Rehearse slide timing enabled using a synthetic board deck.
 
 agent-native/mods/super-productivity/super-productivity-focus-bar/assets/preview-1.webp
   Captured from the local Super Productivity build with Compact Focus Timer Bar enabled.
@@ -2204,3 +2205,11 @@ Mixxx 2.5.6, https://github.com/mixxxdj/mixxx (GPL-2.0-or-later)
 Mixxx icon extracted at 256px from Contents/Resources/application.icns of
   mixxx-2.5.6-macosarm.dmg.
 App names and marks belong to their respective owners.
+
+Chrome DevTools and Storybook (Local Web Developer Tools Pack)
+The chrome-devtools.svg and storybook.svg tile icons and mod-promo SVG icons are original artwork
+made for this project under the MIT license of this repository.
+The chrome-devtools-{1,2}.webp, storybook-{1,2}.webp, and mod-promo/{chrome-devtools,storybook}-*-{1,2}.webp
+screenshots were captured locally on macOS from isolated synthetic loopback UI servers running
+with this repository's real controller UIs and synthetic fixture pages. No personal browser
+profile, account, or private project data was used.

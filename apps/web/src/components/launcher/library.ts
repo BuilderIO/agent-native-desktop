@@ -31,6 +31,7 @@ import {
   nativeExternalListing,
 } from "./nativeExternalClient";
 import { openApps } from "./openApps";
+import { developerToolApps, isDeveloperToolApp } from "./developerToolsCatalog";
 import { hasSource, hasT3, source, type SourceMod } from "./sourceClient";
 import { useSyncExternalStore } from "react";
 
@@ -366,6 +367,7 @@ export const editors = [
   openclawApp,
   memosApp,
   codeServerApp,
+  ...developerToolApps,
   syncthingApp,
   openWebuiApp,
   comfyuiApp,
@@ -379,6 +381,7 @@ export function isAppTab(id: string) {
     id === "opencode" ||
     isolatedSourceTabs.has(id) ||
     isLocalWebId(id) ||
+    isDeveloperToolApp(id) ||
     id === "worldmonitor" ||
     id === "drawdb"
   );
@@ -2058,6 +2061,8 @@ export async function removeEditor(app: ArtcraftApp) {
     else if (app.id === plannotator.id) await source({ action: "reviewRemove" });
     else if (app.id === opencodeApp.id) await source({ action: "opencodeRemove" });
     else if (isLocalWebId(app.id)) await source({ action: "localWebRemove", id: app.id });
+    else if (isDeveloperToolApp(app.id))
+      await source({ action: "developerToolRemove", id: app.id });
     else if (isGitDesktopApp(app)) await source({ action: "gitRemove" });
     else if (app.id === appflowyApp.id) await source({ action: "appflowyRemove" });
     else if (app.id === mailspringApp.id) await source({ action: "mailspringRemove" });
