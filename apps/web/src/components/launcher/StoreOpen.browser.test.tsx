@@ -1,5 +1,7 @@
 import { newThreadId } from "~/lib/utils";
 import { Atom } from "effect/reactivity";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { environmentThreadDetails } from "~/state/threads";
 import { restoreThreadTab } from "./ThreadTabs";
 import { useLocation } from "@tanstack/react-router";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
@@ -79,12 +81,27 @@ vi.mock("./modAppChat", async (load) => ({
     await router.navigate({ to: "/local/" + ref.threadId });
   },
 }));
+const turns = Atom.family((_key: string) =>
+  Atom.make({
+    projection: { runs: [] as { id: string; userMessageId: string; status: string }[] },
+  }),
+);
 let beforeClaim: Promise<void> | undefined;
 vi.mock("./modJobGateway", () => ({
   resumeModJobs: vi.fn(),
   modJobGateway: {
     createThread: async () => ({ ...thread, threadId: newThreadId() }),
-    sendTurn: async (ref: typeof thread) => {
+    sendTurn: async (
+      ref: typeof thread,
+      _text: string,
+      _context: unknown,
+      { messageId }: { messageId: string },
+    ) => {
+      appAtomRegistry.set(turns(scopedThreadKey(ref)), {
+        projection: {
+          runs: [{ id: "run-" + messageId, userMessageId: messageId, status: "running" }],
+        },
+      });
       const session = sessionForThread(ref)!;
       const mod = session.active?.modId;
       if (mod)
@@ -582,6 +599,10 @@ it.each([true, false])(
   "keeps Plannotator and the selected mods with their own chat (away: %s)",
   async (away) => {
     await page.viewport(1280, 800);
+    // Native Gets can be queued together. Only the projected turn can claim its mod.
+    using _projection = vi
+      .spyOn(environmentThreadDetails, "quietThreadAtom")
+      .mockImplementation((ref) => turns(scopedThreadKey(ref)) as never);
     const app = editors.find((item) => item.id === "plannotator")!;
     const gate = Promise.withResolvers<void>();
     const installed: string[] = [];

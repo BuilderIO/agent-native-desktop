@@ -16,6 +16,9 @@ export function useAdaptationHost(ref: ScopedThreadRef | null) {
   const localId = useAtomValue(localEnvironmentIdAtom);
   const configs = useAtomValue(environmentServerConfigsAtom);
   const start = useOrchestrationCommand(threadEnvironment.startTurn, { reportFailure: false });
+  const interrupt = useOrchestrationCommand(threadEnvironment.interruptTurn, {
+    reportFailure: false,
+  });
   const cancelQueued = useOrchestrationCommand(threadEnvironment.cancelQueuedRun, {
     reportFailure: false,
   });
@@ -26,6 +29,7 @@ export function useAdaptationHost(ref: ScopedThreadRef | null) {
     localId,
     start,
     cancelQueued,
+    interrupt,
     source,
     requestConfirmDialog,
     config: localId ? configs.get(localId) : undefined,

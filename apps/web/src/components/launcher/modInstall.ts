@@ -1,16 +1,24 @@
 import type { AppControlRequest, AppControlResult, ScopedThreadRef } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
 import { trackModInstall } from "./modInstallProgress";
-import { claimInstallMod, isInstallThread, startAppInstall } from "./installSession";
+import {
+  claimInstallMod,
+  isInstallThread,
+  sessionForThread,
+  startAppInstall,
+} from "./installSession";
 
 type Options = {
-  fromEditor?: boolean;
+  batchable?: boolean;
   sourceMod?: boolean;
+  nativeMod?: boolean;
+  fromEditor?: boolean;
   cancel?: () => void;
   signal?: AbortSignal;
 };
 type Reply = (status: AppControlResult["status"], message: string) => void;
 type Request = {
+  reservation: AbortSignal;
   appId: string;
   modId: string;
   thread?: ScopedThreadRef;
@@ -24,21 +32,48 @@ const unavailable: AppControlResult = { status: "unavailable", message };
 // digest. The model can only release that request, never replace its contents.
 export function claimModTool(thread: ScopedThreadRef, input: AppControlRequest) {
   if (input.action !== "installMod" || !isInstallThread(thread)) return;
-  if (input.mods?.length !== 1) return unavailable;
-  const [id] = input.mods;
-  for (const request of requests) {
-    if (
-      request.thread?.environmentId !== thread.environmentId ||
-      request.thread.threadId !== thread.threadId ||
-      request.appId !== input.app ||
-      request.modId !== id
-    )
-      continue;
-    if (!claimInstallMod(thread, request.appId, request.modId)) return unavailable;
-    requests.delete(request);
-    return request.take();
+  const ids = input.mods;
+  if (!input.app || !ids?.length || new Set(ids).size !== ids.length) return unavailable;
+  const members = ids.length === 1 ? undefined : sessionForThread(thread)?.active?.members;
+  if (ids.length > 1 && !members) return unavailable;
+  const selected: Request[] = [];
+  for (const [index, id] of ids.entries()) {
+    const member = members?.[index];
+    if (member?.signal.aborted) continue;
+    const request = [...requests].find(
+      (entry) =>
+        entry.thread?.environmentId === thread.environmentId &&
+        entry.thread.threadId === thread.threadId &&
+        entry.appId === input.app &&
+        entry.modId === id &&
+        (!member || member.signal === entry.reservation),
+    );
+    if (!request) return unavailable;
+    selected.push(request);
   }
-  return unavailable;
+  if (!selected.length || !claimInstallMod(thread, input.app, ids.length === 1 ? ids[0]! : ids))
+    return unavailable;
+  for (const entry of selected) requests.delete(entry);
+  if (ids.length === 1) return selected[0]!.take();
+  const response = Promise.withResolvers<AppControlResult>();
+  // A repair needs this very turn to drain before the other receipts can arrive.
+  void Promise.all(
+    ids.map(async (id) => {
+      const entry = selected.find((request) => request.modId === id);
+      if (!entry) return unavailable;
+      const result = await entry.take();
+      if (result.status === "busy") response.resolve(result);
+      return result;
+    }),
+  ).then(
+    (results) =>
+      response.resolve({
+        status: results.find((result) => result.status !== "ok")?.status ?? "ok",
+        message: results.map((result, index) => ids[index] + ": " + result.message).join("\n"),
+      }),
+    response.reject,
+  );
+  return response.promise;
 }
 
 export function startModInstall(
@@ -51,9 +86,11 @@ export function startModInstall(
   const handle = startAppInstall(appId, () => false, {
     router,
     fromEditor: options.fromEditor,
+    batchable: options.batchable,
+    sourceMod: options.sourceMod,
+    nativeMod: options.nativeMod,
     modId,
     name,
-    ...(options.sourceMod && { sourceMod: true }),
     ...(options.cancel && { cancel: options.cancel }),
   });
   const signal = options.signal ? AbortSignal.any([handle.signal, options.signal]) : handle.signal;
@@ -61,6 +98,7 @@ export function startModInstall(
   const response = Promise.withResolvers<AppControlResult>();
   const reply: Reply = (status, message) => response.resolve({ status, message });
   const request: Request = {
+    reservation: handle.signal,
     appId,
     modId,
     take() {

@@ -31,16 +31,22 @@ import { closeConnectAi, completeConnectAi, readConnectAi } from "~/lib/connectA
 import { ProviderInstanceId } from "@t3tools/contracts";
 import { setExploringWithoutAI, exploringWithoutAI } from "~/lib/appLauncher";
 import { modContext } from "~/lib/appViewContext";
-import { matchesInstallRun, resolveAppInstallThread, subscribeInstalls } from "./installSession";
 import { InstallTurnStatus, PendingInstalls } from "./InstallStatus";
 import { useSyncExternalStore } from "react";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { acquireFromChat, claimInstallMod, isInstallThread, startAppInstall } from "./installChat";
+import {
+  closePendingModBatch,
+  sessionForThread,
+  matchesInstallRun,
+  resolveAppInstallThread,
+  subscribeInstalls,
+} from "./installSession";
 import { render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { AppGet } from "./AppGet";
 import { NativeExternalDetailMods } from "./NativeExternalMods";
-import { claimModTool } from "./modInstall";
+import { claimModTool, runModInstall } from "./modInstall";
 import { resolveModInstallThread } from "./modInstallProgress";
 import {
   editors,
@@ -185,11 +191,12 @@ function Timeline({ thread }: { thread: { environmentId: EnvironmentId; threadId
           .slice(0, sent)
           .filter(([ref]) => ref.threadId === thread.threadId)
           .map(([, , context, options]) => (
-            <InstallTurnStatus
-              key={options.messageId}
-              thread={thread}
-              message={{ id: options.messageId, role: "user", runId: "run", context }}
-            />
+            <div key={options.messageId} data-testid={options.messageId}>
+              <InstallTurnStatus
+                thread={thread}
+                message={{ id: options.messageId, role: "user", runId: "run", context }}
+              />
+            </div>
           ))}
         <PendingInstalls thread={thread} />
       </TooltipProvider>
@@ -908,6 +915,329 @@ it.each(["current", "sibling", "app"])(
     }
   },
 );
+
+it("freezes adjacent same-app Gets at dispatch and claims their exact targets once", async () => {
+  using _agent = setupAgent();
+  const thread = nextThread();
+  const opening = Promise.withResolvers<typeof thread>();
+  createThread.mockReturnValueOnce(opening.promise);
+  const pick = (id: string) =>
+    startAppInstall("squoosh", () => true, { modId: id, name: id, batchable: true });
+  const selections = [pick("crop"), pick("background"), pick("size")];
+  const done = selections.map((entry) => entry.run());
+  opening.resolve(thread);
+  try {
+    await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+    const targets = ["crop", "background", "size"];
+    expect(sendTurn.mock.calls[0]![2].records[0].payload.instructions).toContain(
+      JSON.stringify({ app: "squoosh", mods: targets }),
+    );
+    expect(sendTurn.mock.calls[0]![2].records[0].payload.instructions).not.toContain(
+      "More selections are queued",
+    );
+    expect(claimInstallMod(thread, "squoosh", ["crop", "size"])).toBe(false);
+    expect(claimInstallMod(thread, "squoosh", ["crop", "crop", "size"])).toBe(false);
+    expect(claimInstallMod(thread, "squoosh", ["crop", "background", "other"])).toBe(false);
+    expect(claimInstallMod(thread, "other", targets)).toBe(false);
+    expect(claimInstallMod(thread, "squoosh", targets)).toBe(true);
+    expect(claimInstallMod(thread, "squoosh", targets)).toBe(false);
+    end(thread.threadId);
+    expect(await Promise.all(done)).toEqual([true, true, true]);
+    selections[0]!.finish("installed");
+    selections[1]!.finish("unverified");
+    selections[2]!.finish("reload");
+    expect(sessionForThread(thread)?.snapshot?.items.map((item) => item.state)).toEqual([
+      "installed",
+      "unverified",
+      "reload",
+    ]);
+  } finally {
+    for (const entry of selections) entry.cancel();
+  }
+});
+
+it("shows each saved mod only on the latest shared turn after a missed tool call", async () => {
+  using _agent = setupAgent();
+  const thread = nextThread();
+  createThread.mockResolvedValueOnce(thread);
+  await using screen = await render(<Timeline thread={thread} />);
+  const mods = ["crop", "background", "size"];
+  const abort = mods.map(() => new AbortController());
+  const installs = mods.map((id, index) =>
+    runModInstall("squoosh", id, id, screen.router!, async () => "reload", {
+      sourceMod: true,
+      batchable: true,
+      signal: abort[index]!.signal,
+    }),
+  );
+  try {
+    await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+    abort[1]!.abort();
+    end(thread.threadId);
+    await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledTimes(2));
+    const first = sendTurn.mock.calls[0]![3].messageId;
+    const latest = sendTurn.mock.calls[1]![3].messageId;
+    appAtomRegistry.set(controls.get(thread.threadId)!, {
+      projection: {
+        turnItems: [],
+        runs: [
+          { id: "old", status: "running", userMessageId: first },
+          { id: "current", status: "running", userMessageId: latest },
+        ],
+      },
+    });
+    expect(await matchesInstallRun(thread, "old")).toBe(false);
+    expect(await matchesInstallRun(thread, "current")).toBe(true);
+    await claimModTool(thread, {
+      operation: "appControl",
+      action: "installMod",
+      app: "squoosh",
+      mods,
+    });
+    end(thread.threadId);
+    expect(await Promise.all(installs)).toEqual([true, false, true]);
+    const current = screen.getByTestId(latest);
+    await expect.element(current.getByRole("button", { name: "Use app" })).toHaveLength(2);
+    expect(current.element().textContent).toContain("Saved version · crop");
+    expect(current.element().textContent).toContain("Saved version · size");
+    expect(current.element().textContent).not.toContain("background");
+    expect(screen.getByTestId(first).element().textContent).toBe("");
+    expect(sessionForThread(thread)?.snapshot?.items.map((member) => member.messageIds)).toEqual([
+      [first, latest],
+      [first],
+      [first, latest],
+    ]);
+  } finally {
+    for (const controller of abort) controller.abort();
+    await Promise.all(installs);
+  }
+});
+
+it("cancels one member after dispatch without invalidating surviving selections or a later retry", async () => {
+  using _agent = setupAgent();
+  const thread = nextThread();
+  createThread.mockResolvedValueOnce(thread);
+  const pick = (modId: string) =>
+    startAppInstall("squoosh", () => true, { modId, batchable: true });
+  const a = pick("a");
+  const b = pick("b");
+  const first = a.run();
+  const next = b.run();
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+  a.cancel();
+  const retry = pick("a");
+  const again = retry.run();
+  try {
+    expect(claimInstallMod(thread, "squoosh", ["a", "b"])).toBe(true);
+    expect(claimInstallMod(thread, "squoosh", "a")).toBe(false);
+    expect(b.signal.aborted).toBe(false);
+    end(thread.threadId);
+    expect(await first).toBe(false);
+    expect(await next).toBe(true);
+    b.finish("installed");
+    await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledTimes(2));
+    expect(claimInstallMod(thread, "squoosh", ["a", "b"])).toBe(false);
+    expect(claimInstallMod(thread, "squoosh", "a")).toBe(true);
+    end(thread.threadId);
+    expect(await again).toBe(true);
+    retry.finish("installed");
+  } finally {
+    b.cancel();
+    retry.cancel();
+  }
+});
+
+it("submits native Gets in click order while the prior turn is still running", async () => {
+  using _agent = setupAgent();
+  const thread = nextThread();
+  createThread.mockResolvedValueOnce(thread);
+  const pick = (modId: string) =>
+    startAppInstall("squoosh", () => true, { modId, nativeMod: true });
+  const first = pick("crop");
+  const a = first.run();
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+  const detail = controls.get(thread.threadId)!;
+  const crop = {
+    id: "crop",
+    userMessageId: sendTurn.mock.calls[0]![3].messageId,
+    status: "running",
+  };
+  appAtomRegistry.set(detail, { projection: { turnItems: [], runs: [crop] } });
+  const second = pick("background");
+  const b = second.run();
+  try {
+    await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledTimes(2));
+    const background = {
+      id: "background",
+      userMessageId: sendTurn.mock.calls[1]![3].messageId,
+      status: "queued",
+    };
+    const question = { id: "question", userMessageId: "typed", status: "queued" };
+    appAtomRegistry.set(detail, {
+      projection: { turnItems: [], runs: [crop, background, question] },
+    });
+    expect(await matchesInstallRun(thread, "crop")).toBe(true);
+    expect(await matchesInstallRun(thread, "background")).toBe(false);
+    expect(claimInstallMod(thread, "squoosh", "background")).toBe(false);
+    expect(claimInstallMod(thread, "squoosh", "crop")).toBe(true);
+    appAtomRegistry.set(detail, {
+      projection: {
+        turnItems: [],
+        runs: [{ ...crop, status: "completed" }, { ...background, status: "running" }, question],
+      },
+    });
+    expect(await a).toBe(true);
+    first.finish("installed");
+    expect(claimInstallMod(thread, "squoosh", "crop")).toBe(false);
+    expect(claimInstallMod(thread, "squoosh", "background")).toBe(true);
+    end(thread.threadId);
+    expect(await b).toBe(true);
+    second.finish("installed");
+  } finally {
+    first.cancel();
+    second.cancel();
+  }
+});
+
+it.each(["optimistic", "projected"])(
+  "separates waiting selections across a %s user message",
+  async (kind) => {
+    using _agent = setupAgent();
+    const thread = nextThread();
+    createThread.mockResolvedValueOnce(thread);
+    const pick = (modId: string) =>
+      startAppInstall("squoosh", () => true, { modId, batchable: true });
+    const a = pick("a");
+    const first = a.run();
+    await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+    const b = pick("b");
+    const second = b.run();
+    const detail = controls.get(thread.threadId)!;
+    const running = {
+      id: "a",
+      userMessageId: sendTurn.mock.calls[0]![3].messageId,
+      status: "running",
+    };
+    const typed = { id: "typed", userMessageId: "typed", status: "queued" };
+    if (kind === "optimistic") closePendingModBatch(scopedThreadKey(thread));
+    else appAtomRegistry.set(detail, { projection: { turnItems: [], runs: [running, typed] } });
+    const c = pick("c");
+    const third = c.run();
+    try {
+      for (const [index, [entry, pending, id]] of (
+        [
+          [a, first, "a"],
+          [b, second, "b"],
+          [c, third, "c"],
+        ] as const
+      ).entries()) {
+        await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledTimes(index + 1));
+        expect(claimInstallMod(thread, "squoosh", id)).toBe(true);
+        end(thread.threadId);
+        expect(await pending).toBe(true);
+        entry.finish("installed");
+      }
+    } finally {
+      for (const handle of [a, b, c]) handle.cancel();
+    }
+  },
+);
+
+it("waits for every grouped source receipt before sending a native selection", async () => {
+  using _agent = setupAgent();
+  const thread = nextThread();
+  createThread.mockResolvedValueOnce(thread);
+  const pick = (modId: string) =>
+    startAppInstall("squoosh", () => true, { modId, sourceMod: true, batchable: true });
+  const a = pick("a");
+  const b = pick("b");
+  const first = a.run();
+  const second = b.run();
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+  const c = startAppInstall("squoosh", () => true, { modId: "c", nativeMod: true });
+  const third = c.run();
+  try {
+    expect(claimInstallMod(thread, "squoosh", ["a", "b"])).toBe(true);
+    end(thread.threadId);
+    expect(await Promise.all([first, second])).toEqual([true, true]);
+    b.finish("installed");
+    await new Promise<void>((resolve) => queueMicrotask(resolve));
+    expect(sendTurn).toHaveBeenCalledOnce();
+    a.finish("unverified");
+    await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledTimes(2));
+    end(thread.threadId, "interrupted");
+    expect(await third).toBe(false);
+  } finally {
+    for (const entry of [a, b, c]) entry.cancel();
+  }
+});
+
+it("keeps a held native mod unclaimable across Stop and a resumed ordinary turn", async () => {
+  using _agent = setupAgent();
+  const thread = nextThread();
+  createThread.mockResolvedValueOnce(thread);
+  const pick = (modId: string) =>
+    startAppInstall("squoosh", () => true, { modId, nativeMod: true });
+  const a = pick("a");
+  const first = a.run();
+  const b = pick("b");
+  const second = b.run();
+  try {
+    await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledTimes(2));
+    const detail = controls.get(thread.threadId)!;
+    const stopped = {
+      id: "a",
+      userMessageId: sendTurn.mock.calls[0]![3].messageId,
+      status: "interrupted",
+    };
+    const user = { id: "user", userMessageId: "typed", status: "queued", queueHeld: true };
+    const held = {
+      id: "b",
+      userMessageId: sendTurn.mock.calls[1]![3].messageId,
+      status: "queued",
+      queueHeld: true,
+    };
+    appAtomRegistry.set(detail, { projection: { turnItems: [], runs: [stopped, user, held] } });
+    expect(await first).toBe(false);
+    expect(b.signal.aborted).toBe(false);
+    expect(claimInstallMod(thread, "squoosh", "b")).toBe(false);
+    const shell = Atom.make({ source: { activeRunId: "user" } });
+    vi.spyOn(environmentThreadShells, "quietThreadShellAtom").mockReturnValue(shell as never);
+    appAtomRegistry.set(detail, {
+      projection: {
+        turnItems: [],
+        runs: [
+          stopped,
+          { ...user, status: "running", queueHeld: false },
+          { ...held, queueHeld: false },
+        ],
+      },
+    });
+    expect(isInstallThread(thread)).toBe(false);
+    expect(claimInstallMod(thread, "squoosh", "b")).toBe(false);
+    appAtomRegistry.set(shell, { source: { activeRunId: "b" } });
+    appAtomRegistry.set(detail, {
+      projection: {
+        turnItems: [],
+        runs: [
+          stopped,
+          { ...user, status: "completed", queueHeld: false },
+          { ...held, queueHeld: false, status: "running" },
+        ],
+      },
+    });
+    expect(await matchesInstallRun(thread, "a")).toBe(false);
+    expect(await matchesInstallRun(thread, "b")).toBe(true);
+    expect(claimInstallMod(thread, "squoosh", "a")).toBe(false);
+    expect(claimInstallMod(thread, "squoosh", "b")).toBe(true);
+    end(thread.threadId);
+    expect(await second).toBe(true);
+    b.finish("installed");
+  } finally {
+    a.cancel();
+    b.cancel();
+  }
+});
 
 it("finds the exact pending workspace chat during setup and keeps its launch identity", async () => {
   using _agent = setupAgent();

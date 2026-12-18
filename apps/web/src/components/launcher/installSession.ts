@@ -45,9 +45,11 @@ import { modJobGateway } from "./modJobGateway";
 import { preferredAppChoice } from "./sourceAgent";
 
 type Options = {
+  batchable?: boolean | undefined;
+  sourceMod?: boolean | undefined;
+  nativeMod?: boolean | undefined;
   workspace?: ShellAppEntry;
   fromEditor?: boolean | undefined;
-  sourceMod?: boolean;
   router?: AnyRouter | undefined;
   modId?: string | undefined;
   name?: string | undefined;
@@ -57,6 +59,10 @@ type Options = {
 };
 type Outcome = "review" | "reload" | "installed" | "cancelled" | "unverified";
 type Item = {
+  members?: Item[];
+  connection?: number;
+  receipt?: PromiseWithResolvers<void>;
+  nativeMod?: boolean | undefined;
   name: string;
   modId: string | undefined;
   cancel: () => void;
@@ -74,6 +80,10 @@ type Item = {
   messageIds?: string[] | undefined;
 };
 type Session = {
+  batch?: ModBatch | undefined;
+  connection: number;
+  nativeTurns?: Set<Item>;
+  barrier?: Promise<unknown>;
   appId: string;
   repository?: Options["repository"];
   imported?: {
@@ -89,7 +99,8 @@ type Session = {
   returnedTo?: AnyRouter["state"]["location"];
   items: Item[];
   snapshot?: { appId: string; name: string; items: Item[]; imported?: Session["imported"] };
-  active?: Item | undefined;
+  readonly active: Item | undefined;
+  serial?: Item | undefined;
   tail: Promise<unknown>;
   setup?: Promise<Outcome>;
   model?: ModelSelection;
@@ -115,6 +126,22 @@ export function subscribeInstalls(fn: () => void) {
 export function sessionForThread(thread: ScopedThreadRef) {
   return threads.get(scopedThreadKey(thread));
 }
+export function closePendingModBatch(threadKey: string) {
+  const session = threads.get(threadKey);
+  if (session) session.batch = undefined;
+}
+
+function activeInstall(session: Session) {
+  if (!session.ref || !session.nativeTurns?.size) return session.serial;
+  const detail = appAtomRegistry.get(environmentThreadDetails.quietThreadAtom(session.ref));
+  const run = detail?.projection?.runs.find((candidate) =>
+    ["preparing", "starting", "running", "waiting"].includes(candidate.status),
+  );
+  return run
+    ? [...session.nativeTurns].find((item) => item.messageId === run.userMessageId)
+    : undefined;
+}
+
 export function isInstallThread(thread: ScopedThreadRef) {
   const session = sessionForThread(thread);
   if (!session) return false;
@@ -212,21 +239,38 @@ export async function importForInstall(thread: ScopedThreadRef, repo: string) {
   };
 }
 
-export function claimInstallMod(thread: ScopedThreadRef, appId: string, modId: string) {
+export function claimInstallMod(
+  thread: ScopedThreadRef,
+  appId: string,
+  modId: string | readonly string[],
+) {
   const session = sessionForThread(thread);
   const item = session?.active;
   if (
     !session ||
     !authorized(session) ||
     session.appId !== appId ||
-    !item ||
-    item.modId !== modId ||
+    !item?.modId ||
+    item.connection !== session.connection ||
     item.state !== "starting" ||
-    item.claimed
+    item.claimed ||
+    item.signal.aborted
+  )
+    return false;
+  const targets = typeof modId === "string" ? [modId] : modId;
+  const members = item.members ?? [item];
+  if (
+    targets.length !== members.length ||
+    members.some((member, index) => member.modId !== targets[index])
   )
     return false;
   item.claimed = true;
   item.state = "installing";
+  for (const member of members) {
+    if (member.signal.aborted) continue;
+    member.claimed = true;
+    member.state = "installing";
+  }
   notify(session);
   return true;
 }
@@ -498,9 +542,63 @@ async function create(session: Session, options: Options) {
   return ref;
 }
 
+type ModBatch = {
+  readonly entries: Item[];
+  readonly boundary: string;
+  readonly outcome: PromiseWithResolvers<boolean>;
+};
+
+function batchBoundary(session: Session) {
+  const thread = session.ref;
+  if (!thread) return "";
+  const detail = appAtomRegistry.get(environmentThreadDetails.quietThreadAtom(thread));
+  const shell = appAtomRegistry.get(environmentThreadShells.quietThreadShellAtom(thread));
+  return JSON.stringify([
+    detail?.projection?.runs.at(-1)?.userMessageId,
+    session.connection,
+    authorized(session),
+    shell?.runtimeMode,
+    shell?.modelSelection,
+    threadSelection.current,
+  ]);
+}
+
+async function dispatchBatch(session: Session, batch: ModBatch) {
+  if (session.batch === batch) session.batch = undefined;
+  const members = batch.entries.filter((entry) => !entry.signal.aborted);
+  const first = members[0];
+  if (!first) return false;
+  if (members.length === 1) return dispatch(session, first, first.signal);
+  const controller = new AbortController();
+  const turn: Item = {
+    ...first,
+    name: members.map((member) => member.name).join(", "),
+    members,
+    signal: controller.signal,
+    cancel() {
+      for (const member of members) member.cancel();
+    },
+  };
+  const withdraw = () => {
+    if (!members.every((member) => member.signal.aborted)) return;
+    controller.abort();
+    turn.interrupt?.();
+  };
+  for (const member of members) member.signal.addEventListener("abort", withdraw, { once: true });
+  try {
+    return await dispatch(session, turn, controller.signal);
+  } finally {
+    for (const member of members) member.signal.removeEventListener("abort", withdraw);
+  }
+}
+
 function nextSteps(session: Session, item: Item) {
   const { appId, items } = session;
-  if (items.some((other) => other !== item && other.state === "queued"))
+  if (
+    items.some(
+      (other) => other !== item && !item.members?.includes(other) && other.state === "queued",
+    )
+  )
     // oxlint-disable-next-line t3code/no-untranslated-copy -- Instructions for the install agent.
     return "More selections are queued. Give a brief update only. Do not ask what’s next yet.";
   if (items.some((other) => ["unverified", "reload", "review"].includes(other.state)))
@@ -545,11 +643,11 @@ async function dispatch(
     thread.environmentId !== readPrimaryEnvironmentId()
   )
     return false;
-  // A web send resumes every held run. Leave the user's queue untouched
-  // while Stop drains, including messages waiting for an explicit Resume.
+  // A source repair may need its own turn in the same chat. Let earlier work drain first.
   const atom = environmentThreadDetails.quietThreadAtom(thread);
   if (
     item.modId &&
+    !item.nativeMod &&
     !(await waitForAtomValue({
       registry: appAtomRegistry,
       atom,
@@ -567,11 +665,11 @@ async function dispatch(
   if (signal.aborted || thread.environmentId !== readPrimaryEnvironmentId()) return false;
   if (!authorized(session)) {
     if (resumed) return false;
-    session.active = item;
+    session.serial = item;
     try {
       return await reconnect(session, item, signal);
     } finally {
-      if (session.active === item) session.active = undefined;
+      if (session.serial === item) session.serial = undefined;
       notify(session);
     }
   }
@@ -582,7 +680,9 @@ async function dispatch(
     : tool +
       " " +
       JSON.stringify(
-        item.modId ? { app: appId, mods: [item.modId] } : { app: appId, action: "get" },
+        item.modId
+          ? { app: appId, mods: item.members?.map((member) => member.modId) ?? [item.modId] }
+          : { app: appId, action: "get" },
       );
   const repairing = item.repair;
   const context = modContext(
@@ -619,21 +719,26 @@ async function dispatch(
     session.repository || repairing ? undefined : tool,
   );
   const messageId = newMessageId();
-  item.messageId = messageId;
+  item.connection = session.connection;
+  for (const member of [item, ...(item.members ?? [])]) {
+    if (member.signal.aborted) continue;
+    member.messageId = messageId;
+    member.messageIds = [...(member.messageIds ?? []), messageId];
+    member.state = "starting";
+  }
   const reference = formatComposerContextReference(context);
   const text =
     repairing || resumed || item.redirected
       ? m(msg("Continue setup")) + " " + reference
       : m(msg("Install {name}"), { name: reference });
-  session.active = item;
-  item.messageIds = [...(item.messageIds ?? []), messageId];
-  item.state = "starting";
+  if (item.nativeMod) (session.nativeTurns ??= new Set()).add(item);
+  else session.serial = item;
   notify(session);
   const shellAtom = environmentThreadShells.quietThreadShellAtom(thread);
   const ownRun = () =>
     appAtomRegistry.get(atom)?.projection?.runs.find((r) => r.userMessageId === messageId);
   const unsubscribe = appAtomRegistry.subscribe(shellAtom, (shell) => {
-    if (session.active !== item || item.state === "connecting") return;
+    if (item.state === "connecting") return;
     if (
       shell?.archivedAt ||
       shell?.deletedAt ||
@@ -668,7 +773,7 @@ async function dispatch(
     void runAtomCommand(
       appAtomRegistry,
       threadEnvironment.interruptTurn,
-      { environmentId: thread.environmentId, input: { threadId: thread.threadId } },
+      { environmentId: thread.environmentId, input: { threadId: thread.threadId, runId: run.id } },
       { reportFailure: false },
     );
   };
@@ -680,55 +785,22 @@ async function dispatch(
       { messageId, modelSelection: session.model },
     );
     let failure = false;
-    let held = false;
     let stopped = false;
-    const wait = () =>
-      waitForAtomValue({
-        registry: appAtomRegistry,
-        atom,
-        signal,
-        timeoutMs: 30 * 60_000,
-        predicate: (detail) => {
-          const run = detail?.projection.runs.find((r) => r.userMessageId === messageId);
-          if (!run) return false;
-          held = run.status === "queued" && run.queueHeld === true;
-          if (
-            held &&
-            (!resumed ||
-              detail?.projection.runs.some(
-                (other) => other.id !== run.id && other.status === "queued" && other.queueHeld,
-              ))
-          )
-            return false;
-          failure = run.status === "failed";
-          stopped = ["cancelled", "interrupted", "rolled_back"].includes(run.status);
-          return (
-            held ||
-            ["completed", "failed", "cancelled", "interrupted", "rolled_back"].includes(run.status)
-          );
-        },
-      });
-    let terminal = await wait();
-    if (held && resumed && !signal.aborted) {
-      const result = await runAtomCommand(
-        appAtomRegistry,
-        threadEnvironment.resumeThreadQueue,
-        { environmentId: thread.environmentId, input: { threadId: thread.threadId } },
-        { reportFailure: false },
-      );
-      if (result._tag === "Failure") return false;
-      terminal =
-        (await waitForAtomValue({
-          registry: appAtomRegistry,
-          atom,
-          signal,
-          timeoutMs: 30_000,
-          predicate: (detail) =>
-            !!detail?.projection.runs.some(
-              (run) => run.userMessageId === messageId && !run.queueHeld,
-            ),
-        })) && (await wait());
-    }
+    const terminal = await waitForAtomValue({
+      registry: appAtomRegistry,
+      atom,
+      signal,
+      timeoutMs: 30 * 60_000,
+      predicate: (detail) => {
+        const run = detail?.projection.runs.find((r) => r.userMessageId === messageId);
+        if (!run) return false;
+        failure = run.status === "failed";
+        stopped = ["cancelled", "interrupted", "rolled_back"].includes(run.status);
+        return ["completed", "failed", "cancelled", "interrupted", "rolled_back"].includes(
+          run.status,
+        );
+      },
+    });
     if (stopped || !terminal) {
       item.cancel();
       return false;
@@ -743,7 +815,7 @@ async function dispatch(
     }
     // A model can end after announcing a fix without actually making it. Give
     // an actionable prerequisite one follow-up turn, never another native call.
-    if (item.repair && !repairing && !item.claimed && !failure && !held && !signal.aborted)
+    if (item.repair && !repairing && !item.claimed && !failure && !signal.aborted)
       return await dispatch(session, item, signal);
     if ((failure || !authorized(session)) && !item.claimed && !item.repair && !signal.aborted) {
       return await reconnect(session, item, signal);
@@ -756,9 +828,8 @@ async function dispatch(
       !item.repair &&
       !item.redirected &&
       !session.repository &&
-      !held &&
       !signal.aborted &&
-      session.active === item &&
+      (session.active === item || session.nativeTurns?.has(item)) &&
       item.state === "starting" &&
       authorized(session)
     ) {
@@ -785,14 +856,15 @@ async function dispatch(
         return await dispatch(session, item, signal);
       }
     }
-    return terminal && !held && item.claimed && !signal.aborted;
+    return terminal && item.claimed && !signal.aborted;
   } catch {
     if (item.claimed || item.repair || signal.aborted) return false;
     return await reconnect(session, item, signal);
   } finally {
     unsubscribe();
+    session.nativeTurns?.delete(item);
     item.interrupt = undefined;
-    if (session.active === item) session.active = undefined;
+    if (session.serial === item) session.serial = undefined;
     notify(session);
   }
 }
@@ -807,11 +879,17 @@ async function pause(
   item.state = state;
   const ready = Promise.withResolvers<void>();
   item.proceed = () => ready.resolve();
+  for (const member of item.members ?? []) {
+    if (member.signal.aborted) continue;
+    member.state = state;
+    member.proceed = item.proceed;
+  }
   signal.addEventListener("abort", item.proceed, { once: true });
   notify(session);
   await ready.promise;
   signal.removeEventListener("abort", item.proceed);
   item.proceed = undefined;
+  for (const member of item.members ?? []) member.proceed = undefined;
 }
 
 async function reconnect(session: Session, item: Item, signal: AbortSignal) {
@@ -824,7 +902,9 @@ async function reconnect(session: Session, item: Item, signal: AbortSignal) {
     return false;
   }
   session.model = model;
-  session.account = account(model.instanceId);
+  const next = account(model.instanceId);
+  if (!sameAccount(session.account, next)) session.connection++;
+  session.account = next;
   return !signal.aborted && dispatch(session, item, signal, true);
 }
 
@@ -865,6 +945,10 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
       editors.find((app) => app.id === appId)?.name ??
       (options.modId ? appId : (options.name ?? appId));
     session = {
+      connection: 0,
+      get active() {
+        return activeInstall(this);
+      },
       appId,
       repository: options.repository,
       name,
@@ -885,7 +969,6 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
   const owner = session;
   const controller = new AbortController();
   const { signal } = controller;
-  const receipt = options.sourceMod ? Promise.withResolvers<void>() : undefined;
   const duplicate = owner.items.some((entry) => entry.modId === options.modId && pending(entry));
   const setup = !duplicate && !options.modId ? Promise.withResolvers<Outcome>() : undefined;
   if (setup) owner.setup = setup.promise;
@@ -895,6 +978,7 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
     if (done) return;
     done = true;
     item.state = outcome;
+    item.receipt?.resolve();
     setup?.resolve(outcome);
     if (
       owner.ref &&
@@ -917,10 +1001,9 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
         rememberThreadLayout(key, { active, tabs: [active], chat: true });
       }
     }
-    receipt?.resolve();
     if (outcome === "cancelled") {
       controller.abort();
-      if (owner.active === item && !item.proceed) item.interrupt?.();
+      if (!item.proceed) item.interrupt?.();
     }
     item.resume = undefined;
     item.cancel = () => {};
@@ -928,7 +1011,12 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
     notify(owner);
   }
   function release() {
-    if (owner.items.some(pending) || (owner.active && !owner.active.signal.aborted)) return;
+    if (
+      owner.items.some(pending) ||
+      owner.nativeTurns?.size ||
+      (owner.active && !owner.active.signal.aborted)
+    )
+      return;
     if (sessions.get(key) === owner) sessions.delete(key);
     owner.account = undefined;
     owner.controller.abort();
@@ -940,6 +1028,8 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
   }
   const item: Item = {
     name: options.name ?? owner.name,
+    nativeMod: options.nativeMod,
+    ...(options.sourceMod && { receipt: Promise.withResolvers<void>() }),
     modId: options.modId,
     cancel,
     signal,
@@ -989,21 +1079,62 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
       if (done) return result ?? Promise.resolve(false);
       if (!result) {
         item.resume = resume;
-        result = owner.tail
+        const previous = owner.batch;
+        const boundary = options.batchable ? batchBoundary(owner) : null;
+        const adjacent =
+          previous && previous.entries.at(-1) === owner.items[owner.items.indexOf(item) - 1];
+        if (
+          previous &&
+          adjacent &&
+          previous.boundary === boundary &&
+          previous.entries.length < 10
+        ) {
+          previous.entries.push(item);
+          result = previous.outcome.promise.then((ok) => ok && item.claimed && !signal.aborted);
+          return result;
+        }
+        const batch =
+          boundary !== null
+            ? {
+                entries: [item],
+                boundary,
+                outcome: Promise.withResolvers<boolean>(),
+              }
+            : undefined;
+        owner.batch = batch;
+        // Host-native actions already serialize writes and return a receipt inside the tool call.
+        // A source repair may need another turn in this thread, so it stays a barrier.
+        const eager = item.nativeMod && !owner.repository && (!owner.ref || authorized(owner));
+        const before = eager ? (owner.barrier ?? Promise.resolve()) : owner.tail;
+        const turn = before
           .then(async () => {
             if (parent && (await parent) !== "installed") {
-              cancel();
+              for (const member of batch?.entries ?? [item]) member.cancel();
               return false;
+            }
+            if (batch) {
+              await owner.thread;
+              return dispatchBatch(owner, batch);
             }
             return !signal.aborted && dispatch(owner, item, signal);
           })
           .catch(() => false)
           .finally(release);
-        // A source build can release its tool turn for a separate repair in
-        // this chat. Let its caller start that turn, but keep siblings queued.
-        owner.tail = receipt
-          ? result.then(() => (item.claimed ? receipt.promise : undefined))
-          : result;
+        if (batch) {
+          void turn.then(batch.outcome.resolve);
+          result = turn.then((ok) => ok && item.claimed && !signal.aborted);
+        } else result = turn;
+        if (eager) owner.tail = Promise.all([owner.tail, turn]).then(() => undefined);
+        else {
+          // A repair may claim a second turn. Return the first result immediately
+          // to its caller, but wait for each claimed source receipt before advancing.
+          owner.tail = turn.then(async () => {
+            await Promise.all(
+              (batch?.entries ?? [item]).map((member) => member.claimed && member.receipt?.promise),
+            );
+          });
+          owner.barrier = owner.tail;
+        }
       }
       return result;
     },

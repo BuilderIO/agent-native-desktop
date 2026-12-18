@@ -4651,3 +4651,98 @@ it.effect("an agent's auto send steers past its own explicitly queued message", 
     );
   }),
 );
+
+it.effect("queues Store selections without changing held messages or their reserved targets", () =>
+  Effect.gen(function* () {
+    const { layer, startFirstTurn, started } = yield* nextTurnSelectionHarness("store-queue");
+    yield* Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const threadId = yield* startFirstTurn;
+      const send = (id: string, store = false) =>
+        orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(id),
+          threadId,
+          messageId: MessageId.make(id),
+          text: store ? "Install [Crop](t3-context://v1/app-view/crop)" : id,
+          ...(store && {
+            context: {
+              version: 1 as const,
+              records: [
+                {
+                  version: 1 as const,
+                  kind: "app-view",
+                  contextId: ComposerContextId.make("crop"),
+                  label: "Crop",
+                  payload: { mod: true, installAppId: "squoosh", instructions: "Install Crop" },
+                },
+              ],
+            },
+          }),
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+      yield* send("question");
+      yield* send("crop", true);
+      const first = started[0]!;
+      const before = yield* orchestrator.getThreadProjection(threadId);
+      const crop = before.runs.find((run) => run.userMessageId === "crop")!;
+      assert.equal(crop.status, "queued");
+      yield* orchestrator.dispatch({
+        type: "run.interrupt",
+        commandId: CommandId.make("stop"),
+        threadId,
+        runId: first.runId,
+        holdQueue: true,
+      });
+      yield* worker.drain();
+      yield* send("another", true);
+      yield* worker.drain();
+      const held = (yield* orchestrator.getThreadProjection(threadId)).runs.filter(
+        (r) => r.status === "queued",
+      );
+      assert.deepEqual(
+        held.map((r) => r.userMessageId),
+        ["question", "crop", "another"],
+      );
+      assert.isTrue(held.every((r) => r.queueHeld));
+      assert.lengthOf(started, 1);
+      const edit = yield* orchestrator
+        .dispatch({
+          type: "queued-run.edit",
+          commandId: CommandId.make("edit-crop"),
+          threadId,
+          runId: crop.id,
+          text: "Replace with another mod",
+        })
+        .pipe(Effect.flip);
+      assert.match(String(edit.cause), /Store/);
+      const promote = yield* orchestrator
+        .dispatch({
+          type: "queued-message.promote-to-steer",
+          commandId: CommandId.make("steer-crop"),
+          threadId,
+          queuedRunId: crop.id,
+          targetRunId: first.runId,
+        })
+        .pipe(Effect.flip);
+      assert.match(String(promote.cause), /Store/);
+      yield* orchestrator.dispatch({
+        type: "queued-run.cancel",
+        commandId: CommandId.make("cancel-crop"),
+        threadId,
+        runId: crop.id,
+      });
+      const final = yield* orchestrator.getThreadProjection(threadId);
+      assert.deepEqual(
+        final.runs
+          .filter((run) => run.status === "queued" && run.queueHeld)
+          .map((run) => run.userMessageId),
+        ["question", "another"],
+      );
+    }).pipe(Effect.provide(layer));
+  }),
+);

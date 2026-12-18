@@ -17,7 +17,7 @@ import { openModChat } from "./modAppChat";
 import { jobSummary, modJobStore, useModJobForThread, type ModJob } from "./modJobs";
 import { askModJobAgent, attachModJobChat } from "./modJobChat";
 import { Elapsed } from "./getProgress";
-import { getQueueSnapshot, subscribeToGets } from "./reviewedGetQueue";
+import { getQueueSnapshot, isStoppingGet, subscribeToGets } from "./reviewedGetQueue";
 import { useReviewedMods } from "./useReviewedMods";
 import { modJobGateway } from "./modJobGateway";
 
@@ -161,8 +161,16 @@ export function ModNotifications() {
   return null;
 }
 
-function RepairProgress({ job, applying }: { job: ModJob; applying: boolean }) {
-  const label = useRepairPhase(job.thread as ScopedThreadRef, applying);
+function RepairProgress({
+  job,
+  applying,
+  stopping,
+}: {
+  job: ModJob;
+  applying: boolean;
+  stopping: boolean;
+}) {
+  const label = useRepairPhase(job.thread as ScopedThreadRef, applying, stopping);
   return (
     <div
       role="status"
@@ -230,11 +238,13 @@ export function ModChatStatus({
   // An app draft or an Ask conversation is not the installer's repair thread.
   const repairPhase = useSyncExternalStore(subscribeToGets, () => {
     const entry = getQueueSnapshot().get(job?.items[0]?.id ?? "");
-    return job &&
-      entry?.jobId === job.id &&
-      (entry.asked || (entry.chat && entry.phase === "failed"))
-      ? entry.phase
-      : undefined;
+    if (
+      !job ||
+      entry?.jobId !== job.id ||
+      (!entry.asked && !(entry.chat && entry.phase === "failed"))
+    )
+      return;
+    return isStoppingGet(entry) ? "stopping" : entry.phase;
   });
   const repair = repairPhase || !!(job?.repairMessageId && job.repairRequestId);
   const shell = useQuietThreadShell(
@@ -258,6 +268,7 @@ export function ModChatStatus({
     return (
       <RepairProgress
         job={job}
+        stopping={repairPhase === "stopping"}
         applying={
           job.repair?.phase === "applying" || (repairPhase ?? job.items[0]?.phase) === "building"
         }

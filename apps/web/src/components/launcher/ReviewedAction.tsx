@@ -408,7 +408,7 @@ function PendingAction({
   const gt = useGT();
   const stage = useGetStage(item.appId)?.stage;
   const progress = useModInstallProgress(item.appId, item.id);
-  const phase = useRepairPhase(chat, !!item.applying || item.phase === "building");
+  const phase = useRepairPhase(chat, !!item.applying || item.phase === "building", item.stopping);
   const installing =
     !item.stopping &&
     !item.submitting &&

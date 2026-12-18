@@ -1103,3 +1103,28 @@ it("clears a failed PDFCraft Retry when its parent is uninstalled and keeps othe
   expect(modJobStore.get(failed.id)?.superseded).toBe(true);
   expect(modJobStore.resume([item.id], failed.id)).toBeUndefined();
 });
+
+it("keeps sidebar cancellation in Stopping until a chat-directed recovery settles", async () => {
+  const { enqueueGet, getRow, getQueueSnapshot, cancelGet } = await import("./reviewedGetQueue");
+  const { rows, options } = burst("cancel-recovery");
+  const item = { ...rows[0]!, canAdapt: true };
+  rows[0] = item;
+  const started = Promise.withResolvers<void>();
+  const stopped = Promise.withResolvers<void>();
+  mocks.applyReviewedGet.mockImplementationOnce(async () => {
+    started.resolve();
+    await stopped.promise;
+  });
+  const run = enqueueGet({ ...options(item), background: true });
+  try {
+    await started.promise;
+    expect(cancelGet(item.id)).toBe(true);
+    expect(getRow(item, getQueueSnapshot())).toMatchObject({ phase: "preparing", stopping: true });
+    expect(modJobStore.latestInstall(item)?.status).toBe("running");
+  } finally {
+    stopped.resolve();
+    await run;
+  }
+  expect(getRow(item, getQueueSnapshot()).phase).toBe("cancelled");
+  expect(modJobStore.latestInstall(item)?.status).toBe("cancelled");
+});
