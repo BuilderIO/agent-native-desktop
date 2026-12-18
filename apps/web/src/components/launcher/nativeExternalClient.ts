@@ -499,11 +499,7 @@ export function isExternalNativeStoreEnabled(id: string): boolean {
 }
 
 async function request(
-  action:
-    | "nativeExternalStatus"
-    | "nativeExternalInstall"
-    | "nativeExternalSetMod"
-    | "nativeExternalRollbackEdit",
+  action: "nativeExternalStatus" | "nativeExternalSetMod" | "nativeExternalRollbackEdit",
   id: NativeExternalAppId,
   extra?: { readonly slug?: string; readonly enabled?: boolean },
 ): Promise<NativeExternalAppStatus> {
@@ -514,8 +510,6 @@ async function request(
 
 export const nativeExternalStatus = (id: NativeExternalAppId) =>
   request("nativeExternalStatus", id);
-export const nativeExternalInstall = (id: NativeExternalAppId) =>
-  request("nativeExternalInstall", id);
 export async function nativeExternalSetMod(
   id: NativeExternalAppId,
   modId: string,
