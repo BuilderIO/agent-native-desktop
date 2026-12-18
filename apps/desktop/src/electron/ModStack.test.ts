@@ -33,31 +33,7 @@ function preimages(patches: string[]) {
   return files;
 }
 
-const locales = [
-  "de-DE",
-  "en",
-  "es-ES",
-  "fr-FR",
-  "ja-JP",
-  "ko-KR",
-  "pt-BR",
-  "ru-RU",
-  "sv-SE",
-  "zh-CN",
-];
 const known: Record<string, string[]> = {
-  excalidraw: [
-    ...[
-      "agent-mentions excalidraw-highlight-words",
-      "agent-mentions excalidraw-slides",
-      "highlight-words excalidraw-slides",
-    ].flatMap((pair) =>
-      locales.map((lang) => `excalidraw-${pair} packages/excalidraw/locales/${lang}.json`),
-    ),
-    "excalidraw-code excalidraw-highlight-words packages/excalidraw/components/App.tsx",
-    "excalidraw-code excalidraw-insert-equation packages/excalidraw/components/Actions.tsx",
-    "excalidraw-insert-equation excalidraw-slides packages/excalidraw/types.ts",
-  ],
   openpencil: [
     "openpencil-remap-fonts openpencil-stress-test-text src/app/shell/menu/schema/text.ts",
   ],

@@ -47,20 +47,17 @@ index 71ac9f4..619cf48 100644
    | "linkToElement"
    | "cropEditor"
 diff --git a/packages/excalidraw/components/Actions.tsx b/packages/excalidraw/components/Actions.tsx
-index cd9120f..e448c76 100644
+index cd9120f..2296049 100644
 --- a/packages/excalidraw/components/Actions.tsx
 +++ b/packages/excalidraw/components/Actions.tsx
-@@ -42,6 +42,7 @@ import "./Actions.scss";
- import DropdownMenu from "./dropdownMenu/DropdownMenu";
+@@ -43,4 +43,5 @@ import DropdownMenu from "./dropdownMenu/DropdownMenu";
  import {
    EmbedIcon,
 +  equationIcon,
    extraToolsIcon,
    frameToolIcon,
-   mermaidLogoIcon,
-@@ -376,6 +377,14 @@ export const ShapesSwitcher = ({
-           >
-             {t("toolBar.embeddable")}
+@@ -369,4 +370,12 @@ export const ShapesSwitcher = ({
+             {t("toolBar.frame")}
            </DropdownMenu.Item>
 +          {UIOptions.tools?.image !== false && (
 +            <DropdownMenu.Item
@@ -71,8 +68,7 @@ index cd9120f..e448c76 100644
 +            </DropdownMenu.Item>
 +          )}
            <DropdownMenu.Item
-             onSelect={() => app.setActiveTool({ type: "laser" })}
-             icon={laserPointerToolIcon}
+             onSelect={() => app.setActiveTool({ type: "embeddable" })}
 diff --git a/packages/excalidraw/components/App.tsx b/packages/excalidraw/components/App.tsx
 index cf2ef3c..6ec204e 100644
 --- a/packages/excalidraw/components/App.tsx
@@ -527,18 +523,6 @@ index f14b797..ad8bb00 100644
      "copySource": "Copy source to clipboard",
      "convertToCode": "Convert to code",
      "bringForward": "Bring forward",
-diff --git a/packages/excalidraw/types.ts b/packages/excalidraw/types.ts
-index 0562736..5bcb9b7 100644
---- a/packages/excalidraw/types.ts
-+++ b/packages/excalidraw/types.ts
-@@ -336,6 +336,7 @@ export interface AppState {
-     | null
-     | { name: "imageExport" | "help" | "jsonExport" }
-     | { name: "ttd"; tab: "text-to-diagram" | "mermaid" }
-+    | { name: "equation"; elementId?: string }
-     | { name: "commandPalette" }
-     | { name: "elementLinkSelector"; sourceElementId: ExcalidrawElement["id"] };
-
 diff --git a/packages/excalidraw/tests/equation.test.ts b/packages/excalidraw/tests/equation.test.ts
 new file mode 100644
 index 0000000..954418c
@@ -585,3 +569,13 @@ index 0000000..954418c
 +    await expect(equationImage(source)).rejects.toThrow();
 +  }
 +});
+diff --git a/packages/excalidraw/types.ts b/packages/excalidraw/types.ts
+index 0562736..bdacfc8 100644
+--- a/packages/excalidraw/types.ts
++++ b/packages/excalidraw/types.ts
+@@ -334,4 +334,5 @@ export interface AppState {
+   openSidebar: { name: SidebarName; tab?: SidebarTabName } | null;
+   openDialog:
++    | { name: "equation"; elementId?: string }
+     | null
+     | { name: "imageExport" | "help" | "jsonExport" }
