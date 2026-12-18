@@ -37,6 +37,10 @@ export function NativeRollback({
     setBusy(true);
     onBusyChange?.(true);
     setError("");
+    function done() {
+      setBusy(false);
+      onBusyChange?.(false);
+    }
     try {
       const confirmed = await Promise.resolve(
         requestConfirmDialog(
@@ -45,9 +49,7 @@ export function NativeRollback({
           }),
         ),
       ).catch(() => false);
-      if (confirmed !== true) {
-        return;
-      }
+      if (confirmed !== true) return done();
       const reply = await nativeExternalRollbackEdit(appId, state.profileEditId).catch(
         () => undefined,
       );
@@ -91,10 +93,8 @@ export function NativeRollback({
       else setError(gt("Could not verify the restored profile."));
     } catch {
       setError(gt("Could not verify the restored profile."));
-    } finally {
-      setBusy(false);
-      onBusyChange?.(false);
     }
+    done();
   }
   return (
     <>
