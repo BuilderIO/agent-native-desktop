@@ -376,6 +376,7 @@ export const sourceRequest = Schema.Struct({
     "updates",
     "localList",
     "cliOpen",
+    "cliRemoveMod",
     "appOpened",
     "localWorkspace",
     "localPreview",
@@ -2715,27 +2716,39 @@ export function createSourceLauncher(
       const [projects, installed] = await Promise.all([apps.list(), cli.list().catch(() => [])]);
       return { apps: [...projects, ...installed] };
     }
-    if (action === "cliOpen") {
+    if (action === "cliOpen" || action === "cliRemoveMod") {
       if (!id || !owner || owner.isDestroyed()) throw new Error("Choose an installed app.");
-      const opened = await cli.open(id, async (name, folder) => {
+      const remove = action === "cliRemoveMod";
+      const confirm = async (name: string, folder: string) => {
         const { m } = await import("../i18n/messages.ts");
+        const detail = remove
+          ? m(
+              msg(
+                "This changes the mod stack and may run project code. Only continue if you trust this folder.",
+              ),
+            )
+          : m(msg("This runs project code on your Mac. Only open it if you trust this folder."));
         const approved = await showSetupDialog(
           {
             type: "question",
-            message: m(msg("Open {name} with an-mod?"), { name }),
-            detail:
-              m(msg("This runs project code on your Mac. Only open it if you trust this folder.")) +
-              "\n\n" +
-              folder,
-            buttons: [m(msg("Open")), m(msg("Cancel"))],
+            message: remove
+              ? m(msg("Remove {mods} from {name} with an-mod?"), {
+                  mods: ids?.join(", ") ?? "",
+                  name,
+                })
+              : m(msg("Open {name} with an-mod?"), { name }),
+            detail: detail + "\n\n" + folder,
+            buttons: [remove ? m(msg("Remove")) : m(msg("Open")), m(msg("Cancel"))],
             defaultId: 1,
             cancelId: 1,
           },
           owner,
         );
-        return approved && !disposed;
-      });
-      return { opened };
+        return approved && !disposed && !owner.isDestroyed();
+      };
+      return remove
+        ? { applied: await cli.remove(id, ids ?? [], confirm) }
+        : { opened: await cli.open(id, confirm) };
     }
     if (action === "localImport") {
       const folder = await chooseFolder("Import app", "Import", owner);

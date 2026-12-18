@@ -1084,6 +1084,30 @@ describe("agent_native_app_open", () => {
     ),
   );
 
+  it.effect("discovers CLI copies and respects a declined open for the chosen registry id", () => {
+    const id = "cli-" + "a".repeat(64);
+    const choices = [{ id, name: "Canvas (an-mod)" }];
+    const answers = [{ status: "choose", choices }, { status: "declined" }];
+    return run(
+      ["preview"],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const list = yield* call("agent_native_app_get", { app: "an-mod", action: "open" });
+          expect(list.structuredContent).toMatchObject({ status: "choose", choices });
+          expect(text(list)).not.toContain("Recent");
+          const open = yield* call("agent_native_app_get", { app: id, action: "open" });
+          expect(open.structuredContent).toMatchObject({ status: "declined" });
+          expect(text(open)).toContain("Opening was declined");
+          expect(invocations[1]).toMatchObject({
+            input: { operation: "acquireApp", app: id, action: "open" },
+          });
+        }),
+      [],
+      undefined,
+      { paneResponse: () => answers.shift() },
+    );
+  });
+
   it.effect("reports a declined Get as declined, not failed", () =>
     run(
       ["preview"],
