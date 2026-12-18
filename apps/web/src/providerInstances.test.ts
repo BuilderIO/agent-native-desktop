@@ -15,6 +15,7 @@ import {
   getDefaultProviderInstanceModel,
   isProviderInstancePickerReady,
   resolveDefaultProviderModelSelection,
+  resolveProjectDefaultProviderModelSelection,
   resolveSelectableProviderInstance,
   shouldShowInstanceBadge,
 } from "./providerInstances";
@@ -558,6 +559,47 @@ describe("resolveDefaultProviderModelSelection", () => {
       ).toEqual({ instanceId: "claudeAgent", model: "claude-opus-4-8" });
     },
   );
+
+  it("prefers healthy authenticated Claude over unauthenticated managed Codex in project default selection", () => {
+    const providers: ServerProvider[] = [
+      {
+        ...provider({
+          provider: ProviderDriverKind.make("codex"),
+          instanceId: "codex",
+          status: "warning",
+          models: [model("gpt-5.6", false, true)],
+        }),
+        auth: { status: "unauthenticated" },
+      },
+      provider({
+        provider: ProviderDriverKind.make("claudeAgent"),
+        instanceId: "claudeAgent",
+        status: "ready",
+        models: [model("claude-opus-4-8", false, true)],
+      }),
+    ];
+
+    expect(
+      resolveProjectDefaultProviderModelSelection(
+        providers,
+        {
+          providerInstances: {
+            [ProviderInstanceId.make("codex")]: {
+              driver: ProviderDriverKind.make("codex"),
+              enabled: true,
+              config: { setupMode: "managed" },
+            },
+            [ProviderInstanceId.make("claudeAgent")]: {
+              driver: ProviderDriverKind.make("claudeAgent"),
+              enabled: true,
+            },
+          },
+          projectSettingsOverrides: {},
+        } as never,
+        null,
+      ),
+    ).toEqual({ instanceId: "claudeAgent", model: "claude-opus-4-8" });
+  });
 
   it("returns no selection for empty, disabled, unavailable, or error-only profiles", () => {
     expect(resolveDefaultProviderModelSelection([], null)).toBeNull();

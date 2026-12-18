@@ -31,6 +31,7 @@ import {
   syncDocumentElectronPlatformClasses,
   syncDocumentWindowFullscreenAttribute,
 } from "../../lib/windowControlsOverlay";
+import { useComposerDraftStore } from "../../composerDraftStore";
 import { SimpleOnboardingPage } from "./SimpleOnboardingPage";
 
 const mocks = vi.hoisted(() => ({
@@ -39,6 +40,7 @@ const mocks = vi.hoisted(() => ({
   complete: vi.fn(),
   cancel: vi.fn(),
   update: vi.fn(),
+  updateSettings: vi.fn(),
   refresh: vi.fn(),
   install: vi.fn(),
   installation: null as ProviderInstallState | null,
@@ -62,6 +64,7 @@ vi.mock(import("../../state/server"), async (original) => {
       completeProviderAuth: mocks.complete as never,
       cancelProviderAuth: mocks.cancel as never,
       updateProvider: mocks.update as never,
+      updateSettings: mocks.updateSettings as never,
       refreshProviders: mocks.refresh as never,
       startProviderInstall: mocks.install as never,
       providerInstallState: (() => "installation") as never,
@@ -1072,4 +1075,114 @@ it("clears the macOS traffic-light inset on the Welcome header in fullscreen and
   // Leaving fullscreen restores the traffic-light inset.
   listener?.(false);
   expect(settingsButton.element().getBoundingClientRect().left).toBeGreaterThanOrEqual(89.9);
+});
+
+it("advances immediately when Continue is clicked in You're all set after connecting Claude and retries if still open", async () => {
+  const bridge = setup();
+  using _bridge = stubGlobal("desktopBridge", bridge);
+  const onDone = vi.fn();
+  const onExit = vi.fn();
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage
+        environmentId={environmentId}
+        embedded
+        onDone={onDone}
+        onExit={onExit}
+      />
+    </AppAtomRegistryProvider>,
+  );
+
+  await screen.getByRole("button", { name: /^Claude Use your/ }).click();
+  await expect.element(screen.getByRole("heading", { name: "Sign in with Claude" })).toBeVisible();
+
+  await act(() =>
+    appAtomRegistry.set(bridge.providers, [
+      provider(codexId, "codex"),
+      {
+        ...provider(claudeId, "claudeAgent"),
+        status: "ready",
+        auth: { status: "authenticated", email: "bhargavi@builder.io" },
+        models: [
+          { slug: "claude-opus-5-5", name: "Claude Opus 5.5", isCustom: false, capabilities: null },
+        ],
+      },
+    ]),
+  );
+
+  await expect.element(screen.getByRole("heading", { name: "You're all set" })).toBeVisible();
+  await expect.element(screen.getByText("Signed in as bhargavi@builder.io.")).toBeVisible();
+
+  const continueButton = screen.getByRole("button", { name: "Continue", exact: true });
+  await continueButton.click();
+  expect(onDone).toHaveBeenCalledExactlyOnceWith({
+    plan: "claude",
+    instanceId: claudeId,
+    selection: { instanceId: claudeId, model: "claude-opus-5-5" },
+  });
+  expect(onExit).not.toHaveBeenCalled();
+
+  // If the host stayed open after the first completion, clicking Continue again must still dismiss.
+  await continueButton.click();
+  expect(onDone).toHaveBeenCalledTimes(2);
+  expect(onExit).toHaveBeenCalledOnce();
+});
+
+it("persists Claude as the active default when continuing with Claude from WelcomeSettingsDialog after leaving ChatGPT mid-way", async ({
+  onTestFinished,
+}) => {
+  const previousDrafts = useComposerDraftStore.getState();
+  onTestFinished(() => {
+    useComposerDraftStore.setState(previousDrafts, true);
+    useComposerDraftStore.persist.clearStorage();
+  });
+
+  const bridge = setup();
+  mocks.updateSettings.mockReset().mockResolvedValue({ _tag: "Success", value: {} });
+  appAtomRegistry.set(bridge.providers, [
+    provider(codexId, "codex"),
+    {
+      ...provider(claudeId, "claudeAgent"),
+      status: "ready",
+      auth: { status: "authenticated", email: "suallen@builder.io" },
+      models: [
+        {
+          slug: "claude-opus-5-5",
+          name: "Claude Opus 5.5",
+          isDefault: true,
+          isCustom: false,
+          capabilities: null,
+        },
+      ],
+    },
+  ]);
+  using _bridge = stubGlobal("desktopBridge", bridge);
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <WelcomeSettingsDialog environmentId={environmentId} />
+    </AppAtomRegistryProvider>,
+  );
+
+  const dialog = page.getByRole("dialog", { name: "Welcome page" });
+  await screen.getByRole("button", { name: "Open", exact: true }).click();
+  await expect.element(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: /^ChatGPT Use your/ }).click();
+  await expect.element(dialog.getByRole("button", { name: "Open sign-in page" })).toBeVisible();
+  await dialog.getByRole("button", { name: "Settings", exact: true }).click();
+  await expect.element(dialog).not.toBeInTheDocument();
+
+  await screen.getByRole("button", { name: "Open", exact: true }).click();
+  await expect.element(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: /^Claude Connected.*Continue/ }).click();
+  await expect.element(dialog).not.toBeInTheDocument();
+
+  expect(mocks.updateSettings).toHaveBeenCalledWith({
+    environmentId,
+    input: {
+      patch: {
+        defaultModelSelection: { instanceId: claudeId, model: "claude-opus-5-5" },
+      },
+    },
+  });
+  expect(useComposerDraftStore.getState().stickyActiveProvider).toBe(claudeId);
 });
