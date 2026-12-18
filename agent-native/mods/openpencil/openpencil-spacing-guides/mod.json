@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "openpencil-spacing-guides",
+  "app": "openpencil",
+  "title": "Smart Spacing & Redline Guides",
+  "description": "Hold Alt/Option or toggle Redlines to inspect live pixel distances between layers, parent frame padding and sibling gaps in OpenPencil, the free open-source Figma alternative. Draws Figma-style redlines, alignment extensions and Tailwind spacing tokens with zero cloud lock-in.",
+  "summary": "Inspect live pixel spacing and Figma-style redlines.",
+  "base": "c67206c77864d0c4cf45d5852e217cc20943f676",
+  "version": 1,
+  "defaultOn": false,
+  "icon": "assets/icon.svg",
+  "promoTile": "assets/preview-1.webp",
+  "screenshots": ["assets/preview-1.webp"],
+  "author": "Agent Native",
+  "kind": "source",
+  "metadata": {
+    "intent": "Add Smart Spacing and Redline Guides to the OpenPencil canvas. Holding Alt/Option or toggling the Redlines pill (Alt+Shift+R) measures live pixel distances from the selected layer to any hovered layer, or automatically displays all four parent frame padding edges plus the nearest sibling gap, complete with dashed diagonal alignment extensions and a floating spacing HUD with Tailwind scale hints."
+  }
+}

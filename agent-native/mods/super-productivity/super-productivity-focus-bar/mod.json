@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "super-productivity-focus-bar",
+  "app": "super-productivity",
+  "title": "Compact Focus Timer Bar",
+  "description": "Keep an always-visible Pomodoro and active-task focus strip pinned below the header in Super Productivity, the free open-source alternative to Todoist and Things. Start 25m or 50m focus blocks, switch to breaks, track daily sessions and mark tasks done without leaving your current view.",
+  "summary": "Keep a compact Pomodoro and active-task strip pinned up top.",
+  "base": "6b023e11b87c2e5087950ac203eea941e4d79ade",
+  "version": 1,
+  "defaultOn": false,
+  "icon": "assets/icon.svg",
+  "promoTile": "assets/preview-1.webp",
+  "screenshots": ["assets/preview-1.webp"],
+  "author": "Agent Native",
+  "kind": "source",
+  "metadata": {
+    "intent": "Add a sleek always-visible Compact Focus Timer Bar pinned beneath the main header in Super Productivity. Show the active or next queued task with a one-click Done button, Pomodoro presets (25m Focus, 50m Deep, 5m Break, 15m Rest), Start/Pause synced with native task time tracking, +5m extend, Reset, a daily completed-session counter persisted per day, a bottom progress hairline and a compact collapse toggle, without modifying any task sorting or work-view list files."
+  }
+}

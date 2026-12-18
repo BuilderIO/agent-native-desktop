@@ -20,11 +20,15 @@ import {
   PictureInPicture2Icon,
   PresentationIcon,
   RefreshCwIcon,
+  RulerIcon,
   ScanLineIcon,
   ScanTextIcon,
   SlidersHorizontalIcon,
   StarIcon,
   TableIcon,
+  TimerIcon,
+  WorkflowIcon,
+  NotebookPenIcon,
 } from "lucide-react";
 
 const ideas = new Map(
@@ -163,6 +167,15 @@ const ideas = new Map(
         icon: MessageCircleIcon,
         instructions: editorPatchIntents.openpencil,
       },
+      {
+        name: msg("Smart Spacing & Redline Guides"),
+        patchSha256: sourcePackages["openpencil-spacing-guides"].patchId,
+        patchSummary: msg(
+          "Hold Alt/Option or toggle Redlines to inspect live pixel distances between layers, parent frame padding and sibling gaps in OpenPencil, the free open-source Figma alternative. Draws Figma-style redlines, alignment extensions and Tailwind spacing tokens with zero cloud lock-in.",
+        ),
+        icon: RulerIcon,
+        instructions: sourcePackages["openpencil-spacing-guides"].manifest.metadata.intent,
+      },
     ],
     openslide: [
       {
@@ -172,6 +185,15 @@ const ideas = new Map(
         ),
         icon: MessageCircleIcon,
         instructions: editorPatchIntents.openslide,
+      },
+      {
+        name: msg("Presenter Speaker Notes & Timer"),
+        patchSha256: sourcePackages["openslide-speaker-notes"].patchId,
+        patchSummary: msg(
+          "Add a toggleable speaker notes drawer and live presentation timer bar per slide in Open Slide, the open-source alternative to PowerPoint, Keynote and Pitch. Track total talk time, per-slide elapsed time, pacing targets, speaking duration estimates and quick presenter cues locally.",
+        ),
+        icon: NotebookPenIcon,
+        instructions: sourcePackages["openslide-speaker-notes"].manifest.metadata.intent,
       },
     ],
     univer: [
@@ -248,6 +270,15 @@ const ideas = new Map(
         instructions: sourcePackages["excalidraw-frame-navigator"].manifest.metadata.intent,
       },
       {
+        name: msg("Paste Mermaid Diagrams"),
+        patchSha256: sourcePackages["excalidraw-mermaid-import"].patchId,
+        patchSummary: msg(
+          "Turn pasted Mermaid flowchart, sequence, architecture and class syntax into native editable shapes in Excalidraw, the open-source alternative to Miro and FigJam. Strips Markdown code fences automatically, previews shape counts live and inserts with one click and native Undo.",
+        ),
+        icon: WorkflowIcon,
+        instructions: sourcePackages["excalidraw-mermaid-import"].manifest.metadata.intent,
+      },
+      {
         name: msg("Editable tables"),
         icon: TableIcon,
         instructions:
@@ -289,6 +320,15 @@ const ideas = new Map(
         ),
         icon: RefreshCwIcon,
         instructions: sourcePackages["super-productivity-freshstart"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Compact Focus Timer Bar"),
+        patchSha256: sourcePackages["super-productivity-focus-bar"].patchId,
+        patchSummary: msg(
+          "Keep an always-visible Pomodoro and active-task focus strip pinned below the header in Super Productivity, the free open-source alternative to Todoist and Things. Start 25m or 50m focus blocks, switch to breaks, track daily sessions and mark tasks done without leaving your current view.",
+        ),
+        icon: TimerIcon,
+        instructions: sourcePackages["super-productivity-focus-bar"].manifest.metadata.intent,
       },
     ],
   }),
