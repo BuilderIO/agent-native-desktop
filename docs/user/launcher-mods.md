@@ -33,7 +33,7 @@ Styles never load files or addresses from the network (`@import` and remote `url
 
 ## Publish a community mod in the Store
 
-Keep local changes private for as long as you like. When you want to share, check the patch, listing and screenshots in **What will be shared**, then choose **Submit for review**. The draft stays private after approval.
+Keep local changes private for as long as you like. Check the name, description and both screenshots in the Store listing, and open **What will be shared** to check the code. **Submit for review** sends the code, listing and both screenshots to Store reviewers. The draft stays private after approval.
 
 Choose **Publish on GitHub** to create a public repository using the account signed in to GitHub CLI. Only the reviewed package, listing, patch, images and accompanying metadata are included. The Store checks the files against the approved draft before listing the mod. If the connection drops after the upload, retry with the same account and unchanged draft.
 

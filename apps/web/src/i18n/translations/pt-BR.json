@@ -6329,6 +6329,7 @@
   "6a2b21500ebf1305": "Recolher o painel {term, select, mr {do merge request} cr {da solicitação de alteração} other {do pull request}}",
   "6a34b35812bb4ad0": "{count, plural, =0 {Sem vínculos de saída} one {# vínculo de saída} other {# vínculos de saída}}",
   "6a3eba708fbc5e17": "Could not open your browser",
+  "6a40b2ff6385ffc7": "Ao publicar o mod, esses itens ficam públicos no GitHub e na Loja.",
   "6a483f4461919209": "Cada um recebe seu próprio worktree no branch da thread",
   "6a48fd0a37e725a1": "Jurídico",
   "6a55769df7c4e349": "Publicando...",
@@ -13969,6 +13970,7 @@
   "e7c56e395c084bb2": "Clonar em uma máquina",
   "e7c59185f8ab3987": "Não enviada",
   "e7c78c337f470f5a": "Não foi possível abrir o navegador",
+  "e7cb6299ac3589d0": "Ao enviar para análise, apenas os responsáveis pela revisão na Loja recebem o código, a página do mod e as duas capturas de tela.",
   "e7d19f9d9d13db10": "Direta",
   "e7db07db10325fb0": "O arquivo é binário e não pode ser exibido como texto.",
   "e7de5d4c3cc68013": "A tarefa está no editor de mensagens. Revise e envie.",
@@ -14813,7 +14815,6 @@
     }
   ],
   "f66c9318201502e0": "Abrir em tela cheia",
-  "f67149f392a65486": "Somente os revisores receberão este rascunho. A publicação no GitHub é uma etapa separada.",
   "f6737abf6f99aeac": "Qualquer pessoa com acesso ao ditado em {environment} pode usar esta chave de API.",
   "f67b82db6ff66321": "Resultado anterior",
   "f67e8a1dbd410fff": "Suporte limitado",

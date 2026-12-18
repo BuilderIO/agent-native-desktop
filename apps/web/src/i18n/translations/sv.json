@@ -6333,6 +6333,7 @@
   "6a2b21500ebf1305": "Fäll ihop panelen för {term, select, mr {merge request} cr {ändringsbegäran} other {pull request}}",
   "6a34b35812bb4ad0": "{count, plural, =0 {Inga utgående länkar} one {# utgående länk} other {# utgående länkar}}",
   "6a3eba708fbc5e17": "Could not open your browser",
+  "6a40b2ff6385ffc7": "När du publicerar blir materialet offentligt på GitHub och i butiken.",
   "6a483f4461919209": "Varje repo får en egen worktree på trådens gren",
   "6a48fd0a37e725a1": "Juridiskt",
   "6a55769df7c4e349": "Publicerar...",
@@ -13977,6 +13978,7 @@
   "e7c56e395c084bb2": "Klona till dator",
   "e7c59185f8ab3987": "Inte skickat",
   "e7c78c337f470f5a": "Det gick inte att öppna webbläsaren",
+  "e7cb6299ac3589d0": "När du skickar in modden får bara butikens granskare koden, butikssidan och båda skärmbilderna.",
   "e7d19f9d9d13db10": "Direkt",
   "e7db07db10325fb0": "Filen är binär och kan inte visas som text.",
   "e7de5d4c3cc68013": "Uppgiften finns i inmatningsfältet. Läs igenom den och skicka sedan.",
@@ -14820,7 +14822,6 @@
     }
   ],
   "f66c9318201502e0": "Öppna i helskärm",
-  "f67149f392a65486": "Endast granskarna får utkastet. Publicering på GitHub är ett separat steg.",
   "f6737abf6f99aeac": "Alla med dikteringsåtkomst till {environment} kan använda den här API-nyckeln.",
   "f67b82db6ff66321": "Föregående träff",
   "f67e8a1dbd410fff": "Begränsat stöd",

@@ -3,9 +3,12 @@ import { useGT } from "gt-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { CircleCheckIcon, XIcon } from "lucide-react";
 import { requestConfirmDialog } from "~/confirmDialog";
+import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { editors } from "./library";
 import { formatLauncherError } from "./launcherError";
+import { ModCard } from "./ModCard";
 import { source, type ProposedMod, type AppListing, type ReviewReceipt } from "./sourceClient";
 
 type Draft = { digest: string } & (
@@ -169,6 +172,7 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
   const state = receipt?.status;
   const editable = !!listing && !unconfirmed && (!state || state === "withdrawn");
   const checkLocal = local && state === "pending" && !linked;
+  const modDisclosure = !!listing && !receipt?.repo && state !== "pending";
   return (
     <section
       aria-label={gt("Store listing")}
@@ -254,42 +258,47 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
                     </Button>
                   </div>
                 </form>
-              ) : (
-                <div className="flex items-center gap-4">
-                  {app ? (
+              ) : listing ? (
+                <ModCard
+                  detailOnly
+                  name={listing.title}
+                  appName={editors.find((entry) => entry.id === id)?.name}
+                  summary={listing.summary}
+                  icon={listing.extras.icon}
+                  fallbackGallery={
+                    <ScreenshotGallery name={listing.title} images={listing.screenshots} />
+                  }
+                  action={
+                    editable && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => setEditing(true)}
+                      >
+                        {gt("Edit details")}
+                      </Button>
+                    )
+                  }
+                />
+              ) : app ? (
+                <>
+                  <div className="flex items-center gap-4">
                     <img src={app.icon} alt="" className="size-16 rounded-2xl object-cover" />
-                  ) : (
-                    <span className="grid size-16 shrink-0 place-items-center rounded-2xl bg-muted text-4xl">
-                      {listing?.extras.icon}
-                    </span>
-                  )}
-                  <div className="min-w-0">
-                    <h3 className="text-xl font-semibold tracking-tight wrap-anywhere">
-                      {app?.name ?? listing?.title}
-                    </h3>
+                    <div className="min-w-0">
+                      <h3 className="text-xl font-semibold tracking-tight wrap-anywhere">
+                        {app.name}
+                      </h3>
+                    </div>
                   </div>
-                  {editable && (
-                    <Button
-                      className="ml-auto"
-                      variant="outline"
-                      size="sm"
-                      disabled={busy}
-                      onClick={() => setEditing(true)}
-                    >
-                      {gt("Edit details")}
-                    </Button>
-                  )}
-                </div>
-              )}
-              {listing ? (
+                  <ScreenshotGallery name={app.name} images={app.tiles} variant="app" />
+                  <p className="max-w-prose leading-relaxed wrap-anywhere whitespace-pre-line">
+                    {app.description}
+                  </p>
+                </>
+              ) : null}
+              {editing && listing && (
                 <ScreenshotGallery name={listing.title} images={listing.screenshots} />
-              ) : (
-                app && <ScreenshotGallery name={app.name} images={app.tiles} variant="app" />
-              )}
-              {!editing && (
-                <p className="max-w-prose leading-relaxed wrap-anywhere whitespace-pre-line">
-                  {app?.description ?? listing?.summary}
-                </p>
               )}
               {editable && (
                 <p className="text-sm text-muted-foreground">
@@ -369,22 +378,29 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
         </div>
       </div>
       <footer className="flex max-h-[65%] shrink-0 flex-wrap items-center justify-between gap-3 overflow-y-auto border-t px-4 py-3">
-        <div className="flex-1 text-xs text-muted-foreground">
-          {publishMod
-            ? gt(
-                "Publishing makes your mod, listing and screenshots public on GitHub and in the Store.",
-              )
-            : workspace
-              ? receipt?.repo || state === "pending"
-                ? null
-                : gt(
-                    "Only reviewers will receive this draft. Publishing on GitHub is a separate step.",
-                  )
-              : createRepo
-                ? gt(
-                    "This creates a public GitHub repository from the approved app and submits its link for Store review.",
-                  )
-                : gt("Refine in chat. Submissions go to private review.")}
+        <div className={cn("flex-1 text-xs text-muted-foreground", modDisclosure && "basis-full")}>
+          {publishMod ? (
+            gt(
+              "Publishing makes your mod, listing and screenshots public on GitHub and in the Store.",
+            )
+          ) : workspace ? (
+            modDisclosure ? (
+              <>
+                <p>
+                  {gt(
+                    "Only Store reviewers receive the code, listing and both screenshots when you submit.",
+                  )}
+                </p>
+                <p>{gt("They become public on GitHub and in the Store when you publish.")}</p>
+              </>
+            ) : null
+          ) : createRepo ? (
+            gt(
+              "This creates a public GitHub repository from the approved app and submits its link for Store review.",
+            )
+          ) : (
+            gt("Refine in chat. Submissions go to private review.")
+          )}
         </div>
         {draft && !editing && (
           <details className="min-w-0 max-w-full text-xs">

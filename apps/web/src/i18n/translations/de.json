@@ -6334,6 +6334,7 @@
   "6a2b21500ebf1305": "{term, select, mr {Merge-Request-Bereich einklappen} cr {Änderungsanfrage-Bereich einklappen} other {Pull-Request-Bereich einklappen}}",
   "6a34b35812bb4ad0": "{count, plural, =0 {Keine ausgehenden Verknüpfungen} one {# ausgehende Verknüpfung} other {# ausgehende Verknüpfungen}}",
   "6a3eba708fbc5e17": "Could not open your browser",
+  "6a40b2ff6385ffc7": "Bei der Veröffentlichung werden sie auf GitHub und im Store öffentlich.",
   "6a483f4461919209": "Jedes erhält einen eigenen Worktree auf dem Branch des Threads",
   "6a48fd0a37e725a1": "Rechtliches",
   "6a55769df7c4e349": "Wird veröffentlicht...",
@@ -13971,6 +13972,7 @@
   "e7c56e395c084bb2": "Auf Rechner klonen",
   "e7c59185f8ab3987": "Nicht gesendet",
   "e7c78c337f470f5a": "Browser kann nicht geöffnet werden",
+  "e7cb6299ac3589d0": "Beim Einreichen erhalten nur die Store-Prüfer den Code, den Eintrag und beide Screenshots.",
   "e7d19f9d9d13db10": "Direkt",
   "e7db07db10325fb0": "Die Datei ist binär und kann nicht als Text angezeigt werden.",
   "e7de5d4c3cc68013": "Die Aufgabe steht im Eingabefeld. Lies sie durch und sende sie dann.",
@@ -14815,7 +14817,6 @@
     }
   ],
   "f66c9318201502e0": "Vollbild öffnen",
-  "f67149f392a65486": "Nur die Prüfer erhalten diesen Entwurf. Die Veröffentlichung auf GitHub erfolgt separat.",
   "f6737abf6f99aeac": "Alle mit Diktat-Zugriff auf {environment} können diesen API-Schlüssel verwenden.",
   "f67b82db6ff66321": "Vorheriger Treffer",
   "f67e8a1dbd410fff": "Eingeschränkt unterstützt",

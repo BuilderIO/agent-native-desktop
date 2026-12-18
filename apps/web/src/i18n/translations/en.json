@@ -6336,6 +6336,7 @@
   "6a2b21500ebf1305": "Collapse {term, select, mr {merge request} cr {change request} other {pull request}} panel",
   "6a34b35812bb4ad0": "{count, plural, =0 {No links out} one {# link out} other {# links out}}",
   "6a3eba708fbc5e17": "Could not open your browser",
+  "6a40b2ff6385ffc7": "They become public on GitHub and in the Store when you publish.",
   "6a483f4461919209": "Each gets its own worktree on the thread's branch",
   "6a48fd0a37e725a1": "Legal",
   "6a55769df7c4e349": "Posting...",
@@ -13978,6 +13979,7 @@
   "e7c56e395c084bb2": "Clone to machine",
   "e7c59185f8ab3987": "Not sent",
   "e7c78c337f470f5a": "Unable to open browser",
+  "e7cb6299ac3589d0": "Only Store reviewers receive the code, listing and both screenshots when you submit.",
   "e7d19f9d9d13db10": "Direct",
   "e7db07db10325fb0": "The file is binary and cannot be displayed as text.",
   "e7de5d4c3cc68013": "The task is in the composer. Read it over, then send.",
@@ -14821,7 +14823,6 @@
     }
   ],
   "f66c9318201502e0": "Open full screen",
-  "f67149f392a65486": "Only reviewers will receive this draft. Publishing on GitHub is a separate step.",
   "f6737abf6f99aeac": "Anyone with dictation access to {environment} can use this API key.",
   "f67b82db6ff66321": "Previous match",
   "f67e8a1dbd410fff": "Limited support",
