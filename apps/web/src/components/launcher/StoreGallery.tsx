@@ -8,6 +8,8 @@ import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { Dialog, DialogPopup, DialogTitle, DialogTrigger } from "../ui/dialog";
 import { descriptionFor } from "./storeDescriptions";
+import remapDetail from "../../../../../agent-native/mods/openpencil/openpencil-remap-fonts/assets/preview-1.webp";
+import remapPage from "../../../../../agent-native/mods/openpencil/openpencil-remap-fonts/assets/preview-2.webp";
 import mentionReply from "../../../../../agent-native/mods/univer/univer-agent-mentions/assets/preview-1.webp";
 import mentionQuestion from "../../../../../agent-native/mods/univer/univer-agent-mentions/assets/preview-2.webp";
 import auditorDetail from "../../../../../agent-native/mods/univer/univer-formula-auditor/assets/preview-1.webp";
@@ -32,6 +34,7 @@ const captures = import.meta.glob<string>("./gallery/*.webp", {
   import: "default",
 });
 const galleries = new Map<string, string[]>([
+  ["openpencil-remap-fonts", [remapDetail, remapPage]],
   ["univer-agent-mentions", [mentionReply, mentionQuestion]],
   ["univer-formula-auditor", [auditorDetail, auditorSheet]],
   ["hyperframes-narration", [narrationDetail, narrationStudio]],

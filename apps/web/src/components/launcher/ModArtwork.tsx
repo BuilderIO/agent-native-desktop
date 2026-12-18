@@ -73,6 +73,14 @@ const summaries = new Map([
     msg("Type a LaTeX fraction and get a sharp equation you can reopen and edit on the board."),
   ],
   ["excalidraw-mermaid-import", msg("Paste Mermaid syntax into editable Excalidraw shapes.")],
+  [
+    "excalidraw-export-grid",
+    msg("Keep the graph paper behind a floor plan when saving it as a PNG."),
+  ],
+  [
+    "excalidraw-highlight-words",
+    msg("Mark just the deadline in yellow without breaking a paragraph into separate boxes."),
+  ],
   ["simple-sidebar", msg("Keep chats in order as agents finish.")],
   ["browser-element-picker", msg("Attach page elements to chat.")],
   ["agent-inbox", msg("Find chats that need a response.")],
@@ -81,10 +89,7 @@ const summaries = new Map([
     "figcraft-swatch-pinning",
     msg("Pin favorite color swatches in the color picker and reuse them across files."),
   ],
-  [
-    "figcraft-export-presets",
-    msg("1-click @1x, @2x, @3x PNG, SVG, WebP, and Retina export presets."),
-  ],
+  ["figcraft-export-presets", msg("Three PNG sizes in one step")],
   ["photocraft-history", msg("Slide across your canvas to compare edits.")],
   ["photocraft-darkroom", msg("Edit edge to edge in PhotoCraft.")],
   ["pdfcraft-ocr", msg("Choose which scanned words to replace.")],
@@ -236,6 +241,10 @@ const summaries = new Map([
   ["openslide-speaker-notes", msg("See which slides run long before you present.")],
   ["openpencil-agent-mentions", msg("Apply layout and copy fixes from design comments.")],
   ["openpencil-spacing-guides", msg("Spot the one uneven gap in a row of cards.")],
+  [
+    "openpencil-remap-fonts",
+    msg("Switch a page to a new typeface and map missing Semibold to Medium in one pass."),
+  ],
   [
     "openpencil-stress-test-text",
     msg("Stretch labels by 35% to see which buttons break when the design gets translated."),

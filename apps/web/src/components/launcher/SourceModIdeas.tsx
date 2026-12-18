@@ -12,6 +12,7 @@ import {
   DownloadIcon,
   EyeOffIcon,
   FileSearchIcon,
+  Grid3X3Icon,
   HighlighterIcon,
   InboxIcon,
   LayersIcon,
@@ -73,11 +74,9 @@ const ideas = new Map(
         instructions: sourcePackages["figcraft-swatch-pinning"].manifest.metadata.intent,
       },
       {
-        name: msg("Quick Export Presets"),
+        name: msg("Export sets"),
         patchSha256: sourcePackages["figcraft-export-presets"].patchId,
-        patchSummary: msg(
-          "Save time exporting assets in FigCraft, a free open-source Figma alternative. Click once in the Export panel to toggle @1x, @2x, and @3x PNG, SVG, 2x WebP, or a full Retina PNG bundle without rebuilding export rows by hand, while keeping custom rows and live previews intact.",
-        ),
+        patchSummary: msg("Add 1x, 2x and 3x PNG exports together, or choose SVG or WebP."),
         icon: DownloadIcon,
         instructions: sourcePackages["figcraft-export-presets"].manifest.metadata.intent,
       },
@@ -200,6 +199,16 @@ const ideas = new Map(
         patchSummary: msg("Spot the one uneven gap in a row of cards."),
         icon: RulerIcon,
         instructions: sourcePackages["openpencil-spacing-guides"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Remap fonts"),
+        capture: "openpencil-remap-fonts" as const,
+        patchSha256: sourcePackages["openpencil-remap-fonts"].patchId,
+        patchSummary: msg(
+          "Switch a page to a new typeface and map missing Semibold to Medium in one pass.",
+        ),
+        icon: TypeIcon,
+        instructions: sourcePackages["openpencil-remap-fonts"].manifest.metadata.intent,
       },
       {
         name: msg("Stress test text"),
@@ -406,16 +415,26 @@ const ideas = new Map(
         instructions: sourcePackages["excalidraw-insert-equation"].manifest.metadata.intent,
       },
       {
+        name: msg("Export grid"),
+        patchSha256: sourcePackages["excalidraw-export-grid"].patchId,
+        patchSummary: msg("Keep the graph paper behind a floor plan when saving it as a PNG."),
+        icon: Grid3X3Icon,
+        instructions: sourcePackages["excalidraw-export-grid"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Highlight words"),
+        patchSha256: sourcePackages["excalidraw-highlight-words"].patchId,
+        patchSummary: msg(
+          "Mark just the deadline in yellow without breaking a paragraph into separate boxes.",
+        ),
+        icon: HighlighterIcon,
+        instructions: sourcePackages["excalidraw-highlight-words"].manifest.metadata.intent,
+      },
+      {
         name: msg("Editable tables"),
         icon: TableIcon,
         instructions:
           "Add editable tables with bound text and a row insert control. Wrap long cell text and reflow neighbors together. Test a 3 by 3 table, undo a row insertion and verify that stock Excalidraw can still read every cell after export.",
-      },
-      {
-        name: msg("Highlight words"),
-        icon: HighlighterIcon,
-        instructions:
-          "Let me highlight just a phrase inside a text box. Keep the highlight anchored to the words as I type before them or wrap across lines. Support undo and export while preserving stock-readable text.",
       },
     ],
     "super-productivity": [

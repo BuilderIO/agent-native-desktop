@@ -96,6 +96,7 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
     "univer-formula-auditor",
     "univer-unpivot-columns",
     "univer-match-names",
+    "openpencil-remap-fonts",
     "pdfcraft-find-blanks",
     "calendar-focus-blocks",
     "code-server:modern-workbench",
@@ -114,6 +115,7 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
   expect(modImages("univer-formula-auditor")).toEqual(galleryImages("univer-formula-auditor"));
   expect(modImages("univer-unpivot-columns")).toEqual(galleryImages("univer-unpivot-columns"));
   expect(modImages("univer-match-names")).toEqual(galleryImages("univer-match-names"));
+  expect(modImages("openpencil-remap-fonts")).toEqual(galleryImages("openpencil-remap-fonts"));
   expect(modImages("pdfcraft-find-blanks")).toEqual(galleryImages("pdfcraft-find-blanks"));
   expect(modImages("calendar-meeting-briefs")).toHaveLength(1);
   expect(modImages("photocraft:agent-mentions")).toEqual(galleryImages("photocraft-mentions"));

@@ -255,6 +255,71 @@ it("rejects unknown content, and low disk before setup, then retries one item", 
   expect(job.apply).toHaveBeenCalledTimes(1);
 });
 
+it("confirms an exact cancelled Install during preparation and admits a safe retry with siblings", async () => {
+  const job = fixture();
+  const held = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  job.prepare.mockImplementationOnce(async () => {
+    started.resolve();
+    await held.promise;
+  });
+  const ids = ["t3:a", "t3:b"];
+  const accepted = (await job.handle("reviewedInstall", ids)).reviewedStatus.items;
+  const first = accepted[0]!.attempt!.id;
+  await started.promise;
+  let retry: string | undefined;
+  try {
+    const cancelled = (await job.handle("reviewedCancel", ["t3:a"], first)).reviewedStatus;
+    expect(cancelled.busy).toBe(true);
+    expect(cancelled.items[0]).toMatchObject({
+      attempt: { id: first, phase: "cancelled" },
+      finalCancellation: true,
+    });
+    expect(cancelled.items[1]).not.toHaveProperty("finalCancellation");
+    retry = (await job.handle("reviewedRetry", ["t3:a"], first)).reviewedStatus.items[0]!.attempt!
+      .id;
+    expect(retry).not.toBe(first);
+    const stale = await job.handle("reviewedCancel", ["t3:a"], first);
+    expect(stale.reviewedStatus.items[0]).not.toHaveProperty("finalCancellation");
+    expect(stale.reviewedStatus.items[0]?.attempt).toMatchObject({ id: retry, phase: "pending" });
+  } finally {
+    held.resolve();
+    await job.idle("t3");
+  }
+  const done = (await job.handle("reviewedList")).reviewedStatus.items;
+  expect(done[0]).toMatchObject({ installed: true, attempt: { id: retry, phase: "committed" } });
+  expect(done[1]).toMatchObject({ installed: true, attempt: { id: accepted[1]!.attempt!.id } });
+  expect(job.apply).toHaveBeenCalledOnce();
+  await job.close();
+});
+
+it("withholds final cancellation when an applying Install can still report a late commit", async () => {
+  const job = fixture();
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  job.apply.mockImplementationOnce(async () => {
+    started.resolve();
+    await release.promise;
+    job.items[0]!.installed = true;
+  });
+  const row = (await job.handle("reviewedInstall", ["t3:a"])).reviewedStatus.items[0]!;
+  await started.promise;
+  try {
+    const reply = await job.handle("reviewedCancel", [row.id], row.attempt!.id);
+    expect(reply.reviewedStatus.items[0]).not.toHaveProperty("finalCancellation");
+  } finally {
+    release.resolve();
+    await job.idle("t3");
+  }
+  const done = (await job.handle("reviewedList")).reviewedStatus.items[0]!;
+  expect(done).toMatchObject({
+    installed: true,
+    attempt: { id: row.attempt!.id, phase: "committed" },
+  });
+  expect(done).not.toHaveProperty("finalCancellation");
+  await job.close();
+});
+
 it("cancels one card during a combined build without silently dropping its sibling", async () => {
   const job = fixture();
   const hold = Promise.withResolvers<void>();
@@ -266,12 +331,13 @@ it("cancels one card during a combined build without silently dropping its sibli
   });
   await job.handle("reviewedInstall", ["t3:a", "t3:b"]);
   await started.promise;
-  await job.handle("reviewedCancel", ["t3:a"]);
+  const reply = await job.handle("reviewedCancel", ["t3:a"]);
+  expect(reply.reviewedStatus.items[0]).not.toHaveProperty("finalCancellation");
   hold.resolve();
-  await vi.waitFor(() => expect(job.busy()).toBe(false));
+  await job.idle("t3");
   expect(job.apply.mock.calls[1]?.[1].patches.map((p) => p.id)).toEqual(["t3:b"]);
   const { items } = (await job.handle("reviewedList")).reviewedStatus;
-  expect(items[0]?.phase).toBe("cancelled");
+  expect(items[0]).toMatchObject({ phase: "cancelled", finalCancellation: true });
   expect(items[1]?.installed).toBe(true);
 });
 
@@ -473,6 +539,7 @@ it("admits the first Update per app, deduplicates and cancels before a busy writ
     const duplicate = await job.handle("reviewedUpdate", other);
     expect(duplicate.reviewedStatus.items[2]?.attempt).toEqual(attempt);
     const cancelled = await job.handle("reviewedCancel", other, attempt.id);
+    expect(cancelled.reviewedStatus.items[2]).not.toHaveProperty("finalCancellation");
     expect(cancelled.reviewedStatus.items[2]).toMatchObject({
       installed: true,
       phase: "cancelled",
@@ -717,6 +784,7 @@ it("refuses cancellation once the apply boundary starts publishing", async () =>
   const during = (await job.handle("reviewedCancel", ["t3:a"])).reviewedStatus;
   expect(during.busy).toBe(true);
   expect(during.items[0]?.phase).toBe("building");
+  expect(during.items[0]).not.toHaveProperty("finalCancellation");
   release.resolve();
   await vi.waitFor(() => expect(job.busy()).toBe(false));
   const after = (await job.handle("reviewedList")).reviewedStatus;

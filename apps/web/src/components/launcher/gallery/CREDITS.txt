@@ -2173,6 +2173,10 @@ agent-native/mods/univer/univer-unpivot-columns/assets/preview-1.webp
 agent-native/mods/univer/univer-unpivot-columns/assets/preview-2.webp
   Local Univer Sheets build with Unpivot columns enabled on a synthetic monthly customer sales table.
 
+agent-native/mods/openpencil/openpencil-remap-fonts/assets/preview-1.webp
+agent-native/mods/openpencil/openpencil-remap-fonts/assets/preview-2.webp
+  Local OpenPencil build with Remap fonts enabled on a synthetic design festival poster series.
+
 agent-native/mods/pdfcraft/pdfcraft-find-blanks/assets/preview-1.webp
 agent-native/mods/pdfcraft/pdfcraft-find-blanks/assets/preview-2.webp
   Local PDFCraft build with Find blanks enabled on a synthetic duplex scan of purchasing records.

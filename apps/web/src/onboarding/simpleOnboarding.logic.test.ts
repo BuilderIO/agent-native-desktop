@@ -10,6 +10,7 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  claudeUpdateCanRunModel,
   currentOnboardingAuth,
   deriveOnboardingPlanSummary,
   formatInstallProgressPercent,
@@ -96,6 +97,75 @@ describe("deriveOnboardingPlanSummary", () => {
     expect(deriveOnboardingPlanSummary("claude", providers, {}).status).toBe("needs-sign-in");
     expect(deriveOnboardingPlanSummary("builder", providers, {}).status).toBe("not-installed");
   });
+});
+
+it("keeps a saved Claude Code 2.1.18x account until its channel can run a current model", () => {
+  const old = makeProvider({
+    instanceId: ProviderInstanceId.make("work"),
+    driver: ProviderDriverKind.make("claudeAgent"),
+    installed: true,
+    version: "2.1.185",
+    auth: { status: "authenticated" },
+    status: "ready",
+    compatibilityAdvisory: {
+      status: "graceful",
+      recommendedVersion: null,
+      recommendedRange: null,
+      message: null,
+    },
+    models: [
+      {
+        slug: "claude-fable-5",
+        name: "Claude Fable 5",
+        isLegacy: true,
+        isCustom: false,
+        capabilities: null,
+      },
+    ],
+    updateRequiredModels: [
+      { slug: "claude-opus-5-5", name: "Claude Opus 5.5", minVersion: "2.1.280" },
+      { slug: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", minVersion: "2.1.284" },
+      { slug: "claude-fable-5-2", name: "Claude Fable 5.2", minVersion: "2.1.321" },
+      { slug: "claude-haiku-5-5", name: "Claude Haiku 5.5", minVersion: "2.1.293" },
+    ],
+  });
+  const usable = {
+    ...old,
+    version: "2.1.280",
+    models: [
+      { slug: "claude-opus-5-5", name: "Claude Opus 5.5", isCustom: false, capabilities: null },
+    ],
+    updateRequiredModels: old.updateRequiredModels?.slice(1) ?? [],
+  };
+  const other = { ...usable, instanceId: ProviderInstanceId.make("personal") };
+  for (const provider of [
+    old,
+    { ...old, status: "warning", auth: { status: "unknown" } },
+  ] as const) {
+    const summary = deriveOnboardingPlanSummary("claude", [other, provider], {}, old.instanceId);
+    expect(summary).toMatchObject({ status: "update", instanceId: old.instanceId });
+    expect(resolvePreferredModelSelectionForPlan(summary, null)).toBeNull();
+  }
+  expect(deriveOnboardingPlanSummary("claude", [usable], {}).status).toBe("connected");
+  expect(
+    deriveOnboardingPlanSummary("claude", [{ ...usable, status: "warning" }], {}).status,
+  ).not.toBe("update");
+  for (const latestVersion of [null, "2.1.279", "2.1.280"]) {
+    expect(
+      claudeUpdateCanRunModel({
+        ...old,
+        versionAdvisory: {
+          status: "behind_latest",
+          latestVersion,
+          currentVersion: old.version,
+          checkedAt: null,
+          canUpdate: true,
+          updateCommand: "claude update",
+          message: null,
+        },
+      }),
+    ).toBe(latestVersion === "2.1.280");
+  }
 });
 
 describe("currentOnboardingAuth", () => {

@@ -15,6 +15,8 @@ function StripPermissions(props: { onRuntimeModeChange?: (mode: RuntimeMode) => 
         runtimeMode={mode}
         environmentId={null}
         supportedRuntimeModes={undefined}
+        instanceId={undefined}
+        cwd={null}
         onRuntimeModeChange={(next) => {
           props.onRuntimeModeChange?.(next);
           setMode(next);
