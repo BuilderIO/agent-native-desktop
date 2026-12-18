@@ -309,6 +309,11 @@ export const univerEditorSpec: PnpmViteEditorSourceSpec & EditorSourceSpec = {
       sha256: sourcePackages["univer-quick-pivot"].patchId,
     },
     {
+      name: sourcePackages["univer-keep-latest"].manifest.title,
+      description: sourcePackages["univer-keep-latest"].manifest.description,
+      sha256: sourcePackages["univer-keep-latest"].patchId,
+    },
+    {
       name: sourcePackages["univer-highlight-duplicates"].manifest.title,
       description: sourcePackages["univer-highlight-duplicates"].manifest.description,
       sha256: sourcePackages["univer-highlight-duplicates"].patchId,

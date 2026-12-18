@@ -120,6 +120,7 @@ it("maps Univer source patches to their own distinct cards", () => {
     ["univer-compare-sheets", "Compare sheets"],
     ["univer-split-rows", "Split rows"],
     ["univer-quick-pivot", "Quick pivot"],
+    ["univer-keep-latest", "Keep latest"],
     ["univer-highlight-duplicates", "Highlight duplicates"],
     ["univer-unpivot-columns", "Unpivot columns"],
     ["univer-match-names", "Match names"],

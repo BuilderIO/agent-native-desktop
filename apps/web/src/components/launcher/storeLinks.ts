@@ -111,6 +111,7 @@ const mods = new Map([
     "univer-compare-sheets",
     "univer-split-rows",
     "univer-quick-pivot",
+    "univer-keep-latest",
     "univer-highlight-duplicates",
     "univer-formula-auditor",
     "univer-unpivot-columns",
