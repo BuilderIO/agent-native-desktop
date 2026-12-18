@@ -1,3 +1,4 @@
+import { findingMods } from "./composerMods";
 import { composerApps, explicitAppOpen, openTaggedApp } from "./composerApps";
 import * as Equal from "effect/Equal";
 import {
@@ -1113,6 +1114,15 @@ export function useComposerSend(input: ComposerSendInput) {
     // A reusable tool belongs in the editor checkout. Decide before collecting
     // canvas state, creating a board target or uploading any attachments.
     const listingWorkspace = panel === "chat" && proposalMessage ? proposalWorkspace : undefined;
+    const modDiscovery =
+      readLauncherPreview() &&
+      (findingMods(draftPrompt) ||
+        composerAppViewContexts.some(
+          (record) =>
+            !!record.payload &&
+            typeof record.payload === "object" &&
+            "modMention" in record.payload,
+        ));
     const canUseLocalEditorSource =
       hasSource &&
       !appRequest &&
@@ -1136,10 +1146,12 @@ export function useComposerSend(input: ComposerSendInput) {
         ? lastUserMessage.text
         : undefined;
     const feature =
+      !modDiscovery &&
       attached &&
       editorFeatureTarget(attached.id, draftPrompt, !!listingWorkspace, previousPreparedPrompt);
     if (
       canUseLocalEditorSource &&
+      !modDiscovery &&
       runtimeMode === "auto" &&
       readLauncherPreview() &&
       composerHoldsOnlyText &&
@@ -1324,6 +1336,7 @@ export function useComposerSend(input: ComposerSendInput) {
         : undefined;
     const routing =
       !requestedApp &&
+      !modDiscovery &&
       !viewEditor &&
       !native &&
       !appRequest &&
