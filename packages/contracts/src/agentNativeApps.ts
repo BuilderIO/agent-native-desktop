@@ -328,6 +328,10 @@ export const AppCatalogRow = Schema.Struct({
 export const AppCatalogAccount = Schema.NullOr(Schema.String.check(Schema.isMaxLength(64)));
 export const AppCatalogSetInput = Schema.Struct({
   apps: Schema.Array(AppCatalogRow).check(Schema.isMaxLength(200)),
+  /** Pane routes confirmed by the live Labs session. Never persist these as installed apps. */
+  sessionPanePaths: Schema.optional(
+    Schema.Array(Schema.String.check(Schema.isMaxLength(32))).check(Schema.isMaxLength(200)),
+  ),
   account: Schema.optional(AppCatalogAccount),
   workspaces: Schema.optional(
     Schema.Array(

@@ -60,7 +60,7 @@ export const CustomAppsToolkit = Toolkit.make(
   }).annotate(Tool.Readonly, true),
   Tool.make("custom_app_fork", {
     ...shared,
-    description: `${editAccess} Prepare an editable local custom branch and return its worktree path and appPath. Use the Labs template id, such as mail-2, calendar-2 or tasks-2. If it fails with github_not_signed_in, ask the user to sign in to GitHub from the app's versions menu and retry after they confirm; never ask for a token or password in chat. To edit and preview the branch, follow custom_app_prepare.`,
+    description: `${editAccess} Fork the Labs template (e.g. mail-2) locally and return its worktree and appPath. On github_not_signed_in, direct the user to the app's More (…) > Custom versions > Sign in with GitHub. Retry after sign-in. Never ask for credentials in chat. Use custom_app_prepare to edit and preview.`,
     parameters: CustomAppInput,
     success: CustomAppForkResult,
   }),
@@ -85,7 +85,7 @@ export const CustomAppsToolkit = Toolkit.make(
   }),
   Tool.make("custom_app_select", {
     ...shared,
-    description: `${editAccess} Choose custom or prod for this app. Selecting custom starts the local preview server on this desktop if it is not already running. If the screen is blank or shows unexpected sign-in, restore mode 'prod' and report the problem.`,
+    description: `${editAccess} Select custom (start locally) or prod. Selection alone cannot verify the pane. Use agent_native_app_open to check the version URL and requested change before claiming success. For a blank screen or unexpected sign-in, restore prod and report the problem. For manual switching use app More (…) > Custom versions > My version or Production.`,
     parameters: CustomAppSelectInput,
     success: CustomAppRecord,
   }),
