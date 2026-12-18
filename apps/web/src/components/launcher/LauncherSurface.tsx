@@ -70,7 +70,7 @@ import { CodeServerActions } from "./CodeServerActions";
 import { localWebMods } from "./localWebClient";
 import { useLocalWebEditableProject } from "./useLocalWebEditableProject";
 import { EditorFrame } from "./FigcraftTabs";
-import { editorSaved } from "./editorDirty";
+import { editorSaved, refreshPhotoCraft } from "./editorDirty";
 import { hasPendingGets } from "./reviewedGetQueue";
 import { ReviewedActivation } from "./ReviewedActivation";
 import { ExcalidrawEditions } from "./ExcalidrawEditions";
@@ -328,11 +328,22 @@ export function LauncherSurface({
   const [pendingSwitches, setPendingSwitches] = useState<
     Record<string, EditionSwitchPending & { readonly urlAtDecision: string }>
   >({});
+  const refreshPhoto = () => {
+    const tab = liveTab("photocraft");
+    return refreshPhotoCraft(
+      () => !!tab && liveTab("photocraft") === tab && !hasPendingGets("photocraft"),
+    );
+  };
   const reloadEditionNow = async (id: string, automatic?: ReadonlySet<string>) => {
     // Background activation may only remount the exact saved build the user
     // left open. Never close a native tab, prompt to switch origins or replace
     // an editor that became dirty while the status request was in flight.
     if (automatic && isAppTab(id)) return;
+    if (id.startsWith("photo-copy-")) return;
+    if (id === "photocraft") {
+      await refreshPhoto();
+      return;
+    }
     if (
       isAppTab(id) &&
       !["worldmonitor", "plannotator"].includes(id) &&
@@ -560,7 +571,12 @@ export function LauncherSurface({
     () => subscribeLauncherControl(allowControl, activeWorkspaceNotes),
     [allowControl],
   );
-  const reloadForAgent = useStableCallback(reloadEdition);
+  const reloadForAgent = useStableCallback(async (id: string) => {
+    if (id.startsWith("photo-copy-")) return false;
+    if (id === "photocraft") return trackAppRestart(id, refreshPhoto);
+    await reloadEdition(id);
+    return true;
+  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Only the mounted launcher can reload the apps it shows.
   useEffect(() => handleAppReloads(reloadForAgent), [reloadForAgent]);
   return (

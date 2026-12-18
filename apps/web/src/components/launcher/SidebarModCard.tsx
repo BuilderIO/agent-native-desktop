@@ -94,6 +94,8 @@ function InstallAction({
   const gt = useGT();
   const blocked = !!item.disabledReason || !!mods.error;
   const disabled = blocked || mods.busy;
+  if (!detail && action.remove && (action.ready || action.reopen))
+    return <ReviewedAction item={item} controller={mods} hideReopen={hideReopen} />;
   return (
     <div
       role="status"

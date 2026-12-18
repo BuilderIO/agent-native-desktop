@@ -1,3 +1,6 @@
+import { reloadEditorFrame } from "@agent-native/shell/unsavedEditors";
+import { settleTabMods } from "./library";
+import { refreshPhotoCraft } from "./editorDirty";
 import { framePaintScript } from "@t3tools/shared/framePaint";
 import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
@@ -8,6 +11,7 @@ vi.mock("./library", async (importOriginal) => {
   const library = await importOriginal<typeof import("./library")>();
   return {
     ...library,
+    settleTabMods: vi.fn(),
     noteFramePainted: vi.fn((appId: string, url: string) => {
       const frame = document.querySelector<HTMLIFrameElement>("iframe[data-launcher-app-frame]");
       shown.push({
@@ -165,4 +169,81 @@ it("pushes the current appearance again when the editor reloads itself in place"
   // Reload App replaces the guest document at the same address without touching the iframe.
   frame.contentWindow!.location.replace(frame.src);
   await vi.waitFor(() => expect(themes).toEqual([["dark"], ["dark"]]), { timeout: 5000 });
+});
+
+it("keeps unsaved PhotoCraft work on return, then refreshes the saved frame once and settles on paint", async () => {
+  const html = `<!doctype html><body>PhotoCraft<script>
+    window.addEventListener("message", ({ data }) => {
+      if (data.channel !== "photocraft:dirty") return;
+      parent.postMessage({...data, dirty: document.body.dataset.saved !== "true"}, location.origin);
+    });
+    </script>${framePaintScript(location.origin)}</body>`;
+  const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+  const pending = new Set(["photocraft:darkroom"]);
+  const editor = (visible: boolean) => (
+    <EditorFrame
+      editorId="photocraft"
+      name="PhotoCraft"
+      url={url}
+      unified={false}
+      appearance={undefined}
+      visible={visible}
+      pending={pending}
+    />
+  );
+  try {
+    vi.mocked(settleTabMods).mockClear();
+    await using screen = await render(editor(false));
+    const frame = screen.container.querySelector("iframe")!;
+    await vi.waitFor(() => expect(shown.some((paint) => paint.url === url)).toBe(true));
+    const old = frame.contentDocument!;
+    expect(frame.dataset.unsavedChanges).toBeUndefined();
+    await screen.rerender(editor(true));
+    await vi.waitFor(() => expect(frame.dataset.unsavedChanges).toBe("true"));
+    expect(await refreshPhotoCraft(() => true)).toBe(false);
+    expect(frame.contentDocument).toBe(old);
+    expect(settleTabMods).not.toHaveBeenCalled();
+    old.body.dataset.saved = "true";
+    expect(await refreshPhotoCraft(() => false)).toBe(false);
+    await screen.rerender(editor(false));
+    await screen.rerender(editor(true));
+    await vi.waitFor(() =>
+      expect(settleTabMods).toHaveBeenCalledExactlyOnceWith("photocraft", pending),
+    );
+    expect(frame.contentDocument).not.toBe(old);
+    expect(screen.container.querySelector("iframe")).toBe(frame);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+});
+
+it("acknowledges only the changes pending when keyboard reload started", async () => {
+  const url = URL.createObjectURL(
+    new Blob(["<body>PhotoCraft" + framePaintScript(location.origin)], { type: "text/html" }),
+  );
+  const editor = (pending: Set<string>) => (
+    <EditorFrame
+      editorId="photocraft"
+      name="PhotoCraft"
+      url={url}
+      unified={false}
+      appearance={undefined}
+      visible={false}
+      pending={pending}
+    />
+  );
+  try {
+    vi.mocked(settleTabMods).mockClear();
+    const first = new Set(["photocraft:darkroom"]);
+    await using screen = await render(editor(first));
+    await vi.waitFor(() => expect(shown.some((paint) => paint.url === url)).toBe(true));
+    const frame = screen.container.querySelector("iframe")!;
+    reloadEditorFrame(frame);
+    await screen.rerender(editor(new Set([...first, "photocraft:history"])));
+    await vi.waitFor(() =>
+      expect(settleTabMods).toHaveBeenCalledExactlyOnceWith("photocraft", first),
+    );
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 });
