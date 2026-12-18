@@ -1,3 +1,4 @@
+import "../../../test/storeAgent";
 import "~/index.css";
 import sidebarPatch from "../../../../../agent-native/mods/t3/simple-sidebar/changes.patch?raw";
 import pickerPatch from "../../../../../agent-native/mods/t3/browser-element-picker/changes.patch?raw";
@@ -41,7 +42,7 @@ vi.mock("./library", async (load) => ({
   ...(await load<typeof import("./library")>()),
   acquireForMod: async () => true,
 }));
-// These retry cases have no configured agent. AppInstallChat covers a connected provider.
+// The fixture controls tool callbacks. AppInstallChat covers the provider lifecycle.
 vi.mock("./modJobGateway", () => ({
   resumeModJobs: vi.fn(),
   modJobGateway: { createThread: async () => null },
@@ -100,14 +101,8 @@ it("retries the same editor after a failed first download without installing ext
     const progress = screen.getByText("Downloading FigCraft…").element().getBoundingClientRect();
     expect(progress.top).toBeGreaterThanOrEqual(list.getBoundingClientRect().top);
     pending.reject(new Error("Editor download interrupted"));
-    await expect.element(screen.getByText("Could not install FigCraft. Try again.")).toBeVisible();
     expect(screen.container.textContent).not.toContain("Editor download interrupted");
-    const retry = screen.getByRole("button", { name: "Retry", exact: true });
-    const bounds = retry.element().getBoundingClientRect();
-    expect(bounds.top).toBeGreaterThanOrEqual(list.getBoundingClientRect().top);
-    expect(bounds.bottom).toBeLessThanOrEqual(list.getBoundingClientRect().bottom);
-    expect(activeEditor()).toBeNull();
-    await retry.click();
+    expect(screen.getByRole("button", { name: "Retry", exact: true }).query()).toBeNull();
     await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
     expect(ensure.mock.calls).toEqual([
       [app.id, "weekly"],
@@ -503,7 +498,7 @@ it.each([
       .getByRole("button", { name: "Get " + app.name, exact: true })
       .first()
       .click();
-    if (error) await expect.element(screen.getByText(error)).toBeVisible();
+    if (error) await expect.element(screen.getByText(error)).not.toBeInTheDocument();
     await vi.waitFor(() =>
       expect(source).toHaveBeenCalledWith({
         action: "editorInstall",

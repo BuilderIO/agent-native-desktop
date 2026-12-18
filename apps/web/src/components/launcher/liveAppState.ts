@@ -1,3 +1,5 @@
+import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
+import { isInstallThread } from "./installSession";
 import type {
   AppControlRequest,
   AppControlResult,
@@ -446,6 +448,12 @@ async function control(
   input: Omit<AppControlRequest, "operation">,
   context: AppControlContext,
 ): Promise<AppControlResult> {
+  // Scoped selections must be claimed by the registered tool before reaching general chat.
+  if (input.action === "installMod") {
+    const thread = parseScopedThreadKey(context.threadKey);
+    if (thread && isInstallThread(thread))
+      return result("unavailable", "This installation is no longer pending.");
+  }
   if (!hasSource) return result("unavailable", "Apps are managed only in Agent-Native Desktop.");
   const app = input.app?.toLowerCase() === "t3" ? "t3" : (input.app ?? chatApp(context.threadKey));
   if (!app) return result("failed", "This chat belongs to no app. Pass app.");
