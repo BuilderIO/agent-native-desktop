@@ -126,9 +126,10 @@ export function cocoaManifest(app: CocoaApp): NativeExternalManifest {
     },
     cleanupProfile: async () => ({ state: { enabledMods: [] }, errors: [] }),
     buildLaunch: (profileDir, _baseEnv, _options, enabledMods = []) => {
+      const enabled = new Set(enabledMods);
       const defaults: Layout = {};
       for (const mod of mods) {
-        if (enabledMods.includes(mod.id)) Object.assign(defaults, mod.defaults);
+        if (enabled.has(mod.id)) Object.assign(defaults, mod.defaults);
       }
       Object.assign(defaults, readLayout(profileDir, app));
       const home = NodePath.join(profileDir, "home");
