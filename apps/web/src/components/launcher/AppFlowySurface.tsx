@@ -236,12 +236,13 @@ function AppFlowyCards({
   assistants?: readonly { readonly name: string }[];
 }) {
   const gt = useGT();
-  async function enable(mod?: "agent-mentions" | "export-markdown") {
+  async function enable(signal: AbortSignal, mod?: "agent-mentions" | "export-markdown") {
     if (mod || !state?.assistantAvailable) {
-      const version = await ensureAppFlowy(undefined, mod);
+      const version = await ensureAppFlowy(signal, mod);
       if (!version) return "cancelled" as const;
       rememberNativeInstall("appflowy", version);
     }
+    signal.throwIfAborted();
     setState(
       await (mod === "agent-mentions"
         ? appflowySetMentions(true)
@@ -266,7 +267,8 @@ function AppFlowyCards({
           installed: state.assistantEnabled,
           ...availability,
           detail: note ? <p className="text-sm text-muted-foreground">{note}</p> : null,
-          get: enable,
+          abortable: true,
+          get: (signal) => enable(signal),
           remove: async () => setState(await appflowySetAssistant(false)),
         },
         {
@@ -278,7 +280,8 @@ function AppFlowyCards({
           ...availability,
           installed: !!state.mentionsEnabled,
           status: state.mentionsEnabled ? gt("Reopen AppFlowy to use mentions.") : undefined,
-          get: () => enable("agent-mentions"),
+          abortable: true,
+          get: (signal) => enable(signal, "agent-mentions"),
           remove: async () => setState(await appflowySetMentions(false)),
         },
         {
@@ -294,7 +297,8 @@ function AppFlowyCards({
                 "Reopen AppFlowy and choose Export Markdown beside a page or space, or in Manage data for the whole workspace.",
               )
             : undefined,
-          get: () => enable("export-markdown"),
+          abortable: true,
+          get: (signal) => enable(signal, "export-markdown"),
           remove: async () => setState(await appflowySetMarkdown(false)),
         },
       ]

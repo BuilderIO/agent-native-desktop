@@ -77,7 +77,7 @@ export function ModListing({
   name,
   summary,
   app,
-  note,
+  setupNote,
   icon,
   action,
   onSelect,
@@ -86,7 +86,7 @@ export function ModListing({
   name: string;
   summary: string | undefined;
   app?: string | undefined;
-  note?: ReactNode;
+  setupNote?: string | undefined;
   icon: ReactNode;
   action: ReactNode;
   onSelect: () => void;
@@ -114,12 +114,11 @@ export function ModListing({
           </StoreTitle>
           {(app || summary) && (
             <span className="mt-1 block truncate text-xs leading-4 text-muted-foreground">
-              {app && <ModAppLabel app={app} />}
-              {app && summary ? " · " : null}
-              {summary && <span>{summary}</span>}
+              {!setupNote && app && <ModAppLabel app={app} />}
+              {!setupNote && app && summary ? " · " : null}
+              {setupNote ? <span role="status">{setupNote}</span> : summary}
             </span>
           )}
-          {note}
         </span>
       </button>
       {action}
