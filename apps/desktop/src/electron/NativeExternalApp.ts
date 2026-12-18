@@ -15,6 +15,7 @@ import {
   ghosttyAgentModLines,
   syncGhosttyAgentMods,
 } from "./GhosttyAgent.ts";
+import { createGhosttyToggleTabs } from "./GhosttyToggleTabs.ts";
 import { COMPOSITOR_NATIVE_MANIFEST } from "./CompositorSupport.ts";
 import { RUSTYFILES_NATIVE_MANIFEST } from "./RustyFilesSupport.ts";
 import { NATIVE_CODE_EDITOR_MANIFESTS } from "./NativeCodeEditorsSupport.ts";
@@ -202,6 +203,7 @@ export interface NativeExternalSpawnedProcess {
 }
 
 export interface NativeExternalRunner {
+  readonly ghosttyTabs?: ReturnType<typeof createGhosttyToggleTabs>;
   readonly execFile: (
     file: string,
     args: readonly string[],
@@ -254,7 +256,7 @@ const defaultRunner: NativeExternalRunner = {
 export function defaultNativeExternalRunner(
   onStage?: NativeExternalRunner["onStage"],
 ): NativeExternalRunner {
-  return { ...defaultRunner, onStage };
+  return { ...defaultRunner, onStage, ghosttyTabs: createGhosttyToggleTabs() };
 }
 
 const ZED_MOD_PATCHES: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
@@ -2171,6 +2173,12 @@ export const NATIVE_EXTERNAL_APP_MANIFESTS: Readonly<
     mods: [
       ...GHOSTTY_AGENT_MOD_SPECS,
       {
+        id: "toggle-tabs",
+        name: "Toggle tabs",
+        summary:
+          "Jump straight between logs and a shell even when six other tabs sit between them.",
+      },
+      {
         id: "assistant-handoff",
         name: "Assistant scrollback & screen handoff",
         summary:
@@ -2421,6 +2429,7 @@ function createSingleNativeExternalApp(
   const backupManifestPath = NodePath.join(backupDir, "manifest.json");
   const runtimeDir = NodePath.join(base, "runtime");
   const launchedFilePath = NodePath.join(runtimeDir, "launched.json");
+  const ghosttyTabs = manifest.id === "ghostty" ? runner.ghosttyTabs : undefined;
   const validModIds = new Set(manifest.mods.map((mod) => mod.id));
   const systemSearchPaths =
     runner.systemSearchPaths?.[manifest.id] ?? defaultSystemSearchPaths(manifest);
@@ -2573,6 +2582,14 @@ function createSingleNativeExternalApp(
         ) {
           return null;
         }
+      } else if (manifest.id === "ghostty") {
+        const executable = NodePath.join(parsed.appPath, "Contents/MacOS/ghostty");
+        const config = NodePath.join(profileDir, "config.ghostty");
+        if (
+          line.slice(firstSpace + 1).trimStart() !==
+          `${executable} --config-default-files=false --config-file=${config}`
+        )
+          return null;
       } else if (!line.includes(profileDir)) return null;
       return { pid: parsed.pid, source: parsed.source, appPath: parsed.appPath };
     } catch {
@@ -2780,7 +2797,20 @@ function createSingleNativeExternalApp(
         ...state,
         enabledMods: nextMods,
       });
-      await writeState({ ...synced, enabledMods: nextMods });
+      if (modId === "toggle-tabs" && enabled && ghosttyTabs) {
+        await ghosttyTabs.prepare();
+        const running = await readRunningLaunch();
+        if (running && running.appPath === (await detectInstall())?.appPath) {
+          await ghosttyTabs.start(running.pid, running.appPath);
+        }
+      }
+      try {
+        await writeState({ ...synced, enabledMods: nextMods });
+      } catch (error) {
+        if (modId === "toggle-tabs" && !state.enabledMods.includes(modId)) ghosttyTabs?.stop();
+        throw error;
+      }
+      if (modId === "toggle-tabs" && !enabled) ghosttyTabs?.stop();
       return statusImpl();
     });
   }
@@ -3132,6 +3162,9 @@ function createSingleNativeExternalApp(
         );
       }
       if (running && running.source === "managed" && running.appPath === detected.appPath) {
+        if (ghosttyTabs && (await readState()).enabledMods.includes("toggle-tabs")) {
+          await ghosttyTabs.start(running.pid, running.appPath);
+        }
         // A bare Launch Services retry can race process exit and reopen the personal profile.
         if (["zed", "ghostty", "zen", "brave"].includes(manifest.id)) {
           await runner.execFile("/usr/bin/open", ["-a", detected.appPath]).catch(() => {});
@@ -3199,6 +3232,9 @@ function createSingleNativeExternalApp(
             appPath: detected.appPath,
           }),
         );
+        if (synced.enabledMods.includes("toggle-tabs")) {
+          await ghosttyTabs?.start(child.pid, detected.appPath);
+        }
       }
       return statusImpl();
     });
@@ -3210,6 +3246,7 @@ function createSingleNativeExternalApp(
         throw new Error(`Quit the running isolated ${manifest.name} instance before removing it.`);
       }
       const state = await readState();
+      ghosttyTabs?.stop();
       let cleanupErrors: readonly string[] = [];
       let remainingState: StoredState = { enabledMods: [] };
       if (
@@ -3278,7 +3315,7 @@ function createSingleNativeExternalApp(
 export function createNativeExternalApps(
   root: string,
   supported: boolean,
-  runner: NativeExternalRunner = defaultRunner,
+  runner: NativeExternalRunner = defaultNativeExternalRunner(),
   manifests: Readonly<
     Record<NativeExternalAppId, NativeExternalManifest>
   > = NATIVE_EXTERNAL_APP_MANIFESTS,

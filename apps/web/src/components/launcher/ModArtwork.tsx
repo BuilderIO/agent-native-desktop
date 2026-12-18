@@ -209,6 +209,10 @@ const summaries = new Map([
     msg("Press ⌘I to describe what you want and ask Agent Native for a shell command."),
   ],
   [
+    "ghostty-toggle-tabs",
+    msg("Jump straight between logs and a shell even when six other tabs sit between them."),
+  ],
+  [
     "ghostty-assistant-handoff",
     msg("Capture terminal scrollback or screen output for an assistant with Cmd+Shift+A."),
   ],
@@ -353,6 +357,7 @@ const nativeKeys = new Map([
   ["zed:quiet-defaults", "zed-quiet-defaults"],
   ["code-server:modern-workbench", "code-server-modern-workbench"],
   ["code-server:vertical-tabs", "code-server-vertical-tabs"],
+  ["ghostty:toggle-tabs", "ghostty-toggle-tabs"],
   ["ghostty:assistant-handoff", "ghostty-assistant-handoff"],
   ["ghostty:fix-this-error", "ghostty-fix-this-error"],
   ["ghostty:natural-language-terminal", "ghostty-natural-language-terminal"],
