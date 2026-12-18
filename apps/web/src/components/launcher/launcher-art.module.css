@@ -439,3 +439,24 @@
     margin: 14px 0 16px;
   }
 }
+
+[data-mod="lapce-modal-editing"].cover,
+[data-mod="lapce:modal-editing"].cover {
+  background: linear-gradient(125deg, #ffe3c4, #ff9f5a);
+  color: #4a1f06;
+}
+[data-mod="codeedit-focused-defaults"].cover,
+[data-mod="codeedit:focused-defaults"].cover {
+  background: linear-gradient(125deg, #d3e6ff, #6fa8ff);
+  color: #0f2a5c;
+}
+[data-mod="compositor-navigator"].cover,
+[data-mod="compositor:navigator"].cover {
+  background: linear-gradient(125deg, #eadcff, #c58cff);
+  color: #34135e;
+}
+[data-mod="rustyfiles-adaptive-layout"].cover,
+[data-mod="rustyfiles:adaptive-layout"].cover {
+  background: linear-gradient(125deg, #ffd9c4, #f08a5d);
+  color: #4a1a08;
+}

@@ -6,6 +6,10 @@ import dbeaver from "./icons/hosted/dbeaver.png";
 import drawdb from "./icons/hosted/drawdb.png";
 import excalidraw from "./icons/hosted/excalidraw.png";
 import brave from "./icons/hosted/brave.png";
+import codeedit from "./icons/hosted/codeedit.svg";
+import compositor from "./icons/hosted/compositor.svg";
+import lapce from "./icons/hosted/lapce.svg";
+import rustyfiles from "./icons/hosted/rustyfiles.svg";
 import zen from "./icons/hosted/zen.png";
 import ghostty from "./icons/hosted/ghostty.png";
 import graphviz from "./icons/hosted/graphviz.svg";
@@ -60,6 +64,10 @@ const artwork = new Map([
   ["brave", brave],
   ["zed", zed],
   ["ghostty", ghostty],
+  ["lapce", lapce],
+  ["codeedit", codeedit],
+  ["compositor", compositor],
+  ["rustyfiles", rustyfiles],
   ["excalidraw", excalidraw],
   ["graphviz", graphviz],
   ["hyperframes", hyperframes],

@@ -3,7 +3,15 @@ import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { source } from "./sourceClient";
 
-export type NativeExternalAppId = "zed" | "ghostty" | "zen" | "brave";
+export type NativeExternalAppId =
+  | "zed"
+  | "ghostty"
+  | "zen"
+  | "brave"
+  | "lapce"
+  | "codeedit"
+  | "compositor"
+  | "rustyfiles";
 
 export interface NativeExternalModStatus {
   readonly id: string;
@@ -230,6 +238,114 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
         summary: msg(
           "Sets Option as Alt, copy-on-select, balanced padding, subtle opacity and the Ctrl+` drop-down terminal in Ghostty's isolated config.",
         ),
+      },
+    ],
+  },
+  {
+    id: "lapce",
+    name: "Lapce",
+    version: "0.4.6",
+    source: "https://github.com/lapce/lapce",
+    website: "https://lap.dev/",
+    summary: msg(
+      "Write code with built-in Vim controls and language server support on Apple silicon Macs.",
+    ),
+    category: msg("Developer tools"),
+    storeEnabled: true,
+    mods: [
+      {
+        id: "focused-defaults",
+        name: msg("Focused editor defaults"),
+        summary: msg(
+          "Enable autosave, format on save, colored bracket pairs and whitespace guides.",
+        ),
+      },
+      {
+        id: "modal-editing",
+        name: msg("Vim controls"),
+        summary: msg("Switch between normal and insert modes with Vim keybindings."),
+      },
+      {
+        id: "minimal-chrome",
+        name: msg("Quiet workspace"),
+        summary: msg("Hide breadcrumbs, sticky headers and the open editors list."),
+      },
+    ],
+  },
+  {
+    id: "codeedit",
+    name: "CodeEdit",
+    version: "0.3.6",
+    source: "https://github.com/CodeEditApp/CodeEdit",
+    website: "https://www.codeedit.app/",
+    summary: msg(
+      "Edit projects in a Swift editor on Apple silicon Macs. Other CodeEdit installs can share recent projects and some macOS preferences.",
+    ),
+    category: msg("Developer tools"),
+    storeEnabled: true,
+    mods: [
+      {
+        id: "focused-defaults",
+        name: msg("Focused editor defaults"),
+        summary: msg("Hide the minimap, dim inactive splits and show an 80-column guide."),
+      },
+      {
+        id: "minimal-chrome",
+        name: msg("Quiet workspace"),
+        summary: msg("Hide the jump bar and use compact navigation with monochrome icons."),
+      },
+      {
+        id: "terminal-comfort",
+        name: msg("Option as Meta"),
+        summary: msg("Use Option as Meta in the terminal and keep autosave on."),
+      },
+    ],
+  },
+  {
+    id: "compositor",
+    name: "Compositor",
+    version: "1.9.5",
+    source: "https://github.com/robbietilton/Compositor",
+    website: "https://github.com/robbietilton/Compositor",
+    summary: msg(
+      "Edit images on a zoomable canvas. Requires an Apple silicon Mac with macOS 26 or later. Recent files can be shared across copies.",
+    ),
+    category: msg("Design"),
+    storeEnabled: true,
+    mods: [
+      {
+        id: "follow-system",
+        name: msg("Match Mac appearance"),
+        summary: msg("Switch the editor between light and dark with macOS."),
+      },
+      {
+        id: "navigator",
+        name: msg("Show Navigator"),
+        summary: msg("Show a map of the canvas at 300% zoom or higher."),
+      },
+    ],
+  },
+  {
+    id: "rustyfiles",
+    name: "RustyFiles",
+    version: "1.3.0",
+    source: "https://github.com/gelenmedya/rustyfiles",
+    website: "https://github.com/gelenmedya/rustyfiles",
+    summary: msg(
+      "Browse and organize files on an Apple silicon Mac with macOS 26 or later. This beta leaves nearby sharing and automatic organization off.",
+    ),
+    category: msg("Productivity"),
+    storeEnabled: true,
+    mods: [
+      {
+        id: "solid-surface",
+        name: msg("Solid windows"),
+        summary: msg("Use an opaque window background for better contrast."),
+      },
+      {
+        id: "adaptive-layout",
+        name: msg("Media folders as tiles"),
+        summary: msg("Switch to tiles in folders that mostly contain photos or videos."),
       },
     ],
   },

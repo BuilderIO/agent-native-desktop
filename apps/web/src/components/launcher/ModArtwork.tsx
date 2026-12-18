@@ -114,6 +114,16 @@ const summaries = new Map([
   ["zen-arc-command-chrome", msg("Float the address bar over a full-bleed page, Arc style.")],
   ["zed-minimal-focus", msg("Hide tabs, breadcrumbs, scrollbars and gutter icons.")],
   ["dbeaver-query-studio", msg("Dark theme, Menlo type and striped result grids.")],
+  ["lapce-modal-editing", msg("Edit with Vim keybindings and a visible mode indicator.")],
+  [
+    "codeedit-focused-defaults",
+    msg("Hide the minimap, dim inactive splits and show an 80-column guide."),
+  ],
+  ["compositor-navigator", msg("Show a map of the whole canvas when you zoom in past 300%.")],
+  [
+    "rustyfiles-adaptive-layout",
+    msg("Open photo and video folders as tiles and keep lists elsewhere."),
+  ],
   [
     "ghostty-assistant-handoff",
     msg("Capture terminal scrollback or screen output for an assistant with Cmd+Shift+A."),
@@ -161,6 +171,10 @@ const nativeKeys = new Map([
   ["zen:arc-command-chrome", "zen-arc-command-chrome"],
   ["zed:minimal-focus", "zed-minimal-focus"],
   ["dbeaver:query-studio", "dbeaver-query-studio"],
+  ["lapce:modal-editing", "lapce-modal-editing"],
+  ["codeedit:focused-defaults", "codeedit-focused-defaults"],
+  ["compositor:navigator", "compositor-navigator"],
+  ["rustyfiles:adaptive-layout", "rustyfiles-adaptive-layout"],
   ["zed:agent-tasks", "zed-agent-tasks"],
   ["zed:quiet-defaults", "zed-quiet-defaults"],
   ["ghostty:assistant-handoff", "ghostty-assistant-handoff"],

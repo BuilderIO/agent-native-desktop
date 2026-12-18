@@ -1500,6 +1500,10 @@ it.each([
   ["brave", "1.101.66"],
   ["zed", "1.33.0"],
   ["ghostty", "1.4.0"],
+  ["lapce", "0.4.6"],
+  ["codeedit", "0.3.6"],
+  ["compositor", "1.9.5"],
+  ["rustyfiles", "1.3.0"],
 ] as const)(
   "enables Store Get, native open and remove for %s on Apple silicon and hides it on Intel",
   async (id, version) => {

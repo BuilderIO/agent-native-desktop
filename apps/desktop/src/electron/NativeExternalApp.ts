@@ -9,6 +9,9 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeStreamPromises from "node:stream/promises";
 import * as NodeUtil from "node:util";
+import { COMPOSITOR_NATIVE_MANIFEST } from "./CompositorSupport.ts";
+import { RUSTYFILES_NATIVE_MANIFEST } from "./RustyFilesSupport.ts";
+import { NATIVE_CODE_EDITOR_MANIFESTS } from "./NativeCodeEditorsSupport.ts";
 import {
   NATIVE_BROWSER_APP_IDS,
   NATIVE_BROWSER_MANIFESTS,
@@ -22,7 +25,15 @@ export { NATIVE_BROWSER_APP_IDS, supportsLocalWebExtensionLaunch, type NativeBro
 
 const execFileAsync = NodeUtil.promisify(NodeChildProcess.execFile);
 
-export type NativeExternalAppId = "zed" | "ghostty" | "zen" | "brave";
+export type NativeExternalAppId =
+  | "zed"
+  | "ghostty"
+  | "zen"
+  | "brave"
+  | "lapce"
+  | "codeedit"
+  | "compositor"
+  | "rustyfiles";
 
 export interface NativeExternalLaunchOptions {
   /** Opt-in unpacked local WebExtension directories for this isolated launch (disabled by default). */
@@ -94,6 +105,8 @@ export interface NativeExternalProfileCleanupResult {
 type ProfileCleanupResult = NativeExternalProfileCleanupResult;
 
 export interface NativeExternalManifest {
+  /** Darwin kernel release floor (macOS 26 is Darwin 25); older Macs see the app as unsupported. */
+  readonly minDarwinMajor?: number;
   readonly id: NativeExternalAppId;
   readonly name: string;
   readonly version: string;
@@ -138,7 +151,7 @@ export interface NativeExternalManifest {
     profileDir: string,
     baseEnv: NodeJS.ProcessEnv,
     options?: ResolvedNativeExternalLaunchOptions,
-    enabledMods?: ReadonlySet<string>,
+    enabledMods?: readonly string[],
   ) => { readonly args: readonly string[]; readonly env: NodeJS.ProcessEnv };
 }
 
@@ -1828,6 +1841,9 @@ export const NATIVE_EXTERNAL_APP_MANIFESTS: Readonly<
       },
     }),
   },
+  compositor: COMPOSITOR_NATIVE_MANIFEST,
+  rustyfiles: RUSTYFILES_NATIVE_MANIFEST,
+  ...NATIVE_CODE_EDITOR_MANIFESTS,
   ...NATIVE_BROWSER_MANIFESTS,
 };
 
@@ -2025,9 +2041,13 @@ function defaultSystemSearchPaths(manifest: NativeExternalManifest): readonly st
 function createSingleNativeExternalApp(
   manifest: NativeExternalManifest,
   appRoot: string,
-  supported: boolean,
+  platformSupported: boolean,
   runner: NativeExternalRunner,
 ) {
+  const darwinMajor = Number(NodeOS.release().split(".")[0]);
+  const supported =
+    platformSupported &&
+    (manifest.minDarwinMajor === undefined || darwinMajor >= manifest.minDarwinMajor);
   const base = NodePath.resolve(appRoot);
   const managedAppPath = NodePath.join(base, manifest.bundleName);
   const statePath = NodePath.join(base, "state.json");
@@ -2259,6 +2279,11 @@ function createSingleNativeExternalApp(
 
   async function install(): Promise<NativeExternalAppStatus> {
     if (!supported) {
+      if (platformSupported && manifest.minDarwinMajor) {
+        const minimum =
+          manifest.minDarwinMajor >= 25 ? manifest.minDarwinMajor + 1 : manifest.minDarwinMajor - 9;
+        throw new Error(`${manifest.name} requires macOS ${minimum} or later.`);
+      }
       throw new Error(`${manifest.name} desktop installation requires an Apple silicon Mac.`);
     }
     return serialize(async () => {
@@ -2712,7 +2737,10 @@ function createSingleNativeExternalApp(
         );
       }
       if (running && running.source === "managed" && running.appPath === detected.appPath) {
-        await runner.execFile("/usr/bin/open", ["-a", detected.appPath]).catch(() => {});
+        // A bare Launch Services retry can race process exit and reopen the personal profile.
+        if (["zed", "ghostty", "zen", "brave"].includes(manifest.id)) {
+          await runner.execFile("/usr/bin/open", ["-a", detected.appPath]).catch(() => {});
+        }
         return statusImpl();
       }
       if (running && manifest.guardWhileRunning) {
@@ -2732,7 +2760,7 @@ function createSingleNativeExternalApp(
         profileDir,
         process.env,
         resolvedOptions,
-        new Set(synced.enabledMods),
+        synced.enabledMods,
       );
       const child = runner.spawn(detected.execPath, args, env);
       const startup = await observeStartupOutcome(child, runner.startupCheckMs ?? 250);
