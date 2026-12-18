@@ -877,3 +877,69 @@ it("withdraws a pending explanation if another update takes ownership while chat
     vi.unstubAllGlobals();
   }
 });
+
+it("holds a queued update through five lost polls and records one late commit after cancel", async () => {
+  const mod = row("t3", "lost-contact");
+  const next = { ...row("t3", "queued"), installed: true, updateAvailable: true };
+  const attempt = { id: "building", requestedId: mod.id, operation: "install" } as const;
+  const started = Promise.withResolvers<void>();
+  let sequence = 0;
+  let building = false;
+  let disconnected = false;
+  let committed = false;
+  const submissions: boolean[] = [];
+  source.mockReset().mockImplementation(async ({ action }) => {
+    if (action === "reviewedInstall") {
+      building = true;
+      started.resolve();
+    }
+    if (action === "reviewedUpdate") submissions.push(committed);
+    if (disconnected) throw new Error("offline");
+    return {
+      reviewedStatus: {
+        snapshot: { sessionId: "lost-contact", sequence: ++sequence },
+        items: [
+          building || committed
+            ? {
+                ...mod,
+                installed: committed,
+                phase: committed ? "installed" : "building",
+                attempt: { ...attempt, phase: committed ? "committed" : "pending" },
+              }
+            : mod,
+          next,
+        ],
+        busy: building,
+        canRetry: false,
+      },
+    };
+  });
+  vi.stubGlobal("window", new EventTarget());
+  try {
+    const { useReviewedMods: snapshot } = await import("./useReviewedMods");
+    await snapshot().refresh();
+    const work = snapshot().install([mod.id]);
+    await started.promise;
+    await snapshot().cancel(mod.id);
+    const queued = snapshot().update(next.id);
+    disconnected = true;
+    for (let i = 0; i < 5; i++) await snapshot().refresh();
+    const busy = snapshot().busy;
+    disconnected = building = false;
+    committed = true;
+    await snapshot().refresh();
+    await Promise.all([work, queued]);
+    expect(busy).toBe(true);
+    expect(submissions).toEqual([true]);
+    expect(modJobStore.latestInstall(mod)?.status).toBe("succeeded");
+    expect(
+      trackDesktopEvent.mock.calls
+        .filter(
+          ([event, data]) => event === "desktop.mod.install_finished" && data.modId === mod.id,
+        )
+        .map(([, data]) => data.outcome),
+    ).toEqual(["succeeded"]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

@@ -130,7 +130,23 @@ let sequence = 0;
 let mutationSequence = 0;
 let appliedMutation = 0;
 let snapshotRequest = 0;
-let pollFailures = 0;
+type Contact =
+  | { phase: "live"; snapshot: ReviewedStatus }
+  | { phase: "retrying"; last: ReviewedStatus; count: number }
+  | { phase: "unavailable"; last: ReviewedStatus };
+let contact: Contact = { phase: "retrying", last: state, count: 0 };
+let submitting = 0;
+
+function lostContact(error: unknown) {
+  const last = contact.phase === "live" ? contact.snapshot : contact.last;
+  const count = contact.phase === "live" ? 1 : contact.phase === "retrying" ? contact.count + 1 : 5;
+  contact = count < 5 ? { phase: "retrying", last, count } : { phase: "unavailable", last };
+  update({ ...state, busy: state.busy || last.busy, loading: false, error: String(error) });
+  clearTimeout(timer);
+  if (state.busy || idleWaiters.size || subscribers.size)
+    timer = setTimeout(() => void refresh(), Math.min(600 * 2 ** (count - 1), 4800));
+}
+
 let timer: ReturnType<typeof setTimeout> | undefined;
 function update(next: ReviewedStatus) {
   state = next;
@@ -249,7 +265,7 @@ async function request(
   }
   const restart = action === "reviewedRetry" && ids.length === 1 && interrupted.has(ids[0]!);
   if (action !== "reviewedList") {
-    pollFailures = 0;
+    submitting++;
     const items =
       action === "reviewedInstall" || action === "reviewedRetry" || action === "reviewedUpdate"
         ? previousItems.map((item) =>
@@ -290,14 +306,12 @@ async function request(
         // An acknowledgement can arrive after another window has already retried this Get.
         const attemptId = reviewedStatus?.items.find((item) => item.id === cancelled[0])?.attempt
           ?.id;
-        reviewedStatus =
-          (
-            await source({
-              action: "reviewedCancel",
-              ids: cancelled,
-              ...(attemptId && { attemptId }),
-            })
-          ).reviewedStatus ?? reviewedStatus;
+        const cancellation = await source({
+          action: "reviewedCancel",
+          ids: cancelled,
+          ...(attemptId && { attemptId }),
+        }).catch(() => undefined);
+        reviewedStatus = cancellation?.reviewedStatus ?? reviewedStatus;
       }
     }
     // IPC arrival order and request order can both differ from the order Electron sampled.
@@ -312,8 +326,8 @@ async function request(
           : token < snapshotRequest)
       ) {
         // The newer snapshot may have arrived before Get was acknowledged.
-        if (action === "reviewedInstall") observeGets(state);
-        if (state.busy) {
+        if (action === "reviewedInstall" && contact.phase === "live") observeGets(contact.snapshot);
+        if (state.busy || contact.phase !== "live") {
           clearTimeout(timer);
           timer = setTimeout(() => void refresh(), 600);
         }
@@ -328,11 +342,11 @@ async function request(
       return;
     }
     if (isMutation) appliedMutation = Math.max(appliedMutation, mutationToken);
-    pollFailures = 0;
     if (!reviewedStatus) {
       if (state.snapshot && state.snapshot !== previousSnapshot) return;
-      observeGets({ ...state, busy: false });
-      update({ ...state, items: previousItems, busy: wasBusy, loading: false });
+      if (!isMutation) return lostContact("The install status could not be verified.");
+      update({ ...state, items: previousItems });
+      void refresh();
       return;
     }
     // T3 can activate each saved edition before the rest of the queue settles.
@@ -361,6 +375,7 @@ async function request(
       );
     }
     const next = recover(reviewedStatus);
+    contact = { phase: "live", snapshot: next };
     update(next);
     const jobsBefore = modJobStore.list();
     modJobStore.observe({ ...observeGets(next), interrupted });
@@ -376,13 +391,14 @@ async function request(
     }
     const stale = isMutation ? mutationToken < appliedMutation : token !== sequence;
     if (stale) return;
+    if (action === "reviewedList") return lostContact(error);
     // The Get queue settles rejected submissions as cancelled or failed with a classified reason.
     // Its completion handler reports that outcome once the job matches the card.
     if (job && !queuedJob) {
       const jobsBefore = modJobStore.list();
       modJobStore.patch(job.id, (j) => ({ ...j, status: "failed", failure: "unknown" }));
       trackFinishedModJobs(jobsBefore, modJobStore.list());
-    } else if (!queuedJob && action !== "reviewedList") {
+    } else if (!queuedJob) {
       trackDesktopEvent("desktop.mod.action", {
         ...(ids[0] ? { modId: ids[0] } : {}),
         modKind: "reviewed",
@@ -400,10 +416,6 @@ async function request(
       const before = previousItems.find((row) => row.id === item.id);
       return before?.installed === item.installed && before.attempt?.id === item.attempt?.id;
     };
-    const keepPolling =
-      (advanced ? state.busy : wasBusy) && (action !== "reviewedList" || ++pollFailures < 5);
-    // Only a failed catalog load says the list is unavailable. A single mod's failed change must
-    // leave its siblings usable, so it is shown on that mod's own card.
     const failure = String(error);
     const operation = {
       reviewedInstall: "install",
@@ -423,7 +435,7 @@ async function request(
                 ? { ...item, undoError: message(msg("Could not undo the last change. Try again.")) }
                 : item,
             )
-          : action === "reviewedList" || !failedOperation
+          : !failedOperation
             ? rows
             : rows.map((item) =>
                 ids.includes(item.id) && unchanged(item)
@@ -431,29 +443,34 @@ async function request(
                   : item,
               ),
       loading: false,
-      busy: keepPolling,
-      ...(action === "reviewedList" ? { error: failure } : {}),
+      busy: advanced ? state.busy : wasBusy,
     });
-    if (!keepPolling) observeGets({ ...state, busy: false });
-    if (keepPolling) {
-      const delay = action === "reviewedList" ? Math.min(600 * 2 ** (pollFailures - 1), 4800) : 600;
+    if (!advanced) {
+      contact = {
+        phase: "retrying",
+        last: contact.phase === "live" ? contact.snapshot : contact.last,
+        count: 1,
+      };
       clearTimeout(timer);
-      timer = setTimeout(() => void refresh(), delay);
+      timer = setTimeout(() => void refresh(), 600);
+    }
+  } finally {
+    if (isMutation) submitting--;
+    if (!submitting && contact.phase === "live" && !state.busy) {
+      for (const resolve of idleWaiters) resolve();
+      idleWaiters.clear();
     }
   }
 }
 const refresh = () => request("reviewedList");
-// The host reports busy until its current change has been committed.
+const idleWaiters = new Set<() => void>();
 function whenIdle() {
-  return new Promise<void>((resolve) => {
-    if (!state.busy) return resolve();
-    const check = () => {
-      if (state.busy) return;
-      subscribers.delete(check);
-      resolve();
-    };
-    subscribers.add(check);
-  });
+  if (!submitting && contact.phase === "live" && !state.busy) return Promise.resolve();
+  if (!submitting && contact.phase !== "live" && !state.busy) {
+    clearTimeout(timer);
+    timer = setTimeout(() => void refresh(), 600);
+  }
+  return new Promise<void>((resolve) => idleWaiters.add(resolve));
 }
 function failedUpdate(item: ReviewedMod) {
   return (
@@ -470,50 +487,56 @@ function failedUpdate(item: ReviewedMod) {
   );
 }
 
-async function updateMod(host: ReturnType<typeof useAdaptationHost>, id: string) {
+function updateMod(host: ReturnType<typeof useAdaptationHost>, id: string) {
   const selected = state.items.find((row) => row.id === id);
-  if (!selected?.installed || !selected.updateAvailable) return;
+  if (!selected?.installed || !selected.updateAvailable) return Promise.resolve();
   const matches = (row: ReviewedMod) => row.id === id && row.appId === selected.appId;
-  let accepted: string | undefined;
-  await enqueueUpdate(id, whenIdle, async () => {
-    const before = state.items.find(matches);
-    if (!before?.installed || !before.updateAvailable || before.submitting) return;
-    await request("reviewedUpdate", [id], undefined, (status) => {
-      const attempt = status.items.find(matches)?.attempt;
-      if (
-        attempt?.operation === "update" &&
-        attempt.requestedId === id &&
-        attempt.id !== before.attempt?.id
-      )
-        accepted = attempt.id;
-    });
-  });
-  if (!accepted) return;
-  const failed = () =>
-    state.items.find((row) => matches(row) && row.attempt?.id === accepted && failedUpdate(row));
-  const previous = failed();
-  if (!previous) return;
+  return enqueueUpdate(
+    id,
+    whenIdle,
+    async (accept) => {
+      const before = state.items.find(matches);
+      if (!before?.installed || !before.updateAvailable || before.submitting) return;
+      await request("reviewedUpdate", [id], undefined, (status) => {
+        const attempt = status.items.find(matches)?.attempt;
+        if (
+          attempt?.operation === "update" &&
+          attempt.requestedId === id &&
+          attempt.id !== before.attempt?.id
+        )
+          accept(attempt.id);
+      });
+    },
+    async (accepted) => {
+      const failed = () =>
+        state.items.find(
+          (row) => matches(row) && row.attempt?.id === accepted && failedUpdate(row),
+        );
+      const previous = failed();
+      if (!previous) return;
 
-  // Only the host can verify that the original revision and replacement still match.
-  await refresh();
-  const row = failed();
-  if (!row?.canDiagnose || row === previous || state.error) return;
-  const job = modJobStore.recordFailedUpdate(row);
-  if (!job) return;
-  const controller = new AbortController();
-  const guard = () => {
-    if (!failed()?.canDiagnose || state.error) controller.abort();
-  };
-  const unsubscribe = subscribe(guard);
-  try {
-    await diagnoseReviewedGet(host, row, state.items, job.id, controller.signal, (thread) => {
-      modJobStore.patch(job.id, (j) => ({ ...j, thread, asked: true, chat: "ready" }));
-    });
-  } catch {
-    // Keep the original failure and any attached chat available for manual help.
-  } finally {
-    unsubscribe();
-  }
+      // Only the host can verify that the original revision and replacement still match.
+      await refresh();
+      const row = failed();
+      if (!row?.canDiagnose || row === previous || state.error) return;
+      const job = modJobStore.recordFailedUpdate(row);
+      if (!job) return;
+      const controller = new AbortController();
+      const guard = () => {
+        if (!failed()?.canDiagnose || state.error) controller.abort();
+      };
+      const unsubscribe = subscribe(guard);
+      try {
+        await diagnoseReviewedGet(host, row, state.items, job.id, controller.signal, (thread) => {
+          modJobStore.patch(job.id, (j) => ({ ...j, thread, asked: true, chat: "ready" }));
+        });
+      } catch {
+        // Keep the original failure and any attached chat available for manual help.
+      } finally {
+        unsubscribe();
+      }
+    },
+  );
 }
 
 const actions = {
