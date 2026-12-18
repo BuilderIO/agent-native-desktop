@@ -3,6 +3,8 @@ import { skylineRelease, skylineSource } from "@agent-native/shell/skylineSource
 
 export const dbeaverMermaidPatchSha256 =
   "daa1a2b489f76565591b611173532d0bc7dfb4d6afa5c781057f36d60b6dbda1";
+export const checkRecipientsPatchSha256 =
+  "b39a09f5035b9de4429d48a1e3c14539aef5f1442fe69ecf7841223900b7d614";
 
 interface EditorCapabilities {
   readonly extraExtensions?: readonly string[];
@@ -325,9 +327,10 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         sha256: sourcePackages["figcraft-swatch-pinning"].patchId,
       },
       {
-        name: "Quick Export Presets",
+        name: sourcePackages["figcraft-export-presets"].manifest.title,
         description: sourcePackages["figcraft-export-presets"].manifest.description,
         sha256: sourcePackages["figcraft-export-presets"].patchId,
+        previousPatchIds: sourcePackages["figcraft-export-presets"].previousPatchIds,
       },
     ],
     webDir: "apps/figcraft-web",
@@ -363,6 +366,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
           "Edge-to-edge canvas under a compact dark header, translucent info bar, floating frosted Layers and Color Adjustments cards, and a separate far-right tool rail.",
         sha256: "6b6e4f1a4538a1d0352a1af85724a1191f608b3443d7bc4f82927f112a860cf4",
       },
+      {
+        name: sourcePackages["photocraft-separate-texture"].manifest.title,
+        description: sourcePackages["photocraft-separate-texture"].manifest.description,
+        sha256: sourcePackages["photocraft-separate-texture"].patchId,
+      },
     ],
     canvasId: "photocraft_canvas",
     editableRoots: ["apps/photocraft-web/", "crates/"],
@@ -375,6 +383,13 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     version: "0.23.2",
     revision: "1955e5635f37405e001a086eb00f06762d3296a7",
     reviewedPatchSha256: sourcePackages["pdfcraft-ocr"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["pdfcraft-find-blanks"].manifest.title,
+        description: sourcePackages["pdfcraft-find-blanks"].manifest.description,
+        sha256: sourcePackages["pdfcraft-find-blanks"].patchId,
+      },
+    ],
     webDir: "apps/pdfcraft-web",
     cargoBin: "pdfcraft-web",
     cargoProfile: "release",
@@ -427,6 +442,21 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         name: sourcePackages["excalidraw-insert-equation"].manifest.title,
         description: sourcePackages["excalidraw-insert-equation"].manifest.description,
         sha256: sourcePackages["excalidraw-insert-equation"].patchId,
+      },
+      {
+        name: "Export grid",
+        description: sourcePackages["excalidraw-export-grid"].manifest.description,
+        sha256: sourcePackages["excalidraw-export-grid"].patchId,
+      },
+      {
+        name: "Highlight words",
+        description: sourcePackages["excalidraw-highlight-words"].manifest.description,
+        sha256: sourcePackages["excalidraw-highlight-words"].patchId,
+      },
+      {
+        name: "Agent mentions",
+        description: sourcePackages["excalidraw-agent-mentions"].manifest.description,
+        sha256: sourcePackages["excalidraw-agent-mentions"].patchId,
       },
     ],
     webDir: "excalidraw-app",
@@ -600,6 +630,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         previousPatchIds: sourcePackages["openpencil-spacing-guides"].previousPatchIds,
       },
       {
+        name: "Remap fonts",
+        description: sourcePackages["openpencil-remap-fonts"].manifest.description,
+        sha256: sourcePackages["openpencil-remap-fonts"].patchId,
+      },
+      {
         name: "Stress test text",
         description: sourcePackages["openpencil-stress-test-text"].manifest.description,
         sha256: sourcePackages["openpencil-stress-test-text"].patchId,
@@ -632,6 +667,16 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         name: "Rehearse slide timing",
         description: sourcePackages["openslide-speaker-notes"].manifest.description,
         sha256: sourcePackages["openslide-speaker-notes"].patchId,
+      },
+      {
+        name: sourcePackages["openslide-print-handouts"].manifest.title,
+        description: sourcePackages["openslide-print-handouts"].manifest.description,
+        sha256: sourcePackages["openslide-print-handouts"].patchId,
+      },
+      {
+        name: sourcePackages["openslide-loop-slides"].manifest.title,
+        description: sourcePackages["openslide-loop-slides"].manifest.description,
+        sha256: sourcePackages["openslide-loop-slides"].patchId,
       },
     ],
     webDir: "apps/demo",

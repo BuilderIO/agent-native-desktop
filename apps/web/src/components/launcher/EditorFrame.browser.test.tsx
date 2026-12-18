@@ -3,14 +3,17 @@ import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
 import { EditorFrame } from "./FigcraftTabs";
 
-const shown = vi.hoisted(() => [] as string[]);
+const shown = vi.hoisted(() => [] as Array<{ url: string; content: string }>);
 vi.mock("./library", async (importOriginal) => {
   const library = await importOriginal<typeof import("./library")>();
   return {
     ...library,
     noteFramePainted: vi.fn((appId: string, url: string) => {
       const frame = document.querySelector<HTMLIFrameElement>("iframe[data-launcher-app-frame]");
-      shown.push(frame?.contentDocument?.getElementById("root")?.textContent ?? "");
+      shown.push({
+        url,
+        content: frame?.contentDocument?.getElementById("root")?.textContent ?? "",
+      });
       library.noteFramePainted(appId, url);
     }),
   };
@@ -129,8 +132,9 @@ it("counts a reloaded editor as painted only once its delayed hydration shows co
       visible
     />,
   );
-  await vi.waitFor(() => expect(shown).toHaveLength(1), { timeout: 5000 });
-  expect(shown[0]).toBe("Hydrated editor");
+  const paints = () => shown.filter((paint) => paint.url === url);
+  await vi.waitFor(() => expect(paints()).toHaveLength(1), { timeout: 5000 });
+  expect(paints()[0]?.content).toBe("Hydrated editor");
   URL.revokeObjectURL(url);
 });
 

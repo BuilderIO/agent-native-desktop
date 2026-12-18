@@ -93,6 +93,7 @@ it("round-trips public mod aliases and nested details", () => {
     ["excalidraw-code", "excalidraw-code-window"],
     ["dbeaver:copy-mermaid", "dbeaver-copy-mermaid"],
     ["dbeaver:assistant", "dbeaver-assistant"],
+    ["mailspring:check-recipients", "mailspring-check-recipients"],
     ["figcraft:original-tabs", "figcraft-original-tabs"],
     ["appflowy:assistant", "appflowy-assistant"],
     ["figcraft:agent-mentions", "figcraft-agent-mentions"],

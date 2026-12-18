@@ -24,7 +24,7 @@ import {
 } from "./library";
 import { ModReopenNotice } from "./ModReopenNotice";
 import { matchesRequestedEdit, type FileEdit } from "./requestedSourceEdit";
-import { ModPatchReview, ModPatchSummary } from "./ModPatchReview";
+import { ModPatchDisclosure, ModPatchSummary } from "./ModPatchReview";
 import { source } from "./sourceClient";
 import { scopeError, sourceRecoveryBrief } from "./sourceRecovery";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -165,18 +165,23 @@ export function SourceDraftReview({
   owner,
   onSaved,
   thread,
+  request,
+  summary,
 }: {
   thread?: ScopedThreadRef | undefined;
   onSaved?: () => void;
   // The chat message whose turn made these edits, credited when they save.
   owner?: string | undefined;
   record?: RecordRef | undefined;
+  request?: string | undefined;
+  summary?: string | undefined;
   id: string;
   workspace: string;
   digest: string;
 }) {
   const gt = useGT();
   const [patch, setPatch] = useState("");
+  const [showCode, setShowCode] = useState(false);
   const [busy, setBusy] = useState<"review" | "apply">();
   const [error, setError] = useState("");
   const [changeId, setChangeId] = useState<string>();
@@ -184,6 +189,7 @@ export function SourceDraftReview({
   const [fullReview, setFullReview] = useState(false);
   const requested = useRequestedPatch(id, workspace, digest, fullReview ? undefined : record);
   const controls = useRef<HTMLDivElement>(null);
+  const appName = modAppName(id);
   async function review() {
     setFullReview(true);
     setBusy("review");
@@ -191,11 +197,14 @@ export function SourceDraftReview({
     try {
       const checked = await readReview(id, workspace, digest);
       if (!checked) setError(gt("Your edits changed. Review them again before applying."));
-      else setPatch(checked);
+      else {
+        setShowCode(false);
+        setPatch(checked);
+      }
     } catch (error) {
       setError(
         unsupportedSourceChange(formatLauncherError(error, ""), gt) ??
-          gt("Couldn’t check changes to {name}.", { name: modAppName(id) }),
+          gt("Couldn’t check changes to {name}.", { name: appName }),
       );
     }
     setBusy(undefined);
@@ -206,6 +215,7 @@ export function SourceDraftReview({
     const target = controls.current;
     setBusy("apply");
     setPatch("");
+    setShowCode(false);
     setError("");
     if (requested) {
       const fresh = await source({ action: "sourceDraft", id, workspace }).catch(() => null);
@@ -219,7 +229,7 @@ export function SourceDraftReview({
         setError(
           fresh
             ? gt("Your edits changed. Review them again before applying.")
-            : gt("Couldn’t check changes to {name}.", { name: modAppName(id) }),
+            : gt("Couldn’t check changes to {name}.", { name: appName }),
         );
         setBusy(undefined);
         return;
@@ -243,7 +253,7 @@ export function SourceDraftReview({
       />
     );
   if (busy === "apply" && !requested)
-    return <span>{gt("Applying to {name}…", { name: modAppName(id) })}</span>;
+    return <span>{gt("Applying to {name}…", { name: appName })}</span>;
   if (changeId) return <SavedDraft id={id} changeId={changeId} />;
   return (
     <>
@@ -252,7 +262,15 @@ export function SourceDraftReview({
           <Button size="sm" disabled={!!busy} onClick={() => void apply()}>
             {busy ? gt("Working…") : gt("Apply")}
           </Button>
-          <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => setPatch(requested)}>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={!!busy}
+            onClick={() => {
+              setShowCode(true);
+              setPatch(requested);
+            }}
+          >
             {gt("View code")}
           </Button>
           <ModPatchSummary patch={requested} />
@@ -266,23 +284,64 @@ export function SourceDraftReview({
       <Dialog
         open={!!patch}
         onOpenChange={(open) => {
-          if (!open) setPatch("");
+          if (!open) {
+            setPatch("");
+            setShowCode(false);
+          }
         }}
       >
         <DialogPopup>
           <DialogHeader>
-            <DialogTitle>{gt("Review changes")}</DialogTitle>
+            <DialogTitle>{gt("Apply changes to {name}?", { name: appName })}</DialogTitle>
             <DialogDescription>
-              {requested ? (
-                gt("Code changes")
-              ) : (
-                <T>This package contains runnable code. Only install mods from people you trust.</T>
-              )}
+              {request || summary
+                ? gt("Proposed behavior is described as requested and not independently verified.")
+                : gt("Review the requested change before applying it to {name}.", {
+                    name: appName,
+                  })}
             </DialogDescription>
           </DialogHeader>
-          <DialogPanel>{patch && <ModPatchReview patch={patch} />}</DialogPanel>
+          <DialogPanel>
+            <div className="space-y-3">
+              {request && (
+                <div className="rounded-lg bg-muted/50 px-3.5 py-2.5 text-sm text-foreground">
+                  <span className="font-medium text-muted-foreground">{gt("Requested:")} </span>
+                  {request}
+                </div>
+              )}
+              {summary && (
+                <p className="text-sm leading-relaxed text-foreground">
+                  <span className="font-medium text-muted-foreground">
+                    {gt("Proposed change (as requested):")}{" "}
+                  </span>
+                  {summary}
+                </p>
+              )}
+              {patch && (
+                <ModPatchDisclosure
+                  patch={patch}
+                  open={showCode}
+                  onOpenChange={setShowCode}
+                  trustWarning={
+                    !requested ? (
+                      <T>
+                        This package contains runnable code. Only install mods from people you
+                        trust.
+                      </T>
+                    ) : undefined
+                  }
+                />
+              )}
+            </div>
+          </DialogPanel>
           <DialogFooter>
-            <Button variant="ghost" onClick={() => setPatch("")}>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setPatch("");
+                setShowCode(false);
+              }}
+            >
               {gt("Cancel")}
             </Button>
             <Button disabled={!!busy || !patch} onClick={() => void apply()}>
