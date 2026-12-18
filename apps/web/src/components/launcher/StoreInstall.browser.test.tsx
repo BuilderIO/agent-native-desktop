@@ -1097,7 +1097,7 @@ it("lists Super Productivity in the Store with Get, its mod limits as text and a
       phase: "idle",
     },
     {
-      id: "super-productivity:8f598d5d909fa2ae74c3b04ba59638a56f0a90639a5b585f4bcb17d7fedebaaf",
+      id: "super-productivity:be49910c972835484cdd267d7e6f100f1db703dc17d3d4de154dd704587303d4",
       appId: "super-productivity",
       name: "Reschedule overdue tasks",
       description: "Move missed plans together without changing deadlines.",

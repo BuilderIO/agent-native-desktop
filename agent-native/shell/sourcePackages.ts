@@ -151,7 +151,7 @@ export const sourcePackages = {
   },
   "super-productivity-freshstart": {
     manifest: superProductivityFreshstart,
-    patchId: "8f598d5d909fa2ae74c3b04ba59638a56f0a90639a5b585f4bcb17d7fedebaaf",
+    patchId: "be49910c972835484cdd267d7e6f100f1db703dc17d3d4de154dd704587303d4",
   },
   "super-productivity-focus-bar": {
     manifest: superProductivityFocusBar,
