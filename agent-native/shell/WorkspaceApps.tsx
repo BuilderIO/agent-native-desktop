@@ -1297,14 +1297,46 @@ function executeDispatchStarterSetup(
   ) as Promise<DispatchStarterSetupReply>;
 }
 
+async function readDispatchStarterSetup(
+  guest: WorkspaceAppGuest,
+): Promise<DispatchStarterSetupReply> {
+  // A sign-in redirect can destroy the document before its script (including its fetch timeout) replies.
+  let interrupt!: (reply: DispatchStarterSetupReply) => void;
+  const interrupted = new Promise<DispatchStarterSetupReply>((resolve) => {
+    interrupt = resolve;
+  });
+  const navigated = (event: Event) => {
+    const page = URL.parse((event as Event & { url: string }).url);
+    if (page?.origin === LABS_ORIGIN && page.pathname === "/dispatch/sign-in")
+      interrupt({ status: "sign-in-required" });
+    else if (event.type === "did-navigate") interrupt({ status: "unavailable" });
+  };
+  guest.addEventListener("did-navigate", navigated);
+  guest.addEventListener("did-navigate-in-page", navigated);
+  const timer = setTimeout(
+    () => interrupt({ status: "unavailable" }),
+    DISPATCH_STARTER_SETUP_LOAD_MS,
+  );
+  try {
+    return await Promise.race([
+      executeDispatchStarterSetup(guest, { operation: "read" }),
+      interrupted,
+    ]);
+  } finally {
+    clearTimeout(timer);
+    guest.removeEventListener("did-navigate", navigated);
+    guest.removeEventListener("did-navigate-in-page", navigated);
+  }
+}
+
 export async function readWorkspaceStarterSetups(
   environmentId: EnvironmentId,
 ): Promise<DispatchStarterSetupReply> {
   try {
     return (
-      (await withDispatchStarterSetupGuest(environmentId, (guest) =>
-        executeDispatchStarterSetup(guest, { operation: "read" }),
-      )) ?? { status: "unavailable" }
+      (await withDispatchStarterSetupGuest(environmentId, readDispatchStarterSetup)) ?? {
+        status: "unavailable",
+      }
     );
   } catch {
     return { status: "unavailable" };

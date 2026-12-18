@@ -1,5 +1,5 @@
 import { isInstallThread } from "./launcher/installSession";
-import { InstallStatus, isStoreTurn } from "./launcher/InstallStatus";
+import { PendingInstalls, isStoreTurn, useHasPendingInstalls } from "./launcher/InstallStatus";
 import { ModChatStatus } from "./launcher/ModActivity";
 import { IS_AGENT_NATIVE } from "../branding";
 import { trackDesktopEvent } from "../lib/analytics";
@@ -3786,8 +3786,12 @@ export default function ChatView(props: ChatViewProps) {
       .join(" · ") || null;
   // The end of the timeline holds the thread's present and next turns: what it is doing now,
   // its lifecycle status, guest messages awaiting you, then your queued messages.
+  const showPendingInstalls = useHasPendingInstalls(
+    launcherPreview && !embedded && canOperateThread ? routeThreadRef : null,
+  );
   const timelineFooter =
     pendingHandoff === null &&
+    !showPendingInstalls &&
     !hasThreadNow &&
     threadStatusLine === null &&
     pendingGuestMessageCount === 0 &&
@@ -3819,6 +3823,7 @@ export default function ChatView(props: ChatViewProps) {
           />
         ) : null}
         {hasQueuedTurns ? queuedRunsControl : null}
+        {showPendingInstalls ? <PendingInstalls thread={routeThreadRef} /> : null}
       </>
     );
 
@@ -4170,9 +4175,6 @@ export default function ChatView(props: ChatViewProps) {
             <ThreadFind onClose={focusComposerStable} />
             {computerUseBanners.dialog}
             {isWorkspaceFileDragActive ? <WorkspaceFileDropOverlay /> : null}
-            {launcherPreview && !embedded && canOperateThread && (
-              <InstallStatus thread={routeThreadRef} />
-            )}
             {launcherPreview && (
               <ModChatStatus
                 environmentId={activeThread.environmentId}

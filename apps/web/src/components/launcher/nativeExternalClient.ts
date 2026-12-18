@@ -528,9 +528,7 @@ export async function nativeExternalSetMod(
   modId: string,
   enabled: boolean,
 ) {
-  const state = await request("nativeExternalSetMod", id, { slug: modId, enabled });
-  window.dispatchEvent(new Event("native-mods-changed"));
-  return state;
+  return request("nativeExternalSetMod", id, { slug: modId, enabled });
 }
 export const nativeExternalRollbackEdit = (id: NativeExternalAppId, profileEditId?: string) =>
   request("nativeExternalRollbackEdit", id, profileEditId ? { profileEditId } : {});
