@@ -519,7 +519,7 @@ it.each([1100, 340])(
           environmentId: "local",
           threadId: "install",
         },
-        true,
+        { progressFor: "zed" },
       );
       expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
       await expect.element(sibling).toBeEnabled();
