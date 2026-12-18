@@ -11,9 +11,15 @@ import { session } from "electron";
 import { CRM_ORIGIN, registerAppNavigationReporter } from "@agent-native/shell/authPolicy";
 
 vi.mock("electron", () => ({
-  app: { getVersion: () => "0.0.0", on: () => {}, removeListener: () => {} },
+  app: {
+    getVersion: () => "0.0.0",
+    userAgentFallback: "",
+    on: () => {},
+    removeListener: () => {},
+    getPreferredSystemLanguages: () => [],
+  },
   BrowserWindow: {},
-  session: { fromPartition: vi.fn() },
+  session: { defaultSession: { setUserAgent: vi.fn() }, fromPartition: vi.fn() },
 }));
 
 import { copyGoogleCookies, googleCookieDetails } from "./GoogleIdentity.ts";
