@@ -120,6 +120,7 @@
         "src/preview-pick-preload.ts!",
         "src/preview-pip-preload.ts!",
         "src/mac-permission-preload.ts!",
+        "src/passkeys-unavailable-preload.ts!",
         "src/meeting-recording-preload.ts!",
         "src/inline-app-preload.ts!",
         "src/t3-appearance-preload.ts!",

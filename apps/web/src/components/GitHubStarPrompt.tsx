@@ -1,31 +1,76 @@
 import { type EnvironmentId, SourceControlProviderKind } from "@t3tools/contracts";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
 import { StarIcon } from "lucide-react";
 
 import { m } from "../i18n/messages";
 import { getLocalStorageItem, setLocalStorageItem } from "../hooks/useLocalStorage";
+import {
+  isStarPromptFrictionCoolingDown,
+  recordStarPromptFriction,
+} from "../lib/starPromptFriction";
 import { readLocalApi } from "../localApi";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { readThreadShells } from "../state/entities";
 import { sourceControlEnvironment } from "../state/sourceControl";
 import { toastManager } from "./ui/toast";
 
-// Separate keys so a count written by another tab can never undo a dismissal.
-const SENT_KEY = "t3code:github-star-prompt:sent";
 const DISMISSED_KEY = "t3code:github-star-prompt:dismissed";
+const STORAGE_PROBE_KEY = "t3code:github-star-prompt:writable";
 const REPOSITORY = "BuilderIO/agent-native";
-const PROMPTS_BEFORE_ASKING = 5;
-const IDLE_MS = 30_000;
-// User-driven actions (send, navigate, type, scroll) start with one of these; touch fires pointerdown.
-const ACTIVITY_EVENTS = ["pointerdown", "keydown", "wheel", "focus"] as const;
 
 let shownThisSession = false;
+let checkInFlight = false;
+
+export { recordStarPromptFriction };
 
 function dismiss() {
   try {
     setLocalStorageItem(DISMISSED_KEY, true, Schema.Boolean);
   } catch {}
+}
+
+function storageWritable(): boolean {
+  try {
+    if (getLocalStorageItem(DISMISSED_KEY, Schema.Boolean)) return false;
+    window.localStorage.setItem(STORAGE_PROBE_KEY, "1");
+    window.localStorage.removeItem?.(STORAGE_PROBE_KEY);
+    return true;
+  } catch {
+    // Storage that cannot be read or written could not keep a dismissal, so never ask.
+    return false;
+  }
+}
+
+function hasVisibleErrorAlert(): boolean {
+  if (typeof document === "undefined" || typeof document.querySelectorAll !== "function") {
+    return false;
+  }
+  const alerts = document.querySelectorAll('[role="alert"]');
+  for (const node of alerts) {
+    if (!node.textContent?.trim()) continue;
+    if (typeof node.getClientRects === "function" && node.getClientRects().length === 0) continue;
+    return true;
+  }
+  return false;
+}
+
+function hasRunningTurn(): boolean {
+  try {
+    return readThreadShells().some((thread) => threadRuntimeIsActive(thread.runtime));
+  } catch {
+    return false;
+  }
+}
+
+function canShowPromptNow(): boolean {
+  if (typeof document !== "undefined" && !document.hasFocus()) return false;
+  if (isStarPromptFrictionCoolingDown()) return false;
+  if (hasVisibleErrorAlert()) return false;
+  if (hasRunningTurn()) return false;
+  return true;
 }
 
 // Every close path, including both buttons, runs `onClose`, which saves the dismissal.
@@ -92,26 +137,6 @@ function celebrate() {
     .catch(() => undefined);
 }
 
-// Resolves after IDLE_MS without input while this window has focus.
-function waitForIdle() {
-  return new Promise<void>((resolve) => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const restart = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        // Input inside another app or an embedded frame never reaches us; the next focus restarts.
-        if (!document.hasFocus() || document.activeElement?.matches("iframe, webview")) return;
-        for (const type of ACTIVITY_EVENTS) window.removeEventListener(type, restart, true);
-        resolve();
-      }, IDLE_MS);
-    };
-    for (const type of ACTIVITY_EVENTS) {
-      window.addEventListener(type, restart, { capture: true, passive: true });
-    }
-    restart();
-  });
-}
-
 // The server's GitHub account stands in for the user's; it may not be theirs on a shared server.
 const starInput = (environmentId: EnvironmentId) => ({
   environmentId,
@@ -143,30 +168,34 @@ async function starRepository(environmentId: EnvironmentId) {
 }
 
 /**
- * Counts a sent prompt. After more than five, asks once per session for a star until dismissed,
- * unless the environment's GitHub account already starred the repo. Waits until the user is idle.
+ * Triggers the GitHub star prompt only after a genuine positive delight moment (such as keeping a
+ * verified app or applying a mod), and never during friction cooldown, while an error alert is
+ * visible, or while an agent turn is running.
  */
-export async function recordPromptSent(environmentId: EnvironmentId): Promise<void> {
-  if (shownThisSession) return;
+export async function recordPositiveMoment(
+  environmentId: EnvironmentId | null | undefined,
+): Promise<void> {
+  if (!environmentId || shownThisSession || checkInFlight) return;
+  if (!canShowPromptNow() || !storageWritable()) return;
+  checkInFlight = true;
   try {
-    if (getLocalStorageItem(DISMISSED_KEY, Schema.Boolean)) return;
-    const sent = (getLocalStorageItem(SENT_KEY, Schema.Number) ?? 0) + 1;
-    setLocalStorageItem(SENT_KEY, sent, Schema.Number);
-    if (sent <= PROMPTS_BEFORE_ASKING) return;
-  } catch {
-    // Storage that cannot be read or written could not keep a dismissal, so never ask.
-    return;
+    const starred = await alreadyStarred(environmentId);
+    if (starred === undefined) return;
+    if (starred) {
+      shownThisSession = true;
+      dismiss();
+      return;
+    }
+    try {
+      // Another tab can dismiss while the star check runs.
+      if (getLocalStorageItem(DISMISSED_KEY, Schema.Boolean)) return;
+    } catch {
+      return;
+    }
+    if (shownThisSession || !canShowPromptNow()) return;
+    shownThisSession = true;
+    showStarPrompt(environmentId);
+  } finally {
+    checkInFlight = false;
   }
-  shownThisSession = true;
-  const starred = await alreadyStarred(environmentId);
-  if (starred === undefined) return;
-  if (starred) return dismiss();
-  await waitForIdle();
-  try {
-    // Another tab can dismiss while the check or the idle wait runs.
-    if (getLocalStorageItem(DISMISSED_KEY, Schema.Boolean)) return;
-  } catch {
-    return;
-  }
-  showStarPrompt(environmentId);
 }

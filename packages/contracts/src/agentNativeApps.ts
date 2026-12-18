@@ -682,6 +682,35 @@ export const AppImportRequest = Schema.Struct({
   operation: Schema.Literal("importGithubApp"),
   repo: Schema.String.check(Schema.isPattern(/^[a-z\d][a-z\d-]{0,38}\/[\w.-]{1,100}$/i)),
 });
+/** Snapshots and verifies the thread's imported local app workspace in a disposable Electron view. */
+export const AppVerifyImportRequest = Schema.Struct({
+  operation: Schema.Literal("verifyImport"),
+  projectId: ProjectId,
+  waitMs: Schema.optionalKey(
+    Schema.Number.check(
+      Schema.isInt(),
+      Schema.isGreaterThanOrEqualTo(500),
+      Schema.isLessThanOrEqualTo(15_000),
+    ),
+  ),
+});
+export type AppVerifyImportRequest = typeof AppVerifyImportRequest.Type;
+export const AppVerifyImportResult = Schema.Struct({
+  status: Schema.Literals(["ready", "repairable", "blocked", "unavailable"]),
+  message: Schema.String,
+  appId: Schema.optionalKey(Schema.String),
+  previewUrl: Schema.optionalKey(Schema.String),
+  snapshotError: Schema.optionalKey(Schema.String),
+  crossOriginIsolated: Schema.optionalKey(Schema.Boolean),
+  hasSharedArrayBuffer: Schema.optionalKey(Schema.Boolean),
+  blank: Schema.optionalKey(Schema.Boolean),
+  consoleErrors: Schema.optionalKey(Schema.Array(Schema.String)),
+  pageErrors: Schema.optionalKey(Schema.Array(Schema.String)),
+  failedRequests: Schema.optionalKey(Schema.Array(Schema.String)),
+  cspViolations: Schema.optionalKey(Schema.Array(Schema.String)),
+  screenshotPath: Schema.optionalKey(Schema.String),
+});
+export type AppVerifyImportResult = typeof AppVerifyImportResult.Type;
 export const AppRecentRequest = Schema.Struct({
   operation: Schema.Literal("openRecentApp"),
   query: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(120))),

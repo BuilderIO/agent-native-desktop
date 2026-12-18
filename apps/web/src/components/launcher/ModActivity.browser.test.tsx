@@ -537,6 +537,12 @@ it("keeps a failed repair in its running thread without starting a scratch conve
     busy: false,
     items: [{ ...item, phase: "failed", failure: { kind: "conflict" } }],
   });
+  repairShell.hasPendingApprovals = true;
+  await screen.rerender(view());
+  await expect.element(screen.getByRole("status")).toHaveTextContent("Waiting for approval");
+  expect(screen.getByRole("button", { name: "Retry" }).query()).toBeNull();
+  repairShell.hasPendingApprovals = false;
+  await screen.rerender(view());
   await expect.element(screen.getByRole("button", { name: "Retry" })).toBeVisible();
   expect(screen.getByRole("status").element().textContent).toContain("overlaps installed changes");
   expect(createThread).not.toHaveBeenCalled();

@@ -2,6 +2,8 @@ import {
   AppAcquireRequest,
   DBeaverScriptRequest,
   AppImportRequest,
+  AppVerifyImportRequest,
+  AppVerifyImportResult,
   AppAcquireResult,
   ChatTabsRequest,
   ChatTabsResult,
@@ -518,6 +520,20 @@ const AppImportGithubTool = Tool.make("agent_native_app_import_github", {
   .annotate(Tool.OpenWorld, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const AppVerifyImportTool = Tool.make("agent_native_app_verify_import", {
+  ...shared,
+  description:
+    "Snapshot and verify this thread's local app workspace in a disposable Electron preview matching its app.json capabilities. Returns status (ready, repairable, blocked, unavailable), snapshotError, crossOriginIsolated, consoleErrors, pageErrors, failedRequests, cspViolations, blank, and screenshotPath. Stages the preview for the user to inspect; never saves automatically.",
+  parameters: Schema.Struct({
+    waitMs: Schema.optional(AppVerifyImportRequest.fields.waitMs),
+  }),
+  success: AppVerifyImportResult,
+})
+  .annotate(Tool.Title, "Verify imported local app")
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 const AppOpenRecentTool = Tool.make("agent_native_app_open_recent", {
   ...shared,
   description:
@@ -569,6 +585,7 @@ export const AgentNativeAppsToolkit = Toolkit.make(
   AppOpenTool,
   AppGetTool,
   AppImportGithubTool,
+  AppVerifyImportTool,
   AppOpenRecentTool,
   DBeaverScriptTool,
 );

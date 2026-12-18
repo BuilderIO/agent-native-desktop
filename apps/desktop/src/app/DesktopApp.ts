@@ -29,6 +29,7 @@ import * as DesktopBackendPortSelection from "../backend/DesktopBackendPortSelec
 import * as DesktopHomeOwner from "../backend/DesktopHomeOwner.ts";
 import * as DesktopLocalEnvironmentAuth from "../backend/DesktopLocalEnvironmentAuth.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
+import * as DesktopLegacyAppPrompt from "./DesktopLegacyAppPrompt.ts";
 import * as DesktopLegacyLocalStorage from "./DesktopLegacyLocalStorage.ts";
 import * as DesktopLifecycle from "./DesktopLifecycle.ts";
 import * as DesktopLinuxUrlHandler from "./DesktopLinuxUrlHandler.ts";
@@ -370,6 +371,7 @@ const bootstrap = Effect.fn("desktop.bootstrap")(function* (backendStarted: bool
     }
     // `t3 <dir>` still reaches the renderer, which opens it on this machine's connected service.
     yield* startAppActivation;
+    yield* Effect.forkScoped(DesktopLegacyAppPrompt.run);
     return;
   }
 
@@ -383,6 +385,7 @@ const bootstrap = Effect.fn("desktop.bootstrap")(function* (backendStarted: bool
     yield* desktopWindow.ensureMain;
   }
   yield* startAppActivation;
+  yield* Effect.forkScoped(DesktopLegacyAppPrompt.run);
   yield* Effect.forkScoped((yield* DesktopWslBackend.DesktopWslBackend).reconcile);
 });
 
