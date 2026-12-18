@@ -5,6 +5,7 @@ import { threadSelection } from "~/launcherThreadTabs";
 import { claimInstallMod, isInstallThread, startAppInstall } from "./installSession";
 
 type Options = {
+  sourceMod?: boolean;
   current?: () => boolean;
   cancel?: () => void;
   signal?: AbortSignal;
@@ -60,17 +61,19 @@ export function startModInstall(
     router,
     modId,
     name,
+    ...(options.sourceMod && { sourceMod: true }),
     ...(options.cancel && { cancel: options.cancel }),
   });
   const signal = options.signal ? AbortSignal.any([handle.signal, options.signal]) : handle.signal;
   const claimed = Promise.withResolvers<Reply | undefined>();
   const response = Promise.withResolvers<AppControlResult>();
+  const reply: Reply = (status, message) => response.resolve({ status, message });
   const request: Request = {
     appId,
     modId,
     take() {
       if (signal.aborted) return Promise.resolve(unavailable);
-      claimed.resolve((status, message) => response.resolve({ status, message }));
+      claimed.resolve(reply);
       return response.promise;
     },
   };
@@ -97,11 +100,26 @@ export function startModInstall(
   return {
     thread,
     signal,
-    turn,
     claimed: claimed.promise,
+    // A repair or diagnosis needs the same conversation. Release its tool
+    // before waiting for the requesting turn to drain.
+    continueInChat() {
+      reply(
+        "busy",
+        "The install could not be verified. End this turn so Desktop can continue in this chat. Do not poll, retry, or report success.",
+      );
+      return turn;
+    },
     finish(outcome: Parameters<typeof handle.finish>[0]) {
       release();
-      response.resolve(unavailable);
+      if (signal.aborted || outcome === "cancelled") response.resolve(unavailable);
+      else if (outcome === "reload")
+        reply(
+          "ok",
+          "The mod was saved but is not active in the open app. Ask the user to save their work and choose Reopen. Do not reinstall it or close the app.",
+        );
+      else if (outcome === "installed") reply("ok", "The selected mod was installed and verified.");
+      else reply("failed", "The installation could not be verified. Do not report success.");
       handle.finish(outcome);
     },
   };
@@ -122,13 +140,6 @@ export async function runModInstall(
     if (!reply || session.signal.aborted) return false;
     const outcome = await apply(session.signal).catch(() => false);
     installed = !session.signal.aborted && outcome;
-    if (installed === "reload")
-      reply(
-        "ok",
-        "The mod was saved but is not active in the open app. Ask the user to save their work and choose Reopen. Do not reinstall it or close the app.",
-      );
-    else if (installed) reply("ok", "The selected mod was installed and verified.");
-    else reply("failed", "The installation could not be verified. Do not report success.");
     return !!installed;
   } finally {
     session.finish(

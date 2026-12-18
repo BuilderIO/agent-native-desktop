@@ -99,6 +99,7 @@ it.each(["ready", "retry", "stopped", "dismiss", "reconnect", "cancel-first"])(
     const draft = { ...thread, threadId: ThreadId.make("new-chat") };
     const drafts = useComposerDraftStore.getState();
     const claimed: string[] = [];
+    const receipts: { message: string; installed: boolean }[] = [];
     const connecting =
       outcome === "dismiss" || outcome === "reconnect" || outcome === "cancel-first";
     agent.connected = !connecting;
@@ -117,7 +118,10 @@ it.each(["ready", "retry", "stopped", "dismiss", "reconnect", "cancel-first"])(
         mods: [mod],
       } as const;
       const result = await claimModTool(ref, input);
-      if (result?.status === "ok") claimed.push(mod);
+      if (result?.status === "ok") {
+        claimed.push(mod);
+        receipts.push({ message: result.message, installed: installed.includes(mod) });
+      }
       expect((await claimModTool(ref, input))?.status).toBe("unavailable");
     });
     const app = editors.find((a) => a.id === "excalidraw")!;
@@ -197,6 +201,12 @@ it.each(["ready", "retry", "stopped", "dismiss", "reconnect", "cancel-first"])(
       expect(installed).toEqual(success ? expected : []);
       if (success) {
         expect(claimed).toEqual(expected);
+        expect(receipts).toEqual(
+          expected.map(() => ({
+            message: "The selected mod was installed and verified.",
+            installed: true,
+          })),
+        );
         expect(createThread).toHaveBeenCalledOnce();
         expect(sendTurn).toHaveBeenCalledTimes(expected.length + (connecting ? 0 : 1));
       }
