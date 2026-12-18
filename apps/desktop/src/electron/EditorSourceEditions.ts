@@ -1765,6 +1765,8 @@ export function createEditorSourceEditions(
             await indexed(["read-tree", before]);
             await indexed(["checkout-index", "--all", "--prefix=" + scratch + NodePath.sep]);
             await NodeFSP.mkdir(outDir, { mode: 0o700, recursive: true });
+            // JS Paint uses Tracky Mouse directly. Its separate demo site contains symlinks.
+            const demo = NodePath.join(scratch, "lib", "tracky-mouse", "website");
             for (const name of spec.files) {
               const from = NodePath.join(scratch, name);
               if (!(await exists(from))) {
@@ -1772,7 +1774,7 @@ export function createEditorSourceEditions(
               }
               await NodeFSP.cp(from, NodePath.join(outDir, name), {
                 recursive: true,
-                verbatimSymlinks: true,
+                filter: (path) => path !== demo,
               });
             }
             await NodeFSP.rm(scratch, { recursive: true, force: true });

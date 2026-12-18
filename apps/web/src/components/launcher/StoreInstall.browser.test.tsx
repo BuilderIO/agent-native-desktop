@@ -1362,7 +1362,11 @@ it("opens the app menu with a right click and closes the running editor on unins
 
 it("offers JS Paint as a local static edition Get that needs no AI connection or GitHub import", async () => {
   const app = editors.find((editor) => editor.id === "jspaint")!;
-  source.mockClear();
+  source.mockImplementation(async ({ action }) =>
+    action === "editorInstall"
+      ? { editionUrl: "t3code://jspaint.artcraft.invalid/", activeVersion: "1.1.0" }
+      : { apps: [] },
+  );
   try {
     await using screen = await render(
       <GTProvider translations={{ en: {} }} locale="en">
@@ -1375,7 +1379,11 @@ it("offers JS Paint as a local static edition Get that needs no AI connection or
     const get = screen.getByRole("button", { name: "Get JS Paint", exact: true }).first();
     await expect.element(get).toBeVisible();
     await expect.element(screen.getByText(/Connect ChatGPT or Claude/)).not.toBeInTheDocument();
+    await get.click();
+    await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
+    expect(source).toHaveBeenCalledWith({ action: "editorInstall", id: app.id, authorized: true });
   } finally {
+    source.mockResolvedValue({ apps: [] });
     closeEditor(app.id);
     await removeEditor(app);
   }

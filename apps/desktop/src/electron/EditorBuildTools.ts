@@ -239,6 +239,10 @@ function compatibleRust(version: string, minMinor: number) {
   );
 }
 
+function usesTrunk(spec: Extract<EditorSourceSpec, { kind: "rust-trunk" }>) {
+  return spec.build !== "xtask-web" && spec.id !== "effectcraft" && spec.id !== "filmcraft";
+}
+
 function compatibleTrunk(version: string) {
   const match = /^trunk (\d+)\.(\d+)\./.exec(version);
   return !!match && (Number(match[1]) > 0 || Number(match[2]) >= 21);
@@ -982,7 +986,7 @@ export function createEditorBuildTools(
       return;
     }
 
-    const needsTrunk = spec.build !== "xtask-web" && spec.id !== "effectcraft";
+    const needsTrunk = usesTrunk(spec);
     const [git, rust, trunk, bindgen] = await Promise.all([
       findGit(),
       findRust(spec.minRustMinor),
@@ -997,7 +1001,7 @@ export function createEditorBuildTools(
     if (!missing.length && !checkout) return;
     if (missing.length && !canAutoInstall()) {
       throw new Error(
-        `Install ${missing.join(", ")} (Rust with wasm32-unknown-unknown target, trunk, and wasm-bindgen ${spec.wasmBindgen}) to edit ${spec.name} source on this platform.`,
+        `Install ${missing.join(", ")} (Rust with wasm32-unknown-unknown target and wasm-bindgen ${spec.wasmBindgen}) to edit ${spec.name} source on this platform.`,
       );
     }
     const wbSpec = wasmBindgenReleases[spec.wasmBindgen];
@@ -1182,7 +1186,7 @@ export function createEditorBuildTools(
     if (spec.kind !== "rust-trunk") {
       throw new Error(`trunk is not used for ${spec.name}.`);
     }
-    const needsTrunk = spec.build !== "xtask-web" && spec.id !== "effectcraft";
+    const needsTrunk = usesTrunk(spec);
     const [rust, trunk, bindgen] = await Promise.all([
       findRust(spec.minRustMinor),
       needsTrunk ? findTrunk() : Promise.resolve(undefined),

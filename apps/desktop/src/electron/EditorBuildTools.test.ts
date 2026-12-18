@@ -61,7 +61,6 @@ it("requires exact wasm-bindgen version and wasm32 sysroot before reusing local 
     `if [ "$1" = "--print" ]; then echo "${sysroot}"; else echo "rustc 1.99.1 (abc)"; fi`,
   );
   await writeExe(bin, "cargo", `echo "cargo 1.99.1 (abc)"`);
-  await writeExe(bin, "trunk", `echo "trunk 0.22.2"`);
   await writeExe(bin, "wasm-bindgen", `echo "wasm-bindgen 0.2.129"`);
 
   const tools = createEditorBuildTools(
@@ -71,6 +70,14 @@ it("requires exact wasm-bindgen version and wasm32 sysroot before reusing local 
   );
   const confirm = vi.fn(async () => false);
 
+  const filmcraft = editorSourceById("filmcraft")!;
+  await tools.ensure(filmcraft, false, confirm);
+  expect(confirm).not.toHaveBeenCalled();
+  for (const program of ["cargo", "wasm-bindgen"] as const) {
+    expect((await tools.command(filmcraft, program)).program).toBe(NodePath.join(bin, program));
+  }
+
+  await writeExe(bin, "trunk", `echo "trunk 0.22.2"`);
   // FigCraft accepts Rust 1.99.1 + wasm-bindgen 0.2.129.
   await tools.ensure(figcraft, false, confirm);
   expect(confirm).not.toHaveBeenCalled();
