@@ -88,13 +88,27 @@ export function preferredAppChoice(
   {
     instanceId,
     projectId = null,
-  }: { instanceId?: ProviderInstanceId | undefined; projectId?: ProjectId | null } = {},
+    purpose = "app",
+  }: {
+    instanceId?: ProviderInstanceId | undefined;
+    projectId?: ProjectId | null;
+    purpose?: "app" | "mod";
+  } = {},
 ) {
   if (!config) return undefined;
   const available = choices(config, "app", projectId);
   const target = instanceId ?? preferredInstanceId(appPreferences(config, projectId))[0];
-  if (target) return available.find((choice) => choice.selection.instanceId === target);
-  return available.length === 1 ? available[0] : undefined;
+  const choice = target
+    ? available.find((candidate) => candidate.selection.instanceId === target)
+    : available.length === 1
+      ? available[0]
+      : undefined;
+  if (!choice || purpose === "app") return choice;
+  // Source changes require a capable account. That check must not replace the user's model.
+  const capable = choices(config, "mod", projectId).some(
+    (candidate) => candidate.selection.instanceId === choice.selection.instanceId,
+  );
+  return capable ? { ...choice, purpose } : undefined;
 }
 
 export async function startSourceAgent(
@@ -125,9 +139,11 @@ export async function startSourceAgent(
     async ({ environmentId, projectId }) => {
       signal?.throwIfAborted();
       const now = currentConfig();
-      const actual = choices(now, purpose, projectId).find(
-        (choice) => choice.selection.instanceId === selection.instanceId,
-      );
+      const actual = preferredAppChoice(now, {
+        instanceId: selection.instanceId,
+        projectId,
+        purpose,
+      });
       if (
         environmentId !== localId ||
         !actual ||

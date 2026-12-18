@@ -22,7 +22,6 @@ import { readProject, readThreadShell } from "~/state/entities";
 import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
 import { waitForAtomValue } from "~/state/waitForAtomValue";
 import {
-  choices,
   preferredAppChoice,
   startBoundSourceTurn,
   startSourceAgent,
@@ -53,16 +52,7 @@ export function captureChat(ref: ScopedThreadRef): SourceChatTarget | null {
 }
 
 function storeChoice(host: Host, provider?: ProviderInstanceId) {
-  const preferred =
-    provider ??
-    useComposerDraftStore.getState().stickyActiveProvider ??
-    host.config?.settings.defaultModelSelection?.instanceId;
-  const available = choices(host.config);
-  return preferred
-    ? available.find((c) => c.selection.instanceId === preferred)
-    : available.length === 1
-      ? available[0]
-      : undefined;
+  return preferredAppChoice(host.config, { instanceId: provider, purpose: "mod" });
 }
 
 export async function installTarget(host: Host, ref: ScopedThreadRef, signal: AbortSignal) {

@@ -1,3 +1,4 @@
+import { updateAgent } from "../../../test/modUpdateAgent";
 import "../../../test/storeAgent";
 import { sha256 } from "@noble/hashes/sha2";
 import { hasAdvancedAction } from "./customModAdvanced";
@@ -379,10 +380,19 @@ it.each([
           name: "Simple Sidebar",
           id: "t3:878d7507a9f958ad1d98c7b4e3b11baba91004f1d6bf306e889c6f1b3c44d60e",
         };
+  using agent = updateAgent(item.appId, item.id);
+  const attempt = { id: "update-" + previous, requestedId: item.id, operation: "update" } as const;
   let updating = false;
   source.mockReset().mockImplementation(async ({ action }) => {
     if (action === "reviewedUpdate") updating = true;
-    const row = updating ? { ...item, phase: "building", operation: "update" } : { ...item };
+    const row = updating
+      ? {
+          ...item,
+          phase: "building",
+          operation: "update",
+          attempt: { ...attempt, phase: "pending" },
+        }
+      : { ...item };
     return { reviewedStatus: { items: [{ ...neighbor }, row], busy: updating, canRetry: false } };
   });
   await using screen = await render(
@@ -398,7 +408,9 @@ it.each([
   await button("Update " + name).click();
   const card = screen.getByRole("article", { name, exact: true });
   await expect.element(card.getByRole("progressbar", { name: "Updating… " + name })).toBeVisible();
+  expect(agent.receipts).toEqual([]);
   updating = false;
+  item.attempt = { ...attempt, phase: "committed" };
   item.id = "t3:" + current;
   item.updateAvailable = false;
   item.reopenRequired = true;
@@ -406,6 +418,7 @@ it.each([
     window.dispatchEvent(new Event("launcher-mods-changed"));
   });
   await expect.element(card.getByText("Reopen to finish updating")).toBeVisible();
+  await vi.waitFor(() => expect(agent.receipts).toEqual(["ok"]));
   await expect.element(button("Back to mods")).toBeVisible();
   expect(button("Build preview").query()).toBeNull();
   expect(button("Update " + name).query()).toBeNull();

@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
   runs: [] as ((messageId: string) => Run[])[],
   messageId: "",
   pinned: true,
-  preferred: vi.fn(),
+  preferred: vi.fn(() => ({ selection: { instanceId: "codex", model: "gpt" } })),
   follow: vi.fn(async (...args: unknown[]) => {
     mocks.messageId = String(args[5]);
   }),
@@ -61,7 +61,6 @@ vi.mock("./modJobChat", () => ({
 vi.mock("./modJobGateway", () => ({ modJobGateway: {} }));
 vi.mock("./sourceAgent", () => ({
   preferredAppChoice: mocks.preferred,
-  choices: () => [{ selection: { instanceId: "codex", model: "gpt" }, name: "ChatGPT" }],
   startBoundSourceTurn: mocks.follow,
   startSourceAgent: async (
     _host: unknown,
@@ -441,7 +440,7 @@ it.each([
     const { host } = makeHost();
     const instanceId = ProviderInstanceId.make(instance);
     mocks.pinned = false;
-    mocks.preferred.mockReturnValue({ selection: { instanceId, model } });
+    mocks.preferred.mockReturnValueOnce({ selection: { instanceId, model } });
     mocks.follow.mockClear();
     try {
       await diagnoseReviewedGet(
