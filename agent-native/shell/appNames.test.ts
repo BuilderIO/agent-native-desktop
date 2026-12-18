@@ -14,7 +14,7 @@ it("brands built-in apps once, even when the catalog already supplies the prefix
     const name = workspaceAppName(entry);
     expect(name).toBe("Agent-Native " + (app.catalogId === "design" ? "Studio" : app.displayName));
     expect(workspaceAppName({ ...entry, displayName: name })).toBe(name);
-    expect(compactAppName(name, entry.workspaceId)).toBe(name.replace("Agent-Native ", "AN "));
+    expect(compactAppName(name, entry.workspaceId)).toBe(name.replace("Agent-Native ", ""));
     expect(compactAppName(name, "other")).toBe(name);
     expect(workspaceAppName({ ...entry, workspaceId: "other" })).toBe(app.displayName);
   }
