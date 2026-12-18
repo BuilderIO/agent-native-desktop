@@ -1945,8 +1945,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
       const call = state.apps.call(state.entry, state.connection, tool, args ?? {}, caller).pipe(
         Effect.catchTags({
           AgentNativeAppError: Effect.fn("AgentNativeAppsToolkit.callFailure")(function* (error) {
-            const uncertainWrite =
-              error.outcomeUnknown === true && definition?.annotations?.readOnlyHint !== true;
+            const uncertainWrite = isWrite && error.outcomeUnknown === true;
             if (
               uncertainWrite &&
               (yield* state.apps.isConnectionCurrent(state.entry, state.connection)) &&

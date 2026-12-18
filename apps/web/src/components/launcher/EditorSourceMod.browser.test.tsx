@@ -120,7 +120,7 @@ it("prepares source workspace, reviews diff, builds preview, keeps, and rolls ba
   await using screen = await render(<Surface visible onEditionChange={onEditionChange} />);
 
   await button("Create a mod").click();
-  const preparing = page.getByText("Preparing FigCraft source…");
+  const preparing = page.getByText("Preparing FigCraft…");
   expect(preparing.query()).toBeNull();
   expect(mocks.chat).not.toHaveBeenCalled();
   await act(async () => approval.resolve());
