@@ -515,7 +515,12 @@ export function LauncherSurface({
       hasLocalWebMods(app.id))
       ? app
       : null;
-  const preparing = !show && offer;
+  const preparing = show ? null : offer;
+  const installing = preparing && isExternalNativeApp(preparing) ? preparing : null;
+  const native =
+    show && tab && isExternalNativeApp(tab.app) && !pickerOpen && !listing ? tab : null;
+  const modsApp = installing ?? native?.app;
+  const guests = tabs.filter(({ app }) => !isExternalNativeApp(app));
   const previousOffer = useRef<AbortSignal | undefined>(undefined);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- transfer the visible picker to the editor's drawer only when its own guest arrives.
   useLayoutEffect(() => {
@@ -579,8 +584,12 @@ export function LauncherSurface({
     >
       {enabled && <ModNotifications />}
       {enabled && <LocalWebAskDialog />}
-      <LauncherChatPane right={modern} split={show && split} hidden={show && chatHidden}>
-        <LauncherSideChatContext value={enabled && (!!tab || !!opening) && split}>
+      <LauncherChatPane
+        right={modern}
+        split={!!installing || (show && split)}
+        hidden={show && chatHidden}
+      >
+        <LauncherSideChatContext value={!!installing || (enabled && (!!tab || !!opening) && split)}>
           {children}
         </LauncherSideChatContext>
       </LauncherChatPane>
@@ -589,13 +598,19 @@ export function LauncherSurface({
         className={cn(
           "relative flex min-h-0 min-w-0 flex-1 flex-col bg-background",
           drawer && show && "@container/editor",
-          preparing && "w-(--launcher-pane) max-w-1/2 flex-none",
+          preparing && !installing && "w-(--launcher-pane) max-w-1/2 flex-none",
           !show && !preparing && "hidden",
         )}
         aria-label={gt("Editor")}
       >
-        {show && !workspaceApp ? (
-          <LauncherTabs localAppActions={setLocalAppActions} reloadEdition={reloadEdition} />
+        {(show || installing) && !workspaceApp ? (
+          <LauncherTabs
+            localAppActions={setLocalAppActions}
+            reloadEdition={reloadEdition}
+            preparing={
+              installing ? { app: installing, dismiss: () => dismiss(request?.signal) } : undefined
+            }
+          />
         ) : null}
         <div className="relative flex min-h-0 flex-1 @max-[680px]/editor:flex-col">
           {opening ? <AppLaunching id={opening.id} name={opening.name} /> : null}
@@ -603,7 +618,16 @@ export function LauncherSurface({
           <div
             className={cn("relative min-h-0 min-w-0 flex-1 overflow-hidden", listing && "hidden")}
           >
-            {tabs.map(
+            {modsApp ? (
+              <div key={modsApp.id} data-style-tab={modsApp.id} className="absolute inset-0">
+                {installing ? (
+                  <EditorModStore preparing={installing} />
+                ) : native ? (
+                  <EditorModStore tab={native} />
+                ) : null}
+              </div>
+            ) : null}
+            {guests.map(
               ({
                 app,
                 url,
@@ -643,10 +667,6 @@ export function LauncherSurface({
                       visible={show && !listing && active === app.id}
                       chatVisible={active === app.id && isChatShown({ panel, modsBesideChat })}
                     />
-                  ) : isExternalNativeApp(app) ? (
-                    show && active === app.id && !pickerOpen && !listing ? (
-                      <EditorModStore key={app.id} tab={{ app, url, version }} />
-                    ) : null
                   ) : isNativeApp(app) ? (
                     app.id === "appflowy" ? (
                       <AppFlowySurface visible={show && !listing && active === app.id} />
@@ -742,14 +762,12 @@ export function LauncherSurface({
                       />
                     )
                   ) : null}
-                  {isNativeApp(app) && !isExternalNativeApp(app) ? (
-                    <NativeSeparateWindow app={app} />
-                  ) : null}
+                  {isNativeApp(app) ? <NativeSeparateWindow app={app} /> : null}
                 </div>
               ),
             )}
           </div>
-          {preparing ? (
+          {preparing && !installing ? (
             <EditorModStore
               key={preparing.id}
               preparing={preparing}

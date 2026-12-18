@@ -35,7 +35,7 @@ export function NativePaneAction({
         </h2>
         <Button
           size="sm"
-          variant={reopen ? "default" : "outline"}
+          variant={running && !reopen ? "outline" : "default"}
           disabled={busy || !!opening}
           onClick={() => (reopen ? void reload() : void acquireById(app.id, "open"))}
         >

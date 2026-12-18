@@ -86,7 +86,9 @@ import { AppHistory } from "./CheckpointPopover";
 export function LauncherTabs({
   localAppActions,
   reloadEdition,
+  preparing,
 }: {
+  preparing?: { app: ArtcraftApp; dismiss: () => void } | undefined;
   localAppActions?: Ref<HTMLDivElement>;
   reloadEdition?: (id: string) => Promise<void>;
 }) {
@@ -103,7 +105,7 @@ export function LauncherTabs({
   const hideShortcut = shortcutLabelForCommand(keybindings, "rightPanel.toggle");
   const activeDocument =
     selectedKey === "figcraft" ? figcraft?.documents.find((doc) => doc.active)?.id : undefined;
-  const selectedTab = activeDocument ?? selectedKey;
+  const selectedTab = preparing?.app.id ?? activeDocument ?? selectedKey;
   const strip = useRef<HTMLDivElement>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A showing app pane gives back the width Shrink to chat took.
   useEffect(() => void restoreWindowWidth(), []);
@@ -120,9 +122,11 @@ export function LauncherTabs({
   }, [selectedTab]);
   // The + opens My Apps inside this pane; the sidebar and the chat stay as they are.
   function newTab() {
+    if (preparing) return;
     setPickerOpen(true);
   }
   function hidePane() {
+    if (preparing) return preparing.dismiss();
     setPickerOpen(false);
     if (owner) hideThreadTabs(owner);
     if (selected) hideWorkspaceApp();
@@ -158,10 +162,10 @@ export function LauncherTabs({
   const emptyPane = pickerOpen && !selected && !current;
   const chatVisible = selected
     ? appMode === "panel"
-    : emptyPane || isChatShown({ panel, modsBesideChat });
+    : !!preparing || emptyPane || isChatShown({ panel, modsBesideChat });
   const chatLabel = chatVisible ? gt("Hide chat") : gt("Chat");
   const supportsChat = current !== undefined && !isLocalApp(current);
-  const canHidePane = emptyPane || !!selected || sideChat || supportsChat;
+  const canHidePane = !!preparing || emptyPane || !!selected || sideChat || supportsChat;
   const supportsMods =
     supportsChat &&
     activeTab &&
@@ -324,11 +328,13 @@ export function LauncherTabs({
         ? doc.name
         : app.name;
     const id = workspace ? shellAppKey(app) : app.id;
-    const focused = !pickerOpen && selectedKey === id && (!doc || doc.active);
+    const focused =
+      !pickerOpen && (preparing?.app.id ?? selectedKey) === id && (!doc || doc.active);
     const trigger = (
       <button
         type="button"
         onClick={() => {
+          if (preparing) return;
           if (selectedKey !== id) switchTo(app);
           else if (pickerOpen) setPickerOpen(false);
           if (doc) figcraft?.send({ action: "switch", id: doc.id });
@@ -357,8 +363,8 @@ export function LauncherTabs({
         name={name}
         active={focused}
         className="shrink-0"
-        onContextMenu={(event) => void showMenu(event, item)}
-        onClose={!doc || focused ? () => void closeTab(item) : undefined}
+        onContextMenu={preparing ? undefined : (event) => void showMenu(event, item)}
+        onClose={preparing?.dismiss ?? (!doc || focused ? () => void closeTab(item) : undefined)}
       >
         {trigger}
       </PaneTab>
@@ -395,9 +401,9 @@ export function LauncherTabs({
         ref={strip}
         className="flex min-w-0 items-center gap-1 overflow-x-auto px-0.5 py-1 [scrollbar-width:none]"
       >
-        {ordered.map(tab)}
+        {(preparing ? [{ app: preparing.app }] : ordered).map(tab)}
       </div>
-      {!emptyPane && (
+      {!emptyPane && !preparing && (
         <Tooltip>
           <TooltipTrigger
             render={

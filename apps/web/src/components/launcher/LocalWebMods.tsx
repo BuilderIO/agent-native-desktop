@@ -96,7 +96,8 @@ export function useHostModCards(appId: string, enabled: boolean) {
   const m = useMessages();
   const { library } = useLibrary();
   const installed = !!library.installed[appId];
-  const { status, error } = useHostMods(appId, enabled);
+  // Keep the same cards mounted but read the host again when the install receipt arrives.
+  const { status, error } = useHostMods(appId, enabled && (installed || "preparing"));
   const nativeStatus =
     enabled && status && "installed" in status && status.id === appId ? status : null;
   const native = useNativeExternalCards(appId, nativeStatus);

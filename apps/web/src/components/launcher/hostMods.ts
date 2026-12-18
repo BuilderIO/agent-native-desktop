@@ -25,7 +25,7 @@ const listeners = new Set<(id: string, next: Status) => void>();
 
 // An install can outlive its sheet. A reopened card observes the write, even if
 // its initial read started while the parent was still downloading.
-export function useHostMods(appId: string, readSaved = true) {
+export function useHostMods(appId: string, readSaved: boolean | "preparing" = true) {
   const gt = useGT();
   const [status, setStatus] = useState<Status | null>(null);
   const [error, setError] = useState("");
