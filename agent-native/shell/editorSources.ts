@@ -550,6 +550,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         description: "Move missed plans together without changing deadlines.",
         sha256: sourcePackages["super-productivity-freshstart"].patchId,
       },
+      {
+        name: sourcePackages["super-productivity-quick-capture"].manifest.title,
+        description: sourcePackages["super-productivity-quick-capture"].manifest.description,
+        sha256: sourcePackages["super-productivity-quick-capture"].patchId,
+      },
     ],
     webDir: ".",
     nodeMajor: 22,

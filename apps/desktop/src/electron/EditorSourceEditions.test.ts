@@ -3891,6 +3891,7 @@ it("verifies bundled Super Productivity base and reviewed patches match pinned S
   expect(spec?.reviewedPatchSha256).toMatch(/^[a-f0-9]{64}$/);
   expect(spec?.additionalReviewedPatches?.map(({ sha256 }) => sha256)).toEqual([
     sourcePackages["super-productivity-freshstart"].patchId,
+    sourcePackages["super-productivity-quick-capture"].patchId,
   ]);
 
   const modsDir = NodePath.resolve(
