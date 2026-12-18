@@ -7,6 +7,12 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
 import { environmentServerConfigsAtom } from "~/state/server";
 import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
+import {
+  addChatSidebarTab,
+  chatTabsFor,
+  readSideChatKeys,
+  useChatSidebarTabs,
+} from "~/chatSidebarTabs";
 import { threadSelection, useLauncherThreads } from "~/launcherThreadTabs";
 import { readThreadLayout, rememberThreadLayout, markChatTabClosed } from "~/appChatStore";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
@@ -19,6 +25,8 @@ import { acquireFromChat, claimInstallMod, isInstallThread, startAppInstall } fr
 import { render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { AppGet } from "./AppGet";
+import { NativeExternalDetailMods } from "./NativeExternalMods";
+import { claimModTool } from "./modInstall";
 import { editors, activeEditor, setEditor, useLibrary, clearError, acquireForMod } from "./library";
 
 const ensure = vi.hoisted(() => {
@@ -662,7 +670,7 @@ it.each([true, false])(
   },
 );
 
-it("reveals the app for a Store mod when its last route is still selected behind Store", async () => {
+it("reveals an editor sidebar selection when its conversation is already selected", async () => {
   using _agent = setupAgent();
   await using screen = await render(<div />);
   const thread = nextThread();
@@ -670,6 +678,7 @@ it("reveals the app for a Store mod when its last route is still selected behind
   createThread.mockResolvedValueOnce(thread);
   const mod = startAppInstall("squoosh", () => true, {
     router: screen.router,
+    fromEditor: true,
     modId: "crop",
   });
   try {
@@ -715,3 +724,99 @@ it.each(["absent", "closed", "empty", "other"])(
     }
   },
 );
+
+it("queues Zed Store Gets behind one connection and never launches the app or steals focus", async () => {
+  using _agent = setupAgent();
+  const thread = nextThread();
+  const opening = Promise.withResolvers<typeof thread>();
+  createThread.mockReturnValueOnce(opening.promise);
+  connected = false;
+  const writes: string[] = [];
+  const ids = ["cursor-mode", "compare-syntax", "open-workspace"];
+  let installed = false;
+  source.mockImplementation(async ({ action, slug }) => {
+    if (action === "nativeExternalInstall") installed = true;
+    if (action === "nativeExternalSetMod") writes.push(slug);
+    return {
+      nativeExternal: {
+        id: "zed",
+        supported: true,
+        installed,
+        version: "1.33.0",
+        mods: ids.map((id) => ({ id, name: id, summary: id, enabled: writes.includes(id) })),
+      },
+    };
+  });
+  const view = (
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TooltipProvider>
+        <main>
+          <input aria-label="Store search" defaultValue="Zed" />
+          <NativeExternalDetailMods appId="zed" appName="Zed" />
+        </main>
+      </TooltipProvider>
+    </GTProvider>
+  );
+  await using screen = await render(view);
+  const click = (name: string) => screen.getByRole("button", { name, exact: true }).click();
+  const route = screen.router!.state.location;
+  const owner = "local:zed-original";
+  const key = scopedThreadKey(thread);
+  const prior = useChatSidebarTabs.getState();
+  addChatSidebarTab(owner, key);
+  expect(readSideChatKeys().has(key)).toBe(true);
+  try {
+    await click("Get Cursor mode");
+    const picker = readConnectAi();
+    expect(picker).toBeTruthy();
+    await click("Get Compare syntax");
+    await click("Get Open workspace");
+    await click("Cancel Compare syntax");
+    expect(readConnectAi()).toBe(picker);
+    expect(createThread).not.toHaveBeenCalled();
+    expect(sendTurn).not.toHaveBeenCalled();
+    expect(installed).toBe(false);
+    connected = true;
+    completeConnectAi("chatgpt", model, picker);
+    await vi.waitFor(() => expect(createThread).toHaveBeenCalledOnce());
+    const search = screen.getByRole("textbox", { name: "Store search" });
+    (search.element() as HTMLElement).focus();
+    opening.resolve(thread);
+    for (const [index, id] of ["cursor-mode", "open-workspace"].entries()) {
+      await vi.waitFor(() => expect(sendTurn.mock.calls.length).toBeGreaterThan(index));
+      const [ref, , , options] = sendTurn.mock.calls[index]!;
+      expect(ref).toEqual(thread);
+      const run = { id, userMessageId: options.messageId, status: "running" };
+      const detail = controls.get(thread.threadId)!;
+      appAtomRegistry.set(detail, { projection: { runs: [run] } });
+      const claim = (target: string) =>
+        claimModTool(thread, {
+          operation: "appControl",
+          action: "installMod",
+          app: "zed",
+          mods: [target],
+        });
+      expect(await claim("compare-syntax")).toMatchObject({ status: "unavailable" });
+      expect(await claim(id)).toMatchObject({ status: "ok" });
+      appAtomRegistry.set(detail, { projection: { runs: [{ ...run, status: "completed" }] } });
+    }
+    await expect.element(search).toHaveFocus();
+    await expect.element(search).toHaveValue("Zed");
+    expect(screen.router!.state.location).toBe(route);
+    expect(readSideChatKeys().has(key)).toBe(false);
+    expect(chatTabsFor(useChatSidebarTabs.getState().groups, owner)).toEqual([owner, key]);
+    expect(openModChat).not.toHaveBeenCalled();
+    expect(sendTurn).toHaveBeenCalledTimes(2);
+    expect(writes).toEqual(["cursor-mode", "open-workspace"]);
+    expect(source.mock.calls.filter(([r]) => r.action === "nativeExternalInstall")).toHaveLength(1);
+    expect(source.mock.calls.some(([r]) => r.action === "nativeExternalLaunch")).toBe(false);
+    await screen.rerender(<div />);
+    await screen.rerender(view);
+    await expect.element(screen.getByRole("button", { name: "Get Compare syntax" })).toBeEnabled();
+    expect(openModChat).not.toHaveBeenCalled();
+  } finally {
+    opening.resolve(thread);
+    useChatSidebarTabs.setState(prior, true);
+    closeConnectAi();
+  }
+});

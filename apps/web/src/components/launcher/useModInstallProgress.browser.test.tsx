@@ -37,7 +37,7 @@ it("retains the exact Store conversation on return and ignores delayed retries a
   await screen.rerender(<Progress appId="zed" />);
   expect(openModChat).not.toHaveBeenCalled();
   await button.click();
-  expect(openModChat).toHaveBeenCalledExactlyOnceWith(screen.router, thread);
+  expect(openModChat).toHaveBeenCalledExactlyOnceWith(screen.router, thread, true);
   trackModInstall(
     "zed",
     "cursor",

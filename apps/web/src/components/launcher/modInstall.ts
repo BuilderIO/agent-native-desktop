@@ -59,7 +59,7 @@ export function startModInstall(
       threadSelection.current === origin &&
       (typeof document === "undefined" || (!document.hidden && !isEditableFocused())));
   const handle = startAppInstall(appId, current, {
-    router: options.fromEditor === false ? undefined : router,
+    router,
     fromEditor: options.fromEditor,
     modId,
     name,
