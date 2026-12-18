@@ -289,6 +289,11 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     storeEnabled: true,
     mods: [
       {
+        id: "compare-syntax",
+        name: msg("Compare syntax"),
+        summary: msg("See the one expression that changed inside a file full of formatting edits."),
+      },
+      {
         id: "open-workspace",
         name: msg("Open workspace"),
         summary: msg(

@@ -8,6 +8,7 @@ import smartFollowups from "../../../../../agent-native/mods/mailspring/mailspri
 import checkRecipients from "../../../../../agent-native/mods/mailspring/mailspring-check-recipients/mod.json";
 import appFlowyMarkdown from "../../../../../agent-native/mods/appflowy/appflowy-export-markdown/mod.json";
 import dbeaver from "../../../../../agent-native/mods/dbeaver/dbeaver-assistant/mod.json";
+import zedCompareSyntax from "../../../../../agent-native/mods/zed/zed-compare-syntax/mod.json" with { type: "json" };
 import zedOpenWorkspace from "../../../../../agent-native/mods/zed/zed-open-workspace/mod.json" with { type: "json" };
 import { descriptionFor } from "./storeDescriptions";
 import { msg } from "gt-react";
@@ -46,6 +47,7 @@ packaged.set(smartFollowups.id, smartFollowups);
 packaged.set(checkRecipients.id, checkRecipients);
 packaged.set(dbeaver.id, dbeaver);
 packaged.set(appFlowyMarkdown.id, appFlowyMarkdown);
+packaged.set(zedCompareSyntax.id, zedCompareSyntax);
 packaged.set(zedOpenWorkspace.id, zedOpenWorkspace);
 packaged.set(prChecklist.id, prChecklist);
 for (const manifest of [reviewProgress, prChecklist, askAgent, reviewSince])
@@ -173,6 +175,10 @@ const summaries = new Map([
     msg("Flag sent threads still awaiting a reply with one-click snooze or follow-up draft."),
   ],
   ["mailspring-agents", msg("Let local agents read mail without sending it.")],
+  [
+    "zed-compare-syntax",
+    msg("See the one expression that changed inside a file full of formatting edits."),
+  ],
   [
     "zed-open-workspace",
     msg(
@@ -340,6 +346,7 @@ const nativeKeys = new Map([
   ["mailspring:check-recipients", "mailspring-check-recipients"],
   ["mailspring:local-agents", "mailspring-agents"],
   ["zen:arc-command-chrome", "zen-arc-command-chrome"],
+  ["zed:compare-syntax", "zed-compare-syntax"],
   ["zed:open-workspace", "zed-open-workspace"],
   ["zed:minimal-focus", "zed-minimal-focus"],
   ["dbeaver:query-studio", "dbeaver-query-studio"],
