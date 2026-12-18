@@ -84,6 +84,7 @@ const mods = new Map([
     "squoosh-choose-background",
     "excalidraw-export-grid",
     "excalidraw-highlight-words",
+    "excalidraw-agent-mentions",
     "openpencil-agent-mentions",
     "openpencil-spacing-guides",
     "openpencil-remap-fonts",

@@ -87,6 +87,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "excalidraw-insert-equation": msg(
     "Type a LaTeX fraction and get a sharp equation you can reopen and edit on the board.",
   ),
+  "excalidraw-agent-mentions": msg(
+    "Drop a comment pin on any diagram and tag @Claude or @ChatGPT to redraw flows or add missing steps.",
+  ),
   "excalidraw-export-grid": msg(
     "Keep the graph paper behind a floor plan when saving it as a PNG.",
   ),

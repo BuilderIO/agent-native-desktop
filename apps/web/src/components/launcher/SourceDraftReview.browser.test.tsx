@@ -379,3 +379,42 @@ it("records a lost same-line race as rejected without preparing a build-failure 
   ).resolves.toBeUndefined();
   expect(onFailure).toHaveBeenCalledExactlyOnceWith(new Error("vite build failed"));
 });
+
+it("leads supervised review with the request and proposed behavior and keeps code behind View code", async () => {
+  const id = "figcraft";
+  const patch =
+    "diff --git a/web.ts b/web.ts\n--- a/web.ts\n+++ b/web.ts\n@@ -1 +1 @@\n-old\n+new\n";
+  const digest = Hex.encode(
+    new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(patch))),
+  );
+  source.mockReset().mockResolvedValueOnce({ patch });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <SourceDraftReview
+        id={id}
+        workspace="/managed/figcraft"
+        digest={digest}
+        request="Add a keyboard shortcut to toggle the ruler overlay"
+        summary="Adds Cmd+R to toggle the canvas ruler overlay in FigCraft."
+      />
+    </GTProvider>,
+  );
+  await screen.getByRole("button", { name: "Review changes" }).click();
+  const dialog = page.getByRole("dialog", { name: "Apply changes to FigCraft?" });
+  await expect.element(dialog).toBeVisible();
+  await expect
+    .element(dialog.getByText(/Add a keyboard shortcut to toggle the ruler overlay/))
+    .toBeVisible();
+  await expect
+    .element(dialog.getByText(/Adds Cmd\+R to toggle the canvas ruler overlay in FigCraft\./))
+    .toBeVisible();
+  await expect.element(dialog.getByText(/Proposed change \(as requested\):/)).toBeVisible();
+  expect(dialog.getByText(/This package contains runnable code/).query()).toBeNull();
+  expect(dialog.getByText("1 file changed").query()).toBeNull();
+  await dialog.getByRole("button", { name: "View code" }).click();
+  await expect.element(dialog.getByText(/This package contains runnable code/)).toBeVisible();
+  await expect.element(dialog.getByText("1 file changed")).toBeVisible();
+  await expect.element(dialog.getByText("web.ts")).toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect.element(dialog).not.toBeInTheDocument();
+});

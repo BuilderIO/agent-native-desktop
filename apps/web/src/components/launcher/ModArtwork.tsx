@@ -74,6 +74,7 @@ const summaries = new Map([
     "excalidraw-insert-equation",
     msg("Type a LaTeX fraction and get a sharp equation you can reopen and edit on the board."),
   ],
+  ["excalidraw-agent-mentions", msg("Tag @Claude or @ChatGPT on a diagram.")],
   [
     "excalidraw-export-grid",
     msg("Keep the graph paper behind a floor plan when saving it as a PNG."),

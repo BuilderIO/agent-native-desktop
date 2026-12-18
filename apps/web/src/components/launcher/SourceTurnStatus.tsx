@@ -24,6 +24,37 @@ type Baseline = NonNullable<ReturnType<typeof sourceBaseline>>;
 // One automatic build per turn baseline, kept across remounts.
 const builds = new WeakMap<Baseline, Promise<SourceBuild>>();
 
+function summarizeTurnText(text: string | undefined, maxLength: number) {
+  const cleaned = text
+    ?.replace(/```[\s\S]*?```/g, " ")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return undefined;
+  if (cleaned.length <= maxLength) return cleaned;
+  const clipped = cleaned.slice(0, maxLength);
+  const stop = clipped.lastIndexOf(" ");
+  return (stop > maxLength * 0.6 ? clipped.slice(0, stop) : clipped) + "…";
+}
+
+function reviewContext(turn: SourceTurn | undefined, messageId: string) {
+  if (!turn) return undefined;
+  const messages = turn.projection.messages;
+  if (!messages?.length) return undefined;
+  const userMessage =
+    messages.findLast((message) => message.id === messageId && message.role === "user") ??
+    messages.findLast(
+      (message) => message.id === turn.run.userMessageId && message.role === "user",
+    );
+  const assistantMessage = messages.findLast(
+    (message) => message.runId === turn.run.id && message.role === "assistant",
+  );
+  const request = summarizeTurnText(userMessage?.text, 220);
+  const summary = summarizeTurnText(assistantMessage?.text, 260);
+  if (!request && !summary) return undefined;
+  return { request, summary };
+}
+
 // Auto turns build their own edits. Approval-required turns keep explicit review.
 function autoTurn(turn: SourceTurn | undefined, messageId: string) {
   if (!turn) return false;
@@ -175,6 +206,7 @@ function SourceResult({
     turn
       ? requestedSourceEdit(turn, messageId)
       : undefined;
+  const context = canReview ? reviewContext(turn, messageId) : undefined;
   if (listingOnly && listingVisible) return null;
   const name = modAppName(id);
   const label =
@@ -216,6 +248,8 @@ function SourceResult({
           baseline={build}
           thread={thread}
           owner={messageId}
+          request={context?.request}
+          summary={context?.summary}
           record={edit && turn ? { environmentId: turn.environmentId, edit } : undefined}
         />
       )}
@@ -226,6 +260,8 @@ function SourceResult({
           digest={after}
           thread={thread}
           owner={messageId}
+          request={context?.request}
+          summary={context?.summary}
           record={edit && turn ? { environmentId: turn.environmentId, edit } : undefined}
         />
       )}
@@ -250,6 +286,8 @@ function AutoBuild({
   owner,
   record,
   thread,
+  request,
+  summary,
 }: {
   thread?: ScopedThreadRef | undefined;
   id: string;
@@ -257,6 +295,8 @@ function AutoBuild({
   digest: string;
   baseline: Baseline;
   owner: string;
+  request?: string | undefined;
+  summary?: string | undefined;
   record: Parameters<typeof SourceDraftReview>[0]["record"];
 }) {
   const gt = useGT();
@@ -294,6 +334,8 @@ function AutoBuild({
       digest={digest}
       owner={owner}
       thread={thread}
+      request={request}
+      summary={summary}
       record={record}
     />
   );

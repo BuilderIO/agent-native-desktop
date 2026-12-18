@@ -117,6 +117,7 @@ it("allows hash-named earlier patches without changing the package digest and re
 
 it("validates spacing guide, remap fonts, and speaker notes patches against their editor path policies", () => {
   for (const id of [
+    "excalidraw-agent-mentions",
     "openpencil-spacing-guides",
     "openpencil-remap-fonts",
     "openslide-speaker-notes",
