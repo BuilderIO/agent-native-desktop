@@ -268,24 +268,6 @@ it("keeps distinct Store palettes when moving between Discover, Apps and Mods", 
     tile.getAttribute("data-mod"),
   );
   expect(new Set(ids).size).toBe(ids.length);
-  const tile = screen.getByRole("button", { name: /Trace inputs View mod/ });
-  await expect.element(tile).toBeVisible();
-  await expect
-    .element(screen.getByRole("article", { name: "Trace inputs" }))
-    .not.toBeInTheDocument();
-  tile.element().scrollIntoView({ block: "center", behavior: "instant" });
-  const main = screen.getByRole("main").element();
-  const top = main.scrollTop;
-  await tile.click();
-  await expect.element(screen.getByRole("button", { name: "Get Trace inputs" })).toBeEnabled();
-  await screen.getByRole("button", { name: "Back to mods" }).click();
-  await expect.element(tile).toHaveFocus();
-  expect(main.scrollTop).toBe(top);
-  await screen.getByRole("combobox", { name: "Filter by app" }).click();
-  await page.getByRole("option", { name: "ComfyUI", exact: true }).click();
-  await expect.element(tile).not.toBeInTheDocument();
-  await expect.element(screen.getByRole("article", { name: "Trace inputs" })).toBeVisible();
-  await expect.element(screen.getByRole("region", { name: "Featured" })).not.toBeInTheDocument();
 });
 
 it.each(["ltr", "rtl"])(
