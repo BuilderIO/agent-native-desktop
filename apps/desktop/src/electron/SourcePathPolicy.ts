@@ -58,7 +58,9 @@ export function sourcePathAllowed(
       !path.startsWith("apps/web/src/branding.logic.")
     );
   }
-  const inRoots = policy.editableRoots.some((root) => path.startsWith(root));
+  const inRoots = policy.editableRoots.some((root) =>
+    root.endsWith("/") ? path.startsWith(root) : path === root,
+  );
   switch (policy.kind) {
     case "dart":
       return (
@@ -80,11 +82,16 @@ export function sourcePathAllowed(
     case "git":
       return inRoots && !path.includes("..");
   }
-  if (parts.some((part) => part.startsWith(".") || part === "node_modules" || part === "target"))
+  if (parts.some((part) => part.startsWith(".") || /^(?:node_modules|target)$/i.test(part)))
     return false;
   // Telegram requires the sponsored surfaces to stay visible, even in a bundled patch.
   if (policy.kind === "npm-vite" && skylineProtectedPaths.test(path)) return false;
-  if ("baseOnlyPaths" in policy && policy.baseOnlyPaths?.includes(path)) return scope === "base";
+  if ("baseOnlyPaths" in policy) {
+    const protectedPath = policy.baseOnlyPaths?.find(
+      (file) => file.toLowerCase() === path.toLowerCase(),
+    );
+    if (protectedPath) return scope === "base" && protectedPath === path;
+  }
   if (policy.kind === "rust-trunk") {
     return (
       !rustBlockedBasenames.has(name) &&
@@ -94,9 +101,9 @@ export function sourcePathAllowed(
   }
   return (
     inRoots &&
-    !parts.includes("build") &&
-    !parts.includes("dist") &&
-    !nodeViteBlockedBasenames.has(name) &&
+    !parts.some((part) => /^(?:build|dist)$/i.test(part)) &&
+    !nodeViteBlockedBasenames.has(name.toLowerCase()) &&
+    !/(?:^tsconfig(?:\..*)?\.json$|\.config\.[cm]?[jt]s$)/i.test(name) &&
     (nodeViteAllowedExtensions.test(name) ||
       ("extraExtensions" in policy && !!policy.extraExtensions?.some((ext) => name.endsWith(ext))))
   );

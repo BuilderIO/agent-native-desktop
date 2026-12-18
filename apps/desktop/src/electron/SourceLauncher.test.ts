@@ -630,6 +630,7 @@ it("requires the exact saved mod and a separate refresh to see approved changes"
     base: starter.base,
     mods: [...result.mods, mod],
     editorPatches: [
+      "opendaw",
       "figcraft",
       "photocraft",
       "pdfcraft",

@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "opendaw-count-in",
+  "app": "opendaw",
+  "title": "Compact count-in",
+  "description": "Keep the middle of your timeline clear while you count in. A small, high-contrast dial shows the beats left before recording.",
+  "summary": "Move the countdown just below the transport.",
+  "base": "8984bf5adf302d12e2da3a00200fc24e086d946e",
+  "version": 1,
+  "defaultOn": false,
+  "icon": "assets/icon.svg",
+  "promoTile": "assets/preview.svg",
+  "screenshots": ["assets/preview.svg"],
+  "author": "Agent Native",
+  "kind": "source",
+  "metadata": {
+    "intent": "Make the existing count-in smaller and easier to read. Center it beneath the transport, use the studio theme and keep the original beat timing, recording shortcuts and click-through behavior."
+  }
+}

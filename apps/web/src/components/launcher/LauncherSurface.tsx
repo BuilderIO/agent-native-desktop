@@ -15,7 +15,7 @@ import { useLocation } from "@tanstack/react-router";
 import { Button } from "../ui/button";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useGT } from "gt-react";
-import { isLocalWebId, type LocalWebId } from "@t3tools/shared/localWebApps";
+import { isLocalWebId } from "@t3tools/shared/localWebApps";
 import { activeWorkspaceNotes, useWorkspaceApp } from "@agent-native/shell";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { RESIZABLE_WIDTH_PROPERTY, useResizableWidth } from "~/hooks/useResizableWidth";
@@ -189,15 +189,7 @@ function ReviewResult({ text }: { text: string }) {
   );
 }
 
-function AppTab({
-  id,
-  name,
-  visible,
-}: {
-  id: "hyperframes" | "worldmonitor" | "plannotator" | "drawdb" | "opencode" | LocalWebId;
-  name: string;
-  visible: boolean;
-}) {
+function AppTab({ id, name, visible }: { id: string; name: string; visible: boolean }) {
   const [feedback, setFeedback] = useState<string>();
   const gt = useGT();
   const stopped = useStableCallback(() =>
@@ -207,7 +199,7 @@ function AppTab({
         ? gt("HyperFrames stopped. Reopen it to continue editing.")
         : id === "opencode"
           ? gt("OpenCode stopped. Reopen it to continue.")
-          : isLocalWebId(id)
+          : isLocalWebId(id) || id === "opendaw"
             ? gt("{name} stopped. Reopen it to continue.", { name })
             : gt("Could not open this app. Try again."),
     ),
@@ -232,10 +224,7 @@ function AppTab({
       appId: id,
       appName: name,
       kind: "app-tab",
-      routeKind:
-        id === "hyperframes" || id === "plannotator" || id === "opencode" || isLocalWebId(id)
-          ? "local"
-          : "hosted",
+      routeKind: id !== "drawdb" && id !== "worldmonitor" ? "local" : "hosted",
       token: `${id}:open`,
     });
   }, [visible, id, name, feedback, closedReason]);
@@ -282,7 +271,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
     Record<string, EditionSwitchPending & { readonly urlAtDecision: string }>
   >({});
   const reloadEditionNow = async (id: string) => {
-    if (id === "hyperframes" || id === "opencode" || isLocalWebId(id)) {
+    if (isAppTab(id) && !["drawdb", "worldmonitor", "plannotator"].includes(id)) {
       try {
         await source({ action: "close", id });
         const reply = await source({ action: "open", id });
@@ -292,7 +281,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
           id,
           id === "opencode"
             ? gt("OpenCode stopped. Reopen it to continue.")
-            : isLocalWebId(id)
+            : id !== "hyperframes"
               ? gt("{name} stopped. Reopen it to continue.", {
                   name: liveTab(id)?.app.name ?? "",
                 })

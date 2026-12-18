@@ -12,6 +12,14 @@ import * as NodePath from "node:path";
 import * as NodeStreamPromises from "node:stream/promises";
 import * as NodeUtil from "node:util";
 
+// @effect-diagnostics-next-line extendsNativeError:off -- Thrown by the imperative build tool check and converted to a setupError at the launcher boundary.
+export class EditorPrerequisiteError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "EditorPrerequisiteError";
+  }
+}
+
 export interface EditorSetupPlan {
   readonly appId: string;
   readonly appName: string;
@@ -699,7 +707,7 @@ export function createEditorBuildTools(
     return findPnpm();
   });
 
-  async function findNpmNode(minMinor: number) {
+  async function findNpmNode(spec: Extract<EditorSourceSpec, { kind: "npm-vite" | "npm-wasm" }>) {
     const nvmRoot = NodePath.join(NodeOS.homedir(), ".nvm/versions/node");
     const nvmBins: string[] = [];
     if ((await exists(nvmRoot))?.isDirectory()) {
@@ -711,16 +719,62 @@ export function createEditorBuildTools(
       const file = NodePath.join(bin, "node");
       try {
         await NodeFSP.access(file, NodeFS.constants.X_OK);
-        if (
-          compatibleSkylineNode(await probeExec(file, ["-v"]), minMinor) &&
-          (await exists(npmCli(file)))?.isFile()
-        )
+        const version = await probeExec(file, ["-v"]);
+        if (!(await exists(npmCli(file)))?.isFile()) continue;
+        if (spec.kind === "npm-vite") {
+          if (compatibleSkylineNode(version, spec.nodeMinMinor)) return file;
+        } else if (
+          Number(/^v(\d+)\./.exec(version)?.[1]) >= spec.nodeMajor &&
+          /^11\.\d+\.\d+$/.test(await probeExec(file, [npmCli(file), "--version"]))
+        ) {
           return file;
+        }
       } catch {
         continue;
       }
     }
-    return undefined;
+    const version =
+      spec.kind === "npm-vite"
+        ? `${spec.nodeMajor}.${spec.nodeMinMinor} or newer`
+        : `${spec.nodeMajor} or newer with npm 11`;
+    throw new EditorPrerequisiteError(`Install Node.js ${version} to edit ${spec.name} source.`);
+  }
+
+  async function openDawRust() {
+    // The build uses cargo +nightly. Probe the existing rustup installation without
+    // allowing the proxy to install a new toolchain or use the user's Cargo home.
+    const rust = {
+      RUSTUP_HOME:
+        env.RUSTUP_HOME ?? process.env.RUSTUP_HOME ?? NodePath.join(NodeOS.homedir(), ".rustup"),
+      RUSTUP_AUTO_INSTALL: "0",
+      RUSTUP_TOOLCHAIN: "nightly",
+      CARGO_HOME: env.CARGO_HOME ?? NodePath.join(root, "cargo-home"),
+    };
+    const probe = { ...env, ...rust };
+    for (const bin of search) {
+      try {
+        const rustup = NodePath.join(bin, "rustup");
+        await NodeFSP.access(rustup, NodeFS.constants.X_OK);
+        const [components, cargo, compiler] = await Promise.all([
+          probeExec(rustup, ["component", "list", "--installed", "--toolchain", "nightly"], probe),
+          probeExec(NodePath.join(bin, "cargo"), ["+nightly", "--version"], probe),
+          probeExec(NodePath.join(bin, "rustc"), ["+nightly", "--version"], probe),
+        ]);
+        if (
+          /^rust-src$/m.test(components) &&
+          /^rust-std-wasm32-unknown-unknown$/m.test(components) &&
+          cargo.includes("nightly") &&
+          compiler.includes("nightly")
+        ) {
+          return { bin, rust };
+        }
+      } catch {
+        continue;
+      }
+    }
+    throw new EditorPrerequisiteError(
+      "openDAW needs Rust nightly through rustup with rust-src and the wasm32-unknown-unknown target.",
+    );
   }
 
   async function pinnedYarn(dir: string) {
@@ -814,24 +868,24 @@ export function createEditorBuildTools(
     confirm: (plan: EditorSetupPlan) => Promise<boolean>,
   ) {
     await NodeFSP.mkdir(root, { recursive: true, mode: 0o700 });
-    if (spec.kind === "npm-vite") {
-      const [git, node] = await Promise.all([findGit(), findNpmNode(spec.nodeMinMinor)]);
-      if (!node)
-        throw new Error(
-          `Install Node.js ${spec.nodeMajor}.${spec.nodeMinMinor} or newer to edit ${spec.name} source.`,
-        );
-      if (git) return;
-      if (!canAutoInstall())
+    if (spec.kind === "npm-vite" || spec.kind === "npm-wasm") {
+      const [git] = await Promise.all([
+        findGit(),
+        findNpmNode(spec),
+        spec.kind === "npm-wasm" ? openDawRust() : undefined,
+      ]);
+      if (git && (!checkout || spec.kind === "npm-vite")) return;
+      if (!git && !canAutoInstall())
         throw new Error(`Install git to edit ${spec.name} source on this platform.`);
       const approved = await confirm({
         appId: spec.id,
         appName: spec.name,
-        tools: [gitRelease.title],
-        downloadBytes: gitRelease.bytes,
+        tools: git ? [] : [gitRelease.title],
+        downloadBytes: git ? 0 : gitRelease.bytes,
         checkout,
       });
       if (!approved) throw new Error(`${spec.name} source setup was cancelled.`);
-      await installGit(root, gitDir());
+      if (!git) await installGit(root, gitDir());
       return;
     }
 
@@ -1020,18 +1074,19 @@ export function createEditorBuildTools(
         },
       };
     }
-    if (spec.kind === "npm-vite" && (program === "npm" || program === "node")) {
-      const node = await findNpmNode(spec.nodeMinMinor);
-      if (!node)
-        throw new Error(
-          `Install Node.js ${spec.nodeMajor}.${spec.nodeMinMinor} or newer to edit ${spec.name} source.`,
-        );
+    if (
+      (spec.kind === "npm-vite" || spec.kind === "npm-wasm") &&
+      (program === "npm" || program === "node")
+    ) {
+      const node = await findNpmNode(spec);
+      const nightly = spec.kind === "npm-wasm" ? await openDawRust() : undefined;
       return {
         program: node,
         ...(program === "npm" ? { prefixArgs: [npmCli(node)] } : {}),
         env: {
           ...env,
-          PATH: [NodePath.dirname(node), NodePath.dirname(git), env.PATH]
+          ...(nightly ? { ...nightly.rust, CI: undefined } : {}),
+          PATH: [NodePath.dirname(node), nightly?.bin, NodePath.dirname(git), env.PATH]
             .filter(Boolean)
             .join(NodePath.delimiter),
         },
