@@ -1,6 +1,8 @@
 import { LABS_WORKSPACE_ID, LABS_WORKSPACE_NAME, type ShellAppEntry } from "./appProfile.ts";
 
-export const T3_APP_NAME = "T3 Code";
+// The desktop stage rebrands literal product names in host bundles. The guest keeps its own name.
+export const T3_APP_ID = "t3";
+export const T3_APP_NAME = `${T3_APP_ID.toLocaleUpperCase("en-US")} Code`;
 
 const productNames = new Map([
   ["design", "Design"],

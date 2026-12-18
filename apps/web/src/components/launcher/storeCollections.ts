@@ -88,6 +88,7 @@ const collections = [
     id: "development",
     title: msg("Developer tools"),
     apps: [
+      "t3",
       "code-server",
       "chrome-devtools",
       "storybook",
@@ -97,7 +98,6 @@ const collections = [
       "ghostty",
       "opencode",
       "openclaw",
-      "t3",
       "orca",
       "merge-2",
       "plannotator",

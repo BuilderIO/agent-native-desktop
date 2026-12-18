@@ -225,7 +225,7 @@ function AppAction({
 }) {
   const { library, busy } = useLibrary();
   const gt = useGT();
-  const open = app.id === t3App.id || !!library.installed[app.id] || hasInstalledMod(app, reviewed);
+  const open = !!library.installed[app.id] || hasInstalledMod(app, reviewed);
   if (!hasAction(app, open, reviewed)) return null;
   if (!open && canImportEditor(app)) return <GitHubGet repo={repo(app)} name={app.name} />;
   const website = opensWebsite(app);
@@ -913,7 +913,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   );
   const compareApps = (a: App, b: App) =>
     (appSort === "popular" && stars(b) - stars(a)) || label(a).localeCompare(label(b));
-  const available = listed.filter((app) => app.id !== t3App.id && canLaunch(app)).sort(compareApps);
+  const available = listed.filter(canLaunch).sort(compareApps);
 
   const subtitle = useWorkspaceSubtitle();
   const query = search
@@ -1025,17 +1025,12 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         rankListingMods(query, resolveMessage).length +
         editors.filter((app) => canLaunch(app) && matchesAgentMentions(app.id, query)).length +
         rankStore(
-          reviewed.items.filter((item) =>
-            item.appId === t3App.id ? hasT3 : available.some((app) => app.id === item.appId),
-          ),
+          reviewed.items.filter((item) => available.some((app) => app.id === item.appId)),
           query,
           (item) => ({
             modFor: item.appId,
             name: item.name,
-            text:
-              (available.find((app) => app.id === item.appId)?.name ?? t3App.name) +
-              " " +
-              item.description,
+            text: available.find((app) => app.id === item.appId)?.name + " " + item.description,
           }),
         ).length
       : 0;
