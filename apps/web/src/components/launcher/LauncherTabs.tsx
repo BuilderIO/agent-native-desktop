@@ -16,6 +16,7 @@ import { MenuItem, MenuSeparator } from "../ui/menu";
 import { toastManager } from "../ui/toast";
 import { appLink } from "./storeLinks";
 import { canUninstall, uninstallApp } from "./uninstall";
+import { LocalWebEditMenu } from "./LocalWebEditMenu";
 import { ManagedAppMenu } from "./ManagedAppMenu";
 import { WindowModeMenu } from "./WindowModeMenu";
 import { hasT3Shortcut } from "./sourceClient";
@@ -73,7 +74,7 @@ import { PaneTab, paneTabTriggerClass } from "./PaneTab";
 import { AppTile } from "./StoreArt";
 import { WorkspaceModsButton } from "./WorkspaceAppDetail";
 import { WorkspaceAppNavButtons } from "./WorkspaceAppNavButtons";
-import { AppHistory, AppMoreMenu } from "./CheckpointPopover";
+import { AppHistory } from "./CheckpointPopover";
 
 /**
  * The header over the right pane only: the open apps as tabs, the + that opens My Apps in this pane,
@@ -81,7 +82,13 @@ import { AppHistory, AppMoreMenu } from "./CheckpointPopover";
  * spans the window. It is mounted wherever the app pane is visible (`LauncherSurface` for editors,
  * the app column in `_chat` for workspace apps), never in both.
  */
-export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDivElement> }) {
+export function LauncherTabs({
+  localAppActions,
+  reloadEdition,
+}: {
+  localAppActions?: Ref<HTMLDivElement>;
+  reloadEdition?: (id: string) => Promise<void>;
+}) {
   const gt = useGT();
   const { panel, modsBesideChat, sideChat, styleWorkspace, pickerOpen, library } = useLibrary();
   const { thread, owner, owned, selected, activeTab, current, selectedKey, figcraft, ordered } =
@@ -352,11 +359,7 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
         onContextMenu={(event) => void showMenu(event, item)}
         onClose={!doc || focused ? () => void closeTab(item) : undefined}
       >
-        {workspace && focused ? (
-          <AppPaneMoreMenu entry={app} mode={appMode} tab={trigger} />
-        ) : (
-          trigger
-        )}
+        {trigger}
       </PaneTab>
     );
   }
@@ -445,18 +448,43 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
                 <TooltipPopup>{gt("Mods")}</TooltipPopup>
               </Tooltip>
             )}
-            {current && (current.id === "t3" || !pickerOpen) && (
-              <ManagedAppMenu
-                key={current.id}
-                appId={current.id}
-                storeActions={
-                  storeApp && <StoreAppActions app={storeApp} supportsMods={!!supportsMods} />
-                }
-                showMacActions={current.id === "t3" && hasT3Shortcut}
+            {current &&
+              (current.id === "t3" || !pickerOpen) &&
+              (current.id === "code-server" && reloadEdition ? (
+                <LocalWebEditMenu
+                  appId={current.id}
+                  name={current.name}
+                  history={history}
+                  storeActions={
+                    storeApp && <StoreAppActions app={storeApp} supportsMods={!!supportsMods} />
+                  }
+                  reload={() => reloadEdition(current.id)}
+                />
+              ) : (
+                <ManagedAppMenu
+                  key={current.id}
+                  appId={current.id}
+                  storeActions={
+                    storeApp && <StoreAppActions app={storeApp} supportsMods={!!supportsMods} />
+                  }
+                  showMacActions={current.id === "t3" && hasT3Shortcut}
+                  history={history}
+                />
+              ))}
+            {selected && !pickerOpen && (
+              <AppPaneMoreMenu
+                key={`options-${selectedKey}`}
+                entry={selected}
+                showAppSettings
+                mode={appMode}
                 history={history}
+                storeActions={
+                  library.installedProfiles.includes(selected.profileId) && (
+                    <StoreAppActions app={selected} supportsMods={false} />
+                  )
+                }
               />
             )}
-            {history && !current && <AppMoreMenu slot={history} />}
           </>
         )}
       </AppHistory>
@@ -487,9 +515,15 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
   );
 }
 
-function StoreAppActions({ app, supportsMods }: { app: ArtcraftApp; supportsMods: boolean }) {
+function StoreAppActions({
+  app,
+  supportsMods,
+}: {
+  app: ArtcraftApp | ShellAppEntry;
+  supportsMods: boolean;
+}) {
   const gt = useGT();
-  const link = appLink(app.id);
+  const link = appLink("appId" in app ? app.catalogId : app.id);
   const { copyToClipboard } = useCopyToClipboard({
     onCopy: () => toastManager.add({ type: "success", title: gt("URL copied") }),
     onError: () => toastManager.add({ type: "error", title: gt("Could not copy") }),
@@ -508,7 +542,7 @@ function StoreAppActions({ app, supportsMods }: { app: ArtcraftApp; supportsMods
           {gt("Share")}
         </MenuItem>
       )}
-      {canUninstall(app, true) && (
+      {("appId" in app || canUninstall(app, true)) && (
         <>
           {(supportsMods || link) && <MenuSeparator />}
           <MenuItem variant="destructive" onClick={() => void uninstallApp(app, gt)}>

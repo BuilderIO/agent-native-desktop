@@ -28,7 +28,7 @@ export function AppGet({
   prominent?: boolean;
 }) {
   const gt = useGT();
-  const { getting } = useLibrary();
+  const { getting, cancelEditorGet } = useLibrary();
   const pending = busyAppId === app.id || getting.includes(app.id);
   const progress = useGetStage(app.id);
   const router = useRouter();
@@ -79,7 +79,7 @@ export function AppGet({
       onCancel={
         progress?.stage === "approval"
           ? () => void source({ action: "cancelApproval", id: app.id }).catch(() => undefined)
-          : undefined
+          : cancelEditorGet.get(app.id)
       }
     />
   ) : (

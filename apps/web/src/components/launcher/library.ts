@@ -391,8 +391,20 @@ export const editors = [
   ...openApps,
   ...artcraftCatalog.slice(2),
 ].filter((app) => !isDesktopHostId(app.id));
+
+// Only editors with a static web build can fall back to GitHub import.
+function isGitHubEditor(id: string) {
+  return (
+    isStaticEditor(id) ||
+    id === "svgedit" ||
+    id === "graphviz" ||
+    id === "jsoncrack" ||
+    id === "jspaint"
+  );
+}
+
 export function usesLocalWeb(id: string) {
-  return isLocalWebId(id) && (!isStaticEditor(id) || hasMacTools);
+  return isLocalWebId(id) && (hasMacTools || !isGitHubEditor(id));
 }
 
 export function isAppTab(id: string) {
@@ -443,11 +455,8 @@ export function canGet(app: ArtcraftApp) {
   if (isAppTab(app.id)) return app.id !== "worldmonitor" && app.id !== "drawdb" && hasMacTools;
   return canOpenSourceEdition(app);
 }
-// The GitHub importer builds static sites only. Keep backend and native projects
-// out of this path, even when they have a hosted demo.
-const githubEditors = new Set(["drawdb", "mermaid", "stackedit", "jspaint"]);
 export function canImportEditor(app: ArtcraftApp) {
-  return hasSource && githubEditors.has(app.id) && !canGet(app);
+  return hasSource && isGitHubEditor(app.id) && !canGet(app) && !opensWebsite(app);
 }
 // JS Paint opens its website when desktop source editing is unavailable and no release package
 // is pinned. It must work with no AI connection, so it never goes through the GitHub import.
@@ -537,6 +546,7 @@ type Session = {
   active: string | null;
   busy: string | null;
   getting: readonly string[];
+  cancelEditorGet: ReadonlyMap<string, () => void>;
   storeOffer: ArtcraftApp | null;
   // The app whose Get is only waiting for the user's choice: nothing is running for it.
   choosing: string | null;
@@ -614,6 +624,7 @@ let session: Session = {
   active: null,
   busy: null,
   getting: [],
+  cancelEditorGet: new Map(),
   storeOffer: null,
   choosing: null,
   error: "",
@@ -1307,7 +1318,8 @@ function downloading<T>(id: string, work: Promise<T>) {
 }
 
 function rememberInstall(app: ArtcraftApp, result: Edition) {
-  patch({ library: withInstall(app.id, result.version, result.checkedAt) });
+  // A mod can join an ordinary Get. Both paths need a saved parent before enabling it.
+  patch({ library: withInstall(app.id, result.version, result.checkedAt) }, { requireSave: true });
 }
 
 // A mod can finish installing its app while a different app is opening.
@@ -1472,24 +1484,34 @@ export function pendingAppSetup(appId: string, jobId?: string) {
   return opening?.promise;
 }
 
+// Cancel only this mod's wait. The Store and other selections still need the same download.
+export async function waitForAppSetup(opening: Promise<boolean>, signal: AbortSignal) {
+  if (signal.aborted) return false;
+  const cancelled = Promise.withResolvers<false>();
+  const stop = () => cancelled.resolve(false);
+  signal.addEventListener("abort", stop, { once: true });
+  try {
+    return (await Promise.race([opening, cancelled.promise])) && !signal.aborted;
+  } finally {
+    signal.removeEventListener("abort", stop);
+  }
+}
+
 // The Store holds the exact mod selection. Preparing its prerequisite never
 // switches tabs, even if the original Store view unmounts during the download.
 export async function acquireForMod(app: ArtcraftApp, signal: AbortSignal): Promise<boolean> {
   if (signal.aborted || !canLaunch(app)) return false;
   if (app.id === "worldmonitor" || (app.id === "drawdb" && !hasMacTools)) return true;
-  if (session.library.installed[app.id]) return true;
-  const opening = pendingAppSetup(app.id);
-  if (opening) {
-    // A cancelled mod stops waiting without cancelling the shared Store download.
-    const cancelled = Promise.withResolvers<false>();
-    const stop = () => cancelled.resolve(false);
-    signal.addEventListener("abort", stop, { once: true });
-    try {
-      return (await Promise.race([opening, cancelled.promise])) && !signal.aborted;
-    } finally {
-      signal.removeEventListener("abort", stop);
-    }
+  const previous = session.library.installed[app.id];
+  if (previous) {
+    if (!isExternalNativeApp(app)) return true;
+    // A native app can be removed outside the launcher. A saved mod flag is not a receipt.
+    const status = await source({ action: "nativeExternalStatus", id: app.id });
+    if (signal.aborted) return false;
+    if (status.nativeExternal?.id === app.id && status.nativeExternal.installed) return true;
   }
+  const opening = pendingAppSetup(app.id);
+  if (opening) return waitForAppSetup(opening, signal);
   if (appBusy(app.id)) {
     await new Promise<void>((resolve) => {
       const done = () => {
@@ -1508,7 +1530,8 @@ export async function acquireForMod(app: ArtcraftApp, signal: AbortSignal): Prom
   const action = app.url && canOpenSourceEdition(app) ? "open" : "get";
   await acquire(app, action, undefined, false, undefined, signal);
   if (signal.aborted) return false;
-  if (session.library.installed[app.id]) return true;
+  if (session.library.installed[app.id] && session.library.installed[app.id] !== previous)
+    return true;
   // Source-only apps without a published stock archive defer their first build to
   // ReviewedInstaller so mod Get runs one checksum-pinned build with no modal prompt.
   return !app.web && !app.url && canOpenSourceEdition(app) && !prerequisiteErrors.has(app.id);
@@ -1696,6 +1719,29 @@ type StoreInstall = {
     resume: ContinueInstall,
   ) => Promise<boolean>;
 };
+
+// The request belongs to the acquisition, so closing and reopening the Store keeps
+// the same cancel action. The editor stays busy until the host drains the build.
+async function installEditor(id: string) {
+  const requestId = randomUUID();
+  function clear() {
+    if (session.cancelEditorGet.get(id) !== cancel) return;
+    const remaining = new Map(session.cancelEditorGet);
+    remaining.delete(id);
+    patch({ cancelEditorGet: remaining });
+  }
+  function cancel() {
+    if (session.cancelEditorGet.get(id) !== cancel) return;
+    clear();
+    void source({ action: "cancelOpen", requestId }).catch(() => undefined);
+  }
+  patch({ cancelEditorGet: new Map(session.cancelEditorGet).set(id, cancel) });
+  try {
+    return await source({ action: "editorInstall", id, authorized: true, requestId });
+  } finally {
+    clear();
+  }
+}
 
 export async function acquire(
   app: ArtcraftApp,
@@ -1889,7 +1935,11 @@ export async function acquire(
       }
       if (action === "get") {
         const installed = await source({ action: "nativeExternalInstall", id: app.id });
-        if (!installed.nativeExternal?.installed) {
+        if (prerequisite?.aborted) return "declined" as const;
+        if (
+          !installed.nativeExternal?.installed ||
+          (prerequisite && installed.nativeExternal.id !== app.id)
+        ) {
           throw new Error(m(msg("Could not install {name}. Try again."), { name: app.name }));
         }
         const version =
@@ -1970,11 +2020,7 @@ export async function acquire(
     if (!stockReady && buildsEdition) {
       if (await startInstall("Build the managed local edition.")) return;
       // The build can reject with compiler output containing local paths.
-      const installed = await source({
-        action: "editorInstall",
-        id: app.id,
-        authorized: true,
-      }).catch(() => {
+      const installed = await installEditor(app.id).catch(() => {
         throw installFailure(
           m(msg("Could not prepare {name} source. Try again."), { name: app.name }),
         );
@@ -2147,7 +2193,18 @@ export async function acquire(
     if (action === "get") {
       // Only known categories are safe for the model. Build logs may contain private paths.
       const detail = formatLauncherError(error, "");
-      const issue = installIssue(detail);
+      let issue = installIssue(detail);
+      if (
+        app.id === appflowyApp.id &&
+        /^(?:AppFlowy needs full Xcode with the macOS SDK\.|Open Xcode and finish its setup before getting AppFlowy\.)/.test(
+          detail,
+        )
+      ) {
+        installSummary = m(
+          msg("AppFlowy needs full Xcode with the macOS SDK. Open Xcode and finish its setup."),
+        );
+        issue = installSummary;
+      }
       if (chatRequest) {
         chatRequest.reportIssue(issue);
         return;

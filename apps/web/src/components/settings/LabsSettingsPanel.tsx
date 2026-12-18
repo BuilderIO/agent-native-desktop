@@ -370,7 +370,7 @@ function LocalAppEditingRow() {
       serverScoped
       {...searchableSetting("local-app-editing-beta")}
       settingKeys={["localAppEditingEnabled"]}
-      description={gt("Edit and preview built-in app code on this desktop.")}
+      description={gt("Edit app code on this desktop.")}
       control={
         <ScopedSwitch
           settingKeys={["localAppEditingEnabled"]}

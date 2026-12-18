@@ -1,10 +1,10 @@
+import { AppOptionsMenu } from "./AppOptionsMenu";
 import { AppPublishing, AppListingPane } from "./CommunityApps";
 import { registerAppCaptureTarget } from "@agent-native/shell";
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
 import { useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import {
-  EllipsisIcon,
   FolderOutputIcon,
   EyeIcon,
   PanelLeftIcon,
@@ -41,7 +41,7 @@ import {
 import { Input } from "../ui/input";
 import { Button } from "../ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
-import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
+import { MenuItem, MenuSeparator } from "../ui/menu";
 import {
   closeEditor,
   forgetLocalApp,
@@ -605,75 +605,67 @@ export function LocalAppEditor({
   }
   function options(publishing?: ReactNode) {
     return (
-      <Menu>
-        <MenuTrigger
-          disabled={busy}
-          render={<Button size="icon-sm" variant="ghost" aria-label={gt("App options")} />}
-        >
-          <EllipsisIcon />
-        </MenuTrigger>
-        <MenuPopup align="end" width="content">
-          <MenuItem onClick={() => void run(toggleChat, gt("Could not open the app workspace."))}>
-            <PanelLeftIcon />
-            {chatVisible ? gt("Hide chat") : gt("Edit with agent")}
+      <AppOptionsMenu label={gt("App options")} busy={busy}>
+        <MenuItem onClick={() => void run(toggleChat, gt("Could not open the app workspace."))}>
+          <PanelLeftIcon />
+          {chatVisible ? gt("Hide chat") : gt("Edit with agent")}
+        </MenuItem>
+        {(!activeUrl || preview || chatVisible) && (
+          <MenuItem disabled={writing} onClick={() => void inspect()}>
+            <EyeIcon />
+            {activeUrl ? gt("Refresh preview") : gt("Preview")}
           </MenuItem>
-          {(!activeUrl || preview || chatVisible) && (
-            <MenuItem disabled={writing} onClick={() => void inspect()}>
-              <EyeIcon />
-              {activeUrl ? gt("Refresh preview") : gt("Preview")}
-            </MenuItem>
-          )}
-          {app.saved && preview && (
-            <MenuItem disabled={writing || !canSave} onClick={() => void change("localSave")}>
-              <SaveIcon />
-              {gt("Save changes")}
-            </MenuItem>
-          )}
-          {app.saved && (
-            <MenuItem disabled={writing} onClick={() => setRename(app.name)}>
-              <PencilIcon />
-              {gt("Rename…")}
-            </MenuItem>
-          )}
-          {publishing}
-          {!showDraft && <MenuSeparator />}
-          {!showDraft && (!app.saved || preview || chatVisible) && (
-            <MenuItem disabled={writing} onClick={() => void change("localDiscard")}>
-              <RotateCcwIcon />
-              {app.saved ? gt("Discard unsaved edits…") : gt("Discard draft")}
-            </MenuItem>
-          )}
-          {app.canRollback && !preview ? (
-            <MenuItem disabled={writing} onClick={() => void change("localRollback")}>
-              <RotateCcwIcon />
-              {gt("Undo last save")}
-            </MenuItem>
-          ) : null}
-          {app.saved ? (
-            <MenuItem
-              disabled={writing}
-              onClick={() =>
-                void run(async () => {
-                  await source({ action: "localExport", id });
-                }, gt("Could not export this app. Choose another folder and try again."))
-              }
-            >
-              <FolderOutputIcon />
-              {gt("Export source folder…")}
-            </MenuItem>
-          ) : null}
-          {app.saved ? (
-            <MenuItem
-              variant="destructive"
-              disabled={writing}
-              onClick={() => void change("localRemove")}
-            >
-              <Trash2Icon />
-              {gt("Remove from My Apps")}
-            </MenuItem>
-          ) : null}
-        </MenuPopup>
-      </Menu>
+        )}
+        {app.saved && preview && (
+          <MenuItem disabled={writing || !canSave} onClick={() => void change("localSave")}>
+            <SaveIcon />
+            {gt("Save changes")}
+          </MenuItem>
+        )}
+        {app.saved && (
+          <MenuItem disabled={writing} onClick={() => setRename(app.name)}>
+            <PencilIcon />
+            {gt("Rename…")}
+          </MenuItem>
+        )}
+        {publishing}
+        {!showDraft && <MenuSeparator />}
+        {!showDraft && (!app.saved || preview || chatVisible) && (
+          <MenuItem disabled={writing} onClick={() => void change("localDiscard")}>
+            <RotateCcwIcon />
+            {app.saved ? gt("Discard unsaved edits…") : gt("Discard draft")}
+          </MenuItem>
+        )}
+        {app.canRollback && !preview ? (
+          <MenuItem disabled={writing} onClick={() => void change("localRollback")}>
+            <RotateCcwIcon />
+            {gt("Undo last save")}
+          </MenuItem>
+        ) : null}
+        {app.saved ? (
+          <MenuItem
+            disabled={writing}
+            onClick={() =>
+              void run(async () => {
+                await source({ action: "localExport", id });
+              }, gt("Could not export this app. Choose another folder and try again."))
+            }
+          >
+            <FolderOutputIcon />
+            {gt("Export source folder…")}
+          </MenuItem>
+        ) : null}
+        {app.saved ? (
+          <MenuItem
+            variant="destructive"
+            disabled={writing}
+            onClick={() => void change("localRemove")}
+          >
+            <Trash2Icon />
+            {gt("Remove from My Apps")}
+          </MenuItem>
+        ) : null}
+      </AppOptionsMenu>
     );
   }
 

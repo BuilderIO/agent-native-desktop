@@ -4,7 +4,7 @@ import { workspaceAppName } from "@agent-native/shell/appNames";
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { useGT, useMessages } from "gt-react";
 import { hasLocalWebListings, localWebModListings } from "./developerToolsCatalog";
-import { canGet, canLaunch, editors, isLocalApp, isWorkspaceApp } from "./library";
+import { canGet, canImportEditor, canLaunch, editors, isLocalApp, isWorkspaceApp } from "./library";
 import { nativeExternalListing, type NativeExternalAppId } from "./nativeExternalClient";
 import { repo } from "./ProjectLinks";
 import { featuredPitch } from "./storeFeatured";
@@ -50,7 +50,7 @@ export function useDescribeApp() {
       };
     const id = isLocalApp(app) ? undefined : app.id;
     const mods = (
-      id && hasLocalWebListings(id)
+      id && !canImportEditor(app) && hasLocalWebListings(id)
         ? localWebModListings.filter((mod) => mod.appId === id)
         : (id && nativeExternalListing(id)?.mods) || []
     ).map((mod) => resolveMessage(mod.name));
@@ -68,10 +68,11 @@ export function useDescribeApp() {
     };
   };
 }
-export const STORE_BROWSER_MOD_APPS: readonly NativeExternalAppId[] = [
+export const STORE_NATIVE_MOD_APPS: readonly NativeExternalAppId[] = [
   "zen",
   "brave",
   "zed",
+  "ghostty",
   "lapce",
   "codeedit",
   "compositor",
@@ -79,7 +80,7 @@ export const STORE_BROWSER_MOD_APPS: readonly NativeExternalAppId[] = [
 ];
 
 export function rankListingMods(query: string, m: ReturnType<typeof useMessages>, active = "all") {
-  const candidates = STORE_BROWSER_MOD_APPS.flatMap((appId) => {
+  const candidates = STORE_NATIVE_MOD_APPS.flatMap((appId) => {
     if (active !== "all" && active !== appId) return [];
     const listing = nativeExternalListing(appId);
     const app = editors.find((entry) => entry.id === appId);

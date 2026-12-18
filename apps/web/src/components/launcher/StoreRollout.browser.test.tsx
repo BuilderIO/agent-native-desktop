@@ -101,6 +101,7 @@ it.each([
     source.mockImplementation(
       async (request: { action: string; id?: string; modId?: string; enabled?: boolean }) => {
         if (request.id !== appId) return { apps: [] };
+        if (request.action === "open") return { version: "1" };
         if (request.action === "localWebSetMod") {
           const mod = mods.find((entry) => entry.id === request.modId)!;
           mod.enabled = !!request.enabled;
@@ -130,6 +131,7 @@ it.each([
         expect(source).not.toHaveBeenCalledWith({ action: "close", id: appId });
       }
     } finally {
+      await removeEditor(editors.find((app) => app.id === appId)!);
       source.mockResolvedValue({ apps: [] });
     }
   },
@@ -205,7 +207,12 @@ it.each([
         .toBeVisible();
     } else if (kind === "localBuild") {
       await vi.waitFor(() => expect(activeEditor()).toBe(id));
-      expect(source).toHaveBeenCalledWith({ action: "editorInstall", id, authorized: true });
+      expect(source).toHaveBeenCalledWith({
+        action: "editorInstall",
+        id,
+        authorized: true,
+        requestId: expect.any(String),
+      });
     } else {
       await vi.waitFor(() => expect(activeEditor()).toBe(id));
       expect(source).toHaveBeenCalledWith({ action: "open", id });
