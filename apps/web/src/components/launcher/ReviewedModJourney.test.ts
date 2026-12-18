@@ -33,7 +33,6 @@ vi.mock("./library", () => ({
   activeEditor: () => "excalidraw",
   pendingAppSetup: () => undefined,
   syncInstalledSourceApp: async () => {},
-  editionTabs: () => [],
   noteModChanges: () => {},
 }));
 vi.mock("~/state/environments", () => ({ readPrimaryEnvironmentId: () => "local" }));
