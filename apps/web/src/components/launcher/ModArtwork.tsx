@@ -258,6 +258,11 @@ const summaries = new Map([
     "zen-little-browser",
     msg("Preview links in a compact floating window before promoting to a tab."),
   ],
+  [
+    "zen-snooze-tabs",
+    msg("Send a research tab away until tomorrow morning and have it reopen in its workspace."),
+  ],
+  ["zen-link-scrolling", msg("Scroll two versions of a document together in split view.")],
   ["zen-smart-history", msg("Search local browsing history by topic, domain or date on demand.")],
   [
     "brave-command-center",
@@ -329,6 +334,8 @@ const nativeKeys = new Map([
   ["zen:website-redesign", "zen-website-redesign"],
   ["zen:tab-cleanup", "zen-tab-cleanup"],
   ["zen:little-browser", "zen-little-browser"],
+  ["zen:snooze-tabs", "zen-snooze-tabs"],
+  ["zen:link-scrolling", "zen-link-scrolling"],
   ["zen:smart-history", "zen-smart-history"],
   ["brave:command-center", "brave-command-center"],
   ["brave:ask-my-tabs", "brave-ask-my-tabs"],
