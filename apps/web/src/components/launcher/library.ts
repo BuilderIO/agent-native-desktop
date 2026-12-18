@@ -577,7 +577,6 @@ type Session = {
   busy: string | null;
   getting: readonly string[];
   cancelEditorGet: ReadonlyMap<string, () => void>;
-  storeOffer: ArtcraftApp | null;
   // The app whose Get is only waiting for the user's choice: nothing is running for it.
   choosing: string | null;
   error: string;
@@ -655,7 +654,6 @@ let session: Session = {
   busy: null,
   getting: [],
   cancelEditorGet: new Map(),
-  storeOffer: null,
   choosing: null,
   error: "",
   sideChat: false,
@@ -782,7 +780,6 @@ function patch(next: Partial<Session>, options?: { requireSave: true }) {
   if ("error" in next && !next.error) next.retry = undefined;
   if ("active" in next) {
     selection++;
-    next.storeOffer = null;
     next.styleWorkspace ??= null;
     next.sourceChat ??= false;
     next.composeMod = undefined;
@@ -899,6 +896,16 @@ export function restoreEditorTab(id: string, chat: boolean, hidden = false) {
     });
     return;
   }
+  if (
+    chat &&
+    !hidden &&
+    session.active === id &&
+    session.panel === "mods" &&
+    !session.styleWorkspace
+  ) {
+    revealEditorChat();
+    return;
+  }
   // A Store launch can open its review before the scratch draft finishes routing.
   if (!chat && session.active === id && !session.sideChat && session.panel === "mods") {
     patch({ sideChat: true });
@@ -937,9 +944,6 @@ export function isChatShown(state: Pick<Session, "panel" | "modsBesideChat">) {
 /** Opens the Mods drawer if it is closed, keeping the chat as toggleDrawer does. */
 export function showModsDrawer() {
   if (session.panel !== "mods") toggleDrawer();
-}
-export function dismissStoreOffer() {
-  patch({ storeOffer: null });
 }
 export function toggleDrawer() {
   if (session.panel === "mods") {
@@ -1404,7 +1408,7 @@ function openTab(app: ArtcraftApp, result: Edition, openingJobs?: ReadonlySet<st
     active: app.id,
     requestedMod: null,
     requestedModDigest: undefined,
-    panel: session.storeOffer === app ? "mods" : null,
+    panel: null,
     modsBesideChat: false,
     sideChat: false,
   });
@@ -1819,7 +1823,6 @@ async function runStoreInstall(
   install: AppInstall,
   run: ContinueInstall,
   verified: () => boolean,
-  offer?: ArtcraftApp,
 ): Promise<boolean> {
   if (appBusy(id) || install.signal.aborted) {
     install.finish("cancelled");
@@ -1832,7 +1835,6 @@ async function runStoreInstall(
     getting: [...session.getting, id],
     cancelEditorGet: new Map(session.cancelEditorGet).set(id, install.cancel),
     error: "",
-    storeOffer: offer ?? null,
   });
   let receipt = false;
   let declined = false;
@@ -1870,7 +1872,6 @@ async function runStoreInstall(
     patch({
       getting: session.getting.filter((item) => item !== id),
       cancelEditorGet,
-      ...(offer && session.storeOffer === offer && { storeOffer: null }),
     });
     install.finish(
       complete ? "installed" : declined || install.signal.aborted ? "cancelled" : "unverified",
@@ -1949,14 +1950,11 @@ export async function acquire(
 ) {
   if (typeof input !== "string" && "install" in input) {
     const { install } = input;
-    const offer =
-      !isAppInstalled(app.id) && hasSource && !!editorSourceById(app.id)?.reviewedPatchSha256;
     const done = await runStoreInstall(
       app.id,
       install,
       (visible) => acquireCatalogApp(app, "get", visible, install.signal),
       () => isAppInstalled(app.id),
-      offer ? app : undefined,
     );
     return done ? undefined : ("declined" as const);
   }
@@ -2021,7 +2019,7 @@ export async function acquire(
   if (!continuing)
     patch({
       ...(parallel ? { getting: [...session.getting, app.id] } : { busy: app.id }),
-      ...(foreground && { error: "", storeOffer: null }),
+      ...(foreground && { error: "" }),
       ...(opening && { opening }),
     });
   // Only a Store click can dispatch a turn. A tool invocation runs the installer
