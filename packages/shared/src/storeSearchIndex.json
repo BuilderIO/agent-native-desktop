@@ -6,11 +6,11 @@
   "lightcraft": "lightroom | capture one | raw photo processing | exposure correction develop color grading dng photography",
   "pdfcraft": "acrobat | pdf reader | merge pdf | split pages document annotate encrypt password protect scan ocr | edit pdf | pdf editor",
   "effectcraft": "after effects | motion graphics | compositing animation vfx titles visual effects video",
-  "designcraft": "indesign | desktop publishing | print layout magazine brochure typography poster publisher",
+  "designcraft": "indesign | desktop publishing | print layout magazine brochure typography poster publisher | size cover book spine cover wrap bleed perfect binding folds trim | weigh copies paper mass gsm duplex print run shipping weight",
   "wordcraft": "word | microsoft word | google docs | word processor | edit documents write letters reports docx",
   "soundcraft": "sound editor | record sound cut music podcast mix waveform wav mp3",
   "deckcraft": "powerpoint | keynote | google slides | presentation | make slides | create slideshow edit pitch decks ppt pptx | slides | make slideshow",
-  "cadcraft": "autocad | cad drafting | blueprints floor plans engineering technical 2d drawing dxf",
+  "cadcraft": "autocad | cad drafting | blueprints floor plans engineering technical 2d drawing dxf | total paths layer length takeoff cutting path totals perimeter polyline arcs | group circles diameter drill hole schedule radius centers count layers",
   "gridcraft": "excel | google sheets | spreadsheet | edit xlsx | cells tables formulas calculations workbook csv xls",
   "texturecraft": "substance painter | texture painting | paint 3d models uv maps brushes",
   "materialcraft": "substance designer | procedural textures | 3d material node shader surface pbr",
@@ -158,5 +158,7 @@
   "immich:Selection focus": "dim unselected | focus selected photos | highlight photo selection",
   "immich:Blur thumbnails": "privacy blur | hide photo thumbnails | hover reveal thumbnails",
   "pdfcraft:Interleave scans": "interleave | duplex scan | fronts and backs | reverse backs | odd even pages | alternate pages | collate pdf | simplex scanner",
-  "pdfcraft:Split spreads": "split spreads | two-up | book scan | double page | gutter line | single pages | manga rtl | cut pages in half"
+  "pdfcraft:Split spreads": "split spreads | two-up | book scan | double page | gutter line | single pages | manga rtl | cut pages in half",
+  "figcraft:Check tap zones": "tap targets | touch target size | 44px 48px | hit area overlap | mobile accessibility dev mode",
+  "photocraft:Check fringes": "halo fringes | matte edges | white matte dark matte | cutout halo select and mask"
 }

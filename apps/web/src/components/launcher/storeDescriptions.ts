@@ -59,6 +59,14 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   "wordcraft-find-repeats": msg("Jump between copies of the same paragraph in your document."),
   "wordcraft-check-acronyms": msg("Find acronyms used before you spell them out."),
+  "designcraft-size-cover": msg(
+    "Calculate the spine, folds and full cover size for a perfect-bound book.",
+  ),
+  "designcraft-weigh-copies": msg("Estimate the paper weight of one copy or a whole print run."),
+  "cadcraft-total-paths": msg(
+    "Add up path lengths by layer and copy the totals for a cutting estimate.",
+  ),
+  "cadcraft-group-circles": msg("Compare circle diameters and copy center coordinates by layer."),
   "gridcraft-unpivot-columns": msg(
     "Turn wide monthly columns into a clean normalized table on a new sheet with your source untouched.",
   ),
@@ -174,6 +182,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "figcraft-stress-test-text": msg(
     "Stretch labels by 35% to see which buttons break when the design gets translated.",
   ),
+  "figcraft-check-tap-zones": msg(
+    "Highlight undersized prototype hotspots and overlapping hit areas in Dev Mode.",
+  ),
   "excalidraw-code": msg(
     "Choose Code window, paste your code and pick a language. Double-click the block to edit it again.",
   ),
@@ -182,6 +193,9 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   "photocraft-separate-texture": msg(
     "Move the radius slider until skin texture separates from skin tone, then retouch either layer independently.",
+  ),
+  "photocraft-check-fringes": msg(
+    "Inspect translucent mask edges on dark and light matte previews to spot halo fringes.",
   ),
   "openpencil-agent-mentions": msg(
     "Tag @Claude or @ChatGPT on a design pin. Read the reply there and choose which changes to apply.",

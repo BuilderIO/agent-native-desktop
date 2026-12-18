@@ -44,6 +44,8 @@ export interface RustTrunkEditorSourceSpec {
     | "figcraft"
     | "photocraft"
     | "pdfcraft"
+    | "designcraft"
+    | "cadcraft"
     | "gridcraft"
     | "deckcraft"
     | "wordcraft"
@@ -397,6 +399,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         description: sourcePackages["figcraft-simulate-colorblindness"].manifest.description,
         sha256: sourcePackages["figcraft-simulate-colorblindness"].patchId,
       },
+      {
+        name: sourcePackages["figcraft-check-tap-zones"].manifest.title,
+        description: sourcePackages["figcraft-check-tap-zones"].manifest.description,
+        sha256: sourcePackages["figcraft-check-tap-zones"].patchId,
+      },
     ],
     webDir: "apps/figcraft-web",
     cargoBin: "figcraft-web",
@@ -435,6 +442,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         name: sourcePackages["photocraft-separate-texture"].manifest.title,
         description: sourcePackages["photocraft-separate-texture"].manifest.description,
         sha256: sourcePackages["photocraft-separate-texture"].patchId,
+      },
+      {
+        name: sourcePackages["photocraft-check-fringes"].manifest.title,
+        description: sourcePackages["photocraft-check-fringes"].manifest.description,
+        sha256: sourcePackages["photocraft-check-fringes"].patchId,
       },
     ],
     canvasId: "photocraft_canvas",
@@ -530,6 +542,56 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
     canvasId: "wordcraft_canvas",
     editableRoots: ["apps/wordcraft-web/", "crates/"],
+  },
+  {
+    kind: "rust-trunk",
+    id: "designcraft",
+    name: "DesignCraft",
+    source: "https://github.com/storytold/designcraft",
+    version: "0.22.0",
+    revision: "d1cedf0989c950dabd1204e6e343b40510f42feb",
+    reviewedPatchSha256: sourcePackages["designcraft-size-cover"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["designcraft-weigh-copies"].manifest.title,
+        description: sourcePackages["designcraft-weigh-copies"].manifest.description,
+        sha256: sourcePackages["designcraft-weigh-copies"].patchId,
+      },
+    ],
+    webDir: "apps/designcraft-web",
+    cargoBin: "designcraft-web",
+    cargoProfile: "release",
+    wasmBindgen: "0.2.129",
+    minRustMinor: 95,
+    fontsSource: "https://github.com/storytold/craft-fonts",
+    fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
+    canvasId: "designcraft_canvas",
+    editableRoots: ["apps/designcraft-web/", "crates/"],
+  },
+  {
+    kind: "rust-trunk",
+    id: "cadcraft",
+    name: "CADCraft",
+    source: "https://github.com/storytold/cadcraft",
+    version: "0.21.0",
+    revision: "8c0f7658a3cadea9c9b303bd1cc80b5108328bc6",
+    reviewedPatchSha256: sourcePackages["cadcraft-total-paths"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["cadcraft-group-circles"].manifest.title,
+        description: sourcePackages["cadcraft-group-circles"].manifest.description,
+        sha256: sourcePackages["cadcraft-group-circles"].patchId,
+      },
+    ],
+    webDir: "apps/cadcraft-web",
+    cargoBin: "cadcraft-web",
+    cargoProfile: "release",
+    wasmBindgen: "0.2.129",
+    minRustMinor: 95,
+    fontsSource: "https://github.com/storytold/craft-fonts",
+    fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
+    canvasId: "cadcraft_canvas",
+    editableRoots: ["apps/cadcraft-web/", "crates/"],
   },
   {
     kind: "rust-trunk",
@@ -1010,6 +1072,8 @@ export const editorPatchIntents = {
   pdfcraft: sourcePackages["pdfcraft-ocr"].manifest.metadata.intent,
   deckcraft: sourcePackages["deckcraft-estimate-pacing"].manifest.metadata.intent,
   wordcraft: sourcePackages["wordcraft-find-repeats"].manifest.metadata.intent,
+  designcraft: sourcePackages["designcraft-size-cover"].manifest.metadata.intent,
+  cadcraft: sourcePackages["cadcraft-total-paths"].manifest.metadata.intent,
   gridcraft: sourcePackages["gridcraft-unpivot-columns"].manifest.metadata.intent,
   notecraft: sourcePackages["notecraft-show-backlinks"].manifest.metadata.intent,
   mailcraft: sourcePackages["mailcraft-split-inbox"].manifest.metadata.intent,

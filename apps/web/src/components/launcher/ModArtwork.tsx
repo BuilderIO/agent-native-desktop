@@ -114,8 +114,10 @@ const summaries = new Map([
     msg("Stretch labels by 35% to see which buttons break when the design gets translated."),
   ],
   ["figcraft-simulate-colorblindness", msg("Compare four color vision modes.")],
+  ["figcraft-check-tap-zones", msg("Audit tap target sizes and hit-area overlaps in Dev Mode.")],
   ["photocraft-history", msg("Slide across your canvas to compare edits.")],
   ["photocraft-separate-texture", msg("Retouch skin texture and tone separately.")],
+  ["photocraft-check-fringes", msg("Spot white and dark matte halo fringes in Select and Mask.")],
   ["photocraft-darkroom", msg("Edit edge to edge in PhotoCraft.")],
   ["pdfcraft-agent-mentions", msg("Get a second opinion on a clause in the same comment thread.")],
   ["pdfcraft-ocr", msg("Check what changed and replace only the words you choose.")],
@@ -145,6 +147,16 @@ const summaries = new Map([
   ],
   ["wordcraft-find-repeats", msg("Jump between copies of the same paragraph in your document.")],
   ["wordcraft-check-acronyms", msg("Find acronyms used before you spell them out.")],
+  [
+    "designcraft-size-cover",
+    msg("Calculate the spine, folds and full cover size for a perfect-bound book."),
+  ],
+  ["designcraft-weigh-copies", msg("Estimate the paper weight of one copy or a whole print run.")],
+  [
+    "cadcraft-total-paths",
+    msg("Add up path lengths by layer and copy the totals for a cutting estimate."),
+  ],
+  ["cadcraft-group-circles", msg("Compare circle diameters and copy center coordinates by layer.")],
   [
     "gridcraft-unpivot-columns",
     msg(
