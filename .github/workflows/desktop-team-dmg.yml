@@ -725,6 +725,13 @@ jobs:
             echo "::warning::$tag is still a draft, so its AppImages were not added."
             exit 0
           fi
+          # Same pair of names as the DMGs: a stable alias and the versioned file.
+          for file in "${files[@]}"; do
+            arch=${file##*/Agent-Native-}
+            arch=${arch%.AppImage}
+            cp "$file" "appimages/Agent-Native-${tag#v}-$arch.AppImage"
+          done
+          files=(appimages/*.AppImage)
           gh release upload "$tag" --repo "$repo" "${files[@]}" --clobber
           release=$(gh release view "$tag" --repo "$repo" --json assets)
           for file in "${files[@]}"; do
