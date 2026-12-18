@@ -29,6 +29,7 @@ const status = {
   assistantId: "dbeaver",
   studioEnabled: false,
   mermaidEnabled: false,
+  compareEnabled: false,
   studioRestartRequired: false,
   studioId: "dbeaver-query-studio",
   running: false,
@@ -114,12 +115,15 @@ it("shows a pending restart only until the Query studio change is undone", async
   ]);
 });
 
-it("installs and removes Copy Mermaid independently of Query studio", async () => {
+it.each([
+  ["Copy Mermaid", "dbeaverSetMermaid", "mermaidEnabled"],
+  ["Compare results", "dbeaverSetCompare", "compareEnabled"],
+])("installs and removes %s independently of Query studio", async (name, action, field) => {
   source.mockReset();
   let studio = false;
-  let mermaid = false;
+  let enabled = false;
   source.mockImplementation(async (req: { action: string; enabled?: boolean }) => {
-    if (req.action === "dbeaverSetMermaid") mermaid = req.enabled === true;
+    if (req.action === action) enabled = req.enabled === true;
     if (req.action === "dbeaverSetStudio") studio = req.enabled === true;
     return {
       dbeaver: {
@@ -128,7 +132,7 @@ it("installs and removes Copy Mermaid independently of Query studio", async () =
         version: "26.3.0",
         studioEnabled: studio,
         studioRestartRequired: studio,
-        mermaidEnabled: mermaid,
+        [field]: enabled,
       },
     };
   });
@@ -140,12 +144,12 @@ it("installs and removes Copy Mermaid independently of Query studio", async () =
   await screen.getByRole("button", { name: "Get Query studio" }).click();
   await expect.element(screen.getByRole("button", { name: "Manage Query studio" })).toBeEnabled();
   expect(source).toHaveBeenCalledWith({ action: "dbeaverSetStudio", enabled: true });
-  const get = screen.getByRole("button", { name: "Get Copy Mermaid" });
+  const get = screen.getByRole("button", { name: `Get ${name}` });
   await get.click();
-  await screen.getByRole("button", { name: "Manage Copy Mermaid" }).click();
+  await screen.getByRole("button", { name: `Manage ${name}` }).click();
   await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
   await expect.element(get).toBeEnabled();
-  expect(source).toHaveBeenLastCalledWith({ action: "dbeaverSetMermaid", enabled: false });
+  expect(source).toHaveBeenLastCalledWith({ action, enabled: false });
   await screen.getByRole("button", { name: "Manage Query studio" }).click();
   await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
   await expect.element(screen.getByRole("button", { name: "Get Query studio" })).toBeEnabled();
