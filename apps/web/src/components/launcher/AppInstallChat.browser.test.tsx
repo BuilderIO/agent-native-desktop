@@ -12,7 +12,9 @@ import { closeConnectAi, completeConnectAi, readConnectAi } from "~/lib/connectA
 import { ProviderInstanceId } from "@t3tools/contracts";
 import { setExploringWithoutAI, exploringWithoutAI } from "~/lib/appLauncher";
 import { modContext } from "~/lib/appViewContext";
-import { matchesInstallRun } from "./installSession";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { readAppLaunch, readThreadLayout } from "~/appChatStore";
+import { isInstallThread, matchesInstallRun } from "./installSession";
 import { InstallStatus } from "./InstallStatus";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { acquireFromChat, claimInstallMod, startAppInstall } from "./installChat";
@@ -212,6 +214,42 @@ it.each([
   await expect.element(screen.getByRole("button", { name: "Get " + name })).toBeEnabled();
   expect(sendTurn).toHaveBeenCalledTimes(2);
   expect(screen.container.querySelector("output")!.textContent).toBe("");
+});
+
+it("retains a verified Ghostty install as the app chat and rejects old Store runs", async () => {
+  using _agent = setupAgent();
+  const thread = nextThread();
+  const key = scopedThreadKey(thread);
+  createThread.mockResolvedValueOnce(thread);
+  source.mockResolvedValue({
+    nativeExternal: { id: "ghostty", installed: true, running: true, version: "1.4.0", mods: [] },
+  });
+  await using screen = await render(<View id="ghostty" />);
+  await screen.getByRole("button", { name: "Get Ghostty" }).click();
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+  expect(readAppLaunch(key)).toBeFalsy();
+  expect(await acquireFromChat(thread, "ghostty", "get", () => true)).toMatchObject({
+    installed: true,
+  });
+  end(thread.threadId);
+  await vi.waitFor(() => expect(isInstallThread(thread)).toBe(false));
+  expect(readAppLaunch(key)).toEqual({ editor: "ghostty" });
+  expect(readThreadLayout(key)).toMatchObject({ chat: true, active: null });
+  const store = sendTurn.mock.calls[0]!;
+  const runs = [
+    { id: "install", userMessageId: store[3].messageId, status: "running" },
+    { id: "chat", userMessageId: "later", status: "running" },
+  ];
+  const messages = runs.map(({ id, userMessageId }) => ({
+    id: userMessageId,
+    runId: id,
+    role: "user",
+    context: id === "install" ? store[2] : undefined,
+  }));
+  const projection = { runs, messages, turnItems: [] };
+  appAtomRegistry.set(controls.get(thread.threadId)!, { projection });
+  expect(await matchesInstallRun(thread, "install")).toBe(false);
+  expect(await matchesInstallRun(thread, "chat")).toBe(true);
 });
 
 it("keeps diagnostics out of the Store if a provider cannot start", async () => {

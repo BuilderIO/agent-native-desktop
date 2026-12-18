@@ -2050,7 +2050,7 @@ it("requires an installed Store app and explicit pin, and checks T3 separately",
   const source = vi.fn(async (request: { action: string }) =>
     request.action === "macAppPin"
       ? { enabled: true }
-      : { nativeExternal: { installed: true, version: "1.4.0" } },
+      : { nativeExternal: { id: "ghostty", installed: true, version: "1.4.0" } },
   );
   vi.stubGlobal("launcherPackages", { source, t3Supported: true, t3ShortcutSupported: true });
   const { acquireById } = await import("./library");

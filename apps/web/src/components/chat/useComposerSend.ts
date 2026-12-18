@@ -24,10 +24,13 @@ import {
   startEditorFeature,
 } from "../launcher/editorFeatureRequest";
 import { editorForSend } from "../launcher/editorBridge";
-import { launcherAppStateForSend } from "../launcher/liveAppState";
+import { nativeExternalListing } from "../launcher/nativeExternalClient";
+import { externalChatApp, launcherAppStateForSend } from "../launcher/liveAppState";
 import { selectedItemForSend } from "../../lib/selectedItem";
 import {
   beginWorkspaceAppRouting,
+  selectedWorkspaceAppKey,
+  publishHighlightedText,
   previousTurnText,
   routeResultFromTransportError,
   shellAppKey,
@@ -530,6 +533,10 @@ export function useComposerSend(input: ComposerSendInput) {
       return false;
     const sendingSelection =
       !appRequest && !detachedOverride ? selectedItemForSend(routeThreadKey) : null;
+    const native =
+      !appRequest && !detachedOverride && !input.launcherChat && !selectedWorkspaceAppKey()
+        ? externalChatApp(routeThreadKey)
+        : null;
     const visibleEditor = activeEditorChat();
     const selectionInVisibleEditor =
       visibleEditor !== null &&
@@ -1306,7 +1313,11 @@ export function useComposerSend(input: ComposerSendInput) {
     const timeline = readTimelineMessages();
     beginTurnTrace(routeThreadKey, sendStartedAt, assistantTextLength(timeline));
     const routing =
-      !viewEditor && !appRequest && submissionIntent === "foreground" && !directAnnotation
+      !viewEditor &&
+      !native &&
+      !appRequest &&
+      submissionIntent === "foreground" &&
+      !directAnnotation
         ? beginWorkspaceAppRouting(promptForSend, environmentId, {
             call: (request) =>
               runAtomCommand(
@@ -1334,7 +1345,12 @@ export function useComposerSend(input: ComposerSendInput) {
           .filter((record) => !isDroppedAppView(record))
           .map((record) => record.contextId),
       ),
-      { selectedItem: sendingSelection, editor: viewEditor, appState: await appState },
+      {
+        selectedItem: sendingSelection,
+        editor: viewEditor,
+        native: native ? nativeExternalListing(native) : null,
+        appState: await appState,
+      },
     );
     const browserSettings = readAiBrowserSettings();
     const browserView = browserViewContextForSend({
@@ -1811,6 +1827,13 @@ export function useComposerSend(input: ComposerSendInput) {
     }
     // Every check that can abort the send is behind us, so the pane state is now on its way.
     const undoPaneDelivery = appView?.markDelivered();
+    if (
+      appView &&
+      native &&
+      sendingSelection?.key === `native:${native}:${routeThreadKey}` &&
+      selectedItemForSend(routeThreadKey) === sendingSelection
+    )
+      publishHighlightedText(sendingSelection.key, native, sendingSelection.appName, "");
     if (sendQueuesBehindSetup) {
       setSetupQueueSendThreadKey(activeThreadKey);
     } else if (isCurrentRouteThread()) {

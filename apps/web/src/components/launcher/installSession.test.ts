@@ -31,6 +31,7 @@ vi.mock("~/state/environments", () => ({ readPrimaryEnvironmentId: () => "local"
 vi.mock("~/rpc/atomRegistry", () => ({
   appAtomRegistry: { subscribe: () => () => {}, get: () => new Map([["local", { settings: {} }]]) },
 }));
+vi.mock("~/appChatStore", () => ({}));
 vi.mock("~/state/server", () => ({ environmentServerConfigsAtom: "accounts" }));
 vi.mock("~/state/threads", () => ({
   environmentThreadShells: { quietThreadShellAtom: () => "shell" },

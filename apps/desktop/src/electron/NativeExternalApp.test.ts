@@ -563,8 +563,11 @@ describe("createNativeExternalApps", () => {
     const payload = Buffer.from("ghostty-dmg");
     const runner = makeRunner("ghostty");
     const spawn = vi.fn(runner.spawn);
+    let wrongProfile = false;
     const execFile = vi.fn<NativeExternalRunner["execFile"]>(async (file, args) => {
       if (file === "/bin/ps") {
+        if (wrongProfile)
+          return { stdout: "S /Applications/Ghostty.app/Contents/MacOS/ghostty", stderr: "" };
         const [exe, flags] = spawn.mock.calls[0]!;
         return { stdout: "S " + [exe, ...flags].join(" "), stderr: "" };
       }
@@ -600,6 +603,17 @@ describe("createNativeExternalApps", () => {
         ([file, args]) => file === "/usr/bin/osascript" && args.includes(String(process.pid)),
       ),
     ).toBe(true);
+    const read = vi.fn(async () => "synthetic error");
+    expect(await apps.ghosttySelection(read)).toBe("synthetic error");
+    expect(read).toHaveBeenCalledWith(process.pid, managed);
+    expect(
+      await apps.ghosttySelection(async () => {
+        wrongProfile = true;
+        return "selection from a closed instance";
+      }),
+    ).toBe("");
+    expect(await apps.ghosttySelection(read)).toBe("");
+    expect(read).toHaveBeenCalledOnce();
     await apps.remove("ghostty");
     expect((await apps.status("ghostty")).installed).toBe(false);
     await NodeFSP.access(NodePath.join(personal, "Contents/MacOS/ghostty"));

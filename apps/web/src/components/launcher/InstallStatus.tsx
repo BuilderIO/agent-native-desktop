@@ -19,6 +19,7 @@ import {
 } from "./library";
 import { useModJobForThread } from "./modJobs";
 import { ReviewedProgress } from "./ReviewedProgress";
+import { isExternalNativeApp } from "./nativeExternalClient";
 import { AppTile } from "./StoreArt";
 
 export { isStoreTurn } from "~/lib/appViewContext";
@@ -169,7 +170,7 @@ function InstallChip({
         ) : canOpen ? (
           <>
             <CheckCircle2Icon className="size-4 text-muted-foreground" />
-            {app && installed && (
+            {app && installed && !isExternalNativeApp(app) && (
               <Button
                 size="sm"
                 variant="ghost"

@@ -30,6 +30,7 @@ import {
 } from "~/state/threads";
 import { waitForAtomValue } from "~/state/waitForAtomValue";
 import { editors, type ContinueInstall } from "./library";
+import { isExternalNativeApp } from "./nativeExternalClient";
 import { openModChat } from "./modAppChat";
 import { modJobGateway } from "./modJobGateway";
 import { preferredAppChoice } from "./sourceAgent";
@@ -100,7 +101,15 @@ export function sessionForThread(thread: ScopedThreadRef) {
   return threads.get(scopedThreadKey(thread));
 }
 export function isInstallThread(thread: ScopedThreadRef) {
-  return !!sessionForThread(thread);
+  const session = sessionForThread(thread);
+  if (!session) return false;
+  // A verified separate-window install becomes the app chat. Late Store runs
+  // still have to pass the message check below, including after a restart.
+  return !(
+    session.controller.signal.aborted &&
+    isExternalNativeApp({ id: session.appId }) &&
+    session.items.some((item) => !item.modId && item.state === "installed")
+  );
 }
 // A reusable provider session can submit calls from a different turn. Only
 // the active Store message can release its reserved selection.

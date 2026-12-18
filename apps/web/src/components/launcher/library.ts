@@ -1649,6 +1649,14 @@ async function prepareGuest(app: ArtcraftApp, signal: AbortSignal) {
   }
 }
 
+let nativeOpen: ((app: ArtcraftApp) => void) | undefined;
+export function onNativeOpen(open: (app: ArtcraftApp) => void) {
+  nativeOpen = open;
+  return () => {
+    if (nativeOpen === open) nativeOpen = undefined;
+  };
+}
+
 let captureStore: ((appId: string) => () => void) | undefined;
 export function onStoreOpen(capture: (appId: string) => () => void) {
   captureStore = capture;
@@ -1985,6 +1993,7 @@ export async function acquire(
   const foreground = !prerequisite && (typeof input === "string" || input.current());
   const current = session.tabs.find((tab) => tab.app.id === app.id);
   if (!foreground && current) return "superseded" as const;
+  const openNativeChat = nativeOpen;
   const rememberStore = request === "storeOpen" || continuing ? captureStore?.(app.id) : undefined;
   // AppFlowy's external window can close independently of its retained launcher tab.
   const reopenAppFlowy = current && app.id === appflowyApp.id && action === "open";
@@ -2133,7 +2142,7 @@ export async function acquire(
       if (action === "check") {
         const reply = await source({ action: "nativeExternalStatus", id: app.id });
         const version = reply.nativeExternal?.version ?? old?.version ?? listing?.version ?? "";
-        if (reply.nativeExternal?.installed && version) {
+        if (reply.nativeExternal?.installed && reply.nativeExternal.id === app.id && version) {
           rememberInstall(app, { url: "", version, checkedAt: Date.now() });
         }
         return;
@@ -2141,10 +2150,7 @@ export async function acquire(
       if (action === "get") {
         const installed = await source({ action: "nativeExternalInstall", id: app.id });
         if (signal?.aborted) return "declined" as const;
-        if (
-          !installed.nativeExternal?.installed ||
-          (signal && installed.nativeExternal.id !== app.id)
-        ) {
+        if (!installed.nativeExternal?.installed || installed.nativeExternal.id !== app.id) {
           throw new Error(m(msg("Could not install {name}. Try again."), { name: app.name }));
         }
         const version =
@@ -2157,7 +2163,7 @@ export async function acquire(
         if (stillHere()) {
           setGetStage(app.id, "opening");
           const launched = await source({ action: "nativeExternalLaunch", id: app.id });
-          if (!launched.nativeExternal?.installed) {
+          if (!launched.nativeExternal?.installed || launched.nativeExternal.id !== app.id) {
             throw new Error(m(msg("Could not open {name}. Try again."), { name: app.name }));
           }
           signal?.throwIfAborted();
@@ -2182,7 +2188,7 @@ export async function acquire(
       // Separate native window: Open launches the app directly without creating a wrapper tab.
       setGetStage(app.id, "opening");
       const launched = await source({ action: "nativeExternalLaunch", id: app.id });
-      if (!launched.nativeExternal?.installed) {
+      if (!launched.nativeExternal?.installed || launched.nativeExternal.id !== app.id) {
         throw new Error(m(msg("Could not open {name}. Try again."), { name: app.name }));
       }
       rememberInstall(app, {
@@ -2196,6 +2202,10 @@ export async function acquire(
       });
       if (!stillHere()) return "superseded" as const;
       recordLaunch(app.id);
+      if (openNativeChat && nativeOpen === openNativeChat) {
+        rememberStore?.();
+        openNativeChat(app);
+      }
       return;
     }
     const sourceEditable = !rustPackage && canOpenSourceEdition(app);

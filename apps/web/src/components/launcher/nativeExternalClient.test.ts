@@ -1,12 +1,12 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Resolve the Electron manifest outside the web project.
 import * as NodePath from "node:path";
 import { expect, it, vi } from "vite-plus/test";
-import { nativeExternalListing } from "./nativeExternalClient";
+import { nativeExternalCatalog, nativeExternalListing } from "./nativeExternalClient";
 
 const source = vi.hoisted(() => vi.fn());
 vi.mock("./sourceClient", () => ({ source }));
 
-it("matches the Ghostty listing and its mod IDs to the desktop installer", async () => {
+it("matches all enabled native app and mod IDs to the desktop installer", async () => {
   const path = NodePath.resolve(
     import.meta.dirname,
     "../../../../desktop/src/electron/NativeExternalApp.ts",
@@ -23,6 +23,13 @@ it("matches the Ghostty listing and its mod IDs to the desktop installer", async
       }
     >;
   };
+  for (const { id } of nativeExternalCatalog) {
+    const entry = nativeExternalListing(id);
+    if (!entry?.storeEnabled) continue;
+    expect(entry.mods.map((mod) => mod.id).sort(), id).toEqual(
+      manifests[id]?.mods.map((mod) => mod.id).sort(),
+    );
+  }
   const manifest = manifests.ghostty;
   if (!manifest) throw new Error(`Missing native installer for Ghostty`);
   const listing = nativeExternalListing("ghostty");
