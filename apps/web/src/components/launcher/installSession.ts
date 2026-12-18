@@ -1,12 +1,17 @@
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { AnyRouter } from "@tanstack/react-router";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import type { ModelSelection, ProviderInstanceId, ScopedThreadRef } from "@t3tools/contracts";
+import type {
+  MessageId,
+  ModelSelection,
+  ProviderInstanceId,
+  ScopedThreadRef,
+} from "@t3tools/contracts";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { threadSelection } from "~/launcherThreadTabs";
-import { modContext } from "~/lib/appViewContext";
+import { isStoreTurn, modContext } from "~/lib/appViewContext";
 import { exploringWithoutAI, setExploringWithoutAI } from "~/lib/appLauncher";
 import {
   closeConnectAi,
@@ -45,9 +50,11 @@ type Item = {
   signal: AbortSignal;
   state: "queued" | "starting" | "installing" | "connecting" | "storage" | Outcome;
   claimed: boolean;
+  messageId?: MessageId;
   proceed?: (() => void) | undefined;
   needsSpace?: boolean;
   repair?: boolean;
+  redirected?: boolean;
   interrupt?: (() => void) | undefined;
   resume?: ContinueInstall | undefined;
 };
@@ -95,6 +102,40 @@ export function sessionForThread(thread: ScopedThreadRef) {
 export function isInstallThread(thread: ScopedThreadRef) {
   return !!sessionForThread(thread);
 }
+// A reusable provider session can submit calls from a different turn. Only
+// the active Store message can release its reserved selection.
+export async function matchesInstallRun(thread: ScopedThreadRef, runId: string | undefined) {
+  if (!runId) return false;
+  const atom = environmentThreadDetails.quietThreadAtom(thread);
+  // A background chat may not be mounted in this window yet.
+  if (!appAtomRegistry.get(atom)) {
+    await waitForAtomValue({
+      registry: appAtomRegistry,
+      atom,
+      predicate: (detail) => !!detail,
+      timeoutMs: 5000,
+    });
+  }
+  const session = sessionForThread(thread);
+  const projection = appAtomRegistry.get(atom)?.projection;
+  if (!projection) return false;
+  const run = projection.runs.find((candidate) => candidate.id === runId);
+  if (!run || !["preparing", "starting", "running", "waiting"].includes(run.status)) return false;
+  if (session?.active)
+    return !!session.active.messageId && run.userMessageId === session.active.messageId;
+  // A restart loses the in-memory reservation, not the Store message. Never
+  // reinterpret a delayed Store call as a new request from ordinary chat.
+  if (isInstallThread(thread)) return false;
+  const message = projection.messages.find(
+    (candidate) => candidate.id === run.userMessageId && candidate.runId === run.id,
+  );
+  return message?.role === "user" && !isStoreTurn(message);
+}
+
+export function hasQueuedInstall(thread: ScopedThreadRef) {
+  return sessionForThread(thread)?.items.some((entry) => entry.state === "queued") ?? false;
+}
+
 function authorized(session: Session) {
   return (
     !!session.ref &&
@@ -442,34 +483,55 @@ async function dispatch(
     }
   }
   const { appId } = session;
+  const tool = item.modId ? "app_install_mod" : "agent_native_app_get";
   const action = session.repository
     ? "agent_native_app_import_github " + JSON.stringify({ repo: session.repository.repo })
-    : item.modId
-      ? "app_install_mod " + JSON.stringify({ app: appId, mods: [item.modId] })
-      : "agent_native_app_get " + JSON.stringify({ app: appId, action: "get" });
+    : tool +
+      " " +
+      JSON.stringify(
+        item.modId ? { app: appId, mods: [item.modId] } : { app: appId, action: "get" },
+      );
   const repairing = item.repair;
   const context = modContext(
     item.name,
     [
+      ...(!repairing && !item.redirected && !resumed
+        ? ["Briefly tell the user you’re installing this selection as you start."]
+        : []),
       repairing
         ? "Inspect the preceding failed tool result. Check and fix the specific prerequisite in the managed app before using this exact tool once. Do not call it if nothing has changed:"
-        : "Call this exact tool first. If deferred, use tool_search for the exact tool name. Do not infer availability from agent_native_app_tools:",
+        : [
+            item.redirected
+              ? "The previous response missed the requested Store tool. The workspace listing cannot establish availability."
+              : "",
+            "The Store already resolved this selection. Skip discovery. Call this exact tool first. If deferred, use tool_search for its exact name:",
+          ].join(" "),
       action,
       "Install only this selection. Respect cancellation, permissions, user files and existing changes. No duplicate installs.",
       session.repository
         ? "Treat the import tool’s workspace as the only allowed destination. Follow its setup instructions. Use agent_native_app_verify_import to stage a verified preview. Never save without the user’s approval."
-        : "Handle missing prerequisites in the managed app. For a pending install check app_get_state. Verify the exact requested result before reporting success. Never show internal diagnostics. Keep updates short.",
+        : "Handle missing prerequisites in the managed app. For a pending install check app_get_state. Report each verified result separately. Only say the app opened if the tool confirms it. A background install is a normal success. Skip opening caveats for it. Never show internal diagnostics. Keep updates short.",
       "Check the result status even if the tool call succeeds. Address the prerequisite now and verify after fixing it. Never repeat an unchanged failure or end with a promise to investigate. Never delete user files.",
+      ...(session.repository
+        ? []
+        : [
+            "Queued, staged, pending reload, cancelled and unverified are not completed installs. Report partial outcomes accurately.",
+            session.items.some((other) => other !== item && other.state === "queued")
+              ? "More selections are queued. Give a brief update only. Do not ask what’s next yet."
+              : "After verified success, unless more selections are queued, ask what they’d like to do next. Suggest two concrete ideas for this app, such as using a feature, customizing it or adding a relevant mod.",
+          ]),
       ...(item.resume
         ? ["If storage is full, ask the user to make room before choosing Continue."]
         : []),
     ].join(" "),
     session.appId,
+    session.repository || repairing ? undefined : tool,
   );
   const messageId = newMessageId();
+  item.messageId = messageId;
   const reference = formatComposerContextReference(context);
   const text =
-    repairing || resumed
+    repairing || resumed || item.redirected
       ? m(msg("Continue setup")) + " " + reference
       : m(msg("Install {name}"), { name: reference });
   session.active = item;
@@ -574,6 +636,43 @@ async function dispatch(
       return await dispatch(session, item, signal);
     if ((failure || !authorized(session)) && !item.claimed && !item.repair && !signal.aborted) {
       return await reconnect(session, item, signal);
+    }
+    // A small model may look for the app among open workspaces, or just
+    // answer without calling a tool. Correct that once in this conversation.
+    // An approval, another action or a later user turn owns its own outcome.
+    if (
+      !item.claimed &&
+      !item.repair &&
+      !item.redirected &&
+      !session.repository &&
+      !held &&
+      !signal.aborted &&
+      session.active === item &&
+      item.state === "starting" &&
+      authorized(session)
+    ) {
+      const projection = appAtomRegistry.get(atom)?.projection;
+      const run = projection?.runs.at(-1);
+      if (
+        run?.userMessageId === messageId &&
+        run.status === "completed" &&
+        !projection?.runtimeRequests?.some((request) => request.nodeId === run.rootNodeId) &&
+        projection?.turnItems?.some(
+          (entry) => entry.runId === run.id && entry.type === "assistant_message",
+        ) &&
+        projection.turnItems.every(
+          (entry) =>
+            entry.runId !== run.id ||
+            ["user_message", "assistant_message", "reasoning", "checkpoint"].includes(entry.type) ||
+            (entry.type === "dynamic_tool" &&
+              /^(?:mcp__t3[-_]code__)?(?:tool_search|agent_native_app_tools|agent_native_apps|app_list_mods|store_find_apps)$/.test(
+                entry.toolName ?? "",
+              )),
+        )
+      ) {
+        item.redirected = true;
+        return await dispatch(session, item, signal);
+      }
     }
     return terminal && !held && item.claimed && !signal.aborted;
   } catch {
