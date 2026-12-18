@@ -5,7 +5,9 @@ import { CircleCheckIcon, XIcon } from "lucide-react";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { editors } from "./library";
 import { formatLauncherError } from "./launcherError";
+import { ModCard } from "./ModCard";
 import { source, type ProposedMod, type AppListing, type ReviewReceipt } from "./sourceClient";
 
 type Draft = { digest: string } & (
@@ -260,42 +262,47 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
                     </Button>
                   </div>
                 </form>
-              ) : (
-                <div className="flex items-center gap-4">
-                  {app ? (
+              ) : listing ? (
+                <ModCard
+                  detailOnly
+                  name={listing.title}
+                  appName={editors.find((entry) => entry.id === id)?.name}
+                  summary={listing.summary}
+                  icon={listing.extras.icon}
+                  fallbackGallery={
+                    <ScreenshotGallery name={listing.title} images={listing.screenshots} />
+                  }
+                  action={
+                    editable && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => setEditing(true)}
+                      >
+                        {gt("Edit details")}
+                      </Button>
+                    )
+                  }
+                />
+              ) : app ? (
+                <>
+                  <div className="flex items-center gap-4">
                     <img src={app.icon} alt="" className="size-16 rounded-2xl object-cover" />
-                  ) : (
-                    <span className="grid size-16 shrink-0 place-items-center rounded-2xl bg-muted text-4xl">
-                      {listing?.extras.icon}
-                    </span>
-                  )}
-                  <div className="min-w-0">
-                    <h3 className="text-xl font-semibold tracking-tight wrap-anywhere">
-                      {app?.name ?? listing?.title}
-                    </h3>
+                    <div className="min-w-0">
+                      <h3 className="text-xl font-semibold tracking-tight wrap-anywhere">
+                        {app.name}
+                      </h3>
+                    </div>
                   </div>
-                  {editable && (
-                    <Button
-                      className="ml-auto"
-                      variant="outline"
-                      size="sm"
-                      disabled={busy}
-                      onClick={() => setEditing(true)}
-                    >
-                      {gt("Edit details")}
-                    </Button>
-                  )}
-                </div>
-              )}
-              {listing ? (
+                  <ScreenshotGallery name={app.name} images={app.tiles} variant="app" />
+                  <p className="max-w-prose leading-relaxed wrap-anywhere whitespace-pre-line">
+                    {app.description}
+                  </p>
+                </>
+              ) : null}
+              {editing && listing && (
                 <ScreenshotGallery name={listing.title} images={listing.screenshots} />
-              ) : (
-                app && <ScreenshotGallery name={app.name} images={app.tiles} variant="app" />
-              )}
-              {!editing && (
-                <p className="max-w-prose leading-relaxed wrap-anywhere whitespace-pre-line">
-                  {app?.description ?? listing?.summary}
-                </p>
               )}
               {editable && (
                 <p className="text-sm text-muted-foreground">

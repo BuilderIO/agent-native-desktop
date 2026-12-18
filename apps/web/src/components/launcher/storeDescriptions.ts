@@ -50,7 +50,7 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   "squoosh-batch": msg("Compare a set of photos and save the finished JPEGs together."),
   "squoosh-presets": msg(
-    "Compress images in one click inside Squoosh, a free local open-source alternative to TinyPNG and ImageOptim. Pick Web AVIF, WebP 80, Social JPG, Tiny PNG (with 256-color palette reduction), or Retina WebP right above the encoder controls while keeping every manual slider intact.",
+    "Pick a recipe for web images, avatars or social posts, then fine-tune the quality.",
   ),
   "opencode-review": msg(
     "Mark a changed file as reviewed and move to the next diff. Use the marks to see which files still need a look.",
@@ -78,7 +78,7 @@ const descriptions: Readonly<Record<string, string>> = {
     "Show more charts on one screen with shorter rows and tighter gaps. Only this window changes.",
   ),
   "super-productivity-focus3": msg(
-    "Pin up to 3 Today tasks and fold the rest into a calm queue while keeping urgent items visible.",
+    "Pin up to three tasks in Today and fold the rest away without hiding urgent work.",
   ),
   "super-productivity-alltasks": msg(
     "See every task across Inbox, projects and backlog in one filterable master list.",
@@ -114,6 +114,9 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   "openslide-agent-mentions": msg(
     "Tag @Claude or @ChatGPT on any slide comment to tighten copy, charts, or layout without leaving the deck.",
+  ),
+  "openslide-skip-slides": msg(
+    "Give the short version of a talk without deleting the technical slides from your deck.",
   ),
   "openslide-speaker-notes": msg("See which slides run long before you present."),
   openpencil: msg(

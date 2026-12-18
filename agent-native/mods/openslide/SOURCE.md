@@ -18,6 +18,8 @@ The base patch and reviewed mod in this folder are licensed under the MIT Licens
     picker over the desktop shell's `editorBridge.ts` MessagePort. Nothing is sent until you
     explicitly post a comment or reply that names an available assistant, and each reply lands
     strictly in that exact comment thread and deck.
+  - `Skip slides` (`openslide-skip-slides/changes.patch`): keep slides in the deck
+    while leaving them out of playback and the Presenter view's next slide.
   - `Rehearse slide timing` (`openslide-speaker-notes/changes.patch`): set a target
     for each slide in Presenter view and see when a slide runs long.
 

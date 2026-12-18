@@ -335,17 +335,11 @@ type Request = {
   revision?: string;
   editionId?: string;
   enabled?: boolean;
-  /** editorViewOriginal: the editorStatus `frames.key` the user agreed to reload. */
   frames?: string;
-  /** editorViewOriginal: the user confirmed that unsaved work in those frames may be lost. */
   consented?: boolean;
-  /** editorViewOriginal: names one switch, so `cancel` can drop it. */
   switchId?: string;
-  /** editorViewOriginal: from this time on the switch must not happen; its views take input again. */
   expiresAt?: number;
-  /** editorViewOriginal: drop the switch `switchId` if it has not happened yet. */
   cancel?: boolean;
-  /** editorViewOriginal: hold the editor's views in other windows still for `switchId`. */
   hold?: boolean;
   displayName?: string;
   macApp?: { name: string; url: string; icon?: string };
@@ -503,6 +497,7 @@ type Reply = Partial<SourceStatus> & {
   capture?: AppViewCaptureReply;
   team?: TeamReply;
   source?: "team";
+  recordPending?: boolean;
   checkpoints?: import("./CheckpointPopover").CheckpointEntry[];
   dirty?: boolean;
   /** The chosen version no longer fits the current app. */

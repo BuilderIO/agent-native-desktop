@@ -537,7 +537,7 @@ it("restores each Recent's selected tabs, closed pane and chat after losing wind
   expect(tabs()).toEqual([["Agent-Native Docs", true]]);
   await expect.element(editor).toBeVisible();
   await expect.element(editor).toHaveTextContent("violet");
-  await button("Close app pane").click();
+  await button("Hide app pane").click();
   await clickRecent(calendar);
   await button("Agent-Native Calendar").click();
   await button("Close Agent-Native Docs").click();
