@@ -15,7 +15,6 @@ import { isStoreTurn, storeTurn, type StoreTurnMessage } from "~/lib/appViewCont
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { useQuietThreadProjection } from "~/state/entities";
 import { Button } from "../ui/button";
-import { getStageLabel, useGetStage } from "./getProgress";
 import { acquireFromChat } from "./installChat";
 import { sessionForThread, subscribeInstalls } from "./installSession";
 import {
@@ -26,7 +25,6 @@ import {
   setEditor,
   stageVerifiedLocalPreview,
 } from "./library";
-import { useModJobForThread } from "./modJobs";
 
 export { isStoreTurn };
 
@@ -115,8 +113,6 @@ function TurnLine({
   const session = useSnapshot(thread);
   const projection = useQuietThreadProjection(thread);
   const { library, tabs } = useLibrary();
-  const stage = useGetStage(appId);
-  const job = useModJobForThread(thread.environmentId, thread.threadId);
   const app = editors.find((candidate) => candidate.id === appId);
   const run = projection?.projection.runs.find((entry) => entry.userMessageId === messageId);
   const items = session?.appId === appId ? session.items : [];
@@ -131,31 +127,19 @@ function TurnLine({
   const state =
     live && !["queued", "connecting", "storage"].includes(live.state) ? live.state : null;
 
-  const progress =
-    live?.modId && job?.installChat && job.status === "running"
-      ? job.items.find((row) => row.appId === appId && row.id === live.modId)
-      : undefined;
-  const step = stage?.stage ?? (progress?.phase === "building" ? "building" : undefined);
-
-  if (state === "starting" || state === "installing" || (!state && working)) {
-    const detail =
-      progress && job?.repair?.phase === "applying"
-        ? gt("Applying the fix")
-        : progress && job?.repair?.phase === "repairing"
-          ? gt("Resolving conflict with agent")
-          : undefined;
+  // Once the agent's tool is running, the native tool timeline and Stop own the progress.
+  // This line covers only the moment before a tool exists.
+  if (state === "starting") {
     return (
       <Line
         icon={<Spinner />}
-        detail={detail}
         actions={live ? <CancelButton name={name} onCancel={live.cancel} /> : null}
       >
-        {step
-          ? getStageLabel(gt, stage ? (session?.name ?? name) : name, step)
-          : gt("Installing {name}", { name })}
+        {gt("Installing {name}", { name })}
       </Line>
     );
   }
+  if (state === "installing" || (!state && working)) return null;
 
   if (state === "review" && session?.imported?.preview) {
     const ready = session.imported;

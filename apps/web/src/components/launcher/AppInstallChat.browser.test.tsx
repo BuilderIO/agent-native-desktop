@@ -618,7 +618,6 @@ it("reports a failed tool separately from verified and cancelled siblings, witho
 });
 
 it.each([
-  ["running", "Installing openDAW"],
   ["failed", "Could not install openDAW"],
   ["cancelled", "Cancelled · openDAW"],
 ])("reads a %s past install turn from its run after a cold return", async (status, text) => {
