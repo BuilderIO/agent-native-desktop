@@ -122,6 +122,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "photocraft-history": msg(
     "Pin a state in History, then drag the divider to compare it with your current image.",
   ),
+  "photocraft-separate-texture": msg(
+    "Move the radius slider until skin texture separates from skin tone, then retouch either layer independently.",
+  ),
   "openpencil-agent-mentions": msg(
     "Tag @Claude or @ChatGPT directly in design comments to apply layout and copy fixes on the canvas.",
   ),
