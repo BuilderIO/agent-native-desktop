@@ -157,20 +157,46 @@ const repairMessages: Record<RepairFailure, string> = {
   unapplied: msg("Couldn’t apply the changes. Try again."),
 };
 
+const chatFailureMessages: Partial<Record<ModJobFailureKind, string>> = {
+  conflict: msg("This conflicts with another change"),
+  "unsaved-edits": msg("Your unsaved changes are in the way. Save or discard them."),
+  "disk-space": msg("Local storage is unavailable or full."),
+  network: msg("Check your connection."),
+  unknown: msg("Couldn’t finish installing."),
+};
+
+const chatRepairMessages: Partial<Record<RepairFailure, string>> = {
+  "model-changed": msg("The connected model changed."),
+  paused: msg("The chat is paused. Resume it in chat."),
+  busy: msg("The chat is still busy."),
+  stopped: msg("The agent stopped before finishing."),
+  empty: msg("The agent made no changes."),
+  unapplied: msg("Couldn’t apply the changes."),
+};
+
 /** Match known outcomes only. A host or provider diagnostic can contain private data. */
-export function modFailureMessage(kind: ModJobFailureKind | undefined, detail?: string) {
-  if (kind && kind !== "unknown") return MOD_JOB_FAILURE_TEXT[kind];
+export function modFailureMessage(
+  kind: ModJobFailureKind | undefined,
+  detail?: string,
+  options?: { hasChat?: boolean },
+) {
+  const hasChat = options?.hasChat === true;
+  if (kind && kind !== "unknown") {
+    return (hasChat && chatFailureMessages[kind]) || MOD_JOB_FAILURE_TEXT[kind];
+  }
   const repair = repairKinds.find((key) => repairErrors[key] === detail);
-  if (repair) return repairMessages[repair];
+  if (repair) return (hasChat && chatRepairMessages[repair]) || repairMessages[repair];
   switch (detail) {
     case "The install stopped before any changes were applied.":
       return msg("The install stopped before any changes were applied.");
     case "Build failed":
       return msg("Build failed");
     case "Free space and retry.":
-      return msg("Free space and retry.");
-    default:
-      return MOD_JOB_FAILURE_TEXT[classifyFailure(detail)];
+      return hasChat ? msg("Local storage is unavailable or full.") : msg("Free space and retry.");
+    default: {
+      const classified = classifyFailure(detail);
+      return (hasChat && chatFailureMessages[classified]) || MOD_JOB_FAILURE_TEXT[classified];
+    }
   }
 }
 

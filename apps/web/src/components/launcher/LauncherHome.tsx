@@ -49,6 +49,7 @@ import {
 } from "react";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { openContextMenuFromKeyboard } from "~/contextMenuSource";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import {
   hasWorkspaceDetail,
   isWorkspaceApp,
@@ -56,6 +57,7 @@ import {
   WorkspaceAppDetail,
 } from "./WorkspaceAppDetail";
 import { cn } from "~/lib/utils";
+import { Alert, AlertAction, AlertDescription } from "../ui/alert";
 import { Spinner } from "../ui/spinner";
 import { RequiresAccount, StoreCapability } from "./StoreCapability";
 import { Button, InlineButton } from "../ui/button";
@@ -326,10 +328,16 @@ type Schedule = "weekly" | "daily" | "manual";
 // Manage menu. Downloaded apps keep their update checks and version restore there.
 function InstalledApps({
   apps,
+  loading,
+  failed,
+  retry,
   open,
   describe,
 }: {
   readonly apps: readonly App[];
+  readonly loading: boolean;
+  readonly failed: boolean;
+  readonly retry: () => void;
   readonly open: (app: App) => void;
   readonly describe: (app: App) => string;
 }) {
@@ -510,8 +518,26 @@ function InstalledApps({
   return (
     <section className="space-y-4">
       <h2 className="text-lg font-semibold tracking-tight">{gt("Apps")}</h2>
+      {failed ? (
+        <Alert variant="error">
+          <AlertDescription>{gt("Could not load local apps.")}</AlertDescription>
+          <AlertAction>
+            <Button size="sm" variant="outline" onClick={retry}>
+              <T>Retry</T>
+            </Button>
+          </AlertAction>
+        </Alert>
+      ) : null}
       {apps.length ? (
         <ul className="divide-y rounded-xl border bg-card">{apps.map(row)}</ul>
+      ) : failed ? null : loading ? (
+        <p
+          role="status"
+          aria-label={gt("Loading apps…")}
+          className="rounded-xl border p-6 text-sm text-muted-foreground"
+        >
+          {gt("Loading apps…")}
+        </p>
       ) : (
         <p className="rounded-xl border p-6 text-sm text-muted-foreground">
           {gt("Apps you add or create will appear here.")}
@@ -703,24 +729,28 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     getPinnedAppKeys,
   );
   const [localIssue, setLocalIssue] = useState(false);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The desktop library is authoritative after edits and restarts.
-  useEffect(() => {
-    if (!hasSource || active) return;
-    let live = true;
+  const localRead = useRef(0);
+  const refreshLocalApps = useStableCallback(() => {
+    const request = ++localRead.current;
     void readLocalApps().then(
       (apps) => {
-        if (!live) return;
+        if (localRead.current !== request) return;
         setProjects(apps);
         setLocalIssue(false);
       },
       () => {
-        if (live) setLocalIssue(true);
+        if (localRead.current === request) setLocalIssue(true);
       },
     );
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The desktop library is authoritative after edits and restarts.
+  useEffect(() => {
+    if (!hasSource || active) return;
+    refreshLocalApps();
     return () => {
-      live = false;
+      localRead.current++;
     };
-  }, [active]);
+  }, [active, refreshLocalApps]);
   const openingChat = newApp?.tag === "Opening";
   const creating = newApp?.tag === "Creating" || newApp?.tag === "Created" || openingChat;
   const retryChat = newApp?.tag === "OpenFailed";
@@ -1698,7 +1728,14 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           <div hidden={showingDetail && !inlinePromo} className="flex flex-1 flex-col gap-6">
             {inStore && tab === "installed" ? (
               <ModCollection>
-                <InstalledApps apps={ownedApps} open={open} describe={describe} />
+                <InstalledApps
+                  apps={ownedApps}
+                  loading={projects === null}
+                  failed={localIssue}
+                  retry={refreshLocalApps}
+                  open={open}
+                  describe={describe}
+                />
                 <InstalledMods initialApp={manageApp} />
               </ModCollection>
             ) : inStore && tab === "mods" ? (

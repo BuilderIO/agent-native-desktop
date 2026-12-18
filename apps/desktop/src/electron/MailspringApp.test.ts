@@ -481,6 +481,56 @@ describe("MailspringApp", () => {
     await expect(NodeFSP.stat(installedDir)).rejects.toThrow();
   });
 
+  it("checks the live Reply All audience and switches only the address fields", async () => {
+    const id = "mailspring-check-recipients";
+    const mods = NodePath.dirname(REVIEWED_PATCH);
+    const pkg = readMailspringModPackage(NodePath.join(mods, id), id);
+    expect(pkg.digest).toBe(MAILSPRING_RELEASE.checkRecipientsPackageDigest);
+
+    const { runner } = await makeRunner(mods);
+    const app = createMailspringApp(await tempDir("ms-root"), true, runner);
+    expect(await app.setMod(true, id)).toMatchObject({
+      checkRecipientsEnabled: true,
+      smartFollowupsEnabled: false,
+      modEnabled: false,
+    });
+    const dir = NodePath.join(app.profileDir, "packages", id);
+    const { replyGroup, senderOnly } = await import(NodePath.join(dir, "lib", "recipients.js"));
+    const contact = (email: string) => ({ email, isMe: () => false });
+    const sender = contact("reply@example.com");
+    const to = [sender];
+    const cc = ["a@example.com", "b@example.com", "c@example.com"].map(contact);
+    const draft = { threadId: "thread", replyToHeaderMessageId: "parent", to, cc, bcc: [] };
+    const parent = {
+      threadId: draft.threadId,
+      headerMessageId: draft.replyToHeaderMessageId,
+      isFromMe: () => false,
+      participantsForReply: () => ({ to, cc: [] }),
+      participantsForReplyAll: () => ({ to, cc }),
+    };
+    expect(replyGroup(draft).size).toBe(4);
+    expect(replyGroup({ ...draft, cc: [], bcc: [contact("REPLY@example.com")] })).toBeNull();
+    expect(replyGroup({ ...draft, cc: cc.slice(0, 2) })).toBeNull();
+    expect(replyGroup({ ...draft, replyToHeaderMessageId: null })).toBeNull();
+    expect(replyGroup({ ...draft, forwardedHeaderMessageId: "forward" })).toBeNull();
+    const mixed = { ...draft, cc: [contact("alex@studio.example")] };
+    expect(replyGroup(mixed).size).toBe(2);
+    expect(senderOnly(mixed, parent)).toBeNull();
+    expect(senderOnly(mixed, { ...parent, participantsForReplyAll: () => mixed })).toEqual({
+      to,
+      cc: [],
+      bcc: [],
+    });
+    expect(senderOnly(draft, { ...parent, headerMessageId: "stale" })).toBeNull();
+    expect(senderOnly(draft, { ...parent, isFromMe: () => true })).toBeNull();
+    expect(senderOnly(draft, { ...parent, participantsForReply: () => ({ to: cc }) })).toBeNull();
+    const extra = { ...draft, bcc: [contact("team@studio.example")] };
+    expect(replyGroup(extra).size).toBe(5);
+    expect(senderOnly(extra, parent)).toEqual({ to, cc: [], bcc: [] });
+    expect((await app.setMod(false, id)).checkRecipientsEnabled).toBe(false);
+    await expect(NodeFSP.stat(dir)).rejects.toThrow();
+  });
+
   it("refuses a tampered or mismatched keyboard mod package without touching an installed copy", async () => {
     const { mods, release } = await makeFixture();
     const root = await tempDir("ms-root");

@@ -31,6 +31,8 @@ describe("store search", () => {
     ["premiere pro", "filmcraft"],
     ["notion", "appflowy"],
     ["screen recorder", "clips"],
+    ["snooze tabs", "zen"],
+    ["link scrolling", "zen"],
     ["edit .xlsx", "gridcraft"],
   ])("ranks %s first for the intended task", (query, id) => {
     expect(ids(query)[0]).toBe(id);

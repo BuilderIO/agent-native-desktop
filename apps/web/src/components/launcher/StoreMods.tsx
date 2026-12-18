@@ -1,11 +1,12 @@
 import { rankStore } from "@t3tools/shared/storeSearch";
 import { firstPartyAppName, T3_APP_NAME } from "@agent-native/shell/appNames";
 import { DiscoverSkeleton, ModRowsSkeleton } from "./StoreSkeleton";
-import { ModReopenNotice } from "./ModReopenNotice";
+import { ModBatchNotice, ModReopenNotice } from "./ModReopenNotice";
+import { StoreActionButton } from "./StoreActionButton";
 import { workspaceAppArtwork } from "@agent-native/shell";
 import brandArt from "../../../../../agent-native/brand/assets/icon-on-light.svg";
 import { useGT, useMessages, T } from "gt-react";
-import { ModInformation, useModUninstall } from "../mods/ModsPage";
+import { ModInformation, starterBatchEntries, useModUninstall } from "../mods/ModsPage";
 import { starterInUse } from "./storeModPromos";
 import { FeaturedRail } from "./FeaturedRail";
 import { StoreShare } from "./StoreShare";
@@ -807,19 +808,19 @@ function WorkspaceModAction({
       name={name}
     />
   ) : activity?.phase === "failed" && !mods.error ? (
-    <div className="flex items-center gap-2">
-      <span role="status" className="text-xs text-muted-foreground">
+    <div className="flex flex-wrap items-center justify-end gap-2">
+      <span role="status" className="text-xs text-destructive">
         {gt("Could not save")}
       </span>
-      <Button
-        size="sm-pill"
-        variant="outline"
+      <StoreActionButton
+        installed={false}
+        className="min-w-14 shrink-0"
         aria-label={gt("Retry {name}", { name })}
         disabled={disabled}
         onClick={() => void mods.change(mod.id, activity.status)}
       >
         {gt("Retry")}
-      </Button>
+      </StoreActionButton>
     </div>
   ) : (
     <>
@@ -970,6 +971,7 @@ export function BuiltInMods({
       </ModCard>
     );
   };
+  const starterBatch = starterBatchEntries(mods.activity, mods.state, catalog, m);
   const workspace = (
     <section className="space-y-4">
       {!store && onManage ? (
@@ -980,6 +982,7 @@ export function BuiltInMods({
           {manage}
         </div>
       ) : null}
+      <ModBatchNotice entries={starterBatch} />
       {!catalog.length && !mods.error ? (
         <p role="status" className="text-sm text-muted-foreground">
           {!mods.ready ? (

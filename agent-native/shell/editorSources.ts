@@ -1,6 +1,9 @@
 import { sourcePackages } from "./sourcePackages.ts";
 import { skylineRelease, skylineSource } from "@agent-native/shell/skylineSource";
 
+export const checkRecipientsPatchSha256 =
+  "b39a09f5035b9de4429d48a1e3c14539aef5f1442fe69ecf7841223900b7d614";
+
 interface EditorCapabilities {
   readonly extraExtensions?: readonly string[];
   readonly baseOnlyPaths?: readonly string[];
@@ -332,9 +335,10 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         sha256: sourcePackages["figcraft-swatch-pinning"].patchId,
       },
       {
-        name: "Quick Export Presets",
+        name: sourcePackages["figcraft-export-presets"].manifest.title,
         description: sourcePackages["figcraft-export-presets"].manifest.description,
         sha256: sourcePackages["figcraft-export-presets"].patchId,
+        previousPatchIds: sourcePackages["figcraft-export-presets"].previousPatchIds,
       },
     ],
     webDir: "apps/figcraft-web",
@@ -369,6 +373,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         description:
           "Edge-to-edge canvas under a compact dark header, translucent info bar, floating frosted Layers and Color Adjustments cards, and a separate far-right tool rail.",
         sha256: "6b6e4f1a4538a1d0352a1af85724a1191f608b3443d7bc4f82927f112a860cf4",
+      },
+      {
+        name: sourcePackages["photocraft-separate-texture"].manifest.title,
+        description: sourcePackages["photocraft-separate-texture"].manifest.description,
+        sha256: sourcePackages["photocraft-separate-texture"].patchId,
       },
     ],
     canvasId: "photocraft_canvas",
@@ -434,6 +443,16 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         name: sourcePackages["excalidraw-insert-equation"].manifest.title,
         description: sourcePackages["excalidraw-insert-equation"].manifest.description,
         sha256: sourcePackages["excalidraw-insert-equation"].patchId,
+      },
+      {
+        name: "Export grid",
+        description: sourcePackages["excalidraw-export-grid"].manifest.description,
+        sha256: sourcePackages["excalidraw-export-grid"].patchId,
+      },
+      {
+        name: "Highlight words",
+        description: sourcePackages["excalidraw-highlight-words"].manifest.description,
+        sha256: sourcePackages["excalidraw-highlight-words"].patchId,
       },
     ],
     webDir: "excalidraw-app",
@@ -607,6 +626,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         previousPatchIds: sourcePackages["openpencil-spacing-guides"].previousPatchIds,
       },
       {
+        name: "Remap fonts",
+        description: sourcePackages["openpencil-remap-fonts"].manifest.description,
+        sha256: sourcePackages["openpencil-remap-fonts"].patchId,
+      },
+      {
         name: "Stress test text",
         description: sourcePackages["openpencil-stress-test-text"].manifest.description,
         sha256: sourcePackages["openpencil-stress-test-text"].patchId,
@@ -639,6 +663,16 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         name: "Rehearse slide timing",
         description: sourcePackages["openslide-speaker-notes"].manifest.description,
         sha256: sourcePackages["openslide-speaker-notes"].patchId,
+      },
+      {
+        name: sourcePackages["openslide-print-handouts"].manifest.title,
+        description: sourcePackages["openslide-print-handouts"].manifest.description,
+        sha256: sourcePackages["openslide-print-handouts"].patchId,
+      },
+      {
+        name: sourcePackages["openslide-loop-slides"].manifest.title,
+        description: sourcePackages["openslide-loop-slides"].manifest.description,
+        sha256: sourcePackages["openslide-loop-slides"].patchId,
       },
     ],
     webDir: "apps/demo",

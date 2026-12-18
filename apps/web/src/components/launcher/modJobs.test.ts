@@ -15,6 +15,7 @@ import {
   createModJobStore,
   jobPrompt,
   jobSummary,
+  modFailureMessage,
   observe,
   type InstallerItem,
 } from "./modJobs";
@@ -665,4 +666,19 @@ it("retains a live repair across a stale window write, 21 completions and reload
     repair: { phase: "repairing" },
   });
   expect(reopened.list()).toHaveLength(21);
+});
+
+it("derives failure recovery copy from whether a repair chat owns recovery", () => {
+  expect(modFailureMessage("conflict", undefined, { hasChat: true })).toBe(
+    "This conflicts with another change",
+  );
+  expect(modFailureMessage("conflict", undefined, { hasChat: false })).toContain(
+    "Retry to resolve",
+  );
+  expect(modFailureMessage("operation-unavailable", undefined, { hasChat: false })).toBe(
+    "This change can no longer be undone.",
+  );
+  expect(
+    modFailureMessage(undefined, "The requested edit did not finish.", { hasChat: true }),
+  ).not.toMatch(/retry/i);
 });
