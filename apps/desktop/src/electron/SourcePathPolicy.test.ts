@@ -57,6 +57,10 @@ it("accepts Vue only for the editor that declares it and keeps build configurati
       expect(isAllowedSourceModPath(id, root + file)).toBe(false);
     }
   }
+  expect(isAllowedSourceModPath("opendesign", "apps/web/tests/ask-claude-bridge.test.ts")).toBe(
+    true,
+  );
+  expect(isAllowedSourceModPath("opendesign", "apps/web/tests/App.test.ts")).toBe(false);
   expect(isAllowedSourceModPath("presenton", "servers/nextjs/app/api/projects/route.ts")).toBe(
     false,
   );

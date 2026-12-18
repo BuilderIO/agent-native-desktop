@@ -1240,7 +1240,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
       "apps/web/src/",
       "apps/web/app/",
       "packages/components/src/",
-      "apps/web/tests/ask-claude-bridge.test.ts",
+      "apps/web/tests/",
     ],
     installFilters: ["@open-design/daemon...", "@open-design/web..."],
     workspacePrereqs: [{ dir: "", filters: ["@open-design/daemon...", "@open-design/web^..."] }],
