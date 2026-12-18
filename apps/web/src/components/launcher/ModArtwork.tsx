@@ -1,3 +1,4 @@
+import compareResults from "../../../../../agent-native/mods/dbeaver/dbeaver-compare-results/mod.json";
 import { packageForPatch, sourcePackages } from "@agent-native/shell/sourcePackages";
 import keyboard from "../../../../../agent-native/mods/mailspring/keyboard-triage/mod.json";
 import smartFollowups from "../../../../../agent-native/mods/mailspring/mailspring-smart-followups/mod.json";
@@ -49,6 +50,7 @@ packaged.set(splitInbox.id, splitInbox);
 packaged.set(checkRecipients.id, checkRecipients);
 packaged.set(dbeaver.id, dbeaver);
 packaged.set(copyMermaid.id, copyMermaid);
+packaged.set(compareResults.id, compareResults);
 packaged.set(appFlowyMentions.id, appFlowyMentions);
 packaged.set(appFlowyMarkdown.id, appFlowyMarkdown);
 packaged.set(zedCursorMode.id, zedCursorMode);
@@ -248,6 +250,7 @@ const summaries = new Map([
   ],
   ["zen-arc-command-chrome", msg("Float the address bar over a full-bleed page, Arc style.")],
   ["zed-minimal-focus", msg("Hide tabs, breadcrumbs, scrollbars and gutter icons.")],
+  [compareResults.id, msg("Find added, removed and changed cells across two open SQL results.")],
   [copyMermaid.id, msg("Paste an editable database relationship diagram straight into a README.")],
   ["dbeaver-query-studio", msg("Scan results with right-aligned numbers.")],
   ["lapce-modal-editing", msg("Edit with Vim keybindings and a visible mode indicator.")],
@@ -423,6 +426,7 @@ const nativeKeys = new Map([
   ["appflowy:agent-mentions", appFlowyMentions.id],
   ["appflowy:export-markdown", appFlowyMarkdown.id],
   ["appflowy:assistant", "appflowy-assistant"],
+  ["dbeaver:compare-results", compareResults.id],
   ["dbeaver:copy-mermaid", copyMermaid.id],
   ["dbeaver:assistant", "dbeaver-assistant"],
   ["mailspring:keyboard-palette", "mailspring-palette"],

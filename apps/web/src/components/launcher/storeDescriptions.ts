@@ -381,6 +381,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "rustyfiles-adaptive-layout": msg(
     "Folders full of photos and videos open as large tiles, while everything else keeps the regular list. Turn it off to use one layout everywhere.",
   ),
+  "dbeaver-compare-results": msg(
+    "Find added, removed and changed cells across two open SQL results.",
+  ),
   "dbeaver-copy-mermaid": msg(
     "Paste an editable database relationship diagram straight into a README.",
   ),

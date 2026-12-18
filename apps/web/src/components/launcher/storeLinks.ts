@@ -64,6 +64,7 @@ const nestedMods = new Map([
   ["comfyui:compare-workflows", "comfyui"],
   ["comfyui:trace-inputs", "comfyui"],
   ["figcraft:original-tabs", "figcraft"],
+  ["dbeaver:compare-results", "dbeaver"],
   ["dbeaver:copy-mermaid", "dbeaver"],
   ["dbeaver:assistant", "dbeaver"],
   ["mailspring:split-inbox", "mailspring"],
