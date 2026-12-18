@@ -150,6 +150,7 @@ type Request = {
     | "updates"
     | "localList"
     | "cliOpen"
+    | "cliRemoveMod"
     | "localWorkspace"
     | "localPreview"
     | "localOpen"
