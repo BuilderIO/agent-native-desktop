@@ -96,7 +96,7 @@ export function useLocalWebModCards(appId: string, enabled: boolean) {
   const { library } = useLibrary();
   const installed = !!library.installed[appId];
   const { status, error } = useHostMods(appId, enabled);
-  if (!enabled) return { mods: [], error: "", loading: false };
+  if (!enabled) return { mods: [], error: "", loading: false, reopenRequired: false };
   const requiresApp = installed ? undefined : editors.find((app) => app.id === appId)?.name;
   // Copy for the starter mods is translated here. Anything else shows the host's own text.
   const copy: Record<string, readonly [string, string]> = {
@@ -159,17 +159,20 @@ export function useLocalWebModCards(appId: string, enabled: boolean) {
     requiresApp,
     ...hostModActions(appId, mod.id),
   }));
-  return { mods, error, loading: !status && !error };
+  return {
+    mods,
+    error,
+    loading: !status && !error,
+    reopenRequired: status?.mods.some((mod) => "reopenRequired" in mod && mod.reopenRequired),
+  };
 }
 
 export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
-  const { mods, error } = useLocalWebModCards(appId, true);
+  const { mods, error, reopenRequired } = useLocalWebModCards(appId, true);
   return (
     <>
       {error && <p role="alert">{error}</p>}
-      {status?.mods.some((mod) => "reopenRequired" in mod && mod.reopenRequired) && (
-        <ModReopenNotice appId={appId} />
-      )}
+      {reopenRequired && <ModReopenNotice appId={appId} />}
       <NativeMods appId={appId} mods={mods} />
     </>
   );
