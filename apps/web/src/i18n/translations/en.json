@@ -15719,7 +15719,7 @@
   "0934fa07b6df38b8": "Highlight recipients added since the previous reply alongside external and lookalike checks on Reply All.",
   "b357dbaeaa9c0a2e": "Mark the one uneven gap in a row of selected shapes right on the canvas.",
   "b14d6ef08a70af63": "List shapes whose edges land between whole pixels at your export scale before you export.",
-  "a5b6c2955dc61e54": "Highlight in-focus edges directly on your photo to judge sharpness at a glance.",
+  "d635b829afa46989": "Highlight sharp edges to check focus.",
   "9e13c26d85602dc6": "Flip between two shots at the exact same pan and zoom so small focus and exposure shifts stand out.",
   "b064bfa26c8e19f8": "Strum chords",
   "ed0da3bae65f5fe1": "Show backlinks",

@@ -1,6 +1,6 @@
 # Focus peaking
 
-Highlight in-focus edges directly on your photo to judge sharpness at a glance.
+Highlight sharp edges to check focus.
 
 - Open a photo in the Loupe and choose **View > Loupe Overlay > Focus Peaking**. The sharpest edges light up in amber right on the image and follow your pan and zoom.
 - It is a preview only. Your photo, its edits and the catalog are never changed, and nothing is drawn or computed while it is off.

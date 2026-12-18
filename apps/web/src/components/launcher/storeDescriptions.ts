@@ -119,9 +119,7 @@ const descriptions: Readonly<Record<string, string>> = {
   "vectorcraft-flag-fractional-edges": msg(
     "List shapes whose edges land between whole pixels at your export scale before you export.",
   ),
-  "lightcraft-focus-peaking": msg(
-    "Highlight in-focus edges directly on your photo to judge sharpness at a glance.",
-  ),
+  "lightcraft-focus-peaking": msg("Highlight sharp edges to check focus."),
   "lightcraft-blink-compare": msg(
     "Flip between two shots at the exact same pan and zoom so small focus and exposure shifts stand out.",
   ),
