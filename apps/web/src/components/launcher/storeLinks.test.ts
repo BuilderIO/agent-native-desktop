@@ -150,6 +150,21 @@ it("keeps private IDs, unlisted destinations and actions out of public links", (
   expect(collectionLink("mods", "", null, "private")).toBe(base + "?tab=mods");
 });
 
+it.each([
+  ["zen:little-browser", "zen-little-browser"],
+  ["zen:command-center", "zen-command-center"],
+  ["brave:command-center", "brave-command-center"],
+  ["code-server:focus-workbench", "code-server-focus-workbench"],
+  ["open-webui:prompt-starters", "open-webui-prompt-starters"],
+  ["open-webui:answer-style", "open-webui-answer-style"],
+])("leaves the Store open when following a retired %s link", (id, slug) => {
+  expect(modLink(id)).toBeUndefined();
+  expect(storeDestination(readStoreLink(protocol + "mod/" + slug))).toMatchObject({
+    tab: "mods",
+    modId: undefined,
+  });
+});
+
 it("copies a global search without the previously selected category", () => {
   expect(collectionLink("apps", " photo & art ", "media")).toBe(
     "https://www.agent-native.com/apps/?tab=apps&q=photo+%26+art",
