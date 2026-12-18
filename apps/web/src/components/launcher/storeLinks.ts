@@ -121,6 +121,7 @@ const mods = new Map([
     "chrome-devtools:quick-ports",
     "storybook:story-jump",
     "storybook:viewport-bar",
+    "zed:compare-syntax",
     "zed:open-workspace",
   ].map((id) => [id, id.replace(":", "-")] as const),
   ["agent-inbox", "inbox"],
