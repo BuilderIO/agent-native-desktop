@@ -65,7 +65,6 @@ const KNOWN_APP_TARGETS: Readonly<Record<string, AppTarget>> = {
 
 const RAW_IPC_ERROR_PATTERN = /Error invoking remote method|LauncherPackageError:/i;
 const STEP_TIMEOUT_MS = 60_000;
-const DOWNLOAD_TIMEOUT_MS = 120_000;
 
 const { values } = NodeUtil.parseArgs({
   options: {
@@ -254,6 +253,8 @@ async function launchHiddenSession(options: {
   const electronArgs = [
     desktopDir,
     "--no-sandbox",
+    // Allow Chromium's software WebGL fallback in the isolated Xvfb journey.
+    ...(hostPlatform === "linux" ? ["--enable-unsafe-swiftshader"] : []),
     options.reopen ? "--agent-native-proof-qa-reopen" : "--agent-native-proof-qa",
     "--agent-native-background-proof",
     "--agent-native-proof-no-shortcut",
@@ -696,7 +697,8 @@ try {
   // Wait for progress and real local edition iframe!
   let sawProgress = false;
   let openedFrame: { readonly src: string; readonly w: number; readonly h: number } | null = null;
-  const downloadDeadline = Date.now() + DOWNLOAD_TIMEOUT_MS;
+  // Excalidraw installs dependencies and builds from source on a fresh profile.
+  const downloadDeadline = Date.now() + (appTarget.id === "excalidraw" ? 300_000 : 120_000);
   while (Date.now() < downloadDeadline) {
     const snapshot = await activeSession.page.evaluate(() => {
       const text = document.body.innerText;
