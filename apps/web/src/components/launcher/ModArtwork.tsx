@@ -82,7 +82,21 @@ const summaries = new Map([
   ["pdfcraft-ocr", msg("Choose which scanned words to replace.")],
   ["hyperframes-narration", msg("Replace a caption and its audio together.")],
   ["opendaw-count-in", msg("Move the countdown just below the transport.")],
+  [
+    "opendaw-strip-silence",
+    msg("Cut the dead air between vocal takes while keeping every phrase on the beat."),
+  ],
   ["squoosh-batch", msg("Compare a set of photos and save the finished JPEGs together.")],
+  [
+    "squoosh-crop-freely",
+    msg(
+      "Drag a crop around the face you want to keep and compare both encoders on that exact image.",
+    ),
+  ],
+  [
+    "squoosh-choose-background",
+    msg("Put a transparent logo on the exact brand color before exporting a JPEG."),
+  ],
   [
     "squoosh-presets",
     msg("Pick a recipe for web images, avatars or social posts, then fine-tune the quality."),
@@ -172,6 +186,10 @@ const summaries = new Map([
     "ghostty-macos-comfort",
     msg("Use Option as Alt, copy-on-select, balanced padding and the Ctrl+` quick terminal."),
   ],
+  [
+    "univer-agent-mentions",
+    msg("Ask Claude or ChatGPT about a cell and get a reply in the same thread."),
+  ],
   ["univer-formula-auditor", msg("Trace a formula’s inputs and see which totals depend on it.")],
   [
     "univer-unpivot-columns",
@@ -186,6 +204,10 @@ const summaries = new Map([
     ),
   ],
   ["openslide-comments", msg("Ask @Claude about a slide.")],
+  [
+    "openslide-skip-slides",
+    msg("Give the short version of a talk without deleting the technical slides from your deck."),
+  ],
   ["openslide-speaker-notes", msg("See which slides run long before you present.")],
   ["openpencil-agent-mentions", msg("Apply layout and copy fixes from design comments.")],
   ["openpencil-spacing-guides", msg("Spot the one uneven gap in a row of cards.")],

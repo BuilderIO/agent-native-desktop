@@ -274,6 +274,11 @@ export const univerEditorSpec: PnpmViteEditorSourceSpec & EditorSourceSpec = {
       description: sourcePackages["univer-match-names"].manifest.description,
       sha256: sourcePackages["univer-match-names"].patchId,
     },
+    {
+      name: sourcePackages["univer-agent-mentions"].manifest.title,
+      description: sourcePackages["univer-agent-mentions"].manifest.description,
+      sha256: sourcePackages["univer-agent-mentions"].patchId,
+    },
   ],
 };
 
@@ -287,6 +292,13 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     version: "0.5.2",
     revision: "8984bf5adf302d12e2da3a00200fc24e086d946e",
     reviewedPatchSha256: sourcePackages["opendaw-count-in"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: "Strip silence",
+        description: sourcePackages["opendaw-strip-silence"].manifest.description,
+        sha256: sourcePackages["opendaw-strip-silence"].patchId,
+      },
+    ],
     webDir: "packages/app/studio",
     nodeMajor: 23,
     entryMarker: "openDAW Studio",
@@ -426,6 +438,16 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         description: sourcePackages["squoosh-presets"].manifest.description,
         sha256: sourcePackages["squoosh-presets"].patchId,
         previousPatchIds: sourcePackages["squoosh-presets"].previousPatchIds,
+      },
+      {
+        name: sourcePackages["squoosh-crop-freely"].manifest.title,
+        description: sourcePackages["squoosh-crop-freely"].manifest.description,
+        sha256: sourcePackages["squoosh-crop-freely"].patchId,
+      },
+      {
+        name: sourcePackages["squoosh-choose-background"].manifest.title,
+        description: sourcePackages["squoosh-choose-background"].manifest.description,
+        sha256: sourcePackages["squoosh-choose-background"].patchId,
       },
     ],
     webDir: ".",
@@ -586,6 +608,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     revision: "94bd950352398dff9066ef6962dc7b26428fdf9b",
     reviewedPatchSha256: sourcePackages["openslide-comments"].patchId,
     additionalReviewedPatches: [
+      {
+        name: "Skip slides",
+        description: sourcePackages["openslide-skip-slides"].manifest.description,
+        sha256: sourcePackages["openslide-skip-slides"].patchId,
+      },
       {
         name: "Rehearse slide timing",
         description: sourcePackages["openslide-speaker-notes"].manifest.description,

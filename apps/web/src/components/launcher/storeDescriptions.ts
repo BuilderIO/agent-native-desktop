@@ -48,7 +48,16 @@ const descriptions: Readonly<Record<string, string>> = {
   "opendaw-count-in": msg(
     "Keep the middle of your timeline clear while you count in. A small, high-contrast dial beneath the transport shows the beats left before recording.",
   ),
+  "opendaw-strip-silence": msg(
+    "Cut the dead air between vocal takes while keeping every phrase on the beat.",
+  ),
   "squoosh-batch": msg("Compare a set of photos and save the finished JPEGs together."),
+  "squoosh-crop-freely": msg(
+    "Drag a crop around the face you want to keep and compare both encoders on that exact image.",
+  ),
+  "squoosh-choose-background": msg(
+    "Put a transparent logo on the exact brand color before exporting a JPEG.",
+  ),
   "squoosh-presets": msg(
     "Pick a recipe for web images, avatars or social posts, then fine-tune the quality.",
   ),
@@ -111,6 +120,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "openpencil-spacing-guides": msg("Spot the one uneven gap in a row of cards."),
   "openpencil-stress-test-text": msg(
     "Stretch labels by 35% to see which buttons break when the design gets translated.",
+  ),
+  "openslide-skip-slides": msg(
+    "Give the short version of a talk without deleting the technical slides from your deck.",
   ),
   "openslide-speaker-notes": msg("See which slides run long before you present."),
   openpencil: msg(
@@ -253,6 +265,9 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   posthog: msg(
     "PostHog is an open-source product analytics suite for exploring dashboards, funnels and session insights from your PostHog Cloud project. This local build lets you customize the interface with reversible mods and ask @Claude about any selected chart.",
+  ),
+  "univer-agent-mentions": msg(
+    "Tag @Claude or @ChatGPT in any cell comment to debug formulas, clean columns, or explain numbers in place.",
   ),
   "univer-formula-auditor": msg(
     "Check an unexpected total in Univer Sheets. Select a formula to see intermediate values, then jump to the cells it reads or the formulas that use its result. Highlights leave your formatting intact.",

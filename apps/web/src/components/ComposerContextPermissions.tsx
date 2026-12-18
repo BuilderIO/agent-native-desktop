@@ -3,7 +3,6 @@ import { useAtomValue } from "@effect/atom-react";
 import { use } from "react";
 import { T, useGT, useMessages } from "gt-react";
 
-import { IS_AGENT_NATIVE } from "../branding";
 import { shortcutLabelForCommand } from "../keybindings";
 import { useManagedPolicy } from "../state/managedPolicy";
 import {
@@ -70,7 +69,7 @@ export function ComposerContextPermissions(props: {
             render={
               <ComposerControl
                 size="xs"
-                className="ms-auto min-w-0 shrink-0"
+                className="ms-auto min-w-0 shrink-0 [&_[data-composer-label-motion]]:text-clip"
                 aria-label={gt("Permissions: {label}", { label })}
                 data-composer-context-control
               />
@@ -85,7 +84,7 @@ export function ComposerContextPermissions(props: {
         }
       >
         <Icon aria-hidden="true" className="size-3" />
-        {!IS_AGENT_NATIVE && <ComposerContextLabel>{label}</ComposerContextLabel>}
+        <ComposerContextLabel>{label}</ComposerContextLabel>
       </SharedTooltipTrigger>
       <MenuPopup side="top" align="end" {...composerMenuProps}>
         <RuntimeModeLimitsTargetContext value={limitsFor}>
