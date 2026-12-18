@@ -17,7 +17,6 @@ import {
   type EditorSceneReadRequest,
   type EditorSceneUpdateRequest,
   type EditorSelectionRequest,
-  GitContextResult,
   AppUpdateSuggestion,
   isRuntimeModeAbove,
   resolveWorkspaceAppPath,
@@ -60,7 +59,6 @@ import {
   type AgentNativeAppError,
 } from "../../../agentNativeApps/AgentNativeAppClient.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
-import { gitReviewConversation, releaseGitReviewThread } from "../../GitReviewThreads.ts";
 import { currentUserMessages } from "../../appTurn.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
@@ -950,36 +948,6 @@ const captureVisibleApp = Effect.fn("AgentNativeApps.captureVisibleApp")(functio
     : Option.none();
 });
 
-const decodeGitContext = Schema.decodeUnknownOption(GitContextResult);
-
-/** Asks the desktop for the diff shared with this discussion; the thread alone picks the share. */
-export const readGitContext = Effect.fn("AgentNativeAppsToolkit.readGitContext")(function* () {
-  const invocation = yield* McpInvocationContext.McpInvocationContext;
-  const thread = invocation.thread;
-  const conversationId =
-    thread && thread.subagent !== true ? gitReviewConversation(thread.threadId) : undefined;
-  if (!thread || conversationId === undefined)
-    return yield* new OrchestratorMcpFailure({
-      code: "capability_denied",
-      message: "No Git diff is shared with this thread.",
-    });
-  const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
-  const reply = yield* broker
-    .invoke<unknown>({
-      scope: { ...invocation, thread },
-      operation: "workspaceApp",
-      input: { operation: "gitContext", conversationId },
-      timeoutMs: 10000,
-      updateCurrentTab: false,
-    })
-    .pipe(Effect.mapError(openFailure({ name: "Agent Native Git", url: "desktop" })));
-  const decoded = decodeGitContext(reply);
-  if (Option.isSome(decoded) && decoded.value.status === "shared") return decoded.value;
-  // The share ended or the answer was malformed: stop offering the tool to this thread.
-  releaseGitReviewThread(thread.threadId);
-  return { status: "revoked" as const };
-});
-
 const editCanvas = Effect.fn("AgentNativeApps.editCanvas")(function* (
   input:
     | Omit<typeof EditorSelectionRequest.Type, "confirm">
@@ -1502,7 +1470,6 @@ const writeDBeaverScript = (input: Omit<typeof DBeaverScriptRequest.Type, "opera
 const decodeChartRead = Schema.decodeUnknownOption(EditorChartReadResult);
 
 export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
-  agent_native_git_context: McpToolAccess.readsAsCaller(readGitContext),
   agent_native_app_get: McpToolAccess.actsAsCaller(acquireApp),
   agent_native_tabs: McpToolAccess.actsAsCaller(chatTabs),
   agent_native_app_import_github: McpToolAccess.actsAsCaller(importGithubApp),

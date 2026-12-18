@@ -1,5 +1,5 @@
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
-import { isGitDesktopApp, isLocalApp, liveTab, removeEditor, t3App } from "./library";
+import { isLocalApp, liveTab, removeEditor, t3App } from "./library";
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { FLUSH_EDITORS_EVENT } from "@agent-native/shell/unsavedEditors";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
@@ -8,7 +8,6 @@ import type { useGT } from "gt-react";
 import { confirmDesktopAction } from "../desktopUpdate.toast";
 import { isDeveloperToolApp } from "./developerToolsCatalog";
 import { isExternalNativeApp, nativeExternalStatus } from "./nativeExternalClient";
-import { gitSourceStatus } from "./gitSourceClient";
 import { source } from "./sourceClient";
 import { contextMenuSourceOf } from "~/contextMenuSource";
 import { readLocalApi } from "~/localApi";
@@ -45,15 +44,6 @@ async function uninstallDetails(app: ArtcraftApp, gt: ReturnType<typeof useGT>) 
   if (isExternalNativeApp(app)) {
     const status = await nativeExternalStatus(app.id);
     return { names: status.mods.filter((mod) => mod.enabled).map((mod) => mod.name) };
-  }
-  if (isGitDesktopApp(app)) {
-    const status = await gitSourceStatus();
-    return {
-      names: status.changed
-        ? undefined
-        : status.mods.filter((mod) => mod.applied).map((mod) => mod.title),
-      unsaved: status.changed,
-    };
   }
   if (id === "appflowy" || id === "dbeaver") {
     const [status, edits] = await Promise.all([

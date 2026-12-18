@@ -1,5 +1,4 @@
 import { guestIcon } from "@agent-native/shell/t3Guest";
-import agentNativeGit from "./icons/hosted/agent-native-git.png";
 import appflowy from "./icons/hosted/appflowy.png";
 import audacity from "./icons/hosted/audacity.png";
 import chromeDevtools from "./icons/hosted/chrome-devtools.svg";
@@ -63,7 +62,6 @@ const artwork = new Map([
   ["drawdb", drawdb],
   ["worldmonitor", worldmonitor],
   ["sculta", sculta],
-  ["agent-native-git", agentNativeGit],
   ["appflowy", appflowy],
   ["chrome-devtools", chromeDevtools],
   ["code-server", codeServer],

@@ -122,7 +122,6 @@ import {
   selectLauncherPage,
   editors,
   isLocalApp,
-  isGitDesktopApp,
   isNativeApp,
   openLocalApp,
   readLocalApps,
@@ -656,13 +655,11 @@ function Detail({
                                   version:
                                     installed?.version ??
                                     nativeExternalListing(app.id)?.version ??
-                                    (isGitDesktopApp(app)
-                                      ? "4.0.0"
-                                      : app.id === "mailspring"
-                                        ? "1.26.2"
-                                        : app.id === "dbeaver"
-                                          ? "26.3.0"
-                                          : "5.3.1"),
+                                    (app.id === "mailspring"
+                                      ? "1.26.2"
+                                      : app.id === "dbeaver"
+                                        ? "26.3.0"
+                                        : "5.3.1"),
                                 })
                               : gt("Requires Agent-Native on an Apple silicon Mac")
                             : localPackage(app)
@@ -1480,10 +1477,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       </section>
     ) : null;
   const nativePromo =
-    promo &&
-    editors.find(
-      (app) => app.id === promo.appId && (app.id === "agent-native-git" || app.id === "mailspring"),
-    );
+    promo && editors.find((app) => app.id === promo.appId && app.id === "mailspring");
   const inlinePromo = tab === "mods" && promo && !nativePromo;
   const content = (
     <div
