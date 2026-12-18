@@ -38,6 +38,8 @@ export interface NativeExternalAppStatus {
   readonly profileDir: string;
   readonly editableWorkspace: string;
   readonly canRollbackEdit: boolean;
+  readonly profileEditId?: string;
+  readonly restoredEditId?: string;
   readonly enabledMods: readonly string[];
   readonly mods: readonly NativeExternalModStatus[];
 }
@@ -512,7 +514,7 @@ export function isExternalNativeStoreEnabled(id: string): boolean {
 async function request(
   action: "nativeExternalStatus" | "nativeExternalSetMod" | "nativeExternalRollbackEdit",
   id: NativeExternalAppId,
-  extra?: { readonly slug?: string; readonly enabled?: boolean },
+  extra?: { readonly slug?: string; readonly enabled?: boolean; readonly profileEditId?: string },
 ): Promise<NativeExternalAppStatus> {
   const reply = await source({ action, id, ...extra });
   if (!reply.nativeExternal) throw new Error(`Missing status for ${id}.`);
@@ -530,8 +532,8 @@ export async function nativeExternalSetMod(
   window.dispatchEvent(new Event("native-mods-changed"));
   return state;
 }
-export const nativeExternalRollbackEdit = (id: NativeExternalAppId) =>
-  request("nativeExternalRollbackEdit", id);
+export const nativeExternalRollbackEdit = (id: NativeExternalAppId, profileEditId?: string) =>
+  request("nativeExternalRollbackEdit", id, profileEditId ? { profileEditId } : {});
 
 export async function nativeExternalPrepareEdit(id: NativeExternalAppId): Promise<{
   readonly status: NativeExternalAppStatus;

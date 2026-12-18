@@ -202,66 +202,82 @@ it("does not grant a stopped, offline, or superseded action and retains a verifi
   expect(execute).toHaveBeenCalledOnce();
 });
 
-it("reopens the same interrupted conversation after restart and only replaces a closed conversation once", async () => {
-  const storage = new Map<string, string>();
-  vi.stubGlobal(
-    "window",
-    Object.assign(new EventTarget(), {
-      localStorage: {
-        getItem: (key: string) => storage.get(key) ?? null,
-        setItem: (key: string, value: string) => storage.set(key, value),
-        removeItem: (key: string) => storage.delete(key),
-      },
-    }),
-  );
-  try {
-    const request = {
-      appId: "photo",
-      action: "restore" as const,
-      title: "Photo",
-      execute: vi.fn(async () => ({ status: "failed" as const, message: "/private/local/path" })),
-      retryable: false,
-    };
-    const input = {
-      operation: "manageApp",
-      target: "installed",
-      app: "photo",
-      action: "restore",
-    } as const;
-    let first!: ScopedThreadRef;
-    fake.send.mockImplementationOnce(async (ref: ScopedThreadRef) => {
-      first = ref;
-      await manageInstalledApp(ref, input, false);
-      await manageInstalledApp(ref, input, false);
-    });
-    expect((await runBackgroundAction(request)).status).toBe("failed");
-    expect(request.execute).toHaveBeenCalledOnce();
-    expect([...storage.values()].join("")).not.toContain("/private");
-    vi.resetModules();
-    const restarted = await import("./backgroundAction");
-    expect(await restarted.openBackgroundAction(request, router)).toBe(true);
-    expect(fake.open).toHaveBeenLastCalledWith(router, first);
-    expect((await restarted.manageInstalledApp(first, input, true)).status).toBe("unavailable");
-    const count = fake.counter;
-    fake.disconnected = true;
-    expect(await restarted.openBackgroundAction(request, router)).toBe(false);
-    expect(fake.counter).toBe(count);
-    fake.disconnected = false;
-    expect(await restarted.openBackgroundAction(request, router)).toBe(true);
-    expect(fake.open).toHaveBeenLastCalledWith(router, first);
-    fake.deleted = true;
-    const opening = restarted.openBackgroundAction(request, router);
-    expect(restarted.openBackgroundAction(request, router)).toBe(opening);
-    expect(await opening).toBe(true);
-    expect(fake.counter).toBe(count + 1);
-    const prompt = fake.send.mock.calls.at(-1)![1];
-    expect(prompt).toContain("Do not repeat");
-    expect(prompt).not.toContain("/private");
-  } finally {
-    fake.deleted = false;
-    vi.unstubAllGlobals();
-  }
-});
+it.each([undefined, "native-profile"])(
+  "reopens the same interrupted conversation after restart and only replaces a closed conversation once (%s)",
+  async (modId) => {
+    const storage = new Map<string, string>();
+    vi.stubGlobal(
+      "window",
+      Object.assign(new EventTarget(), {
+        localStorage: {
+          getItem: (key: string) => storage.get(key) ?? null,
+          setItem: (key: string, value: string) => storage.set(key, value),
+          removeItem: (key: string) => storage.delete(key),
+        },
+      }),
+    );
+    try {
+      const request = {
+        appId: "photo",
+        ...(modId ? { modId } : {}),
+        action: "restore" as const,
+        title: "Photo",
+        execute: vi.fn(async () => ({ status: "failed" as const, message: "/private/local/path" })),
+        retryable: false,
+      };
+      const input = {
+        operation: "manageApp",
+        target: "installed",
+        app: "photo",
+        ...(modId ? { modId } : {}),
+        action: "restore",
+      } as const;
+      let first!: ScopedThreadRef;
+      fake.send.mockImplementationOnce(async (ref: ScopedThreadRef) => {
+        first = ref;
+        const wrong = await manageInstalledApp(
+          ref,
+          { ...input, modId: "checkpoint-history" },
+          false,
+        );
+        expect(wrong.status).toBe("unavailable");
+        expect(request.execute).not.toHaveBeenCalled();
+        await manageInstalledApp(ref, input, false);
+        await manageInstalledApp(ref, input, false);
+        fake.runs.get(ref.threadId)!.status = "interrupted";
+      });
+      expect((await runBackgroundAction(request)).status).toBe("failed");
+      expect(request.execute).toHaveBeenCalledOnce();
+      expect([...storage.values()].join("")).not.toContain("/private");
+      vi.resetModules();
+      const restarted = await import("./backgroundAction");
+      expect(restarted.hasBackgroundAction({ ...request, modId: "checkpoint-history" })).toBe(
+        false,
+      );
+      expect(await restarted.openBackgroundAction(request, router)).toBe(true);
+      expect(fake.open).toHaveBeenLastCalledWith(router, first);
+      expect((await restarted.manageInstalledApp(first, input, true)).status).toBe("unavailable");
+      const count = fake.counter;
+      fake.disconnected = true;
+      expect(await restarted.openBackgroundAction(request, router)).toBe(false);
+      expect(fake.counter).toBe(count);
+      fake.disconnected = false;
+      expect(await restarted.openBackgroundAction(request, router)).toBe(true);
+      expect(fake.open).toHaveBeenLastCalledWith(router, first);
+      fake.deleted = true;
+      const opening = restarted.openBackgroundAction(request, router);
+      expect(restarted.openBackgroundAction(request, router)).toBe(opening);
+      expect(await opening).toBe(true);
+      expect(fake.counter).toBe(count + 1);
+      const prompt = fake.send.mock.calls.at(-1)![1];
+      expect(prompt).toContain("Do not repeat");
+      expect(prompt).not.toContain("/private");
+    } finally {
+      fake.deleted = false;
+      vi.unstubAllGlobals();
+    }
+  },
+);
 
 it("revokes permission when Stop arrives during the scoped preflight", async () => {
   const write = vi.fn();
