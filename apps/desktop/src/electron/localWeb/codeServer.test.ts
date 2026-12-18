@@ -119,7 +119,6 @@ describe("codeServer manifest", () => {
   it("ships independent starter mods with gateway-safe ids and valid JS", () => {
     expect(codeServer.mods?.map((mod) => mod.id)).toEqual([
       "ask-selection",
-      "focus-workbench",
       "modern-workbench",
       "vertical-tabs",
     ]);
@@ -132,8 +131,6 @@ describe("codeServer manifest", () => {
         expect(() => new Function(mod.script!)).not.toThrow();
       }
     }
-    const focusMod = codeServer.mods?.find((mod) => mod.id === "focus-workbench");
-    expect(focusMod?.script).toContain("stopImmediatePropagation()");
   });
 
   it("adds a selection-only extension to the existing profile and removes only its own entry", async () => {

@@ -106,6 +106,9 @@ const descriptions: Readonly<Record<string, string>> = {
     "Pin up to three tasks in Today and fold the rest away without hiding urgent work.",
   ),
   "super-productivity-freshstart": msg("Move missed plans together without changing deadlines."),
+  "figcraft-merge-shades": msg(
+    "Turn six nearly identical grays into one consistent fill across the selection.",
+  ),
   "figcraft-classic": msg(
     "Find Classic UI under View → Panels. Tools dock across the top, with Layers on the left and Design on the right.",
   ),
@@ -308,6 +311,10 @@ const descriptions: Readonly<Record<string, string>> = {
   "univer-match-names": msg(
     "Pair 'Acme, Inc.' with 'ACME Incorporated' across two lists and leave ambiguous matches for review.",
   ),
+  "univer-compare-sheets": msg("See exactly which prices changed between two versions of a quote."),
+  "univer-split-rows": msg(
+    "Turn a comma-separated guest list into one row per person with the event details copied down.",
+  ),
   univer: msg(
     "Univer Sheets is an open-source alternative to Excel for building formatted spreadsheets directly on your Mac. Work with formulas, filters, sorting and cell comments while every finished edit saves locally with no account required.",
   ),
@@ -337,6 +344,9 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   "rustyfiles-adaptive-layout": msg(
     "Folders full of photos and videos open as large tiles, while everything else keeps the regular list. Turn it off to use one layout everywhere.",
+  ),
+  "dbeaver-copy-mermaid": msg(
+    "Paste an editable database relationship diagram straight into a README.",
   ),
   zen: msg(
     "Zen is an open-source, Firefox-based alternative to Arc and Chrome built around vertical tabs and dedicated project workspaces. Compare pages side by side in Split View, preview links in floating windows or pair browsing with Agent Native inside an isolated profile that never touches your regular setup.",
@@ -488,24 +498,15 @@ const descriptions: Readonly<Record<string, string>> = {
   "zen-agent-split-view": msg(
     "Keep your full Agent Native chat tiled right beside Zen Browser, an open-source alternative to Arc, Chrome and Aside. Launch your isolated Zen profile and both windows snap side by side on macOS so you can research, ask questions and draft replies without switching spaces or maintaining a separate chat client.",
   ),
-  "zen-command-center": msg(
-    "Press one keyboard shortcut in Zen Browser, an open-source alternative to Arc and Chrome, to switch tabs, jump workspaces and launch Agent Native browser workflows. A floating command palette keeps navigation fast without hunting through crowded toolbars.",
-  ),
   "zen-ask-my-tabs": msg("Choose pages and edit exactly what goes to your assistant."),
   "zen-website-redesign": msg("Save a type size and contrast setting for one site."),
   "zen-tab-cleanup": msg("Close duplicate and idle tabs in one pass and restore them later."),
-  "zen-little-browser": msg(
-    "Open links in a compact floating preview window inside Zen Browser, bringing a lightweight Little Arc-style workflow to an open-source Firefox browser. Skim articles or pull requests without cluttering your workspace sidebar, then dismiss the window or promote it into a full tab with one click.",
-  ),
   "zen-snooze-tabs": msg(
     "Send a research tab away until tomorrow morning and have it reopen in its workspace.",
   ),
   "zen-link-scrolling": msg("Scroll two versions of a document together in split view."),
   "zen-smart-history": msg(
     "Search your local Zen Browser history on demand by keyword, site domain or date range without uploading browsing records to any external server. History access stays off until you explicitly grant it and can be revoked anytime.",
-  ),
-  "brave-command-center": msg(
-    "Navigate open tabs and trigger Agent Native workflows from a fast keyboard command palette inside Brave Browser, an open-source alternative to Chrome. It loads automatically inside your isolated Brave profile while keeping Brave Shields and security settings untouched.",
   ),
   "brave-ask-my-tabs": msg(
     "Select multiple open tabs in Brave Browser to compare options, extract notes or summarize research in Agent Native. Nothing is sent automatically: URL parameters are omitted and you review every line before copying it into your chat.",

@@ -84,11 +84,9 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
   ],
   zen: [
     "Agent Split View: Open Zen beside your full Agent Native chat window with one click.",
-    "Browser Command Center: Switch tabs, jump workspaces and run quick browser actions from one keyboard palette.",
     "Ask across tabs: Choose pages and edit exactly what goes to your assistant.",
     "Site reading styles: Save a type size and contrast setting for one site.",
     "Archive idle tabs: Close duplicate and idle tabs in one pass and restore them later.",
-    "Little Browser: Preview external links in a lightweight floating window and promote keepers to a full tab.",
     "Smart History: Search local browsing history by topic, site or date range without uploading data.",
     "Snooze tabs: Send a research tab away until tomorrow morning and have it reopen in its workspace.",
     "Link scrolling: Scroll two versions of a document together in split view.",
@@ -98,7 +96,6 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
     "Arc-style command bar: Float the address bar and hide the sidebar until needed.",
   ],
   brave: [
-    "Browser Command Center: Switch tabs, run quick actions and open Agent Native workflows from one keyboard palette.",
     "Ask My Tabs: Choose open Brave tabs to compare or summarize in Agent Native after reviewing what is shared.",
     "Vertical tabs: Move tabs to the left and show a button to switch layouts.",
     "Quiet toolbar and new tab: Hide promotional cards and the Rewards, Wallet, VPN and Leo shortcuts. Keep Shields visible.",

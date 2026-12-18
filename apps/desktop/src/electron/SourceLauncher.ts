@@ -42,7 +42,7 @@ import { createMailspringApp, defaultMailspringRunner } from "./MailspringApp.ts
 import { readModPackage } from "../../../../agent-native/modPackage.ts";
 import sourcePins from "../../../../agent-native/mods/source-lock.json" with { type: "json" };
 import { packageForPatch } from "@agent-native/shell/sourcePackages";
-import { createDBeaverApp, defaultDBeaverRunner, DBEAVER_ASSISTANT } from "./DBeaverApp.ts";
+import { createDBeaverApp, defaultDBeaverRunner } from "./DBeaverApp.ts";
 import { createDBeaverSource } from "./DBeaverSource.ts";
 import { githubDesktopSource } from "@agent-native/shell/githubDesktopSource";
 import { createNativeSelectedTextReader } from "./NativeSelectedText.ts";
@@ -552,6 +552,7 @@ export const sourceRequest = Schema.Struct({
     "dbeaverLaunchPreview",
     "dbeaverSetAssistant",
     "dbeaverSetStudio",
+    "dbeaverSetMermaid",
     "dbeaverAction",
     "dbeaverRemove",
     "dbeaverSourceStatus",
@@ -781,17 +782,9 @@ export function createSourceLauncher(
     dbeaverRoot,
     t3Supported,
     defaultDBeaverRunner(
-      async () => {
-        const dir = resolveBundledEditorDir("editor-mods", "dbeaver");
-        if (!dir) throw new Error("The DBeaver assistant is missing from this build.");
-        return NodeFS.promises.readFile(NodePath.join(dir, "assistant.jar"));
-      },
+      () => resolveBundledEditorDir("editor-mods", "dbeaver"),
       dbeaverSource.edition,
       dbeaverSource.previewEdition,
-      () => {
-        const dir = resolveBundledEditorDir("editor-mods", "dbeaver");
-        return dir ? NodePath.join(dir, DBEAVER_ASSISTANT.packageId) : undefined;
-      },
     ),
   );
   const mailspring = createMailspringApp(
@@ -2352,6 +2345,8 @@ export function createSourceLauncher(
       return { dbeaver: await dbeaver.launch({ preview: true }) };
     if (action === "dbeaverSetAssistant")
       return { dbeaver: await dbeaver.setAssistant(enabled === true) };
+    if (action === "dbeaverSetMermaid")
+      return { dbeaver: await dbeaver.setMermaid(enabled === true) };
     if (action === "dbeaverSetStudio")
       return { dbeaver: await dbeaver.setStudio(enabled === true) };
     if (action === "dbeaverAction") {

@@ -70,12 +70,6 @@ export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
       gt("Ask about selected code"),
       gt("Copy selected code and its file name for chat from the context menu or Command Palette."),
     ],
-    "focus-workbench": [
-      gt("Compact Focus Mode"),
-      gt(
-        "Press Option+Shift+Z to dim sidebar and status chrome inside the embedded IDE tab. Turning it off restores stock Code OSS.",
-      ),
-    ],
     "prompt-preflight": [
       gt("Prompt Preflight & Action Guard"),
       gt(
@@ -87,14 +81,6 @@ export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
       gt(
         "Copy visible turns as a secret-redacted Markdown brief for handing off to another Agent Native workspace (Option+Shift+E).",
       ),
-    ],
-    "prompt-starters": [
-      gt("Prompt starters"),
-      gt("Buttons above the message box that start a summary, rewrite or plan."),
-    ],
-    "answer-style": [
-      gt("Answer style"),
-      gt("Buttons under the message box that ask for a shorter or step-by-step answer."),
     ],
     "image-starter": [
       gt("Image starter"),

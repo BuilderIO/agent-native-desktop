@@ -15,10 +15,9 @@ const enabled = process.env.LOCAL_WEB_E2E === "1";
 
 // oxlint-disable-next-line t3code/no-test-timeout-or-unreasoned-skip -- A real download and install takes minutes and only runs when asked for.
 it.skipIf(!enabled)(
-  "installs, opens with native sign-in, edits, applies the starter mods and undoes them",
+  "installs, opens with native sign-in, and applies and undoes a local edit",
   { timeout: 1_200_000 },
   async () => {
-    expect((openWebui.mods ?? []).length).toBeGreaterThanOrEqual(2);
     const evidence = await runLocalWebE2e(openWebui, async ({ open, setMod, base, log }) => {
       let app = await open();
       let client = gatewayClient(app);
@@ -58,30 +57,20 @@ it.skipIf(!enabled)(
         NodePath.join(custom, "mod.css"),
         `/* ${marker} */ html { outline: 4px solid #e00; }\n`,
       );
-      const starters = (openWebui.mods ?? []).map((mod) => mod.id);
-      const toggle = async (ids: readonly string[], on: boolean) => {
+      const toggleCustom = async (on: boolean) => {
         await app.stop();
-        for (const id of ids) await setMod(id, on);
+        await setMod("custom", on);
         app = await open();
         client = gatewayClient(app);
       };
-      await toggle(["custom", ...starters], true);
+      await toggleCustom(true);
       const modded = await client.get("/");
-      for (const id of ["custom", ...starters])
-        expect(modded.text).toContain(`/__local-web/${id}.`);
+      expect(modded.text).toContain("/__local-web/custom.css");
       expect((await client.get("/__local-web/custom.css")).text).toContain(marker);
-      for (const mod of openWebui.mods ?? []) {
-        if (mod.style)
-          expect((await client.get(`/__local-web/${mod.id}.css`)).text).toBe(mod.style);
-        if (mod.script)
-          expect((await client.get(`/__local-web/${mod.id}.js`)).text).toBe(mod.script);
-      }
       expect(await me()).toEqual({ status: 200, email });
-      log.step(
-        "the edit and both starter mods are served and added; the sign-in survived the reopen",
-      );
+      log.step("applied the edit and verified the sign-in survived the reopen");
 
-      await toggle(["custom", ...starters], false);
+      await toggleCustom(false);
       await NodeFSP.rm(custom, { recursive: true, force: true });
       expect((await client.get("/")).text).not.toContain("/__local-web/");
       expect(await me()).toEqual({ status: 200, email });
