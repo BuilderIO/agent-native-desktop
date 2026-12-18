@@ -10,6 +10,7 @@ import type {
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
+import { rememberAppLaunch } from "~/appChatStore";
 import { captureAgentChatOrigin } from "~/chatSidebarTabs";
 import { showThreadTab, threadSelection } from "~/launcherThreadTabs";
 import { modContext } from "~/lib/appViewContext";
@@ -30,7 +31,7 @@ import {
   environmentThreadShells,
 } from "~/state/threads";
 import { waitForAtomValue } from "~/state/waitForAtomValue";
-import { editors, type ContinueInstall } from "./library";
+import { editors, isAppInstalled, type ContinueInstall } from "./library";
 import { openModChat } from "./modAppChat";
 import { modJobGateway } from "./modJobGateway";
 import { preferredAppChoice } from "./sourceAgent";
@@ -421,11 +422,17 @@ async function create(session: Session, options: Options) {
   }
   session.model = selected;
   session.account = account(selected.instanceId);
+  const editor =
+    options.fromEditor ||
+    (options.modId &&
+      editors.some((app) => app.id === session.appId) &&
+      isAppInstalled(session.appId));
   const ref = (await modJobGateway.createThread(
     m(msg("Install {name}"), { name: session.name }),
     origin,
     {
       environmentId,
+      ...(editor && { editor: session.appId }),
       modelSelection: selected,
       signal: session.controller.signal,
     },
@@ -637,13 +644,13 @@ async function reconnect(session: Session, item: Item, signal: AbortSignal) {
   if (signal.aborted) return false;
   const provider = await connect(session);
   const model = provider && selection(provider);
-  if (!model || signal.aborted) {
+  if (!model) {
     for (const request of session.items) request.cancel();
     return false;
   }
   session.model = model;
   session.account = account(model.instanceId);
-  return dispatch(session, item, signal, true);
+  return !signal.aborted && dispatch(session, item, signal, true);
 }
 
 function pending(item: Item) {
@@ -688,6 +695,12 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
     done = true;
     item.state = outcome;
     setup?.resolve(outcome);
+    if (
+      owner.ref &&
+      (outcome === "installed" || outcome === "reload") &&
+      editors.some((app) => app.id === appId)
+    )
+      rememberAppLaunch(scopedThreadKey(owner.ref), { editor: appId });
     if (outcome === "cancelled") {
       controller.abort();
       if (owner.active === item && !item.proceed) item.interrupt?.();

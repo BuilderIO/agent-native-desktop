@@ -7,12 +7,13 @@ import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/e
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
 import { isRuntimeModeAbove, type EnvironmentId, type RuntimeRequestId } from "@t3tools/contracts";
 
-import { readAppLaunch, rememberAppLaunch } from "~/appChatStore";
+import { readAppLaunch, readThreadLayout, rememberAppLaunch } from "~/appChatStore";
 import { composerDraftHasUserContent, useComposerDraftStore } from "~/composerDraftStore";
 import { editableAppProject } from "~/lib/editableAppProject";
 import { isLiveAppChat } from "~/lib/appChat.logic";
 import { addAgentChatTab, captureAgentChatOrigin } from "~/chatSidebarTabs";
-import { readThreadShell } from "~/state/entities";
+import { showThreadTab, useLauncherThreads, visitThreadTabs } from "~/launcherThreadTabs";
+import { readThreadShell, readThreadShells } from "~/state/entities";
 import { newMessageId, newThreadId } from "~/lib/utils";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { readPrimaryEnvironmentId } from "../../state/environments";
@@ -32,6 +33,26 @@ const ref = (thread: { environmentId: string; threadId: string }) => ({
   environmentId: thread.environmentId as EnvironmentId,
   input: { threadId: thread.threadId as ReturnType<typeof newThreadId> },
 });
+
+function lastEditorChat(environmentId: EnvironmentId, editor: string) {
+  const active = `editor:${editor}` as const;
+  let latest: { from: string; active: typeof active; visited: number } | null = null;
+  for (const shell of readThreadShells()) {
+    if (shell.environmentId !== environmentId || !isLiveAppChat(shell)) continue;
+    const from = scopedThreadKey({ environmentId, threadId: shell.id });
+    const launch = readAppLaunch(from);
+    if (!launch || !("editor" in launch) || launch.editor !== editor) continue;
+    const saved = readThreadLayout(from);
+    const live = useLauncherThreads.getState().get(from);
+    if (saved?.closed || (live ?? saved)?.active !== active) continue;
+    const visited = Math.max(
+      live?.visitedAt ?? 0,
+      Date.parse(shell.lastVisitedAt ?? shell.updatedAt),
+    );
+    if (!latest || visited > latest.visited) latest = { from, active, visited };
+  }
+  return latest;
+}
 
 // The selected app tab can belong to a completely unrelated conversation.
 // Only the launch identity can authorize reuse, never the displayed tab alone.
@@ -55,7 +76,9 @@ function installOrigin(
     launch &&
     "editor" in launch &&
     launch.editor === editor &&
-    captureAgentChatOrigin(editor)?.from === origin.from &&
+    !readThreadLayout(origin.from)?.closed &&
+    (useLauncherThreads.getState().get(origin.from) ?? readThreadLayout(origin.from))?.active ===
+      origin.active &&
     shell &&
     isLiveAppChat(shell) &&
     !shell.originApp &&
@@ -86,9 +109,10 @@ export const modJobGateway: ModJobGateway = {
   async createThread(title, origin = captureAgentChatOrigin(), install) {
     const environmentId = readPrimaryEnvironmentId();
     if (!environmentId) return null;
+    const editor = install?.editor;
+    if (editor && !origin) origin = lastEditorChat(environmentId, editor);
     const initial = install && installOrigin(origin, environmentId);
-    const bound =
-      initial && origin?.active ? await editableAppProject(environmentId, origin.active) : null;
+    const bound = editor ? await editableAppProject(environmentId, `editor:${editor}`) : null;
     const opened = bound
       ? { _tag: "Success" as const, value: bound.project }
       : await runAtomCommand(
@@ -149,8 +173,14 @@ export const modJobGateway: ModJobGateway = {
     );
     if (install && (install.signal.aborted || readPrimaryEnvironmentId() !== environmentId))
       return null;
-    if (initial)
-      rememberAppLaunch(scopedThreadKey({ environmentId, threadId }), { editor: initial.editor });
+    if (editor) {
+      const key = scopedThreadKey({ environmentId, threadId });
+      rememberAppLaunch(key, { editor });
+      const saved = origin && readThreadLayout(origin.from);
+      if (origin && saved && !saved.closed && !useLauncherThreads.getState().has(origin.from))
+        visitThreadTabs(origin.from, saved);
+      if (!origin) showThreadTab(key, `editor:${editor}`, true);
+    }
     addAgentChatTab({ environmentId, threadId }, origin);
     return { environmentId, threadId };
   },

@@ -13,7 +13,12 @@ export type ModJobGateway = {
   createThread(
     title: string,
     origin?: ReturnType<typeof captureAgentChatOrigin>,
-    install?: { modelSelection: ModelSelection; environmentId: string; signal: AbortSignal },
+    install?: {
+      editor?: string;
+      modelSelection: ModelSelection;
+      environmentId: string;
+      signal: AbortSignal;
+    },
   ): Promise<ModJobThread | null>;
   /** A model turn. Only called after the user asked. */
   sendTurn(

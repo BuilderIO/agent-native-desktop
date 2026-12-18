@@ -3,16 +3,17 @@ import { chatTabsFor, useChatSidebarTabs } from "~/chatSidebarTabs";
 import { showThreadTab, threadSelection, useLauncherThreads } from "~/launcherThreadTabs";
 import { modJobGateway } from "./modJobGateway";
 
-const { command, shell, providers } = vi.hoisted(() => ({
+const { command, shell, shells, providers } = vi.hoisted(() => ({
   providers: vi.fn<() => unknown[]>(() => []),
   command: vi.fn(async (): Promise<unknown> => ({
     _tag: "Success",
     value: { id: "scratch", defaultModelSelection: { instanceId: "codex", model: "configured" } },
   })),
+  shells: vi.fn<() => unknown[]>(() => []),
   shell: vi.fn<() => { runtimeMode: string } | null>(() => null),
 }));
 vi.mock("@t3tools/client-runtime/state/runtime", () => ({ runAtomCommand: command }));
-vi.mock("~/state/entities", () => ({ readThreadShell: shell }));
+vi.mock("~/state/entities", () => ({ readThreadShell: shell, readThreadShells: shells }));
 vi.mock("~/lib/utils", () => ({ newThreadId: () => "job", newMessageId: () => "message" }));
 vi.mock("../../rpc/atomRegistry", async () => {
   const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts");
@@ -138,6 +139,10 @@ it("keeps a pending mod chat beside its original app after switching to Calendar
 
 it.each([
   "idle",
+  "cold Store",
+  "cold busy",
+  "closed",
+  "changed during lookup",
   "busy",
   "draft",
   "unrelated",
@@ -148,7 +153,8 @@ it.each([
   "held queue",
 ] as const)("selects a scoped mod chat without changing the source (%s)", async (state) => {
   const { EnvironmentId, ThreadId, ProviderInstanceId } = await import("@t3tools/contracts");
-  const { rememberAppLaunch } = await import("~/appChatStore");
+  const { rememberAppLaunch, rememberThreadLayout, markChatTabClosed } =
+    await import("~/appChatStore");
   const { useComposerDraftStore } = await import("~/composerDraftStore");
   const { scopedThreadKey } = await import("@t3tools/client-runtime/environment");
   const ref = {
@@ -160,6 +166,9 @@ it.each([
   const origin = { from, active: "editor:figcraft" as const };
   const draft = useComposerDraftStore.getState();
   const source = {
+    environmentId: ref.environmentId,
+    id: ref.threadId,
+    updatedAt: "2026-12-02T00:00:00Z",
     runtimeMode: "approval-required",
     interactionMode: state === "plan" ? "plan" : "default",
     projectId: state === "different project" ? "customer-project" : "scratch",
@@ -167,7 +176,7 @@ it.each([
     archivedAt: null,
     modelSelection:
       state === "other model" ? { ...modelSelection, model: "another" } : modelSelection,
-    runtime: state === "busy" ? { status: "running" } : null,
+    runtime: state === "busy" || state === "cold busy" ? { status: "running" } : null,
     hasPendingApprovals: state === "pending approval",
     latestRun: state === "held queue" ? { status: "queued" } : null,
     source: {},
@@ -183,15 +192,41 @@ it.each([
   threadSelection.current = from;
   if (state !== "unrelated") rememberAppLaunch(from, { editor: "figcraft" });
   if (state === "draft") draft.setPrompt(ref, "keep me");
+  const store = state.startsWith("cold") || state === "closed";
+  if (store) {
+    const layout = useLauncherThreads.getState().get(from)!;
+    rememberThreadLayout(from, layout);
+    if (state === "closed") markChatTabClosed(from);
+    const older = "local:previous-" + state;
+    rememberAppLaunch(older, { editor: "figcraft" });
+    rememberThreadLayout(older, layout);
+    shells.mockReturnValue([
+      source,
+      {
+        ...source,
+        id: "previous-" + state,
+        updatedAt: "2026-12-01T00:00:00Z",
+        pinnedAt: "2026-12-01T00:00:00Z",
+      },
+      { ...source, environmentId: "remote", updatedAt: "2026-12-03T00:00:00Z" },
+    ]);
+    threadSelection.current = "local:unrelated";
+    useLauncherThreads.setState(new Map(), true);
+  }
   try {
-    const session = await modJobGateway.createThread("Install", origin, {
+    const pending = modJobGateway.createThread("Install", store ? null : origin, {
       environmentId: "local",
       modelSelection,
+      editor: "figcraft",
       signal: new AbortController().signal,
     });
-    expect(threadSelection.current).toBe(from);
-    expect(useLauncherThreads.getState().get(from)?.chat).toBe(false);
-    if (state === "idle") {
+    if (state === "changed during lookup") draft.setPrompt(ref, "keep me");
+    const session = await pending;
+    expect(threadSelection.current).toBe(store ? "local:unrelated" : from);
+    if (!store) expect(useLauncherThreads.getState().get(from)?.chat).toBe(false);
+    if (state === "closed") {
+      expect(session?.threadId).toBe("previous-" + state);
+    } else if (state === "idle" || state === "cold Store") {
       expect(session).toEqual(ref);
       expect(command.mock.calls).toHaveLength(1);
     } else {
@@ -212,11 +247,13 @@ it.each([
         "editor:calendar",
         origin.active,
       ]);
-      if (state === "draft") expect(draft.getComposerDraft(ref)?.prompt).toBe("keep me");
+      if (state === "draft" || state === "changed during lookup")
+        expect(draft.getComposerDraft(ref)?.prompt).toBe("keep me");
     }
   } finally {
     threadSelection.current = null;
     draft.setPrompt(ref, "");
     shell.mockReturnValue(null);
+    shells.mockReturnValue([]);
   }
 });

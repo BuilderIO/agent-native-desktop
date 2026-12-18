@@ -15,6 +15,7 @@ const api = vi.hoisted(() => ({
   sendTurn: vi.fn(),
   acquireById: vi.fn(),
 }));
+vi.mock("~/appChatStore", () => ({ rememberAppLaunch: vi.fn() }));
 vi.mock("./modJobGateway", () => ({ modJobGateway: api }));
 vi.mock("./modAppChat", () => ({ openModChat: vi.fn() }));
 vi.mock("./library", () => ({ editors: [], acquireById: api.acquireById }));
@@ -266,3 +267,43 @@ it("releases a failed thread creation and lets a new click start cleanly", async
   expect(retry.signal.aborted).toBe(false);
   retry.cancel();
 });
+
+it.each(["connect", "dismiss"])(
+  "keeps a second selection independent when cancelling during reconnect (%s)",
+  async (outcome) => {
+    api.connected = true;
+    const thread = scope("picker-" + outcome);
+    api.createThread.mockResolvedValueOnce(thread);
+    const a = startAppInstall("brush", here, { modId: "a" });
+    const b = startAppInstall("brush", here, { modId: "b" });
+    await a.thread;
+    api.connected = false;
+    const first = a.run();
+    const next = b.run();
+    const item = sessionForThread(thread)!.items[0]!;
+    await vi.waitFor(() => expect(item.state).toBe("connecting"));
+    item.proceed!();
+    await vi.waitFor(() => expect(readConnectAi()).toBeTruthy());
+    a.cancel();
+    expect(b.signal.aborted).toBe(false);
+    const claim = vi.fn(() => claimInstallMod(thread, "brush", "b"));
+    api.sendTurn.mockImplementation(async () => claim());
+    try {
+      if (outcome === "connect") {
+        api.connected = true;
+        completeConnectAi("chatgpt", {
+          instanceId: ProviderInstanceId.make("codex"),
+          model: "test",
+        });
+      } else closeConnectAi();
+      expect(await first).toBe(false);
+      expect(await next).toBe(outcome === "connect");
+      expect(b.signal.aborted).toBe(outcome === "dismiss");
+      expect(claim).toHaveBeenCalledTimes(outcome === "connect" ? 1 : 0);
+    } finally {
+      b.cancel();
+      api.sendTurn.mockReset();
+      closeConnectAi();
+    }
+  },
+);

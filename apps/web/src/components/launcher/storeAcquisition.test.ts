@@ -41,6 +41,7 @@ const transport = vi.hoisted(() => {
   };
 });
 vi.mock("~/shortcuts/dispatcher", () => ({ dispatchMenuAction: vi.fn() }));
+vi.mock("~/appChatStore", () => ({ rememberAppLaunch: vi.fn() }));
 vi.mock("./modJobGateway", () => ({ modJobGateway: transport }));
 vi.mock("./modAppChat", () => ({ openModChat: vi.fn() }));
 vi.mock("./sourceAgent", () => ({
