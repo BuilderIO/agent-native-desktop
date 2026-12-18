@@ -89,7 +89,14 @@ export function EditorModStore(props: Props) {
   // Keep the row hint when there is no actionable banner (for example, a photo copy).
   const hideReopen = pending || (showReopen && !tab?.photo && !t3);
   const [query, setQuery] = useState("");
-  const search = query.toLocaleLowerCase().trim();
+  const count =
+    listings.length +
+    mods.length +
+    (local ? host.mods.length : 0) +
+    Number(matchesAgentMentions(app.id, ""));
+  const searchable = count >= 8;
+  if (!searchable && query) setQuery("");
+  const search = searchable ? query.toLocaleLowerCase().trim() : "";
   const matches = (name: string, summary: string, promoId: string) =>
     !search ||
     [name, summary, modSummary(promoId, m)].some((text) =>
@@ -168,7 +175,7 @@ export function EditorModStore(props: Props) {
             </Button>
           )}
         </div>
-        {browsing && (
+        {browsing && searchable && (
           <InputGroup>
             <InputGroupAddon>
               <SearchIcon />
