@@ -26,6 +26,7 @@ import figcraftExportPresets from "../mods/figcraft/figcraft-export-presets/mod.
 import figcraftMergeShades from "../mods/figcraft/figcraft-merge-shades/mod.json" with { type: "json" };
 import photocraftHistory from "../mods/photocraft/photocraft-history/mod.json" with { type: "json" };
 import photocraftSeparateTexture from "../mods/photocraft/photocraft-separate-texture/mod.json" with { type: "json" };
+import pdfcraftAgentMentions from "../mods/pdfcraft/pdfcraft-agent-mentions/mod.json" with { type: "json" };
 import pdfcraftOcr from "../mods/pdfcraft/pdfcraft-ocr/mod.json" with { type: "json" };
 import pdfcraftFindBlanks from "../mods/pdfcraft/pdfcraft-find-blanks/mod.json" with { type: "json" };
 import hyperframesNarration from "../mods/hyperframes/hyperframes-narration/mod.json" with { type: "json" };
@@ -172,6 +173,10 @@ export const sourcePackages = {
   "photocraft-separate-texture": {
     manifest: photocraftSeparateTexture,
     patchId: "601ffe157937547391341216ca31bb63cd2f030733b9a31478d9a0fd33e413c3",
+  },
+  "pdfcraft-agent-mentions": {
+    manifest: pdfcraftAgentMentions,
+    patchId: "a43c1da607e0bbe21cb061ddd6b3887b770aa43dacf73aeae3645815e48bc092",
   },
   "pdfcraft-ocr": {
     manifest: pdfcraftOcr,

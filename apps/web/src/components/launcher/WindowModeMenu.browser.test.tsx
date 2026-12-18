@@ -47,18 +47,16 @@ it("offers side by side and open separately for native apps, sharing one mode", 
   expect(mocks.call).toHaveBeenCalledWith(
     expect.objectContaining({ action: "nativeWindow", nativeWindowMode: "off" }),
   );
-  for (const appId of ["dbeaver", "agent-native-git"]) {
-    await view.rerender(
-      <GTProvider translations={{ en: {} }} locale="en">
-        <WindowModeMenu appId={appId} />
-      </GTProvider>,
-    );
-    await trigger().click();
-    await expect.element(page.getByRole("menuitemradio")).toHaveLength(2);
-    await expect.element(option("Open separately")).toHaveAttribute("aria-checked", "true");
-    await userEvent.keyboard("{Escape}");
-    await menuClosed();
-  }
+  await view.rerender(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <WindowModeMenu appId="dbeaver" />
+    </GTProvider>,
+  );
+  await trigger().click();
+  await expect.element(page.getByRole("menuitemradio")).toHaveLength(2);
+  await expect.element(option("Open separately")).toHaveAttribute("aria-checked", "true");
+  await userEvent.keyboard("{Escape}");
+  await menuClosed();
 });
 
 it("offers only embedded and separate window for T3", async () => {

@@ -29,12 +29,6 @@ import { immichSupportedOnHost } from "./ImmichRuntime.ts";
 import { createCodeServerProjectStore } from "./localWeb/codeServerProject.ts";
 import { createPlannotator, installPlannotatorRuntime } from "./Plannotator.ts";
 import { createBlenderApp } from "./BlenderApp.ts";
-import {
-  createGitDesktopApp,
-  defaultGitDesktopRunner,
-  gitDesktopUnavailable,
-} from "./GitDesktopApp.ts";
-import { createGitDesktopSource } from "./GitDesktopSource.ts";
 import { createAppFlowyApp, defaultAppFlowyRunner } from "./AppFlowyApp.ts";
 import { appFlowyTools } from "./AppFlowyTools.ts";
 import { createAppFlowySource } from "./AppFlowySource.ts";
@@ -44,7 +38,6 @@ import sourcePins from "../../../../agent-native/mods/source-lock.json" with { t
 import { packageForPatch } from "@agent-native/shell/sourcePackages";
 import { createDBeaverApp, defaultDBeaverRunner } from "./DBeaverApp.ts";
 import { createDBeaverSource } from "./DBeaverSource.ts";
-import { githubDesktopSource } from "@agent-native/shell/githubDesktopSource";
 import { createNativeSelectedTextReader } from "./NativeSelectedText.ts";
 import {
   createNativeWindowTiler,
@@ -259,32 +252,6 @@ async function confirmSetup(plan: T3SetupPlan, owner?: Electron.WebContents, sig
     ]
       .filter(Boolean)
       .join(" "),
-    buttons: [m(msg("Set up")), m(msg("Cancel"))],
-    defaultId: 0,
-    cancelId: 1,
-  };
-  return showSetupDialog(options, owner, signal);
-}
-
-async function confirmGitDesktopSetup(owner?: Electron.WebContents, signal?: AbortSignal) {
-  const { m } = await import("../i18n/messages.ts");
-  if (owner?.isDestroyed()) return false;
-  const options: Electron.MessageBoxOptions = {
-    type: "question",
-    message: m(msg("Set up Agent Native Git?")),
-    detail: [
-      m(
-        msg(
-          "This downloads the open source GitHub Desktop code, applies Agent Native's reviewed changes and builds the app on this Mac. It runs the project's install scripts and needs about 6 GB of free space during setup.",
-        ),
-      ),
-      m(
-        msg(
-          "If Node.js 22 or 24 is not installed, it also downloads a checked copy of Node.js 22 (about 50 MB).",
-        ),
-      ),
-      m(msg("It does not sign in to GitHub or share any credentials.")),
-    ].join(" "),
     buttons: [m(msg("Set up")), m(msg("Cancel"))],
     defaultId: 0,
     cancelId: 1,
@@ -510,20 +477,6 @@ export const sourceRequest = Schema.Struct({
     "blenderSetMod",
     "blenderAction",
     "blenderRemove",
-    "gitStatus",
-    "gitInstall",
-    "gitLaunch",
-    "gitAction",
-    "gitRemove",
-    "gitLaunchPreview",
-    "gitSourceStatus",
-    "gitSourcePrepare",
-    "gitSourceReview",
-    "gitSourceMod",
-    "gitSourcePreview",
-    "gitSourceSave",
-    "gitSourceDiscard",
-    "gitSourceRollback",
     "appflowyStatus",
     "appflowyLaunch",
     "appflowyLaunchPreview",
@@ -622,10 +575,6 @@ export const sourceRequest = Schema.Struct({
   listing: Schema.optional(Schema.Unknown),
   blenderAction: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   blenderParams: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
-  gitAction: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
-  gitParams: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
-  gitRepo: Schema.optional(Schema.String.check(Schema.isMaxLength(4096))),
-  gitMod: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   appflowyAction: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   appflowyParams: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
   dbeaverAction: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
@@ -716,26 +665,6 @@ export function createSourceLauncher(
   check();
   const review = createPlannotator(NodePath.join(root, "plannotator"));
   const blender = createBlenderApp(NodePath.join(root, "blender"), t3Supported);
-  const gitRoot = NodePath.join(root, "agent-native-git");
-  const gitPatchesDir = () => resolveBundledEditorDir("editor-mods", "github-desktop");
-  // The edition hooks need the source module, and the source module needs the app's Node lookup.
-  const gitEditions: { source?: ReturnType<typeof createGitDesktopSource> } = {};
-  const gitDesktop = createGitDesktopApp(
-    gitRoot,
-    {
-      ...defaultGitDesktopRunner,
-      patchesDir: gitPatchesDir,
-      edition: async () => (await gitEditions.source?.edition()) ?? null,
-      previewEdition: async () => (await gitEditions.source?.previewEdition()) ?? null,
-    },
-    t3Supported,
-  );
-  const gitSource = (gitEditions.source = createGitDesktopSource({
-    root: NodePath.join(gitRoot, "source-v2"),
-    findNode: gitDesktop.findNode,
-    patchesDir: gitPatchesDir,
-    unavailable: gitDesktopUnavailable(t3Supported),
-  }));
   const appflowyRoot = NodePath.join(root, "appflowy");
   const appflowyTools = createEditorBuildTools(
     NodePath.join(appflowyRoot, "tool-git"),
@@ -1684,9 +1613,6 @@ export function createSourceLauncher(
       case "teamList":
       case "modDirectory":
       case "blenderStatus":
-      case "gitStatus":
-      case "gitAction":
-      case "gitSourceStatus":
       case "appflowyStatus":
       case "appflowySourceStatus":
       case "mailspringStatus":
@@ -1815,10 +1741,6 @@ export function createSourceLauncher(
       listing,
       blenderAction,
       blenderParams,
-      gitAction,
-      gitParams,
-      gitRepo,
-      gitMod,
       appflowyAction,
       appflowyParams,
       dbeaverAction,
@@ -2207,59 +2129,6 @@ export function createSourceLauncher(
     function setupResult<Value>(result: SetupResult<Value>) {
       if (result.tag === "Ready") return result.value;
       return { setupIssue: result.tag === "Failed" ? "failed" : "cancelled" } as const;
-    }
-    if (action === "gitStatus") return { git: await gitDesktop.status() };
-    if (action === "gitInstall") {
-      const status = await gitDesktop.status();
-      if (!status.installed && status.supported) {
-        // The build downloads pinned source and runs its install scripts on this Mac.
-        if (!(await confirmGitDesktopSetup(owner, warnings.signal))) return { git: status };
-      }
-      return { git: await gitDesktop.install() };
-    }
-    if (action === "gitLaunch") {
-      const git = await gitDesktop.launch(gitRepo ? { repo: gitRepo } : {});
-      tileNativeApp(owner, githubDesktopSource.productName);
-      return { git };
-    }
-    if (action === "gitRemove") return { git: await gitDesktop.remove() };
-    if (action === "gitLaunchPreview")
-      return {
-        git: await gitDesktop.launch({ preview: true, ...(gitRepo ? { repo: gitRepo } : {}) }),
-      };
-    if (action === "gitSourceStatus") return { gitSource: await gitSource.status() };
-    if (action === "gitSourcePrepare")
-      return localSetup(
-        gitSource.prepare,
-        () => confirmGitDesktopSetup(owner, warnings.signal),
-        async () => ({ gitSource: await gitSource.status() }),
-      ).then(setupResult);
-    if (action === "gitSourceReview") return { patch: await gitSource.diff() };
-    if (action === "gitSourceMod") {
-      if (!gitMod) throw new Error("Choose a mod.");
-      await gitSource.setMod(gitMod, enabled === true);
-      return { gitSource: await gitSource.status() };
-    }
-    if (action === "gitSourcePreview") {
-      if (!reviewedPatch) throw new Error("Review the changes before building.");
-      await gitSource.preview(reviewedPatch);
-      return { gitSource: await gitSource.status() };
-    }
-    if (action === "gitSourceSave") {
-      await gitSource.save();
-      return { gitSource: await gitSource.status() };
-    }
-    if (action === "gitSourceDiscard") {
-      await gitSource.discard(reviewedPatch);
-      return { gitSource: await gitSource.status() };
-    }
-    if (action === "gitSourceRollback") {
-      await gitSource.rollback();
-      return { gitSource: await gitSource.status() };
-    }
-    if (action === "gitAction") {
-      if (!gitAction) throw new Error("Choose an Agent Native Git action.");
-      return { gitResult: await gitDesktop.action(gitAction, gitParams) };
     }
     if (action === "appflowyStatus") return { appflowy: await appflowy.status() };
     if (action === "appflowyLaunch") {

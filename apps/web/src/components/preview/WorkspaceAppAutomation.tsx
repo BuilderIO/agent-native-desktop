@@ -48,7 +48,6 @@ import {
 } from "../launcher/sourceTurn";
 import { writeDBeaverScript } from "../launcher/dbeaverClient";
 import { manageApp } from "../launcher/manageApp";
-import { readSharedGit } from "../launcher/gitReviewShare";
 import {
   createVisibleContent,
   editVisibleSelection,
@@ -74,7 +73,6 @@ import {
   EditorSceneReadRequest,
   EditorSceneUpdateRequest,
   EditorSelectionRequest,
-  GitContextRequest,
   WorkspaceAppPaneInput,
   type EnvironmentId,
 } from "@t3tools/contracts";
@@ -102,7 +100,6 @@ const decodeInput = Schema.decodeUnknownSync(
     EditorSceneUpdateRequest,
     EditorBackgroundRequest,
     EditorSceneReadRequest,
-    GitContextRequest,
     EditorChartReadRequest,
     EditorApplySourceRequest,
     EditorPrepareSourceRequest,
@@ -183,10 +180,6 @@ export function WorkspaceAppAutomation({
                 environmentId,
                 () => !disposed && isVisible(request.threadId),
               );
-            } else if (input.operation === "gitContext") {
-              // Bound to the shared diff's conversation, not to the visible thread: the server only
-              // asks for the conversation it bound to the calling discussion.
-              response = await readSharedGit(input.conversationId);
             } else if (input.operation === "prepareSource") {
               response = await prepareAttachedSource(
                 { environmentId, threadId: ThreadId.make(request.threadId) },

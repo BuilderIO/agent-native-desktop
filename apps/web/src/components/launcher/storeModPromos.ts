@@ -40,13 +40,6 @@ const picks = [
     search: "diff bookmarks",
   },
   {
-    id: "github-desktop-pr-checklist",
-    appId: "agent-native-git",
-    name: msg("Pre-push checks"),
-    search: "pre-push checks",
-    listingId: "agent-native-git:github-desktop-pr-checklist",
-  },
-  {
     id: "mailspring-palette",
     appId: "mailspring",
     name: msg("Mail commands"),
@@ -144,6 +137,13 @@ const picks = [
     appId: "openpencil",
     name: msg("Stress test text"),
     search: "stress test text",
+  },
+  {
+    id: "pdfcraft-agent-mentions",
+    appId: "pdfcraft",
+    name: msg("Agent mentions"),
+    search: "agent mentions",
+    openDetail: true,
   },
   {
     id: "openpencil-simulate-colorblindness",

@@ -39,6 +39,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "independent-theme": msg(
     "The editor follows the launcher when you switch between light and dark mode. Turn this off to choose the editor’s appearance separately.",
   ),
+  "pdfcraft-agent-mentions": msg(
+    "Tag @Claude or @ChatGPT in any PDF comment to summarize clauses, flag risks, or draft redlines in place.",
+  ),
   "pdfcraft-find-blanks": msg(
     "Select likely blank backs in a duplex scan so you can review and delete them together.",
   ),
@@ -67,12 +70,6 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   "opencode-diff-bookmarks": msg(
     "Pin diff hunks to revisit and track reviewed files across your workspace.",
-  ),
-  "github-desktop-pr-checklist": msg(
-    "Catch leaked secrets, debug logs, and large files in staged changes before committing.",
-  ),
-  "agent-native-git:github-desktop-pr-checklist": msg(
-    "Catch leaked secrets, debug logs, and large files in staged changes before committing.",
   ),
   "mailspring-palette": msg("Type an action and apply it to the selected message."),
   "mailspring-check-recipients": msg(
@@ -292,9 +289,6 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   appflowy: msg(
     "AppFlowy is an open-source alternative to Notion for notes, structured documents and databases. Organize pages into grids, boards and calendars inside a private local workspace on your Mac with no account or server required.",
-  ),
-  "agent-native-git": msg(
-    "This local build of GitHub Desktop gives you a visual Git client for browsing repositories, inspecting diffs, committing changes and managing branches. Built from source on your Mac, it runs privately with optional mods for diff review and assistant questions.",
   ),
   posthog: msg(
     "PostHog is an open-source product analytics suite for exploring dashboards, funnels and session insights from your PostHog Cloud project. This local build lets you customize the interface with reversible mods and ask @Claude about any selected chart.",
@@ -968,13 +962,6 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Switchable chat and live terminal output views"),
     msg("Per-branch file inspection, diffs and pull request tracking"),
   ],
-  "agent-native-git": [
-    msg("Visual Git history, branch management and diff inspection"),
-    msg("Local push and pull using your Git credentials"),
-    msg("Optional diff-line questions for a connected coding assistant"),
-    msg("Local review badges tracking changes since your last pass"),
-    msg("Zero usage reporting or automatic update checks"),
-  ],
   plannotator: [
     msg("Direct Markdown editing for local project plans"),
     msg("Inline comments anchored to specific passages"),
@@ -1190,9 +1177,6 @@ const notes: Readonly<Record<string, string>> = {
   ),
   openclaw: msg(
     "Unofficial local edition running the published OpenClaw release. Connect your own model provider when ready.",
-  ),
-  "agent-native-git": msg(
-    "Unofficial local fork of GitHub Desktop (opens as Agent Native Git) built on Apple silicon, requiring ~6 GB free space. GitHub sign-in is unavailable.",
   ),
   plannotator: msg("Works with one local plan at a time in this tab."),
   marimo: msg(
