@@ -1,4 +1,8 @@
 {
+  "3f807864fc99407e": "Tidy diagram",
+  "ec45d08f27ef9655": "Select branch",
+  "40b78cee79f4a6f1": "Turn a tangled flowchart into readable rows while keeping its arrows attached.",
+  "6cb7090c4ebf5340": "Move an entire decision branch in one drag without disturbing the rest of the flowchart.",
   "0001ae5846061bb6": "Thread on {machine}",
   "0002de2cc9cfe4a3": "Reset link target to default",
   "000646e27e304b8b": "Open side chat",

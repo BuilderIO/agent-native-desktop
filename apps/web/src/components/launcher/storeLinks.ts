@@ -90,6 +90,8 @@ const mods = new Map([
     "pdfcraft-agent-mentions",
     "excalidraw-export-grid",
     "excalidraw-highlight-words",
+    "excalidraw-select-branch",
+    "excalidraw-tidy-diagram",
     "excalidraw-agent-mentions",
     "openpencil-agent-mentions",
     "openpencil-spacing-guides",
