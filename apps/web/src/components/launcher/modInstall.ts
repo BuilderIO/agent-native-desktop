@@ -48,12 +48,12 @@ export function startModInstall(
   router: AnyRouter,
   options: Options = {},
 ) {
-  const location = router.state?.location;
+  const location = router?.state?.location;
   const origin = threadSelection.current;
   const current =
     options.current ??
     (() =>
-      router.state?.location === location &&
+      router?.state?.location === location &&
       threadSelection.current === origin &&
       (typeof document === "undefined" || (!document.hidden && !isEditableFocused())));
   const handle = startAppInstall(appId, current, {
