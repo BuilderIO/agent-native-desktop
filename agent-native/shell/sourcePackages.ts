@@ -1,4 +1,6 @@
 import posthogPinBaseline from "../mods/posthog/posthog-pin-baseline/mod.json" with { type: "json" };
+import pireelImport from "../mods/pireel/pireel-import-captions/mod.json" with { type: "json" };
+import pireelCorrect from "../mods/pireel/pireel-correct-all/mod.json" with { type: "json" };
 import opendawSelectAlternates from "../mods/opendaw/opendaw-select-alternates/mod.json" with { type: "json" };
 import opendawStripSilence from "../mods/opendaw/opendaw-strip-silence/mod.json" with { type: "json" };
 import openpencilAgentMentions from "../mods/openpencil/openpencil-agent-mentions/mod.json" with { type: "json" };
@@ -39,12 +41,15 @@ import photocraftSeparateTexture from "../mods/photocraft/photocraft-separate-te
 import pdfcraftAgentMentions from "../mods/pdfcraft/pdfcraft-agent-mentions/mod.json" with { type: "json" };
 import pdfcraftOcr from "../mods/pdfcraft/pdfcraft-ocr/mod.json" with { type: "json" };
 import pdfcraftFindBlanks from "../mods/pdfcraft/pdfcraft-find-blanks/mod.json" with { type: "json" };
+import pdfcraftInterleaveScans from "../mods/pdfcraft/pdfcraft-interleave-scans/mod.json" with { type: "json" };
+import pdfcraftSplitSpreads from "../mods/pdfcraft/pdfcraft-split-spreads/mod.json" with { type: "json" };
 import deckcraftEstimatePacing from "../mods/deckcraft/deckcraft-estimate-pacing/mod.json" with { type: "json" };
 import deckcraftFlagOverflow from "../mods/deckcraft/deckcraft-flag-overflow/mod.json" with { type: "json" };
 import wordcraftFindRepeats from "../mods/wordcraft/wordcraft-find-repeats/mod.json" with { type: "json" };
 import wordcraftCheckAcronyms from "../mods/wordcraft/wordcraft-check-acronyms/mod.json" with { type: "json" };
 import gridcraftUnpivotColumns from "../mods/gridcraft/gridcraft-unpivot-columns/mod.json" with { type: "json" };
 import gridcraftCompareSheets from "../mods/gridcraft/gridcraft-compare-sheets/mod.json" with { type: "json" };
+import hyperframesZoomClicks from "../mods/hyperframes/hyperframes-zoom-clicks/mod.json" with { type: "json" };
 import hyperframesCopyChapters from "../mods/hyperframes/hyperframes-copy-chapters/mod.json" with { type: "json" };
 import hyperframesNarration from "../mods/hyperframes/hyperframes-narration/mod.json" with { type: "json" };
 import squooshBatch from "../mods/squoosh/squoosh-batch/mod.json" with { type: "json" };
@@ -75,6 +80,14 @@ export const sourcePackages = {
   "posthog-pin-baseline": {
     manifest: posthogPinBaseline,
     patchId: "c0bf3b2cc66cce6614f5a8297dba2c780c9254a6375b98bd25bcb0cc32ec30bf",
+  },
+  "pireel-import-captions": {
+    manifest: pireelImport,
+    patchId: "d237e1231f639e3680516460d8402644ce26d44dc35a292b390a81bcc8cb03b3",
+  },
+  "pireel-correct-all": {
+    manifest: pireelCorrect,
+    patchId: "fa10695af48abc68d11d0ff29781b49f2a6357fe3ca86a8aa74e8d4df891150f",
   },
   "opendaw-strip-silence": {
     manifest: opendawStripSilence,
@@ -258,6 +271,14 @@ export const sourcePackages = {
     manifest: pdfcraftFindBlanks,
     patchId: "eb832618d879fbe08bbfefb0589389af28b59149058cefd9608d6775ef74acd3",
   },
+  "pdfcraft-interleave-scans": {
+    manifest: pdfcraftInterleaveScans,
+    patchId: "77643005ce18a945e57d225b17ae3f7eacfdb01dd9ca85b11100395957c27aef",
+  },
+  "pdfcraft-split-spreads": {
+    manifest: pdfcraftSplitSpreads,
+    patchId: "93b2e5b1c6a73b9012f6ef177c9b956f562bf119485d98fb7a92150adcbb19cd",
+  },
   "deckcraft-estimate-pacing": {
     manifest: deckcraftEstimatePacing,
     patchId: "8e9d0b7089b33c0103340fa90dbdf7663e37ce8ee277f69716adc90453e31f97",
@@ -281,6 +302,10 @@ export const sourcePackages = {
   "gridcraft-compare-sheets": {
     manifest: gridcraftCompareSheets,
     patchId: "ecf5efba5565c7a1ca232ca3e2f9e58a253f835ecaabc9f16d6d6a4f6e5d6376",
+  },
+  "hyperframes-zoom-clicks": {
+    manifest: hyperframesZoomClicks,
+    patchId: "97423fbcad24ed0520efba5614d75b20dfc2fd8e167aab5ffa38d638decb5246",
   },
   "hyperframes-copy-chapters": {
     manifest: hyperframesCopyChapters,

@@ -168,6 +168,14 @@ JS Paint https://github.com/1j01/jspaint
 JSON Crack https://github.com/AykutSarac/jsoncrack.com
 StackEdit https://github.com/benweet/stackedit
 
+Pireel 0.1.0, https://github.com/pireel/pireel (AGPL-3.0-only)
+The pireel.svg tile icon is original artwork made for this project under the license of this
+repository. It is not affiliated with or endorsed by Pireel or its authors.
+The pireel-{1,2,3}.webp screenshots show the product interface running locally. App names and
+marks belong to their respective owners.
+The demo clip uses James Wheeler’s photograph of Moraine Lake.
+https://www.pexels.com/photo/lake-and-mountain-417074/ (Pexels License)
+
 PhotoCraft shows public-domain artwork by Hokusai (The Great Wave off Kanagawa),
 Claude Monet (Impression, Sunrise), Johannes Vermeer (Girl with a Pearl Earring)
 and Albert Bierstadt (Among the Sierra Nevada, California).
@@ -2164,6 +2172,14 @@ agent-native/mods/openpencil/openpencil-remap-fonts/assets/preview-2.webp
 agent-native/mods/pdfcraft/pdfcraft-find-blanks/assets/preview-1.webp
 agent-native/mods/pdfcraft/pdfcraft-find-blanks/assets/preview-2.webp
   Local PDFCraft build with Find blanks enabled on a synthetic duplex scan of purchasing records.
+
+agent-native/mods/pdfcraft/pdfcraft-interleave-scans/assets/preview-1.webp
+agent-native/mods/pdfcraft/pdfcraft-interleave-scans/assets/preview-2.webp
+  Local PDFCraft build with Interleave scans enabled on synthetic front and reversed back scan stacks.
+
+agent-native/mods/pdfcraft/pdfcraft-split-spreads/assets/preview-1.webp
+agent-native/mods/pdfcraft/pdfcraft-split-spreads/assets/preview-2.webp
+  Local PDFCraft build with Split spreads enabled on a synthetic two-page book spread scan.
 
 agent-native/mods/univer/univer-match-names/assets/preview-1.webp
 agent-native/mods/univer/univer-match-names/assets/preview-2.webp
