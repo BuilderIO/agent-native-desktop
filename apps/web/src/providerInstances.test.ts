@@ -560,46 +560,54 @@ describe("resolveDefaultProviderModelSelection", () => {
     },
   );
 
-  it("prefers healthy authenticated Claude over unauthenticated managed Codex in project default selection", () => {
-    const providers: ServerProvider[] = [
-      {
-        ...provider({
-          provider: ProviderDriverKind.make("codex"),
-          instanceId: "codex",
-          status: "warning",
-          models: [model("gpt-5.6", false, true)],
-        }),
-        auth: { status: "unauthenticated" },
-      },
-      provider({
-        provider: ProviderDriverKind.make("claudeAgent"),
-        instanceId: "claudeAgent",
-        status: "ready",
-        models: [model("claude-opus-4-8", false, true)],
-      }),
-    ];
-
-    expect(
-      resolveProjectDefaultProviderModelSelection(
-        providers,
+  it.each(["ready", "warning"] as const)(
+    "ignores a signed-out saved provider even when its status is %s",
+    (status) => {
+      const providers: ServerProvider[] = [
         {
-          providerInstances: {
-            [ProviderInstanceId.make("codex")]: {
-              driver: ProviderDriverKind.make("codex"),
-              enabled: true,
-              config: { setupMode: "managed" },
-            },
-            [ProviderInstanceId.make("claudeAgent")]: {
-              driver: ProviderDriverKind.make("claudeAgent"),
-              enabled: true,
-            },
+          ...provider({
+            provider: ProviderDriverKind.make("codex"),
+            instanceId: "codex",
+            status,
+            models: [model("gpt-5.6", false, true)],
+          }),
+          auth: { status: "unauthenticated" },
+        },
+        provider({
+          provider: ProviderDriverKind.make("claudeAgent"),
+          instanceId: "claudeAgent",
+          status: "ready",
+          models: [model("claude-opus-4-8", false, true)],
+        }),
+      ];
+
+      const settings = {
+        providerInstances: {
+          codex: {
+            driver: ProviderDriverKind.make("codex"),
+            enabled: true,
+            config: { setupMode: "managed" },
           },
-          projectSettingsOverrides: {},
-        } as never,
-        null,
-      ),
-    ).toEqual({ instanceId: "claudeAgent", model: "claude-opus-4-8" });
-  });
+          claudeAgent: { driver: ProviderDriverKind.make("claudeAgent"), enabled: true },
+        },
+        projectSettingsOverrides: {},
+      } as never;
+      const signedOut = { instanceId: ProviderInstanceId.make("codex"), model: "saved-gpt" };
+      const signedIn = {
+        instanceId: ProviderInstanceId.make("claudeAgent"),
+        model: "saved-claude",
+      };
+      expect(
+        resolveProjectDefaultProviderModelSelection(providers, settings, null, [signedOut]),
+      ).toEqual({ instanceId: "claudeAgent", model: "claude-opus-4-8" });
+      expect(
+        resolveProjectDefaultProviderModelSelection(providers, settings, null, [
+          signedOut,
+          signedIn,
+        ]),
+      ).toEqual(signedIn);
+    },
+  );
 
   it("returns no selection for empty, disabled, unavailable, or error-only profiles", () => {
     expect(resolveDefaultProviderModelSelection([], null)).toBeNull();

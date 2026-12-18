@@ -18,6 +18,7 @@ import { confirmDesktopAction } from "../desktopUpdate.toast";
 import { hasLocalWebMods } from "./LocalWebMods";
 import { isExternalNativeApp, nativeExternalStatus } from "./nativeExternalClient";
 import { source } from "./sourceClient";
+import { forgetAppGets } from "./reviewedGetQueue";
 import { contextMenuSourceOf } from "~/contextMenuSource";
 import { readLocalApi } from "~/localApi";
 
@@ -151,7 +152,7 @@ export async function uninstallApp(app: ArtcraftApp | ShellAppEntry, gt: ReturnT
     items: names,
     confirm: gt("Uninstall"),
   });
-  if (confirmed) await removeEditor(app);
+  if (confirmed && (await removeEditor(app))) forgetAppGets(app.id);
 }
 
 export async function showAppMenu(

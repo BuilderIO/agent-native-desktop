@@ -1,5 +1,9 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Editor source builds probe local toolchains and unpack pinned archives without system-wide installs.
-import { isPnpmEditorSource, type EditorSourceSpec } from "@agent-native/shell/editorSources";
+import {
+  isPnpmEditorSource,
+  type EditorSourceSpec,
+  type RustTrunkEditorSourceSpec,
+} from "@agent-native/shell/editorSources";
 import { createT3BuildTools } from "./T3BuildTools.ts";
 import { gitRelease, intelMac } from "./MacToolReleases.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -237,6 +241,10 @@ function compatibleRust(version: string, minMinor: number) {
   return (
     !!match && (Number(match[1]) > 1 || (Number(match[1]) === 1 && Number(match[2]) >= minMinor))
   );
+}
+
+function requiresTrunk(spec: RustTrunkEditorSourceSpec) {
+  return spec.build !== "xtask-web" && spec.id !== "effectcraft" && spec.id !== "filmcraft";
 }
 
 function compatibleTrunk(version: string) {
@@ -982,7 +990,7 @@ export function createEditorBuildTools(
       return;
     }
 
-    const needsTrunk = spec.build !== "xtask-web" && spec.id !== "effectcraft";
+    const needsTrunk = requiresTrunk(spec);
     const [git, rust, trunk, bindgen] = await Promise.all([
       findGit(),
       findRust(spec.minRustMinor),
@@ -997,7 +1005,7 @@ export function createEditorBuildTools(
     if (!missing.length && !checkout) return;
     if (missing.length && !canAutoInstall()) {
       throw new Error(
-        `Install ${missing.join(", ")} (Rust with wasm32-unknown-unknown target, trunk, and wasm-bindgen ${spec.wasmBindgen}) to edit ${spec.name} source on this platform.`,
+        `Install ${missing.join(", ")} (Rust with wasm32-unknown-unknown target and wasm-bindgen ${spec.wasmBindgen}) to edit ${spec.name} source on this platform.`,
       );
     }
     const wbSpec = wasmBindgenReleases[spec.wasmBindgen];
@@ -1182,7 +1190,7 @@ export function createEditorBuildTools(
     if (spec.kind !== "rust-trunk") {
       throw new Error(`trunk is not used for ${spec.name}.`);
     }
-    const needsTrunk = spec.build !== "xtask-web" && spec.id !== "effectcraft";
+    const needsTrunk = requiresTrunk(spec);
     const [rust, trunk, bindgen] = await Promise.all([
       findRust(spec.minRustMinor),
       needsTrunk ? findTrunk() : Promise.resolve(undefined),
