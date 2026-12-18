@@ -1,4 +1,5 @@
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
+import { readPrimaryEnvironmentId } from "~/state/environments";
 import { isInstallThread } from "./installSession";
 import type {
   AppControlRequest,
@@ -12,6 +13,7 @@ import { appRestartStartedAt, isAppRestarting, reloadApp } from "./appRestarts";
 import { sourceEditor } from "./editorFeatureRequest";
 import { readGetStage } from "./getProgress";
 import {
+  activeEditorChat,
   appModFlags,
   editors,
   isNativeApp,
@@ -271,6 +273,20 @@ export function liveAppStateForSend(appId: string, threadId: string, timeoutMs =
 function chatApp(threadKey: string) {
   const tab = useLauncherThreads.getState().get(threadKey)?.active;
   return tab?.startsWith("editor:") ? tab.slice("editor:".length) : null;
+}
+
+export function externalChatApp(threadKey: string) {
+  const appId = chatApp(threadKey);
+  if (
+    !appId ||
+    !isExternalNativeApp({ id: appId }) ||
+    !hasSource ||
+    parseScopedThreadKey(threadKey)?.environmentId !== readPrimaryEnvironmentId() ||
+    activeEditorChat() !== appId ||
+    !isAppInstalled(appId)
+  )
+    return null;
+  return appId;
 }
 
 /** The state of the launcher app this chat belongs to: its attached editor, else its active app tab. */

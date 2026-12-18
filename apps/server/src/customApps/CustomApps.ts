@@ -344,6 +344,8 @@ const make = Effect.gen(function* () {
           id,
           {
             ...record,
+            // A saved selection outlives the local process. Report the same version the pane can open.
+            mode: previewUrl ? record.mode : "prod",
             ...(previewUrl ? { localPreview: { url: previewUrl } } : {}),
             ...(installedMods && installedMods.length > 0 ? { installedMods } : {}),
           },

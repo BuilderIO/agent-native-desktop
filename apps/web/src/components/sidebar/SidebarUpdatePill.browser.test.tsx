@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
-import { act, render } from "../../../test/render";
+import { ToastProvider } from "../ui/toast";
+import { act, render, stubGlobal } from "../../../test/render";
 import { SidebarUpdatePill } from "./SidebarUpdatePill";
 import { UpdateEverythingDialog } from "./UpdateEverythingDialog";
 import type { UpdateEverythingRow } from "./updateEverything.logic";
@@ -94,6 +95,35 @@ function publish(update: DesktopUpdateState | null) {
 }
 
 const releaseNotes = () => document.querySelector('[aria-label="Update release notes"]');
+
+it("offers a retry when a manual check ran but returned an error", async () => {
+  const idle = { ...nightlyUpdate([]), status: "idle", availableVersion: null } as const;
+  setup(idle);
+  const checkForUpdate = vi
+    .fn()
+    .mockResolvedValueOnce({
+      checked: true,
+      state: {
+        ...idle,
+        status: "error",
+        errorContext: "check",
+        canRetry: true,
+        message: "Offline",
+      },
+    })
+    .mockResolvedValueOnce({ checked: true, state: { ...idle, status: "up-to-date" } });
+  using _bridge = stubGlobal("desktopBridge", { checkForUpdate });
+  await using screen = await render(
+    <ToastProvider>
+      <SidebarUpdatePill />
+    </ToastProvider>,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Check for updates" }));
+  await expect.element(page.getByText("Offline")).toBeVisible();
+  await userEvent.click(page.getByRole("button", { name: "Retry" }));
+  expect(checkForUpdate).toHaveBeenCalledTimes(2);
+  await expect.element(page.getByText("Offline")).not.toBeInTheDocument();
+});
 
 describe("SidebarUpdatePill release notes", () => {
   it("closes when the release notes stop applying", async () => {

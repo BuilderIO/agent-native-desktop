@@ -155,6 +155,9 @@ export function currentWorkspaceCatalogInput() {
   const labsAccount = getWorkspaceAccount(LABS_ORIGIN);
   return {
     apps: currentCatalogRows(),
+    sessionPanePaths: desktopWorkspaces()[0]!
+      .apps.filter((app) => isBuilderOnlyLabsApp(app.catalogId))
+      .map((app) => app.startPath),
     ...(labsAccount === undefined ? {} : { account: labsAccount }),
     workspaces: getConnectedWorkspaces().map((workspace) => {
       const account = getWorkspaceAccount(workspace.origin);

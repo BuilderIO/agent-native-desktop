@@ -1691,3 +1691,46 @@ it.each(["legacy", "committed", "superseded"])(
     }
   },
 );
+
+it.each(["install", "remove"] as const)(
+  "keeps an open guest informed when an idle list races a pending %s",
+  async (operation) => {
+    const removing = operation === "remove";
+    const mod = row("squoosh", "interleaved-" + operation);
+    const reply = (sequence: number, installed: boolean) => ({
+      reviewedStatus: {
+        snapshot: { sessionId: mod.id, sequence },
+        items: [{ ...mod, installed, phase: installed ? "installed" : "idle" }],
+        busy: false,
+        canRetry: false,
+      },
+    });
+    const started = Promise.withResolvers<void>();
+    const result = Promise.withResolvers<ReturnType<typeof reply>>();
+    source
+      .mockReset()
+      .mockResolvedValueOnce(reply(1, removing))
+      .mockImplementationOnce(() => {
+        started.resolve();
+        return result.promise;
+      })
+      .mockResolvedValueOnce(reply(2, removing));
+    vi.stubGlobal("window", new EventTarget());
+    try {
+      const { useReviewedMods: snapshot } = await import("./useReviewedMods");
+      const { noteModChanges } = await import("./library");
+      await snapshot().refresh();
+      vi.mocked(noteModChanges).mockClear();
+      const request = removing ? snapshot().remove(mod.id) : snapshot().install([mod.id]);
+      await started.promise;
+      await snapshot().refresh();
+      result.resolve(reply(3, !removing));
+      await request;
+      expect(noteModChanges).toHaveBeenCalledWith([
+        expect.objectContaining({ appId: mod.appId, id: mod.id }),
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  },
+);

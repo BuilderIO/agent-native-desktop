@@ -1,8 +1,9 @@
 import { Tooltip, TooltipTrigger, TooltipPopup } from "../ui/tooltip";
-import { useLayoutEffect, useSyncExternalStore } from "react";
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   currentAppSelection,
   dismissAppSelection,
+  publishHighlightedText,
   subscribeAppSelection,
 } from "@agent-native/shell";
 import { useGT } from "gt-react";
@@ -14,6 +15,9 @@ import {
   TextCursorIcon,
   XIcon,
 } from "lucide-react";
+import { externalChatApp } from "../launcher/liveAppState";
+import { nativeAccessibility, nativeExternalListing } from "../launcher/nativeExternalClient";
+import { source } from "../launcher/sourceClient";
 import { bindSelectedItem } from "~/lib/selectedItem";
 import { Button } from "../ui/button";
 import { isChatShown, useLibrary } from "../launcher/library";
@@ -28,8 +32,10 @@ export function AppSelectionChip({
   launcher: boolean;
 }) {
   const { active, panel, modsBesideChat, styleWorkspace } = useLibrary();
-  const key =
-    launcher && active && isChatShown({ panel, modsBesideChat })
+  const native = launcher && !workspaceKey ? externalChatApp(scope) : null;
+  const key = native
+    ? `native:${native}:${scope}`
+    : launcher && active && isChatShown({ panel, modsBesideChat })
       ? styleWorkspace
         ? null
         : "editor:" + active
@@ -40,8 +46,15 @@ export function AppSelectionChip({
   const gt = useGT();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- bind only the chip painted in this composer, including after route changes.
   useLayoutEffect(() => (visible ? bindSelectedItem(scope, visible) : undefined), [scope, visible]);
-  if (!visible) return null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Release private text when its owning composer leaves the screen.
+  useLayoutEffect(() => {
+    if (native === "ghostty" && key)
+      return () => publishHighlightedText(key, native, "Ghostty", "");
+  }, [native, key]);
+  if (!visible)
+    return native && key ? <NativeChatTarget key={key} scope={scope} id={native} /> : null;
   const highlighted = visible.kind === "text" && visible.id === "highlight";
+  const excerpt = native && highlighted ? String(visible.metadata.text) : null;
   const label = highlighted ? gt("Selected text") : visible.title;
   return (
     <div className="mb-2 flex min-w-0" data-app-selection="">
@@ -49,7 +62,16 @@ export function AppSelectionChip({
         <Tooltip>
           <TooltipTrigger render={<span className="flex min-w-0 items-center gap-1.5" />}>
             <SelectionIcon kind={visible.kind} />
-            <span className="truncate font-medium">{label}</span>
+            {native && <span className="shrink-0 text-muted-foreground">{visible.appName}</span>}
+            <span
+              className={
+                native
+                  ? "max-h-24 overflow-auto font-mono whitespace-pre-wrap wrap-anywhere"
+                  : "truncate font-medium"
+              }
+            >
+              {excerpt ?? label}
+            </span>
           </TooltipTrigger>
           <TooltipPopup>
             {visible.appName} · {highlighted ? label : `${visible.kind} · ${label}`}
@@ -59,11 +81,76 @@ export function AppSelectionChip({
           variant="ghost"
           size="icon-xs"
           aria-label={gt("Remove {name} from context", { name: label })}
-          onClick={() => dismissAppSelection(visible, scope)}
+          onClick={() =>
+            native
+              ? publishHighlightedText(visible.key, native, visible.appName, "")
+              : dismissAppSelection(visible, scope)
+          }
         >
           <XIcon className="size-3" />
         </Button>
       </div>
+    </div>
+  );
+}
+
+function NativeChatTarget({ scope, id }: { scope: string; id: string }) {
+  const gt = useGT();
+  const [state, setState] = useState<"idle" | "reading" | "empty" | "denied">("idle");
+  const mounted = useRef(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A delayed IPC reply must never attach to a later composer.
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const attach = async () => {
+    setState("reading");
+    const granted = await nativeAccessibility.granted().catch(() => false);
+    if (!mounted.current || externalChatApp(scope) !== id) return;
+    if (!granted) {
+      setState("denied");
+      return;
+    }
+    const reply = await source({ action: "nativeSelection", id }).catch(() => null);
+    if (!mounted.current || externalChatApp(scope) !== id) return;
+    if (!reply?.nativeSelectedText) {
+      setState("empty");
+      return;
+    }
+    publishHighlightedText(`native:${id}:${scope}`, id, "Ghostty", reply.nativeSelectedText);
+  };
+  return (
+    <div className="mb-2 flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
+      <span>{nativeExternalListing(id)?.name}</span>
+      {id === "ghostty" && (
+        <Button
+          variant="ghost"
+          size="xs"
+          aria-label={gt("Attach Ghostty selection")}
+          disabled={state === "reading"}
+          onClick={() => void attach()}
+        >
+          <TextCursorIcon aria-hidden="true" className="size-3.5" />
+          {gt("Attach selection")}
+        </Button>
+      )}
+      {state === "empty" && <span role="status">{gt("No selected text available")}</span>}
+      {state === "denied" && (
+        <>
+          <span role="status">
+            {gt("Paste the text or allow Accessibility to read the selection.")}
+          </span>
+          <Button
+            variant="outline"
+            size="xs"
+            onClick={() => void nativeAccessibility.request().catch(() => setState("denied"))}
+          >
+            {gt("Allow Accessibility")}
+          </Button>
+        </>
+      )}
     </div>
   );
 }

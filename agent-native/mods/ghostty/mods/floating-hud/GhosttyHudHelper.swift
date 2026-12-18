@@ -711,6 +711,18 @@ let target = running
 let pid = processID
 let application = AXUIElementCreateApplication(pid)
 
+// A chat attachment is a single AX read. Never synthesize Copy or read the pasteboard.
+if cliArgs.count == 4, cliArgs[3] == "--selection" {
+    var owner: pid_t = 0
+    guard let focused = axElement(application, kAXFocusedUIElementAttribute),
+          AXUIElementGetPid(focused, &owner) == .success, owner == pid,
+          let selected = axAttribute(focused, kAXSelectedTextAttribute) as? String,
+          let current = axElement(application, kAXFocusedUIElementAttribute),
+          CFEqual(current, focused), !target.isTerminated, selected.utf16.count <= 16000 else { exit(1) }
+    emitJson(["selection": selected])
+    exit(0)
+}
+
 var activeModes: Set<String> = {
     if cliArgs.count >= 4 {
         return Set(cliArgs[3].split(separator: ",").map { String($0) }.filter { !$0.isEmpty })

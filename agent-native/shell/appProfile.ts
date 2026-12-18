@@ -449,6 +449,15 @@ export const DESKTOP_WORKSPACES: ReadonlyArray<WorkspaceDescriptor> = [
   },
 ];
 
+export function sessionPaneWorkspace(paths: readonly string[]): WorkspaceDescriptor {
+  return {
+    ...DESKTOP_WORKSPACES[0]!,
+    apps: KNOWN_LABS_APPS.filter(
+      ([id]) => isBuilderOnlyLabsApp(id) && paths.includes(`/${id}`),
+    ).map(([id, app, name, icon]) => labsApp(id, app, name, icon)),
+  };
+}
+
 /** Electron needs fixed routes for its native integrations before the launcher knows the account. */
 export const DESKTOP_NATIVE_WORKSPACES: ReadonlyArray<WorkspaceDescriptor> = DESKTOP_WORKSPACES.map(
   (workspace) => ({

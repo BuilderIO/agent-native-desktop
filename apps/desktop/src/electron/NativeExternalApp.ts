@@ -16,6 +16,7 @@ import {
 } from "./GhosttyAgent.ts";
 import {
   createGhosttyHud,
+  readGhosttySelection,
   type GhosttyHudBackendBridge,
   type GhosttyHudController,
 } from "./GhosttyHud.ts";
@@ -3550,7 +3551,7 @@ function createSingleNativeExternalApp(
     rollbackEdit,
     remove,
     profileDir,
-    runningPid: async () => (await readRunningLaunch())?.pid,
+    readRunningLaunch,
     /** Changes when a mod or an editable profile file changes, which a running instance has not loaded. */
     reloadFingerprint: async () => {
       const parts = [...(await readState()).enabledMods].sort();
@@ -3602,7 +3603,14 @@ export function createNativeExternalApps(
       resolve(id).rollbackEdit(expectedEditId),
     remove: (id: NativeExternalAppId) => resolve(id).remove(),
     profileDir: (id: NativeExternalAppId) => resolve(id).profileDir,
-    runningPid: (id: NativeExternalAppId) => resolve(id).runningPid(),
+    runningPid: async (id: NativeExternalAppId) => (await resolve(id).readRunningLaunch())?.pid,
+    async ghosttySelection(read = readGhosttySelection) {
+      const ghostty = resolve("ghostty");
+      const running = supported && (await ghostty.readRunningLaunch());
+      if (!running) return "";
+      const text = await read(running.pid, running.appPath).catch(() => "");
+      return text && (await ghostty.readRunningLaunch())?.pid === running.pid ? text : "";
+    },
     reloadFingerprint: (id: NativeExternalAppId) => resolve(id).reloadFingerprint(),
   };
 }

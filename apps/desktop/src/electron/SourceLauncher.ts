@@ -3352,6 +3352,14 @@ export function createSourceLauncher(
       return { nativeWindowMode: nativeWindowMode ?? defaultNativeWindowMode() };
     }
     if (action === "nativeSelection") {
+      if (id === "ghostty") {
+        if (!owner || owner.isDestroyed() || owner.getType() !== "window" || !owner.isFocused())
+          return { nativeSelectedText: "" };
+        const nativeSelectedText = await nativeExternalApps.ghosttySelection();
+        return {
+          nativeSelectedText: !owner.isDestroyed() && owner.isFocused() ? nativeSelectedText : "",
+        };
+      }
       return { nativeSelectedText: nativeProcess ? await readNativeSelection(nativeProcess) : "" };
     }
     if (action === "windowWidth") {

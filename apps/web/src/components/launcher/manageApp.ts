@@ -46,6 +46,8 @@ const say = {
   t3Current: "T3 is up to date with the edition Agent-Native includes.",
   t3Reopen: "A rebuilt T3 is ready. Use action update to reopen it.",
   t3Reopened: "T3 reopened on the updated edition.",
+  desktopCheckFailed: "Update check failed.",
+  desktopBusy: "An update is already in progress.",
   desktopCurrent: "Agent-Native Desktop is up to date.",
   desktopDeclined:
     "The update is downloaded (updateReady) but not installed: it would stop running turns and the person declined. It installs when Desktop next quits.",
@@ -334,8 +336,8 @@ async function desktop({ action }: Request): Promise<Result> {
   const reasons: string[] = [];
   const report = (title: string, description: string) =>
     void reasons.push(`${title}: ${description}`);
-  const read = async () => {
-    const state = await bridge.getUpdateState();
+  const read = async (checkedState?: Awaited<ReturnType<typeof bridge.getUpdateState>>) => {
+    const state = checkedState ?? (await bridge.getUpdateState());
     const snapshot = describe(state);
     const message = !state.enabled
       ? (state.message ?? say.desktopOff)
@@ -346,12 +348,22 @@ async function desktop({ action }: Request): Promise<Result> {
           : say.desktopCurrent;
     return { state, snapshot, message };
   };
-  if (action === "check") {
-    const result = await bridge.checkForUpdate();
-    if (!result.checked)
-      return { status: "unavailable", message: result.state.message ?? say.desktopOff };
+  const check = action === "check" ? await bridge.checkForUpdate() : undefined;
+  let current = await read(check?.state);
+  if (current.state.status === "error" && (action === "check" || action === "status")) {
+    return {
+      status: "failed",
+      ...current.snapshot,
+      message: current.state.message || say.desktopCheckFailed,
+    };
   }
-  let current = await read();
+  if ((check && !check.checked) || (action === "status" && current.state.status === "checking")) {
+    return {
+      status: current.state.enabled ? "busy" : "unavailable",
+      ...current.snapshot,
+      message: current.state.message ?? (current.state.enabled ? say.desktopBusy : say.desktopOff),
+    };
+  }
   if (action === "status" || action === "check" || !current.state.enabled)
     return {
       status: current.state.enabled ? "ok" : "unavailable",

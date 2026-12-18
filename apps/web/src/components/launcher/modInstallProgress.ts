@@ -60,22 +60,29 @@ export function trackModInstall(
   const environmentId = readPrimaryEnvironmentId();
   if (!environmentId || signal.aborted) return;
   const key = cardKey(appId, modId);
-  const attempt = { appId, environmentId, pending };
+  let attempt: Attempt = { appId, environmentId, pending };
   const state = new Map(useAttempts.getState());
   state.delete(key);
   state.set(key, attempt);
+  const withdraw = () => {
+    if (useAttempts.getState().get(key) !== attempt) return;
+    const next = new Map(useAttempts.getState());
+    next.delete(key);
+    useAttempts.setState(next, true);
+  };
+  signal.addEventListener("abort", withdraw, { once: true });
   useAttempts.setState(state, true);
   void pending.then((thread) => {
     if (useAttempts.getState().get(key) !== attempt) return;
-    const next = new Map(useAttempts.getState());
     if (
       !thread ||
-      signal.aborted ||
       thread.environmentId !== environmentId ||
       environmentId !== readPrimaryEnvironmentId()
-    )
-      next.delete(key);
-    else next.set(key, { ...attempt, thread });
-    useAttempts.setState(next, true);
+    ) {
+      withdraw();
+      return;
+    }
+    attempt = { ...attempt, thread };
+    useAttempts.setState(new Map(useAttempts.getState()).set(key, attempt), true);
   });
 }

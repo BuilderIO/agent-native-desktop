@@ -610,7 +610,10 @@ type Session = {
   // The person hid the app pane to give the chat the whole window. The tab stays mounted.
   appPaneHidden: boolean;
   // A Recent restores its saved chat layout. Store Open has no chat until the app is ready.
-  opening: { id: string; name: string; chat?: boolean } | null;
+  opening:
+    | { app: ArtcraftApp; chat: boolean }
+    | { app: ArtcraftApp; chat?: undefined; dismiss: () => void }
+    | null;
 };
 const key = "agent-native:launcher-library:v1";
 function loadLibrary(): Library {
@@ -787,6 +790,11 @@ export function useLibrary() {
   return useSyncExternalStore(subscribe, snapshot);
 }
 function patch(next: Partial<Session>, options?: { requireSave: true }) {
+  // A new launcher visit supersedes a direct Open even if both use the index route.
+  if ("visit" in next && session.opening && session.opening.chat === undefined) {
+    selection++;
+    next.opening = null;
+  }
   if ("error" in next && !next.error) next.retry = undefined;
   if ("active" in next) {
     selection++;
@@ -797,7 +805,7 @@ function patch(next: Partial<Session>, options?: { requireSave: true }) {
     next.pickerOpen ??= false;
     next.appPaneHidden ??= false;
     // A saved app keeps its placeholder until its own tab takes over.
-    if (session.opening && next.active !== session.opening.id) next.opening = null;
+    if (session.opening && next.active !== session.opening.app.id) next.opening = null;
     next.proposalMessage = undefined;
     next.proposalWorkspace = undefined;
   }
@@ -889,7 +897,7 @@ export function restoreEditorTab(id: string, chat: boolean, hidden = false) {
     const opening = pendingRestore;
     pendingRestore = { id, selection, chat, hidden };
     // Show the saved layout now so the chat never fills the window while the app starts.
-    if (!hidden) patch({ opening: { id, name: app.name, chat } });
+    if (!hidden) patch({ opening: { app, chat } });
     if (opening) return;
 
     const requestedFrom = selection;
@@ -897,7 +905,7 @@ export function restoreEditorTab(id: string, chat: boolean, hidden = false) {
       const latest = pendingRestore;
       pendingRestore = undefined;
       const settled = () => {
-        if (session.opening?.id === id) patch({ opening: null });
+        if (session.opening?.app.id === id) patch({ opening: null });
       };
       if (!latest) return settled();
       if (latest.selection === requestedFrom) {
@@ -2061,7 +2069,15 @@ export async function acquire(
   if (readiness) openingForMods.set(app.id, readiness);
   const opening =
     request === "storeOpen" && !beforeOpen && !isNativeApp(app)
-      ? { id: app.id, name: app.name }
+      ? {
+          app,
+          dismiss() {
+            if (session.opening !== opening) return;
+            // Return to the mounted listing. A late guest must not reclaim the pane.
+            selection++;
+            patch({ opening: null });
+          },
+        }
       : null;
   if (!continuing)
     patch({
@@ -2175,7 +2191,7 @@ export async function acquire(
       if (action === "check") {
         const reply = await source({ action: "nativeExternalStatus", id: app.id });
         const version = reply.nativeExternal?.version ?? old?.version ?? listing?.version ?? "";
-        if (reply.nativeExternal?.installed && version) {
+        if (reply.nativeExternal?.installed && reply.nativeExternal.id === app.id && version) {
           rememberInstall(app, { url: "", version, checkedAt: Date.now() });
         }
         return;
@@ -2183,10 +2199,7 @@ export async function acquire(
       if (action === "get") {
         const installed = await source({ action: "nativeExternalInstall", id: app.id });
         if (signal?.aborted) return "declined" as const;
-        if (
-          !installed.nativeExternal?.installed ||
-          (signal && installed.nativeExternal.id !== app.id)
-        ) {
+        if (!installed.nativeExternal?.installed || installed.nativeExternal.id !== app.id) {
           throw new Error(m(msg("Could not install {name}. Try again."), { name: app.name }));
         }
         const version =
@@ -2199,7 +2212,7 @@ export async function acquire(
         if (stillHere()) {
           setGetStage(app.id, "opening");
           const launched = await source({ action: "nativeExternalLaunch", id: app.id });
-          if (!launched.nativeExternal?.installed) {
+          if (!launched.nativeExternal?.installed || launched.nativeExternal.id !== app.id) {
             throw new Error(m(msg("Could not open {name}. Try again."), { name: app.name }));
           }
           signal?.throwIfAborted();
@@ -2224,7 +2237,7 @@ export async function acquire(
       }
       setGetStage(app.id, "opening");
       const launched = await source({ action: "nativeExternalLaunch", id: app.id });
-      if (!launched.nativeExternal?.installed) {
+      if (!launched.nativeExternal?.installed || launched.nativeExternal.id !== app.id) {
         throw new Error(m(msg("Could not open {name}. Try again."), { name: app.name }));
       }
       rememberInstall(app, {
