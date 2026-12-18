@@ -162,6 +162,10 @@ function update(next: ReviewedStatus) {
 function subscribe(notify: () => void) {
   subscribers.add(notify);
   if (subscribers.size === 1) {
+    if (!state.items.length && state.error) {
+      const { error: _previous, ...clean } = state;
+      state = { ...clean, loading: true };
+    }
     void refresh();
     resumeModJobs();
     window.addEventListener("launcher-source-updated", refresh);
@@ -170,6 +174,7 @@ function subscribe(notify: () => void) {
   return () => {
     subscribers.delete(notify);
     if (!subscribers.size) {
+      if (!state.busy && !idleWaiters.size) clearTimeout(timer);
       window.removeEventListener("launcher-source-updated", refresh);
       window.removeEventListener("launcher-mods-changed", refresh);
     }
@@ -351,7 +356,13 @@ async function request(
     if (isMutation) appliedMutation = Math.max(appliedMutation, mutationToken);
     if (!reviewedStatus) {
       if (state.snapshot && state.snapshot !== previousSnapshot) return;
-      if (!isMutation) return lostContact("The install status could not be verified.");
+      if (!isMutation) {
+        if (contact.phase !== "live" && !state.busy && !idleWaiters.size) {
+          update({ ...state, items: previousItems, busy: wasBusy, loading: false });
+          return;
+        }
+        return lostContact("The install status could not be verified.");
+      }
       update({ ...state, items: previousItems });
       void refresh();
       return;
