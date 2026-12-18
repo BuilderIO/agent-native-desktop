@@ -158,6 +158,18 @@ const summaries = new Map([
     msg("Use Option as Alt, copy-on-select, balanced padding and the Ctrl+` quick terminal."),
   ],
   ["univer-formula-auditor", msg("Trace a formula’s inputs and see which totals depend on it.")],
+  [
+    "univer-unpivot-columns",
+    msg(
+      "Turn twelve monthly columns into a clean list of dates and sales with each customer still attached.",
+    ),
+  ],
+  [
+    "univer-match-names",
+    msg(
+      "Pair 'Acme, Inc.' with 'ACME Incorporated' across two lists and leave ambiguous matches for review.",
+    ),
+  ],
   ["openslide-comments", msg("Ask @Claude about a slide.")],
   ["openslide-speaker-notes", msg("See which slides run long before you present.")],
   ["openpencil-comments", msg("Mention @Claude in an OpenPencil comment.")],
@@ -228,6 +240,8 @@ const nativeKeys = new Map([
   ["rustyfiles:adaptive-layout", "rustyfiles-adaptive-layout"],
   ["zed:agent-tasks", "zed-agent-tasks"],
   ["zed:quiet-defaults", "zed-quiet-defaults"],
+  ["code-server:modern-workbench", "code-server-modern-workbench"],
+  ["code-server:vertical-tabs", "code-server-vertical-tabs"],
   ["ghostty:assistant-handoff", "ghostty-assistant-handoff"],
   ["ghostty:macos-comfort", "ghostty-macos-comfort"],
   ["openpencil:comments", "openpencil-comments"],
