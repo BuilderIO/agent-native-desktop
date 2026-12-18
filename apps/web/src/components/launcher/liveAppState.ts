@@ -1,5 +1,4 @@
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
-import { readAppLaunch } from "~/appChatStore";
 import { readPrimaryEnvironmentId } from "~/state/environments";
 import { isInstallThread } from "./installSession";
 import type {
@@ -14,6 +13,7 @@ import { appRestartStartedAt, isAppRestarting, reloadApp } from "./appRestarts";
 import { sourceEditor } from "./editorFeatureRequest";
 import { readGetStage } from "./getProgress";
 import {
+  activeEditorChat,
   appModFlags,
   editors,
   isNativeApp,
@@ -272,19 +272,21 @@ export function liveAppStateForSend(appId: string, threadId: string, timeoutMs =
 
 function chatApp(threadKey: string) {
   const tab = useLauncherThreads.getState().get(threadKey)?.active;
-  if (tab) return tab.startsWith("editor:") ? tab.slice("editor:".length) : null;
-  return externalChatApp(threadKey);
+  return tab?.startsWith("editor:") ? tab.slice("editor:".length) : null;
 }
 
 export function externalChatApp(threadKey: string) {
-  if (!hasSource || parseScopedThreadKey(threadKey)?.environmentId !== readPrimaryEnvironmentId())
+  const appId = chatApp(threadKey);
+  if (
+    !appId ||
+    !isExternalNativeApp({ id: appId }) ||
+    !hasSource ||
+    parseScopedThreadKey(threadKey)?.environmentId !== readPrimaryEnvironmentId() ||
+    activeEditorChat() !== appId ||
+    !isAppInstalled(appId)
+  )
     return null;
-  const layout = useLauncherThreads.getState().get(threadKey);
-  if (layout?.active || layout?.hiddenTab) return null;
-  const launch = readAppLaunch(threadKey);
-  return launch && "editor" in launch && isAppInstalled(launch.editor)
-    ? nativeId(launch.editor)
-    : null;
+  return appId;
 }
 
 /** The state of the launcher app this chat belongs to: its attached editor, else its active app tab. */

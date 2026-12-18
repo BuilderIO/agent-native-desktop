@@ -22,7 +22,7 @@ import {
 } from "./library";
 import { applyThemeColorPreview, getDefaultThemeColors } from "~/themePalette";
 import { refreshTheme } from "~/hooks/useTheme";
-import { nativeAccessibility } from "./nativeExternalClient";
+import { nativeAccessibility, nativeExternalListing } from "./nativeExternalClient";
 import { modJobStore } from "./modJobs";
 import { showThreadTab, useLauncherThreads } from "~/launcherThreadTabs";
 import {
@@ -183,7 +183,18 @@ it("opens the managed Ghostty chat once and shares only a requested selection", 
   native.source.mockImplementation(async ({ action, id }) => {
     if (action === "nativeSelection") return { nativeSelectedText: selection };
     if (id === "ghostty")
-      return { nativeExternal: { id, installed: true, running: true, version: "1.4.0", mods: [] } };
+      return {
+        nativeExternal: {
+          id,
+          installed: true,
+          supported: true,
+          verified: true,
+          source: "managed",
+          running: true,
+          version: "1.4.0",
+          mods: nativeExternalListing(id)!.mods.map((mod) => ({ ...mod, enabled: false })),
+        },
+      };
     return {};
   });
   try {
@@ -201,16 +212,16 @@ it("opens the managed Ghostty chat once and shares only a requested selection", 
     };
     await open();
     expect(created()).toHaveLength(1);
+    await expect.element(page.getByRole("button", { name: "Show Ghostty" })).toBeVisible();
     const path = router.state.location.pathname;
     await userEvent.click(editor);
     await insertText("Explain this error");
-    await act(async () => {
-      await router.navigate({ to: "/", search: {} });
-    });
+    await page.getByRole("button", { name: "My Apps", exact: true }).first().click();
     await open();
     expect(router.state.location.pathname).toBe(path);
     expect(created()).toHaveLength(1);
     await expect.element(editor).toHaveTextContent("Explain this error");
+    await expect.element(page.getByRole("button", { name: "Get Fix errors" })).toBeVisible();
     const attach = page.getByRole("button", { name: "Attach Ghostty selection" });
     expect(native.source).not.toHaveBeenCalledWith(
       expect.objectContaining({ action: "nativeSelection" }),
@@ -260,6 +271,9 @@ it("opens the managed Ghostty chat once and shares only a requested selection", 
         ]),
       );
       await expect.element(attach).toBeVisible();
+      expect(native.source).not.toHaveBeenCalledWith(
+        expect.objectContaining({ action: "nativeExternalSetMod" }),
+      );
     } finally {
       permissions.mockRestore();
       request.mockRestore();
@@ -267,6 +281,7 @@ it("opens the managed Ghostty chat once and shares only a requested selection", 
       await page.viewport(innerWidth, innerHeight);
     }
   } finally {
+    closeEditor("ghostty");
     native.source.mockReset();
   }
 });

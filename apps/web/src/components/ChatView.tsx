@@ -11,7 +11,6 @@ import {
   useWorkspaceAppMode,
   workspaceAppHoldsKeyboard,
 } from "@agent-native/shell";
-import { externalChatApp } from "./launcher/liveAppState";
 import { markChatTabClosed, useAppLaunch, useThreadReopenApp } from "../appChatStore";
 import { resolveOriginAppLabel } from "../lib/originAppLabel";
 import { PendingAppApprovals } from "./chat/PendingAppApprovals";
@@ -4576,12 +4575,7 @@ export default function ChatView(props: ChatViewProps) {
                                   !queuedRunEdit.isEditing &&
                                   !activePendingApproval &&
                                   !activePendingUserInput &&
-                                  (launcherChat ||
-                                    (workspaceAppMode === "panel" && workspaceApp) ||
-                                    (launch &&
-                                      !appTabs?.active &&
-                                      !appTabs?.hiddenTab &&
-                                      externalChatApp(routeThreadKey)))
+                                  (launcherChat || (workspaceAppMode === "panel" && workspaceApp))
                                     ? routeThreadKey
                                     : null
                                 }

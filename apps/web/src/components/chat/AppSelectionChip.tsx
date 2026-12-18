@@ -32,7 +32,7 @@ export function AppSelectionChip({
   launcher: boolean;
 }) {
   const { active, panel, modsBesideChat, styleWorkspace } = useLibrary();
-  const native = !launcher && !workspaceKey ? externalChatApp(scope) : null;
+  const native = launcher && !workspaceKey ? externalChatApp(scope) : null;
   const key = native
     ? `native:${native}:${scope}`
     : launcher && active && isChatShown({ panel, modsBesideChat })

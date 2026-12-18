@@ -879,7 +879,11 @@ export function restoreEditorTab(id: string, chat: boolean, hidden = false) {
     const app = editors.find((entry) => entry.id === id);
     if (!app || !session.library.installed[id]) return;
     if (isExternalNativeApp(app)) {
-      void acquire(app, "open");
+      // Restoring a conversation must never activate a different macOS window.
+      const { version } = session.library.installed[id];
+      patch({ tabs: [...session.tabs, { app, url: "", version }] });
+      setEditor(id, true);
+      if (hidden) setAppPaneHidden(true);
       return;
     }
     const opening = pendingRestore;
@@ -1676,14 +1680,6 @@ async function prepareGuest(app: ArtcraftApp, signal: AbortSignal) {
   }
 }
 
-let nativeOpen: ((app: ArtcraftApp) => void) | undefined;
-export function onNativeOpen(open: (app: ArtcraftApp) => void) {
-  nativeOpen = open;
-  return () => {
-    if (nativeOpen === open) nativeOpen = undefined;
-  };
-}
-
 let captureStore: ((appId: string) => () => void) | undefined;
 export function onStoreOpen(capture: (appId: string) => () => void) {
   captureStore = capture;
@@ -2020,12 +2016,11 @@ export async function acquire(
   const foreground = !prerequisite && (typeof input === "string" || input.current());
   const current = session.tabs.find((tab) => tab.app.id === app.id);
   if (!foreground && current) return "superseded" as const;
-  const openNativeChat = nativeOpen;
   const rememberStore = request === "storeOpen" || continuing ? captureStore?.(app.id) : undefined;
   // AppFlowy's external window can close independently of its retained launcher tab.
   const reopenAppFlowy = current && app.id === appflowyApp.id && action === "open";
   // A package update replaces the files behind a stable origin. Keep its open document intact.
-  if (current && !reopenAppFlowy) {
+  if (current && !reopenAppFlowy && !isExternalNativeApp(app)) {
     if (action === "get" && opensWebsite(app)) {
       rememberNativeInstall(app.id, "hosted");
       if (isAppInstalled(app.id)) setEditor(app.id);
@@ -2166,6 +2161,16 @@ export async function acquire(
       throw new Error("No installed version");
     if (isExternalNativeApp(app)) {
       const listing = nativeExternalListing(app.id);
+      const present = (version: string) => {
+        rememberStore?.();
+        if (current) {
+          recordLaunch(app.id);
+          setEditor(app.id, !!chatRequest);
+        } else {
+          openTab(app, { url: "", version, checkedAt: Date.now() });
+          if (chatRequest) revealEditorChat();
+        }
+      };
       if (action === "check") {
         const reply = await source({ action: "nativeExternalStatus", id: app.id });
         const version = reply.nativeExternal?.version ?? old?.version ?? listing?.version ?? "";
@@ -2199,7 +2204,6 @@ export async function acquire(
             version: launched.nativeExternal.version ?? version,
             checkedAt: Date.now(),
           });
-          if (stillHere()) recordLaunch(app.id);
         } else {
           rememberInstall(app, { url: "", version, checkedAt: Date.now() });
         }
@@ -2210,9 +2214,10 @@ export async function acquire(
           ...(modId ? { modId } : {}),
           durationMs: Math.max(0, Date.now() - startedAt),
         });
-        return stillHere() ? undefined : ("superseded" as const);
+        if (!stillHere()) return "superseded" as const;
+        present(version);
+        return;
       }
-      // Separate native window: Open launches the app directly without creating a wrapper tab.
       setGetStage(app.id, "opening");
       const launched = await source({ action: "nativeExternalLaunch", id: app.id });
       if (!launched.nativeExternal?.installed || launched.nativeExternal.id !== app.id) {
@@ -2228,11 +2233,7 @@ export async function acquire(
         checkedAt: Date.now(),
       });
       if (!stillHere()) return "superseded" as const;
-      recordLaunch(app.id);
-      if (openNativeChat && nativeOpen === openNativeChat) {
-        rememberStore?.();
-        openNativeChat(app);
-      }
+      present(launched.nativeExternal.version ?? listing?.version ?? "");
       return;
     }
     const sourceEditable = !rustPackage && canOpenSourceEdition(app);

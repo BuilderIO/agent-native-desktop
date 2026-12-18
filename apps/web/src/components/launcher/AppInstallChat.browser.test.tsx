@@ -279,7 +279,8 @@ it("retains a verified Ghostty install as the app chat and rejects old Store run
   });
   end(thread.threadId);
   await vi.waitFor(() => expect(readAppLaunch(key)).toEqual({ editor: "ghostty" }));
-  expect(readThreadLayout(key)).toMatchObject({ chat: true, active: null });
+  expect(activeEditor()).toBe("ghostty");
+  closeEditor("ghostty");
   const store = sendTurn.mock.calls[0]!;
   const runs = [
     { id: "install", userMessageId: store[3].messageId, status: "running" },
@@ -1012,8 +1013,8 @@ it.each(["absent", "closed", "empty", "other"])(
       app.finish("installed");
       if (layout === "absent") {
         expect(readThreadLayout(key)).toMatchObject({
-          active: null,
-          tabs: [],
+          active: "editor:ghostty",
+          tabs: ["editor:ghostty"],
           chat: true,
         });
       } else expect(readThreadLayout(key)).toEqual(before);

@@ -351,7 +351,9 @@ it.each(["next Get", "search"])(
       expect(openModChat).not.toHaveBeenCalled();
       await expect.element(focus).toHaveFocus();
       await screen.getByRole("button", { name: "View progress" }).click();
-      expect(openModChat).toHaveBeenCalledExactlyOnceWith(screen.router, thread, true);
+      expect(openModChat).toHaveBeenCalledExactlyOnceWith(screen.router, thread, {
+        progressFor: "squoosh",
+      });
     } finally {
       sent.resolve();
       pending.resolve(thread);

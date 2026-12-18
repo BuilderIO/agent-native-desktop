@@ -537,7 +537,7 @@ export function useComposerSend(input: ComposerSendInput) {
     const sendingSelection =
       !appRequest && !detachedOverride ? selectedItemForSend(routeThreadKey) : null;
     const native =
-      !appRequest && !detachedOverride && !input.launcherChat && !selectedWorkspaceAppKey()
+      !appRequest && !detachedOverride && input.launcherChat && !selectedWorkspaceAppKey()
         ? externalChatApp(routeThreadKey)
         : null;
     const visibleEditor = activeEditorChat();
@@ -547,11 +547,11 @@ export function useComposerSend(input: ComposerSendInput) {
       useLauncherThreads.getState().get(routeThreadKey)?.active === "editor:" + visibleEditor;
     const inEditorChat =
       (input.launcherChat || selectionInVisibleEditor) && !appRequest && !detachedOverride;
-    const editor = inEditorChat ? editorForSend(activeThread?.id, environmentId) : null;
+    const editor = inEditorChat && !native ? editorForSend(activeThread?.id, environmentId) : null;
     const activeWorkspace = editor?.modWorkspace && styleWorkspace ? styleWorkspace : undefined;
     const chatEditor = () =>
       activeWorkspace ? activeSourceChat(activeWorkspace) : activeEditorChat();
-    const editorId = inEditorChat && hasSource ? chatEditor() : null;
+    const editorId = inEditorChat && !native && hasSource ? chatEditor() : null;
     const editorTab = editorId ? useLauncherThreads.getState().get(routeThreadKey) : null;
     const sendStartedAt = performance.now();
     // What the user pressed send on; uploads below can take a while, and a redirect must not

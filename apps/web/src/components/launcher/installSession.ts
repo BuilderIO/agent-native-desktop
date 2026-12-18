@@ -39,7 +39,7 @@ import {
 import { waitForAtomValue } from "~/state/waitForAtomValue";
 import { canMakeMod, editors, isAppInstalled, type ContinueInstall } from "./library";
 import { localWebModListings } from "./developerToolsCatalog";
-import { isExternalNativeApp, nativeExternalListing } from "./nativeExternalClient";
+import { nativeExternalListing } from "./nativeExternalClient";
 import { openModChat } from "./modAppChat";
 import { modJobGateway } from "./modJobGateway";
 import { preferredAppChoice } from "./sourceAgent";
@@ -904,19 +904,17 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
       const key = scopedThreadKey(owner.ref);
       if (options.workspace) rememberWorkspaceLaunch(key, options.workspace);
       else rememberAppLaunch(key, { editor: appId });
-      // Separate windows have no guest to restore, even when Get finishes in the foreground.
-      const separate = !options.workspace && isExternalNativeApp({ id: appId });
+      // A background install never mounted a guest. Save its first layout for
+      // the next visit, preserving even an intentionally empty or closed strip.
       if (
-        (separate || threadSelection.current !== key) &&
+        threadSelection.current !== key &&
         !readThreadLayout(key) &&
         !useLauncherThreads.getState().has(key)
       ) {
         const active = options.workspace
           ? (`workspace:${shellAppKey(options.workspace)}` as const)
-          : separate
-            ? null
-            : (`editor:${appId}` as const);
-        rememberThreadLayout(key, { active, tabs: active ? [active] : [], chat: true });
+          : (`editor:${appId}` as const);
+        rememberThreadLayout(key, { active, tabs: [active], chat: true });
       }
     }
     receipt?.resolve();

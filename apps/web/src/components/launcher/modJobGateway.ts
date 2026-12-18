@@ -7,12 +7,7 @@ import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/e
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
 import { isRuntimeModeAbove, type EnvironmentId, type RuntimeRequestId } from "@t3tools/contracts";
 
-import {
-  readAppLaunch,
-  readThreadLayout,
-  rememberAppLaunch,
-  rememberThreadLayout,
-} from "~/appChatStore";
+import { readAppLaunch, readThreadLayout, rememberAppLaunch } from "~/appChatStore";
 import { composerDraftHasUserContent, useComposerDraftStore } from "~/composerDraftStore";
 import { editableAppProject } from "~/lib/editableAppProject";
 import { isLiveAppChat } from "~/lib/appChat.logic";
@@ -26,7 +21,6 @@ import { projectEnvironment } from "../../state/projects";
 import { primaryServerSettingsAtom } from "../../state/server";
 import { threadEnvironment } from "../../state/threads";
 import { launcherThreadDefaults } from "./launcherThreadDefaults";
-import { isExternalNativeApp } from "./nativeExternalClient";
 import { modJobStore } from "./modJobs";
 import { type ModJobGateway, resumeModJobChats } from "./modJobChat";
 
@@ -40,10 +34,8 @@ const ref = (thread: { environmentId: string; threadId: string }) => ({
   input: { threadId: thread.threadId as ReturnType<typeof newThreadId> },
 });
 
-const editorTab = (id: string) => (isExternalNativeApp({ id }) ? null : (`editor:${id}` as const));
-
 function lastEditorChat(environmentId: EnvironmentId, editor: string) {
-  const active = editorTab(editor);
+  const active = `editor:${editor}` as const;
   let latest: { from: string; active: typeof active; visited: number } | null = null;
   for (const shell of readThreadShells()) {
     if (shell.environmentId !== environmentId || !isLiveAppChat(shell)) continue;
@@ -52,8 +44,7 @@ function lastEditorChat(environmentId: EnvironmentId, editor: string) {
     if (!launch || !("editor" in launch) || launch.editor !== editor) continue;
     const saved = readThreadLayout(from);
     const live = useLauncherThreads.getState().get(from);
-    const layout = live ?? saved;
-    if (saved?.closed || layout?.active !== active || layout.hiddenTab) continue;
+    if (saved?.closed || (live ?? saved)?.active !== active) continue;
     const visited = Math.max(
       live?.visitedAt ?? 0,
       Date.parse(shell.lastVisitedAt ?? shell.updatedAt),
@@ -68,18 +59,12 @@ function lastEditorChat(environmentId: EnvironmentId, editor: string) {
 function installOrigin(
   origin: ReturnType<typeof captureAgentChatOrigin>,
   environmentId: EnvironmentId,
-  requestedEditor?: string,
 ) {
-  if (!origin) return;
+  if (!origin?.active?.startsWith("editor:")) return;
   const ref = parseScopedThreadKey(origin.from);
   if (ref?.environmentId !== environmentId) return;
-  const editor =
-    requestedEditor ??
-    (origin.active?.startsWith("editor:") ? origin.active.slice("editor:".length) : undefined);
-  if (!editor || origin.active !== editorTab(editor)) return;
+  const editor = origin.active.slice("editor:".length);
   const launch = readAppLaunch(origin.from);
-  const saved = readThreadLayout(origin.from);
-  const layout = useLauncherThreads.getState().get(origin.from) ?? saved;
   const shell = readThreadShell(ref);
   const drafts = useComposerDraftStore.getState();
   const draft = drafts.getComposerDraft(ref);
@@ -91,9 +76,9 @@ function installOrigin(
     launch &&
     "editor" in launch &&
     launch.editor === editor &&
-    !saved?.closed &&
-    layout?.active === origin.active &&
-    !layout?.hiddenTab &&
+    !readThreadLayout(origin.from)?.closed &&
+    (useLauncherThreads.getState().get(origin.from) ?? readThreadLayout(origin.from))?.active ===
+      origin.active &&
     shell &&
     isLiveAppChat(shell) &&
     !shell.originApp &&
@@ -127,9 +112,8 @@ export const modJobGateway: ModJobGateway = {
     if (!environmentId) return null;
     const editor = install?.editor;
     if (editor && !origin) origin = lastEditorChat(environmentId, editor);
-    const initial = install && installOrigin(origin, environmentId, editor);
-    const tab = editor && editorTab(editor);
-    const bound = tab ? await editableAppProject(environmentId, tab) : null;
+    const initial = install && installOrigin(origin, environmentId);
+    const bound = editor ? await editableAppProject(environmentId, `editor:${editor}`) : null;
     const opened = bound
       ? { _tag: "Success" as const, value: bound.project }
       : await runAtomCommand(
@@ -147,7 +131,7 @@ export const modJobGateway: ModJobGateway = {
     )
       return null;
     const project = opened.value;
-    const current = initial && installOrigin(origin, environmentId, editor);
+    const current = initial && installOrigin(origin, environmentId);
     const shell = current?.shell;
     if (
       install &&
@@ -196,8 +180,7 @@ export const modJobGateway: ModJobGateway = {
       const saved = origin && readThreadLayout(origin.from);
       if (origin && saved && !saved.closed && !useLauncherThreads.getState().has(origin.from))
         visitThreadTabs(origin.from, saved);
-      if (!tab) rememberThreadLayout(key, { active: null, tabs: [], chat: true });
-      else if (!origin) showThreadTab(key, tab, true);
+      if (!origin) showThreadTab(key, `editor:${editor}`, true);
     }
     addAgentChatTab({ environmentId, threadId }, origin);
     return { environmentId, threadId };
