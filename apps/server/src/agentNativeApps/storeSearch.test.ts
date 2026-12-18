@@ -1,3 +1,5 @@
+import { localWebModListings, guestModListings } from "@t3tools/shared/storeModListings";
+import { GUEST_STARTER_APPS } from "@agent-native/shell/appProfile";
 import { describe, expect, it } from "vite-plus/test";
 
 import { searchGitHubApps, searchStoreApps, storeSearchCatalog } from "./storeSearch.ts";
@@ -46,6 +48,11 @@ describe("store search", () => {
     ["redacted summary", "openclaw"],
     ["edit .xlsx", "gridcraft"],
     ["youtube timestamps", "filmcraft"],
+    ["Graphviz Shortest route", "graphviz"],
+    ["shortest-route", "graphviz"],
+    ["Clips Loop selection", "clips"],
+    ["clips-loop-selection", "clips"],
+    ["SVG-Edit Merge shades", "svgedit"],
     ["zoom clicks", "filmcraft"],
     ["midi every other note", "soundcraft"],
     ["strum chords", "soundcraft"],
@@ -55,6 +62,26 @@ describe("store search", () => {
     ["check acronyms", "wordcraft"],
   ])("ranks %s first for the intended task", (query, id) => {
     expect(ids(query)[0]).toBe(id);
+  });
+
+  it("finds each local and guest mod once on its own host by ID", () => {
+    const rows = [
+      ...localWebModListings,
+      ...Object.entries(GUEST_STARTER_APPS).map(([id, appId]) => ({
+        appId,
+        id,
+        name: guestModListings[id as keyof typeof guestModListings].name,
+      })),
+    ];
+    for (const { appId, id, name } of rows) {
+      const app = storeSearchCatalog.find((entry) => entry.id === appId);
+      const key = appId + ":" + id;
+      expect(
+        app?.mods.filter((mod) => mod.id === id),
+        key,
+      ).toEqual([expect.objectContaining({ title: name })]);
+      expect(ids(key)[0], key).toBe(appId);
+    }
   });
 
   it("ranks every eligible full name first and never expands the selected category", () => {
@@ -200,6 +227,8 @@ describe("store search", () => {
         expect.stringContaining("Library shortcuts"),
         expect.stringContaining("Selection focus"),
         expect.stringContaining("Blur thumbnails"),
+        expect.stringContaining("Rank sharpness"),
+        expect.stringContaining("Compare details"),
       ],
     });
   });

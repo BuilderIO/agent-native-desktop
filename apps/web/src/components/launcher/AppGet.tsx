@@ -1,3 +1,4 @@
+import { useStoreGet } from "./storeGet";
 import { useRouter } from "@tanstack/react-router";
 import { startAppInstall } from "./installChat";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
@@ -36,6 +37,7 @@ export function AppGet({
     const install = startAppInstall(app.id, current, { router });
     void acquire(app, { current, install });
   }
+  useStoreGet(app.id, !pending && !installed ? start : undefined);
   return pending ? (
     <ReviewedProgress
       actionLabel={actionLabel}

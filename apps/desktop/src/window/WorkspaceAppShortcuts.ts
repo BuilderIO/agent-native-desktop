@@ -3,8 +3,8 @@ import {
   WORKSPACE_APP_SHELL_COMMANDS,
   type PreviewForwardedShortcut,
 } from "@t3tools/contracts";
-import { matchesKeybindingShortcut } from "@t3tools/shared/keybindings";
-import type { BrowserWindow, WebContents } from "electron";
+import { isLauncherPaletteShortcut, matchesKeybindingShortcut } from "@t3tools/shared/keybindings";
+import type { BrowserWindow, WebContents, WebContentsView } from "electron";
 
 import { MENU_ACTION_CHANNEL } from "../ipc/channels.ts";
 
@@ -50,5 +50,64 @@ export function forwardWorkspaceAppShortcuts(
     // DOM focus in the renderer cannot by itself release the guest's native keyboard focus.
     owner.webContents.focus();
     owner.webContents.send(MENU_ACTION_CHANNEL, forwarded.command);
+  });
+}
+
+export function forwardPaletteShortcuts(
+  guest: WebContents,
+  getHost: () => WebContents | undefined,
+) {
+  guest.on("before-input-event", (event, input) => {
+    if (
+      event.defaultPrevented ||
+      input.type !== "keyDown" ||
+      input.isComposing ||
+      !isLauncherPaletteShortcut({
+        key: input.key,
+        metaKey: input.meta,
+        ctrlKey: input.control,
+        altKey: input.alt,
+        shiftKey: input.shift,
+      })
+    )
+      return;
+    const host = getHost();
+    if (!host || host.isDestroyed()) return;
+    event.preventDefault();
+    if (input.isAutoRepeat) return;
+    host.focus();
+    host.send(MENU_ACTION_CHANNEL, "commandPalette.toggle");
+  });
+}
+
+const paletteHosts = new WeakSet<BrowserWindow>();
+export function registerPaletteHost(window: BrowserWindow) {
+  paletteHosts.add(window);
+  const host = window.webContents;
+  forwardPaletteShortcuts(host, () =>
+    host.focusedFrame && host.focusedFrame !== host.mainFrame ? host : undefined,
+  );
+  host.on("did-attach-webview", (_event, guest) => forwardPaletteShortcuts(guest, () => host));
+}
+
+// Local tabs move between the launcher and separate windows. Only an embedded view yields
+// its shortcuts. The renderer detaches it while a dialog covers its slot.
+const embedded = new WeakMap<WebContentsView, { window: BrowserWindow; restore: boolean }>();
+export function attachAppView(window: BrowserWindow, view: WebContentsView) {
+  window.contentView.addChildView(view);
+  if (!paletteHosts.has(window)) return;
+  const previous = embedded.get(view);
+  if (previous) {
+    if (previous.restore && previous.window === window) view.webContents.focus();
+    previous.window = window;
+    previous.restore = false;
+    return;
+  }
+  const owner = { window, restore: false };
+  embedded.set(view, owner);
+  forwardPaletteShortcuts(view.webContents, () => {
+    if (owner.window.isDestroyed() || !owner.window.contentView.children.includes(view)) return;
+    owner.restore = true;
+    return owner.window.webContents;
   });
 }

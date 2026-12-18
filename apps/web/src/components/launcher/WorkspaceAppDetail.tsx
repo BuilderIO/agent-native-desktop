@@ -1,7 +1,7 @@
 import { StoreTitle } from "./StoreTitle";
 import { DISPATCH_STARTER_SETUP_APPS, type ShellAppEntry } from "@agent-native/shell";
 import { Dialog } from "@base-ui/react/dialog";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT } from "gt-react";
 import { PuzzleIcon } from "lucide-react";
 import { Button } from "../ui/button";
 import { isWorkspaceApp } from "./library";
@@ -17,26 +17,8 @@ import { appLink } from "./storeLinks";
 import { StoreDetailHeader } from "./StoreShare";
 import { AppDetailTabs } from "./AppDetailTabs";
 import { workspaceAppName } from "@agent-native/shell/appNames";
-import { featuredPitch } from "./storeFeatured";
+import { useWorkspaceSubtitle } from "./storeCatalogSearch";
 import { BuiltInMods } from "./StoreMods";
-
-export function useWorkspaceSubtitle() {
-  const resolve = useMessages();
-  const gt = useGT();
-  return (app: ShellAppEntry, searchResult = false) => {
-    const id = isWorkspaceApp(app) && app.catalogId;
-    // Keep the service people searched for visible in a single line on narrow screens.
-    if (searchResult) {
-      if (id === "mail-2") return gt("Email synced with Gmail.");
-      if (id === "calendar-2") return gt("Sync with Google Calendar.");
-      if (id === "slack-2") return gt("Team chat connected to Slack.");
-      if (id === "content-2") return gt("Docs synced with Notion.");
-      if (id === "merge-2") return gt("Review GitHub pull requests.");
-    }
-    const pitch = id && featuredPitch(id);
-    return pitch ? resolve(pitch) : app.description?.trim() || app.workspaceName;
-  };
-}
 
 function hasWorkspaceMods(app: ShellAppEntry) {
   return (

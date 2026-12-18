@@ -22,7 +22,8 @@ import { LauncherNavigation } from "./LauncherNavigation";
 import { LauncherHome } from "./LauncherHome";
 import { completeConnectAi, readConnectAi, closeConnectAi } from "~/lib/connectAi";
 import { useAdaptationHost } from "./useAdaptationHost";
-import { activeEditor, selectLauncherPage, closeEditor } from "./library";
+import { activeEditor, selectLauncherPage, closeEditor, requestStoreDetail } from "./library";
+import { requestStoreGet } from "./storeGet";
 import icon from "./icons/figcraft.png";
 import first from "./gallery/figcraft-1.webp";
 import second from "./gallery/figcraft-2.webp";
@@ -1253,6 +1254,34 @@ it("retries an offline Community mod directory without losing the search or show
   await expect
     .element(screen.getByRole("heading", { name: "Community mods" }))
     .not.toBeInTheDocument();
+});
+
+it("sends only the selected community mod to the install chat when titles match", async () => {
+  setup();
+  const title = "Compact inbox";
+  const publicMods = ["first", "second"].map((digest) => ({
+    digest,
+    repo: "example/" + digest,
+    revision: listing.revision,
+    listing: { title, summary: "Shorten labels", screenshots: [], extras: {} },
+    mod: { app: "t3", base: t3Guest.revision, name: title, patch: digest },
+  }));
+  source
+    .mockReset()
+    .mockImplementation(async ({ action }) =>
+      action === "modDirectory" ? { publicMods } : { apps: [] },
+    );
+  using cleanup = new DisposableStack();
+  cleanup.defer(() => requestStoreDetail(null));
+  requestStoreGet("mods", title, "community:second");
+  await using screen = await render(<Store />);
+  const applications = () =>
+    source.mock.calls.map(([request]) => request).filter((request) => request.action === "apply");
+  await vi.waitFor(() =>
+    expect(applications()).toEqual([{ action: "apply", reviewedDigest: "second" }]),
+  );
+  await expect.element(screen.getByRole("button", { name: "Get Compact inbox" })).toHaveLength(2);
+  expect(applications()).toHaveLength(1);
 });
 
 it("rechecks the displayed T3 listing and opens only a current revision for review", async () => {

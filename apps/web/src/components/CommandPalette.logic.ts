@@ -987,3 +987,28 @@ export function groupIsScratchOnly<Member>(
   if (scratchTitle !== undefined && group.displayName === scratchTitle) return true;
   return group.memberProjectRefs.length > 0 && group.memberProjectRefs.every(isScratch);
 }
+
+export function mergeLauncherGroups(
+  launcher: CommandPaletteGroup[],
+  groups: CommandPaletteView["groups"],
+  query: string,
+) {
+  if (!launcher.length) return groups;
+  const term = foldSearchQuery(query);
+  const titleMatch = (group: CommandPaletteGroup) => {
+    const title = group.items[0]?.title;
+    if (typeof title !== "string") return 0;
+    const name = foldSearchQuery(title);
+    return name === term ? 3 : name.startsWith(term) ? 2 : name.includes(term) ? 1 : 0;
+  };
+  const installed = launcher.filter((group) => group.value === "my-apps");
+  const store = launcher
+    .filter((group) => group.value !== "my-apps")
+    .sort((a, b) => titleMatch(b) - titleMatch(a));
+  const first = groups[0];
+  const commandFirst =
+    first?.value === "actions" && titleMatch(first) > (store[0] ? titleMatch(store[0]) : 0);
+  return commandFirst
+    ? [...installed, first, ...store, ...groups.slice(1)]
+    : [...installed, ...store, ...groups];
+}
