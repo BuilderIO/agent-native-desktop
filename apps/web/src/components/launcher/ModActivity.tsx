@@ -237,6 +237,33 @@ export function ModChatStatus({
     (shell.hasPendingApprovals ||
       shell.hasPendingUserInput ||
       threadRuntimeIsActive(shell.runtime));
+  const jobs = useSyncExternalStore(modJobStore.subscribe, modJobStore.list);
+  if (job?.installChat && job.status !== "failed" && !writing) {
+    const selection = jobs.filter(
+      (other) =>
+        other.installChat &&
+        !other.superseded &&
+        other.thread?.environmentId === environmentId &&
+        other.thread.threadId === threadId &&
+        other.status === job.status,
+    );
+    const items = selection.flatMap((other) => other.items).reverse();
+    return (
+      <div
+        role="status"
+        className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2 text-sm"
+      >
+        {job.asked && job.status === "running"
+          ? job.repair?.phase === "applying"
+            ? gt("Building app")
+            : items.length > 1
+              ? gt("Installing {count} mods", { count: items.length })
+              : gt("Installing mod")
+          : jobSummary({ ...job, items }, messages)}
+        {job.status === "running" && <Elapsed startedAt={job.createdAt} />}
+      </div>
+    );
+  }
   if (job && ((job.status === "running" && repair) || writing))
     return (
       <RepairProgress

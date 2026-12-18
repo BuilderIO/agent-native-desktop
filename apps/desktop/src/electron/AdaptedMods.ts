@@ -12,8 +12,11 @@ export interface AdaptedMod {
   id: string;
   patch: string;
   draftPatch?: string;
+  /** A grouped Undo reverses the whole install without touching existing draft edits. */
+  combinedDraftPatch?: string;
   standalone?: string;
   version?: string;
+  members?: AdaptedMod[];
 }
 export async function readAdapted(dir?: string): Promise<AdaptedMod[]> {
   if (!dir) return [];
@@ -59,7 +62,7 @@ export function adaptedChange(
   addition?: AdaptedMod,
 ) {
   const mods = saved.filter((m) => !change.patches.some((item) => item.id === m.id));
-  if (addition) mods.push(addition);
+  if (addition) mods.push(...(addition.members ?? [addition]));
   const patches = change.patches.map((item) => {
     const receipt = saved.find((m) => m.id === item.id);
     if (receipt && change.operation === "update")
@@ -205,13 +208,15 @@ export async function composeEditorChange(
       if (old) mods.splice(mods.indexOf(old), 1);
       if (!removing) {
         const patch = without === before ? delta : await repo.patch(without, after);
-        mods.push({
-          id,
-          patch,
-          ...(addition?.draftPatch ? { draftPatch: addition.draftPatch } : {}),
-          ...(patch !== source ? { standalone: source } : {}),
-          version: NodeCrypto.hash("sha256", source),
-        });
+        if (addition?.members) mods.push(...addition.members);
+        else
+          mods.push({
+            id,
+            patch,
+            ...(addition?.draftPatch ? { draftPatch: addition.draftPatch } : {}),
+            ...(patch !== source ? { standalone: source } : {}),
+            version: NodeCrypto.hash("sha256", source),
+          });
       }
       patches.push({ id, name, patch: removing ? await repo.patch(after, before) : delta });
       before = after;
@@ -255,11 +260,12 @@ export async function adaptationFor(
   original: string,
   saved: string,
   receipts: readonly AdaptedMod[] = [],
-) {
-  const allowed = extractPatchFiles(target.app, target.patch);
+  selected: readonly SourceModPackage[] = [target],
+  removals?: readonly string[],
+): Promise<AdaptedMod> {
+  const allowed = selected.flatMap((mod) => extractPatchFiles(target.app, mod.patch) ?? []);
   const files = extractPatchFiles(target.app, patch);
   if (
-    !allowed ||
     !files?.length ||
     files.some((file) => !allowed.includes(file)) ||
     /^deleted file mode /m.test(patch)
@@ -268,7 +274,29 @@ export async function adaptationFor(
   }
   const id = adaptationId(target);
   const base = await repo.savedTree();
-  if (original === saved && saved === base) return { id, patch };
+  const members: AdaptedMod[] = [];
+  if (selected.length > 1) {
+    if (removals?.length !== selected.length) throw new Error("Missing mod changes.");
+    const edited = await applyTo(repo, original, patch);
+    for (const [i, mod] of selected.entries()) {
+      const removal = removals[i]!;
+      const without = await applyTo(repo, edited, removal, true);
+      const remaining = await repo.patch(original, without);
+      if (!remaining || (await applyTo(repo, without, removal)) !== edited)
+        throw new Error("The mods cannot be separated.");
+      await adaptationFor(target, remaining, repo, original, saved, receipts, [
+        { ...target, patch },
+      ]);
+      members.push({
+        id: adaptationId(mod),
+        patch: removal,
+        version: NodeCrypto.hash("sha256", mod.patch),
+        standalone: mod.patch,
+      });
+    }
+  }
+  const addition = { id, patch, ...(members.length && { members }) };
+  if (original === saved && saved === base) return addition;
   await repo.indexed(["read-tree", original]);
   await repo.indexed(["apply", "--cached", "--whitespace=nowarn", "-"], patch);
   const edited = await repo.tree();
@@ -333,7 +361,7 @@ export async function adaptationFor(
         );
     }
   }
-  if (!files.some((file) => draftFiles.has(file))) return { id, patch };
+  if (!files.some((file) => draftFiles.has(file))) return addition;
   // Only bring along local work in the mod's own files. Never publish an unrelated
   // draft. Reversal in the live checkout removes only what the agent contributed.
   const changed = (await repo.indexed(["diff", "--no-renames", "--name-only", "-z", saved, edited]))
@@ -352,5 +380,7 @@ export async function adaptationFor(
   const combined = await repo.patch(saved, await repo.tree());
   if (!combined || /^deleted file mode /m.test(combined))
     throw new Error("Your draft conflicts with this change.");
-  return { id, patch: combined, draftPatch: patch };
+  for (const member of members) member.draftPatch = member.patch;
+  if (members[0]) members[0].combinedDraftPatch = patch;
+  return { ...addition, patch: combined, draftPatch: patch };
 }

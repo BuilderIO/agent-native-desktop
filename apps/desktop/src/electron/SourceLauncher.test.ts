@@ -3516,6 +3516,9 @@ it("resumes only the exact copy and requires a new inspection after reload, no c
     "no longer",
   );
   await expect(app.handle(resume, windowOwner())).rejects.toThrow("no longer");
+  await expect(app.handle({ ...resume, ids: [id, "t3:other"] }, owner)).rejects.toThrow(
+    "no longer",
+  );
   expect(await app.handle(resume, owner)).toEqual({ workspace, prompt: "Adapt" });
   await expect(apply()).rejects.toThrow("suggestion changed");
   await inspect();

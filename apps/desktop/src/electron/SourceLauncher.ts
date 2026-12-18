@@ -1134,6 +1134,7 @@ export function createSourceLauncher(
     {
       copy: NonNullable<AdaptationRequest["candidate"]>;
       ids: string[];
+      attempts?: string[];
       inspected?: string;
       updateAttempt?: string;
       requestId?: string | undefined;
@@ -1860,7 +1861,13 @@ export function createSourceLauncher(
         // accepting a path from storage or carrying a previous inspection across reload.
         if (action === "reviewedResume") {
           if (!previous) return {};
-          if (!requestId || previous.requestId !== requestId || previous.owner !== owner)
+          if (
+            !requestId ||
+            previous.requestId !== requestId ||
+            previous.owner !== owner ||
+            previous.ids.length !== (ids?.length ?? 1) ||
+            previous.ids.some((key, i) => key !== (ids?.[i] ?? id))
+          )
             throw new Error("This suggestion is no longer available.");
           delete previous.inspected;
           return { workspace: previous.copy.workspace, prompt: previous.prompt };
@@ -1890,10 +1897,17 @@ export function createSourceLauncher(
           if (disposed || owner.isDestroyed()) throw new Error("Open the Store and try again.");
         }
         if (action === "reviewedInspect" && previous) delete previous.inspected;
-        // Direct in-app Get requests a single trusted mod. An existing grouped Store
-        // conflict still offers all its references to the manual review flow.
         const conflict = installer.adaptationIds(id);
-        const selected = previous?.ids ?? conflict ?? [id];
+        const selected = previous?.ids ?? (ids?.length ? [...ids] : [id]);
+
+        if (
+          selected[0] !== id ||
+          (selected.length > 1 &&
+            (!conflict ||
+              new Set(selected).size !== selected.length ||
+              selected.some((key) => !conflict.includes(key))))
+        )
+          throw new Error("The mod selection changed.");
         const rows = await trustedMods(appId);
         const current = rows.find((row) => row.id === id);
         const updateAttempt = previous?.updateAttempt ?? attemptId;
@@ -1901,6 +1915,16 @@ export function createSourceLauncher(
           current?.installed &&
           updateAttempt &&
           installer.canAdaptUpdate(id, updateAttempt, current);
+        const attempts =
+          !updating && (selected.length > 1 || attemptId || previous?.attempts)
+            ? installer.installAttempts(selected)
+            : undefined;
+        if (
+          attempts &&
+          ((attemptId && attempts[0] !== attemptId) ||
+            (previous?.attempts && previous.attempts.some((value, i) => attempts[i] !== value)))
+        )
+          throw new Error("The mod selection changed.");
         const target =
           updating && current.replacement
             ? { ...current, patch: current.replacement.patch }
@@ -1928,7 +1952,7 @@ export function createSourceLauncher(
           action === "reviewedAdapt" &&
           !target.drift &&
           !updating &&
-          (!conflict || target.setupGB)
+          (!conflict || target.setupGB || authorized)
         ) {
           if ((await freeBytes()) < (target.setupGB ?? 1) * 1_000_000_000)
             throw new Error("Not enough free space. Free space and retry this install.");
@@ -1938,17 +1962,22 @@ export function createSourceLauncher(
         }
         const spec = editorSourceById(target.appId);
         const app = spec?.id ?? "t3";
+        const members = selected.slice(1).map((key) => {
+          const member = rows.find((row) => row.appId === app && row.id === key);
+          if (!member || member.installed || (member.disabledReason && !member.drift))
+            throw new Error("The mod selection changed.");
+          return member;
+        });
         const mods = [
           target,
-          ...rows.filter(
-            (row) =>
-              row.appId === app && row !== current && (selected.includes(row.id) || row.installed),
-          ),
+          ...members,
+          ...rows.filter((row) => row.appId === app && row !== current && row.installed),
         ];
         if (selected.some((key) => !mods.some((m) => m.id === key)))
           throw new Error("The mod selection changed.");
         const request: AdaptationRequest = {
           action,
+          requested: selected.length,
           ...(updating && { previousPatch: current.patch }),
           candidate: previous?.copy,
           expected: reviewedPatch,
@@ -2000,6 +2029,7 @@ export function createSourceLauncher(
             copy: result.candidate,
             ...(updating && updateAttempt && { updateAttempt }),
             ids: selected,
+            ...(attempts && { attempts }),
             owner,
             requestId,
             prompt: result.prompt,
@@ -2015,14 +2045,14 @@ export function createSourceLauncher(
           );
         }
         if (result.applied && previous) {
-          installer.clearFailure([id], target);
+          installer.clearFailure(selected, target);
           candidates.delete(id);
           await NodeFS.promises
             .rm(previous.copy.workspace, { recursive: true, force: true })
             .catch(() => undefined);
         }
         if (result.applied) return { applied: true };
-        return { patch: result.patch };
+        return { patch: result.patch, ...("repair" in result && { repair: result.repair }) };
       } catch (error) {
         if (action === "reviewedApply" && isReviewedConflict(error) && error.sourceBuild) {
           const candidate = candidates.get(id);
@@ -2067,7 +2097,7 @@ export function createSourceLauncher(
           if (!gets.has(appId) && !installer.active(appId)) requesters.set(appId, owner);
         }
       }
-      const { reviewedStatus } = await installer.handle(action, ids, attemptId);
+      const { reviewedStatus } = await installer.handle(action, ids, attemptId, authorized);
       // Report successful activation even while a later build holds the edition lock.
       // Missing pending metadata alone cannot prove the requested client loaded.
       const t3Current =

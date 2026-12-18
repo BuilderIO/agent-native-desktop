@@ -9,7 +9,7 @@ import type {
 import { useRouter } from "@tanstack/react-router";
 import { readPrimaryEnvironmentId } from "~/state/environments";
 import { useAdaptationHost } from "./useAdaptationHost";
-import { diagnoseReviewedGet } from "./reviewedGet";
+import { connected, diagnoseReviewedGet } from "./reviewedGet";
 import {
   cancelGet,
   cancelUpdate,
@@ -39,6 +39,8 @@ export type ReviewedMod = {
   setupGB?: number;
   canAdapt?: boolean;
   canBatch?: boolean;
+  selection?: readonly string[];
+  needsSetup?: boolean;
   canDiagnose?: boolean;
   updateAvailable?: boolean;
   installed: boolean;
@@ -217,7 +219,7 @@ function trackFinishedModJobs(before: readonly ModJob[], after: readonly ModJob[
 async function request(
   action: ReviewedCommand,
   ids: readonly string[] = [],
-  queuedJob?: { id: string; retry: boolean },
+  queuedJob?: { id: string; retry: boolean; agent?: boolean },
   onAccepted?: (status: ReviewedStatus) => void,
 ) {
   if (!hasSource) return;
@@ -302,6 +304,7 @@ async function request(
         : undefined;
     const reply = await source({
       action: restart ? "reviewedInstall" : action,
+      ...(queuedJob?.agent && { authorized: true }),
       ids,
       ...(cancelling?.phase === "pending" && { attemptId: cancelling.id }),
     });
@@ -771,7 +774,11 @@ export function useReviewedMods(enabled = true, appId?: string): ReviewedMods {
               return Promise.resolve();
             }
             attempt = modJobStore.get(jobId);
-            return request("reviewedInstall", [selected], { id: jobId, retry });
+            return request("reviewedInstall", [selected], {
+              id: jobId,
+              retry,
+              agent: connected(host, null),
+            });
           },
           refresh,
         });

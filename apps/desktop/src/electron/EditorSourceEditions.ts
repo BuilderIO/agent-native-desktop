@@ -2436,8 +2436,10 @@ export function createEditorSourceEditions(
         const files = extractPatchFiles(spec.id, patch);
         if (!files) throw new Error("The reviewed source has changed.");
         if (draftPatch) {
-          if (reverse) preserved.delete(modId);
-          else preserved.add(modId);
+          for (const id of change.combinedIds ?? [modId]) {
+            if (reverse) preserved.delete(id);
+            else preserved.add(id);
+          }
           for (const file of files) protectedPaths.add(file);
           continue;
         }
@@ -2682,7 +2684,11 @@ export function createEditorSourceEditions(
         );
         checkpointTitle = reviewedTitle(change);
         const affected = (mod: AdaptedMod) => change.patches.some((item) => item.id === mod.id);
-        const removing = stored.find(affected)?.draftPatch;
+        const combined =
+          change.operation === "undo" && change.patches.length > 1
+            ? stored.find((mod) => affected(mod) && mod.combinedDraftPatch)?.combinedDraftPatch
+            : undefined;
+        const removing = combined ?? stored.find(affected)?.draftPatch;
         let draftPatch = addition?.draftPatch ?? removing;
         if (change.operation === "undo" && current.previous && !draftPatch) {
           await verify(current.previous);
@@ -3894,11 +3900,14 @@ export function createEditorSourceEditions(
             if (request.action !== "reviewedAdapt") {
               // The agent edits a copy of the draft. Bind the request to
               // the complete change from the last kept edition, including those edits.
-              const { patch } = await adaptSource(state, repo, state.active.revision, original, {
+              const inspection = await adaptSource(state, repo, state.active.revision, original, {
                 ...request,
+                ...(request.action === "reviewedApply" &&
+                  request.candidate && { candidate: { ...request.candidate } }),
                 action: "reviewedInspect",
               });
-              if (request.action === "reviewedInspect" && patch === "") return { patch };
+              const { patch } = inspection;
+              if (request.action === "reviewedInspect" && patch === "") return inspection;
               if (!patch) throw new Error("No changes to review.");
               await repo.indexed(["read-tree", original]);
               await repo.indexed(["apply", "--cached", "--whitespace=nowarn", "-"], patch);
@@ -3929,7 +3938,12 @@ export function createEditorSourceEditions(
         const target = request.mods[0];
         if (!result.patch || !target || target.app !== id || target.base !== spec.revision)
           throw new Error("This adaptation no longer matches the editor.");
-        const receipts = await receiptsFor(state, repo, [target.patch]);
+        const selected = request.mods.slice(0, request.requested ?? 1);
+        const receipts = await receiptsFor(
+          state,
+          repo,
+          selected.map((mod) => mod.patch),
+        );
         if (request.previousPatch) {
           const version = NodeCrypto.hash("sha256", request.previousPatch);
           if (!receipts.some((m) => m.version === version || m.id === id + ":" + version))
@@ -3942,11 +3956,14 @@ export function createEditorSourceEditions(
           original,
           await repo.savedTree(state.saved),
           receipts,
+          selected,
+          result.removals,
         );
         await unchanged(state);
         await applyReviewed(
           {
             operation: request.previousPatch ? "update" : "install",
+            ...(addition.members && { combinedIds: addition.members.map((mod) => mod.id) }),
             patches: [
               {
                 id: addition.id,
