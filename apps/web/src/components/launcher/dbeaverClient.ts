@@ -38,6 +38,7 @@ export interface DBeaverStatus {
   readonly studioEnabled: boolean;
   readonly studioId: string;
   readonly mermaidEnabled: boolean;
+  readonly compareEnabled: boolean;
   readonly studioRestartRequired: boolean;
   readonly running: boolean;
   readonly bridge: DBeaverBridgeContext | null;
@@ -64,6 +65,7 @@ async function status(
     | "dbeaverSetAssistant"
     | "dbeaverSetStudio"
     | "dbeaverSetMermaid"
+    | "dbeaverSetCompare"
     | "dbeaverRemove",
   enabled?: boolean,
 ): Promise<DBeaverStatus> {
@@ -78,6 +80,7 @@ export const dbeaverLaunch = (assistantEnabled?: boolean) =>
   status("dbeaverLaunch", assistantEnabled);
 export const dbeaverLaunchPreview = () => status("dbeaverLaunchPreview");
 export const dbeaverSetAssistant = (enabled: boolean) => status("dbeaverSetAssistant", enabled);
+export const dbeaverSetCompare = (enabled: boolean) => status("dbeaverSetCompare", enabled);
 export const dbeaverSetMermaid = (enabled: boolean) => status("dbeaverSetMermaid", enabled);
 export const dbeaverSetStudio = (enabled: boolean) => status("dbeaverSetStudio", enabled);
 

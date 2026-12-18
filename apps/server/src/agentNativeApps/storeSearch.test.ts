@@ -38,6 +38,10 @@ describe("store search", () => {
     ["prompt preflight", "openclaw"],
     ["redacted summary", "openclaw"],
     ["edit .xlsx", "gridcraft"],
+    ["estimate pacing", "deckcraft"],
+    ["flag overflow", "deckcraft"],
+    ["find repeats", "wordcraft"],
+    ["check acronyms", "wordcraft"],
   ])("ranks %s first for the intended task", (query, id) => {
     expect(ids(query)[0]).toBe(id);
   });
@@ -163,6 +167,10 @@ describe("store search", () => {
     expect(searchStoreApps("helio", undefined)[0]?.mods.join()).toContain("Custom scale");
     expect(searchStoreApps("audacity", undefined)[0]?.mods).toEqual([]);
     expect(searchStoreApps("opendaw", undefined)[0]?.mods.join()).toContain("Strip silence");
+    expect(ids("pireel")[0]).toBe("pireel");
+    expect(ids("import srt")[0]).toBe("pireel");
+    expect(searchStoreApps("pireel", undefined)[0]?.mods.join()).toContain("Import captions");
+    expect(searchStoreApps("pireel", undefined)[0]?.mods.join()).toContain("Find and replace");
     expect(names("vertical tabs browser")).toContain("Zen Browser");
     expect(names("block trackers browser")).toContain("Brave Browser");
     expect(searchStoreApps("zen", undefined)[0]?.mods.join()).toContain("Compact sidebar");

@@ -21,6 +21,7 @@ import {
   dbeaverSetAssistant,
   dbeaverSetStudio,
   dbeaverSetMermaid,
+  dbeaverSetCompare,
   dbeaverSourceDiscard,
   dbeaverSourcePrepare,
   dbeaverSourcePreview,
@@ -273,6 +274,18 @@ function DBeaverCards({
             : undefined,
           get: () => set(dbeaverSetMermaid, true),
           remove: () => set(dbeaverSetMermaid, false),
+        },
+        {
+          id: "compare-results",
+          name: gt("Compare results"),
+          summary: gt("Find added, removed and changed cells across two open SQL results."),
+          installed: state.compareEnabled,
+          requiresApp: !state.installed ? "DBeaver" : undefined,
+          status: state.compareEnabled
+            ? gt("Reopen DBeaver, then right-click a results grid and choose Compare results.")
+            : undefined,
+          get: () => set(dbeaverSetCompare, true),
+          remove: () => set(dbeaverSetCompare, false),
         },
         {
           id: "query-studio",

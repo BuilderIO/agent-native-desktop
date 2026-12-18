@@ -41,6 +41,10 @@
   "calendar-2": "google calendar | schedule meetings | appointments events reminders agenda time planning invites",
   "clips": "loom | screen recorder | record screen | capture video tutorial screencast demo share walkthrough",
   "design": "app builder | build apps | visual development infinite canvas prototype websites studio",
+  "deckcraft:Estimate pacing": "estimate pacing | speaking time | presenter notes | slide timing budget",
+  "deckcraft:Flag overflow": "flag overflow | clipped text boxes | slide sorter | cut off text",
+  "wordcraft:Find repeats": "find repeats | duplicate paragraphs | repeated text",
+  "wordcraft:Check acronyms": "check acronyms | undefined abbreviations | first use of initials",
   "figcraft:Merge shades": "merge similar colors | consolidate duplicate fills and strokes | selection colors",
   "figcraft:Classic UI": "classic figma | horizontal toolbar | top bar legacy layout",
   "photocraft:History wipe": "before and after | compare edits | slider original image differences",
@@ -58,6 +62,9 @@
   "openpencil:Canvas comments": "design feedback | tag claude | annotate mockups ai comments",
   "openslide:Slide comments": "presentation feedback | ask claude | ai slide review",
   "hyperframes:Linked narration": "edit voiceover | sync subtitles | replace captions audio transcript",
+  "pireel": "timeline video editing | trim cut split clips | captions subtitles srt | export mp4 | offline local editor",
+  "pireel:Import captions": "import srt | add subtitles | load subtitle file | srt to timeline | editable captions",
+  "pireel:Find and replace": "fix caption spelling | correct name in captions | replace phrase in subtitles | find replace captions",
   "opencode:Review progress": "track code review | next diff | mark files reviewed changes",
   "super-productivity:Daily Focus 3": "today priorities | top three | daily tasks shortlist",
   "super-productivity:Reschedule overdue tasks": "reschedule tasks | clean backlog | past due deadlines",
@@ -149,5 +156,7 @@
   "immich": "google photos | photo albums | photo library | private photos | self hosted photos | backup photos timeline favorites",
   "immich:Library shortcuts": "keyboard shortcuts | jump to albums | favorites shortcut | photos navigation",
   "immich:Selection focus": "dim unselected | focus selected photos | highlight photo selection",
-  "immich:Blur thumbnails": "privacy blur | hide photo thumbnails | hover reveal thumbnails"
+  "immich:Blur thumbnails": "privacy blur | hide photo thumbnails | hover reveal thumbnails",
+  "pdfcraft:Interleave scans": "interleave | duplex scan | fronts and backs | reverse backs | odd even pages | alternate pages | collate pdf | simplex scanner",
+  "pdfcraft:Split spreads": "split spreads | two-up | book scan | double page | gutter line | single pages | manga rtl | cut pages in half"
 }

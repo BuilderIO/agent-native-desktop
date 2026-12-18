@@ -56,9 +56,19 @@ it("gives each FigCraft, PDFCraft, Squoosh and openDAW mod its own card", () => 
         "Simulate colorblindness",
       ],
     ],
-    ["pdfcraft", ["Compare scanned text", "Agent mentions", "Find blanks"]],
-    ["posthog", ["Pin baseline"]],
+    [
+      "pdfcraft",
+      [
+        "Compare scanned text",
+        "Agent mentions",
+        "Find blanks",
+        "Interleave scans",
+        "Split spreads",
+      ],
+    ],
+    ["posthog", ["Pin baseline", "Rotate dashboards"]],
     ["opendaw", ["Strip silence", "Select alternates"]],
+    ["pireel", ["Import captions", "Find and replace"]],
     [
       "squoosh",
       [
@@ -90,6 +100,7 @@ it("maps each additional editor patch to its own distinct card", () => {
     ["openpencil", "openpencil-spacing-guides", "Compare gaps"],
     ["openpencil", "openpencil-remap-fonts", "Remap fonts"],
     ["openpencil", "openpencil-stress-test-text", "Stress test text"],
+    ["openpencil", "openpencil-preview-breakpoints", "Preview breakpoints"],
     ["openpencil", "openpencil-simulate-colorblindness", "Simulate colorblindness"],
     ["openpencil", "openpencil-export-sets", "Export sets"],
     ["openpencil", "openpencil-merge-shades", "Merge shades"],
@@ -99,6 +110,8 @@ it("maps each additional editor patch to its own distinct card", () => {
     ["openslide", "openslide-speaker-notes", "Rehearse slide timing"],
     ["openslide", "openslide-print-handouts", "Print handouts"],
     ["openslide", "openslide-loop-slides", "Loop slides"],
+    ["openslide", "openslide-speaker-teleprompter", "Speaker teleprompter"],
+    ["posthog", "posthog-rotate-dashboards", "Rotate dashboards"],
   ] as const) {
     const pkg = sourcePackages[modId];
     const idea = editorPatchIdea(appId, pkg.patchId);
@@ -183,4 +196,24 @@ it("maps NoteCraft and MailCraft source patches to their own distinct cards", ()
   expect(mcAdditional!.patchSummary).toBe(audience.manifest.description);
   expect(mcAdditional!.instructions).toBe(audience.manifest.metadata.intent);
   expect(editorPatchIdea("mailcraft", "unknown")).toBeNull();
+});
+
+it.each([
+  ["deckcraft", "deckcraft-estimate-pacing", "deckcraft-flag-overflow"],
+  ["wordcraft", "wordcraft-find-repeats", "wordcraft-check-acronyms"],
+] as const)("keeps the two %s review commands independently addressable", (id, first, second) => {
+  const primary = sourcePackages[first];
+  const extra = sourcePackages[second];
+  const spec = editorSourceById(id);
+  expect(spec?.reviewedPatchSha256).toBe(primary.patchId);
+  expect(spec?.additionalReviewedPatches?.map((patch) => patch.sha256)).toEqual([extra.patchId]);
+  for (const pkg of [primary, extra]) {
+    expect(editorPatchIdea(id, pkg === primary ? undefined : pkg.patchId)).toMatchObject({
+      name: pkg.manifest.title,
+      patchSummary: pkg.manifest.description,
+      instructions: pkg.manifest.metadata.intent,
+      capture: pkg.manifest.id,
+    });
+  }
+  expect(editorPatchIdea(id, "unknown")).toBeNull();
 });

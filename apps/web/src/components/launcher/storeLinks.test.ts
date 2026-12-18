@@ -69,6 +69,8 @@ it("resolves every public group against Desktop listings without granting Get", 
     vi.resetModules();
     vi.stubGlobal("launcherPackages", { source, t3Supported: false, macToolsSupported: false });
     const restricted = await import("./library");
+    expect(restricted.supportsStoreMods("posthog")).toBe(true);
+    expect(restricted.supportsStoreMods("opencode")).toBe(false);
     for (const slug of ["zen", "brave", "zed", "ghostty"]) {
       const { appId } = storeDestination(readStoreLink(protocol + "app/" + slug));
       const app = restricted.editors.find((entry) => entry.id === appId)!;
@@ -95,6 +97,7 @@ it("round-trips public mod aliases and nested details", () => {
     ["squoosh-batch", "squoosh-batch-compression"],
     ["excalidraw-code", "excalidraw-code-window"],
     ["code-server:route-comments", "code-server-route-comments"],
+    ["dbeaver:compare-results", "dbeaver-compare-results"],
     ["dbeaver:copy-mermaid", "dbeaver-copy-mermaid"],
     ["memos:carry-unfinished", "memos-carry-unfinished"],
     ["memos:split-headings", "memos-split-headings"],
@@ -110,6 +113,7 @@ it("round-trips public mod aliases and nested details", () => {
   ] as const;
   const direct = [
     "hyperframes-copy-chapters",
+    "hyperframes-zoom-clicks",
     "univer-agent-mentions",
     "univer-quick-pivot",
     "univer-keep-latest",
@@ -136,10 +140,18 @@ it("round-trips public mod aliases and nested details", () => {
     "last-project",
     "posthog-pin-baseline",
     "opendaw-strip-silence",
+    "openslide-speaker-teleprompter",
     "openpencil-agent-mentions",
+    "posthog-rotate-dashboards",
     "opencode-review",
+    "pireel-import-captions",
+    "pireel-correct-all",
     "photocraft-darkroom",
     "figcraft-simulate-colorblindness",
+    "deckcraft-estimate-pacing",
+    "deckcraft-flag-overflow",
+    "wordcraft-find-repeats",
+    "wordcraft-check-acronyms",
     "gridcraft-unpivot-columns",
     "gridcraft-compare-sheets",
     "notecraft-show-backlinks",
@@ -175,6 +187,15 @@ it("keeps private IDs, unlisted destinations and actions out of public links", (
   ).toBeUndefined();
   expect(collectionLink("installed", "personal", null)).toBe(base + "?tab=apps");
   expect(collectionLink("mods", "", null, "private")).toBe(base + "?tab=mods");
+});
+
+it.each(["compare-answers", "collect-code"])("opens the Open WebUI %s listing", (id) => {
+  const modId = "open-webui:" + id;
+  expect(modLink(modId)).toBe(base + "?tab=mods&mod=open-webui-" + id);
+  expect(storeDestination(readStoreLink(protocol + "mod/open-webui-" + id))).toMatchObject({
+    appId: "open-webui",
+    modId,
+  });
 });
 
 it.each([

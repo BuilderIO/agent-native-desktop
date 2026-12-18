@@ -1,6 +1,6 @@
 import { immichModListings } from "./developerToolsCatalog";
 import { msg } from "gt-react";
-import { canLaunch, editors, hasMacTools } from "./library";
+import { supportsStoreMods } from "./library";
 import { modImages, modSummary } from "./ModArtwork";
 import { sidebarListing } from "./SidebarModCard";
 import { isPending, type ReviewedMod } from "./useReviewedMods";
@@ -30,6 +30,12 @@ const picks = [
     search: "pin baseline",
   },
   {
+    id: "hyperframes-zoom-clicks",
+    appId: "hyperframes",
+    name: msg("Zoom clicks"),
+    search: "zoom clicks",
+  },
+  {
     id: "hyperframes-copy-chapters",
     appId: "hyperframes",
     name: msg("Copy chapters"),
@@ -40,6 +46,42 @@ const picks = [
     appId: "pdfcraft",
     name: msg("Find blanks"),
     search: "find blanks",
+  },
+  {
+    id: "pdfcraft-interleave-scans",
+    appId: "pdfcraft",
+    name: msg("Interleave scans"),
+    search: "interleave scans",
+  },
+  {
+    id: "pdfcraft-split-spreads",
+    appId: "pdfcraft",
+    name: msg("Split spreads"),
+    search: "split spreads",
+  },
+  {
+    id: "deckcraft-estimate-pacing",
+    appId: "deckcraft",
+    name: msg("Estimate pacing"),
+    search: "estimate pacing timing rehearsal speaking time presenter notes budget",
+  },
+  {
+    id: "deckcraft-flag-overflow",
+    appId: "deckcraft",
+    name: msg("Flag overflow"),
+    search: "flag overflow clipped text box slide sorter cut off layout",
+  },
+  {
+    id: "wordcraft-find-repeats",
+    appId: "wordcraft",
+    name: msg("Find repeats"),
+    search: "find repeats duplicate paragraphs repeated text proofread",
+  },
+  {
+    id: "wordcraft-check-acronyms",
+    appId: "wordcraft",
+    name: msg("Check acronyms"),
+    search: "check acronyms undefined abbreviations initials first use definitions",
   },
   {
     id: "gridcraft-unpivot-columns",
@@ -88,6 +130,12 @@ const picks = [
     appId: "opendaw",
     name: msg("Strip silence"),
     search: "strip silence",
+  },
+  {
+    id: "posthog-rotate-dashboards",
+    appId: "posthog",
+    name: msg("Rotate dashboards"),
+    search: "rotate dashboards",
   },
   {
     id: "opencode-diff-bookmarks",
@@ -178,6 +226,18 @@ const picks = [
     search: "compare selected tabs",
   },
   {
+    id: "pireel-import-captions",
+    appId: "pireel",
+    name: msg("Import captions"),
+    search: "import captions srt subtitles",
+  },
+  {
+    id: "pireel-correct-all",
+    appId: "pireel",
+    name: msg("Find and replace"),
+    search: "find and replace captions",
+  },
+  {
     id: "opendaw-select-alternates",
     appId: "opendaw",
     name: msg("Select alternates"),
@@ -206,6 +266,12 @@ const picks = [
     appId: "openpencil",
     name: msg("Stress test text"),
     search: "stress test text",
+  },
+  {
+    id: "openpencil-preview-breakpoints",
+    appId: "openpencil",
+    name: msg("Preview breakpoints"),
+    search: "preview breakpoints",
   },
   {
     id: "appflowy-agent-mentions",
@@ -351,6 +417,20 @@ const picks = [
     search: "quick dev server presets",
   },
   {
+    id: "open-webui-compare-answers",
+    listingId: "open-webui:compare-answers",
+    appId: "open-webui",
+    name: msg("Compare answers"),
+    search: "compare answers",
+  },
+  {
+    id: "open-webui-collect-code",
+    listingId: "open-webui:collect-code",
+    appId: "open-webui",
+    name: msg("Collect code"),
+    search: "collect code",
+  },
+  {
     id: "storybook-story-jump",
     listingId: "storybook:story-jump",
     appId: "storybook",
@@ -436,12 +516,7 @@ export function featuredMods(
     // An unresolved starter can already be enabled by default in the workspace.
     if ("starter" in pick && (!workspace.resolved || starterInUse(workspace, pick.id))) return [];
     const image = modImages(pick.id)[0];
-    const runnable =
-      "starter" in pick
-        ? starter.has(pick.id)
-        : pick.appId === "immich"
-          ? editors.some((app) => app.id === "immich" && canLaunch(app))
-          : hasMacTools;
+    const runnable = "starter" in pick ? starter.has(pick.id) : supportsStoreMods(pick.appId);
     return image && runnable
       ? [
           {
