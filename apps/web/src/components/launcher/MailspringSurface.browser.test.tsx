@@ -115,7 +115,7 @@ it("says Connected while agents can reach the open Mailspring and lets the user 
   const agents = screen.getByRole("button", { name: "Manage Local agents" });
   await expect.element(agents).toBeEnabled();
   await agents.click();
-  await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
   expect(source).toHaveBeenCalledWith({ action: "mailspringSetAgents", enabled: false });
   await expect.element(screen.getByText(/^Connected\./)).not.toBeInTheDocument();
 });
@@ -158,7 +158,7 @@ it("shows Mailspring mods as Store cards and asks before letting agents read mai
   await expect.element(screen.getByRole("button", { name: "Manage Local agents" })).toBeEnabled();
   expect(source).toHaveBeenCalledWith({ action: "mailspringSetAgents", enabled: true });
   await screen.getByRole("button", { name: "Manage Local agents" }).click();
-  await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
   await expect.element(screen.getByRole("button", { name: "Get Local agents" })).toBeEnabled();
   expect(confirm).toHaveBeenCalledTimes(2);
 });
@@ -201,7 +201,7 @@ it("installs and removes Follow-up nudges via mailspringSetMod", async () => {
     .toBeEnabled();
 
   await screen.getByRole("button", { name: "Manage Follow-up nudges" }).click();
-  await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
   expect(source).toHaveBeenCalledWith({
     action: "mailspringSetMod",
     enabled: false,

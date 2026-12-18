@@ -62,7 +62,7 @@ export function ModAction({
                 : { label: gt("Resume"), onSelect: () => onChange(true) },
             ]
           : []),
-        ...(remove ? [{ label: gt("Remove"), onSelect: remove }] : []),
+        ...(remove ? [{ label: gt("Uninstall mod"), onSelect: remove }] : []),
       ]}
     />
   );

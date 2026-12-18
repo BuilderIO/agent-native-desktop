@@ -119,8 +119,11 @@ export function ScreenshotGallery({
       role="group"
       aria-label={gt("Screenshots")}
     >
-      <h2 className="text-lg font-semibold tracking-tight text-balance">
+      <h2 className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-lg font-semibold tracking-tight text-balance">
         <StoreTitle>{heading ?? gt("Screenshots")}</StoreTitle>
+        <span className="text-sm font-normal whitespace-nowrap text-muted-foreground tabular-nums">
+          {heading && gt("Screenshots")} ({images.length})
+        </span>
       </h2>
       <Dialog>
         <div

@@ -158,7 +158,19 @@ it.each(["browse", "installed"])(
       </GTProvider>,
     );
     const button = (name: string) => screen.getByRole("button", { name, exact: true });
-    if (view === "installed") await button("Manage installed mods").click();
+    if (view === "installed") {
+      const filter = screen.getByRole("combobox", { name: "Filter by app" });
+      await filter.click();
+      await page.getByRole("option", { name: "Agent-Native Mail" }).click();
+      await expect
+        .element(screen.getByRole("region", { name: "Featured" }))
+        .not.toBeInTheDocument();
+      await button("Manage installed mods").click();
+      await expect
+        .element(screen.getByRole("heading", { name: "Mods", exact: true }))
+        .toHaveFocus();
+      await expect.element(filter).toHaveTextContent("Agent-Native Mail");
+    }
     const manage = button("Manage Split Reading Pane");
     const launch = button("Open in Mail");
     await expect.element(manage).toBeEnabled();

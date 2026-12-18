@@ -13,8 +13,8 @@ const compactCount = new Intl.NumberFormat(undefined, {
 });
 export const repo = (app: ArtcraftApp) => app.source.replace(/^https:\/\/github\.com\//, "");
 export const starCount = (app?: ArtcraftApp) =>
-  stars[app ? (app.id === "t3" ? app.id : repo(app)) : frameworkRepo];
-export function GitHubStars({ app }: { readonly app?: ArtcraftApp }) {
+  app && repo(app) !== frameworkRepo ? stars[app.id === "t3" ? app.id : repo(app)] : undefined;
+export function GitHubStars({ app }: { readonly app: ArtcraftApp }) {
   const gt = useGT();
   const count = starCount(app);
   if (count === undefined) return null;
@@ -33,11 +33,7 @@ export function GitHubStars({ app }: { readonly app?: ArtcraftApp }) {
         <StarIcon aria-hidden="true" className="size-3" />
         <span aria-hidden="true">{compactCount.format(count)}</span>
       </TooltipTrigger>
-      <TooltipPopup>
-        {app
-          ? description
-          : gt("Framework on GitHub") + " · " + frameworkRepo + " · " + description}
-      </TooltipPopup>
+      <TooltipPopup>{description}</TooltipPopup>
     </Tooltip>
   );
 }
@@ -133,7 +129,6 @@ export function ProjectLinks({ app }: { app?: ArtcraftApp }) {
         <CodeXmlIcon aria-hidden="true" className="size-3.5" />
         {app ? gt("GitHub repository") : gt("Framework on GitHub")}
       </a>
-      {app ? null : <GitHubStars />}
     </div>
   );
 }
