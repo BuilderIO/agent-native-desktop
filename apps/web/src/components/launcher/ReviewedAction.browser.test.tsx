@@ -339,13 +339,17 @@ it("opens the same Store conversation after a reviewed mod finishes and its row 
   trackModInstall(item.appId, item.id, Promise.resolve(chat), new AbortController().signal);
   await using screen = await render(view(item));
   await screen.getByRole("button", { name: "View progress" }).click();
-  expect(openModChat).toHaveBeenCalledExactlyOnceWith(screen.router, chat, true);
+  expect(openModChat).toHaveBeenCalledExactlyOnceWith(screen.router, chat, {
+    progressFor: item.appId,
+  });
   openModChat.mockClear();
   await screen.rerender(<div />);
   await screen.rerender(view({ ...item, installed: true, phase: "installed" }));
   expect(openModChat).not.toHaveBeenCalled();
   await screen.getByRole("button", { name: "View chat" }).click();
-  expect(openModChat).toHaveBeenCalledExactlyOnceWith(screen.router, chat, true);
+  expect(openModChat).toHaveBeenCalledExactlyOnceWith(screen.router, chat, {
+    progressFor: item.appId,
+  });
 });
 
 it("keeps the sidebar open and links the mod conversation during and after Get", async () => {
@@ -357,11 +361,13 @@ it("keeps the sidebar open and links the mod conversation during and after Get",
   await expect.element(progress).toBeVisible();
   expect(openModChat).not.toHaveBeenCalled();
   await progress.click();
-  expect(openModChat).toHaveBeenCalledExactlyOnceWith(screen.router, chat, true);
+  expect(openModChat).toHaveBeenCalledExactlyOnceWith(screen.router, chat, {
+    progressFor: item.appId,
+  });
   await screen.rerender(sidebar({ ...item, installed: true, phase: "installed" }, 320));
   const card = screen.getByRole("article").element();
   expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
   await screen.getByRole("button", { name: "View chat" }).click();
   expect(openModChat).toHaveBeenCalledTimes(2);
-  expect(openModChat).toHaveBeenLastCalledWith(screen.router, chat, true);
+  expect(openModChat).toHaveBeenLastCalledWith(screen.router, chat, { progressFor: item.appId });
 });
