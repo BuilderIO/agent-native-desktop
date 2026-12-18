@@ -90,6 +90,12 @@ const descriptions: Readonly<Record<string, string>> = {
   "excalidraw-mermaid-import": msg(
     "Turn pasted Mermaid flowchart, sequence, architecture and class syntax into native editable shapes in Excalidraw, the open-source alternative to Miro and FigJam. Strips Markdown code fences automatically, previews shape counts live and inserts with one click and native Undo.",
   ),
+  "excalidraw-export-grid": msg(
+    "Keep the graph paper behind a floor plan when saving it as a PNG.",
+  ),
+  "excalidraw-highlight-words": msg(
+    "Mark just the deadline in yellow without breaking a paragraph into separate boxes.",
+  ),
   "posthog-dense": msg(
     "Show more charts on one screen with shorter rows and tighter gaps. Only this window changes.",
   ),
@@ -109,9 +115,7 @@ const descriptions: Readonly<Record<string, string>> = {
   "figcraft-swatch-pinning": msg(
     "Add swatch pinning for Figma workflows inside FigCraft, a free open-source Figma alternative. Pin favorite brand and UI colors right inside the color picker, keep them saved across pages and files, click any pinned swatch to apply it, or right-click any page or recent color to pin it immediately.",
   ),
-  "figcraft-export-presets": msg(
-    "Save time exporting assets in FigCraft, a free open-source Figma alternative. Click once in the Export panel to toggle @1x, @2x, and @3x PNG, SVG, 2x WebP, or a full Retina PNG bundle without rebuilding export rows by hand, while keeping custom rows and live previews intact.",
-  ),
+  "figcraft-export-presets": msg("Add 1x, 2x and 3x PNG exports together, or choose SVG or WebP."),
   "excalidraw-code": msg(
     "Choose Code window, paste your code and pick a language. Double-click the block to edit it again.",
   ),
@@ -121,10 +125,16 @@ const descriptions: Readonly<Record<string, string>> = {
   "photocraft-history": msg(
     "Pin a state in History, then drag the divider to compare it with your current image.",
   ),
+  "photocraft-separate-texture": msg(
+    "Move the radius slider until skin texture separates from skin tone, then retouch either layer independently.",
+  ),
   "openpencil-agent-mentions": msg(
     "Tag @Claude or @ChatGPT directly in design comments to apply layout and copy fixes on the canvas.",
   ),
   "openpencil-spacing-guides": msg("Spot the one uneven gap in a row of cards."),
+  "openpencil-remap-fonts": msg(
+    "Switch a page to a new typeface and map missing Semibold to Medium in one pass.",
+  ),
   "openpencil-stress-test-text": msg(
     "Stretch labels by 35% to see which buttons break when the design gets translated.",
   ),
@@ -480,6 +490,10 @@ const descriptions: Readonly<Record<string, string>> = {
   "zen-little-browser": msg(
     "Open links in a compact floating preview window inside Zen Browser, bringing a lightweight Little Arc-style workflow to an open-source Firefox browser. Skim articles or pull requests without cluttering your workspace sidebar, then dismiss the window or promote it into a full tab with one click.",
   ),
+  "zen-snooze-tabs": msg(
+    "Send a research tab away until tomorrow morning and have it reopen in its workspace.",
+  ),
+  "zen-link-scrolling": msg("Scroll two versions of a document together in split view."),
   "zen-smart-history": msg(
     "Search your local Zen Browser history on demand by keyword, site domain or date range without uploading browsing records to any external server. History access stays off until you explicitly grant it and can be revoked anytime.",
   ),

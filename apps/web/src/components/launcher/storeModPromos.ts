@@ -104,6 +104,18 @@ const picks = [
     search: "smart history",
   },
   {
+    id: "zen-snooze-tabs",
+    appId: "zen",
+    name: msg("Snooze tabs"),
+    search: "snooze tabs",
+  },
+  {
+    id: "zen-link-scrolling",
+    appId: "zen",
+    name: msg("Link scrolling"),
+    search: "link scrolling",
+  },
+  {
     id: "brave-ask-my-tabs",
     listingId: "brave:ask-my-tabs",
     appId: "brave",
@@ -134,6 +146,12 @@ const picks = [
     appId: "openpencil",
     name: msg("Compare gaps"),
     search: "compare gaps",
+  },
+  {
+    id: "openpencil-remap-fonts",
+    appId: "openpencil",
+    name: msg("Remap fonts"),
+    search: "remap fonts replace typeface family weight semibold medium",
   },
   {
     id: "openpencil-stress-test-text",

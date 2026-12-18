@@ -21,6 +21,7 @@ import {
   createEditorSourceEditions,
   validEditorPatch,
 } from "./EditorSourceEditions.ts";
+import * as ReviewedTransaction from "./ReviewedTransaction.ts";
 import { createReviewedInstaller } from "./ReviewedInstaller.ts";
 import { createLauncherPackages } from "./LauncherPackages.ts";
 import { localModWorkActive } from "./LocalModActivity.ts";
@@ -3304,6 +3305,76 @@ it("refreshes an open local Excalidraw board after removing its last reviewed mo
     packages.close();
   }
 });
+
+it.each(["draft", "upgrade"] as const)(
+  "accepts cancellation after private work before shared %s publication",
+  async (path) => {
+    await using tmp = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "get-cancel-"),
+    );
+    const { makeMgr, profileDir, wsDir, appFile, change } = await excalidrawFixture(tmp.path);
+    const appId = "excalidraw";
+    const mod = change.patches[0]!;
+    const notes = NodePath.join(wsDir, "excalidraw-app/notes.ts");
+    await NodeFSP.writeFile(notes, "export const personal = true;\n");
+    if (path === "upgrade") await addBundledPatch(tmp.path, "excalidraw-app/defaults.ts");
+    const mgr = makeMgr();
+    const dir = NodePath.join(profileDir, appId);
+    const snapshot = async () => ({
+      files: (await NodeFSP.readdir(dir)).sort(),
+      manifest: await NodeFSP.readFile(NodePath.join(dir, "editions.json"), "utf8"),
+      index: await git(wsDir, ["ls-files", "--stage"]),
+      notes: await NodeFSP.readFile(notes, "utf8"),
+      source: await NodeFSP.readFile(appFile, "utf8"),
+    });
+    const original = await snapshot();
+    const publish = vi.fn();
+    const installer = createReviewedInstaller({
+      catalog: async () => [{ ...mod, appId, installed: false, canUndo: false, description: "" }],
+      freeBytes: async () => 20e9,
+      prepare: async () => {},
+      apply: async (_, request) => {
+        await mgr.applyReviewed(appId, {
+          ...request,
+          beforePublish: () => {
+            publish();
+            request.beforePublish?.();
+          },
+        });
+      },
+    });
+    const commit = ReviewedTransaction.commitReviewed;
+    let cancellation: string | undefined;
+    let attempt: string | undefined;
+    // The inner transaction has returned its candidate, but the editor has not
+    // rechecked the live draft or published any shared state yet.
+    const spy = vi
+      .spyOn(ReviewedTransaction, "commitReviewed")
+      .mockImplementationOnce(async (...args) => {
+        await commit(...args);
+        const reply = await installer.handle("reviewedCancel", [mod.id], attempt);
+        cancellation = reply.reviewedStatus.items[0]?.phase;
+      });
+    try {
+      const accepted = await installer.handle("reviewedInstall", [mod.id]);
+      attempt = accepted.reviewedStatus.items[0]!.attempt!.id;
+      await installer.idle(appId);
+      expect(spy).toHaveBeenCalledOnce();
+      expect(cancellation).toBe("cancelled");
+      expect(publish).not.toHaveBeenCalled();
+      expect(await snapshot()).toEqual(original);
+      expect((await makeMgr().batchPatch(appId))?.installed).toBe(false);
+      const retry = await installer.handle("reviewedRetry", [mod.id], attempt);
+      expect(retry.reviewedStatus.items[0]?.attempt?.id).not.toBe(attempt);
+      await installer.idle(appId);
+      expect(publish).toHaveBeenCalledOnce();
+      expect((await makeMgr().batchPatch(appId))?.installed).toBe(true);
+    } finally {
+      spy.mockRestore();
+      await installer.close();
+    }
+  },
+);
 
 it("applies a bundled base change with Get, abandoning the candidate on cancellation", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "base-get-"));

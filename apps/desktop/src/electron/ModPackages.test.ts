@@ -120,6 +120,7 @@ it("validates additional source patches against their editor path policies", () 
     "excalidraw-mermaid-import",
     "opendaw-select-alternates",
     "openpencil-spacing-guides",
+    "openpencil-remap-fonts",
     "openslide-speaker-notes",
     "super-productivity-focus-bar",
   ] as const) {

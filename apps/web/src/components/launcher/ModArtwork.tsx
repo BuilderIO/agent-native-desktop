@@ -73,6 +73,14 @@ const summaries = new Map([
     msg("Type a LaTeX fraction and get a sharp equation you can reopen and edit on the board."),
   ],
   ["excalidraw-mermaid-import", msg("Paste Mermaid syntax into editable Excalidraw shapes.")],
+  [
+    "excalidraw-export-grid",
+    msg("Keep the graph paper behind a floor plan when saving it as a PNG."),
+  ],
+  [
+    "excalidraw-highlight-words",
+    msg("Mark just the deadline in yellow without breaking a paragraph into separate boxes."),
+  ],
   ["simple-sidebar", msg("Keep chats in order as agents finish.")],
   ["browser-element-picker", msg("Attach page elements to chat.")],
   ["agent-inbox", msg("Find chats that need a response.")],
@@ -81,11 +89,9 @@ const summaries = new Map([
     "figcraft-swatch-pinning",
     msg("Pin favorite color swatches in the color picker and reuse them across files."),
   ],
-  [
-    "figcraft-export-presets",
-    msg("1-click @1x, @2x, @3x PNG, SVG, WebP, and Retina export presets."),
-  ],
+  ["figcraft-export-presets", msg("Three PNG sizes in one step")],
   ["photocraft-history", msg("Slide across your canvas to compare edits.")],
+  ["photocraft-separate-texture", msg("Retouch skin texture and tone separately.")],
   ["photocraft-darkroom", msg("Edit edge to edge in PhotoCraft.")],
   ["pdfcraft-ocr", msg("Choose which scanned words to replace.")],
   ["hyperframes-narration", msg("Replace a caption and its audio together.")],
@@ -237,6 +243,10 @@ const summaries = new Map([
   ["openpencil-agent-mentions", msg("Apply layout and copy fixes from design comments.")],
   ["openpencil-spacing-guides", msg("Spot the one uneven gap in a row of cards.")],
   [
+    "openpencil-remap-fonts",
+    msg("Switch a page to a new typeface and map missing Semibold to Medium in one pass."),
+  ],
+  [
     "openpencil-stress-test-text",
     msg("Stretch labels by 35% to see which buttons break when the design gets translated."),
   ],
@@ -252,6 +262,11 @@ const summaries = new Map([
     "zen-little-browser",
     msg("Preview links in a compact floating window before promoting to a tab."),
   ],
+  [
+    "zen-snooze-tabs",
+    msg("Send a research tab away until tomorrow morning and have it reopen in its workspace."),
+  ],
+  ["zen-link-scrolling", msg("Scroll two versions of a document together in split view.")],
   ["zen-smart-history", msg("Search local browsing history by topic, domain or date on demand.")],
   [
     "brave-command-center",
@@ -323,6 +338,8 @@ const nativeKeys = new Map([
   ["zen:website-redesign", "zen-website-redesign"],
   ["zen:tab-cleanup", "zen-tab-cleanup"],
   ["zen:little-browser", "zen-little-browser"],
+  ["zen:snooze-tabs", "zen-snooze-tabs"],
+  ["zen:link-scrolling", "zen-link-scrolling"],
   ["zen:smart-history", "zen-smart-history"],
   ["brave:command-center", "brave-command-center"],
   ["brave:ask-my-tabs", "brave-ask-my-tabs"],
