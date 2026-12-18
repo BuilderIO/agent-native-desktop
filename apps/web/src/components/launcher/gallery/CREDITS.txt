@@ -1266,6 +1266,9 @@ https://creativecommons.org/licenses/by-sa/4.0/
 DBeaver (screenshot converted to WebP)
 Captured from DBeaver Community 26.3.0 (Apache-2.0) running locally with a synthetic SQLite database created for the screenshot.
 
+Plannotator mod previews (mod-promo/plannotator-check-anchors-*.webp and plannotator-check-overlaps-*.webp)
+Captured locally in Plannotator 0.29.29 with a synthetic Markdown document and annotations.
+
 Plannotator, annotate and guided-review from https://github.com/backnotprop/plannotator/tree/ce32bf3046a9ce0f835013e313f39c86193eb368/.github/assets
 MIT License
 
