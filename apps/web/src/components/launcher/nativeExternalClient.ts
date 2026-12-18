@@ -122,6 +122,13 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
         name: msg("Separate address bar"),
         summary: msg("Give the full address its own toolbar above the page."),
       },
+      {
+        id: "arc-command-chrome",
+        name: msg("Arc-style command bar"),
+        summary: msg(
+          "Float the address bar over a full-bleed page and tuck the sidebar away until you reach for it.",
+        ),
+      },
     ],
   },
   {
@@ -189,6 +196,13 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
         name: msg("Focused editor defaults"),
         summary: msg(
           "Turns off telemetry, hides the minimap and enables autosave, format on save and Git tab status in Zed's isolated profile.",
+        ),
+      },
+      {
+        id: "minimal-focus",
+        name: msg("Minimal focus workspace"),
+        summary: msg(
+          "Hides the tab bar, breadcrumbs, scrollbars, gutter icons and extra panel buttons, and opens up text spacing in Zed's isolated profile.",
         ),
       },
     ],

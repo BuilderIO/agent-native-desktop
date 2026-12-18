@@ -71,6 +71,9 @@ export interface ZenLayoutSettings {
   readonly sidebarMaxWidth?: number | undefined;
   readonly contentSeparation?: number | undefined;
   readonly compactAnimateSidebar?: boolean | undefined;
+  readonly compactHideToolbar?: boolean | undefined;
+  readonly urlbarBehavior?: "default" | "floating-on-type" | "float" | undefined;
+  readonly borderRadius?: number | undefined;
 }
 
 export interface BraveLayoutSettings {
@@ -93,6 +96,7 @@ export interface BraveLayoutSettings {
 
 type LayoutFieldRule =
   | { readonly type: "boolean" }
+  | { readonly type: "enum"; readonly values: readonly string[] }
   | { readonly type: "integer"; readonly min: number; readonly max: number };
 
 const ZEN_LAYOUT_ALLOWLIST: Readonly<Record<keyof ZenLayoutSettings, LayoutFieldRule>> = {
@@ -104,6 +108,9 @@ const ZEN_LAYOUT_ALLOWLIST: Readonly<Record<keyof ZenLayoutSettings, LayoutField
   sidebarMaxWidth: { type: "integer", min: 200, max: 600 },
   contentSeparation: { type: "integer", min: 0, max: 24 },
   compactAnimateSidebar: { type: "boolean" },
+  compactHideToolbar: { type: "boolean" },
+  urlbarBehavior: { type: "enum", values: ["default", "floating-on-type", "float"] },
+  borderRadius: { type: "integer", min: 0, max: 24 },
 };
 
 const BRAVE_LAYOUT_ALLOWLIST: Readonly<Record<keyof BraveLayoutSettings, LayoutFieldRule>> = {
@@ -182,6 +189,12 @@ const ZEN_MOD_SPECS: readonly NativeExternalModSpec[] = [
     summary:
       "Uses a dedicated top navigation toolbar showing full URLs instead of Zen's single-toolbar layout.",
   },
+  {
+    id: "arc-command-chrome",
+    name: "Arc-style command bar chrome",
+    summary:
+      "Floats the address bar as a Cmd+L command palette, hides the sidebar and toolbar until hover, and rounds the page into a spaced card in your isolated Zen profile.",
+  },
 ];
 
 const ZEN_MOD_EXTRA_PREFS: Readonly<
@@ -227,6 +240,15 @@ const ZEN_MOD_LAYOUTS: Readonly<Record<string, ZenLayoutSettings>> = {
   "dual-toolbar": {
     singleToolbar: false,
     showFullUrl: true,
+  },
+  "arc-command-chrome": {
+    urlbarBehavior: "float",
+    singleToolbar: true,
+    compactSidebar: true,
+    compactHideToolbar: true,
+    compactAnimateSidebar: true,
+    contentSeparation: 12,
+    borderRadius: 14,
   },
 };
 
@@ -523,6 +545,12 @@ function parseAllowlistedLayoutJson<T extends object>(
       if (typeof value !== "boolean") {
         throw new Error(`${appName} layout.json key ${JSON.stringify(key)} must be a boolean.`);
       }
+    } else if (rule.type === "enum") {
+      if (typeof value !== "string" || !rule.values.includes(value)) {
+        throw new Error(
+          `${appName} layout.json key ${JSON.stringify(key)} must be one of ${rule.values.join(", ")}.`,
+        );
+      }
     } else if (
       typeof value !== "number" ||
       !Number.isInteger(value) ||
@@ -706,7 +734,7 @@ function expandZenLayoutToPrefs(layout: ZenLayoutSettings): Map<string, boolean 
   const desired = new Map<string, boolean | number | string>();
   if (layout.compactSidebar !== undefined) {
     desired.set("zen.view.compact.enable-at-startup", layout.compactSidebar);
-    desired.set("zen.view.compact.hide-toolbar", false);
+    desired.set("zen.view.compact.hide-toolbar", layout.compactHideToolbar ?? false);
     if (layout.compactSidebar) {
       desired.set("zen.view.compact.hide-tabbar", true);
       desired.set("zen.view.compact.show-sidebar-and-toolbar-on-hover", true);
@@ -733,6 +761,12 @@ function expandZenLayoutToPrefs(layout: ZenLayoutSettings): Map<string, boolean 
   }
   if (layout.contentSeparation !== undefined) {
     desired.set("zen.theme.content-element-separation", layout.contentSeparation);
+  }
+  if (layout.urlbarBehavior !== undefined) {
+    desired.set("zen.urlbar.behavior", layout.urlbarBehavior);
+  }
+  if (layout.borderRadius !== undefined) {
+    desired.set("zen.theme.border-radius", layout.borderRadius);
   }
   return desired;
 }

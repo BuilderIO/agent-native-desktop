@@ -297,6 +297,7 @@ type Request = {
     | "dbeaverLaunch"
     | "dbeaverLaunchPreview"
     | "dbeaverSetAssistant"
+    | "dbeaverSetStudio"
     | "dbeaverAction"
     | "dbeaverRemove"
     | "dbeaverSourceStatus"
