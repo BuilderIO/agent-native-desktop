@@ -157,10 +157,7 @@ it("offers Update, not Get, for an installed older version, and Get only when no
 it("identifies the installer wait beside the spinner without a ticking timer", async () => {
   await using screen = await render(view({ ...base, phase: "waiting" }));
   const spinner = screen.getByRole("progressbar").element().getBoundingClientRect();
-  const label = screen
-    .getByText("Waiting for installer", { exact: true })
-    .element()
-    .getBoundingClientRect();
+  const label = screen.getByText("Next in line", { exact: true }).element().getBoundingClientRect();
   expect(label.left).toBeGreaterThanOrEqual(spinner.right);
   expect(screen.getByText(/\d+s/).query()).toBeNull();
 });
@@ -294,7 +291,7 @@ it("shows Get cancellation immediately and offers Retry only after confirmation"
     .toBeVisible();
   await capture("stopping");
   await screen.rerender(card({ ...item, phase: "building", applying: true }));
-  await expect.element(screen.getByText("Installing…")).toBeVisible();
+  await expect.element(screen.getByText("Building app")).toBeVisible();
   expect(screen.getByRole("button", { name: /Cancel|Retry/ }).query()).toBeNull();
   await screen.rerender(card({ ...item, phase: "cancelled" }));
   await expect.element(screen.getByRole("button", { name: "Retry Slides sidebar" })).toBeVisible();

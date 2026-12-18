@@ -51,7 +51,9 @@ import {
   createNativeExternalApps,
   defaultNativeExternalRunner,
   isNativeExternalAppId,
+  NATIVE_EXTERNAL_APP_MANIFESTS,
 } from "./NativeExternalApp.ts";
+import { createNativeAppReload, type NativeReloadAdapter } from "./NativeAppReload.ts";
 import { createEditorBuildTools, EditorPrerequisiteError } from "./EditorBuildTools.ts";
 import { createCliApps } from "./CliApps.ts";
 import { createAppUsage } from "./AppUsage.ts";
@@ -533,6 +535,9 @@ export const sourceRequest = Schema.Struct({
     "nativeExternalPrepareEdit",
     "nativeExternalRollbackEdit",
     "nativeExternalRemove",
+    "nativeReloadStatus",
+    "nativeReload",
+    "nativeReloadAuto",
     "captureView",
   ]),
   captureKind: Schema.optional(
@@ -743,6 +748,58 @@ export function createSourceLauncher(
       reportGetStage(appId, stage, Date.now());
     }, ghosttyHudBackend),
   );
+  const reloadAdapters = new Map<string, NativeReloadAdapter>([
+    [
+      "appflowy",
+      {
+        runningPid: appflowy.runningPid,
+        fingerprint: appflowy.reloadFingerprint,
+        launch: async (owner) => {
+          await appflowy.launch();
+          tileNativeApp(owner as Electron.WebContents | undefined, "AppFlowy");
+        },
+      },
+    ],
+    [
+      "dbeaver",
+      {
+        runningPid: dbeaver.runningPid,
+        fingerprint: dbeaver.reloadFingerprint,
+        launch: async (owner) => {
+          await dbeaver.launch();
+          tileNativeApp(owner as Electron.WebContents | undefined, "DBeaver");
+        },
+      },
+    ],
+    [
+      "blender",
+      {
+        runningPid: blender.runningPid,
+        fingerprint: blender.reloadFingerprint,
+        launch: () => blender.launch(),
+      },
+    ],
+    ...Object.keys(NATIVE_EXTERNAL_APP_MANIFESTS)
+      .filter(isNativeExternalAppId)
+      .map((id): [string, NativeReloadAdapter] => [
+        id,
+        {
+          runningPid: () => nativeExternalApps.runningPid(id),
+          fingerprint: () => nativeExternalApps.reloadFingerprint(id),
+          launch: async (owner) => {
+            const launched = await nativeExternalApps.launch(id);
+            if (id === "zen" && launched.enabledMods.includes("agent-split-view")) {
+              const pid = await nativeExternalApps.runningPid(id);
+              if (pid) tileNativeApp(owner as Electron.WebContents | undefined, pid);
+            }
+          },
+        },
+      ]),
+  ]);
+  const nativeAppReload = createNativeAppReload({
+    filePath: NodePath.join(root, "native-reload.json"),
+    adapters: reloadAdapters,
+  });
   const styles = createEditorStyles(NodePath.join(root, "editor-styles"));
   const photoDefault = resolveBundledEditorDir("editor-defaults", "photocraft");
   const warned = new Set<string>();
@@ -1662,6 +1719,7 @@ export function createSourceLauncher(
       case "dbeaverSourceStatus":
       case "nativeExternalConsumeGhosttyDraft":
       case "nativeExternalStatus":
+      case "nativeReloadStatus":
         return dispatch(request, owner);
       default:
         return withLocalModWork(() => dispatch(request, owner, undefined, commit));
@@ -2334,6 +2392,19 @@ export function createSourceLauncher(
     if (action === "dbeaverSourceRollback") {
       await dbeaverSource.rollback();
       return { dbeaverSource: await dbeaverSource.status() };
+    }
+    if (
+      action === "nativeReloadStatus" ||
+      action === "nativeReload" ||
+      action === "nativeReloadAuto"
+    ) {
+      if (!id) throw new Error("Choose a supported native app.");
+      if (action === "nativeReloadStatus")
+        return { nativeReload: await nativeAppReload.status(id) };
+      if (action === "nativeReloadAuto") {
+        return { nativeReload: await nativeAppReload.setAutoReload(id, enabled === true) };
+      }
+      return { nativeReload: await nativeAppReload.reload(id, owner) };
     }
     if (action === "nativeExternalConsumeGhosttyDraft") {
       if (

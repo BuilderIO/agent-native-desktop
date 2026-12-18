@@ -42,6 +42,10 @@ import interleaveDialog from "../../../../../agent-native/mods/pdfcraft/pdfcraft
 import interleaveMenu from "../../../../../agent-native/mods/pdfcraft/pdfcraft-interleave-scans/assets/preview-2.webp";
 import splitSpreadsDialog from "../../../../../agent-native/mods/pdfcraft/pdfcraft-split-spreads/assets/preview-1.webp";
 import splitSpreadsResult from "../../../../../agent-native/mods/pdfcraft/pdfcraft-split-spreads/assets/preview-2.webp";
+import jspaintMirrorBrush1 from "../../../../../agent-native/mods/jspaint/jspaint-mirror-brush/assets/preview-1.webp";
+import jspaintMirrorBrush2 from "../../../../../agent-native/mods/jspaint/jspaint-mirror-brush/assets/preview-2.webp";
+import jspaintTilePreview1 from "../../../../../agent-native/mods/jspaint/jspaint-tile-preview/assets/preview-1.webp";
+import jspaintTilePreview2 from "../../../../../agent-native/mods/jspaint/jspaint-tile-preview/assets/preview-2.webp";
 import deckcraftEstimatePacing1 from "../../../../../agent-native/mods/deckcraft/deckcraft-estimate-pacing/assets/preview-1.webp";
 import deckcraftEstimatePacing2 from "../../../../../agent-native/mods/deckcraft/deckcraft-estimate-pacing/assets/preview-2.webp";
 import deckcraftFlagOverflow1 from "../../../../../agent-native/mods/deckcraft/deckcraft-flag-overflow/assets/preview-1.webp";
@@ -58,6 +62,14 @@ import cadcraftTotalPaths1 from "../../../../../agent-native/mods/cadcraft/cadcr
 import cadcraftTotalPaths2 from "../../../../../agent-native/mods/cadcraft/cadcraft-total-paths/assets/preview-2.webp";
 import cadcraftGroupCircles1 from "../../../../../agent-native/mods/cadcraft/cadcraft-group-circles/assets/preview-1.webp";
 import cadcraftGroupCircles2 from "../../../../../agent-native/mods/cadcraft/cadcraft-group-circles/assets/preview-2.webp";
+import filmcraftCopyChapters1 from "../../../../../agent-native/mods/filmcraft/filmcraft-copy-chapters/assets/preview-1.webp";
+import filmcraftCopyChapters2 from "../../../../../agent-native/mods/filmcraft/filmcraft-copy-chapters/assets/preview-2.webp";
+import filmcraftZoomClicks1 from "../../../../../agent-native/mods/filmcraft/filmcraft-zoom-clicks/assets/preview-1.webp";
+import filmcraftZoomClicks2 from "../../../../../agent-native/mods/filmcraft/filmcraft-zoom-clicks/assets/preview-2.webp";
+import soundcraftSelectAlternates1 from "../../../../../agent-native/mods/soundcraft/soundcraft-select-alternates/assets/preview-1.webp";
+import soundcraftSelectAlternates2 from "../../../../../agent-native/mods/soundcraft/soundcraft-select-alternates/assets/preview-2.webp";
+import soundcraftStrumChords1 from "../../../../../agent-native/mods/soundcraft/soundcraft-strum-chords/assets/preview-1.webp";
+import soundcraftStrumChords2 from "../../../../../agent-native/mods/soundcraft/soundcraft-strum-chords/assets/preview-2.webp";
 import materialcraftFindDeadEnds1 from "../../../../../agent-native/mods/materialcraft/materialcraft-find-dead-ends/assets/preview-1.webp";
 import materialcraftFindDeadEnds2 from "../../../../../agent-native/mods/materialcraft/materialcraft-find-dead-ends/assets/preview-2.webp";
 import materialcraftTraceImpact1 from "../../../../../agent-native/mods/materialcraft/materialcraft-trace-impact/assets/preview-1.webp";
@@ -70,6 +82,22 @@ import gridcraftUnpivot1 from "../../../../../agent-native/mods/gridcraft/gridcr
 import gridcraftUnpivot2 from "../../../../../agent-native/mods/gridcraft/gridcraft-unpivot-columns/assets/preview-2.webp";
 import gridcraftCompare1 from "../../../../../agent-native/mods/gridcraft/gridcraft-compare-sheets/assets/preview-1.webp";
 import gridcraftCompare2 from "../../../../../agent-native/mods/gridcraft/gridcraft-compare-sheets/assets/preview-2.webp";
+import notecraftBacklinks1 from "../../../../../agent-native/mods/notecraft/notecraft-show-backlinks/assets/preview-1.webp";
+import notecraftBacklinks2 from "../../../../../agent-native/mods/notecraft/notecraft-show-backlinks/assets/preview-2.webp";
+import notecraftBroken1 from "../../../../../agent-native/mods/notecraft/notecraft-find-broken-links/assets/preview-1.webp";
+import notecraftBroken2 from "../../../../../agent-native/mods/notecraft/notecraft-find-broken-links/assets/preview-2.webp";
+import mailcraftSplit1 from "../../../../../agent-native/mods/mailcraft/mailcraft-split-inbox/assets/preview-1.webp";
+import mailcraftSplit2 from "../../../../../agent-native/mods/mailcraft/mailcraft-split-inbox/assets/preview-2.webp";
+import mailcraftAudience1 from "../../../../../agent-native/mods/mailcraft/mailcraft-check-audience/assets/preview-1.webp";
+import mailcraftAudience2 from "../../../../../agent-native/mods/mailcraft/mailcraft-check-audience/assets/preview-2.webp";
+import vectorCompareGaps1 from "../../../../../agent-native/mods/vectorcraft/vectorcraft-compare-gaps/assets/preview-1.webp";
+import vectorCompareGaps2 from "../../../../../agent-native/mods/vectorcraft/vectorcraft-compare-gaps/assets/preview-2.webp";
+import vectorFractionalEdges1 from "../../../../../agent-native/mods/vectorcraft/vectorcraft-flag-fractional-edges/assets/preview-1.webp";
+import vectorFractionalEdges2 from "../../../../../agent-native/mods/vectorcraft/vectorcraft-flag-fractional-edges/assets/preview-2.webp";
+import lightFocusPeaking1 from "../../../../../agent-native/mods/lightcraft/lightcraft-focus-peaking/assets/preview-1.webp";
+import lightFocusPeaking2 from "../../../../../agent-native/mods/lightcraft/lightcraft-focus-peaking/assets/preview-2.webp";
+import lightBlinkCompare1 from "../../../../../agent-native/mods/lightcraft/lightcraft-blink-compare/assets/preview-1.webp";
+import lightBlinkCompare2 from "../../../../../agent-native/mods/lightcraft/lightcraft-blink-compare/assets/preview-2.webp";
 import solidcraftBedFit1 from "../../../../../agent-native/mods/solidcraft/solidcraft-check-bed-fit/assets/preview-1.webp";
 import solidcraftBedFit2 from "../../../../../agent-native/mods/solidcraft/solidcraft-check-bed-fit/assets/preview-2.webp";
 import solidcraftBlanks1 from "../../../../../agent-native/mods/solidcraft/solidcraft-compare-blanks/assets/preview-1.webp";
@@ -99,6 +127,8 @@ const galleries = new Map<string, string[]>([
   ["pdfcraft-find-blanks", [blanksMenu, blanksSelection]],
   ["pdfcraft-interleave-scans", [interleaveDialog, interleaveMenu]],
   ["pdfcraft-split-spreads", [splitSpreadsDialog, splitSpreadsResult]],
+  ["jspaint-mirror-brush", [jspaintMirrorBrush1, jspaintMirrorBrush2]],
+  ["jspaint-tile-preview", [jspaintTilePreview1, jspaintTilePreview2]],
   ["deckcraft-estimate-pacing", [deckcraftEstimatePacing1, deckcraftEstimatePacing2]],
   ["deckcraft-flag-overflow", [deckcraftFlagOverflow1, deckcraftFlagOverflow2]],
   ["wordcraft-find-repeats", [wordcraftFindRepeats1, wordcraftFindRepeats2]],
@@ -107,12 +137,24 @@ const galleries = new Map<string, string[]>([
   ["designcraft-weigh-copies", [designcraftWeighCopies1, designcraftWeighCopies2]],
   ["cadcraft-total-paths", [cadcraftTotalPaths1, cadcraftTotalPaths2]],
   ["cadcraft-group-circles", [cadcraftGroupCircles1, cadcraftGroupCircles2]],
+  ["filmcraft-copy-chapters", [filmcraftCopyChapters1, filmcraftCopyChapters2]],
+  ["filmcraft-zoom-clicks", [filmcraftZoomClicks1, filmcraftZoomClicks2]],
+  ["soundcraft-select-alternates", [soundcraftSelectAlternates1, soundcraftSelectAlternates2]],
+  ["soundcraft-strum-chords", [soundcraftStrumChords1, soundcraftStrumChords2]],
   ["materialcraft-find-dead-ends", [materialcraftFindDeadEnds1, materialcraftFindDeadEnds2]],
   ["materialcraft-trace-impact", [materialcraftTraceImpact1, materialcraftTraceImpact2]],
   ["effectcraft-find-gaps", [effectcraftFindGaps1, effectcraftFindGaps2]],
   ["effectcraft-find-busy-frames", [effectcraftFindBusyFrames1, effectcraftFindBusyFrames2]],
   ["gridcraft-unpivot-columns", [gridcraftUnpivot1, gridcraftUnpivot2]],
   ["gridcraft-compare-sheets", [gridcraftCompare1, gridcraftCompare2]],
+  ["notecraft-show-backlinks", [notecraftBacklinks1, notecraftBacklinks2]],
+  ["notecraft-find-broken-links", [notecraftBroken1, notecraftBroken2]],
+  ["mailcraft-split-inbox", [mailcraftSplit1, mailcraftSplit2]],
+  ["mailcraft-check-audience", [mailcraftAudience1, mailcraftAudience2]],
+  ["vectorcraft-compare-gaps", [vectorCompareGaps1, vectorCompareGaps2]],
+  ["vectorcraft-flag-fractional-edges", [vectorFractionalEdges1, vectorFractionalEdges2]],
+  ["lightcraft-focus-peaking", [lightFocusPeaking1, lightFocusPeaking2]],
+  ["lightcraft-blink-compare", [lightBlinkCompare1, lightBlinkCompare2]],
   ["solidcraft-check-bed-fit", [solidcraftBedFit1, solidcraftBedFit2]],
   ["solidcraft-compare-blanks", [solidcraftBlanks1, solidcraftBlanks2]],
   ["texturecraft-check-seams", [texturecraftSeams1, texturecraftSeams2]],

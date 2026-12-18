@@ -538,7 +538,7 @@ it("shows both installed mods and one preview notice without exposing either upd
       : { reviewedStatus: { items, busy: false, canRetry: false } },
   );
   await using screen = await render(<Drawer id="excalidraw" />);
-  const notice = screen.getByText("Review your unsaved changes in Custom mods.");
+  const notice = screen.getByText("Save or discard your unsaved edits in Custom mods first.");
   await expect.element(notice).toHaveLength(1);
   for (const name of ["Code window", "Fixed Dark Mode"]) {
     const card = screen.getByRole("article", { name, exact: true });

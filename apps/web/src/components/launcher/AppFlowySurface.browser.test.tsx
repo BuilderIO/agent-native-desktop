@@ -10,6 +10,15 @@ const { source, confirm } = vi.hoisted(() => ({ source: vi.fn(), confirm: vi.fn(
 const rememberNativeInstall = vi.hoisted(() => vi.fn());
 vi.mock("./library", () => ({ rememberNativeInstall, pendingAppSetup: () => undefined }));
 vi.mock("./sourceClient", () => ({ hasT3: true, hasSource: true, source }));
+vi.mock("./nativeReloadClient", () => ({
+  useNativeReload: () => ({
+    status: null,
+    busy: false,
+    blocked: false,
+    reload: vi.fn(),
+    setAutoReload: vi.fn(),
+  }),
+}));
 vi.mock("~/confirmDialog", () => ({ requestConfirmDialog: confirm }));
 
 const none: AppFlowyStatus = {

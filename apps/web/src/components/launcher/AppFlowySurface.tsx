@@ -279,7 +279,6 @@ function AppFlowyCards({
           ),
           ...availability,
           installed: !!state.mentionsEnabled,
-          status: state.mentionsEnabled ? gt("Reopen AppFlowy to use mentions.") : undefined,
           abortable: true,
           get: (signal) => enable(signal, "agent-mentions"),
           remove: async () => setState(await appflowySetMentions(false)),
@@ -294,7 +293,7 @@ function AppFlowyCards({
           installed: !!state.markdownEnabled,
           status: state.markdownEnabled
             ? gt(
-                "Reopen AppFlowy and choose Export Markdown beside a page or space, or in Manage data for the whole workspace.",
+                "Choose Export Markdown beside a page or space, or in Manage data for the whole workspace.",
               )
             : undefined,
           abortable: true,
