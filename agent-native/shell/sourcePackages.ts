@@ -36,8 +36,10 @@ import figcraftMergeShades from "../mods/figcraft/figcraft-merge-shades/mod.json
 import figcraftCompareGaps from "../mods/figcraft/figcraft-compare-gaps/mod.json" with { type: "json" };
 import figcraftStressTestText from "../mods/figcraft/figcraft-stress-test-text/mod.json" with { type: "json" };
 import figcraftSimulateColorblindness from "../mods/figcraft/figcraft-simulate-colorblindness/mod.json" with { type: "json" };
+import figcraftCheckTapZones from "../mods/figcraft/figcraft-check-tap-zones/mod.json" with { type: "json" };
 import photocraftHistory from "../mods/photocraft/photocraft-history/mod.json" with { type: "json" };
 import photocraftSeparateTexture from "../mods/photocraft/photocraft-separate-texture/mod.json" with { type: "json" };
+import photocraftCheckFringes from "../mods/photocraft/photocraft-check-fringes/mod.json" with { type: "json" };
 import pdfcraftAgentMentions from "../mods/pdfcraft/pdfcraft-agent-mentions/mod.json" with { type: "json" };
 import pdfcraftOcr from "../mods/pdfcraft/pdfcraft-ocr/mod.json" with { type: "json" };
 import pdfcraftFindBlanks from "../mods/pdfcraft/pdfcraft-find-blanks/mod.json" with { type: "json" };
@@ -254,6 +256,10 @@ export const sourcePackages = {
     manifest: figcraftSimulateColorblindness,
     patchId: "546247d2d3e666a0dbc5ca67259dc0b2c8fce3936350af75afa311c4ca1f47e5",
   },
+  "figcraft-check-tap-zones": {
+    manifest: figcraftCheckTapZones,
+    patchId: "68d53558ca0ed61c5bcddd1b5349acb311f0b7bb93e3f9d47835ae821c327ec7",
+  },
   "photocraft-history": {
     manifest: photocraftHistory,
     patchId: "22b3ad8861012460954cb47f156b2aa493764cec0ca7acd845b0844ed2ab8a41",
@@ -261,6 +267,10 @@ export const sourcePackages = {
   "photocraft-separate-texture": {
     manifest: photocraftSeparateTexture,
     patchId: "601ffe157937547391341216ca31bb63cd2f030733b9a31478d9a0fd33e413c3",
+  },
+  "photocraft-check-fringes": {
+    manifest: photocraftCheckFringes,
+    patchId: "8ae23052d0b8cf0c868434cefa316cd102882e02135ab7cd1e1ae17baa1299e1",
   },
   "pdfcraft-agent-mentions": {
     manifest: pdfcraftAgentMentions,

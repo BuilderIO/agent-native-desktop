@@ -457,6 +457,12 @@ const picks = [
     name: msg("Stress test text", { $context: "FigCraft Text menu command" }),
     search: "stress test text",
   },
+  {
+    id: "figcraft-check-tap-zones",
+    appId: "figcraft",
+    name: msg("Check tap zones", { $context: "FigCraft Dev Mode Measurements command" }),
+    search: "check tap zones",
+  },
   { id: "excalidraw-dark", appId: "excalidraw", name: msg("Fixed Dark Mode"), search: "dark mode" },
   { id: "excalidraw-code", appId: "excalidraw", name: msg("Code window"), search: "code window" },
   { id: "simple-sidebar", appId: "t3", name: msg("Simple Sidebar"), search: "sidebar" },
@@ -467,6 +473,12 @@ const picks = [
     search: "element",
   },
   { id: "photocraft-history", appId: "photocraft", name: msg("History wipe"), search: "history" },
+  {
+    id: "photocraft-check-fringes",
+    appId: "photocraft",
+    name: msg("Check fringes", { $context: "PhotoCraft Select and Mask View Mode command" }),
+    search: "check fringes",
+  },
   {
     id: "mail-priority-inbox",
     appId: "mail-2",
