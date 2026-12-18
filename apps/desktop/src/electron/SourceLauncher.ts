@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- managed editions live inside this launcher's isolated desktop profile.
+import { consumeGhosttyDraft } from "./GhosttyAgent.ts";
 import {
   LAUNCHER_GET_STAGE_CHANNEL,
   LAUNCHER_SOURCE_PREPARING_CHANNEL,
@@ -558,6 +559,7 @@ export const sourceRequest = Schema.Struct({
     "dbeaverSourceSave",
     "dbeaverSourceDiscard",
     "dbeaverSourceRollback",
+    "nativeExternalConsumeGhosttyDraft",
     "nativeExternalStatus",
     "nativeExternalInstall",
     "nativeExternalLaunch",
@@ -1686,6 +1688,7 @@ export function createSourceLauncher(
       case "mailspringStatus":
       case "dbeaverStatus":
       case "dbeaverSourceStatus":
+      case "nativeExternalConsumeGhosttyDraft":
       case "nativeExternalStatus":
         return dispatch(request, owner);
       default:
@@ -2365,6 +2368,18 @@ export function createSourceLauncher(
     if (action === "dbeaverSourceRollback") {
       await dbeaverSource.rollback();
       return { dbeaverSource: await dbeaverSource.status() };
+    }
+    if (action === "nativeExternalConsumeGhosttyDraft") {
+      if (
+        !owner ||
+        owner.isDestroyed() ||
+        owner.getType() !== "window" ||
+        !slug ||
+        id !== "ghostty"
+      )
+        throw new Error("Invalid terminal draft request.");
+      const result = await consumeGhosttyDraft(nativeExternalApps.profileDir("ghostty"), slug);
+      return { ghosttyPrompt: result.ok ? result.draft.prompt : null };
     }
     if (
       action === "nativeExternalStatus" ||

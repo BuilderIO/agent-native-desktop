@@ -13,8 +13,8 @@ The base patch and reviewed mod in this folder are licensed under the MIT Licens
 - Pinned revision: `94bd950352398dff9066ef6962dc7b26428fdf9b`
 - Base patch: `001-local.patch`
 - Reviewed mods:
-  - `@Claude comments` (`openslide-comments/changes.patch`): adds available
-    local Agent Native assistants (such as `@Claude`) to OpenSlide's comment `@` mention
+  - `Agent mentions` (`openslide-agent-mentions/changes.patch`): adds available
+    local Agent Native assistants (such as `@Claude` or `@ChatGPT`) to OpenSlide's comment `@` mention
     picker over the desktop shell's `editorBridge.ts` MessagePort. Nothing is sent until you
     explicitly post a comment or reply that names an available assistant, and each reply lands
     strictly in that exact comment thread and deck.

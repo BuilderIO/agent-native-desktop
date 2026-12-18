@@ -3,7 +3,8 @@ import { LABS_WORKSPACE_ID, LABS_WORKSPACE_NAME, type ShellAppEntry } from "./ap
 export const T3_APP_NAME = "T3 Code";
 
 const productNames = new Map([
-  ["design", "Studio"],
+  ["design", "Design"],
+  ["clips", "Clips"],
   ["studio", "Studio"],
   ["mail-2", "Mail"],
   ["calendar-2", "Calendar"],

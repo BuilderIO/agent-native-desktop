@@ -113,8 +113,14 @@ if (desktopSmoke) {
     !path.basename(proofRoot).startsWith("t3-desktop-launch-")
   )
     invalidBootInput("Desktop smoke proof root must be its dedicated temporary directory");
-  if (!/^ws:\/\/127\.0\.0\.1:\d+\/[a-z\d-]+$/i.test(inspector.url() ?? ""))
+  const inspectorUrl = inspector.url();
+  if (inspectorUrl === undefined) {
+    // Packaged builds disable Electron's Node inspector fuse, so CDP smoke launches without a
+    // Node inspector and relies on configureQaCdp's loopback ephemeral --remote-debugging-port=0.
+    inspector.close();
+  } else if (!/^ws:\/\/127\.0\.0\.1:\d+\/[a-z\d-]+$/i.test(inspectorUrl)) {
     invalidBootInput("Desktop smoke requires the loopback ephemeral inspector");
+  }
   const overrides = process.env.AGENT_NATIVE_APP_URL_OVERRIDES;
   if (overrides !== undefined && overrides !== "") {
     try {

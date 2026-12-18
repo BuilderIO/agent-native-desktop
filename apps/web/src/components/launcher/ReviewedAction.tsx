@@ -64,7 +64,14 @@ export function useReviewedError(item: ReviewedMod) {
 export function firstSetupNote(item: ReviewedMod, gt: ReturnType<typeof useGT>, stage?: GetStage) {
   const installing = item.operation === undefined || item.operation === "install";
   const running = item.phase === "preparing" || item.phase === "building" || !!item.submitting;
-  if (item.adaptationChat || !running || !item.setupGB || item.installed || !installing)
+  if (
+    item.stopping ||
+    item.adaptationChat ||
+    !running ||
+    !item.setupGB ||
+    item.installed ||
+    !installing
+  )
     return undefined;
   // The host names what it is doing. Without a report, the installer's own phase decides.
   const building = stage === "building" || (!stage && item.phase === "building");
@@ -146,6 +153,7 @@ function primaryAction(
   refreshing: boolean,
 ): ModActionState {
   const { id, phase } = item;
+  if (item.stopping) return { label: gt("Stopping…"), pending: true };
   if (item.submitting) return { label: gt("Preparing…"), pending: true };
   if (phase === "preparing" || phase === "waiting" || phase === "building") {
     const progress = {

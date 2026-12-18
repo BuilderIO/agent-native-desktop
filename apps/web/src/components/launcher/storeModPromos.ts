@@ -22,6 +22,12 @@ const picks = [
     search: "open workspace",
   },
   {
+    id: "opendaw-strip-silence",
+    appId: "opendaw",
+    name: msg("Strip silence"),
+    search: "strip silence",
+  },
+  {
     id: "opencode-diff-bookmarks",
     appId: "opencode",
     name: msg("Diff bookmarks"),
@@ -128,6 +134,13 @@ const picks = [
     appId: "openpencil",
     name: msg("Stress test text"),
     search: "stress test text",
+  },
+  {
+    id: "univer-agent-mentions",
+    appId: "univer",
+    name: msg("Agent mentions"),
+    search: "agent mentions",
+    openDetail: true,
   },
   {
     id: "univer-formula-auditor",

@@ -64,6 +64,14 @@ const summaries = new Map([
     "excalidraw-frame-navigator",
     msg("Present frames with arrow keys, a jump pill, and a 1-click laser spotlight."),
   ],
+  [
+    "excalidraw-paste-table",
+    msg("Turn copied spreadsheet cells into an editable whiteboard table in one paste."),
+  ],
+  [
+    "excalidraw-insert-equation",
+    msg("Type a LaTeX fraction and get a sharp equation you can reopen and edit on the board."),
+  ],
   ["excalidraw-mermaid-import", msg("Paste Mermaid syntax into editable Excalidraw shapes.")],
   ["simple-sidebar", msg("Keep chats in order as agents finish.")],
   ["browser-element-picker", msg("Attach page elements to chat.")],
@@ -82,7 +90,21 @@ const summaries = new Map([
   ["pdfcraft-ocr", msg("Choose which scanned words to replace.")],
   ["hyperframes-narration", msg("Replace a caption and its audio together.")],
   ["opendaw-count-in", msg("Move the countdown just below the transport.")],
+  [
+    "opendaw-strip-silence",
+    msg("Cut the dead air between vocal takes while keeping every phrase on the beat."),
+  ],
   ["squoosh-batch", msg("Compare a set of photos and save the finished JPEGs together.")],
+  [
+    "squoosh-crop-freely",
+    msg(
+      "Drag a crop around the face you want to keep and compare both encoders on that exact image.",
+    ),
+  ],
+  [
+    "squoosh-choose-background",
+    msg("Put a transparent logo on the exact brand color before exporting a JPEG."),
+  ],
   [
     "squoosh-presets",
     msg("Pick a recipe for web images, avatars or social posts, then fine-tune the quality."),
@@ -165,12 +187,24 @@ const summaries = new Map([
     msg("Open photo and video folders as tiles and keep lists elsewhere."),
   ],
   [
+    "ghostty-fix-this-error",
+    msg("Select an error and press ⇧⌘I to ask Agent Native how to fix it."),
+  ],
+  [
+    "ghostty-natural-language-terminal",
+    msg("Press ⌘I to describe what you want and ask Agent Native for a shell command."),
+  ],
+  [
     "ghostty-assistant-handoff",
     msg("Capture terminal scrollback or screen output for an assistant with Cmd+Shift+A."),
   ],
   [
     "ghostty-macos-comfort",
     msg("Use Option as Alt, copy-on-select, balanced padding and the Ctrl+` quick terminal."),
+  ],
+  [
+    "univer-agent-mentions",
+    msg("Ask Claude or ChatGPT about a cell and get a reply in the same thread."),
   ],
   ["univer-formula-auditor", msg("Trace a formula’s inputs and see which totals depend on it.")],
   [
@@ -185,7 +219,12 @@ const summaries = new Map([
       "Pair 'Acme, Inc.' with 'ACME Incorporated' across two lists and leave ambiguous matches for review.",
     ),
   ],
-  ["openslide-comments", msg("Ask @Claude about a slide.")],
+  [
+    "openslide-agent-mentions",
+    msg(
+      "Tag @Claude or @ChatGPT on any slide comment to tighten copy, charts, or layout without leaving the deck.",
+    ),
+  ],
   [
     "openslide-skip-slides",
     msg("Give the short version of a talk without deleting the technical slides from your deck."),
@@ -249,7 +288,7 @@ const nativeKeys = new Map([
   ["immich:thumbnail-privacy", "immich-thumbnail-privacy"],
   ["opencode", "opencode-review"],
   ["posthog", "posthog-dense"],
-  ["openslide", "openslide-comments"],
+  ["openslide", "openslide-agent-mentions"],
   ["openpencil", "openpencil-agent-mentions"],
   ["opendaw", "opendaw-count-in"],
   ["appflowy:assistant", "appflowy-assistant"],
@@ -270,6 +309,8 @@ const nativeKeys = new Map([
   ["code-server:modern-workbench", "code-server-modern-workbench"],
   ["code-server:vertical-tabs", "code-server-vertical-tabs"],
   ["ghostty:assistant-handoff", "ghostty-assistant-handoff"],
+  ["ghostty:fix-this-error", "ghostty-fix-this-error"],
+  ["ghostty:natural-language-terminal", "ghostty-natural-language-terminal"],
   ["ghostty:macos-comfort", "ghostty-macos-comfort"],
   ["openpencil:comments", "openpencil-agent-mentions"],
   ["zen:agent-split-view", "zen-agent-split-view"],

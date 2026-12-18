@@ -42,13 +42,20 @@ const descriptions: Readonly<Record<string, string>> = {
   "pdfcraft-ocr": msg(
     "Compare a fresh scan with the text already in your PDF. Replace only the regions that read better in the new scan.",
   ),
-  "hyperframes-narration": msg(
-    "Listen to a new take before replacing the selected caption. The matching audio changes with the text.",
-  ),
+  "hyperframes-narration": msg("Listen to a new take and update the audio and caption together."),
   "opendaw-count-in": msg(
     "Keep the middle of your timeline clear while you count in. A small, high-contrast dial beneath the transport shows the beats left before recording.",
   ),
+  "opendaw-strip-silence": msg(
+    "Cut the dead air between vocal takes while keeping every phrase on the beat.",
+  ),
   "squoosh-batch": msg("Compare a set of photos and save the finished JPEGs together."),
+  "squoosh-crop-freely": msg(
+    "Drag a crop around the face you want to keep and compare both encoders on that exact image.",
+  ),
+  "squoosh-choose-background": msg(
+    "Put a transparent logo on the exact brand color before exporting a JPEG.",
+  ),
   "squoosh-presets": msg(
     "Pick a recipe for web images, avatars or social posts, then fine-tune the quality.",
   ),
@@ -70,6 +77,12 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   "excalidraw-dark": msg(
     "Follow Desktop’s theme with a true black canvas, keep images true to color, and show matching hex values in the color picker.",
+  ),
+  "excalidraw-paste-table": msg(
+    "Turn copied spreadsheet cells into an editable whiteboard table in one paste.",
+  ),
+  "excalidraw-insert-equation": msg(
+    "Type a LaTeX fraction and get a sharp equation you can reopen and edit on the board.",
   ),
   "excalidraw-mermaid-import": msg(
     "Turn pasted Mermaid flowchart, sequence, architecture and class syntax into native editable shapes in Excalidraw, the open-source alternative to Miro and FigJam. Strips Markdown code fences automatically, previews shape counts live and inserts with one click and native Undo.",
@@ -111,6 +124,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "openpencil-spacing-guides": msg("Spot the one uneven gap in a row of cards."),
   "openpencil-stress-test-text": msg(
     "Stretch labels by 35% to see which buttons break when the design gets translated.",
+  ),
+  "openslide-agent-mentions": msg(
+    "Tag @Claude or @ChatGPT on any slide comment to tighten copy, charts, or layout without leaving the deck.",
   ),
   "openslide-skip-slides": msg(
     "Give the short version of a talk without deleting the technical slides from your deck.",
@@ -257,6 +273,9 @@ const descriptions: Readonly<Record<string, string>> = {
   posthog: msg(
     "PostHog is an open-source product analytics suite for exploring dashboards, funnels and session insights from your PostHog Cloud project. This local build lets you customize the interface with reversible mods and ask @Claude about any selected chart.",
   ),
+  "univer-agent-mentions": msg(
+    "Tag @Claude or @ChatGPT in any cell comment to debug formulas, clean columns, or explain numbers in place.",
+  ),
   "univer-formula-auditor": msg(
     "Check an unexpected total in Univer Sheets. Select a formula to see intermediate values, then jump to the cells it reads or the formulas that use its result. Highlights leave your formatting intact.",
   ),
@@ -387,7 +406,7 @@ const descriptions: Readonly<Record<string, string>> = {
     "Clips is a screen recorder and an alternative to Loom for sharing walkthroughs, product demos and asynchronous feedback. Capture your screen with a camera overlay, trim recordings and let teammates jump straight to any moment using searchable transcripts and chapters.",
   ),
   design: msg(
-    "Agent-Native Studio is an infinite canvas for prototyping and refining interactive web apps from a prompt, visual reference or HTML page. Compare variations side by side, edit layout and styling directly on the canvas and export working project files for development.",
+    "Agent-Native Design is an infinite canvas for prototyping and refining interactive web apps from a prompt, visual reference or HTML page. Compare variations side by side, edit layout and styling directly on the canvas and export working project files for development.",
   ),
   "local-assistant-mentions": msg(
     "Type @ in a Docs comment or Team Chat thread and choose a desktop assistant. Posting the mention opens a discussion with that assistant and prepares a reply for you to review.",
@@ -893,7 +912,7 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("GPU-accelerated terminal rendering in a native macOS window"),
     msg("Native tabs, splits and quick terminal support"),
     msg("Isolated configuration separate from your personal Ghostty setup"),
-    msg("Reversible starter mods for scrollback handoff and comfort"),
+    msg("Ask for a shell command or help with a selected error"),
     msg("Prompt-driven config customization with one-click rollback"),
   ],
   "code-server": [
