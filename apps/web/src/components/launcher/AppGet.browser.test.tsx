@@ -27,7 +27,10 @@ vi.mock("./sourceClient", () => ({
   subscribeToT3Update: vi.fn(),
 }));
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
-vi.mock("./modJobGateway", () => ({ modJobGateway: {}, resumeModJobs: vi.fn() }));
+vi.mock("./modJobGateway", () => ({
+  modJobGateway: { createThread: async () => null },
+  resumeModJobs: vi.fn(),
+}));
 vi.mock("./modJobChat", () => ({ attachModJobChat: vi.fn(), askModJobAgent: vi.fn() }));
 
 const suggestions = [
@@ -159,11 +162,13 @@ it("retries a failed app download from the Store without any extension step", as
   await using screen = await render(<Store />);
   await screen.getByRole("button", { name: "Get T3 Code", exact: true }).first().click();
   await act(() => job.opening.reject(new Error("T3 download failed (503).")));
-  await expect.element(screen.getByText("Could not download T3 Code")).toBeVisible();
-  expect(screen.getByRole("alert").element().textContent).not.toContain("503");
+  const alert = screen.getByRole("alert");
+  await expect.element(alert.getByText(/^Could not (?:install|download) T3 Code\b/)).toBeVisible();
+  expect(alert.element().textContent).not.toMatch(/T3 download failed|503/);
   expect(activeEditor()).toBeNull();
-  await screen.getByRole("button", { name: "Retry", exact: true }).click();
+  await alert.getByRole("button", { name: "Retry", exact: true }).click();
   await vi.waitFor(() => expect(activeEditor()).toBe("t3"));
+  await expect.element(alert).not.toBeInTheDocument();
   await expect.element(dialog()).not.toBeInTheDocument();
   expect(job.actions.filter((a) => a === "open")).toHaveLength(2);
   expect(job.added.size).toBe(0);
