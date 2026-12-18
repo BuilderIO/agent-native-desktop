@@ -3,13 +3,18 @@ import {
   appTagMenuItems,
   collectAppTags,
   openWorkspaceApp,
+  taggedAppEntries,
   workspaceAppEntries,
   workspaceRpcAppId,
   type AppTagEntry,
   type ShellAppEntry,
 } from "@agent-native/shell";
+import { createStoreSearch } from "@t3tools/shared/storeSearch";
 import { firstPartyStoreApps } from "@t3tools/shared/storeLink";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { AppAcquireRequest, ScopedThreadRef } from "@t3tools/contracts";
+import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
+import { requestConfirmDialog } from "../../confirmDialog";
 import { readLauncherPreview } from "../../lib/appLauncher";
 import { artcraftIcons } from "../launcher/icons";
 import { openAppArtwork } from "../launcher/openAppIcons";
@@ -23,7 +28,7 @@ import {
   isWorkspaceApp,
   isWorkspaceInstalled,
 } from "../launcher/library";
-import { acquireFromChat } from "../launcher/installChat";
+import { acquireFromChat, isInstallThread } from "../launcher/installChat";
 
 const catalogs = new WeakMap<readonly ShellAppEntry[], readonly AppTagEntry[]>();
 
@@ -40,6 +45,7 @@ export function composerApps(workspaces: readonly ShellAppEntry[]): readonly App
       displayName: app.name,
       workspaceId: "editor",
       workspaceName: "",
+      available: canGet(app) || canImportEditor(app),
       artwork: openAppArtwork(app.id) ?? artcraftIcons[app.id],
     });
     ids.add(app.id);
@@ -48,13 +54,62 @@ export function composerApps(workspaces: readonly ShellAppEntry[]): readonly App
   return entries;
 }
 
-function installed(entry: AppTagEntry) {
+function isTagInstalled(entry: AppTagEntry) {
   return "profileId" in entry
     ? !isWorkspaceApp(entry) ||
         !firstPartyStoreApps.has(entry.catalogId ?? "") ||
         isWorkspaceInstalled(entry)
     : isAppInstalled(entry.appId);
 }
+
+function matchesTarget(entry: AppTagEntry, id: string) {
+  return (
+    workspaceRpcAppId(entry) === id ||
+    ("profileId" in entry && isWorkspaceApp(entry) && entry.catalogId === id)
+  );
+}
+
+// A tag identifies an app. Only an agent Get can ask to install it, and a Store
+// session already has its own approval and claim checks.
+export async function acquireAppForMessage(
+  thread: ScopedThreadRef,
+  input: typeof AppAcquireRequest.Type,
+  current: () => boolean,
+  readMessage: () => { id: string; text: string } | undefined,
+) {
+  if (readLauncherPreview() && input.action !== "pin_to_dock" && !isInstallThread(thread)) {
+    const message = readMessage();
+    if (message?.text.includes("](app:")) {
+      const requested = explicitAppOpen(message.text);
+      if (requested && !matchesTarget(requested, input.app))
+        return { status: "unavailable" as const };
+      const target = taggedAppEntries(message.text, composerApps(workspaceAppEntries())).find(
+        (entry) => matchesTarget(entry, input.app),
+      );
+      if (target && !isTagInstalled(target)) {
+        if (input.action !== "get" || !current()) return { status: "unavailable" as const };
+        const confirmed = await requestConfirmDialog(
+          m(msg("Install {name}"), { name: target.displayName }),
+          {
+            confirmLabel: m(msg("Get")),
+          },
+        );
+        if (!confirmed || !current() || readMessage()?.id !== message.id)
+          return { status: "declined" as const };
+      }
+    }
+  }
+  return acquireFromChat(thread, input.app, input.action, current);
+}
+
+function createAppSearch(entries: readonly AppTagEntry[]) {
+  return createStoreSearch(entries, (entry) => ({
+    id: "profileId" in entry ? (isWorkspaceApp(entry) ? entry.catalogId : undefined) : entry.appId,
+    name: entry.displayName,
+    text: entry.appId,
+  }));
+}
+const searches = new WeakMap<readonly AppTagEntry[], ReturnType<typeof createAppSearch>>();
 
 export function composerAppItems(
   workspaces: readonly ShellAppEntry[],
@@ -63,16 +118,16 @@ export function composerAppItems(
 ) {
   const entries = composerApps(workspaces);
   if (entries === workspaces) return appTagMenuItems(entries, query, label);
-  const eligible = entries.filter((entry) => {
-    if ("profileId" in entry || installed(entry)) return true;
-    const app = editors.find((app) => app.id === entry.appId);
-    return app && (canGet(app) || canImportEditor(app));
-  });
-  const ranked = eligible.toSorted((a, b) => Number(installed(b)) - Number(installed(a)));
-  return appTagMenuItems(ranked, query, label).map((item) => {
-    if (item.match.header === "") return { ...item, match: { ...item.match, header: label } };
-    return item;
-  });
+  const eligible = (entry: AppTagEntry) =>
+    "profileId" in entry || entry.available || isTagInstalled(entry);
+  const ranked = entries
+    .filter(eligible)
+    .toSorted((a, b) => Number(isTagInstalled(b)) - Number(isTagInstalled(a)));
+  const named = appTagMenuItems(ranked, query, label);
+  if (named.length || query.length < 3 || /[/.\\]/u.test(query)) return named;
+  const search = searches.get(entries) ?? createAppSearch(entries);
+  searches.set(entries, search);
+  return appTagMenuItems(search(query).filter(eligible), "", label);
 }
 
 export function explicitAppOpen(prompt: string) {
@@ -87,7 +142,7 @@ export function explicitAppOpen(prompt: string) {
   )
     return;
   const entry = appEntryForTag(composerApps(workspaceAppEntries()), tag.app);
-  if (entry && entry.displayName === tag.name && workspaceRpcAppId(entry) === tag.app) return entry;
+  if (entry?.displayName === tag.name) return entry;
 }
 
 export async function openTaggedApp(
@@ -100,7 +155,7 @@ export async function openTaggedApp(
     await openWorkspaceApp(entry, "panel");
     return;
   }
-  if (!installed(entry)) return "store";
+  if (!isTagInstalled(entry)) return "store";
   if ("profileId" in entry) {
     await openWorkspaceApp(entry, "panel", { persist: false, canCommit: current });
   } else if (ref) {

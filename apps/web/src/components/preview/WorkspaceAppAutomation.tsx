@@ -32,7 +32,8 @@ import { buildSourceEdits } from "../launcher/applySourceDraft";
 import { ChatGitHubImport } from "../launcher/CommunityApps";
 import { reopenRecentApp } from "../launcher/reopenRecent";
 import { prepareAttachedSource } from "../launcher/prepareAttachedSource";
-import { acquireFromChat } from "../launcher/installChat";
+import { acquireAppForMessage } from "../chat/composerApps";
+import { environmentThreadDetails } from "~/state/threads";
 import {
   stageVerifiedLocalPreview,
   visibleChatEditor,
@@ -274,11 +275,15 @@ export function WorkspaceAppAutomation({
                   installReviewed,
                 }));
             } else if (input.operation === "acquireApp") {
-              response = await acquireFromChat(
-                scopeThreadRef(environmentId, ThreadId.make(request.threadId)),
-                input.app,
-                input.action,
+              const thread = scopeThreadRef(environmentId, ThreadId.make(request.threadId));
+              response = await acquireAppForMessage(
+                thread,
+                input,
                 () => !disposed && isVisible(request.threadId),
+                () =>
+                  registry
+                    .get(environmentThreadDetails.quietThreadAtom(thread))
+                    ?.projection.messages.findLast((message) => message.role === "user"),
               );
             } else if (input.operation === "openRecentApp") {
               response =

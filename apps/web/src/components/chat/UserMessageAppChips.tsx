@@ -1,6 +1,7 @@
 import { composerApps, openTaggedApp } from "./composerApps";
 import { threadSelection } from "../../launcherThreadTabs";
-import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
+import { TimelineRowCtx } from "./timelineRowContext";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useNavigateToLauncher } from "../../hooks/useNavigateToLauncher";
 import { requestStoreDetail } from "../launcher/library";
 import {
@@ -44,6 +45,7 @@ export function messageAppsUsed(entries: ReadonlyArray<TimelineEntry>) {
 /** The apps a sent message tagged, then the apps the agent used answering it. */
 export function UserMessageAppChips(props: { text: string; runId: string | null | undefined }) {
   const gt = useGT();
+  const { threadRef } = use(TimelineRowCtx);
   const entries = composerApps(useWorkspaceAppEntries());
   const navigate = useNavigateToLauncher();
   const used = use(MessageAppsContext);
@@ -58,13 +60,14 @@ export function UserMessageAppChips(props: { text: string; runId: string | null 
       entries={chips}
       openLabel={(entry) => gt("Open {name}", { name: entry.displayName })}
       onOpen={(entry) => {
-        const key = threadSelection.current;
-        const ref = key && parseScopedThreadKey(key);
-        void openTaggedApp(entry, ref || null, () => key === threadSelection.current)
+        const key = threadRef && scopedThreadKey(threadRef);
+        void openTaggedApp(entry, threadRef, () => !key || key === threadSelection.current)
           .then(async (result) => {
             if (result === "store" && key === threadSelection.current) {
               await navigate("store");
-              requestStoreDetail("profileId" in entry ? entry.profileId : entry.appId);
+              requestStoreDetail(
+                "profileId" in entry ? (entry.catalogId ?? entry.appId) : entry.appId,
+              );
             }
           })
           .catch(() =>

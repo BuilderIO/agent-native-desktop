@@ -5,7 +5,7 @@ import {
   preparedSourceCheckout,
   rememberSourceDraft,
 } from "../launcher/sourceTurn";
-import { useLauncherThreads } from "../../launcherThreadTabs";
+import { threadSelection, useLauncherThreads } from "../../launcherThreadTabs";
 import { localEnvironmentIdAtom } from "../../state/primaryEnvironment";
 import {
   activeEditorChat,
@@ -28,6 +28,7 @@ import { editorForSend } from "../launcher/editorBridge";
 import { launcherAppStateForSend } from "../launcher/liveAppState";
 import { selectedItemForSend } from "../../lib/selectedItem";
 import {
+  appTagsToPlainText,
   beginWorkspaceAppRouting,
   previousTurnText,
   routeResultFromTransportError,
@@ -1926,8 +1927,7 @@ export function useComposerSend(input: ComposerSendInput) {
       composerRef.current?.resetCursorState();
     }
 
-    // A chat started with @-tags leaves them out of its title, naming them only when the message
-    // is nothing else. The first tag sets only its list icon: originApp would change tool defaults.
+    // The first workspace tag sets only the list icon. originApp would change tool defaults.
     const taggedApps = taggedAppEntries(messageTextForSend, composerApps(workspaceAppEntries()));
     if (
       isLocalDraftThread &&
@@ -1945,7 +1945,12 @@ export function useComposerSend(input: ComposerSendInput) {
     const title =
       appTitle ??
       deriveComposerSendTitle(
-        { ...sendSnapshot, messageText: stripAppTags(messageTextForSend) },
+        {
+          ...sendSnapshot,
+          messageText: requestedApp
+            ? appTagsToPlainText(messageTextForSend)
+            : stripAppTags(messageTextForSend),
+        },
         m,
         [taggedApps.map((entry) => entry.displayName).join(", ")],
       );
@@ -2125,11 +2130,16 @@ export function useComposerSend(input: ComposerSendInput) {
       } else {
         turnStartSucceeded = true;
         if (requestedApp && isCurrentRouteThread()) {
-          void openTaggedApp(
-            requestedApp,
-            scopeThreadRef(environmentId, threadIdForSend),
-            isCurrentRouteThread,
-          ).catch(() => {});
+          const owner = scopeThreadRef(environmentId, threadIdForSend);
+          const current = () =>
+            isCurrentRouteThread() && threadSelection.current === scopedThreadKey(owner);
+          void openTaggedApp(requestedApp, owner, current).catch(() => {
+            if (current())
+              setThreadError(
+                threadIdForSend,
+                m(msg("Could not open {name}."), { name: requestedApp.displayName }),
+              );
+          });
         }
         if (isSkillReloadCommand(trimmed)) {
           void refreshProviders({
