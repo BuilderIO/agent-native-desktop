@@ -35,7 +35,7 @@ const LOCAL_SCREEN_NOTE =
 
 // Sent on every turn, so the agent never mistakes a restart or rebuild for a closed app.
 const LIVE_APP_STATE_NOTE =
-  "The app's live state when this message was sent. activeJobs means it is installing, building or restarting: wait and check app_get_state instead of reporting it closed or failed. Read or change mods, dev mode, builds and publishing with the app_* tools.";
+  "The app's live state when this message was sent. activeJobs means it is installing, building or restarting: wait and check app_get_state instead of reporting it closed or failed. For a requested action, use the available app tools and verify the result in the target app. For instructions only, explain without changing anything. Use app_list_mods for exact IDs and app_install_mod for requested installs. If supportsSourceEditing is false, use supported settings or mods. Do not suggest more permissions or dev mode to enable source editing in that app.";
 
 function liveAppStateField(state: LiveAppState) {
   const compact = { ...state, installedMods: state.installedMods.slice(0, 20) };
@@ -266,7 +266,12 @@ export function appViewContextForSend(
     readonly appState?: LiveAppState | null;
   } = {},
 ): AppViewContext | null {
-  const editor = options.editor;
+  const editor =
+    options.editor &&
+    options.appState?.appId === options.editor.id &&
+    options.appState.supportsSourceEditing === false
+      ? { ...options.editor, canPrepareSource: false }
+      : options.editor;
   const native = editor ? null : options.native;
   const selected = options.selectedItem;
   const item = native
@@ -363,7 +368,9 @@ export function appViewContextForSend(
         appId: view.appId,
         ...(editor && editor.id === view.appId && (editor.canPrepareSource || editor.source)
           ? { sourceEditor: editor.source ? "prepared" : "attached" }
-          : {}),
+          : appState?.supportsSourceEditing === false
+            ? { sourceEditor: "unsupported" }
+            : {}),
         url: view.url,
         title: view.title,
         selection: view.selection,
@@ -400,6 +407,7 @@ function liveAppStateContext(state: LiveAppState): AppViewContext {
       payload: {
         app: state.displayName,
         appId: state.appId,
+        ...(state.supportsSourceEditing === false ? { sourceEditor: "unsupported" } : {}),
         ...(isLocalWebId(state.appId) ? { note: LOCAL_SCREEN_NOTE } : {}),
         liveAppState: liveAppStateField(state),
       },

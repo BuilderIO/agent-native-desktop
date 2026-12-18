@@ -1027,6 +1027,12 @@ const EDITOR_BUSY = "The editor is busy right now. Wait a moment, then try again
 // Preparation can queue behind a cold install before the editor starts its own build.
 const SOURCE_BUILD_TIMEOUT_MS = 60 * 60 * 1000;
 
+const unsupportedSource = {
+  prepared: false,
+  message:
+    "This app does not support source editing in Desktop. Changing permissions cannot enable it. Leave files and settings unchanged. Only suggest a matching built-in setting or available mod if verified.",
+};
+
 // A provider session can span several apps. Resolve the active user turn each
 // time, never a previously observed pane or a target supplied by the model.
 const prepareSource = Effect.fn("AgentNativeApps.prepareSource")(function* (
@@ -1048,12 +1054,19 @@ const prepareSource = Effect.fn("AgentNativeApps.prepareSource")(function* (
     caller.worktreePath ||
     caller.linkOrigin ||
     caller.delegatedFrom ||
-    scope.thread.subagent ||
+    scope.thread.subagent
+  )
+    return unavailable;
+  if (
     limits.interactionMode !== "default" ||
     isRuntimeModeAbove("auto", limits.runtimeMode) ||
     isRuntimeModeAbove("auto", scope.runtimeModeCeiling)
   )
-    return unavailable;
+    return {
+      prepared: false,
+      message:
+        "This turn's mode does not allow source setup. Stop without changing files or requesting more access.",
+    };
   const runId = caller.activeRunId;
   const messages = yield* currentUserMessages(threads, caller).pipe(Effect.orElseSucceed(() => []));
   // A steer joins the running turn as another user message. The turn keeps the editor its first
@@ -1080,9 +1093,11 @@ const prepareSource = Effect.fn("AgentNativeApps.prepareSource")(function* (
     );
   const views = appViews(message);
   const payload = views.length === 1 ? views[0] : undefined;
-  if (payload?.sourceEditor !== "attached" || typeof payload.appId !== "string") return unavailable;
+  if (typeof payload?.appId !== "string") return unavailable;
   const editorId = payload.appId;
   if (expectedApp !== undefined && expectedApp !== editorId) return unavailable;
+  if (payload.sourceEditor === "unsupported") return unsupportedSource;
+  if (payload.sourceEditor !== "attached") return unavailable;
   if (
     ordered
       .slice(1)
@@ -1652,6 +1667,8 @@ const switchToDevMode = Effect.fn("AgentNativeApps.switchToDevMode")(function* (
       ...(native.state === undefined ? {} : { state: native.state }),
     };
   }
+  if (before.state?.supportsSourceEditing === false)
+    return { ...unsupportedSource, state: before.state };
   const prepared = yield* prepareSource(before.state?.appId ?? input.app);
   const after = yield* appControl({ ...app, action: "state" }).pipe(
     Effect.orElseSucceed(() => before),

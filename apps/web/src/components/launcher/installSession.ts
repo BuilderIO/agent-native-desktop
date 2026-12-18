@@ -617,7 +617,7 @@ function nextSteps(session: Session, item: Item) {
     "After verified success for the final selection only, end your reply with one short, natural question. Suggest two concrete ideas as alternatives: one real task you can help with in this app, using the new feature if relevant,",
     editable
       ? "and one specific way of modifying the app itself, such as adding a control that improves that workflow. Name the change and its benefit."
-      : "and one specific way of modifying the app itself using an available mod or a confirmed setting. Offer to guide the user through settings. Never offer source edits or claim direct control. If no change is supported, offer another real task.",
+      : "and one supported change. Prefer an available mod and offer to install it. Suggest a setting only if you can change it here. Never offer source edits. If neither is possible, offer another real task.",
     "Ground both in actual capabilities. Do not perform either suggestion without a request or suggest an already installed mod.",
     app?.summary ? "App purpose: " + JSON.stringify(app.summary) : "",
     app?.customizationHint ?? "",

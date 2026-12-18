@@ -407,7 +407,7 @@ const EditSelectionTool = Tool.make("agent_native_edit_selection", {
 const PrepareSourceTool = Tool.make("agent_native_prepare_source", {
   ...shared,
   description:
-    "Prepare only the attached Desktop app for a requested change to its UI or behavior, including follow-ups. Call before looking for files. No arguments. For document, drawing or data edits use the app's content tools instead. If preparation stops, do not try other tools or request more access.",
+    "Prepare the attached Desktop source editor for a requested UI or behavior change, including follow-ups. Skip when supportsSourceEditing is false. Call before looking for files. No arguments. For document, drawing or data edits use the app's content tools instead. If preparation stops, do not try other tools or request more access.",
   parameters: Tool.EmptyParams,
   success: Schema.Struct({
     prepared: Schema.Boolean,
@@ -615,7 +615,7 @@ const appTool = <const Name extends string, Parameters extends Schema.Struct.Fie
 const AppGetStateTool = appTool(
   "app_get_state",
   "Read app state",
-  "Check live Store app state before assuming failure: running, mode, dev server health, installs, builds, restarts, mods and last error.",
+  "Check live Store app state before assuming failure: running, mode, dev server health, installs, builds, restarts, mods and last error. If supportsSourceEditing is false, permissions cannot enable source edits or dev mode.",
   { app: LauncherApp },
   true,
 );
@@ -667,7 +667,7 @@ const AppPublishAppTool = appTool(
 const AppDevModeTool = Tool.make("app_switch_to_dev_mode", {
   ...shared,
   description:
-    "Switch an app from its stock build to its local source (dev mode) for a requested UI or behavior change. Returns the workspace and live state. Edit only that folder, then call agent_native_apply_source. If not prepared, stop.",
+    "Switch a supported app to its local source (dev mode) for a requested UI or behavior change. Skip when supportsSourceEditing is false. Returns the workspace and live state. Edit only that folder, then call agent_native_apply_source. If not prepared, stop.",
   parameters: Schema.Struct({ app: LauncherApp }),
   success: Schema.Struct({
     prepared: Schema.Boolean,
