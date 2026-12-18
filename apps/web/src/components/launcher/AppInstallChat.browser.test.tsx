@@ -13,7 +13,7 @@ import { ProviderInstanceId } from "@t3tools/contracts";
 import { setExploringWithoutAI, exploringWithoutAI } from "~/lib/appLauncher";
 import { InstallStatus } from "./InstallStatus";
 import { useComposerDraftStore } from "~/composerDraftStore";
-import { acquireFromChat, claimInstallMod, startAppInstall } from "./installChat";
+import { acquireFromChat, claimInstallMod, isInstallThread, startAppInstall } from "./installChat";
 import { render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { AppGet } from "./AppGet";
@@ -50,7 +50,9 @@ let active = 0;
 const controls = new Map<string, ReturnType<typeof makeTurn>>();
 function makeTurn() {
   return Atom.make({
-    projection: { runs: [] as { id?: string; userMessageId: string; status: string; queueHeld?:boolean }[] },
+    projection: {
+      runs: [] as { id?: string; userMessageId: string; status: string; queueHeld?: boolean }[],
+    },
   });
 }
 const nextThread = () => ({ environmentId: local, threadId: ThreadId.make("install-" + ++active) });
@@ -602,31 +604,51 @@ it("reports a failed tool separately from verified and cancelled siblings, witho
   expect(resume).toHaveBeenCalledOnce();
 });
 
-it.each([true, false])("keeps the next mod queued across Stop without releasing a held user message (%s)", async (held) => {
-  using _agent = setupAgent();
-  const thread = nextThread();
-  createThread.mockResolvedValueOnce(thread);
-  const first = startAppInstall("excalidraw", () => true, {modId:"a"});
-  const next = startAppInstall("excalidraw", () => true, {modId:"b"});
-  const a = first.run();
-  const b = next.run();
-  await vi.waitFor(()=>expect(sendTurn).toHaveBeenCalledOnce());
-  const detail = controls.get(thread.threadId)!;
-  const stopped = {id:"a",userMessageId:sendTurn.mock.calls[0]![3].messageId,status:"interrupted"};
-  const user = {id:"user",userMessageId:"question",status:"queued",queueHeld:true};
-  appAtomRegistry.set(detail,{projection:{runs:held?[stopped,user]:[stopped]}});
-  expect(await a).toBe(false);
-  expect(first.signal.aborted).toBe(true);
-  expect(next.signal.aborted).toBe(false);
-  if(held){
-    expect(sendTurn).toHaveBeenCalledOnce();
-    expect(claimInstallMod(thread,"excalidraw","b")).toBe(false);
-    appAtomRegistry.set(detail,{projection:{runs:[stopped,{...user,status:"completed",queueHeld:false}]}});
-  }
-  await vi.waitFor(()=>expect(sendTurn).toHaveBeenCalledTimes(2));
-  expect(claimInstallMod(thread,"excalidraw","b")).toBe(true);
-  end(thread.threadId);
-  expect(await b).toBe(true);
-  next.finish("installed");
-  expect(createThread).toHaveBeenCalledOnce();
-});
+it.each([true, false])(
+  "keeps the next mod queued across Stop without releasing a held user message (%s)",
+  async (held) => {
+    using _agent = setupAgent();
+    const thread = nextThread();
+    createThread.mockResolvedValueOnce(thread);
+    const first = startAppInstall("excalidraw", () => true, { modId: "a" });
+    const next = startAppInstall("excalidraw", () => true, { modId: "b" });
+    const a = first.run();
+    const b = next.run();
+    await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+    const detail = controls.get(thread.threadId)!;
+    const stopped = {
+      id: "a",
+      userMessageId: sendTurn.mock.calls[0]![3].messageId,
+      status: "interrupted",
+    };
+    const user = { id: "user", userMessageId: "question", status: "queued", queueHeld: true };
+    const subscriptions = vi.spyOn(appAtomRegistry, "subscribe");
+    appAtomRegistry.set(detail, { projection: { runs: held ? [stopped, user] : [stopped] } });
+    expect(await a).toBe(false);
+    expect(first.signal.aborted).toBe(true);
+    expect(next.signal.aborted).toBe(false);
+    if (held) {
+      await vi.waitFor(() =>
+        expect(subscriptions.mock.calls.some(([atom]) => atom === detail)).toBe(true),
+      );
+      expect(sendTurn).toHaveBeenCalledOnce();
+      expect(claimInstallMod(thread, "excalidraw", "b")).toBe(false);
+      appAtomRegistry.set(detail, {
+        projection: { runs: [stopped, { ...user, status: "completed", queueHeld: false }] },
+      });
+    }
+    await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledTimes(2));
+    expect(claimInstallMod(thread, "excalidraw", "b")).toBe(true);
+    end(thread.threadId);
+    expect(await b).toBe(true);
+    next.finish("installed");
+    const shell = Atom.make({ source: { activeRunId: "user" } });
+    vi.spyOn(environmentThreadShells, "quietThreadShellAtom").mockReturnValue(shell as never);
+    appAtomRegistry.set(detail, {
+      projection: { runs: [{ ...user, status: "running", queueHeld: false }] },
+    });
+    expect(isInstallThread(thread)).toBe(false);
+    expect(claimInstallMod(thread, "excalidraw", "b")).toBe(false);
+    expect(createThread).toHaveBeenCalledOnce();
+  },
+);

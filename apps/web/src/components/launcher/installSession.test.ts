@@ -11,6 +11,7 @@ import { sessionForThread, subscribeInstalls } from "./installSession";
 
 const api = vi.hoisted(() => ({
   connected: false,
+  profileId: "original",
   createThread: vi.fn(),
   sendTurn: vi.fn(),
   acquireById: vi.fn(),
@@ -21,7 +22,9 @@ vi.mock("./modAppChat", () => ({ openModChat: vi.fn() }));
 vi.mock("./library", () => ({ editors: [], acquireById: api.acquireById }));
 vi.mock("./sourceAgent", () => ({
   preferredAppChoice: () =>
-    api.connected ? { selection: { instanceId: "codex", model: "test" } } : undefined,
+    api.connected
+      ? { selection: { instanceId: "codex", model: "test" }, auth: { profileId: api.profileId } }
+      : undefined,
 }));
 vi.mock("~/lib/appLauncher", () => ({
   exploringWithoutAI: () => false,
@@ -307,3 +310,24 @@ it.each(["connect", "dismiss"])(
     }
   },
 );
+
+it("does not carry a pending Get to a replacement account on the same provider", async () => {
+  api.connected = true;
+  const opening = Promise.withResolvers<ScopedThreadRef>();
+  api.createThread.mockReturnValueOnce(opening.promise);
+  const handle = startAppInstall("board", here, { modId: "grid" });
+  const turn = handle.run();
+  const ref = scope("switched");
+  api.profileId = "replacement";
+  try {
+    opening.resolve(ref);
+    expect(await handle.thread).toBeNull();
+    expect(await turn).toBe(false);
+    expect(handle.signal.aborted).toBe(true);
+    expect(claimInstallMod(ref, "board", "grid")).toBe(false);
+    expect(sessionForThread(ref)).toBeUndefined();
+  } finally {
+    api.profileId = "original";
+    handle.cancel();
+  }
+});

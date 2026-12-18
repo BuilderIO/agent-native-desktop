@@ -31,7 +31,7 @@ import {
   environmentThreadShells,
 } from "~/state/threads";
 import { waitForAtomValue } from "~/state/waitForAtomValue";
-import { editors, isAppInstalled, type ContinueInstall } from "./library";
+import { editors, isAppInstalled, visibleChatEditor, type ContinueInstall } from "./library";
 import { openModChat } from "./modAppChat";
 import { modJobGateway } from "./modJobGateway";
 import { preferredAppChoice } from "./sourceAgent";
@@ -106,7 +106,7 @@ export function sessionForThread(thread: ScopedThreadRef) {
 export function isInstallThread(thread: ScopedThreadRef) {
   const session = sessionForThread(thread);
   if (!session) return false;
-  if (!session.controller.signal.aborted) return true;
+  if (session.active) return true;
   // Keep late tool calls from a stopped install out of the ordinary chat path.
   const shell = appAtomRegistry.get(environmentThreadShells.quietThreadShellAtom(thread));
   const active = shell?.source?.activeRunId;
@@ -442,6 +442,7 @@ async function create(session: Session, options: Options) {
     ref.environmentId !== environmentId ||
     environmentId !== readPrimaryEnvironmentId() ||
     session.controller.signal.aborted ||
+    !sameAccount(session.account, account(selected.instanceId)) ||
     threads.get(scopedThreadKey(ref))?.active
   )
     return null;
@@ -465,6 +466,26 @@ async function dispatch(
     thread.environmentId !== readPrimaryEnvironmentId()
   )
     return false;
+  // A web send resumes every held run. Leave the user's queue untouched
+  // while Stop drains, including messages waiting for an explicit Resume.
+  const atom = environmentThreadDetails.quietThreadAtom(thread);
+  if (
+    item.modId &&
+    !(await waitForAtomValue({
+      registry: appAtomRegistry,
+      atom,
+      signal,
+      timeoutMs: 30 * 60_000,
+      predicate: (detail) =>
+        !detail?.projection.runs.some((run) =>
+          ["preparing", "queued", "starting", "running", "waiting"].includes(run.status),
+        ),
+    }))
+  ) {
+    item.cancel();
+    return false;
+  }
+  if (signal.aborted || thread.environmentId !== readPrimaryEnvironmentId()) return false;
   if (!authorized(session)) {
     if (resumed) return false;
     session.active = item;
@@ -510,7 +531,6 @@ async function dispatch(
   session.active = item;
   item.state = "starting";
   notify(session);
-  const atom = environmentThreadDetails.quietThreadAtom(thread);
   const shellAtom = environmentThreadShells.quietThreadShellAtom(thread);
   const ownRun = () =>
     appAtomRegistry.get(atom)?.projection?.runs.find((r) => r.userMessageId === messageId);
@@ -529,6 +549,18 @@ async function dispatch(
   });
   item.interrupt = () => {
     const run = ownRun();
+    if (run?.status === "queued") {
+      void runAtomCommand(
+        appAtomRegistry,
+        threadEnvironment.cancelQueuedRun,
+        {
+          environmentId: thread.environmentId,
+          input: { threadId: thread.threadId, runId: run.id },
+        },
+        { reportFailure: false },
+      );
+      return;
+    }
     if (
       !run ||
       run.id !== appAtomRegistry.get(shellAtom)?.latestRun?.runId ||
@@ -561,7 +593,15 @@ async function dispatch(
         predicate: (detail) => {
           const run = detail?.projection.runs.find((r) => r.userMessageId === messageId);
           if (!run) return false;
-          held = run.queueHeld === true;
+          held = run.status === "queued" && run.queueHeld === true;
+          if (
+            held &&
+            (!resumed ||
+              detail?.projection.runs.some(
+                (other) => other.id !== run.id && other.status === "queued" && other.queueHeld,
+              ))
+          )
+            return false;
           failure = run.status === "failed";
           stopped = ["cancelled", "interrupted", "rolled_back"].includes(run.status);
           return (
@@ -748,7 +788,8 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
           done ||
           (!current() && !returned) ||
           owner.revealing ||
-          (!options.fromEditor && threadSelection.current === scopedThreadKey(ref))
+          (threadSelection.current === scopedThreadKey(ref) &&
+            (!options.fromEditor || visibleChatEditor() === appId))
         )
           return;
         owner.revealing = true;

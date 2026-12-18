@@ -2,7 +2,7 @@ import { applyWorkspaceAppMode, selectedWorkspaceAppKey } from "@agent-native/sh
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
-import { addAgentChatTab } from "~/chatSidebarTabs";
+import { addAgentChatTab, chatTabsFor, useChatSidebarTabs } from "~/chatSidebarTabs";
 import { readThreadLayout, rememberThreadApp } from "~/appChatStore";
 import { useComposerDraftStore, type DraftId } from "~/composerDraftStore";
 import {
@@ -78,6 +78,12 @@ export async function openModChat(router: AnyRouter, ref: ScopedThreadRef): Prom
     if (tab && tab === `editor:${activeEditor()}`) revealEditorChat();
     else if (tab) restoreThreadTab(key, tab, true);
   } else {
+    if (
+      tab &&
+      tab === `editor:${activeEditor()}` &&
+      chatTabsFor(useChatSidebarTabs.getState().groups, threadSelection.current).includes(key)
+    )
+      revealEditorChat();
     const draftId = draftFor(ref);
     if (draftId) await router.navigate({ to: "/draft/$draftId", params: { draftId } });
     else

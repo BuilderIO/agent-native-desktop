@@ -194,7 +194,10 @@ export const modJobGateway: ModJobGateway = {
           environmentId: pending.environmentId,
           input: {
             threadId: pending.input.threadId,
-            ...(install && { modelSelection: install.modelSelection }),
+            ...(install && {
+              modelSelection: install.modelSelection,
+              dispatchMode: "queue" as const,
+            }),
             message: {
               messageId: install?.messageId ?? newMessageId(),
               role: "user",
