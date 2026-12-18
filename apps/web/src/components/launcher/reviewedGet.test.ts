@@ -354,3 +354,41 @@ it("explains a failed Update without suggesting the installed version was remove
   expect(context).toContain("conflict");
   expect(context).not.toMatch(/private update log|not installed/);
 });
+
+it.each([true, false])(
+  "awaits the exact host-owned Update claim before a plan turn (claimed %s)",
+  async (claimed) => {
+    const { diagnoseReviewedGet } = await import("./reviewedGet");
+    const { host, source } = makeHost();
+    const updated: ReviewedMod = { ...item, operation: "update", installed: true, phase: "failed" };
+    const bind = vi.fn();
+    const ready = Promise.withResolvers<void>();
+    const ack = Promise.withResolvers<boolean>();
+    const claim = vi.fn(async () => {
+      ready.resolve();
+      return ack.promise;
+    });
+    mocks.follow.mockClear();
+    const pending = diagnoseReviewedGet(
+      host,
+      updated,
+      [updated],
+      "job",
+      new AbortController().signal,
+      bind,
+      undefined,
+      claim,
+    );
+    try {
+      await Promise.race([ready.promise, pending]);
+      expect(claim).toHaveBeenCalledWith({ environmentId: "local", threadId: "diagnosis" });
+      expect(mocks.follow).not.toHaveBeenCalled();
+    } finally {
+      ack.resolve(claimed);
+      await pending;
+    }
+    expect(mocks.follow).toHaveBeenCalledTimes(claimed ? 1 : 0);
+    expect(bind).toHaveBeenCalledTimes(claimed ? 1 : 0);
+    expect(source).not.toHaveBeenCalled();
+  },
+);
