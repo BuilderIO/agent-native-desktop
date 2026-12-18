@@ -17,7 +17,7 @@ import { NativeExternalDetailMods } from "./NativeExternalMods";
 import { isExternalNativeApp } from "./nativeExternalClient";
 import { sidebarListing, ReviewedModDetails } from "./SidebarModCard";
 import { artworkForDigest, artworkRank } from "./T3ModCard";
-import { isPending, type ReviewedMod, type ReviewedMods } from "./useReviewedMods";
+import type { ReviewedMod, ReviewedMods } from "./useReviewedMods";
 import { SourceMods, T3CatalogStatus } from "./StoreMods";
 import {
   ReviewedAction,
@@ -109,7 +109,7 @@ function ReviewedCards({
 function reviewedCardProps(item: ReviewedMod) {
   return {
     promoId: sidebarListing(item).promoId,
-    compact: item.installed || isPending(item) || !!item.reopenRequired,
+    compact: item.installed || !!item.reopenRequired,
   };
 }
 
