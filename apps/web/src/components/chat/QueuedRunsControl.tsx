@@ -14,6 +14,7 @@ import {
 } from "@t3tools/shared/composerContextReferences";
 import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
 import {
+  isStoreInstallContext,
   parseGoalCommand,
   type ChatAttachment as ContractChatAttachment,
   type EnvironmentId,
@@ -147,12 +148,16 @@ export function QueuedRunsControl({
       runId: run.id,
       messageId: run.userMessageId,
       freshContext: run.freshContext === true,
-      stopBlocksPromotion: queued[serverIndex]!.stopBlocksPromotion,
+      stopBlocksPromotion:
+        queued[serverIndex]!.stopBlocksPromotion || isStoreInstallContext(context),
       serverIndex,
       text,
       // A guest's message keeps the guest's words, and an approval names one exact call.
       // The owner can cancel either, not rewrite it.
-      editable: context?.guest === undefined && appActionApprovalSummary(text) === null,
+      editable:
+        context?.guest === undefined &&
+        !isStoreInstallContext(context) &&
+        appActionApprovalSummary(text) === null,
       attachments,
       thumbnails: attachments.filter(isImageAttachment).map<ChatImageAttachment>((attachment) => {
         const previewUrl = queuedImageUrlById.get(attachment.id);
@@ -218,7 +223,13 @@ export function QueuedRunsControl({
       const next = queued[0];
       if (!next || !canSendRun(next.run.freshContext === true)) return false;
       // Keep the chord while Stop settles, or the composer takes it as a line break.
-      if (!canSendRun(next.run.freshContext === true, next.stopBlocksPromotion)) return true;
+      if (
+        !canSendRun(
+          next.run.freshContext === true,
+          next.stopBlocksPromotion || isStoreInstallContext(next.context),
+        )
+      )
+        return true;
       if (!repeat && busyRunId === null) void sendQueuedMessage(next.run.id);
       return true;
     },
@@ -228,6 +239,7 @@ export function QueuedRunsControl({
       if (
         !latest ||
         latest.context?.guest !== undefined ||
+        isStoreInstallContext(latest.context) ||
         appActionApprovalSummary(latest.text) !== null ||
         props.editingRunId !== null ||
         props.editBlockedReason !== null ||
