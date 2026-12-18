@@ -21,6 +21,7 @@ interface LocalServer {
   version: string;
   // The guest keeps its browser storage here and presents this token on every request.
   guest?: LocalGuest;
+  reviewReply?: (id: string, answer: string) => boolean;
   exited: Promise<void | string>;
   stop(): Promise<void>;
 }
@@ -37,7 +38,7 @@ type TabApp =
       actions?: readonly LocalWebAssistantAction[];
       start: (
         signal: AbortSignal,
-        forward: (selection: string, action: "inline" | "theme") => boolean,
+        forward: (selection: string, action: "inline" | "theme" | "route-comment") => boolean,
       ) => Promise<LocalServer>;
       remove: () => Promise<void>;
     }
@@ -96,11 +97,11 @@ export function createAppTab(app: TabApp) {
   async function launch(session: TabSession, recovery?: GuestRecovery) {
     const { signal } = session.controller;
     signal.throwIfAborted();
-    function forward(selection: string, action: "inline" | "theme") {
+    function forward(selection: string, action: "inline" | "theme" | "route-comment") {
       if (
         app.id !== "code-server" ||
         current !== session ||
-        (action === "inline" && (!session.loaded || !session.rect || session.hidden)) ||
+        (action !== "theme" && (!session.loaded || !session.rect || session.hidden)) ||
         session.owner.isDestroyed()
       )
         return false;
@@ -237,6 +238,9 @@ export function createAppTab(app: TabApp) {
       }
       current.rect = rect;
       layout(current);
+    },
+    reviewReply(owner: Electron.WebContents, id: string, answer: string) {
+      return current?.owner === owner && current.server?.reviewReply?.(id, answer);
     },
     capture(owner: Electron.WebContents): Electron.WebContents | undefined {
       if (!current || current.owner !== owner || current.hidden) return undefined;

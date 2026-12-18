@@ -73,6 +73,7 @@ it.each([
   ["comfyui", "trace-inputs", "Trace inputs", "compare-workflows", "Compare workflows"],
   ["code-server", "modern-workbench", "Modern Workbench", "vertical-tabs", "Vertical Tabs"],
   ["syncthing", "sync-help", "Copy a sync report", "test-ignores", "Test ignores"],
+  ["code-server", "route-comments", "Route comments", "ask-selection", "Ask about selected code"],
   [
     "openclaw",
     "prompt-preflight",

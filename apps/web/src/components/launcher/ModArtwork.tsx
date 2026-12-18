@@ -121,6 +121,18 @@ const summaries = new Map([
     msg("Select likely blank backs in a duplex scan so you can review and delete them together."),
   ],
   [
+    "gridcraft-unpivot-columns",
+    msg(
+      "Turn wide monthly columns into a clean normalized table on a new sheet with your source untouched.",
+    ),
+  ],
+  [
+    "gridcraft-compare-sheets",
+    msg(
+      "Compare two sheets cell by cell and highlight changed, added, and removed values right on the grid.",
+    ),
+  ],
+  [
     "hyperframes-copy-chapters",
     msg(
       "Paste a finished list of chapter titles and timestamps straight into a video description.",
@@ -417,6 +429,7 @@ const nativeKeys = new Map([
   ["rustyfiles:adaptive-layout", "rustyfiles-adaptive-layout"],
   ["zed:agent-tasks", "zed-agent-tasks"],
   ["zed:quiet-defaults", "zed-quiet-defaults"],
+  ["code-server:route-comments", "code-server-route-comments"],
   ["code-server:ask-selection", "code-server-ask-selection"],
   ["syncthing:test-ignores", "syncthing-test-ignores"],
   ["memos:carry-unfinished", "memos-carry-unfinished"],

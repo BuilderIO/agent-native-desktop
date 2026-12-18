@@ -60,6 +60,12 @@ export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
       gt("Blur thumbnails"),
       gt("Blur photos until you point at a thumbnail or focus it with the keyboard."),
     ],
+    "route-comments": [
+      gt("Route comments"),
+      gt(
+        "Turn a // @Claude or // @ChatGPT review note into a targeted edit you can inspect before applying.",
+      ),
+    ],
     "ask-selection": [
       gt("Ask about selected code"),
       gt("Copy selected code and its file name for chat from the context menu or Command Palette."),
