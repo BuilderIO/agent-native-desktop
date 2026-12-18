@@ -1213,7 +1213,12 @@ export function isWorkspaceApp(app: ShellAppEntry) {
 }
 
 export function isLauncherApp(app: ShellAppEntry) {
-  return app.appId !== "browser" && !isDesktopHostId(app.appId) && !isDesktopHostId(app.catalogId);
+  return (
+    app.appId !== "browser" &&
+    !(app.workspaceId === LABS_WORKSPACE_ID && app.catalogId === "dispatch") &&
+    !isDesktopHostId(app.appId) &&
+    !isDesktopHostId(app.catalogId)
+  );
 }
 
 // Connected workspaces are explicitly linked by the user. The Labs catalog comes with every profile.

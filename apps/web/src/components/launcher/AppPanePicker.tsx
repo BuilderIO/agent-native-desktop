@@ -80,8 +80,8 @@ export function AppPanePicker({
   const search = useRef<HTMLInputElement>(null);
   const opener = useRef<Element | null>(null);
 
-  // Focus lands on the first app when the pane opens; Escape hands it back to where it came from.
-  const focusFirst = (node: HTMLButtonElement | null) => {
+  // An empty picker needs focus too, so Escape can return to the opener.
+  const focusFirst = (node: HTMLElement | null) => {
     if (!node || opener.current || installedApps) return;
     opener.current = document.activeElement;
     node.focus({ preventScroll: true });
@@ -225,7 +225,10 @@ export function AppPanePicker({
             <Input
               unstyled
               nativeInput
-              ref={search}
+              ref={(node) => {
+                search.current = node;
+                if (!hasResults) focusFirst(node);
+              }}
               aria-label={appsOnly ? gt("Search apps") : gt("Search apps and tools")}
               placeholder={gt("Open an app")}
               autoComplete="off"

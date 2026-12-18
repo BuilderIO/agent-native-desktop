@@ -9,7 +9,8 @@ import {
   resolveWorkspaceApps,
 } from "@agent-native/shell";
 import { GTProvider } from "gt-react";
-import { expect, it, vi } from "vite-plus/test";
+import { expect, it, onTestFinished, vi } from "vite-plus/test";
+import { setWorkspaceInstalled } from "./library";
 import { page, userEvent } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
@@ -216,6 +217,10 @@ it.each(["browse", "installed"])(
     read.mockResolvedValue({ ...catalog, overrides: { "mail-split-pane": true } });
     const { entries } = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST);
     const mail = entries.find((app) => app.catalogId === "mail-2")!;
+    setWorkspaceInstalled(mail, true);
+    onTestFinished(() => {
+      setWorkspaceInstalled(mail, false);
+    });
     const other = { ...mail, workspaceId: "other", profileId: "other-mail" };
     const open = vi.fn();
     await page.viewport(1000, 680);
