@@ -94,6 +94,7 @@ it("round-trips public mod aliases and nested details", () => {
     ["dbeaver:assistant", "dbeaver-assistant"],
     ["mailspring:check-recipients", "mailspring-check-recipients"],
     ["figcraft:original-tabs", "figcraft-original-tabs"],
+    ["appflowy:export-markdown", "appflowy-export-markdown"],
     ["appflowy:assistant", "appflowy-assistant"],
     ["figcraft:agent-mentions", "figcraft-agent-mentions"],
     ["photocraft:agent-mentions", "photocraft-agent-mentions"],
@@ -111,7 +112,6 @@ it("round-trips public mod aliases and nested details", () => {
     "mail-compose-dock",
     "mail-unanswered-questions",
     "calendar-meeting-briefs",
-    "super-productivity-alltasks",
     "super-productivity-freshstart",
     "super-productivity-focus3",
     "excalidraw-slides",
@@ -148,6 +148,21 @@ it("keeps private IDs, unlisted destinations and actions out of public links", (
   ).toBeUndefined();
   expect(collectionLink("installed", "personal", null)).toBe(base + "?tab=apps");
   expect(collectionLink("mods", "", null, "private")).toBe(base + "?tab=mods");
+});
+
+it.each([
+  ["zen:little-browser", "zen-little-browser"],
+  ["zen:command-center", "zen-command-center"],
+  ["brave:command-center", "brave-command-center"],
+  ["code-server:focus-workbench", "code-server-focus-workbench"],
+  ["open-webui:prompt-starters", "open-webui-prompt-starters"],
+  ["open-webui:answer-style", "open-webui-answer-style"],
+])("leaves the Store open when following a retired %s link", (id, slug) => {
+  expect(modLink(id)).toBeUndefined();
+  expect(storeDestination(readStoreLink(protocol + "mod/" + slug))).toMatchObject({
+    tab: "mods",
+    modId: undefined,
+  });
 });
 
 it("copies a global search without the previously selected category", () => {

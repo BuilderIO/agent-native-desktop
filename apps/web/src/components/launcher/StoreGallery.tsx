@@ -20,6 +20,8 @@ import unpivotDetail from "../../../../../agent-native/mods/univer/univer-unpivo
 import unpivotSheet from "../../../../../agent-native/mods/univer/univer-unpivot-columns/assets/preview-2.webp";
 import matchNamesDetail from "../../../../../agent-native/mods/univer/univer-match-names/assets/preview-1.webp";
 import matchNamesSheet from "../../../../../agent-native/mods/univer/univer-match-names/assets/preview-2.webp";
+import queryGrid from "./mod-promo/dbeaver-query-studio/preview-1.webp";
+import queryWorkspace from "./mod-promo/dbeaver-query-studio/preview-2.webp";
 import blanksMenu from "../../../../../agent-native/mods/pdfcraft/pdfcraft-find-blanks/assets/preview-1.webp";
 import blanksSelection from "../../../../../agent-native/mods/pdfcraft/pdfcraft-find-blanks/assets/preview-2.webp";
 import markmap from "./previews/markmap.png";
@@ -42,6 +44,7 @@ const galleries = new Map<string, string[]>([
   ["univer-unpivot-columns", [unpivotDetail, unpivotSheet]],
   ["univer-match-names", [matchNamesDetail, matchNamesSheet]],
   ["super-productivity-freshstart", [missedPlans, movedPlans]],
+  ["dbeaver-query-studio", [queryGrid, queryWorkspace]],
   ["markmap", [markmap]],
   ["opencut", [opencut]],
 ]);
@@ -229,6 +232,7 @@ const focus = new Map<string, Focus>([
   ["figcraft-classic", [1.6, 50, 96]],
   ["figcraft-swatch-pinning", [1.65, 86, 86]],
   ["figcraft-export-presets", [1.85, 100, 92]],
+  ["figcraft-merge-shades", [1.55, 82, 62]],
   ["photocraft-history", [1.55, 36, 27]],
   ["excalidraw-code", [1.8, 50, 47]],
   ["excalidraw-dark", [1.12, 50, 38]],
@@ -240,7 +244,6 @@ const focus = new Map<string, Focus>([
   ["squoosh-presets", [1.65, 100, 74]],
   ["pdfcraft-ocr", [1.95, 100, 0]],
   ["super-productivity-focus3", [1.32, 65, 5]],
-  ["super-productivity-alltasks", [1.38, 66, 0]],
   ["mail-priority-inbox", [1.75, 0, 0]],
   ["mail-split-pane", [1.14, 0, 0]],
   ["mail-compose-dock", [2, 100, 100]],

@@ -82,25 +82,11 @@ const picks = [
     search: "ask across tabs",
   },
   {
-    id: "zen-command-center",
-    listingId: "zen:command-center",
-    appId: "zen",
-    name: msg("Browser Command Center"),
-    search: "command center",
-  },
-  {
     id: "zen-website-redesign",
     listingId: "zen:website-redesign",
     appId: "zen",
     name: msg("Site reading styles"),
     search: "site reading styles",
-  },
-  {
-    id: "zen-little-browser",
-    listingId: "zen:little-browser",
-    appId: "zen",
-    name: msg("Little Browser"),
-    search: "little browser",
   },
   {
     id: "zen-tab-cleanup",
@@ -136,13 +122,6 @@ const picks = [
     search: "brave ask my tabs",
   },
   {
-    id: "brave-command-center",
-    listingId: "brave:command-center",
-    appId: "brave",
-    name: msg("Browser Command Center"),
-    search: "brave command center",
-  },
-  {
     id: "openpencil-agent-mentions",
     appId: "openpencil",
     name: msg("Agent mentions"),
@@ -167,6 +146,18 @@ const picks = [
     search: "stress test text",
   },
   {
+    id: "openpencil-simulate-colorblindness",
+    appId: "openpencil",
+    name: msg("Simulate colorblindness"),
+    search: "simulate colorblindness",
+  },
+  {
+    id: "openpencil-merge-shades",
+    appId: "openpencil",
+    name: msg("Merge shades"),
+    search: "merge shades",
+  },
+  {
     id: "univer-agent-mentions",
     appId: "univer",
     name: msg("Agent mentions"),
@@ -176,8 +167,8 @@ const picks = [
   {
     id: "univer-formula-auditor",
     appId: "univer",
-    name: msg("Univer: Formula Auditor & Precedent Highlighter"),
-    search: "formula auditor",
+    name: msg("Audit formulas"),
+    search: "audit formulas",
   },
   {
     id: "univer-unpivot-columns",

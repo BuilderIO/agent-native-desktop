@@ -428,6 +428,34 @@ describe("AppFlowy Get", () => {
     expect(await f.source.edition()).toBeTruthy();
   });
 
+  it("upgrades a clean edition only with the pinned exporter and keeps the previous edition for rollback", async () => {
+    const f = await fixture();
+    const signal = new AbortController().signal;
+    const install = (pin?: string) => f.source.install(signal, () => {}, undefined, pin);
+    await install();
+    const original = await f.source.edition();
+    const dir = NodePath.join(f.up.patches, "appflowy-export-markdown");
+    await NodeFSP.mkdir(dir);
+    const patch = (
+      await NodeFSP.readFile(NodePath.join(f.up.patches, "001-bridge.patch"), "utf8")
+    ).replaceAll("bridge.dart", "agent_native/markdown_action.dart");
+    await NodeFSP.writeFile(NodePath.join(dir, "changes.patch"), patch);
+    const pin = NodeCrypto.hash("sha256", patch);
+    await expect(install("0".repeat(64))).rejects.toThrow(/reviewed version/);
+    const edit = await editAndReview(f.repo, f.source, "in progress");
+    await expect(install(pin)).rejects.toThrow(/Review your AppFlowy changes/);
+    expect(await f.source.diff()).toBe(edit);
+    expect(await f.source.edition()).toEqual(original);
+    await f.source.discard(edit);
+    await install(pin);
+    expect((await f.source.edition())?.markdown).toBe(true);
+    await install(pin);
+    expect(f.builds).toHaveLength(2);
+    await f.source.rollback();
+    expect(await f.source.edition()).toEqual(original);
+    expect(await f.source.diff()).toBe("");
+  });
+
   it("activates a verified first build once and reuses it without replacing a later preview", async () => {
     const f = await fixture();
     let published = 0;

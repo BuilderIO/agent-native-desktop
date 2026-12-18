@@ -29,7 +29,6 @@ it("gives each Excalidraw mod its own card and never borrows the Code window", (
     "Fixed Dark Mode",
     "Present frames",
     "Frame Navigator",
-    "Paste Mermaid Diagrams",
     "Paste table",
     "Insert equation",
     "Export grid",
@@ -43,16 +42,20 @@ it("gives each Excalidraw mod its own card and never borrows the Code window", (
   expect(
     editorPatchIdea("excalidraw", sourcePackages["excalidraw-frame-navigator"].patchId)?.name,
   ).toBe("Frame Navigator");
-  expect(
-    editorPatchIdea("excalidraw", sourcePackages["excalidraw-mermaid-import"].patchId)?.name,
-  ).toBe("Paste Mermaid Diagrams");
 });
 
 it("gives each FigCraft, PDFCraft and Squoosh mod its own card with matching patch digest", () => {
   for (const [appId, expected] of [
     [
       "figcraft",
-      ["Classic UI", "Pinned Swatches", "Export sets", "Compare gaps", "Stress test text"],
+      [
+        "Classic UI",
+        "Pinned Swatches",
+        "Export sets",
+        "Merge shades",
+        "Compare gaps",
+        "Stress test text",
+      ],
     ],
     ["pdfcraft", ["Compare OCR", "Find blanks"]],
     [
@@ -77,18 +80,18 @@ it("gives each FigCraft, PDFCraft and Squoosh mod its own card with matching pat
 
 it("maps each additional editor patch to its own distinct card", () => {
   for (const [appId, modId, expectedName] of [
-    ["excalidraw", "excalidraw-mermaid-import", "Paste Mermaid Diagrams"],
     ["opendaw", "opendaw-strip-silence", "Strip silence"],
     ["openpencil", "openpencil-spacing-guides", "Compare gaps"],
     ["openpencil", "openpencil-remap-fonts", "Remap fonts"],
     ["openpencil", "openpencil-stress-test-text", "Stress test text"],
+    ["openpencil", "openpencil-simulate-colorblindness", "Simulate colorblindness"],
+    ["openpencil", "openpencil-merge-shades", "Merge shades"],
     ["univer", "univer-agent-mentions", "Agent mentions"],
-    ["univer", "univer-formula-auditor", "Univer: Formula Auditor & Precedent Highlighter"],
+    ["univer", "univer-formula-auditor", "Audit formulas"],
     ["openslide", "openslide-skip-slides", "Skip slides"],
     ["openslide", "openslide-speaker-notes", "Rehearse slide timing"],
     ["openslide", "openslide-print-handouts", "Print handouts"],
     ["openslide", "openslide-loop-slides", "Loop slides"],
-    ["super-productivity", "super-productivity-focus-bar", "Compact Focus Timer Bar"],
   ] as const) {
     const pkg = sourcePackages[modId];
     const idea = editorPatchIdea(appId, pkg.patchId);
