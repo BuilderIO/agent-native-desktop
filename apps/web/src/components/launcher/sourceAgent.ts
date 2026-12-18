@@ -5,6 +5,7 @@ import {
   type DesktopAppActivationPlatform,
   type ScopedThreadRef,
   type ProjectId,
+  type ProviderInstanceId,
   type ModelSelection,
   type RuntimeMode,
   type OrchestrationMessageContext,
@@ -16,6 +17,12 @@ import {
   sourceModModel,
   type ProviderInstanceEntry,
 } from "~/providerInstances";
+import {
+  preferredInstanceId,
+  preferredModelForEntry,
+  readStickyPreferences,
+  type ModelPreferences,
+} from "~/modelPreference";
 import { useComposerDraftStore, markPromotedDraftThreadByRef } from "~/composerDraftStore";
 import { readThreadShell } from "~/state/entities";
 import type { useAdaptationHost } from "./useAdaptationHost";
@@ -23,21 +30,29 @@ function accountName(entry: ProviderInstanceEntry) {
   const { endpoint, email, label } = entry.snapshot.auth;
   return [entry.displayName, email || label, endpoint].filter(Boolean).join(" · ");
 }
-// GitHub imports start a regular app chat. The Sol/Sonnet restriction applies only to mods.
-function appModel(entry: ProviderInstanceEntry): ModelSelection | null {
-  if (
-    !entry.enabled ||
-    !entry.isAvailable ||
-    !entry.installed ||
-    entry.status !== "ready" ||
-    entry.snapshot.auth.status !== "authenticated"
-  )
-    return null;
-  const models = entry.models.filter((model) => !model.isLegacy && !model.isCustom);
-  const model = models.find((candidate) => candidate.isDefault) ?? models[0];
-  return model ? { instanceId: entry.instanceId, model: model.slug } : null;
+const appReady = (entry: ProviderInstanceEntry) =>
+  entry.enabled &&
+  entry.isAvailable &&
+  entry.installed &&
+  entry.status === "ready" &&
+  entry.snapshot.auth.status === "authenticated";
+
+function appPreferences(
+  config: NonNullable<ReturnType<typeof useAdaptationHost>["config"]>,
+  projectId: ProjectId | null,
+): ModelPreferences {
+  const project = projectId
+    ? config.settings.projectSettingsOverrides?.[projectId]?.defaultModelSelection
+    : null;
+  return {
+    ...readStickyPreferences(),
+    projectOverride: project ?? null,
+    environmentDefault: config.settings.defaultModelSelection ?? null,
+  };
 }
 
+// GitHub imports start a regular app chat. The Sol/Sonnet restriction applies only to mods.
+// Each account sends the user's saved model when it still exists, else its cost-efficient default.
 export function choices(
   config: ReturnType<typeof useAdaptationHost>["config"],
   purpose: "app" | "mod" = "mod",
@@ -45,10 +60,14 @@ export function choices(
 ) {
   if (!config) return [];
   const entries = providerInstanceEntriesFor(config.providers, config.settings, projectId);
+  const prefs = purpose === "app" ? appPreferences(config, projectId) : null;
   return entries.flatMap((entry) => {
     try {
-      const selection =
-        purpose === "app" ? appModel(entry) : sourceModModel(entries, entry.instanceId);
+      const selection = prefs
+        ? appReady(entry)
+          ? preferredModelForEntry(entry, prefs)
+          : null
+        : sourceModModel(entries, entry.instanceId);
       return selection
         ? [{ selection, name: entry.displayName, auth: entry.snapshot.auth, purpose }]
         : [];
@@ -56,6 +75,26 @@ export function choices(
       return [];
     }
   });
+}
+
+/**
+ * The one answer to "which app model do I send?" for installs, background updates and imports.
+ * `instanceId` pins an account (a connect or repair result). Otherwise the user's saved account
+ * wins, and an unavailable saved account yields undefined, never another account. A single ready
+ * account is used only when nothing is saved.
+ */
+export function preferredAppChoice(
+  config: ReturnType<typeof useAdaptationHost>["config"],
+  {
+    instanceId,
+    projectId = null,
+  }: { instanceId?: ProviderInstanceId | undefined; projectId?: ProjectId | null } = {},
+) {
+  if (!config) return undefined;
+  const available = choices(config, "app", projectId);
+  const target = instanceId ?? preferredInstanceId(appPreferences(config, projectId))[0];
+  if (target) return available.find((choice) => choice.selection.instanceId === target);
+  return available.length === 1 ? available[0] : undefined;
 }
 
 export async function startSourceAgent(

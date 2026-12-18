@@ -47,24 +47,26 @@ vi.mock("~/rpc/atomRegistry", () => ({
 vi.mock("~/state/waitForAtomValue", () => ({ waitForAtomValue: async () => true }));
 vi.mock("./modJobGateway", () => ({
   modJobGateway: {
-    createThread: async (_title: string, origin: unknown) => {
+    createThread: async (_title: string, origin: unknown, options: { modelSelection: unknown }) => {
       expect(origin).toBeNull();
+      expect(options.modelSelection).toEqual({ instanceId: "local", model: "test" });
       return { environmentId: fake.environment, threadId: "job-" + ++fake.counter };
     },
     sendTurn: async (
       ref: ScopedThreadRef,
       text: string,
       _context: unknown,
-      options: { messageId: string } | undefined,
+      options: { messageId: string; modelSelection: unknown },
     ) => {
-      if (options)
-        fake.runs.set(ref.threadId, { userMessageId: options.messageId, status: "running" });
+      expect(options.modelSelection).toEqual({ instanceId: "local", model: "test" });
+      fake.runs.set(ref.threadId, { userMessageId: options.messageId, status: "running" });
       await fake.send(ref, text);
     },
   },
 }));
 vi.mock("./sourceAgent", () => ({
-  choices: () => (fake.model ? [{ selection: { instanceId: "local", model: "test" } }] : []),
+  preferredAppChoice: () =>
+    fake.model ? { selection: { instanceId: "local", model: "test" } } : undefined,
 }));
 vi.mock("./modAppChat", () => ({ openModChat: fake.open }));
 const router = {} as AnyRouter;
@@ -170,6 +172,15 @@ it("does not grant a stopped, offline, or superseded action and retains a verifi
   } finally {
     vi.unstubAllGlobals();
   }
+  fake.send.mockImplementationOnce(async (ref: ScopedThreadRef) => {
+    vi.stubGlobal("navigator", { onLine: false });
+    try {
+      expect((await update(ref, "draw")).status).toBe("unavailable");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+  expect((await runBackgroundAction(request)).status).toBe("failed");
   fake.send.mockImplementationOnce(async (ref: ScopedThreadRef) => {
     controller.abort();
     expect((await update(ref, "draw")).status).toBe("unavailable");
