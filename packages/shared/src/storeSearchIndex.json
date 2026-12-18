@@ -80,7 +80,7 @@
   "zed": "text editor | fast native code editor rust programming gpu",
   "ghostty": "iterm2 | terminal emulator | shell command line console zsh bash macos terminal",
   "univer": "online spreadsheet alternative | sheets | editable workbook cells formulas tables",
-  "code-server": "vs code | vscode | visual studio code | code editor | ide programming extensions open vsx",
+  "code-server": "vs code | vscode | visual studio code | code oss | code editor | ide programming extensions open vsx",
   "memos": "sticky notes | quick notes | private notebook capture ideas thoughts journal reminders",
   "syncthing": "dropbox | folder sync | sync files | peer to peer backup devices private file synchronization",
   "openclaw:Check before sending": "prompt preflight | risky actions | action guard",

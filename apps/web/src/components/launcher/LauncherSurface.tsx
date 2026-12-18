@@ -56,6 +56,7 @@ import { trackAppRestart } from "./appRestarts";
 import { hasSource, source, subscribeToTabStop } from "./sourceClient";
 import { LocalAppEditor } from "./LocalAppEditor";
 import { CodeServerActions } from "./CodeServerActions";
+import { localWebMods } from "./localWebClient";
 import { LocalWebEditMenu } from "./LocalWebEditMenu";
 import { useLocalWebEditableProject } from "./useLocalWebEditableProject";
 import { EditorFrame } from "./FigcraftTabs";
@@ -72,10 +73,12 @@ const EDITOR_MIN_WIDTH = 320;
 /** The chat column beside an editor tab. Drag its right edge to resize; the width is remembered. */
 function LauncherChatPane({
   split,
+  right,
   hidden,
   children,
 }: {
   split: boolean;
+  right: boolean;
   hidden: boolean;
   children: ReactNode;
 }) {
@@ -87,7 +90,7 @@ function LauncherChatPane({
     defaultWidth,
     minWidth: CHAT_PANE_MIN_WIDTH,
     maxWidth,
-    edge: "right",
+    edge: right ? "left" : "right",
   });
   const hostRef = useRef<HTMLDivElement>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the width limits in step with the row's measured size through a ResizeObserver.
@@ -119,7 +122,8 @@ function LauncherChatPane({
         "min-h-0 min-w-0 flex-1",
         hidden && "hidden",
         // Keep fixed thread controls inside the chat pane.
-        split && "relative max-w-full flex-none border-r bg-background [contain:layout]",
+        split && "relative max-w-full flex-none bg-background [contain:layout]",
+        split && (right ? "order-last border-l" : "border-r"),
       )}
       style={
         split
@@ -136,7 +140,11 @@ function LauncherChatPane({
         <RightPanelResizeHandle
           handlers={handlers}
           label={gt("Resize chat")}
-          className="right-0 left-auto any-pointer-coarse:right-0 any-pointer-coarse:left-auto"
+          className={
+            right
+              ? "left-0 right-auto any-pointer-coarse:left-0 any-pointer-coarse:right-auto"
+              : "right-0 left-auto any-pointer-coarse:right-0 any-pointer-coarse:left-auto"
+          }
           tabIndex={0}
           aria-valuenow={width}
           aria-valuemin={CHAT_PANE_MIN_WIDTH}
@@ -146,10 +154,10 @@ function LauncherChatPane({
             let nextWidth: number;
             switch (event.key) {
               case "ArrowRight":
-                nextWidth = width + 16;
+                nextWidth = width + (right ? -16 : 16);
                 break;
               case "ArrowLeft":
-                nextWidth = width - 16;
+                nextWidth = width + (right ? 16 : -16);
                 break;
               case "Home":
                 nextWidth = CHAT_PANE_MIN_WIDTH;
@@ -266,6 +274,30 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
   const gt = useGT();
   const [localAppActions, setLocalAppActions] = useState<HTMLDivElement | null>(null);
   const [editions, setEditions] = useState<Record<string, number>>({});
+  const [modernEdition, setModernEdition] = useState<number>();
+  const codeEdition = editions["code-server"] ?? 0;
+  const modern = active === "code-server" && modernEdition === codeEdition;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read the desktop mod state when the active Code OSS tab starts or reloads.
+  useEffect(() => {
+    if (active !== "code-server") return;
+    let live = true;
+    void localWebMods("code-server").then(
+      (mods) => {
+        if (live)
+          setModernEdition(
+            mods.some((mod) => mod.id === "modern-workbench" && mod.enabled)
+              ? codeEdition
+              : undefined,
+          );
+      },
+      () => {
+        if (live) setModernEdition(undefined);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [active, codeEdition]);
   const [pendingSwitches, setPendingSwitches] = useState<
     Record<string, EditionSwitchPending & { readonly urlAtDecision: string }>
   >({});
@@ -433,11 +465,11 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
   return (
     <div
       data-launcher-surface=""
-      className="relative flex size-full min-h-0 min-w-0 overflow-hidden [--launcher-pane:clamp(300px,25vw,360px)]"
+      className="relative flex size-full min-h-0 min-w-0 overflow-hidden has-[[data-code-agents]]:[&>[data-app-split-chat]]:hidden [--launcher-pane:clamp(300px,25vw,360px)]"
     >
       {enabled && <ModNotifications />}
       {enabled && <LocalWebAskDialog />}
-      <LauncherChatPane split={show && split} hidden={show && chatHidden}>
+      <LauncherChatPane right={modern} split={show && split} hidden={show && chatHidden}>
         <LauncherSideChatContext value={enabled && (!!tab || !!opening) && split}>
           {children}
         </LauncherSideChatContext>
@@ -475,6 +507,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                   style={{ colorScheme: appearance }}
                   className={cn(
                     "absolute inset-0 has-[[data-figcraft-tabs=unified]]:[--figcraft-top:0px]",
+                    app.id === "code-server" && "flex [&>div.size-full]:min-w-0",
                     active !== app.id && "hidden",
                   )}
                 >
@@ -518,6 +551,8 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                       ) : null}
                       {app.id === "code-server" ? (
                         <CodeServerActions
+                          key={`code-actions-${codeEdition}`}
+                          modern={modern}
                           actionsHost={localAppActions}
                           visible={show && !listing && !pickerOpen && active === app.id}
                           onReload={() => void reloadEdition(app.id)}

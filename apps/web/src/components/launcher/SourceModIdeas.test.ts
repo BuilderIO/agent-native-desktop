@@ -32,6 +32,8 @@ it("gives each Excalidraw mod its own card and never borrows the Code window", (
     "Insert equation",
     "Export grid",
     "Highlight words",
+    "Select branch",
+    "Tidy diagram",
     "Agent mentions",
   ]);
   expect(editorPatchIdea("excalidraw", "0".repeat(64))).toBeNull();
@@ -89,6 +91,7 @@ it("maps each additional editor patch to its own distinct card", () => {
     ["openpencil", "openpencil-remap-fonts", "Remap fonts"],
     ["openpencil", "openpencil-stress-test-text", "Stress test text"],
     ["openpencil", "openpencil-simulate-colorblindness", "Simulate colorblindness"],
+    ["openpencil", "openpencil-export-sets", "Export sets"],
     ["openpencil", "openpencil-merge-shades", "Merge shades"],
     ["univer", "univer-agent-mentions", "Agent mentions"],
     ["univer", "univer-formula-auditor", "Audit formulas"],
@@ -117,6 +120,8 @@ it("maps Univer source patches to their own distinct cards", () => {
   for (const [modId, expectedName] of [
     ["univer-compare-sheets", "Compare sheets"],
     ["univer-split-rows", "Split rows"],
+    ["univer-quick-pivot", "Quick pivot"],
+    ["univer-highlight-duplicates", "Highlight duplicates"],
     ["univer-unpivot-columns", "Unpivot columns"],
     ["univer-match-names", "Match names"],
   ] as const) {
@@ -127,4 +132,22 @@ it("maps Univer source patches to their own distinct cards", () => {
     expect(idea!.patchSummary).toBe(pkg.manifest.description);
     expect(idea!.instructions).toBe(pkg.manifest.metadata.intent);
   }
+});
+
+it("maps GridCraft source patches to their own distinct cards", () => {
+  const unpivot = sourcePackages["gridcraft-unpivot-columns"];
+  const primary = editorPatchIdea("gridcraft");
+  expect(primary).not.toBeNull();
+  expect(primary!.name).toBe("Unpivot columns");
+  expect(primary!.patchSummary).toBe(unpivot.manifest.description);
+  expect(primary!.instructions).toBe(unpivot.manifest.metadata.intent);
+
+  const compare = sourcePackages["gridcraft-compare-sheets"];
+  const additional = editorPatchIdea("gridcraft", compare.patchId);
+  expect(additional).not.toBeNull();
+  expect(additional!.name).toBe("Compare sheets");
+  expect(additional!.patchSummary).toBe(compare.manifest.description);
+  expect(additional!.instructions).toBe(compare.manifest.metadata.intent);
+
+  expect(editorPatchIdea("gridcraft", "unknown")).toBeNull();
 });

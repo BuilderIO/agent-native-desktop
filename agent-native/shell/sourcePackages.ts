@@ -7,6 +7,7 @@ import openpencilSpacingGuides from "../mods/openpencil/openpencil-spacing-guide
 import openpencilRemapFonts from "../mods/openpencil/openpencil-remap-fonts/mod.json" with { type: "json" };
 import openpencilStressTestText from "../mods/openpencil/openpencil-stress-test-text/mod.json" with { type: "json" };
 import openpencilSimulateColorblindness from "../mods/openpencil/openpencil-simulate-colorblindness/mod.json" with { type: "json" };
+import openpencilExportSets from "../mods/openpencil/openpencil-export-sets/mod.json" with { type: "json" };
 import openpencilMergeShades from "../mods/openpencil/openpencil-merge-shades/mod.json" with { type: "json" };
 import openslideAgentMentions from "../mods/openslide/openslide-agent-mentions/mod.json" with { type: "json" };
 import openslideSkipSlides from "../mods/openslide/openslide-skip-slides/mod.json" with { type: "json" };
@@ -19,6 +20,8 @@ import univerUnpivotColumns from "../mods/univer/univer-unpivot-columns/mod.json
 import univerMatchNames from "../mods/univer/univer-match-names/mod.json" with { type: "json" };
 import univerCompareSheets from "../mods/univer/univer-compare-sheets/mod.json" with { type: "json" };
 import univerSplitRows from "../mods/univer/univer-split-rows/mod.json" with { type: "json" };
+import univerQuickPivot from "../mods/univer/univer-quick-pivot/mod.json" with { type: "json" };
+import univerHighlightDuplicates from "../mods/univer/univer-highlight-duplicates/mod.json" with { type: "json" };
 import simpleSidebar from "../mods/t3/simple-sidebar/mod.json" with { type: "json" };
 import browserElementPicker from "../mods/t3/browser-element-picker/mod.json" with { type: "json" };
 import agentInbox from "../mods/t3/agent-inbox/mod.json" with { type: "json" };
@@ -34,6 +37,9 @@ import photocraftSeparateTexture from "../mods/photocraft/photocraft-separate-te
 import pdfcraftAgentMentions from "../mods/pdfcraft/pdfcraft-agent-mentions/mod.json" with { type: "json" };
 import pdfcraftOcr from "../mods/pdfcraft/pdfcraft-ocr/mod.json" with { type: "json" };
 import pdfcraftFindBlanks from "../mods/pdfcraft/pdfcraft-find-blanks/mod.json" with { type: "json" };
+import gridcraftUnpivotColumns from "../mods/gridcraft/gridcraft-unpivot-columns/mod.json" with { type: "json" };
+import gridcraftCompareSheets from "../mods/gridcraft/gridcraft-compare-sheets/mod.json" with { type: "json" };
+import hyperframesCopyChapters from "../mods/hyperframes/hyperframes-copy-chapters/mod.json" with { type: "json" };
 import hyperframesNarration from "../mods/hyperframes/hyperframes-narration/mod.json" with { type: "json" };
 import squooshBatch from "../mods/squoosh/squoosh-batch/mod.json" with { type: "json" };
 import squooshPresets from "../mods/squoosh/squoosh-presets/mod.json" with { type: "json" };
@@ -50,8 +56,11 @@ import excalidrawPasteTable from "../mods/excalidraw/excalidraw-paste-table/mod.
 import excalidrawInsertEquation from "../mods/excalidraw/excalidraw-insert-equation/mod.json" with { type: "json" };
 import excalidrawExportGrid from "../mods/excalidraw/excalidraw-export-grid/mod.json" with { type: "json" };
 import excalidrawHighlightWords from "../mods/excalidraw/excalidraw-highlight-words/mod.json" with { type: "json" };
+import excalidrawSelectBranch from "../mods/excalidraw/excalidraw-select-branch/mod.json" with { type: "json" };
+import excalidrawTidyDiagram from "../mods/excalidraw/excalidraw-tidy-diagram/mod.json" with { type: "json" };
 import superProductivityFocus3 from "../mods/super-productivity/super-productivity-focus3/mod.json" with { type: "json" };
 import superProductivityFreshstart from "../mods/super-productivity/super-productivity-freshstart/mod.json" with { type: "json" };
+import superProductivityQuickCapture from "../mods/super-productivity/super-productivity-quick-capture/mod.json" with { type: "json" };
 import lastProject from "../mods/t3/last-project/mod.json" with { type: "json" };
 
 // The installed identity remains SHA-256(base + patch) for T3 and SHA-256(patch) for editors.
@@ -96,6 +105,10 @@ export const sourcePackages = {
   "openpencil-simulate-colorblindness": {
     manifest: openpencilSimulateColorblindness,
     patchId: "f5cbac918d0c1879b1f53566e0756f6173ac7efc8cf63f1590c07c5e1851b214",
+  },
+  "openpencil-export-sets": {
+    manifest: openpencilExportSets,
+    patchId: "330a20a6b235ed7c507c1a0072150407a2be5e51c5ef57d6932aeb4688ecf1cb",
   },
   "openpencil-merge-shades": {
     manifest: openpencilMergeShades,
@@ -149,6 +162,14 @@ export const sourcePackages = {
   "univer-split-rows": {
     manifest: univerSplitRows,
     patchId: "975b256144041e4c2e3129746be50581bfd3f2b0e9f48235e5297827c511bc61",
+  },
+  "univer-quick-pivot": {
+    manifest: univerQuickPivot,
+    patchId: "b1c5373ec7a6e7f9789b62c9cfe405edaa54f6a255c6e3ccd3d62ccf1a8a4bcf",
+  },
+  "univer-highlight-duplicates": {
+    manifest: univerHighlightDuplicates,
+    patchId: "d2c80f4198f1461c61bbfb80eed6d127efcc462bd56d18fcba3412a868ddb9a8",
   },
   "simple-sidebar": {
     manifest: simpleSidebar,
@@ -221,6 +242,18 @@ export const sourcePackages = {
   "pdfcraft-find-blanks": {
     manifest: pdfcraftFindBlanks,
     patchId: "eb832618d879fbe08bbfefb0589389af28b59149058cefd9608d6775ef74acd3",
+  },
+  "gridcraft-unpivot-columns": {
+    manifest: gridcraftUnpivotColumns,
+    patchId: "26836960c1b3d22deda351f6b32181a716a0d8592a1ae565b5ff9c40a72a76bc",
+  },
+  "gridcraft-compare-sheets": {
+    manifest: gridcraftCompareSheets,
+    patchId: "ecf5efba5565c7a1ca232ca3e2f9e58a253f835ecaabc9f16d6d6a4f6e5d6376",
+  },
+  "hyperframes-copy-chapters": {
+    manifest: hyperframesCopyChapters,
+    patchId: "29f63aa668679f648bdb7e2c73f59e75b0121de3ea1241c76658be8469646b78",
   },
   "hyperframes-narration": {
     manifest: hyperframesNarration,
@@ -305,6 +338,14 @@ export const sourcePackages = {
     manifest: excalidrawHighlightWords,
     patchId: "b809c326e8b0b632cb34bc8686fee14eef3cd514cdf3dc6f773e917cc4ec6647",
   },
+  "excalidraw-select-branch": {
+    manifest: excalidrawSelectBranch,
+    patchId: "23f7e97c997ef4a885cc17f808b24201d0e01bb58a2300ad4004e630fbd2b3d1",
+  },
+  "excalidraw-tidy-diagram": {
+    manifest: excalidrawTidyDiagram,
+    patchId: "fddbcdc9796cc38466feda709d3946ed3204c4cc01885bafc15560b698573d72",
+  },
   "super-productivity-focus3": {
     manifest: superProductivityFocus3,
     patchId: "2aaa80a8a7cc08788f693aede1a67d5c06a8f8052edca2650baf839692194d80",
@@ -313,6 +354,10 @@ export const sourcePackages = {
   "super-productivity-freshstart": {
     manifest: superProductivityFreshstart,
     patchId: "be49910c972835484cdd267d7e6f100f1db703dc17d3d4de154dd704587303d4",
+  },
+  "super-productivity-quick-capture": {
+    manifest: superProductivityQuickCapture,
+    patchId: "8bedc0ce1074adf9db6072c6a30958265efbd24b3db55759dc279406ce7d0d44",
   },
   "last-project": {
     manifest: lastProject,

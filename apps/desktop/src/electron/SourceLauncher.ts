@@ -62,6 +62,7 @@ import { isReviewedConflict } from "./ReviewedTransaction.ts";
 import { createReviewedJobStore, ReviewedDiagnosisThread } from "./ReviewedJobStore.ts";
 import { createReviewedInstaller, type ReviewedItem } from "./ReviewedInstaller.ts";
 import {
+  appFlowyMentionsSha256,
   appFlowyMarkdownSha256,
   editorPatchIntents,
   editorSourceById,
@@ -482,6 +483,7 @@ export const sourceRequest = Schema.Struct({
     "appflowyLaunch",
     "appflowyLaunchPreview",
     "appflowySetAssistant",
+    "appflowySetMentions",
     "appflowySetMarkdown",
     "appflowyAction",
     "appflowyRemove",
@@ -791,7 +793,8 @@ export function createSourceLauncher(
   });
   const codeServerProjects = createCodeServerProjectStore<Electron.WebContents>(
     NodePath.join(root, "code-server"),
-    (target) => chooseFolder("Choose a project folder for Code OSS", "Open Folder", target),
+    (target) =>
+      chooseFolder("Choose a project folder for VS Code (Open Source)", "Open Folder", target),
   );
   const immichSupported = immichSupportedOnHost();
   const localWeb = createLocalWebApps(
@@ -1121,6 +1124,7 @@ export function createSourceLauncher(
       copy: NonNullable<AdaptationRequest["candidate"]>;
       ids: string[];
       inspected?: string;
+      updateAttempt?: string;
       requestId?: string | undefined;
       prompt?: string | undefined;
       owner: Electron.WebContents;
@@ -1605,6 +1609,7 @@ export function createSourceLauncher(
               publish,
               report,
               request.appflowyAction === "export-markdown" ? appFlowyMarkdownSha256 : undefined,
+              request.appflowyAction === "agent-mentions" ? appFlowyMentionsSha256 : undefined,
             ),
           ),
         );
@@ -1861,7 +1866,11 @@ export function createSourceLauncher(
           throw new Error("Review or discard the existing suggestion.");
         // Only inspect this app's catalog. The complete trusted id below authorizes the request.
         const appId = id.split(":")[0]!;
-        if (action === "reviewedAdapt") {
+        if (
+          action === "reviewedAdapt" ||
+          action === "reviewedInspect" ||
+          action === "reviewedApply"
+        ) {
           // Wait for successful siblings before taking a copy of the saved edition.
           await installer.idle(appId);
           if (disposed || owner.isDestroyed()) throw new Error("Open the Store and try again.");
@@ -1869,14 +1878,25 @@ export function createSourceLauncher(
         if (action === "reviewedInspect" && previous) delete previous.inspected;
         // Direct in-app Get requests a single trusted mod. An existing grouped Store
         // conflict still offers all its references to the manual review flow.
-        const selected = previous?.ids ?? installer.adaptationIds(id) ?? [id];
+        const conflict = installer.adaptationIds(id);
+        const selected = previous?.ids ?? conflict ?? [id];
         const rows = await trustedMods(appId);
-        const target = rows.find((row) => row.id === id);
+        const current = rows.find((row) => row.id === id);
+        const updateAttempt = previous?.updateAttempt ?? attemptId;
+        const updating =
+          current?.installed &&
+          updateAttempt &&
+          installer.canAdaptUpdate(id, updateAttempt, current);
+        const target =
+          updating && current.replacement
+            ? { ...current, patch: current.replacement.patch }
+            : current;
         if (
           disposed ||
           owner.isDestroyed() ||
           !target ||
-          target.installed ||
+          (target.installed && !updating) ||
+          (previous?.updateAttempt && !updating) ||
           installer.active(target.appId) ||
           (target.disabledReason && !target.drift)
         )
@@ -1890,7 +1910,12 @@ export function createSourceLauncher(
           throw new Error("The suggestion changed. Start a fresh adaptation.");
         if (action === "reviewedApply" && (await freeBytes()) < 512_000_000)
           throw new Error("Not enough free space to build. Free space and retry.");
-        if (action === "reviewedAdapt" && !target.drift) {
+        if (
+          action === "reviewedAdapt" &&
+          !target.drift &&
+          !updating &&
+          (!conflict || target.setupGB)
+        ) {
           if ((await freeBytes()) < (target.setupGB ?? 1) * 1_000_000_000)
             throw new Error("Not enough free space. Free space and retry this install.");
           await prepareReviewed(target.appId, new AbortController().signal);
@@ -1903,13 +1928,14 @@ export function createSourceLauncher(
           target,
           ...rows.filter(
             (row) =>
-              row.appId === app && row !== target && (selected.includes(row.id) || row.installed),
+              row.appId === app && row !== current && (selected.includes(row.id) || row.installed),
           ),
         ];
         if (selected.some((key) => !mods.some((m) => m.id === key)))
           throw new Error("The mod selection changed.");
         const request: AdaptationRequest = {
           action,
+          ...(updating && { previousPatch: current.patch }),
           candidate: previous?.copy,
           expected: reviewedPatch,
           mods: mods.map((row) => {
@@ -1921,6 +1947,7 @@ export function createSourceLauncher(
             const dir =
               spec && editor && resolveBundledEditorDir("editor-mods", editorModsName(spec.id));
             let guide: string | undefined;
+            let intent: string | undefined;
             if (dir && editor && editor.manifest.base === spec?.revision) {
               const pkg = readModPackage(NodePath.join(dir, editor.id));
               const pins: Record<string, string> = sourcePins;
@@ -1932,18 +1959,22 @@ export function createSourceLauncher(
                   "The mod package changed. Reinstall the reviewed version before adapting it.",
                 );
               guide = pkg.readme;
+              if (typeof pkg.manifest.metadata?.intent === "string")
+                intent = pkg.manifest.metadata.intent;
             }
             return {
               ...packaged,
+              ...(editor && { id: editor.id }),
               ...(guide ? { context: guide } : {}),
               version: 1,
               app,
               base: spec?.revision ?? base,
               name: row.name,
               instructions:
-                spec && row.id === spec.id + ":" + spec.reviewedPatchSha256
+                intent ??
+                (spec && row.id === spec.id + ":" + spec.reviewedPatchSha256
                   ? editorPatchIntents[spec.id as keyof typeof editorPatchIntents]
-                  : row.description || row.name,
+                  : row.description || row.name),
               patch: row.patch,
             };
           }),
@@ -1953,6 +1984,7 @@ export function createSourceLauncher(
         if (result.candidate) {
           candidates.set(id, {
             copy: result.candidate,
+            ...(updating && updateAttempt && { updateAttempt }),
             ids: selected,
             owner,
             requestId,
@@ -1969,7 +2001,7 @@ export function createSourceLauncher(
           );
         }
         if (result.applied && previous) {
-          installer.clearFailure([id]);
+          installer.clearFailure([id], target);
           candidates.delete(id);
           await NodeFS.promises
             .rm(previous.copy.workspace, { recursive: true, force: true })
@@ -2163,6 +2195,8 @@ export function createSourceLauncher(
     }
     if (action === "appflowyLaunchPreview")
       return { appflowy: await appflowy.launch({ preview: true }) };
+    if (action === "appflowySetMentions")
+      return { appflowy: await appflowy.setMentions(enabled === true) };
     if (action === "appflowySetMarkdown")
       return { appflowy: await appflowy.setMarkdown(enabled === true) };
     if (action === "appflowySetAssistant")
@@ -2208,7 +2242,9 @@ export function createSourceLauncher(
       return {
         mailspring: await mailspring.setMod(
           enabled === true,
-          modId === "mailspring-smart-followups" || modId === "mailspring-check-recipients"
+          modId === "mailspring-split-inbox" ||
+            modId === "mailspring-smart-followups" ||
+            modId === "mailspring-check-recipients"
             ? modId
             : "keyboard-triage",
         ),

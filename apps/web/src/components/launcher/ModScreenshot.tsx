@@ -6,6 +6,8 @@ const captures = [
   "univer-agent-mentions",
   "univer-compare-sheets",
   "univer-split-rows",
+  "univer-quick-pivot",
+  "univer-highlight-duplicates",
   "univer-formula-auditor",
   "univer-unpivot-columns",
   "univer-match-names",
@@ -18,15 +20,19 @@ const captures = [
   "figcraft-classic",
   "photocraft-history",
   "photocraft-darkroom",
+  "hyperframes-copy-chapters",
   "hyperframes-narration",
   "excalidraw-code",
   "pdfcraft-agent-mentions",
   "pdfcraft-ocr",
   "pdfcraft-find-blanks",
+  "gridcraft-unpivot-columns",
+  "gridcraft-compare-sheets",
   "squoosh-batch",
   "squoosh-presets",
   "super-productivity-focus3",
   "super-productivity-freshstart",
+  "super-productivity-quick-capture",
 ] as const;
 export type ModCapture = (typeof captures)[number];
 
@@ -46,6 +52,7 @@ export function modScreenshots(id: string): readonly string[] {
     id === "pdfcraft-agent-mentions" ||
     id === "pdfcraft-ocr" ||
     id === "squoosh-presets" ||
+    id === "super-productivity-quick-capture" ||
     id === "super-productivity-focus3"
   )
     return modImages(id);
@@ -61,13 +68,18 @@ export function modScreenshots(id: string): readonly string[] {
     id === "univer-agent-mentions" ||
     id === "univer-compare-sheets" ||
     id === "univer-split-rows" ||
+    id === "univer-quick-pivot" ||
+    id === "univer-highlight-duplicates" ||
     id === "univer-formula-auditor" ||
+    id === "hyperframes-copy-chapters" ||
     id === "hyperframes-narration" ||
     id === "univer-unpivot-columns" ||
     id === "univer-match-names" ||
     id === "openpencil-remap-fonts" ||
     id === "browser-element-picker" ||
     id === "pdfcraft-find-blanks" ||
+    id === "gridcraft-unpivot-columns" ||
+    id === "gridcraft-compare-sheets" ||
     id === "photocraft-darkroom"
   )
     return images;

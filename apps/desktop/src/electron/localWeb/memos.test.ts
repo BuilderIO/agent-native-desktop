@@ -1,5 +1,6 @@
 import { expect, it } from "vite-plus/test";
 import { isLocalWebEditable, isLocalWebId } from "@t3tools/shared/localWebApps";
+import { memoParts } from "./memosMods.ts";
 import { memos } from "./memos.ts";
 
 const context = {
@@ -40,4 +41,20 @@ it("serves only over a private socket and keeps notes and settings inside the pr
 it("registers only a manifest id the launcher knows, with prompt editing closed", () => {
   expect(isLocalWebId(memos.id)).toBe(true);
   expect(isLocalWebEditable(memos.id)).toBe(false);
+});
+
+it("carries only open tasks, even when nested below a completed item", () => {
+  expect(
+    memoParts("text\n- [X] done\n  * [ ] keep\n1. [ ] next\n~~~md\n- [ ] example\n~~~", true),
+  ).toEqual(["* [ ] keep\n1. [ ] next"]);
+  expect(memoParts("- [x] done", true)).toEqual([]);
+});
+
+it("keeps fenced examples intact across heading levels", () => {
+  const example = "# Build\n````sh\n# Test\n```\n## More\n````";
+  expect(memoParts("intro\n" + example + "\n\n### Deploy\n~~~\n# example\n~~~", false)).toEqual([
+    example,
+    "### Deploy\n~~~\n# example\n~~~",
+  ]);
+  expect(memoParts("#tag\nbody", false)).toEqual([]);
 });

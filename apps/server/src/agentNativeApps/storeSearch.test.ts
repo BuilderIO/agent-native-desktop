@@ -144,7 +144,7 @@ describe("store search", () => {
     ]) {
       expect(allIds.has(liveId), liveId).toBe(true);
     }
-    for (const alias of ["VS Code", "vscode", "Visual Studio Code"]) {
+    for (const alias of ["VS Code", "vscode", "Visual Studio Code", "Code OSS"]) {
       expect(ids(alias)[0], alias).toBe("code-server");
     }
     for (const alias of ["Ableton Live", "Logic Pro", "GarageBand", "openDAW"]) {

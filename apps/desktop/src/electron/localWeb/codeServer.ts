@@ -129,7 +129,7 @@ const launcherEntrySha256 = "0f2fff5dd3ad998e0259665be361cf0ac7ffa1aa0b0b10d2b2f
 // is Apple hardened-runtime signed by TeamIdentifier=HX7739G8FX; the shell entry relies on pinned SHA-256).
 export const codeServer: LocalWebManifest = {
   id: "code-server",
-  name: "Code OSS",
+  name: "VS Code (Open Source)",
   version: CODE_SERVER_VERSION,
   repo: "https://github.com/coder/code-server",
   license: "MIT",
@@ -173,7 +173,7 @@ export const codeServer: LocalWebManifest = {
       "--disable-proxy",
       "--ignore-last-opened",
       "--app-name",
-      "Code OSS",
+      "VS Code (Open Source)",
       ...(project ? [project] : []),
     ],
     env: ({ secret }) => ({

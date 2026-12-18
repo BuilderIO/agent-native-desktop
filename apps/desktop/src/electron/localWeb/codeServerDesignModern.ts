@@ -1,5 +1,7 @@
 import type { LocalWebMod } from "../LocalWebManifest.ts";
 
+import { inlinePromptScript, inlinePromptStyle } from "./codeServerInlinePrompt.ts";
+
 const CODE_SERVER_MODERN_MOD_ID = "modern-workbench";
 
 const modernWorkbenchStyle = `
@@ -208,9 +210,10 @@ const modernWorkbenchStyle = `
 /* Connected tabs draw their edge and background on a separate fill in the pinned workbench. */
 .monaco-workbench:not(:is(.hc-black, .hc-light)) .part.editor .title.tabs .tabs-container > .tab {
   & > .tab-fill {
-    inset: 4px 2px !important;
+    inset: 0 !important;
+    box-shadow: inset -1px 0 var(--an-hairline);
     border: none !important;
-    border-radius: var(--an-radius-sm) !important;
+    border-radius: 0 !important;
   }
 
   & > .tab-connected-edge,
@@ -234,18 +237,29 @@ const modernWorkbenchStyle = `
   &.active .label-name {
     font-weight: 550;
   }
+
+  &.active::after {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto;
+    height: 2px;
+    background: var(--vscode-tab-activeBorderTop, var(--vscode-foreground));
+    pointer-events: none;
+    z-index: 2;
+  }
 }
 
 .monaco-workbench:not(:is(.hc-black, .hc-light)) .part.editor .editor-group-container.active .title.tabs .tabs-container > .tab.active > .tab-fill {
-  background: var(--an-selected) !important;
+  background: var(--vscode-editor-background) !important;
+  box-shadow: inset -1px 0 var(--an-hairline);
 }
 
 .monaco-workbench:not(:is(.hc-black, .hc-light)) .part.sidebar .monaco-list-row.selected {
-  box-shadow: inset 2px 0 var(--an-accent);
+  font-weight: 500;
 }
 
 .monaco-workbench:not(:is(.hc-black, .hc-light)) .part.titlebar .command-center .command-center-center {
-  border-radius: var(--an-radius-lg) !important;
+  border-radius: 8px !important;
   background-color: var(--an-surface-pill) !important;
   border-color: var(--an-hairline) !important;
 }
@@ -256,7 +270,8 @@ const modernWorkbenchStyle = `
 
 .monaco-workbench:not(:is(.hc-black, .hc-light)) .part.editor .monaco-breadcrumb-item {
   border-radius: var(--an-radius-xs);
-  padding-inline: 4px;
+  font-size: 12px;
+  padding-inline: 2px;
   transition: background-color var(--an-transition-fast), color var(--an-transition-fast);
 }
 
@@ -295,19 +310,46 @@ const modernWorkbenchStyle = `
 }
 
 .monaco-workbench:not(:is(.hc-black, .hc-light)) .quick-input-widget {
-  border-radius: var(--an-radius-lg);
-  border: 1px solid var(--an-hairline-strong);
-  box-shadow: var(--an-shadow-palette);
+  border-radius: 14px !important;
+  border: 1px solid var(--an-hairline-strong) !important;
+  box-shadow: var(--an-shadow-palette) !important;
   overflow: hidden;
   padding-bottom: 6px;
 }
 
 .monaco-workbench:not(:is(.hc-black, .hc-light)) .quick-input-widget .quick-input-header {
-  padding: 8px 8px 6px;
+  padding: 10px 10px 8px !important;
 }
 
 .monaco-workbench:not(:is(.hc-black, .hc-light)) .quick-input-widget .monaco-inputbox {
-  border-radius: var(--an-radius-md);
+  border-radius: 8px !important;
+  background: var(--an-surface-pill) !important;
+  border-color: var(--an-hairline-strong) !important;
+  padding: 5px;
+  font-size: 14px;
+}
+
+@media (min-height: 650px) {
+  .monaco-workbench:not(:is(.hc-black, .hc-light)) .quick-input-widget:has(.quick-input-titlebar[style*="display: none"]) {
+    top: min(19vh, calc(50vh - 175px)) !important;
+  }
+}
+
+/* Code OSS sizes the virtual list in 22px rows but leaves a fractional row at the bottom. */
+.monaco-workbench:not(:is(.hc-black, .hc-light)) .quick-input-list .monaco-list {
+  max-height: round(down, 40vh, 22px) !important;
+}
+
+.monaco-workbench:not(:is(.hc-black, .hc-light)) .quick-input-list .monaco-list-row.focused .highlight {
+  color: var(--vscode-list-highlightForeground) !important;
+}
+
+.monaco-workbench:not(:is(.hc-black, .hc-light)) .quick-input-list .monaco-keybinding-key {
+  background: var(--an-surface-pill);
+  border: 1px solid var(--an-hairline);
+  border-radius: 5px;
+  padding-inline: 5px;
+  box-shadow: none;
 }
 
 .monaco-workbench:not(:is(.hc-black, .hc-light)) .quick-input-list .monaco-list-row {
@@ -385,8 +427,44 @@ const modernWorkbenchScript = `(() => {
   const settings = meta?.getAttribute("data-settings");
   if (!settings) return;
   const options = JSON.parse(settings);
+  // The native editor and host chat live in separate documents. Forward only the two
+  // resolved colors when VS Code replaces its theme stylesheet or switches classes.
+  let previous;
+  function publishTheme() {
+    const root = document.querySelector(".monaco-workbench");
+    if (!root) return;
+    const style = getComputedStyle(root);
+    const background = style.getPropertyValue("--vscode-editor-background").trim();
+    const foreground = style.getPropertyValue("--vscode-editor-foreground").trim();
+    if (!background || !foreground) return;
+    const body = JSON.stringify({ background, foreground, dark: root.matches(".vs-dark, .hc-black") });
+    if (previous === body) return;
+    previous = body;
+    fetch("/__local-web/code-theme", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body
+    }).catch(() => {});
+  }
+  const mounted = new MutationObserver(() => {
+    const root = document.querySelector(".monaco-workbench");
+    if (!root) return;
+    mounted.disconnect();
+    new MutationObserver(publishTheme).observe(root, { attributes: true, attributeFilter: ["class"] });
+    new MutationObserver(records => {
+      if (records.some(record => record.target.classList?.contains("contributedColorTheme") ||
+        Array.from(record.addedNodes).some(node => node.classList?.contains("contributedColorTheme"))))
+        publishTheme();
+    }).observe(document.head, { childList: true, subtree: true });
+    publishTheme();
+  });
+  mounted.observe(document.body, {childList: true, subtree: true});
   const defaults = options.configurationDefaults ?? {};
-  const surfaces = (frame, sidebar, editor, line, muted, selection) => ({
+  const surfaces = (frame, sidebar, editor, line, muted, selection, ink) => ({
+    "quickInputList.focusForeground": ink,
+    "quickInputList.focusIconForeground": ink,
+    "list.activeSelectionForeground": ink,
+    "list.activeSelectionIconForeground": ink,
+    "list.focusForeground": ink,
+    "list.inactiveSelectionForeground": ink,
     "titleBar.activeBackground": frame,
     "titleBar.inactiveBackground": frame,
     "titleBar.border": line,
@@ -402,9 +480,28 @@ const modernWorkbenchScript = `(() => {
     "editorGroup.border": line,
     "tab.inactiveBackground": sidebar,
     "tab.activeBackground": editor,
+    "tab.activeBorderTop": muted,
+    "tab.inactiveForeground": muted,
+    "titleBar.inactiveForeground": muted,
+    "commandCenter.inactiveForeground": muted,
     "tab.border": line,
     "breadcrumb.background": editor,
     "panel.background": editor,
+    "terminal.background": editor,
+    "panelTitle.activeBorder": muted,
+    "tree.indentGuidesStroke": muted + "66",
+    "tree.inactiveIndentGuidesStroke": muted + "33",
+    "sideBarSectionHeader.border": line,
+    "editorGroupHeader.tabsBorder": line,
+    "statusBar.debuggingBackground": frame,
+    "statusBar.debuggingForeground": muted,
+    "statusBarItem.remoteBackground": frame,
+    "statusBarItem.remoteForeground": muted,
+    "quickInputTitle.background": sidebar,
+    "quickInputList.focusBackground": selection,
+    "list.activeSelectionBackground": selection,
+    "list.focusBackground": selection,
+    "list.focusOutline": muted,
     "panel.border": line,
     "statusBar.background": frame,
     "statusBar.noFolderBackground": frame,
@@ -419,9 +516,23 @@ const modernWorkbenchScript = `(() => {
   options.configurationDefaults = {
     ...defaults,
     "workbench.activityBar.location": "top",
+    "workbench.tree.indent": 14,
+    "workbench.tree.renderIndentGuides": "always",
+    "window.density.editorTabHeight": "compact",
+    "editor.tokenColorCustomizations": {
+      "[Dark Modern]": {
+        comments: "#929696", keywords: "#f4a6c5", strings: "#e4c58b",
+        numbers: "#e99d7d", functions: "#9fcdf5", types: "#88d2bc", variables: "#d4d4d4",
+      },
+      "[Light Modern]": {
+        comments: "#69736f", keywords: "#a03367", strings: "#925213",
+        numbers: "#a13b17", functions: "#155daa", types: "#006c61", variables: "#34343b",
+      },
+      ...defaults["editor.tokenColorCustomizations"],
+    },
     "workbench.colorCustomizations": {
-      "[Dark Modern]": surfaces("#111113", "#141416", "#18181b", "#2a2a2f", "#a1a1aa", "#2c2d34"),
-      "[Light Modern]": surfaces("#f4f5f7", "#f8f9fb", "#ffffff", "#e0e2e7", "#565d69", "#e1e7f1"),
+      "[Dark Modern]": surfaces("#141414", "#181818", "#1e1e1e", "#303030", "#adadad", "#353535", "#f5f5f5"),
+      "[Light Modern]": surfaces("#f4f4f5", "#f8f8f8", "#ffffff", "#e4e4e5", "#606064", "#e2e5e9", "#1c1c1e"),
       ...defaults["workbench.colorCustomizations"],
     },
   };
@@ -431,7 +542,8 @@ const modernWorkbenchScript = `(() => {
 export const modernWorkbenchMod: LocalWebMod = {
   id: CODE_SERVER_MODERN_MOD_ID,
   name: "Modern Workbench",
-  description: "Give code more room with a compact toolbar above the sidebar and softer tabs.",
-  style: modernWorkbenchStyle,
-  script: modernWorkbenchScript,
+  description:
+    "Move the toolbar above the sidebar and press Cmd+K on selected code to ask an agent.",
+  style: modernWorkbenchStyle + inlinePromptStyle,
+  script: modernWorkbenchScript + inlinePromptScript,
 };

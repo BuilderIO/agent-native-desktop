@@ -3,7 +3,8 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeCrypto from "node:crypto";
 import { extractPatchFiles, sourceModKey, type SourceModPackage } from "./SourceModPackage.ts";
-import type { ReviewedChange } from "./ReviewedTransaction.ts";
+import { reviewedBlock } from "./ReviewedFailure.ts";
+import { patchMismatch, ReviewedConflict, type ReviewedChange } from "./ReviewedTransaction.ts";
 
 // Never substitute model output for a catalog payload in the trust check. A receipt
 // belongs to one verified local build, and is only used for status and reversal.
@@ -11,6 +12,8 @@ export interface AdaptedMod {
   id: string;
   patch: string;
   draftPatch?: string;
+  standalone?: string;
+  version?: string;
 }
 export async function readAdapted(dir?: string): Promise<AdaptedMod[]> {
   if (!dir) return [];
@@ -67,7 +70,172 @@ export function adaptedChange(
   return { mods, change: { ...change, patches } };
 }
 
-function adaptationId(target: SourceModPackage) {
+type Index = {
+  indexed(args: string[], input?: string): Promise<string>;
+  tree(): Promise<string>;
+  patch(from: string, to: string): Promise<string>;
+};
+
+async function applyTo(repo: Index, tree: string, patch: string, reverse = false, merge = false) {
+  await repo.indexed(["read-tree", tree]);
+  await repo.indexed(
+    [
+      "apply",
+      "--cached",
+      "--whitespace=nowarn",
+      ...(merge ? ["--3way"] : []),
+      ...(reverse ? ["--reverse"] : []),
+      "-",
+    ],
+    patch,
+  );
+  return repo.tree();
+}
+
+// A packaged diff can have abbreviated or missing blob IDs. Materialize its
+// preimage in our private index before asking Git for a three-way merge.
+export async function mergeChange(repo: Index, base: string, current: string, target: string) {
+  if (base === current) return target;
+  if (base === target || target === current) return current;
+  const delta = await repo.patch(base, target);
+  try {
+    return await applyTo(repo, current, delta, false, true);
+  } catch (error) {
+    patchMismatch(error);
+    // Git groups even adjacent single-line replacements. Accept a zero-context
+    // retry only if both sides retain exactly the same edits at the same offsets.
+    const edits = async (from: string, to: string) =>
+      (
+        await repo.indexed([
+          "diff",
+          "--no-renames",
+          "--no-ext-diff",
+          "--no-textconv",
+          "-U0",
+          from,
+          to,
+        ])
+      )
+        .replace(/^index .*\n/gm, "")
+        .replace(/^(@@ .*? @@).*$/gm, "$1");
+    const incoming = await edits(base, target);
+    await repo.indexed(["read-tree", current]);
+    await repo.indexed(
+      ["apply", "--cached", "--unidiff-zero", "--whitespace=nowarn", "-"],
+      incoming,
+    );
+    const merged = await repo.tree();
+    if (
+      (await edits(current, merged)) !== incoming ||
+      (await edits(target, merged)) !== (await edits(base, current))
+    )
+      throw error;
+    return merged;
+  }
+}
+
+async function onBase(repo: Index, base: string, current: string, patch: string) {
+  const direct = await applyTo(repo, current, patch).catch(patchMismatch);
+  if (direct) return direct;
+  return mergeChange(repo, base, current, await applyTo(repo, base, patch));
+}
+
+// Each receipt describes the difference between this edition with and without
+// one mod. Rebase those differences whenever another mod changes their context.
+export async function composeEditorChange(
+  repo: Index,
+  base: string,
+  saved: string,
+  receipts: readonly AdaptedMod[],
+  change: ReviewedChange,
+  addition?: AdaptedMod,
+) {
+  if (change.operation === "undo") return adaptedChange(receipts, change);
+  const mods = [...receipts];
+  const patches: ReviewedChange["patches"][number][] = [];
+  let before = saved;
+  for (const item of change.patches) {
+    change.signal.throwIfAborted();
+    const { id, name } = item;
+    const version = NodeCrypto.hash("sha256", item.patch);
+    const old = mods.find((m) => m.id === id || m.version === version);
+    const removing = change.operation === "remove";
+    const updating = change.operation === "update";
+    const source = item.replacement?.patch ?? item.patch;
+    try {
+      const without =
+        removing || updating ? await applyTo(repo, before, old?.patch ?? item.patch, true) : before;
+      const after = removing
+        ? without
+        : addition
+          ? await applyTo(repo, before, addition.patch)
+          : await onBase(repo, base, without, source);
+      const delta = await repo.patch(before, after);
+      if (!delta) throw reviewedBlock("no-change");
+      if (updating && /^deleted file mode /m.test(delta)) throw reviewedBlock("deletion-prevented");
+      for (const [index, mod] of mods.entries()) {
+        if (
+          mod === old ||
+          !mod.patch.match(/^diff --git .+$/gm)?.some((header) => delta.includes(header + "\n"))
+        )
+          continue;
+        if (await applyTo(repo, after, mod.patch, true).catch(patchMismatch)) continue;
+        const absent = await applyTo(repo, before, mod.patch, true);
+        let next = await mergeChange(repo, before, after, absent).catch(patchMismatch);
+        if (!next && addition && !addition.draftPatch && !mod.draftPatch) {
+          const independent = updating
+            ? await applyTo(repo, absent, old?.standalone ?? item.patch, true)
+            : absent;
+          next = await onBase(repo, base, independent, source);
+        }
+        if (!next && removing && mod.standalone)
+          next = await applyTo(repo, after, mod.standalone, true);
+        if (!next || next === after)
+          throw new ReviewedConflict({
+            modId: id,
+            message: "These changes cannot be separated safely.",
+            cause: undefined,
+          });
+        mods[index] = {
+          ...mod,
+          patch: await repo.patch(next, after),
+          standalone: mod.standalone ?? mod.patch,
+        };
+      }
+      if (old) mods.splice(mods.indexOf(old), 1);
+      if (!removing) {
+        const patch = without === before ? delta : await repo.patch(without, after);
+        mods.push({
+          id,
+          patch,
+          ...(addition?.draftPatch ? { draftPatch: addition.draftPatch } : {}),
+          ...(patch !== source ? { standalone: source } : {}),
+          version: NodeCrypto.hash("sha256", source),
+        });
+      }
+      patches.push({ id, name, patch: removing ? await repo.patch(after, before) : delta });
+      before = after;
+    } catch (cause) {
+      patchMismatch(cause);
+      throw new ReviewedConflict({
+        modId: id,
+        message: `${name} conflicts with existing changes.`,
+        cause,
+      });
+    }
+  }
+  // An update is now an exact, reversible delta against the verified edition.
+  return {
+    mods,
+    change: {
+      ...change,
+      operation: change.operation === "update" ? ("install" as const) : change.operation,
+      patches,
+    },
+  };
+}
+
+export function adaptationId(target: SourceModPackage) {
   return (
     target.app +
     ":" +
@@ -86,6 +254,7 @@ export async function adaptationFor(
   },
   original: string,
   saved: string,
+  receipts: readonly AdaptedMod[] = [],
 ) {
   const allowed = extractPatchFiles(target.app, target.patch);
   const files = extractPatchFiles(target.app, patch);
@@ -103,6 +272,13 @@ export async function adaptationFor(
   await repo.indexed(["read-tree", original]);
   await repo.indexed(["apply", "--cached", "--whitespace=nowarn", "-"], patch);
   const edited = await repo.tree();
+  const draftFiles = new Set(
+    original === saved
+      ? []
+      : (await repo.indexed(["diff", "--no-renames", "--name-only", "-z", saved, original])).split(
+          "\0",
+        ),
+  );
   // Compare from the user's snapshot to both the saved edition and the managed
   // base. A saved customization or installed mod needs protection even with a clean draft.
   for (const path of files) {
@@ -128,9 +304,26 @@ export async function adaptationFor(
     if (!edits.length) continue;
     for (const reference of new Set([saved, base])) {
       if (reference === original) continue;
+      const managed: { start: number; end: number }[] = [];
+      if (reference === base && !draftFiles.has(path)) {
+        for (const mod of receipts) {
+          if (mod.draftPatch || !extractPatchFiles(target.app, mod.patch)?.includes(path)) continue;
+          const without = await applyTo(repo, saved, mod.patch, true);
+          managed.push(...(await removed(without)));
+        }
+      }
       if (
         (await removed(reference)).some((user) =>
-          edits.some((edit) => user.start < edit.end && edit.start < user.end),
+          edits.some(
+            (edit) =>
+              user.start < edit.end &&
+              edit.start < user.end &&
+              !managed.some(
+                (range) =>
+                  range.start <= Math.max(user.start, edit.start) &&
+                  range.end >= Math.min(user.end, edit.end),
+              ),
+          ),
         )
       )
         throw new Error(
@@ -140,7 +333,7 @@ export async function adaptationFor(
         );
     }
   }
-  if (original === saved) return { id, patch };
+  if (!files.some((file) => draftFiles.has(file))) return { id, patch };
   // Only bring along local work in the mod's own files. Never publish an unrelated
   // draft. Reversal in the live checkout removes only what the agent contributed.
   const changed = (await repo.indexed(["diff", "--no-renames", "--name-only", "-z", saved, edited]))

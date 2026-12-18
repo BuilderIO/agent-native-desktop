@@ -168,7 +168,12 @@ it("omits stock controls and never borrows screenshots for unknown mods", () => 
     expect(modScreenshots(id)).toEqual([frames[1]]);
   }
   expect(modScreenshots("hyperframes-narration")).toEqual(galleryImages("hyperframes-narration"));
-  for (const id of ["pdfcraft-ocr", "squoosh-presets", "super-productivity-focus3"]) {
+  for (const id of [
+    "pdfcraft-ocr",
+    "squoosh-presets",
+    "super-productivity-focus3",
+    "super-productivity-quick-capture",
+  ]) {
     expect(modScreenshots(id)).toHaveLength(2);
   }
   const plans = galleryImages("super-productivity-freshstart");

@@ -96,6 +96,7 @@ Pinned official Apple silicon release: v1.33.0 (Zed-aarch64.dmg, SHA-256 5d80497
 Zed is downloaded directly from upstream when the user asks for it and is not redistributed here. No endorsement is implied.
 Open workspace mod assets (agent-native/mods/zed/zed-open-workspace/assets/icon.svg, preview-1.webp, preview-2.webp) are original icon art and synthetic multi-folder workspace captures taken on verified official Zed v1.33.0 in an isolated profile under this repository's MIT license.
 Compare syntax mod assets (agent-native/mods/zed/zed-compare-syntax/assets/icon.svg, preview-1.webp, preview-2.webp) are original icon art and synthetic syntax diff captures taken on verified official Zed v1.33.0 in an isolated profile under this repository's MIT license.
+Cursor mode mod assets (agent-native/mods/zed/zed-cursor-mode/assets/icon.svg, preview-1.webp, preview-2.webp) are original icon art and synthetic Cursor Dark Midnight and Cursor Light captures taken on verified official Zed v1.33.0 in an isolated profile under this repository's MIT license.
 
 Ghostty (MIT), copyright Mitchell Hashimoto and Ghostty contributors. Ghostty is a trademark of its respective owners.
 The unmodified application icon identifies Ghostty and is images/icons/icon_256.png at v1.4.0.
@@ -144,12 +145,8 @@ The logo identifies the listed software. No endorsement or trademark license is 
 Agent Native runs the OpenCode 2.5.1 release, source pinned at
 https://github.com/anomalyco/opencode/tree/d98c6c183c72d0f9aa66108721b2a27c04936df2
 
-Code OSS powered by coder/code-server (MIT), unmodified pwa-icon-maskable-192.png from v4.150.0
-Copyright (c) 2019 Coder Technologies, Inc. and contributors
-https://github.com/coder/code-server/blob/v4.150.0/src/browser/media/pwa-icon-maskable-192.png
-The icon identifies the listed open-source software. No endorsement or trademark license is implied.
-Unofficial local edition; not affiliated with Microsoft Corporation or Coder Technologies, Inc.
-Agent Native runs the pinned coder/code-server v4.150.0 release with Open VSX extensions.
+Original blue code brackets for VS Code (Open Source), powered by coder/code-server.
+Unofficial edition. No affiliation with Microsoft or Coder.
 
 Original examples
 Agent Native workspaces and mod comparisons use synthetic documents and QA data.
@@ -2245,6 +2242,15 @@ The chrome-devtools-{1,2}.webp, storybook-{1,2}.webp, and mod-promo/{chrome-devt
 screenshots were captured locally on macOS from isolated synthetic loopback UI servers running
 with this repository's real controller UIs and synthetic fixture pages. No personal browser
 profile, account, or private project data was used.
+
+GridCraft 0.20.0, https://github.com/storytold/gridcraft (MIT OR Apache-2.0)
+agent-native/mods/gridcraft/gridcraft-unpivot-columns/assets/preview-1.webp
+agent-native/mods/gridcraft/gridcraft-unpivot-columns/assets/preview-2.webp
+agent-native/mods/gridcraft/gridcraft-compare-sheets/assets/preview-1.webp
+agent-native/mods/gridcraft/gridcraft-compare-sheets/assets/preview-2.webp
+Captured locally from the compiled GridCraft 0.20.0 WebAssembly build running synthetic sales
+and quote workbooks with each source mod applied. Icon SVGs are original artwork under the MIT
+license of this repository.
 
 Pireel 0.1.0, https://github.com/pireel/pireel (AGPL-3.0-only)
 The pireel.svg tile icon is original artwork made for this project under the license of this

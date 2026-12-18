@@ -12,6 +12,7 @@ export interface MailspringStatus {
   readonly engineVerified: boolean;
   readonly modEnabled: boolean;
   readonly smartFollowupsEnabled?: boolean;
+  readonly splitInboxEnabled?: boolean;
   readonly checkRecipientsEnabled?: boolean;
   readonly modVersion: string;
   readonly agentsEnabled: boolean;
@@ -24,6 +25,7 @@ export interface MailspringStatus {
 type MailspringModId =
   | "keyboard-triage"
   | "mailspring-smart-followups"
+  | "mailspring-split-inbox"
   | "mailspring-check-recipients";
 
 type MailspringAction =

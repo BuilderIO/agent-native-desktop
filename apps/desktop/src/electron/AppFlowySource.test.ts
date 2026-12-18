@@ -428,6 +428,41 @@ describe("AppFlowy Get", () => {
     expect(await f.source.edition()).toBeTruthy();
   });
 
+  it.each([true, false])(
+    "combines both mods and rolls back independently (mentions first: %s)",
+    async (first) => {
+      const f = await fixture();
+      const signal = new AbortController().signal;
+      const template = await NodeFSP.readFile(
+        NodePath.join(f.up.patches, "001-bridge.patch"),
+        "utf8",
+      );
+      for (const mentions of [first, !first]) {
+        const dir = NodePath.join(
+          f.up.patches,
+          mentions ? "appflowy-agent-mentions" : "appflowy-export-markdown",
+        );
+        await NodeFSP.mkdir(dir);
+        const patch = template.replaceAll(
+          "bridge.dart",
+          mentions ? "agent_native/agent_mentions.dart" : "agent_native/markdown_action.dart",
+        );
+        await NodeFSP.writeFile(NodePath.join(dir, "changes.patch"), patch);
+        const pin = NodeCrypto.hash("sha256", patch);
+        await f.source.install(
+          signal,
+          () => {},
+          undefined,
+          mentions ? undefined : pin,
+          mentions ? pin : undefined,
+        );
+      }
+      expect(await f.source.edition()).toMatchObject({ markdown: true, mentions: true });
+      await f.source.rollback();
+      expect(await f.source.edition()).toMatchObject({ markdown: !first, mentions: first });
+    },
+  );
+
   it("upgrades a clean edition only with the pinned exporter and keeps the previous edition for rollback", async () => {
     const f = await fixture();
     const signal = new AbortController().signal;
