@@ -227,7 +227,7 @@ it.each([370, 1280])(
       .element(calendar.getByText("Fully customizable calendar that syncs with Google Calendar."))
       .toBeVisible();
     expect(calendar.element().textContent).not.toContain("Framework");
-    expect(calendar.element().textContent).toContain("GitHub stars");
+    expect(calendar.element().textContent).not.toContain("GitHub stars");
     const top = row.getBoundingClientRect().top;
     pending.resolve({ mods: [] });
     await expect.element(loading).not.toBeInTheDocument();

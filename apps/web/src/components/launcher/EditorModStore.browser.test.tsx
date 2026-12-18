@@ -664,8 +664,8 @@ it("shows a single Code window ring through Get, failure, retry and success", as
 });
 
 it.each([
-  ["openpencil", "Canvas comments"],
-  ["openslide", "Slide comments"],
+  ["openpencil", "Agent mentions"],
+  ["openslide", "Agent mentions"],
 ] as const)(
   "lets the user install and undo the %s comment mod from its own card",
   async (id, title) => {

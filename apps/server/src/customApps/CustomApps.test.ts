@@ -1,7 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { vi } from "vite-plus/test";
 import type { CustomAppLocalPreview } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -22,19 +21,6 @@ import * as CustomApps from "./CustomApps.ts";
 import * as LocalAppPreview from "./LocalAppPreview.ts";
 import { localPreviewRunner } from "./localPreviewRunner.ts";
 import { localServerRunner } from "./localServerRunner.ts";
-
-// No app is public until its template lands in the public repo, so the public path is tested with
-// a stand-in id list.
-vi.mock(import("@t3tools/contracts"), async (original) => {
-  const contracts = await original();
-  const publicIds = ["mail-2", "calendar-2", "design", "clips"];
-  return {
-    ...contracts,
-    PUBLIC_CUSTOM_APP_IDS: publicIds,
-    customAppUsesLabs: (appId: string, record?: { readonly source?: "labs" | "public" }) =>
-      record ? record.source !== "public" : !publicIds.includes(appId),
-  };
-});
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const decodeJson = Schema.decodeSync(Schema.fromJsonString(Schema.Unknown));
@@ -2286,7 +2272,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
   );
 
   // The public apps never reach Labs: no Labs URL, no Labs access check and no sign-in.
-  it.effect.each(["mail-2", "calendar-2"])(
+  it.effect.each(["design", "clips"])(
     "forks %s from the public repository while signed out of GitHub",
     (publicId) =>
       Effect.gen(function* () {
@@ -2300,7 +2286,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
           expect(forked.branch).toBe("custom/local/" + publicId);
           yield* apps.resync(publicId);
           const prepared = yield* apps.prepare(publicId);
-          expect(prepared.record.previewMode).toBe("local-server");
+          expect(prepared.record).toMatchObject({ source: "public", previewMode: "local-server" });
+          expect(prepared.appPath).toBe(fixture.join(fixture.path, "templates", publicId));
           const env = fixture.starts.at(-1)?.env;
           expect(env).toMatchObject({
             AGENT_NATIVE_DEFAULT_SKIN: "house",
@@ -2327,10 +2314,57 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
       }),
   );
 
+  it.effect("only resumes an interrupted public Design fork from the matching clone", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup({ realGit: true, appId: "design" });
+      const { base, root, fs, join, path } = fixture;
+      const labs = yield* cloneLabs(base, root, { "templates/design/app.tsx": "original" });
+      const publicClone = join(root, "agent-native");
+      yield* labs.git(base, "clone", "--no-checkout", labs.url, publicClone);
+      yield* labs.git(
+        labs.clone,
+        "worktree",
+        "add",
+        "-b",
+        "custom/local/design",
+        path,
+        "origin/main",
+      );
+      const file = join(path, "templates/design/app.tsx");
+      yield* fs.writeFileString(file, "unsaved");
+      fixture.auth.signedIn = false;
+      yield* Effect.gen(function* () {
+        const apps = yield* CustomApps.CustomApps;
+        const error = yield* apps.prepare("design").pipe(Effect.flip);
+        expect(error.operation).toBe("fork");
+        expect(yield* apps.status()).toEqual({ apps: {} });
+        expect(yield* fs.readFileString(file)).toBe("unsaved");
+        expect(fixture.starts).toHaveLength(0);
+
+        yield* labs.git(labs.clone, "worktree", "move", path, join(base, "old-design"));
+        yield* labs.git(
+          publicClone,
+          "worktree",
+          "add",
+          "-b",
+          "custom/local/design",
+          path,
+          "origin/main",
+        );
+        yield* fs.writeFileString(file, "local edits");
+        expect((yield* apps.fork("design")).path).toBe(path);
+        expect(yield* fs.readFileString(file)).toBe("local edits");
+        expect((yield* apps.status()).apps.design?.source).toBe("public");
+      }).pipe(Effect.provide(fixture.layer), (effect) =>
+        withEnv({ GH_TOKEN: undefined, GITHUB_TOKEN: undefined }, effect),
+      );
+    }),
+  );
+
   // An app that graduates to the public repo must not orphan work already forked from Labs.
   it.effect("keeps a record forked from Labs on Labs once its app is public", () =>
     Effect.gen(function* () {
-      const fixture = yield* setup({ appId: "mail-2" });
+      const fixture = yield* setup({ appId: "design" });
       fixture.auth.signedIn = false;
       yield* fixture.fs.makeDirectory(fixture.root, { recursive: true });
       yield* fixture.fs.writeFileString(
@@ -2338,8 +2372,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
         encodeJson({
           version: 1,
           apps: {
-            "mail-2": {
-              branch: "custom/octocat/mail-2",
+            design: {
+              branch: "custom/octocat/design",
               url: "",
               mode: "custom",
               autoSelect: false,
@@ -2350,13 +2384,31 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
       );
       yield* Effect.gen(function* () {
         const apps = yield* CustomApps.CustomApps;
-        const error = yield* apps.resync("mail-2").pipe(Effect.flip);
+        yield* fixture.fs.makeDirectory(fixture.join(fixture.root, "agent-native-labs", ".git"), {
+          recursive: true,
+        });
+        for (const app of ["design", "clips"]) {
+          for (const dir of ["mods", "templates/" + app + "/mods"]) {
+            const id = (dir === "mods" ? "labs-" : "public-") + app;
+            fixture.local.labs[dir + "/" + id + "/mod.json"] = encodeJson({
+              ...labsManifest(id),
+              app,
+            });
+            fixture.local.labs[dir + "/" + id + "/MOD.md"] = "# " + id;
+          }
+        }
+        expect((yield* apps.listMods("design")).mods.map((mod) => mod.id)).toEqual(["labs-design"]);
+        const error = yield* apps.resync("design").pipe(Effect.flip);
         expect(error.reason).toBe("github_not_signed_in");
-        expect((yield* apps.status()).apps["mail-2"]?.branch).toBe("custom/octocat/mail-2");
+        expect((yield* apps.status()).apps.design?.branch).toBe("custom/octocat/design");
         const commands = fixture.calls.map((call) => `${call.command} ${call.args.join(" ")}`);
         expect(commands.some((command) => command.includes("BuilderIO/agent-native.git"))).toBe(
           false,
         );
+        expect((yield* apps.listMods()).mods.map((mod) => mod.id)).toEqual([
+          "labs-design",
+          "public-clips",
+        ]);
       }).pipe(Effect.provide(fixture.layer), (effect) =>
         withEnv({ GH_TOKEN: undefined, GITHUB_TOKEN: undefined }, effect),
       );
@@ -2396,7 +2448,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
   );
 
   it.effect(
-    "refuses to fork a public app whose template is missing, then forks once it lands",
+    "refuses missing public Clips, then keeps a local edit across restart once the template lands",
     () =>
       Effect.gen(function* () {
         const fixture = yield* setup({ realGit: true, appId: "clips" });
@@ -2429,7 +2481,20 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
           const forked = yield* apps.fork("clips");
           expect(forked.branch).toBe("custom/local/clips");
           expect(yield* fs.exists(forked.appPath)).toBe(true);
-          expect((yield* apps.status()).apps.clips).toMatchObject({ source: "public" });
+          yield* fs.writeFileString(join(forked.appPath, "app.tsx"), "export const app = 2;");
+          yield* apps.publish("clips", "Adjust the recorder");
+        }).pipe(Effect.provide(fixture.layer), (effect) =>
+          withEnv({ GH_TOKEN: undefined, GITHUB_TOKEN: undefined }, effect),
+        );
+
+        yield* Effect.gen(function* () {
+          const apps = yield* CustomApps.CustomApps;
+          const selected = yield* apps.select("clips", "custom");
+          expect(selected).toMatchObject({ source: "public", mode: "custom", localPreview: {} });
+          expect(fixture.starts.at(-1)?.mode).toBe("local-server");
+          expect(yield* fs.readFileString(join(fixture.path, "templates/clips/app.tsx"))).toBe(
+            "export const app = 2;",
+          );
         }).pipe(Effect.provide(fixture.layer), (effect) =>
           withEnv({ GH_TOKEN: undefined, GITHUB_TOKEN: undefined }, effect),
         );
@@ -2471,18 +2536,23 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
       }),
   );
 
-  it.effect("keeps asking for Labs access for an app that is not public", () =>
+  it.effect.each(["mail-2", "calendar-2"])("requires Labs access for %s", (appId) =>
     Effect.gen(function* () {
-      const fixture = yield* setup();
-      fixture.auth.signedIn = false;
+      const fixture = yield* setup({ appId });
+      fixture.auth.repoStatus = 404;
       yield* Effect.gen(function* () {
         const apps = yield* CustomApps.CustomApps;
-        const error = yield* apps.fork("tasks-2").pipe(Effect.flip);
-        expect(error.reason).toBe("github_not_signed_in");
+        const error = yield* apps.prepare(appId).pipe(Effect.flip);
+        expect(error.reason).toBe("labs_access_denied");
         expect(fixture.calls.every((call) => call.command === "gh")).toBe(true);
-      }).pipe(Effect.provide(fixture.layer), (effect) =>
-        withEnv({ GH_TOKEN: undefined, GITHUB_TOKEN: undefined }, effect),
-      );
+        fixture.auth.repoStatus = 200;
+        const prepared = yield* apps.prepare(appId);
+        expect(prepared.record.source).toBe("labs");
+        expect(fixture.starts.at(-1)?.mode).toBe("labs");
+        expect(fixture.calls.find((call) => call.args[0] === "clone")?.args).toContain(
+          "https://github.com/BuilderIO/agent-native-labs.git",
+        );
+      }).pipe(Effect.provide(fixture.layer));
     }),
   );
 });

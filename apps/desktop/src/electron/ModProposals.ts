@@ -604,10 +604,9 @@ export async function readModProposal(
     readBounded(NodePath.join(folder, "tile-2.png"), maxTileBytes),
   ]).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT")
-      throw new Error(
-        "The proposal is incomplete. Write listing.json, tile-1.png and tile-2.png.",
-        { cause: error },
-      );
+      throw new Error("Add a listing summary and two screenshots before submitting this mod.", {
+        cause: error,
+      });
     throw error;
   });
 
@@ -625,7 +624,7 @@ export async function readModProposal(
     const problem = pngProblem(tile);
     if (problem) throw new Error(`tile-${index + 1}.png ${problem}.`);
   });
-  if (tile1.equals(tile2)) throw new Error("The two promo tiles must differ.");
+  if (tile1.equals(tile2)) throw new Error("Choose two different screenshots for your listing.");
 
   const history = await host.history.list();
   const selected = new Map<string, string>();

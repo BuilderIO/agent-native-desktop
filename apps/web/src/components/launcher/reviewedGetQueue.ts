@@ -53,6 +53,7 @@ type Entry = {
   failure?: string;
   hostFailure?: ReviewedMod["failure"];
   native?: PromiseWithResolvers<ReviewedMod>;
+  publishing?: boolean;
   attempt?: HostAttempt;
   repairError?: RepairError;
   submitted?: PromiseWithResolvers<void>;
@@ -184,7 +185,8 @@ export function getRow(item: ReviewedMod, queue: typeof snapshot): ReviewedMod {
       entry.native && (item.phase === "waiting" || item.phase === "building")
         ? item.phase
         : entry.phase,
-    ...(entry.phase === "building" && !entry.native && { applying: true }),
+    ...((entry.publishing || (entry.phase === "building" && !entry.native)) && { applying: true }),
+    ...(entry.native && entry.controller.signal.aborted && !entry.publishing && { stopping: true }),
     operation: "install",
     canAdapt: false,
     ...(entry.chat && (entry.asked || entry.phase === "failed") && { adaptationChat: entry.chat }),
@@ -218,6 +220,29 @@ export function rejectGetSubmission(id: string, error?: string) {
   entry.native.reject(new Error(reason || "The install did not finish."));
 }
 
+function matchesInstall(entry: Entry, row: ReviewedMod) {
+  const id = accepted(entry)?.attemptId;
+  return (
+    !!id &&
+    row.appId === entry.item.appId &&
+    row.attempt?.id === id &&
+    row.attempt.requestedId === entry.item.id &&
+    row.attempt.operation === "install"
+  );
+}
+
+// A pending build in the Cancel reply has crossed the publication boundary.
+// An ordinary poll can race the request and cannot establish that refusal.
+export function observeGetCancel(id: string, status: ReviewedStatus) {
+  const entry = entries.get(id);
+  if (!entry?.native || entry.attempt?.phase !== "cancel-requested") return;
+  const row = status.items.find((item) => item.id === id);
+  if (row?.phase === "building" && row.attempt?.phase === "pending" && matchesInstall(entry, row)) {
+    entry.publishing = true;
+    notify();
+  }
+}
+
 // The installer reports conflicts asynchronously. Continue only an explicit
 // click from this renderer, never a historical failure or a card mounting.
 export function observeGets(status: ReviewedStatus) {
@@ -239,12 +264,18 @@ export function observeGets(status: ReviewedStatus) {
       continue;
     }
     if (!entry.native || attempt?.phase === "finished") continue;
+    // Busy is global. Only an exact host receipt rules out a late commit before idle.
+    const finalCancellation =
+      row?.phase === "cancelled" &&
+      row.finalCancellation === true &&
+      row.attempt?.phase === "cancelled" &&
+      matchesInstall(entry, row);
     if (
       row &&
-      (row.canAdapt ||
-        row.installed ||
-        row.phase === "failed" ||
-        (row.phase === "cancelled" && !status.busy))
+      (row.installed ||
+        (row.phase === "cancelled"
+          ? !status.busy || finalCancellation
+          : row.canAdapt || row.phase === "failed"))
     ) {
       entry.attempt = {
         phase: "finished",
@@ -252,6 +283,10 @@ export function observeGets(status: ReviewedStatus) {
         result: row.installed ? "installed" : row.phase === "cancelled" ? "cancelled" : "failed",
       };
       entry.native.resolve(row);
+      if (finalCancellation && !row.installed) {
+        entry.controller.abort();
+        fail(entry);
+      }
     } else if (!status.busy && attempt) {
       entry.native.reject(new Error("The install did not finish."));
     }
@@ -299,12 +334,13 @@ function fail(entry: Entry) {
 export function cancelGet(id: string) {
   const entry = entries.get(id);
   if (!entry || !pending(entry)) return false;
+  if (entry.controller.signal.aborted) return true;
   if (entry.native) {
     if (entry.attempt?.phase === "accepted") {
       entry.attempt = { ...entry.attempt, phase: "cancel-requested" };
-      notify();
     }
     entry.controller.abort();
+    notify();
     return false;
   }
   if (entry.phase === "building") return true;
