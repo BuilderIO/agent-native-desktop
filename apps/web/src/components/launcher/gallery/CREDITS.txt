@@ -2150,6 +2150,19 @@ agent-native/mods/openpencil/openpencil-comments/assets/preview.webp
 agent-native/mods/openslide/openslide-comments/assets/preview.webp
   Local Open Slide build with Slide comments enabled and a simulated reply.
 
+agent-native/mods/excalidraw/excalidraw-mermaid-import/assets/preview-1.webp
+agent-native/mods/excalidraw/excalidraw-mermaid-import/assets/preview-2.webp
+  Captured from the local Excalidraw build with Paste Mermaid Diagrams enabled.
+
+agent-native/mods/openpencil/openpencil-spacing-guides/assets/preview-1.webp
+  Captured from the local OpenPencil build with Smart Spacing & Redline Guides enabled.
+
+agent-native/mods/openslide/openslide-speaker-notes/assets/preview-1.webp
+  Captured from the local Open Slide build with Presenter Speaker Notes & Timer enabled.
+
+agent-native/mods/super-productivity/super-productivity-focus-bar/assets/preview-1.webp
+  Captured from the local Super Productivity build with Compact Focus Timer Bar enabled.
+
 Zen Browser, https://zen-browser.app/
 zen-1.webp is a frame from /media/split-views/video.mp4.
 zen-2.webp and zen-3.webp are /media/glance/poster.webp and /media/compact-mode/poster.webp.
@@ -2160,6 +2173,33 @@ brave-2.webp from /home-assets/images/desktop-brave-allrecipes.png.
 brave-1.webp and brave-3.webp from /leo/images/demo.png and /leo/images/easy-to-access-desktop.png.
 Brave icon from /static-assets/images/cropped-brave_appicon_release-192x192.png.
 These upstream images identify the original browsers. Leo is Brave's own assistant.
+
+MuseScore Studio 4.7.8, https://github.com/musescore/MuseScore (GPL-3.0-only)
+musescore-1.webp: Captured from the verified official Apple silicon MuseScore 4.app
+  running with the New score on launch mod enabled (--session-type start-with-new).
+musescore-2.webp: Captured from MuseScore 4.app rendering a synthetic MusicXML/MSCZ
+  piano etude fixture inside an isolated Store profile.
+MuseScore Studio icon extracted at 256px from Contents/Resources/AppIcon.icns of
+  MuseScore-Studio-4.7.8.261202124.dmg.
+
+Helio 3.18, https://github.com/helio-fm/helio-sequencer (GPL-3.0-only)
+helio-1.webp: Captured from the verified official Apple silicon Helio.app scale picker
+  with the Custom scale mod enabled (Studio Blues scale in Documents/Helio/scales.json).
+helio-2.webp: Captured from Helio.app after applying Studio Blues to a synthetic piano
+  roll project and reopening it from the isolated Store profile.
+Helio icon extracted at 256px from Contents/Resources/Icon.icns of helio-3.18.dmg.
+
+Audacity 4.0.2, https://github.com/audacity/audacity (GPL-3.0-only)
+audacity-1.webp and audacity-2.webp: Captured from the verified official Apple silicon
+  Audacity 4.app running inside the macOS Seatbelt sandbox with Larger controls (125%)
+  enabled and a synthetic stereo WAV fixture loaded.
+Audacity icon extracted at 256px from Contents/Resources/AppIcon.icns of
+  audacity-macOS-4.0.2-arm64.dmg.
+
+Mixxx 2.5.6, https://github.com/mixxxdj/mixxx (GPL-2.0-or-later)
+Mixxx icon extracted at 256px from Contents/Resources/application.icns of
+  mixxx-2.5.6-macosarm.dmg.
+App names and marks belong to their respective owners.
 
 Chrome DevTools and Storybook (Local Web Developer Tools Pack)
 The chrome-devtools.svg and storybook.svg tile icons and mod-promo SVG icons are original artwork

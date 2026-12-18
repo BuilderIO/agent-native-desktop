@@ -4,6 +4,7 @@ import { DESKTOP_WORKSPACES } from "@agent-native/shell/appProfile";
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
 import { editorSourceSpecs, isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { sourcePackages } from "@agent-native/shell/sourcePackages";
+import { firstPartyStoreApps } from "@t3tools/shared/storeLink";
 
 export interface StoreApp {
   readonly id: string;
@@ -22,22 +23,11 @@ export interface GitHubCandidate {
   readonly importHint: string;
 }
 
-// Mirrors apps/web/src/components/launcher/{storeHidden,LauncherHome}.ts so hidden apps stay out of chat discovery.
-const HIDDEN_STORE_IDS: ReadonlySet<string> = new Set([
-  "slack-2",
-  "tasks-2",
-  "merge-2",
-  "content-2",
-  "dispatch",
-  "t3",
-]);
-
 const workspaceMeta: Readonly<Record<string, readonly [category: string, tagline: string]>> = {
   "mail-2": ["Communication", "Fully customizable email that syncs with Gmail."],
   "calendar-2": ["Productivity", "Fully customizable calendar that syncs with Google Calendar."],
   clips: ["Communication", "Record your screen and share a walkthrough."],
   design: ["Design", "Build apps on an infinite canvas."],
-  "forms-2": ["Data", "Build a form for a survey, signup or request."],
 };
 
 const workspaceMods: Readonly<Record<string, readonly string[]>> = {
@@ -89,6 +79,16 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
   storybook: [
     "Quick Story Jump: Jump straight to any story from your local Storybook index directly from the top bar.",
     "Responsive Viewport Bar: Preview stories at 390px mobile, 768px tablet or full width right from the Storybook toolbar.",
+  ],
+  musescore: [
+    "New score on launch: Open the new score wizard at startup. Recovering unfinished work comes first.",
+  ],
+  helio: [
+    "Custom scale: Add a blues scale you can edit. Use this if you haven’t added custom scales yet.",
+  ],
+  audacity: [
+    "New project on launch: Start with a blank project after first-time setup and any project recovery.",
+    "Larger controls: Make text and controls 25% larger, or choose a size that suits you.",
   ],
 };
 
@@ -156,6 +156,24 @@ const curatedExtraApps: readonly BaseStoreApp[] = toBaseApps([
     "openDAW",
     "Music",
     "Compose, sequence and mix music in a free open-source multitrack digital audio workstation.",
+  ],
+  [
+    "musescore",
+    "MuseScore Studio",
+    "Audio",
+    "Write sheet music, arrange full scores and audition parts on an Apple silicon Mac.",
+  ],
+  [
+    "helio",
+    "Helio",
+    "Audio",
+    "Sketch melodies and arrange music in a piano roll sequencer on an Apple silicon Mac.",
+  ],
+  [
+    "audacity",
+    "Audacity",
+    "Audio",
+    "Edit multitrack audio offline in an isolated workspace on an Apple silicon Mac.",
   ],
   [
     "plannotator",
@@ -254,7 +272,7 @@ const univerStoreApps: readonly BaseStoreApp[] = toBaseApps([
 const liveWorkspaceApps: readonly BaseStoreApp[] = (DESKTOP_WORKSPACES[0]?.apps ?? []).flatMap(
   (app) => {
     const id = app.catalogId;
-    if (!id || HIDDEN_STORE_IDS.has(id)) return [];
+    if (!id || !firstPartyStoreApps.has(id)) return [];
     const meta = workspaceMeta[id];
     const [category, tagline] = meta ?? ["Workspace", app.description ?? ""];
     return [{ id, name: firstPartyAppName(id, app.displayName), category, tagline }];
@@ -262,9 +280,7 @@ const liveWorkspaceApps: readonly BaseStoreApp[] = (DESKTOP_WORKSPACES[0]?.apps 
 );
 
 const liveArtcraftApps: readonly BaseStoreApp[] = artcraftCatalog
-  .filter(
-    (app) => !HIDDEN_STORE_IDS.has(app.id) && Boolean(app.web || isSourceEditableEditor(app.id)),
-  )
+  .filter((app) => app.web || isSourceEditableEditor(app.id))
   .map(({ id, name, category, summary }) => ({ id, name, category, tagline: summary }));
 
 function modsFor(id: string): readonly string[] {
@@ -299,7 +315,7 @@ for (const app of [
   ...localWebApps,
   ...liveWorkspaceApps,
 ]) {
-  if (HIDDEN_STORE_IDS.has(app.id) || seenIds.has(app.id)) continue;
+  if (app.id === "t3" || seenIds.has(app.id)) continue;
   seenIds.add(app.id);
   dedupedBaseApps.push(app);
 }
@@ -325,6 +341,9 @@ const searchAliases: Readonly<Record<string, readonly string[]>> = {
   zen: ["Arc", "Aside", "Firefox", "browser"],
   brave: ["Chrome", "Chromium", "browser"],
   opendaw: ["DAW", "Ableton", "Ableton Live", "Logic Pro", "GarageBand", "synth", "music studio"],
+  musescore: ["Sibelius", "Finale", "Dorico", "sheet music", "music notation", "score"],
+  helio: ["FL Studio", "piano roll", "MIDI sequencer", "sequencer"],
+  audacity: ["Adobe Audition", "waveform", "audio editor", "podcast editor", "multitrack audio"],
 };
 
 // Plain words people use for a job that the tagline words do not cover.

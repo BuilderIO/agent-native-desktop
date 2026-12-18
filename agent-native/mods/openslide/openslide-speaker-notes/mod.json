@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "openslide-speaker-notes",
+  "app": "openslide",
+  "title": "Presenter Speaker Notes & Timer",
+  "description": "Add a toggleable speaker notes drawer and live presentation timer bar per slide in Open Slide, the open-source alternative to PowerPoint, Keynote and Pitch. Track total talk time, per-slide elapsed time, pacing targets, speaking duration estimates and quick presenter cues locally.",
+  "summary": "Rehearse with per-slide notes, pacing targets and a live timer.",
+  "base": "94bd950352398dff9066ef6962dc7b26428fdf9b",
+  "version": 1,
+  "defaultOn": false,
+  "icon": "assets/icon.svg",
+  "promoTile": "assets/preview-1.webp",
+  "screenshots": ["assets/preview-1.webp"],
+  "author": "Agent Native",
+  "kind": "source",
+  "metadata": {
+    "intent": "Upgrade the Open Slide speaker notes drawer into a full Presenter Speaker Notes and Timer bar. Add a live presentation clock with Start/Pause/Reset, an automatic per-slide elapsed timer, selectable talk-time target presets (5m, 10m, 15m, 30m) with a live pacing progress bar and status badge, automatic word count and 140 wpm speaking-time estimate, font-size controls (A-/A+), one-click presenter cue chips, and Cmd/Ctrl+Shift+N toggle while saving notes through Open Slide's native local store."
+  }
+}

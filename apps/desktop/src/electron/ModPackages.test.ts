@@ -7,6 +7,7 @@ import * as NodePath from "node:path";
 import { expect, it } from "vite-plus/test";
 import { sourcePackages, packageForPatch, t3Artwork } from "@agent-native/shell/sourcePackages";
 import { editorSourceById } from "@agent-native/shell/editorSources";
+import { validEditorPatch } from "./EditorSourceEditions.ts";
 import { readModPackage } from "../../../../agent-native/modPackage.ts";
 import { createEditorModFile, createSourceModStore } from "./SourceModStore.ts";
 import { reviewedRevision, reviewedRevisions, reviewedT3Mods } from "./ReviewedT3Mods.ts";
@@ -112,4 +113,25 @@ it("allows hash-named earlier patches without changing the package digest and re
   NodeFS.rmSync(NodePath.join(previous, "extra.patch"));
   NodeFS.appendFileSync(NodePath.join(previous, name!), "\n");
   expect(() => readModPackage(dir)).toThrow("previous patch digest");
+});
+
+it("validates Flagship Mod Pack 2 patches against their editor path policies", () => {
+  for (const id of [
+    "excalidraw-mermaid-import",
+    "openpencil-spacing-guides",
+    "openslide-speaker-notes",
+    "super-productivity-focus-bar",
+  ] as const) {
+    const entry = sourcePackages[id];
+    const spec = editorSourceById(entry.manifest.app)!;
+    const pkg = readModPackage(NodePath.join(root, entry.manifest.app, id));
+    expect(validEditorPatch(spec, pkg.patch), id).toBe(true);
+    if (id === "openpencil-spacing-guides") {
+      const additions = pkg.patch
+        .split("\n")
+        .filter((line) => line.startsWith("+"))
+        .join("\n");
+      expect(additions).not.toMatch(/\bfetch\(|XMLHttpRequest|WebSocket|sendBeacon|https?:\/\//);
+    }
+  }
 });
