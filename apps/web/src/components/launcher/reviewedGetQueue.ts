@@ -14,6 +14,7 @@ import { m } from "~/i18n/messages";
 import { readPrimaryEnvironmentId } from "~/state/environments";
 import { showThreadTab, threadSelection } from "~/launcherThreadTabs";
 import { isEditableFocused } from "~/lib/editableFocus";
+import { modLoadOutcome } from "./modLoad";
 import { startModInstall } from "./modInstall";
 import { openModChat } from "./modAppChat";
 import { requestConnectAi } from "~/lib/connectAi";
@@ -68,6 +69,7 @@ type Entry = {
   latest: () => ReviewedMod | undefined;
   shared?: Promise<void>;
   verified?: boolean;
+  reload?: boolean;
   diagnosis?: { started: boolean };
   session?: ReturnType<typeof startModInstall>;
   bind: (
@@ -1050,7 +1052,8 @@ export function enqueueGet(input: GetInput) {
       throw error;
     })
     .then(
-      () => {
+      async () => {
+        if (session) entry.reload = (await modLoadOutcome(appId, id)) === "reload";
         if (entries.get(id) !== entry) return;
         entries.delete(id);
         recordBatchItem(appId, item, "installed");
@@ -1079,7 +1082,9 @@ export function enqueueGet(input: GetInput) {
           ? "cancelled"
           : entry.phase === "failed"
             ? "unverified"
-            : "installed",
+            : entry.reload
+              ? "reload"
+              : "installed",
       );
       active.delete(entry);
       notify();

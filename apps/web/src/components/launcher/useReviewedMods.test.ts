@@ -16,6 +16,7 @@ vi.mock("./sourceClient", () => ({ hasSource: true, source }));
 vi.mock("./library", () => ({
   noteModChanges: vi.fn(),
   useLibrary: () => ({ tabs: [] }),
+  editionTabs: () => [],
   pendingAppSetup,
   activeEditor: () => null,
   editors: [

@@ -84,3 +84,29 @@ it("withdraws a queued selection on external cancellation before the tool can cl
   item.turn.resolve(false);
   expect(item.finish).toHaveBeenCalledWith("cancelled");
 });
+
+it("withdraws a claimed tool on Stop without allowing a delayed write or a second claim", async () => {
+  const item = session();
+  chat.claimInstallMod.mockReturnValue(true);
+  const entered = Promise.withResolvers<void>();
+  const permission = Promise.withResolvers<void>();
+  const save = vi.fn();
+  const work = runModInstall("t3", "held", "Held", router, async (signal) => {
+    entered.resolve();
+    await permission.promise;
+    signal.throwIfAborted();
+    save();
+    return true;
+  });
+  await item.thread;
+  const response = claimModTool(thread, request("held"));
+  await entered.promise;
+  item.controller.abort();
+  expect(await response).toMatchObject({ status: "unavailable" });
+  expect(await claimModTool(thread, request("held"))).toMatchObject({ status: "unavailable" });
+  permission.resolve();
+  item.turn.resolve(false);
+  expect(await work).toBe(false);
+  expect(save).not.toHaveBeenCalled();
+  expect(item.finish).toHaveBeenCalledWith("cancelled");
+});

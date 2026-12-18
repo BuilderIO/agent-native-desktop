@@ -78,6 +78,7 @@ export function startModInstall(
     requests.delete(request);
     signal.removeEventListener("abort", release);
     claimed.resolve(undefined);
+    if (signal.aborted) response.resolve(unavailable);
   };
   requests.add(request);
   if (signal.aborted) release();
@@ -98,7 +99,7 @@ export function startModInstall(
     signal,
     turn,
     claimed: claimed.promise,
-    finish(outcome: "installed" | "cancelled" | "unverified") {
+    finish(outcome: Parameters<typeof handle.finish>[0]) {
       release();
       response.resolve(unavailable);
       handle.finish(outcome);

@@ -36,6 +36,10 @@ const { source, nav } = vi.hoisted(() => ({
   nav: vi.fn(),
 }));
 vi.unstubAllGlobals();
+vi.mock("./library", async (original) => ({
+  ...(await original<typeof import("./library")>()),
+  acquireForMod: async () => true,
+}));
 vi.mock("./useAdaptationHost", () => ({ useAdaptationHost: vi.fn() }));
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
 vi.mock("./sourceClient", async (original) => ({

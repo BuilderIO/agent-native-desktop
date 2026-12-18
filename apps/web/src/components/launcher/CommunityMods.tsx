@@ -33,7 +33,7 @@ export function CommunityMods({ query, active = "all" }: { query: string; active
   const mods = data?.publicMods?.filter((m) => m.repo && m.revision) ?? [];
   // A detail is portaled outside the row. Keep the originating listing through Back and Get.
   const rows = useRef(new Map<string, HTMLDivElement>());
-  const [preparing, setPreparing] = useState<string | null>(null);
+  const [preparing, setPreparing] = useState<ReadonlySet<string>>(() => new Set());
   const [feedback, setFeedback] = useState<{ digest: string; text: string } | null>(null);
   const matches = rankStore(
     mods.filter((m) => (active === "all" || m.mod.app === active) && (!query || reviewTarget(m))),
@@ -75,20 +75,26 @@ export function CommunityMods({ query, active = "all" }: { query: string; active
                 )
               }
               action={
-                preparing === m.digest ? (
+                preparing.has(m.digest) ? (
                   <ReviewedProgress label={gt("Preparing…")} name={m.listing.title} />
                 ) : (
                   reviewTarget(m) && (
                     <StoreActionButton
                       installed={false}
                       aria-label={gt("Get {name}", { name: m.listing.title })}
-                      disabled={preparing !== null}
+                      disabled={preparing.has(m.digest)}
                       onClick={() => {
                         const trigger = rows.current.get(m.digest);
                         if (!trigger) return;
                         setFeedback(null);
-                        setPreparing(m.digest);
-                        void installImportedMod(m, router).finally(() => setPreparing(null));
+                        setPreparing((current) => new Set(current).add(m.digest));
+                        void installImportedMod(m, router).finally(() =>
+                          setPreparing((current) => {
+                            const next = new Set(current);
+                            next.delete(m.digest);
+                            return next;
+                          }),
+                        );
                       }}
                     >
                       {gt("Get")}
@@ -107,7 +113,7 @@ export function CommunityMods({ query, active = "all" }: { query: string; active
               </a>
               <div className="flex flex-wrap gap-2">
                 <Button
-                  disabled={preparing !== null}
+                  disabled={preparing.has(m.digest)}
                   variant="outline"
                   size="sm"
                   onClick={async (event) => {

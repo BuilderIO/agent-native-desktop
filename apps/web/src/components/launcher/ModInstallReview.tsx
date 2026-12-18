@@ -5,8 +5,15 @@ import { useGT } from "gt-react";
 import { useSyncExternalStore } from "react";
 import { Button } from "../ui/button";
 import { ModCode } from "./T3ModCard";
+import {
+  acquireForMod,
+  editors,
+  syncInstalledSourceApp,
+  isAppInstalled,
+  editionTabs,
+} from "./library";
 import { startModInstall } from "./modInstall";
-import { source, type GitHubModPreview, type PublishedMod } from "./sourceClient";
+import { source, type GitHubModPreview, type PublishedMod, type SourceMod } from "./sourceClient";
 
 type Review = {
   key: string;
@@ -65,7 +72,7 @@ export function ModInstallReview({ thread }: { thread: ScopedThreadRef }) {
 // Neither the model nor a directory refresh can substitute another patch for
 // the one selected in the Store. Keep both human decisions in this same chat.
 export async function installImportedMod(
-  entry: PublishedMod | GitHubModPreview,
+  entry: PublishedMod | GitHubModPreview | { mod: SourceMod; title: string; digest: string },
   router: AnyRouter,
   link?: string,
 ) {
@@ -74,16 +81,18 @@ export async function installImportedMod(
   const name = "listing" in entry ? entry.listing.title : entry.title;
   const session = startModInstall(id, "import:" + digest, name, router);
   const { signal } = session;
-  let outcome: "installed" | "cancelled" | "unverified" = "unverified";
+  let outcome: Parameters<typeof session.finish>[0] = "unverified";
   try {
     const reply = await session.claimed;
     if (!reply || signal.aborted) return;
     const thread = await session.thread;
     if (!thread || signal.aborted) return;
+    const app = editors.find((candidate) => candidate.id === id);
+    if (!app || !(await acquireForMod(app, signal, { authorized: true })) || signal.aborted) return;
     const t3 = id === "t3";
     const staged = await source(
       t3
-        ? link
+        ? !("listing" in entry)
           ? { action: "apply", mod }
           : { action: "apply", reviewedDigest: digest }
         : link
@@ -124,7 +133,9 @@ export async function installImportedMod(
     if (live.patch !== patch || signal.aborted) return;
     const kept = await source(t3 ? { action: "save" } : { action: "editorSave", id });
     if (kept.saved && !kept.previewing && !kept.setupIssue) {
-      outcome = "installed";
+      if (!t3) await syncInstalledSourceApp(id);
+      if (!isAppInstalled(id)) return;
+      outcome = kept.reopenRequired || (!t3 && editionTabs(id).length) ? "reload" : "installed";
       window.dispatchEvent(new Event("launcher-mods-changed"));
     }
   } catch {

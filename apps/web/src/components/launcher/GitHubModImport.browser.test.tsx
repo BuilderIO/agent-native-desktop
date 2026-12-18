@@ -22,6 +22,9 @@ const { openEditorMods, selectSourceMod } = vi.hoisted(() => ({
 vi.mock("./library", async (original) => ({
   ...(await original<typeof import("./library")>()),
   openEditorMods,
+  acquireForMod: async () => true,
+  isAppInstalled: () => true,
+  syncInstalledSourceApp: async () => {},
   selectSourceMod,
 }));
 

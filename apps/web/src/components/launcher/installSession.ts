@@ -30,7 +30,7 @@ type Options = {
   name?: string | undefined;
   cancel?: (() => void) | undefined;
 };
-type Outcome = "installed" | "cancelled" | "unverified";
+type Outcome = "installed" | "reload" | "cancelled" | "unverified";
 type Item = {
   name: string;
   modId: string | undefined;
@@ -289,7 +289,9 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
     item.state = outcome;
     if (outcome === "cancelled") controller.abort();
     if (
-      owner.items.every((entry) => ["installed", "unverified", "cancelled"].includes(entry.state))
+      owner.items.every((entry) =>
+        ["installed", "reload", "unverified", "cancelled"].includes(entry.state),
+      )
     ) {
       if (sessions.get(key) === owner) sessions.delete(key);
       owner.controller.abort();
