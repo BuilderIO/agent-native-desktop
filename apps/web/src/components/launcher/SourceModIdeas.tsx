@@ -203,6 +203,16 @@ const ideas = new Map(
         instructions: editorPatchIntents.univer,
       },
       {
+        name: msg("Agent mentions"),
+        capture: "univer-agent-mentions" as const,
+        patchSha256: sourcePackages["univer-agent-mentions"].patchId,
+        patchSummary: msg(
+          "Tag @Claude or @ChatGPT in any cell comment to debug formulas, clean columns, or explain numbers in place.",
+        ),
+        icon: MessageCircleIcon,
+        instructions: sourcePackages["univer-agent-mentions"].manifest.metadata.intent,
+      },
+      {
         name: msg("Univer: Formula Auditor & Precedent Highlighter"),
         capture: "univer-formula-auditor" as const,
         patchSha256: sourcePackages["univer-formula-auditor"].patchId,

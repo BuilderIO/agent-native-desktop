@@ -264,6 +264,11 @@ export const univerEditorSpec: PnpmViteEditorSourceSpec & EditorSourceSpec = {
       description: sourcePackages["univer-formula-auditor"].manifest.description,
       sha256: sourcePackages["univer-formula-auditor"].patchId,
     },
+    {
+      name: sourcePackages["univer-agent-mentions"].manifest.title,
+      description: sourcePackages["univer-agent-mentions"].manifest.description,
+      sha256: sourcePackages["univer-agent-mentions"].patchId,
+    },
   ],
 };
 

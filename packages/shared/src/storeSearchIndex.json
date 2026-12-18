@@ -90,6 +90,7 @@
   "ghostty:macOS comfort & quick terminal": "option as alt | drop down terminal | copy selection opacity",
   "univer:Ask about selection": "explain selected cells | spreadsheet questions | analyze data",
   "univer:Formula Helper": "write formulas | spreadsheet functions | calculate totals",
+  "univer:Agent mentions": "tag claude chatgpt | spreadsheet cell comments | debug excel formulas | clean columns | explain numbers",
   "opendaw": "daw | ableton | ableton live | logic pro | garageband | synth | music studio | digital audio workstation | produce music compose beats mix midi multitrack sequencer",
   "opendaw:Compact count-in": "metronome countdown | transport countdown | small count in before recording",
   "excalidraw:Frame Navigator": "present frames | laser pointer | jump to frame | keyboard slideshow navigation",

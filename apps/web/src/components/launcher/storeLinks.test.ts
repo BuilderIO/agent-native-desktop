@@ -98,6 +98,7 @@ it("round-trips public mod aliases and nested details", () => {
     ["photocraft:agent-mentions", "photocraft-agent-mentions"],
   ] as const;
   const direct = [
+    "univer-agent-mentions",
     "simple-sidebar",
     "mail-priority-inbox",
     "calendar-conflict-preview",

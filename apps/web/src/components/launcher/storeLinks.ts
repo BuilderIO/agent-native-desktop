@@ -78,6 +78,7 @@ const mods = new Map([
     "squoosh-presets",
     "excalidraw-mermaid-import",
     "openpencil-spacing-guides",
+    "univer-agent-mentions",
     "univer-formula-auditor",
     "openslide-speaker-notes",
     "photocraft-darkroom",

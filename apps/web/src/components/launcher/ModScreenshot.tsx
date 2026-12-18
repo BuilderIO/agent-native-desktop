@@ -2,6 +2,7 @@ import { ScreenshotGallery, galleryImages } from "./StoreGallery";
 import compactRows from "./previews/compact-after.jpg";
 
 const captures = [
+  "univer-agent-mentions",
   "univer-formula-auditor",
   "browser-element-picker",
   "rows",
@@ -43,6 +44,7 @@ export function modScreenshots(id: string): readonly string[] {
   const images = galleryImages(id) ?? [];
   if (
     id === "super-productivity-freshstart" ||
+    id === "univer-agent-mentions" ||
     id === "univer-formula-auditor" ||
     id === "browser-element-picker" ||
     id === "photocraft-darkroom"

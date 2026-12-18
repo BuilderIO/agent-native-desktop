@@ -157,6 +157,10 @@ const summaries = new Map([
     "ghostty-macos-comfort",
     msg("Use Option as Alt, copy-on-select, balanced padding and the Ctrl+` quick terminal."),
   ],
+  [
+    "univer-agent-mentions",
+    msg("Ask Claude or ChatGPT about a cell and get a reply in the same thread."),
+  ],
   ["univer-formula-auditor", msg("Trace a formula’s inputs and see which totals depend on it.")],
   ["openslide-comments", msg("Ask @Claude about a slide.")],
   ["openslide-speaker-notes", msg("See which slides run long before you present.")],

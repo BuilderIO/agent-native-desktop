@@ -32,5 +32,6 @@
   "t3/browser-element-picker": "6d3d75ba93542f54c58e4b4fb32d210e853af0bbcefa897468b7ce51918392fd",
   "t3/last-project": "a96112fc56328cac79258a60c198fd123c1f6ad14e445f85b91806648e567987",
   "t3/simple-sidebar": "36db22726f6666cb6ccd0f74e2a0cc82eca16e28f605d46713baeaa9392bee9a",
+  "univer/univer-agent-mentions": "930ee630a5819949b27c2d41d754db2d0f2b6e414419c99efe23cb94ece1af2f",
   "univer/univer-formula-auditor": "086a82884572a06ecb01993351fb15f243be7d129985633255785d299470cbf0"
 }
