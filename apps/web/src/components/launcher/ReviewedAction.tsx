@@ -282,7 +282,7 @@ function PendingAction({
       <span className="min-w-0 text-pretty">
         {phase ?? (action.queued ? gt("Waiting for installer") : action.label)}
       </span>
-      <Elapsed startedAt={chat || action.queued ? undefined : startedAt} />
+      {!action.queued && <Elapsed startedAt={chat ? undefined : startedAt} />}
       {chat && <ViewChat chat={chat} />}
     </span>
   );

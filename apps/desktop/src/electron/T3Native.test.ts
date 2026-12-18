@@ -104,7 +104,7 @@ it("keeps Finder CLI discovery and full titlebar hit targets on every native reb
     });
     expect(env.T3CODE_HOME).toBe("/fixture/custom/profile");
     expect(env.PATH.split(":")[0]).toBe("/preferred");
-    for (const folder of [".local/bin", ".bun/bin", ".cargo/bin", ".volta/bin"]) {
+    for (const folder of [".local/bin", ".bun/bin", ".volta/bin", ".cargo/bin"]) {
       expect(env.PATH.split(":").filter((p) => p === "/fixture/account/" + folder)).toHaveLength(1);
     }
     const css: string[] = [];

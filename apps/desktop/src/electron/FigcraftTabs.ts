@@ -66,6 +66,7 @@ function installTabs(origin: string) {
     "wheel",
     "change",
     "agentNative.download",
+    "agent-native:figcraft-restored",
   ])
     window.addEventListener(
       type,
@@ -152,6 +153,17 @@ function installTabs(origin: string) {
     }
     let declined = false;
     let closed = false;
+    if (
+      (action === "new" || action === "switch" || action === "duplicate") &&
+      typeof window.dispatchEvent === "function" &&
+      typeof CustomEvent === "function"
+    ) {
+      const pendingFlush: Promise<unknown>[] = [];
+      window.dispatchEvent(
+        new CustomEvent("agent-native:figcraft-flush", { detail: { pending: pendingFlush } }),
+      );
+      if (pendingFlush.length) await Promise.all(pendingFlush).catch(() => undefined);
+    }
     if (action === "new") {
       const names = new Set((await api.execute("doc.list", {})).map((tab) => tab.name));
       let name = "Untitled";
@@ -185,6 +197,13 @@ function installTabs(origin: string) {
       (declined || action === "duplicate" || action === "new" || action === "switch")
     ) {
       document.getElementById("figcraft_canvas")?.focus({ preventScroll: true });
+    }
+    if (
+      (action === "new" || action === "switch" || action === "duplicate" || closed) &&
+      typeof window.dispatchEvent === "function" &&
+      typeof CustomEvent === "function"
+    ) {
+      window.dispatchEvent(new CustomEvent("agent-native:figcraft-mutated"));
     }
     const [tabs, ui] = await Promise.all([api.execute("doc.list", {}), api.uiInspect()]);
     if (enabled && closed && tabs.length === 0) {
@@ -274,6 +293,7 @@ function installTabs(origin: string) {
   // A native save can finish after the last input or focus event. FigCraft applies
   // its snapshot before the next doc.list, preserving edits made during the write.
   window.addEventListener("agentNative.download", refresh);
+  window.addEventListener("agent-native:figcraft-restored", refresh);
   // WASM removes its loading element when ready and appends a stop notice on failure.
   const loading = document.getElementById("figcraft_loading");
   new MutationObserver((changes) => {

@@ -56,10 +56,14 @@ const apps = new Map([
 ]);
 
 const nestedMods = new Map([
+  ["comfyui:compare-workflows", "comfyui"],
+  ["comfyui:trace-inputs", "comfyui"],
   ["figcraft:original-tabs", "figcraft"],
   ["dbeaver:copy-mermaid", "dbeaver"],
   ["dbeaver:assistant", "dbeaver"],
+  ["mailspring:split-inbox", "mailspring"],
   ["mailspring:check-recipients", "mailspring"],
+  ["appflowy:agent-mentions", "appflowy"],
   ["appflowy:export-markdown", "appflowy"],
   ["appflowy:assistant", "appflowy"],
 ]);
@@ -96,10 +100,12 @@ const mods = new Map([
     "openpencil-remap-fonts",
     "openpencil-stress-test-text",
     "openpencil-simulate-colorblindness",
+    "openpencil-export-sets",
     "openpencil-merge-shades",
     "univer-agent-mentions",
     "univer-compare-sheets",
     "univer-split-rows",
+    "univer-highlight-duplicates",
     "univer-formula-auditor",
     "univer-unpivot-columns",
     "univer-match-names",
@@ -108,6 +114,7 @@ const mods = new Map([
     "openslide-speaker-notes",
     "openslide-print-handouts",
     "openslide-loop-slides",
+    "hyperframes-copy-chapters",
     "pdfcraft-find-blanks",
     "photocraft-darkroom",
     "photocraft-separate-texture",
@@ -122,6 +129,7 @@ const mods = new Map([
     "chrome-devtools:quick-ports",
     "storybook:story-jump",
     "storybook:viewport-bar",
+    "zed:cursor-mode",
     "zed:compare-syntax",
     "zed:open-workspace",
   ].map((id) => [id, id.replace(":", "-")] as const),

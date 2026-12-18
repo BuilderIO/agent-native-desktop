@@ -29,6 +29,7 @@ import {
   rewriteExcalidrawLocalHtml,
 } from "./ExcalidrawLocalAssets.ts";
 import { photoImportScript } from "./PhotoImport.ts";
+import { figcraftSessionScript } from "./FigcraftSession.ts";
 import { figcraftTabsScript } from "./FigcraftTabs.ts";
 import { skylineMaxEntries, skylineSource } from "@agent-native/shell/skylineSource";
 
@@ -1067,6 +1068,7 @@ export function createLauncherPackages(
           (app ? editorAgentScript(url, app, origin) : "") +
           (app ? editorDirtyScript(url, app, origin) : "") +
           (app ? (figcraftTabsScript(url, app, origin) ?? "") : "") +
+          (figcraftSessionScript(url, app, origin) ?? "") +
           (app ? photoImportScript(url, app, origin) : "");
         return script ? html.replace(/<\/body>/i, () => script + "</body>") : html;
       };

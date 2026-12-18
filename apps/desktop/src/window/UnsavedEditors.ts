@@ -132,3 +132,15 @@ export function confirmUnsavedEditorsQuit(): Promise<boolean> | null {
   const windows = [...watched].filter((window) => !window.isDestroyed());
   return windows.length ? confirmDiscardUnsavedEditors(windows, "quit") : null;
 }
+
+/**
+ * Flushes every watched editor window (including FigCraft's IndexedDB session snapshot) and
+ * resolves `true` when no open editor reports unsaved or unknown changes.
+ */
+export async function flushWatchedEditors(): Promise<boolean> {
+  const windows = [...watched].filter((window) => !window.isDestroyed());
+  for (const window of windows) {
+    if ((await editorsToConfirm(window)).length > 0) return false;
+  }
+  return true;
+}

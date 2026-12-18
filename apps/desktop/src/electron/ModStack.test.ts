@@ -70,7 +70,6 @@ const known: Record<string, string[]> = {
     "squoosh-choose-background squoosh-presets src/client/lazy-app/Compress/Options/style.css",
   ],
   figcraft: [
-    "figcraft-classic figcraft-merge-shades crates/engine/src/catalog.rs",
     "figcraft-simulate-colorblindness figcraft-stress-test-text crates/engine/src/cmd/view.rs",
   ],
 };

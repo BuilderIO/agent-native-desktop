@@ -249,6 +249,13 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     storeEnabled: true,
     mods: [
       {
+        id: "cursor-mode",
+        name: msg("Cursor mode"),
+        summary: msg(
+          "Style Zed in matte Cursor Dark Midnight and Light with VS Code and Cursor keybindings.",
+        ),
+      },
+      {
         id: "compare-syntax",
         name: msg("Compare syntax"),
         summary: msg("See the one expression that changed inside a file full of formatting edits."),
