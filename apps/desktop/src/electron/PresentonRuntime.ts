@@ -337,7 +337,7 @@ export async function preparePresenton(
 ): Promise<void> {
   void node; // the frontend build is the launcher's; kept in the signature for symmetry.
   const fastapiDir = NodePath.join(workspace, "servers", "fastapi");
-  const marker = NodePath.join(fastapiDir, READY_MARKER);
+  const marker = NodePath.join(fastapiDir, ".venv", READY_MARKER);
   const markerBody = `${PRESENTON_REVISION} uv${UV_VERSION}\n`;
   if ((await readFileOrNull(marker)) === markerBody) return;
 
