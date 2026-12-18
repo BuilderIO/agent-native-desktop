@@ -16,7 +16,7 @@ import { MOD_JOB_FAILURE_TEXT, modFailureMessage, modJobStore } from "./modJobs"
 import { getQueueSnapshot } from "./reviewedGetQueue";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useMessages, useGT } from "gt-react";
-import { MessageCircleIcon } from "lucide-react";
+import { MessageCircleIcon, Undo2Icon } from "lucide-react";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { StoreActionButton } from "./StoreActionButton";
@@ -413,22 +413,38 @@ export function ReviewedGroupUndo({
   const group = controller.items.filter((i) => i.appId === appId && i.canUndo);
   if (group.length < 2) return null;
   const undoError = group.find((item) => item.undoError)?.undoError;
+  const names = group.map((item) => item.name).join(", ");
   return (
-    <div className="flex flex-wrap items-center gap-3 rounded-xl bg-muted/50 px-4 py-3 text-sm">
-      <span id={scope} className="min-w-0 flex-1 basis-48 wrap-anywhere">
-        {appName && <span className="mr-2 font-medium">{appName}</span>}
-        {group.map((item) => item.name).join(", ")}
+    <div className="flex min-w-0 flex-wrap items-center gap-x-2 text-xs">
+      <span id={scope} className="sr-only">
+        {names}
       </span>
-      {undoError && <span className="basis-full text-xs text-destructive">{undoError}</span>}
-      <Button
-        size="sm"
-        variant="outline"
-        aria-describedby={scope}
-        disabled={controller.busy || group.some((item) => !!item.disabledReason)}
-        onClick={() => void controller.undo(appId)}
-      >
-        {gt("Undo last change")}
-      </Button>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              size="compact"
+              variant="ghost-muted"
+              aria-label={gt("Undo last change")}
+              aria-describedby={scope}
+              disabled={controller.busy || group.some((item) => !!item.disabledReason)}
+              onClick={() => void controller.undo(appId)}
+            />
+          }
+        >
+          <Undo2Icon />
+          {gt("Undo {count} mods", { count: group.length })}
+        </TooltipTrigger>
+        <TooltipPopup>
+          {appName && <div className="font-medium">{appName}</div>}
+          {names}
+        </TooltipPopup>
+      </Tooltip>
+      {undoError && (
+        <span role="alert" className="basis-full wrap-anywhere text-destructive">
+          {undoError}
+        </span>
+      )}
     </div>
   );
 }

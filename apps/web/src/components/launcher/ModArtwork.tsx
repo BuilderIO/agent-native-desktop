@@ -784,7 +784,7 @@ export function ModArtwork({
   small = false,
 }: {
   readonly id: string;
-  readonly small?: boolean;
+  readonly small?: boolean | "mini";
 }) {
   const key = keyFor(id);
   const manifest = key && packaged.get(key);
@@ -796,7 +796,13 @@ export function ModArtwork({
       alt=""
       width={64}
       height={64}
-      className={small ? "size-11 shrink-0 rounded-xl" : "size-16 shrink-0 rounded-2xl"}
+      className={
+        small === "mini"
+          ? "size-5 shrink-0 rounded-md"
+          : small
+            ? "size-11 shrink-0 rounded-xl"
+            : "size-16 shrink-0 rounded-2xl"
+      }
       src={icon || custom}
     />
   );

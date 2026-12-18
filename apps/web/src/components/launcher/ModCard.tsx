@@ -35,6 +35,7 @@ type ModCardProps = {
   screenshotName?: string | undefined;
   icon?: ReactNode;
   compact?: boolean;
+  batchRow?: boolean;
   sidebar?: boolean;
   installedStatus?: ReactNode;
   appId?: string;
@@ -111,7 +112,7 @@ export function ModCard(props: ModCardProps) {
   const host = useContext(DetailHost);
   const store = useContext(StoreShare);
   const [selected, setDetail] = useState(false);
-  const detail = selected || (!!props.promoId && props.promoId === store?.mod);
+  const detail = selected || (!props.batchRow && !!props.promoId && props.promoId === store?.mod);
   const origin = useRef<{ scroller?: HTMLElement | undefined; top: number } | null>(null);
   // Restore focus when React has actually remounted the listing button.
   const restoreTrigger = useStableCallback((button: HTMLButtonElement | null) => {
@@ -277,6 +278,19 @@ export function ModCard(props: ModCardProps) {
       </article>
     );
     return detail && host ? createPortal(body, host) : body;
+  }
+  if (props.batchRow) {
+    return (
+      <button
+        type="button"
+        ref={restoreTrigger}
+        onClick={showDetails}
+        className="group/mod flex min-w-0 items-center gap-2 rounded-md py-1 text-start focus-visible:outline-2 focus-visible:outline-ring"
+      >
+        {promoId && <ModArtwork id={promoId} small="mini" />}
+        <span className="min-w-0 wrap-anywhere font-medium group-hover/mod:underline">{name}</span>
+      </button>
+    );
   }
   if (images[0] && isPromoTile({ ...props, promoId })) {
     return (
