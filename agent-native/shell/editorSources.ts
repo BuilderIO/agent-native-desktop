@@ -403,6 +403,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     reviewedPatchSha256: sourcePackages["pdfcraft-ocr"].patchId,
     additionalReviewedPatches: [
       {
+        name: sourcePackages["pdfcraft-agent-mentions"].manifest.title,
+        description: sourcePackages["pdfcraft-agent-mentions"].manifest.description,
+        sha256: sourcePackages["pdfcraft-agent-mentions"].patchId,
+      },
+      {
         name: sourcePackages["pdfcraft-find-blanks"].manifest.title,
         description: sourcePackages["pdfcraft-find-blanks"].manifest.description,
         sha256: sourcePackages["pdfcraft-find-blanks"].patchId,

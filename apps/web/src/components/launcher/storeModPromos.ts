@@ -139,6 +139,13 @@ const picks = [
     search: "stress test text",
   },
   {
+    id: "pdfcraft-agent-mentions",
+    appId: "pdfcraft",
+    name: msg("Agent mentions"),
+    search: "agent mentions",
+    openDetail: true,
+  },
+  {
     id: "openpencil-simulate-colorblindness",
     appId: "openpencil",
     name: msg("Simulate colorblindness"),

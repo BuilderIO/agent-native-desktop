@@ -39,6 +39,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "independent-theme": msg(
     "The editor follows the launcher when you switch between light and dark mode. Turn this off to choose the editor’s appearance separately.",
   ),
+  "pdfcraft-agent-mentions": msg(
+    "Tag @Claude or @ChatGPT in any PDF comment to summarize clauses, flag risks, or draft redlines in place.",
+  ),
   "pdfcraft-find-blanks": msg(
     "Select likely blank backs in a duplex scan so you can review and delete them together.",
   ),
