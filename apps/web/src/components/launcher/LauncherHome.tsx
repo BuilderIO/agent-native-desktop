@@ -947,8 +947,9 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     if (back && scroller.current) scroller.current.scrollTop = back.top;
     if (modalReturn?.listingTop !== undefined)
       origin.current = { top: modalReturn.listingTop, trigger: null };
-    storeReturn = undefined;
-  }, [back, modalReturn, scroller, origin]);
+    // Leaving /#store can briefly mount My Apps behind Settings. It isn't the return visit.
+    if (!router || !isAppModalPage(router.state.location.pathname)) storeReturn = undefined;
+  }, [back, modalReturn, scroller, origin, router]);
   const listing = { catalog: catalogKey, tab, sort, search, collection, seed };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Modal routes unmount the launcher. Capture the visible page before leaving it.
   useLayoutEffect(() => {

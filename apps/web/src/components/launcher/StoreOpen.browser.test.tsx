@@ -125,9 +125,10 @@ vi.mock("./modJobGateway", () => ({
   },
 }));
 
-function Shopping() {
+function Shopping({ mountBehindSettings = false } = {}) {
   const path = useLocation({ select: (location) => location.pathname });
-  if (path.startsWith("/settings/")) return null;
+  // Desktop can mount the hash-less home behind Settings during the route transition.
+  if (path.startsWith("/settings/")) return mountBehindSettings ? <LauncherLanding /> : null;
   const ref = path === "/" ? null : { ...thread, threadId: ThreadId.make(path.slice(7)) };
   return (
     <LauncherSurface thread={ref}>
@@ -387,6 +388,8 @@ it.each([
   ["Apps", "opencode", "OpenCode", false, "ready"],
   ["Apps", "plannotator", "Plannotator", false, "ready"],
   ["Apps", "plannotator", "Plannotator", false, "dismiss"],
+  ["Apps", "plannotator", "Plannotator", false, "dismiss-hash"],
+  ["Apps", "opencode", "OpenCode", false, "connect-hash"],
   ["Apps", "opencode", "OpenCode", false, "connect"],
   ["Apps", "super-productivity", "Super Productivity", true, "ready"],
   ["Apps", "excalidraw", "Excalidraw", true, "ready"],
@@ -434,16 +437,18 @@ it.each([
       };
     });
     expect(await removeEditor(app)).toBe(true);
-    selectLauncherPage("store");
+    const hashEntry = settings.endsWith("-hash");
+    selectLauncherPage(hashEntry ? "home" : "store");
     try {
       await using screen = await render(
         <GTProvider translations={{ en: {} }} locale="en">
           <TooltipProvider>
             <div className="h-screen">
-              <Shopping />
+              <Shopping mountBehindSettings={hashEntry} />
             </div>
           </TooltipProvider>
         </GTProvider>,
+        { router: hashEntry ? "/#store" : "/" },
       );
       const tab = screen.getByRole("tab", { name: storeTab, exact: true });
       await tab.click();
@@ -460,13 +465,13 @@ it.each([
         const router = screen.router!;
         const href = router.state.location.href;
         readConnectAi()!.onMoreProviders!(router);
-        await expect.element(main).not.toBeInTheDocument();
-        connection.ready = settings === "connect";
+        await expect.element(tab).not.toBeInTheDocument();
+        connection.ready = settings.startsWith("connect");
         await router.navigate({ href, replace: true });
-        await expect.element(main).toBeVisible();
-        expect(tab.element()).toHaveAttribute("aria-selected", "true");
-        expect(main.element().scrollTop).toBe(top);
-        if (settings === "dismiss") {
+        await expect.element(tab).toBeVisible();
+        expect.soft(tab.element()).toHaveAttribute("aria-selected", "true");
+        expect.soft(main.element().scrollTop).toBe(top);
+        if (settings.startsWith("dismiss")) {
           await expect.element(get).toBeEnabled();
           expect(await resolveAppInstallThread(appId)).toBeNull();
           return;
