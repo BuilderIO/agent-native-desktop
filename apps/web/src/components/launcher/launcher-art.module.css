@@ -267,8 +267,7 @@
   }
   .cover:has(.action) .coverName {
     margin-inline-end: 4rem;
-  }
-  .hero .cover:has(.action) .coverName {
+
     /* Reserve the action's height and its 3px offset before the pitch. */
     min-height: 33px;
   }

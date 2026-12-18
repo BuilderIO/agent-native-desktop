@@ -26,6 +26,13 @@ export function seedDraftModelSelection(draftId: DraftId, projectRef: ScopedProj
         settings.defaultModelSelection ?? null,
       )
     : (project?.defaultModelSelection ?? null);
+  const projectOverride = settings
+    ? (resolveProjectSettings(settings, projectRef.projectId, project ?? undefined).overrides
+        .defaultModelSelection ?? project?.defaultModelSelection)
+    : project?.defaultModelSelection;
+  // The last explicit pick (applied above) outranks the environment default, not a project override.
+  const stickyHeld =
+    !projectOverride && useComposerDraftStore.getState().stickyActiveProvider !== null;
   const resolution = resolveNewThreadModelSelection({
     defaultSelection:
       defaultSelection ??
@@ -38,6 +45,10 @@ export function seedDraftModelSelection(draftId: DraftId, projectRef: ScopedProj
     projectId: projectRef.projectId,
     now: Date.now(),
   });
-  const selection = resolution.fallback ? resolution.selection : defaultSelection;
+  const selection = resolution.fallback
+    ? resolution.selection
+    : stickyHeld
+      ? null
+      : defaultSelection;
   if (selection) store.setModelSelection(draftId, selection, { replaceOptions: true });
 }
