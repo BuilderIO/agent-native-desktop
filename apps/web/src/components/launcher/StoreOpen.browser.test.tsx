@@ -1,8 +1,9 @@
 import { newThreadId } from "~/lib/utils";
 import { Atom } from "effect/reactivity";
+import { restoreThreadTab } from "./ThreadTabs";
 import { useLocation } from "@tanstack/react-router";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { threadSelection } from "~/launcherThreadTabs";
+import { showThreadTab, threadSelection, useLauncherThreads } from "~/launcherThreadTabs";
 import { claimModTool } from "./modInstall";
 import { sessionForThread } from "./installSession";
 import { editorSourceById } from "@agent-native/shell/editorSources";
@@ -19,6 +20,9 @@ import { LauncherLanding } from "./LauncherLanding";
 import { LauncherSurface } from "./LauncherSurface";
 import {
   activeEditor,
+  acquire,
+  restoreEditorTab,
+  toggleDrawer,
   closeEditor,
   editors,
   rememberNativeInstall,
@@ -64,6 +68,10 @@ vi.mock("./modAppChat", async (load) => ({
   ...(await load<typeof import("./modAppChat")>()),
   openModChat: async (router: import("@tanstack/react-router").AnyRouter, ref: typeof thread) => {
     threadSelection.current = scopedThreadKey(ref);
+    const editor = activeEditor();
+    if (editor) showThreadTab(threadSelection.current, `editor:${editor}`, true);
+    const layout = useLauncherThreads.getState().get(threadSelection.current);
+    if (layout) restoreThreadTab(threadSelection.current, layout.active, layout.chat);
     await router.navigate({ to: "/local/" + ref.threadId });
   },
 }));
@@ -530,3 +538,183 @@ it.each(["select", "finish", "dismiss"])(
     }
   },
 );
+
+it.each([true, false])(
+  "keeps Plannotator and the selected mods with their own chat (away: %s)",
+  async (away) => {
+    await page.viewport(1280, 800);
+    const app = editors.find((item) => item.id === "plannotator")!;
+    const gate = Promise.withResolvers<void>();
+    const installed: string[] = [];
+    const ids = ["check-anchors", "check-overlaps"];
+    source.mockReset().mockImplementation(async ({ action, id, modId }) => {
+      if (id === app.id && action === "open") {
+        await gate.promise;
+        return { version: "1" };
+      }
+      if (action === "localWebSetMod") installed.push(modId);
+      return {
+        apps: [],
+        listings: [],
+        mods: [],
+        reviewedStatus: { items: [], busy: false, canRetry: false },
+        localWebMods: ids.map((key) => ({
+          id: key,
+          name: key,
+          description: key,
+          enabled: installed.includes(key),
+        })),
+      };
+    });
+    await removeEditor(app);
+    selectLauncherPage("store");
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <div className="h-screen">
+            <Shopping />
+          </div>
+        </TooltipProvider>
+      </GTProvider>,
+    );
+    const button = (name: string) => screen.getByRole("button", { name, exact: true });
+    try {
+      await screen.getByRole("tab", { name: "Apps", exact: true }).click();
+      await screen.getByRole("searchbox", { name: "Search" }).fill(app.name);
+      await button("Get Plannotator").first().click();
+      await expect.element(button("Get Check anchors")).toBeEnabled();
+      const path = screen.router!.state.location.pathname;
+      const key = threadSelection.current!;
+      expect(installed).toEqual([]);
+      await button("Get Check anchors").click();
+      await button("Get Check overlaps").click();
+      expect(installed).toEqual([]);
+      if (away) {
+        await act(async () => {
+          const elsewhere = { ...thread, threadId: ThreadId.make("elsewhere") };
+          threadSelection.current = scopedThreadKey(elsewhere);
+          await screen.router!.navigate({ to: "/$environmentId/$threadId", params: elsewhere });
+        });
+        await expect.element(button("Close mods")).not.toBeInTheDocument();
+        await screen.getByLabelText("Chat draft").fill("Unsent on the other thread");
+      }
+      gate.resolve();
+      await vi.waitFor(() => expect(installed).toEqual(ids));
+      if (away) {
+        expect(activeEditor()).toBeNull();
+        await expect
+          .element(screen.getByLabelText("Chat draft"))
+          .toHaveValue("Unsent on the other thread");
+        await act(async () => {
+          threadSelection.current = key;
+          await screen.router!.navigate({ to: path });
+        });
+      }
+      await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
+      await expect.element(screen.getByLabelText("Chat draft")).toBeVisible();
+      if (away) await button("Mods").click();
+      await expect.element(button("Manage Check anchors")).toBeVisible();
+      await expect.element(button("Manage Check overlaps")).toBeVisible();
+      expect(screen.router!.state.location.pathname).toBe(path);
+      await button("Close mods").click();
+      await act(() => setAppPaneHidden(true));
+      await expect.element(button("Mods")).not.toBeInTheDocument();
+    } finally {
+      gate.resolve();
+      threadSelection.current = null;
+      useLauncherThreads.setState(new Map(), true);
+      closeEditor(app.id);
+      await removeEditor(app);
+    }
+  },
+);
+
+it("keeps a dirty open editor and its drawer through three quick Gets and a chat restore", async () => {
+  await page.viewport(1350, 800);
+  const id = "excalidraw";
+  const spec = editorSourceById(id)!;
+  const names = ["Code window", "Fixed Dark Mode", "Present frames"];
+  const ids = [
+    spec.reviewedPatchSha256,
+    ...spec.additionalReviewedPatches!.map((item) => item.sha256),
+  ]
+    .slice(0, 3)
+    .map((digest) => id + ":" + digest);
+  const applied: string[] = [];
+  const gate = Promise.withResolvers<void>();
+  const app = {
+    id,
+    name: "Excalidraw",
+    url: "about:blank",
+    source: "",
+    category: "Drawing",
+    summary: "",
+  };
+  source.mockReset().mockImplementation(async ({ action, ids: chosen }) => {
+    if (action === "reviewedInstall") {
+      await gate.promise;
+      applied.push(...chosen);
+    }
+    return {
+      reviewedStatus: {
+        busy: false,
+        canRetry: false,
+        items: ids.map((key, i) => ({
+          id: key,
+          appId: id,
+          name: names[i],
+          description: "",
+          installed: applied.includes(key),
+          phase: applied.includes(key) ? "installed" : "idle",
+          canUndo: false,
+        })),
+      },
+    };
+  });
+  await acquire(app, "open");
+  toggleDrawer();
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TooltipProvider>
+        <div className="h-screen">
+          <Shopping />
+        </div>
+      </TooltipProvider>
+    </GTProvider>,
+  );
+  try {
+    const frame = () =>
+      screen.container.querySelector<HTMLIFrameElement>('[data-style-tab="excalidraw"] iframe')!;
+    const drawing = frame().contentDocument!;
+    drawing.body.dataset.unsaved = "diagram";
+    const picker = screen.getByRole("searchbox", { name: "Search mods" }).element();
+    const choices = names.map((name) =>
+      screen.getByRole("button", { name: "Get " + name, exact: true }),
+    );
+    for (const choice of choices) await expect.element(choice).toBeEnabled();
+    await choices[0]!.click();
+    await screen.getByLabelText("Chat draft").fill("Unsent instructions");
+    await choices[1]!.click();
+    await choices[2]!.click();
+    await act(() => restoreEditorTab(id, true));
+    expect(picker.isConnected).toBe(true);
+    await page.viewport(805, 720);
+    const rect = frame().getBoundingClientRect();
+    expect(rect.width).toBeGreaterThanOrEqual(320);
+    expect(rect.height).toBeGreaterThan(240);
+    expect(picker.getBoundingClientRect().top).toBeGreaterThanOrEqual(rect.bottom);
+    expect(frame().contentDocument).toBe(drawing);
+    expect(drawing.body.dataset.unsaved).toBe("diagram");
+    gate.resolve();
+    await vi.waitFor(() => expect(applied).toEqual(ids));
+    await expect.element(screen.getByLabelText("Chat draft")).toHaveValue("Unsent instructions");
+    expect(frame().contentDocument).toBe(drawing);
+    expect(drawing.body.dataset.unsaved).toBe("diagram");
+    expect(picker.isConnected).toBe(true);
+  } finally {
+    gate.resolve();
+    closeEditor(id);
+    threadSelection.current = null;
+    useLauncherThreads.setState(new Map(), true);
+  }
+});

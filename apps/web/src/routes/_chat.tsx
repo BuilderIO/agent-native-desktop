@@ -837,7 +837,10 @@ function handleThreadRouteSelection(
     // must not overwrite the other chat's saved app on the way back.
     if (previous && chatTabsFor(useChatSidebarTabs.getState().groups, previous).includes(key)) {
       const pane = useLauncherThreads.getState().get(previous);
-      if (pane && (!saved || saved.active === pane.active)) {
+      if (
+        pane &&
+        (!saved || (saved.active ?? saved.hiddenTab) === (pane.active ?? pane.hiddenTab))
+      ) {
         visitThreadTabs(key, { ...pane, chat: true });
         return;
       }

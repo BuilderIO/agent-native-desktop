@@ -142,6 +142,8 @@ export function EditorModStore(props: Props) {
       className={cn(
         "flex w-(--launcher-pane) max-w-full shrink-0 flex-col border-l bg-background text-sm",
         !t3 && "absolute inset-y-0 right-0 z-40 shadow-md md:static md:shadow-none",
+        tab &&
+          "@max-[680px]/editor:static @max-[680px]/editor:h-1/2 @max-[680px]/editor:w-full @max-[680px]/editor:border-t @max-[680px]/editor:border-l-0",
       )}
     >
       <header className="space-y-3 border-b px-4 py-3">

@@ -95,6 +95,7 @@ export function useLocalWebModCards(appId: string, enabled: boolean) {
   const { library } = useLibrary();
   const installed = !!library.installed[appId];
   const { status, error } = useHostMods(appId, enabled);
+  if (!enabled) return { mods: [], error: "", loading: false };
   const requiresApp = installed ? undefined : editors.find((app) => app.id === appId)?.name;
   // Copy for the starter mods is translated here. Anything else shows the host's own text.
   const copy: Record<string, readonly [string, string]> = {

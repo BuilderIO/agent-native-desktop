@@ -491,7 +491,7 @@ export function LauncherSurface({
     !appPaneHidden &&
     (!active || active === app.id) &&
     request.signal !== dismissed &&
-    !["installed", "cancelled", "unverified", "review", "reload"].includes(request.state) &&
+    ["queued", "starting", "installing", "connecting", "storage"].includes(request.state) &&
     hasSource &&
     (editorSourceById(app.id)?.reviewedPatchSha256 || hasLocalWebMods(app.id))
       ? app
@@ -562,7 +562,8 @@ export function LauncherSurface({
       <section
         className={cn(
           "relative flex min-h-0 min-w-0 flex-1 flex-col bg-background",
-          preparing && "w-(--launcher-pane) max-w-full flex-none",
+          drawer && show && "@container/editor",
+          preparing && "w-(--launcher-pane) max-w-1/2 flex-none",
           !show && !preparing && "hidden",
         )}
         aria-label={gt("Editor")}
@@ -570,7 +571,7 @@ export function LauncherSurface({
         {show && !workspaceApp ? (
           <LauncherTabs localAppActions={setLocalAppActions} reloadEdition={reloadEdition} />
         ) : null}
-        <div className="relative flex min-h-0 flex-1">
+        <div className="relative flex min-h-0 flex-1 @max-[680px]/editor:flex-col">
           {opening ? <AppLaunching id={opening.id} name={opening.name} /> : null}
           {listing && active && <ReviewMod key={proposalMessage} id={active} workspace={listing} />}
           <div
