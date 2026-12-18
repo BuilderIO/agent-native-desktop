@@ -1272,3 +1272,75 @@ NodeTest.test("QA reopen refuses combining with fresh --agent-native-proof-qa", 
     /cannot combine fresh and reopen/,
   );
 });
+
+const linuxQaTmp = "/tmp";
+const linuxQaLauncherRoot = `${linuxQaTmp}/t3-qa-launcher-0f8c2d4e-1a2b-4c3d-8e9f-0123456789ab`;
+const linuxQaLauncherArgv = [
+  "--agent-native-proof-qa",
+  `--agent-native-proof-root=${linuxQaLauncherRoot}`,
+  "--agent-native-proof-profile=qa-launcher",
+  "--agent-native-background-proof",
+  "--agent-native-proof-no-shortcut",
+  "--password-store=basic",
+];
+
+NodeTest.test(
+  "Linux ordinary QA launch uses --password-store=basic and preserves X11 env",
+  async () => {
+    const { env, harness, activationPolicy, focusable, shortcut } = await boot(
+      [...linuxQaLauncherArgv],
+      "/home/test-user",
+      {
+        platform: "linux",
+        tmpdir: () => linuxQaTmp,
+        env: { DISPLAY: ":99", XAUTHORITY: "/tmp/xvfb-auth", SECRET_TOKEN: "drop-me" },
+      },
+    );
+    NodeAssert.equal(env.AGENT_NATIVE_QA_LAUNCHER, "1");
+    NodeAssert.equal(env.AGENT_NATIVE_ISOLATED, "1");
+    NodeAssert.equal(env.AGENT_NATIVE_BACKGROUND_PROOF, "1");
+    NodeAssert.equal(env.DISPLAY, ":99");
+    NodeAssert.equal(env.XAUTHORITY, "/tmp/xvfb-auth");
+    NodeAssert.equal(env.SECRET_TOKEN, undefined);
+    NodeAssert.equal(activationPolicy, undefined);
+    NodeAssert.equal(focusable, false);
+    NodeAssert.equal(shortcut.register(), false);
+    NodeAssert.equal(harness, true);
+  },
+);
+
+NodeTest.test("Linux ordinary QA launch fails closed without --password-store=basic", async () => {
+  const macOnlyArgv = linuxQaLauncherArgv.map((arg) =>
+    arg === "--password-store=basic" ? "--use-mock-keychain" : arg,
+  );
+  await NodeAssert.rejects(
+    boot(macOnlyArgv, "/home/test-user", {
+      platform: "linux",
+      tmpdir: () => linuxQaTmp,
+    }),
+    /required flag/,
+  );
+});
+
+NodeTest.test("Linux QA reopen boots an existing isolated hidden QA profile", async () => {
+  const profile = `${linuxQaLauncherRoot}/.agent-native-desktop-proof/qa-launcher`;
+  const linuxQaReopenArgv = linuxQaLauncherArgv.map((arg) =>
+    arg === "--agent-native-proof-qa" ? "--agent-native-proof-qa-reopen" : arg,
+  );
+  const { env, harness, activationPolicy, focusable, shortcut } = await boot(
+    linuxQaReopenArgv,
+    "/home/test-user",
+    {
+      platform: "linux",
+      tmpdir: () => linuxQaTmp,
+      existsSync: (path) => path === profile,
+      env: { DISPLAY: ":99" },
+    },
+  );
+  NodeAssert.equal(env.AGENT_NATIVE_QA_LAUNCHER, "1");
+  NodeAssert.equal(env.DISPLAY, ":99");
+  NodeAssert.equal(activationPolicy, undefined);
+  NodeAssert.equal(focusable, false);
+  NodeAssert.equal(shortcut.register(), false);
+  NodeAssert.equal(harness, true);
+});
