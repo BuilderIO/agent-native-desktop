@@ -264,6 +264,16 @@ export const univerEditorSpec: PnpmViteEditorSourceSpec & EditorSourceSpec = {
       description: sourcePackages["univer-formula-auditor"].manifest.description,
       sha256: sourcePackages["univer-formula-auditor"].patchId,
     },
+    {
+      name: sourcePackages["univer-unpivot-columns"].manifest.title,
+      description: sourcePackages["univer-unpivot-columns"].manifest.description,
+      sha256: sourcePackages["univer-unpivot-columns"].patchId,
+    },
+    {
+      name: sourcePackages["univer-match-names"].manifest.title,
+      description: sourcePackages["univer-match-names"].manifest.description,
+      sha256: sourcePackages["univer-match-names"].patchId,
+    },
   ],
 };
 
@@ -378,9 +388,10 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         sha256: sourcePackages["excalidraw-dark"].patchId,
       },
       {
-        name: "Slides sidebar",
+        name: sourcePackages["excalidraw-slides"].manifest.title,
         description: sourcePackages["excalidraw-slides"].manifest.description,
         sha256: sourcePackages["excalidraw-slides"].patchId,
+        previousPatchIds: sourcePackages["excalidraw-slides"].previousPatchIds,
       },
       {
         name: "Frame Navigator",
@@ -447,9 +458,8 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         sha256: sourcePackages["super-productivity-alltasks"].patchId,
       },
       {
-        name: "Overdue Fresh Start",
-        description:
-          "Reschedule soft-planned overdue tasks with explicit selection and Undo while leaving deadlines, times, reminders and repeats untouched.",
+        name: "Reschedule overdue tasks",
+        description: "Move missed plans together without changing deadlines.",
         sha256: sourcePackages["super-productivity-freshstart"].patchId,
       },
       {

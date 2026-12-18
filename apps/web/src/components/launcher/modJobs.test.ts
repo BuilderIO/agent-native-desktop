@@ -29,6 +29,11 @@ const item = (over: Partial<InstallerItem> & { id: string }): InstallerItem => (
 const memory = () => {
   const data = new Map<string, string>();
   return {
+    get length() {
+      return data.size;
+    },
+    key: (index: number) => [...data.keys()][index] ?? null,
+    removeItem: (key: string) => void data.delete(key),
     getItem: (key: string) => data.get(key) ?? null,
     setItem: (key: string, value: string) => void data.set(key, value),
   };
@@ -621,4 +626,43 @@ describe("mod job conversation", () => {
     expect(store.get(netJob.id)?.failure).toBe("network");
     expect(jobSummary(store.get(netJob.id)!)).toContain("Check your connection and try again.");
   });
+});
+
+it("retains a live repair across a stale window write, 21 completions and reload", () => {
+  const storage = memory();
+  const owner = createModJobStore(storage);
+  const row = item({ id: "t3:repair" });
+  const job = owner.begin([row.id], [row])!;
+  const other = createModJobStore(storage);
+  owner.patch(job.id, (current) => ({
+    ...current,
+    asked: true,
+    thread: { environmentId: "env", threadId: "chat" },
+    repairRequestId: "request",
+    repairMessageId: "message",
+    repair: { phase: "repairing" },
+  }));
+  other.observe({
+    busy: false,
+    items: [{ ...row, phase: "failed", failure: { kind: "conflict" } }],
+  });
+  for (let index = 0; index < 22; index++) {
+    const next = item({ id: "t3:" + index });
+    const writer = index === 21 ? other : owner;
+    const newer = writer.begin([next.id], [next])!;
+    writer.patch(newer.id, (current) => ({ ...current, status: "succeeded" }));
+  }
+  expect(owner.get(job.id)?.status).toBe("running");
+  const reopened = createModJobStore(storage);
+  reopened.observe({
+    busy: false,
+    items: [{ ...row, phase: "failed", failure: { kind: "conflict" } }],
+  });
+  expect(reopened.get(job.id)).toMatchObject({
+    status: "running",
+    repairRequestId: "request",
+    repairMessageId: "message",
+    repair: { phase: "repairing" },
+  });
+  expect(reopened.list()).toHaveLength(21);
 });

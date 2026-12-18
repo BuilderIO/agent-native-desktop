@@ -1,3 +1,4 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
   type ActionReceipt,
@@ -12,7 +13,10 @@ import {
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
@@ -35,7 +39,7 @@ const moveBack = {
 const ok: AgentNativeApps.GatedAppToolCallResult = { isError: false, text: "Moved back" };
 
 /** One thread holding one app call, in the real event and projection stores. */
-function harness() {
+function harness(filename?: string) {
   const state = {
     entry: calendar,
     result: ok,
@@ -65,7 +69,11 @@ function harness() {
     ),
     Layer.provideMerge(EventSink.layer),
     Layer.provideMerge(Layer.merge(EventStore.layer, ProjectionStore.layer)),
-    Layer.provide(SqlitePersistence.layerMemory),
+    Layer.provideMerge(
+      filename
+        ? SqlitePersistence.layerFromPath(filename).pipe(Layer.provide(NodeServices.layer))
+        : SqlitePersistence.layerMemory,
+    ),
   );
   return { state, layer };
 }
@@ -171,6 +179,60 @@ describe("ActionReceipts", () => {
         { app: "calendar", tool: "update-events", args: { start: "09:00" } },
       ]);
       assert.deepEqual(yield* undoneAfterReload, [true]);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect.each(["completion", "all post-call writes"])(
+    "does not repeat Undo after restart when SQLite rejects %s",
+    (failure) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { state, layer } = harness(
+          path.join(yield* fs.makeTempDirectoryScoped(), "statev2.sqlite"),
+        );
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const receipts = yield* ActionReceipts.ActionReceipts;
+          yield* show(yield* receipts.record(calendar, moveBack));
+          if (failure === "completion")
+            yield* sql`CREATE TRIGGER fail_save BEFORE UPDATE OF undone_at ON app_action_receipts
+            BEGIN SELECT RAISE(ABORT, 'save failed'); END`;
+          else
+            yield* sql`CREATE TRIGGER fail_save BEFORE UPDATE ON app_action_receipts
+            WHEN OLD.undo_state = 'Executing'
+            BEGIN SELECT RAISE(ABORT, 'save failed'); END`;
+          yield* undoFailure(receipts);
+          assert.lengthOf(state.calls, 1);
+        }).pipe(Effect.provide(layer));
+
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`DROP TRIGGER fail_save`;
+          const restarted = yield* ActionReceipts.ActionReceipts;
+          if (failure === "completion") yield* restarted.undo(target, environmentId);
+          else yield* undoFailure(restarted);
+          assert.lengthOf(state.calls, 1);
+          assert.deepEqual(yield* undoneAfterReload, [failure === "completion"]);
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("retries a failed turn update without repeating the app call", () => {
+    const { state, layer } = harness();
+    return Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const receipts = yield* ActionReceipts.ActionReceipts;
+      yield* show(yield* receipts.record(calendar, moveBack));
+      yield* sql`CREATE TRIGGER fail_event BEFORE INSERT ON orchestration_events
+        BEGIN SELECT RAISE(ABORT, 'delivery failed'); END`;
+      yield* undoFailure(receipts);
+      assert.lengthOf(state.calls, 1);
+      assert.deepEqual(yield* undoneAfterReload, [false]);
+      yield* sql`DROP TRIGGER fail_event`;
+      yield* receipts.undo(target, environmentId);
+      assert.deepEqual(yield* undoneAfterReload, [true]);
+      assert.lengthOf(state.calls, 1);
     }).pipe(Effect.provide(layer));
   });
 

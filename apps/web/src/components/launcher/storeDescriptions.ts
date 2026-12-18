@@ -64,11 +64,18 @@ const descriptions: Readonly<Record<string, string>> = {
   "agent-native-git:github-desktop-pr-checklist": msg(
     "Catch leaked secrets, debug logs, and large files in staged changes before committing.",
   ),
+  "mailspring-palette": msg("Type an action and apply it to the selected message."),
   "mailspring-smart-followups": msg(
     "Flag sent threads still awaiting a reply with one-click snooze or follow-up draft.",
   ),
   "excalidraw-dark": msg(
     "Follow Desktop’s theme with a true black canvas, keep images true to color, and show matching hex values in the color picker.",
+  ),
+  "excalidraw-paste-table": msg(
+    "Turn copied spreadsheet cells into an editable whiteboard table in one paste.",
+  ),
+  "excalidraw-insert-equation": msg(
+    "Type a LaTeX fraction and get a sharp equation you can reopen and edit on the board.",
   ),
   "excalidraw-mermaid-import": msg(
     "Turn pasted Mermaid flowchart, sequence, architecture and class syntax into native editable shapes in Excalidraw, the open-source alternative to Miro and FigJam. Strips Markdown code fences automatically, previews shape counts live and inserts with one click and native Undo.",
@@ -82,9 +89,7 @@ const descriptions: Readonly<Record<string, string>> = {
   "super-productivity-alltasks": msg(
     "See every task across Inbox, projects and backlog in one filterable master list.",
   ),
-  "super-productivity-freshstart": msg(
-    "Reschedule soft-planned overdue tasks with explicit selection and Undo, leaving deadlines and repeats untouched.",
-  ),
+  "super-productivity-freshstart": msg("Move missed plans together without changing deadlines."),
   "super-productivity-focus-bar": msg(
     "Keep an always-visible Pomodoro and active-task focus strip pinned below the header in Super Productivity, the free open-source alternative to Todoist and Things. Start 25m or 50m focus blocks, switch to breaks, track daily sessions and mark tasks done without leaving your current view.",
   ),
@@ -254,6 +259,12 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   "univer-formula-auditor": msg(
     "Check an unexpected total in Univer Sheets. Select a formula to see intermediate values, then jump to the cells it reads or the formulas that use its result. Highlights leave your formatting intact.",
+  ),
+  "univer-unpivot-columns": msg(
+    "Turn twelve monthly columns into a clean list of dates and sales with each customer still attached.",
+  ),
+  "univer-match-names": msg(
+    "Pair 'Acme, Inc.' with 'ACME Incorporated' across two lists and leave ambiguous matches for review.",
   ),
   univer: msg(
     "Univer Sheets is an open-source alternative to Excel for building formatted spreadsheets directly on your Mac. Work with formulas, filters, sorting and cell comments while every finished edit saves locally with no account required.",
@@ -878,7 +889,7 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Built-in Git diffs and folder-scoped project access"),
     msg("Community extensions from the Open VSX registry"),
     msg("Isolated profile with telemetry and update checks disabled"),
-    msg("Reversible mods for assistant handoff and focused layout"),
+    msg("Optional vertical tabs and a softer workbench in your current theme"),
   ],
   opencode: [
     msg("Live code reading, editing and command execution"),

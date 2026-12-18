@@ -134,14 +134,12 @@ it("shows Mailspring mods as Store cards and asks before letting agents read mai
     </GTProvider>,
   );
   await expect.element(screen.getByRole("switch")).not.toBeInTheDocument();
-  await expect
-    .element(screen.getByRole("button", { name: "Manage Keyboard palette" }))
-    .toBeEnabled();
-  await screen.getByRole("button", { name: "Keyboard palette", exact: true }).click();
+  await expect.element(screen.getByRole("button", { name: "Manage Mail commands" })).toBeEnabled();
+  await screen.getByRole("button", { name: "Mail commands", exact: true }).click();
   await expect
     .element(
       screen.getByRole("img", {
-        name: "Mailspring's keyboard palette listing mail commands",
+        name: "Mailspring's Mail commands palette listing mail actions screenshot 1 of 2",
         exact: true,
       }),
     )
@@ -172,7 +170,7 @@ it("keeps Get unavailable while Mailspring is open or not installed", async () =
     </GTProvider>,
   );
   await expect.element(screen.getByRole("button", { name: "Get Local agents" })).toBeDisabled();
-  await expect.element(screen.getByRole("button", { name: "Get Keyboard palette" })).toBeEnabled();
+  await expect.element(screen.getByRole("button", { name: "Get Mail commands" })).toBeEnabled();
 });
 
 it("installs and removes Follow-up nudges via mailspringSetMod", async () => {

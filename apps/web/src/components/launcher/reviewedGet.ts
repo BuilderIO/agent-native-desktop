@@ -25,6 +25,7 @@ import {
   startSourceAgent,
   type SourceChatTarget,
 } from "./sourceAgent";
+import { RepairError, repairFailure } from "./modJobs";
 import type { useAdaptationHost } from "./useAdaptationHost";
 import type { ReviewedMod } from "./useReviewedMods";
 
@@ -194,10 +195,9 @@ export async function diagnoseReviewedGet(
     ]);
   signal.throwIfAborted();
   if (!host.localId || readPrimaryEnvironmentId() !== host.localId)
-    throw new Error("The requested edit did not finish.");
+    throw new RepairError({ kind: "stopped" });
   const thread = await attachModJobChat(modJobStore, jobId, modJobGateway, "get");
-  if (!thread || thread.environmentId !== host.localId)
-    throw new Error("The requested edit did not finish.");
+  if (!thread || thread.environmentId !== host.localId) throw new RepairError({ kind: "stopped" });
   const ref = {
     environmentId: EnvironmentId.make(thread.environmentId),
     threadId: ThreadId.make(thread.threadId),
@@ -211,9 +211,9 @@ export async function diagnoseReviewedGet(
   });
   signal.throwIfAborted();
   if (!ready || !idleChat(ref) || readPrimaryEnvironmentId() !== host.localId)
-    throw new Error("The chat is paused. Resume it in the chat, then try again.");
+    throw new RepairError({ kind: "paused" });
   const choice = storeChoice(host, provider);
-  if (!choice) throw new Error("Connect AI to continue.");
+  if (!choice) throw new RepairError({ kind: "needs-account" });
   const preserved = catalog
     .filter((row) => row.appId === item.appId && row.installed)
     .map((row) => row.name);
@@ -271,13 +271,13 @@ export async function applyReviewedGet(
           !thread.hasPendingApprovals &&
           !thread.hasPendingUserInput),
     });
-    if (!ready) throw new Error("The chat is still busy.");
+    if (!ready) throw new RepairError({ kind: "busy" });
   }
   signal.throwIfAborted();
   const retained =
     prior && (await host.source({ action: "reviewedResume", id, requestId: prior.requestId }));
   const resume = retained?.workspace ? prior : undefined;
-  if (prior && !resume && !item.canAdapt) throw new Error("The requested edit did not finish.");
+  if (prior && !resume && !item.canAdapt) throw new RepairError({ kind: "stopped" });
   signal.throwIfAborted();
   const requestId = resume?.requestId ?? randomUUID();
   const { workspace, prompt } =
@@ -301,11 +301,10 @@ export async function applyReviewedGet(
         readProject({ environmentId: resume.ref.environmentId, projectId: shell.projectId })
           ?.workspaceRoot !== workspace
       )
-        throw new Error("The requested edit did not finish.");
+        throw new RepairError({ kind: "stopped" });
       started(resume.ref, resume.messageId, requestId);
       const result = await completed(resume.ref, resume.messageId, true);
-      if (!result || typeof result === "object")
-        throw new Error("The requested edit did not finish.");
+      if (!result || typeof result === "object") throw new RepairError({ kind: "stopped" });
       turn = result;
       discard = true;
     }
@@ -320,7 +319,7 @@ export async function applyReviewedGet(
       if (chat) {
         if (!idleChat(chat.ref, turn)) {
           discard = false;
-          throw new Error("The requested edit did not finish.");
+          throw new RepairError({ kind: "stopped" });
         }
         const current = captureChat(chat.ref);
         if (
@@ -329,7 +328,7 @@ export async function applyReviewedGet(
           current.modelSelection.model !== chat.modelSelection.model ||
           current.runtimeMode !== chat.runtimeMode
         )
-          throw new Error("The connected model changed. Try again.");
+          throw new RepairError({ kind: "model-changed" });
         ref = chat.ref;
         await startBoundSourceTurn(host, chat, name, text, context, messageId);
         discard = false;
@@ -337,7 +336,7 @@ export async function applyReviewedGet(
       } else {
         const choice = storeChoice(host, provider);
         if (!choice || !isPlatform(host.platform) || !host.local.ready)
-          throw new Error("Connect AI to continue.");
+          throw new RepairError({ kind: "needs-account" });
         ref = await startSourceAgent(
           host,
           host.platform,
@@ -352,7 +351,12 @@ export async function applyReviewedGet(
           },
           { context, messageId },
           signal,
-        );
+        ).catch((error: unknown) => {
+          signal.throwIfAborted();
+          if (!storeChoice({ ...host, config: host.currentConfig() }, choice.selection.instanceId))
+            throw new RepairError({ kind: "needs-account" });
+          throw repairFailure(error);
+        });
       }
       // After dispatch, neither cancellation nor a timeout proves the writer stopped.
       const result = await completed(ref, messageId);
@@ -362,10 +366,10 @@ export async function applyReviewedGet(
           input: { threadId: ref.threadId, runId: result.held },
         });
         discard = cancel._tag !== "Failure" && idleChat(ref);
-        throw new Error("The chat is paused. Resume it in the chat, then try again.");
+        throw new RepairError({ kind: "paused" });
       }
       discard = result !== undefined;
-      if (!result) throw new Error("The requested edit did not finish.");
+      if (!result) throw new RepairError({ kind: "stopped" });
       turn = result;
     }
 
@@ -388,9 +392,9 @@ export async function applyReviewedGet(
       signal.throwIfAborted();
       if (!chat || !idleChat(chat.ref, turn)) {
         discard = false;
-        throw new Error("The requested edit did not finish.");
+        throw new RepairError({ kind: "stopped" });
       }
-      if (patch === undefined) throw new Error("No source changes found.");
+      if (patch === undefined) throw new RepairError({ kind: "empty" });
       let diagnostic = "No source changes found.";
       if (patch && !patches.has(patch)) {
         building();
@@ -405,13 +409,13 @@ export async function applyReviewedGet(
           return;
         }
         if (reply.applied !== false || !reply.repair?.trim())
-          throw new Error("The mod was not applied.");
+          throw new RepairError({ kind: "unapplied" });
         diagnostic = reply.repair;
       }
       signal.throwIfAborted();
       if (patches.has(patch) || diagnostics.has(diagnostic) || Date.now() >= deadline) {
         discard = false;
-        throw new Error(patch ? "The mod was not applied." : "No source changes found.");
+        throw new RepairError({ kind: patch ? "unapplied" : "empty" });
       }
       patches.add(patch);
       diagnostics.add(diagnostic);
