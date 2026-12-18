@@ -961,7 +961,7 @@ export function createEditorSourceEditions(
       opts: { readonly deferCleanup?: boolean } = {},
     ) {
       const stage = NodePath.join(paths.appDir, NodeCrypto.randomUUID());
-      await NodeFSP.writeFile(stage, JSON.stringify(next), { flag: "wx" });
+      await NodeFSP.writeFile(stage, JSON.stringify(next), { flag: "wx", flush: true });
       try {
         await unchanged(old);
         await NodeFSP.rename(stage, paths.stateFile);
@@ -3368,12 +3368,16 @@ export function createEditorSourceEditions(
       readonly fromVersion: string;
       readonly toVersion: string;
     }): Promise<"completed" | "reverted"> {
-      const state = await read().catch(() => undefined);
-      if (!state) return "reverted";
-      const activeVer = checkoutVersion(state.active);
-      if (activeVer === context.toVersion) return "completed";
-      if (!state.prior && state.saved && activeVer !== context.fromVersion) return "completed";
-      return "reverted";
+      const state = await read();
+      if (state?.active && state.saved && !state.pendingDraft && !state.preview) {
+        const activeVer = checkoutVersion(state.active);
+        await verify(state.saved);
+        if (activeVer === context.toVersion) return "completed";
+        if (activeVer === context.fromVersion) return "reverted";
+      }
+      throw new Error(
+        `Could not confirm the saved ${spec.name} version. Check the saved edition and try again.`,
+      );
     }
 
     async function status(): Promise<EditorSourceStatus> {
@@ -3481,8 +3485,9 @@ export function createEditorSourceEditions(
     // first queued operation of a launch, so no stage is in use; anything published is kept.
     async function sweepLeftovers() {
       const state = await read();
+      if (!state?.active) return;
       const kept = new Set(
-        [state?.active, state?.prior, state?.stock, state?.saved, state?.previous, state?.preview]
+        [state.active, state.prior, state.stock, state.saved, state.previous, state.preview]
           .filter((item) => item !== undefined)
           .map((item) => item.id),
       );
@@ -3878,7 +3883,11 @@ export function createEditorSourceEditions(
     reconcilePackageRollback: (
       id: string,
       context: { readonly fromVersion: string; readonly toVersion: string },
-    ) => serial(id, () => appManager(id).reconcilePackageRollback(context)),
+    ) => {
+      // A switched editor no longer lists the old edition. Keep it until the package catches up.
+      swept.add(id);
+      return serial(id, () => appManager(id).reconcilePackageRollback(context));
+    },
     status: (id: string) => appManager(id).status(),
     viewOriginal: (
       id: string,

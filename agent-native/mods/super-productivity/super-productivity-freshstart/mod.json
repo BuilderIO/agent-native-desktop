@@ -2,18 +2,18 @@
   "schemaVersion": 1,
   "id": "super-productivity-freshstart",
   "app": "super-productivity",
-  "title": "Overdue Fresh Start",
-  "description": "Reschedule soft-planned overdue tasks with explicit selection and Undo, leaving deadlines and repeats untouched.",
-  "summary": "Reschedule overdue tasks without moving deadlines.",
+  "title": "Reschedule overdue tasks",
+  "description": "Move missed plans together without changing deadlines.",
+  "summary": "Move missed plans together without changing deadlines.",
   "base": "6b023e11b87c2e5087950ac203eea941e4d79ade",
-  "version": 1,
+  "version": 2,
   "defaultOn": false,
   "icon": "assets/icon.svg",
-  "promoTile": "assets/promo.png",
-  "screenshots": ["assets/preview-1.webp"],
+  "promoTile": "assets/preview-1.webp",
+  "screenshots": ["assets/preview-1.webp", "assets/preview-2.webp"],
   "author": "Agent Native",
   "kind": "source",
   "metadata": {
-    "intent": "Add a Fresh Start triage bar for overdue tasks that defaults bulk actions to soft-planned tasks only, never silently changes hard deadlines, scheduled times, reminders or repeat rules, lets me explicitly select tasks with clear counts and provides instant Undo."
+    "intent": "Add Reschedule to the native selection toolbar for missed day plans. Keep deadlines, repeats, times and reminders fixed, and offer one Undo for the move."
   }
 }
