@@ -307,7 +307,7 @@ export function useStarterModInstaller({ observe = false } = {}) {
           : item?.phase === "settings-pending"
             ? "persist_failed"
             : undefined;
-      error ??= reason;
+      error = error ?? reason;
       trackDesktopEvent(
         "desktop.mod.toggled",
         {
