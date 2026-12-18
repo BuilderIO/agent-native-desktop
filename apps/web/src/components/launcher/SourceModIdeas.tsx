@@ -450,6 +450,13 @@ const ideas = new Map(
         icon: PaletteIcon,
         instructions: sourcePackages["squoosh-choose-background"].manifest.metadata.intent,
       },
+      {
+        name: msg("Limit size"),
+        patchSha256: sourcePackages["squoosh-limit-size"].patchId,
+        patchSummary: msg("Fit a JPEG under 200 KB without guessing at the quality slider."),
+        icon: RulerIcon,
+        instructions: sourcePackages["squoosh-limit-size"].manifest.metadata.intent,
+      },
     ],
     excalidraw: [
       {

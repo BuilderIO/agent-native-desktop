@@ -520,6 +520,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         description: sourcePackages["squoosh-choose-background"].manifest.description,
         sha256: sourcePackages["squoosh-choose-background"].patchId,
       },
+      {
+        name: sourcePackages["squoosh-limit-size"].manifest.title,
+        description: sourcePackages["squoosh-limit-size"].manifest.description,
+        sha256: sourcePackages["squoosh-limit-size"].patchId,
+      },
     ],
     webDir: ".",
     nodeMajor: 22,

@@ -60,7 +60,13 @@ it("gives each FigCraft, PDFCraft and Squoosh mod its own card with matching pat
     ["pdfcraft", ["Compare OCR", "Agent mentions", "Find blanks"]],
     [
       "squoosh",
-      ["Compress multiple images", "Compression recipes", "Crop freely", "Choose background"],
+      [
+        "Compress multiple images",
+        "Compression recipes",
+        "Crop freely",
+        "Choose background",
+        "Limit size",
+      ],
     ],
   ] as const) {
     const spec = editorSourceById(appId)!;
