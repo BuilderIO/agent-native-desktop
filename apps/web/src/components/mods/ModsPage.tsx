@@ -24,6 +24,7 @@ import {
   STARTER_MODS,
   type StarterModOption,
 } from "../onboarding/starterCatalog";
+import { Alert, AlertAction, AlertDescription } from "../ui/alert";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
@@ -62,7 +63,7 @@ export function InstalledMods({ initialApp }: { initialApp?: string | undefined 
 }
 
 function useInstalledModsState() {
-  const { state, ready, available, resolved, saving, checking, error, change } =
+  const { state, ready, available, resolved, saving, checking, error, change, refresh } =
     useStarterModInstaller({
       observe: true,
     });
@@ -75,6 +76,7 @@ function useInstalledModsState() {
     checking: ready && (checking || (!resolved && !error)),
     change: (id: string, status: Status) => void change(id, status),
     signInRequired: error === "sign-in-required",
+    retryStarterRead: error === "unavailable" ? refresh : undefined,
   };
 }
 
@@ -85,6 +87,7 @@ type InstalledModsProps = {
   readonly checking?: boolean;
   readonly change: (id: string, status: Status) => void;
   readonly signInRequired?: boolean;
+  readonly retryStarterRead?: (() => void) | undefined;
 };
 
 export function ModsStore(props: InstalledModsProps) {
@@ -121,6 +124,7 @@ function InstalledModsList({
   checking = false,
   change,
   signInRequired = false,
+  retryStarterRead,
   heading,
   initialApp,
 }: InstalledModsProps & { readonly heading: ReactNode; readonly initialApp?: string | undefined }) {
@@ -128,6 +132,8 @@ function InstalledModsList({
   const m = useMessages();
   const [app, setApp] = useState(initialApp ?? "all");
   const reviewed = useReviewedMods(hasSource);
+  const reviewedUnavailable = hasSource && !!reviewed.error;
+  const loadFailed = reviewedUnavailable || !!retryStarterRead;
   const local = reviewed.items.filter((item) => item.installed || item.canUndo);
   const appName = (mod: StarterModOption) => firstPartyAppName(mod.appCatalogId, m(mod.appName));
   const installedCatalog = catalog.filter((mod) => modStatus(state, mod.id) !== "available");
@@ -180,16 +186,22 @@ function InstalledModsList({
           </SelectPopup>
         </Select>
       </div>
-      {hasSource && reviewed.error ? (
-        <div
-          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm"
-          role="alert"
-        >
-          <span>{gt("Could not check your installed mods.")}</span>
-          <Button size="sm" variant="outline" onClick={() => void reviewed.refresh()}>
-            <T>Retry</T>
-          </Button>
-        </div>
+      {loadFailed ? (
+        <Alert variant="error">
+          <AlertDescription>{gt("Could not check your installed mods.")}</AlertDescription>
+          <AlertAction>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                retryStarterRead?.();
+                if (reviewedUnavailable) void reviewed.refresh();
+              }}
+            >
+              <T>Retry</T>
+            </Button>
+          </AlertAction>
+        </Alert>
       ) : null}
       {installed.length > 0 || localRows.length > 0 ? (
         <ul className="divide-y rounded-xl border bg-card">
@@ -261,17 +273,15 @@ function InstalledModsList({
             );
           })}
         </ul>
-      ) : (
+      ) : loadFailed ? null : (
         <div className="flex flex-col items-start gap-3 rounded-xl border p-6">
-          {!(hasSource && reviewed.error) ? (
-            <p className="text-sm text-muted-foreground" role="status">
-              {checking || (hasSource && reviewed.loading) ? (
-                <T>Checking installed mods…</T>
-              ) : (
-                <T>No mods installed yet.</T>
-              )}
-            </p>
-          ) : null}
+          <p className="text-sm text-muted-foreground" role="status">
+            {checking || (hasSource && reviewed.loading) ? (
+              <T>Checking installed mods…</T>
+            ) : (
+              <T>No mods installed yet.</T>
+            )}
+          </p>
         </div>
       )}
     </section>

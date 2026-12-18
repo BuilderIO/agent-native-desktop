@@ -693,6 +693,35 @@ it("keeps app rows stable when the local mod section is slow to load", async () 
   }
 });
 
+it("shows an Installed apps load failure and retries before showing an empty list", async () => {
+  const initial = Promise.withResolvers<never>();
+  const readApps = vi
+    .fn()
+    .mockReturnValueOnce(initial.promise)
+    .mockResolvedValueOnce({ apps: [{ id: "notes", name: "Notes Workspace" }] });
+  source.mockImplementation(async ({ action }) =>
+    action === "localList" ? readApps() : { apps: [] },
+  );
+  try {
+    await using screen = await renderStore("updates");
+    const empty = screen.getByText("Apps you add or create will appear here.");
+    await expect.element(screen.getByRole("status", { name: "Loading apps…" })).toBeVisible();
+    await expect.element(empty).not.toBeInTheDocument();
+
+    await act(() => initial.reject(new Error("HTTP 503")));
+    const banner = screen.getByRole("alert").filter({ hasText: "Could not load local apps." });
+    await expect.element(banner).toBeVisible();
+    await expect.element(empty).not.toBeInTheDocument();
+    await banner.getByRole("button", { name: "Retry" }).click();
+    await expect.element(screen.getByRole("heading", { name: "Notes Workspace" })).toBeVisible();
+    await expect.element(banner).not.toBeInTheDocument();
+    expect(readApps).toHaveBeenCalledTimes(2);
+  } finally {
+    initial.reject(new Error("Fixture closed"));
+    source.mockResolvedValue({ apps: [] });
+  }
+});
+
 it("shows the reviewed T3 cards before Get without expanding or syncing the catalog", async () => {
   const pending = Promise.withResolvers<void>();
   const items = [
