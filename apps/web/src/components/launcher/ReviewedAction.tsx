@@ -5,7 +5,7 @@ import { useLocalModRefresh } from "./localModRefresh";
 import { useId } from "react";
 import { useRouter } from "@tanstack/react-router";
 import { openModChat } from "./modAppChat";
-import { modFailureMessage, modJobStore } from "./modJobs";
+import { MOD_JOB_FAILURE_TEXT, modFailureMessage, modJobStore } from "./modJobs";
 import { getQueueSnapshot } from "./reviewedGetQueue";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useMessages, useGT } from "gt-react";
@@ -32,6 +32,17 @@ export function ReviewedPreviewNotice({ items }: { items: readonly ReviewedMod[]
   );
 }
 
+function undoUnavailable(item: ReviewedMod) {
+  return (
+    item.phase === "failed" &&
+    (item.failure?.kind === "operation-unavailable" || (item.operation === "undo" && !item.canUndo))
+  );
+}
+
+function repairChat(item: ReviewedMod) {
+  return item.phase === "cancelled" ? undefined : (item.adaptationChat ?? savedRepair(item));
+}
+
 export function useReviewedError(item: ReviewedMod) {
   const m = useMessages();
   const gt = useGT();
@@ -42,7 +53,8 @@ export function useReviewedError(item: ReviewedMod) {
     if (item.phase === "idle" || item.phase === "cancelled") return item.disabledReason;
     return;
   }
-  return m(modFailureMessage(item.failure?.kind, item.error));
+  if (undoUnavailable(item)) return m(MOD_JOB_FAILURE_TEXT["operation-unavailable"]);
+  return m(modFailureMessage(item.failure?.kind, item.error, { hasChat: !!repairChat(item) }));
 }
 
 /**
@@ -153,6 +165,7 @@ function primaryAction(
   if (controller.error && !controller.busy) return { label: gt("Could not load mods.") };
   if (item.canAdapt && !item.connectAI)
     return { label: gt("Get"), adapt: true, run: () => void controller.install([id]) };
+  if (undoUnavailable(item)) return { label: "" };
   if (phase === "failed" || phase === "cancelled")
     return {
       label: gt("Retry"),
@@ -201,7 +214,7 @@ function ViewChat({ chat, primary }: { chat: ScopedThreadRef; primary?: boolean 
   if (primary)
     return (
       <StoreActionButton installed={false} onClick={open}>
-        {gt("View chat")}
+        {gt("Continue in chat")}
       </StoreActionButton>
     );
   return <InlineButton onClick={open}>{gt("View chat")}</InlineButton>;
@@ -209,10 +222,10 @@ function ViewChat({ chat, primary }: { chat: ScopedThreadRef; primary?: boolean 
 
 export function ReviewedButton({ action, item }: { action: ModActionState; item: ReviewedMod }) {
   const gt = useGT();
-  const chat = action.chat ?? item.adaptationChat ?? savedRepair(item);
+  const chat = action.chat ?? repairChat(item);
   if (action.pending) return <PendingAction action={action} item={item} chat={chat} />;
   if (chat && item.phase !== "cancelled") return <ViewChat chat={chat} primary />;
-  if (!action.run) return <span>{action.label}</span>;
+  if (!action.run) return action.label ? <span>{action.label}</span> : null;
   if (action.connectAI)
     return (
       <StoreActionButton
@@ -329,7 +342,7 @@ export function ReviewedAction({
     ...(action.rollback ? [{ ...action.rollback, disabled }] : []),
     ...(action.remove ? [{ ...action.remove, disabled }] : []),
   ];
-  const hasRepairChat = item.phase === "failed" && !!item.adaptationChat;
+  const hasRepairChat = item.phase === "failed" && !!repairChat(item);
   const failure = useReviewedError(item);
   const error =
     action.pending || action.adapt

@@ -59,17 +59,69 @@ type Entry = {
   done: Promise<void>;
 };
 
+export type ModBatchItem = {
+  readonly id: string;
+  readonly name: string;
+  readonly state: "pending" | "installing" | "installed" | "attention" | "cancelled";
+};
+
+export type ModBatch = {
+  readonly appId: string;
+  readonly items: readonly ModBatchItem[];
+};
+
 const entries = new Map<string, Entry>();
 // A cancelled turn can still be finishing in its private copy. Serialize
 // subsequent work until the writer has settled, even if the user retries.
 const active = new Set<Entry>();
+const batches = new Map<string, ModBatch>();
 const listeners = new Set<() => void>();
 // Render from a snapshot, not the mutable queue. A failure or cancellation
 // can arrive between catalog replies while the catalog rows retain identity.
 let snapshot: ReadonlyMap<string, Readonly<Entry>> = new Map();
+let batchSnapshot: ReadonlyMap<string, ModBatch> = new Map();
 function notify() {
   snapshot = new Map(Array.from(entries, ([id, entry]) => [id, { ...entry }]));
+  batchSnapshot = new Map(
+    Array.from(batches, ([appId, batch]) => [
+      appId,
+      { appId: batch.appId, items: batch.items.map((item) => ({ ...item })) },
+    ]),
+  );
   for (const listener of listeners) listener();
+}
+
+function recordBatchItem(
+  appId: string,
+  item: Pick<ReviewedMod, "id" | "name">,
+  state: ModBatchItem["state"],
+) {
+  const current = batches.get(appId);
+  if (state === "pending") {
+    const keep =
+      current &&
+      (current.items.some((entry) => entry.state === "pending" || entry.state === "installing") ||
+        current.items.some((entry) => entry.id === item.id));
+    if (keep) {
+      const exists = current.items.some((entry) => entry.id === item.id);
+      batches.set(appId, {
+        appId,
+        items: exists
+          ? current.items.map((entry) =>
+              entry.id === item.id ? { ...entry, name: item.name, state } : entry,
+            )
+          : [...current.items, { id: item.id, name: item.name, state }],
+      });
+    } else {
+      batches.set(appId, { appId, items: [{ id: item.id, name: item.name, state }] });
+    }
+    return;
+  }
+  if (!current?.items.some((entry) => entry.id === item.id)) return;
+  batches.set(appId, {
+    appId,
+    items: current.items.map((entry) => (entry.id === item.id ? { ...entry, state } : entry)),
+  });
 }
 
 export function subscribeToGets(listener: () => void) {
@@ -79,6 +131,12 @@ export function subscribeToGets(listener: () => void) {
   };
 }
 export const getQueueSnapshot = () => snapshot;
+export function getModBatch(appId: string): ModBatch | undefined {
+  return batchSnapshot.get(appId);
+}
+export function clearModBatch(appId: string) {
+  if (batches.delete(appId)) notify();
+}
 export function hasPendingGets(appId: string) {
   return [...active].some((entry) => entry.item.appId === appId);
 }
@@ -267,6 +325,7 @@ function fail(entry: Entry) {
   if (entries.get(entry.item.id) !== entry || !pending(entry)) return;
   const phase = entry.controller.signal.aborted ? "cancelled" : "failed";
   entry.phase = phase;
+  recordBatchItem(entry.item.appId, entry.item, phase === "cancelled" ? "cancelled" : "attention");
   delete entry.native;
   const repair = phase === "failed" ? entry.repairError : undefined;
   const failure = repair
@@ -495,6 +554,7 @@ export function enqueueGet(input: GetInput) {
   };
   entries.set(id, entry);
   active.add(entry);
+  recordBatchItem(appId, item, "pending");
   const reveal = (thread: ScopedThreadRef) => {
     if (
       thread.environmentId !== environment ||
@@ -606,6 +666,7 @@ export function enqueueGet(input: GetInput) {
     );
     signal.throwIfAborted();
     entry.phase = "preparing";
+    recordBatchItem(appId, item, "installing");
     notify();
     if (!inApp) {
       const app = editors.find((candidate) => candidate.id === appId);
@@ -745,6 +806,7 @@ export function enqueueGet(input: GetInput) {
       () => {
         if (entries.get(id) !== entry) return;
         entries.delete(id);
+        recordBatchItem(appId, item, "installed");
         modJobStore.patch(job.id, (j) => ({
           ...j,
           status: "succeeded",
