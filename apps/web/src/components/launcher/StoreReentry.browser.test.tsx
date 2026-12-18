@@ -1,3 +1,4 @@
+import "../../../test/storeAgent";
 import "~/index.css";
 import { sha256 } from "@noble/hashes/sha2";
 import { bytesToHex } from "@noble/hashes/utils";

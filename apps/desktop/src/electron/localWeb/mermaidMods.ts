@@ -68,7 +68,7 @@ function rename(win: FlowWindow, open: typeof editorDialog, range: typeof rangeO
     const { link, model, editor } = win.anFlowchart;
     editor.addAction({
       id: "an.rename-node",
-      label: "Rename node",
+      label: "Preview rename",
       contextMenuGroupId: "1_modification",
       run: () => {
         const pos = editor.getPosition();
@@ -84,17 +84,21 @@ function rename(win: FlowWindow, open: typeof editorDialog, range: typeof rangeO
           !doc.type.startsWith("flowchart") ||
           !doc.astAt(node.range.start).some((k) => k.startsWith("n:"))
         ) {
-          open("Rename node", "Place the cursor on a flowchart node ID in Code, then try again.");
+          open(
+            "Preview rename",
+            "Place the cursor on a flowchart node ID in Code, then try again.",
+          );
           return;
         }
         const { dialog, content, action } = open(
-          "Rename node",
-          "Change the node ID and its references. Explicit labels stay the same.",
+          "Preview rename",
+          "Check the highlighted changes. Explicit labels stay the same.",
         );
         const input = document.createElement("input");
         input.value = id;
         input.setAttribute("aria-label", "New node ID");
-        const status = document.createElement("pre");
+        const status = document.createElement("div");
+        status.className = "an-status";
         status.setAttribute("role", "status");
         content.append(input, status);
         const apply = action("Rename", () => {
@@ -117,19 +121,42 @@ function rename(win: FlowWindow, open: typeof editorDialog, range: typeof rangeO
           const name = input.value;
           const result = doc!.rename(at, name);
           apply.disabled = !result.edits?.length || id === name;
+          status.replaceChildren();
+          if (name === id || result.refused || !result.edits?.length) {
+            status.textContent =
+              name === id ? "Current ID: " + id : result.refused || "No changes.";
+            return;
+          }
           const lines = doc!.text.split("\n");
-          const preview = new Set<number>();
-          for (const edit of result.edits ?? [])
-            preview.add(model.getPositionAt(edit.range.start).lineNumber);
-          status.textContent =
-            name === id
-              ? "Current ID: " + id
-              : result.refused ||
-                [
-                  id + " → " + name + "   ·   " + result.edits?.length + " occurrences",
-                  "",
-                  ...[...preview].slice(0, 6).map((n) => n + "   " + lines[n - 1]!.trim()),
-                ].join("\n");
+          const changes = new Map<number, typeof result.edits>();
+          for (const edit of result.edits) {
+            const n = model.getPositionAt(edit.range.start).lineNumber;
+            const row = changes.get(n) ?? [];
+            row.push(edit);
+            changes.set(n, row);
+          }
+          const count = result.edits.length;
+          status.append(id + " → " + name + " · " + count + (count === 1 ? " change" : " changes"));
+          for (const n of [...changes.keys()].sort((a, b) => a - b)) {
+            const row = document.createElement("div");
+            row.className = "an-line";
+            const gutter = document.createElement("span");
+            gutter.textContent = String(n);
+            const code = document.createElement("code");
+            const line = lines[n - 1]!;
+            let last = 0;
+            for (const edit of changes.get(n)!.sort((a, b) => a.range.start - b.range.start)) {
+              const start = model.getPositionAt(edit.range.start).column - 1;
+              const mark = document.createElement("mark");
+              mark.textContent = edit.newText;
+              const prefix = line.slice(last, start);
+              code.append(last === 0 ? prefix.trimStart() : prefix, mark);
+              last = model.getPositionAt(edit.range.end).column - 1;
+            }
+            code.append(line.slice(last));
+            row.append(gutter, code);
+            status.append(row);
+          }
         }
         input.oninput = validate;
         input.onkeydown = (e) => {
@@ -193,7 +220,9 @@ function numberEdges(
     layer.setAttribute("role", "group");
     layer.setAttribute("aria-label", "linkStyle indices");
     const finish = document.createElement("button");
-    finish.textContent = "linkStyle   ·   Esc to exit";
+    finish.textContent = "Done";
+    finish.title = "Exit linkStyle numbers (Esc)";
+    finish.setAttribute("aria-label", "Done numbering edges");
     finish.onclick = () => stop?.();
     layer.append(finish);
     const labels = edges.map(({ edge, range: span }, i) => {
@@ -220,15 +249,67 @@ function numberEdges(
         return;
       }
       const box = preview!.getBoundingClientRect();
-      finish.style.left = box.left + 14 + "px";
-      finish.style.top = box.top + 58 + "px";
+      const toolbar = document
+        .querySelector('[data-testid="source-link"]')
+        ?.parentElement?.getBoundingClientRect();
+      const left = (toolbar?.left ?? box.right) - finish.offsetWidth - 10;
+      // The split editor can resize independently of the window.
+      finish.style.left = Math.max(box.left + 8, left) + "px";
+      finish.style.top = (left < box.left + 8 ? (toolbar?.bottom ?? box.top) : box.top) + 8 + "px";
+      // Keep each marker clear of node borders, edge labels and the markers already placed.
+      const pad = 16;
+      const blocked = [
+        ...diagram!.svg.querySelectorAll<SVGGElement>("g.node, g.edgeLabel, g.cluster-label"),
+      ].map((el) => el.getBoundingClientRect());
+      blocked.push(finish.getBoundingClientRect());
+      if (toolbar) blocked.push(toolbar);
+      const placed: { x: number; y: number }[] = [];
       for (const { line, button } of labels) {
         const matrix = line?.getScreenCTM();
         if (!line || !matrix) {
           button.hidden = true;
           continue;
         }
-        const point = line.getPointAtLength(line.getTotalLength() * 0.35).matrixTransform(matrix);
+        const length = line.getTotalLength();
+        const at = (fraction: number) =>
+          line.getPointAtLength(length * fraction).matrixTransform(matrix);
+        const clear = (p: { x: number; y: number }) =>
+          p.x >= box.left + pad &&
+          p.x <= box.right - pad &&
+          p.y >= box.top + pad &&
+          p.y <= box.bottom - pad &&
+          !blocked.some(
+            (r) =>
+              p.x > r.left - pad &&
+              p.x < r.right + pad &&
+              p.y > r.top - pad &&
+              p.y < r.bottom + pad,
+          ) &&
+          !placed.some((q) => Math.abs(q.x - p.x) < 34 && Math.abs(q.y - p.y) < 30);
+        let point: { x: number; y: number } = at(0.35);
+        if (!clear(point)) {
+          for (const fraction of [0.5, 0.25, 0.65, 0.15, 0.8, 0.07, 0.9]) {
+            const candidate = at(fraction);
+            if (clear(candidate)) {
+              point = candidate;
+              break;
+            }
+          }
+          // Short edges can have no gap large enough for a marker directly on the line.
+          if (!clear(point)) {
+            const middle = at(0.5);
+            const nearby = [
+              [-20, 0],
+              [20, 0],
+              [0, -20],
+              [0, 20],
+            ] as const;
+            point =
+              nearby.map(([dx, dy]) => ({ x: middle.x + dx, y: middle.y + dy })).find(clear) ??
+              point;
+          }
+        }
+        placed.push(point);
         button.style.left = point.x + "px";
         button.style.top = point.y + "px";
         button.hidden =
@@ -242,12 +323,15 @@ function numberEdges(
       attributes: true,
       attributeFilter: ["transform", "style", "viewBox"],
     });
+    const size = new ResizeObserver(place);
+    size.observe(preview);
     const changes = editor.onDidChangeModelContent(() => stop?.());
     stop = () => {
       stop = undefined;
       events.abort();
       changes.dispose();
       observer.disconnect();
+      size.disconnect();
       layer.remove();
       if (editor.getModel() === model && model.getValue() === doc.text)
         editor.restoreViewState(view);
@@ -296,21 +380,28 @@ function numberEdges(
 export const mods: readonly LocalWebMod[] = [
   {
     id: "rename-node",
-    name: "Rename node",
-    description: "Right-click a node ID in Code to rename its references without changing labels.",
-    style: editorStyle,
+    name: "Preview rename",
+    description: "See every affected line before renaming a node ID.",
+    style:
+      editorStyle +
+      `
+ .an-report .an-status{margin:14px 0 0;padding:14px;border-radius:9px;background:color-mix(in srgb,CanvasText 6%,Canvas);font:13px/1.6 ui-monospace,monospace;max-height:38vh;overflow:auto;overflow-wrap:anywhere}
+ .an-report .an-line{display:grid;grid-template-columns:minmax(2ch,max-content) minmax(0,1fr);gap:1ch;margin-top:5px}
+ .an-report .an-line span{opacity:.6;text-align:right}
+ .an-report .an-line code{font:inherit;color:inherit;white-space:pre-wrap;overflow-wrap:anywhere}
+ .an-report .an-line mark{color:inherit;background:color-mix(in srgb,#529bff 32%,transparent);border-radius:3px}
+ `,
     script: `(${rename})(window,${editorDialog},${rangeOf});`,
   },
   {
     id: "number-edges",
     name: "Number edges",
-    description:
-      "Right-click the preview to see linkStyle numbers. Pick one to jump to its source, then press Escape to return.",
+    description: "See linkStyle numbers and jump from an edge to its code.",
     style:
       editorStyle +
       `
  .an-edges button {position:fixed;z-index:50;background:#bc1252;color:white;font:bold 14px/24px system-ui;border:2px solid white;box-shadow:0 2px 6px #0004;border-radius:20px;cursor:pointer;padding:0 6px;min-width:28px}
- .an-edges button:first-child {font:500 13px/26px system-ui;padding:0 12px;background:#172338}
+ .an-edges button:first-child {font:500 13px/26px system-ui;padding:0 12px;background:#172338;border-width:1px}
  .an-edges button:not(:first-child){transform:translate(-50%,-50%)}
  .an-edges button:hover,.an-edges button[aria-pressed=true]{background:#1465cc;outline:3px solid #60a5fa80}
  `,

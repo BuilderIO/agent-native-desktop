@@ -1,3 +1,4 @@
+import "../../../test/storeAgent";
 import "~/index.css";
 import { runAdvancedAction } from "./customModAdvanced";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
@@ -393,7 +394,7 @@ it.each(["pending", "immediate"])(
       await act(() => noteModChanges([{ appId: app.id, id: "photocraft:other" }]));
       expect(screen.container.textContent).toBe("");
       expect(source.mock.calls.filter(([request]) => request.action === "reviewedInstall")).toEqual(
-        [[{ action: "reviewedInstall", ids: [id] }]],
+        [[{ action: "reviewedInstall", authorized: true, ids: [id] }]],
       );
       expect(sendTurn).not.toHaveBeenCalled();
       expect(createThread).not.toHaveBeenCalled();

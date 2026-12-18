@@ -1,4 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- The desktop cache streams verified zip entries directly into Electron responses.
+import { isOpenDesignBackendPath } from "./OpenDesignRuntime.ts";
+import { PRESENTON_FRAME_HEADER, presentonRequestGate } from "./PosthogRequestGate.ts";
 import { withLocalModWork } from "./LocalModActivity.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -560,6 +562,7 @@ async function download(
 }
 
 export interface LauncherEditionOverride {
+  readonly handleRuntime?: ((request: Request) => Promise<Response>) | undefined;
   readonly verifyAsset?: ((name: string, data: Uint8Array) => boolean) | undefined;
   readonly dir: string;
   readonly id: string;
@@ -652,7 +655,7 @@ export function createLauncherPackages(
       "worker-src 'self' blob:",
       "media-src 'self' blob: data:",
       "font-src 'self' data:",
-      "frame-src 'none'",
+      id === "opendesign" ? "frame-src 'self' blob:" : "frame-src 'none'",
       "object-src 'none'",
       "base-uri 'none'",
       "form-action 'none'",
@@ -1060,8 +1063,15 @@ export function createLauncherPackages(
       const url = new URL(request.url);
       const id = /^([a-z0-9-]+)\.artcraft\.invalid$/.exec(url.host)?.[1];
       if (!id || url.protocol !== scheme) return new Response(null, { status: 404 });
-      // PostHog's page also posts to its API, which the host proxies. Everything else is read-only.
-      if (request.method !== "GET" && request.method !== "HEAD" && id !== "posthog")
+      const runtimeRequest =
+        id === "presenton" || (id === "opendesign" && isOpenDesignBackendPath(url.pathname));
+      // Only the application gateways accept writes. Edition assets stay read-only.
+      if (
+        request.method !== "GET" &&
+        request.method !== "HEAD" &&
+        id !== "posthog" &&
+        !runtimeRequest
+      )
         return new Response(null, { status: 405 });
       const app = mounted.get(id);
       const documentRequest =
@@ -1076,6 +1086,10 @@ export function createLauncherPackages(
       const edition =
         (!copy ? fallbacks.get(id)?.edition : undefined) ??
         (await hooks?.resolveEdition?.(id, app?.version ?? ""));
+      if (runtimeRequest && id !== "presenton") {
+        if (!edition?.handleRuntime) return new Response(null, { status: 404 });
+        return edition.handleRuntime(request);
+      }
       if (!app && !edition) return new Response(null, { status: 404 });
       const name = Option.getOrNull(
         Option.liftThrowable(decodeURIComponent)(
@@ -1115,6 +1129,34 @@ export function createLauncherPackages(
           (app ? photoImportScript(url, app, origin) : "");
         return script ? html.replace(/<\/body>/i, () => script + "</body>") : html;
       };
+      // Never serve the standalone Node bundle as public files. Next owns
+      // routing, including server components. Only HTML gets the desktop hooks.
+      if (id === "presenton") {
+        if (!edition?.handleRuntime) return new Response(null, { status: 404 });
+        if (
+          !(url.pathname === "/" && !url.search && request.method === "GET") &&
+          !presentonRequestGate.authorize(request)
+        )
+          return new Response(null, { status: 403 });
+        const forwarded = new Headers(request.headers);
+        forwarded.delete(PRESENTON_FRAME_HEADER);
+        const reply = await edition.handleRuntime(new Request(request, { headers: forwarded }));
+        // The API and uploaded documents are data, never executable editor pages.
+        const html = /^text\/html(?:;|$)/i.test(reply.headers.get("content-type") ?? "");
+        if (!html) return reply;
+        if (
+          !reply.ok ||
+          request.method !== "GET" ||
+          /^\/(?:api|app_data|static|_next)(?:\/|$)/i.test("/" + name)
+        ) {
+          await reply.body?.cancel();
+          return new Response(null, { status: reply.ok ? 403 : reply.status });
+        }
+        return new Response(injectIndex(await reply.text()), {
+          status: reply.status,
+          headers: { ...headers, "Content-Type": "text/html; charset=utf-8" },
+        });
+      }
       if (edition && id === "posthog") {
         const target = posthogTarget(url.pathname);
         const posthogHeaders = {

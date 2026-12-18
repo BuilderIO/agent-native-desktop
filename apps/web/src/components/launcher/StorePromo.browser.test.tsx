@@ -1,3 +1,4 @@
+import { storePalettes } from "./storePalette";
 import { loadStoreFont } from "./storeTestFont";
 import "~/index.css";
 import { sourcePackages } from "@agent-native/shell/sourcePackages";
@@ -214,6 +215,109 @@ it("opens the featured Darkroom install and its two photos from the Mods highlig
   await (enlarged.element() as HTMLImageElement).decode();
 });
 
+it("reserves the whole Featured rail and each neighboring pair without changing the picks", () => {
+  const ids = ["excalidraw", "photocraft", "hyperframes", "figcraft"];
+  const featured = storePalettes(ids);
+  const families = featured.map((item) => item.family);
+  expect(new Set(families).size).toBe(ids.length);
+  expect(featured[1]).toEqual(storePalettes(["photocraft"])[0]);
+  for (const pair of [
+    ["lightcraft", "svgedit"],
+    ["design", "squoosh"],
+    ["materialcraft", "cadcraft"],
+  ]) {
+    const colors = storePalettes(pair, featured);
+    expect(new Set([...families, ...colors.map((item) => item.family)]).size).toBe(6);
+    expect(storePalettes(pair, featured.toReversed())).toEqual(colors);
+    const next = storePalettes(["opencode", "code-server"], colors);
+    expect(new Set([...next, ...colors].map((item) => item.family)).size).toBe(4);
+  }
+  expect(storePalettes(["zen:ask-my-tabs"])).toEqual(storePalettes(["zen-ask-my-tabs"]));
+  expect(storePalettes([])).toEqual([]);
+});
+
+it("keeps distinct Store palettes when moving between Discover, Apps and Mods", async () => {
+  await page.viewport(1160, 760);
+  pending();
+  await using screen = await render(store("store"));
+  const colors = (section: Element) =>
+    Array.from(
+      section.querySelectorAll<HTMLElement>("article [data-palette]"),
+      (card) => card.dataset.palette,
+    );
+  const category = () =>
+    screen.getByRole("region", { name: "Creative tools", exact: true }).element();
+  const hero = screen.getByRole("region", { name: "Featured", exact: true }).element();
+  const creative = colors(category());
+  expect(creative).toHaveLength(2);
+  expect(new Set([...colors(hero), ...creative]).size).toBe(6);
+  await screen.getByRole("button", { name: "Next featured app" }).click();
+  expect(colors(category())).toEqual(creative);
+  await screen.getByRole("tab", { name: "Apps", exact: true }).click();
+  expect(colors(category())).toEqual(creative);
+  await screen.getByRole("tab", { name: "Mods", exact: true }).click();
+  await expect.poll(() => colors(screen.container)).toHaveLength(2);
+  expect(new Set(colors(screen.container)).size).toBe(2);
+});
+
+it.each(["ltr", "rtl"])(
+  "renders high contrast artwork and action labels at narrow widths in %s",
+  async (dir) => {
+    await page.viewport(390, 800);
+    const cards = ["t3", "storybook", "photocraft", "svgedit", "orca", "excalidraw", "comfyui"];
+    await using screen = await render(
+      <div dir={dir}>
+        {cards.map((id) => (
+          <PromoCard
+            key={id}
+            id={id}
+            name={id}
+            pitch="A sample description"
+            image={featureImage(id)}
+            action={<button type="button">Get</button>}
+            cta="View app"
+            onSelect={vi.fn()}
+          />
+        ))}
+      </div>,
+    );
+    const rgb = (color: string) => color.match(/[\d.]+/g)!.map(Number);
+    function luminance(channels: number[]) {
+      const [r, g, b] = channels.map((value) => {
+        const v = value / 255;
+        return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * b! + 0.05;
+    }
+    function contrast(a: number[], b: number[]) {
+      const first = luminance(a),
+        second = luminance(b);
+      return Math.max(first / second, second / first);
+    }
+    const tiles = screen.container.querySelectorAll("[data-art]");
+    expect(tiles).toHaveLength(cards.length);
+    for (const tile of tiles) {
+      const ends = getComputedStyle(tile).backgroundImage.match(/rgb\([^)]+\)/g)!;
+      expect(ends).toHaveLength(2);
+      const action = getComputedStyle(tile.querySelector("button:last-child")!);
+      const pill = rgb(action.backgroundColor);
+      const alpha = pill[3] ?? 1;
+      for (const end of ends) {
+        const bg = rgb(end);
+        for (const label of tile.querySelectorAll("button:first-child > [id]")) {
+          const style = getComputedStyle(label);
+          expect(style.opacity).toBe("1");
+          expect(contrast(rgb(style.color), bg), label.textContent ?? "").toBeGreaterThanOrEqual(
+            4.5,
+          );
+        }
+        const button = bg.map((value, i) => value * (1 - alpha) + pill[i]! * alpha);
+        expect(contrast(rgb(action.color), button)).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  },
+);
+
 it("shows one full-width Discover hero with top-aligned artwork and working arrows", async () => {
   await page.viewport(1160, 510);
   pending();
@@ -346,7 +450,7 @@ it("shows two fixed picks and complete wrapping categories in Apps", async () =>
   }
 });
 
-it.each(["openpencil", "openslide", "zen", "brave"])(
+it.each(["openpencil", "opendesign", "openslide", "presenton", "zen", "brave"])(
   "opens %s from Discover with a three-image gallery",
   async (id) => {
     await page.viewport(1280, 800);

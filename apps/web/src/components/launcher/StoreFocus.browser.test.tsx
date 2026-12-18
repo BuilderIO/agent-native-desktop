@@ -1,3 +1,4 @@
+import "../../../test/storeAgent";
 import "~/index.css";
 import { createRef, useImperativeHandle } from "react";
 import { useStarterModInstaller } from "../mods/useStarterModInstaller";
@@ -319,7 +320,9 @@ it.each([
       trigger.focus({ preventScroll: true });
       await userEvent.keyboard("{Enter}");
     } else await get.click();
-    expect(apply).toHaveBeenCalledExactlyOnceWith("focus-test", [{ id, enabled: true }]);
+    await vi.waitFor(() =>
+      expect(apply).toHaveBeenCalledExactlyOnceWith("focus-test", [{ id, enabled: true }]),
+    );
     const progress = screen.getByRole("progressbar", { name: "Installing… " + title });
     await expect.element(progress).toBeVisible();
     expect(row.contains(progress.element())).toBe(true);
@@ -353,12 +356,12 @@ it.each([
     }
     if (mode === "blocked" || mode === "interrupted") {
       expect(persist).not.toHaveBeenCalled();
-      const retry = screen.getByRole("button", { name: "Retry " + title });
+      const retry = screen.getByRole("button", { name: "Get " + title });
       await expect.element(retry).toBeEnabled();
       expect(main.scrollTop).toBe(top);
       apply.mockResolvedValueOnce([{ status: "applied", id, enabled: true }]);
       await retry.click();
-      expect(apply).toHaveBeenCalledTimes(2);
+      await vi.waitFor(() => expect(apply).toHaveBeenCalledTimes(2));
       expect(apply).toHaveBeenLastCalledWith("focus-test", [{ id, enabled: true }]);
     }
     const pause = screen.getByRole("button", { name: "Manage " + title });
@@ -467,10 +470,13 @@ it("reconciles every starter result, retries settings only and ignores an old se
   read.mockReset().mockResolvedValue(catalog);
   apply
     .mockReset()
-    .mockResolvedValueOnce([applied(last), { status: "unavailable" }, applied(first)])
+    .mockResolvedValueOnce([applied(first)])
+    .mockResolvedValueOnce([{ status: "unavailable" }])
+    .mockResolvedValueOnce([applied(last)])
     .mockReturnValueOnce(held.promise);
   persist
     .mockReset()
+    .mockResolvedValueOnce({ _tag: "Failure" })
     .mockResolvedValueOnce({ _tag: "Failure" })
     .mockImplementation(async ({ input }) => ({ _tag: "Success", value: input.patch }));
   using _config = vi
@@ -483,7 +489,10 @@ it("reconciles every starter result, retries settings only and ignores an old se
     expect(await installer.current!.apply([first, second, last])).toBe(false);
   });
   expect(installer.current!.state.enabledStarterMods).toEqual([first, last]);
-  expect(persist.mock.calls[0]?.[0].input.patch.enabledStarterMods).toEqual([first, last]);
+  expect(persist.mock.calls.map(([request]) => request.input.patch.enabledStarterMods)).toEqual([
+    [first],
+    [last],
+  ]);
   expect(installer.current!.activity.map(({ id, phase }) => [id, phase])).toEqual([
     [first, "failed"],
     [second, "failed"],
@@ -492,8 +501,9 @@ it("reconciles every starter result, retries settings only and ignores an old se
   await act(async () => {
     expect(await installer.current!.apply([first, last])).toBe(true);
   });
-  expect(apply).toHaveBeenCalledTimes(1);
+  expect(apply).toHaveBeenCalledTimes(3);
   const old = installer.current!.change(second, "installed");
+  await vi.waitFor(() => expect(apply).toHaveBeenCalledTimes(4));
   await act(async () => {
     onGuest.mock.calls.at(-1)![0]({ url: LABS_ORIGIN + "/dispatch" });
   });
@@ -504,5 +514,5 @@ it("reconciles every starter result, retries settings only and ignores an old se
   });
   expect(installer.current!.state.enabledStarterMods).not.toContain(second);
   expect(installer.current!.activity).toEqual([]);
-  expect(persist).toHaveBeenCalledTimes(2);
+  expect(persist).toHaveBeenCalledTimes(4);
 });

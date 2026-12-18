@@ -137,7 +137,7 @@ it("includes Univer Sheets in the Store and builds it on this device like PostHo
   expect(webOnly.canGet(webOnly.univerApp)).toBe(false);
 });
 
-it.each(["openpencil", "openslide"])(
+it.each(["openpencil", "opendesign", "openslide", "presenton"])(
   "builds %s on Get and reopens the kept source edition",
   async (id) => {
     const { saved } = setup();
@@ -510,6 +510,33 @@ it.each(["excalidraw", "squoosh", "super-productivity"])(
     expect(saved().installed[id]).toMatchObject({ version: "1.0.0", mods: [] });
   },
 );
+
+it.each([
+  ["preflight", "Not enough free space to set up Excalidraw. Free at least 11 GB and try again."],
+  [
+    "mid-build",
+    "Stopped building Excalidraw because the disk is almost full. Your current version and edits are unchanged. Free up space and try again.",
+  ],
+  [
+    "dependency install",
+    "yarn failed: ENOSPC: no space left on device, mkdir /private/build/node_modules",
+  ],
+  ["toolchain setup", "rustup download failed: no space left on device"],
+])("reports a %s disk guard to the Get tool without revealing build output", async (_, detail) => {
+  const { saved } = setup();
+  const source = vi.fn(async ({ action }: { action: string }) => {
+    if (action !== "editorInstall") return {};
+    return { setupIssue: "failed", setupError: detail };
+  });
+  vi.stubGlobal("launcherPackages", { source });
+  const library = await import("./library");
+  expect(await library.acquireById("excalidraw", "get")).toEqual({
+    status: "failed",
+    detail: "There is insufficient storage. Do not delete personal files.",
+  });
+  expect(saved().installed?.excalidraw).toBeUndefined();
+  expect(library.activeEditor()).toBeNull();
+});
 
 it.each(["excalidraw", "squoosh"])(
   "never reports a Get of %s opened on its public website",
@@ -1918,7 +1945,14 @@ it("acquireForMod stops waiting for its own open when cancelled", async () => {
   expect(source).toHaveBeenCalledOnce();
 });
 
-it.each(["posthog", "super-productivity", "openpencil", "openslide"] as const)(
+it.each([
+  "posthog",
+  "super-productivity",
+  "openpencil",
+  "opendesign",
+  "openslide",
+  "presenton",
+] as const)(
   "acquireForMod skips redundant modal base build for source-only %s when no stock archive exists, and syncInstalledSourceApp records it after install",
   async (id) => {
     const { saved } = setup();
