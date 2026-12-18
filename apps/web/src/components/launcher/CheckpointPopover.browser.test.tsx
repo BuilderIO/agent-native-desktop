@@ -99,11 +99,15 @@ it("asks the agent to undo after a version, and to fix one that no longer fits",
 });
 
 it("starts publication for only the current authored change, leaving older versions alone", async () => {
+  await page.viewport(380, 730);
   const publication = { id: "figcraft", digest: "d".repeat(64) };
   const history = { ...fakeHistory(), load: async () => ({ ...timeline, publication }) };
   await using _ = await open(history);
   const button = page.getByRole("button", { name: "Publish mod" });
   await expect.element(button).toBeVisible();
+  await expect
+    .poll(() => button.element().getBoundingClientRect().right)
+    .toBeLessThanOrEqual(window.innerWidth);
   await button.click();
   expect(turn).toHaveBeenCalledOnce();
   const [id, workspace, , , instructions] = turn.mock.calls[0]!;
