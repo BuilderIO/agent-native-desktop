@@ -126,7 +126,7 @@ import {
   isNativeApp,
   openLocalApp,
   readLocalApps,
-  startLocalApp,
+  createNewApp,
   type LocalApp,
   localPackage,
   packageTab,
@@ -717,7 +717,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const gt = useGT();
   const resolveMessage = useMessages();
   const pitch = (message?: string) => (message ? resolveMessage(message) : undefined);
-  const { library, busy, choosing, error, active, retry, requestedDetail } = useLibrary();
+  const { library, busy, choosing, error, active, retry, requestedDetail, newApp } = useLibrary();
   // Waiting on the user's choice is not work: no spinner or timer until setup actually runs.
   const working = busy === choosing ? null : busy;
   const appFlowyRequest = useAppFlowyInstall();
@@ -751,32 +751,28 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       localRead.current++;
     };
   }, [active, refreshLocalApps]);
-  const [creating, setCreating] = useState(false);
+  const openingChat = newApp?.tag === "Opening";
+  const creating = newApp?.tag === "Creating" || newApp?.tag === "Created" || openingChat;
+  const retryChat = newApp?.tag === "OpenFailed";
   const [sharing, setSharing] = useState(false);
-  const [creationError, setCreationError] = useState(false);
   const chat = useSourceChat();
   const providersByEnvironment = useEnvironmentProviders();
   const primaryEnvironment = usePrimaryEnvironmentId();
   const signedInEmail = (
     primaryEnvironment === null ? undefined : providersByEnvironment.get(primaryEnvironment)
   )?.find((provider) => provider.auth.status === "authenticated")?.auth.email;
-  async function createApp() {
-    if (creating || busy) return;
-    setCreating(true);
-    setCreationError(false);
-    try {
-      const { workspace, id } = await source({ action: "create" });
-      if (!workspace || !id) {
-        setCreationError(true);
-      } else {
-        const draftId = await chat(workspace, "");
-        startLocalApp(id, draftId);
-      }
-    } catch {
-      setCreationError(true);
-    }
-    setCreating(false);
-  }
+  const createButton = (label: string) => (
+    <Button variant="outline" disabled={creating || !!busy} onClick={() => void createNewApp(chat)}>
+      {retryChat ? null : <PlusIcon />}
+      {retryChat
+        ? gt("Retry")
+        : openingChat
+          ? gt("Opening chat…")
+          : creating
+            ? gt("Creating…")
+            : label}
+    </Button>
+  );
   const communityActions = hasSource ? (
     <div className="flex flex-wrap gap-2">
       <GitHubImport
@@ -784,10 +780,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         showInstaller={setDetail}
         disabled={creating || !!busy}
       />
-      <Button variant="outline" disabled={creating || !!busy} onClick={() => void createApp()}>
-        <PlusIcon />
-        {creating ? gt("Creating…") : gt("Create app")}
-      </Button>
+      {createButton(gt("Create app"))}
     </div>
   ) : null;
   const preparing = [...editors, ...localApps].find((app) => app.id === busy);
@@ -1510,16 +1503,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                 {inStore ? gt("Store") : gt("My Apps")}
               </h1>
               <div className="flex min-w-0 max-w-full flex-wrap items-center gap-3">
-                {hasSource && page === "home" ? (
-                  <Button
-                    variant="outline"
-                    disabled={creating || !!busy}
-                    onClick={() => void createApp()}
-                  >
-                    <PlusIcon />
-                    {creating ? gt("Creating…") : gt("Create new app")}
-                  </Button>
-                ) : null}
+                {hasSource && page === "home" ? createButton(gt("Create new app")) : null}
                 {hasSource && (!inStore || (tab !== "installed" && !query)) ? (
                   <GitHubImport showInstaller={setDetail} disabled={creating || !!busy} />
                 ) : null}
@@ -1596,9 +1580,11 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
             open={sharing}
             onOpenChange={setSharing}
           />
-          {creationError ? (
+          {retryChat || newApp?.tag === "CreateFailed" ? (
             <p role="alert" className="text-sm text-destructive">
-              {gt("Could not start a new app. Try again.")}
+              {retryChat
+                ? gt("Could not open the chat.")
+                : gt("Could not start a new app. Try again.")}
             </p>
           ) : null}
           {localIssue && page === "home" ? (

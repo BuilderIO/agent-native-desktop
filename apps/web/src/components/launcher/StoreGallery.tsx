@@ -8,8 +8,12 @@ import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { Dialog, DialogPopup, DialogTitle, DialogTrigger } from "../ui/dialog";
 import { descriptionFor } from "./storeDescriptions";
+import mentionReply from "../../../../../agent-native/mods/univer/univer-agent-mentions/assets/preview-1.webp";
+import mentionQuestion from "../../../../../agent-native/mods/univer/univer-agent-mentions/assets/preview-2.webp";
 import auditorDetail from "../../../../../agent-native/mods/univer/univer-formula-auditor/assets/preview-1.webp";
 import auditorSheet from "../../../../../agent-native/mods/univer/univer-formula-auditor/assets/preview-2.webp";
+import narrationDetail from "../../../../../agent-native/mods/hyperframes/hyperframes-narration/assets/preview-1.webp";
+import narrationStudio from "../../../../../agent-native/mods/hyperframes/hyperframes-narration/assets/preview-2.webp";
 import unpivotDetail from "../../../../../agent-native/mods/univer/univer-unpivot-columns/assets/preview-1.webp";
 import unpivotSheet from "../../../../../agent-native/mods/univer/univer-unpivot-columns/assets/preview-2.webp";
 import matchNamesDetail from "../../../../../agent-native/mods/univer/univer-match-names/assets/preview-1.webp";
@@ -26,7 +30,9 @@ const captures = import.meta.glob<string>("./gallery/*.webp", {
   import: "default",
 });
 const galleries = new Map<string, string[]>([
+  ["univer-agent-mentions", [mentionReply, mentionQuestion]],
   ["univer-formula-auditor", [auditorDetail, auditorSheet]],
+  ["hyperframes-narration", [narrationDetail, narrationStudio]],
   ["univer-unpivot-columns", [unpivotDetail, unpivotSheet]],
   ["univer-match-names", [matchNamesDetail, matchNamesSheet]],
   ["super-productivity-freshstart", [missedPlans, movedPlans]],
@@ -225,7 +231,6 @@ const focus = new Map<string, Focus>([
   ["figcraft:agent-mentions", [2, 60, 49]],
   ["photocraft:agent-mentions", [2.85, 44, 77]],
   ["squoosh-presets", [1.65, 100, 74]],
-  ["hyperframes-narration", [2, 100, 19]],
   ["pdfcraft-ocr", [1.95, 100, 0]],
   ["super-productivity-focus3", [1.32, 65, 5]],
   ["super-productivity-alltasks", [1.38, 66, 0]],

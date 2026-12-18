@@ -9,6 +9,12 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeStreamPromises from "node:stream/promises";
 import * as NodeUtil from "node:util";
+import {
+  GHOSTTY_AGENT_MOD_SPECS,
+  ghosttyAgentLaunchEnv,
+  ghosttyAgentModLines,
+  syncGhosttyAgentMods,
+} from "./GhosttyAgent.ts";
 import { COMPOSITOR_NATIVE_MANIFEST } from "./CompositorSupport.ts";
 import { RUSTYFILES_NATIVE_MANIFEST } from "./RustyFilesSupport.ts";
 import { NATIVE_CODE_EDITOR_MANIFESTS } from "./NativeCodeEditorsSupport.ts";
@@ -454,7 +460,7 @@ function ghosttyModLines(profileDir: string, modId: string): readonly string[] |
       "shell-integration-features = cursor,sudo,title",
     ];
   }
-  return undefined;
+  return ghosttyAgentModLines(profileDir, modId);
 }
 
 interface JsoncToken {
@@ -1981,6 +1987,7 @@ async function syncGhosttyProfile(
     ),
   ]);
 
+  await syncGhosttyAgentMods(profileDir, enabledMods);
   const helperPath = ghosttyHandoffScriptPath(profileDir);
   if (enabledMods.has("assistant-handoff")) {
     await writeFileIfChanged(helperPath, buildGhosttyHandoffScript(), 0o700);
@@ -2094,6 +2101,7 @@ export const NATIVE_EXTERNAL_APP_MANIFESTS: Readonly<
     editPrompt: (workspaceDir) =>
       `Ghostty · Isolated config customization\n\nEdit user.ghostty inside this isolated Agent Native Ghostty profile (${workspaceDir}). Do not edit config.ghostty or mods.ghostty (managed by Store toggles), and never touch ~/.config/ghostty or ~/Library/Application Support/com.mitchellh.ghostty. Use valid Ghostty 1.4 key=value syntax.`,
     mods: [
+      ...GHOSTTY_AGENT_MOD_SPECS,
       {
         id: "assistant-handoff",
         name: "Assistant scrollback & screen handoff",
@@ -2108,13 +2116,14 @@ export const NATIVE_EXTERNAL_APP_MANIFESTS: Readonly<
       },
     ],
     syncProfile: syncGhosttyProfile,
-    buildLaunch: (profileDir, baseEnv) => ({
+    buildLaunch: (profileDir, baseEnv, _options, enabledMods) => ({
       args: [
         "--config-default-files=false",
         `--config-file=${NodePath.join(profileDir, "config.ghostty")}`,
       ],
       env: {
         ...baseEnv,
+        ...ghosttyAgentLaunchEnv(profileDir, baseEnv, enabledMods),
         XDG_CONFIG_HOME: NodePath.join(profileDir, "xdg"),
         XDG_DATA_HOME: NodePath.join(profileDir, "data"),
         XDG_STATE_HOME: NodePath.join(profileDir, "state"),

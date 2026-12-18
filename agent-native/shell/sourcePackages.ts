@@ -1,9 +1,12 @@
 import opendawCountIn from "../mods/opendaw/opendaw-count-in/mod.json" with { type: "json" };
+import opendawStripSilence from "../mods/opendaw/opendaw-strip-silence/mod.json" with { type: "json" };
 import openpencilAgentMentions from "../mods/openpencil/openpencil-agent-mentions/mod.json" with { type: "json" };
 import openpencilSpacingGuides from "../mods/openpencil/openpencil-spacing-guides/mod.json" with { type: "json" };
 import openpencilStressTestText from "../mods/openpencil/openpencil-stress-test-text/mod.json" with { type: "json" };
 import openslideComments from "../mods/openslide/openslide-comments/mod.json" with { type: "json" };
+import openslideSkipSlides from "../mods/openslide/openslide-skip-slides/mod.json" with { type: "json" };
 import openslideSpeakerNotes from "../mods/openslide/openslide-speaker-notes/mod.json" with { type: "json" };
+import univerAgentMentions from "../mods/univer/univer-agent-mentions/mod.json" with { type: "json" };
 import univerFormulaAuditor from "../mods/univer/univer-formula-auditor/mod.json" with { type: "json" };
 import univerUnpivotColumns from "../mods/univer/univer-unpivot-columns/mod.json" with { type: "json" };
 import univerMatchNames from "../mods/univer/univer-match-names/mod.json" with { type: "json" };
@@ -18,6 +21,8 @@ import pdfcraftOcr from "../mods/pdfcraft/pdfcraft-ocr/mod.json" with { type: "j
 import hyperframesNarration from "../mods/hyperframes/hyperframes-narration/mod.json" with { type: "json" };
 import squooshBatch from "../mods/squoosh/squoosh-batch/mod.json" with { type: "json" };
 import squooshPresets from "../mods/squoosh/squoosh-presets/mod.json" with { type: "json" };
+import squooshCropFreely from "../mods/squoosh/squoosh-crop-freely/mod.json" with { type: "json" };
+import squooshChooseBackground from "../mods/squoosh/squoosh-choose-background/mod.json" with { type: "json" };
 import opencodeReview from "../mods/opencode/opencode-review/mod.json" with { type: "json" };
 import opencodeDiffBookmarks from "../mods/opencode/opencode-diff-bookmarks/mod.json" with { type: "json" };
 import excalidrawCode from "../mods/excalidraw/excalidraw-code/mod.json" with { type: "json" };
@@ -25,6 +30,8 @@ import excalidrawDark from "../mods/excalidraw/excalidraw-dark/mod.json" with { 
 import excalidrawSlides from "../mods/excalidraw/excalidraw-slides/mod.json" with { type: "json" };
 import excalidrawFrameNavigator from "../mods/excalidraw/excalidraw-frame-navigator/mod.json" with { type: "json" };
 import excalidrawMermaidImport from "../mods/excalidraw/excalidraw-mermaid-import/mod.json" with { type: "json" };
+import excalidrawPasteTable from "../mods/excalidraw/excalidraw-paste-table/mod.json" with { type: "json" };
+import excalidrawInsertEquation from "../mods/excalidraw/excalidraw-insert-equation/mod.json" with { type: "json" };
 import superProductivityFocus3 from "../mods/super-productivity/super-productivity-focus3/mod.json" with { type: "json" };
 import superProductivityAlltasks from "../mods/super-productivity/super-productivity-alltasks/mod.json" with { type: "json" };
 import superProductivityFreshstart from "../mods/super-productivity/super-productivity-freshstart/mod.json" with { type: "json" };
@@ -34,6 +41,10 @@ import lastProject from "../mods/t3/last-project/mod.json" with { type: "json" }
 
 // The installed identity remains SHA-256(base + patch) for T3 and SHA-256(patch) for editors.
 export const sourcePackages = {
+  "opendaw-strip-silence": {
+    manifest: opendawStripSilence,
+    patchId: "bc98be18e8e93d83930f5b2790a70903d135f2f9340b2e2fbaaf0991a2ceb5a3",
+  },
   "opendaw-count-in": {
     manifest: opendawCountIn,
     patchId: "9aa928faa7e0f005eb7d8e3fc136328eced45572613cfb2259e85fe5b9f807e9",
@@ -56,9 +67,17 @@ export const sourcePackages = {
     manifest: openslideComments,
     patchId: "251707158152f4f4210a141dde671577d1b927749abc58044af3bdfbea2017f9",
   },
+  "openslide-skip-slides": {
+    manifest: openslideSkipSlides,
+    patchId: "7c1990887cc2f57ba42214292981391bc3e765144e30231b2be91c7d6dd07cae",
+  },
   "openslide-speaker-notes": {
     manifest: openslideSpeakerNotes,
     patchId: "c1f12283f4366d98a92f272648c6376a2d2ca1cd88a613310494a8893d012f97",
+  },
+  "univer-agent-mentions": {
+    manifest: univerAgentMentions,
+    patchId: "196f8959fa6c02ec945ce862fae7e624d788829bfc9d2e2ff5ac947ef06fd653",
   },
   "univer-formula-auditor": {
     manifest: univerFormulaAuditor,
@@ -111,7 +130,8 @@ export const sourcePackages = {
   },
   "hyperframes-narration": {
     manifest: hyperframesNarration,
-    patchId: "ea197b67574c85b6dd9564946b6cf2d0cee63e241ba0b30409cc005d075b109f",
+    patchId: "fb20aeb3dfda71af2a721c204f0de796150bf7b26ed7e0ed1d1b05b61384858a",
+    previousPatchIds: ["ea197b67574c85b6dd9564946b6cf2d0cee63e241ba0b30409cc005d075b109f"],
   },
   "squoosh-batch": {
     manifest: squooshBatch,
@@ -122,6 +142,14 @@ export const sourcePackages = {
     manifest: squooshPresets,
     patchId: "ca04b135b92120e7d68c91e74ae2748e503c2bb2c5c5251fb3ff493f212b88b6",
     previousPatchIds: ["9796c6ae69c49144edb593a595d683748fce2ed2220e9608031f468f502ee62a"],
+  },
+  "squoosh-crop-freely": {
+    manifest: squooshCropFreely,
+    patchId: "418ee2fe2434a0e290fa9a49f832ecd4f82a00f9fbd544507aae839a02423e17",
+  },
+  "squoosh-choose-background": {
+    manifest: squooshChooseBackground,
+    patchId: "dc25a35d688c68651c12cf1b139dca8868eb77a166c1e4fc45d28a8115b58e14",
   },
   "opencode-review": {
     manifest: opencodeReview,
@@ -164,6 +192,14 @@ export const sourcePackages = {
   "excalidraw-mermaid-import": {
     manifest: excalidrawMermaidImport,
     patchId: "dad288276e11416f05b9b422abfa27f49d9a6da573ee5580f24fe1a7a2a18690",
+  },
+  "excalidraw-paste-table": {
+    manifest: excalidrawPasteTable,
+    patchId: "3f4c8e719b70d42407d9166ccffeaebd22114e6d43221c9edda4a8932624e04f",
+  },
+  "excalidraw-insert-equation": {
+    manifest: excalidrawInsertEquation,
+    patchId: "0ad59bb14189faafda700a3ef62c739b9f5f12da54ed4ae67b48df0b29b5e3e7",
   },
   "super-productivity-focus3": {
     manifest: superProductivityFocus3,

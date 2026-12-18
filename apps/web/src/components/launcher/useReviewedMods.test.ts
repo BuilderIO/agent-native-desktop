@@ -2,13 +2,12 @@ import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 import { modJobStore } from "./modJobs";
 import type { ReviewedMod } from "./useReviewedMods";
+// Load the queue dependencies up front. The hook itself must read job history after the relaunch fixture is seeded.
+import "./reviewedGetQueue";
 
 const pendingAppSetup = vi.hoisted(() => vi.fn(() => undefined));
 const diagnose = vi.hoisted(() => vi.fn());
-vi.mock("./reviewedGet", async (load) => ({
-  ...(await load<typeof import("./reviewedGet")>()),
-  diagnoseReviewedGet: diagnose,
-}));
+vi.mock("./reviewedGet", () => ({ diagnoseReviewedGet: diagnose }));
 const source = vi.hoisted(() => vi.fn());
 const trackDesktopEvent = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/analytics", () => ({ trackDesktopEvent, classifyErrorCategory: vi.fn() }));

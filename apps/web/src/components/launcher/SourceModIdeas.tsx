@@ -10,6 +10,7 @@ import {
   CalendarArrowUpIcon,
   CropIcon,
   DownloadIcon,
+  EyeOffIcon,
   HighlighterIcon,
   InboxIcon,
   LayersIcon,
@@ -25,7 +26,9 @@ import {
   RulerIcon,
   ScanLineIcon,
   ScanTextIcon,
+  ScissorsIcon,
   SlidersHorizontalIcon,
+  SigmaIcon,
   StarIcon,
   TableIcon,
   TimerIcon,
@@ -135,9 +138,9 @@ const ideas = new Map(
     ],
     hyperframes: [
       {
-        name: msg("Linked narration"),
+        name: msg("Replace narration"),
         capture: "hyperframes-narration" as const,
-        patchSummary: msg("Audition a new take and replace a caption and its audio together."),
+        patchSummary: msg("Listen to a new take and update the audio and caption together."),
         icon: AudioLinesIcon,
         instructions: editorPatchIntents.hyperframes,
       },
@@ -150,6 +153,15 @@ const ideas = new Map(
         ),
         icon: AudioLinesIcon,
         instructions: editorPatchIntents.opendaw,
+      },
+      {
+        name: msg("Strip silence"),
+        patchSha256: sourcePackages["opendaw-strip-silence"].patchId,
+        patchSummary: msg(
+          "Cut the dead air between vocal takes while keeping every phrase on the beat.",
+        ),
+        icon: ScissorsIcon,
+        instructions: sourcePackages["opendaw-strip-silence"].manifest.metadata.intent,
       },
     ],
     posthog: [
@@ -198,6 +210,15 @@ const ideas = new Map(
         instructions: editorPatchIntents.openslide,
       },
       {
+        name: msg("Skip slides"),
+        patchSha256: sourcePackages["openslide-skip-slides"].patchId,
+        patchSummary: msg(
+          "Give the short version of a talk without deleting the technical slides from your deck.",
+        ),
+        icon: EyeOffIcon,
+        instructions: sourcePackages["openslide-skip-slides"].manifest.metadata.intent,
+      },
+      {
         name: msg("Rehearse slide timing"),
         patchSha256: sourcePackages["openslide-speaker-notes"].patchId,
         patchSummary: msg("See which slides run long before you present."),
@@ -213,6 +234,16 @@ const ideas = new Map(
         ),
         icon: ScanTextIcon,
         instructions: editorPatchIntents.univer,
+      },
+      {
+        name: msg("Agent mentions"),
+        capture: "univer-agent-mentions" as const,
+        patchSha256: sourcePackages["univer-agent-mentions"].patchId,
+        patchSummary: msg(
+          "Tag @Claude or @ChatGPT in any cell comment to debug formulas, clean columns, or explain numbers in place.",
+        ),
+        icon: MessageCircleIcon,
+        instructions: sourcePackages["univer-agent-mentions"].manifest.metadata.intent,
       },
       {
         name: msg("Univer: Formula Auditor & Precedent Highlighter"),
@@ -280,6 +311,24 @@ const ideas = new Map(
         icon: SlidersHorizontalIcon,
         instructions: sourcePackages["squoosh-presets"].manifest.metadata.intent,
       },
+      {
+        name: msg("Crop freely"),
+        patchSha256: sourcePackages["squoosh-crop-freely"].patchId,
+        patchSummary: msg(
+          "Drag a crop around the face you want to keep and compare both encoders on that exact image.",
+        ),
+        icon: CropIcon,
+        instructions: sourcePackages["squoosh-crop-freely"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Choose background"),
+        patchSha256: sourcePackages["squoosh-choose-background"].patchId,
+        patchSummary: msg(
+          "Put a transparent logo on the exact brand color before exporting a JPEG.",
+        ),
+        icon: PaletteIcon,
+        instructions: sourcePackages["squoosh-choose-background"].manifest.metadata.intent,
+      },
     ],
     excalidraw: [
       {
@@ -326,6 +375,24 @@ const ideas = new Map(
         ),
         icon: WorkflowIcon,
         instructions: sourcePackages["excalidraw-mermaid-import"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Paste table"),
+        patchSha256: sourcePackages["excalidraw-paste-table"].patchId,
+        patchSummary: msg(
+          "Turn copied spreadsheet cells into an editable whiteboard table in one paste.",
+        ),
+        icon: TableIcon,
+        instructions: sourcePackages["excalidraw-paste-table"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Insert equation"),
+        patchSha256: sourcePackages["excalidraw-insert-equation"].patchId,
+        patchSummary: msg(
+          "Type a LaTeX fraction and get a sharp equation you can reopen and edit on the board.",
+        ),
+        icon: SigmaIcon,
+        instructions: sourcePackages["excalidraw-insert-equation"].manifest.metadata.intent,
       },
       {
         name: msg("Editable tables"),
