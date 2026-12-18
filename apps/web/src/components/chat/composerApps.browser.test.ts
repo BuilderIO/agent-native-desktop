@@ -70,6 +70,8 @@ it("opens installed apps only in the current requesting chat and keeps unrelated
   });
   const entry = results("excali")[0]!.match.entry;
   expect(entry.appId).toBe("excalidraw");
+  expect(results("")[0]?.match.entry.appId).toBe("excalidraw");
+  expect(results("mail")[0]?.match.entry.appId).toBe("mail");
   expect(results("photoshop")[0]?.match.entry.appId).toBe("photocraft");
   expect(results("src/components")).toHaveLength(0);
   expect(results("calendar").some((item) => item.match.entry.appId === "calendar")).toBe(true);

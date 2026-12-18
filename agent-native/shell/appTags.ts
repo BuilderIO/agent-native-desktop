@@ -32,8 +32,8 @@ function matchName(name: string, query: string): { prefix: boolean; matched: num
 }
 
 /**
- * Apps for an `@` query: exact names, prefixes, then subsequence matches, each in workspace order
- * and then catalogue order. Pass entries in catalogue order; pins do not pull an app forward.
+ * Exact names, prefixes, then subsequences. Preserve the caller's order within
+ * each tier so an installed editor is not buried below an entire workspace.
  * One workspace gets a single `appsLabel` header; several get one header per workspace run.
  */
 export function matchAppTags(
@@ -43,25 +43,19 @@ export function matchAppTags(
   limit = APP_TAG_MENU_LIMIT,
 ): AppTagMatch[] {
   const query = rawQuery.trim().toLowerCase();
-  const workspaces: string[] = [];
-  for (const entry of entries) {
-    if (!workspaces.includes(entry.workspaceId)) workspaces.push(entry.workspaceId);
-  }
   const ranked = entries
-    .flatMap((entry, order) => {
+    .flatMap((entry) => {
       const match = matchName(entry.displayName, query);
-      return match ? [{ entry, order, ...match }] : [];
+      return match ? [{ entry, ...match }] : [];
     })
     .toSorted(
       (left, right) =>
         Number(right.entry.displayName.toLowerCase() === query) -
           Number(left.entry.displayName.toLowerCase() === query) ||
-        Number(right.prefix) - Number(left.prefix) ||
-        workspaces.indexOf(left.entry.workspaceId) - workspaces.indexOf(right.entry.workspaceId) ||
-        left.order - right.order,
+        Number(right.prefix) - Number(left.prefix),
     )
     .slice(0, limit);
-  const multiple = workspaces.length > 1;
+  const multiple = entries.some((entry) => entry.workspaceId !== entries[0]?.workspaceId);
   return ranked.map(({ entry, matched }, index) => {
     const previous = ranked[index - 1]?.entry.workspaceId;
     const header = multiple

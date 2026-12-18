@@ -120,9 +120,9 @@ export function composerAppItems(
   if (entries === workspaces) return appTagMenuItems(entries, query, label);
   const eligible = (entry: AppTagEntry) =>
     "profileId" in entry || entry.available || isTagInstalled(entry);
-  const ranked = entries
-    .filter(eligible)
-    .toSorted((a, b) => Number(isTagInstalled(b)) - Number(isTagInstalled(a)));
+  const owned = (entry: AppTagEntry) =>
+    "profileId" in entry ? isWorkspaceInstalled(entry) : isAppInstalled(entry.appId);
+  const ranked = entries.filter(eligible).toSorted((a, b) => Number(owned(b)) - Number(owned(a)));
   const named = appTagMenuItems(ranked, query, label);
   if (named.length || query.length < 3 || /[/.\\]/u.test(query)) return named;
   const search = searches.get(entries) ?? createAppSearch(entries);
