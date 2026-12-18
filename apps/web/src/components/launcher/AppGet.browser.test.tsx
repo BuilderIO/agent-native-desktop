@@ -5,6 +5,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
+import { setGetStage } from "./getProgress";
 import { LauncherHome } from "./LauncherHome";
 import {
   activeEditor,
@@ -239,6 +240,55 @@ it("lets a new web editor open immediately without an extension sheet or a sourc
     expect(screen.getByTestId("open-tabs").element().textContent).toBe(app.id);
     expect(localStorage.getItem("agent-native:launcher-library:v1")).toContain(app.id);
   } finally {
+    closeEditor(app.id);
+    await removeEditor(app);
+  }
+});
+
+it("cancels ordinary Excalidraw setup from the reopened Store and retries after draining", async () => {
+  const app = editors.find((entry) => entry.id === "excalidraw")!;
+  const pending = Promise.withResolvers<{ setupIssue: "cancelled" }>();
+  const requests: string[] = [];
+  source.mockReset().mockImplementation(async ({ action, requestId }) => {
+    if (action === "editorInstall") {
+      requests.push(requestId);
+      return requests.length === 1
+        ? pending.promise
+        : { editionUrl: "t3code://excalidraw.artcraft.invalid/" };
+    }
+    if (action === "cancelOpen") return { cancelled: true };
+    return { apps: [] };
+  });
+  try {
+    {
+      await using screen = await render(<Store />);
+      await screen.getByRole("button", { name: "Get Excalidraw", exact: true }).first().click();
+      await vi.waitFor(() => expect(requests).toHaveLength(1));
+      expect(
+        screen.getByRole("button", { name: "Cancel Excalidraw" }).first().query(),
+      ).toBeTruthy();
+    }
+    requestStoreDetail(app.id);
+    await using screen = await render(<Store />);
+    await act(() => setGetStage(app.id, "installing"));
+    await expect.element(screen.getByText(/Installing dependencies for Excalidraw…/)).toBeVisible();
+    await screen.getByRole("button", { name: "Cancel", exact: true }).click();
+    expect(requests[0]).toEqual(expect.any(String));
+    expect(source).toHaveBeenCalledWith({ action: "cancelOpen", requestId: requests[0] });
+    const get = screen.getByRole("button", { name: "Get Excalidraw", exact: true }).first();
+    expect(get.query()).toBeNull();
+    await act(() => pending.resolve({ setupIssue: "cancelled" }));
+    await expect.element(get).toBeVisible();
+    expect(activeEditor()).toBeNull();
+    expect(
+      JSON.parse(localStorage.getItem("agent-native:launcher-library:v1") ?? "{}").installed
+        ?.excalidraw,
+    ).toBeUndefined();
+    await get.click();
+    await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
+    expect(new Set(requests).size).toBe(2);
+  } finally {
+    pending.resolve({ setupIssue: "cancelled" });
     closeEditor(app.id);
     await removeEditor(app);
   }

@@ -1,8 +1,9 @@
 import { useGT, useMessages } from "gt-react";
 import { MessageSquareIcon, RotateCcwIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { Button } from "../ui/button";
+import { hostModActions, useHostMods } from "./hostMods";
 import { rememberNativeInstall } from "./library";
 import { NativeMods, type NativeMod } from "./NativeMods";
 import {
@@ -10,8 +11,6 @@ import {
   nativeExternalListing,
   nativeExternalPrepareEdit,
   nativeExternalRollbackEdit,
-  nativeExternalSetMod,
-  nativeExternalStatus,
   type NativeExternalAppId,
   type NativeExternalAppStatus,
 } from "./nativeExternalClient";
@@ -27,33 +26,12 @@ export function NativeExternalDetailMods({
   const gt = useGT();
   const resolveMessage = useMessages();
   const openPromptChat = useSourceChat(true);
-  const [state, setState] = useState<NativeExternalAppStatus | null>(null);
+  const { status, setStatus: setState, error: readError } = useHostMods(appId);
+  const state = status && "installed" in status ? status : null;
   const [busyEdit, setBusyEdit] = useState<"edit" | "rollback" | null>(null);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const listing = nativeExternalListing(appId);
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read native external app installation and mod state on mount.
-  useEffect(() => {
-    let live = true;
-    void nativeExternalStatus(appId).then(
-      (next) => {
-        if (live) setState(next);
-      },
-      (cause: unknown) => {
-        if (live) {
-          setError(
-            cause instanceof Error
-              ? cause.message
-              : gt("Could not read {name} status.", { name: appName }),
-          );
-        }
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, [appId, appName, gt]);
 
   async function ensureInstalled(): Promise<NativeExternalAppStatus> {
     let current = state;
@@ -66,12 +44,6 @@ export function NativeExternalDetailMods({
       rememberNativeInstall(appId, current.version ?? listing?.version ?? current.pinnedVersion);
     }
     return current;
-  }
-
-  async function toggle(modId: string, enabled: boolean, signal?: AbortSignal) {
-    if (enabled) await ensureInstalled();
-    signal?.throwIfAborted();
-    setState(await nativeExternalSetMod(appId, modId, enabled));
   }
 
   function customizeWithPrompt() {
@@ -142,19 +114,6 @@ export function NativeExternalDetailMods({
     const toggleTabs = appId === "ghostty" && mod.id === "toggle-tabs";
     const ghosttySuggest = appId === "ghostty" && mod.id === "natural-language-terminal";
     const ghosttyFix = appId === "ghostty" && mod.id === "fix-this-error";
-    const consent = toggleTabs
-      ? gt(
-          "Allow Agent Native to use macOS Accessibility to recognize ⌘B and switch tabs in your isolated Ghostty window? It never reads terminal contents.",
-        )
-      : ghosttySuggest
-        ? gt(
-            "Allow Agent Native to use macOS Accessibility to recognize ⌘I and paste suggested commands into your isolated Ghostty window? Commands never auto-run.",
-          )
-        : ghosttyFix
-          ? gt(
-              "Allow Agent Native to use macOS Accessibility to recognize ⇧⌘I, read your selected error, and paste fix commands into your isolated Ghostty window? Commands never auto-run.",
-            )
-          : undefined;
     const activeStatus = toggleTabs
       ? gt("Press ⌘B in Ghostty to switch between your last two tabs.")
       : ghosttySuggest
@@ -170,14 +129,11 @@ export function NativeExternalDetailMods({
       summary,
       installed: mod.enabled,
       requiresApp: !state?.installed ? appName : undefined,
-      consent,
       status: !mod.enabled ? undefined : activeStatus,
       unavailable: !state?.supported
         ? gt("Requires Agent-Native on an Apple silicon Mac.")
         : undefined,
-      abortable: true,
-      get: (signal) => toggle(mod.id, true, signal),
-      remove: () => toggle(mod.id, false),
+      ...hostModActions(appId, mod.id),
     };
   });
 
@@ -218,7 +174,12 @@ export function NativeExternalDetailMods({
           {notice}
         </p>
       ) : null}
-      <NativeMods appId={appId} mods={mods} busy={!!busyEdit} error={error || undefined} />
+      <NativeMods
+        appId={appId}
+        mods={mods}
+        busy={!!busyEdit}
+        error={error || readError || undefined}
+      />
     </div>
   );
 }

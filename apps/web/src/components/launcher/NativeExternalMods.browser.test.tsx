@@ -3,16 +3,17 @@ import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
+import { isAppInstalled } from "./library";
 import { NativeExternalDetailMods } from "./NativeExternalMods";
 
 const source = vi.hoisted(() => vi.fn());
 const confirm = vi.hoisted(() => vi.fn());
-const rememberNativeInstall = vi.hoisted(() => vi.fn());
+
 const openPromptChat = vi.hoisted(() => vi.fn());
 
 vi.mock("./sourceClient", () => ({ hasT3: true, hasSource: true, source }));
 vi.mock("~/confirmDialog", () => ({ requestConfirmDialog: confirm }));
-vi.mock("./library", () => ({ rememberNativeInstall, pendingAppSetup: () => undefined }));
+
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => openPromptChat }));
 
 function makeStatus(
@@ -83,7 +84,6 @@ function makeStatus(
 it("installs Zed on first mod Get, toggles starter mods and runs reversible prompt customization", async () => {
   source.mockReset();
   confirm.mockReset();
-  rememberNativeInstall.mockReset();
   openPromptChat.mockReset();
 
   let installed = false;
@@ -127,7 +127,7 @@ it("installs Zed on first mod Get, toggles starter mods and runs reversible prom
   await expect
     .element(screen.getByRole("button", { name: "Manage Focused editor defaults" }))
     .toBeEnabled();
-  expect(rememberNativeInstall).toHaveBeenCalledWith("zed", "1.33.0");
+  expect(isAppInstalled("zed")).toBe(true);
 
   await screen.getByRole("button", { name: "Manage Focused editor defaults" }).click();
   await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
@@ -147,7 +147,6 @@ it("installs Zed on first mod Get, toggles starter mods and runs reversible prom
 it("clears busy state on prompt edit failure, rollback cancellation, and rollback failure", async () => {
   source.mockReset();
   confirm.mockReset();
-  rememberNativeInstall.mockReset();
   openPromptChat.mockReset();
 
   source.mockImplementation(async (req: { action: string }) => {

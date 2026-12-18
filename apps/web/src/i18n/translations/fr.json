@@ -1921,7 +1921,7 @@
   "1ed998acce05dd98": "Le point de terminaison distant de l’environnement {url} a renvoyé un statut non déclaré {status}.",
   "1edd08422df2b318": "Impossible de changer le matériel de transcription",
   "1ee44eb65708a8aa": "Barres",
-  "1ee62dbcf150a202": "Could not read {name} status.",
+  "f772483473034c89": "AppFlowy nécessite la version complète de Xcode avec le SDK macOS. Ouvrez Xcode et terminez sa configuration.",
   "1ee9ce39d7a9968d": "Installez la mise à jour, puis déconnectez-vous et reconnectez-vous.",
   "1eec496a8f4f3779": "Non répertorié dans le Store. N’installez que des mods de personnes de confiance.",
   "1eed3d794eed6b65": "Accès complet",
