@@ -1,12 +1,10 @@
-import type { OrchestrationV2ConversationMessage, ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { flushSync } from "react-dom";
 import { useSyncExternalStore } from "react";
 import { useGT } from "gt-react";
 import { CheckCircle2Icon, PackageIcon, XIcon } from "lucide-react";
 import { threadSelection } from "~/launcherThreadTabs";
-import { isModContext } from "~/lib/appViewContext";
-import { APP_VIEW_CONTEXT_KIND } from "~/lib/composerContextRecords";
 import { Button } from "../ui/button";
 import { getStageLabel, useGetStage } from "./getProgress";
 import { acquireFromChat } from "./installChat";
@@ -23,19 +21,7 @@ import { useModJobForThread } from "./modJobs";
 import { ReviewedProgress } from "./ReviewedProgress";
 import { AppTile } from "./StoreArt";
 
-export function isStoreTurn(message: OrchestrationV2ConversationMessage) {
-  if (message.role !== "user" || !message.runId) return false;
-  const record = message.context?.records[0];
-  if (record?.kind !== APP_VIEW_CONTEXT_KIND || !("payload" in record) || !isModContext(record))
-    return false;
-  const payload = record.payload;
-  return (
-    !!payload &&
-    typeof payload === "object" &&
-    "installAppId" in payload &&
-    typeof payload.installAppId === "string"
-  );
-}
+export { isStoreTurn } from "~/lib/appViewContext";
 
 export function InstallStatus({ thread }: { thread: ScopedThreadRef }) {
   const session = useSyncExternalStore(subscribeInstalls, () => sessionForThread(thread)?.snapshot);
