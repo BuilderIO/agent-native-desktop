@@ -4,6 +4,7 @@ import openpencilAgentMentions from "../mods/openpencil/openpencil-agent-mention
 import openpencilSpacingGuides from "../mods/openpencil/openpencil-spacing-guides/mod.json" with { type: "json" };
 import openpencilRemapFonts from "../mods/openpencil/openpencil-remap-fonts/mod.json" with { type: "json" };
 import openpencilStressTestText from "../mods/openpencil/openpencil-stress-test-text/mod.json" with { type: "json" };
+import openpencilPreviewBreakpoints from "../mods/openpencil/openpencil-preview-breakpoints/mod.json" with { type: "json" };
 import openpencilSimulateColorblindness from "../mods/openpencil/openpencil-simulate-colorblindness/mod.json" with { type: "json" };
 import openpencilMergeShades from "../mods/openpencil/openpencil-merge-shades/mod.json" with { type: "json" };
 import openslideAgentMentions from "../mods/openslide/openslide-agent-mentions/mod.json" with { type: "json" };
@@ -83,6 +84,10 @@ export const sourcePackages = {
   "openpencil-stress-test-text": {
     manifest: openpencilStressTestText,
     patchId: "0f9286a34f97a05d1eb0fafb5e5e1e921e83f0caa627d3061fb02ea8b3d7e241",
+  },
+  "openpencil-preview-breakpoints": {
+    manifest: openpencilPreviewBreakpoints,
+    patchId: "cac5b1ea20572efbd7eaacee7b8729c38af7f7c4ea667a1b0c19a08960e934d3",
   },
   "openpencil-simulate-colorblindness": {
     manifest: openpencilSimulateColorblindness,

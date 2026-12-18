@@ -287,6 +287,12 @@ const summaries = new Map([
     msg("Stretch labels by 35% to see which buttons break when the design gets translated."),
   ],
   [
+    "openpencil-preview-breakpoints",
+    msg(
+      "See the same checkout at phone, tablet and desktop widths before a button wraps offscreen.",
+    ),
+  ],
+  [
     "openpencil-simulate-colorblindness",
     msg(
       "See which red and green chart lines become indistinguishable without changing a single fill.",
