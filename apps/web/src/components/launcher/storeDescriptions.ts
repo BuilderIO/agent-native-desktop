@@ -60,23 +60,14 @@ const descriptions: Readonly<Record<string, string>> = {
   "excalidraw-dark": msg(
     "Follow Desktop’s theme with a true black canvas, keep images true to color, and show matching hex values in the color picker.",
   ),
-  "excalidraw-mermaid-import": msg(
-    "Turn pasted Mermaid flowchart, sequence, architecture and class syntax into native editable shapes in Excalidraw, the open-source alternative to Miro and FigJam. Strips Markdown code fences automatically, previews shape counts live and inserts with one click and native Undo.",
-  ),
   "posthog-dense": msg(
     "Show more charts on one screen with shorter rows and tighter gaps. Only this window changes.",
   ),
   "super-productivity-focus3": msg(
     "Pin up to 3 Today tasks and fold the rest into a calm queue while keeping urgent items visible.",
   ),
-  "super-productivity-alltasks": msg(
-    "See every task across Inbox, projects and backlog in one filterable master list.",
-  ),
   "super-productivity-freshstart": msg(
     "Reschedule soft-planned overdue tasks with explicit selection and Undo, leaving deadlines and repeats untouched.",
-  ),
-  "super-productivity-focus-bar": msg(
-    "Keep an always-visible Pomodoro and active-task focus strip pinned below the header in Super Productivity, the free open-source alternative to Todoist and Things. Start 25m or 50m focus blocks, switch to breaks, track daily sessions and mark tasks done without leaving your current view.",
   ),
   "figcraft-classic": msg(
     "Find Classic UI under View → Panels. Tools dock across the top, with Layers on the left and Design on the right.",

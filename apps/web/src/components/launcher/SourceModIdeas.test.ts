@@ -23,13 +23,7 @@ it("gives each Excalidraw mod its own card and never borrows the Code window", (
     names.push(idea!.name);
   }
   expect(new Set(names).size).toBe(names.length);
-  expect(names).toEqual([
-    "Code window",
-    "Fixed Dark Mode",
-    "Slides sidebar",
-    "Frame Navigator",
-    "Paste Mermaid Diagrams",
-  ]);
+  expect(names).toEqual(["Code window", "Fixed Dark Mode", "Slides sidebar", "Frame Navigator"]);
   expect(editorPatchIdea("excalidraw", "0".repeat(64))).toBeNull();
   expect(editorPatchIdea("excalidraw", sourcePackages["excalidraw-slides"].patchId)?.name).toBe(
     "Slides sidebar",
@@ -37,9 +31,6 @@ it("gives each Excalidraw mod its own card and never borrows the Code window", (
   expect(
     editorPatchIdea("excalidraw", sourcePackages["excalidraw-frame-navigator"].patchId)?.name,
   ).toBe("Frame Navigator");
-  expect(
-    editorPatchIdea("excalidraw", sourcePackages["excalidraw-mermaid-import"].patchId)?.name,
-  ).toBe("Paste Mermaid Diagrams");
 });
 
 it("gives each FigCraft and Squoosh mod its own card with matching patch digest", () => {
@@ -64,11 +55,9 @@ it("gives each FigCraft and Squoosh mod its own card with matching patch digest"
 
 it("maps each Flagship Mod Pack 2 additional patch to its own distinct card", () => {
   for (const [appId, modId, expectedName] of [
-    ["excalidraw", "excalidraw-mermaid-import", "Paste Mermaid Diagrams"],
     ["openpencil", "openpencil-spacing-guides", "Smart Spacing & Redline Guides"],
     ["univer", "univer-formula-auditor", "Univer: Formula Auditor & Precedent Highlighter"],
     ["openslide", "openslide-speaker-notes", "Rehearse slide timing"],
-    ["super-productivity", "super-productivity-focus-bar", "Compact Focus Timer Bar"],
   ] as const) {
     const pkg = sourcePackages[modId];
     const idea = editorPatchIdea(appId, pkg.patchId);

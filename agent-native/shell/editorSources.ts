@@ -386,11 +386,6 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         description: sourcePackages["excalidraw-frame-navigator"].manifest.description,
         sha256: sourcePackages["excalidraw-frame-navigator"].patchId,
       },
-      {
-        name: "Paste Mermaid Diagrams",
-        description: sourcePackages["excalidraw-mermaid-import"].manifest.description,
-        sha256: sourcePackages["excalidraw-mermaid-import"].patchId,
-      },
     ],
     webDir: "excalidraw-app",
     nodeMajor: 22,
@@ -429,21 +424,10 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     reviewedPatchSha256: sourcePackages["super-productivity-focus3"].patchId,
     additionalReviewedPatches: [
       {
-        name: "All Tasks",
-        description:
-          "See every task across Inbox, projects and backlog in one filterable master list.",
-        sha256: sourcePackages["super-productivity-alltasks"].patchId,
-      },
-      {
         name: "Overdue Fresh Start",
         description:
           "Reschedule soft-planned overdue tasks with explicit selection and Undo while leaving deadlines, times, reminders and repeats untouched.",
         sha256: sourcePackages["super-productivity-freshstart"].patchId,
-      },
-      {
-        name: "Compact Focus Timer Bar",
-        description: sourcePackages["super-productivity-focus-bar"].manifest.description,
-        sha256: sourcePackages["super-productivity-focus-bar"].patchId,
       },
     ],
     webDir: ".",

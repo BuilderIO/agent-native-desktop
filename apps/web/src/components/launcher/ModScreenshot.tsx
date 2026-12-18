@@ -17,7 +17,6 @@ const captures = [
   "pdfcraft-ocr",
   "squoosh-batch",
   "super-productivity-focus3",
-  "super-productivity-alltasks",
   "super-productivity-freshstart",
 ] as const;
 export type ModCapture = (typeof captures)[number];

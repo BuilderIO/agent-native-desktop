@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Exercise real Git checkouts, base patches, builds, save, restart, rollback and upgrade replay.
-import { packageForPatch } from "@agent-native/shell/sourcePackages";
+import { packageForPatch, sourcePackages } from "@agent-native/shell/sourcePackages";
 import {
   drawingCapabilities,
   editorSourceById,
@@ -3788,7 +3788,9 @@ it("verifies bundled Super Productivity base and reviewed patches match pinned S
   expect(spec).toBeDefined();
   expect(spec?.kind).toBe("node-angular");
   expect(spec?.reviewedPatchSha256).toMatch(/^[a-f0-9]{64}$/);
-  expect(spec?.additionalReviewedPatches?.length).toBe(3);
+  expect(spec?.additionalReviewedPatches?.map(({ sha256 }) => sha256)).toEqual([
+    sourcePackages["super-productivity-freshstart"].patchId,
+  ]);
 
   const modsDir = NodePath.resolve(
     import.meta.dirname,
@@ -3814,7 +3816,7 @@ it("verifies bundled Super Productivity base and reviewed patches match pinned S
   }
 });
 
-it("prepares local stock edition for node-angular and falls back to local stock after mod removal and rollback", async () => {
+it("serves the stock Angular edition after mod removal and keeps saved editions after catalog retirement", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(
     NodePath.join(NodeOS.tmpdir(), "editor-angular-stock-"),
   );
@@ -3895,9 +3897,9 @@ it("prepares local stock edition for node-angular and falls back to local stock 
     editableRoots: ["src/"],
   };
 
-  const makeManager = () =>
+  const makeManager = (catalogSpec = spec) =>
     createEditorSourceEditions(storeRoot, {
-      resolveSpec: (id) => (id === "super-productivity" ? spec : undefined),
+      resolveSpec: (id) => (id === "super-productivity" ? catalogSpec : undefined),
       basePatchesDir: () => patchesDir,
       env: { PATH: binDir },
       buildCommand: async ({ workspace, distDir }) => {
@@ -3947,6 +3949,17 @@ it("prepares local stock edition for node-angular and falls back to local stock 
   expect((await restarted.status("super-productivity")).saved).toBe(false);
   const restoredDist = await restarted.activeDist("super-productivity");
   expect(restoredDist?.id).toBe(stockDist!.id);
+
+  await restarted.applyReviewed("super-productivity", {
+    operation: "install",
+    patches: [{ id: `super-productivity:${sha2}`, name: "All Tasks", patch: mod2 }],
+    signal: ac.signal,
+  });
+  const saved = await restarted.activeDist("super-productivity");
+  const afterRetirement = makeManager({ ...spec, additionalReviewedPatches: [] });
+  expect(await afterRetirement.batchPatch("super-productivity", sha2)).toBeUndefined();
+  expect((await afterRetirement.status("super-productivity")).saved).toBe(true);
+  expect(await afterRetirement.activeDist("super-productivity")).toEqual(saved);
 });
 
 async function figAdaptationFixture(root: string) {

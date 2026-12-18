@@ -216,7 +216,6 @@ const focus = new Map<string, Focus>([
   ["hyperframes-narration", [2, 100, 19]],
   ["pdfcraft-ocr", [1.95, 100, 0]],
   ["super-productivity-focus3", [1.32, 65, 5]],
-  ["super-productivity-alltasks", [1.38, 66, 0]],
   ["super-productivity-freshstart", [1.34, 65, 12]],
   ["mail-priority-inbox", [1.75, 0, 0]],
   ["mail-split-pane", [1.14, 0, 0]],

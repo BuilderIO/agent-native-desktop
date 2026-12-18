@@ -115,13 +115,8 @@ it("allows hash-named earlier patches without changing the package digest and re
   expect(() => readModPackage(dir)).toThrow("previous patch digest");
 });
 
-it("validates Flagship Mod Pack 2 patches against their editor path policies", () => {
-  for (const id of [
-    "excalidraw-mermaid-import",
-    "openpencil-spacing-guides",
-    "openslide-speaker-notes",
-    "super-productivity-focus-bar",
-  ] as const) {
+it("validates spacing guide and speaker notes patches against their editor path policies", () => {
+  for (const id of ["openpencil-spacing-guides", "openslide-speaker-notes"] as const) {
     const entry = sourcePackages[id];
     const spec = editorSourceById(entry.manifest.app)!;
     const pkg = readModPackage(NodePath.join(root, entry.manifest.app, id));

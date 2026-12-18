@@ -27,7 +27,6 @@ import {
   StarIcon,
   TableIcon,
   TimerIcon,
-  WorkflowIcon,
 } from "lucide-react";
 
 const ideas = new Map(
@@ -277,15 +276,6 @@ const ideas = new Map(
         instructions: sourcePackages["excalidraw-frame-navigator"].manifest.metadata.intent,
       },
       {
-        name: msg("Paste Mermaid Diagrams"),
-        patchSha256: sourcePackages["excalidraw-mermaid-import"].patchId,
-        patchSummary: msg(
-          "Turn pasted Mermaid flowchart, sequence, architecture and class syntax into native editable shapes in Excalidraw, the open-source alternative to Miro and FigJam. Strips Markdown code fences automatically, previews shape counts live and inserts with one click and native Undo.",
-        ),
-        icon: WorkflowIcon,
-        instructions: sourcePackages["excalidraw-mermaid-import"].manifest.metadata.intent,
-      },
-      {
         name: msg("Editable tables"),
         icon: TableIcon,
         instructions:
@@ -309,16 +299,6 @@ const ideas = new Map(
         instructions: editorPatchIntents["super-productivity"],
       },
       {
-        name: msg("All Tasks"),
-        capture: "super-productivity-alltasks" as const,
-        patchSha256: sourcePackages["super-productivity-alltasks"].patchId,
-        patchSummary: msg(
-          "See every task across Inbox, projects and backlog in one filterable master list.",
-        ),
-        icon: ListChecksIcon,
-        instructions: sourcePackages["super-productivity-alltasks"].manifest.metadata.intent,
-      },
-      {
         name: msg("Overdue Fresh Start"),
         capture: "super-productivity-freshstart" as const,
         patchSha256: sourcePackages["super-productivity-freshstart"].patchId,
@@ -327,15 +307,6 @@ const ideas = new Map(
         ),
         icon: RefreshCwIcon,
         instructions: sourcePackages["super-productivity-freshstart"].manifest.metadata.intent,
-      },
-      {
-        name: msg("Compact Focus Timer Bar"),
-        patchSha256: sourcePackages["super-productivity-focus-bar"].patchId,
-        patchSummary: msg(
-          "Keep an always-visible Pomodoro and active-task focus strip pinned below the header in Super Productivity, the free open-source alternative to Todoist and Things. Start 25m or 50m focus blocks, switch to breaks, track daily sessions and mark tasks done without leaving your current view.",
-        ),
-        icon: TimerIcon,
-        instructions: sourcePackages["super-productivity-focus-bar"].manifest.metadata.intent,
       },
     ],
   }),
