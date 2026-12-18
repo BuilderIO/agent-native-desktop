@@ -214,6 +214,20 @@ const picks = [
     search: "match names",
   },
   {
+    id: "comfyui-compare-workflows",
+    listingId: "comfyui:compare-workflows",
+    appId: "comfyui",
+    name: msg("Compare workflows"),
+    search: "compare workflows",
+  },
+  {
+    id: "comfyui-trace-inputs",
+    listingId: "comfyui:trace-inputs",
+    appId: "comfyui",
+    name: msg("Trace inputs"),
+    search: "trace inputs",
+  },
+  {
     id: "openclaw-prompt-preflight",
     listingId: "openclaw:prompt-preflight",
     appId: "openclaw",

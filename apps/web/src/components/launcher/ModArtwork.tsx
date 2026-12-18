@@ -305,6 +305,14 @@ const summaries = new Map([
     msg("Send a research tab away until tomorrow morning and have it reopen in its workspace."),
   ],
   ["zen-link-scrolling", msg("Scroll two versions of a document together in split view.")],
+  [
+    "comfyui-compare-workflows",
+    msg("Open Workflow to compare seeds, steps, samplers and links with another JSON file."),
+  ],
+  [
+    "comfyui-trace-inputs",
+    msg("Right-click a node to select everything that feeds it. Press Esc to clear."),
+  ],
   ["openclaw-prompt-preflight", msg("Spot a risky action in your prompt before it runs.")],
   [
     "openclaw-session-brief-export",
@@ -366,6 +374,8 @@ const nativeKeys = new Map([
   ["zed:agent-tasks", "zed-agent-tasks"],
   ["zed:quiet-defaults", "zed-quiet-defaults"],
   ["code-server:ask-selection", "code-server-ask-selection"],
+  ["comfyui:compare-workflows", "comfyui-compare-workflows"],
+  ["comfyui:trace-inputs", "comfyui-trace-inputs"],
   ["syncthing:sync-help", "syncthing-sync-help"],
   ["code-server:modern-workbench", "code-server-modern-workbench"],
   ["code-server:vertical-tabs", "code-server-vertical-tabs"],
