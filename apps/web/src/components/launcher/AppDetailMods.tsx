@@ -1,11 +1,13 @@
 import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { AgentMentionsMod } from "./AgentMentionsMod";
+import { runtimeModActions } from "./hostMods";
+import { NativeModCard } from "./NativeMods";
 import { ModReopenNotice } from "./ModReopenNotice";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { useGT } from "gt-react";
 import { useState, type ReactNode } from "react";
 import { Button } from "../ui/button";
-import { isPromoTile, ModCard, ModCollection, ModGrid } from "./ModCard";
+import { isPromoTile, ModCollection, ModGrid } from "./ModCard";
 import { AppFlowyDetailMods } from "./AppFlowySurface";
 import { MailspringDetailMods } from "./MailspringSurface";
 import { LocalWebDetailMods } from "./LocalWebMods";
@@ -25,7 +27,6 @@ import {
   isNativeApp,
   localPackage,
   t3App,
-  toggleMod,
   useLibrary,
 } from "./library";
 
@@ -130,15 +131,16 @@ function AppModList({ app, reviewed }: { app: ArtcraftApp; reviewed: ReviewedMod
 
   function preference(id: "original-tabs" | "independent-theme", name: string, summary: string) {
     return (
-      <ModCard
-        name={name}
-        summary={summary}
+      <NativeModCard
         appId={app.id}
-        promoId={app.id + ":" + id}
-        installed={!!installed && !installed.mods.includes(id)}
-        disabled={!installed}
-        onGet={() => toggleMod(app.id, id, false)}
-        onRemove={() => toggleMod(app.id, id, true)}
+        mod={{
+          id,
+          name,
+          summary,
+          installed: !!installed && !installed.mods.includes(id),
+          requiresApp: installed ? undefined : app.name,
+          ...runtimeModActions(app.id, id),
+        }}
       />
     );
   }

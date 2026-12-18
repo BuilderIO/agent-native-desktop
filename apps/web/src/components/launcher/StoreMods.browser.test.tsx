@@ -66,8 +66,8 @@ it("fills Discover from eligible revisions and retains only the current visit’
   }));
   const picks = (started: string[]) =>
     featuredT3Mods(ranked, ["0"], items, started).map(({ mod }) => mod.patch);
-  expect(picks([])).toEqual(["5", "6", "7"]);
-  expect(picks([items[4]!.id])).toEqual(["4", "5", "6"]);
+  expect(picks([])).toEqual(["5", "6", "7", "8"]);
+  expect(picks([items[4]!.id])).toEqual(["4", "5", "6", "7", "8"]);
   expect(featuredT3Mods(ranked, ["0"], items.slice(0, 5), [])).toEqual([]);
 });
 

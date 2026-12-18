@@ -68,6 +68,7 @@ import {
   sourceModModel,
   resolveProjectDefaultProviderModelSelection,
 } from "../providerInstances";
+import { availableStickySelection } from "../modelPreference";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 
 export const LAST_USED_PROJECT_STORAGE_KEY = "t3code:last-used-project:v1";
@@ -249,9 +250,17 @@ function createRawNewThreadHandler(router: AnyRouter) {
       projectId: projectRef.projectId,
       now: Date.now(),
     });
+    // The user's last explicit pick outranks the onboarding default, but not a project override.
+    const stickyPick = availableStickySelection(
+      providerInstanceEntriesFor(providers, targetServerSettings, projectRef.projectId),
+      { stickyActive: stickyActiveProvider, stickyByInstance: stickyModelSelectionByProvider },
+    );
     const projectDefaultModelSelection = fallbackResolution.fallback
       ? fallbackResolution.selection
-      : configuredDefaultModelSelection;
+      : (projectSettings.overrides.defaultModelSelection ??
+        project?.defaultModelSelection ??
+        stickyPick ??
+        configuredDefaultModelSelection);
     const sourceSelection = () => {
       if (!options?.fresh || !options.localSource) return null;
       if (

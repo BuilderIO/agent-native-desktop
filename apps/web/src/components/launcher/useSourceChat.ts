@@ -78,8 +78,13 @@ export function useSourceChat(sourceMod = false) {
   const router = useRouter();
   const location = useLocation({ select: (l) => l.href });
   const { active, tabs, requestedMod } = useLibrary();
-  return async (workspacePath: string, prompt = ""): Promise<DraftId> => {
-    const current = () => activeEditor() === active && router.state.location.href === location;
+  return async (
+    workspacePath: string,
+    prompt = "",
+    afterInstall?: () => boolean,
+  ): Promise<DraftId> => {
+    const current =
+      afterInstall ?? (() => activeEditor() === active && router.state.location.href === location);
     if (!current()) throw new Error("The active chat changed.");
     const request = beginRequest();
     let opened: DraftId | undefined;
