@@ -63,6 +63,8 @@ const nestedMods = new Map([
   ["code-server:route-comments", "code-server"],
   ["comfyui:compare-workflows", "comfyui"],
   ["comfyui:trace-inputs", "comfyui"],
+  ["plannotator:check-overlaps", "plannotator"],
+  ["plannotator:check-anchors", "plannotator"],
   ["open-webui:compare-answers", "open-webui"],
   ["open-webui:collect-code", "open-webui"],
   ["figcraft:original-tabs", "figcraft"],

@@ -1,6 +1,12 @@
 {
+  "000310b0dc4f286d": "Springe vor dem Senden zwischen Änderungen, die dieselben Wörter betreffen.",
+  "04a5cd53a6cf4859": "Springe von einem Link ohne Ziel zu seiner Stelle im Markdown.",
+  "2477c4f709b9813f": "Überschneidungen prüfen",
   "43c164fd281ab10a": "Auswahl wiederholen",
+  "603a99a200cb2ea5": "Markiere dieselben Wörter mit einer Löschung und einem Kommentar und wähle dann in der Kopfzeile von Annotationen „Überschneidungen prüfen“, um zwischen den kollidierenden Markierungen zu springen. Drücke Escape, um die Umrandung zu entfernen.",
+  "8900fe5a874651e5": "Verweist ein Link auf eine nicht vorhandene Überschrift, erscheint „Anker prüfen“ neben „Datei kopieren“. Wähle es, um das Markdown mit dem ausgewählten defekten Link zu öffnen. Drücke Escape, um die Anzeige zu entfernen.",
   "d20e96eb50628d8a": "Text verlängern",
+  "e8d01fcf2f256c9d": "Anker prüfen",
   "e9f83c9e2e95f0f8": "Tippflächen prüfen",
   "116dbee89514e589": "Bearbeitete Kapitel als YouTube-Zeitstempel prüfen und kopieren.",
   "a0304c10a85824a3": "Markierte Transkriptstelle bis zum Drücken von Escape wiederholen.",

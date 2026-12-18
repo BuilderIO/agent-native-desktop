@@ -1,6 +1,12 @@
 {
+  "000310b0dc4f286d": "Jump between edits that touch the same words before you send feedback.",
+  "04a5cd53a6cf4859": "Jump from a link that goes nowhere to its place in the Markdown.",
+  "2477c4f709b9813f": "Check overlaps",
   "43c164fd281ab10a": "Loop selection",
+  "603a99a200cb2ea5": "Mark a deletion and a comment on the same words, then choose Check overlaps in the Annotations header to jump between the clashing marks. Press Escape to clear the outline.",
+  "8900fe5a874651e5": "When a link points to a heading that does not exist, Check anchors appears beside Copy file. Choose it to open the Markdown with the broken link selected. Press Escape to clear it.",
   "d20e96eb50628d8a": "Stress text",
+  "e8d01fcf2f256c9d": "Check anchors",
   "e9f83c9e2e95f0f8": "Check tap zones",
   "116dbee89514e589": "Preview and copy edited chapters as YouTube timestamps.",
   "a0304c10a85824a3": "Replay a selected transcript passage until you press Escape.",

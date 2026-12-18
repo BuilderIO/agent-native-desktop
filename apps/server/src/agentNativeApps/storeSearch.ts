@@ -51,6 +51,10 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
   "code-server": [
     "Ask about selected code: Copy selected code and its file name for chat from the context menu or Command Palette.",
   ],
+  plannotator: [
+    "Check overlaps: Jump between edits that touch the same words before you send feedback.",
+    "Check anchors: Jump from a link that goes nowhere to its place in the Markdown.",
+  ],
   syncthing: [
     "Copy a sync report: Check the report in Help before copying it without folder names, paths or device IDs.",
     "Test ignores: Paste relative paths in Ignore Patterns to see the first matching rule before saving.",

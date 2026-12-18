@@ -1,6 +1,12 @@
 {
+  "000310b0dc4f286d": "Alterne entre edições que afetam as mesmas palavras antes de enviar o feedback.",
+  "04a5cd53a6cf4859": "Vá de um link quebrado direto para o lugar dele no Markdown.",
+  "2477c4f709b9813f": "Verificar sobreposições",
   "43c164fd281ab10a": "Repetir seleção",
+  "603a99a200cb2ea5": "Marque uma exclusão e um comentário nas mesmas palavras e escolha Verificar sobreposições no cabeçalho de Anotações para alternar entre as marcas em conflito. Pressione Escape para limpar o contorno.",
+  "8900fe5a874651e5": "Quando um link aponta para um título que não existe, Verificar âncoras aparece ao lado de Copiar arquivo. Escolha-o para abrir o Markdown com o link quebrado selecionado. Pressione Escape para limpar.",
   "d20e96eb50628d8a": "Alongar texto",
+  "e8d01fcf2f256c9d": "Verificar âncoras",
   "e9f83c9e2e95f0f8": "Verificar áreas de toque",
   "116dbee89514e589": "Confira e copie capítulos editados como marcações de tempo do YouTube.",
   "a0304c10a85824a3": "Repita o trecho selecionado da transcrição até pressionar Esc.",

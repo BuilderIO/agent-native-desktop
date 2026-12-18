@@ -1,6 +1,12 @@
 {
+  "000310b0dc4f286d": "Passez d’une modification à l’autre quand elles touchent les mêmes mots, avant d’envoyer vos commentaires.",
+  "04a5cd53a6cf4859": "Passez d’un lien qui ne mène nulle part à son emplacement dans le Markdown.",
+  "2477c4f709b9813f": "Vérifier les chevauchements",
   "43c164fd281ab10a": "Lire en boucle",
+  "603a99a200cb2ea5": "Marquez une suppression et un commentaire sur les mêmes mots, puis choisissez Vérifier les chevauchements dans l’en-tête Annotations pour passer d’une marque en conflit à l’autre. Appuyez sur Échap pour effacer le contour.",
+  "8900fe5a874651e5": "Quand un lien pointe vers un titre inexistant, Vérifier les ancres apparaît à côté de Copier le fichier. Choisissez-le pour ouvrir le Markdown avec le lien rompu sélectionné. Appuyez sur Échap pour l’effacer.",
   "d20e96eb50628d8a": "Allonger le texte",
+  "e8d01fcf2f256c9d": "Vérifier les ancres",
   "e9f83c9e2e95f0f8": "Vérifier les zones tactiles",
   "116dbee89514e589": "Vérifiez et copiez les chapitres modifiés au format YouTube.",
   "a0304c10a85824a3": "Répétez le passage sélectionné de la transcription jusqu’à la touche Échap.",

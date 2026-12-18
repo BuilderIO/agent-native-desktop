@@ -1,6 +1,12 @@
 {
+  "000310b0dc4f286d": "Salta entre ediciones que afectan a las mismas palabras antes de enviar tus comentarios.",
+  "04a5cd53a6cf4859": "Salta desde un enlace roto hasta su lugar en el Markdown.",
+  "2477c4f709b9813f": "Revisar solapamientos",
   "43c164fd281ab10a": "Repetir selección",
+  "603a99a200cb2ea5": "Marca una eliminación y un comentario sobre las mismas palabras y elige Revisar solapamientos en el encabezado de Anotaciones para saltar entre las marcas en conflicto. Pulsa Escape para quitar el contorno.",
+  "8900fe5a874651e5": "Cuando un enlace apunta a un encabezado que no existe, Revisar anclas aparece junto a Copiar archivo. Elígelo para abrir el Markdown con el enlace roto seleccionado. Pulsa Escape para quitarlo.",
   "d20e96eb50628d8a": "Alargar texto",
+  "e8d01fcf2f256c9d": "Revisar anclas",
   "e9f83c9e2e95f0f8": "Revisar zonas táctiles",
   "116dbee89514e589": "Revisa y copia los capítulos editados como marcas de tiempo de YouTube.",
   "a0304c10a85824a3": "Repite el fragmento seleccionado de la transcripción hasta pulsar Escape.",
