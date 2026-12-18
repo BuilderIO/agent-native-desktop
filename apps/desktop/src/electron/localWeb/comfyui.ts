@@ -8,65 +8,10 @@ import { openWebui } from "./openWebui.ts";
 const version = "0.49.0";
 const commit = "4cd0211e433881c7b939b136c1286b103988e991";
 
-// Option G adds a three-node graph that makes an image without any model, so a new person can
-// press Run at once. It only adds nodes; whatever is on the canvas stays.
-const imageStarterScript = `(() => {
-  document.addEventListener("keydown", (event) => {
-    if (event.code !== "KeyG" || !event.altKey || event.metaKey || event.ctrlKey) return;
-    const app = window.comfyAPI?.app?.app;
-    const make = window.LiteGraph?.createNode?.bind(window.LiteGraph);
-    if (!app?.graph || !make) return;
-    event.preventDefault();
-    const bottom = app.graph._nodes.reduce((low, node) => Math.max(low, node.pos[1] + node.size[1]), 0);
-    const nodes = ["EmptyImage", "ImageInvert", "PreviewImage"].map((type, index) => {
-      const node = make(type);
-      app.graph.add(node);
-      node.pos = [80 + index * 340, bottom + 80];
-      return node;
-    });
-    nodes[0].connect(0, nodes[1], 0);
-    nodes[1].connect(0, nodes[2], 0);
-    app.graph.setDirtyCanvas(true, true);
-  });
-})();
-`;
-
-// A small corner note with how long the last run took, from the app's own run events.
-const runTimeScript = `(() => {
-  const wait = setInterval(() => {
-    const api = window.comfyAPI?.api?.api;
-    if (!api) return;
-    clearInterval(wait);
-    const note = document.createElement("div");
-    note.setAttribute("role", "status");
-    note.dataset.mod = "run-time";
-    note.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);bottom:12px;z-index:1000;padding:4px 10px;border-radius:6px;font:12px sans-serif;background:var(--comfy-menu-bg,#222);color:var(--input-text,#eee);pointer-events:none";
-    note.hidden = true;
-    document.body.appendChild(note);
-    let began = 0;
-    const show = (text) => {
-      note.textContent = text;
-      note.hidden = false;
-    };
-    const seconds = () => ((performance.now() - began) / 1000).toFixed(1) + " s";
-    api.addEventListener("execution_start", (event) => {
-      if (event.detail?.replayed) return;
-      began = performance.now();
-      show("Running");
-    });
-    api.addEventListener("execution_success", (event) => {
-      if (!event.detail?.replayed) show("Last run " + seconds());
-    });
-    api.addEventListener("execution_error", () => show("Run failed after " + seconds()));
-    api.addEventListener("execution_interrupted", () => show("Run stopped after " + seconds()));
-  }, 100);
-})();
-`;
-
 // The page shows a result only while its job is the one running, and it learns which job is its own
-// from the reply to the queue request. A quick graph, such as the starter, can finish before that
+// from the reply to the queue request. A quick graph can finish before that
 // reply, and its preview then stays empty. This replays the run's start, results and end, in order,
-// right after a late reply. Replays are marked so the run time mod does not count them.
+// right after a late reply.
 export const earlyResultScript = `(() => {
   const wait = setInterval(() => {
     const api = window.comfyAPI?.api?.api;
@@ -218,18 +163,4 @@ export const comfyui: LocalWebManifest = {
   },
   guest: { blobUrls: true },
   pageFix: earlyResultScript,
-  mods: [
-    {
-      id: "image-starter",
-      name: "Image starter",
-      description: "Press Option G to add a ready-to-run image graph that needs no model.",
-      script: imageStarterScript,
-    },
-    {
-      id: "run-time",
-      name: "Run time",
-      description: "Show how long your last run took.",
-      script: runTimeScript,
-    },
-  ],
 };

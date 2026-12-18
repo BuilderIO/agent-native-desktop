@@ -5,6 +5,7 @@ import copyMermaid from "../../../../../agent-native/mods/dbeaver/dbeaver-copy-m
 import checkRecipients from "../../../../../agent-native/mods/mailspring/mailspring-check-recipients/mod.json";
 import appFlowyMarkdown from "../../../../../agent-native/mods/appflowy/appflowy-export-markdown/mod.json";
 import dbeaver from "../../../../../agent-native/mods/dbeaver/dbeaver-assistant/mod.json";
+import zedCompareSyntax from "../../../../../agent-native/mods/zed/zed-compare-syntax/mod.json" with { type: "json" };
 import zedOpenWorkspace from "../../../../../agent-native/mods/zed/zed-open-workspace/mod.json" with { type: "json" };
 import { descriptionFor } from "./storeDescriptions";
 import { msg } from "gt-react";
@@ -44,6 +45,7 @@ packaged.set(checkRecipients.id, checkRecipients);
 packaged.set(dbeaver.id, dbeaver);
 packaged.set(copyMermaid.id, copyMermaid);
 packaged.set(appFlowyMarkdown.id, appFlowyMarkdown);
+packaged.set(zedCompareSyntax.id, zedCompareSyntax);
 packaged.set(zedOpenWorkspace.id, zedOpenWorkspace);
 
 function asset(manifest: { app: string; id: string }, path: string) {
@@ -145,7 +147,6 @@ const summaries = new Map([
   ["mail-unanswered-questions", msg("Spot questions your draft hasn’t answered.")],
   ["content-promise-checklist", msg("Turn promises in your note into a checklist.")],
   ["local-assistant-mentions", msg("Mention an assistant in a Docs comment.")],
-  ["photocraft-comments", msg("Leave a note on the selected layer.")],
   ["original-tabs", msg("Open each file in its own launcher tab.")],
   ["independent-theme", msg("Match the launcher’s light or dark theme.")],
   ["agent-mentions", msg("Tag your local agents, like Claude or Codex, in a comment.")],
@@ -163,6 +164,10 @@ const summaries = new Map([
     msg("Flag sent threads still awaiting a reply with one-click snooze or follow-up draft."),
   ],
   ["mailspring-agents", msg("Let local agents read mail without sending it.")],
+  [
+    "zed-compare-syntax",
+    msg("See the one expression that changed inside a file full of formatting edits."),
+  ],
   [
     "zed-open-workspace",
     msg(
@@ -330,6 +335,7 @@ const nativeKeys = new Map([
   ["mailspring:check-recipients", "mailspring-check-recipients"],
   ["mailspring:local-agents", "mailspring-agents"],
   ["zen:arc-command-chrome", "zen-arc-command-chrome"],
+  ["zed:compare-syntax", "zed-compare-syntax"],
   ["zed:open-workspace", "zed-open-workspace"],
   ["zed:minimal-focus", "zed-minimal-focus"],
   ["dbeaver:query-studio", "dbeaver-query-studio"],
@@ -390,7 +396,6 @@ export function modSummary(id: string, resolve: MessageResolver = m) {
 // Other entries can include a stock control, an illustration or an unrelated app view.
 const galleryFrames = new Map<string, readonly [string, ...number[]]>([
   ["dbeaver-query-studio", ["dbeaver-query-studio", 0, 1]],
-  ["photocraft-comments", ["photocraft-comments", 0]],
   ["photocraft-darkroom", ["photocraft-darkroom", 0, 1]],
   ["mail-priority-inbox", ["mail-priority-inbox", 1]],
   ["mail-split-pane", ["mail-2", 2]],
@@ -425,7 +430,6 @@ export function modImages(id: string): readonly string[] {
   );
   // Lead with the feature in use, before the empty composer or setup view.
   switch (key) {
-    case "photocraft-comments":
     case "mail-compose-dock":
     case "mail-priority-inbox":
     case "mail-split-pane":

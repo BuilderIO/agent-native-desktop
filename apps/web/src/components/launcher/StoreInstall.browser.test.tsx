@@ -884,7 +884,10 @@ it("scopes reviewed mods and their previews to the selected Store app", async ()
     await button("Back").click();
     await button(/PhotoCraft View app/).click();
     await tab.click();
-    await expect.element(screen.getByText("Layer comments", { exact: true })).toBeVisible();
+    await expect
+      .element(screen.getByText("Layer comments", { exact: true }))
+      .not.toBeInTheDocument();
+    await expect.element(button("Agent mentions for PhotoCraft")).toBeVisible();
     await expect.element(button("Get Existing adjustment")).toBeDisabled();
     await expect.element(screen.getByText("Adapt to the saved version first.")).toBeVisible();
     await expect.element(button("Enlarge Existing adjustment")).not.toBeInTheDocument();

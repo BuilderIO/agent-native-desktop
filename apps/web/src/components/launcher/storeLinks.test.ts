@@ -125,7 +125,6 @@ it("round-trips public mod aliases and nested details", () => {
     "opencode-review",
     "photocraft-darkroom",
     "figcraft-simulate-colorblindness",
-    "photocraft-comments",
   ];
   for (const [id, slug] of [...aliases, ...direct.map((id) => [id, id] as const)]) {
     expect(modLink(id)).toBe(base + "?tab=mods&mod=" + slug);
@@ -139,6 +138,7 @@ it("round-trips public mod aliases and nested details", () => {
 
 it("keeps private IDs, unlisted destinations and actions out of public links", () => {
   expect(appLink("local:private")).toBeUndefined();
+  expect(modLink("photocraft-comments")).toBeUndefined();
   expect(modLink("t3:custom")).toBeUndefined();
   expect(storeDestination({ tab: "apps", app: "skyline" }).appId).toBeUndefined();
   expect(storeDestination(readStoreLink(protocol + "app/mail-2")).appId).toBeUndefined();
