@@ -100,7 +100,10 @@ type Native = {
     catalog(): Promise<Item[]>;
     freeBytes(): Promise<number>;
     prepare(): Promise<void>;
-    apply(app: string, change: { patches: readonly { id: string }[] }): Promise<void>;
+    apply(
+      app: string,
+      change: { patches: readonly { id: string }[]; signal: AbortSignal },
+    ): Promise<void>;
   }): {
     handle(
       action: ReviewedCommand,
@@ -274,6 +277,7 @@ it("cancels an independent Update and explains only the winning attempt across r
   const catalog: Item[] = [first, next, other];
   const entered = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
+  const parallel = Promise.withResolvers<AbortSignal>();
   const failUpdate = Promise.withResolvers<void>();
   const claimed = Promise.withResolvers<ScopedThreadRef>();
   const acknowledge = Promise.withResolvers<void>();
@@ -292,7 +296,7 @@ it("cancels an independent Update and explains only the winning attempt across r
       catalog: async () => structuredClone(catalog),
       freeBytes: async () => 20e9,
       prepare: async () => {},
-      async apply(_, { patches }) {
+      async apply(_, { patches, signal }) {
         const id = patches[0]!.id;
         applies.push(id);
         if (id === first.id) {
@@ -301,6 +305,13 @@ it("cancels an independent Update and explains only the winning attempt across r
           const { replacement, ...original } = first;
           catalog[0] = { ...original, ...replacement };
           return;
+        }
+        if (id === other.id && applies.length === 2) {
+          parallel.resolve(signal);
+          await new Promise<void>((resolve) =>
+            signal.addEventListener("abort", () => resolve(), { once: true }),
+          );
+          signal.throwIfAborted();
         }
         if (holdFailure) await failUpdate.promise;
         throw new ReviewedConflict({ modId: id, message: "overlap", cause: undefined });
@@ -346,6 +357,7 @@ it("cancels an independent Update and explains only the winning attempt across r
     await snapshot().update(first.id);
     await entered.promise;
     await Promise.all([snapshot().update(other.id), snapshot().update(other.id)]);
+    const running = await parallel.promise;
     const before = snapshot();
     expect(row(other)).toMatchObject({
       installed: true,
@@ -354,6 +366,7 @@ it("cancels an independent Update and explains only the winning attempt across r
     });
     const cancelled = row(other).attempt!.id;
     await before.cancel(other.id);
+    expect(running.aborted).toBe(true);
     expect(row(other).phase).toBe("cancelled");
     await snapshot().update(next.id);
     expect(row(next).phase).toBe("waiting");
@@ -361,7 +374,7 @@ it("cancels an independent Update and explains only the winning attempt across r
     release.resolve();
     await Promise.all([native.idle(first.appId), native.idle(other.appId)]);
     await snapshot().refresh();
-    expect(applies).toEqual([first.id]);
+    expect(applies).toEqual([first.id, other.id]);
     expect(row(next)).toMatchObject({ installed: true, updateAvailable: true });
     expect(mutations().map(({ action }) => action)).toEqual([
       "reviewedUpdate",
@@ -433,7 +446,7 @@ it("cancels an independent Update and explains only the winning attempt across r
       }),
     );
     expect(mutations()).toHaveLength(2);
-    expect(applies).toEqual([first.id, other.id, other.id]);
+    expect(applies).toEqual([first.id, other.id, other.id, other.id]);
     expect(other.patch).toBe("original");
   } finally {
     release.resolve();
