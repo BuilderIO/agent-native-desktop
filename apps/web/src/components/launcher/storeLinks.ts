@@ -83,6 +83,7 @@ const mods = new Map([
     "openpencil-agent-mentions",
     "openpencil-spacing-guides",
     "openpencil-stress-test-text",
+    "univer-agent-mentions",
     "univer-formula-auditor",
     "univer-unpivot-columns",
     "univer-match-names",
