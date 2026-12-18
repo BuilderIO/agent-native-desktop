@@ -201,7 +201,9 @@ function Listing({ id, workspace, close, generate }: Props) {
         )
       : app?.repo
         ? gt("Only your listing and public GitHub link go to Store reviewers.")
-        : gt("Only reviewers receive your app files, listing and screenshots.");
+        : gt(
+            "Only reviewers receive your app files, listing and screenshots. Publishing makes them public on GitHub.",
+          );
   return (
     <section
       aria-label={gt("Store listing")}
@@ -381,6 +383,11 @@ function Listing({ id, workspace, close, generate }: Props) {
                     }
                   >
                     {error}
+                  </p>
+                )}
+                {!workspace && draft === null && !error && (
+                  <p className="min-w-0 flex-1 text-xs leading-4.5 text-muted-foreground">
+                    {notice}
                   </p>
                 )}
                 {showRefresh && (
