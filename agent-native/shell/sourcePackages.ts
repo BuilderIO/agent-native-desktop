@@ -1,3 +1,4 @@
+import opendawSelectAlternates from "../mods/opendaw/opendaw-select-alternates/mod.json" with { type: "json" };
 import opendawStripSilence from "../mods/opendaw/opendaw-strip-silence/mod.json" with { type: "json" };
 import openpencilAgentMentions from "../mods/openpencil/openpencil-agent-mentions/mod.json" with { type: "json" };
 import openpencilSpacingGuides from "../mods/openpencil/openpencil-spacing-guides/mod.json" with { type: "json" };
@@ -55,6 +56,10 @@ export const sourcePackages = {
   "opendaw-strip-silence": {
     manifest: opendawStripSilence,
     patchId: "bc98be18e8e93d83930f5b2790a70903d135f2f9340b2e2fbaaf0991a2ceb5a3",
+  },
+  "opendaw-select-alternates": {
+    manifest: opendawSelectAlternates,
+    patchId: "478a21e74d1753210b2958d0beb2fea2e46895969c736dc2961037bc4d4830a5",
   },
   "openpencil-agent-mentions": {
     manifest: openpencilAgentMentions,
