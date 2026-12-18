@@ -799,6 +799,8 @@ export function createSourceLauncher(
       .map((id): [string, NativeReloadAdapter] => [
         id,
         {
+          // A terminal can hold the user's sessions, so Desktop never asks it to quit.
+          canQuit: id !== "ghostty",
           runningPid: () => nativeExternalApps.runningPid(id),
           fingerprint: () => nativeExternalApps.reloadFingerprint(id),
           launch: async (owner) => {
