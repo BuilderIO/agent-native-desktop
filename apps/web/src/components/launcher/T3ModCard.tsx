@@ -5,7 +5,6 @@ import { useGT } from "gt-react";
 import { CheckIcon, ChevronRightIcon, PuzzleIcon } from "lucide-react";
 import { sha256 } from "@noble/hashes/sha2";
 import { bytesToHex } from "@noble/hashes/utils";
-import type { ReactNode } from "react";
 
 import { guestCrops } from "./StoreModArt";
 import { ModArtwork } from "./ModArtwork";
@@ -212,7 +211,6 @@ export function T3ModCard({
   onDetail,
   pending,
   onCancel,
-  note,
   actionsDisabled,
 }: {
   readonly mod: SourceMod;
@@ -224,7 +222,6 @@ export function T3ModCard({
   readonly onDetail?: (() => void) | undefined;
   readonly pending?: boolean | undefined;
   readonly onCancel?: (() => void) | undefined;
-  readonly note?: ReactNode;
   readonly actionsDisabled?: boolean | undefined;
 }) {
   const gt = useGT();
@@ -247,7 +244,6 @@ export function T3ModCard({
       appId="t3"
       appName={T3_APP_NAME}
       grouped
-      note={note}
       actionsDisabled={actionsDisabled}
       promoId={guestCrops.has(kind) || kind === "last-project" ? kind : undefined}
       compact={

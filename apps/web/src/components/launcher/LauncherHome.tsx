@@ -223,7 +223,7 @@ function AppAction({
 }) {
   const { library, busy } = useLibrary();
   const gt = useGT();
-  const open = !!library.installed[app.id] || hasInstalledMod(app, reviewed);
+  const open = app.id === t3App.id || !!library.installed[app.id] || hasInstalledMod(app, reviewed);
   if (!hasAction(app, open, reviewed)) return null;
   if (!open && canImportEditor(app)) return <GitHubGet repo={repo(app)} name={app.name} />;
   const website = opensWebsite(app);
