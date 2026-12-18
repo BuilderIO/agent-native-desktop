@@ -630,6 +630,9 @@ let session: Session = {
 };
 // A download may finish after the user switches tabs or goes back to their chats.
 let selection = 0;
+export function currentSelection() {
+  return selection;
+}
 const subscribers = new Set<() => void>();
 function subscribe(fn: () => void) {
   subscribers.add(fn);
@@ -888,12 +891,14 @@ export function revealEditorChat() {
 export function toggleEditorChat() {
   // Closing the chat must never leave the window with no pane at all.
   if (!session.sideChat || session.appPaneHidden) return;
+  selection++;
   // Opening the chat keeps an open Mods drawer, and closing it leaves the drawer.
   if (session.panel === "mods") patch({ modsBesideChat: !session.modsBesideChat });
   else patch({ panel: session.panel === "chat" ? null : "chat" });
 }
 export function setAppPaneHidden(hidden: boolean) {
   if (session.appPaneHidden === hidden) return;
+  selection++;
   // The chat fills the window while the app pane is hidden.
   patch({ appPaneHidden: hidden, ...(hidden && session.sideChat ? { panel: "chat" } : {}) });
 }
@@ -914,8 +919,9 @@ export function clearRequestedDetail() {
   if (session.requestedDetail !== null) patch({ requestedDetail: null });
 }
 export function setPickerOpen(open: boolean) {
-  if (session.pickerOpen && !open && (session.busy || session.getting.length)) selection++;
-  if (session.pickerOpen !== open) patch({ pickerOpen: open });
+  if (session.pickerOpen === open) return;
+  selection++;
+  patch({ pickerOpen: open });
 }
 export function clearError() {
   patch({ error: "" });
@@ -1561,24 +1567,20 @@ async function acquireCatalogApp(
     }
   }
   let issue: string | undefined;
-  const outcome = await acquire(
-    app,
-    action === "get"
-      ? {
-          current: visible,
-          continuing,
-          reportIssue: (message) => {
-            issue = message;
-          },
-        }
-      : action,
-  );
+  const outcome = await acquire(app, {
+    action,
+    current: visible,
+    continuing,
+    reportIssue: (message) => {
+      issue = message;
+    },
+  });
   if (outcome === "busy") return { status: "busy" as const };
   if (issue) return { status: "failed" as const, detail: issue };
   if (outcome === "superseded" || outcome === "declined")
     return { status: outcome, detail: app.name };
   if (
-    session.tabs.some((tab) => tab.app.id === app.id) ||
+    (session.active === app.id && !session.appPaneHidden && liveTab(app.id)) ||
     (isExternalNativeApp(app) && !!session.library.installed[app.id] && !session.error)
   )
     return { status: "opened" as const, detail: app.name };
@@ -1619,15 +1621,21 @@ export async function acquire(
     | "storeOpen"
     | "check"
     | StoreInstall
-    | { reportIssue: (message: string) => void; current: () => boolean; continuing: boolean },
+    | {
+        action: "get" | "open";
+        reportIssue: (message: string) => void;
+        current: () => boolean;
+        continuing: boolean;
+      },
   modId?: string,
   retryStartup = false,
   beforeOpen?: () => Promise<void>,
   prerequisite?: AbortSignal,
 ) {
-  const request = typeof input === "string" ? input : "reportIssue" in input ? "get" : "storeGet";
+  const chatRequest = typeof input !== "string" && "action" in input ? input : undefined;
+  const request = typeof input === "string" ? input : (chatRequest?.action ?? "storeGet");
   const action = request === "storeOpen" ? "open" : request === "storeGet" ? "get" : request;
-  const continuing = typeof input !== "string" && "continuing" in input && input.continuing;
+  const continuing = chatRequest?.continuing;
   const parallel = action === "get" || !!prerequisite;
   if ((!continuing && appBusy(app.id)) || (!parallel && session.busy)) return "busy" as const;
   if (!canLaunch(app) || (action === "get" && !canGet(app))) return;
@@ -1640,7 +1648,7 @@ export async function acquire(
   // A package update replaces the files behind a stable origin. Keep its open document intact.
   if (current && !reopenAppFlowy) {
     if (modId) toggleMod(app.id, modId, true);
-    if (action !== "open" && app.id !== t3App.id) return;
+    if (action !== "open" && app.id !== t3App.id && !chatRequest) return;
     rememberStore?.();
     recordLaunch(app.id);
     setEditor(app.id);
@@ -2036,8 +2044,8 @@ export async function acquire(
       // Only known categories are safe for the model. Build logs may contain private paths.
       const detail = formatLauncherError(error, "");
       const issue = installIssue(detail);
-      if (typeof input !== "string" && "reportIssue" in input) {
-        input.reportIssue(issue);
+      if (chatRequest) {
+        chatRequest.reportIssue(issue);
         return;
       }
       if (await startInstall(issue)) return;
