@@ -823,7 +823,7 @@ function foldLegacyProjectSettings(
 }
 
 const make = Effect.gen(function* () {
-  const { settingsPath } = yield* ServerConfig.ServerConfig;
+  const { settingsPath, mode } = yield* ServerConfig.ServerConfig;
   const fs = yield* FileSystem.FileSystem;
   const pathService = yield* Path.Path;
   const secretStore = yield* ServerSecretStore.ServerSecretStore;
@@ -956,12 +956,17 @@ const make = Effect.gen(function* () {
   );
 
   const loadSettingsFromDisk = Effect.gen(function* () {
-    let settings = managed.defaults;
+    // Existing files omit default values, including a user's choice to turn editing off.
+    const existing = yield* readConfigExists;
+    let settings =
+      !existing && mode === "desktop" && !managedPolicy
+        ? { ...managed.defaults, localAppEditingEnabled: true }
+        : managed.defaults;
     let legacyProviders: Readonly<Record<string, unknown>> | undefined;
     let legacySourceControl: Parameters<typeof migrateLegacySourceControlSettings>[1] = {};
     let parseFailure = Option.none<unknown>();
 
-    if (yield* readConfigExists) {
+    if (existing) {
       const file = decodeSettingsFile(yield* readRawConfig, managed);
       if (file.legacy !== undefined) {
         legacyProviders = file.legacy.providers;

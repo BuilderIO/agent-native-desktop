@@ -15,6 +15,7 @@ function requestsMod(text: string) {
     /\b(?:add|create|make|build|write|develop|design|adapt|customize|improve|update|edit|fix|package|share|publish|want|need)\b[^.!?]{0,120}\bmods?\b(?! store\b)/i.test(
       request,
     ) ||
+    /\b(?:how (?:do mods|does a mod) work|what (?:is a mod|are mods))\b/i.test(request) ||
     /^(?:a |a new )mod (?:for|that|to|which)\b/i.test(request)
   );
 }

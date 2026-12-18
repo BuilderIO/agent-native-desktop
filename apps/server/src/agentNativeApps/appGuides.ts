@@ -1,6 +1,13 @@
 import type { AppCapabilityManifest } from "../../../../agent-native/shell/appCapabilityManifest.ts";
 import type { AgentNativeAppTool } from "./AgentNativeAppClient.ts";
-import type { WorkspaceAppPaneContext } from "@t3tools/contracts";
+import {
+  isManagedSettingPath,
+  managedRuntimeModeDenial,
+  type ManagedPolicySummary,
+  type ProviderInteractionMode,
+  type RuntimeMode,
+  type WorkspaceAppPaneContext,
+} from "@t3tools/contracts";
 
 import { PANE_TAB_TOOLS } from "./appNavigate.ts";
 
@@ -85,6 +92,33 @@ export function appGuideHasDataTools(app: string): boolean {
   );
 }
 
+type AppEditing = {
+  runtimeMode: RuntimeMode;
+  interactionMode: ProviderInteractionMode;
+  localAppEditingEnabled: boolean;
+  managedPolicy?: ManagedPolicySummary | undefined;
+};
+
+function editingGuide(access: AppEditing | undefined, prefix: string) {
+  const unavailable = "No Labs app code edits or ask_app.";
+  if (!access) return unavailable;
+  const { runtimeMode, interactionMode, localAppEditingEnabled, managedPolicy } = access;
+  if (
+    managedRuntimeModeDenial(managedPolicy, "full-access") ||
+    (!localAppEditingEnabled && isManagedSettingPath(managedPolicy, "localAppEditingEnabled"))
+  )
+    return unavailable + " Blocked by administrator.";
+  const steps = [
+    interactionMode === "plan" && "leave Plan mode",
+    runtimeMode !== "full-access" &&
+      "[Permissions](#an-permissions) (model picker, bottom right) → Full access if offered (commands/edits without prompts)",
+    !localAppEditingEnabled && "Settings → Labs → [Local app editing](#an-local-app-editing)",
+  ].filter(Boolean);
+  return steps.length
+    ? unavailable + " Desktop links + steps: " + steps.join(", ") + "."
+    : `Labs features: ${prefix}custom_app_prepare (no ask_app).`;
+}
+
 export function buildAppGuideContext(
   apps: ReadonlyArray<{
     app: string;
@@ -95,7 +129,7 @@ export function buildAppGuideContext(
   }>,
   disconnected: ReadonlyArray<{ app: string; name: string }> = [],
   toolPrefix = "",
-  localEditing = false,
+  localEditing?: AppEditing,
 ) {
   const hasDocs =
     apps.some(({ app }) => app === "content") || disconnected.some(({ app }) => app === "content");
@@ -103,9 +137,7 @@ export function buildAppGuideContext(
   const maxGuideBytes = hasDocs ? MAX_GUIDE_BYTES_WITH_DOCS : MAX_GUIDE_BYTES;
   const inventory = apps.map(({ app, name }) => `${app} (${name})`).join(",");
   const deliveredTools: { app: string; tools: ReadonlyArray<string> }[] = [];
-  const editing = localEditing
-    ? `Labs features: ${toolPrefix}custom_app_prepare (no ask_app).`
-    : "No Labs app code edits or ask_app.";
+  const editing = editingGuide(localEditing, toolPrefix);
   const sections = [
     `<workspace_apps>\n${inventory ? inventory + ".\n" : ""}Read:list-*(no loading note);show:app_open {navigate:{…}};check:view-screen. Visible app owns concepts;named switches. Keep unsent drafts. ${editing} Apps:listed above;${toolPrefix}agent_native_apps;${toolPrefix}agent_native_app_open;app_tools {app,query}.\nTag [@Name](app:<id>) in a user message=the user means app <id>;still choose tools yourself.`,
   ];

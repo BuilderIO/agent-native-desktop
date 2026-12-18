@@ -613,3 +613,42 @@ it("restores each sibling chat's selected editor and draft from the chat tabs an
     });
   }
 });
+
+it("opens this chat's permission picker and local editing setting without changing either", async () => {
+  const thread = threadWithHistory("mod-controls", 1);
+  const items = thread.items.map((item) =>
+    item.type === "assistant_message"
+      ? {
+          ...item,
+          text: "[Grant access](#an-permissions) or [Apply](#an-local-app-editing). [Unknown](#an-permissions?chat=other)",
+        }
+      : item,
+  );
+  using _environment = installFakeEnvironment([{ ...thread, items, runtimeMode: "auto" }]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const path = "/" + ENVIRONMENT_ID + "/" + thread.id;
+  const router = getRouter(createMemoryHistory({ initialEntries: [path] }));
+  await router.load();
+  await page.viewport(1240, 800);
+  await using _app = await render(<AppRoot router={router} />, { router: false }); // AppRoot owns its router.
+  const permissions = page.getByRole("button", { name: "Permissions", exact: true });
+  await expect.element(permissions).toBeVisible();
+  await expect.element(page.getByText("Grant access")).not.toBeInTheDocument();
+  await expect.element(page.getByRole("button", { name: "Unknown" })).not.toBeInTheDocument();
+  const auto = page.getByRole("menuitemradio", { name: "Auto", exact: true });
+  await expect.element(auto).not.toBeInTheDocument();
+  expect(router.state.location.pathname).toBe(path);
+  await userEvent.click(permissions);
+  await expect.element(auto).toHaveAttribute("aria-checked", "true");
+  await expect.element(page.getByRole("menuitemradio", { name: "Full access" })).toBeVisible();
+  await userEvent.keyboard("{Escape}{Escape}");
+  await userEvent.click(page.getByRole("button", { name: "Local app editing", exact: true }));
+  const editing = page.getByRole("switch", { name: "Local app editing" });
+  await expect.element(editing).toBeVisible();
+  await expect.element(editing).toHaveAttribute("aria-checked", "false");
+  expect(router.state.location.pathname).toBe("/settings/labs");
+  expect(router.state.location.search.machine).toBe(ENVIRONMENT_ID);
+});

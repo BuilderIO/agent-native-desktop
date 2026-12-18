@@ -1102,6 +1102,7 @@ const localAppWorkspace =
   "/home/user/launcher-packages/projects/app-0123456789abcdef01234567/workspace";
 
 it.effect.each([
+  { text: "How do mods work?", view: undefined },
   { text: "Make a mod for Excalidraw that aligns captions", view: undefined },
   { text: "Can you mod this app to support keyboard navigation?", view: undefined },
   { text: "Update my compact sidebar mod", view: undefined },

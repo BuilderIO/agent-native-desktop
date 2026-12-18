@@ -1127,7 +1127,13 @@ export const makeSample = (testCase: McpToolUseCase, base: Base): Sample => {
   if (testCase.setup.workspaceApps) {
     const date = testCase.setup.workspaceDate ?? "2026-11-12T20:00:00-08:00";
     const guide = withModAuthoringSkill(
-      `${appDateContext(Date.parse(date), "America/Los_Angeles")}\n${buildAppGuideContext(workspaceApps, [], "", testCase.setup.workspaceAppEditing).text}`,
+      `${appDateContext(Date.parse(date), "America/Los_Angeles")}\n${
+        buildAppGuideContext(workspaceApps, [], "", {
+          runtimeMode: testCase.setup.workspaceAppEditing ? "full-access" : "auto",
+          interactionMode: "default",
+          localAppEditingEnabled: true,
+        }).text
+      }`,
       { text: testCase.prompt, createdBy: "user" },
     );
     base = {
