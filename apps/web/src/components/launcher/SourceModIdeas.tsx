@@ -12,6 +12,7 @@ import {
   Columns2Icon,
   CropIcon,
   DownloadIcon,
+  EyeIcon,
   EyeOffIcon,
   FileSearchIcon,
   Grid3X3Icon,
@@ -108,6 +109,15 @@ const ideas = new Map(
         ),
         icon: TypeIcon,
         instructions: sourcePackages["figcraft-stress-test-text"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Simulate colorblindness"),
+        patchSha256: sourcePackages["figcraft-simulate-colorblindness"].patchId,
+        patchSummary: msg(
+          "See which red and green chart lines become indistinguishable without changing a single fill.",
+        ),
+        icon: EyeIcon,
+        instructions: sourcePackages["figcraft-simulate-colorblindness"].manifest.metadata.intent,
       },
       {
         name: msg("Linked SVG refresh"),
