@@ -202,9 +202,9 @@ const ideas = new Map(
     ],
     openslide: [
       {
-        name: msg("Slide comments"),
+        name: msg("Agent mentions"),
         patchSummary: msg(
-          "Tag @Claude on a slide to get a second opinion on the headline or layout.",
+          "Tag @Claude or @ChatGPT on any slide comment to tighten copy, charts, or layout without leaving the deck.",
         ),
         icon: MessageCircleIcon,
         instructions: editorPatchIntents.openslide,

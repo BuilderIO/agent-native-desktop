@@ -125,6 +125,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "openpencil-stress-test-text": msg(
     "Stretch labels by 35% to see which buttons break when the design gets translated.",
   ),
+  "openslide-agent-mentions": msg(
+    "Tag @Claude or @ChatGPT on any slide comment to tighten copy, charts, or layout without leaving the deck.",
+  ),
   "openslide-skip-slides": msg(
     "Give the short version of a talk without deleting the technical slides from your deck.",
   ),

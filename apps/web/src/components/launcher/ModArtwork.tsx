@@ -219,7 +219,12 @@ const summaries = new Map([
       "Pair 'Acme, Inc.' with 'ACME Incorporated' across two lists and leave ambiguous matches for review.",
     ),
   ],
-  ["openslide-comments", msg("Ask @Claude about a slide.")],
+  [
+    "openslide-agent-mentions",
+    msg(
+      "Tag @Claude or @ChatGPT on any slide comment to tighten copy, charts, or layout without leaving the deck.",
+    ),
+  ],
   [
     "openslide-skip-slides",
     msg("Give the short version of a talk without deleting the technical slides from your deck."),
@@ -283,7 +288,7 @@ const nativeKeys = new Map([
   ["immich:thumbnail-privacy", "immich-thumbnail-privacy"],
   ["opencode", "opencode-review"],
   ["posthog", "posthog-dense"],
-  ["openslide", "openslide-comments"],
+  ["openslide", "openslide-agent-mentions"],
   ["openpencil", "openpencil-agent-mentions"],
   ["opendaw", "opendaw-count-in"],
   ["appflowy:assistant", "appflowy-assistant"],
