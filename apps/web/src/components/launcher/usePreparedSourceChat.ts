@@ -57,7 +57,7 @@ export function usePreparedSourceChat() {
         ...view.record.payload,
         note:
           (request.listing
-            ? "Read .agent-native-mod-guide.md and use its saved history. Work only on the local listing. Do not build or apply source changes." +
+            ? "Call app_open_publish_mod first to check the listing and again after edits to validate it. Read .agent-native-mod-guide.md and use its saved history. Work only on the local listing. Do not build or apply source changes." +
               (request.listing === "refine"
                 ? " Refine the current listing in .agent-native-proposal/. Preserve the selected patch and entries. Change only requested details or promo images."
                 : " Prepare a listing in .agent-native-proposal/ for just the saved change requested in this chat. Ask if the scope is ambiguous. Suggest a name, emoji and two privacy-safe promo images.") +

@@ -3442,7 +3442,9 @@ it("keeps a private mod draft through an offline Refresh and reconnect", async (
     true,
     undefined,
     undefined,
-    async ({ method }) => {
+    async ({ method, path }) => {
+      if (path.endsWith("?account=1"))
+        return { status: 200, json: { account: "b".repeat(64), name: "Designer" } };
       calls.push(`${method} ${online ? "online" : "offline"}`);
       if (!online) throw new Error("net::ERR_INTERNET_DISCONNECTED");
       return { status: 200, json: { id: "one", status: "pending" } };
@@ -3451,7 +3453,10 @@ it("keeps a private mod draft through an offline Refresh and reconnect", async (
   const owner = { isDestroyed: () => false } as Parameters<typeof launcher.handle>[1];
   const open = () => launcher.handle({ action: "modProposal", id: "t3", workspace });
   const submit = (reviewedDigest: string) =>
-    launcher.handle({ action: "modSubmit", id: "t3", workspace, reviewedDigest }, owner);
+    launcher.handle(
+      { action: "modSubmit", id: "t3", workspace, reviewedDigest, account: "b".repeat(64) },
+      owner,
+    );
   try {
     const first = (await open()) as { proposalDigest: string };
     const listingEdit = { title: "New name", icon: "✨", summary: "Synthetic edit" };
@@ -3476,6 +3481,22 @@ it("keeps a private mod draft through an offline Refresh and reconnect", async (
         owner,
       ),
     ).rejects.toThrow("Open the listing");
+    expect(calls).toEqual([]);
+    await expect(
+      launcher.handle({ action: "modProposal", includeDestination: true, id: "t3", workspace }),
+    ).resolves.toMatchObject({ destination: { name: "Designer", account: "b".repeat(64) } });
+    await expect(
+      launcher.handle(
+        {
+          action: "modSubmit",
+          id: "t3",
+          workspace,
+          reviewedDigest: first.proposalDigest,
+          account: "a".repeat(64),
+        },
+        owner,
+      ),
+    ).rejects.toThrow("account changed");
     expect(calls).toEqual([]);
     await submit(first.proposalDigest);
     expect(calls).toEqual(["POST online"]);
@@ -3720,6 +3741,10 @@ it("drives missing app listing generation, malformed recovery, delayed previews 
     undefined,
     undefined,
     async (req) => {
+      if (req.path.endsWith("?account=1"))
+        return { status: 200, json: { account: "b".repeat(64) } };
+      if (req.method === "POST")
+        expect(req.headers?.["X-Agent-Native-Store-Account"]).toBe("b".repeat(64));
       requests.push({ method: req.method, path: req.path, body: req.body });
       transportTurn++;
       if (transportTurn === 1) return { status: 200, json: { id: "", status: "pending" } };
@@ -3810,7 +3835,12 @@ it("drives missing app listing generation, malformed recovery, delayed previews 
     // 5. Stale digest rejected with zero uploads; entered unsaved workspace changes remain intact.
     await expect(
       launcher.handle(
-        { action: "communityDraft", id, reviewedDigest: first.proposalDigest },
+        {
+          action: "communityDraft",
+          id,
+          account: "b".repeat(64),
+          reviewedDigest: first.proposalDigest,
+        },
         owner,
       ),
     ).rejects.toThrow("Your app changed");
@@ -3823,12 +3853,22 @@ it("drives missing app listing generation, malformed recovery, delayed previews 
     // sending only the saved edition (never the entered unsaved draft).
     await expect(
       launcher.handle(
-        { action: "communityDraft", id, reviewedDigest: concurrentA.proposalDigest },
+        {
+          action: "communityDraft",
+          id,
+          account: "b".repeat(64),
+          reviewedDigest: concurrentA.proposalDigest,
+        },
         owner,
       ),
     ).rejects.toThrow("Could not confirm review");
     const submitted = launcher.handle(
-      { action: "communityDraft", id, reviewedDigest: concurrentA.proposalDigest },
+      {
+        action: "communityDraft",
+        id,
+        account: "b".repeat(64),
+        reviewedDigest: concurrentA.proposalDigest,
+      },
       owner,
     );
     delayed.resolve({ status: 200, json: { id: "review-1", status: "pending" } });
@@ -3841,6 +3881,16 @@ it("drives missing app listing generation, malformed recovery, delayed previews 
     expect(await NodeFSP.readFile(NodePath.join(workspace, "public/index.html"), "utf8")).toBe(
       enteredDraft,
     );
+
+    await expect(launcher.handle({ action: "communityPreview", id })).resolves.toMatchObject({
+      receipt: { id: "review-1", status: "pending" },
+      proposalDigest: concurrentA.proposalDigest,
+    });
+    expect(requests[2]).toEqual({
+      method: "GET",
+      path: "/_agent-native/community-apps?id=review-1",
+      body: undefined,
+    });
 
     // An imported app can rewrite these same files during an ordinary edit.
     const apps = createLocalApps(NodePath.join(dir.path, "projects"));
@@ -3857,7 +3907,7 @@ it("drives missing app listing generation, malformed recovery, delayed previews 
     expect(await launcher.handle({ action: "communityPreview", id })).toMatchObject({
       listing: { repo, revision, recipe: "build: npm run build\n" },
     });
-    expect(requests).toHaveLength(2);
+    expect(requests).toHaveLength(3);
   } finally {
     await launcher.dispose();
   }

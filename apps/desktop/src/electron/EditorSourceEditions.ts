@@ -2877,7 +2877,11 @@ export function createEditorSourceEditions(
       return state;
     }
 
-    async function checkpoints(): Promise<{ checkpoints: CheckpointEntry[]; dirty: boolean }> {
+    async function checkpoints(): Promise<{
+      checkpoints: CheckpointEntry[];
+      dirty: boolean;
+      savedDigest?: string | undefined;
+    }> {
       const state = await read();
       if (!state) return { checkpoints: [], dirty: false };
       const repo = checkout(state.active);
@@ -2887,6 +2891,9 @@ export function createEditorSourceEditions(
       return {
         checkpoints: await createCheckpoints(repo.git).entries(saved, await repo.baseTree()),
         dirty: draft !== saved,
+        savedDigest: state.saved
+          ? await history.authoredDigest(paths.delta(state.saved)).catch(() => undefined)
+          : undefined,
       };
     }
 

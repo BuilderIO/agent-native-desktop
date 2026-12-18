@@ -55,6 +55,37 @@ it("reviews the exact package and assets and retrieves its decision after restar
   expect(await next.list()).toMatchObject([{ listing: proposal.listing, ...github }]);
 });
 
+it("invalidates private and public consent after a tile, account or receipt changes", async () => {
+  await using dir = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "review-"));
+  const transport = vi
+    .fn()
+    .mockResolvedValue({ status: 200, json: { id: "one", status: "approved" } });
+  const client = createModReview(dir.path, transport);
+  const push = vi.fn(async () => github);
+  const digest = proposalHash(proposal);
+  const changed = {
+    ...proposal,
+    listing: { ...proposal.listing, screenshots: proposal.listing.screenshots.toReversed() },
+  };
+  const target = { account: "b".repeat(64), receiptId: "one", repo: github.repo };
+  await expect(client.submit(changed, digest, target.account)).rejects.toThrow("changed");
+  expect(transport).not.toHaveBeenCalled();
+  await client.submit(proposal, digest, target.account);
+  await client.status(proposal);
+  await client.status(proposal);
+  expect(transport.mock.calls.map(([request]) => request.method)).toEqual(["POST", "GET", "GET"]);
+  await expect(client.publish(changed, digest, push, target)).rejects.toThrow("changed");
+  await expect(
+    client.publish(proposal, digest, push, { ...target, receiptId: "other" }),
+  ).rejects.toThrow("receipt changed");
+  expect(push).not.toHaveBeenCalled();
+  const run = vi.fn<CommandRunner>(async () => "another-account");
+  await expect(publishModRepository(proposal, digest, run, target.repo)).rejects.toThrow(
+    "account changed",
+  );
+  expect(run).toHaveBeenCalledOnce();
+});
+
 it("withdraws only the confirmed receipt and retries an interrupted response", async () => {
   await using dir = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "review-"));
   const transport = vi

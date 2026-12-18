@@ -7,6 +7,9 @@ import { render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { CheckpointHistoryHost, type CheckpointHistory } from "./CheckpointPopover";
 
+const turn = vi.hoisted(() => vi.fn());
+vi.mock("./publicationChat", () => ({ publicationTurn: turn }));
+
 const now = 1_800_000_000;
 const timeline = {
   dirty: true,
@@ -93,4 +96,21 @@ it("asks the agent to undo after a version, and to fix one that no longer fits",
     .toBeVisible();
   await userEvent.click(page.getByRole("button", { name: "Ask agent to fix" }));
   expect(history.ask).toHaveBeenLastCalledWith(expect.stringContaining("Bring back"));
+});
+
+it("starts publication for only the current authored change, leaving older versions alone", async () => {
+  const publication = { id: "figcraft", digest: "d".repeat(64) };
+  const history = { ...fakeHistory(), load: async () => ({ ...timeline, publication }) };
+  await using _ = await open(history);
+  const button = page.getByRole("button", { name: "Publish mod" });
+  await expect.element(button).toBeVisible();
+  await button.click();
+  expect(turn).toHaveBeenCalledOnce();
+  const [id, workspace, , , instructions] = turn.mock.calls[0]!;
+  expect(id).toBe(publication.id);
+  expect(workspace).toBeUndefined();
+  expect(instructions()).toContain(publication.digest);
+  expect(instructions()).toContain("app_open_publish_mod");
+  expect(history.ask).not.toHaveBeenCalled();
+  expect(history.restore).not.toHaveBeenCalled();
 });

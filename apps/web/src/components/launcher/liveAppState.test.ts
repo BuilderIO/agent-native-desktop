@@ -387,7 +387,11 @@ it("opens the mod listing only once this chat's change has one", async () => {
   expect(host.showListing).not.toHaveBeenCalled();
   host.source.mockImplementation(({ action }: { action: string }) =>
     Promise.resolve(
-      action === "sourceDraft" ? { proposalStamp: "saved" } : { prepared: true, saved: true },
+      action === "sourceDraft"
+        ? { proposalStamp: "saved" }
+        : action === "modProposal"
+          ? { modDraft: {}, proposalDigest: "verified" }
+          : { prepared: true, saved: true },
     ),
   );
   host.visible = "figcraft";

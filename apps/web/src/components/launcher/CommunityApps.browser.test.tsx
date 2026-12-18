@@ -1,5 +1,7 @@
 import { t3Guest } from "@agent-native/shell/t3Guest";
 import { editorSourceById } from "@agent-native/shell/editorSources";
+import { appControl } from "./liveAppState";
+import type { publicationTurn } from "./publicationChat";
 import { ModCollection } from "./ModCard";
 import { ReviewMod, CommunityMods } from "./CommunityMods";
 import "~/index.css";
@@ -37,11 +39,35 @@ import second from "./gallery/figcraft-2.webp";
 vi.hoisted(() => {
   vi.stubGlobal("launcherPackages", { macToolsSupported: false });
 });
+const destination = { account: "d".repeat(64), name: "Designer" };
 const { source, nav } = vi.hoisted(() => ({
   source: vi.fn(),
   nav: vi.fn(),
 }));
 vi.unstubAllGlobals();
+vi.mock("./publicationChat", () => ({
+  publicationTurn: (async (id, _workspace, button, _title, instructions, register) => {
+    const threadKey = "local:publisher";
+    const confirmation = "clicked";
+    const invoke = (app: string, key: string) =>
+      appControl(
+        { action: "publish", app, confirmation },
+        { threadKey: key, threadId: "publisher", installReviewed: vi.fn() },
+      );
+    expect(instructions(confirmation)).toContain("app_open_publish_mod");
+    const release = register!(threadKey, confirmation, () => button.isConnected);
+    try {
+      expect((await invoke(id, "local:other")).status).toBe("unavailable");
+      expect((await invoke("other", threadKey)).status).toBe("unavailable");
+      const result = invoke(id, threadKey);
+      expect((await invoke(id, threadKey)).status).toBe("unavailable");
+      expect((await result).status).toBe("ok");
+      return "completed";
+    } finally {
+      release();
+    }
+  }) satisfies typeof publicationTurn,
+}));
 vi.mock("./useAdaptationHost", () => ({ useAdaptationHost: vi.fn() }));
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
 vi.mock("./sourceClient", async (original) => ({
@@ -86,7 +112,12 @@ function setup(
 ) {
   source.mockReset().mockImplementation(async ({ action }) => {
     if (action === "communityList") return { listings: [listing] };
-    if (action === "communityPreview") return { listing, proposalDigest: "b".repeat(64) };
+    if (action === "communityPreview")
+      return {
+        listing,
+        destination: { ...destination, repo: listing.repo },
+        proposalDigest: "b".repeat(64),
+      };
     if (action === "communityPublish")
       return { submission: { repo: listing.repo, status: "pending" } };
     if (action === "githubImport")
@@ -652,7 +683,7 @@ it("shows both public listing screenshots and explains who receives them before 
       extras: { icon: "🎯" },
     },
   };
-  source.mockReset().mockResolvedValue({ modDraft, proposalDigest: "a".repeat(64) });
+  source.mockReset().mockResolvedValue({ modDraft, destination, proposalDigest: "a".repeat(64) });
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
       <ReviewMod id="figcraft" workspace="/local/studio" />
@@ -677,6 +708,7 @@ it("shows both public listing screenshots and explains who receives them before 
     .toBeVisible();
   expect(source).toHaveBeenCalledExactlyOnceWith({
     action: "modProposal",
+    includeDestination: true,
     id: "figcraft",
     workspace: "/local/studio",
   });
@@ -737,7 +769,7 @@ it("requires review of the selected change and shows a blocked submission", asyn
   };
   source
     .mockReset()
-    .mockResolvedValueOnce({ modDraft, proposalDigest: "a".repeat(64) })
+    .mockResolvedValueOnce({ modDraft, destination, proposalDigest: "a".repeat(64) })
     .mockResolvedValueOnce({
       receipt: { id: "one", status: "blocked", reason: "Remove private content." },
     });
@@ -753,8 +785,10 @@ it("requires review of the selected change and shows a blocked submission", asyn
   expect(source).toHaveBeenCalledTimes(1);
   expect(page.getByRole("button", { name: "Share with team" }).query()).toBeNull();
   await submit.click();
+  await expect.element(page.getByText(/Remove private content/)).toBeVisible();
   expect(source).toHaveBeenLastCalledWith({
     action: "modSubmit",
+    account: destination.account,
     id: "figcraft",
     workspace: "/local/studio",
     reviewedDigest: "a".repeat(64),
@@ -797,8 +831,8 @@ it("saves local details, then submits exactly the updated mod once for private r
   const reviewedDigest = "b".repeat(64);
   source
     .mockReset()
-    .mockResolvedValueOnce({ modDraft, proposalDigest: "a".repeat(64) })
-    .mockResolvedValueOnce({ modDraft: revised, proposalDigest: reviewedDigest })
+    .mockResolvedValueOnce({ modDraft, destination, proposalDigest: "a".repeat(64) })
+    .mockResolvedValueOnce({ modDraft: revised, destination, proposalDigest: reviewedDigest })
     .mockResolvedValueOnce({ receipt: { id: "review-001", status: "pending" } });
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
@@ -815,6 +849,7 @@ it("saves local details, then submits exactly the updated mod once for private r
   await expect.element(screen.getByText(listingEdit.title)).toBeVisible();
   expect(source).toHaveBeenLastCalledWith({
     action: "modProposal",
+    includeDestination: true,
     id: "posthog",
     workspace,
     reviewedDigest: "a".repeat(64),
@@ -825,6 +860,7 @@ it("saves local details, then submits exactly the updated mod once for private r
   expect(source).toHaveBeenCalledTimes(3);
   expect(source).toHaveBeenLastCalledWith({
     action: "modSubmit",
+    account: destination.account,
     id: "posthog",
     workspace,
     reviewedDigest,
@@ -857,6 +893,21 @@ it("withdraws the displayed Store receipt only after confirmation and allows fre
       receipt: { id: "one", status: "approved", repo: listing.repo, revision: listing.revision },
     })
     .mockResolvedValueOnce({ receipt: { id: "one", status: "withdrawn" } })
+    .mockResolvedValueOnce({
+      modDraft: {
+        mod: { app: "figcraft", base: listing.revision, patch: "+ Show selected panel" },
+        listing: {
+          title: "Focus mode",
+          summary: "Keep the current panel in view.",
+          screenshots: listing.tiles,
+          extras: { icon: "🎯" },
+        },
+      },
+      proposalDigest: digest,
+      destination,
+      receipt: { id: "one", status: "withdrawn" },
+    })
+
     .mockResolvedValueOnce({ receipt: { id: "two", status: "pending" } });
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
@@ -879,7 +930,7 @@ it("withdraws the displayed Store receipt only after confirmation and allows fre
   await withdraw.click();
   await page.getByRole("button", { name: "Confirm", exact: true }).click();
   await expect.element(screen.getByText("Withdrawn")).toBeVisible();
-  expect(source).toHaveBeenLastCalledWith({
+  expect(source).toHaveBeenCalledWith({
     action: "modWithdraw",
     reviewedDigest: digest,
     receiptId: "one",
@@ -905,9 +956,20 @@ it("keeps local drafts private until approval and a separate explicit GitHub act
     .mockResolvedValueOnce({
       listing: { ...listing, repo: undefined, revision: undefined },
       proposalDigest: "c".repeat(64),
+      destination,
     })
     .mockResolvedValueOnce({ receipt: { id: "one", status: "pending" } })
-    .mockResolvedValueOnce({ receipt: { id: "one", status: "approved" } })
+    .mockResolvedValueOnce({
+      listing: { ...listing, repo: undefined, revision: undefined },
+      proposalDigest: "c".repeat(64),
+      receipt: { id: "one", status: "pending" },
+    })
+    .mockResolvedValueOnce({
+      listing: { ...listing, repo: undefined, revision: undefined },
+      proposalDigest: "c".repeat(64),
+      destination: { ...destination, repo: "example/studio" },
+      receipt: { id: "one", status: "approved" },
+    })
     .mockResolvedValueOnce({ submission: { repo: "example/studio", status: "pending" } });
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
@@ -922,9 +984,22 @@ it("keeps local drafts private until approval and a separate explicit GitHub act
   expect(source).toHaveBeenLastCalledWith({
     id: "studio",
     action: "communityDraft",
+    account: destination.account,
     reviewedDigest: "c".repeat(64),
   });
   await screen.getByRole("button", { name: "Check review status" }).click();
+  await screen.getByRole("button", { name: "Check review status" }).click();
+  expect(source).toHaveBeenLastCalledWith({
+    action: "communityPreview",
+    id: "studio",
+    includeDestination: true,
+  });
+  expect(
+    source.mock.calls.filter(([request]) => request.action === "communityPreview"),
+  ).toHaveLength(3);
+  expect(source.mock.calls.filter(([request]) => request.action === "communityDraft")).toHaveLength(
+    1,
+  );
   expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "communityPublish" }));
   await expect.element(screen.getByText(/stay public if you withdraw/)).toBeVisible();
   await screen.getByRole("button", { name: "Publish on GitHub" }).click();
@@ -1016,7 +1091,12 @@ it("requires a separate public action for approved mods and links the pinned sou
   const github = { repo: "designer/focus", revision: listing.revision };
   source
     .mockReset()
-    .mockResolvedValueOnce({ modDraft, proposalDigest: digest, receipt })
+    .mockResolvedValueOnce({
+      modDraft,
+      proposalDigest: digest,
+      receipt,
+      destination: { ...destination, repo: github.repo },
+    })
     .mockResolvedValueOnce({ receipt: { ...receipt, ...github } });
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
@@ -1026,6 +1106,7 @@ it("requires a separate public action for approved mods and links the pinned sou
   const publish = page.getByRole("button", { name: "Publish on GitHub" });
   await expect.element(publish).toBeEnabled();
   expect(source).toHaveBeenCalledTimes(1);
+  await expect.element(page.getByText("github.com/designer/focus")).toBeVisible();
   await expect.element(page.getByText(/mod, listing and screenshots go public/)).toBeVisible();
   const files = page.getByRole("button", { name: "View files" });
   files.element().focus();
@@ -1038,8 +1119,12 @@ it("requires a separate public action for approved mods and links the pinned sou
   await expect.element(files).toHaveFocus();
   expect(source).toHaveBeenCalledTimes(1);
   await publish.click();
+  await expect.element(page.getByRole("link", { name: /View source on GitHub/ })).toBeVisible();
   expect(source).toHaveBeenLastCalledWith({
     action: "modPublish",
+    account: destination.account,
+    receiptId: receipt.id,
+    repo: github.repo,
     id: "figcraft",
     workspace: "/saved",
     reviewedDigest: digest,

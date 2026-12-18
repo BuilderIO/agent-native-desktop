@@ -1,0 +1,57 @@
+import { defaultRun, type CommunityTransport, type CommandRunner } from "./CommunityApps.ts";
+
+export async function storeAccount(transport?: CommunityTransport, expected?: string) {
+  const response = await transport?.({
+    method: "GET",
+    path: "/_agent-native/community-apps?account=1",
+  });
+  const { account, name } = (response?.json ?? {}) as Record<string, unknown>;
+  if (response?.status !== 200 || typeof account !== "string" || !/^[a-f0-9]{64}$/.test(account))
+    throw new Error("Sign in to Agent Native to submit your listing.");
+  if (expected !== undefined && account !== expected)
+    throw new Error("The Store account changed. Open the listing again.");
+  return { account, name: typeof name === "string" && !name.includes("@") ? name : undefined };
+}
+
+export async function githubDestination(
+  slug: string,
+  cwd: string,
+  run: CommandRunner = defaultRun,
+) {
+  const owner = (
+    await run("gh", ["api", "--hostname", "github.com", "user", "--jq", ".login"], cwd).catch(
+      () => "",
+    )
+  ).trim();
+  if (!/^[a-z0-9][a-z0-9-]{0,38}$/i.test(owner))
+    throw new Error("Sign in to GitHub CLI to publish.");
+  return owner + "/" + slug;
+}
+
+export async function reviewStatus(
+  transport: CommunityTransport | undefined,
+  read: () => Promise<{ status: string; repo?: string | undefined } | undefined>,
+  includeDestination: boolean | undefined,
+  cwd: string,
+  slug: string,
+  existingRepo?: string,
+) {
+  try {
+    const receipt = await read();
+    if (
+      !includeDestination ||
+      receipt?.repo ||
+      (receipt && !["withdrawn", "approved"].includes(receipt.status))
+    )
+      return { receipt };
+    const profile = await storeAccount(transport);
+    const repo =
+      existingRepo ??
+      (receipt?.status === "approved" ? await githubDestination(slug, cwd) : undefined);
+    return { receipt, destination: { ...profile, repo } };
+  } catch (error) {
+    return {
+      receiptError: error instanceof Error ? error.message : "Could not confirm the review status.",
+    };
+  }
+}
