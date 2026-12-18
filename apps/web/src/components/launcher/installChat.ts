@@ -1,7 +1,6 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { hideWorkspaceApp } from "@agent-native/shell";
 import type { ScopedThreadRef } from "@t3tools/contracts";
-import { readThreadLayout, rememberAppLaunch, rememberThreadLayout } from "~/appChatStore";
 import { flushSync } from "react-dom";
 import {
   acquireById,
@@ -42,6 +41,8 @@ export async function acquireFromChat(
   if (!claim && !visible()) return { status: "unavailable" as const };
   const result = claim ? await claim(visible) : await acquireById(app, action, visible);
   if (claim && "installed" in result && result.installed && isExternalNativeApp({ id: app })) {
+    const { readThreadLayout, rememberAppLaunch, rememberThreadLayout } =
+      await import("~/appChatStore");
     const key = scopedThreadKey(thread);
     rememberAppLaunch(key, { editor: app });
     if (!readThreadLayout(key)) rememberThreadLayout(key, { tabs: [], active: null, chat: true });
