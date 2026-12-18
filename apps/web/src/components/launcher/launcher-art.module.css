@@ -132,6 +132,22 @@
   background: linear-gradient(130deg, #161c20, #2c3e44);
   color: #f3f7f8;
 }
+.cover[data-art="musescore"] {
+  background: linear-gradient(130deg, #121c6b, #2338a8);
+  color: #ffffff;
+}
+.cover[data-art="helio"] {
+  background: linear-gradient(130deg, #2b2f52, #43497a);
+  color: #f2f4ff;
+}
+.cover[data-art="audacity"] {
+  background: linear-gradient(130deg, #1c1452, #382480);
+  color: #ffffff;
+}
+.cover[data-art="mixxx"] {
+  background: linear-gradient(130deg, #22252b, #3e4450);
+  color: #ffffff;
+}
 .feature {
   display: flex;
   flex-direction: column;
