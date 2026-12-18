@@ -103,6 +103,12 @@ const picks = [
     search: "compare gaps",
   },
   {
+    id: "openpencil-remap-fonts",
+    appId: "openpencil",
+    name: msg("Remap fonts"),
+    search: "remap fonts replace typeface family weight semibold medium",
+  },
+  {
     id: "univer-formula-auditor",
     appId: "univer",
     name: msg("Univer: Formula Auditor & Precedent Highlighter"),

@@ -1,6 +1,7 @@
 import opendawCountIn from "../mods/opendaw/opendaw-count-in/mod.json" with { type: "json" };
 import openpencilComments from "../mods/openpencil/openpencil-comments/mod.json" with { type: "json" };
 import openpencilSpacingGuides from "../mods/openpencil/openpencil-spacing-guides/mod.json" with { type: "json" };
+import openpencilRemapFonts from "../mods/openpencil/openpencil-remap-fonts/mod.json" with { type: "json" };
 import openslideComments from "../mods/openslide/openslide-comments/mod.json" with { type: "json" };
 import openslideSpeakerNotes from "../mods/openslide/openslide-speaker-notes/mod.json" with { type: "json" };
 import univerFormulaAuditor from "../mods/univer/univer-formula-auditor/mod.json" with { type: "json" };
@@ -45,6 +46,10 @@ export const sourcePackages = {
     manifest: openpencilSpacingGuides,
     patchId: "595fbcbfec41fd4625816c6830b2b6bc84c3fd801fae151f76c6e8e42f5892c4",
     previousPatchIds: ["cc6638076581cd29b9ed105b5f9ad5e50d4266a3463cadcdb5713ef6e238a9bf"],
+  },
+  "openpencil-remap-fonts": {
+    manifest: openpencilRemapFonts,
+    patchId: "14a8a52194a041e8760a868f438cb489e168a5e9a7384c4277c7a6efbedaf264",
   },
   "openslide-comments": {
     manifest: openslideComments,

@@ -172,6 +172,10 @@ const summaries = new Map([
   ],
   ["openslide-comments", msg("Ask @Claude about a slide.")],
   ["openslide-speaker-notes", msg("See which slides run long before you present.")],
+  [
+    "openpencil-remap-fonts",
+    msg("Switch a page to a new typeface and map missing Semibold to Medium in one pass."),
+  ],
   ["openpencil-comments", msg("Mention @Claude in an OpenPencil comment.")],
   ["openpencil-spacing-guides", msg("Spot the one uneven gap in a row of cards.")],
   ["zen-agent-split-view", msg("Tile Zen beside your full Agent Native chat window.")],

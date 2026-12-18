@@ -559,6 +559,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         sha256: sourcePackages["openpencil-spacing-guides"].patchId,
         previousPatchIds: sourcePackages["openpencil-spacing-guides"].previousPatchIds,
       },
+      {
+        name: "Remap fonts",
+        description: sourcePackages["openpencil-remap-fonts"].manifest.description,
+        sha256: sourcePackages["openpencil-remap-fonts"].patchId,
+      },
     ],
     webDir: ".",
     nodeMajor: 22,

@@ -66,6 +66,7 @@ it("maps each Flagship Mod Pack 2 additional patch to its own distinct card", ()
   for (const [appId, modId, expectedName] of [
     ["excalidraw", "excalidraw-mermaid-import", "Paste Mermaid Diagrams"],
     ["openpencil", "openpencil-spacing-guides", "Compare gaps"],
+    ["openpencil", "openpencil-remap-fonts", "Remap fonts"],
     ["univer", "univer-formula-auditor", "Univer: Formula Auditor & Precedent Highlighter"],
     ["openslide", "openslide-speaker-notes", "Rehearse slide timing"],
     ["super-productivity", "super-productivity-focus-bar", "Compact Focus Timer Bar"],

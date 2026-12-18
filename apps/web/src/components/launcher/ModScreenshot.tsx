@@ -5,6 +5,7 @@ const captures = [
   "univer-formula-auditor",
   "univer-unpivot-columns",
   "univer-match-names",
+  "openpencil-remap-fonts",
   "browser-element-picker",
   "rows",
   "simple-sidebar",
@@ -48,6 +49,7 @@ export function modScreenshots(id: string): readonly string[] {
     id === "univer-formula-auditor" ||
     id === "univer-unpivot-columns" ||
     id === "univer-match-names" ||
+    id === "openpencil-remap-fonts" ||
     id === "browser-element-picker" ||
     id === "photocraft-darkroom"
   )

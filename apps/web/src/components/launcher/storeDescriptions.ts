@@ -105,6 +105,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "photocraft-history": msg(
     "Pin a state in History, then drag the divider to compare it with your current image.",
   ),
+  "openpencil-remap-fonts": msg(
+    "Switch a page to a new typeface and map missing Semibold to Medium in one pass.",
+  ),
   "openpencil-comments": msg(
     "Post a canvas comment with @Claude to ask about a layout or color choice. The reply appears on the same thread. Ordinary comments stay local.",
   ),
