@@ -92,6 +92,35 @@ it("starts two targets during setup and composes rapid adds in stable order in o
   expect((await job.handle("reviewedList")).reviewedStatus.items[0]?.attempt).toBeUndefined();
 });
 
+it("builds two apps together, removes a cancelled waiter and serializes same-app work", async () => {
+  const job = fixture();
+  job.items.push({ ...job.items[0]!, id: "third:d", appId: "third" });
+  const both = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const apply = job.apply.getMockImplementation()!;
+  job.apply.mockImplementation(async (app, change) => {
+    if (job.apply.mock.calls.length === 2) both.resolve();
+    await release.promise;
+    await apply(app, change);
+  });
+  try {
+    await job.handle("reviewedInstall", ["t3:a", "editor:c"]);
+    await both.promise;
+    await job.handle("reviewedInstall", ["t3:b", "third:d"]);
+    expect(job.active("third")).toBe(true);
+    await job.handle("reviewedCancel", ["third:d"]);
+    await job.idle("third");
+    expect(job.apply.mock.calls.map(([app]) => app).sort()).toEqual(["editor", "t3"]);
+    expect(job.active("third")).toBe(false);
+    release.resolve();
+    await Promise.all([job.idle("editor"), job.idle("t3")]);
+    expect(job.apply.mock.calls[2]?.[1].patches.map((row) => row.id)).toEqual(["t3:b"]);
+  } finally {
+    release.resolve();
+    await job.close();
+  }
+});
+
 function warmBurst() {
   const job = fixture();
   const ids = ["t3:a", "t3:b", "t3:c", "t3:d", "t3:e"];

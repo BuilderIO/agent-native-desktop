@@ -104,6 +104,7 @@ for (const job of modJobStore.list().toReversed()) {
   if (job.kind !== "install") continue;
   for (const item of job.items) {
     if (
+      !job.superseded &&
       (job.status === "running" || job.status === "failed") &&
       item.phase !== "installed" &&
       item.phase !== "cancelled"

@@ -108,7 +108,7 @@ export type SourceStatus = {
   buildStartedAt?: number;
   coldBuild?: boolean;
   lastBuild?: {
-    outcome: "succeeded" | "failed";
+    outcome: "succeeded" | "failed" | "cancelled";
     durationMs: number;
     message?: string;
   };
@@ -197,6 +197,7 @@ type Request = {
     | "editorCheckpoints"
     | "editorCheckpointSave"
     | "editorCheckpointRestore"
+    | "editorEnsureOriginal"
     | "editorViewOriginal"
     | "editorUpgrade"
     | "editorShare"

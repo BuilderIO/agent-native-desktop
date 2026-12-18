@@ -1082,3 +1082,37 @@ it("offers account recovery when the provider disconnects before turn creation",
   expect(getRow(item, getQueueSnapshot())).toMatchObject({ phase: "failed", connectAI: true });
   expect(modJobStore.latestInstall(item)?.repair).toEqual({ phase: "needs-account" });
 });
+
+it("clears a failed PDFCraft Retry when its parent is uninstalled and keeps other apps intact", async () => {
+  const queue = await import("./reviewedGetQueue");
+  const item: ReviewedMod = {
+    id: "pdfcraft:ocr",
+    appId: "pdfcraft",
+    name: "OCR",
+    description: "",
+    installed: false,
+    canUndo: false,
+    phase: "idle",
+  };
+  mocks.activeEditor.mockReturnValue(item.appId);
+  await queue.enqueueGet({
+    item,
+    appId: item.appId,
+    host,
+    router,
+    catalog: [item],
+    latest: () => item,
+    refresh: async () => {},
+    install: async (id) => queue.rejectGetSubmission(id, "Build failed"),
+  });
+  const failed = modJobStore.latestInstall(item)!;
+  expect(queue.getRow(item, queue.getQueueSnapshot()).phase).toBe("failed");
+  queue.forgetAppGets("photocraft");
+  expect(queue.hasGet(item.id)).toBe(true);
+  queue.forgetAppGets(item.appId);
+  expect(queue.hasGet(item.id)).toBe(false);
+  expect(queue.getRow(item, queue.getQueueSnapshot())).toEqual(item);
+  expect(queue.getModBatch(item.appId)).toBeUndefined();
+  expect(modJobStore.get(failed.id)?.superseded).toBe(true);
+  expect(modJobStore.resume([item.id], failed.id)).toBeUndefined();
+});

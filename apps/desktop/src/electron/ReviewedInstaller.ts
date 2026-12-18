@@ -350,8 +350,34 @@ export function createReviewedInstaller(driver: {
     };
   }
 
-  // Checkouts may run concurrently. Avoid two heavyweight compilers exhausting the same machine.
-  let compiler = Promise.resolve();
+  // running owns one writer per app. Only two prepared apps may compile at once.
+  let compiling = 0;
+  const waiting = new Set<() => void>();
+  async function acquireCompiler(signal: AbortSignal) {
+    signal.throwIfAborted();
+    if (compiling < 2) {
+      compiling++;
+      return;
+    }
+    const { promise, resolve, reject } = Promise.withResolvers<void>();
+    const cancel = () => {
+      if (waiting.delete(resolve)) reject(signal.reason);
+    };
+    waiting.add(resolve);
+    signal.addEventListener("abort", cancel, { once: true });
+    try {
+      await promise;
+    } finally {
+      signal.removeEventListener("abort", cancel);
+    }
+  }
+  function releaseCompiler() {
+    const next = waiting.values().next().value;
+    if (next) {
+      waiting.delete(next);
+      next();
+    } else compiling--;
+  }
   let reserved = 0;
   async function run(appId: string, batch: Batch) {
     const { controller, operation } = batch;
@@ -368,7 +394,8 @@ export function createReviewedInstaller(driver: {
       await driver.prepare(appId, signal);
       // Capture identities before applying. A late publication can outlive a cancel or retry.
       const publishing = new Map<string, string>();
-      const build = compiler.then(async () => {
+      await acquireCompiler(signal);
+      try {
         signal.throwIfAborted();
         if ((await driver.freeBytes()) < 512_000_000)
           throw new ReviewedError(
@@ -415,9 +442,9 @@ export function createReviewedInstaller(driver: {
             batch.publishing = true;
           },
         });
-      });
-      compiler = build.catch(() => undefined);
-      await build;
+      } finally {
+        releaseCompiler();
+      }
       for (const id of batch.ids) tasks.delete(id);
       // Keep progress readable while other apps build without querying their locked workspaces.
       for (const row of items) {

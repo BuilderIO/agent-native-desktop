@@ -8,11 +8,27 @@ import * as NodePath from "node:path";
 import * as NodeZlib from "node:zlib";
 import {
   editorSourceById,
+  editorSourceSpecs,
   releaseStockApps,
   type EditorSourceSpec,
 } from "@agent-native/shell/editorSources";
 import { expect, it, vi } from "vite-plus/test";
 import { createStockDownloads, stockManifestName } from "./EditorStock.ts";
+
+it("prebuilds every Rust editor in the team desktop matrix", async () => {
+  const workflow = await NodeFSP.readFile(
+    new URL("../../../../.github/workflows/desktop-team-dmg.yml", import.meta.url),
+    "utf8",
+  );
+  expect(workflow).toContain("app: ${{ fromJSON(needs.catalog.outputs.apps) }}");
+  const matrix = NodeChildProcess.execFileSync("bash", ["agent-native/mods/build.sh", "--list"], {
+    cwd: NodePath.resolve(import.meta.dirname, "../../../.."),
+    encoding: "utf8",
+  });
+  expect(JSON.parse(matrix)).toEqual(
+    editorSourceSpecs.filter((spec) => spec.kind === "rust-trunk").map((spec) => spec.id),
+  );
+});
 
 type Entry = { readonly data: string; readonly mode?: number };
 

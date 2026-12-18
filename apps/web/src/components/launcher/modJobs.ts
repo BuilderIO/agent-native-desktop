@@ -89,7 +89,7 @@ export type ModJob = {
   status: ModJobStatus;
   repair?: RepairState | undefined;
   items: ModJobItem[];
-  /** A later catalog confirmed this successful result is no longer current. */
+  /** A later catalog or uninstall confirmed this result is no longer current. */
   superseded?: boolean;
   failure?: ModJobFailureKind | undefined;
   /** Short installer error for the agent prompt. */
@@ -451,7 +451,7 @@ function parseJob(value: unknown): ModJob | null {
         : undefined,
     kind: job.kind,
     status: job.status as ModJobStatus,
-    ...(job.status === "succeeded" && job.superseded === true && { superseded: true }),
+    ...(job.status !== "running" && job.superseded === true && { superseded: true }),
     items,
     ...(job.failure ? { failure: job.failure } : {}),
     ...(isText(job.detail) ? { detail: errorDetail(job.detail) } : {}),
@@ -613,6 +613,7 @@ export function createModJobStore(
       const retryable = (item: ModJobItem) => item.phase === "failed" || item.phase === "cancelled";
       const previous = jobs.find(
         (job) =>
+          !job.superseded &&
           (!jobId || job.id === jobId) &&
           job.kind === "install" &&
           (ids.length

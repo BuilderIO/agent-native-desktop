@@ -19,6 +19,7 @@ import {
   BuildDiskSpaceError,
   buildStartBytes,
   createEditorSourceEditions,
+  editorCommandDeadline,
   validEditorPatch,
 } from "./EditorSourceEditions.ts";
 import * as ReviewedTransaction from "./ReviewedTransaction.ts";
@@ -46,8 +47,25 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 
 const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
 
+// A single install runs hundreds of Git commands. Resolve the real binary once so
+// each index operation skips the macOS developer tools shim.
+const gitBinary = execFile("git", ["--exec-path"]).then(async ({ stdout }) => {
+  const binary = NodePath.join(stdout.trim(), "git");
+  return (await NodeFSP.stat(binary).catch(() => undefined))?.isFile()
+    ? binary
+    : (await execFile("which", ["git"])).stdout.trim();
+});
+
+async function writeFixtureGit(bin: string) {
+  await NodeFSP.writeFile(
+    NodePath.join(bin, "git"),
+    `#!/bin/sh\nexec "${await gitBinary}" "$@"\n`,
+    { mode: 0o755, flag: "wx" },
+  );
+}
+
 async function git(cwd: string, args: string[]) {
-  const { stdout } = await execFile("git", args, {
+  const { stdout } = await execFile(await gitBinary, args, {
     cwd,
     env: {
       PATH: process.env.PATH,
@@ -82,8 +100,7 @@ async function makeFakeTools(binDir: string, sysroot: string) {
   });
   const writeExe = (name: string, script: string) =>
     NodeFSP.writeFile(NodePath.join(binDir, name), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
-  const realGit = (await execFile("which", ["git"])).stdout.trim();
-  await writeExe("git", `exec "${realGit}" "$@"`);
+  await writeFixtureGit(binDir);
   await writeExe(
     "rustc",
     `if [ "$1" = "--print" ]; then echo "${sysroot}"; else echo "rustc 1.100.0 (test)"; fi`,
@@ -220,7 +237,7 @@ async function createTestHarness(basePath: string, earlierFooter = "Default") {
       currentVersion = version;
     },
     makeManager(
-      customBuild: BuildCommand = buildCommand,
+      customBuild: BuildCommand | null = buildCommand,
       profile = storeRoot,
       onStage?: (app: string, stage: GetStage | null, startedAt: number) => void,
       bundledStock?: (
@@ -237,7 +254,7 @@ async function createTestHarness(basePath: string, earlierFooter = "Default") {
         resolveSpec,
         basePatchesDir: (id) => (id === "figcraft" ? patchesDir : undefined),
         env: { PATH: binDir },
-        buildCommand: customBuild,
+        ...(customBuild && { buildCommand: customBuild }),
       });
     },
   };
@@ -453,10 +470,15 @@ it("rebuilds a kept edition made on an older native patch and keeps the user's e
   expect((await kept.shown(upgraded)).js).not.toContain("Edit copy v2");
 
   await upgraded.upgrade("figcraft", true);
+  const priorIndex = NodePath.join(tmp.path, "store/figcraft/workspace/.git/draft.index");
+  await NodeFSP.writeFile(priorIndex, "preserve prior index");
   const refreshed = await kept.shown(upgraded);
   expect(refreshed.js).toContain("Edit copy v2");
   expect(refreshed.title).toContain(`+pub const TITLE: &str = "Mine";`);
-  expect((await upgraded.status("figcraft")).updatePending).toBeUndefined();
+  const status = await upgraded.status("figcraft");
+  expect(status.updatePending).toBeUndefined();
+  expect(status.canRollback).toBe(true);
+  expect(await NodeFSP.readFile(priorIndex, "utf8")).toBe("preserve prior index");
 
   // Later launches find the edition current and build nothing.
   const built = kept.builds();
@@ -496,6 +518,7 @@ it("builds the original once more, on the new native patch, after the kept editi
 
   await mgr.upgrade("figcraft", true);
   const built = kept.builds();
+  expect((await mgr.status("figcraft")).canViewOriginal).toBe(true);
   await mgr.ensureOriginal("figcraft");
   await mgr.ensureOriginal("figcraft");
   expect(kept.builds()).toBe(built + 1);
@@ -1578,7 +1601,7 @@ async function excalidrawBuildTools(root: string, html = "Excalidraw stock\n") {
   await NodeFSP.mkdir(bin);
   const writeExe = (name: string, script: string) =>
     NodeFSP.writeFile(NodePath.join(bin, name), `#!/bin/sh\nset -eu\n${script}\n`, { mode: 0o755 });
-  await writeExe("git", `exec "${(await execFile("which", ["git"])).stdout.trim()}" "$@"`);
+  await writeFixtureGit(bin);
   await writeExe(
     "yarn",
     `
@@ -2272,10 +2295,9 @@ it("enforces Excalidraw allowlist and supports prepare, preview, keep, cold reop
   const storeRoot = NodePath.join(tmp.path, "store");
   const pkgRoot = NodePath.join(tmp.path, "packages");
   await NodeFSP.mkdir(binDir, { recursive: true });
-  const realGit = (await execFile("which", ["git"])).stdout.trim();
   const writeExe = (name: string, script: string) =>
     NodeFSP.writeFile(NodePath.join(binDir, name), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
-  await writeExe("git", `exec "${realGit}" "$@"`);
+  await writeFixtureGit(binDir);
   await writeExe("node", `echo "v22.24.0"`);
   await writeExe("yarn", `if [ "$1" = "--version" ]; then echo 1.22.22; else exec node -v; fi`);
 
@@ -2536,10 +2558,9 @@ it("enforces HyperFrames Studio allowlist and supports prepare, preview, keep, c
   const binDir = NodePath.join(tmp.path, "bin");
   const storeRoot = NodePath.join(tmp.path, "long-profile-".repeat(10), "store");
   await NodeFSP.mkdir(binDir, { recursive: true });
-  const realGit = (await execFile("which", ["git"])).stdout.trim();
   const writeExe = (name: string, script: string) =>
     NodeFSP.writeFile(NodePath.join(binDir, name), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
-  await writeExe("git", `exec "${realGit}" "$@"`);
+  await writeFixtureGit(binDir);
   await writeExe(
     "node",
     `if [ "$1" = "-v" ]; then echo v22.24.0; exit; fi
@@ -2727,11 +2748,7 @@ it("builds Squoosh from the reviewed tree, serves only /editor, and falls back t
   await NodeFSP.mkdir(bin);
   await NodeFSP.mkdir(npmDir, { recursive: true });
   await NodeFSP.writeFile(NodePath.join(npmDir, "npm-cli.js"), "");
-  await NodeFSP.writeFile(
-    NodePath.join(bin, "git"),
-    `#!/bin/sh\nexec "${(await execFile("which", ["git"])).stdout.trim()}" "$@"\n`,
-    { mode: 0o755 },
-  );
+  await writeFixtureGit(bin);
   await NodeFSP.writeFile(
     NodePath.join(bin, "node"),
     `#!/bin/sh
@@ -3123,10 +3140,7 @@ it("reports exact base on clean, kept, and stale editions and preserves drafts a
   await NodeFSP.mkdir(binDir, { recursive: true });
   await NodeFSP.mkdir(npmDir, { recursive: true });
   await NodeFSP.writeFile(NodePath.join(npmDir, "npm-cli.js"), "");
-  const realGit = (await execFile("which", ["git"])).stdout.trim();
-  await NodeFSP.writeFile(NodePath.join(binDir, "git"), `#!/bin/sh\nexec "${realGit}" "$@"\n`, {
-    mode: 0o755,
-  });
+  await writeFixtureGit(binDir);
   await NodeFSP.writeFile(
     NodePath.join(binDir, "node"),
     `#!/bin/sh
@@ -3299,10 +3313,7 @@ async function excalidrawFixture(
   const binDir = NodePath.join(root, "bin");
   await NodeFSP.mkdir(patchesDir, { recursive: true });
   await NodeFSP.mkdir(binDir, { recursive: true });
-  const realGit = (await execFile("which", ["git"])).stdout.trim();
-  await NodeFSP.writeFile(NodePath.join(binDir, "git"), `#!/bin/sh\nexec "${realGit}" "$@"\n`, {
-    mode: 0o755,
-  });
+  await writeFixtureGit(binDir);
   await NodeFSP.writeFile(NodePath.join(binDir, "node"), `#!/bin/sh\necho "v22.24.0"\n`, {
     mode: 0o755,
   });
@@ -4057,10 +4068,7 @@ it("serves the stock Angular edition after mod removal and keeps saved editions 
   const storeRoot = NodePath.join(tmp.path, "store");
   await NodeFSP.mkdir(binDir, { recursive: true });
   await NodeFSP.mkdir(npmBinDir, { recursive: true });
-  const realGit = (await execFile("which", ["git"])).stdout.trim();
-  await NodeFSP.writeFile(NodePath.join(binDir, "git"), `#!/bin/sh\nexec "${realGit}" "$@"\n`, {
-    mode: 0o755,
-  });
+  await writeFixtureGit(binDir);
   await NodeFSP.writeFile(NodePath.join(binDir, "node"), `#!/bin/sh\necho "v22.24.0"\n`, {
     mode: 0o755,
   });
@@ -4450,6 +4458,24 @@ const untilAborted = (signal: AbortSignal | undefined) =>
     signal?.addEventListener("abort", () => resolve(), { once: true });
   });
 
+it("lets a cold compiler keep working while it reports progress and stops it after silence", () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const stop = vi.fn();
+    const deadline = editorCommandDeadline("trunk", stop);
+    const minute = 60_000;
+    vi.advanceTimersByTime(20 * minute);
+    deadline.output();
+    vi.advanceTimersByTime(29 * minute);
+    expect(stop).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(minute);
+    expect(stop).toHaveBeenCalledExactlyOnceWith(new Error("trunk timed out."));
+    deadline.close();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("asks cold Rust builds for setup room but lets a warm rebuild start, keeping the saved version and draft", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "disk-start-"));
   let free = 64 * 1024 ** 3;
@@ -4555,12 +4581,13 @@ it("stops a prepared build before the disk fills, removing only its own output",
 // is stopped. The writer lets go of the output pipes, so the fetch returns as soon as git is gone.
 // The pid file appears only once complete, so a stop can never leave it empty.
 async function fetchWithWriter(dir: string, then = "wait") {
-  const realGit = (await execFile("which", ["git"])).stdout.trim();
+  const realGit = await gitBinary;
   const pidFile = NodePath.join(dir, "fetch.pid");
+  await NodeFSP.unlink(NodePath.join(dir, "bin/git"));
   await NodeFSP.writeFile(
     NodePath.join(dir, "bin/git"),
     `#!/bin/sh\ncase " $* " in *" fetch "*) /bin/sleep 600 >/dev/null 2>&1 & echo $! > "${pidFile}.tmp" && /bin/mv "${pidFile}.tmp" "${pidFile}"; ${then};; esac\nexec "${realGit}" "$@"\n`,
-    { mode: 0o755 },
+    { mode: 0o755, flag: "wx" },
   );
   const fetching = () =>
     NodeFSP.access(pidFile).then(
@@ -4634,42 +4661,64 @@ it("stops a tool that ignores SIGTERM and floods its output, along with everythi
   expect((await mgr.status("figcraft")).prepared).toBeFalsy();
 });
 
-it("cancels a reviewed install mid-build, keeping the saved version and removing only its own output", async () => {
-  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "disk-cancel-"));
-  const stop = new AbortController();
-  let cancelling = false;
-  let stopped: boolean | undefined;
-  const fixture = await savedFigcraft(
-    tmp.path,
-    { freeBytes: async () => 64 * 1024 ** 3, diskPollMs: 10 },
-    async (input) => {
-      await NodeFSP.mkdir(input.distDir, { recursive: true });
-      const html = NodePath.join(input.workspace, "apps/figcraft-web/index.html");
-      await NodeFSP.writeFile(
-        NodePath.join(input.distDir, "index.html"),
-        await NodeFSP.readFile(html),
-      );
-      if (!cancelling) return;
-      stop.abort();
-      await untilAborted(input.signal);
-      stopped = input.signal?.aborted;
-    },
-  );
-  await NodeFSP.writeFile(fixture.web, `pub const TITLE: &str = "Saved";\n`);
-  const entry = (await fixture.mgr.batchPatch(fixture.id))!;
-  cancelling = true;
-  await expect(
-    fixture.mgr.applyReviewed(fixture.id, {
-      operation: "install",
-      patches: [{ id: "example", name: "Footer", patch: entry.text }],
-      signal: stop.signal,
-    }),
-  ).rejects.toThrow();
-  expect(stopped).toBe(true);
-  expect(await fixture.editions()).toEqual(fixture.before);
-  expect(await fixture.mgr.activeDist(fixture.id)).toEqual(fixture.prior);
-  expect((await fixture.mgr.batchPatch(fixture.id))?.installed).toBe(false);
-});
+it.each(["clean", "dirty"])(
+  "cancels a reviewed install mid-build with a %s draft",
+  async (draft) => {
+    await using tmp = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "disk-cancel-"),
+    );
+    const stop = new AbortController();
+    const fixture = await savedFigcraft(tmp.path, {
+      freeBytes: async () => 64 * 1024 ** 3,
+      diskPollMs: 10,
+    });
+    const pidFile = NodePath.join(tmp.path, "compiler.pid");
+    await NodeFSP.writeFile(
+      NodePath.join(tmp.path, "bin/trunk"),
+      [
+        "#!/bin/sh",
+        'if [ "$1" = "--version" ]; then echo "trunk 0.22.2"; exit; fi',
+        "/bin/sleep 60 &",
+        'echo $! > "' + pidFile + '.tmp" && /bin/mv "' + pidFile + '.tmp" "' + pidFile + '"',
+        "wait",
+      ].join("\n"),
+    );
+    // Hold both output pipes open in the grandchild. Killing only Trunk cannot finish the job.
+    const mgr = fixture.harness.makeManager(null, undefined, undefined, undefined, {
+      ...fixture.disk,
+      freeBytes: async () => {
+        if (await NodeFSP.stat(pidFile).catch(() => undefined)) stop.abort();
+        return 64 * 1024 ** 3;
+      },
+    });
+    if (draft === "clean")
+      await NodeFSP.writeFile(fixture.web, `pub const TITLE: &str = "Saved";\n`);
+    const entry = (await mgr.batchPatch(fixture.id))!;
+    await expect(
+      mgr.applyReviewed(fixture.id, {
+        operation: "install",
+        patches: [{ id: "example", name: "Footer", patch: entry.text }],
+        signal: stop.signal,
+      }),
+    ).rejects.toThrow();
+    expect(stop.signal.aborted).toBe(true);
+    const compiler = Number(await NodeFSP.readFile(pidFile, "utf8"));
+    await vi.waitFor(() => expect(isGone(compiler)).toBe(true));
+    expect(localModWorkActive()).toBe(false);
+    for (let i = 0; i < 2; i++) {
+      expect(await mgr.status(fixture.id)).toMatchObject({
+        lastBuild: { outcome: "cancelled" },
+      });
+      expect(mgr.building(fixture.id)).toBe(false);
+    }
+    expect(
+      (await NodeFSP.readdir(fixture.appDir)).filter((name) => name.startsWith("reviewed-")),
+    ).toEqual([]);
+    expect(await fixture.editions()).toEqual(fixture.before);
+    expect(await mgr.activeDist(fixture.id)).toEqual(fixture.prior);
+    expect((await mgr.batchPatch(fixture.id))?.installed).toBe(false);
+  },
+);
 
 it("stops an automatic update build before the disk fills and keeps serving the saved version", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "disk-update-"));
@@ -4873,7 +4922,6 @@ it.each(["disk", "quit"] as const)(
     const fixture = await savedFigcraft(tmp.path, { freeBytes: async () => free, diskPollMs: 10 });
     const status = await fixture.mgr.status(fixture.id);
     const gitPath = NodePath.join(tmp.path, "bin/git");
-    const passthrough = await NodeFSP.readFile(gitPath, "utf8");
     const fetch = await fetchWithWriter(tmp.path);
     const building = fixture.mgr.ensureOriginal(fixture.id);
     await vi.waitFor(async () => expect(await fetch.fetching()).toBe(true));
@@ -4891,7 +4939,8 @@ it.each(["disk", "quit"] as const)(
     expect(await fixture.mgr.status(fixture.id)).toEqual(status);
     expect(await fixture.mgr.activeDist(fixture.id)).toEqual(fixture.prior);
 
-    await NodeFSP.writeFile(gitPath, passthrough);
+    await NodeFSP.unlink(gitPath);
+    await writeFixtureGit(NodePath.join(tmp.path, "bin"));
     free = 64 * 1024 ** 3;
     const retry =
       how === "disk"
@@ -5076,7 +5125,7 @@ it("goes back to the saved version without waiting for a build, and an earlier V
   expect((await fixture.mgr.activeDist(fixture.id))?.id).not.toBe(fixture.prior?.id);
 });
 
-it("builds the original into its own Cargo target, leaving the user's build cache alone", async () => {
+it("retains dependencies across original and mod builds with separate workspace fingerprints", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "orig-target-"));
   const targets: { workspace: string; target: string }[] = [];
   const fixture = await savedFigcraft(
@@ -5088,7 +5137,10 @@ it("builds the original into its own Cargo target, leaving the user's build cach
       // Stands in for compiled engine crates, which Cargo would reuse from any checkout.
       await NodeFSP.mkdir(target, { recursive: true });
       await NodeFSP.writeFile(
-        NodePath.join(target, "engine.rlib"),
+        NodePath.join(
+          target,
+          input.env.CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER ? "base.rlib" : "engine.rlib",
+        ),
         await NodeFSP.readFile(NodePath.join(input.workspace, "apps/figcraft-web/src/web.rs")),
       );
       await NodeFSP.mkdir(input.distDir, { recursive: true });
@@ -5106,7 +5158,8 @@ it("builds the original into its own Cargo target, leaving the user's build cach
   await fixture.mgr.ensureOriginal(fixture.id);
   const original = targets.at(-1)!;
   expect(NodePath.basename(original.workspace)).toMatch(/^original-/);
-  expect(original.target).toBe(NodePath.join(original.workspace, "target"));
+  expect(original.target).toBe(userTarget);
+  expect(await NodeFSP.readFile(NodePath.join(userTarget, "base.rlib"), "utf8")).toContain("Stock");
   expect(await NodeFSP.readFile(NodePath.join(userTarget, "engine.rlib"), "utf8")).toBe(cached);
   expect(await fixture.mgr.viewOriginal(fixture.id, true)).toMatchObject({ viewingOriginal: true });
 });
@@ -5302,7 +5355,8 @@ it.each(["batch", "sequential", "context", "update"])(
       const cold = fixture.makeManager();
       expect((await cold.batchPatch(app))?.installed).toBe(true);
       expect((await cold.batchPatch(app, digest))?.installed).toBe(true);
-      if (mode === "update" || mode === "context") return;
+      // Removal uses the same persisted receipts regardless of how the pair was installed.
+      if (mode !== "sequential") return;
       const remove = async (item: typeof a) =>
         cold.applyReviewed(app, {
           operation: "remove",
