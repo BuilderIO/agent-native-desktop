@@ -3,11 +3,7 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import type {
-  EnvironmentId,
-  OrchestrationMessageContext,
-  RuntimeRequestId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, RuntimeRequestId } from "@t3tools/contracts";
 
 import { addAgentChatTab, captureAgentChatOrigin } from "~/chatSidebarTabs";
 import { readThreadShell } from "~/state/entities";
@@ -81,7 +77,7 @@ export const modJobGateway: ModJobGateway = {
     addAgentChatTab({ environmentId, threadId }, origin);
     return { environmentId, threadId };
   },
-  async sendTurn(thread, text, context?: OrchestrationMessageContext) {
+  async sendTurn(thread, text, context, install) {
     const pending = ref(thread);
     settle(
       await runAtomCommand(
@@ -91,8 +87,9 @@ export const modJobGateway: ModJobGateway = {
           environmentId: pending.environmentId,
           input: {
             threadId: pending.input.threadId,
+            ...(install && { modelSelection: install.modelSelection }),
             message: {
-              messageId: newMessageId(),
+              messageId: install?.messageId ?? newMessageId(),
               role: "user",
               text,
               attachments: [],
