@@ -34,7 +34,9 @@ export function ConnectAiDialogHost() {
             context={request.context}
             onExit={closeConnectAi}
             onDone={(choice) =>
-              choice ? completeConnectAi(choice.plan, choice.selection, request) : closeConnectAi()
+              choice
+                ? completeConnectAi(choice.plan, choice.selection, request, choice.instanceId)
+                : closeConnectAi()
             }
           />
         ) : null}

@@ -1,5 +1,6 @@
 import { useGT } from "gt-react";
 import {
+  AppWindowIcon,
   DownloadIcon,
   EllipsisIcon,
   PauseIcon,
@@ -7,13 +8,17 @@ import {
   RefreshCwIcon,
   Trash2Icon,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { editorShortcutHref } from "@t3tools/shared/appShortcutLink";
+import { useMacAppShortcut } from "../appPane/useMacAppShortcut";
 import { formatLauncherError } from "./launcherError";
+import { artcraftIcons } from "./icons";
+import { canLaunch, editors, isNativeApp } from "./library";
 import { ExcalidrawEditionMenu } from "./excalidrawEditionControls";
 import { AdvancedMenuItems } from "./customModAdvanced";
 import { OriginalMark, type HistorySlot } from "./historySlot";
@@ -24,10 +29,12 @@ type Action = "install" | "update" | "remove";
 /** App actions share one overflow menu, separate from window layout. */
 export function ManagedAppMenu({
   appId,
+  storeActions,
   showMacActions = false,
   history = null,
 }: {
   readonly appId: string;
+  readonly storeActions?: ReactNode;
   readonly showMacActions?: boolean;
   readonly history?: HistorySlot | null;
 }) {
@@ -45,13 +52,51 @@ export function ManagedAppMenu({
   // Nothing saved means nothing to rebuild: no items, so no separators around them either.
   const buildItems =
     builds && build?.rebuildable !== false ? <BuildActions appId={appId} status={build} /> : null;
+  // A Store app that opens in a tab can also be its own Mac app. T3 and native apps already are.
+  const listed = editors.find((entry) => entry.id === appId);
+  const shortcut = useMacAppShortcut(
+    listed && appId !== "t3" && !isNativeApp(listed) && canLaunch(listed)
+      ? { name: listed.name, url: editorShortcutHref(listed.id), artwork: artcraftIcons[listed.id] }
+      : null,
+  );
+  const shortcutItem = shortcut && (
+    <MenuItem disabled={shortcut.disabled} onClick={shortcut.toggle}>
+      {shortcut.installed ? (
+        <Trash2Icon className="text-muted-foreground" />
+      ) : (
+        <AppWindowIcon className="text-muted-foreground" />
+      )}
+      {shortcut.installed ? gt("Remove Mac app") : gt("Install as Mac app")}
+    </MenuItem>
+  );
+  const sections = [
+    ["store", storeActions],
+    ["build", buildItems],
+    ["mac", shortcutItem],
+  ].filter(([, section]) => section);
+  const actions = sections.length ? (
+    <>
+      {sections.map(([name, section], index) => (
+        <Fragment key={name as string}>
+          {index > 0 && <MenuSeparator />}
+          {section}
+        </Fragment>
+      ))}
+    </>
+  ) : null;
   if (appId === "excalidraw")
     return (
-      <ExcalidrawEditionMenu history={history} onOpen={loadBuild}>
-        {buildItems}
+      <ExcalidrawEditionMenu
+        history={history}
+        onOpen={() => {
+          loadBuild();
+          shortcut?.refresh(true);
+        }}
+      >
+        {actions}
       </ExcalidrawEditionMenu>
     );
-  if (!showMacActions && !builds && !history) return null;
+  if (!showMacActions && !builds && !history && !storeActions && !shortcut) return null;
   const label = showMacActions ? gt("Mac app options") : gt("App options");
   return (
     <Menu
@@ -60,6 +105,7 @@ export function ManagedAppMenu({
         setOpen(next);
         if (next) {
           loadBuild();
+          shortcut?.refresh(true);
           history?.onOpen?.();
         }
       }}
@@ -88,11 +134,11 @@ export function ManagedAppMenu({
         <TooltipPopup>{label}</TooltipPopup>
       </Tooltip>
       <MenuPopup align="end">
-        {open && buildItems}
-        {open && showMacActions && <MacActions setBusy={setBusy} separate={!!buildItems} />}
+        {open && actions}
+        {open && showMacActions && <MacActions setBusy={setBusy} separate={!!actions} />}
         {history && (
           <>
-            {(showMacActions || buildItems) && <MenuSeparator />}
+            {(showMacActions || actions) && <MenuSeparator />}
             {history.compare}
             {history.item}
           </>

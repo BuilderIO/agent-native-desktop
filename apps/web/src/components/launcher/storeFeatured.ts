@@ -2,25 +2,20 @@ import { msg } from "gt-react";
 
 import { canGet, canImportEditor, canLaunch, editors } from "./library";
 
-// Keep direct access to the host in My Apps, without promoting it in the Store.
-export const homeFeaturedIds = [
-  "excalidraw",
-  "t3",
-  "photocraft",
-  "hyperframes",
-  "figcraft",
-] as const;
-export const emptyDiscoverIds = homeFeaturedIds.filter((id) => id !== "t3");
+// The host remains available by direct link, outside the Store's promotions.
+export const emptyDiscoverIds = ["excalidraw", "photocraft", "hyperframes", "figcraft"] as const;
 
 const desktopPitches = {
   memos: msg("Capture an idea now. Find it later by tag."),
   comfyui: msg("Build an image workflow one node at a time."),
+  zen: msg("Compare two pages side by side."),
   openpencil: msg("Design screens and .fig files on a local canvas."),
   univer: msg("Turn a range of cells into a formula."),
   "code-server": msg("Edit code and run a terminal in one tab."),
   openslide: msg("Build React slide decks with your coding agent."),
   openclaw: msg("Follow your agent from prompt to tool call."),
   ghostty: msg("Split your terminal into panes."),
+  brave: msg("Read the page without the ads."),
   syncthing: msg("Sync folders directly between your devices."),
   "open-webui": msg("Chat with models you run on your Mac."),
   zed: msg("Edit several files in a single view."),

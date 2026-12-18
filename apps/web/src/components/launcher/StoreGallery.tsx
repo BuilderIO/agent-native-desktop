@@ -1,8 +1,9 @@
+import { StoreTitle } from "./StoreTitle";
 import styles from "./launcher-art.module.css";
 import { StoreHighlights } from "./StoreHighlights";
 import { useGT } from "gt-react";
 import { ChevronLeftIcon, ChevronRightIcon, Maximize2Icon } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { Dialog, DialogPopup, DialogTitle, DialogTrigger } from "../ui/dialog";
@@ -37,7 +38,9 @@ export function StoreGallery({ id, name }: { readonly id: string; readonly name:
       {images ? <ScreenshotGallery key={id} name={name} images={images} variant="app" /> : null}
       {description ? (
         <section className={images ? "space-y-2 pt-2" : "space-y-2"}>
-          <h2 className="text-lg font-semibold tracking-tight">{gt("About {name}", { name })}</h2>
+          <h2 className="text-lg font-semibold tracking-tight">
+            <StoreTitle>{gt("About {name}", { name })}</StoreTitle>
+          </h2>
           <p className="max-w-prose wrap-anywhere text-base leading-relaxed text-foreground/85">
             {description}
           </p>
@@ -52,17 +55,23 @@ export function ScreenshotGallery({
   name,
   images,
   heading,
+  badge,
+  stacked = false,
   variant = "mod",
 }: {
   readonly name: string;
   readonly images: readonly string[];
+  readonly badge?: ReactNode;
+  readonly stacked?: boolean | undefined;
   readonly heading?: string | undefined;
   readonly variant?: "app" | "mod";
 }) {
   const gt = useGT();
   const [index, setIndex] = useState(0);
+  const [expanded, setExpanded] = useState(false);
   if (!images.length) return null;
   const mod = variant === "mod";
+  const collapsed = stacked && !expanded && images.length > 2;
   const multiple = images.length > 1;
   const active = index < images.length ? index : 0;
   const move = (delta: number) => setIndex((active + delta + images.length) % images.length);
@@ -107,19 +116,27 @@ export function ScreenshotGallery({
       role="group"
       aria-label={gt("Screenshots")}
     >
-      <h2 className="text-lg font-semibold tracking-tight text-balance wrap-anywhere">
-        {heading ?? gt("Screenshots")}
+      <h2 className="text-lg font-semibold tracking-tight text-balance">
+        <StoreTitle>{heading ?? gt("Screenshots")}</StoreTitle>
       </h2>
       <Dialog>
-        <div className="flex snap-x gap-3 overflow-x-auto pb-2 [scrollbar-width:thin]">
-          {images.map((src, i) => (
+        <div
+          className={cn(
+            stacked ? "flex flex-col" : "flex snap-x overflow-x-auto [scrollbar-width:thin]",
+            badge ? "gap-6 scroll-pl-5 pb-5 pl-5" : "gap-3 pb-2",
+          )}
+        >
+          {(collapsed ? images.slice(0, 2) : images).map((src, i) => (
             <DialogTrigger
               key={label(i)}
               onClick={() => setIndex(i)}
               render={
                 <button
                   type="button"
-                  className="group relative h-[min(55cqw,42vh,23rem)] shrink-0 cursor-zoom-in snap-start overflow-hidden rounded-xl focus-visible:inset-ring-2 focus-visible:inset-ring-ring"
+                  className={cn(
+                    "group relative shrink-0 cursor-zoom-in rounded-xl focus-visible:inset-ring-2 focus-visible:inset-ring-ring",
+                    !stacked && "h-[min(55cqw,42vh,23rem)] snap-start",
+                  )}
                 />
               }
               aria-label={gt("Enlarge {name}", { name: label(i) })}
@@ -141,18 +158,29 @@ export function ScreenshotGallery({
               <img
                 src={src}
                 alt={label(i)}
-                className="block h-full w-auto max-w-none object-contain"
+                className={cn(
+                  "block rounded-[inherit] object-contain",
+                  stacked ? "h-auto w-full" : "h-full w-auto max-w-none",
+                )}
               />
+              {badge}
               <span className="absolute right-3 bottom-3 rounded-full bg-black/70 p-2 text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
                 <Maximize2Icon className="size-4" />
               </span>
             </DialogTrigger>
           ))}
         </div>
+        {collapsed && (
+          <Button variant="outline" size="sm" onClick={() => setExpanded(true)}>
+            {gt("Show more")}
+          </Button>
+        )}
         <DialogPopup className="w-fit max-w-[95vw]" onKeyDown={keys}>
           <div className="space-y-3 p-4">
             <div className="pr-8">
-              <DialogTitle>{name}</DialogTitle>
+              <DialogTitle>
+                <StoreTitle>{name}</StoreTitle>
+              </DialogTitle>
             </div>
             <img
               src={images[active]}
@@ -203,10 +231,12 @@ const focus = new Map<string, Focus>([
 export function StoreScreenshot({
   src,
   modId,
+  badge,
   alt,
 }: {
   src: string;
   modId?: string | undefined;
+  badge?: ReactNode;
   alt: string;
 }) {
   const [zoom, x, y] = focus.get(modId ?? "") ?? [1, 50, 0];
@@ -230,6 +260,7 @@ export function StoreScreenshot({
           }}
         />
       </span>
+      {badge}
     </span>
   );
 }

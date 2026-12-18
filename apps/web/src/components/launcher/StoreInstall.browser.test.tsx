@@ -20,6 +20,7 @@ import {
   closeEditor,
   editors,
   removeEditor,
+  recordLaunch,
   requestStoreDetail,
   t3App,
 } from "./library";
@@ -175,7 +176,7 @@ it("links the unofficial T3 listing to the guest README and repository", async (
     .toHaveAttribute("href", t3Guest.source);
 });
 
-it("explains the local Plannotator review and where Send returns feedback", async () => {
+it("explains the local Plannotator review and how feedback leaves it", async () => {
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
       <TooltipProvider>
@@ -183,25 +184,26 @@ it("explains the local Plannotator review and where Send returns feedback", asyn
       </TooltipProvider>
     </GTProvider>,
   );
+  await screen.getByRole("tab", { name: "Apps" }).click();
   await screen.getByRole("button", { name: /^Plannotator .*Review a local Markdown plan/ }).click();
   await expect.element(screen.getByRole("heading", { name: "About Plannotator" })).toBeVisible();
   await expect.element(screen.getByText(/one local plan/)).toBeVisible();
   await expect
-    .element(screen.getByText(/Send to bring the review notes back to this tab/))
+    .element(screen.getByText(/Consolidated review notes ready to copy and share/))
     .toBeVisible();
   await expect
     .element(screen.getByRole("link", { name: "Project README" }))
     .toHaveAttribute("href", "https://github.com/backnotprop/plannotator#readme");
 });
 
-it("gets Excalidraw by preparing its source, then labels it by its live edition", async () => {
+it("gets Excalidraw by building its local edition, then labels it by its live edition", async () => {
   const app = editors.find((editor) => editor.id === "excalidraw")!;
   ensure.mockClear();
   remove.mockClear();
   source.mockClear();
   source.mockImplementation(async ({ action }) =>
-    action === "editorPrepare"
-      ? { workspace: "/workspace/excalidraw" }
+    action === "editorInstall"
+      ? { editionUrl: "t3code://excalidraw.artcraft.invalid/", activeVersion: "0.18.1" }
       : action === "editorStatus"
         ? { prepared: true, version: "0.18.1", saved: false }
         : { apps: [] },
@@ -249,12 +251,10 @@ it("gets Excalidraw by preparing its source, then labels it by its live edition"
       .toHaveAttribute("href", "https://github.com/excalidraw/excalidraw");
     const about = screen.container.querySelector("main section");
     const features = [...about!.querySelectorAll("ul")];
-    expect(about?.querySelectorAll("h3")).toHaveLength(3);
-    expect(features).toHaveLength(3);
-    for (const feature of features) {
-      expect(feature.querySelectorAll("li").length).toBeGreaterThanOrEqual(2);
-    }
-    expect(features[1]?.textContent).toContain("same board in real time");
+    expect(about?.querySelectorAll("h3")).toHaveLength(0);
+    expect(features).toHaveLength(1);
+    expect(features[0]!.querySelectorAll("li").length).toBeGreaterThanOrEqual(4);
+    expect(features[0]?.textContent).toContain("Real-time shared boards");
     expect(about?.nextElementSibling?.querySelectorAll("a")).toHaveLength(2);
     await expect.element(screen.getByText(/Save your file before switching/)).toBeVisible();
     await expect.element(screen.getByText("Website or local app")).toBeVisible();
@@ -273,11 +273,13 @@ it("gets Excalidraw by preparing its source, then labels it by its live edition"
     await expect.element(dialog).not.toBeInTheDocument();
     await get.click();
     await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
-    expect(source).toHaveBeenCalledWith({ action: "editorPrepare", id: app.id, authorized: true });
+    expect(source).toHaveBeenCalledWith({ action: "editorInstall", id: app.id, authorized: true });
     const open = screen.getByRole("button", { name: "Open Excalidraw", exact: true });
     await expect.element(open).toHaveTextContent("Open");
     await expect.element(screen.getByRole("button", { name: /website/i })).not.toBeInTheDocument();
-    await expect.element(hosted).toBeVisible();
+    // Get opens the local edition it built, never the website.
+    await expect.element(screen.getByText("Local app", { exact: true })).toBeVisible();
+    await expect.element(hosted).not.toBeInTheDocument();
     await act(() => closeEditor(app.id));
 
     // A saved edition can differ from the last version recorded in My Apps.
@@ -313,7 +315,7 @@ it("gets Excalidraw by preparing its source, then labels it by its live edition"
           request.action === "communityList" ||
           request.action === "catalog" ||
           request.action === "reviewedList" ||
-          (["editorStatus", "editorStock", "editorPrepare"].includes(request.action) &&
+          (["editorStatus", "editorStock", "editorInstall"].includes(request.action) &&
             request.id === "excalidraw"),
       ),
     ).toBe(true);
@@ -463,12 +465,12 @@ it.each([
   {
     id: "squoosh",
     reply: { setupIssue: "failed" },
-    error: "Could not set up this app. Try again.",
+    error: "Could not set up Squoosh source. Check your connection and free space, then try again.",
   },
 ])("leaves $id uninstalled when its setup returns $reply", async ({ id, reply, error }) => {
   const app = editors.find((entry) => entry.id === id)!;
   source.mockImplementation(async ({ action }) =>
-    action === "editorPrepare" ? reply : { apps: [] },
+    action === "editorInstall" ? reply : { apps: [] },
   );
   try {
     await using screen = await render(
@@ -485,7 +487,7 @@ it.each([
       .click();
     if (error) await expect.element(screen.getByText(error)).toBeVisible();
     await vi.waitFor(() =>
-      expect(source).toHaveBeenCalledWith({ action: "editorPrepare", id, authorized: true }),
+      expect(source).toHaveBeenCalledWith({ action: "editorInstall", id, authorized: true }),
     );
     await expect
       .element(screen.getByRole("button", { name: "Get " + app.name, exact: true }).first())
@@ -560,6 +562,7 @@ it("shows progress on the launching My Apps tile through failure, retry and canc
   const { entries } = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST);
   const launch = Promise.withResolvers<never>();
   const retry = Promise.withResolvers<{ version: string }>();
+  recordLaunch(entries.find((entry) => entry.catalogId === "content-2")!);
   const workspace = Promise.withResolvers<null>();
   const open = vi.fn().mockReturnValueOnce(workspace.promise);
   await acquire(t3App, "get");
@@ -867,8 +870,7 @@ it("scopes reviewed mods and their previews to the selected Store app", async ()
     await userEvent.keyboard("{Escape}");
     await button("Back to mods").click();
     await button("Back").click();
-    await screen.getByRole("tab", { name: "Apps" }).click();
-    await button("PdfCraft View app").click();
+    await act(() => requestStoreDetail("pdfcraft"));
     await tab.click();
     await expect.element(button("Get Compare OCR")).toBeVisible();
     await expect.element(button("Get History wipe")).not.toBeInTheDocument();
@@ -913,11 +915,13 @@ it("queues Gets from uninstalled Store entries and restores progress on return",
     await act(() => {
       window.dispatchEvent(new Event("launcher-mods-changed"));
     });
-    await expect.element(screen.getByText("Local build failed")).toBeVisible();
-    await button("Retry Simple Sidebar").click();
+    const sidebar = screen.getByRole("article", { name: "Simple Sidebar" });
     await expect
-      .element(screen.getByRole("article", { name: "Simple Sidebar" }).getByText("Installed"))
+      .element(screen.getByText("Couldn’t verify the installation. Try again."))
       .toBeVisible();
+    expect(screen.container.textContent).not.toContain("Local build failed");
+    await button("Retry Simple Sidebar").click();
+    await expect.element(sidebar.getByText("Installed")).toBeVisible();
     await expect.element(button("Open T3 Code")).toBeVisible();
     await expect.element(button("Get T3 Code")).not.toBeInTheDocument();
     await button("Back").click();
@@ -926,9 +930,7 @@ it("queues Gets from uninstalled Store entries and restores progress on return",
     await tab.click();
     await button("Retry Browser Element Picker").click();
     await vi.waitFor(() => expect(phases.get(second)).toBe("building"));
-    await expect
-      .element(screen.getByRole("article", { name: "Simple Sidebar" }).getByText("Installed"))
-      .toBeVisible();
+    await expect.element(sidebar.getByText("Installed")).toBeVisible();
     await expect.element(button("Remove Simple Sidebar")).toBeDisabled();
     await button("Cancel Browser Element Picker").click();
     await expect.element(button("Undo")).not.toBeInTheDocument();
@@ -1013,12 +1015,19 @@ it("features real workspace previews and drills into the chosen app category", a
     });
     await expect.element(row.getByText(app.summary, { exact: true })).toBeVisible();
   }
-  await screen.getByRole("combobox", { name: "Sort by" }).click();
-  await page.getByRole("option", { name: "Name", exact: true }).click();
-  await expect.element(screen.getByRole("heading", { name: "Open-source apps" })).toBeVisible();
-  await expect
-    .element(screen.getByRole("button", { name: /^Agent-Native Calendar(?! View app)/ }))
-    .toBeVisible();
+  const allApps = screen.getByRole("heading", { name: "All apps", exact: true });
+  for (const sort of ["Name", "Most popular"]) {
+    await screen.getByRole("combobox", { name: "Sort by" }).click();
+    await page.getByRole("option", { name: sort, exact: true }).click();
+    await expect.element(allApps).toBeVisible();
+    const section = allApps.element().closest("section")!;
+    for (const name of ["Agent-Native Calendar", "Agent-Native Mail", "AppFlowy"]) {
+      const row = screen.getByRole("button", { name: new RegExp("^" + name + " .*GitHub stars") });
+      expect(section.contains(row.element())).toBe(true);
+    }
+  }
+  await screen.getByRole("tab", { name: "Mods" }).click();
+  await expect.element(screen.getByRole("button", { name: "Import", exact: true })).toBeEnabled();
 });
 
 it("shows the connected service and Design pitch in narrow workspace search results", async () => {
@@ -1103,8 +1112,11 @@ it("lists Super Productivity in the Store with Get, its mod limits as text and a
     if (action === "reviewedList") {
       return { reviewedStatus: { items: reviewedItems, busy: false, canRetry: false } };
     }
-    if (action === "editorPrepare") {
-      return { workspace: "/workspace/super-productivity" };
+    if (action === "editorInstall") {
+      return {
+        activeVersion: "20.3.2",
+        editionUrl: "t3code://super-productivity.artcraft.invalid/",
+      };
     }
     if (action === "editorStatus") {
       return {
@@ -1157,6 +1169,11 @@ it("lists Super Productivity in the Store with Get, its mod limits as text and a
     await vi.waitFor(() => expect(activeEditor()).toBe("super-productivity"));
     await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
     expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "reviewedInstall" }));
+    expect(source).toHaveBeenCalledWith({
+      action: "editorInstall",
+      id: "super-productivity",
+      authorized: true,
+    });
   } finally {
     closeEditor(app.id);
     await removeEditor(app);
@@ -1257,6 +1274,7 @@ it("offers JS Paint as a website Open that needs no AI connection or GitHub impo
         </TooltipProvider>
       </GTProvider>,
     );
+    await screen.getByRole("tab", { name: "Apps" }).click();
     const open = screen.getByRole("button", { name: "Open JS Paint", exact: true }).first();
     await expect.element(open).toBeVisible();
     await expect

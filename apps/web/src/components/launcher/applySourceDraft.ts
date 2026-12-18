@@ -3,6 +3,8 @@ import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { randomUUID } from "~/lib/utils";
 import { toastManager } from "../ui/toast";
+import { recordPositiveMoment, recordStarPromptFriction } from "../GitHubStarPrompt";
+import { readPrimaryEnvironmentId } from "~/state/environments";
 import { noteModChanges } from "./library";
 import { source } from "./sourceClient";
 import { noteSourceSuccess } from "./sourceRecovery";
@@ -46,6 +48,7 @@ async function saveSourceDraft(
     // A lost race kept the newer change: it is no build failure to recover from.
     if (rejected) noteSourceOutcome(owner, "rejected");
     else onFailure?.(error);
+    recordStarPromptFriction();
     toastManager.add({
       type: "error",
       title: rejected
@@ -60,6 +63,7 @@ async function saveSourceDraft(
   noteSourceSuccess(id, workspace, changeId);
   noteModChanges([{ appId: id, id: changeId }]);
   window.dispatchEvent(new Event("launcher-source-updated"));
+  void recordPositiveMoment(readPrimaryEnvironmentId());
   return { changeId };
 }
 

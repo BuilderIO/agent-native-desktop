@@ -17,6 +17,7 @@ export type OnboardingPlanId = "chatgpt" | "claude" | "builder";
 
 export interface OnboardingChoice {
   readonly plan: OnboardingPlanId;
+  readonly instanceId: ProviderInstanceId;
   readonly selection: ModelSelection | null;
 }
 

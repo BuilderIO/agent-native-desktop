@@ -233,6 +233,15 @@ export default defineConfig({
       entry: ["src/mac-permission-preload.ts"],
     },
     {
+      // Session preload: runs beside any guest preload, so it stays self-contained.
+      format: "cjs",
+      outDir: "dist-electron",
+      dts: false,
+      sourcemap: true,
+      outExtensions: () => ({ js: ".cjs" }),
+      entry: ["src/passkeys-unavailable-preload.ts"],
+    },
+    {
       format: "cjs",
       outDir: "dist-electron",
       dts: false,

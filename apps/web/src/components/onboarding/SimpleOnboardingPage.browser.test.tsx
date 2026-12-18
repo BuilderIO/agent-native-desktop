@@ -680,7 +680,11 @@ it.each([
     await expect.element(claude).toHaveFocus();
   }
   await userEvent.keyboard(key);
-  expect(onDone).toHaveBeenCalledExactlyOnceWith({ plan, selection: null });
+  expect(onDone).toHaveBeenCalledExactlyOnceWith({
+    plan,
+    instanceId: plan === "claude" ? claudeId : codexId,
+    selection: null,
+  });
   await expect.element(chatgpt).toBeDisabled();
   await expect.element(claude).toBeDisabled();
   expect(mocks.start).not.toHaveBeenCalled();
@@ -717,7 +721,12 @@ it("opens the store once after connecting ChatGPT without a second sign-in", asy
 
   await act(() => bridge.callback.resolve(callbackUrl));
   await vi.waitFor(
-    () => expect(onDone).toHaveBeenCalledExactlyOnceWith({ plan: "chatgpt", selection: null }),
+    () =>
+      expect(onDone).toHaveBeenCalledExactlyOnceWith({
+        plan: "chatgpt",
+        instanceId: codexId,
+        selection: null,
+      }),
     {
       timeout: 3500,
     },

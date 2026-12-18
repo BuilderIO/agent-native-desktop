@@ -375,7 +375,10 @@ export async function adaptSource<S extends { saved?: { id: string } | undefined
       return { stdout, stderr: "", exitCode: 0 };
     },
   });
-  if (!result.ok) throw new Error(result.message);
+  if (!result.ok) {
+    if (action === "reviewedInspect" && result.reason === "empty-adaptation") return { patch: "" };
+    throw new Error(result.message);
+  }
   if (action === "reviewedInspect") return { patch: result.patch };
   if (!request.expected || request.expected !== result.patch)
     throw new Error("The suggestion changed. Review it again.");

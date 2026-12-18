@@ -158,6 +158,7 @@ export function NativeMods({
                 {status}
               </p>
             ),
+            appId,
             promoId: appId + ":" + mod.id,
             error: errors[mod.id] || undefined,
           };

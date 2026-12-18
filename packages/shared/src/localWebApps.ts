@@ -11,8 +11,7 @@ export const LOCAL_WEB_IDS = [
 
 export type LocalWebId = (typeof LOCAL_WEB_IDS)[number];
 
-// Get stays hidden until an app can be changed from a prompt as well as reverted.
-// Adding an id here is the whole change that turns its Get on.
+// Prompt-driven source editing stays off until an app can be changed and reverted safely.
 export const LOCAL_WEB_EDITABLE: readonly LocalWebId[] = [];
 
 // Apps that run only on Apple silicon Macs, because an upstream dependency ships no Intel build.

@@ -2599,6 +2599,34 @@ it("renders automatic compaction as one live divider that finishes with its reas
   expect(container.textContent).not.toContain("Compacting before");
 });
 
+it("discloses the exact mod inspection request without changing approval decisions", async () => {
+  setup();
+  const requestId = RuntimeRequestId.make("inspect-styles");
+  const detail = '{"command": "ls -la; cat mod.css"}';
+  const onRespondToApproval = vi.fn(async () => {});
+  await using screen = await renderTimeline([], {
+    workspaceRoot: "/qa/launcher-packages/editor-styles/filmcraft",
+    pendingApprovals: [
+      {
+        requestId,
+        requestKind: "command",
+        createdAt: "2026-01-01T00:00:00Z",
+        detail,
+        responseCapability: "live",
+      },
+    ],
+    canOperateThread: true,
+    onRespondToApproval,
+  });
+  await expect.element(screen.getByText("Inspect mod files for FilmCraft")).toBeVisible();
+  expect(screen.getByText(detail).query()).toBeNull();
+  await click(screen.button("Show details"));
+  await expect.element(screen.getByText(detail)).toBeVisible();
+  expect(onRespondToApproval).not.toHaveBeenCalled();
+  await click(screen.button("Decline"));
+  expect(onRespondToApproval).toHaveBeenCalledExactlyOnceWith(requestId, "decline");
+});
+
 it("keeps concurrent approvals actionable outside collapsed work and restores settled rows", async () => {
   setup();
   const fixture = makeStreamingTimelineFixture();

@@ -1,8 +1,9 @@
 import { hasOpenAppIcon, OpenAppIcon } from "./openAppIcons";
-import { AppMark } from "@agent-native/shell";
+import { AppMark, workspaceAppArtwork } from "@agent-native/shell";
 import type { ShellAppEntry } from "@agent-native/shell";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { BoxesIcon, PanelsTopLeftIcon } from "lucide-react";
+import brandArt from "../../../../../agent-native/brand/assets/icon-on-light.svg";
 import { artcraftIcons } from "./icons";
 import { cn } from "~/lib/utils";
 import { galleryImages, StoreGallery } from "./StoreGallery";
@@ -29,6 +30,31 @@ const publisherApps = [
 ];
 export const publisherLink = (app: ArtcraftApp) =>
   publisherApps.find((entry) => entry === app)?.website;
+
+function catalogIcon(id: string, small: boolean) {
+  const image = id === "dispatch" ? brandArt : (artcraftIcons[id] ?? workspaceAppArtwork(id));
+  if (image)
+    return (
+      <img
+        alt=""
+        src={image}
+        className={cn("shrink-0 object-contain", small ? "size-[22px]" : "size-11")}
+      />
+    );
+  return hasOpenAppIcon(id) ? <OpenAppIcon id={id} small={small} /> : null;
+}
+
+export function modAppBadge(id: string) {
+  const icon = catalogIcon(id, true);
+  return (
+    icon && (
+      <span className={styles.appBadge} aria-hidden="true">
+        {icon}
+      </span>
+    )
+  );
+}
+
 export function AppTile({
   app,
   small = false,
@@ -37,16 +63,10 @@ export function AppTile({
   readonly small?: boolean;
 }) {
   if ("appId" in app) return <AppMark entry={app} size={small ? 22 : 44} />;
-  const image = artcraftIcons[app.id];
-  if (!image && hasOpenAppIcon(app.id)) return <OpenAppIcon id={app.id} small={small} />;
+  const icon = catalogIcon(app.id, small);
+  if (icon) return icon;
   const Icon = app.id === "orca" ? PanelsTopLeftIcon : BoxesIcon;
-  return image ? (
-    <img
-      alt=""
-      src={image}
-      className={cn("shrink-0 object-contain", small ? "size-[22px]" : "size-11")}
-    />
-  ) : (
+  return (
     <span
       className={cn(
         "grid shrink-0 place-items-center text-white shadow-xs",
@@ -66,4 +86,8 @@ export function AppPreview({ app }: { readonly app: ArtcraftApp }) {
 // Original illustrations stay out of the screenshot gallery on a detail page.
 const illustrations = new Map([["agent-native-git", gitArt]]);
 
-export const featureImage = (id: string) => galleryImages(id)?.[0] ?? illustrations.get(id);
+export const featureImage = (id: string) =>
+  // The stock start screen precedes the batch mod. Keep the split-photo slider in app detail.
+  id === "squoosh"
+    ? galleryImages("squoosh-batch")?.[0]
+    : (galleryImages(id)?.[0] ?? illustrations.get(id));

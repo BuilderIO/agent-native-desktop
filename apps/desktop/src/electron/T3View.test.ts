@@ -10,6 +10,7 @@ import { hostAppearance } from "./T3Appearance.ts";
 const mocks = await vi.hoisted(async () => {
   const { EventEmitter } = await import("node:events");
   const report = vi.fn();
+  const background = vi.fn(() => true);
   const entry = vi.fn();
   const navigate = vi.fn();
   const mounted = vi.fn();
@@ -29,7 +30,11 @@ const mocks = await vi.hoisted(async () => {
     getContentBounds = () => ({ x: 50, y: 80, width: 900, height: 650 });
     isDestroyed = () => false;
     isFocused = () => true;
-    on = vi.fn();
+    isMinimized = vi.fn(() => false);
+    restore = vi.fn();
+    show = vi.fn();
+    focus = vi.fn();
+    on = vi.fn<(event: "resize", listener: () => void) => void>();
     once(_event: "closed", close: () => void) {
       this.destroy = close;
     }
@@ -103,12 +108,12 @@ const mocks = await vi.hoisted(async () => {
     },
     shell: { openExternal: vi.fn(async () => {}) },
   };
-  return { electron, owner, fetch, report, entry, navigate, mounted };
+  return { electron, owner, fetch, report, entry, navigate, mounted, background };
 });
 
 vi.mock("electron", () => mocks.electron);
 vi.mock("./ElectronWindow.ts", () => ({
-  isBackgroundProof: () => true,
+  isBackgroundProof: mocks.background,
   registerAuxiliaryWindow: vi.fn(),
 }));
 
@@ -119,6 +124,7 @@ const popup = () => mocks.electron.BrowserWindow.popup;
 
 function setup() {
   mocks.report.mockClear();
+  mocks.background.mockReturnValue(true);
   mocks.navigate.mockReset();
   mocks.mounted.mockReset().mockResolvedValue(true);
   mocks.entry.mockReset();
@@ -213,6 +219,30 @@ it("brings the same standalone guest back from the launcher after switching tabs
   expect(report).toHaveBeenLastCalledWith("desktop:launcher-t3-window", true);
   popup().close();
   expect(report).toHaveBeenLastCalledWith("desktop:launcher-t3-window", false);
+});
+
+it("resizes and refocuses the same T3 guest before handing keyboard focus back to its tab", async () => {
+  using t3 = setup();
+  mocks.background.mockReturnValue(false);
+  await t3.load(url);
+  t3.bounds(owner, rect);
+  t3.popOut();
+  const window = popup();
+  const [view] = window.contentView.children;
+  const focus = view!.webContents.focus;
+  expect(focus).toHaveBeenCalledOnce();
+  window.getContentBounds = () => ({ x: 24, y: 40, width: 820, height: 710 });
+  window.on.mock.calls.find(([event]) => event === "resize")![1]();
+  expect(view!.bounds).toEqual({ x: 0, y: 0, width: 820, height: 710 });
+  expect(focus).toHaveBeenCalledOnce();
+  window.isMinimized.mockReturnValue(true);
+  t3.popOut();
+  expect(window.restore).toHaveBeenCalledOnce();
+  expect(focus).toHaveBeenCalledTimes(2);
+  t3.dock();
+  expect([...mocks.owner.contentView.children]).toEqual([view]);
+  expect(focus).toHaveBeenCalledTimes(3);
+  expect(view!.webContents.loadURL).toHaveBeenCalledOnce();
 });
 
 it("recovers the paired T3 renderer once without looping or pairing again", async () => {

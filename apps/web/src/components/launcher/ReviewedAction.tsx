@@ -1,11 +1,13 @@
-import { ReviewedProgress } from "./ReviewedProgress";
+import { requestConnectAi } from "~/lib/connectAi";
+import { ReviewedProgress, useRepairPhase } from "./ReviewedProgress";
 import { Elapsed, useGetStage, type GetStage } from "./getProgress";
 import { useLocalModRefresh } from "./localModRefresh";
 import { useId } from "react";
-import { requestConnectAi } from "~/lib/connectAi";
 import { useRouter } from "@tanstack/react-router";
 import { openModChat } from "./modAppChat";
-import { MOD_JOB_FAILURE_TEXT, classifyFailure } from "./modJobs";
+import { modFailureMessage, modJobStore } from "./modJobs";
+import { getQueueSnapshot } from "./reviewedGetQueue";
+import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useMessages, useGT } from "gt-react";
 import { Button, InlineButton } from "../ui/button";
 import { StoreActionButton } from "./StoreActionButton";
@@ -33,25 +35,14 @@ export function ReviewedPreviewNotice({ items }: { items: readonly ReviewedMod[]
 export function useReviewedError(item: ReviewedMod) {
   const m = useMessages();
   const gt = useGT();
-  if (item.canAdapt || item.connectAI || item.submitting) return;
+  if (item.connectAI) return gt("Connect AI to finish installing {name}", { name: item.name });
+  if (item.canAdapt || item.submitting) return;
   if (item.phase !== "failed") {
     if (item.installed || previewLocked(item)) return;
     if (item.phase === "idle" || item.phase === "cancelled") return item.disabledReason;
     return;
   }
-  if (item.failure) return m(MOD_JOB_FAILURE_TEXT[item.failure.kind]);
-  if (/needs adaptation to the current source/i.test(item.error ?? "")) return;
-  const kind = classifyFailure(item.error);
-  if (kind === "unsaved-edits")
-    return gt("Your unsaved changes are in the way. Save or discard them, then try again.");
-  if (kind === "edits-conflict")
-    return gt("Your unsaved changes overlap with this update, so nothing was changed.");
-  if (!item.error) return gt("The install did not finish.");
-  if (/download|fetch failed|network/i.test(item.error))
-    return gt("Check your connection and try again.");
-  if (/[\r\n]|diff --git|@@ |\/(?:Users|home|private|tmp)\/|\S+@\S+\.\S+/.test(item.error))
-    return gt("The install did not finish.");
-  return item.error;
+  return m(modFailureMessage(item.failure?.kind, item.error));
 }
 
 /**
@@ -61,7 +52,8 @@ export function useReviewedError(item: ReviewedMod) {
 export function firstSetupNote(item: ReviewedMod, gt: ReturnType<typeof useGT>, stage?: GetStage) {
   const installing = item.operation === undefined || item.operation === "install";
   const running = item.phase === "preparing" || item.phase === "building" || !!item.submitting;
-  if (!running || !item.setupGB || item.installed || !installing) return undefined;
+  if (item.adaptationChat || !running || !item.setupGB || item.installed || !installing)
+    return undefined;
   // The host names what it is doing. Without a report, the installer's own phase decides.
   const building = stage === "building" || (!stage && item.phase === "building");
   if (stage === "installing") return gt("Installing tools…");
@@ -122,60 +114,99 @@ export function useReviewedAction(
   return { label: gt("Get"), run: () => void controller.install([id]) };
 }
 
+// After reload there is no in-memory queue. A mod ID alone could point at a
+// different install, so require the host's exact attempt and newest local job.
+function savedRepair(item: ReviewedMod & { attempt?: { id: string } }) {
+  if (
+    !item.attempt?.id ||
+    item.installed ||
+    item.phase === "cancelled" ||
+    (item.operation && item.operation !== "install") ||
+    getQueueSnapshot().has(item.id)
+  )
+    return;
+  const job = modJobStore.latestInstall(item);
+  if (
+    !job?.asked ||
+    !job.thread ||
+    !job.repairMessageId ||
+    !job.repairRequestId ||
+    (job.status !== "failed" && job.status !== "running")
+  )
+    return;
+  const row = job.items.find((row) => row.id === item.id && row.appId === item.appId);
+  if (row && "attemptId" in row && row.attemptId === item.attempt.id)
+    return job.thread as ScopedThreadRef;
+}
+
+function ViewChat({ chat, primary }: { chat: ScopedThreadRef; primary?: boolean }) {
+  const router = useRouter();
+  const gt = useGT();
+  const open = () => void openModChat(router, chat);
+  if (primary)
+    return (
+      <StoreActionButton installed={false} onClick={open}>
+        {gt("View chat")}
+      </StoreActionButton>
+    );
+  return <InlineButton onClick={open}>{gt("View chat")}</InlineButton>;
+}
+
 export function ReviewedButton({ action, item }: { action: ModActionState; item: ReviewedMod }) {
   const gt = useGT();
-  if (action.pending) return <PendingAction action={action} name={item.name} appId={item.appId} />;
+  const chat = action.chat ?? item.adaptationChat ?? savedRepair(item);
+  if (action.pending) return <PendingAction action={action} item={item} chat={chat} />;
+  if (chat && item.phase !== "cancelled") return <ViewChat chat={chat} primary />;
   if (!action.run) return <span>{action.label}</span>;
-  return (
-    <>
-      {action.connectAI && (
-        <InlineButton
-          onClick={() =>
+  if (action.connectAI)
+    return (
+      <StoreActionButton
+        installed={false}
+        onClick={
+          getQueueSnapshot().get(item.id)?.connectAI ??
+          (() =>
             requestConnectAi({
               context: gt("Connect AI to finish installing {name}", { name: item.name }),
               onConnected: action.run,
-            })
-          }
-        >
-          {gt("Connect AI")}
-        </InlineButton>
-      )}
-      <StoreActionButton
-        installed={false}
-        className="min-w-14 shrink-0"
-        aria-label={gt("{action} {name}", { action: action.label, name: item.name })}
-        disabled={!action.adapt && !!item.disabledReason}
-        onClick={action.run}
+            }))
+        }
       >
-        {action.label}
+        {gt("Connect AI")}
       </StoreActionButton>
-    </>
+    );
+  return (
+    <StoreActionButton
+      installed={false}
+      className="min-w-14 shrink-0"
+      aria-label={gt("{action} {name}", { action: action.label, name: item.name })}
+      disabled={!action.adapt && !!item.disabledReason}
+      onClick={action.run}
+    >
+      {action.label}
+    </StoreActionButton>
   );
 }
 
 function PendingAction({
   action,
-  name,
-  appId,
+  item,
+  chat,
 }: {
   action: ModActionState;
-  name: string;
-  appId: string;
+  item: ReviewedMod;
+  chat: ScopedThreadRef | undefined;
 }) {
-  const router = useRouter();
   const gt = useGT();
-  const startedAt = useGetStage(appId)?.startedAt;
-  const chat = action.chat;
+  const startedAt = useGetStage(item.appId)?.startedAt;
+  const phase = useRepairPhase(chat, !!item.applying || item.phase === "building");
   return (
     <span className="inline-flex flex-wrap items-center gap-1 text-xs font-medium">
-      <ReviewedProgress label={action.label} name={name} onCancel={action.cancel} />
-      {action.queued && <span>{action.label}</span>}
-      {!action.queued && <Elapsed startedAt={startedAt} />}
-      {chat && (
-        <InlineButton onClick={() => void openModChat(router, chat)}>
-          {gt("See progress")}
-        </InlineButton>
-      )}
+      <ReviewedProgress label={phase ?? action.label} name={item.name} onCancel={action.cancel} />
+      <span className="min-w-0 text-pretty">
+        {phase ?? (action.queued ? gt("Waiting for installer") : action.label)}
+      </span>
+      <Elapsed startedAt={chat || action.queued ? undefined : startedAt} />
+      {chat && <ViewChat chat={chat} />}
     </span>
   );
 }
@@ -254,6 +285,7 @@ export function ReviewedAction({
       {(item.installed || singleUndo) && !action.pending && !action.adapt && !action.connectAI ? (
         <ModManageMenu
           name={item.name}
+          installed={item.installed}
           disabled={disabled}
           items={[
             ...(singleUndo

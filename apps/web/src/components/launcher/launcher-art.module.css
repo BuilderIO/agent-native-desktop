@@ -108,6 +108,14 @@
   background: linear-gradient(125deg, #ffe9be, #ffb15d);
   color: #46250f;
 }
+.cover[data-art="zen"] {
+  background: linear-gradient(125deg, #faf3dc, #ffb299);
+  color: #55261e;
+}
+.cover[data-art="brave"] {
+  background: linear-gradient(125deg, #302253, #623998);
+  color: #fff;
+}
 .cover[data-art="zed"] {
   background: linear-gradient(125deg, #1c304a, #466c84);
   color: #ffffff;
@@ -135,7 +143,6 @@
   letter-spacing: -0.04em;
   font-size: clamp(18px, 5.6cqw, 34px);
   line-height: 1.12;
-  overflow-wrap: anywhere;
 }
 .coverPitch {
   margin-top: 0.55em;
@@ -185,6 +192,30 @@
   width: 51%;
   max-height: none;
 }
+.hero {
+  grid-auto-columns: 100%;
+}
+.hero .feature {
+  height: 100%;
+}
+.hero .screen {
+  object-fit: cover;
+  object-position: top;
+  border-radius: 9px 9px 0 0;
+}
+@container (width >= 390px) {
+  .hero .feature {
+    padding-inline-end: calc(60% + clamp(16px, 3cqw, 32px));
+    min-height: clamp(180px, 30cqw, 300px);
+  }
+  .hero .screen {
+    top: 11%;
+    transform: none;
+    width: 56%;
+    max-width: none;
+    height: 89%;
+  }
+}
 .appBadge {
   position: absolute;
   bottom: 0;
@@ -192,7 +223,7 @@
   transform: translate(-30%, 30%);
   height: 15%;
   aspect-ratio: 1;
-  background: white;
+  background: var(--card);
   border-radius: 24%;
   box-shadow: 0 2px 6px #0003;
 }
@@ -206,8 +237,12 @@
     padding: 16px 16px 0;
     min-height: 0;
   }
-  .feature .coverName {
-    padding-inline-end: 4rem;
+  .cover:has(.action) .coverName {
+    margin-inline-end: 4rem;
+  }
+  .hero .cover:has(.action) .coverName {
+    /* Reserve the action's height and its 3px offset before the pitch. */
+    min-height: 33px;
   }
   .screen,
   [data-mod] .screen {
@@ -218,6 +253,13 @@
     max-width: none;
     width: 100%;
     margin: 14px 0 16px;
+  }
+  .hero .coverPitch {
+    margin-bottom: 14px;
+  }
+  .hero .screen {
+    margin-block: auto 0;
+    aspect-ratio: 2 / 1;
   }
   .action {
     top: 19px;
@@ -235,49 +277,6 @@
     padding: 0 9px;
   }
 }
-.modCover {
-  display: flex;
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-  flex-direction: column;
-  text-align: left;
-  align-items: start;
-  justify-content: center;
-  width: 100%;
-  border-radius: 15px;
-  min-height: 206px;
-  border: 1px solid var(--border);
-  padding: 24px 59% 24px 5%;
-}
-.modScreen {
-  position: absolute;
-  width: 60%;
-  left: 44%;
-  top: 19%;
-}
-.modCover[data-mod="inbox"] .modScreen {
-  width: 65%;
-  top: auto;
-  bottom: 10%;
-}
-.modCover:hover .modScreen {
-  transform: translateY(-3px);
-}
-@container (width < 380px) {
-  .modCover {
-    padding: 16px 18px 0;
-    min-height: 0;
-  }
-  .modScreen,
-  .modCover[data-mod="inbox"] .modScreen {
-    position: relative;
-    inset: auto;
-    width: 94%;
-    margin: 16px 0 -4px;
-  }
-}
-
 .orcaIcon {
   background: linear-gradient(135deg, #4085fc, #0b152b);
 }
@@ -325,7 +324,8 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  min-height: clamp(206px, 44cqw, 265px);
+  /* Half-width 16:10 frame plus the app icon overhang on wide cards. */
+  min-height: max(clamp(206px, 44cqw, 265px), 35cqw + 16px);
   width: 100%;
   padding-block: 4.5%;
   padding-inline: 5% calc(54% + clamp(16px, 4cqw, 26px));
@@ -337,7 +337,7 @@
   margin-bottom: 10px;
 }
 .modFeature > button {
-  max-width: 100%;
+  width: 100%;
   line-height: 1.1;
 }
 .modFeature .coverName {
@@ -346,7 +346,7 @@
   font-size: clamp(18px, 4.17cqw, 30px);
 }
 .modFeature .coverPitch {
-  overflow-wrap: anywhere;
+  width: 100%;
 }
 .modActions {
   position: relative;
@@ -392,9 +392,6 @@
   .modFeature {
     min-height: 0;
     padding: 16px 16px 0;
-  }
-  .modFeature > button {
-    max-width: 100%;
   }
   .modActions {
     margin-top: 0;

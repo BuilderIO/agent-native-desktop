@@ -14,7 +14,7 @@ import { T, useGT } from "gt-react";
 import { isElectron } from "~/env";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
 import { ensureLocalApi } from "~/localApi";
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useEffect, useEffectEvent, useState } from "react";
 import { useAllEnvironmentShellsBootstrapped } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
@@ -26,6 +26,7 @@ import { useScratchProject } from "~/hooks/useScratchProject";
 import { readThreadLayout } from "~/appChatStore";
 import {
   showThreadTab,
+  threadSelection,
   useLauncherThreads,
   visitThreadTabs,
   type LauncherTabKey,
@@ -73,10 +74,12 @@ export function LauncherLanding() {
 
   const open = async (entry: ShellAppEntry) => {
     try {
-      if (isElectron) await openWorkspaceApp(entry, "fullPage", { persist: false });
-      else await ensureLocalApi().shell.openExternal(entry.url);
+      if (isElectron) return !!(await openWorkspaceApp(entry, "fullPage", { persist: false }));
+      await ensureLocalApi().shell.openExternal(entry.url);
+      return true;
     } catch {
       reportWorkspaceAppError(gt("Could not open {name}.", { name: workspaceAppName(entry) }));
+      return false;
     }
   };
 
@@ -114,6 +117,7 @@ function AppRecent({
   const router = useRouter();
   const gt = useGT();
   const mode = useWorkspaceAppMode();
+  const { page } = useLibrary();
   const scratch = useScratchProject();
   const environment = usePrimaryEnvironmentId();
   const ready = useAllEnvironmentShellsBootstrapped();
@@ -136,7 +140,21 @@ function AppRecent({
       (openingJobs && bindOpeningModJobs(modJobStore, openingJobs, ref)) ||
       (useLauncherThreads.getState().get(key)?.chat ??
         (!!entry && currentWorkspaceAppMode() === "panel"));
-    showThreadTab(key, tab, chat, name);
+    // Only a new app opened via My Apps inherits the live strip. Reopening a
+    // tab from another conversation must restore that app's independent layout.
+    const from = threadSelection.fromHome;
+    const previous =
+      from &&
+      page === "home" &&
+      !router.state.location.hash &&
+      parseScopedThreadKey(from)?.environmentId === ref.environmentId
+        ? useLauncherThreads.getState().get(from)
+        : undefined;
+    const initialTabs =
+      previous?.active && !previous.tabs.includes(tab) && !tab.startsWith("editor:photo-copy-")
+        ? previous.tabs.filter((item) => !item.startsWith("editor:photo-copy-"))
+        : undefined;
+    showThreadTab(key, tab, chat, name, initialTabs);
     await router.navigate({ to: "/$environmentId/$threadId", params: ref });
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancel navigation when the user leaves this app or selects a conversation

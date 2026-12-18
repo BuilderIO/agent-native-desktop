@@ -1,3 +1,4 @@
+import { StoreTitle } from "./StoreTitle";
 import { useGT, T } from "gt-react";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import { Children, useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -34,14 +35,16 @@ export function shuffled<T>(items: readonly T[], seed: number): T[] {
   return result;
 }
 
-// One random start per mount. Tests and reduced-motion users keep the curated order.
-export function useShuffled<T>(items: readonly T[]): readonly T[] {
+// A return from an app resumes the same shelves, including their order and height.
+export function usePromoShuffle(previousSeed?: number) {
   const [seed] = useState(() =>
     import.meta.env.MODE === "test" || reducedMotion()
       ? undefined
-      : Math.floor(Math.random() * 2 ** 32),
+      : (previousSeed ?? Math.floor(Math.random() * 2 ** 32)),
   );
-  return seed === undefined ? items : shuffled(items, seed);
+  const shuffle = <T,>(items: readonly T[]): readonly T[] =>
+    seed === undefined ? items : shuffled(items, seed);
+  return { seed, shuffle };
 }
 
 function scrollBySlot(track: HTMLElement, direction: number) {
@@ -57,7 +60,7 @@ export function FeaturedRail({
   title,
   action,
   below,
-  autoplay = true,
+  hero = false,
   interval = ROTATE_MS,
 }: {
   readonly children: ReactNode;
@@ -65,19 +68,20 @@ export function FeaturedRail({
   readonly title?: ReactNode;
   readonly action?: ReactNode;
   readonly below?: ReactNode;
-  readonly autoplay?: boolean;
+  readonly hero?: boolean;
   readonly interval?: number;
 }) {
   const gt = useGT();
   const rail = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ first: true, last: false });
   const [paused, setPaused] = useState(false);
+  const count = Children.count(children);
   function scrollCards(direction: number) {
     if (rail.current) scrollBySlot(rail.current, direction);
   }
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The timer is an external clock that stops on hover, focus, hidden tabs and reduced motion.
   useEffect(() => {
-    if (!autoplay || paused || reducedMotion()) return;
+    if (count < 2 || paused || reducedMotion()) return;
     const timer = window.setInterval(() => {
       const track = rail.current;
       if (!track || document.hidden) return;
@@ -86,7 +90,7 @@ export function FeaturedRail({
       else scrollBySlot(track, 1);
     }, interval);
     return () => window.clearInterval(timer);
-  }, [autoplay, paused, interval]);
+  }, [count, paused, interval]);
   return (
     <section
       aria-label={label ?? gt("Featured")}
@@ -102,7 +106,9 @@ export function FeaturedRail({
         <h2 className="text-lg font-semibold tracking-tight">{title ?? <T>Featured</T>}</h2>
         <div className="flex items-center gap-1">
           {action}
-          <div className={cn("flex gap-1", Children.count(children) <= 2 && "@3xl:hidden")}>
+          <div
+            className={cn("flex gap-1", hero ? count < 2 && "hidden" : count <= 2 && "@3xl:hidden")}
+          >
             <Button
               size="icon-sm"
               variant="ghost"
@@ -134,7 +140,10 @@ export function FeaturedRail({
           const last = Math.abs(scrollLeft) + clientWidth >= scrollWidth - 1;
           if (first !== edges.first || last !== edges.last) setEdges({ first, last });
         }}
-        className="grid grid-flow-col auto-cols-[92%] snap-x snap-mandatory gap-4 overflow-x-auto motion-safe:scroll-smooth @3xl:auto-cols-[calc(50%-8px)] [scrollbar-width:none]"
+        className={cn(
+          "grid grid-flow-col snap-x snap-mandatory gap-4 overflow-x-auto motion-safe:scroll-smooth [scrollbar-width:none]",
+          hero ? styles.hero : "auto-cols-[92%] @3xl:auto-cols-[calc(50%-8px)]",
+        )}
       >
         {children}
       </div>
@@ -149,7 +158,7 @@ export function PromoCard({
   name,
   pitch,
   image,
-  modIcon,
+  modBadge,
   cta,
   ctaVisible = false,
   onSelect,
@@ -159,7 +168,7 @@ export function PromoCard({
   readonly name: string;
   readonly pitch?: string | undefined;
   readonly image?: string | undefined;
-  readonly modIcon?: ReactNode;
+  readonly modBadge?: ReactNode;
   readonly cta: ReactNode;
   readonly ctaVisible?: boolean;
   readonly onSelect: (trigger: HTMLElement) => void;
@@ -170,7 +179,7 @@ export function PromoCard({
     <article className="@container flex min-w-0 snap-start">
       <div
         className={cn(styles.cover, "w-full")}
-        {...(modIcon ? { "data-mod": id } : { "data-art": id })}
+        {...(modBadge ? { "data-mod": id } : { "data-art": id })}
       >
         <button
           type="button"
@@ -179,21 +188,19 @@ export function PromoCard({
           aria-describedby={`${dom}-pitch`}
           onClick={(event) => onSelect(event.currentTarget)}
         >
-          <span id={`${dom}-name`} className={styles.coverName}>
+          <StoreTitle id={`${dom}-name`} className={styles.coverName}>
             {name}
-          </span>
-          <span id={`${dom}-pitch`} className={styles.coverPitch}>
-            {pitch}
-          </span>
+          </StoreTitle>
+          <StoreTitle id={`${dom}-pitch`} className={styles.coverPitch}>
+            {pitch ?? ""}
+          </StoreTitle>
           <span id={`${dom}-action`} className={ctaVisible ? styles.previewLink : "sr-only"}>
             {cta}
           </span>
-          {image && modIcon ? (
+          {image && modBadge ? (
             <span className={styles.screen}>
               <img className="block w-full rounded-[inherit]" src={image} alt="" />
-              <span className={styles.appBadge} aria-hidden="true">
-                {modIcon}
-              </span>
+              {modBadge}
             </span>
           ) : image ? (
             <img className={styles.screen} src={image} alt="" />

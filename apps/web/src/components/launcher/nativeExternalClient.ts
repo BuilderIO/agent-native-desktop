@@ -3,7 +3,7 @@ import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { source } from "./sourceClient";
 
-export type NativeExternalAppId = "zed" | "ghostty";
+export type NativeExternalAppId = "zed" | "ghostty" | "zen" | "brave";
 
 export interface NativeExternalModStatus {
   readonly id: string;
@@ -44,12 +44,68 @@ export interface NativeExternalListing {
   readonly website: string;
   readonly summary: string;
   readonly category: string;
-  /** Kept false until M5 CLI and settings verification passes. */
+  /** List only verified native integrations with a working Get path. */
   readonly storeEnabled: boolean;
   readonly mods: readonly NativeExternalModCopy[];
 }
 
 const nativeExternalListings: readonly NativeExternalListing[] = [
+  {
+    id: "zen",
+    name: "Zen Browser",
+    version: "1.26b",
+    source: "https://github.com/zen-browser/desktop",
+    website: "https://zen-browser.app/",
+    summary: msg("Browse in workspaces with vertical tabs and split views."),
+    category: msg("Browser"),
+    storeEnabled: true,
+    mods: [
+      {
+        id: "compact-sidebar",
+        name: msg("Compact sidebar"),
+        summary: msg("Hide the sidebar until you hover over it. Keep the address bar visible."),
+      },
+      {
+        id: "right-sidebar",
+        name: msg("Right-hand tabs"),
+        summary: msg("Move the tab sidebar to the right edge of the window."),
+      },
+      {
+        id: "dual-toolbar",
+        name: msg("Separate address bar"),
+        summary: msg("Give the full address its own toolbar above the page."),
+      },
+    ],
+  },
+  {
+    id: "brave",
+    name: "Brave Browser",
+    version: "1.101.66",
+    source: "https://github.com/brave/brave-browser",
+    website: "https://brave.com/",
+    summary: msg("Block trackers and ask Leo about the page you’re reading."),
+    category: msg("Browser"),
+    storeEnabled: true,
+    mods: [
+      {
+        id: "vertical-tabs",
+        name: msg("Vertical tabs"),
+        summary: msg("Move tabs to the left and show a button to switch layouts."),
+      },
+      {
+        id: "clean-toolbar",
+        name: msg("Quiet toolbar and new tab"),
+        summary: msg(
+          "Hide promotional cards and the Rewards, Wallet, VPN and Leo shortcuts. Keep Shields visible.",
+        ),
+      },
+      {
+        id: "compact-chrome",
+        name: msg("Compact tabs and bookmarks"),
+        summary: msg("Use smaller horizontal tabs and keep bookmarks in view."),
+      },
+    ],
+  },
   {
     id: "zed",
     name: "Zed",
@@ -58,7 +114,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     website: "https://zed.dev/",
     summary: msg("Edit code in a native GPU-accelerated editor with an isolated profile."),
     category: msg("Developer tools"),
-    storeEnabled: false,
+    storeEnabled: true,
     mods: [
       {
         id: "agent-tasks",
@@ -84,7 +140,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     website: "https://ghostty.org/",
     summary: msg("Run a fast native macOS terminal with an isolated Agent-Native config."),
     category: msg("Developer tools"),
-    storeEnabled: false,
+    storeEnabled: true,
     mods: [
       {
         id: "assistant-handoff",

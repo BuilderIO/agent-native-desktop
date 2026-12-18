@@ -70,7 +70,7 @@ it("lists workspace apps without a badge and opens them directly from the Store"
   await expect
     .element(screen.getByRole("heading", { name: "About Agent-Native Forms" }))
     .toBeVisible();
-  await expect.element(screen.getByText(/Build a form for a survey/)).toBeVisible();
+  await expect.element(screen.getByText(/alternative to Google Forms and Typeform/)).toBeVisible();
   expect(screen.getByRole("group", { name: "Screenshots" }).query()).toBeNull();
   expect(open).not.toHaveBeenCalled();
 });

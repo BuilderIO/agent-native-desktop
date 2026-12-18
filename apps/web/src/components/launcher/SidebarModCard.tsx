@@ -13,7 +13,7 @@ import { reviewedEditorIdea } from "./reviewedEditorIdea";
 import { StoreHighlights } from "./StoreHighlights";
 import { artworkForDigest, InstalledMod, T3ModComparison } from "./T3ModCard";
 import { summaryFor } from "./storeDescriptions";
-import type { ReviewedMod, ReviewedMods } from "./useReviewedMods";
+import { isPending, type ReviewedMod, type ReviewedMods } from "./useReviewedMods";
 
 export function sidebarListing(item: ReviewedMod) {
   const { id, appId } = item;
@@ -114,12 +114,15 @@ export function SidebarModCard({
   );
   return (
     <ModCard
+      sidebar
       name={item.name}
       summary={summary}
+      appId={item.appId}
       promoId={promoId}
       onDetail={onSelect}
       detailOnly={!onSelect}
       action={action}
+      compact={!!item.reopenRequired || isPending(item)}
       installedStatus={item.installed && action}
       setupNote={setupNote}
       error={error}
