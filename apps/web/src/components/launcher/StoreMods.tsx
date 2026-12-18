@@ -38,9 +38,9 @@ import {
   canGet,
   canLaunch,
   editors,
-  hasMacTools,
   openEditorMods,
   selectSourceMod,
+  supportsStoreMods,
   t3App,
   useLibrary,
 } from "./library";
@@ -466,7 +466,7 @@ function SourceList({
     item: ReviewedMod | undefined;
     fallbackId?: string;
   }>((app) => {
-    if (app.id === t3App.id) return [];
+    if (app.id === t3App.id || !supportsStoreMods(app.id)) return [];
     if (active !== "all" && active !== app.id) return [];
     if (!canLaunch(app) || !canGet(app) || active === "t3") return [];
     const items = reviewed.items.filter((i) => i.appId === app.id);
@@ -581,6 +581,7 @@ function SourceList({
     (app) =>
       (active === "all" || active === app.id) &&
       canLaunch(app) &&
+      supportsStoreMods(app.id) &&
       matchesAgentMentions(app.id, query),
   );
   const listingMods = rankListingMods(query, m, active);
@@ -878,7 +879,7 @@ export function BuiltInMods({
     if (hasT3) apps.set("t3", t3App.name);
     const catalog = sourceState.catalog;
     for (const app of editors) {
-      if (app.id === t3App.id) continue;
+      if (app.id === t3App.id || !supportsStoreMods(app.id)) continue;
       if (
         (matchesAgentMentions(app.id, "") ||
           catalog?.editorPatches?.includes(app.id) ||
@@ -890,7 +891,6 @@ export function BuiltInMods({
         apps.set(app.id, app.name);
         sourceApps.set(app.id, app);
       } else if (
-        hasMacTools &&
         STORE_BROWSER_MOD_APPS.includes(app.id as NativeExternalAppId) &&
         canLaunch(app) &&
         nativeExternalListing(app.id)?.mods.length

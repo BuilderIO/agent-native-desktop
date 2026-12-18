@@ -98,7 +98,12 @@ it("ignores retired starter mods from older local app profiles", async () => {
       expect.objectContaining({ id: "vertical-tabs", enabled: false }),
     ],
   });
-  expect(await apps.handle("localWebMods", "open-webui")).toEqual({ localWebMods: [] });
+  expect(await apps.handle("localWebMods", "open-webui")).toEqual({
+    localWebMods: [
+      expect.objectContaining({ id: "compare-answers", enabled: false }),
+      expect.objectContaining({ id: "collect-code", enabled: false }),
+    ],
+  });
 });
 
 it("ignores a script in a style-only app's changes when it starts", async () => {

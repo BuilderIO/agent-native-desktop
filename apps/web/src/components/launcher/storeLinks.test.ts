@@ -69,6 +69,8 @@ it("resolves every public group against Desktop listings without granting Get", 
     vi.resetModules();
     vi.stubGlobal("launcherPackages", { source, t3Supported: false, macToolsSupported: false });
     const restricted = await import("./library");
+    expect(restricted.supportsStoreMods("posthog")).toBe(true);
+    expect(restricted.supportsStoreMods("opencode")).toBe(false);
     for (const slug of ["zen", "brave", "zed", "ghostty"]) {
       const { appId } = storeDestination(readStoreLink(protocol + "app/" + slug));
       const app = restricted.editors.find((entry) => entry.id === appId)!;
@@ -136,7 +138,9 @@ it("round-trips public mod aliases and nested details", () => {
     "last-project",
     "posthog-pin-baseline",
     "opendaw-strip-silence",
+    "openslide-speaker-teleprompter",
     "openpencil-agent-mentions",
+    "posthog-rotate-dashboards",
     "opencode-review",
     "photocraft-darkroom",
     "figcraft-simulate-colorblindness",
@@ -171,6 +175,15 @@ it("keeps private IDs, unlisted destinations and actions out of public links", (
   ).toBeUndefined();
   expect(collectionLink("installed", "personal", null)).toBe(base + "?tab=apps");
   expect(collectionLink("mods", "", null, "private")).toBe(base + "?tab=mods");
+});
+
+it.each(["compare-answers", "collect-code"])("opens the Open WebUI %s listing", (id) => {
+  const modId = "open-webui:" + id;
+  expect(modLink(modId)).toBe(base + "?tab=mods&mod=open-webui-" + id);
+  expect(storeDestination(readStoreLink(protocol + "mod/open-webui-" + id))).toMatchObject({
+    appId: "open-webui",
+    modId,
+  });
 });
 
 it.each([

@@ -76,6 +76,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "squoosh-presets": msg(
     "Pick a recipe for web images, avatars or social posts, then fine-tune the quality.",
   ),
+  "posthog-rotate-dashboards": msg(
+    "Open Fullscreen and choose Rotate dashboards. Pick dashboards from this project and show each for 30 seconds, 60 seconds or 2 minutes. Each keeps its own filters. Press Escape to stop.",
+  ),
   "opencode-review": msg(
     "Mark a file as reviewed to jump to the next unreviewed file. New edits clear its mark.",
   ),
@@ -159,6 +162,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "openpencil-stress-test-text": msg(
     "Stretch labels by 35% to see which buttons break when the design gets translated.",
   ),
+  "openpencil-preview-breakpoints": msg(
+    "See the same checkout at phone, tablet and desktop widths before a button wraps offscreen.",
+  ),
   "openpencil-simulate-colorblindness": msg(
     "See which red and green chart lines become indistinguishable without changing a single fill.",
   ),
@@ -178,6 +184,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "openslide-print-handouts": msg("Put three slides beside ruled note space on each PDF page."),
   "openslide-loop-slides": msg(
     "Let a product demo repeat on a booth screen while the opening slides play only once.",
+  ),
+  "openslide-speaker-teleprompter": msg(
+    "Read scrolling speaker notes while keeping the next slide and elapsed time in view.",
   ),
   openpencil: msg(
     "OpenPencil is an open-source alternative to Figma for interface design, components and design systems. Open and save .fig, .pen and .sketch files locally on your Mac with no account required, complete with auto layout, CSS Grid and Tailwind code export.",
@@ -550,6 +559,12 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   "comfyui-trace-inputs": msg(
     "Right-click a node to select everything that feeds it. Press Esc to clear.",
+  ),
+  "open-webui-compare-answers": msg(
+    "See which words or lines changed between two replies to the same prompt.",
+  ),
+  "open-webui-collect-code": msg(
+    "Download every code block in a reply as one Markdown file, in order.",
   ),
   "openclaw-prompt-preflight": msg("Spot a risky action in your prompt before it runs."),
   "openclaw-session-brief-export": msg(
