@@ -1067,6 +1067,10 @@ it("queues Gets from uninstalled Store entries and restores progress on return",
     await expect
       .element(sidebar.getByRole("button", { name: "Manage Simple Sidebar" }))
       .toBeVisible();
+    // A mod receipt alone cannot authorize opening a missing parent.
+    await expect.element(button("Get T3 Code")).toBeEnabled();
+    await expect.element(button("Open T3 Code")).not.toBeInTheDocument();
+    await act(() => rememberNativeInstall(t3App.id, "1"));
     await expect.element(button("Open T3 Code")).toBeVisible();
     await expect.element(button("Get T3 Code")).not.toBeInTheDocument();
     await button("Back").click();
