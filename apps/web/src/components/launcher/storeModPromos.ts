@@ -145,6 +145,13 @@ const picks = [
     search: "stress test text",
   },
   {
+    id: "appflowy-agent-mentions",
+    listingId: "appflowy:agent-mentions",
+    appId: "appflowy",
+    name: msg("Agent mentions"),
+    search: "agent mentions",
+  },
+  {
     id: "pdfcraft-agent-mentions",
     appId: "pdfcraft",
     name: msg("Agent mentions"),

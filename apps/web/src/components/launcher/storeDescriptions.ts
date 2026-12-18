@@ -284,6 +284,9 @@ const descriptions: Readonly<Record<string, string>> = {
   t3: msg(
     "{appName} is an open-source workspace that brings AI coding agents, project files and Git together in one window. Run tasks in parallel across isolated Git worktrees, follow edits live and review diffs beside the conversation.",
   ),
+  "appflowy-agent-mentions": msg(
+    "Tag @Claude or @ChatGPT in a note or comment on selected text. Press Command + Return to review and send.",
+  ),
   "appflowy-export-markdown": msg(
     "Turn a folder of notes into readable Markdown files without opening each page.",
   ),
