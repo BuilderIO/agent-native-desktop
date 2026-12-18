@@ -696,6 +696,7 @@
       "v": "v"
     }
   ],
+  "0c4e6f6ac66607eb": "Raster exportieren",
   "0c4f94983b71ebde": "{count, plural, one {Checkout „{label}“ entfernen und seinen {count} Thread löschen?} other {Checkout „{label}“ entfernen und seine {count} Threads löschen?}}",
   "0c51d148d2a7a6af": "{term, select, mr {Merge Request wieder geöffnet} cr {Änderungsanfrage wieder geöffnet} other {Pull Request wieder geöffnet}}",
   "0c5771889f55c1fe": "unterbrochen",
@@ -6026,6 +6027,7 @@
   "63f29261262fab40": "Kantenverrundungen und wiederkehrende Muster für Befestigungselemente",
   "63f69ea20f8e4418": "Expand",
   "63fd02d55f0e4417": "Einen Rechner mit dieser Umgebung verknüpfen",
+  "64067dc68234af77": "Behalte das Karoraster hinter einem Grundriss bei, wenn du ihn als PNG speicherst.",
   "640914bc91985c4c": "Repository",
   "64103dee63e54d6a": "{status, select, inProgress {T3-Threads werden erstellt} completed {T3-Threads erstellt} failed {T3-Threads konnten nicht erstellt werden} declined {Erstellen von T3-Threads abgelehnt} stopped {Erstellen von T3-Threads abgebrochen} other {T3-Threads werden erstellt}}",
   "64142a49e6bf92e7": "Xcode und iOS-Simulator sind verfügbar.",
@@ -13844,6 +13846,7 @@
   "e3f888c79a6b0cc6": "Mehrspur-Audioaufnahme und Clip-Bearbeitung auf der Zeitleiste",
   "e3f8d50bf5858cc2": "Die Prüfsummenantwort von Open VSX ist ungültig.",
   "e404c74f7aa9627e": "Refused to open this review: its URL does not match the configured app approval endpoint.",
+  "e4071d9ed80a6c48": "Markiere nur den Abgabetermin gelb, ohne den Absatz auf mehrere Textfelder aufzuteilen.",
   "e407cc274c656f2a": "Wird gleich zurückgesetzt",
   "e4087d132704dad8": "Hinterlege ein transparentes Logo vor dem JPEG-Export mit der exakten Markenfarbe.",
   "e4099af6d85770ff": "„{font}“ ist keine Monospace-Schrift",

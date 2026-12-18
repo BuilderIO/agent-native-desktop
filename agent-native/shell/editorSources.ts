@@ -426,6 +426,16 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         description: sourcePackages["excalidraw-insert-equation"].manifest.description,
         sha256: sourcePackages["excalidraw-insert-equation"].patchId,
       },
+      {
+        name: "Export grid",
+        description: sourcePackages["excalidraw-export-grid"].manifest.description,
+        sha256: sourcePackages["excalidraw-export-grid"].patchId,
+      },
+      {
+        name: "Highlight words",
+        description: sourcePackages["excalidraw-highlight-words"].manifest.description,
+        sha256: sourcePackages["excalidraw-highlight-words"].patchId,
+      },
     ],
     webDir: "excalidraw-app",
     nodeMajor: 22,
