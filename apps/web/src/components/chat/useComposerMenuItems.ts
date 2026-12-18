@@ -1,4 +1,5 @@
-import { appTagMenuItems, useWorkspaceAppCatalogEntries } from "@agent-native/shell";
+import { composerAppItems } from "./composerApps";
+import { useWorkspaceAppCatalogEntries } from "@agent-native/shell";
 import { useGT, useMessages } from "gt-react";
 import {
   legacyThreadPullRequestKey,
@@ -214,7 +215,7 @@ export function useComposerMenuItems({
     if (!composerTrigger) return [];
     if (composerTrigger.kind === "path") {
       return [
-        ...appTagMenuItems(appEntries, composerTrigger.query, gt("Apps")),
+        ...composerAppItems(appEntries, composerTrigger.query, gt("Apps")),
         ...matchComposerThreadItems(
           {
             shells: environmentThreadShells,

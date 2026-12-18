@@ -1348,7 +1348,7 @@ export function useSidebarAppFilter() {
     (app.workspaceId !== LABS_WORKSPACE_ID || library.installedProfiles.includes(app.profileId));
 }
 
-function isWorkspaceInstalled(app: { readonly profileId: string }) {
+export function isWorkspaceInstalled(app: { readonly profileId: string }) {
   return session.library.installedProfiles.includes(app.profileId);
 }
 export function setWorkspaceInstalled(

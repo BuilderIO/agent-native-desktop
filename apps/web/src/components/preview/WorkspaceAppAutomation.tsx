@@ -32,6 +32,8 @@ import { buildSourceEdits } from "../launcher/applySourceDraft";
 import { ChatGitHubImport } from "../launcher/CommunityApps";
 import { reopenRecentApp } from "../launcher/reopenRecent";
 import { prepareAttachedSource } from "../launcher/prepareAttachedSource";
+import { acquireAppForMessage } from "../chat/composerApps";
+import { environmentThreadDetails } from "~/state/threads";
 import {
   importForInstall,
   isInstallThread,
@@ -39,7 +41,6 @@ import {
   matchesInstallRun,
   hasQueuedInstall,
 } from "../launcher/installSession";
-import { acquireFromChat } from "../launcher/installChat";
 import {
   stageVerifiedLocalPreview,
   visibleChatEditor,
@@ -300,11 +301,14 @@ export function WorkspaceAppAutomation({
                     " More selections are queued. Give a brief update without asking what’s next.",
                 };
             } else if (input.operation === "acquireApp") {
-              response = await acquireFromChat(
+              response = await acquireAppForMessage(
                 installThread,
-                input.app,
-                input.action,
+                input,
                 () => !disposed && isVisible(request.threadId),
+                () =>
+                  registry
+                    .get(environmentThreadDetails.quietThreadAtom(installThread))
+                    ?.projection.messages.findLast((message) => message.role === "user"),
               );
               if (input.action === "get" && hasQueuedInstall(installThread))
                 response = { ...response, morePending: true };
