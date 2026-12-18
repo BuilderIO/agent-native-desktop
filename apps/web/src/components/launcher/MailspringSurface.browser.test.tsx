@@ -191,7 +191,7 @@ it("opens Check recipients from the Store and toggles only that extension", asyn
   await screen.getByRole("button", { name: "Get Check recipients" }).click();
   expect(source).toHaveBeenCalledWith({ action: "mailspringSetMod", modId, enabled: true });
   await screen.getByRole("button", { name: "Manage Check recipients" }).click();
-  await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
   expect(source).toHaveBeenCalledWith({ action: "mailspringSetMod", modId, enabled: false });
   await expect.element(screen.getByRole("button", { name: "Get Check recipients" })).toBeEnabled();
 });
