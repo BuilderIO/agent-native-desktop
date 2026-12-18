@@ -129,7 +129,7 @@ it.effect("keeps package operations bound to the trusted desktop document", () =
         "Untrusted launcher origin",
       );
       assert.include(
-        yield* invoke(LAUNCHER_ROLLBACK_CHANNEL, url, "unknown"),
+        yield* invoke(LAUNCHER_ROLLBACK_CHANNEL, url, { id: "unknown", expectedVersion: "1" }),
         "Untrusted launcher origin",
       );
     }
@@ -142,7 +142,10 @@ it.effect("keeps package operations bound to the trusted desktop document", () =
       "Unknown launcher package",
     );
     assert.include(
-      yield* invoke(LAUNCHER_ROLLBACK_CHANNEL, "t3code-dev://app/settings", "unknown"),
+      yield* invoke(LAUNCHER_ROLLBACK_CHANNEL, "t3code-dev://app/settings", {
+        id: "unknown",
+        expectedVersion: "1",
+      }),
       "Unknown launcher package",
     );
   }),

@@ -1,5 +1,5 @@
 import { T3_APP_NAME } from "@agent-native/shell/appNames";
-import type { AppManageRequest, AppManageResult } from "@t3tools/contracts";
+import type { AppManageRequest, AppManageResult, ScopedThreadRef } from "@t3tools/contracts";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { readThreadShells } from "~/state/entities";
@@ -10,9 +10,12 @@ import {
   installLocalUpdate,
 } from "../sidebar/SidebarUpdatePill";
 import { hasT3, hasT3Shortcut, productionBuild, source, type SourceStatus } from "./sourceClient";
+import { applyMac } from "./macUpdate";
 import { runT3Update } from "./t3Update";
 
-type Request = Pick<typeof AppManageRequest.Type, "target" | "action">;
+type Request = Pick<typeof AppManageRequest.Type, "target" | "action"> & {
+  thread?: ScopedThreadRef | undefined;
+};
 type Result = typeof AppManageResult.Type;
 
 // Tool results are read by the agent, not shown in the UI; the dialogs reuse the buttons' own text.
@@ -58,6 +61,7 @@ const failure = (cause: unknown, fallback: string): Result => ({
 
 async function macApp({ action }: Request): Promise<Result> {
   if (!hasT3Shortcut) return { status: "unavailable", message: say.unsupported };
+  if (action === "update") return applyMac();
   const current = await source({ action: "standaloneStatus" });
   const installed = current.enabled === true;
   const updateAvailable = installed && current.updatePending === true;
@@ -78,8 +82,7 @@ async function macApp({ action }: Request): Promise<Result> {
       ...snapshot,
       message: updateAvailable ? say.macStale : say.macReady,
     };
-  if ((action === "update" || action === "open") && !installed)
-    return { status: "ok", ...snapshot, message: say.noMacApp };
+  if (action === "open" && !installed) return { status: "ok", ...snapshot, message: say.noMacApp };
   // The menu's own calls: install, or open (which also syncs the latest edition).
   const result = await source({
     action: action === "install" ? "standaloneInstall" : "standaloneOpen",
@@ -115,7 +118,7 @@ const t3Snapshot = (status: Partial<SourceStatus>, fallbackVersion?: string) => 
   };
 };
 
-async function t3Edition({ action }: Request): Promise<Result> {
+async function t3Edition({ action, thread }: Request): Promise<Result> {
   if (!hasT3) return { status: "unavailable", message: say.unsupported };
   const { available } = await source(
     action === "check" ? { action: "updates", frequency: "now" } : { action: "updates" },
@@ -138,11 +141,12 @@ async function t3Edition({ action }: Request): Promise<Result> {
     };
   if (status.updating || status.building || status.previewing || status.preview)
     return { status: "busy", ...snapshot, message: say.t3Busy };
-  if (status.updatePending) return replayT3(snapshot);
+  if (status.updatePending) return replayT3(snapshot, false, thread);
   if (status.reopenRequired) {
     const result = await source({ action: "reopenT3" });
     if (result.reopenBlocked)
       return { status: "busy", ...snapshot, reopenBlocked: true, message: say.queued };
+    if (!result.reopened) return { status: "failed", ...snapshot, message: say.t3Reopen };
     return { status: "ok", ...snapshot, updateReady: false, message: say.t3Reopened };
   }
   return { status: "ok", ...snapshot, message: say.t3Current + upstream };
@@ -151,6 +155,7 @@ async function t3Edition({ action }: Request): Promise<Result> {
 async function replayT3(
   snapshot: ReturnType<typeof t3Snapshot>,
   requireBuild = false,
+  thread?: ScopedThreadRef,
 ): Promise<Result> {
   const outcome = await runT3Update(
     m(
@@ -158,6 +163,7 @@ async function replayT3(
         appName: T3_APP_NAME,
       }),
     ),
+    thread,
   );
   if (outcome.declined) return { status: "declined", ...snapshot, message: say.t3Declined };
   // The upgrade's own status is the truth: the pre-upgrade snapshot is stale by now.
@@ -299,7 +305,7 @@ async function customT3(request: Request): Promise<Result> {
         status: "unavailable",
         message: say.needsUpdate,
       };
-    const result = await replayT3(t3Snapshot(status, verified?.version), true);
+    const result = await replayT3(t3Snapshot(status, verified?.version), true, request.thread);
     if (result.status !== "ok" || result.updateReady || result.updateAvailable) return result;
     return savedBuild(result.message);
   }
@@ -385,7 +391,12 @@ async function desktop({ action }: Request): Promise<Result> {
 /** The Mac app, T3 edition and Desktop update buttons, run for the agent with their own dialogs. */
 export async function manageApp(request: Request): Promise<Result> {
   try {
-    if (request.action === "open" && request.target !== "mac_app")
+    if (
+      request.target === "installed" ||
+      request.action === "uninstall" ||
+      request.action === "restore" ||
+      (request.action === "open" && request.target !== "mac_app")
+    )
       return { status: "unavailable", message: say.unsupported };
     if (
       request.target === "t3_build" ||

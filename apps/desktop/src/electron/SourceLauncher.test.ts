@@ -605,11 +605,20 @@ it("can recover an interrupted checkout before checking for an unsaved draft", a
 
 it("reports automatic replay failures without prompting, so the schedule can retry", async () => {
   await using app = await fixture();
-  await app.handle({ action: "open" });
+  const owner = windowOwner();
+  await app.handle({ action: "open" }, owner);
   const run = desktop.onOpen.mock.calls[0]![0];
   desktop.status.mockResolvedValueOnce({ saved: true, updatePending: true });
   desktop.upgrade.mockRejectedValueOnce(new Error("build failed"));
   await expect(run()).resolves.toBe(false);
+  expect(desktop.upgrade).not.toHaveBeenCalled();
+  expect(owner.send).toHaveBeenCalledWith("desktop:launcher-t3-update", "automatic");
+  desktop.status
+    .mockResolvedValueOnce({ saved: true, updatePending: false })
+    .mockResolvedValueOnce({ saved: true, updatePending: true });
+  await expect(app.handle({ action: "upgrade", background: true }, owner)).resolves.toMatchObject({
+    applied: false,
+  });
   expect(desktop.upgrade).toHaveBeenCalledWith(true);
   expect(desktop.ensureTools).not.toHaveBeenCalled();
   expect(desktop.stop).not.toHaveBeenCalled();
@@ -977,17 +986,27 @@ it("exports a saved app into a chosen folder and imports a chosen folder as a dr
 
 it("keeps live conversations open when replaying an approved update in the background", async () => {
   await using app = await fixture();
-  const replay = Promise.withResolvers<void>();
+  const owner = windowOwner();
   desktop.status.mockResolvedValueOnce({ saved: true, updatePending: true });
-  desktop.upgrade.mockImplementationOnce(async () => {
-    replay.resolve();
-  });
-  await app.handle({ action: "open" });
+  await app.handle({ action: "open" }, owner);
   const due = desktop.onOpen.mock.calls[0]?.[0];
   expect(typeof due).toBe("function");
   if (!due) throw new Error("Missing on-open replay");
-  due();
-  await replay.promise;
+  await due();
+  expect(desktop.upgrade).not.toHaveBeenCalled();
+  await expect(
+    app.handle({ action: "upgrade", background: true }, windowOwner()),
+  ).resolves.toMatchObject({ applied: false });
+  desktop.status
+    .mockResolvedValueOnce({ saved: true, updatePending: false })
+    .mockResolvedValueOnce({ saved: true, updatePending: true });
+  await expect(app.handle({ action: "upgrade", background: true }, owner)).resolves.toMatchObject({
+    applied: true,
+  });
+  await expect(app.handle({ action: "upgrade", background: true }, owner)).resolves.toMatchObject({
+    applied: false,
+  });
+  expect(desktop.upgrade).toHaveBeenCalledExactlyOnceWith(true);
   expect(desktop.load).toHaveBeenCalledOnce();
   expect(desktop.stop).not.toHaveBeenCalled();
 });
@@ -998,9 +1017,15 @@ it("retries a missed standalone replacement when the source update already finis
   await app.handle({ action: "open" }, owner);
   const due = desktop.onOpen.mock.calls[0]![0];
   desktop.status.mockResolvedValueOnce({ saved: true, updatePending: false });
-  desktop.current.mockResolvedValueOnce("combined");
-  desktop.macExists.mockResolvedValueOnce(true);
-  await expect(due()).resolves.toBe(true);
+  desktop.current.mockResolvedValueOnce("combined").mockResolvedValueOnce("combined");
+  desktop.macExists.mockResolvedValueOnce(true).mockResolvedValueOnce(true);
+  desktop.macPending.mockResolvedValueOnce(true);
+  await expect(due()).resolves.toBe(false);
+  expect(desktop.buildMac).not.toHaveBeenCalled();
+  desktop.status
+    .mockResolvedValueOnce({ saved: true, updatePending: false })
+    .mockResolvedValueOnce({ saved: true, updatePending: false });
+  await app.handle({ action: "upgrade", background: true }, owner);
   expect(desktop.upgrade).not.toHaveBeenCalled();
   expect(desktop.buildMac.mock.calls[0]![0].native.clientDir).toBe("combined");
   expect(desktop.load).toHaveBeenCalledOnce();
@@ -1021,6 +1046,10 @@ it("emits no T3 replay success when automatic upgrade is skipped after rollback"
   desktop.status.mockResolvedValueOnce({ saved: true, updatePending: true });
   desktop.upgrade.mockResolvedValueOnce("skipped");
   await due();
+  desktop.status
+    .mockResolvedValueOnce({ saved: true, updatePending: false })
+    .mockResolvedValueOnce({ saved: true, updatePending: true });
+  await app.handle({ action: "upgrade", background: true }, owner);
   expect(desktop.upgrade).toHaveBeenCalledWith(true);
   expect(owner.send).not.toHaveBeenCalledWith("desktop:launcher-t3-update", "succeeded");
 });
@@ -1437,6 +1466,11 @@ it("repairs a stale native edition without its sidecar and does not double-open 
   desktop.buildMac.mockResolvedValueOnce({ relaunched: true });
   await clickUpdate();
   await vi.waitFor(() =>
+    expect(owner.send).toHaveBeenCalledWith("desktop:launcher-t3-update", "mac"),
+  );
+  expect(desktop.buildMac).not.toHaveBeenCalled();
+  await app.handle({ action: "standaloneOpen", background: true }, owner);
+  await vi.waitFor(() =>
     expect(desktop.syncMac).toHaveBeenCalledWith(data.path, { clientDir: "saved" }),
   );
   expect(desktop.check).not.toHaveBeenCalled();
@@ -1459,6 +1493,11 @@ it("uses the approved upgrade flow from the sidebar and defers a newly active co
   });
   try {
     await clickUpdate();
+    await vi.waitFor(() =>
+      expect(owner.send).toHaveBeenCalledWith("desktop:launcher-t3-update", "confirmed"),
+    );
+    expect(desktop.upgrade).not.toHaveBeenCalled();
+    await app.handle({ action: "upgrade" }, owner);
     await vi.waitFor(() => expect(desktop.syncMac).toHaveBeenCalledOnce());
     expect(desktop.upgrade).toHaveBeenCalledExactlyOnceWith(false);
     expect(desktop.buildMac.mock.calls[0]![0].native.canRelaunch?.()).toBe(true);

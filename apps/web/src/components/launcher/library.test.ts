@@ -606,7 +606,7 @@ it("keeps open documents on one release until close, including manual checks and
   expect(ensure).toHaveBeenLastCalledWith("figcraft", "now");
   expect(appOpened.mock.calls).toEqual([["figcraft"], ["figcraft"]]);
   await library.acquire(editor, "open");
-  expect(ensure).toHaveBeenLastCalledWith("figcraft", "daily");
+  expect(ensure).toHaveBeenLastCalledWith("figcraft", "manual");
   expect(appOpened).toHaveBeenCalledTimes(3);
   expect(saved().installed.figcraft.mods).toEqual([
     "original-tabs",
@@ -670,14 +670,23 @@ it("never restores an open, changed, missing or failed archive over saved state"
   const app = library.editors.find((a) => a.id === "figcraft")!;
   await library.acquire(app, "get", "alignment-grid");
   const before = saved();
-  await library.restorePackage(app, "0.19.0");
+  await library.applyPackageChange(app, new AbortController().signal, { version: "0.19.0" });
   library.closeEditor(app.id);
-  await library.restorePackage(app, "0.18.0");
+  await library.applyPackageChange(app, new AbortController().signal, { version: "0.18.0" });
   status.mockResolvedValueOnce({ version: "1", canRollback: false, previousVersion: "0.19.0" });
-  await library.restorePackage(app, "0.19.0");
+  await library.applyPackageChange(app, new AbortController().signal, { version: "0.19.0" });
   expect(rollback).not.toHaveBeenCalled();
-  await library.restorePackage(app, "0.19.0");
-  expect(rollback).toHaveBeenCalledExactlyOnceWith(app.id);
+  await library.applyPackageChange(app, new AbortController().signal, { version: "0.19.0" });
+  expect(rollback).toHaveBeenCalledExactlyOnceWith(app.id, "0.19.0");
+  rollback.mockImplementationOnce(async () => {
+    status.mockRejectedValueOnce(new Error("Readback interrupted"));
+    return { version: "0.19.0", checkedAt: 1000 };
+  });
+  const interrupted = await library.applyPackageChange(app, new AbortController().signal, {
+    version: "0.19.0",
+  });
+  expect(interrupted.status).toBe("failed");
+  expect(rollback).toHaveBeenCalledTimes(2);
   expect(saved()).toEqual(before);
   await library.acquire(app, "open");
   expect(library.activeEditor()).toBe(app.id);
@@ -707,23 +716,28 @@ it("requires the confirmed source build and keeps preferences when restoring it 
     sourceVersion: "1",
   };
   const status = vi.fn().mockResolvedValue(history);
-  const rollback = vi.fn().mockResolvedValue({
-    url: "t3code://figcraft.artcraft.invalid/",
-    version: "0.19.0",
-    checkedAt: 1000,
+  const rollback = vi.fn().mockImplementation(async () => {
+    status.mockResolvedValue({ version: "0.19.0", sourceVersion: "0.19.0", canRollback: false });
+    return { url: "t3code://figcraft.artcraft.invalid/", version: "0.19.0", checkedAt: 1000 };
   });
   vi.stubGlobal("launcherPackages", { ensure, remove, status, rollback });
   const library = await import("./library");
   const app = library.editors.find(({ id }) => id === "figcraft")!;
   await library.acquire(app, "check", "alignment-grid");
   const before = saved();
-  await library.restorePackage(app, "0.19.0");
+  await library.applyPackageChange(app, new AbortController().signal, { version: "0.19.0" });
   status.mockResolvedValueOnce({ ...history, sourceVersion: "0.19.0" });
-  await library.restorePackage(app, "0.19.0", "1");
+  await library.applyPackageChange(app, new AbortController().signal, {
+    version: "0.19.0",
+    sourceVersion: "1",
+  });
   expect(rollback).not.toHaveBeenCalled();
   expect(saved()).toEqual(before);
-  await library.restorePackage(app, "0.19.0", "1");
-  expect(rollback).toHaveBeenCalledExactlyOnceWith(app.id);
+  await library.applyPackageChange(app, new AbortController().signal, {
+    version: "0.19.0",
+    sourceVersion: "1",
+  });
+  expect(rollback).toHaveBeenCalledExactlyOnceWith(app.id, "0.19.0");
   expect(saved().installed.figcraft).toEqual({ ...before.installed.figcraft, version: "0.19.0" });
 });
 
@@ -753,7 +767,9 @@ it("rejects stale or self-referential package history, including when confirming
   ]) {
     status.mockResolvedValue({ ...history, canRollback: true });
     expect((await library.packageHistory(app))?.previousVersion).toBeUndefined();
-    await library.restorePackage(app, history.previousVersion);
+    await library.applyPackageChange(app, new AbortController().signal, {
+      version: history.previousVersion,
+    });
   }
   expect(rollback).not.toHaveBeenCalled();
   expect(saved()).toEqual(before);

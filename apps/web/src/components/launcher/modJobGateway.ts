@@ -27,11 +27,7 @@ const ref = (thread: { environmentId: string; threadId: string }) => ({
   input: { threadId: thread.threadId as ReturnType<typeof newThreadId> },
 });
 
-/**
- * The real chat APIs, driven without touching the router: a job's thread is created without
- * navigating and opens as a chat tab beside the active app; the visible route never changes and nothing runs on a model
- * until the user asks.
- */
+/** Background jobs create and run ordinary chat turns without changing the visible route. */
 export const modJobGateway: ModJobGateway = {
   async createThread(title, origin = captureAgentChatOrigin(), install) {
     const environmentId = readPrimaryEnvironmentId();
@@ -100,7 +96,7 @@ export const modJobGateway: ModJobGateway = {
                 environmentId: pending.environmentId,
                 threadId: pending.input.threadId,
               })?.runtimeMode ?? appAtomRegistry.get(primaryServerSettingsAtom).defaultRuntimeMode,
-            interactionMode: "default",
+            interactionMode: install?.diagnostic ? "plan" : "default",
             createdAt: new Date().toISOString(),
           },
         },
