@@ -124,6 +124,45 @@ describe("Audacity Nyquist mods", () => {
     );
   });
 
+  it("preserves same-name files, including edits and identical pre-existing copies", async () => {
+    await using f = await fixture();
+    await f.apps.install("audacity");
+    const dir = audacityPluginsDir(f.profile);
+    await NodeFSP.mkdir(dir, { recursive: true });
+    const file = NodePath.join(dir, AUDACITY_DETECT_PLOSIVES_FILENAME);
+    await NodeFSP.writeFile(file, buildDetectPlosivesNy());
+    const set = (enabled: boolean) =>
+      f.apps.setMod("audacity", AUDACITY_DETECT_PLOSIVES_MOD_ID, enabled);
+    await expect(set(true)).rejects.toThrow(/custom Audacity/);
+    await set(false);
+    expect(await NodeFSP.readFile(file, "utf8")).toBe(buildDetectPlosivesNy());
+    await NodeFSP.unlink(file);
+    await set(true);
+    await NodeFSP.writeFile(file, "; my edits");
+    await set(false);
+    await f.apps.remove("audacity");
+    expect(await NodeFSP.readFile(file, "utf8")).toBe("; my edits");
+  });
+
+  it("does not follow a replaced parent on disable", async () => {
+    await using f = await fixture();
+    await f.apps.install("audacity");
+    await f.apps.setMod("audacity", AUDACITY_DETECT_PLOSIVES_MOD_ID, true);
+    const parent = NodePath.dirname(audacityPluginsDir(f.profile));
+    const moved = parent + "-original";
+    await NodeFSP.rename(parent, moved);
+    await NodeFSP.symlink(moved, parent);
+    await expect(f.apps.setMod("audacity", AUDACITY_DETECT_PLOSIVES_MOD_ID, false)).rejects.toThrow(
+      /real directories/,
+    );
+    expect(
+      await NodeFSP.readFile(
+        NodePath.join(moved, "Plug-Ins", AUDACITY_DETECT_PLOSIVES_FILENAME),
+        "utf8",
+      ),
+    ).toBe(buildDetectPlosivesNy());
+  });
+
   it("keeps the sandboxed launch unchanged", async () => {
     await using f = await fixture();
     await f.apps.install("audacity");
@@ -154,6 +193,11 @@ describe("Audacity Nyquist mods", () => {
       );
       expect(parens).toBe(0);
       expect(text.startsWith(";nyquist plug-in\n;version 4\n")).toBe(true);
+      const manifest = JSON.parse(
+        await NodeFSP.readFile(NodePath.join(modsRoot, dir, "mod.json"), "utf8"),
+      );
+      expect(manifest.base).toBe(AUDACITY_NATIVE_MANIFEST.sha256);
+      expect(manifest.defaultOn).toBe(false);
       const patch = await NodeFSP.readFile(NodePath.join(modsRoot, dir, "changes.patch"), "utf8");
       expect(patch).toContain(`+++ b/Plug-Ins/${file}`);
       const added = patch
@@ -170,10 +214,11 @@ describe("Audacity mod cleanup", () => {
   it("removes managed plug-ins and clears enabled mods", async () => {
     await using f = await fixture();
     await f.apps.install("audacity");
-    await f.apps.setMod("audacity", AUDACITY_DETECT_PLOSIVES_MOD_ID, true);
-    const result = await AUDACITY_NATIVE_MANIFEST.cleanupProfile!(f.profile, {
-      enabledMods: [AUDACITY_DETECT_PLOSIVES_MOD_ID],
+    const enabledMods = [AUDACITY_DETECT_PLOSIVES_MOD_ID];
+    const state = await AUDACITY_NATIVE_MANIFEST.syncProfile(f.profile, new Set(enabledMods), {
+      enabledMods,
     });
+    const result = await AUDACITY_NATIVE_MANIFEST.cleanupProfile!(f.profile, state);
     expect(result.errors).toEqual([]);
     expect(result.state.enabledMods).toEqual([]);
     expect(

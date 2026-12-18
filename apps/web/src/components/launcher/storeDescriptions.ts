@@ -728,10 +728,10 @@ const descriptions: Readonly<Record<string, string>> = {
     "Analyze two selected monophonic parts at shared note attacks to spot parallel 5ths, parallel octaves and parallel unisons without writing colors or text into your score. Open Plugins > Find parallels to step through each suspect pair with Previous and Next using MuseScore's native note selection. Turn it off anytime to remove the QML plugin cleanly.",
   ),
   "audacity-detect-plosives": msg(
-    "Scan the selected voice track for the low thumps that p and b sounds make on a microphone and drop a label on each one. Open Analyze > Nyquist > Agent Native > Detect plosives, then step through the labels to cut, fade or EQ each pop. Your audio is never changed, and undo removes the labels. Turn it off anytime to remove the plug-in cleanly.",
+    "Select speech and choose Analyze > Nyquist > Agent Native > Detect plosives. Review the labels on likely pops without changing the audio. Undo removes the labels.",
   ),
   "audacity-tame-sibilance": msg(
-    "Reduce the harsh hiss of S and SH sounds in the selected voice track without dulling the rest of the voice. Open Effect > Nyquist > Agent Native > Tame sibilance, choose where sibilance starts, a threshold and how much to reduce, then preview and apply. Undo restores the original. Turn it off anytime to remove the plug-in cleanly.",
+    "Select speech and choose Effect > Nyquist > Agent Native > Tame sibilance. Set the frequency, threshold and reduction, then apply. Undo restores the audio.",
   ),
   "musescore-check-page-turns": msg(
     "Inspect laid-out page boundaries across your score or instrumental part and flag every page turn that lacks enough trailing and leading rest (or has a note tied across the break). Open Plugins > Check page turns, pick your minimum rest in beats, and jump straight to each tight page break with native selection without editing the score. Turn it off anytime to remove the QML plugin cleanly.",

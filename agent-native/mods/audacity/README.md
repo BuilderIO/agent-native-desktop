@@ -13,8 +13,8 @@ Two optional Nyquist plug-ins can be toggled from the Store. Each is one `agent-
 - **Detect plosives** (`Analyze > Nyquist > Agent Native`): labels low-frequency pops without changing audio.
 - **Tame sibilance** (`Effect > Nyquist > Agent Native`): reduces harsh S sounds above a chosen crossover.
 
-Turning a mod off deletes only its managed file. Audacity keeps a stale "Missing" record for it in its own plug-in list until the next scan. Plug-in names and controls appear in English inside Audacity.
+Turning a mod off removes its file only if it still matches what the Store installed. The Store leaves existing and edited plug-ins in place. Audacity keeps a stale "Missing" record for it in its own plug-in list until the next scan. Plug-in names and controls appear in English inside Audacity. The isolated build may have no audio device for Preview. Check the applied result and use Undo to revert it.
 
 ## Verification
 
-After runtime work is authorized, run `node agent-native/mods/audacity/verify-audio.ts audacity` on Apple silicon. The verifier checks the sandbox with a local shell in a disposable fixture, then installs the pinned release into a temporary directory, checks its identity and architecture, checks the launch settings and confirms removal retains work. It never starts Audacity. Graphical startup, plug-in discovery, preference persistence and audio behavior require separate checks before enabling the Store entry.
+Run `node agent-native/mods/audacity/verify-audio.ts audacity` on Apple silicon. The verifier checks the sandbox with a local shell in a disposable fixture, then installs the pinned release into a temporary directory, checks its identity and architecture, checks the launch settings and confirms removal retains work. It never starts Audacity. Graphical startup, plug-in discovery, preference persistence and audio behavior require separate checks before enabling the Store entry.

@@ -15744,7 +15744,7 @@
   "132f04bcaf997efb": "柔化语音录音中刺耳的 S 和 SH 声。",
   "486dd322bfe26d84": "检测爆破音",
   "b44ab86ad4012911": "抑制齿音",
-  "20bdb745202ace1d": "在所选语音轨道中查找 P、B 发音在麦克风上产生的低频砰声，并在每处添加标记。打开 Analyze > Nyquist > Agent Native > Detect plosives，逐个跳转标记，对每个爆音进行剪切、淡化或均衡处理。你的音频不会被改动，撤销会移除标记。随时关闭即可干净地移除该插件。",
-  "f84966732bc0f71c": "在不让人声其余部分变闷的前提下，减弱所选语音轨道中 S 和 SH 声的刺耳嘶声。打开 Effect > Nyquist > Agent Native > Tame sibilance，选择齿音起始频率、阈值和降低幅度，然后试听并应用。撤销会还原原始音频。随时关闭即可干净地移除该插件。",
+  "d99e82d884127c85": "选择语音片段，然后选择 Analyze > Nyquist > Agent Native > Detect plosives。检查可能出现喷麦声的位置标记，音频不会改变。撤销即可移除标记。",
+  "2fb7f7a31af0e9b4": "选择语音片段，然后选择 Effect > Nyquist > Agent Native > Tame sibilance。设置频率、阈值和衰减量后应用效果。撤销即可恢复原始音频。",
   "9be270f23deac131": "可选模组为人声中的爆音添加标记，并柔化刺耳的 S 声"
 }

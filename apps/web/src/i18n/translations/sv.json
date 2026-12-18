@@ -15737,7 +15737,7 @@
   "132f04bcaf997efb": "Mildra hårda S- och SJ-ljud i en röstinspelning.",
   "486dd322bfe26d84": "Hitta plosiver",
   "b44ab86ad4012911": "Tämja sibilans",
-  "20bdb745202ace1d": "Söker igenom det markerade röstspåret efter de låga dunsar som P- och B-ljud ger i mikrofonen och sätter en etikett på varje. Öppna Analyze > Nyquist > Agent Native > Detect plosives och gå igenom etiketterna för att klippa, tona ut eller EQ:a varje smäll. Ditt ljud ändras aldrig och Ångra tar bort etiketterna. Stäng av när du vill för att ta bort insticksmodulen rent.",
-  "f84966732bc0f71c": "Dämpar det hårda väsandet i S- och SJ-ljud i det markerade röstspåret utan att göra resten av rösten dov. Öppna Effect > Nyquist > Agent Native > Tame sibilance, välj var sibilansen börjar, en tröskel och hur mycket som ska dämpas, förhandsgranska sedan och tillämpa. Ångra återställer originalet. Stäng av när du vill för att ta bort insticksmodulen rent.",
+  "d99e82d884127c85": "Markera ett talavsnitt och välj Analyze > Nyquist > Agent Native > Detect plosives. Granska etiketterna för möjliga puffljud utan att ändra ljudet. Ångra tar bort etiketterna.",
+  "2fb7f7a31af0e9b4": "Markera ett talavsnitt och välj Effect > Nyquist > Agent Native > Tame sibilance. Ställ in frekvens, tröskelvärde och dämpning och tillämpa effekten. Ångra återställer ljudet.",
   "9be270f23deac131": "Valfria mods markerar smällar i rösten och mildrar hårda S-ljud"
 }
