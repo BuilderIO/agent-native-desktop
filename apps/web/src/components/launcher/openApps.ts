@@ -146,7 +146,7 @@ export const openApps: readonly ArtcraftApp[] = [
     get category() {
       return m(msg("Data", { $context: "application category" }));
     },
-    url: "",
+    url: "https://jsoncrack.com/editor",
     source: "https://github.com/AykutSarac/jsoncrack.com",
   },
   {
@@ -170,7 +170,7 @@ export const openApps: readonly ArtcraftApp[] = [
     get category() {
       return m(msg("Drawing", { $context: "application category" }));
     },
-    url: "",
+    url: "https://svgedit.netlify.app/",
     source: "https://github.com/SVG-Edit/svgedit",
   },
   {
@@ -195,7 +195,7 @@ export const openApps: readonly ArtcraftApp[] = [
     get category() {
       return m(msg("Diagrams", { $context: "application category" }));
     },
-    url: "",
+    url: "https://dreampuf.github.io/GraphvizOnline/",
     source: "https://github.com/dreampuf/GraphvizOnline",
   },
 ];

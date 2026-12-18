@@ -1,7 +1,9 @@
 import { useGT } from "gt-react";
 import { useSyncExternalStore, type ReactNode } from "react";
 import { requestConfirmDialog } from "~/confirmDialog";
-import { pendingAppSetup } from "./library";
+import { useRouter } from "@tanstack/react-router";
+import { pendingAppSetup, waitForAppSetup } from "./library";
+import { runModInstall } from "./modInstall";
 import { isPromoTile, ModCard, ModCollection, ModGrid } from "./ModCard";
 import { NativeReloadBar, canReloadNativeApp } from "./NativeReloadBar";
 
@@ -42,7 +44,7 @@ export interface NativeMod {
   readonly consent?: string | undefined;
   readonly detail?: ReactNode;
   /** Resolves "cancelled" when the person declined a native prompt. Nothing changed then. */
-  readonly get: (signal: AbortSignal) => Promise<"cancelled" | void>;
+  readonly get: (signal: AbortSignal, saving: () => void) => Promise<"cancelled" | void>;
   /** Cancel stays available while Get runs: it stops before turning the mod on. */
   readonly abortable?: boolean;
   readonly remove: () => Promise<void>;
@@ -53,8 +55,8 @@ export interface NativeMod {
 interface Request {
   id: string;
   abort: AbortController;
-  running: boolean;
-  run: () => Promise<void>;
+  phase: "waiting" | "running" | "saving";
+  done: Promise<void>;
 }
 type Queue = { jobs: readonly Request[]; errors: Readonly<Record<string, string>> };
 const queues = new Map<string, Queue>();
@@ -71,14 +73,142 @@ function update(id: string, queue: Queue) {
   queues.set(id, queue);
   for (const listener of listeners) listener();
 }
-async function drain(app: string) {
-  let job = snapshot(app).jobs[0];
-  while (job) {
-    await job.run();
-    const current = snapshot(app);
-    update(app, { ...current, jobs: current.jobs.slice(1) });
-    job = snapshot(app).jobs[0];
+export function NativeModCard({
+  appId,
+  mod,
+  busy = false,
+  appName,
+  compact = false,
+  sidebar = false,
+  installedStatus,
+  error,
+}: {
+  appId: string;
+  mod: NativeMod;
+  busy?: boolean;
+  appName?: string;
+  compact?: boolean;
+  sidebar?: boolean;
+  installedStatus?: ReactNode;
+  error?: string | undefined;
+}) {
+  const gt = useGT();
+  const router = useRouter();
+  const { jobs, errors } = useSyncExternalStore(subscribe, () => snapshot(appId));
+
+  function change(enable: boolean) {
+    const current = snapshot(appId);
+    if (busy || current.jobs.some((job) => job.id === mod.id && !job.abort.signal.aborted)) return;
+    const opening = pendingAppSetup(appId);
+    const abort = new AbortController();
+    const setPhase = (phase: Request["phase"]) => {
+      const active = snapshot(appId);
+      update(appId, {
+        ...active,
+        jobs: active.jobs.map((item) => (item.abort === abort ? { ...item, phase } : item)),
+      });
+    };
+    const previous = current.jobs.at(-1)?.done;
+    const completion = Promise.withResolvers<void>();
+    const job: Request = { id: mod.id, abort, phase: "waiting", done: completion.promise };
+    update(appId, { jobs: [...current.jobs, job], errors: { ...current.errors, [mod.id]: "" } });
+
+    async function apply(signal: AbortSignal) {
+      if (previous) await previous;
+      if (signal.aborted || (opening && !(await waitForAppSetup(opening, signal)))) return false;
+      if (mod.consent && !(await requestConfirmDialog(mod.consent))) return false;
+      if (signal.aborted) return false;
+      setPhase("running");
+      const outcome = await mod.get(signal, () => setPhase("saving"));
+      return !signal.aborted && outcome !== "cancelled";
+    }
+
+    async function changeSelection() {
+      try {
+        if (enable) {
+          await runModInstall(appId, mod.id, mod.name, router, apply, {
+            signal: abort.signal,
+            cancel: () => abort.abort(),
+          });
+        } else {
+          if (previous) await previous;
+          if (abort.signal.aborted) return;
+          setPhase("saving");
+          await mod.remove();
+        }
+      } catch (cause) {
+        if (enable || abort.signal.aborted) return;
+        const latest = snapshot(appId);
+        update(appId, {
+          ...latest,
+          errors: {
+            ...latest.errors,
+            [mod.id]:
+              cause instanceof Error ? cause.message : gt("Something went wrong. Try again."),
+          },
+        });
+      }
+    }
+    void changeSelection().finally(() => {
+      const latest = snapshot(appId);
+      update(appId, { ...latest, jobs: latest.jobs.filter((item) => item.abort !== abort) });
+      completion.resolve();
+    });
   }
+
+  const job = jobs.find((item) => item.id === mod.id && !item.abort.signal.aborted);
+  const reason = mod.unavailable;
+
+  const common = {
+    name: mod.name,
+    summary: mod.summary,
+    screenshotName: mod.screenshotName,
+    requiresApp: job?.phase === "running" ? mod.requiresApp : undefined,
+    feedback: mod.status && (
+      <p role="status" className="text-xs wrap-anywhere text-muted-foreground">
+        {mod.status}
+      </p>
+    ),
+    appId,
+    promoId: appId + ":" + mod.id,
+    error: errors[mod.id] || error,
+  };
+  const detail = (
+    <>
+      {reason && !mod.installed ? (
+        <p role="status" className="text-sm wrap-anywhere text-muted-foreground">
+          {reason}
+        </p>
+      ) : null}
+      {mod.detail}
+    </>
+  );
+  return (
+    <ModCard
+      {...common}
+      appName={appName}
+      compact={compact}
+      sidebar={sidebar}
+      installedStatus={!job && installedStatus}
+      installed={mod.installed}
+      pending={!!job}
+      onCancel={
+        job && (job.phase === "waiting" || (job.phase === "running" && mod.abortable))
+          ? () => {
+              const current = snapshot(appId);
+              if (!current.jobs.includes(job)) return;
+              job.abort.abort();
+              update(appId, { ...current, jobs: [...current.jobs] });
+            }
+          : undefined
+      }
+      disabled={busy || (!mod.installed && !!mod.unavailable)}
+      onGet={() => void change(true)}
+      onRemove={() => void change(false)}
+    >
+      {detail}
+    </ModCard>
+  );
 }
 
 /** The one place a native mod becomes a Store card: shared pending ring, errors and consent. */
@@ -93,49 +223,6 @@ export function NativeMods({
   readonly busy?: boolean | undefined;
   readonly error?: string | undefined;
 }) {
-  const gt = useGT();
-  const { jobs, errors } = useSyncExternalStore(subscribe, () => snapshot(appId));
-
-  function change(mod: NativeMod, enable: boolean) {
-    const current = snapshot(appId);
-    if (busy || current.jobs.some((job) => job.id === mod.id && !job.abort.signal.aborted)) return;
-    const opening = pendingAppSetup(appId);
-    const abort = new AbortController();
-    const job: Request = {
-      id: mod.id,
-      abort,
-      running: false,
-      async run() {
-        try {
-          if (opening && !(await opening)) return;
-          if (abort.signal.aborted) return;
-          if (enable && mod.consent && !(await requestConfirmDialog(mod.consent))) return;
-          if (abort.signal.aborted) return;
-          const active = snapshot(appId);
-          update(appId, {
-            ...active,
-            jobs: active.jobs.map((item) => (item === job ? { ...item, running: true } : item)),
-          });
-          if (enable) await mod.get(abort.signal);
-          else await mod.remove();
-        } catch (cause) {
-          if (abort.signal.aborted) return;
-          const latest = snapshot(appId);
-          update(appId, {
-            ...latest,
-            errors: {
-              ...latest.errors,
-              [mod.id]:
-                cause instanceof Error ? cause.message : gt("Something went wrong. Try again."),
-            },
-          });
-        }
-      },
-    };
-    update(appId, { jobs: [...current.jobs, job], errors: { ...current.errors, [mod.id]: "" } });
-    if (!current.jobs.length) void drain(appId);
-  }
-
   return (
     <ModCollection>
       {canReloadNativeApp(appId) ? (
@@ -148,62 +235,13 @@ export function NativeMods({
       ) : null}
       <ModGrid
         items={mods.map((mod) => {
-          const job = jobs.find((item) => item.id === mod.id && !item.abort.signal.aborted);
-          const reason = mod.unavailable;
-
-          const common = {
-            name: mod.name,
-            summary: mod.summary,
-            screenshotName: mod.screenshotName,
-            requiresApp: job?.running ? mod.requiresApp : undefined,
-            feedback: mod.status && (
-              <p role="status" className="text-xs wrap-anywhere text-muted-foreground">
-                {mod.status}
-              </p>
-            ),
-            appId,
-            promoId: appId + ":" + mod.id,
-            error: errors[mod.id] || undefined,
-          };
-          const detail = (
-            <>
-              {reason && !mod.installed ? (
-                <p role="status" className="text-sm wrap-anywhere text-muted-foreground">
-                  {reason}
-                </p>
-              ) : null}
-              {mod.detail}
-            </>
-          );
-          const node = (
-            <ModCard
-              {...common}
-              installed={mod.installed}
-              pending={!!job}
-              onCancel={
-                job && (!job.running || mod.abortable)
-                  ? () => {
-                      const current = snapshot(appId);
-                      if (!current.jobs.includes(job)) return;
-                      job.abort.abort();
-                      update(appId, { ...current, jobs: [...current.jobs] });
-                    }
-                  : undefined
-              }
-              disabled={busy || (!mod.installed && !!mod.unavailable)}
-              onGet={() => void change(mod, true)}
-              onRemove={() => void change(mod, false)}
-            >
-              {detail}
-            </ModCard>
-          );
           return {
             key: mod.id,
             promo: isPromoTile({
-              promoId: common.promoId,
+              promoId: appId + ":" + mod.id,
               installed: mod.installed,
             }),
-            node,
+            node: <NativeModCard appId={appId} mod={mod} busy={busy} />,
           };
         })}
       />

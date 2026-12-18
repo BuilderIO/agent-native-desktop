@@ -181,9 +181,11 @@ it("retires a pending drawing when New tab covers the board and accepts a fresh 
     await screen.getByRole("button", { name: "New tab", exact: true }).click();
     const picker = screen.getByTestId("app-pane-picker");
     await expect.element(picker).toBeVisible();
+    await expect.element(picker.getByRole("textbox")).toHaveFocus();
     expect(prepare()).toBeUndefined();
     await userEvent.keyboard("{Escape}");
     await expect.element(picker).not.toBeInTheDocument();
+    await expect.element(screen.getByTitle("Excalidraw", { exact: true })).toHaveFocus();
     decision.resolve(true);
     expect(await pending).toBe(false);
     expect(await draw(stale)).toBe(false);
@@ -612,6 +614,10 @@ it("keeps the editor chat pane resizable by keyboard within its limits and remem
     expect(start).toBeGreaterThanOrEqual(300);
     expect(start).toBeLessThanOrEqual(limit());
 
+    // Opening the editor focuses its frame on the next paint. Let that handoff finish
+    // before moving the keyboard to the divider.
+    const frame = screen.container.querySelector('[data-testid="frame-excalidraw"] iframe')!;
+    await expect.poll(() => document.activeElement).toBe(frame);
     handle.element().focus();
     await userEvent.keyboard("{ArrowRight}");
     await vi.waitFor(() => expect(width()).toBe(Math.min(start + 16, limit())));
@@ -867,6 +873,37 @@ it.each([
     closeEditor(t3App.id);
   },
 );
+
+it("combines VS Code editing and Store actions in one options menu", async () => {
+  vi.clearAllMocks();
+  const app = editors.find((entry) => entry.id === "code-server")!;
+  mocks.source.mockImplementation(async ({ action }) =>
+    action === "open" ? { version: "1" } : {},
+  );
+  await acquire(app, "open");
+  await using _screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <div className="h-screen">
+        <LauncherSurface>
+          <div>home</div>
+        </LauncherSurface>
+      </div>
+    </GTProvider>,
+  );
+  try {
+    await expect.element(page.getByRole("button", { name: /Switch folder|Folder:/ })).toBeVisible();
+    const options = page.getByRole("button", { name: "App options", exact: true });
+    expect(options.elements()).toHaveLength(1);
+    await options.click();
+    await expect
+      .element(page.getByRole("menuitem", { name: /Edit with agent|Hide chat/ }))
+      .toBeVisible();
+    await expect.element(page.getByRole("menuitem", { name: /Uninstall/ })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+  } finally {
+    closeEditor("code-server");
+  }
+});
 
 it("keeps the VS Code (Open Source) pane when a second folder is picked while the first restart is still starting", async () => {
   vi.clearAllMocks();

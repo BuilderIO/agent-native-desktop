@@ -1,3 +1,4 @@
+import "../../../test/storeAgent";
 import "~/index.css";
 import {
   DESKTOP_WORKSPACES,
@@ -12,7 +13,7 @@ import {
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
-import { recordLaunch, requestStoreDetail } from "./library";
+import { setWorkspaceInstalled, requestStoreDetail } from "./library";
 import { act, render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { LauncherTabs } from "./LauncherTabs";
@@ -66,7 +67,7 @@ it("lists workspace apps without a badge and opens them directly from the Store"
     expect(listing(name).element().textContent).toContain("Agent-Native " + name);
     expect(listing(name).element().textContent).not.toContain("Preview");
   }
-  await screen.getByRole("button", { name: "Open Agent-Native Clips", exact: true }).click();
+  await screen.getByRole("button", { name: "Get Agent-Native Clips", exact: true }).click();
   expect(open).toHaveBeenCalledWith(entries.find((entry) => entry.catalogId === "clips"));
   await expect
     .element(screen.getByRole("tab", { name: "Apps" }))
@@ -105,7 +106,7 @@ it("filters live workspace additions before discovery, categories and search", a
     available: [],
     change: vi.fn(),
   });
-  recordLaunch(slides);
+  setWorkspaceInstalled(slides, true);
   await page.viewport(480, 720);
   await using screen = await render(store(live));
   const excluded = /Agent-Native (Meetings|Slides|Decks|Forms|Future)/;
@@ -214,7 +215,7 @@ it("previews without changing the workspace and reads back the confirmed selecti
   expect(change).toHaveBeenCalledWith("mail-split-pane", "installed");
   await detail.getByRole("button", { name: "Back to mods" }).click();
   open.mockClear();
-  await screen.getByRole("button", { name: "Open Agent-Native Mail" }).click();
+  await screen.getByRole("button", { name: "Get Agent-Native Mail" }).click();
   await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
   expect(open).toHaveBeenCalledTimes(1);
   expect(open).toHaveBeenCalledWith(entries.find((e) => e.catalogId === "mail-2"));
@@ -245,10 +246,13 @@ it("opens Calendar directly once per launch and keeps mods available on demand",
   const pending = Promise.withResolvers<void>();
   open.mockReturnValueOnce(pending.promise);
   const calendar = entries.find((e) => e.catalogId === "calendar-2");
-  await launch.click();
+  await screen.getByRole("button", { name: "Get Agent-Native Calendar" }).click();
   expect(open).toHaveBeenCalledExactlyOnceWith(calendar);
   await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
-  await launch.click();
+  await expect.element(launch).not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("progressbar", { name: /Preparing.*Calendar/ }))
+    .toBeVisible();
   expect(open).toHaveBeenCalledTimes(1);
   pending.resolve();
   await pending.promise;

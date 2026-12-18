@@ -33,7 +33,7 @@ it("explains why starter Get is blocked when the workspace session needs a sign-
   );
   await expect.element(screen.getByRole("status")).toBeVisible();
   expect(screen.getByRole("status").element().textContent).toContain(
-    "Sign in to a built-in app to manage its mods.",
+    "Sign in to the app to manage its mods.",
   );
   await expect.element(screen.getByRole("button", { name: "Get Priority Inbox" })).toBeDisabled();
   await screen.getByRole("button", { name: "Retry", exact: true }).click();

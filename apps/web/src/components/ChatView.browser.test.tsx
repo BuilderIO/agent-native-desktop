@@ -1728,8 +1728,8 @@ it("keeps empty chat tabs routable through the app picker and restores a hidden 
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
   const { enableLauncherPreview } = await import("~/lib/appLauncher");
-  const { setPickerOpen } = await import("./launcher/library");
-  const { hideWorkspaceApp } = await import("@agent-native/shell");
+  const { setPickerOpen, setWorkspaceInstalled } = await import("./launcher/library");
+  const { hideWorkspaceApp, workspaceAppEntries } = await import("@agent-native/shell");
   const key = "agent-native:launcher-preview";
   const previous = localStorage.getItem(key);
   enableLauncherPreview();
@@ -1780,7 +1780,12 @@ it("keeps empty chat tabs routable through the app picker and restores a hidden 
   await expect.element(open).toBeVisible();
   await open.click();
   await expect.element(picker).toBeVisible();
-  await picker.getByRole("button", { name: /Docs$/ }).first().click();
+  const docsTile = picker.getByRole("button", { name: /Docs$/ });
+  await expect.element(docsTile).not.toBeInTheDocument();
+  const entry = workspaceAppEntries().find((app) => app.catalogId === "content-2")!;
+  cleanup.defer(() => setWorkspaceInstalled(entry, false));
+  await act(() => setWorkspaceInstalled(entry, true));
+  await docsTile.click();
   await expect.element(picker).not.toBeInTheDocument();
   const docs = page.getByRole("navigation", { name: "Open apps" }).getByText(/Docs$/).first();
   await expect.element(docs).toBeVisible();
