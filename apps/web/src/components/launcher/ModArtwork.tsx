@@ -1,7 +1,3 @@
-import reviewProgress from "../../../../../agent-native/mods/github-desktop/review-progress/mod.json" with { type: "json" };
-import prChecklist from "../../../../../agent-native/mods/github-desktop/github-desktop-pr-checklist/mod.json" with { type: "json" };
-import askAgent from "../../../../../agent-native/mods/github-desktop/ask-agent/mod.json" with { type: "json" };
-import reviewSince from "../../../../../agent-native/mods/github-desktop/review-since/mod.json" with { type: "json" };
 import { packageForPatch, sourcePackages } from "@agent-native/shell/sourcePackages";
 import keyboard from "../../../../../agent-native/mods/mailspring/keyboard-triage/mod.json";
 import smartFollowups from "../../../../../agent-native/mods/mailspring/mailspring-smart-followups/mod.json";
@@ -49,9 +45,6 @@ packaged.set(dbeaver.id, dbeaver);
 packaged.set(copyMermaid.id, copyMermaid);
 packaged.set(appFlowyMarkdown.id, appFlowyMarkdown);
 packaged.set(zedOpenWorkspace.id, zedOpenWorkspace);
-packaged.set(prChecklist.id, prChecklist);
-for (const manifest of [reviewProgress, prChecklist, askAgent, reviewSince])
-  packaged.set("agent-native-git:" + manifest.id, manifest);
 
 function asset(manifest: { app: string; id: string }, path: string) {
   return packageMedia[
@@ -155,17 +148,6 @@ const summaries = new Map([
   ["independent-theme", msg("Match the launcher’s light or dark theme.")],
   ["agent-mentions", msg("Tag your local agents, like Claude or Codex, in a comment.")],
   ["merge-review-draft-tray", msg("Find unsent review comments by file.")],
-  ["agent-native-git:ask-agent", msg("Ask about a selected line or block of changes.")],
-  ["agent-native-git:review-since", msg("See what changed since your last review.")],
-  ["agent-native-git:review-progress", msg("Track reviewed files and spot new edits.")],
-  [
-    "agent-native-git:github-desktop-pr-checklist",
-    msg("Catch leaked secrets, debug logs, and large files in staged changes before committing."),
-  ],
-  [
-    "github-desktop-pr-checklist",
-    msg("Catch leaked secrets, debug logs, and large files in staged changes before committing."),
-  ],
   [appFlowyMarkdown.id, msg("Keep headings, checklists, tables and code.")],
   ["appflowy-assistant", msg("Ask about selected text on a page.")],
   ["dbeaver-assistant", msg("Ask about selected SQL without running it.")],

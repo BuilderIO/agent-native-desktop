@@ -9,7 +9,6 @@ import { cn } from "~/lib/utils";
 import { galleryImages, StoreGallery } from "./StoreGallery";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
-import gitArt from "./previews/agent-native-git.webp";
 import styles from "./launcher-art.module.css";
 
 // Publisher links are for discovery only. A catalog entry always takes precedence.
@@ -83,11 +82,6 @@ export function AppPreview({ app }: { readonly app: ArtcraftApp }) {
   return <StoreGallery id={app.id} name={app.name} />;
 }
 
-// Original illustrations stay out of the screenshot gallery on a detail page.
-const illustrations = new Map([["agent-native-git", gitArt]]);
-
 export const featureImage = (id: string) =>
   // The stock start screen precedes the batch mod. Keep the split-photo slider in app detail.
-  id === "squoosh"
-    ? galleryImages("squoosh-batch")?.[0]
-    : (galleryImages(id)?.[0] ?? illustrations.get(id));
+  id === "squoosh" ? galleryImages("squoosh-batch")?.[0] : galleryImages(id)?.[0];
