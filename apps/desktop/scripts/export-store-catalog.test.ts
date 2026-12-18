@@ -1,0 +1,140 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { expect, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as Stream from "effect/Stream";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
+
+import { checkStoreCatalog, validateAssets } from "./export-store-catalog.ts";
+
+interface CatalogSnapshot {
+  schemaVersion: number;
+  apps: Array<{ id: string; categoryId: string }>;
+  categories: Array<{ id: string; appIds: string[] }>;
+  mods: Array<{ id: string; appId: string }>;
+  counts: { apps: number; categories: number; mods: number };
+}
+
+const parseCatalog = (json: string) => JSON.parse(json) as CatalogSnapshot;
+const stringify = (value: Parameters<typeof checkStoreCatalog>[2]) =>
+  JSON.stringify(value, null, 2) + "\n";
+
+const run = Effect.fn("test.storeCatalog.run")(function* (cwd: string) {
+  const path = yield* Path.Path;
+  const script = path.join(import.meta.dirname, "export-store-catalog.ts");
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const child = yield* spawner.spawn(ChildProcess.make("node", [script], { cwd }));
+  return yield* Effect.all(
+    {
+      stdout: child.stdout.pipe(Stream.decodeText(), Stream.mkString),
+      stderr: child.stderr.pipe(Stream.decodeText(), Stream.mkString),
+      code: child.exitCode,
+    },
+    { concurrency: "unbounded" },
+  );
+}, Effect.scoped);
+
+it.layer(NodeServices.layer)("Desktop Store catalog", (it) => {
+  it.effect("exports the Desktop registries as sorted JSON from outside the repo", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "store-catalog-" });
+      const printed = yield* run(dir);
+      expect(printed.code, printed.stderr).toBe(0);
+      expect(printed.stderr).toBe("");
+
+      const catalog = parseCatalog(printed.stdout);
+      expect(catalog.schemaVersion).toBe(1);
+      expect(catalog.counts).toMatchObject({
+        apps: catalog.apps.length,
+        categories: catalog.categories.length,
+        mods: catalog.mods.length,
+      });
+      for (const entries of [catalog.apps, catalog.categories, catalog.mods]) {
+        const ids = entries.map(({ id }) => id);
+        expect(ids).toEqual([...new Set(ids)].sort());
+      }
+
+      expect(catalog.apps).toContainEqual(
+        expect.objectContaining({
+          id: "figcraft",
+          storeListed: true,
+          categoryId: "creative",
+          commercialAlternatives: ["Figma"],
+          icon: expect.stringMatching(/\/figcraft\.png$/),
+          screenshots: expect.arrayContaining([expect.stringMatching(/\/figcraft-\d\.webp$/)]),
+        }),
+      );
+      expect(catalog.apps).toContainEqual(
+        expect.objectContaining({
+          id: "zen",
+          storeListed: true,
+          categoryId: "utilities",
+          commercialAlternatives: ["Arc", "Chrome"],
+        }),
+      );
+      expect(catalog.mods).toContainEqual(
+        expect.objectContaining({
+          id: "photocraft-history",
+          appId: "photocraft",
+          promo: "agent-native/mods/photocraft/photocraft-history/assets/promo.png",
+        }),
+      );
+      expect(catalog.mods).toContainEqual(
+        expect.objectContaining({
+          id: "zen-agent-split-view",
+          appId: "zen",
+          featured: {
+            image: expect.stringMatching(/\/zen-agent-split-view-1\.webp$/),
+            search: "agent split view",
+          },
+        }),
+      );
+      expect(catalog.mods).toContainEqual(
+        expect.objectContaining({
+          id: "mail-priority-inbox",
+          appId: "mail-2",
+        }),
+      );
+    }),
+  );
+
+  it.effect("identifies missing apps and categories without changing the snapshot", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "store-catalog-check-" });
+      const file = path.join(dir, "catalog.json");
+      const expected = {
+        apps: [{ id: "zen" }],
+        categories: [{ id: "utilities" }],
+        mods: [],
+      };
+      const json = stringify(expected);
+      yield* fs.writeFileString(file, json);
+      yield* checkStoreCatalog(file, json, expected);
+
+      const stale = stringify({ ...expected, apps: [], categories: [] });
+      yield* fs.writeFileString(file, stale);
+      const failure = yield* Effect.flip(checkStoreCatalog(file, json, expected));
+      expect(failure.message).toContain("Missing apps: zen");
+      expect(failure.message).toContain("Missing categories: utilities");
+      expect(yield* fs.readFileString(file)).toBe(stale);
+    }),
+  );
+
+  it.effect("rejects missing or non-file artwork", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "store-assets-" });
+      yield* fs.writeFileString(path.join(dir, "icon.svg"), "<svg/>");
+      yield* fs.makeDirectory(path.join(dir, "screenshots"));
+      const failure = yield* Effect.flip(
+        validateAssets(dir, ["icon.svg", "missing.webp", "screenshots"]),
+      );
+      expect(failure.message).toBe("Broken Store asset paths:\nmissing.webp\nscreenshots");
+    }),
+  );
+});
