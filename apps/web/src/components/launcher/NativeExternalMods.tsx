@@ -1,7 +1,7 @@
 import { useGT, useMessages } from "gt-react";
-import { MessageSquareIcon, RotateCcwIcon } from "lucide-react";
+import { MessageSquareIcon } from "lucide-react";
 import { useState } from "react";
-import { requestConfirmDialog } from "~/confirmDialog";
+import { NativeRollback } from "./NativeRollback";
 import { Button } from "../ui/button";
 import { hostModActions, useHostMods } from "./hostMods";
 import { useRouter } from "@tanstack/react-router";
@@ -11,12 +11,9 @@ import { NativeMods, type NativeMod } from "./NativeMods";
 import {
   nativeExternalListing,
   nativeExternalPrepareEdit,
-  nativeExternalRollbackEdit,
-  nativeExternalStatus,
   type NativeExternalAppId,
   type NativeExternalAppStatus,
 } from "./nativeExternalClient";
-import { restoreReport, useRestoreRecovery } from "./RestoreRecovery";
 import { useSourceChat } from "./useSourceChat";
 
 export function useNativeExternalCards(appId: string, state: NativeExternalAppStatus | null) {
@@ -73,7 +70,6 @@ export function NativeExternalDetailMods({
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const mods = useNativeExternalCards(appId, state);
-  const { chat, recover } = useRestoreRecovery({ appId, modId: "native-profile" });
 
   const router = useRouter();
   async function prepareCustomization() {
@@ -120,105 +116,41 @@ export function NativeExternalDetailMods({
       });
   }
 
-  async function rollbackPromptEdits() {
-    if (busyEdit || state?.id !== appId || !state.canRollbackEdit) return;
-    setBusyEdit("rollback");
-    setError("");
-    setNotice("");
-    const confirmed = await Promise.resolve(
-      requestConfirmDialog(
-        gt("Restore your previous isolated {name} profile files? Starter mods stay as toggled.", {
-          name: appName,
-        }),
-      ),
-    ).catch(() => false);
-    if (confirmed !== true) {
-      setBusyEdit(null);
-      return;
-    }
-    const reply = await nativeExternalRollbackEdit(appId, state.profileEditId).catch(
-      () => undefined,
-    );
-    const read = async () => {
-      const current = await nativeExternalStatus(appId);
-      if (current.id !== appId || current.editableWorkspace !== state.editableWorkspace) {
-        throw new Error("Profile changed.");
-      }
-      return current;
-    };
-    const verified = (current: NativeExternalAppStatus) =>
-      current.canRollbackEdit === false &&
-      current.mods.length === state.mods.length &&
-      state.mods.every((mod) =>
-        current.mods.some((item) => item.id === mod.id && item.enabled === mod.enabled),
-      ) &&
-      (state.profileEditId
-        ? current.restoredEditId === state.profileEditId
-        : reply?.id === appId && reply.canRollbackEdit === false);
-    let current = reply && (await read().catch(() => undefined));
-    if (!current || !verified(current)) {
-      const recovered = await recover(gt("Check a profile restore"), read, (value) => {
-        if (verified(value))
-          return restoreReport(
-            "ok",
-            "The isolated profile was restored and starter mods are unchanged.",
-          );
-        return restoreReport(
-          "failed",
-          value.canRollbackEdit && value.profileEditId === state.profileEditId
-            ? value.running
-              ? "The isolated app is running and the backup is still available. Preserve the backup. Do not quit the app or repeat the restore."
-              : "The backup is still available. Preserve both versions and check the isolated profile before asking for new consent."
-            : "The original backup is unavailable or changed. Restore is unverified. Do not overwrite the current profile or change starter mods.",
-        );
-      });
-      current = recovered ?? current;
-    }
-    if (current) setState(current);
-    if (current && verified(current)) {
-      setNotice(gt("Restored previous {name} profile files.", { name: appName }));
-    } else {
-      setError(gt("Could not verify the restored profile."));
-    }
-    setBusyEdit(null);
-  }
-
   return (
     <div className="space-y-4">
+      <NativeMods
+        appId={appId}
+        mods={mods}
+        busy={!!busyEdit}
+        error={error || readError || undefined}
+      />
       {state?.editableWorkspace && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
-          <div className="min-w-0 flex-1 space-y-1">
-            <h2 className="text-sm font-semibold">{gt("Customize with a prompt")}</h2>
-            <p className="text-xs text-muted-foreground">
-              {gt(
-                "Open an agent chat scoped only to Agent-Native's isolated {name} profile. Your personal {name} install and global settings are never modified.",
-                { name: appName },
-              )}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={!state?.supported || !!busyEdit}
-              onClick={customizeWithPrompt}
-            >
-              <MessageSquareIcon className="size-3.5" />
-              {busyEdit === "edit" ? gt("Opening chat…") : gt("Customize with a prompt")}
-            </Button>
-            {chat}
-            {state?.canRollbackEdit ? (
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={!!busyEdit}
-                onClick={() => void rollbackPromptEdits()}
-              >
-                <RotateCcwIcon className="size-3.5" />
-                {busyEdit === "rollback" ? gt("Restoring…") : gt("Undo prompt edits")}
-              </Button>
-            ) : null}
-          </div>
+        <div className="flex flex-wrap items-center gap-2 border-t pt-3">
+          <Button
+            size="sm"
+            variant="ghost-muted"
+            disabled={!state.supported || !!busyEdit}
+            onClick={customizeWithPrompt}
+          >
+            <MessageSquareIcon className="size-3.5" />
+            {busyEdit === "edit" ? gt("Opening chat…") : gt("Customize with a prompt")}
+          </Button>
+          <NativeRollback
+            appId={appId}
+            state={state}
+            disabled={!!busyEdit}
+            onBusyChange={(busy) => {
+              setBusyEdit(busy ? "rollback" : null);
+              if (busy) {
+                setNotice("");
+                setError("");
+              }
+            }}
+            onStatus={setState}
+            onRestored={() => {
+              setNotice(gt("Restored previous {name} profile files.", { name: appName }));
+            }}
+          />
         </div>
       )}
       {notice ? (
@@ -226,12 +158,6 @@ export function NativeExternalDetailMods({
           {notice}
         </p>
       ) : null}
-      <NativeMods
-        appId={appId}
-        mods={mods}
-        busy={!!busyEdit}
-        error={error || readError || undefined}
-      />
     </div>
   );
 }

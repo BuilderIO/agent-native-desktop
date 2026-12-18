@@ -45,6 +45,7 @@ vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
 it("a model picked for an existing thread reaches the server before any message is sent", async ({
   onTestFinished,
 }) => {
+  await page.viewport(1280, 800);
   // Browser suites can share a saved theme. Only the default theme follows model changes.
   const previousTheme = readThemePreference();
   setTheme("agent-native");
@@ -64,7 +65,22 @@ it("a model picked for an existing thread reaches the server before any message 
   using _environment = installFakeEnvironment([thread, aliasThread], {
     acceptCommands: true,
     providers: [
-      { ...CODEX_PROVIDER, models: [...CODEX_PROVIDER.models, ...CLAUDE_PROVIDER.models] },
+      {
+        ...CODEX_PROVIDER,
+        models: [
+          ...CODEX_PROVIDER.models,
+          { slug: "gpt-6.1-terra", name: "GPT-6.1 Terra", isCustom: false, capabilities: null },
+          { slug: "gpt-6-luna", name: "GPT-6 Luna", isCustom: false, capabilities: null },
+          {
+            slug: "gpt-6.2-astra",
+            name: "GPT-6.2 Astra",
+            isLegacy: true,
+            isCustom: false,
+            capabilities: null,
+          },
+          ...CLAUDE_PROVIDER.models,
+        ],
+      },
       CLAUDE_PROVIDER,
     ],
   });
@@ -86,6 +102,14 @@ it("a model picked for an existing thread reaches the server before any message 
     dispatchedCommands().filter((command) => command.type === "thread.model-selection.set");
 
   await page.getByRole("button", { name: "GPT-6.2 Sol", exact: true }).click();
+  await expect.element(page.getByRole("option", { name: /Terra/ })).toBeVisible();
+  await expect.element(page.getByRole("option", { name: /Luna/ })).toBeVisible();
+  const oldAstra = page.getByRole("option", { name: /6\.2 Astra/ });
+  await expect.element(oldAstra).not.toBeInTheDocument();
+  await page.getByText("Show more", { exact: true }).click();
+  await expect.element(oldAstra).toBeVisible();
+  await page.getByText("Show less", { exact: true }).click();
+  await expect.element(oldAstra).not.toBeInTheDocument();
   await page.getByRole("option", { name: /GPT-6\.3/ }).click();
   await vi.waitFor(() =>
     expect(modelSets()).toEqual([

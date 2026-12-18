@@ -7,11 +7,7 @@ import {
   type ServerProviderModel,
 } from "@t3tools/contracts";
 import { isReasoningControl } from "@t3tools/client-runtime/model-traits";
-import {
-  isCurrentChatModel,
-  type CustomModelDefinition,
-  normalizeCustomModelSlug,
-} from "@t3tools/shared/model";
+import { type CustomModelDefinition, normalizeCustomModelSlug } from "@t3tools/shared/model";
 
 import { useStableCallback } from "../../hooks/useStableCallback";
 import type { MessageResolver } from "../../i18n/messages";
@@ -167,10 +163,7 @@ export function ProviderModelsSection({
     reportedSlugs.has(slug) ? [] : [{ slug, name: slug, isCustom: false, capabilities: null }],
   );
   const listedModels = [...models, ...unreportedFavoriteModels].filter(
-    (model) =>
-      model.isCustom ||
-      favoriteModelSet.has(model.slug) ||
-      (!model.isLegacy && isCurrentChatModel(model.slug, model.name)),
+    (model) => model.isCustom || favoriteModelSet.has(model.slug) || !model.isLegacy,
   );
   const placedHiddenSet = new Set(
     listedModels

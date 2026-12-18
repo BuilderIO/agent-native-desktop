@@ -3,7 +3,7 @@ import { useRouter } from "@tanstack/react-router";
 import { startAppInstall } from "./installChat";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { useGT } from "gt-react";
-import { ReviewedProgress } from "./ReviewedProgress";
+import { AppGetProgress } from "./AppGetProgress";
 import { useGetStage } from "./getProgress";
 import { StoreActionButton } from "./StoreActionButton";
 import { acquire, useLibrary } from "./library";
@@ -34,12 +34,14 @@ export function AppGet({
     if (installed) return void acquire(app, "storeOpen");
     const location = router?.state.location;
     const current = () => router?.state.location === location;
-    const install = startAppInstall(app.id, current, { router });
+    const install = startAppInstall(app.id, current, { router, fromEditor: false });
     void acquire(app, { current, install });
   }
   useStoreGet(app.id, !pending && !installed ? start : undefined);
   return pending ? (
-    <ReviewedProgress
+    <AppGetProgress
+      appId={app.id}
+      prominent={prominent}
       actionLabel={actionLabel}
       label={progress?.stage === "approval" ? gt("Waiting for approval") : gt("Preparing…")}
       name={app.name}

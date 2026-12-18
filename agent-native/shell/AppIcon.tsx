@@ -236,7 +236,7 @@ const tones = {
   },
 } satisfies Record<string, AppIconToneClasses>;
 
-export function appIconTone(entry: ShellAppEntry): AppIconToneClasses {
+export function appIconTone(entry: AppArtwork): AppIconToneClasses {
   const key = APP_ICON_TONES[resolveAppIconKey(entry.icon, entry.appId)];
   return key ? tones[key] : tones.neutral;
 }
@@ -272,8 +272,11 @@ const labsArtwork = new Map([
 export function workspaceAppArtwork(id: string) {
   return labsArtwork.get(id);
 }
-type AppArtwork = Pick<ShellAppEntry, "workspaceId" | "appId" | "catalogId" | "icon">;
+type AppArtwork = Pick<ShellAppEntry, "workspaceId" | "appId" | "catalogId" | "icon"> & {
+  readonly artwork?: string | undefined;
+};
 function artworkFor(entry: AppArtwork) {
+  if (entry.artwork) return entry.artwork;
   return entry.workspaceId === LABS_WORKSPACE_ID
     ? workspaceAppArtwork(entry.catalogId ?? entry.appId)
     : connectedAppArtwork(entry.icon, entry.catalogId ?? entry.appId);
@@ -378,7 +381,7 @@ export function AppMark({
   framed = true,
   className,
 }: {
-  entry: ShellAppEntry;
+  entry: AppArtwork;
   size?: AppMarkSize | undefined;
   color?: string | undefined;
   framed?: boolean | undefined;

@@ -1,5 +1,3 @@
-import { selectedWorkspaceAppKey } from "@agent-native/shell";
-import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { addAgentChatTab, captureAgentChatOrigin } from "~/chatSidebarTabs";
 import {
   EnvironmentId,
@@ -11,12 +9,8 @@ import {
 import type { AnyRouter } from "@tanstack/react-router";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
-import { readPrimaryEnvironmentId } from "~/state/environments";
-import { showThreadTab, threadSelection } from "~/launcherThreadTabs";
-import { isEditableFocused } from "~/lib/editableFocus";
 import { modLoadOutcome } from "./modLoad";
 import { startModInstall } from "./modInstall";
-import { openModChat } from "./modAppChat";
 import { requestConnectAi } from "~/lib/connectAi";
 import {
   acquireForMod,
@@ -27,7 +21,6 @@ import {
   pendingAppSetup,
   waitForAppSetup,
   syncInstalledSourceApp,
-  restoreEditorTab,
 } from "./library";
 import {
   MOD_JOB_FAILURE_TEXT,
@@ -614,19 +607,6 @@ export function enqueueGet(input: GetInput) {
   if (existing && pending(existing)) return existing.done;
   const inApp = input.appId === appId && activeEditor() === appId;
   const origin = inApp ? captureAgentChatOrigin(appId) : null;
-  const location = input.router.state?.location;
-  const editor = activeEditor();
-  const sourceThread = threadSelection.current;
-  const sourceApp = selectedWorkspaceAppKey();
-  const fresh = !input.appId || (!sourceThread && !sourceApp && inApp);
-  const environment = origin
-    ? parseScopedThreadKey(origin.from)?.environmentId
-    : fresh
-      ? readPrimaryEnvironmentId()
-      : null;
-  const focus = typeof document === "undefined" ? null : document.activeElement;
-  const surface = focus?.closest("main");
-  // A Get never joins the conversation the user is in. Its recovery work gets a chat of its own.
   // The opening tab may still be resolving its thread when the user retries
   // from the Store. Keep its exact job, even after setup has been dismissed.
   // Cancelled attempts can still be draining and always need a new identity.
@@ -673,38 +653,6 @@ export function enqueueGet(input: GetInput) {
   entries.set(id, entry);
   active.add(entry);
   recordBatchItem(appId, item, "pending");
-  const currentView = () => {
-    if (
-      readPrimaryEnvironmentId() !== environment ||
-      activeEditor() !== editor ||
-      input.router.state?.location !== location ||
-      surface?.isConnected === false
-    )
-      return false;
-    if (origin) {
-      if (!inApp || captureAgentChatOrigin(appId)?.from !== origin.from) return false;
-    } else if (
-      !fresh ||
-      threadSelection.current !== sourceThread ||
-      selectedWorkspaceAppKey() !== sourceApp
-    )
-      return false;
-    if (
-      typeof document !== "undefined" &&
-      (document.hidden ||
-        isEditableFocused() ||
-        (document.activeElement !== document.body && document.activeElement !== focus))
-    )
-      return false;
-    return true;
-  };
-  const reveal = (thread: ScopedThreadRef) => {
-    if (thread.environmentId !== environment || !currentView()) return;
-    // A fresh editor has no strip to copy. Keep its canvas beside the first conversation.
-    if (!origin && (inApp || !input.appId))
-      showThreadTab(scopedThreadKey(thread), `editor:${appId}`, true);
-    return openModChat(input.router, thread).catch(() => {});
-  };
   function bind(
     thread: ScopedThreadRef,
     asked: boolean,
@@ -719,7 +667,8 @@ export function enqueueGet(input: GetInput) {
       entry.asked = true;
       entry.phase = "preparing";
     }
-    if (firstTurn && !sibling && !input.background) addAgentChatTab(thread, origin);
+    if (firstTurn && !sibling && !input.background && !entry.session)
+      addAgentChatTab(thread, origin);
     modJobStore.patch(entry.jobId, (j) => ({
       ...j,
       thread,
@@ -731,9 +680,6 @@ export function enqueueGet(input: GetInput) {
       ...(repairRequestId && { repair: { phase: "repairing" as const } }),
     }));
     notify();
-    // Watch the first repair only while the originating app is still in front.
-    // A follow-up in the same chat must never reopen a tab the person left.
-    if (firstTurn && !sibling && !input.background) return reveal(thread);
   }
   // Keep the legacy cold checkout optimization. Warm overlap requires explicit
   // host support for per-item outcomes and cancellation within a shared build.
@@ -749,8 +695,8 @@ export function enqueueGet(input: GetInput) {
       if (entries.get(id) === entry && pending(entry) && !cancelGet(id)) input.cancelNative?.();
     };
     entry.session = startModInstall(appId, id, item.name, input.router, {
+      fromEditor: inApp,
       sourceMod: true,
-      current: currentView,
       cancel,
       signal,
     });
@@ -778,17 +724,6 @@ export function enqueueGet(input: GetInput) {
     }),
   }));
   notify();
-  function attachReadyApp() {
-    if (
-      !input.background &&
-      !input.appId &&
-      entry.chat &&
-      threadSelection.current === scopedThreadKey(entry.chat) &&
-      !activeEditor()
-    ) {
-      restoreEditorTab(appId, true);
-    }
-  }
   function verified(member: Entry) {
     const row = member.latest();
     const attemptId = accepted(member)?.attemptId;
@@ -840,7 +775,6 @@ export function enqueueGet(input: GetInput) {
         }
       }
       signal.throwIfAborted();
-      attachReadyApp();
     }
     signal.throwIfAborted();
     const current = input.latest();
@@ -853,7 +787,6 @@ export function enqueueGet(input: GetInput) {
       if (row.id !== id || row.appId !== appId) throw new Error("The selection changed.");
       if (row.installed) {
         await syncInstalledSourceApp(appId);
-        attachReadyApp();
         return;
       }
       if (row.phase === "cancelled") controller.abort();
@@ -1012,7 +945,6 @@ export function enqueueGet(input: GetInput) {
       if (!applied.length) return;
       if (!inApp && !input.update) {
         await syncInstalledSourceApp(appId);
-        attachReadyApp();
       }
       noteModChanges(input.update ? [{ ...item, update: true }] : applied.map((e) => e.item));
       window.dispatchEvent(new Event("launcher-source-updated"));

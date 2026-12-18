@@ -33,7 +33,7 @@ import {
 import { Alert, AlertAction, AlertDescription } from "../ui/alert";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { AppFilterPicker } from "../launcher/AppFilterPicker";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { discoverMods, modStatus, type ModState } from "./modState";
 import { useStarterModInstaller } from "./useStarterModInstaller";
@@ -309,27 +309,13 @@ function InstalledModsList({
     <section className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
         {heading}
-        <Select value={filter} onValueChange={(value) => value && setApp(value)}>
-          <SelectTrigger
-            aria-label={gt("Filter by app")}
-            size="sm"
-            className="ml-auto w-40 min-w-0"
-          >
-            <SelectValue>{apps.get(filter) ?? <T>All apps</T>}</SelectValue>
-          </SelectTrigger>
-          <SelectPopup align="end" alignItemWithTrigger={false}>
-            <SelectItem value="all">
-              <T>All apps</T>
-            </SelectItem>
-            {[...apps]
-              .sort(([, a], [, b]) => a.localeCompare(b))
-              .map(([id, name]) => (
-                <SelectItem key={id} value={id}>
-                  {name}
-                </SelectItem>
-              ))}
-          </SelectPopup>
-        </Select>
+        <AppFilterPicker
+          value={filter}
+          apps={apps}
+          align="end"
+          className="ml-auto w-40 min-w-0"
+          onChange={setApp}
+        />
       </div>
       <ModBatchNotice entries={starterBatch} />
       {loadFailed ? (

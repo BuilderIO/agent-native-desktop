@@ -231,6 +231,7 @@ function run(
 }
 
 export interface FakeThread {
+  readonly createdAt?: DateTime.Utc;
   /** Makes this a side chat of that thread. */
   readonly sideChatOf?: ThreadId;
   readonly originApp?: string | null;
@@ -354,16 +355,16 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     status: latest ? "completed" : "idle",
     pendingRuntimeRequest: null,
     latestVisibleMessage: null,
-    latestUserMessageAt: AT,
+    latestUserMessageAt: thread.createdAt && !thread.items.length ? null : AT,
     hasActionableProposedPlan: false,
     itemCount: thread.items.length,
     visibleItemCount: thread.items.length,
-    createdAt: AT,
-    updatedAt: AT,
+    createdAt: thread.createdAt ?? AT,
+    updatedAt: thread.createdAt ?? AT,
     archivedAt: null,
     settledOverride: thread.olderSettled ? "settled" : null,
     settledAt: thread.olderSettled ? AT : null,
-    lastVisitedAt: AT,
+    lastVisitedAt: thread.createdAt ?? AT,
     deletedAt: null,
   };
 }
@@ -499,6 +500,7 @@ const handlers: Record<string, (input: never) => unknown> = {
           command.type === "thread.create"
             ? {
                 id: command.threadId,
+                createdAt: DateTime.nowUnsafe(),
                 title: command.title,
                 modelSelection: command.modelSelection,
                 originApp: command.originApp ?? null,

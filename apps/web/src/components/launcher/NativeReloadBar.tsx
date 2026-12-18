@@ -16,8 +16,10 @@ export function NativePaneAction({
   app,
   state,
   preparing,
+  restoring,
 }: {
   preparing: boolean;
+  restoring: boolean;
   app: ArtcraftApp;
   state: NativeExternalAppStatus | null | undefined;
 }) {
@@ -51,7 +53,7 @@ export function NativePaneAction({
           <Button
             size="sm"
             variant={running && !reopen ? "outline" : "default"}
-            disabled={busy || !!opening}
+            disabled={busy || !!opening || restoring}
             onClick={() => (reopen ? void reload() : void acquireById(app.id, "open"))}
           >
             {busy

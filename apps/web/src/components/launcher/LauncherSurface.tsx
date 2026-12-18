@@ -496,6 +496,8 @@ export function LauncherSurface({
   const app = session && editors.find((editor) => editor.id === session.appId);
   const verified = request?.state === "installed";
   const owner = thread && scopedThreadKey(thread);
+  const hasLayout = useLauncherThreads((threads) => !!owner && threads.has(owner));
+  const arriving = verified && !!app && !active && !hasLayout && !!library.installed[app.id];
   const [dismissed, dismiss] = useState<AbortSignal>();
   const offer =
     app &&
@@ -506,7 +508,8 @@ export function LauncherSurface({
     !appPaneHidden &&
     (!active || active === app.id) &&
     request.signal !== dismissed &&
-    ["queued", "starting", "installing", "connecting", "storage"].includes(request.state) &&
+    (["queued", "starting", "installing", "connecting", "storage"].includes(request.state) ||
+      (arriving && isExternalNativeApp(app))) &&
     hasSource &&
     (isExternalNativeApp(app) ||
       editorSourceById(app.id)?.reviewedPatchSha256 ||
@@ -541,18 +544,16 @@ export function LauncherSurface({
       !owner ||
       owner !== threadSelection.current ||
       !app ||
-      !verified ||
-      active ||
+      !arriving ||
       opening ||
       pickerOpen ||
       workspaceApp ||
-      useLauncherThreads.getState().has(owner) ||
-      !library.installed[app.id]
+      useLauncherThreads.getState().has(owner)
     )
       return;
     showThreadTab(owner, `editor:${app.id}`, true, app.name);
     restoreEditorTab(app.id, true);
-  }, [owner, app, verified, active, opening, pickerOpen, workspaceApp, library.installed]);
+  }, [owner, app, arriving, opening, pickerOpen, workspaceApp]);
   const split = opening ? opening.chat !== undefined : sideChat;
   const chatHidden = opening ? !opening.chat : !isChatShown({ panel, modsBesideChat });
   const allowControl = useStableCallback(
