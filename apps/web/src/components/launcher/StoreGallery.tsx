@@ -10,8 +10,12 @@ import { Dialog, DialogPopup, DialogTitle, DialogTrigger } from "../ui/dialog";
 import { descriptionFor } from "./storeDescriptions";
 import remapDetail from "../../../../../agent-native/mods/openpencil/openpencil-remap-fonts/assets/preview-1.webp";
 import remapPage from "../../../../../agent-native/mods/openpencil/openpencil-remap-fonts/assets/preview-2.webp";
+import mentionReply from "../../../../../agent-native/mods/univer/univer-agent-mentions/assets/preview-1.webp";
+import mentionQuestion from "../../../../../agent-native/mods/univer/univer-agent-mentions/assets/preview-2.webp";
 import auditorDetail from "../../../../../agent-native/mods/univer/univer-formula-auditor/assets/preview-1.webp";
 import auditorSheet from "../../../../../agent-native/mods/univer/univer-formula-auditor/assets/preview-2.webp";
+import narrationDetail from "../../../../../agent-native/mods/hyperframes/hyperframes-narration/assets/preview-1.webp";
+import narrationStudio from "../../../../../agent-native/mods/hyperframes/hyperframes-narration/assets/preview-2.webp";
 import unpivotDetail from "../../../../../agent-native/mods/univer/univer-unpivot-columns/assets/preview-1.webp";
 import unpivotSheet from "../../../../../agent-native/mods/univer/univer-unpivot-columns/assets/preview-2.webp";
 import matchNamesDetail from "../../../../../agent-native/mods/univer/univer-match-names/assets/preview-1.webp";
@@ -29,7 +33,9 @@ const captures = import.meta.glob<string>("./gallery/*.webp", {
 });
 const galleries = new Map<string, string[]>([
   ["openpencil-remap-fonts", [remapDetail, remapPage]],
+  ["univer-agent-mentions", [mentionReply, mentionQuestion]],
   ["univer-formula-auditor", [auditorDetail, auditorSheet]],
+  ["hyperframes-narration", [narrationDetail, narrationStudio]],
   ["univer-unpivot-columns", [unpivotDetail, unpivotSheet]],
   ["univer-match-names", [matchNamesDetail, matchNamesSheet]],
   ["super-productivity-freshstart", [missedPlans, movedPlans]],
@@ -132,8 +138,11 @@ export function ScreenshotGallery({
       role="group"
       aria-label={gt("Screenshots")}
     >
-      <h2 className="text-lg font-semibold tracking-tight text-balance">
+      <h2 className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-lg font-semibold tracking-tight text-balance">
         <StoreTitle>{heading ?? gt("Screenshots")}</StoreTitle>
+        <span className="text-sm font-normal whitespace-nowrap text-muted-foreground tabular-nums">
+          {heading && gt("Screenshots")} ({images.length})
+        </span>
       </h2>
       <Dialog>
         <div
@@ -225,7 +234,6 @@ const focus = new Map<string, Focus>([
   ["figcraft:agent-mentions", [2, 60, 49]],
   ["photocraft:agent-mentions", [2.85, 44, 77]],
   ["squoosh-presets", [1.65, 100, 74]],
-  ["hyperframes-narration", [2, 100, 19]],
   ["pdfcraft-ocr", [1.95, 100, 0]],
   ["super-productivity-focus3", [1.32, 65, 5]],
   ["super-productivity-alltasks", [1.38, 66, 0]],

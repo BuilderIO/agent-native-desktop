@@ -14,6 +14,7 @@ import { readProjects } from "~/state/entities";
 import { localEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import { localWebEditableProject } from "./localWebEditableProject";
 import { localWebEditWorkspace } from "./localWebClient";
+import { source } from "./sourceClient";
 
 const isPlatform = Schema.is(DesktopAppActivationPlatform);
 
@@ -60,6 +61,7 @@ export function useLocalWebEditableProject() {
         localWebEditableProject({
           localEnvironmentId: environmentId,
           workspace: localWebEditWorkspace,
+          localAppWorkspace: (id) => source({ action: "localWorkspace", id }),
           projectFor,
         }),
       ),

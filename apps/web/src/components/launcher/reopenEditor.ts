@@ -1,7 +1,12 @@
 import type { AnyRouter } from "@tanstack/react-router";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { readThreadLayout } from "~/appChatStore";
-import { showThreadTab, useLauncherThreads, visitThreadTabs } from "~/launcherThreadTabs";
+import {
+  threadSelection,
+  showThreadTab,
+  useLauncherThreads,
+  visitThreadTabs,
+} from "~/launcherThreadTabs";
 import { resolveAppShortcutThread } from "~/lib/appShortcutThread";
 import { readThreadShells } from "~/state/entities";
 import { readPrimaryEnvironmentId } from "~/state/environments";
@@ -11,7 +16,18 @@ import { msg } from "gt-react";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { m } from "~/i18n/messages";
 import { figcraftSaved } from "./FigcraftTabs";
-import { acquire, closeEditor, editors, liveTab, restoreEditorTab, tabGeneration } from "./library";
+import {
+  activeEditor,
+  visibleChatEditor,
+  visibleSourceWorkspace,
+  setEditor,
+  acquire,
+  closeEditor,
+  editors,
+  liveTab,
+  restoreEditorTab,
+  tabGeneration,
+} from "./library";
 
 /**
  * Reopen an editor to apply its mods and return to its chat; a photo copy never reopens.
@@ -23,9 +39,11 @@ export async function reopenEditor(
   name: string,
   router: AnyRouter,
   required: () => string = () => "",
+  fromChat = false,
 ) {
   const tab = liveTab(id);
   if (id.startsWith("photo-copy-") || !tab) return;
+  const owner = threadSelection.current;
   const opened = tabGeneration(id);
   const reason = required();
   const mods = tab.pendingMods;
@@ -48,6 +66,15 @@ export async function reopenEditor(
     required() !== reason
   )
     return;
+  if (fromChat) {
+    if (!owner || threadSelection.current !== owner || visibleChatEditor() !== id) return;
+    const workspace = visibleSourceWorkspace();
+    closeEditor(id);
+    await acquire(tab.app, "open");
+    if (threadSelection.current === owner && liveTab(id) && activeEditor() === id)
+      setEditor(id, true, workspace ? { source: workspace } : null);
+    return;
+  }
   const environmentId = readPrimaryEnvironmentId();
   const match = environmentId
     ? resolveAppShortcutThread({

@@ -73,14 +73,12 @@ it("offers only a completed clean-start turn, checks the patch again, and keeps 
     const review = screen.getByRole("button", { name: "Review changes" });
     expect(review.query()).toBeNull();
     await screen.rerender(view(false));
-    await expect
-      .element(screen.getByText("Source changes detected. Review before building."))
-      .toBeVisible();
+    await expect.element(screen.getByText("Changes to FigCraft are ready.")).toBeVisible();
     expect(review.query()).toBeNull();
     await screen.rerender(view(true));
     await expect.element(review).toBeEnabled();
     expect(source).toHaveBeenCalledTimes(2);
-    expect(screen.getByText("Source changes detected. Review before building.").query()).toBeNull();
+    expect(screen.getByText("Changes to FigCraft are ready.").query()).toBeNull();
     await review.click();
     await expect.element(screen.getByRole("alert")).toBeVisible();
     expect(screen.getByRole("alert").element().textContent).toContain(file);
@@ -88,7 +86,7 @@ it("offers only a completed clean-start turn, checks the patch again, and keeps 
     await review.click();
     await expect
       .element(screen.getByRole("alert"))
-      .toHaveTextContent("Your edits changed. Review them again before building.");
+      .toHaveTextContent("Your edits changed. Review them again before applying.");
     expect(page.getByRole("dialog").query()).toBeNull();
     await review.click();
     await page.getByRole("button", { name: "Apply", exact: true }).click();
@@ -128,16 +126,16 @@ it("keeps a saved change pending until the open FigCraft tab activates it", asyn
     );
     await screen.getByRole("button", { name: "Review changes" }).click();
     await page.getByRole("button", { name: "Apply", exact: true }).click();
-    await expect.element(screen.getByText("Saved", { exact: true })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Open FigCraft" })).toBeVisible();
     expect(toast).not.toHaveBeenCalled();
-    expect(screen.container.textContent).toContain("Updates applied. Reopen FigCraft to use them.");
+    expect(screen.container.querySelectorAll("button")).toHaveLength(1);
     expect(screen.container.textContent).not.toContain("Installed");
     expect(source).toHaveBeenCalledTimes(2);
     await act(() => {
       setTabEdition(id, "about:blank");
       noteModChanges([{ appId: id, id: "another-change" }]);
     });
-    await expect.element(screen.getByText("Installed")).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Open FigCraft" })).toBeVisible();
     expect(screen.container.textContent).not.toContain("reopen");
   } finally {
     closeEditor(id);
@@ -275,7 +273,7 @@ it("offers Apply only for this Auto turn’s exact edit and rechecks the target 
     await button.click();
     await expect
       .element(screen.getByRole("alert"))
-      .toHaveTextContent("Your edits changed. Review them again before building.");
+      .toHaveTextContent("Your edits changed. Review them again before applying.");
     expect(apply).not.toHaveBeenCalled();
     expect(button.query()).toBeNull();
     await screen.rerender(<div />);
@@ -345,17 +343,17 @@ it("keeps a successful OpenCode review receipt when the same conversation reopen
     await using screen = await render(view("tips"));
     await screen.getByRole("button", { name: "Review changes" }).click();
     await page.getByRole("button", { name: "Apply", exact: true }).click();
-    await expect.element(screen.getByText("Saved", { exact: true })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Open OpenCode" })).toBeVisible();
     await screen.rerender(<></>);
     closeEditor(id);
     await acquire(app, "open");
     setEditor(id, true);
     await screen.rerender(view("tips"));
-    await expect.element(screen.getByText("Saved", { exact: true })).toBeVisible();
-    expect(screen.container.textContent).not.toContain("No source changes found");
+    await expect.element(screen.getByRole("button", { name: "Open OpenCode" })).toBeVisible();
+    expect(screen.container.textContent).not.toContain("No changes found");
     await rememberSourceDraft(workspace, "next", id);
     await screen.rerender(view("next"));
-    await expect.element(screen.getByText("No source changes found.")).toBeVisible();
+    await expect.element(screen.getByText("No changes found.")).toBeVisible();
     expect(source.mock.calls.filter(([r]) => r.action === "editorApplyDraft")).toHaveLength(1);
     expect(source.mock.calls.filter(([r]) => r.action === "open")).toHaveLength(2);
   } finally {
