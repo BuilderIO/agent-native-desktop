@@ -379,7 +379,6 @@ it("keeps unlisted apps, unsupported websites and source-only projects out of th
     "worldmonitor",
     "fontcraft",
     "mailspring",
-    "agent-native-git",
     "skyline",
     "orca",
   ]) {
@@ -394,20 +393,17 @@ it("keeps unlisted apps, unsupported websites and source-only projects out of th
   await expect.element(screen.getByRole("button", { name: /^Get / }).first()).toBeVisible();
 });
 
-it.each(["Mailspring", "GitHub Desktop", "Skyline", "Telegram"])(
-  "omits %s from Store search",
-  async (name) => {
-    await using screen = await render(
-      <GTProvider translations={{ en: {} }} locale="en">
-        <TooltipProvider>
-          <LauncherHome entries={[]} initialPage="store" onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
-        </TooltipProvider>
-      </GTProvider>,
-    );
-    await screen.getByRole("searchbox", { name: "Search" }).fill(name);
-    await expect.element(screen.getByText("No apps found matching your search")).toBeVisible();
-  },
-);
+it.each(["Mailspring", "Skyline", "Telegram"])("omits %s from Store search", async (name) => {
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TooltipProvider>
+        <LauncherHome entries={[]} initialPage="store" onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
+      </TooltipProvider>
+    </GTProvider>,
+  );
+  await screen.getByRole("searchbox", { name: "Search" }).fill(name);
+  await expect.element(screen.getByText("No apps found matching your search")).toBeVisible();
+});
 
 it.each(["pixelorama", "readest", "marimo"])(
   "keeps a saved %s out of Store browsing but openable from search with its project links",
@@ -888,7 +884,10 @@ it("scopes reviewed mods and their previews to the selected Store app", async ()
     await button("Back").click();
     await button(/PhotoCraft View app/).click();
     await tab.click();
-    await expect.element(screen.getByText("Layer comments", { exact: true })).toBeVisible();
+    await expect
+      .element(screen.getByText("Layer comments", { exact: true }))
+      .not.toBeInTheDocument();
+    await expect.element(button("Agent mentions for PhotoCraft")).toBeVisible();
     await expect.element(button("Get Existing adjustment")).toBeDisabled();
     await expect.element(screen.getByText("Adapt to the saved version first.")).toBeVisible();
     await expect.element(button("Enlarge Existing adjustment")).not.toBeInTheDocument();

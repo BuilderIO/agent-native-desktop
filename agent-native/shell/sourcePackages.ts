@@ -15,14 +15,20 @@ import univerAgentMentions from "../mods/univer/univer-agent-mentions/mod.json" 
 import univerFormulaAuditor from "../mods/univer/univer-formula-auditor/mod.json" with { type: "json" };
 import univerUnpivotColumns from "../mods/univer/univer-unpivot-columns/mod.json" with { type: "json" };
 import univerMatchNames from "../mods/univer/univer-match-names/mod.json" with { type: "json" };
+import univerCompareSheets from "../mods/univer/univer-compare-sheets/mod.json" with { type: "json" };
+import univerSplitRows from "../mods/univer/univer-split-rows/mod.json" with { type: "json" };
 import simpleSidebar from "../mods/t3/simple-sidebar/mod.json" with { type: "json" };
 import browserElementPicker from "../mods/t3/browser-element-picker/mod.json" with { type: "json" };
 import agentInbox from "../mods/t3/agent-inbox/mod.json" with { type: "json" };
 import figcraftClassic from "../mods/figcraft/figcraft-classic/mod.json" with { type: "json" };
 import figcraftSwatchPinning from "../mods/figcraft/figcraft-swatch-pinning/mod.json" with { type: "json" };
 import figcraftExportPresets from "../mods/figcraft/figcraft-export-presets/mod.json" with { type: "json" };
+import figcraftMergeShades from "../mods/figcraft/figcraft-merge-shades/mod.json" with { type: "json" };
+import figcraftCompareGaps from "../mods/figcraft/figcraft-compare-gaps/mod.json" with { type: "json" };
+import figcraftStressTestText from "../mods/figcraft/figcraft-stress-test-text/mod.json" with { type: "json" };
 import photocraftHistory from "../mods/photocraft/photocraft-history/mod.json" with { type: "json" };
 import photocraftSeparateTexture from "../mods/photocraft/photocraft-separate-texture/mod.json" with { type: "json" };
+import pdfcraftAgentMentions from "../mods/pdfcraft/pdfcraft-agent-mentions/mod.json" with { type: "json" };
 import pdfcraftOcr from "../mods/pdfcraft/pdfcraft-ocr/mod.json" with { type: "json" };
 import pdfcraftFindBlanks from "../mods/pdfcraft/pdfcraft-find-blanks/mod.json" with { type: "json" };
 import hyperframesNarration from "../mods/hyperframes/hyperframes-narration/mod.json" with { type: "json" };
@@ -126,6 +132,14 @@ export const sourcePackages = {
     manifest: univerMatchNames,
     patchId: "965ee05d8c2384f9bb992e459907f313b66633a7bbfeab95b75aa0e1e67c802d",
   },
+  "univer-compare-sheets": {
+    manifest: univerCompareSheets,
+    patchId: "0c29bad1b97802710ae101b7302b875c896f6125195c96fbe6dde9c84ebc4869",
+  },
+  "univer-split-rows": {
+    manifest: univerSplitRows,
+    patchId: "975b256144041e4c2e3129746be50581bfd3f2b0e9f48235e5297827c511bc61",
+  },
   "simple-sidebar": {
     manifest: simpleSidebar,
     patchId: "623903d11baca80b1fc1acdb049c0db9ea7070af897854a8fe101dc93b21bd32",
@@ -157,6 +171,18 @@ export const sourcePackages = {
     patchId: "a446f1223163035ff6acd6970cb93e8473a899ca8d8637dffb5234fbce1a80d6",
     previousPatchIds: ["686f52b2c3646d99ad0992a943d0d0aa92c121ee67009c9415972f5d3c385d98"],
   },
+  "figcraft-merge-shades": {
+    manifest: figcraftMergeShades,
+    patchId: "dc08e0246ebf39e0b8e4507e39043658282f6c670a4807fc8f070c4729d338cf",
+  },
+  "figcraft-compare-gaps": {
+    manifest: figcraftCompareGaps,
+    patchId: "2e43dc1113c57c492106d81660ae726e34aaec031622c0ea9b1b19fce4d91821",
+  },
+  "figcraft-stress-test-text": {
+    manifest: figcraftStressTestText,
+    patchId: "f7a944af80c71593183bb3c0cb5e3da8c72835785999649c1c64bcc5e0fee5f1",
+  },
   "photocraft-history": {
     manifest: photocraftHistory,
     patchId: "22b3ad8861012460954cb47f156b2aa493764cec0ca7acd845b0844ed2ab8a41",
@@ -164,6 +190,10 @@ export const sourcePackages = {
   "photocraft-separate-texture": {
     manifest: photocraftSeparateTexture,
     patchId: "601ffe157937547391341216ca31bb63cd2f030733b9a31478d9a0fd33e413c3",
+  },
+  "pdfcraft-agent-mentions": {
+    manifest: pdfcraftAgentMentions,
+    patchId: "a43c1da607e0bbe21cb061ddd6b3887b770aa43dacf73aeae3645815e48bc092",
   },
   "pdfcraft-ocr": {
     manifest: pdfcraftOcr,

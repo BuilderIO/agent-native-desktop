@@ -40,13 +40,6 @@ const picks = [
     search: "diff bookmarks",
   },
   {
-    id: "github-desktop-pr-checklist",
-    appId: "agent-native-git",
-    name: msg("Pre-push checks"),
-    search: "pre-push checks",
-    listingId: "agent-native-git:github-desktop-pr-checklist",
-  },
-  {
     id: "mailspring-palette",
     appId: "mailspring",
     name: msg("Mail commands"),
@@ -82,25 +75,11 @@ const picks = [
     search: "ask across tabs",
   },
   {
-    id: "zen-command-center",
-    listingId: "zen:command-center",
-    appId: "zen",
-    name: msg("Browser Command Center"),
-    search: "command center",
-  },
-  {
     id: "zen-website-redesign",
     listingId: "zen:website-redesign",
     appId: "zen",
     name: msg("Site reading styles"),
     search: "site reading styles",
-  },
-  {
-    id: "zen-little-browser",
-    listingId: "zen:little-browser",
-    appId: "zen",
-    name: msg("Little Browser"),
-    search: "little browser",
   },
   {
     id: "zen-tab-cleanup",
@@ -136,13 +115,6 @@ const picks = [
     search: "brave ask my tabs",
   },
   {
-    id: "brave-command-center",
-    listingId: "brave:command-center",
-    appId: "brave",
-    name: msg("Browser Command Center"),
-    search: "brave command center",
-  },
-  {
     id: "openpencil-agent-mentions",
     appId: "openpencil",
     name: msg("Agent mentions"),
@@ -167,6 +139,13 @@ const picks = [
     search: "stress test text",
   },
   {
+    id: "pdfcraft-agent-mentions",
+    appId: "pdfcraft",
+    name: msg("Agent mentions"),
+    search: "agent mentions",
+    openDetail: true,
+  },
+  {
     id: "openpencil-simulate-colorblindness",
     appId: "openpencil",
     name: msg("Simulate colorblindness"),
@@ -184,6 +163,18 @@ const picks = [
     name: msg("Agent mentions"),
     search: "agent mentions",
     openDetail: true,
+  },
+  {
+    id: "univer-compare-sheets",
+    appId: "univer",
+    name: msg("Compare sheets"),
+    search: "compare sheets",
+  },
+  {
+    id: "univer-split-rows",
+    appId: "univer",
+    name: msg("Split rows"),
+    search: "split rows",
   },
   {
     id: "univer-formula-auditor",
@@ -232,6 +223,18 @@ const picks = [
     search: "storybook responsive viewport",
   },
   { id: "figcraft-classic", appId: "figcraft", name: msg("Classic UI"), search: "classic ui" },
+  {
+    id: "figcraft-compare-gaps",
+    appId: "figcraft",
+    name: msg("Compare gaps", { $context: "FigCraft View menu command" }),
+    search: "compare gaps",
+  },
+  {
+    id: "figcraft-stress-test-text",
+    appId: "figcraft",
+    name: msg("Stress test text", { $context: "FigCraft Text menu command" }),
+    search: "stress test text",
+  },
   { id: "excalidraw-dark", appId: "excalidraw", name: msg("Fixed Dark Mode"), search: "dark mode" },
   { id: "excalidraw-code", appId: "excalidraw", name: msg("Code window"), search: "code window" },
   { id: "simple-sidebar", appId: "t3", name: msg("Simple Sidebar"), search: "sidebar" },

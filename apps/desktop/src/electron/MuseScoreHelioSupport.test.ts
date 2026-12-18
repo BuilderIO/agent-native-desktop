@@ -94,14 +94,15 @@ describe.each([museScore, helio])("$name", (app) => {
       id === "helio" ? "song.helio" : "score.mscz",
     );
     await NodeFSP.writeFile(project, "music");
-    await f.setMod(true);
+    if (id === "helio") await f.setMod(true);
+    else expect(installed.mods).toEqual([]);
     await f.apps.launch(id);
     await f.apps.launch(id);
     expect(f.launches).toHaveLength(1);
     expect(f.bareOpens()).toBe(0);
     expect(f.launches[0]).toEqual({
       file: NodePath.join(installed.appPath!, "Contents/MacOS", app.executableName),
-      args: id === "helio" ? [] : ["--session-type", "start-with-new"],
+      args: [],
       env: {
         HOME: f.profile,
         CFFIXED_USER_HOME: f.profile,
@@ -110,7 +111,7 @@ describe.each([museScore, helio])("$name", (app) => {
         LANG: "en_US.UTF-8",
       },
     });
-    await expect(f.setMod(false)).rejects.toThrow(/Quit/);
+    if (id === "helio") await expect(f.setMod(false)).rejects.toThrow(/Quit/);
     await expect(f.apps.remove(id)).rejects.toThrow(/Quit/);
     f.quit();
     expect((await f.apps.remove(id)).installed).toBe(false);
@@ -126,26 +127,24 @@ describe.each([museScore, helio])("$name", (app) => {
     await using f = await fixture(app);
     await NodeFSP.mkdir(NodePath.dirname(f.profile));
     await NodeFSP.symlink(f.root, f.profile);
-    await expect(f.setMod(true)).rejects.toThrow(/real directories/);
+    await expect(f.apps.prepareEdit(app.id)).rejects.toThrow(/must be|real directories/);
     await expect(NodeFSP.stat(NodePath.join(f.root, "Documents"))).rejects.toMatchObject({
       code: "ENOENT",
     });
   });
 });
 
-it("restores the MuseScore startup choice after the mod and rejects arbitrary arguments", async () => {
+it("applies and undoes MuseScore startup preferences while rejecting arbitrary arguments", async () => {
   await using f = await fixture(museScore);
   const { workspace } = await f.apps.prepareEdit("musescore");
   const path = NodePath.join(workspace, "startup.json");
   await NodeFSP.writeFile(path, '{"session":"start-empty"}');
-  const args = (mods: readonly string[]) =>
-    museScore.buildLaunch(f.profile, {}, undefined, mods).args;
-  expect(args((await f.setMod(true)).enabledMods)).toEqual(["--session-type", "start-with-new"]);
-  expect(args((await f.setMod(false)).enabledMods)).toEqual(["--session-type", "start-empty"]);
+  const args = () => museScore.buildLaunch(f.profile, {}).args;
+  expect(args()).toEqual(["--session-type", "start-empty"]);
   await NodeFSP.writeFile(path, '{"session":"--factory-settings"}');
-  await expect(f.setMod(true)).rejects.toThrow(/session/);
+  expect(args).toThrow(/session/);
   await f.apps.rollbackEdit("musescore");
-  expect(args([])).toEqual([]);
+  expect(args()).toEqual([]);
 });
 
 it("updates and undoes a Helio scale while preserving native edits", async () => {

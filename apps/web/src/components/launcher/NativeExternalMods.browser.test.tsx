@@ -225,6 +225,7 @@ it.each([
             id,
             installed,
             supported: true,
+            editableWorkspace: workspace,
             canRollbackEdit,
             mods: [{ id: slug, enabled }],
           },
@@ -258,24 +259,15 @@ it("renders custom icons, 2-image 16:10 galleries and independent toggles for al
       "Zen Browser",
       [
         ["agent-split-view", "Agent Split View"],
-        ["command-center", "Browser Command Center"],
         ["ask-my-tabs", "Ask across tabs"],
         ["website-redesign", "Site reading styles"],
         ["tab-cleanup", "Archive idle tabs"],
-        ["little-browser", "Little Browser"],
         ["snooze-tabs", "Snooze tabs"],
         ["link-scrolling", "Link scrolling"],
         ["smart-history", "Smart History"],
       ],
     ],
-    [
-      "brave",
-      "Brave Browser",
-      [
-        ["command-center", "Browser Command Center"],
-        ["ask-my-tabs", "Ask My Tabs"],
-      ],
-    ],
+    ["brave", "Brave Browser", [["ask-my-tabs", "Ask My Tabs"]]],
   ] as const) {
     source.mockReset();
     const enabled = new Set<string>();
@@ -324,11 +316,12 @@ it("renders custom icons, 2-image 16:10 galleries and independent toggles for al
     }
 
     // Independent selection: enable only the first mod; all others remain unselected
-    const [firstId, firstName] = expectedMods[0]!;
-    const [, secondName] = expectedMods[1]!;
+    const [[firstId, firstName], ...remainingMods] = expectedMods;
     await screen.getByRole("button", { name: `Get ${firstName}` }).click();
     await expect.element(screen.getByRole("button", { name: `Manage ${firstName}` })).toBeEnabled();
-    await expect.element(screen.getByRole("button", { name: `Get ${secondName}` })).toBeEnabled();
+    for (const [, name] of remainingMods) {
+      await expect.element(screen.getByRole("button", { name: `Get ${name}` })).toBeEnabled();
+    }
     expect(source).toHaveBeenCalledWith({
       action: "nativeExternalSetMod",
       id: appId,

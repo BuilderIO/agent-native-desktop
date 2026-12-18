@@ -1,6 +1,8 @@
 import { sourcePackages } from "./sourcePackages.ts";
 import { skylineRelease, skylineSource } from "@agent-native/shell/skylineSource";
 
+export const dbeaverMermaidPatchSha256 =
+  "daa1a2b489f76565591b611173532d0bc7dfb4d6afa5c781057f36d60b6dbda1";
 export const photoCraftCommentsSha256 =
   "3f1fba2bfe68d77c2d25791408edd5d2a6a8e60f342f7dbbfdaace22afc62c26";
 export const checkRecipientsPatchSha256 =
@@ -287,6 +289,16 @@ export const univerEditorSpec: PnpmViteEditorSourceSpec & EditorSourceSpec = {
       description: sourcePackages["univer-agent-mentions"].manifest.description,
       sha256: sourcePackages["univer-agent-mentions"].patchId,
     },
+    {
+      name: sourcePackages["univer-compare-sheets"].manifest.title,
+      description: sourcePackages["univer-compare-sheets"].manifest.description,
+      sha256: sourcePackages["univer-compare-sheets"].patchId,
+    },
+    {
+      name: sourcePackages["univer-split-rows"].manifest.title,
+      description: sourcePackages["univer-split-rows"].manifest.description,
+      sha256: sourcePackages["univer-split-rows"].patchId,
+    },
   ],
 };
 
@@ -335,6 +347,21 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         description: sourcePackages["figcraft-export-presets"].manifest.description,
         sha256: sourcePackages["figcraft-export-presets"].patchId,
         previousPatchIds: sourcePackages["figcraft-export-presets"].previousPatchIds,
+      },
+      {
+        name: "Merge shades",
+        description: sourcePackages["figcraft-merge-shades"].manifest.description,
+        sha256: sourcePackages["figcraft-merge-shades"].patchId,
+      },
+      {
+        name: "Compare gaps",
+        description: sourcePackages["figcraft-compare-gaps"].manifest.description,
+        sha256: sourcePackages["figcraft-compare-gaps"].patchId,
+      },
+      {
+        name: "Stress test text",
+        description: sourcePackages["figcraft-stress-test-text"].manifest.description,
+        sha256: sourcePackages["figcraft-stress-test-text"].patchId,
       },
     ],
     webDir: "apps/figcraft-web",
@@ -388,6 +415,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     revision: "1955e5635f37405e001a086eb00f06762d3296a7",
     reviewedPatchSha256: sourcePackages["pdfcraft-ocr"].patchId,
     additionalReviewedPatches: [
+      {
+        name: sourcePackages["pdfcraft-agent-mentions"].manifest.title,
+        description: sourcePackages["pdfcraft-agent-mentions"].manifest.description,
+        sha256: sourcePackages["pdfcraft-agent-mentions"].patchId,
+      },
       {
         name: sourcePackages["pdfcraft-find-blanks"].manifest.title,
         description: sourcePackages["pdfcraft-find-blanks"].manifest.description,

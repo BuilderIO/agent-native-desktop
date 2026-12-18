@@ -39,6 +39,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "independent-theme": msg(
     "The editor follows the launcher when you switch between light and dark mode. Turn this off to choose the editor’s appearance separately.",
   ),
+  "pdfcraft-agent-mentions": msg(
+    "Tag @Claude or @ChatGPT in any PDF comment to summarize clauses, flag risks, or draft redlines in place.",
+  ),
   "pdfcraft-find-blanks": msg(
     "Select likely blank backs in a duplex scan so you can review and delete them together.",
   ),
@@ -67,12 +70,6 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   "opencode-diff-bookmarks": msg(
     "Pin diff hunks to revisit and track reviewed files across your workspace.",
-  ),
-  "github-desktop-pr-checklist": msg(
-    "Catch leaked secrets, debug logs, and large files in staged changes before committing.",
-  ),
-  "agent-native-git:github-desktop-pr-checklist": msg(
-    "Catch leaked secrets, debug logs, and large files in staged changes before committing.",
   ),
   "mailspring-palette": msg("Type an action and apply it to the selected message."),
   "mailspring-check-recipients": msg(
@@ -106,6 +103,9 @@ const descriptions: Readonly<Record<string, string>> = {
     "Pin up to three tasks in Today and fold the rest away without hiding urgent work.",
   ),
   "super-productivity-freshstart": msg("Move missed plans together without changing deadlines."),
+  "figcraft-merge-shades": msg(
+    "Turn six nearly identical grays into one consistent fill across the selection.",
+  ),
   "figcraft-classic": msg(
     "Find Classic UI under View → Panels. Tools dock across the top, with Layers on the left and Design on the right.",
   ),
@@ -113,6 +113,10 @@ const descriptions: Readonly<Record<string, string>> = {
     "Right-click a swatch to pin or unpin it. Pinned colors come first in every file.",
   ),
   "figcraft-export-presets": msg("Add 1x, 2x and 3x PNG exports together, or choose SVG or WebP."),
+  "figcraft-compare-gaps": msg("Spot the one uneven gap in a row of cards."),
+  "figcraft-stress-test-text": msg(
+    "Stretch labels by 35% to see which buttons break when the design gets translated.",
+  ),
   "excalidraw-code": msg(
     "Choose Code window, paste your code and pick a language. Double-click the block to edit it again.",
   ),
@@ -290,9 +294,6 @@ const descriptions: Readonly<Record<string, string>> = {
   appflowy: msg(
     "AppFlowy is an open-source alternative to Notion for notes, structured documents and databases. Organize pages into grids, boards and calendars inside a private local workspace on your Mac with no account or server required.",
   ),
-  "agent-native-git": msg(
-    "This local build of GitHub Desktop gives you a visual Git client for browsing repositories, inspecting diffs, committing changes and managing branches. Built from source on your Mac, it runs privately with optional mods for diff review and assistant questions.",
-  ),
   posthog: msg(
     "PostHog is an open-source product analytics suite for exploring dashboards, funnels and session insights from your PostHog Cloud project. This local build lets you customize the interface with reversible mods and ask @Claude about any selected chart.",
   ),
@@ -308,6 +309,10 @@ const descriptions: Readonly<Record<string, string>> = {
   "univer-match-names": msg(
     "Pair 'Acme, Inc.' with 'ACME Incorporated' across two lists and leave ambiguous matches for review.",
   ),
+  "univer-compare-sheets": msg("See exactly which prices changed between two versions of a quote."),
+  "univer-split-rows": msg(
+    "Turn a comma-separated guest list into one row per person with the event details copied down.",
+  ),
   univer: msg(
     "Univer Sheets is an open-source alternative to Excel for building formatted spreadsheets directly on your Mac. Work with formulas, filters, sorting and cell comments while every finished edit saves locally with no account required.",
   ),
@@ -319,6 +324,9 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   "zen-arc-command-chrome": msg(
     "Get the Arc Browser feel in Zen: a floating command bar over a full-bleed page and a sidebar that appears only when you reach for it. Turn it off to bring back your previous Zen layout exactly.",
+  ),
+  "zed-compare-syntax": msg(
+    "Diff the active file by syntax instead of raw lines so reformatting, line wraps, quote style, semicolons and trailing commas disappear and only real expression changes stand out. Press Opt+Shift+Cmd+D or run Compare syntax from Zed's task runner to compare the current file against git HEAD using Difftastic when installed or a built-in structural AST diff for TypeScript, JavaScript, JSON, CSS and HTML with zero extra setup. Turn it off to remove the shortcut, task and helper cleanly.",
   ),
   "zed-open-workspace": msg(
     "Open a VS Code .code-workspace file in Zed and load every local project folder together in one multi-folder window. Press Opt+Shift+Cmd+O or run Open workspace from Zed's task runner to open the active .code-workspace file or choose one from Finder. Supports JSON and JSONC comments, relative paths and file:// links while cleanly skipping remote URIs, missing folders and VS Code-only settings. Turn it off to remove the shortcut, task and helper cleanly.",
@@ -337,6 +345,9 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   "rustyfiles-adaptive-layout": msg(
     "Folders full of photos and videos open as large tiles, while everything else keeps the regular list. Turn it off to use one layout everywhere.",
+  ),
+  "dbeaver-copy-mermaid": msg(
+    "Paste an editable database relationship diagram straight into a README.",
   ),
   zen: msg(
     "Zen is an open-source, Firefox-based alternative to Arc and Chrome built around vertical tabs and dedicated project workspaces. Compare pages side by side in Split View, preview links in floating windows or pair browsing with Agent Native inside an isolated profile that never touches your regular setup.",
@@ -488,24 +499,15 @@ const descriptions: Readonly<Record<string, string>> = {
   "zen-agent-split-view": msg(
     "Keep your full Agent Native chat tiled right beside Zen Browser, an open-source alternative to Arc, Chrome and Aside. Launch your isolated Zen profile and both windows snap side by side on macOS so you can research, ask questions and draft replies without switching spaces or maintaining a separate chat client.",
   ),
-  "zen-command-center": msg(
-    "Press one keyboard shortcut in Zen Browser, an open-source alternative to Arc and Chrome, to switch tabs, jump workspaces and launch Agent Native browser workflows. A floating command palette keeps navigation fast without hunting through crowded toolbars.",
-  ),
   "zen-ask-my-tabs": msg("Choose pages and edit exactly what goes to your assistant."),
   "zen-website-redesign": msg("Save a type size and contrast setting for one site."),
   "zen-tab-cleanup": msg("Close duplicate and idle tabs in one pass and restore them later."),
-  "zen-little-browser": msg(
-    "Open links in a compact floating preview window inside Zen Browser, bringing a lightweight Little Arc-style workflow to an open-source Firefox browser. Skim articles or pull requests without cluttering your workspace sidebar, then dismiss the window or promote it into a full tab with one click.",
-  ),
   "zen-snooze-tabs": msg(
     "Send a research tab away until tomorrow morning and have it reopen in its workspace.",
   ),
   "zen-link-scrolling": msg("Scroll two versions of a document together in split view."),
   "zen-smart-history": msg(
     "Search your local Zen Browser history on demand by keyword, site domain or date range without uploading browsing records to any external server. History access stays off until you explicitly grant it and can be revoked anytime.",
-  ),
-  "brave-command-center": msg(
-    "Navigate open tabs and trigger Agent Native workflows from a fast keyboard command palette inside Brave Browser, an open-source alternative to Chrome. It loads automatically inside your isolated Brave profile while keeping Brave Shields and security settings untouched.",
   ),
   "brave-ask-my-tabs": msg(
     "Select multiple open tabs in Brave Browser to compare options, extract notes or summarize research in Agent Native. Nothing is sent automatically: URL parameters are omitted and you review every line before copying it into your chat.",
@@ -967,13 +969,6 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Switchable chat and live terminal output views"),
     msg("Per-branch file inspection, diffs and pull request tracking"),
   ],
-  "agent-native-git": [
-    msg("Visual Git history, branch management and diff inspection"),
-    msg("Local push and pull using your Git credentials"),
-    msg("Optional diff-line questions for a connected coding assistant"),
-    msg("Local review badges tracking changes since your last pass"),
-    msg("Zero usage reporting or automatic update checks"),
-  ],
   plannotator: [
     msg("Direct Markdown editing for local project plans"),
     msg("Inline comments anchored to specific passages"),
@@ -1075,7 +1070,6 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Edit with palettes for clefs, key signatures, dynamics and articulations"),
     msg("Audition parts with built-in playback, mixer controls and concert pitch"),
     msg("Import and export MusicXML, MIDI, PDF and standalone .mscz score files"),
-    msg("Optional New score on launch mod to jump straight into instrument setup"),
   ],
   helio: [
     msg("Compose melodies and chords in a clean, distraction-free piano roll"),
@@ -1089,7 +1083,6 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Import and export WAV, FLAC, MP3 and Ogg Vorbis audio locally"),
     msg("Apply built-in EQ, compression, noise reduction and pitch effects offline"),
     msg("Runs inside a macOS sandbox that keeps projects private and blocks network egress"),
-    msg("Optional New project on launch and Larger controls mods for comfortable editing"),
   ],
   mixxx: [
     msg("Beatmatch across dual decks with scrolling waveforms, BPM detection and sync"),
@@ -1189,9 +1182,6 @@ const notes: Readonly<Record<string, string>> = {
   ),
   openclaw: msg(
     "Unofficial local edition running the published OpenClaw release. Connect your own model provider when ready.",
-  ),
-  "agent-native-git": msg(
-    "Unofficial local fork of GitHub Desktop (opens as Agent Native Git) built on Apple silicon, requiring ~6 GB free space. GitHub sign-in is unavailable.",
   ),
   plannotator: msg("Works with one local plan at a time in this tab."),
   marimo: msg(

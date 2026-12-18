@@ -1,5 +1,4 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Verify checked-in packages and disposable imports.
-import { githubDesktopSource } from "@agent-native/shell/githubDesktopSource";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
@@ -34,15 +33,6 @@ it("pins the compiled AppFlowy exporter and its two gallery images", () => {
 
 it("binds every offered source mod to the reviewed package, base and installed identity", () => {
   const paths = Object.values(sourcePackages).map(({ manifest: m }) => m.app + "/" + m.id);
-  for (const mod of githubDesktopSource.optionalPatches) {
-    const path = "github-desktop/" + mod.id;
-    paths.push(path);
-    const pkg = readModPackage(NodePath.join(root, path));
-    expect(pkg.digest).toBe(pins[path]);
-    expect(pkg.manifest.base).toBe(githubDesktopSource.revision);
-    expect(pkg.manifest.defaultOn).toBe(false);
-    expect(NodeCrypto.hash("sha256", pkg.patch)).toBe(mod.sha256);
-  }
   expect(Object.keys(pins).sort()).toEqual(paths.sort());
   const discovered = NodeFS.globSync("*/*/mod.json", { cwd: root })
     .map((file) => readModPackage(NodePath.join(root, NodePath.dirname(file))).manifest)
@@ -132,6 +122,7 @@ it("allows hash-named earlier patches without changing the package digest and re
 it("validates spacing guide, remap fonts, and speaker notes patches against their editor path policies", () => {
   for (const id of [
     "excalidraw-agent-mentions",
+    "figcraft-merge-shades",
     "openpencil-spacing-guides",
     "openpencil-remap-fonts",
     "openslide-speaker-notes",
@@ -156,19 +147,12 @@ it("validates Flagship Mod Pack 3 patches against their app path policies", () =
   const opencodePkg = readModPackage(NodePath.join(root, "opencode", "opencode-diff-bookmarks"));
   expect(validEditorPatch(opencodeSpec, opencodePkg.patch)).toBe(true);
 
-  const ghdPkg = readModPackage(
-    NodePath.join(root, "github-desktop", "github-desktop-pr-checklist"),
-  );
-  expect(ghdPkg.manifest.base).toBe(githubDesktopSource.revision);
-  expect(ghdPkg.manifest.screenshots).toHaveLength(2);
-
   const msPkg = readModPackage(NodePath.join(root, "mailspring", "mailspring-smart-followups"));
   expect(msPkg.manifest.kind).toBe("extension");
   expect(msPkg.manifest.screenshots).toHaveLength(2);
 
   for (const [id, pkg] of [
     ["opencode-diff-bookmarks", opencodePkg],
-    ["github-desktop-pr-checklist", ghdPkg],
     ["mailspring-smart-followups", msPkg],
   ] as const) {
     const additions = pkg.patch

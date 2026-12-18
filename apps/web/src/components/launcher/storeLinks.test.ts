@@ -91,6 +91,7 @@ it("round-trips public mod aliases and nested details", () => {
     ["hyperframes-narration", "hyperframes-linked-narration"],
     ["squoosh-batch", "squoosh-batch-compression"],
     ["excalidraw-code", "excalidraw-code-window"],
+    ["dbeaver:copy-mermaid", "dbeaver-copy-mermaid"],
     ["dbeaver:assistant", "dbeaver-assistant"],
     ["mailspring:check-recipients", "mailspring-check-recipients"],
     ["figcraft:original-tabs", "figcraft-original-tabs"],
@@ -123,7 +124,6 @@ it("round-trips public mod aliases and nested details", () => {
     "openpencil-agent-mentions",
     "opencode-review",
     "photocraft-darkroom",
-    "photocraft-comments",
   ];
   for (const [id, slug] of [...aliases, ...direct.map((id) => [id, id] as const)]) {
     expect(modLink(id)).toBe(base + "?tab=mods&mod=" + slug);
@@ -137,6 +137,7 @@ it("round-trips public mod aliases and nested details", () => {
 
 it("keeps private IDs, unlisted destinations and actions out of public links", () => {
   expect(appLink("local:private")).toBeUndefined();
+  expect(modLink("photocraft-comments")).toBeUndefined();
   expect(modLink("t3:custom")).toBeUndefined();
   expect(storeDestination({ tab: "apps", app: "skyline" }).appId).toBeUndefined();
   expect(storeDestination(readStoreLink(protocol + "app/mail-2")).appId).toBeUndefined();
@@ -148,6 +149,21 @@ it("keeps private IDs, unlisted destinations and actions out of public links", (
   ).toBeUndefined();
   expect(collectionLink("installed", "personal", null)).toBe(base + "?tab=apps");
   expect(collectionLink("mods", "", null, "private")).toBe(base + "?tab=mods");
+});
+
+it.each([
+  ["zen:little-browser", "zen-little-browser"],
+  ["zen:command-center", "zen-command-center"],
+  ["brave:command-center", "brave-command-center"],
+  ["code-server:focus-workbench", "code-server-focus-workbench"],
+  ["open-webui:prompt-starters", "open-webui-prompt-starters"],
+  ["open-webui:answer-style", "open-webui-answer-style"],
+])("leaves the Store open when following a retired %s link", (id, slug) => {
+  expect(modLink(id)).toBeUndefined();
+  expect(storeDestination(readStoreLink(protocol + "mod/" + slug))).toMatchObject({
+    tab: "mods",
+    modId: undefined,
+  });
 });
 
 it("copies a global search without the previously selected category", () => {

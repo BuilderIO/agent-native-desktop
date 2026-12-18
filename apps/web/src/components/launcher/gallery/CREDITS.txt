@@ -95,6 +95,7 @@ https://github.com/zed-industries/zed/blob/v1.33.0/crates/zed/resources/app-icon
 Pinned official Apple silicon release: v1.33.0 (Zed-aarch64.dmg, SHA-256 5d80497d046a802b9b9f418a35a3ff6ff31ccb691bcbba4328a8f0168e626938, Apple Developer Team ID MQ55VZLNZQ).
 Zed is downloaded directly from upstream when the user asks for it and is not redistributed here. No endorsement is implied.
 Open workspace mod assets (agent-native/mods/zed/zed-open-workspace/assets/icon.svg, preview-1.webp, preview-2.webp) are original icon art and synthetic multi-folder workspace captures taken on verified official Zed v1.33.0 in an isolated profile under this repository's MIT license.
+Compare syntax mod assets (agent-native/mods/zed/zed-compare-syntax/assets/icon.svg, preview-1.webp, preview-2.webp) are original icon art and synthetic syntax diff captures taken on verified official Zed v1.33.0 in an isolated profile under this repository's MIT license.
 
 Ghostty (MIT), copyright Mitchell Hashimoto and Ghostty contributors. Ghostty is a trademark of its respective owners.
 The unmodified application icon identifies Ghostty and is images/icons/icon_256.png at v1.4.0.
@@ -1268,15 +1269,6 @@ Telegram is a trademark of its owner, and Skyline is not made or endorsed by Tel
 AppFlowy (AGPL-3.0) is a trademark of AppFlowy.IO. Its unmodified application icon, taken from the signed 0.15.3 release, identifies the app. https://github.com/AppFlowy-IO/AppFlowy
 Edited AppFlowy builds are labelled as modified. This listing is not made or endorsed by AppFlowy.
 
-Agent Native Git
-The tile icon is the rebranded icon of the Agent Native Git fork, unchanged. It ships in this repository as
-app/static/logos/prod/icon-logo-legacy.icns inside agent-native/mods/github-desktop/002-rebrand-and-gates.patch,
-released under the MIT license of this repository. It does not use GitHub's logo or mascot.
-The card artwork (previews/agent-native-git.webp) is an original illustration made for this project under the same
-license. It shows abstract added and removed lines and a comment bubble, not a capture of the app.
-Agent Native Git is an unofficial fork of GitHub Desktop (MIT, https://github.com/desktop/desktop). It is not made or
-endorsed by GitHub.
-
 Mailspring
 The Mailspring tile icon is original artwork made for this project, released under the MIT license of this
 repository. It does not use Mailspring's logo. The listing is an unofficial build of Mailspring
@@ -1292,7 +1284,6 @@ network mail service was used. The "running in dev mode" notice that Mailspring 
 these captures.
 
 App detail mod previews
-PhotoCraft comments are synthetic documents from local Desktop QA.
 Classic tools, History wipe, Compare OCR, Code window and
 Compress multiple images are local captures of the corresponding stock and edited applications,
 converted to WebP. All artwork, example documents and project data in these
@@ -2197,10 +2188,6 @@ agent-native/mods/opencode/opencode-diff-bookmarks/assets/preview-1.webp
 agent-native/mods/opencode/opencode-diff-bookmarks/assets/preview-2.webp
   Captured from OpenCode with Diff bookmarks enabled using synthetic diff fixtures.
 
-agent-native/mods/github-desktop/github-desktop-pr-checklist/assets/preview-1.webp
-agent-native/mods/github-desktop/github-desktop-pr-checklist/assets/preview-2.webp
-  Captured from GitHub Desktop with Pre-push checks enabled using synthetic repository fixtures.
-
 agent-native/mods/mailspring/mailspring-smart-followups/assets/preview-1.webp
 agent-native/mods/mailspring/mailspring-smart-followups/assets/preview-2.webp
   Captured from Mailspring with Follow-up nudges enabled using purely synthetic local fixtures.
@@ -2241,8 +2228,8 @@ Helio icon extracted at 256px from Contents/Resources/Icon.icns of helio-3.18.dm
 
 Audacity 4.0.2, https://github.com/audacity/audacity (GPL-3.0-only)
 audacity-1.webp and audacity-2.webp: Captured from the verified official Apple silicon
-  Audacity 4.app running inside the macOS Seatbelt sandbox with Larger controls (125%)
-  enabled and a synthetic stereo WAV fixture loaded.
+  Audacity 4.app running inside the macOS Seatbelt sandbox at 125% display scaling
+  with a synthetic stereo WAV fixture loaded.
 Audacity icon extracted at 256px from Contents/Resources/AppIcon.icns of
   audacity-macOS-4.0.2-arm64.dmg.
 

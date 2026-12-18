@@ -4,10 +4,12 @@ import { msg } from "gt-react";
 import {
   ApertureIcon,
   AudioLinesIcon,
+  BlendIcon,
   BookmarkIcon,
   BracesIcon,
   BrushIcon,
   CalendarArrowUpIcon,
+  Columns2Icon,
   CropIcon,
   DownloadIcon,
   EyeOffIcon,
@@ -27,6 +29,7 @@ import {
   PrinterIcon,
   RefreshCwIcon,
   RepeatIcon,
+  Rows3Icon,
   RulerIcon,
   ScanLineIcon,
   ScanTextIcon,
@@ -81,6 +84,31 @@ const ideas = new Map(
         patchSummary: msg("Add 1x, 2x and 3x PNG exports together, or choose SVG or WebP."),
         icon: DownloadIcon,
         instructions: sourcePackages["figcraft-export-presets"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Merge shades"),
+        patchSha256: sourcePackages["figcraft-merge-shades"].patchId,
+        patchSummary: msg(
+          "Turn six nearly identical grays into one consistent fill across the selection.",
+        ),
+        icon: BlendIcon,
+        instructions: sourcePackages["figcraft-merge-shades"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Compare gaps", { $context: "FigCraft View menu command" }),
+        patchSha256: sourcePackages["figcraft-compare-gaps"].patchId,
+        patchSummary: msg("Spot the one uneven gap in a row of cards."),
+        icon: RulerIcon,
+        instructions: sourcePackages["figcraft-compare-gaps"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Stress test text", { $context: "FigCraft Text menu command" }),
+        patchSha256: sourcePackages["figcraft-stress-test-text"].patchId,
+        patchSummary: msg(
+          "Stretch labels by 35% to see which buttons break when the design gets translated.",
+        ),
+        icon: TypeIcon,
+        instructions: sourcePackages["figcraft-stress-test-text"].manifest.metadata.intent,
       },
       {
         name: msg("Linked SVG refresh"),
@@ -145,6 +173,16 @@ const ideas = new Map(
         ),
         icon: ScanTextIcon,
         instructions: editorPatchIntents.pdfcraft,
+      },
+      {
+        name: msg("Agent mentions"),
+        capture: "pdfcraft-agent-mentions" as const,
+        patchSha256: sourcePackages["pdfcraft-agent-mentions"].patchId,
+        patchSummary: msg(
+          "Tag @Claude or @ChatGPT in any PDF comment to summarize clauses, flag risks, or draft redlines in place.",
+        ),
+        icon: MessageCircleIcon,
+        instructions: sourcePackages["pdfcraft-agent-mentions"].manifest.metadata.intent,
       },
       {
         name: msg("Find blanks"),
@@ -339,6 +377,24 @@ const ideas = new Map(
         ),
         icon: WorkflowIcon,
         instructions: sourcePackages["univer-match-names"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Compare sheets"),
+        capture: "univer-compare-sheets" as const,
+        patchSha256: sourcePackages["univer-compare-sheets"].patchId,
+        patchSummary: msg("See exactly which prices changed between two versions of a quote."),
+        icon: Columns2Icon,
+        instructions: sourcePackages["univer-compare-sheets"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Split rows"),
+        capture: "univer-split-rows" as const,
+        patchSha256: sourcePackages["univer-split-rows"].patchId,
+        patchSummary: msg(
+          "Turn a comma-separated guest list into one row per person with the event details copied down.",
+        ),
+        icon: Rows3Icon,
+        instructions: sourcePackages["univer-split-rows"].manifest.metadata.intent,
       },
     ],
     opencode: [

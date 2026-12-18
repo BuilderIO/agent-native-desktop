@@ -151,7 +151,7 @@ for (const id of ["audacity", "mixxx"] as const) {
     await NodeFSP.writeFile(work, "fixture", { flag: "wx" });
     const defaults = manifest.buildLaunch(profile, {});
     NodeAssert.ok(defaults.sandboxProfile);
-    for (const mod of source.storeMods) {
+    for (const mod of id === "mixxx" ? mixxx.storeMods : []) {
       NodeAssert.equal(mod.defaultEnabled, false);
       const enabled = await apps.setMod(id, mod.id, true);
       const launch = manifest.buildLaunch(profile, {}, undefined, enabled.enabledMods);

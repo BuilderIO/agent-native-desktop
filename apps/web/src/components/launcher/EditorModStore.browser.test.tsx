@@ -418,36 +418,6 @@ it.each([
   await expect.element(button("Update " + neighbor.name)).toBeEnabled();
 });
 
-it("keeps Layer comments searchable in PhotoCraft without a second install", async () => {
-  source
-    .mockReset()
-    .mockImplementation(async ({ action }) =>
-      action === "editorStatus"
-        ? { prepared: true, hasReviewedPatch: true }
-        : { reviewedStatus: { items: [patch("photocraft")], busy: false, canRetry: false } },
-    );
-  await using screen = await render(<Drawer id="photocraft" />);
-  const comments = screen.getByRole("article", { name: "Layer comments" });
-  await expect.element(button("Get History wipe")).toBeVisible();
-  await screen.getByRole("searchbox").fill("comments");
-  await button("Layer comments").click();
-  await expect
-    .element(
-      comments.getByText(
-        "Open Layers → Layer comments to leave a note on the selected layer. Comments last for this session.",
-        { exact: true },
-      ),
-    )
-    .toBeVisible();
-  expect(comments.element().textContent).not.toMatch(/Get|Included|Install/);
-  expect(button("Get History wipe").query()).toBeNull();
-  await button("Back to mods").click();
-  await screen.getByRole("searchbox").fill("Slide across");
-  await expect.element(comments).not.toBeInTheDocument();
-  await expect.element(button("Get History wipe")).toBeEnabled();
-  expect(source.mock.calls.some(([request]) => request.action === "reviewedInstall")).toBe(false);
-});
-
 it("updates a saved Excalidraw edition once and retains both mods and rollback", async () => {
   const updated = vi.fn();
   const code = {

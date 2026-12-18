@@ -263,8 +263,7 @@ const makeStoreCatalog = Effect.fn("StoreCatalog.make")(function* () {
 
   const modCopy = new Map<string, ModCopy & { appId: string }>();
   for (const [id, mod] of data.packaged) {
-    const appId = mod.app === "github-desktop" ? "agent-native-git" : mod.app;
-    modCopy.set(id, { id, appId, name: mod.title, summary: mod.summary });
+    modCopy.set(id, { id, appId: mod.app, name: mod.title, summary: mod.summary });
   }
   for (const app of apps) {
     for (const mod of data.nativeExternalListing(app.id)?.mods ?? []) {

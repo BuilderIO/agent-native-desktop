@@ -28,6 +28,7 @@ const status = {
   assistantEnabled: false,
   assistantId: "dbeaver",
   studioEnabled: false,
+  mermaidEnabled: false,
   studioRestartRequired: false,
   studioId: "dbeaver-query-studio",
   running: false,
@@ -111,4 +112,41 @@ it("shows a pending restart only until the Query studio change is undone", async
     "dbeaverSetStudio",
     "dbeaverSetStudio",
   ]);
+});
+
+it("installs and removes Copy Mermaid independently of Query studio", async () => {
+  source.mockReset();
+  let studio = false;
+  let mermaid = false;
+  source.mockImplementation(async (req: { action: string; enabled?: boolean }) => {
+    if (req.action === "dbeaverSetMermaid") mermaid = req.enabled === true;
+    if (req.action === "dbeaverSetStudio") studio = req.enabled === true;
+    return {
+      dbeaver: {
+        ...status,
+        installed: true,
+        version: "26.3.0",
+        studioEnabled: studio,
+        studioRestartRequired: studio,
+        mermaidEnabled: mermaid,
+      },
+    };
+  });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <DBeaverDetailMods />
+    </GTProvider>,
+  );
+  await screen.getByRole("button", { name: "Get Query studio" }).click();
+  await expect.element(screen.getByRole("button", { name: "Manage Query studio" })).toBeEnabled();
+  expect(source).toHaveBeenCalledWith({ action: "dbeaverSetStudio", enabled: true });
+  const get = screen.getByRole("button", { name: "Get Copy Mermaid" });
+  await get.click();
+  await screen.getByRole("button", { name: "Manage Copy Mermaid" }).click();
+  await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
+  await expect.element(get).toBeEnabled();
+  expect(source).toHaveBeenLastCalledWith({ action: "dbeaverSetMermaid", enabled: false });
+  await screen.getByRole("button", { name: "Manage Query studio" }).click();
+  await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
+  await expect.element(screen.getByRole("button", { name: "Get Query studio" })).toBeEnabled();
 });

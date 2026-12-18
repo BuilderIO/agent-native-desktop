@@ -81,6 +81,11 @@ it.layer(NodeServices.layer)("Desktop Store catalog", (it) => {
           promo: "agent-native/mods/photocraft/photocraft-history/assets/promo.png",
         }),
       );
+      expect(catalog.mods.map(({ id }) => id)).toContain("photocraft-separate-texture");
+      for (const id of ["audacity", "musescore"]) {
+        expect(catalog.apps).toContainEqual(expect.objectContaining({ id, storeListed: true }));
+        expect(catalog.mods.filter(({ appId }) => appId === id)).toEqual([]);
+      }
       expect(catalog.mods).toContainEqual(
         expect.objectContaining({
           id: "zen-agent-split-view",
@@ -91,6 +96,21 @@ it.layer(NodeServices.layer)("Desktop Store catalog", (it) => {
           },
         }),
       );
+      const modIds = catalog.mods.map(({ id }) => id);
+      expect(modIds).toEqual(
+        expect.arrayContaining([
+          "zen-ask-my-tabs",
+          "zen-tab-cleanup",
+          "zen-website-redesign",
+          "zen-snooze-tabs",
+          "zen-link-scrolling",
+          "zen-smart-history",
+          "brave-ask-my-tabs",
+        ]),
+      );
+      for (const retired of ["zen-little-browser", "zen-command-center", "brave-command-center"]) {
+        expect(modIds).not.toContain(retired);
+      }
       expect(catalog.mods).toContainEqual(
         expect.objectContaining({
           id: "mail-priority-inbox",

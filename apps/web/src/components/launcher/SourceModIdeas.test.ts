@@ -1,3 +1,4 @@
+import { m } from "~/i18n/messages";
 import { sourcePackages } from "@agent-native/shell/sourcePackages";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { expect, it } from "vite-plus/test";
@@ -45,8 +46,18 @@ it("gives each Excalidraw mod its own card and never borrows the Code window", (
 
 it("gives each FigCraft, PDFCraft and Squoosh mod its own card with matching patch digest", () => {
   for (const [appId, expected] of [
-    ["figcraft", ["Classic UI", "Pinned Swatches", "Export sets"]],
-    ["pdfcraft", ["Compare OCR", "Find blanks"]],
+    [
+      "figcraft",
+      [
+        "Classic UI",
+        "Pinned Swatches",
+        "Export sets",
+        "Merge shades",
+        "Compare gaps",
+        "Stress test text",
+      ],
+    ],
+    ["pdfcraft", ["Compare OCR", "Agent mentions", "Find blanks"]],
     [
       "squoosh",
       ["Compress multiple images", "Compression recipes", "Crop freely", "Choose background"],
@@ -63,7 +74,7 @@ it("gives each FigCraft, PDFCraft and Squoosh mod its own card with matching pat
       expect(idea!.instructions).not.toBe(base!.instructions);
       names.push(idea!.name);
     }
-    expect(names).toEqual([...expected]);
+    expect(names.map((name) => m(name))).toEqual([...expected]);
   }
 });
 
@@ -98,8 +109,10 @@ it("maps Flagship Mod Pack 3 OpenCode bookmarks patch to its own distinct card",
   expect(idea!.instructions).toBe(pkg.manifest.metadata.intent);
 });
 
-it("maps Univer Unpivot columns and Match names patches to their own distinct cards", () => {
+it("maps Univer source patches to their own distinct cards", () => {
   for (const [modId, expectedName] of [
+    ["univer-compare-sheets", "Compare sheets"],
+    ["univer-split-rows", "Split rows"],
     ["univer-unpivot-columns", "Unpivot columns"],
     ["univer-match-names", "Match names"],
   ] as const) {
