@@ -638,10 +638,7 @@ const summaries = new Map([
 // Scope captures of app-specific tools to the app shown in the frame.
 const nativeKeys = new Map([
   ...staticEditorListings.map((m) => [m.appId + ":" + m.id, m.promoId] as const),
-  ["immich:library-shortcuts", "immich-library-shortcuts"],
   ...immichModListings.map((mod) => ["immich:" + mod.id, mod.promoId] as const),
-  ["immich:selection-focus", "immich-selection-focus"],
-  ["immich:thumbnail-privacy", "immich-thumbnail-privacy"],
   ["opencode", "opencode-review"],
   ["presenton", "presenton-comments"],
   ["opendesign", "opendesign-comments"],
@@ -651,7 +648,6 @@ const nativeKeys = new Map([
   ["opendaw", "opendaw-strip-silence"],
   ["appflowy:agent-mentions", appFlowyMentions.id],
   ["appflowy:export-markdown", appFlowyMarkdown.id],
-  ["appflowy:assistant", "appflowy-assistant"],
   ["dbeaver:compare-results", compareResults.id],
   ["dbeaver:copy-mermaid", copyMermaid.id],
   ["dbeaver:assistant", "dbeaver-assistant"],
@@ -660,65 +656,19 @@ const nativeKeys = new Map([
   ["mailspring:split-inbox", "mailspring-split-inbox"],
   ["mailspring:check-recipients", "mailspring-check-recipients"],
   ["mailspring:local-agents", "mailspring-agents"],
-  ["zen:arc-command-chrome", "zen-arc-command-chrome"],
   ["zed:cursor-mode", "zed-cursor-mode"],
   ["zed:compare-syntax", "zed-compare-syntax"],
   ["zed:open-workspace", "zed-open-workspace"],
-  ["zed:minimal-focus", "zed-minimal-focus"],
-  ["dbeaver:query-studio", "dbeaver-query-studio"],
-  ["lapce:modal-editing", "lapce-modal-editing"],
-  ["codeedit:focused-defaults", "codeedit-focused-defaults"],
-  ["compositor:navigator", "compositor-navigator"],
-  ["rustyfiles:adaptive-layout", "rustyfiles-adaptive-layout"],
-  ["zed:agent-tasks", "zed-agent-tasks"],
   ["zed:quiet-defaults", "zed-quiet-defaults"],
-  ["code-server:route-comments", "code-server-route-comments"],
-  ["code-server:ask-selection", "code-server-ask-selection"],
-  ["syncthing:test-ignores", "syncthing-test-ignores"],
-  ["memos:carry-unfinished", "memos-carry-unfinished"],
-  ["memos:split-headings", "memos-split-headings"],
-  ["comfyui:compare-workflows", "comfyui-compare-workflows"],
-  ["comfyui:trace-inputs", "comfyui-trace-inputs"],
-  ["syncthing:sync-help", "syncthing-sync-help"],
-  ["code-server:modern-workbench", "code-server-modern-workbench"],
-  ["code-server:vertical-tabs", "code-server-vertical-tabs"],
-  ["ghostty:toggle-tabs", "ghostty-toggle-tabs"],
   ["ghostty:assistant-handoff", "ghostty-assistant-handoff"],
-  ["ghostty:fix-this-error", "ghostty-fix-this-error"],
-  ["ghostty:natural-language-terminal", "ghostty-natural-language-terminal"],
   ["ghostty:macos-comfort", "ghostty-macos-comfort"],
   ["opendesign:comments", "opendesign-comments"],
   ["presenton:comments", "presenton-comments"],
   ["openpencil:comments", "openpencil-agent-mentions"],
-  ["zen:agent-split-view", "zen-agent-split-view"],
-  ["zen:ask-my-tabs", "zen-ask-my-tabs"],
-  ["zen:website-redesign", "zen-website-redesign"],
-  ["zen:tab-cleanup", "zen-tab-cleanup"],
-  ["zen:snooze-tabs", "zen-snooze-tabs"],
-  ["zen:link-scrolling", "zen-link-scrolling"],
-  ["zen:smart-history", "zen-smart-history"],
-  ["plannotator:check-overlaps", "plannotator-check-overlaps"],
-  ["plannotator:check-anchors", "plannotator-check-anchors"],
-  ["open-webui:compare-answers", "open-webui-compare-answers"],
-  ["open-webui:collect-code", "open-webui-collect-code"],
-  ["openclaw:prompt-preflight", "openclaw-prompt-preflight"],
-  ["openclaw:session-brief-export", "openclaw-session-brief-export"],
-  ["brave:ask-my-tabs", "brave-ask-my-tabs"],
-  ["chrome-devtools:responsive-bar", "chrome-devtools-responsive-bar"],
-  ["chrome-devtools:quick-ports", "chrome-devtools-quick-ports"],
-  ["storybook:story-jump", "storybook-story-jump"],
-  ["storybook:viewport-bar", "storybook-viewport-bar"],
-  ["helio:arpeggio-patterns", "helio-arpeggio-patterns"],
   ["musescore:find-parallels", "musescore-find-parallels"],
   ["musescore:check-page-turns", "musescore-check-page-turns"],
   ["audacity:detect-plosives", "audacity-detect-plosives"],
   ["audacity:tame-sibilance", "audacity-tame-sibilance"],
-  ["svgedit:select-matching-paint", "svgedit-select-matching-paint"],
-  ["svgedit:merge-shades", "svgedit-merge-shades"],
-  ["graphviz:trace-branch", "graphviz-trace-branch"],
-  ["graphviz:shortest-route", "graphviz-shortest-route"],
-  ["jsoncrack:create-patch", "jsoncrack-create-patch"],
-  ["jsoncrack:find-outliers", "jsoncrack-find-outliers"],
 ]);
 
 function keyFor(id: string) {
@@ -728,6 +678,8 @@ function keyFor(id: string) {
     return id;
   const [app, tool, extra] = id.split(":");
   if (!app || extra !== undefined) return undefined;
+  const promo = app + "-" + tool;
+  if (tool && Object.hasOwn(artwork, "./mod-promo/" + promo + ".svg")) return promo;
   const packagedMod = tool && packageForPatch(app, tool);
   if (packagedMod) return packagedMod.id;
   if (tool === "agent-mentions" && (app === "figcraft" || app === "photocraft")) return tool;
@@ -797,6 +749,14 @@ export function modImages(id: string): readonly string[] {
   }
 }
 
+export function modIcon(id: string) {
+  const key = keyFor(id);
+  const manifest = key && packaged.get(key);
+  return manifest
+    ? asset(manifest, manifest.icon)
+    : key && artwork["./mod-promo/" + key.replace(":", "-") + ".svg"];
+}
+
 export function ModArtwork({
   id,
   small = false,
@@ -804,11 +764,6 @@ export function ModArtwork({
   readonly id: string;
   readonly small?: boolean | "mini";
 }) {
-  const key = keyFor(id);
-  const manifest = key && packaged.get(key);
-  const icon = manifest
-    ? asset(manifest, manifest.icon)
-    : key && artwork["./mod-promo/" + key.replace(":", "-") + ".svg"];
   return (
     <img
       alt=""
@@ -821,7 +776,7 @@ export function ModArtwork({
             ? "size-11 shrink-0 rounded-xl"
             : "size-16 shrink-0 rounded-2xl"
       }
-      src={icon || custom}
+      src={modIcon(id) || custom}
     />
   );
 }

@@ -4,6 +4,8 @@ import { parseAppActionApprovalMessage } from "@t3tools/client-runtime/app-actio
 import { stripAppTags, useWorkspaceAppEntries } from "@agent-native/shell";
 import { SentSelectionChip } from "./AppSelectionChip";
 import { UserMessageAppChips } from "./UserMessageAppChips";
+import { InstallTurnStatus } from "../launcher/InstallStatus";
+import { readPrimaryEnvironmentId } from "../../state/environments";
 import { resolveOriginAppLabel } from "../../lib/originAppLabel";
 import { withoutLivePaneAppViews } from "../../lib/appViewContext";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
@@ -1155,6 +1157,9 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
         ) : null}
       </div>
       <UserMessageProjectedStatus row={row} />
+      {ctx.threadRef && ctx.threadRef.environmentId === readPrimaryEnvironmentId() ? (
+        <InstallTurnStatus thread={ctx.threadRef} message={row.message} />
+      ) : null}
       {!folded || expanded ? (
         <div
           className={cn(

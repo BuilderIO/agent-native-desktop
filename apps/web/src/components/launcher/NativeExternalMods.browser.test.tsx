@@ -5,6 +5,8 @@ import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import { isAppInstalled } from "./library";
+import { modIcon } from "./ModArtwork";
+import { nativeExternalCatalog, nativeExternalListing } from "./nativeExternalClient";
 import { NativeExternalDetailMods } from "./NativeExternalMods";
 
 const recovery = vi.hoisted(() => ({
@@ -292,6 +294,20 @@ it.each([
     await expect.element(screen.getByRole("button", { name: "Manage " + label })).toBeEnabled();
   },
 );
+
+it("resolves distinct native mod artwork for compact rows and catalog entries", () => {
+  const icons = new Set<string>();
+  for (const app of nativeExternalCatalog) {
+    for (const mod of nativeExternalListing(app.id)?.mods ?? []) {
+      const id = app.id + ":" + mod.id;
+      const icon = modIcon(id);
+      expect(icon, id).toBeTruthy();
+      expect(icon, id).toBe(modIcon(app.id + "-" + mod.id));
+      expect(icons.has(icon!), id).toBe(false);
+      icons.add(icon!);
+    }
+  }
+});
 
 it("renders custom icons, 2-image 16:10 galleries and independent toggles for native app mods", async () => {
   await page.viewport(1200, 900);

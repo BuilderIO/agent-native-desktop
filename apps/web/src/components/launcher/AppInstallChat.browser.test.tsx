@@ -31,8 +31,9 @@ import { closeConnectAi, completeConnectAi, readConnectAi } from "~/lib/connectA
 import { ProviderInstanceId } from "@t3tools/contracts";
 import { setExploringWithoutAI, exploringWithoutAI } from "~/lib/appLauncher";
 import { modContext } from "~/lib/appViewContext";
-import { matchesInstallRun, resolveAppInstallThread } from "./installSession";
-import { InstallStatus } from "./InstallStatus";
+import { matchesInstallRun, resolveAppInstallThread, subscribeInstalls } from "./installSession";
+import { InstallTurnStatus, PendingInstalls } from "./InstallStatus";
+import { useSyncExternalStore } from "react";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { acquireFromChat, claimInstallMod, isInstallThread, startAppInstall } from "./installChat";
 import { render } from "../../../test/render";
@@ -171,6 +172,29 @@ function setupAgent() {
       vi.restoreAllMocks();
     },
   };
+}
+
+// The turns the dispatcher sent, shown as the timeline shows them: each outcome in its own turn.
+function Timeline({ thread }: { thread: { environmentId: EnvironmentId; threadId: ThreadId } }) {
+  // The count is the dependency the compiler can see; the mock's calls are mutable.
+  const sent = useSyncExternalStore(subscribeInstalls, () => sendTurn.mock.calls.length);
+  return (
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TooltipProvider>
+        {sendTurn.mock.calls
+          .slice(0, sent)
+          .filter(([ref]) => ref.threadId === thread.threadId)
+          .map(([, , context, options]) => (
+            <InstallTurnStatus
+              key={options.messageId}
+              thread={thread}
+              message={{ id: options.messageId, role: "user", runId: "run", context }}
+            />
+          ))}
+        <PendingInstalls thread={thread} />
+      </TooltipProvider>
+    </GTProvider>
+  );
 }
 
 function View({ id }: { id: string }) {
@@ -445,14 +469,8 @@ it("cancels skipped setup permanently and reconnects a failed turn without losin
   await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
   const drafts = useComposerDraftStore.getState();
   drafts.setPrompt(thread, "Keep my notes");
-  await screen.rerender(
-    <GTProvider translations={{ en: {} }} locale="en">
-      <TooltipProvider>
-        <InstallStatus thread={thread} />
-      </TooltipProvider>
-    </GTProvider>,
-  );
-  await expect.element(screen.getByText("Installing Pireel")).toBeVisible();
+  await screen.rerender(<Timeline thread={thread} />);
+  expect(screen.container.querySelector("[role=status]")).toBeNull();
   end(thread.threadId, "failed");
   await screen.getByRole("button", { name: "Connect AI" }).click();
   await vi.waitFor(() => expect(readConnectAi()).toBeTruthy());
@@ -474,7 +492,8 @@ it("cancels skipped setup permanently and reconnects a failed turn without losin
   source.mockResolvedValue({ saved: true });
   await acquireFromChat(thread, "pireel", "get", () => false);
   end(thread.threadId);
-  await expect.element(screen.getByRole("button", { name: "Use app" })).toBeVisible();
+  await screen.rerender(<Timeline thread={thread} />);
+  expect(screen.container.textContent).not.toMatch(/Use app|Installed/);
   expect(source).toHaveBeenCalledOnce();
   expect(drafts.getComposerDraft(thread)?.prompt).toBe("Keep my notes");
   drafts.setPrompt(thread, "");
@@ -706,17 +725,11 @@ it.each(["Continue", "Cancel"])(
     expect((await claim()).status).toBe("failed");
     expect((await claim()).status).toBe("unavailable");
     end(thread.threadId);
-    await using screen = await render(
-      <GTProvider translations={{ en: {} }} locale="en">
-        <TooltipProvider>
-          <InstallStatus thread={thread} />
-        </TooltipProvider>
-      </GTProvider>,
-    );
-    await expect.element(screen.getByText("Local storage is unavailable or full.")).toBeVisible();
+    await using screen = await render(<Timeline thread={thread} />);
+    await expect.element(screen.getByText(/Local storage is unavailable or full\./)).toBeVisible();
     expect(resume).toHaveBeenCalledOnce();
     expect(sendTurn).toHaveBeenCalledOnce();
-    await screen.getByRole("button", { name: action }).click();
+    await screen.getByRole("button", { name: new RegExp("^" + action) }).click();
     if (action === "Continue") {
       await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledTimes(2));
       expect(resume).toHaveBeenCalledOnce();
@@ -843,19 +856,11 @@ it("reports a failed tool separately from verified and cancelled siblings, witho
   await result;
   app.finish("unverified");
   cancelled.cancel();
-  await using screen = await render(
-    <GTProvider translations={{ en: {} }} locale="en">
-      <TooltipProvider>
-        <InstallStatus thread={thread} />
-      </TooltipProvider>
-    </GTProvider>,
-  );
-  await expect.element(screen.getByText("Not verified · openDAW")).toBeVisible();
-  expect(screen.container.textContent).not.toMatch(/Markers|Use app|Retry/);
+  await using screen = await render(<Timeline thread={thread} />);
+  expect(screen.container.textContent).not.toMatch(/Markers|Use app|Retry|Not verified/);
   mod.finish("installed");
-  await expect.element(screen.getByText("Installed Notes")).toBeVisible();
-  expect(screen.container.textContent).not.toMatch(/Use app|Edit app/);
-  await expect.element(screen.getByText("Not verified · openDAW")).toBeVisible();
+  await screen.rerender(<Timeline thread={thread} />);
+  expect(screen.container.textContent).not.toMatch(/Installed|Use app|Edit app|Not verified/);
   expect(sendTurn).toHaveBeenCalledOnce();
   expect(resume).toHaveBeenCalledOnce();
 });
@@ -1193,3 +1198,21 @@ it.each(["app", "mod", "missed twice", "declined", "stopped"])(
     handle.finish(taken ? "installed" : "unverified");
   },
 );
+
+it("keeps ordinary and past install turns free of install cards after a cold return", async () => {
+  using _agent = setupAgent();
+  const thread = nextThread();
+  const context = { version: 1, records: [modContext("Notes", "Install it.", "opendaw")] };
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TooltipProvider>
+        <InstallTurnStatus
+          thread={thread}
+          message={{ id: "old", role: "user", runId: "run", context }}
+        />
+        <InstallTurnStatus thread={thread} message={{ id: "plain", role: "user", runId: "run" }} />
+      </TooltipProvider>
+    </GTProvider>,
+  );
+  expect(screen.container.querySelector("[role=status]")).toBeNull();
+});
