@@ -210,7 +210,10 @@ export type SourceChatTarget = {
 // An in-app request belongs to the existing chat. A local draft already owns
 // its future server thread ID. Bootstrap that ID without touching the composer.
 export async function startBoundSourceTurn(
-  host: ReturnType<typeof useAdaptationHost>,
+  host: Pick<
+    ReturnType<typeof useAdaptationHost>,
+    "localId" | "start" | "currentConfig" | "config"
+  > & { local: { ready: boolean } },
   target: SourceChatTarget,
   title: string,
   text: string,

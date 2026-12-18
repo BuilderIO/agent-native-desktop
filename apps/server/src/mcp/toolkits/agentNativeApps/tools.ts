@@ -607,7 +607,7 @@ const appTool = <const Name extends string, Parameters extends Schema.Struct.Fie
     .annotate(Tool.Title, title)
     .annotate(Tool.Readonly, readonly)
     .annotate(Tool.Destructive, !readonly)
-    .annotate(Tool.OpenWorld, false)
+    .annotate(Tool.OpenWorld, name === "app_open_publish_mod")
     .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 // Store and launcher apps (FigCraft, Excalidraw, Zed, Ghostty, DBeaver...) through the launcher's
@@ -649,9 +649,12 @@ const AppRebuildTool = appTool(
 );
 const AppPublishModTool = appTool(
   "app_open_publish_mod",
-  "Open mod listing",
-  "Open this chat's saved change as a mod listing for the person to review and submit. needs_listing: write .agent-native-proposal/ in workspace first. Never submit yourself.",
-  { app: LauncherApp },
+  "Check or publish a mod",
+  "Review a saved mod in Desktop. To submit privately or publish, pass only the confirmation from this turn's Desktop button.",
+  {
+    app: LauncherApp,
+    confirmation: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(128))),
+  },
   false,
 );
 const AppDevModeTool = Tool.make("app_switch_to_dev_mode", {

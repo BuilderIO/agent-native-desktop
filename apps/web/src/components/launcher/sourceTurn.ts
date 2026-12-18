@@ -14,6 +14,8 @@ const baselines = new Map<
     thread: string | undefined;
     at: number;
     listingRequested: boolean;
+    selectedChange?: string;
+    savedDigest?: string;
   }
 >();
 // Prepared checkouts stay the source target for follow-up turns in the same editor chat. Closing
@@ -50,6 +52,7 @@ export async function rememberSourceDraft(
   known?: SourceDigest,
   thread?: string,
   listingRequested = false,
+  selectedChange?: string,
 ) {
   const editor = visibleChatEditor();
   const followUp = !preparedApp && editor ? preparedSourceCheckout(editor, thread) : null;
@@ -74,6 +77,7 @@ export async function rememberSourceDraft(
       workspace: checkout,
       prepared,
       listingRequested,
+      ...(selectedChange ? { selectedChange } : {}),
       digest: digest?.digest ?? null,
       stamp: digest?.stamp,
       thread,
@@ -142,7 +146,9 @@ export function preparedSourceCheckout(id: string, thread?: string) {
 // The chat's most recent turn on this checkout and the digest it started from. A recorded thread
 // must match the caller's, so another chat's turn never decides or takes credit for this build.
 export function latestSourceTurn(id: string, workspace: string, thread?: string) {
-  let latest: { messageId: string; digest: string | null; at: number } | undefined;
+  let latest:
+    | { messageId: string; digest: string | null; at: number; selectedChange?: string }
+    | undefined;
   for (const [messageId, entry] of baselines)
     if (
       entry.id === id &&
@@ -150,12 +156,25 @@ export function latestSourceTurn(id: string, workspace: string, thread?: string)
       sameThread(entry.thread, thread) &&
       (!latest || entry.at > latest.at)
     )
-      latest = { messageId, digest: entry.digest, at: entry.at };
+      latest = {
+        messageId,
+        digest: entry.digest,
+        at: entry.at,
+        ...(entry.selectedChange ? { selectedChange: entry.selectedChange } : {}),
+      };
   return latest ?? null;
 }
 
-export function noteSourceOutcome(messageId: string | undefined, outcome: "saved" | "rejected") {
-  if (messageId && baselines.has(messageId)) outcomes.set(messageId, outcome);
+export function noteSourceOutcome(
+  messageId: string | undefined,
+  outcome: "saved" | "rejected",
+  savedDigest?: string,
+) {
+  if (!messageId) return;
+  const baseline = baselines.get(messageId);
+  if (!baseline) return;
+  if (savedDigest) baseline.savedDigest = savedDigest;
+  outcomes.set(messageId, outcome);
 }
 
 export function sourceOutcome(messageId: string) {
