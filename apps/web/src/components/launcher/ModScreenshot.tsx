@@ -26,6 +26,8 @@ const captures = [
   "pdfcraft-agent-mentions",
   "pdfcraft-ocr",
   "pdfcraft-find-blanks",
+  "gridcraft-unpivot-columns",
+  "gridcraft-compare-sheets",
   "squoosh-batch",
   "squoosh-presets",
   "super-productivity-focus3",
@@ -76,6 +78,8 @@ export function modScreenshots(id: string): readonly string[] {
     id === "openpencil-remap-fonts" ||
     id === "browser-element-picker" ||
     id === "pdfcraft-find-blanks" ||
+    id === "gridcraft-unpivot-columns" ||
+    id === "gridcraft-compare-sheets" ||
     id === "photocraft-darkroom"
   )
     return images;

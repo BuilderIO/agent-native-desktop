@@ -45,6 +45,12 @@ const descriptions: Readonly<Record<string, string>> = {
   "pdfcraft-find-blanks": msg(
     "Select likely blank backs in a duplex scan so you can review and delete them together.",
   ),
+  "gridcraft-unpivot-columns": msg(
+    "Turn wide monthly columns into a clean normalized table on a new sheet with your source untouched.",
+  ),
+  "gridcraft-compare-sheets": msg(
+    "Compare two sheets cell by cell and highlight changed, added, and removed values right on the grid.",
+  ),
   "pdfcraft-ocr": msg("Check what changed and replace only the words you choose."),
   "hyperframes-copy-chapters": msg(
     "Paste a finished list of chapter titles and timestamps straight into a video description.",
@@ -564,6 +570,9 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   "immich-compare-details": msg(
     "Zoom into the same face in two photos at once and pick the better expression.",
+  ),
+  "syncthing-test-ignores": msg(
+    "Paste relative paths in Ignore Patterns to see the first matching rule before saving.",
   ),
   "storybook-story-jump": msg(
     "Add a Quick Story Jump selector directly to the connected Storybook top bar, populated from your local Storybook's /index.json or /stories.json manifest. Switch between component stories in one click while keeping all navigation strictly locked to your localhost origin.",

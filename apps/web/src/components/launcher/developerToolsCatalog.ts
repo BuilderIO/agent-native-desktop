@@ -9,9 +9,9 @@ export function isDeveloperToolApp(id: string): id is DeveloperToolId {
   return id === "chrome-devtools" || id === "storybook";
 }
 
-export interface DeveloperToolModListing {
+export interface LocalWebModListing {
   readonly id: string;
-  readonly appId: DeveloperToolId | "comfyui" | "memos" | "immich";
+  readonly appId: DeveloperToolId | "comfyui" | "memos" | "syncthing" | "immich";
   readonly promoId: string;
   readonly name: string;
   readonly summary: string;
@@ -61,8 +61,26 @@ export const immichModListings = [
   },
 ] as const;
 
-export const localWebModListings: readonly DeveloperToolModListing[] = [
+export const localWebModListings: readonly LocalWebModListing[] = [
   ...immichModListings,
+  {
+    id: "test-ignores",
+    appId: "syncthing",
+    promoId: "syncthing-test-ignores",
+    name: msg("Test ignores"),
+    summary: msg(
+      "Paste relative paths in Ignore Patterns to see the first matching rule before saving.",
+    ),
+  },
+  {
+    id: "sync-help",
+    appId: "syncthing",
+    promoId: "syncthing-sync-help",
+    name: msg("Copy a sync report"),
+    summary: msg(
+      "Open Help to check exactly what you’ll copy. Folder names, paths and device IDs stay private.",
+    ),
+  },
   {
     id: "split-headings",
     appId: "memos",

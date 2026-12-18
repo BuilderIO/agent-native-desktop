@@ -291,11 +291,10 @@ function LocalWebModCard({
 }) {
   const gt = useGT();
   const { library } = useLibrary();
-  const {
-    state,
-    set,
-    error: readError,
-  } = useLocalWebMods(app.id, !!library.installed[app.id] || app.id === "immich");
+  const promoId = app.id + ":" + modId;
+  const linked = useContext(StoreShare)?.mod === promoId;
+  const readChoice = !!library.installed[app.id] || linked || app.id === "immich";
+  const { state, set, error: readError } = useLocalWebMods(app.id, readChoice);
   const installed = state?.some((entry) => entry.id === modId && entry.enabled) ?? false;
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
@@ -321,7 +320,7 @@ function LocalWebModCard({
       summary={summary}
       appId={app.id}
       appName={app.name}
-      promoId={`${app.id}:${modId}`}
+      promoId={promoId}
       compact={compact}
       note={note}
       installed={installed}

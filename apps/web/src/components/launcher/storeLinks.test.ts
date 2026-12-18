@@ -87,12 +87,14 @@ it("round-trips public mod aliases and nested details", () => {
     ["comfyui:trace-inputs", "comfyui-trace-inputs"],
     ["comfyui:compare-workflows", "comfyui-compare-workflows"],
     ["agent-inbox", "inbox"],
+    ["syncthing:test-ignores", "syncthing-test-ignores"],
     ["figcraft-classic", "figcraft-classic-tools"],
     ["photocraft-history", "photocraft-history-wipe"],
     ["pdfcraft-ocr", "pdfcraft-compare-ocr"],
     ["hyperframes-narration", "hyperframes-linked-narration"],
     ["squoosh-batch", "squoosh-batch-compression"],
     ["excalidraw-code", "excalidraw-code-window"],
+    ["code-server:route-comments", "code-server-route-comments"],
     ["dbeaver:copy-mermaid", "dbeaver-copy-mermaid"],
     ["memos:carry-unfinished", "memos-carry-unfinished"],
     ["memos:split-headings", "memos-split-headings"],
@@ -136,11 +138,17 @@ it("round-trips public mod aliases and nested details", () => {
     "opencode-review",
     "photocraft-darkroom",
     "figcraft-simulate-colorblindness",
+    "gridcraft-unpivot-columns",
+    "gridcraft-compare-sheets",
   ];
   for (const [id, slug] of [...aliases, ...direct.map((id) => [id, id] as const)]) {
     expect(modLink(id)).toBe(base + "?tab=mods&mod=" + slug);
     expect(storeDestination(readStoreLink(protocol + "mod/" + slug)).modId).toBe(id);
   }
+  expect(storeDestination({ tab: "mods", mod: "code-server-route-comments" })).toMatchObject({
+    appId: "code-server",
+    modId: "code-server:route-comments",
+  });
   expect(storeDestination({ tab: "mods", mod: "dbeaver-assistant" })).toMatchObject({
     appId: "dbeaver",
     modId: "dbeaver:assistant",
