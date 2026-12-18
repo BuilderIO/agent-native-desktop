@@ -6,6 +6,7 @@ const captures = [
   "univer-agent-mentions",
   "univer-compare-sheets",
   "univer-split-rows",
+  "univer-quick-pivot",
   "univer-highlight-duplicates",
   "univer-formula-auditor",
   "univer-unpivot-columns",
@@ -65,6 +66,7 @@ export function modScreenshots(id: string): readonly string[] {
     id === "univer-agent-mentions" ||
     id === "univer-compare-sheets" ||
     id === "univer-split-rows" ||
+    id === "univer-quick-pivot" ||
     id === "univer-highlight-duplicates" ||
     id === "univer-formula-auditor" ||
     id === "hyperframes-copy-chapters" ||
