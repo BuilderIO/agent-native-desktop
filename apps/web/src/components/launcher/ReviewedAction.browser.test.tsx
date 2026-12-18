@@ -7,7 +7,13 @@ import { page } from "vite-plus/test/browser";
 import { SidebarModCard, sidebarListing } from "./SidebarModCard";
 import { modJobStore } from "./modJobs";
 import { ReviewedAction } from "./ReviewedAction";
+import { trackModInstall } from "./modInstallProgress";
 import type { ReviewedMod, ReviewedMods } from "./useReviewedMods";
+
+vi.mock("~/state/environments", async (original) => ({
+  ...(await original<typeof import("~/state/environments")>()),
+  readPrimaryEnvironmentId: () => "local",
+}));
 
 const saved = vi.hoisted(() => ({
   hasBackgroundAction: vi.fn(() => false),
@@ -325,4 +331,19 @@ it("opens the saved update chat without starting another update", async () => {
   } finally {
     saved.hasBackgroundAction.mockReturnValue(false);
   }
+});
+
+it("opens the same Store conversation after a reviewed mod finishes and its row remounts", async () => {
+  openModChat.mockClear();
+  const item = { ...base, id: "excalidraw:progress", installChat: true };
+  trackModInstall(item.appId, item.id, Promise.resolve(chat), new AbortController().signal);
+  await using screen = await render(view(item));
+  await screen.getByRole("button", { name: "View progress" }).click();
+  expect(openModChat).toHaveBeenCalledExactlyOnceWith(screen.router, chat, true);
+  openModChat.mockClear();
+  await screen.rerender(<div />);
+  await screen.rerender(view({ ...item, installed: true, phase: "installed" }));
+  expect(openModChat).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "View chat" }).click();
+  expect(openModChat).toHaveBeenCalledExactlyOnceWith(screen.router, chat, true);
 });

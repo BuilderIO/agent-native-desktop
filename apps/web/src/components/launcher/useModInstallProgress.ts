@@ -8,6 +8,7 @@ export function useModInstallProgress(appId: string, modId: string) {
   const thread = useModInstallThread(appId, modId);
   if (!thread || thread.environmentId !== readPrimaryEnvironmentId()) return;
   return async () => {
-    if (thread.environmentId === readPrimaryEnvironmentId()) await openModChat(router, thread);
+    if (thread.environmentId === readPrimaryEnvironmentId())
+      await openModChat(router, thread, true);
   };
 }

@@ -27,7 +27,6 @@ import {
   pendingAppSetup,
   waitForAppSetup,
   syncInstalledSourceApp,
-  restoreEditorTab,
 } from "./library";
 import {
   MOD_JOB_FAILURE_TEXT,
@@ -708,7 +707,8 @@ export function enqueueGet(input: GetInput) {
       entry.asked = true;
       entry.phase = "preparing";
     }
-    if (firstTurn && !sibling && !input.background) addAgentChatTab(thread, origin);
+    if (firstTurn && !sibling && !input.background && !entry.session)
+      addAgentChatTab(thread, origin);
     modJobStore.patch(entry.jobId, (j) => ({
       ...j,
       thread,
@@ -722,7 +722,7 @@ export function enqueueGet(input: GetInput) {
     notify();
     // Watch the first repair only while the originating app is still in front.
     // A follow-up in the same chat must never reopen a tab the person left.
-    if (firstTurn && !sibling && !input.background) return reveal(thread);
+    if (firstTurn && !sibling && !input.background && !entry.session) return reveal(thread);
   }
   // Keep the legacy cold checkout optimization. Warm overlap requires explicit
   // host support for per-item outcomes and cancellation within a shared build.
@@ -767,17 +767,6 @@ export function enqueueGet(input: GetInput) {
     }),
   }));
   notify();
-  function attachReadyApp() {
-    if (
-      !input.background &&
-      !input.appId &&
-      entry.chat &&
-      threadSelection.current === scopedThreadKey(entry.chat) &&
-      !activeEditor()
-    ) {
-      restoreEditorTab(appId, true);
-    }
-  }
   function verified(member: Entry) {
     const row = member.latest();
     const attemptId = accepted(member)?.attemptId;
@@ -833,7 +822,6 @@ export function enqueueGet(input: GetInput) {
         }
       }
       signal.throwIfAborted();
-      attachReadyApp();
     }
     signal.throwIfAborted();
     const current = input.latest();
@@ -846,7 +834,6 @@ export function enqueueGet(input: GetInput) {
       if (row.id !== id || row.appId !== appId) throw new Error("The selection changed.");
       if (row.installed) {
         await syncInstalledSourceApp(appId);
-        attachReadyApp();
         return;
       }
       if (row.phase === "cancelled") controller.abort();
@@ -1005,7 +992,6 @@ export function enqueueGet(input: GetInput) {
       if (!applied.length) return;
       if (!inApp && !input.update) {
         await syncInstalledSourceApp(appId);
-        attachReadyApp();
       }
       noteModChanges(input.update ? [{ ...item, update: true }] : applied.map((e) => e.item));
       window.dispatchEvent(new Event("launcher-source-updated"));

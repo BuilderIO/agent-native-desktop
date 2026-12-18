@@ -221,7 +221,7 @@ it.each(["ready", "retry", "stopped", "dismiss", "reconnect", "cancel-first"])(
 );
 
 it.each(["next Get", "search"])(
-  "opens the Store chat only while still choosing mods (%s)",
+  "keeps Store focus as its background mod thread becomes ready (%s)",
   async (target) => {
     vi.clearAllMocks();
     agent.connected = true;
@@ -231,7 +231,8 @@ it.each(["next Get", "search"])(
     };
     const pending = Promise.withResolvers<ScopedThreadRef>();
     createThread.mockReturnValueOnce(pending.promise);
-    sendTurn.mockResolvedValueOnce(undefined);
+    const sent = Promise.withResolvers<void>();
+    sendTurn.mockReturnValueOnce(sent.promise);
     const items = (
       [
         ["squoosh-crop-freely", "Crop freely"],
@@ -273,10 +274,12 @@ it.each(["next Get", "search"])(
       await expect.element(focus).toHaveFocus();
       pending.resolve(thread);
       await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
-      if (target === "next Get")
-        expect(openModChat).toHaveBeenCalledExactlyOnceWith(screen.router, thread);
-      else expect(openModChat).not.toHaveBeenCalled();
+      expect(openModChat).not.toHaveBeenCalled();
+      await expect.element(focus).toHaveFocus();
+      await screen.getByRole("button", { name: "View progress" }).click();
+      expect(openModChat).toHaveBeenCalledExactlyOnceWith(screen.router, thread, true);
     } finally {
+      sent.resolve();
       pending.resolve(thread);
       await vi.waitFor(() => expect(hasPendingGets("squoosh")).toBe(false));
       forgetAppGets("squoosh");
