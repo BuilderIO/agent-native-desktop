@@ -58,7 +58,14 @@ async function uninstallDetails(app: ArtcraftApp, gt: ReturnType<typeof useGT>) 
         ? gt("Ask an assistant about selected text")
         : gt("Ask an assistant about SQL");
     return {
-      names: enabled === undefined ? undefined : enabled ? [name] : [],
+      names:
+        enabled === undefined
+          ? undefined
+          : [
+              ...(enabled ? [name] : []),
+              ...(status?.appflowy?.mentionsEnabled ? [gt("Agent mentions")] : []),
+              ...(status?.appflowy?.markdownEnabled ? [gt("Export Markdown")] : []),
+            ],
       unsaved: (edits?.appflowySource ?? edits?.dbeaverSource)?.changed,
     };
   }

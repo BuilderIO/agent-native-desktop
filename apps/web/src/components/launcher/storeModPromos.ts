@@ -145,6 +145,13 @@ const picks = [
     search: "stress test text",
   },
   {
+    id: "appflowy-agent-mentions",
+    listingId: "appflowy:agent-mentions",
+    appId: "appflowy",
+    name: msg("Agent mentions"),
+    search: "agent mentions",
+  },
+  {
     id: "pdfcraft-agent-mentions",
     appId: "pdfcraft",
     name: msg("Agent mentions"),
@@ -181,6 +188,12 @@ const picks = [
     appId: "univer",
     name: msg("Split rows"),
     search: "split rows",
+  },
+  {
+    id: "univer-highlight-duplicates",
+    appId: "univer",
+    name: msg("Highlight duplicates"),
+    search: "highlight duplicates",
   },
   {
     id: "univer-formula-auditor",

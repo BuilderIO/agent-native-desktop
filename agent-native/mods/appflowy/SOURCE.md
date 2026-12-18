@@ -6,7 +6,7 @@ endorsed or supported by AppFlowy.IO.
 
 - Upstream: https://github.com/AppFlowy-IO/AppFlowy
 - Pinned revision: `8fcee27d9bd93aad4ee0191d5d8d915d6a9a4e93` (0.15.3), the commit that built the signed release
-- Changes: `001-agent-bridge.patch` and `002-macos-deployment-target.patch` in this folder, plus [Export Markdown](appflowy-export-markdown/changes.patch) when selected
+- Changes: `001-agent-bridge.patch` and `002-macos-deployment-target.patch` in this folder, plus [Agent mentions](appflowy-agent-mentions/changes.patch) and [Export Markdown](appflowy-export-markdown/changes.patch) when selected
 
 ## How it runs
 
@@ -29,6 +29,10 @@ app and the official release have none of this.
 
 `002-macos-deployment-target.patch` only raises the macOS deployment target from 10.14 to 12.0 and builds for
 Apple silicon (`arm64`), which current Xcode requires and the arm64 backend needs. No behavior changes. Roll back in Desktop returns to the previous edition you kept, or removes the edition and returns the source to the reviewed starting point.
+
+## Agent mentions
+
+[Agent mentions](appflowy-agent-mentions/README.md) adds a shortcut for asking about a tagged paragraph or a selection. It uses the same bridge and requires confirmation before sending.
 
 ## Export Markdown
 

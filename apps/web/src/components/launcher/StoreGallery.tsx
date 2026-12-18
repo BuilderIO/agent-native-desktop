@@ -23,7 +23,9 @@ import matchNamesSheet from "../../../../../agent-native/mods/univer/univer-matc
 import univerCompareSheets1 from "../../../../../agent-native/mods/univer/univer-compare-sheets/assets/preview-1.webp";
 import univerCompareSheets2 from "../../../../../agent-native/mods/univer/univer-compare-sheets/assets/preview-2.webp";
 import univerSplitRows1 from "../../../../../agent-native/mods/univer/univer-split-rows/assets/preview-1.webp";
+import univerHighlightDuplicates1 from "../../../../../agent-native/mods/univer/univer-highlight-duplicates/assets/preview-1.webp";
 import univerSplitRows2 from "../../../../../agent-native/mods/univer/univer-split-rows/assets/preview-2.webp";
+import univerHighlightDuplicates2 from "../../../../../agent-native/mods/univer/univer-highlight-duplicates/assets/preview-2.webp";
 import queryGrid from "./mod-promo/dbeaver-query-studio/preview-1.webp";
 import queryWorkspace from "./mod-promo/dbeaver-query-studio/preview-2.webp";
 import blanksMenu from "../../../../../agent-native/mods/pdfcraft/pdfcraft-find-blanks/assets/preview-1.webp";
@@ -49,6 +51,7 @@ const galleries = new Map<string, string[]>([
   ["univer-match-names", [matchNamesDetail, matchNamesSheet]],
   ["univer-compare-sheets", [univerCompareSheets1, univerCompareSheets2]],
   ["univer-split-rows", [univerSplitRows1, univerSplitRows2]],
+  ["univer-highlight-duplicates", [univerHighlightDuplicates1, univerHighlightDuplicates2]],
   ["super-productivity-freshstart", [missedPlans, movedPlans]],
   ["dbeaver-query-studio", [queryGrid, queryWorkspace]],
   ["markmap", [markmap]],

@@ -116,6 +116,7 @@ it("maps Univer source patches to their own distinct cards", () => {
   for (const [modId, expectedName] of [
     ["univer-compare-sheets", "Compare sheets"],
     ["univer-split-rows", "Split rows"],
+    ["univer-highlight-duplicates", "Highlight duplicates"],
     ["univer-unpivot-columns", "Unpivot columns"],
     ["univer-match-names", "Match names"],
   ] as const) {

@@ -7,6 +7,8 @@ export const photoCraftCommentsSha256 =
   "3f1fba2bfe68d77c2d25791408edd5d2a6a8e60f342f7dbbfdaace22afc62c26";
 export const checkRecipientsPatchSha256 =
   "b39a09f5035b9de4429d48a1e3c14539aef5f1442fe69ecf7841223900b7d614";
+export const appFlowyMentionsSha256 =
+  "fbe58eb78d421ce1d953bf8b7514d27502218289c442727b21c2e2bfadb5ce6f";
 export const appFlowyMarkdownSha256 =
   "f8aa82eedfb68e8724a56140454dd56f05ecde3b4b4885a428148eba147d6e66";
 
@@ -298,6 +300,11 @@ export const univerEditorSpec: PnpmViteEditorSourceSpec & EditorSourceSpec = {
       name: sourcePackages["univer-split-rows"].manifest.title,
       description: sourcePackages["univer-split-rows"].manifest.description,
       sha256: sourcePackages["univer-split-rows"].patchId,
+    },
+    {
+      name: sourcePackages["univer-highlight-duplicates"].manifest.title,
+      description: sourcePackages["univer-highlight-duplicates"].manifest.description,
+      sha256: sourcePackages["univer-highlight-duplicates"].patchId,
     },
   ],
 };

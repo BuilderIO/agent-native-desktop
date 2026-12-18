@@ -3,6 +3,7 @@ import keyboard from "../../../../../agent-native/mods/mailspring/keyboard-triag
 import smartFollowups from "../../../../../agent-native/mods/mailspring/mailspring-smart-followups/mod.json";
 import copyMermaid from "../../../../../agent-native/mods/dbeaver/dbeaver-copy-mermaid/mod.json";
 import checkRecipients from "../../../../../agent-native/mods/mailspring/mailspring-check-recipients/mod.json";
+import appFlowyMentions from "../../../../../agent-native/mods/appflowy/appflowy-agent-mentions/mod.json";
 import appFlowyMarkdown from "../../../../../agent-native/mods/appflowy/appflowy-export-markdown/mod.json";
 import dbeaver from "../../../../../agent-native/mods/dbeaver/dbeaver-assistant/mod.json";
 import zedCompareSyntax from "../../../../../agent-native/mods/zed/zed-compare-syntax/mod.json" with { type: "json" };
@@ -44,6 +45,7 @@ packaged.set(smartFollowups.id, smartFollowups);
 packaged.set(checkRecipients.id, checkRecipients);
 packaged.set(dbeaver.id, dbeaver);
 packaged.set(copyMermaid.id, copyMermaid);
+packaged.set(appFlowyMentions.id, appFlowyMentions);
 packaged.set(appFlowyMarkdown.id, appFlowyMarkdown);
 packaged.set(zedCompareSyntax.id, zedCompareSyntax);
 packaged.set(zedOpenWorkspace.id, zedOpenWorkspace);
@@ -155,6 +157,7 @@ const summaries = new Map([
   ["independent-theme", msg("Match the launcher’s light or dark theme.")],
   ["agent-mentions", msg("Tag your local agents, like Claude or Codex, in a comment.")],
   ["merge-review-draft-tray", msg("Find unsent review comments by file.")],
+  [appFlowyMentions.id, msg("Get answers beside your notes.")],
   [appFlowyMarkdown.id, msg("Keep headings, checklists, tables and code.")],
   ["appflowy-assistant", msg("Ask about selected text on a page.")],
   ["dbeaver-assistant", msg("Ask about selected SQL without running it.")],
@@ -236,6 +239,10 @@ const summaries = new Map([
     msg(
       "Turn a comma-separated guest list into one row per person with the event details copied down.",
     ),
+  ],
+  [
+    "univer-highlight-duplicates",
+    msg("Spot repeated values or rows and copy clean data to a new sheet."),
   ],
   [
     "univer-formula-auditor",
@@ -338,6 +345,7 @@ const nativeKeys = new Map([
   ["openslide", "openslide-agent-mentions"],
   ["openpencil", "openpencil-agent-mentions"],
   ["opendaw", "opendaw-strip-silence"],
+  ["appflowy:agent-mentions", appFlowyMentions.id],
   ["appflowy:export-markdown", appFlowyMarkdown.id],
   ["appflowy:assistant", "appflowy-assistant"],
   ["dbeaver:copy-mermaid", copyMermaid.id],

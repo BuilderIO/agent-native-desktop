@@ -60,6 +60,7 @@ const nestedMods = new Map([
   ["dbeaver:copy-mermaid", "dbeaver"],
   ["dbeaver:assistant", "dbeaver"],
   ["mailspring:check-recipients", "mailspring"],
+  ["appflowy:agent-mentions", "appflowy"],
   ["appflowy:export-markdown", "appflowy"],
   ["appflowy:assistant", "appflowy"],
 ]);
@@ -100,6 +101,7 @@ const mods = new Map([
     "univer-agent-mentions",
     "univer-compare-sheets",
     "univer-split-rows",
+    "univer-highlight-duplicates",
     "univer-formula-auditor",
     "univer-unpivot-columns",
     "univer-match-names",
