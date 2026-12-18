@@ -2192,9 +2192,7 @@ export async function acquire(
         )
       ) {
         installSummary = m(
-          msg(
-            "AppFlowy needs full Xcode with the macOS SDK. Open Xcode and finish its setup, then retry.",
-          ),
+          msg("AppFlowy needs full Xcode with the macOS SDK. Open Xcode and finish its setup."),
         );
         issue = installSummary;
       }
