@@ -208,16 +208,24 @@ function installOverlaps(doc: Document, win: Window, core: PageCore) {
     if (!pairs.length || gone) return;
     at = (at + 1) % pairs.length;
     clear();
-    let first: Element | undefined;
-    for (const id of pairs[at]!) {
-      const marks = doc.querySelectorAll(
-        'mark[data-highlight-id="' + id + '"], mark[data-highlight-id-extra="' + id + '"]',
-      );
-      marks.forEach((node) => node.setAttribute(mark, ""));
-      first ??= marks[0];
-      doc.querySelector('[data-annotation-id="' + id + '"]')?.setAttribute(mark, "");
+    const pair = pairs[at]!;
+    // Plannotator splits a deletion around each comment. Only the shared span
+    // carries both ids. Outlining every fragment draws lines through the text.
+    let first: HTMLElement | undefined;
+    let shared: HTMLElement | undefined;
+    for (const node of doc.querySelectorAll<HTMLElement>("mark[data-highlight-id]")) {
+      const { highlightId, highlightIdExtra } = node.dataset;
+      if (!highlightId || !pair.includes(highlightId)) continue;
+      first ??= node;
+      if (highlightIdExtra && pair.includes(highlightIdExtra)) {
+        node.setAttribute(mark, "");
+        shared ??= node;
+      }
     }
-    first?.scrollIntoView({
+    for (const card of doc.querySelectorAll<HTMLElement>("[data-annotation-id]")) {
+      if (pair.includes(card.dataset.annotationId!)) card.setAttribute(mark, "");
+    }
+    (shared ?? first)?.scrollIntoView({
       block: "center",
       behavior: win.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
     });
@@ -440,9 +448,12 @@ const style = String.raw`
   outline: 2px solid var(--ring);
   outline-offset: 1px;
 }
-mark[data-anw-overlap], [data-annotation-id][data-anw-overlap] {
+mark[data-anw-overlap] {
+  box-shadow: 0 2px var(--primary);
+}
+[data-annotation-id][data-anw-overlap] {
   outline: 2px solid var(--primary);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 `;
 

@@ -146,7 +146,7 @@ it.each([0, 1, 2, 3])("mounts only the enabled Plannotator mods (mask %i)", asyn
   expect(doc.body.innerHTML).toBe(before.replace(/<button[^>]*data-anw-[^>]*>.*?<\/button>/g, ""));
 });
 
-it("cycles through each overlap, outlines both marks and clears on Escape", async () => {
+it("highlights only the shared words and both cards, then clears on Escape", async () => {
   vi.useFakeTimers();
   const { doc, run } = page({
     annotations: [...draft.annotations, span("later", "COMMENT", 1, 3, "block-9")],
@@ -156,10 +156,12 @@ it("cycles through each overlap, outlines both marks and clears on Escape", asyn
   const button = doc.querySelector<HTMLButtonElement>("[data-anw-overlap-check]")!;
   expect(button.textContent).toBe("Check overlaps · 1");
   const scroll = vi.fn();
-  doc.querySelector("mark")!.scrollIntoView = scroll;
+  const shared = doc.querySelector('mark[data-highlight-id-extra="cut"]')!;
+  doc.querySelector("mark")!.scrollIntoView = vi.fn();
+  shared.scrollIntoView = scroll;
   button.click();
   await vi.advanceTimersByTimeAsync(10);
-  expect(doc.querySelectorAll("mark[data-anw-overlap]")).toHaveLength(2);
+  expect(Array.from(doc.querySelectorAll("mark[data-anw-overlap]"))).toEqual([shared]);
   expect(doc.querySelectorAll("[data-annotation-id][data-anw-overlap]")).toHaveLength(2);
   expect(scroll).toHaveBeenCalledWith({ block: "center", behavior: "auto" });
   doc.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
@@ -280,12 +282,22 @@ it("keeps the next overlap when the annotations panel closes and reopens", async
   });
   const panel = doc.querySelector("aside")!;
   panel.insertAdjacentHTML("beforeend", '<div data-annotation-id="second"></div>');
-  doc.querySelector("mark")!.scrollIntoView = vi.fn();
+  doc
+    .querySelector("p")!
+    .insertAdjacentHTML(
+      "beforeend",
+      '<mark data-highlight-id="cut" data-highlight-id-extra="second">day</mark>',
+    );
+  for (const node of doc.querySelectorAll("mark")) node.scrollIntoView = vi.fn();
   const dispose = run(plannotatorMods[0]!);
   await settle();
   for (const id of ["note", "second", "note"]) {
     doc.querySelector<HTMLButtonElement>("[data-anw-overlap-check]")!.click();
     await settle();
+    expect(doc.querySelectorAll("mark[data-anw-overlap]")).toHaveLength(1);
+    expect(doc.querySelector("mark[data-anw-overlap]")?.textContent).toBe(
+      id === "note" ? "th" : "day",
+    );
     expect(doc.querySelectorAll("[data-annotation-id][data-anw-overlap]")).toHaveLength(2);
     expect(doc.querySelector('[data-annotation-id="' + id + '"][data-anw-overlap]')).not.toBeNull();
     doc.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
