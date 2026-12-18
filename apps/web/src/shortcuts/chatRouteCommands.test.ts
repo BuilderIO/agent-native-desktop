@@ -13,7 +13,7 @@ import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import type { AnyRouter } from "@tanstack/react-router";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { openAppWithChat, rememberAppLaunch } from "../appChatStore";
+import { openAppWithChat, readAppLaunch, rememberAppLaunch } from "../appChatStore";
 import * as commandPalette from "../commandPaletteBus";
 import { DraftId, useComposerDraftStore } from "../composerDraftStore";
 import * as previewActions from "../components/preview/previewActionBus";
@@ -345,6 +345,7 @@ describe("Agent-Native New Chat", () => {
       const original = scopedThreadKey({ environmentId, threadId });
       const initial = useLauncherThreads.getState();
       cleanup.defer(() => useLauncherThreads.setState(initial, true));
+      rememberAppLaunch(original, { editor: "photocraft" });
       showThreadTab(original, "editor:photocraft", true);
       showThreadTab(original, "editor:figcraft", true);
       const router = {
@@ -363,11 +364,13 @@ describe("Agent-Native New Chat", () => {
         } as unknown as KeyboardEvent);
       }
 
-      expect(startScratchThread).toHaveBeenCalledExactlyOnceWith("local", {
-        fresh: true,
-        originApp: null,
-        ...(entry === "beside-app" ? { onFreshDraft: expect.any(Function) } : {}),
-      });
+      await vi.waitFor(() =>
+        expect(startScratchThread).toHaveBeenCalledExactlyOnceWith("local", {
+          fresh: true,
+          originApp: null,
+          ...(entry === "beside-app" ? { onFreshDraft: expect.any(Function) } : {}),
+        }),
+      );
       const next = ThreadId.make("next");
       startScratchThread.mock.calls[0]![1].onFreshDraft?.(next);
       const copy = useLauncherThreads
@@ -376,6 +379,9 @@ describe("Agent-Native New Chat", () => {
       if (entry === "beside-app") {
         expect(copy?.tabs).toEqual(["editor:photocraft", "editor:figcraft"]);
         expect(copy?.active).toBe("editor:figcraft");
+        expect(readAppLaunch(scopedThreadKey({ environmentId, threadId: next }))).toEqual({
+          editor: "photocraft",
+        });
       } else expect(copy).toBeUndefined();
       expect(projects).not.toHaveBeenCalled();
       expect(openPicker).not.toHaveBeenCalled();

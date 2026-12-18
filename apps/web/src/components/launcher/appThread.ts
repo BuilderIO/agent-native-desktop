@@ -3,7 +3,12 @@ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import type { ProjectId, ScopedThreadRef } from "@t3tools/contracts";
-import { readAppLaunch, rememberAppLaunch, rememberWorkspaceLaunch } from "~/appChatStore";
+import {
+  appLaunchTab,
+  readAppLaunch,
+  rememberAppLaunch,
+  rememberWorkspaceLaunch,
+} from "~/appChatStore";
 import { finalizePromotedDraftThreadByRef, useComposerDraftStore } from "~/composerDraftStore";
 import { useLauncherThreads, type LauncherTabKey } from "~/launcherThreadTabs";
 import { resolveAppShortcutThread } from "~/lib/appShortcutThread";
@@ -23,8 +28,7 @@ export function takeFreshAppThread(ref: ScopedThreadRef) {
 
 export function launchTab(key: string): LauncherTabKey | undefined {
   const app = readAppLaunch(key);
-  if (!app) return undefined;
-  return "editor" in app ? `editor:${app.editor}` : `workspace:${shellAppKey(app.workspace)}`;
+  return app && appLaunchTab(app);
 }
 
 // A PhotoCraft copy keeps its chat under PhotoCraft, so a lookup must use the same id or it never

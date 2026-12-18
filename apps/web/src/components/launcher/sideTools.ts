@@ -3,9 +3,9 @@ import { create } from "zustand";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
 
-export type SideToolId = "browser" | "terminal" | "side-chat" | "device";
+export type SideToolId = "browser" | "terminal" | "device";
 
-const ORDER: readonly SideToolId[] = ["browser", "terminal", "side-chat", "device"];
+const ORDER: readonly SideToolId[] = ["browser", "terminal", "device"];
 
 interface SideToolsState {
   readonly offered: readonly SideToolId[];

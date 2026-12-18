@@ -8,14 +8,7 @@ import {
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { useLocation, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import {
-  Globe2,
-  MessagesSquare,
-  PuzzleIcon,
-  Smartphone,
-  TerminalSquare,
-  type LucideIcon,
-} from "lucide-react";
+import { Globe2, PuzzleIcon, Smartphone, TerminalSquare, type LucideIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import { threadAppKeyForRoute } from "~/appChatStore";
 import { hideThreadTabs } from "~/launcherThreadTabs";
@@ -53,7 +46,6 @@ const tile =
 const SIDE_TOOL_ICONS: Record<SideToolId, LucideIcon> = {
   browser: Globe2,
   terminal: TerminalSquare,
-  "side-chat": MessagesSquare,
   device: Smartphone,
 };
 
@@ -173,7 +165,6 @@ export function AppPanePicker({
   const sideToolLabels: Record<SideToolId, string> = {
     browser: gt("Browser"),
     terminal: gt("Terminal"),
-    "side-chat": gt("Side chat"),
     device: gt("Device"),
   };
 
