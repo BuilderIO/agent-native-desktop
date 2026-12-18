@@ -597,6 +597,7 @@ export const sourceRequest = Schema.Struct({
     }),
   ),
   receiptId: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
+  profileEditId: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   checkpointId: Schema.optional(
     Schema.String.check(Schema.isPattern(/^(?:original|[a-f0-9]{40})$/)),
   ),
@@ -1910,6 +1911,7 @@ export function createSourceLauncher(
       modUrl,
       listingEdit,
       receiptId,
+      profileEditId,
       checkpointId,
       teamKey,
       teamBase,
@@ -2588,7 +2590,9 @@ export function createSourceLauncher(
         };
       }
       if (action === "nativeExternalRollbackEdit") {
-        return { nativeExternal: await nativeExternalApps.rollbackEdit(id) };
+        return {
+          nativeExternal: await nativeExternalApps.rollbackEdit(id, profileEditId ?? "legacy"),
+        };
       }
       return { nativeExternal: await nativeExternalApps.remove(id) };
     }

@@ -354,6 +354,7 @@ type Request = {
   modUrl?: string;
   listingEdit?: { title: string; summary: string; icon: string };
   receiptId?: string;
+  profileEditId?: string;
   checkpointId?: string;
   blenderAction?: string;
   blenderParams?: Record<string, unknown>;
