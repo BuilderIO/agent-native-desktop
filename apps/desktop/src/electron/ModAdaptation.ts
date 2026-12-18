@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Scratch workspaces belong to this Desktop process.
+import { filmCraftBuildArgs } from "./FilmCraftBuild.ts";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { patchMismatch } from "./ReviewedTransaction.ts";
@@ -338,19 +339,23 @@ export async function adaptSource<S extends { saved?: { id: string } | undefined
     await repo.indexed(["update-index", "-z", "--index-info"], entries.join("\0") + "\0");
     const spec = editorSourceById(app);
     const verify =
-      spec?.id === "effectcraft"
-        ? "cargo run --locked -p xtask -- web"
-        : spec?.kind === "rust-trunk"
-          ? "trunk build --public-url ./ --filehash=true --no-sri=true --locked"
-          : spec && isPnpmEditorSource(spec)
-            ? [spec.build.program, ...spec.build.args].join(" ")
-            : spec?.kind === "node-rollup"
-              ? "node node_modules/rollup/dist/bin/rollup -c"
-              : spec?.kind === "node-angular"
-                ? "ng build"
-                : app === "t3"
-                  ? "vp run build"
-                  : "vite build";
+      spec?.id === "filmcraft"
+        ? ["cargo", ...filmCraftBuildArgs].join(" ")
+        : spec?.id === "effectcraft"
+          ? "cargo run --locked -p xtask -- web"
+          : spec?.kind === "rust-trunk"
+            ? spec.build === "xtask-web"
+              ? "cargo xtask web --dev"
+              : "trunk build --public-url ./ --filehash=true --no-sri=true --locked"
+            : spec && isPnpmEditorSource(spec)
+              ? [spec.build.program, ...spec.build.args].join(" ")
+              : spec?.kind === "node-rollup"
+                ? "node node_modules/rollup/dist/bin/rollup -c"
+                : spec?.kind === "node-angular"
+                  ? "ng build"
+                  : app === "t3"
+                    ? "vp run build"
+                    : "vite build";
     const local = await repo.indexed([
       "--literal-pathspecs",
       "diff",
