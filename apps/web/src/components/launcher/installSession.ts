@@ -1,11 +1,18 @@
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { AnyRouter } from "@tanstack/react-router";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import type { ModelSelection, ProviderInstanceId, ScopedThreadRef } from "@t3tools/contracts";
+import type {
+  MessageId,
+  ModelSelection,
+  ProviderInstanceId,
+  ScopedThreadRef,
+} from "@t3tools/contracts";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
-import { threadSelection } from "~/launcherThreadTabs";
+import { readThreadLayout, rememberAppLaunch, rememberThreadLayout } from "~/appChatStore";
+import { captureAgentChatOrigin, showChatInRecents } from "~/chatSidebarTabs";
+import { showThreadTab, threadSelection, useLauncherThreads } from "~/launcherThreadTabs";
 import { modContext } from "~/lib/appViewContext";
 import { exploringWithoutAI, setExploringWithoutAI } from "~/lib/appLauncher";
 import {
@@ -24,12 +31,13 @@ import {
   environmentThreadShells,
 } from "~/state/threads";
 import { waitForAtomValue } from "~/state/waitForAtomValue";
-import { editors, type ContinueInstall } from "./library";
+import { editors, isAppInstalled, visibleChatEditor, type ContinueInstall } from "./library";
 import { openModChat } from "./modAppChat";
 import { modJobGateway } from "./modJobGateway";
 import { preferredAppChoice } from "./sourceAgent";
 
 type Options = {
+  fromEditor?: boolean | undefined;
   router?: AnyRouter | undefined;
   modId?: string | undefined;
   name?: string | undefined;
@@ -45,6 +53,7 @@ type Item = {
   signal: AbortSignal;
   state: "queued" | "starting" | "installing" | "connecting" | "storage" | Outcome;
   claimed: boolean;
+  messageId?: MessageId;
   proceed?: (() => void) | undefined;
   needsSpace?: boolean;
   repair?: boolean;
@@ -69,6 +78,8 @@ type Session = {
   snapshot?: { appId: string; name: string; items: Item[]; imported?: Session["imported"] };
   active?: Item | undefined;
   tail: Promise<unknown>;
+  revealing?: boolean;
+  setup?: Promise<Outcome>;
   model?: ModelSelection;
   account?: ReturnType<typeof account>;
 };
@@ -93,7 +104,16 @@ export function sessionForThread(thread: ScopedThreadRef) {
   return threads.get(scopedThreadKey(thread));
 }
 export function isInstallThread(thread: ScopedThreadRef) {
-  return !!sessionForThread(thread);
+  const session = sessionForThread(thread);
+  if (!session) return false;
+  if (session.active) return true;
+  // Keep late tool calls from a stopped install out of the ordinary chat path.
+  const shell = appAtomRegistry.get(environmentThreadShells.quietThreadShellAtom(thread));
+  const active = shell?.source?.activeRunId;
+  if (!active) return true;
+  const detail = appAtomRegistry.get(environmentThreadDetails.quietThreadAtom(thread));
+  const run = detail?.projection?.runs.find((entry) => entry.id === active);
+  return !run?.userMessageId || session.items.some((item) => item.messageId === run.userMessageId);
 }
 function authorized(session: Session) {
   return (
@@ -382,12 +402,13 @@ async function connect(session: Session) {
   }
 }
 
-async function create(session: Session, preferred?: ProviderInstanceId) {
+async function create(session: Session, options: Options) {
+  const origin = options.fromEditor ? captureAgentChatOrigin(session.appId) : null;
   const environmentId = readPrimaryEnvironmentId();
   if (!environmentId) return null;
   // Browse the Store is an onboarding preference. A live, authenticated
   // account can have become available since the user chose it.
-  const model = selection(preferred);
+  const model = selection(options.provider);
   if (model && exploringWithoutAI()) setExploringWithoutAI(false);
   const provider = model ? model.instanceId : await connect(session);
   const selected = provider && selection(provider);
@@ -401,16 +422,30 @@ async function create(session: Session, preferred?: ProviderInstanceId) {
   }
   session.model = selected;
   session.account = account(selected.instanceId);
+  const editor =
+    options.fromEditor ||
+    (options.modId &&
+      editors.some((app) => app.id === session.appId) &&
+      isAppInstalled(session.appId));
   const ref = (await modJobGateway.createThread(
     m(msg("Install {name}"), { name: session.name }),
-    null,
+    origin,
     {
       environmentId,
+      ...(editor && { editor: session.appId }),
       modelSelection: selected,
       signal: session.controller.signal,
     },
   )) as ScopedThreadRef | null;
-  if (!ref || ref.environmentId !== environmentId || session.controller.signal.aborted) return null;
+  if (
+    !ref ||
+    ref.environmentId !== environmentId ||
+    environmentId !== readPrimaryEnvironmentId() ||
+    session.controller.signal.aborted ||
+    !sameAccount(session.account, account(selected.instanceId)) ||
+    threads.get(scopedThreadKey(ref))?.active
+  )
+    return null;
   session.ref = ref;
   threads.set(scopedThreadKey(ref), session);
   notify(session);
@@ -431,6 +466,26 @@ async function dispatch(
     thread.environmentId !== readPrimaryEnvironmentId()
   )
     return false;
+  // A web send resumes every held run. Leave the user's queue untouched
+  // while Stop drains, including messages waiting for an explicit Resume.
+  const atom = environmentThreadDetails.quietThreadAtom(thread);
+  if (
+    item.modId &&
+    !(await waitForAtomValue({
+      registry: appAtomRegistry,
+      atom,
+      signal,
+      timeoutMs: 30 * 60_000,
+      predicate: (detail) =>
+        !detail?.projection.runs.some((run) =>
+          ["preparing", "queued", "starting", "running", "waiting"].includes(run.status),
+        ),
+    }))
+  ) {
+    item.cancel();
+    return false;
+  }
+  if (signal.aborted || thread.environmentId !== readPrimaryEnvironmentId()) return false;
   if (!authorized(session)) {
     if (resumed) return false;
     session.active = item;
@@ -467,6 +522,7 @@ async function dispatch(
     session.appId,
   );
   const messageId = newMessageId();
+  item.messageId = messageId;
   const reference = formatComposerContextReference(context);
   const text =
     repairing || resumed
@@ -475,7 +531,6 @@ async function dispatch(
   session.active = item;
   item.state = "starting";
   notify(session);
-  const atom = environmentThreadDetails.quietThreadAtom(thread);
   const shellAtom = environmentThreadShells.quietThreadShellAtom(thread);
   const ownRun = () =>
     appAtomRegistry.get(atom)?.projection?.runs.find((r) => r.userMessageId === messageId);
@@ -494,6 +549,18 @@ async function dispatch(
   });
   item.interrupt = () => {
     const run = ownRun();
+    if (run?.status === "queued") {
+      void runAtomCommand(
+        appAtomRegistry,
+        threadEnvironment.cancelQueuedRun,
+        {
+          environmentId: thread.environmentId,
+          input: { threadId: thread.threadId, runId: run.id },
+        },
+        { reportFailure: false },
+      );
+      return;
+    }
     if (
       !run ||
       run.id !== appAtomRegistry.get(shellAtom)?.latestRun?.runId ||
@@ -526,7 +593,15 @@ async function dispatch(
         predicate: (detail) => {
           const run = detail?.projection.runs.find((r) => r.userMessageId === messageId);
           if (!run) return false;
-          held = run.queueHeld === true;
+          held = run.status === "queued" && run.queueHeld === true;
+          if (
+            held &&
+            (!resumed ||
+              detail?.projection.runs.some(
+                (other) => other.id !== run.id && other.status === "queued" && other.queueHeld,
+              ))
+          )
+            return false;
           failure = run.status === "failed";
           stopped = ["cancelled", "interrupted", "rolled_back"].includes(run.status);
           return (
@@ -609,13 +684,17 @@ async function reconnect(session: Session, item: Item, signal: AbortSignal) {
   if (signal.aborted) return false;
   const provider = await connect(session);
   const model = provider && selection(provider);
-  if (!model || signal.aborted) {
+  if (!model) {
     for (const request of session.items) request.cancel();
     return false;
   }
   session.model = model;
   session.account = account(model.instanceId);
-  return dispatch(session, item, signal, true);
+  return !signal.aborted && dispatch(session, item, signal, true);
+}
+
+function pending(item: Item) {
+  return !["installed", "review", "reload", "unverified", "cancelled"].includes(item.state);
 }
 
 export function startAppInstall(appId: string, current: () => boolean, options: Options = {}) {
@@ -635,32 +714,60 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
       tail: Promise.resolve(),
     };
     sessions.set(key, session);
-    session.thread = create(session, options.provider).catch(() => null);
+    const created = session;
+    session.thread = create(created, options)
+      .catch(() => null)
+      .then((ref) => {
+        if (!ref) for (const item of created.items) item.cancel();
+        return ref;
+      });
   }
   const owner = session;
   const controller = new AbortController();
   const { signal } = controller;
-  let done = false;
+  const duplicate = owner.items.some((entry) => entry.modId === options.modId && pending(entry));
+  const setup = !duplicate && !options.modId ? Promise.withResolvers<Outcome>() : undefined;
+  if (setup) owner.setup = setup.promise;
+  const parent = options.modId && owner.setup;
+  let done = duplicate;
   function finish(outcome: Outcome) {
     if (done) return;
     done = true;
     item.state = outcome;
+    setup?.resolve(outcome);
+    if (
+      owner.ref &&
+      (outcome === "installed" || outcome === "reload") &&
+      editors.some((app) => app.id === appId)
+    ) {
+      const key = scopedThreadKey(owner.ref);
+      rememberAppLaunch(key, { editor: appId });
+      // A background install never mounted a guest. Save its first layout for
+      // the next visit, preserving even an intentionally empty or closed strip.
+      if (
+        (setup || options.fromEditor === false) &&
+        threadSelection.current !== key &&
+        !readThreadLayout(key) &&
+        !useLauncherThreads.getState().has(key)
+      ) {
+        const active = `editor:${appId}` as const;
+        rememberThreadLayout(key, { active, tabs: [active], chat: true });
+      }
+    }
     if (outcome === "cancelled") {
       controller.abort();
       if (owner.active === item && !item.proceed) item.interrupt?.();
     }
     item.resume = undefined;
     item.cancel = () => {};
-    if (
-      owner.items.every((entry) =>
-        ["installed", "review", "reload", "unverified", "cancelled"].includes(entry.state),
-      )
-    ) {
-      if (sessions.get(key) === owner) sessions.delete(key);
-      owner.account = undefined;
-      owner.controller.abort();
-    }
+    release();
     notify(owner);
+  }
+  function release() {
+    if (owner.items.some(pending) || (owner.active && !owner.active.signal.aborted)) return;
+    if (sessions.get(key) === owner) sessions.delete(key);
+    owner.account = undefined;
+    owner.controller.abort();
   }
   function cancel() {
     if (done) return;
@@ -675,11 +782,19 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
     state: "queued",
     claimed: false,
   };
-  owner.items.push(item);
-  notify(owner);
+  if (duplicate) controller.abort();
+  else {
+    owner.items.push(item);
+    notify(owner);
+  }
   const router = options.router;
   const origin = router && current() ? router.state?.location?.href : undefined;
-  if (router)
+  if (options.modId && options.fromEditor === false && !done) {
+    void owner.thread.then((ref) => {
+      if (ref && !signal.aborted && ref.environmentId === readPrimaryEnvironmentId())
+        showChatInRecents(scopedThreadKey(ref));
+    });
+  } else if (router && !done)
     void owner.thread
       .then(async (ref) => {
         const returned =
@@ -690,10 +805,19 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
           !ref ||
           done ||
           (!current() && !returned) ||
-          threadSelection.current === scopedThreadKey(ref)
+          owner.revealing ||
+          (threadSelection.current === scopedThreadKey(ref) &&
+            (!options.modId || visibleChatEditor() === appId))
         )
           return;
-        await openModChat(router, ref);
+        owner.revealing = true;
+        try {
+          if (options.fromEditor && !threadSelection.current)
+            showThreadTab(scopedThreadKey(ref), `editor:${appId}`, true);
+          await openModChat(router, ref);
+        } finally {
+          owner.revealing = false;
+        }
       })
       .catch(() => {});
   let result: Promise<boolean> | undefined;
@@ -707,9 +831,19 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
       (owner.ref ? threadSelection.current === scopedThreadKey(owner.ref) : current()),
     connect: () => connect(owner),
     run(resume?: ContinueInstall) {
+      if (done) return result ?? Promise.resolve(false);
       if (!result) {
         item.resume = resume;
-        result = owner.tail.then(() => dispatch(owner, item, signal)).catch(() => false);
+        result = owner.tail
+          .then(async () => {
+            if (parent && (await parent) !== "installed") {
+              cancel();
+              return false;
+            }
+            return !signal.aborted && dispatch(owner, item, signal);
+          })
+          .catch(() => false)
+          .finally(release);
         owner.tail = result;
       }
       return result;

@@ -15,6 +15,7 @@ import { useLocalModRefresh } from "./localModRefresh";
 import { useContext, useId, type ReactNode } from "react";
 import { useRouter } from "@tanstack/react-router";
 import { openModChat } from "./modAppChat";
+import { useModInstallProgress } from "./useModInstallProgress";
 import { MOD_JOB_FAILURE_TEXT, modFailureMessage, modJobStore } from "./modJobs";
 import { getQueueSnapshot } from "./reviewedGetQueue";
 import type { ScopedThreadRef } from "@t3tools/contracts";
@@ -293,10 +294,21 @@ function savedRepair(item: ReviewedMod & { attempt?: { id: string } }) {
     return job.thread as ScopedThreadRef;
 }
 
-function ViewChat({ chat, primary }: { chat: ScopedThreadRef; primary?: boolean }) {
+type ChatLink = ScopedThreadRef | (() => Promise<void>);
+
+function ViewChat({
+  chat,
+  primary,
+  progress,
+}: {
+  chat: ChatLink;
+  primary?: boolean;
+  progress?: boolean;
+}) {
   const router = useRouter();
   const gt = useGT();
-  const open = () => void openModChat(router, chat);
+  const open = typeof chat === "function" ? chat : () => void openModChat(router, chat);
+  const label = progress ? gt("View progress") : gt("View chat");
   if (primary)
     return (
       <StoreActionButton installed={false} onClick={open}>
@@ -306,13 +318,11 @@ function ViewChat({ chat, primary }: { chat: ScopedThreadRef; primary?: boolean 
   return (
     <Tooltip>
       <TooltipTrigger
-        render={
-          <Button variant="ghost" size="icon-sm" aria-label={gt("View chat")} onClick={open} />
-        }
+        render={<Button variant="ghost" size="icon-sm" aria-label={label} onClick={open} />}
       >
         <MessageCircleIcon />
       </TooltipTrigger>
-      <TooltipPopup>{gt("View chat")}</TooltipPopup>
+      <TooltipPopup>{label}</TooltipPopup>
     </Tooltip>
   );
 }
@@ -365,6 +375,7 @@ export function ReviewedButton({ action, item }: { action: ModActionState; item:
     <ActionSlot>
       <StoreActionButton
         installed={false}
+        data-mod-get-app={item.appId}
         aria-label={gt("{action} {name}", { action: action.label, name: item.name })}
         disabled={!action.adapt && !!item.disabledReason}
         onClick={action.run}
@@ -376,18 +387,12 @@ export function ReviewedButton({ action, item }: { action: ModActionState; item:
 }
 
 // A chat appearing must not rewrap the title and move the row's vertical center.
-function ActionSlot({
-  children,
-  chat,
-}: {
-  children: ReactNode;
-  chat?: ScopedThreadRef | undefined;
-}) {
+function ActionSlot({ children, chat }: { children: ReactNode; chat?: ChatLink | undefined }) {
   return (
     <span className="inline-flex shrink-0 items-center @3xs/listing:flex-row-reverse @md/mod-detail:flex-row-reverse">
       {children}
       {chat ? (
-        <ViewChat chat={chat} />
+        <ViewChat chat={chat} progress={typeof chat === "function"} />
       ) : (
         <Button
           render={<span />}
@@ -412,6 +417,7 @@ function PendingAction({
 }) {
   const gt = useGT();
   const stage = useGetStage(item.appId)?.stage;
+  const progress = useModInstallProgress(item.appId, item.id);
   const phase = useRepairPhase(chat, !!item.applying || item.phase === "building");
   const installing =
     !item.stopping &&
@@ -419,7 +425,7 @@ function PendingAction({
     item.phase !== "waiting" &&
     (!item.operation || item.operation === "install");
   return (
-    <ActionSlot chat={chat}>
+    <ActionSlot chat={item.installChat ? (progress ?? chat) : chat}>
       <ReviewedProgress
         label={phase ?? action.label}
         name={item.name}
@@ -495,6 +501,7 @@ export function ReviewedAction({
 }) {
   const gt = useGT();
   const activity = useContext(ModBatchRow);
+  const viewChat = useModInstallProgress(item.appId, item.id);
   const action = useReviewedAction(item, controller, management)!;
   const disabled = controller.busy || !!item.disabledReason;
   const menuAction =
@@ -540,6 +547,9 @@ export function ReviewedAction({
       !(item.installed && !item.updateAvailable && action.ready) ? (
         <ReviewedButton action={action} item={item} />
       ) : null}
+      {viewChat && item.installed && !action.pending && !activity && !management && (
+        <ViewChat chat={viewChat} />
+      )}
       {menuItems.length > 0 ? (
         <ModManageMenu
           name={item.name}

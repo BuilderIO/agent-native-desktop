@@ -6,7 +6,7 @@ import { activeEditorChat, setEditor } from "./library";
 import { rememberThreadLayout } from "~/appChatStore";
 import { chatTabsFor, useChatSidebarTabs } from "~/chatSidebarTabs";
 import { threadSelection, useLauncherThreads, visitThreadTabs } from "~/launcherThreadTabs";
-import { showAppMention, showEditorMention } from "./modAppChat";
+import { openModChat, showAppMention, showEditorMention } from "./modAppChat";
 
 const ref = { environmentId: "local", threadId: "mention-thread" } as ScopedThreadRef;
 afterEach(() => setEditor(null));
@@ -102,4 +102,18 @@ it("opens the mention as a tab beside the canvas when the chat starts closed", a
   } finally {
     threadSelection.current = null;
   }
+});
+
+it("opens progress in the requested chat without restoring a native app, even if navigation fails", async () => {
+  const key = "local:mention-thread";
+  rememberThreadLayout(key, { active: "editor:zed", tabs: ["editor:zed"], chat: false });
+  const navigate = vi.fn(async () => {
+    expect(threadSelection.shortcut).toBe(key);
+    throw new Error("navigation failed");
+  });
+  await expect(openModChat({ navigate } as unknown as AnyRouter, ref, true)).rejects.toThrow(
+    "navigation failed",
+  );
+  expect(navigate).toHaveBeenCalledExactlyOnceWith(threadRoute);
+  expect(threadSelection.shortcut).toBeNull();
 });

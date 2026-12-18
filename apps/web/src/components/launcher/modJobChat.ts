@@ -9,11 +9,16 @@ import { jobPrompt, modJobTitle, type ModJobStore, type ModJobThread } from "./m
  * and the web app supplies the real commands (see modJobGateway.ts). None of these navigates.
  */
 export type ModJobGateway = {
-  /** Creates an empty thread: no message, no model turn. Null when the workspace is unavailable. */
+  /** Resolves an install chat or creates an empty job thread without sending a turn. */
   createThread(
     title: string,
     origin?: ReturnType<typeof captureAgentChatOrigin>,
-    install?: { modelSelection: ModelSelection; environmentId: string; signal: AbortSignal },
+    install?: {
+      editor?: string;
+      modelSelection: ModelSelection;
+      environmentId: string;
+      signal: AbortSignal;
+    },
   ): Promise<ModJobThread | null>;
   /** A model turn. Only called after the user asked. */
   sendTurn(
