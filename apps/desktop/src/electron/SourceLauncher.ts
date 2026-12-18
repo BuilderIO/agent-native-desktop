@@ -2752,46 +2752,49 @@ export function createSourceLauncher(
           return "failed";
         }
         let cancelled = false;
+        const setup = new AbortController();
         try {
-          await editorEditions.ensureTools(id!, async (plan) => {
-            // A Get, or a chat edit in Auto mode, already authorized it, so a built-in editor's
-            // pinned, profile-local setup runs without asking, as a reviewed Get does.
-            // A background request is never one the person just made, so it always asks.
-            if (
-              authorized &&
-              !background &&
-              (action === "editorInstall" || action === "editorPrepare") &&
-              editorSourceById(plan.appId)
-            ) {
-              if (disposed) return false;
-              reportPreparing();
-              return true;
-            }
-            const showApproval =
-              !disposed &&
-              owner &&
-              (action === "editorInstall" || (action === "editorPrepare" && !requestId));
-            // @effect-diagnostics-next-line globalDate:off -- Store stage events carry the wall time at the start of the prompt.
-            const startedAt = Date.now();
-            let approval: AbortController | undefined;
-            if (showApproval) reportGetStage(plan.appId, "approval", startedAt, owner);
-            try {
-              approval = new AbortController();
-              approvals.set(plan.appId, approval);
-              const approved =
-                !disposed && (await confirmEditorSetup(plan, owner, approval.signal));
-              cancelled = !approved || disposed;
-            } finally {
-              if (approvals.get(plan.appId) === approval) approvals.delete(plan.appId);
-              if (showApproval) reportGetStage(plan.appId, null, startedAt, owner);
-            }
-            if (!cancelled) reportPreparing();
-            return !cancelled;
-          });
+          await editorEditions.ensureTools(
+            id!,
+            async (plan) => {
+              approvals.set(plan.appId, setup);
+              // A Get, or a chat edit in Auto mode, already authorized it, so a built-in editor's
+              // pinned, profile-local setup runs without asking, as a reviewed Get does.
+              // A background request is never one the person just made, so it always asks.
+              if (
+                authorized &&
+                !background &&
+                (action === "editorInstall" || action === "editorPrepare") &&
+                editorSourceById(plan.appId)
+              ) {
+                if (disposed) return false;
+                reportPreparing();
+                return true;
+              }
+              const showApproval =
+                !disposed &&
+                owner &&
+                (action === "editorInstall" || (action === "editorPrepare" && !requestId));
+              // @effect-diagnostics-next-line globalDate:off -- Store stage events carry the wall time at the start of the prompt.
+              const startedAt = Date.now();
+              if (showApproval) reportGetStage(plan.appId, "approval", startedAt, owner);
+              try {
+                const approved = !disposed && (await confirmEditorSetup(plan, owner, setup.signal));
+                cancelled = !approved || disposed;
+              } finally {
+                if (showApproval) reportGetStage(plan.appId, null, startedAt, owner);
+              }
+              if (!cancelled) reportPreparing();
+              return !cancelled;
+            },
+            setup.signal,
+          );
           return disposed ? "cancelled" : undefined;
         } catch (error) {
           actionable(error);
-          return cancelled ? "cancelled" : "failed";
+          return cancelled || setup.signal.aborted ? "cancelled" : "failed";
+        } finally {
+          if (approvals.get(id!) === setup) approvals.delete(id!);
         }
       }
       async function prepareEditorSource() {

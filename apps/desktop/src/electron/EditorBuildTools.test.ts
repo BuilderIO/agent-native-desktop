@@ -100,7 +100,22 @@ it("plans only Intel host tools and the portable wasm target for Intel editor bu
   try {
     await expect(tools.ensure(figcraft, true, confirm)).rejects.toThrow("cancelled");
     expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ downloadBytes: 210_160_618 }));
+    vi.stubEnv("HOME", root.path);
+    const clean = create(root.path, {
+      PATH: "",
+      DEVELOPER_DIR: NodePath.join(root.path, "absent"),
+    });
+    await expect(clean.ensure(editorSourceById("opendaw")!, true, confirm)).rejects.toThrow(
+      "cancelled",
+    );
+    expect(confirm).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        tools: ["Git", "Node.js", "Rust nightly (rust-src, wasm32)", "Zig (Mac linker)"],
+        downloadBytes: 314_874_562,
+      }),
+    );
   } finally {
+    vi.unstubAllEnvs();
     vi.resetModules();
   }
 });
@@ -210,25 +225,76 @@ it("keeps the openDAW toolchain in the private build environment and requires th
   await NodeFSP.writeFile(NodePath.join(npm, "npm-cli.js"), "");
   await writeExe(bin, "node", 'if [ "$1" = "-v" ]; then echo v24.1.0; else echo 11.5.0; fi');
   await writeExe(bin, "git", 'echo "git version 2.45.0"');
+  await writeExe(bin, "npm", "exit 0");
+  await writeExe(bin, "npx", "exit 0");
   await writeExe(bin, "cargo", 'echo "cargo 1.99.0-nightly"');
   await writeExe(bin, "rustc", 'echo "rustc 1.99.0-nightly"');
   await writeExe(bin, "rustup", "echo rust-src");
   const spec = editorSourceById("opendaw")!;
   const rustup = NodePath.join(root.path, "rustup");
-  const cargo = NodePath.join(root.path, "private");
-  const tools = createEditorBuildTools(root.path, {
-    PATH: bin,
-    RUSTUP_HOME: rustup,
-    CARGO_HOME: cargo,
-    CI: "1",
+  await NodeFSP.mkdir(NodePath.join(rustup, "toolchains/nightly-aarch64-apple-darwin"), {
+    recursive: true,
   });
-  await expect(tools.ensure(spec, true, async () => true)).rejects.toThrow("wasm32");
+  const cargo = NodePath.join(root.path, "private");
+  const tools = createEditorBuildTools(
+    root.path,
+    {
+      PATH: bin,
+      RUSTUP_HOME: rustup,
+      CARGO_HOME: cargo,
+      CI: "1",
+    },
+    { autoInstall: true },
+  );
+  using request = vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("offline"));
+  const decline = vi.fn(async () => false);
+  await expect(tools.ensure(spec, true, decline)).rejects.toThrow("cancelled");
+  expect(decline).toHaveBeenCalledWith(
+    expect.objectContaining({
+      tools: [expect.stringMatching(/Rust nightly.*rust-src.*wasm32/)],
+      downloadBytes: expect.any(Number),
+    }),
+  );
+  await expect(tools.command(spec, "npm")).rejects.toThrow("Rust nightly");
+  expect(request).not.toHaveBeenCalled();
+  await expect(tools.ensure(spec, true, async () => true)).rejects.toThrow("internet connection");
+  expect(request).toHaveBeenCalledWith(
+    expect.stringMatching(/static\.rust-lang\.org.*rustc-nightly/),
+    expect.objectContaining({ credentials: "omit" }),
+  );
+  request.mockResolvedValueOnce(new Response("bad archive"));
+  await expect(tools.ensure(spec, true, async () => true)).rejects.toMatchObject({
+    cause: expect.objectContaining({ message: expect.stringContaining("checksum") }),
+  });
+  const controller = new AbortController();
+  const stopped = new Error("stopped");
+  let pending: AbortSignal | null | undefined;
+  request.mockImplementationOnce(async (_, options) => {
+    pending = options?.signal;
+    controller.abort(stopped);
+    throw stopped;
+  });
+  await expect(tools.ensure(spec, true, async () => true, controller.signal)).rejects.toBe(stopped);
+  expect(pending?.reason).toBe(stopped);
+  expect((await NodeFSP.readdir(root.path)).toSorted()).toEqual(["bin", "lib", "rustup"]);
   await writeExe(bin, "rustup", "echo rust-src\necho rust-std-wasm32-unknown-unknown");
   await tools.ensure(spec, true, async () => true);
   const command = await tools.command(spec, "npm");
   expect(command.prefixArgs).toEqual([NodePath.join(npm, "npm-cli.js")]);
-  expect(command.env).toMatchObject({ RUSTUP_HOME: rustup, CARGO_HOME: cargo });
+  expect(command.env).toMatchObject({
+    RUSTUP_HOME: rustup,
+    CARGO_HOME: cargo,
+    RUSTUP_AUTO_INSTALL: "0",
+  });
   expect(command.env.CI).toBeUndefined();
+  vi.stubEnv("HOME", root.path);
+  try {
+    await NodeFSP.unlink(NodePath.join(bin, "npx"));
+    await expect(tools.ensure(spec, false, decline)).rejects.toThrow("cancelled");
+    expect(decline).toHaveBeenLastCalledWith(expect.objectContaining({ tools: ["Node.js"] }));
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });
 
 it("probes Node 22 and Bun 1.4.x for bun-vite editors and requires explicit consent when missing", async () => {

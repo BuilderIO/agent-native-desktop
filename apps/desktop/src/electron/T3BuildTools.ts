@@ -53,6 +53,7 @@ const releases = {
         executable: "2f270311bf8fe3ba29dc957fb2705198d444986f769017058e8f0f6d9a6630ee",
       },
 };
+export const nodeWithNpm = releases.node;
 const helperHash = gitRelease.helperHash;
 const names = ["git", "node", "pnpm"] as const;
 type Tool = (typeof names)[number];

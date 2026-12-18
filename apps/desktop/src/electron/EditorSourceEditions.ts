@@ -2011,6 +2011,7 @@ export function createEditorSourceEditions(
     async function ensureTools(
       confirm: (plan: EditorSetupPlan) => Promise<boolean>,
       reviewed = false,
+      signal?: AbortSignal,
     ) {
       setupAllowed.delete(id);
       await initialize(paths.appDir);
@@ -2020,14 +2021,20 @@ export function createEditorSourceEditions(
         throw new Error("Repair your local checkout before changing mods.");
       // Setup asks for approval before any tool download or checkout write, so this
       // check runs first. A no-op setup never asks and is never refused.
-      await tools.ensure(spec, needsCheckout, async (plan) => {
-        const needed = buildStartBytes(spec, true);
-        if ((await freeSpace(paths.appDir)) < needed)
-          throw new BuildDiskSpaceError(
-            `Not enough free space to set up ${spec.name}. Free at least ${gigabytes(needed)} and try again. Your current version and edits are unchanged.`,
-          );
-        return confirm(plan);
-      });
+      await tools.ensure(
+        spec,
+        needsCheckout,
+        async (plan) => {
+          const needed = buildStartBytes(spec, true);
+          if ((await freeSpace(paths.appDir)) < needed)
+            throw new BuildDiskSpaceError(
+              `Not enough free space to set up ${spec.name}. Free at least ${gigabytes(needed)} and try again. Your current version and edits are unchanged.`,
+            );
+          return confirm(plan);
+        },
+        signal,
+      );
+      signal?.throwIfAborted();
       setupAllowed.add(id);
     }
 
@@ -4104,8 +4111,11 @@ export function createEditorSourceEditions(
     building: (id: string) => activeJobs.has(id),
     blocked: (id: string) =>
       resolveSpec(id)?.kind === "npm-vite" && !skylineIdentityReady() ? "identity" : undefined,
-    ensureTools: (id: string, confirm: (plan: EditorSetupPlan) => Promise<boolean>) =>
-      serial(id, () => appManager(id).ensureTools(confirm)),
+    ensureTools: (
+      id: string,
+      confirm: (plan: EditorSetupPlan) => Promise<boolean>,
+      signal?: AbortSignal,
+    ) => serial(id, () => appManager(id).ensureTools(confirm, false, signal)),
     reviewNeedsTools: (id: string) => serial(id, () => appManager(id).reviewNeedsTools()),
     prepare: (id: string, signal?: AbortSignal) =>
       serial(id, () => appManager(id).prepare(signal), { signal }),
@@ -4113,7 +4123,7 @@ export function createEditorSourceEditions(
       id: string,
       confirm: (plan: EditorSetupPlan) => Promise<boolean>,
       signal?: AbortSignal,
-    ) => serial(id, () => appManager(id).ensureTools(confirm, true), { signal }),
+    ) => serial(id, () => appManager(id).ensureTools(confirm, true, signal), { signal }),
     adapt: (id: string, request: AdaptationRequest) =>
       serial(id, () => appManager(id).adapt(request)),
     // Listing reads only published state, so it never waits behind a queued build.
