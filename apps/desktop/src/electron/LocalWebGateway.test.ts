@@ -354,3 +354,23 @@ it("only takes bounded, same-origin code drafts for an opted-in host", async () 
   expect(received).toEqual(["inline" + draft, "theme{}"]);
   expect(seen).toEqual([]);
 });
+
+it("maps only the selected JSON GET and preserves the original response when verification fails", async () => {
+  const calls: unknown[] = [];
+  const { origin } = await gateway({
+    jsonGet: {
+      path: "/api/ping",
+      map: async (value) => {
+        calls.push(value);
+        if (calls.length > 1) throw new Error("File no longer readable");
+        return { generation: 4 };
+      },
+    },
+  });
+  const saved = await get(origin, "/api/ping", authed);
+  expect(JSON.parse(saved.body)).toEqual({ generation: 4 });
+  expect(saved.headers["cache-control"]).toBe("no-store");
+  expect((await requestGateway(origin, "/api/ping", authed, "{}")).body).toBe('{"ok":true}');
+  expect((await get(origin, "/api/ping", authed)).body).toBe('{"ok":true}');
+  expect(calls).toEqual([{ ok: true }, { ok: true }]);
+});
