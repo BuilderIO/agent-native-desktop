@@ -3,6 +3,8 @@ import compactRows from "./previews/compact-after.jpg";
 
 const captures = [
   "univer-formula-auditor",
+  "univer-unpivot-columns",
+  "univer-match-names",
   "browser-element-picker",
   "rows",
   "simple-sidebar",
@@ -42,8 +44,11 @@ export function modScreenshots(id: string): readonly string[] {
   if (!supported.has(id)) return [];
   const images = galleryImages(id) ?? [];
   if (
+    id === "super-productivity-freshstart" ||
     id === "univer-formula-auditor" ||
     id === "hyperframes-narration" ||
+    id === "univer-unpivot-columns" ||
+    id === "univer-match-names" ||
     id === "browser-element-picker" ||
     id === "photocraft-darkroom"
   )

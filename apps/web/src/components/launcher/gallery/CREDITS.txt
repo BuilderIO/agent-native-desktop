@@ -2162,6 +2162,14 @@ agent-native/mods/univer/univer-formula-auditor/assets/preview-1.webp
 agent-native/mods/univer/univer-formula-auditor/assets/preview-2.webp
   Local Univer Sheets build with Formula Auditor enabled on a synthetic Q4 budget.
 
+agent-native/mods/univer/univer-unpivot-columns/assets/preview-1.webp
+agent-native/mods/univer/univer-unpivot-columns/assets/preview-2.webp
+  Local Univer Sheets build with Unpivot columns enabled on a synthetic monthly customer sales table.
+
+agent-native/mods/univer/univer-match-names/assets/preview-1.webp
+agent-native/mods/univer/univer-match-names/assets/preview-2.webp
+  Local Univer Sheets build with Match names enabled on synthetic company name lists.
+
 agent-native/mods/openslide/openslide-speaker-notes/assets/preview-1.webp
 agent-native/mods/openslide/openslide-speaker-notes/assets/preview-2.webp
   Captured from the local Open Slide build with Rehearse slide timing enabled using a synthetic board deck.

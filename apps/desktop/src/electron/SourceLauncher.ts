@@ -3538,7 +3538,8 @@ export function createSourceLauncher(
       readonly from: { readonly version: string; readonly sha256: string };
       readonly to: { readonly version: string; readonly sha256: string };
     }): Promise<"completed" | "reverted"> {
-      if (!editorEditions.supported(context.id)) return "reverted";
+      if (!editorEditions.supported(context.id))
+        throw new Error("This editor is unavailable. Try restoring it again later.");
       return editorEditions.reconcilePackageRollback(context.id, {
         fromVersion: context.from.version,
         toVersion: context.to.version,

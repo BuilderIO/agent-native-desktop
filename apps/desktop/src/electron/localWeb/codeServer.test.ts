@@ -116,8 +116,13 @@ describe("codeServer manifest", () => {
     });
   });
 
-  it("ships two reversible starter mods with gateway-safe ids and valid JS", () => {
-    expect(codeServer.mods).toHaveLength(2);
+  it("ships independent starter mods with gateway-safe ids and valid JS", () => {
+    expect(codeServer.mods?.map((mod) => mod.id)).toEqual([
+      "ask-selection",
+      "focus-workbench",
+      "modern-workbench",
+      "vertical-tabs",
+    ]);
     for (const mod of codeServer.mods ?? []) {
       expect(mod.id).toMatch(/^[a-z0-9-]+$/);
       expect(mod.name.length).toBeGreaterThan(0);
@@ -133,6 +138,97 @@ describe("codeServer manifest", () => {
     expect(askMod?.script).toContain('addEventListener("mousedown"');
     const focusMod = codeServer.mods?.find((mod) => mod.id === "focus-workbench");
     expect(focusMod?.script).toContain("stopImmediatePropagation()");
+  });
+});
+
+describe("Vertical Tabs", () => {
+  afterEach(() => {
+    window.dispatchEvent(new Event("pagehide"));
+    document.body.replaceChildren();
+    localStorage.clear();
+  });
+
+  function mount() {
+    document.body.innerHTML = `
+      <div class="monaco-workbench vs">
+        <div class="part activitybar"><div class="content"><div class="composite-bar">
+          <button class="action-item checked">Explorer</button>
+        </div></div></div>
+        <div class="part sidebar"></div>
+        <div class="part editor">
+          ${["orbit.ts", "planets.ts"]
+            .map(
+              (file, index) => `
+            <div class="editor-group-container ${index === 0 ? "active" : ""}">
+              <div class="title tabs"><div class="tabs-and-actions-container">
+                <div class="monaco-scrollable-element"><div class="tabs-container">
+                  <div class="tab active" aria-selected="true">
+                    <span class="label-name">${file}</span>
+                    <div class="tab-actions"><button class="action-label">Close</button></div>
+                  </div>
+                </div></div>
+                <div class="editor-actions"></div>
+              </div></div>
+            </div>`,
+            )
+            .join("")}
+        </div>
+      </div>`;
+    for (const panel of document.querySelectorAll(".part.sidebar, .part.activitybar")) {
+      panel.getBoundingClientRect = () => new DOMRect(0, 0, 240, 720);
+    }
+    const script = codeServer.mods?.find((mod) => mod.id === "vertical-tabs")?.script;
+    if (!script) throw new Error("Missing Vertical Tabs");
+    new Function(script)();
+    return document.querySelector<HTMLElement>(".monaco-workbench .an-vt-rail")!;
+  }
+
+  it("filters across groups and delegates activation and close to the corresponding native tab", () => {
+    const rail = mount();
+    const nativeTabs = document.querySelectorAll(".tabs-container .tab");
+    const activate = vi.fn();
+    const close = vi.fn();
+    nativeTabs[1]!.addEventListener("mousedown", activate);
+    nativeTabs[1]!.querySelector("button")!.addEventListener("click", close);
+    const filter = rail.querySelector("input")!;
+    filter.value = "Planet";
+    filter.dispatchEvent(new Event("input"));
+    expect(rail.querySelectorAll('[role="tab"]')).toHaveLength(1);
+    rail.querySelector<HTMLElement>('[role="tab"]')!.click();
+    expect(activate).toHaveBeenCalledOnce();
+    rail.querySelector<HTMLButtonElement>(".an-vt-close-btn")!.click();
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it("restores horizontal tabs on dismissal, native navigation and teardown", () => {
+    const rail = mount();
+    const root = document.documentElement;
+    const toggle = () => {
+      const key = new KeyboardEvent("keydown", {
+        code: "KeyV",
+        altKey: true,
+        shiftKey: true,
+        cancelable: true,
+      });
+      window.dispatchEvent(key);
+      expect(key.defaultPrevented).toBe(true);
+    };
+    expect(root.dataset.anVtHideHorizontal).toBe("1");
+    rail.querySelector<HTMLButtonElement>('[data-an-vt-action="close-rail"]')!.click();
+    expect(rail.hidden).toBe(true);
+    expect(root.dataset.anVtHideHorizontal).toBeUndefined();
+    expect(document.querySelector(".an-vt-group-bar")).toBeNull();
+    toggle();
+    expect(rail.hidden).toBe(false);
+    expect(document.querySelectorAll(".an-vt-group-bar")).toHaveLength(2);
+    document.querySelector<HTMLButtonElement>(".composite-bar button")!.click();
+    expect(rail.hidden).toBe(true);
+    expect(root.dataset.anVtHideHorizontal).toBeUndefined();
+    toggle();
+    window.dispatchEvent(new Event("pagehide"));
+    expect(root.dataset.anVtHideHorizontal).toBeUndefined();
+    expect(document.querySelector(".an-vt-group-bar, .an-vt-activity-btn, .an-vt-rail")).toBeNull();
+    expect(document.querySelectorAll(".editor-actions")).toHaveLength(2);
   });
 });
 

@@ -151,6 +151,8 @@ describe("Univer source edition", () => {
         "bridge.spec.ts",
         "place.spec.ts",
         "audit.spec.ts",
+        "unpivot.spec.ts",
+        "matchNames.spec.ts",
       ]) {
         expect(all).toContain(spec);
       }
