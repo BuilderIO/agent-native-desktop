@@ -445,6 +445,14 @@ const summaries = new Map([
     "open-webui-collect-code",
     msg("Download every code block in a reply as one Markdown file, in order."),
   ],
+  [
+    "plannotator-check-overlaps",
+    msg("Jump between edits that touch the same words before you send feedback."),
+  ],
+  [
+    "plannotator-check-anchors",
+    msg("Jump from a link that goes nowhere to its place in the Markdown."),
+  ],
   ["openclaw-prompt-preflight", msg("Spot a risky action in your prompt before it runs.")],
   [
     "openclaw-session-brief-export",
@@ -575,6 +583,8 @@ const nativeKeys = new Map([
   ["zen:snooze-tabs", "zen-snooze-tabs"],
   ["zen:link-scrolling", "zen-link-scrolling"],
   ["zen:smart-history", "zen-smart-history"],
+  ["plannotator:check-overlaps", "plannotator-check-overlaps"],
+  ["plannotator:check-anchors", "plannotator-check-anchors"],
   ["open-webui:compare-answers", "open-webui-compare-answers"],
   ["open-webui:collect-code", "open-webui-collect-code"],
   ["openclaw:prompt-preflight", "openclaw-prompt-preflight"],

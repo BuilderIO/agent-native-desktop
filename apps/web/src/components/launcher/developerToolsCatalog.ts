@@ -15,6 +15,7 @@ export interface LocalWebModListing {
     | DeveloperToolId
     | "comfyui"
     | "memos"
+    | "plannotator"
     | "syncthing"
     | "immich"
     | "svgedit"
@@ -71,6 +72,20 @@ export const immichModListings = [
 
 export const localWebModListings: readonly LocalWebModListing[] = [
   ...immichModListings,
+  {
+    id: "check-overlaps",
+    appId: "plannotator",
+    promoId: "plannotator-check-overlaps",
+    name: msg("Check overlaps"),
+    summary: msg("Jump between edits that touch the same words before you send feedback."),
+  },
+  {
+    id: "check-anchors",
+    appId: "plannotator",
+    promoId: "plannotator-check-anchors",
+    name: msg("Check anchors"),
+    summary: msg("Jump from a link that goes nowhere to its place in the Markdown."),
+  },
   {
     id: "test-ignores",
     appId: "syncthing",
