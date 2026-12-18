@@ -100,7 +100,7 @@
   "squoosh:Quality Presets": "tiny png | social jpg | web avif | image quality compression presets webp retina",
   "zen:Arc-style command bar": "floating address bar | arc command palette | auto hide sidebar",
   "zed:Minimal focus workspace": "zen mode | distraction free workspace | hide tabs and breadcrumbs",
-  "dbeaver:Dark query studio": "sql dark mode | dark theme | line numbers colored results",
+  "dbeaver:Query studio": "sql editor | compact grid | line numbers striped results | right aligned numbers",
   "dbeaver:Ask an assistant about SQL": "explain selected sql | ask ai about a query",
   "appflowy:Ask an assistant about selected text": "ask ai about selected text | explain note selection",
   "zen:Agent Split View": "side by side chat | split browser and agent windows",
