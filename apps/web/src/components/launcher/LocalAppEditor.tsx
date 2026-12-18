@@ -459,7 +459,7 @@ export function LocalAppEditor({
     if (!settledRun || attemptedSave.current === runKey) return;
     let pending = pendingSave.current;
     try {
-      pending ??= sessionStorage.getItem(storageKey);
+      if (pending === null) pending = sessionStorage.getItem(storageKey);
     } catch {
       // The open editor can still track saves when session storage is unavailable.
     }
