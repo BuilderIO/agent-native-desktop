@@ -1896,6 +1896,7 @@
   "20283eb1dd6119f9": "{count, plural, one {{count} attachment} other {{count} attachments}}",
   "2028c02df18f2ccd": "Rewind chat to before this message. Your prompt and attachments return to the composer. “Revert files too” also undoes your own edits.",
   "202e13f15a3dcd30": "Copy Link",
+  "202f23987dd368a5": "Check an unexpected total in Univer Sheets. Select a formula to see intermediate values, then jump to the cells it reads or the formulas that use its result. Highlights leave your formatting intact.",
   "203125a243ff0237": "Check review status",
   "203348132d1632c1": "Save the new time or undo the preview to keep the original.",
   "20385e00db2ba64d": "Replay failed",
@@ -2334,6 +2335,7 @@
   "26dee15a55a75ed7": "Conversations not on the diff loaded so far",
   "26eaafd6014b09d3": "Sent by Agent-Native",
   "26eddcb7037d2b3f": "Chat sees my pages",
+  "26f1158652ca38a2": "Trace a formula’s inputs and see which totals depend on it.",
   "26f2732fd6317056": [
     "API estimate excludes",
     " ",
@@ -13105,6 +13107,7 @@
   "d9e7a0d7e25520af": "Turn on network access",
   "d9f6a13ca0eaf5c2": "Split Reading Pane",
   "da023743d1109ceb": "Built-in calendar for checking schedules while replying",
+  "da0977210579dd63": "Univer: Formula Auditor & Precedent Highlighter",
   "da0cfe99e8d475b7": "Rectangle",
   "da0d3dc454487a26": "Next question",
   "da13069e7a3a8ffd": "Expand composer",

@@ -92,6 +92,7 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
     "photocraft:agent-mentions",
     "figcraft:agent-mentions",
     "local-assistant-mentions",
+    "univer-formula-auditor",
     "calendar-focus-blocks",
     "mail-priority-inbox",
     "mail-split-pane",
@@ -104,6 +105,7 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
       images.add(frame);
     }
   }
+  expect(modImages("univer-formula-auditor")).toEqual(galleryImages("univer-formula-auditor"));
   expect(modImages("calendar-meeting-briefs")).toHaveLength(1);
   expect(modImages("photocraft:agent-mentions")).toEqual(galleryImages("photocraft-mentions"));
   expect(modImages("figcraft:agent-mentions")).toEqual(galleryImages("figcraft-mentions"));

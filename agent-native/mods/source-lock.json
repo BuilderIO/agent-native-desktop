@@ -29,5 +29,6 @@
   "t3/agent-inbox": "b228e88f3ccfcc8b5f76bf58aee3adab700cec44c468100591449a1945124b13",
   "t3/browser-element-picker": "6d3d75ba93542f54c58e4b4fb32d210e853af0bbcefa897468b7ce51918392fd",
   "t3/last-project": "a96112fc56328cac79258a60c198fd123c1f6ad14e445f85b91806648e567987",
-  "t3/simple-sidebar": "36db22726f6666cb6ccd0f74e2a0cc82eca16e28f605d46713baeaa9392bee9a"
+  "t3/simple-sidebar": "36db22726f6666cb6ccd0f74e2a0cc82eca16e28f605d46713baeaa9392bee9a",
+  "univer/univer-formula-auditor": "086a82884572a06ecb01993351fb15f243be7d129985633255785d299470cbf0"
 }

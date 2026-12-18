@@ -75,6 +75,12 @@ const picks = [
     name: msg("Compare gaps"),
     search: "compare gaps",
   },
+  {
+    id: "univer-formula-auditor",
+    appId: "univer",
+    name: msg("Univer: Formula Auditor & Precedent Highlighter"),
+    search: "formula auditor",
+  },
   { id: "figcraft-classic", appId: "figcraft", name: msg("Classic UI"), search: "classic ui" },
   { id: "excalidraw-dark", appId: "excalidraw", name: msg("Fixed Dark Mode"), search: "dark mode" },
   { id: "excalidraw-code", appId: "excalidraw", name: msg("Code window"), search: "code window" },

@@ -203,6 +203,16 @@ const ideas = new Map(
         icon: ScanTextIcon,
         instructions: editorPatchIntents.univer,
       },
+      {
+        name: msg("Univer: Formula Auditor & Precedent Highlighter"),
+        capture: "univer-formula-auditor" as const,
+        patchSha256: sourcePackages["univer-formula-auditor"].patchId,
+        patchSummary: msg(
+          "Check an unexpected total in Univer Sheets. Select a formula to see intermediate values, then jump to the cells it reads or the formulas that use its result. Highlights leave your formatting intact.",
+        ),
+        icon: HighlighterIcon,
+        instructions: sourcePackages["univer-formula-auditor"].manifest.metadata.intent,
+      },
     ],
     opencode: [
       {
