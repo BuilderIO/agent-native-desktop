@@ -29,7 +29,7 @@ const POLL_MS = 3000;
  * running copy is behind, reloads it on request, and reloads it by itself when the user has asked
  * for that. A reload the app refused (an unsaved document) is not retried for the same change.
  */
-export function useNativeReload(appId: string) {
+export function useNativeReload(appId: string, enabled = true) {
   const [status, setStatus] = useState<NativeReloadStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [blocked, setBlocked] = useState(false);
@@ -63,6 +63,7 @@ export function useNativeReload(appId: string) {
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Polls the host, which owns whether the running app is behind, and starts the reload the user opted into.
   useEffect(() => {
+    if (!enabled) return;
     let live = true;
     async function poll() {
       const next = await request("nativeReloadStatus", appId).catch(() => null);
@@ -85,7 +86,7 @@ export function useNativeReload(appId: string) {
       live = false;
       window.clearInterval(timer);
     };
-  }, [appId, reload]);
+  }, [appId, enabled, reload]);
 
   return { status, busy, blocked, reload, setAutoReload };
 }
