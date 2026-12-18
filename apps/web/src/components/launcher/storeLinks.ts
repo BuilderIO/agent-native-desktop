@@ -81,6 +81,8 @@ const mods = new Map([
     "figcraft-swatch-pinning",
     "figcraft-export-presets",
     "figcraft-merge-shades",
+    "figcraft-compare-gaps",
+    "figcraft-stress-test-text",
     "squoosh-presets",
     "squoosh-crop-freely",
     "squoosh-choose-background",

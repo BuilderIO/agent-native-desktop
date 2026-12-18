@@ -981,6 +981,7 @@
   "10e3b1efa85ed4b3": "Branches",
   "10ee5f312e08a366": "Utilisez l’app d’origine. Le code source n’est pas modifiable ici.",
   "10feb68552356a08": "Ce dépôt est sur la branche de la {term, select, mr {merge request} cr {demande de modification} other {pull request}}, avec un fil ouvert dessus.",
+  "10ffc47706fe935a": "Comparer les espacements",
   "110790fd779efb2e": "Cette connexion ne peut pas ajouter de projets.",
   "1119a2b45988a069": "Sur ce Mac",
   "111a44209dc6e701": "Supprimer",
@@ -8874,6 +8875,7 @@
     ". Ce choix ne s’applique qu’à cet appareil."
   ],
   "91547f3c1c36c209": "Aucune icône trouvée.",
+  "91559e9f23c14019": "Tester l’allongement du texte",
   "9163e71da0b6362f": "{count, plural, one {Impossible de mettre à jour {count} machine} other {Impossible de mettre à jour {count} machines}}",
   "91688a74a7e860d1": "Impossible de créer un fork depuis cette réponse.",
   "9170b24b6e8d9975": "Chaque exécution démarre une nouvelle session dans ce fil, sans le contexte des exécutions précédentes.",
