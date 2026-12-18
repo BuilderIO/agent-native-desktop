@@ -264,6 +264,18 @@ const descriptions: Readonly<Record<string, string>> = {
   "zed-minimal-focus": msg(
     "Strip Zed down to the code, with no tab bar, breadcrumbs, scrollbars, gutter icons or extra panel buttons, for a calmer editor than VS Code or Cursor. Turn it off and every setting returns to what it was.",
   ),
+  "lapce-modal-editing": msg(
+    "Edit with Vim keybindings in Lapce, a fast native editor, without learning a new set of shortcuts. A mode indicator shows when you are in normal or insert mode. Turn it off to return to standard editing.",
+  ),
+  "codeedit-focused-defaults": msg(
+    "Keep CodeEdit centered on the code: no minimap, dimmed inactive splits and an 80-column guide. Turn it off and every setting returns to what it was.",
+  ),
+  "compositor-navigator": msg(
+    "Keep your place when you zoom into a large image. Compositor shows a small map of the whole canvas once you pass 300% zoom, so you can jump anywhere without zooming back out.",
+  ),
+  "rustyfiles-adaptive-layout": msg(
+    "Folders full of photos and videos open as large tiles, while everything else keeps the regular list. Turn it off to use one layout everywhere.",
+  ),
   "dbeaver-query-studio": msg(
     "Give DBeaver a dark theme, Menlo type, line numbers and striped result grids, a calmer query editor than TablePlus or DataGrip. Turn it off to restore your previous look.",
   ),
@@ -275,6 +287,18 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   zed: msg(
     "Zed is a fast, native open-source code editor built in Rust, an alternative to VS Code and Cursor with GPU-accelerated rendering and built-in Git. It runs the verified official macOS release in an isolated profile, so your personal Zed settings stay untouched.",
+  ),
+  lapce: msg(
+    "Lapce is a lightning-fast, open-source code editor written in Rust, an alternative to VS Code and Sublime Text with built-in Vim controls and language server support. It runs the verified official Apple silicon release in an isolated profile, so your personal Lapce settings stay untouched.",
+  ),
+  codeedit: msg(
+    "CodeEdit is an open-source, native macOS code editor written in Swift, an alternative to Xcode and VS Code with a project navigator, tabs, splits and an integrated terminal. It runs the verified official release in an isolated profile, so your personal CodeEdit settings stay untouched.",
+  ),
+  compositor: msg(
+    "Compositor is a native macOS image editor with an infinite, zoomable canvas, an alternative to Photoshop and Pixelmator for layering and arranging images. It runs the verified official release in an isolated profile, so your personal Compositor files and settings stay untouched.",
+  ),
+  rustyfiles: msg(
+    "RustyFiles is a native macOS file manager, an alternative to Finder with tiles, a path bar and fast folder browsing. This beta runs the verified official release in an isolated profile, with nearby sharing and automatic organization left off.",
   ),
   ghostty: msg(
     "Ghostty is a fast, native macOS terminal built in Zig, an alternative to iTerm2 and Terminal with GPU acceleration, tabs and splits. It runs the verified official release with its own isolated configuration, so your personal Ghostty settings stay untouched.",
@@ -817,6 +841,31 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Isolated profile separate from your personal Zed config"),
     msg("Reversible starter mods and prompt-driven settings edits"),
   ],
+  lapce: [
+    msg("Native Rust editor with GPU-accelerated rendering"),
+    msg("Built-in Vim keybindings and language server support"),
+    msg("Integrated terminal, search and source control"),
+    msg("Isolated profile separate from your personal Lapce config"),
+    msg("Reversible starter mods for focus and quiet chrome"),
+  ],
+  codeedit: [
+    msg("Native Swift editor with project navigator, tabs and splits"),
+    msg("Integrated terminal and source control panel"),
+    msg("Isolated profile separate from your personal CodeEdit setup"),
+    msg("Reversible starter mods for focus and quiet chrome"),
+  ],
+  compositor: [
+    msg("Zoomable canvas for arranging and layering images"),
+    msg("Native macOS app for Apple silicon on macOS 26 or later"),
+    msg("Isolated profile separate from your personal Compositor setup"),
+    msg("Reversible starter mods for appearance and navigation"),
+  ],
+  rustyfiles: [
+    msg("Fast folder browsing with list and tile layouts"),
+    msg("Native macOS app for Apple silicon on macOS 26 or later"),
+    msg("Isolated profile separate from your personal RustyFiles setup"),
+    msg("Reversible starter mods for contrast and media folders"),
+  ],
   ghostty: [
     msg("GPU-accelerated terminal rendering in a native macOS window"),
     msg("Native tabs, splits and quick terminal support"),
@@ -1041,6 +1090,18 @@ const notes: Readonly<Record<string, string>> = {
   ),
   ghostty: msg(
     "Runs the verified official macOS release with no modified binary. Not endorsed by the Ghostty project.",
+  ),
+  lapce: msg(
+    "Runs the verified official Apple silicon release with no modified binary. Not endorsed by the Lapce project.",
+  ),
+  codeedit: msg(
+    "Runs the verified official release with no modified binary. Not endorsed by the CodeEdit project.",
+  ),
+  compositor: msg(
+    "Runs the verified official release with no modified binary. Requires macOS 26 or later. Not endorsed by the Compositor author.",
+  ),
+  rustyfiles: msg(
+    "Runs the verified official beta release with no modified binary. Requires macOS 26 or later. Not endorsed by the RustyFiles author.",
   ),
   musescore: msg(
     "Runs the verified official Apple silicon release (GPL-3.0) with no modified binary or MuseHub installer. Not endorsed by Muse Group.",
