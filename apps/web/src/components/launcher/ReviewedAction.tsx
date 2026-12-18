@@ -76,6 +76,7 @@ interface ModActionState {
   queued?: boolean;
   ready?: boolean;
   retry?: boolean;
+  update?: boolean;
   reopen?: boolean;
   adapt?: boolean;
   connectAI?: boolean | undefined;
@@ -156,13 +157,14 @@ function primaryAction(
     return {
       label: gt("Retry"),
       retry: true,
+      update: item.operation === "update",
       connectAI: item.connectAI,
       run: () => void controller.retry(id),
     };
   if (item.reopenRequired && refreshing) return { label: gt("Refreshing…"), pending: true };
   if (item.reopenRequired) return { label: gt("Reopen to finish updating"), reopen: true };
   if (item.installed && item.updateAvailable)
-    return { label: gt("Update"), run: () => void controller.update(id) };
+    return { label: gt("Update"), update: true, run: () => void controller.update(id) };
   if (item.installed) return { label: gt("Installed"), ready: true };
   return { label: gt("Get"), run: () => void controller.install([id]) };
 }
@@ -316,8 +318,17 @@ export function ReviewedAction({
   const disabled = controller.busy || !!item.disabledReason;
   const menuAction =
     management && item.installed && action.run && !action.connectAI
-      ? { label: action.label, onSelect: action.run }
+      ? {
+          label: action.label,
+          onSelect: action.run,
+          disabled: action.update ? !!item.disabledReason : disabled,
+        }
       : undefined;
+  const menuItems = [
+    ...(menuAction ? [menuAction] : []),
+    ...(action.rollback ? [{ ...action.rollback, disabled }] : []),
+    ...(action.remove ? [{ ...action.remove, disabled }] : []),
+  ];
   const hasRepairChat = item.phase === "failed" && !!item.adaptationChat;
   const failure = useReviewedError(item);
   const error =
@@ -335,16 +346,12 @@ export function ReviewedAction({
       !(item.installed && !item.updateAvailable && action.ready) ? (
         <ReviewedButton action={action} item={item} />
       ) : null}
-      {menuAction || action.remove || action.rollback ? (
+      {menuItems.length > 0 ? (
         <ModManageMenu
           name={item.name}
           installed={item.installed}
-          disabled={disabled}
-          items={[
-            ...(menuAction ? [menuAction] : []),
-            ...(action.rollback ? [action.rollback] : []),
-            ...(action.remove ? [action.remove] : []),
-          ]}
+          disabled={menuItems.every((entry) => entry.disabled)}
+          items={menuItems}
         />
       ) : null}
     </div>

@@ -193,3 +193,59 @@ it("keeps the failed update's chat beside Manage and retries the update from the
   expect(retry).toHaveBeenCalledExactlyOnceWith(item.id);
   expect(install).not.toHaveBeenCalled();
 });
+
+it.each(["idle", "failed", "cancelled"] as const)(
+  "keeps Update or Retry available for a %s row while another app builds",
+  async (phase) => {
+    const item: ReviewedMod = {
+      ...base,
+      installed: true,
+      canUndo: true,
+      updateAvailable: true,
+      phase,
+    };
+    if (phase !== "idle") {
+      item.operation = "update";
+      item.attempt = { id: "update-1", requestedId: base.id, operation: "update", phase };
+    }
+    const update = vi.fn();
+    const retry = vi.fn();
+    const other = { ...base, id: "mail:labels", appId: "mail" };
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <ReviewedAction
+          item={item}
+          controller={{ ...controller, items: [other, item], update, retry }}
+          management
+        />
+      </GTProvider>,
+    );
+    await screen.getByRole("button", { name: "Manage Dark" }).click();
+    for (const name of ["Roll back", "Remove"]) {
+      await expect
+        .element(page.getByRole("menuitem", { name }))
+        .toHaveAttribute("aria-disabled", "true");
+    }
+    await page.getByRole("menuitem", { name: phase === "idle" ? "Update" : "Retry" }).click();
+    expect(phase === "idle" ? update : retry).toHaveBeenCalledExactlyOnceWith(item.id);
+    expect(phase === "idle" ? retry : update).not.toHaveBeenCalled();
+  },
+);
+
+it("keeps Manage locked for blocked updates and non-update actions while busy", async () => {
+  const show = (item: ReviewedMod) => (
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ReviewedAction item={item} controller={controller} management />
+    </GTProvider>
+  );
+  const item: ReviewedMod = { ...base, phase: "idle", installed: true };
+  await using screen = await render(show(item));
+  const manage = screen.getByRole("button", { name: "Manage Dark" });
+  await expect.element(manage).toBeDisabled();
+  await screen.rerender(show({ ...item, updateAvailable: true, disabledReason: "Locked" }));
+  await expect.element(manage).toBeDisabled();
+  await screen.rerender(
+    show({ ...item, updateAvailable: true, phase: "failed", operation: "remove" }),
+  );
+  await expect.element(manage).toBeDisabled();
+});
