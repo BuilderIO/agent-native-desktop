@@ -109,9 +109,7 @@ const descriptions: Readonly<Record<string, string>> = {
   "openpencil-comments": msg(
     "Post a canvas comment with @Claude to ask about a layout or color choice. The reply appears on the same thread. Ordinary comments stay local.",
   ),
-  "openpencil-spacing-guides": msg(
-    "Hold Alt/Option or toggle Redlines to inspect live pixel distances between layers, parent frame padding and sibling gaps in OpenPencil, the free open-source Figma alternative. Draws Figma-style redlines, alignment extensions and Tailwind spacing tokens with zero cloud lock-in.",
-  ),
+  "openpencil-spacing-guides": msg("Spot the one uneven gap in a row of cards."),
   "openslide-speaker-notes": msg("See which slides run long before you present."),
   openpencil: msg(
     "OpenPencil is an open-source alternative to Figma for interface design, components and design systems. Open and save .fig, .pen and .sketch files locally on your Mac with no account required, complete with auto layout, CSS Grid and Tailwind code export.",

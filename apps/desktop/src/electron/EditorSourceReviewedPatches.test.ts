@@ -37,7 +37,10 @@ it.each(editorSourceSpecs.filter((entry) => entry.reviewedPatchSha256))(
     using tmp = NodeFS.mkdtempDisposableSync(NodePath.join(NodeOS.tmpdir(), "reviewed-patches-"));
     const editions = createEditorSourceEditions(tmp.path, { basePatchesDir: () => root });
     const extras = spec.additionalReviewedPatches ?? [];
-    for (const digest of [primary, ...extras.map((patch) => patch.sha256)]) {
+    for (const digest of [
+      primary,
+      ...extras.flatMap((patch) => [patch.sha256, ...(patch.previousPatchIds ?? [])]),
+    ]) {
       const patch = await editions.batchPatch(spec.id, digest);
       if (!patch) throw new Error(`Missing or invalid reviewed patch for ${spec.id}: ${digest}`);
       expect(NodeCrypto.hash("sha256", patch.text)).toBe(digest);

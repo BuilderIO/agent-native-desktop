@@ -41,7 +41,8 @@ export const sourcePackages = {
   },
   "openpencil-spacing-guides": {
     manifest: openpencilSpacingGuides,
-    patchId: "cc6638076581cd29b9ed105b5f9ad5e50d4266a3463cadcdb5713ef6e238a9bf",
+    patchId: "595fbcbfec41fd4625816c6830b2b6bc84c3fd801fae151f76c6e8e42f5892c4",
+    previousPatchIds: ["cc6638076581cd29b9ed105b5f9ad5e50d4266a3463cadcdb5713ef6e238a9bf"],
   },
   "openslide-comments": {
     manifest: openslideComments,
