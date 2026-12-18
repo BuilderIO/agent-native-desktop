@@ -1,7 +1,9 @@
 import { useGT } from "gt-react";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useQuietThreadShell } from "~/state/entities";
-import { XIcon } from "lucide-react";
+import { useContext } from "react";
+import { ModBatchRow } from "./ModManageMenu";
+import { Clock3Icon, XIcon } from "lucide-react";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -30,6 +32,7 @@ export function ReviewedProgress({
   onCancel?: (() => void) | undefined;
 }) {
   const gt = useGT();
+  const batch = useContext(ModBatchRow);
   const status = gt("{action} {name}", { action: label, name });
   const cancel = gt("Cancel {name}", { name });
   return (
@@ -53,18 +56,22 @@ export function ReviewedProgress({
           aria-description={detail}
           className={`pointer-events-none relative z-10 col-start-1 row-start-1 ${onCancel ? "motion-safe:transition-opacity group-has-[button:hover]/progress:opacity-0 group-focus-within/progress:opacity-0" : ""}`}
         >
-          <svg
-            aria-hidden
-            ref={observeVisibleAnimation}
-            className="size-6 motion-safe:visible-animate-spin"
-            viewBox="0 0 28 28"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.5"
-          >
-            <circle cx="14" cy="14" r="11.5" opacity=".2" />
-            <circle cx="14" cy="14" r="11.5" strokeLinecap="round" strokeDasharray="24 73" />
-          </svg>
+          {batch?.queued ? (
+            <Clock3Icon aria-hidden className="size-4 text-muted-foreground" />
+          ) : (
+            <svg
+              aria-hidden
+              ref={observeVisibleAnimation}
+              className="size-6 motion-safe:visible-animate-spin"
+              viewBox="0 0 28 28"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.5"
+            >
+              <circle cx="14" cy="14" r="11.5" opacity=".2" />
+              <circle cx="14" cy="14" r="11.5" strokeLinecap="round" strokeDasharray="24 73" />
+            </svg>
+          )}
         </span>
         {onCancel && (
           <Button
