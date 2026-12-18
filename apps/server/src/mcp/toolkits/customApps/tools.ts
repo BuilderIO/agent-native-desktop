@@ -85,7 +85,7 @@ export const CustomAppsToolkit = Toolkit.make(
   }),
   Tool.make("custom_app_select", {
     ...shared,
-    description: `${editAccess} Select custom (start locally) or prod. Selection alone cannot verify the pane. Use agent_native_app_open to check the version URL and requested change before claiming success. For a blank screen or unexpected sign-in, restore prod and report the problem. For manual switching use app More (…) > Custom versions > My version or Production.`,
+    description: `${editAccess} Select custom (start locally) or prod. Verify the selected URL and requested change with agent_native_app_open before claiming success in the active pane. For a blank screen or unexpected sign-in, restore prod and report the problem. For manual switching use app More (…) > Custom versions > My version or Production.`,
     parameters: CustomAppSelectInput,
     success: CustomAppRecord,
   }),
