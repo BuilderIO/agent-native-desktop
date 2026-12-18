@@ -381,7 +381,7 @@ export function ModCard(props: ModCardProps) {
         icon={icon}
         action={
           props.installedStatus ||
-          ("viewProgress" in props && !props.sidebar ? (
+          ("viewProgress" in props ? (
             <span className="inline-flex shrink-0 items-center gap-1">
               {chat ?? <span aria-hidden className="size-7" />}
               {action}
