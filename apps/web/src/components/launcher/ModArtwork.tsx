@@ -431,6 +431,7 @@ const nativeKeys = new Map([
   ["zed:quiet-defaults", "zed-quiet-defaults"],
   ["code-server:route-comments", "code-server-route-comments"],
   ["code-server:ask-selection", "code-server-ask-selection"],
+  ["syncthing:test-ignores", "syncthing-test-ignores"],
   ["memos:carry-unfinished", "memos-carry-unfinished"],
   ["memos:split-headings", "memos-split-headings"],
   ["comfyui:compare-workflows", "comfyui-compare-workflows"],

@@ -87,6 +87,7 @@ it("round-trips public mod aliases and nested details", () => {
     ["comfyui:trace-inputs", "comfyui-trace-inputs"],
     ["comfyui:compare-workflows", "comfyui-compare-workflows"],
     ["agent-inbox", "inbox"],
+    ["syncthing:test-ignores", "syncthing-test-ignores"],
     ["figcraft-classic", "figcraft-classic-tools"],
     ["photocraft-history", "photocraft-history-wipe"],
     ["pdfcraft-ocr", "pdfcraft-compare-ocr"],
