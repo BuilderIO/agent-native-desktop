@@ -1,12 +1,9 @@
 import { T3_APP_NAME } from "@agent-native/shell/appNames";
-import { beginReplay } from "./ModActivity";
-import { modJobStore } from "./modJobs";
 import { useEffect, useState } from "react";
 import { useGT } from "gt-react";
-import { requestConfirmDialog } from "~/confirmDialog";
-import { didReloadT3 } from "./library";
 import { Button } from "../ui/button";
 import { source, type SourceStatus } from "./sourceClient";
+import { runT3Update } from "./t3Update";
 
 export const GET_LATEST_EVENT = "launcher-t3-get-latest";
 
@@ -38,33 +35,18 @@ export function SourceUpdate({ menuOnly = false }: { readonly menuOnly?: boolean
     };
   }, []);
   async function update() {
-    if (
-      !(await requestConfirmDialog(
-        gt("Update {appName} and replay your mods? This restarts the open app.", {
-          appName: T3_APP_NAME,
-        }),
-      ))
-    )
-      return;
-    beginReplay();
-    setBusy(true);
-    setIssue(false);
-    try {
-      const next = await source({ action: "upgrade" });
-      modJobStore.finishT3Update(
-        next.setupIssue ?? (next.updateError || next.updatePending ? "failed" : "succeeded"),
-      );
-      if (next.setupIssue) {
-        setIssue(next.setupIssue === "failed");
-      } else {
-        setStatus(next);
-        if (!next.updatePending && !next.updating && !next.updateError) didReloadT3();
-        window.dispatchEvent(new Event("launcher-source-updated"));
-      }
-    } catch {
-      modJobStore.finishT3Update("failed");
-      setIssue(true);
-    }
+    const outcome = await runT3Update(
+      gt("Update {appName} and replay your mods? This restarts the open app.", {
+        appName: T3_APP_NAME,
+      }),
+      () => {
+        setBusy(true);
+        setIssue(false);
+      },
+    );
+    if (outcome.declined) return;
+    setIssue(outcome.failed);
+    if (outcome.status) setStatus(outcome.status);
     setBusy(false);
   }
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The app menu lives elsewhere in the tree and asks this updater to run.

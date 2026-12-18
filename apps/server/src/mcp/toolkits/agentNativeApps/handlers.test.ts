@@ -1139,6 +1139,88 @@ describe("agent_native_app_open", () => {
     ),
   );
 
+  it.effect(
+    "routes Mac app, T3 and Desktop updates to the launcher and gates changes in plan mode",
+    () =>
+      run(
+        ["preview"],
+        (call, invocations) =>
+          Effect.gen(function* () {
+            const updated = yield* call("agent_native_manage_app", {
+              target: "mac_app",
+              action: "update",
+            });
+            expect(updated.structuredContent).toMatchObject({
+              status: "ok",
+              updateAvailable: false,
+            });
+            expect(invocations[0]).toMatchObject({
+              operation: "workspaceApp",
+              input: { operation: "manageApp", target: "mac_app", action: "update" },
+            });
+            const status = yield* call("agent_native_manage_app", {
+              target: "desktop",
+              action: "status",
+            });
+            expect(status.structuredContent).toMatchObject({ status: "ok" });
+            expect(invocations).toHaveLength(2);
+          }),
+        [],
+        undefined,
+        {
+          paneResponse: () => ({
+            status: "ok",
+            message: "The Mac app is updated and open.",
+            updateAvailable: false,
+          }),
+        },
+      ).pipe(
+        Effect.andThen(
+          run(
+            ["preview"],
+            (call, invocations) =>
+              Effect.gen(function* () {
+                const check = yield* call("agent_native_manage_app", {
+                  target: "t3",
+                  action: "check",
+                });
+                expect(check.structuredContent).toMatchObject({ status: "ok" });
+                for (const action of ["install", "update"]) {
+                  const refused = yield* call("agent_native_manage_app", {
+                    target: "desktop",
+                    action,
+                  });
+                  expect(refused.isError).toBe(true);
+                }
+                expect(invocations).toHaveLength(1);
+              }),
+            [],
+            undefined,
+            {
+              planMode: true,
+              paneResponse: () => ({ status: "ok", message: "T3 is up to date." }),
+            },
+          ),
+        ),
+        Effect.andThen(
+          run(
+            ["preview"],
+            (call) =>
+              Effect.gen(function* () {
+                const result = yield* call("agent_native_manage_app", {
+                  target: "desktop",
+                  action: "update",
+                });
+                expect(result.structuredContent).toMatchObject({ status: "unavailable" });
+              }),
+            [],
+            undefined,
+            { paneResponse: () => ({ unexpected: true }) },
+          ),
+        ),
+      ),
+  );
+
   it.effect("verifies the thread's imported local app workspace and refuses plan mode", () =>
     run(
       ["preview"],
