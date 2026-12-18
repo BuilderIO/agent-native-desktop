@@ -35,9 +35,21 @@ export const ClientTelemetryEventName = Schema.Literals([
   "desktop.mod.action",
   "desktop.mod.custom_action",
   "desktop.mod.waitlist_submitted",
+  "desktop.publish_app.clicked",
+  "desktop.publish_mod.clicked",
   "desktop.error",
 ]);
 export type ClientTelemetryEventName = typeof ClientTelemetryEventName.Type;
+
+/** Where a human clicked Publish app or Publish mod. Closed so `source` can never carry a name. */
+export const PublishIntentEntry = Schema.Literals([
+  "my_apps_menu",
+  "my_apps_detail",
+  "app_chat",
+  "mod_history",
+  "mod_draft_review",
+]);
+export type PublishIntentEntry = typeof PublishIntentEntry.Type;
 
 export const ClientTelemetryProperties = Schema.Struct({
   route: Schema.optionalKey(bounded(160)),

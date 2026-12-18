@@ -1,3 +1,4 @@
+import "../../../test/modUpdateAgent";
 import "~/index.css";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
@@ -9,11 +10,6 @@ import { ManagedAppMenu } from "./ManagedAppMenu";
 import { WindowModeMenu } from "./WindowModeMenu";
 import { publishExcalidrawEditionControls } from "./excalidrawEditionControls";
 
-vi.mock("./backgroundAction", () => ({
-  useBackgroundAction: () => null,
-  runBackgroundAction: ({ execute }: { execute: (signal: AbortSignal) => Promise<unknown> }) =>
-    execute(new AbortController().signal),
-}));
 const mocks = vi.hoisted(() => ({
   toast: vi.fn(),
   build: vi.fn(async (_id: string, _command: string) => ({

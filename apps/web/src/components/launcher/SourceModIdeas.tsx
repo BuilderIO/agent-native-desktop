@@ -392,9 +392,7 @@ const ideas = new Map(
       {
         name: msg("Unpivot columns"),
         capture: "gridcraft-unpivot-columns" as const,
-        patchSummary: msg(
-          "Turn wide monthly columns into a clean normalized table on a new sheet with your source untouched.",
-        ),
+        patchSummary: msg("Turn columns into rows on a new sheet. Keep the original intact."),
         icon: TableIcon,
         instructions: editorPatchIntents.gridcraft,
       },
@@ -476,9 +474,7 @@ const ideas = new Map(
       {
         name: msg("Focus peaking"),
         capture: "lightcraft-focus-peaking" as const,
-        patchSummary: msg(
-          "Highlight in-focus edges directly on your photo to judge sharpness at a glance.",
-        ),
+        patchSummary: msg("Highlight sharp edges to check focus."),
         icon: FocusIcon,
         instructions: editorPatchIntents.lightcraft,
       },

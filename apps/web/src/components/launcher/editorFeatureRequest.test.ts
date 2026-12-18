@@ -192,6 +192,9 @@ it("routes only a publish request or an open listing refinement to the managed a
   expect(editorFeatureTarget("posthog", "Don't publish this as a mod")).toBeUndefined();
   expect(editorFeatureTarget("posthog", 'Add a label "Publish this as a mod"')).toBeUndefined();
   expect(editorFeatureTarget("posthog", "How do I publish this as a mod?")).toBeUndefined();
+  expect(editorFeatureTarget("figcraft", "Share this mod")?.listing).toBe("create");
+  expect(editorFeatureTarget("t3", "Update my mod listing")?.listing).toBe("refine");
+  expect(editorFeatureTarget("t3", "Update my mods")?.listing).toBeUndefined();
   const refine = "Name it Simple buttons, use 🪶 and replace the first screenshot.";
   expect(editorFeatureTarget("posthog", refine)).toBeUndefined();
   expect(editorFeatureTarget("posthog", refine, true)).toMatchObject({

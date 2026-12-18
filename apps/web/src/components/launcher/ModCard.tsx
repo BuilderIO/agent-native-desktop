@@ -7,6 +7,7 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { createPortal } from "react-dom";
 import { StoreShare, StoreDetailHeader } from "./StoreShare";
 import { modLink } from "./storeLinks";
+import { useStoreGet } from "./storeGet";
 import { ModAction, ModAppLabel, ModListing } from "./ModListing";
 import { ModBatchRow, ModDetailOpen } from "./ModManageMenu";
 import { ReviewedProgress } from "./ReviewedProgress";
@@ -125,6 +126,16 @@ export function ModCard(props: ModCardProps) {
     if (saved.scroller) saved.scroller.scrollTop = saved.top;
   });
   const { name, summary, children, error, onDetail, promoId } = props;
+  useStoreGet(
+    promoId,
+    "onGet" in props &&
+      !props.installed &&
+      !props.pending &&
+      !props.disabled &&
+      !props.actionsDisabled
+      ? props.onGet
+      : undefined,
+  );
   const setupNote =
     props.setupNote ??
     ("pending" in props && props.pending && !props.installed && props.requiresApp

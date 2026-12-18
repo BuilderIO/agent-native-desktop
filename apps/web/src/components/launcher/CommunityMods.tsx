@@ -1,3 +1,4 @@
+import { useStoreGet, useRequestedStoreGet } from "./storeGet";
 import { useRouter } from "@tanstack/react-router";
 import { installImportedMod } from "./ModInstallReview";
 import { ModRowsSkeleton } from "./StoreSkeleton";
@@ -8,7 +9,7 @@ import { ScreenshotGallery } from "./StoreGallery";
 import { ReviewedProgress } from "./ReviewedProgress";
 import { useStoreDirectory } from "./StoreDirectory";
 import { useGT } from "gt-react";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { Button } from "../ui/button";
 import { t3Guest } from "@agent-native/shell/t3Guest";
 import { editorSourceById } from "@agent-native/shell/editorSources";
@@ -31,8 +32,6 @@ export function CommunityMods({ query, active = "all" }: { query: string; active
   const router = useRouter();
   const { data, failure } = useStoreDirectory("modDirectory");
   const mods = data?.publicMods?.filter((m) => m.repo && m.revision) ?? [];
-  // A detail is portaled outside the row. Keep the originating listing through Back and Get.
-  const rows = useRef(new Map<string, HTMLDivElement>());
   const [preparing, setPreparing] = useState<ReadonlySet<string>>(() => new Set());
   const [feedback, setFeedback] = useState<{ digest: string; text: string } | null>(null);
   const matches = rankStore(
@@ -44,6 +43,26 @@ export function CommunityMods({ query, active = "all" }: { query: string; active
       text: m.mod.app + " " + m.listing.summary,
     }),
   );
+  function start(m: PublishedMod) {
+    if (preparing.has(m.digest)) return;
+    setFeedback(null);
+    setPreparing((current) => new Set(current).add(m.digest));
+    void installImportedMod(m, router).finally(() =>
+      setPreparing((current) => {
+        const next = new Set(current);
+        next.delete(m.digest);
+        return next;
+      }),
+    );
+  }
+  const request = useRequestedStoreGet();
+  const target = matches.find((item) => request?.id === "community:" + item.digest);
+  useStoreGet(
+    target && "community:" + target.digest,
+    target && !preparing.has(target.digest) && reviewTarget(target)
+      ? () => start(target)
+      : undefined,
+  );
   if (!matches.length && !failure) return query && !data ? <ModRowsSkeleton /> : null;
   return (
     <section className="space-y-3">
@@ -51,14 +70,7 @@ export function CommunityMods({ query, active = "all" }: { query: string; active
       {failure}
       <div className="grid gap-4 @3xl:grid-cols-2">
         {matches.map((m) => (
-          <div
-            key={m.digest}
-            ref={(row) => {
-              if (row) rows.current.set(m.digest, row);
-              else rows.current.delete(m.digest);
-            }}
-            className="min-w-0"
-          >
+          <div key={m.digest} className="min-w-0">
             <ModCard
               name={m.listing.title}
               appName={editors.find((app) => app.id === m.mod.app)?.name}
@@ -82,20 +94,7 @@ export function CommunityMods({ query, active = "all" }: { query: string; active
                     <StoreActionButton
                       installed={false}
                       aria-label={gt("Get {name}", { name: m.listing.title })}
-                      disabled={preparing.has(m.digest)}
-                      onClick={() => {
-                        const trigger = rows.current.get(m.digest);
-                        if (!trigger) return;
-                        setFeedback(null);
-                        setPreparing((current) => new Set(current).add(m.digest));
-                        void installImportedMod(m, router).finally(() =>
-                          setPreparing((current) => {
-                            const next = new Set(current);
-                            next.delete(m.digest);
-                            return next;
-                          }),
-                        );
-                      }}
+                      onClick={() => start(m)}
                     >
                       {gt("Get")}
                     </StoreActionButton>
