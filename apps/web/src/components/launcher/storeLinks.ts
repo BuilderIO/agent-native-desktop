@@ -60,6 +60,7 @@ const nestedMods = new Map([
   ["dbeaver:copy-mermaid", "dbeaver"],
   ["dbeaver:assistant", "dbeaver"],
   ["mailspring:check-recipients", "mailspring"],
+  ["appflowy:agent-mentions", "appflowy"],
   ["appflowy:export-markdown", "appflowy"],
   ["appflowy:assistant", "appflowy"],
 ]);

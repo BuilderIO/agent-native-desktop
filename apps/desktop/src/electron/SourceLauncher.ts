@@ -61,6 +61,7 @@ import { isReviewedConflict } from "./ReviewedTransaction.ts";
 import { createReviewedJobStore, ReviewedDiagnosisThread } from "./ReviewedJobStore.ts";
 import { createReviewedInstaller, type ReviewedItem } from "./ReviewedInstaller.ts";
 import {
+  appFlowyMentionsSha256,
   appFlowyMarkdownSha256,
   editorPatchIntents,
   editorSourceById,
@@ -481,6 +482,7 @@ export const sourceRequest = Schema.Struct({
     "appflowyLaunch",
     "appflowyLaunchPreview",
     "appflowySetAssistant",
+    "appflowySetMentions",
     "appflowySetMarkdown",
     "appflowyAction",
     "appflowyRemove",
@@ -1582,6 +1584,7 @@ export function createSourceLauncher(
               publish,
               report,
               request.appflowyAction === "export-markdown" ? appFlowyMarkdownSha256 : undefined,
+              request.appflowyAction === "agent-mentions" ? appFlowyMentionsSha256 : undefined,
             ),
           ),
         );
@@ -2140,6 +2143,8 @@ export function createSourceLauncher(
     }
     if (action === "appflowyLaunchPreview")
       return { appflowy: await appflowy.launch({ preview: true }) };
+    if (action === "appflowySetMentions")
+      return { appflowy: await appflowy.setMentions(enabled === true) };
     if (action === "appflowySetMarkdown")
       return { appflowy: await appflowy.setMarkdown(enabled === true) };
     if (action === "appflowySetAssistant")

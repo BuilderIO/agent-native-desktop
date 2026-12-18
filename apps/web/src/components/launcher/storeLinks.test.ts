@@ -95,6 +95,7 @@ it("round-trips public mod aliases and nested details", () => {
     ["dbeaver:assistant", "dbeaver-assistant"],
     ["mailspring:check-recipients", "mailspring-check-recipients"],
     ["figcraft:original-tabs", "figcraft-original-tabs"],
+    ["appflowy:agent-mentions", "appflowy-agent-mentions"],
     ["appflowy:export-markdown", "appflowy-export-markdown"],
     ["appflowy:assistant", "appflowy-assistant"],
     ["figcraft:agent-mentions", "figcraft-agent-mentions"],

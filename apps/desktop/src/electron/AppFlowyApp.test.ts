@@ -333,6 +333,38 @@ describe("AppFlowyApp", () => {
     }
   });
 
+  it("starts the bridge for mentions alone and preserves export on disable", async () => {
+    const root = await makeTempDir();
+    const appPath = NodePath.join(root, "AppFlowy.app");
+    await createFakeBundle(appPath, "0.15.3", APPFLOWY_EDITION_BUNDLE_ID);
+    let mentions = false;
+    const environments: NodeJS.ProcessEnv[] = [];
+    const app = createAppFlowyApp(
+      root,
+      true,
+      makeRunner({
+        edition: async () => ({ appPath, markdown: true, mentions }),
+        spawn: (_file, _args, env) => {
+          environments.push(env);
+          return { pid: 1 };
+        },
+      }),
+    );
+    await expect(app.setMentions(true)).rejects.toThrow(/Get Agent mentions/);
+    mentions = true;
+    await app.setMarkdown(true);
+    await app.setMentions(true);
+    expect(await app.launch()).toMatchObject({ assistantEnabled: false, mentionsEnabled: true });
+    expect(environments[0]?.AGENT_NATIVE_APPFLOWY_MENTIONS).toBe("1");
+    expect(environments[0]?.AGENT_NATIVE_APPFLOWY_TOOLBAR).toBeUndefined();
+    expect(environments[0]?.AGENT_NATIVE_APPFLOWY_TOKEN).toBeTruthy();
+    await app.setMentions(false);
+    await app.launch();
+    expect(environments[1]?.AGENT_NATIVE_APPFLOWY_TOKEN).toBeUndefined();
+    expect(environments[1]?.AGENT_NATIVE_APPFLOWY_MENTIONS).toBeUndefined();
+    expect(environments[1]?.AGENT_NATIVE_APPFLOWY_MARKDOWN).toBe("1");
+  });
+
   it("only enables export on a matching edition, independently of the assistant", async () => {
     const root = await makeTempDir();
     const appPath = NodePath.join(root, "AppFlowy.app");
