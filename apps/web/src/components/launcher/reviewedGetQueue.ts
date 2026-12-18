@@ -671,14 +671,17 @@ export function enqueueGet(input: GetInput) {
       selectedWorkspaceAppKey() !== sourceApp
     )
       return false;
-    if (
-      typeof document !== "undefined" &&
-      (document.hidden ||
-        isEditableFocused() ||
-        (document.activeElement !== document.body && document.activeElement !== focus))
-    )
-      return false;
-    return true;
+    if (typeof document === "undefined") return true;
+    if (document.hidden || isEditableFocused()) return false;
+    const active = document.activeElement;
+    if (active === document.body || active === focus) return true;
+    // The pending row replaces Get and focus can land on the next mod for this app.
+    return (
+      !focus?.isConnected &&
+      focus?.getAttribute("data-mod-get-app") === appId &&
+      active?.getAttribute("data-mod-get-app") === appId &&
+      !!surface?.contains(active)
+    );
   };
   const reveal = (thread: ScopedThreadRef) => {
     if (thread.environmentId !== environment || !currentView()) return;
