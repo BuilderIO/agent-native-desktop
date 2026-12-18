@@ -167,5 +167,9 @@
   "1d160d4ad1e53219": "Allow once",
   "83ba8980ee48938f": "A local process requested this change through the Claude Desktop connector.",
   "9c1b20fbc881de5d": "Desktop config",
-  "1b14230874f19eb9": "Images"
+  "1b14230874f19eb9": "Images",
+  "85e42bbd248fbeda": "An update is already in progress.",
+  "c14f06d3dd13e710": "Could not download the update.",
+  "fe8ed6127f1d8a28": "Try again",
+  "0eb77553a680cd7d": "Check your internet connection or try again later."
 }

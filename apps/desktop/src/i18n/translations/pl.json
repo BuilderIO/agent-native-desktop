@@ -7,6 +7,7 @@
   "0c753e71e2dca0d0": "Ustawienia...",
   "0cbbbd8abd25f9d4": "Skonfiguruj pełny dostęp do dysku",
   "0e2c9b4aff11faa7": "Your installed editor stays available if setup fails.",
+  "0eb77553a680cd7d": "Sprawdź połączenie z internetem lub spróbuj ponownie później.",
   "0eec8b51246f5e2c": "Serwer nie zwrócił żadnych komunikatów.",
   "1126439e9a4a227a": "Set up T3 for editing?",
   "116a21f6cc215e5f": "Nie udało się sprawdzić aktualizacji",
@@ -89,6 +90,7 @@
   "83506e64878b7b48": "Plik",
   "835247f842c92bc9": "O aplikacji {appName}",
   "83ba8980ee48938f": "A local process requested this change through the Claude Desktop connector.",
+  "85e42bbd248fbeda": "Aktualizacja już trwa.",
   "86fe6451f52e722a": "Odcisk: {fingerprint}",
   "8902c1343e282e25": "Allow Agent-Native in System Settings › Privacy & Security, then restart Agent-Native.",
   "895f988b9de16f88": "Backend WSL nadal jest niedostępny",
@@ -131,6 +133,7 @@
   "bc4bd8320e0c9bb0": "Another Agent-Native server (for example `t3 serve`, or one started over SSH) is using this T3 home (PID {pid}, port {port}, version {version}). If an Agent-Native app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen Agent-Native. You can also set a separate T3CODE_HOME and pair with the running server.",
   "bd6818c7f005654c": "Aktualizacja gotowa",
   "c0f756221736393f": "Podgląd · {title}",
+  "c14f06d3dd13e710": "Nie udało się pobrać aktualizacji.",
   "c193540d6298ce6a": "Set up",
   "c1d7515ac0214ca1": "Zaufaj i zapamiętaj",
   "c20a9deaed71bd1c": "Powiększanie",
@@ -167,5 +170,6 @@
   "f703a93ad96f3449": "{appName} {version} is available.",
   "f7d42f63bb7aa549": "You're running {appName} {version}.",
   "fbb6629cbd2434da": "↑ Drag Agent-Native into the list above",
-  "fbc472dc7a767bb7": "{appName} {version} is ready to install."
+  "fbc472dc7a767bb7": "{appName} {version} is ready to install.",
+  "fe8ed6127f1d8a28": "Spróbuj ponownie"
 }

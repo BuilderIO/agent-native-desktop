@@ -7,6 +7,7 @@
   "0c753e71e2dca0d0": "설정...",
   "0cbbbd8abd25f9d4": "전체 디스크 접근 권한 설정",
   "0e2c9b4aff11faa7": "Your installed editor stays available if setup fails.",
+  "0eb77553a680cd7d": "인터넷 연결을 확인하거나 나중에 다시 시도하세요.",
   "0eec8b51246f5e2c": "서버가 출력을 남기지 않았습니다.",
   "1126439e9a4a227a": "편집할 수 있도록 T3를 설정할까요?",
   "116a21f6cc215e5f": "업데이트 확인 실패",
@@ -89,6 +90,7 @@
   "83506e64878b7b48": "파일",
   "835247f842c92bc9": "{appName} 정보",
   "83ba8980ee48938f": "로컬 프로세스가 Claude Desktop 커넥터를 통해 이 변경을 요청했습니다.",
+  "85e42bbd248fbeda": "이미 업데이트가 진행 중입니다.",
   "86fe6451f52e722a": "지문: {fingerprint}",
   "8902c1343e282e25": "시스템 설정 › 개인정보 보호 및 보안에서 Agent-Native를 허용한 다음 Agent-Native를 다시 시작하세요.",
   "895f988b9de16f88": "WSL 백엔드를 여전히 사용할 수 없습니다",
@@ -131,6 +133,7 @@
   "bc4bd8320e0c9bb0": "Another Agent-Native server (for example `t3 serve`, or one started over SSH) is using this T3 home (PID {pid}, port {port}, version {version}). If an Agent-Native app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen Agent-Native. You can also set a separate T3CODE_HOME and pair with the running server.",
   "bd6818c7f005654c": "업데이트 준비됨",
   "c0f756221736393f": "미리 보기 · {title}",
+  "c14f06d3dd13e710": "업데이트를 다운로드할 수 없습니다.",
   "c193540d6298ce6a": "설정",
   "c1d7515ac0214ca1": "신뢰하고 기억",
   "c20a9deaed71bd1c": "확대/축소",
@@ -167,5 +170,6 @@
   "f703a93ad96f3449": "{appName} {version} is available.",
   "f7d42f63bb7aa549": "You're running {appName} {version}.",
   "fbb6629cbd2434da": "↑ Drag Agent-Native into the list above",
-  "fbc472dc7a767bb7": "{appName} {version} is ready to install."
+  "fbc472dc7a767bb7": "{appName} {version} is ready to install.",
+  "fe8ed6127f1d8a28": "다시 시도"
 }

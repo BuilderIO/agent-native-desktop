@@ -700,6 +700,7 @@ export function LocalAppEditor({
         if (action === "localSave") setCanSave(false);
         else if (!(await confirmChange(action))) return;
         const attempt = ++generation.current;
+        let changed = false;
         if (action === "localSave") {
           const result = await source({ action, id, reviewedUrl: preview }).catch(() => undefined);
           if (!current(attempt)) return;
@@ -711,6 +712,7 @@ export function LocalAppEditor({
             );
             return;
           }
+          changed = result.changed;
         } else {
           await source({
             action: action === "localDiscard" && !app.saved ? "localRemove" : action,
@@ -724,7 +726,8 @@ export function LocalAppEditor({
         const saved = await reopen();
         if (action === "localSave" && saved) {
           if (!app.saved) toastManager.add({ type: "success", title: gt("Saved to My Apps") });
-          void recordPositiveMoment(threadRef?.environmentId ?? readPrimaryEnvironmentId());
+          if (changed)
+            void recordPositiveMoment(threadRef?.environmentId ?? readPrimaryEnvironmentId());
         }
       },
       action === "localSave"
