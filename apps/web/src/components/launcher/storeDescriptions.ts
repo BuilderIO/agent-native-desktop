@@ -532,6 +532,8 @@ const descriptions: Readonly<Record<string, string>> = {
     "Send a research tab away until tomorrow morning and have it reopen in its workspace.",
   ),
   "zen-link-scrolling": msg("Scroll two versions of a document together in split view."),
+  "memos-carry-unfinished": msg("Start a linked draft with only the unchecked tasks from a memo."),
+  "memos-split-headings": msg("Review and create a linked memo for each Markdown heading."),
   "comfyui-compare-workflows": msg(
     "Open Workflow to compare seeds, steps, samplers and links with another JSON file.",
   ),

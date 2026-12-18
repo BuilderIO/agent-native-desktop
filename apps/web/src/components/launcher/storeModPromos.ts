@@ -233,6 +233,20 @@ const picks = [
     search: "match names",
   },
   {
+    id: "memos-carry-unfinished",
+    listingId: "memos:carry-unfinished",
+    appId: "memos",
+    name: msg("Carry unfinished"),
+    search: "carry unfinished",
+  },
+  {
+    id: "memos-split-headings",
+    listingId: "memos:split-headings",
+    appId: "memos",
+    name: msg("Split headings"),
+    search: "split headings",
+  },
+  {
     id: "comfyui-compare-workflows",
     listingId: "comfyui:compare-workflows",
     appId: "comfyui",
