@@ -370,6 +370,9 @@ const descriptions: Readonly<Record<string, string>> = {
   rustyfiles: msg(
     "RustyFiles is a native macOS file manager, an alternative to Finder with tiles, a path bar and fast folder browsing. This beta runs the verified official release in an isolated profile, with nearby sharing and automatic organization left off.",
   ),
+  "ghostty-toggle-tabs": msg(
+    "Press ⌘B to return to the last tab you used in this window. Press it again to switch back, even while a command is running.",
+  ),
   ghostty: msg(
     "Ghostty is a fast, native macOS terminal built in Zig, an alternative to iTerm2 and Terminal with GPU acceleration, tabs and splits. It runs the verified official release with its own isolated configuration, so your personal Ghostty settings stay untouched.",
   ),
