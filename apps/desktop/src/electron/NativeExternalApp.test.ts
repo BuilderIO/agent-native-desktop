@@ -291,6 +291,16 @@ describe("createNativeExternalApps", () => {
     expect(spawned).toHaveLength(1);
     expect(spawned[0]!.file).toBe(NodePath.join(systemApp, "Contents", "MacOS", "zed"));
     expect(spawned[0]!.args).toEqual(["--user-data-dir", apps.profileDir("zed")]);
+    await apps.launch("zed");
+    expect(spawned).toHaveLength(1);
+    expect(
+      execCalls.some(
+        ({ file, args }) =>
+          file === "/usr/bin/osascript" &&
+          args.at(-1) === spawned[0]!.file &&
+          args.at(-2) === String(process.pid),
+      ),
+    ).toBe(true);
     // Never call `open -a` against a system bundle.
     expect(execCalls.some((c) => c.file === "/usr/bin/open")).toBe(false);
 
@@ -543,6 +553,56 @@ describe("createNativeExternalApps", () => {
 
     await expect(apps.setMod("zed", "quiet-defaults", true)).rejects.toThrow(/invalid JSON/i);
     expect(await NodeFSP.readFile(settingsPath, "utf8")).toBe("{ broken json");
+  });
+
+  it("acquires a separate Ghostty and reopens only the process launched with its profile", async () => {
+    const root = await makeTempDir();
+    const personal = NodePath.join(await makeTempDir(), "Ghostty.app");
+    await createFakeBundle(personal, "ghostty");
+    const managed = NodePath.join(root, "ghostty", "Ghostty.app");
+    const payload = Buffer.from("ghostty-dmg");
+    const runner = makeRunner("ghostty");
+    const spawn = vi.fn(runner.spawn);
+    const execFile = vi.fn<NativeExternalRunner["execFile"]>(async (file, args) => {
+      if (file === "/bin/ps") {
+        const [exe, flags] = spawn.mock.calls[0]!;
+        return { stdout: "S " + [exe, ...flags].join(" "), stderr: "" };
+      }
+      return runner.execFile(file, args);
+    });
+    const apps = createNativeExternalApps(
+      root,
+      true,
+      {
+        ...runner,
+        spawn,
+        execFile,
+        systemSearchPaths: { ghostty: [personal] },
+        fetchImpl: async () => new Response(payload),
+      },
+      {
+        ...NATIVE_EXTERNAL_APP_MANIFESTS,
+        ghostty: {
+          ...NATIVE_EXTERNAL_APP_MANIFESTS.ghostty,
+          sha256: NodeCrypto.createHash("sha256").update(payload).digest("hex"),
+        },
+      },
+    );
+    expect((await apps.status("ghostty")).installed).toBe(false);
+    expect(await apps.install("ghostty")).toMatchObject({ source: "managed", appPath: managed });
+    await apps.launch("ghostty");
+    await apps.launch("ghostty");
+    expect(spawn).toHaveBeenCalledOnce();
+    expect(spawn.mock.calls[0]![0]).toBe(NodePath.join(managed, "Contents/MacOS/ghostty"));
+    expect(execFile.mock.calls.some(([file]) => file === "/usr/bin/open")).toBe(false);
+    expect(
+      execFile.mock.calls.some(
+        ([file, args]) => file === "/usr/bin/osascript" && args.includes(String(process.pid)),
+      ),
+    ).toBe(true);
+    await apps.remove("ghostty");
+    expect((await apps.status("ghostty")).installed).toBe(false);
+    await NodeFSP.access(NodePath.join(personal, "Contents/MacOS/ghostty"));
   });
 
   it("attaches Toggle tabs only to the isolated Ghostty process and detaches it on disable or removal", async () => {
@@ -2236,7 +2296,7 @@ describe("createNativeExternalApps", () => {
       ).toBe(true);
     }
 
-    // Managed Zen Open-twice activates managed bundle via `open -a` without spawning or racing live profile.
+    // A second Open targets the isolated Zen process without spawning or racing live profile.
     const managedRoot = await makeTempDir();
     const managedZen = NodePath.join(managedRoot, "zen", "Zen.app");
     await createFakeBundle(managedZen, "zen", "1.26b");
@@ -2259,7 +2319,8 @@ describe("createNativeExternalApps", () => {
               stderr: `Identifier=${NATIVE_EXTERNAL_APP_MANIFESTS.zen.bundleId}\nTeamIdentifier=${NATIVE_EXTERNAL_APP_MANIFESTS.zen.teamId}\n`,
             };
           }
-          if (file === "/usr/bin/open") managedOpens.push([...args]);
+          if (file === "/usr/bin/open" || file === "/usr/bin/osascript")
+            managedOpens.push([file, ...args]);
           if (file === "/bin/ps" && managedRunning) {
             return {
               stdout: `S ${managedZen}/Contents/MacOS/zen --profile ${managedApps.profileDir("zen")}/zen-profile\n`,
@@ -2277,7 +2338,17 @@ describe("createNativeExternalApps", () => {
     );
     await managedApps.launch("zen");
     expect(managedSpawned).toHaveLength(1);
-    expect(managedOpens).toEqual([["-a", managedZen]]);
+    expect(managedOpens).toEqual([
+      [
+        "/usr/bin/osascript",
+        "-l",
+        "JavaScript",
+        "-e",
+        expect.any(String),
+        String(process.pid),
+        managedSpawned[0],
+      ],
+    ]);
     expect(
       await NodeFSP.stat(
         NodePath.join(managedApps.profileDir("zen"), "zen-profile", "user.js"),
