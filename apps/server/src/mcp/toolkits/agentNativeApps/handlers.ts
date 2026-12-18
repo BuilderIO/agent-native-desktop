@@ -1024,6 +1024,9 @@ const createContent = Effect.fn("AgentNativeApps.createContent")(function* (
 // instead of pointing it at an approval that never happened.
 const EDITOR_BUSY = "The editor is busy right now. Wait a moment, then try again.";
 
+// Preparation can queue behind a cold install before the editor starts its own build.
+const SOURCE_BUILD_TIMEOUT_MS = 60 * 60 * 1000;
+
 // A provider session can span several apps. Resolve the active user turn each
 // time, never a previously observed pane or a target supplied by the model.
 const prepareSource = Effect.fn("AgentNativeApps.prepareSource")(function* (
@@ -1105,7 +1108,7 @@ const prepareSource = Effect.fn("AgentNativeApps.prepareSource")(function* (
           runId,
           messageId: latest.id,
         },
-        timeoutMs: 600_000,
+        timeoutMs: SOURCE_BUILD_TIMEOUT_MS,
         updateCurrentTab: false,
       })
       .pipe(Effect.mapError(failure)),
@@ -1195,7 +1198,7 @@ const applySource = Effect.fn("AgentNativeApps.applySource")(function* () {
         scope,
         operation: "workspaceApp",
         input: { operation: "applySource" },
-        timeoutMs: 600_000,
+        timeoutMs: SOURCE_BUILD_TIMEOUT_MS,
         updateCurrentTab: false,
       })
       .pipe(Effect.mapError(openFailure({ name: "Editor", url: "side chat" }))),
@@ -1289,7 +1292,7 @@ const launcherRequest = Effect.fn("AgentNativeApps.launcherRequest")(function* (
       operation: "workspaceApp",
       input,
       // Installs download and build; the launcher reports its own progress.
-      timeoutMs: 600000,
+      timeoutMs: SOURCE_BUILD_TIMEOUT_MS,
       updateCurrentTab: false,
     })
     .pipe(Effect.mapError(openFailure({ name: "Launcher", url: "side chat" })));

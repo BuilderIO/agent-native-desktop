@@ -1759,6 +1759,7 @@ describe("agent_native_app_open", () => {
                   expect(invocations[index]).toMatchObject({
                     operation: "workspaceApp",
                     updateCurrentTab: false,
+                    timeoutMs: 3_600_000,
                     input: {
                       operation: "prepareSource",
                       appId,
@@ -1978,7 +1979,7 @@ describe("agent_native_app_open", () => {
             { operation: "applySource" },
             { operation: "captureVisibleApp" },
           ]);
-          expect(invocations[0]).toMatchObject({ operation: "workspaceApp", timeoutMs: 600_000 });
+          expect(invocations[0]).toMatchObject({ operation: "workspaceApp", timeoutMs: 3_600_000 });
         }),
       [],
       { ...invocation(["preview"]), runtimeModeCeiling: "auto" },

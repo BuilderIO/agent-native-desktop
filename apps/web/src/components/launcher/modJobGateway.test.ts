@@ -3,7 +3,8 @@ import { chatTabsFor, useChatSidebarTabs } from "~/chatSidebarTabs";
 import { showThreadTab, threadSelection, useLauncherThreads } from "~/launcherThreadTabs";
 import { modJobGateway } from "./modJobGateway";
 
-const { command, shell } = vi.hoisted(() => ({
+const { command, shell, providers } = vi.hoisted(() => ({
+  providers: vi.fn<() => unknown[]>(() => []),
   command: vi.fn(async (): Promise<unknown> => ({
     _tag: "Success",
     value: { id: "scratch", defaultModelSelection: { instanceId: "codex", model: "configured" } },
@@ -17,7 +18,7 @@ vi.mock("../../rpc/atomRegistry", async () => {
   const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts");
   return {
     appAtomRegistry: {
-      get: (atom: string) => (atom === "providers" ? [] : DEFAULT_SERVER_SETTINGS),
+      get: (atom: string) => (atom === "providers" ? providers() : DEFAULT_SERVER_SETTINGS),
     },
   };
 });
@@ -32,7 +33,35 @@ vi.mock("../../state/threads", () => ({
 }));
 vi.mock("./modJobs", () => ({ modJobStore: {} }));
 
+function provider(instanceId: string, authenticated: boolean) {
+  return {
+    instanceId,
+    driver: instanceId,
+    installed: true,
+    enabled: true,
+    status: "ready",
+    auth: { status: authenticated ? "authenticated" : "unauthenticated" },
+    models: [{ slug: "default-" + instanceId, isCustom: false }],
+  };
+}
+
+it("uses a connected provider for a mod chat when the saved provider has signed out", async () => {
+  providers.mockReturnValueOnce([provider("codex", false), provider("claudeAgent", true)]);
+  await modJobGateway.createThread("Inbox");
+  expect(command).toHaveBeenLastCalledWith(
+    expect.anything(),
+    "create",
+    expect.objectContaining({
+      input: expect.objectContaining({
+        modelSelection: { instanceId: "claudeAgent", model: "default-claudeAgent" },
+      }),
+    }),
+    expect.anything(),
+  );
+});
+
 it("starts a mod job in Auto and honors changes to the conversation on follow-up", async () => {
+  providers.mockReturnValueOnce([provider("codex", true)]);
   const thread = await modJobGateway.createThread("Inbox");
   if (!thread) throw new Error("Expected a job thread");
   const input = (runtimeMode: string) =>
