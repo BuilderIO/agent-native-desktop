@@ -15,9 +15,11 @@ const desktopPitches = {
   openslide: msg("Build React slide decks with your coding agent."),
   openclaw: msg("Follow your agent from prompt to tool call."),
   ghostty: msg("Split your terminal into panes."),
+  opendesign: msg("Pin design feedback right on a prototype."),
   brave: msg("Read the page without the ads."),
   syncthing: msg("Sync folders directly between your devices."),
   "open-webui": msg("Chat with models you run on your Mac."),
+  presenton: msg("Shape a slide deck one page at a time."),
   zed: msg("Edit several files in a single view."),
 };
 

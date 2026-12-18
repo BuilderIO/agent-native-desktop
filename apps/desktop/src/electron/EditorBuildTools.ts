@@ -693,11 +693,18 @@ export function createEditorBuildTools(
 
   // PostHog and Univer use the same verified Mac tool archives as T3. Keep the editor's
   // local discovery (including nvm) and let pnpm honor the checkout's packageManager pin.
-  const pnpmTools = createT3BuildTools(root, env, (name) => {
-    if (name === "git") return findGit();
-    if (name === "node") return findNode(26);
-    return findPnpm();
-  });
+  const workspaceTools = (major: 24 | 26) =>
+    createT3BuildTools(
+      root,
+      env,
+      (name) => {
+        if (name === "git") return findGit();
+        if (name === "node") return findNode(major);
+        return findPnpm();
+      },
+      major,
+    );
+  const pnpmTools = { 24: workspaceTools(24), 26: workspaceTools(26) };
 
   async function findNpmNode(minMinor: number) {
     const nvmRoot = NodePath.join(NodeOS.homedir(), ".nvm/versions/node");
@@ -814,7 +821,7 @@ export function createEditorBuildTools(
     confirm: (plan: EditorSetupPlan) => Promise<boolean>,
   ) {
     await NodeFSP.mkdir(root, { recursive: true, mode: 0o700 });
-    if (spec.kind === "npm-vite") {
+    if (spec.kind === "npm-vite" || spec.kind === "npm-next-standalone") {
       const [git, node] = await Promise.all([findGit(), findNpmNode(spec.nodeMinMinor)]);
       if (!node)
         throw new Error(
@@ -887,7 +894,7 @@ export function createEditorBuildTools(
     }
 
     if (isPnpmEditorSource(spec)) {
-      await pnpmTools.ensure(checkout, ({ tools, downloadBytes }) => {
+      await pnpmTools[spec.nodeMajor].ensure(checkout, ({ tools, downloadBytes }) => {
         if (tools.length && !canAutoInstall())
           throw new Error(`Automatic setup for ${spec.name} is unavailable on this platform.`);
         return confirm({ appId: spec.id, appName: spec.name, tools, downloadBytes, checkout });
@@ -1020,7 +1027,10 @@ export function createEditorBuildTools(
         },
       };
     }
-    if (spec.kind === "npm-vite" && (program === "npm" || program === "node")) {
+    if (
+      (spec.kind === "npm-vite" || spec.kind === "npm-next-standalone") &&
+      (program === "npm" || program === "node")
+    ) {
       const node = await findNpmNode(spec.nodeMinMinor);
       if (!node)
         throw new Error(
@@ -1059,7 +1069,10 @@ export function createEditorBuildTools(
       if (program !== "node" && program !== "pnpm") {
         throw new Error(`${program} is not used for ${spec.name}.`);
       }
-      const [node, pnpm] = await Promise.all([pnpmTools.find("node"), pnpmTools.find("pnpm")]);
+      const [node, pnpm] = await Promise.all([
+        pnpmTools[spec.nodeMajor].find("node"),
+        pnpmTools[spec.nodeMajor].find("pnpm"),
+      ]);
       if (!node || !pnpm) {
         throw new Error(`Retry setup to finish preparing ${spec.name}.`);
       }

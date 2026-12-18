@@ -124,9 +124,17 @@
   background: linear-gradient(125deg, #d7f2ec, #7ec9be);
   color: #073834;
 }
+.cover[data-art="opendesign"] {
+  background: linear-gradient(125deg, #1b1d20, #393e46);
+  color: #ffffff;
+}
 .cover[data-art="openslide"] {
   background: linear-gradient(125deg, #ffe4d9, #ff9d7a);
   color: #541a0b;
+}
+.cover[data-art="presenton"] {
+  background: linear-gradient(125deg, #3c2278, #7455e6);
+  color: #ffffff;
 }
 .feature {
   display: flex;
@@ -267,6 +275,14 @@
 [data-mod="openpencil-comments"].cover {
   background: linear-gradient(125deg, #bcf6e1, #56c9c3);
   color: #063842;
+}
+[data-mod="opendesign-comments"].cover {
+  background: linear-gradient(125deg, #1b1d20, #393e46);
+  color: #ffffff;
+}
+[data-mod="presenton-comments"].cover {
+  background: linear-gradient(125deg, #3c2278, #7455e6);
+  color: #ffffff;
 }
 [data-mod="photocraft-comments"].cover,
 [data-mod="agent-inbox"].cover,

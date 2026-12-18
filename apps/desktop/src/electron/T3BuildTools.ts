@@ -16,7 +16,26 @@ export interface T3SetupPlan {
 }
 
 const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
-const releases = {
+// OpenDesign's native SQLite module targets Node 24. Keep its verified binary
+// separate from the Node 26 release used by T3, PostHog and Univer.
+const node24 = intelMac
+  ? {
+      title: "Node.js 24",
+      url: "https://nodejs.org/dist/v24.24.0/node-v24.24.0-darwin-x64.tar.gz",
+      bytes: 54_598_457,
+      hash: "584e8ea7a28ae61bd74d550c23883026b6febf7c0def35588a0ff62128875272",
+      entries: ["node-v24.24.0-darwin-x64/bin/node", "node-v24.24.0-darwin-x64/LICENSE"],
+      executable: "2e7ddcf69ddc3c213d7bf1e9d01cfa979e8b2d55473968f74c3f2f8d7de987b1",
+    }
+  : {
+      title: "Node.js 24",
+      url: "https://nodejs.org/dist/v24.24.0/node-v24.24.0-darwin-arm64.tar.gz",
+      bytes: 53_188_409,
+      hash: "a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14",
+      entries: ["node-v24.24.0-darwin-arm64/bin/node", "node-v24.24.0-darwin-arm64/LICENSE"],
+      executable: "83f766c7d54f39f0f8f99bf6ae4364c1db505399c2fb270155d3d975d2789c37",
+    };
+const defaultReleases = {
   git: gitRelease,
   node: intelMac
     ? {
@@ -57,9 +76,9 @@ const helperHash = gitRelease.helperHash;
 const names = ["git", "node", "pnpm"] as const;
 type Tool = (typeof names)[number];
 
-function compatible(name: Tool, version: string) {
+function compatible(name: Tool, version: string, nodeMajor: 24 | 26) {
   if (name === "pnpm") return version === "12.26.0";
-  if (name === "node") return /^v26\.\d+\.\d+$/.test(version);
+  if (name === "node") return /^v(24|26)\.\d+\.\d+$/.exec(version)?.[1] === String(nodeMajor);
   const match = /^git version (\d+)\.(\d+)\./.exec(version);
   return !!match && (Number(match[1]) > 2 || (Number(match[1]) === 2 && Number(match[2]) >= 38));
 }
@@ -69,10 +88,6 @@ export async function verifyTool(path: string, expected: string, signal?: AbortS
   const hash = NodeCrypto.createHash("sha256");
   await NodeStreamPromises.pipeline(NodeFS.createReadStream(path), hash, { signal });
   if (hash.digest("hex") !== expected) throw new Error("The tool checksum did not match.");
-}
-
-async function unpack(stage: string, name: Tool, entries: string[], signal: AbortSignal) {
-  await unpackPinnedTool(stage, releases[name], entries, signal);
 }
 
 // Streams one public, size-capped download to `destination` and checks its SHA-256.
@@ -116,19 +131,23 @@ export async function unpackPinnedTool(
 }
 
 export async function unpackNodeWithNpm(stage: string, signal: AbortSignal) {
-  const spec = releases.node;
+  const spec = defaultReleases.node;
   const prefix = NodePath.dirname(NodePath.dirname(spec.entries[0]!));
-  await unpack(stage, "node", [...spec.entries, prefix + "/lib/node_modules/npm"], signal);
+  await unpackPinnedTool(stage, spec, [...spec.entries, prefix + "/lib/node_modules/npm"], signal);
   const distribution = NodePath.join(stage, prefix);
   await verifyTool(NodePath.join(distribution, "bin/node"), spec.executable, signal);
   return distribution;
 }
 
-async function install(root: string, name: Tool, destination: string) {
-  const spec = releases[name];
+async function install(
+  root: string,
+  name: Tool,
+  destination: string,
+  spec: (typeof defaultReleases)[Tool],
+) {
   const stage = await NodeFSP.mkdtemp(NodePath.join(root, "tool-"));
   try {
-    await unpack(stage, name, spec.entries, AbortSignal.timeout(180_000));
+    await unpackPinnedTool(stage, spec, spec.entries, AbortSignal.timeout(180_000));
     await NodeFSP.mkdir(destination, { mode: 0o700, recursive: true });
     if (!(await NodeFSP.lstat(destination)).isDirectory())
       throw new Error("Invalid T3 tools folder.");
@@ -151,7 +170,9 @@ export function createT3BuildTools(
   root: string,
   env: NodeJS.ProcessEnv,
   findLocal?: (name: Tool) => Promise<string | undefined>,
+  nodeMajor: 24 | 26 = 26,
 ) {
+  const releases = nodeMajor === 24 ? { ...defaultReleases, node: node24 } : defaultReleases;
   const directory = (name: Tool) =>
     NodePath.join(root, `tool-${name}-${releases[name].hash.slice(0, 12)}`);
   const search = [...new Set(env.PATH?.split(NodePath.delimiter).filter(NodePath.isAbsolute))];
@@ -197,7 +218,7 @@ export function createT3BuildTools(
         )
           await execFile("/usr/bin/xcode-select", ["-p"], probe);
         const { stdout } = await execFile(file, ["--version"], probe);
-        if (!compatible(name, stdout.trim())) continue;
+        if (!compatible(name, stdout.trim(), nodeMajor)) continue;
         resolved.set(name, file);
         return file;
       } catch {
@@ -221,7 +242,7 @@ export function createT3BuildTools(
     )
       throw new Error("T3 setup was cancelled.");
     const results = await Promise.allSettled(
-      missing.map((name) => install(root, name, directory(name))),
+      missing.map((name) => install(root, name, directory(name), releases[name])),
     );
     for (const result of results) if (result.status === "rejected") throw result.reason;
   }

@@ -91,7 +91,7 @@ interface PnpmWorkspaceEditorSourceSpec {
   readonly version: string;
   readonly revision: string;
   readonly webDir: string;
-  readonly nodeMajor: 26;
+  readonly nodeMajor: 26 | 24;
   readonly pnpmVersion: string;
   readonly entryMarker: string;
   readonly editableRoots: readonly string[];
@@ -123,10 +123,18 @@ export interface PnpmViteEditorSourceSpec extends PnpmWorkspaceEditorSourceSpec 
   readonly id: "univer" | "openslide";
 }
 
-export type PnpmEditorSourceSpec = PnpmEsbuildEditorSourceSpec | PnpmViteEditorSourceSpec;
+interface PnpmNextEditorSourceSpec extends PnpmWorkspaceEditorSourceSpec {
+  readonly kind: "pnpm-next";
+  readonly id: "opendesign";
+}
+
+export type PnpmEditorSourceSpec =
+  | PnpmEsbuildEditorSourceSpec
+  | PnpmViteEditorSourceSpec
+  | PnpmNextEditorSourceSpec;
 
 export const isPnpmEditorSource = (spec: { readonly kind: string }): spec is PnpmEditorSourceSpec =>
-  spec.kind === "pnpm-esbuild" || spec.kind === "pnpm-vite";
+  spec.kind === "pnpm-esbuild" || spec.kind === "pnpm-vite" || spec.kind === "pnpm-next";
 
 // Skyline is built from a scratch checkout with npm and Vite. Its brand files and the reviewed
 // base patches ship with the app under `modsDir`; `baseOnlyPaths` may change in a base patch only.
@@ -160,7 +168,22 @@ export interface EditorStockPin {
   readonly sha256: string;
 }
 
+interface StandaloneNextSourceSpec {
+  readonly kind: "npm-next-standalone";
+  readonly id: "presenton";
+  readonly name: string;
+  readonly source: string;
+  readonly version: string;
+  readonly revision: string;
+  readonly webDir: string;
+  readonly nodeMajor: 24;
+  readonly nodeMinMinor: number;
+  readonly editableRoots: readonly string[];
+  readonly baseOnlyPaths: readonly string[];
+}
+
 export type EditorSourceSpec = (
+  | StandaloneNextSourceSpec
   | RustTrunkEditorSourceSpec
   | NodeViteEditorSourceSpec
   | NodeRollupEditorSourceSpec
@@ -477,6 +500,31 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     workspacePrereqFilters: ["@open-pencil/canvaskit", "@open-pencil/taffy"],
   },
   {
+    kind: "pnpm-next",
+    id: "opendesign",
+    requiresLocalEdition: true,
+    name: "OpenDesign",
+    source: "https://github.com/nexu-io/open-design",
+    version: "0.27.4",
+    revision: "ed27ee546ea8a3a99e8842dbf118c4ecce8073e1",
+    reviewedPatchSha256: sourcePackages["opendesign-comments"].patchId,
+    webDir: "apps/web",
+    nodeMajor: 24,
+    pnpmVersion: "10.33.2",
+    entryMarker: "OpenDesign",
+    baseOnlyPaths: ["apps/web/public/agent-native-bridge.js"],
+    editableRoots: [
+      "apps/web/src/",
+      "apps/web/app/",
+      "packages/components/src/",
+      "apps/web/tests/ask-claude-bridge.test.ts",
+    ],
+    installFilters: ["@open-design/daemon...", "@open-design/web..."],
+    workspacePrereqs: [{ dir: "", filters: ["@open-design/daemon...", "@open-design/web^..."] }],
+    build: { program: "pnpm", args: ["exec", "next", "build"] },
+    distDir: "out",
+  },
+  {
     kind: "pnpm-vite",
     id: "openslide",
     name: "Open Slide",
@@ -494,6 +542,26 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     workspacePrereqs: [{ dir: "", filters: ["@open-slide/core"] }],
     build: { program: "pnpm", args: ["run", "build"] },
     distDir: "dist",
+  },
+  {
+    kind: "npm-next-standalone",
+    id: "presenton",
+    requiresLocalEdition: true,
+    name: "Presenton",
+    source: "https://github.com/presenton/presenton",
+    version: "0.9.13-beta",
+    revision: "604acf2e385e436367ee8179f1a7d47de44394ad",
+    reviewedPatchSha256: sourcePackages["presenton-comments"].patchId,
+    webDir: "servers/nextjs",
+    nodeMajor: 24,
+    nodeMinMinor: 0,
+    editableRoots: [
+      "servers/nextjs/app/",
+      "servers/nextjs/components/",
+      "servers/nextjs/hooks/",
+      "servers/nextjs/store/",
+    ],
+    baseOnlyPaths: ["servers/nextjs/next.config.mjs", "servers/nextjs/lib/agentNativeBridge.ts"],
   },
   ...(skylineRelease ? [skylineEditorSpec] : []),
   ...(univerStoreEnabled ? [univerEditorSpec] : []),
@@ -519,7 +587,9 @@ export const editorPatchIntents = {
   "super-productivity": sourcePackages["super-productivity-focus3"].manifest.metadata.intent,
   posthog: sourcePackages["posthog-dense"].manifest.metadata.intent,
   openslide: sourcePackages["openslide-comments"].manifest.metadata.intent,
+  presenton: sourcePackages["presenton-comments"].manifest.metadata.intent,
   openpencil: sourcePackages["openpencil-comments"].manifest.metadata.intent,
+  opendesign: sourcePackages["opendesign-comments"].manifest.metadata.intent,
   univer:
     "Add an Ask button that shows the exact cells I selected, then asks one of my local agents about only those cells. Show what will be sent before I press Ask, send nothing until I do, and show the answer in the same window. Verify that closing the window shares nothing and that my sheet is unchanged.",
 } as const;

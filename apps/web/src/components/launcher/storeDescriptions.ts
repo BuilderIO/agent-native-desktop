@@ -78,11 +78,23 @@ const descriptions: Readonly<Record<string, string>> = {
   "openpencil-comments": msg(
     "Post a canvas comment with @Claude to ask about a layout or color choice. The reply appears on the same thread. Ordinary comments stay local.",
   ),
+  "opendesign-comments": msg(
+    "Pin a question to a design and tag @Claude. The answer appears beside the element you asked about.",
+  ),
+  "presenton-comments": msg(
+    "Review the slide text before sending your question to @Claude. Replies stay attached to that slide.",
+  ),
   openpencil: msg(
     "Open a Figma file, pull a component apart and try a different layout. OpenPencil gives you frames, reusable components and design tokens on a local canvas. Add Canvas comments to ask @Claude about a specific detail and keep the answer beside it. This unofficial build uses OpenPencil’s MIT-licensed source.",
   ),
+  opendesign: msg(
+    "Explore a prototype side by side with its code. Compare typography and layouts, then pin a question to the element you want to discuss. With Design feedback installed, @Claude answers in that comment thread. This unofficial local build uses OpenDesign’s Apache-2.0 source.",
+  ),
   openslide: msg(
     "Write a slide as a React component or edit it on the canvas. Rearrange the story, add speaker notes and step through your deck in presentation mode. With Slide comments installed, tag @Claude where a headline needs work. This unofficial local build uses Open Slide’s MIT-licensed source.",
+  ),
+  presenton: msg(
+    "Choose a template, edit the slide text and refine the layout. Add Deck feedback to ask @Claude for a shorter headline or a clearer explanation. Generating a full deck requires a configured model. This unofficial local build uses Presenton’s Apache-2.0 source.",
   ),
   "super-productivity": msg(
     "Super Productivity is an open-source to-do list, time tracker and daily planner that keeps your tasks in local browser storage with no account required. Organize tasks across projects, block out your day and install reversible mods for daily focus limits, an All Tasks view and safe overdue resets. This is an unofficial local build of the MIT-licensed app that Agent-Native builds on your computer.",
@@ -359,6 +371,8 @@ const summaries: Readonly<Record<string, string>> = {
   corners: msg("Give buttons and inputs tighter corners."),
   scrollbar: msg("Make scrollbars ten pixels wide."),
   "openpencil-comments": msg("Mention @Claude in OpenPencil comments."),
+  "opendesign-comments": msg("Mention @Claude in OpenDesign comments."),
+  "presenton-comments": msg("Ask @Claude about a slide in Presenton."),
 };
 export function summaryFor(id: string) {
   const value = summaries[id];

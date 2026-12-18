@@ -12,9 +12,11 @@ import artsyncthing from "../../../assets/launcher/syncthing.png";
 import artopenwebui from "../../../assets/launcher/open-webui.png";
 import artcomfyui from "../../../assets/launcher/comfyui.png";
 import artopencode from "../../../assets/launcher/opencode.png";
+import artopendesign from "../../../assets/launcher/opendesign.png";
 import artopenpencil from "../../../assets/launcher/openpencil.png";
 import artopenslide from "../../../assets/launcher/openslide.png";
 import artplannotator from "../../../assets/launcher/plannotator.png";
+import artpresenton from "../../../assets/launcher/presenton.png";
 import artopencut from "../../../assets/launcher/opencut.png";
 import artmermaid from "../../../assets/launcher/mermaid.png";
 import artmerge from "../../../assets/launcher/merge.png";
@@ -119,9 +121,11 @@ export const launcherArtwork: Readonly<Record<string, string | number>> = {
   "open-webui": artopenwebui,
   comfyui: artcomfyui,
   opencode: artopencode,
+  opendesign: artopendesign,
   openpencil: artopenpencil,
   openslide: artopenslide,
   plannotator: artplannotator,
+  presenton: artpresenton,
   squoosh: artsquoosh,
   stackedit: artstackedit,
   svgedit: artsvgedit,

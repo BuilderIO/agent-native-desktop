@@ -59,6 +59,29 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
       ),
     ],
   ],
+  opendesign: [
+    [
+      msg("Prototypes, slides and docs"),
+      msg("Explore a local project and inspect individual elements in its live preview."),
+      msg("Switch between the rendered design and its code as you refine the layout."),
+    ],
+    [
+      msg("Feedback on the canvas"),
+      msg("Pin a comment to the exact title, image or button you want to discuss."),
+      msg(
+        "Choose Ask @Claude to review the text before sending it. Replies appear beneath the original note.",
+      ),
+    ],
+    [
+      msg("Local and open source"),
+      msg(
+        "Agent-Native builds the pinned Apache-2.0 OpenDesign source on this Mac in an isolated workspace.",
+      ),
+      msg(
+        "Turn on @Claude in comments as an optional reversible mod. This is an unofficial build not endorsed by OpenDesign's authors.",
+      ),
+    ],
+  ],
   openslide: [
     [
       msg("Slides built for coding agents"),
@@ -81,6 +104,31 @@ const appFeatures: Readonly<Record<string, readonly [FeatureGroup, FeatureGroup,
       msg("Make a custom theme for the whole deck or change a single slide."),
       msg(
         "Agent-Native builds the pinned MIT-licensed Open Slide source locally. This is an unofficial build not endorsed by Open Slide's authors.",
+      ),
+    ],
+  ],
+  presenton: [
+    [
+      msg("Start with a template"),
+      msg("Use a consistent visual style across the deck and adjust the content of each slide."),
+      msg(
+        "Pick from built-in presentation templates or customize your own design system and layouts.",
+      ),
+    ],
+    [
+      msg("Edit slide by slide"),
+      msg(
+        "Refine slide text, layouts and visuals directly in the browser editor or with the AI assistant.",
+      ),
+      msg("Check a headline or simplify a busy slide before you present."),
+    ],
+    [
+      msg("Your models, local and open source"),
+      msg(
+        "Choose a model for generation. The optional Deck feedback mod lets you ask @Claude about one slide.",
+      ),
+      msg(
+        "Agent-Native builds the pinned Apache-2.0 Presenton source on this Mac. This is an unofficial build not endorsed by Presenton's authors.",
       ),
     ],
   ],
@@ -1443,6 +1491,18 @@ const modFeatures: Readonly<Record<string, readonly string[]>> = {
       "Type @Claude in a canvas comment to send the thread and selected frame to your local agent.",
     ),
     msg("Review every reply in this workspace and turn the mod off at any time."),
+  ],
+  "opendesign-comments": [
+    msg(
+      "Type @Claude in a design comment to send the thread and pinned element to your local agent.",
+    ),
+    msg("Review every reply in this workspace and turn the mod off at any time."),
+  ],
+  "presenton-comments": [
+    msg(
+      "Use Ask @Claude on a slide to review the exact slide text before sending it to your local agent.",
+    ),
+    msg("Review every reply on the same slide and turn the mod off at any time."),
   ],
 };
 

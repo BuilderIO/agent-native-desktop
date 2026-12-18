@@ -19,6 +19,17 @@ https://raw.githubusercontent.com/open-pencil/open-pencil/c67206c77864d0c4cf45d5
 Unofficial local build from upstream MIT source; not made or endorsed by OpenPencil's authors.
 The MIT license text appears below under "MIT License".
 
+OpenDesign (Apache-2.0), copyright 2026 Open Design contributors.
+OpenDesign is a trademark of its authors. No endorsement or trademark license is implied.
+The unmodified application icon identifies OpenDesign and is apps/web/public/app-icon.png at commit a23b2a34d55db8ffc1159d877993c630c1f55f5f:
+https://github.com/nexu-io/open-design/blob/a23b2a34d55db8ffc1159d877993c630c1f55f5f/apps/web/public/app-icon.png
+Screenshots 1 and 2 (converted to WebP) are official upstream Product Tour captures from commit a23b2a34d55db8ffc1159d877993c630c1f55f5f:
+https://raw.githubusercontent.com/nexu-io/open-design/a23b2a34d55db8ffc1159d877993c630c1f55f5f/docs/screenshots/product-tour/studio-prototype-2026.webp
+https://raw.githubusercontent.com/nexu-io/open-design/a23b2a34d55db8ffc1159d877993c630c1f55f5f/docs/screenshots/product-tour/studio-slides-2026.png
+Screenshot 3 shows the template gallery in our local build of OpenDesign at ed27ee546ea8a3a99e8842dbf118c4ecce8073e1.
+Unofficial local build from upstream Apache-2.0 source; not made or endorsed by OpenDesign's authors.
+The Apache License, Version 2.0 text appears below under "HyperFrames, StackEdit and JSON Crack".
+
 Open Slide (MIT), copyright (c) 2026 Yiwei Ho.
 Open Slide is a trademark of its authors. No endorsement or trademark license is implied.
 The unmodified application icon identifies Open Slide and is apps/web/public/open-slide.svg at commit 94bd950352398dff9066ef6962dc7b26428fdf9b:
@@ -29,6 +40,17 @@ Screenshot 2 shows Product Launch Brief in our local build of the same revision.
 https://raw.githubusercontent.com/open-slide/open-slide/94bd950352398dff9066ef6962dc7b26428fdf9b/apps/web/public/assets/screenshots/presenter.webp
 Unofficial local build from upstream MIT source; not made or endorsed by Open Slide's authors.
 The MIT license text appears below under "MIT License".
+
+Presenton (Apache-2.0), copyright 2025 presenton.
+Presenton is a trademark of its authors. No endorsement or trademark license is implied.
+The unmodified application icon identifies Presenton and is electron/build/icon.iconset/icon_256x256.png at commit 259ee3ad22195eb51f95b8ccb72d783457c14a4a:
+https://github.com/presenton/presenton/blob/259ee3ad22195eb51f95b8ccb72d783457c14a4a/electron/build/icon.iconset/icon_256x256.png
+Screenshots (converted to WebP) are official upstream captures from Presenton's documentation (https://docs.presenton.ai/user-guide/create-new-presentation):
+https://mintcdn.com/presenton-521d9e2f/a7GBkBOgfm-3ZeQM/images/cloud/editor.png
+https://mintcdn.com/presenton-521d9e2f/isevrd3o6JPIkznF/images/user-guide/creating-presentations/generation-workflow/open-source-generate-overview.png
+https://mintcdn.com/presenton-521d9e2f/isevrd3o6JPIkznF/images/user-guide/creating-presentations/cloud-closeups/outline-review.png
+Unofficial local build from upstream Apache-2.0 source (see upstream NOTICE for third-party dependency attributions); not made or endorsed by Presenton's authors.
+The Apache License, Version 2.0 text appears below under "HyperFrames, StackEdit and JSON Crack".
 
 PostHog: the HogFlix demo dashboard from PostHog's dashboard documentation.
 https://posthog.com/docs/product-analytics/dashboards
@@ -362,6 +384,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 HyperFrames, StackEdit and JSON Crack
 JSON Crack Copyright 2025 Aykut Saraç
+OpenDesign Copyright 2026 Open Design contributors
+Presenton Copyright 2025 presenton
 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/

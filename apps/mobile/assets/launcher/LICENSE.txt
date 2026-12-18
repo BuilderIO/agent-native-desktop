@@ -176,9 +176,19 @@ The official OpenPencil application icon (MIT, Copyright (c) 2026 Danila Poyarko
 resized to 256 pixels from https://openpencil.dev/brand/app-icon-1024.png without other changes.
 See "Store screenshots and app icons" in the desktop credits for full provenance and notices.
 
+opendesign.png
+The official OpenDesign application icon (Apache-2.0, Copyright 2026 Open Design contributors),
+resized to 256 pixels from apps/web/public/app-icon.png at commit a23b2a34d55db8ffc1159d877993c630c1f55f5f without other changes.
+See "Store screenshots and app icons" in the desktop credits for full provenance and notices.
+
 openslide.png
 The official Open Slide application icon (MIT, Copyright (c) 2026 Yiwei Ho),
 resized to 256 pixels from apps/web/public/open-slide.png at commit 94bd950352398dff9066ef6962dc7b26428fdf9b without other changes.
+See "Store screenshots and app icons" in the desktop credits for full provenance and notices.
+
+presenton.png
+The unmodified 256px Presenton application icon (Apache-2.0, Copyright 2025 presenton),
+from electron/build/icon.iconset/icon_256x256.png at commit 259ee3ad22195eb51f95b8ccb72d783457c14a4a.
 See "Store screenshots and app icons" in the desktop credits for full provenance and notices.
 
 zen.png

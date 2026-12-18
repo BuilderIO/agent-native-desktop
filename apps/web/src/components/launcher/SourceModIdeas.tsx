@@ -132,6 +132,16 @@ const ideas = new Map(
         instructions: editorPatchIntents.openpencil,
       },
     ],
+    opendesign: [
+      {
+        name: msg("Design feedback"),
+        patchSummary: msg(
+          "Tag @Claude in a comment to get feedback on your work without leaving the design.",
+        ),
+        icon: MessageCircleIcon,
+        instructions: editorPatchIntents.opendesign,
+      },
+    ],
     openslide: [
       {
         name: msg("Slide comments"),
@@ -140,6 +150,16 @@ const ideas = new Map(
         ),
         icon: MessageCircleIcon,
         instructions: editorPatchIntents.openslide,
+      },
+    ],
+    presenton: [
+      {
+        name: msg("Deck feedback"),
+        patchSummary: msg(
+          "Ask @Claude to tighten a slide or clarify its main point in a comment thread.",
+        ),
+        icon: MessageCircleIcon,
+        instructions: editorPatchIntents.presenton,
       },
     ],
     univer: [

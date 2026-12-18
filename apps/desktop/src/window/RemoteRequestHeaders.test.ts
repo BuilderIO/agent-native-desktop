@@ -1,6 +1,15 @@
 import { assert, describe, it } from "@effect/vitest";
 
-import { createPosthogRequestGate, POSTHOG_FRAME_HEADER } from "../electron/PosthogRequestGate.ts";
+import {
+  createOpenDesignRequestGate,
+  OPENDESIGN_FRAME_HEADER,
+} from "../electron/OpenDesignRuntime.ts";
+import {
+  presentonRequestGate,
+  PRESENTON_FRAME_HEADER,
+  createPosthogRequestGate,
+  POSTHOG_FRAME_HEADER,
+} from "../electron/PosthogRequestGate.ts";
 import {
   installMainWindowRemoteRequestHeaderPolicy,
   mainWindowRequestHeaders,
@@ -186,6 +195,37 @@ describe("RemoteRequestHeaders", () => {
         },
       }),
     );
+  });
+
+  it("authorizes only the owning design or deck frame in the main window", () => {
+    const openDesignGate = createOpenDesignRequestGate();
+    const policy = { ...packagedPolicy, openDesignGate, presentonGate: presentonRequestGate };
+    for (const [host, header] of [
+      ["opendesign", OPENDESIGN_FRAME_HEADER],
+      ["presenton", PRESENTON_FRAME_HEADER],
+    ] as const) {
+      const guest = "t3code://" + host + ".artcraft.invalid/";
+      const url = guest + "api/projects";
+      for (const [webContentsId, frameUrl, allowed] of [
+        [42, guest, true],
+        [43, guest, false],
+        [42, "t3code://other.artcraft.invalid/", false],
+      ] as const) {
+        const headers = mainWindowRequestHeaders(policy, {
+          url,
+          method: "POST",
+          webContentsId,
+          frame: { parent: {}, url: frameUrl },
+          requestHeaders: { [header]: "forged" },
+        });
+        const request = new Request(url, { headers: headers ?? {} });
+        const authorized =
+          host === "presenton"
+            ? presentonRequestGate.authorize(request)
+            : openDesignGate.authorize(request) === "editor";
+        assert.strictEqual(authorized, allowed);
+      }
+    }
   });
 
   describe("PostHog frame stamp", () => {

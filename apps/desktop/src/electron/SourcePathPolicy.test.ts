@@ -40,11 +40,15 @@ it.each(["dart", "maven", "git"] as const)(
 it("accepts Vue only for the editor that declares it and keeps build configuration sealed", () => {
   expect(isAllowedSourceModPath("openpencil", "src/Canvas.vue")).toBe(true);
   expect(isAllowedSourceModPath("excalidraw", "excalidraw-app/Canvas.vue")).toBe(false);
-  for (const id of ["openpencil", "openslide"] as const) {
+  for (const id of ["openpencil", "opendesign", "openslide", "presenton"] as const) {
     const spec = editorSourceById(id)!;
     for (const path of spec.baseOnlyPaths!) {
       expect(sourcePathAllowed(spec, path, "base")).toBe(true);
       expect(isAllowedSourceModPath(id, path)).toBe(false);
     }
   }
+  expect(isAllowedSourceModPath("presenton", "servers/nextjs/app/api/projects/route.ts")).toBe(
+    false,
+  );
+  expect(isAllowedSourceModPath("presenton", "servers/nextjs/app/route.ts")).toBe(false);
 });

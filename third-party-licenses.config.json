@@ -49,6 +49,20 @@
       "noticeFile": "agent-native/mods/super-productivity/LICENSE"
     },
     {
+      "name": "OpenDesign (modified local edition and Store listing)",
+      "bundles": ["desktop", "web"],
+      "license": "Apache-2.0",
+      "sourceUrl": "https://github.com/nexu-io/open-design/tree/ed27ee546ea8a3a99e8842dbf118c4ecce8073e1",
+      "noticeFile": "agent-native/mods/opendesign/LICENSE"
+    },
+    {
+      "name": "Presenton (modified local edition and Store listing)",
+      "bundles": ["desktop", "web"],
+      "license": "Apache-2.0",
+      "sourceUrl": "https://github.com/presenton/presenton/tree/604acf2e385e436367ee8179f1a7d47de44394ad",
+      "noticeFile": "agent-native/mods/presenton/LICENSE"
+    },
+    {
       "name": "Univer (modified as an edition built on your Mac, Store listing source)",
       "bundles": ["desktop", "web"],
       "license": "Apache-2.0",

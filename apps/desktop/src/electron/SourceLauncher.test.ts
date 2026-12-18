@@ -639,7 +639,9 @@ it("requires the exact saved mod and a separate refresh to see approved changes"
       "posthog",
       "opencode",
       "openpencil",
+      "opendesign",
       "openslide",
+      "presenton",
     ],
     installedPatches: [],
   });

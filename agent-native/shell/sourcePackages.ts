@@ -1,3 +1,5 @@
+import presentonComments from "../mods/presenton/presenton-comments/mod.json" with { type: "json" };
+import opendesignComments from "../mods/opendesign/opendesign-comments/mod.json" with { type: "json" };
 import openpencilComments from "../mods/openpencil/openpencil-comments/mod.json" with { type: "json" };
 import openslideComments from "../mods/openslide/openslide-comments/mod.json" with { type: "json" };
 import simpleSidebar from "../mods/t3/simple-sidebar/mod.json" with { type: "json" };
@@ -20,6 +22,14 @@ import lastProject from "../mods/t3/last-project/mod.json" with { type: "json" }
 
 // The installed identity remains SHA-256(base + patch) for T3 and SHA-256(patch) for editors.
 export const sourcePackages = {
+  "presenton-comments": {
+    manifest: presentonComments,
+    patchId: "e71d3b1ef4c3815797f6c328e6673715b823f939881836191b150aa16078deb0",
+  },
+  "opendesign-comments": {
+    manifest: opendesignComments,
+    patchId: "4858f0acf774145eba6f3fa052471195c1e3664993f9abdd1ec3ee669447b562",
+  },
   "openpencil-comments": {
     manifest: openpencilComments,
     patchId: "cd5f227a63bc249337cb43e19c085344d2b04455219830f3d19e66955a50462a",

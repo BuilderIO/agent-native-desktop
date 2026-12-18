@@ -103,7 +103,9 @@ const summaries = new Map([
     msg("Use Option as Alt, copy-on-select, balanced padding and the Ctrl+` quick terminal."),
   ],
   ["openslide-comments", msg("Ask @Claude about a slide.")],
+  ["presenton-comments", msg("Ask @Claude to refine a slide.")],
   ["openpencil-comments", msg("Mention @Claude in an OpenPencil comment.")],
+  ["opendesign-comments", msg("Mention @Claude in an OpenDesign comment.")],
 ]);
 
 // Scope captures of app-specific tools to the app shown in the frame.
@@ -111,7 +113,9 @@ const nativeKeys = new Map([
   ["opencode", "opencode-review"],
   ["posthog", "posthog-dense"],
   ["openslide", "openslide-comments"],
+  ["presenton", "presenton-comments"],
   ["openpencil", "openpencil-comments"],
+  ["opendesign", "opendesign-comments"],
   ["appflowy:assistant", "appflowy-assistant"],
   ["dbeaver:assistant", "dbeaver-assistant"],
   ["mailspring:keyboard-palette", "mailspring-palette"],
@@ -121,6 +125,8 @@ const nativeKeys = new Map([
   ["ghostty:assistant-handoff", "ghostty-assistant-handoff"],
   ["ghostty:macos-comfort", "ghostty-macos-comfort"],
   ["openpencil:comments", "openpencil-comments"],
+  ["opendesign:comments", "opendesign-comments"],
+  ["presenton:comments", "presenton-comments"],
 ]);
 
 function keyFor(id: string) {

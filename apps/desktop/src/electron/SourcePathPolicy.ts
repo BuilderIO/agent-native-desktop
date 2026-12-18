@@ -85,6 +85,11 @@ export function sourcePathAllowed(
   // Telegram requires the sponsored surfaces to stay visible, even in a bundled patch.
   if (policy.kind === "npm-vite" && skylineProtectedPaths.test(path)) return false;
   if ("baseOnlyPaths" in policy && policy.baseOnlyPaths?.includes(path)) return scope === "base";
+  if (
+    policy.id === "presenton" &&
+    (path.startsWith("servers/nextjs/app/api/") || /^route\.[tj]sx?$/.test(name))
+  )
+    return false;
   if (policy.kind === "rust-trunk") {
     return (
       !rustBlockedBasenames.has(name) &&

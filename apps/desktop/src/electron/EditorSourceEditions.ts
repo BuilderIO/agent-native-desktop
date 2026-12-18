@@ -77,12 +77,16 @@ export const BUILD_DISK_FLOOR = 2 * GiB;
 // build peaked at 6,063 MiB (Cargo target, Cargo home, toolchain), so a cold Rust build
 // budgets 8 GiB. A warm one grew about 190 MiB.
 export function buildStartBytes(spec: EditorSourceSpec, cold: boolean) {
+  // Two Next outputs, dependencies, the managed Python environment and download caches.
+  if (cold && spec.id === "presenton") return BUILD_DISK_FLOOR + 6 * GiB;
   return BUILD_DISK_FLOOR + (spec.kind === "rust-trunk" && cold ? 8 : 1) * GiB;
 }
 
 /** Whole decimal GB, as Finder shows it, that setting up source editing asks for. */
 export function setupFreeGB(spec: EditorSourceSpec) {
-  return spec.kind === "rust-trunk" ? Math.ceil(buildStartBytes(spec, true) / 1_000_000_000) : 5;
+  return spec.kind === "rust-trunk" || spec.id === "presenton"
+    ? Math.ceil(buildStartBytes(spec, true) / 1_000_000_000)
+    : 5;
 }
 const gigabytes = (bytes: number) => Math.ceil(bytes / 1_000_000_000) + " GB";
 
@@ -187,6 +191,7 @@ export interface EditorSourceEditionsOptions {
   readonly bundledStock?: (
     id: string,
   ) => { readonly dir: string; readonly verifyAsset?: VerifyAsset } | undefined;
+  readonly preparePresenton?: (workspace: string, node: string) => Promise<void>;
   readonly skylineIdentityReady?: () => boolean;
   readonly resolveSpec?: (id: string) => EditorSourceSpec | undefined;
   readonly env?: NodeJS.ProcessEnv;
@@ -502,7 +507,10 @@ function workspaceGuide(spec: EditorSourceSpec) {
   });
   if (spec.kind !== "rust-trunk") {
     const lockfile =
-      spec.kind === "node-rollup" || spec.kind === "npm-vite" || spec.kind === "node-angular"
+      spec.kind === "node-rollup" ||
+      spec.kind === "npm-vite" ||
+      spec.kind === "npm-next-standalone" ||
+      spec.kind === "node-angular"
         ? "`package-lock.json`"
         : spec.kind === "bun-vite"
           ? "`bun.lock`"
@@ -520,7 +528,9 @@ function workspaceGuide(spec: EditorSourceSpec) {
           ? "You are editing real upstream TypeScript/Angular source for this app."
           : spec.id === "openpencil"
             ? "You are editing OpenPencil's TypeScript and Vue source. Desktop builds it with Vite."
-            : "You are editing real upstream TypeScript/React + Vite source for this app.",
+            : spec.kind === "pnpm-next" || spec.kind === "npm-next-standalone"
+              ? "You are editing the app's TypeScript and React source. Desktop builds it with Next.js."
+              : "You are editing real upstream TypeScript/React + Vite source for this app.",
       ...(spec.kind === "npm-vite"
         ? [
             "- Telegram's API terms require sponsored messages to stay visible. Never hide, remove, filter or restyle them, and never touch files or code that mention them.",
@@ -572,8 +582,9 @@ export function createEditorSourceEditions(
   const failedSelections = new Map<string, string>();
   const loggedFallbacks = new Set<string>();
   // appManager is created per request. Share the in-flight scan and its verified file
-  // digests across PostHog's chunk requests, never the 364 MiB of asset contents.
+  // digests across an editor's chunk requests, never the asset contents.
   const verifiedAssets = new Map<string, { key: string; ready: Promise<VerifyAsset> }>();
+  const runtimeNodes = new Map<string, Promise<string>>();
   const setupAllowed = new Set<string>();
   const activeJobs = new Map<
     string,
@@ -1131,6 +1142,16 @@ export function createEditorSourceEditions(
         ],
         { env: pnpmEnv, timeout: 900_000 },
       );
+      // Native SQLite is required by the local server. Keep all other install hooks off.
+      if (spec.kind === "pnpm-next") {
+        await run(
+          spec,
+          workspace,
+          "pnpm",
+          ["--filter", "@open-design/daemon", "rebuild", "better-sqlite3"],
+          { env: pnpmEnv, timeout: 300_000 },
+        );
+      }
       await using scratch = await prerequisiteTemp();
       for (const prereq of spec.workspacePrereqs) {
         await run(
@@ -1187,9 +1208,11 @@ export function createEditorSourceEditions(
           ? "rollup.config.js"
           : spec.kind === "node-angular" || spec.kind === "pnpm-esbuild"
             ? "src/index.html"
-            : spec.id === "openslide"
-              ? "open-slide.config.ts"
-              : "index.html",
+            : spec.kind === "pnpm-next" || spec.kind === "npm-next-standalone"
+              ? "app/layout.tsx"
+              : spec.id === "openslide"
+                ? "open-slide.config.ts"
+                : "index.html",
       );
       const index = NodePath.join(workspace, ".git", indexName);
       const basePatchCache = NodePath.join(workspace, ".agent-native-base-patches");
@@ -1614,7 +1637,13 @@ export function createEditorSourceEditions(
                         : {}),
                     }
                   : isPnpmEditorSource(spec)
-                    ? { NODE_ENV: "production", DEBUG: "0", DO_NOT_TRACK: "1" }
+                    ? {
+                        NODE_ENV: "production",
+                        DEBUG: "0",
+                        DO_NOT_TRACK: "1",
+                        NEXT_TELEMETRY_DISABLED: "1",
+                        ...(spec.id === "opendesign" ? { OD_WEB_PROD: "1" } : {}),
+                      }
                     : {
                         CRAFT_FONTS_DIR: fontsDir,
                         // Cargo names a checkout's crates the same wherever it sits, so the original's
@@ -1671,6 +1700,40 @@ export function createEditorSourceEditions(
             await checkDirectory(output);
             await NodeFSP.rename(output, outDir);
             await NodeFSP.rm(scratch, { recursive: true, force: true });
+          } else if (spec.kind === "npm-next-standalone") {
+            if (!options.preparePresenton) throw new Error("Presenton setup is unavailable.");
+            await options.preparePresenton(workspace, (await tools.command(spec, "node")).program);
+            const output = NodePath.join(webDir, ".next-build");
+            const env = {
+              NEXT_TELEMETRY_DISABLED: "1",
+              PRESENTON_ELECTRON_BUILD: "true",
+              CYPRESS_INSTALL_BINARY: "0",
+              PUPPETEER_SKIP_DOWNLOAD: "true",
+            };
+            if (
+              !(await exists(NodePath.join(webDir, "node_modules/next/dist/bin/next")))?.isFile()
+            ) {
+              await run(
+                spec,
+                webDir,
+                "npm",
+                ["ci", "--include=dev", "--ignore-scripts", "--no-audit", "--no-fund"],
+                { env, timeout: 900_000 },
+              );
+            }
+            await NodeFSP.rm(output, { recursive: true, force: true });
+            await run(spec, webDir, "npm", ["run", "build"], {
+              env: { ...env, NODE_ENV: "production" },
+              timeout: 900_000,
+            });
+            await NodeFSP.rename(NodePath.join(output, "standalone"), outDir);
+            await NodeFSP.rename(
+              NodePath.join(output, "static"),
+              NodePath.join(outDir, ".next-build", "static"),
+            );
+            await NodeFSP.cp(NodePath.join(webDir, "public"), NodePath.join(outDir, "public"), {
+              recursive: true,
+            });
           } else if (spec.kind === "npm-vite") {
             const mods = basePatchesDir(id);
             if (!mods) throw new Error("Skyline's bundled source files are missing from this app.");
@@ -1828,28 +1891,37 @@ export function createEditorSourceEditions(
               { env: buildEnv, timeout: 1_800_000 },
             );
           }
-          const indexHtmlPath = NodePath.join(outDir, "index.html");
-          if (!(await exists(indexHtmlPath))?.isFile()) {
-            throw new Error(`${spec.name} build did not produce index.html.`);
-          }
-          if (spec.finalize === "localFonts") {
-            await finalizeExcalidrawDist(workspace, outDir);
-          } else if (spec.finalize === "offlineAssets") {
-            await finalizeSquooshDist(outDir);
-          } else if (spec.finalize === "skyline") {
-            await finishSkylineDist(outDir, basePatchesDir(id)!);
-          }
-          const html = await NodeFSP.readFile(indexHtmlPath, "utf8");
-          if (spec.kind === "rust-trunk") {
-            if (!html.includes(`id="${spec.canvasId}"`)) {
+          if (spec.kind === "npm-next-standalone") {
+            if (
+              !(await exists(NodePath.join(outDir, "server.js")))?.isFile() ||
+              !(await exists(NodePath.join(outDir, ".next-build/BUILD_ID")))?.isFile()
+            ) {
+              throw new Error("Presenton did not produce its local server.");
+            }
+          } else {
+            const indexHtmlPath = NodePath.join(outDir, "index.html");
+            if (!(await exists(indexHtmlPath))?.isFile()) {
+              throw new Error(`${spec.name} build did not produce index.html.`);
+            }
+            if (spec.finalize === "localFonts") {
+              await finalizeExcalidrawDist(workspace, outDir);
+            } else if (spec.finalize === "offlineAssets") {
+              await finalizeSquooshDist(outDir);
+            } else if (spec.finalize === "skyline") {
+              await finishSkylineDist(outDir, basePatchesDir(id)!);
+            }
+            const html = await NodeFSP.readFile(indexHtmlPath, "utf8");
+            if (spec.kind === "rust-trunk") {
+              if (!html.includes(`id="${spec.canvasId}"`)) {
+                throw new Error(
+                  `${spec.name} build must keep <canvas id="${spec.canvasId}"> in index.html.`,
+                );
+              }
+            } else if (!html.toLowerCase().includes(spec.entryMarker.toLowerCase())) {
               throw new Error(
-                `${spec.name} build must keep <canvas id="${spec.canvasId}"> in index.html.`,
+                `${spec.name} build must preserve the ${spec.name} entry document in index.html.`,
               );
             }
-          } else if (!html.toLowerCase().includes(spec.entryMarker.toLowerCase())) {
-            throw new Error(
-              `${spec.name} build must preserve the ${spec.name} entry document in index.html.`,
-            );
           }
           if (before !== (await snapshot())) {
             throw new Error("The draft changed during the build. Preview it again.");
@@ -1927,7 +1999,12 @@ export function createEditorSourceEditions(
     }
 
     async function isColdBuild() {
-      if (spec.kind === "node-rollup" || spec.kind === "npm-vite") return true;
+      if (
+        spec.kind === "node-rollup" ||
+        spec.kind === "npm-vite" ||
+        spec.kind === "npm-next-standalone"
+      )
+        return true;
       if (spec.kind === "node-vite") {
         const state = await read();
         const activeWorkspace = state
@@ -3327,7 +3404,13 @@ export function createEditorSourceEditions(
       edition: Edition,
       fallback = false,
     ): Promise<Pick<EditorActiveDist, "verifyAsset">> {
-      if (id !== "posthog" && id !== "openpencil" && id !== "openslide") {
+      if (
+        id !== "posthog" &&
+        id !== "opendesign" &&
+        id !== "openpencil" &&
+        id !== "openslide" &&
+        id !== "presenton"
+      ) {
         if (!fallback) {
           await verify(edition);
           return {};
@@ -3552,6 +3635,23 @@ export function createEditorSourceEditions(
     }
 
     return {
+      async runtimeContext() {
+        const state = await read();
+        if (
+          !state ||
+          (spec.kind !== "pnpm-next" && spec.kind !== "npm-next-standalone") ||
+          state.active.revision !== spec.revision
+        )
+          return;
+        const workspace = checkout(state.active).workspace;
+        let node = runtimeNodes.get(id);
+        if (!node) {
+          node = tools.command(spec, "node").then((command) => command.program);
+          runtimeNodes.set(id, node);
+          void node.catch(() => runtimeNodes.delete(id));
+        }
+        return { workspace, node: await node };
+      },
       proposalHost,
       sweepLeftovers,
       adapt: async (request: AdaptationRequest): ReturnType<typeof adaptSource> => {
@@ -3816,5 +3916,6 @@ export function createEditorSourceEditions(
       });
     },
     activeDist: (id: string) => appManager(id).activeDist(),
+    runtimeContext: (id: string) => appManager(id).runtimeContext(),
   };
 }
