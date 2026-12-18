@@ -24,7 +24,6 @@ import {
   isLocalApp,
   isWorkspaceApp,
   isLauncherApp,
-  setWorkspaceInstalled,
   openLocalApp,
   acquire,
   recordLaunch,
@@ -199,11 +198,13 @@ export function LauncherPaletteCatalog({ children }: { children: ReactNode }) {
       name,
       <AppTile app={app} small />,
       async () => {
-        if (!open && !("appId" in app))
-          return get("apps", name, canImportEditor(app) ? repo(app) : id);
+        if (!open) {
+          const target =
+            "appId" in app ? "workspace:" + app.profileId : canImportEditor(app) ? repo(app) : id;
+          return get("apps", name, target);
+        }
         await navigate();
         if ("appId" in app) {
-          if (!open && !setWorkspaceInstalled(app, true)) return;
           if (await openWorkspaceApp(app, "fullPage", { persist: false })) recordLaunch(app);
         } else {
           if (isLocalApp(app)) await openLocalApp(app);
