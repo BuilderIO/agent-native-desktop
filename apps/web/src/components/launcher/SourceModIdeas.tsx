@@ -28,6 +28,7 @@ import {
   StarIcon,
   TableIcon,
   TimerIcon,
+  TypeIcon,
   WorkflowIcon,
 } from "lucide-react";
 
@@ -173,6 +174,15 @@ const ideas = new Map(
         patchSummary: msg("Spot the one uneven gap in a row of cards."),
         icon: RulerIcon,
         instructions: sourcePackages["openpencil-spacing-guides"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Stress test text"),
+        patchSha256: sourcePackages["openpencil-stress-test-text"].patchId,
+        patchSummary: msg(
+          "Stretch labels by 35% to see which buttons break when the design gets translated.",
+        ),
+        icon: TypeIcon,
+        instructions: sourcePackages["openpencil-stress-test-text"].manifest.metadata.intent,
       },
     ],
     openslide: [

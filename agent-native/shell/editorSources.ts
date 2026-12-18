@@ -550,6 +550,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         sha256: sourcePackages["openpencil-spacing-guides"].patchId,
         previousPatchIds: sourcePackages["openpencil-spacing-guides"].previousPatchIds,
       },
+      {
+        name: "Stress test text",
+        description: sourcePackages["openpencil-stress-test-text"].manifest.description,
+        sha256: sourcePackages["openpencil-stress-test-text"].patchId,
+      },
     ],
     webDir: ".",
     nodeMajor: 22,

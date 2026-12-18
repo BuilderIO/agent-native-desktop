@@ -96,6 +96,12 @@ const picks = [
     search: "compare gaps",
   },
   {
+    id: "openpencil-stress-test-text",
+    appId: "openpencil",
+    name: msg("Stress test text"),
+    search: "stress test text",
+  },
+  {
     id: "univer-formula-auditor",
     appId: "univer",
     name: msg("Univer: Formula Auditor & Precedent Highlighter"),
