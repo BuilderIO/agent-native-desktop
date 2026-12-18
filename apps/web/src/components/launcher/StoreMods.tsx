@@ -255,7 +255,14 @@ export function T3CatalogStatus({ loading }: { loading: boolean }) {
   );
 }
 
-const STORE_BROWSER_MOD_APPS: readonly NativeExternalAppId[] = ["zen", "brave"];
+const STORE_BROWSER_MOD_APPS: readonly NativeExternalAppId[] = [
+  "zen",
+  "brave",
+  "lapce",
+  "codeedit",
+  "compositor",
+  "rustyfiles",
+];
 
 function BrowserModCard({
   appId,

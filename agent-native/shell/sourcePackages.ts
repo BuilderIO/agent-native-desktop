@@ -49,7 +49,7 @@ export const sourcePackages = {
   },
   "openslide-speaker-notes": {
     manifest: openslideSpeakerNotes,
-    patchId: "28f84329c8f2a07eafaaaa5b3c0cfed587a6da7d1a3065e0614464569e3420f6",
+    patchId: "c1f12283f4366d98a92f272648c6376a2d2ca1cd88a613310494a8893d012f97",
   },
   "univer-formula-auditor": {
     manifest: univerFormulaAuditor,

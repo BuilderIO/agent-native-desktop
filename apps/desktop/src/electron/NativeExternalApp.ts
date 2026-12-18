@@ -9,6 +9,9 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeStreamPromises from "node:stream/promises";
 import * as NodeUtil from "node:util";
+import { COMPOSITOR_NATIVE_MANIFEST } from "./CompositorSupport.ts";
+import { RUSTYFILES_NATIVE_MANIFEST } from "./RustyFilesSupport.ts";
+import { NATIVE_CODE_EDITOR_MANIFESTS } from "./NativeCodeEditorsSupport.ts";
 import { AUDACITY_NATIVE_MANIFEST } from "./AudacitySupport.ts";
 import { HELIO_NATIVE_MANIFEST } from "./HelioSupport.ts";
 import { MIXXX_NATIVE_MANIFEST } from "./MixxxSupport.ts";
@@ -31,6 +34,10 @@ export type NativeExternalAppId =
   | "ghostty"
   | "zen"
   | "brave"
+  | "lapce"
+  | "codeedit"
+  | "compositor"
+  | "rustyfiles"
   | "musescore"
   | "helio"
   | "audacity"
@@ -1867,6 +1874,9 @@ export const NATIVE_EXTERNAL_APP_MANIFESTS: Readonly<
       },
     }),
   },
+  compositor: COMPOSITOR_NATIVE_MANIFEST,
+  rustyfiles: RUSTYFILES_NATIVE_MANIFEST,
+  ...NATIVE_CODE_EDITOR_MANIFESTS,
   audacity: AUDACITY_NATIVE_MANIFEST,
   mixxx: MIXXX_NATIVE_MANIFEST,
   musescore: MUSESCORE_NATIVE_MANIFEST,
@@ -2806,7 +2816,7 @@ function createSingleNativeExternalApp(
         profileDir,
         process.env,
         resolvedOptions,
-        new Set(synced.enabledMods),
+        synced.enabledMods,
       );
       const child =
         sandboxProfile === undefined

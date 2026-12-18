@@ -28,7 +28,6 @@ import {
   TableIcon,
   TimerIcon,
   WorkflowIcon,
-  NotebookPenIcon,
 } from "lucide-react";
 
 const ideas = new Map(
@@ -185,12 +184,10 @@ const ideas = new Map(
         instructions: editorPatchIntents.openslide,
       },
       {
-        name: msg("Presenter Speaker Notes & Timer"),
+        name: msg("Rehearse slide timing"),
         patchSha256: sourcePackages["openslide-speaker-notes"].patchId,
-        patchSummary: msg(
-          "Add a toggleable speaker notes drawer and live presentation timer bar per slide in Open Slide, the open-source alternative to PowerPoint, Keynote and Pitch. Track total talk time, per-slide elapsed time, pacing targets, speaking duration estimates and quick presenter cues locally.",
-        ),
-        icon: NotebookPenIcon,
+        patchSummary: msg("See which slides run long before you present."),
+        icon: TimerIcon,
         instructions: sourcePackages["openslide-speaker-notes"].manifest.metadata.intent,
       },
     ],
