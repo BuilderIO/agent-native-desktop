@@ -1221,6 +1221,234 @@ describe("agent_native_app_open", () => {
       ),
   );
 
+  const liveState = (overrides: Record<string, unknown> = {}) => ({
+    appId: "figcraft",
+    displayName: "FigCraft",
+    kind: "stock-prebuilt",
+    running: true,
+    mode: "stock",
+    devServer: null,
+    workspace: null,
+    activeJobs: [],
+    installedMods: [],
+    availableModsCount: 2,
+    lastError: null,
+    ...overrides,
+  });
+  const appControlInput = (request: PreviewAutomationBroker.PreviewAutomationInvokeInput) =>
+    request.input as { operation?: string; action?: string; app?: string; mods?: string[] };
+
+  it.effect(
+    "runs every Store app tool through one appControl request and returns its structured state",
+    () =>
+      run(
+        ["preview"],
+        (call, invocations) =>
+          Effect.gen(function* () {
+            const cases = [
+              ["app_get_state", {}, { action: "state" }],
+              ["app_list_mods", { app: "figcraft" }, { action: "listMods", app: "figcraft" }],
+              [
+                "app_install_mod",
+                { mods: ["figcraft:aaa", "figcraft:bbb"] },
+                { action: "installMod", mods: ["figcraft:aaa", "figcraft:bbb"] },
+              ],
+              ["app_remove_mod", { mods: ["figcraft:aaa"] }, { action: "removeMod" }],
+              ["app_rebuild_and_reload", {}, { action: "rebuild" }],
+              ["app_open_publish_mod", {}, { action: "publish" }],
+            ] as const;
+            for (const [tool, args, expected] of cases) {
+              const index = invocations.length;
+              const result = yield* call(tool, args);
+              expect(result.isError, text(result)).not.toBe(true);
+              expect(result.structuredContent).toMatchObject({
+                status: "ok",
+                message: `did ${expected.action}`,
+                state: { appId: "figcraft", mode: "dev", activeJobs: [{ kind: "build" }] },
+              });
+              expect(invocations).toHaveLength(index + 1);
+              expect(invocations[index]).toMatchObject({
+                operation: "workspaceApp",
+                updateCurrentTab: false,
+                input: { operation: "appControl", ...expected },
+              });
+            }
+            // A chat that names no app leaves the choice to the desktop's chat tab, never a guess.
+            expect(appControlInput(invocations[0]!)).not.toHaveProperty("app");
+          }),
+        [],
+        undefined,
+        {
+          paneResponse: (request) => ({
+            status: "ok",
+            message: `did ${appControlInput(request).action}`,
+            state: liveState({
+              mode: "dev",
+              kind: "local-source-dev",
+              activeJobs: [
+                { kind: "build", title: "FigCraft", stage: "prepare", elapsedSeconds: 12 },
+              ],
+            }),
+          }),
+        },
+      ).pipe(
+        Effect.andThen(
+          run(
+            ["preview"],
+            (call, invocations) =>
+              Effect.gen(function* () {
+                const state = yield* call("app_get_state", { app: "figcraft" });
+                expect(state.structuredContent).toMatchObject({ status: "ok" });
+                for (const [tool, args] of [
+                  ["app_install_mod", { mods: ["figcraft:aaa"] }],
+                  ["app_remove_mod", { mods: ["figcraft:aaa"] }],
+                  ["app_rebuild_and_reload", {}],
+                  ["app_open_publish_mod", {}],
+                  ["app_switch_to_dev_mode", {}],
+                ] as const) {
+                  const refused = yield* call(tool, args);
+                  expect(refused.isError, tool).toBe(true);
+                }
+                expect(invocations).toHaveLength(1);
+              }),
+            [],
+            undefined,
+            {
+              planMode: true,
+              paneResponse: () => ({ status: "ok", message: "read", state: liveState() }),
+            },
+          ),
+        ),
+        Effect.andThen(
+          run(
+            ["preview"],
+            (call) =>
+              Effect.gen(function* () {
+                const result = yield* call("app_get_state", {});
+                expect(result.structuredContent).toMatchObject({
+                  status: "unavailable",
+                  message: expect.stringContaining("Update Agent-Native Desktop"),
+                });
+              }),
+            [],
+            undefined,
+            { paneResponse: () => ({ status: "error", code: "invalid_request" }) },
+          ),
+        ),
+      ),
+  );
+
+  it.effect("switches a native app to its profile workspace without the editor source path", () =>
+    run(
+      ["preview"],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const result = yield* call("app_switch_to_dev_mode", { app: "ghostty" });
+          expect(result.structuredContent).toMatchObject({
+            prepared: true,
+            workspace: "/profiles/ghostty",
+            state: { appId: "ghostty", mode: "dev" },
+          });
+          expect(invocations.map((request) => appControlInput(request))).toEqual([
+            { operation: "appControl", action: "state", app: "ghostty" },
+            { operation: "appControl", action: "dev", app: "ghostty" },
+          ]);
+        }),
+      [],
+      undefined,
+      {
+        paneResponse: (request) =>
+          appControlInput(request).action === "dev"
+            ? {
+                status: "ok",
+                message: "Edit only files in the workspace.",
+                workspace: "/profiles/ghostty",
+                state: liveState({ appId: "ghostty", kind: "native-external", mode: "dev" }),
+              }
+            : {
+                status: "ok",
+                message: "read",
+                state: liveState({ appId: "ghostty", kind: "native-external" }),
+              },
+      },
+    ),
+  );
+
+  it.effect(
+    "switches the attached editor to dev mode through prepare source, and only that editor",
+    () =>
+      Effect.gen(function* () {
+        const editorTurn = {
+          appId: "figcraft",
+          prompt: "Add a ruler toggle to the toolbar",
+          runId: RunId.make("run:dev"),
+        };
+        const scope = { ...invocation(["preview"]), runtimeModeCeiling: "auto" as const };
+        let reads = 0;
+        yield* run(
+          ["preview"],
+          (call, invocations) =>
+            Effect.gen(function* () {
+              const result = yield* call("app_switch_to_dev_mode", {});
+              expect(result.structuredContent, text(result)).toMatchObject({
+                prepared: true,
+                workspace: "/managed/figcraft",
+                state: { mode: "dev", workspace: "/managed/figcraft" },
+              });
+              expect(invocations.map((request) => appControlInput(request).operation)).toEqual([
+                "appControl",
+                "prepareSource",
+                "appControl",
+              ]);
+              expect(invocations[1]).toMatchObject({
+                input: { appId: "figcraft", runId: editorTurn.runId },
+              });
+            }),
+          [],
+          scope,
+          {
+            editorTurn,
+            paneResponse: (request) => {
+              if (appControlInput(request).operation === "prepareSource")
+                return { workspace: "/managed/figcraft" };
+              const prepared = reads++ > 0;
+              return {
+                status: "ok",
+                message: "read",
+                state: prepared
+                  ? liveState({ mode: "dev", workspace: "/managed/figcraft" })
+                  : liveState(),
+              };
+            },
+          },
+        );
+        // Naming an app other than the attached editor never prepares the attached one.
+        yield* run(
+          ["preview"],
+          (call, invocations) =>
+            Effect.gen(function* () {
+              const result = yield* call("app_switch_to_dev_mode", { app: "excalidraw" });
+              expect(result.structuredContent).toMatchObject({ prepared: false });
+              expect(
+                invocations.some(
+                  (request) => appControlInput(request).operation === "prepareSource",
+                ),
+              ).toBe(false);
+            }),
+          [],
+          scope,
+          {
+            editorTurn,
+            paneResponse: () => ({
+              status: "ok",
+              message: "read",
+              state: liveState({ appId: "excalidraw", displayName: "Excalidraw" }),
+            }),
+          },
+        );
+      }),
+  );
+
   it.effect("verifies the thread's imported local app workspace and refuses plan mode", () =>
     run(
       ["preview"],

@@ -1219,6 +1219,10 @@ export function preferences(id: string, change: Partial<Pick<Install, "mods" | "
       { requireSave: true },
     );
 }
+/** The app's runtime mod flags, as subscribeEditorMod reads them. */
+export function appModFlags(id: string): readonly string[] {
+  return session.library.installed[id]?.mods ?? defaultMods(id);
+}
 export function toggleMod(id: string, mod: string, enabled: boolean) {
   const mods = session.library.installed[id]?.mods ?? [];
   trackDesktopEvent("desktop.mod.toggled", {

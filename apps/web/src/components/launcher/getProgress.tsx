@@ -50,6 +50,10 @@ function subscribe(listener: () => void) {
   return () => void listeners.delete(listener);
 }
 
+export function readGetStage(app: string) {
+  return stages.get(app);
+}
+
 export function useGetStage(app: string) {
   return useSyncExternalStore(subscribe, () => stages.get(app));
 }

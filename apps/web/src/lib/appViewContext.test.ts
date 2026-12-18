@@ -383,3 +383,62 @@ it("keeps a removable mod chip in chat and projects the full brief only for the 
     }),
   ).not.toContain("last hunk");
 });
+
+it("carries the app's live state on every send and follows it from stock into dev mode", async () => {
+  const shell = await import("@agent-native/shell");
+  vi.mocked(shell.peekWorkspaceAppView).mockReturnValue(null);
+  const stock = {
+    appId: "figcraft",
+    displayName: "FigCraft",
+    kind: "stock-prebuilt" as const,
+    running: true,
+    mode: "stock" as const,
+    devServer: null,
+    workspace: null,
+    activeJobs: [],
+    installedMods: [],
+    availableModsCount: 2,
+    lastError: null,
+  };
+  const dev = {
+    ...stock,
+    kind: "local-source-dev" as const,
+    mode: "dev" as const,
+    workspace: "/managed/figcraft",
+    activeJobs: [
+      { kind: "build" as const, title: "FigCraft", stage: "prepare", elapsedSeconds: 4 },
+    ],
+  };
+  const editor = { id: "figcraft", name: "FigCraft", source: false };
+  const send = (appState: typeof stock | typeof dev, withEditor = true) => {
+    const context = appViewContextForSend("is it ready?", null, "state-thread", new Set(), {
+      ...(withEditor ? { editor } : {}),
+      appState,
+    })!;
+    context.markDelivered();
+    return context.record.payload as Record<string, unknown>;
+  };
+  // Unlike pane state, an unchanged app state is sent again: the agent reads it fresh each turn.
+  expect(send(stock).liveAppState).toContain('"mode":"stock"');
+  expect(send(stock).liveAppState).toContain('"mode":"stock"');
+  const switched = send(dev);
+  expect(switched.liveAppState).toContain('"mode":"dev"');
+  expect(switched.liveAppState).toContain('"workspace":"/managed/figcraft"');
+  expect(switched.liveAppState).toContain("instead of reporting it closed");
+
+  // An app chat with no pane or editor record still carries the state, and nothing else.
+  const alone = send(dev, false);
+  expect(alone).toEqual({
+    app: "FigCraft",
+    appId: "figcraft",
+    liveAppState: expect.stringContaining('"activeJobs":[{"kind":"build"'),
+  });
+  // Another app's pane beside the chat never takes this app's state.
+  expect(
+    appViewContextForSend("hi", null, "state-thread", new Set(), {
+      editor: { id: "excalidraw", name: "Excalidraw", source: false },
+      appState: stock,
+    })?.record.payload,
+  ).not.toHaveProperty("liveAppState");
+  expect(appViewContextForSend("hi", null, "state-thread")).toBeNull();
+});

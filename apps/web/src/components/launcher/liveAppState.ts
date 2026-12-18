@@ -1,0 +1,461 @@
+import type {
+  AppControlRequest,
+  AppControlResult,
+  LiveAppJob,
+  LiveAppMod,
+  LiveAppState,
+} from "@t3tools/contracts";
+import { useLauncherThreads } from "~/launcherThreadTabs";
+import { appRestartStartedAt, isAppRestarting, reloadApp } from "./appRestarts";
+import { sourceEditor } from "./editorFeatureRequest";
+import { readGetStage } from "./getProgress";
+import {
+  appModFlags,
+  editors,
+  isNativeApp,
+  liveTab,
+  showModListing,
+  toggleMod,
+  visibleChatEditor,
+} from "./library";
+import { modFailureMessage, modJobStore } from "./modJobs";
+import {
+  isExternalNativeApp,
+  nativeExternalPrepareEdit,
+  nativeExternalSetMod,
+  nativeExternalStatus,
+  type NativeExternalAppId,
+  type NativeExternalAppStatus,
+} from "./nativeExternalClient";
+import { runtimeModEnabled, runtimeMods } from "./runtimeMods";
+import { hasSource, productionBuild, source, supportsProductionBuild } from "./sourceClient";
+import { latestSourceTurn, preparedSourceCheckout } from "./sourceTurn";
+import { isPending, reviewedModsForAgent, type ReviewedMod } from "./useReviewedMods";
+
+type SourceReply = Awaited<ReturnType<typeof source>>;
+
+export type AppControlContext = {
+  readonly threadId: string;
+  readonly threadKey: string;
+  /** Queues Store Gets with the launcher's own router and adaptation host. */
+  readonly installReviewed: (ids: readonly string[]) => void;
+};
+
+const seconds = (since: number | undefined, now: number) =>
+  since === undefined ? 0 : Math.max(0, Math.round((now - since) / 1000));
+
+// A pending reviewed mod has no start time of its own; its running job, or the first read, gives one.
+const firstSeen = new Map<string, number>();
+
+function catalogApp(appId: string) {
+  return editors.find((app) => app.id === appId);
+}
+
+function nativeId(appId: string): NativeExternalAppId | null {
+  return isExternalNativeApp({ id: appId }) ? (appId as NativeExternalAppId) : null;
+}
+
+const loopback = (url: string) => {
+  try {
+    const parsed = new URL(url);
+    return (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+      ["127.0.0.1", "localhost", "[::1]"].includes(parsed.hostname)
+      ? parsed
+      : null;
+  } catch {
+    return null;
+  }
+};
+
+function reviewedJobs(appId: string, rows: readonly ReviewedMod[], now: number): LiveAppJob[] {
+  const running = modJobStore.list().filter((job) => job.status === "running");
+  const live = new Set<string>();
+  const jobs = rows.flatMap((row): LiveAppJob[] => {
+    const resolving = row.applying === true;
+    if (!isPending(row) && !resolving) return [];
+    const key = `${appId}\n${row.id}\n${row.attempt?.id ?? ""}`;
+    live.add(key);
+    const started =
+      running.find((job) => job.items.some((item) => item.id === row.id))?.createdAt ??
+      firstSeen.get(key) ??
+      now;
+    firstSeen.set(key, started);
+    const operation = row.operation ?? row.attempt?.operation ?? "install";
+    return [
+      {
+        kind: resolving ? "conflict" : operation === "undo" ? "remove" : operation,
+        title: row.name,
+        stage: resolving ? "resolving" : row.submitting ? "waiting" : row.phase,
+        elapsedSeconds: seconds(started, now),
+      },
+    ];
+  });
+  for (const key of firstSeen.keys())
+    if (key.startsWith(appId + "\n") && !live.has(key)) firstSeen.delete(key);
+  return jobs;
+}
+
+function runtimeModRows(appId: string): LiveAppMod[] {
+  const flags = appModFlags(appId);
+  return Object.values(runtimeMods)
+    .filter((mod) => mod.supports(appId))
+    .map((mod) => ({
+      id: mod.id,
+      title: mod.id,
+      installed: true,
+      enabled: runtimeModEnabled(mod, flags),
+    }));
+}
+
+async function readEditorStatus(appId: string): Promise<SourceReply | null> {
+  if (!hasSource || !sourceEditor(appId)) return null;
+  return source(
+    appId === "t3" ? { action: "status" } : { action: "editorStatus", id: appId },
+  ).catch(() => null);
+}
+
+type Snapshot = {
+  readonly state: LiveAppState;
+  readonly mods: readonly LiveAppMod[];
+  readonly reviewed: readonly ReviewedMod[];
+  readonly native: NativeExternalAppStatus | null;
+};
+
+async function snapshot(appId: string, threadId?: string): Promise<Snapshot | null> {
+  const app = catalogApp(appId);
+  const editor = sourceEditor(appId);
+  if (!app && !editor) return null;
+  const native = nativeId(appId);
+  const [catalog, status, nativeStatus] = await Promise.all([
+    hasSource ? reviewedModsForAgent.read().catch(() => null) : null,
+    readEditorStatus(appId),
+    native ? nativeExternalStatus(native).catch(() => null) : null,
+  ]);
+  const now = Date.now();
+  const reviewed = (catalog?.items ?? []).filter((row) => row.appId === appId);
+  const tab = liveTab(appId);
+  const restarting = isAppRestarting(appId);
+  const jobs: LiveAppJob[] = [];
+  const name = app?.name ?? editor?.name ?? appId;
+  const setup = readGetStage(appId);
+  if (setup)
+    jobs.push({
+      kind: "setup",
+      title: name,
+      stage: setup.stage,
+      elapsedSeconds: seconds(setup.startedAt, now),
+    });
+  if (restarting)
+    jobs.push({
+      kind: "restart",
+      title: name,
+      stage: "restarting",
+      elapsedSeconds: seconds(appRestartStartedAt(appId), now),
+    });
+  if (status?.building)
+    jobs.push({
+      kind: "build",
+      title: name,
+      stage: status.buildAction ?? "building",
+      elapsedSeconds: seconds(status.buildStartedAt, now),
+    });
+  jobs.push(...reviewedJobs(appId, reviewed, now));
+  const mods: LiveAppMod[] = [
+    ...reviewed.map((row) => ({
+      id: row.id,
+      title: row.name,
+      installed: row.installed,
+      enabled: row.installed,
+    })),
+    ...runtimeModRows(appId),
+    ...(nativeStatus?.mods ?? []).map((mod) => ({
+      id: mod.id,
+      title: mod.name,
+      installed: mod.enabled,
+      enabled: mod.enabled,
+    })),
+  ];
+  const failed = reviewed.find((row) => row.phase === "failed" && !isPending(row));
+  const lastBuildFailed = status?.lastBuild?.outcome === "failed";
+  const lastError =
+    status?.setupError ??
+    status?.updateError ??
+    (lastBuildFailed ? (status?.lastBuild?.message ?? "The last build failed.") : undefined) ??
+    (failed ? modFailureMessage(failed.failure?.kind, failed.error) : undefined) ??
+    reviewed.find((row) => row.undoError)?.undoError ??
+    null;
+  const isNative = (app && isNativeApp(app)) || !!native;
+  const prepared = status?.prepared === true;
+  const dev = isNative ? nativeStatus?.canRollbackEdit === true : prepared;
+  const workspace = isNative
+    ? (nativeStatus?.editableWorkspace ?? null)
+    : prepared
+      ? (preparedSourceCheckout(appId, threadId) ?? null)
+      : null;
+  const local = tab ? loopback(tab.url) : null;
+  const healthy = !restarting && !status?.building && !lastBuildFailed && !status?.setupError;
+  const devServer = local
+    ? { url: local.origin + "/", port: Number(local.port) || null, healthy }
+    : dev && status?.editionUrl
+      ? { url: status.editionUrl, port: null, healthy }
+      : null;
+  return {
+    state: {
+      appId,
+      displayName: name,
+      kind: isNative
+        ? "native-external"
+        : prepared || status?.saved
+          ? "local-source-dev"
+          : "stock-prebuilt",
+      running: isNative ? nativeStatus?.running === true : !!tab || restarting,
+      mode: dev ? "dev" : "stock",
+      devServer,
+      workspace,
+      activeJobs: jobs,
+      installedMods: mods.filter((mod) => mod.installed),
+      availableModsCount: mods.filter((mod) => !mod.installed).length,
+      lastError,
+    },
+    mods,
+    reviewed,
+    native: nativeStatus,
+  };
+}
+
+/** The app's live state, or null for an app this desktop does not know. */
+export async function readLiveAppState(appId: string, threadId?: string) {
+  return (await snapshot(appId, threadId))?.state ?? null;
+}
+
+/** Never holds a send: a slow or missing desktop answer sends the message without the state. */
+export function liveAppStateForSend(appId: string, threadId: string, timeoutMs = 1000) {
+  if (!hasSource) return Promise.resolve(null);
+  return Promise.race([
+    readLiveAppState(appId, threadId).catch(() => null),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), timeoutMs)),
+  ]);
+}
+
+function chatApp(threadKey: string) {
+  const tab = useLauncherThreads.getState().get(threadKey)?.active;
+  return tab?.startsWith("editor:") ? tab.slice("editor:".length) : null;
+}
+
+/** The state of the launcher app this chat belongs to: its attached editor, else its active app tab. */
+export function launcherAppStateForSend(threadKey: string, threadId: string, editorId?: string) {
+  const appId = editorId ?? chatApp(threadKey);
+  return appId ? liveAppStateForSend(appId, threadId) : Promise.resolve(null);
+}
+
+const result = (
+  status: AppControlResult["status"],
+  message: string,
+  current?: Snapshot | null,
+  extra: Partial<AppControlResult> = {},
+): AppControlResult => ({
+  status,
+  message,
+  ...(current ? { state: current.state } : {}),
+  ...extra,
+});
+
+async function setMods(
+  current: Snapshot,
+  ids: readonly string[],
+  install: boolean,
+  context: AppControlContext,
+): Promise<AppControlResult> {
+  const { appId } = current.state;
+  const unknown = ids.filter((id) => !current.mods.some((mod) => mod.id === id));
+  if (unknown.length)
+    return result(
+      "failed",
+      `No mod ${unknown.join(", ")} for ${current.state.displayName}. Use app_list_mods for ids.`,
+      current,
+    );
+  const queued: string[] = [];
+  const done: string[] = [];
+  const refused: string[] = [];
+  for (const id of ids) {
+    const runtime = Object.values(runtimeMods).find((mod) => mod.id === id && mod.supports(appId));
+    if (runtime) {
+      toggleMod(appId, id, install !== runtime.inverted);
+      (runtimeModEnabled(runtime, appModFlags(appId)) === install ? done : refused).push(id);
+      continue;
+    }
+    const native = current.native?.mods.find((mod) => mod.id === id);
+    if (native && current.native) {
+      if (!current.native.installed) {
+        refused.push(id);
+        continue;
+      }
+      await nativeExternalSetMod(current.native.id, id, install);
+      done.push(id);
+      continue;
+    }
+    const row = current.reviewed.find((item) => item.id === id)!;
+    if (isPending(row)) refused.push(id);
+    else if (row.installed === install) done.push(id);
+    else if (install && row.disabledReason && !row.canAdapt) refused.push(id);
+    else if (install) queued.push(id);
+    else {
+      await reviewedModsForAgent.remove(id);
+      done.push(id);
+    }
+  }
+  if (queued.length) context.installReviewed(queued);
+  const after = await snapshot(appId, context.threadId);
+  const parts = [
+    queued.length
+      ? `Installing ${queued.join(", ")} in the background, like Get in the Store; check app_get_state for progress.`
+      : "",
+    done.length ? `${install ? "Installed" : "Removed"}: ${done.join(", ")}.` : "",
+    refused.length
+      ? `Not changed: ${refused.join(", ")} (busy, unavailable here, or the app is not installed).`
+      : "",
+  ].filter(Boolean);
+  return result(
+    refused.length && !queued.length && !done.length ? "busy" : "ok",
+    parts.join(" "),
+    after ?? current,
+  );
+}
+
+async function rebuild(current: Snapshot, threadId: string): Promise<AppControlResult> {
+  const { appId, displayName } = current.state;
+  if (current.native) {
+    if (!current.native.installed)
+      return result("unavailable", `${displayName} is not installed. Get it first.`, current);
+    await source({ action: "nativeExternalLaunch", id: appId });
+    return result(
+      "ok",
+      `Relaunched ${displayName} with its enabled mods.`,
+      await snapshot(appId, threadId),
+    );
+  }
+  let built = false;
+  if (supportsProductionBuild(appId)) {
+    const status = await productionBuild(appId, "status").catch(() => null);
+    if (status?.building)
+      return result("busy", `${displayName} is already building. Check again shortly.`, current);
+    if (status?.rebuildable) {
+      try {
+        await productionBuild(appId, "rebuild");
+        built = true;
+      } catch (error) {
+        return result(
+          "failed",
+          error instanceof Error ? error.message : `${displayName} could not rebuild.`,
+          await snapshot(appId, threadId),
+        );
+      }
+    }
+  }
+  const reloaded = current.state.running && (await reloadApp(appId));
+  const after = await snapshot(appId, threadId);
+  return result(
+    built || reloaded ? "ok" : "unavailable",
+    built
+      ? reloaded
+        ? `Rebuilt ${displayName} and reloaded it.`
+        : `Rebuilt ${displayName}. It loads the new build the next time it opens.`
+      : reloaded
+        ? `Reloaded ${displayName}. Nothing saved needed a rebuild.`
+        : `${displayName} is not open here and has nothing saved to rebuild. Open it with agent_native_app_get.`,
+    after,
+  );
+}
+
+async function publish(current: Snapshot, threadId: string): Promise<AppControlResult> {
+  const { appId, displayName } = current.state;
+  const workspace = current.native ? null : preparedSourceCheckout(appId, threadId);
+  if (!workspace)
+    return result(
+      "unavailable",
+      current.native
+        ? `${displayName} profile edits cannot be published as a Store mod.`
+        : `No source change of ${displayName} in this chat. Switch to dev mode, make and apply the change, then publish.`,
+      current,
+    );
+  const draft = await source({ action: "sourceDraft", id: appId, workspace });
+  if (!draft.hasProposal && !draft.proposalStamp)
+    return result(
+      "needs_listing",
+      "Write the listing in .agent-native-proposal/ as .agent-native-mod-guide.md describes, then call again. Never submit or upload it yourself.",
+      current,
+      { workspace },
+    );
+  showModListing(
+    workspace,
+    latestSourceTurn(appId, workspace, threadId)?.messageId ?? `publish:${Date.now()}`,
+    appId,
+  );
+  return result(
+    "ok",
+    visibleChatEditor() === appId
+      ? "Opened the mod listing for review. Only the person can submit it."
+      : `The listing is ready. Tell the person to open ${displayName}'s chat and choose Review mod listing; only they can submit it.`,
+    current,
+    { workspace },
+  );
+}
+
+/** One agent entry point onto the launcher's own Store, edition, build and listing actions. */
+export function appControl(
+  input: Omit<AppControlRequest, "operation">,
+  context: AppControlContext,
+): Promise<AppControlResult> {
+  return control(input, context).catch((error: unknown) =>
+    result(
+      "failed",
+      error instanceof Error && error.message ? error.message : "The desktop could not finish.",
+    ),
+  );
+}
+
+async function control(
+  input: Omit<AppControlRequest, "operation">,
+  context: AppControlContext,
+): Promise<AppControlResult> {
+  if (!hasSource) return result("unavailable", "Apps are managed only in Agent-Native Desktop.");
+  const app = input.app ?? chatApp(context.threadKey);
+  if (!app) return result("failed", "This chat belongs to no app. Pass app.");
+  const current = await snapshot(app, context.threadId);
+  if (!current) return result("unavailable", `No app "${app}" on this desktop.`);
+  switch (input.action) {
+    case "state":
+      return result("ok", "Live state read now.", current);
+    case "listMods":
+      return result("ok", `${current.mods.length} mods.`, current, { mods: current.mods });
+    case "installMod":
+    case "removeMod":
+      if (!input.mods?.length) return result("failed", "Name at least one mod id.", current);
+      return setMods(current, input.mods, input.action === "installMod", context);
+    case "rebuild":
+      return rebuild(current, context.threadId);
+    case "publish":
+      return publish(current, context.threadId);
+    case "dev": {
+      if (!current.native)
+        return result(
+          "unavailable",
+          "Source setup for this app runs through its side chat.",
+          current,
+        );
+      if (!current.native.installed)
+        return result(
+          "unavailable",
+          `${current.state.displayName} is not installed. Get it first.`,
+          current,
+        );
+      const prepared = await nativeExternalPrepareEdit(current.native.id);
+      return result(
+        "ok",
+        `Edit only files in the workspace. ${prepared.prompt}`.slice(0, 2000),
+        await snapshot(app, context.threadId),
+        { workspace: prepared.workspace },
+      );
+    }
+  }
+}

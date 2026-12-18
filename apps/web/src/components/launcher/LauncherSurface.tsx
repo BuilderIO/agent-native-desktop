@@ -52,7 +52,7 @@ import { EditorSourceMod, type EditionSwitchPending } from "./EditorSourceMod";
 import { EditorStyles } from "./EditorStyles";
 import { useLocalTab } from "./useLocalTab";
 import { LocalWebAskDialog } from "./LocalWebAskDialog";
-import { trackAppRestart } from "./appRestarts";
+import { handleAppReloads, trackAppRestart } from "./appRestarts";
 import { hasSource, source, subscribeToTabStop } from "./sourceClient";
 import { LocalAppEditor } from "./LocalAppEditor";
 import { CodeServerActions } from "./CodeServerActions";
@@ -462,6 +462,9 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
     () => subscribeLauncherControl(allowControl, activeWorkspaceNotes),
     [allowControl],
   );
+  const reloadForAgent = useStableCallback(reloadEdition);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Only the mounted launcher can reload the apps it shows.
+  useEffect(() => handleAppReloads(reloadForAgent), [reloadForAgent]);
   return (
     <div
       data-launcher-surface=""
