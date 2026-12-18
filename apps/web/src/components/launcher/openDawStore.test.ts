@@ -86,7 +86,7 @@ it("starts one Store install chat before a long build and never recurses on tool
   });
   const app = library.editors.find((item) => item.id === "opendaw")!;
   const startInstallChat = vi.fn(async () => true);
-  await library.acquire(app, { startInstallChat });
+  await library.acquire(app, { startInstallChat, current: () => true });
   expect(startInstallChat).toHaveBeenCalledOnce();
   expect(actions()).toEqual([]);
   expect(await library.acquireById(app.id, "get")).toMatchObject({ status: "failed" });
@@ -103,7 +103,7 @@ it.each([{ saved: true }, { setupIssue: "cancelled" }])(
     const startInstallChat = vi.fn(async () => true);
     await library.acquire(
       library.editors.find((item) => item.id === "opendaw")!,
-      { startInstallChat },
+      { startInstallChat, current: () => true },
     );
     expect(startInstallChat).not.toHaveBeenCalled();
   },

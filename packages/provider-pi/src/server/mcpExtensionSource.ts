@@ -204,12 +204,13 @@ function summarizeAgentNativeApproval(toolName: string, input: unknown): string 
     const app = typeof record.app === "string" && record.app.trim() ? clip(record.app, 50) : "";
     return app ? "Open " + app + "." : "Open an app.";
   }
-  if (short === "agent_native_app_get") {
+  if (short === "agent_native_app_get" || short === "agent_native_app_pin_to_dock") {
     const app = typeof record.query === "string" && record.query.trim()
       ? clip(record.query, 60)
       : typeof record.app === "string" && record.app.trim()
         ? clip(record.app, 60)
         : "";
+    if (short === "agent_native_app_pin_to_dock") return "Pin " + (app || "an app") + " to the Dock.";
     const verb = record.action === "open" ? "Open" : "Install";
     return app ? verb + " " + app + "." : verb + " an app.";
   }

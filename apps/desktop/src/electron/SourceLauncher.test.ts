@@ -264,6 +264,46 @@ it("does not let a rejected duplicate background Get hijack stage updates from t
   expect(bystander.send).not.toHaveBeenCalled();
 });
 
+it("cancels the PhotoCraft parent download before publishing its package", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "photo-get-"));
+  const id = "photocraft";
+  const web = { version: "1", url: "https://example.org/photo.zip", sha256: "a".repeat(64) };
+  const packages = createLauncherPackages(tmp.path, "t3code://app", [{ id, web }]);
+  const launcher = createSourceLauncher(
+    tmp.path,
+    undefined,
+    packages.version,
+    true,
+    undefined,
+    (app, transfer) => packages.ensure(app, "manual", transfer),
+  );
+  const owner = windowOwner();
+  const requestId = "photo";
+  const downloading = Promise.withResolvers<AbortSignal>();
+  using fetch = vi.spyOn(globalThis, "fetch").mockImplementationOnce(async (_, options) => {
+    const signal = options!.signal!;
+    downloading.resolve(signal);
+    return new Promise((_, reject) =>
+      signal.addEventListener("abort", () => reject(signal.reason)),
+    );
+  });
+  try {
+    const pending = launcher.handle({ action: "open", background: true, id, requestId }, owner);
+    const signal = await downloading.promise;
+    expect(await launcher.handle({ action: "cancelOpen", requestId }, owner)).toEqual({
+      cancelled: true,
+    });
+    expect(signal.aborted).toBe(true);
+    expect(await pending).toEqual({ setupIssue: "cancelled" });
+    expect(await packages.status(id)).toEqual({ canRollback: false });
+    expect(packages.version(id)).toBeUndefined();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  } finally {
+    await launcher.dispose();
+    packages.close();
+  }
+});
+
 it("prepares a background T3 Get without opening a guest and stops only the matching request", async () => {
   await using app = await fixture();
   const owner = windowOwner();
@@ -1107,6 +1147,7 @@ it("warns once and serves the verified earlier build across status, document and
     const { dir, file, state, entry } = await damagedEdition(root.path, id);
     await app.handle({ action: "editorStatus", id });
     await vi.dynamicImportSettled();
+    expect(desktop.showMessageBox).not.toHaveBeenCalled();
     expect(await read(id)).toContain("edition-before/index.html");
     expect(await read(id, "app.js")).toBe("edition-before/app.js");
     expect(await read(id, "app.css")).toBe("edition-before/app.css");
@@ -2767,6 +2808,68 @@ it("stages the selected Store revision for review without a file and refuses sta
   }
 });
 
+it("previews a mod from a GitHub link and stages exactly the reviewed bytes", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "squoosh-github-"),
+  );
+  const { editorOpts, rev, upstreamDir, runFile, gitEnv } = await squooshTestSource(tmp);
+  const file = "src/client/lazy-app/Compress/index.tsx";
+  await NodeFSP.writeFile(NodePath.join(upstreamDir, file), 'export const LABEL = "Linked";\n');
+  const patch = (
+    await runFile("git", ["diff", "--full-index", "--", file], { cwd: upstreamDir, env: gitEnv })
+  ).stdout;
+  const hosted = {
+    version: 1,
+    app: "squoosh",
+    base: rev,
+    name: "Linked",
+    instructions: "Shorten the label.",
+    patch,
+  };
+  let body = JSON.stringify(hosted);
+  vi.stubGlobal("fetch", async (url: string) =>
+    url === "https://raw.githubusercontent.com/example/linked/HEAD/mod.t3mod.json"
+      ? new Response(body)
+      : new Response("", { status: 404 }),
+  );
+  const linked = createSourceLauncher(
+    NodePath.join(tmp.path, "linked"),
+    "t3code://app",
+    () => undefined,
+    true,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    editorOpts,
+  );
+  try {
+    const owner = { isDestroyed: () => false } as Electron.WebContents;
+    const { modUrl } = (await linked.handle(
+      { action: "modUrlPreview", modUrl: "https://github.com/example/linked" },
+      owner,
+    )) as { modUrl: { digest: string; title: string } };
+    expect(modUrl.title).toBe("Linked");
+    const request = {
+      action: "editorStageUrl" as const,
+      id: "squoosh",
+      modUrl: "https://github.com/example/linked",
+      reviewedDigest: modUrl.digest,
+    };
+    body = JSON.stringify({ ...hosted, instructions: "Something else now." });
+    await expect(linked.handle(request, owner)).rejects.toThrow("changed on GitHub");
+    await expect(linked.handle({ ...request, id: "t3" }, owner)).rejects.toThrow();
+    body = JSON.stringify(hosted);
+    await expect(
+      linked.handle(request, { isDestroyed: () => true } as Electron.WebContents),
+    ).rejects.toThrow("Review the mod");
+    await expect(linked.handle(request, owner)).resolves.toMatchObject({ patch: hosted.patch });
+  } finally {
+    vi.unstubAllGlobals();
+    await linked.dispose();
+  }
+});
+
 it("shares, discovers, stages, keeps, rolls back, updates, and withdraws a Squoosh team mod through real editor editions", async () => {
   const tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "squoosh-team-"));
   const { editorOpts, rev, teamDir } = await squooshTestSource(tmp);
@@ -3981,6 +4084,7 @@ function keptOnOldNativePatch(due: boolean, update: () => Promise<void>) {
   let base = "old";
   editorHooks.wrap = (editions) => ({
     ...editions,
+    ensureTools: async () => {},
     nativeBaseChanged: async (app) =>
       app === id ? due && base === "old" : editions.nativeBaseChanged(app),
     upgrade: async (app, automatic) => {
@@ -3997,43 +4101,17 @@ function keptOnOldNativePatch(due: boolean, update: () => Promise<void>) {
   return { id, events };
 }
 
-it("builds the original only after a pending native patch update, on the new base", async () => {
-  let finish = () => {};
-  const kept = keptOnOldNativePatch(true, () => new Promise<void>((done) => (finish = done)));
-  await using app = await fixture();
-  await app.handle({ action: "editorStatus", id: kept.id });
-  await vi.waitFor(() => expect(kept.events).toEqual(["update automatic"]));
-  await app.handle({ action: "editorStatus", id: kept.id });
-  expect(kept.events).toEqual(["update automatic"]);
-  finish();
-  await vi.waitFor(() =>
-    expect(kept.events).toEqual([
-      "update automatic",
-      "original on new base",
-      "original on new base",
-    ]),
-  );
-  // The update runs once per launch.
-  await app.handle({ action: "editorStatus", id: kept.id });
-  await vi.waitFor(() => expect(kept.events).toHaveLength(4));
-  expect(kept.events.slice(1)).toEqual(Array(3).fill("original on new base"));
-});
-
-it("builds the original right away when no native patch update is due", async () => {
-  const kept = keptOnOldNativePatch(false, async () => {});
-  await using app = await fixture();
-  await app.handle({ action: "editorStatus", id: kept.id });
-  await vi.waitFor(() => expect(kept.events).toEqual(["original on old base"]));
-});
-
-it("still builds the original when the native patch update fails, as for unsaved edits", async () => {
-  const kept = keptOnOldNativePatch(true, async () => {
-    throw new Error("Save or discard your edits first.");
-  });
-  await using app = await fixture();
-  await app.handle({ action: "editorStatus", id: kept.id });
-  await vi.waitFor(() => expect(kept.events).toEqual(["update automatic", "original on old base"]));
-});
+it.each([true, false])(
+  "leaves status polls passive with a pending native update: %s",
+  async (due) => {
+    const kept = keptOnOldNativePatch(due, async () => {});
+    await using app = await fixture();
+    for (let i = 0; i < 3; i++) await app.handle({ action: "editorStatus", id: kept.id });
+    expect(kept.events).toEqual([]);
+    await app.handle({ action: "editorEnsureOriginal", id: kept.id });
+    expect(kept.events).toEqual(["original on old base"]);
+  },
+);
 
 it("reports whether T3 has a saved edition that a rebuild could republish", async () => {
   await using app = await fixture();
@@ -4081,44 +4159,19 @@ it("counts an editor app as rebuildable only when its saved edition has changes"
   await expect(app.handle(status)).resolves.toMatchObject({ rebuildable: true });
 });
 
-it("builds the original while automatic builds are paused and updates once they resume", async () => {
-  const kept = keptOnOldNativePatch(true, async () => {});
-  await using app = await fixture();
-  const decode = Schema.decodeUnknownSync(sourceRequest);
-  const build = (command: string) => decode({ action: "productionBuild", id: kept.id, command });
-  await app.handle(build("pause"));
-  await app.handle({ action: "editorStatus", id: kept.id });
-  await vi.waitFor(() => expect(kept.events).toEqual(["original on old base"]));
-  await app.handle(build("resume"));
-  await app.handle({ action: "editorStatus", id: kept.id });
-  await vi.waitFor(() =>
-    expect(kept.events).toEqual([
-      "original on old base",
-      "update automatic",
-      "original on new base",
-    ]),
-  );
-});
-
-it("builds no original once Desktop closes during a pending native patch update", async () => {
-  let stop = () => {};
-  const kept = keptOnOldNativePatch(
-    true,
-    () =>
-      new Promise<void>(
-        (_, fail) => (stop = () => fail(new Error("Desktop closed during the build."))),
-      ),
-  );
-  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "quit-"));
-  const app = createSourceLauncher(root.path);
-  await app.handle({ action: "editorStatus", id: kept.id });
-  await vi.waitFor(() => expect(kept.events).toEqual(["update automatic"]));
-  const closing = app.dispose();
-  stop();
-  await closing;
-  // Let the stopped update's continuation run before checking that it started nothing.
-  for (let turn = 0; turn < 50; turn++) await Promise.resolve();
-  expect(kept.events).toEqual(["update automatic"]);
+it("waits for an explicit native patch update even after the former startup timer", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const kept = keptOnOldNativePatch(true, async () => {});
+    await using app = await fixture();
+    await vi.advanceTimersByTimeAsync(60_000);
+    await app.handle({ action: "editorStatus", id: kept.id });
+    expect(kept.events).toEqual([]);
+    await app.handle({ action: "editorUpgrade", id: kept.id });
+    expect(kept.events).toEqual(["update manual"]);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 describe("source setup the user already authorized", () => {

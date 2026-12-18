@@ -33,10 +33,13 @@ import { figcraftSessionScript } from "./FigcraftSession.ts";
 import { figcraftTabsScript } from "./FigcraftTabs.ts";
 import { skylineMaxEntries, skylineSource } from "@agent-native/shell/skylineSource";
 
-export interface LauncherRequest {
+export interface LauncherTransfer {
   readonly signal: AbortSignal;
-  readonly expectedVersion: string | null;
   readonly beforeApply?: () => Promise<void>;
+}
+
+export interface LauncherRequest extends LauncherTransfer {
+  readonly expectedVersion: string | null;
   readonly onProgress: (message: string) => void;
 }
 
@@ -776,10 +779,11 @@ export function createLauncherPackages(
         }
       });
     },
-    ensure(id: string, frequency: Frequency, request?: LauncherRequest) {
-      return serialize(id, request ? undefined : frequency, async (directory, release) => {
+    ensure(id: string, frequency: Frequency, transfer?: LauncherTransfer | LauncherRequest) {
+      const request = transfer && "expectedVersion" in transfer ? transfer : undefined;
+      return serialize(id, transfer ? undefined : frequency, async (directory, release) => {
         const url = `${scheme}//${id}.artcraft.invalid/`;
-        request?.signal.throwIfAborted();
+        transfer?.signal.throwIfAborted();
         // Cold recovery can reuse a ZIP without downloading, including after an interrupted index write.
         let priorZips = mounted.has(id) ? undefined : await pruneInterruptedDownloads(directory);
         const current = mounted.get(id) ?? (await cached(directory, release, id, hooks));
@@ -798,7 +802,7 @@ export function createLauncherPackages(
           if (closedUpdate) current.zip.close();
           else mounted.set(id, current);
         }
-        request?.signal.throwIfAborted();
+        transfer?.signal.throwIfAborted();
         const checkedAt = now();
         const existing = current && { url, version: current.version, checkedAt: current.checkedAt };
         const stagingJob = staging.get(id);
@@ -851,8 +855,8 @@ export function createLauncherPackages(
             release,
             id,
             hooks?.verifyArchive,
-            request?.signal,
-            current ? undefined : request?.beforeApply,
+            transfer?.signal,
+            current ? undefined : transfer?.beforeApply,
           ));
         if (current && request) {
           try {

@@ -6,7 +6,7 @@ import {
   LAUNCHER_SOURCE_PREPARING_CHANNEL,
   LAUNCHER_T3_UPDATE_CHANNEL,
 } from "../ipc/channels.ts";
-import type { LauncherPackageUpgrade } from "./LauncherPackages.ts";
+import type { LauncherPackageUpgrade, LauncherTransfer } from "./LauncherPackages.ts";
 import { withLocalModWork } from "./LocalModActivity.ts";
 import { createStockDownloads, readBundledStock, type BundledStock } from "./EditorStock.ts";
 import { publishModRepository } from "./ModRepository.ts";
@@ -85,7 +85,7 @@ import {
 import * as NodeFS from "node:fs";
 import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";
-import { installMacApp, macAppStatus, removeMacApp } from "./MacAppShortcuts.ts";
+import { installMacApp, macAppStatus, pinMacApp, removeMacApp } from "./MacAppShortcuts.ts";
 import {
   buildT3Standalone,
   hostElectronApp,
@@ -103,6 +103,7 @@ import { createT3AppearanceStore } from "./T3AppearanceStore.ts";
 import { createSourceEditions, type T3SetupPlan } from "./SourceEditions.ts";
 import { reviewedT3Mods, reviewedRevisions, reviewedRevision } from "./ReviewedT3Mods.ts";
 import { createModCatalog } from "./ModCatalog.ts";
+import { previewGitHubMod } from "./ModGitHubSource.ts";
 import {
   createPreviewTeamService,
   TeamModError,
@@ -393,6 +394,7 @@ export const sourceRequest = Schema.Struct({
     "modWithdraw",
     "modDirectory",
     "modDownload",
+    "modUrlPreview",
     "githubImport",
     "githubStatus",
     "githubUpdate",
@@ -425,6 +427,7 @@ export const sourceRequest = Schema.Struct({
     "editorCheckpoints",
     "editorCheckpointSave",
     "editorCheckpointRestore",
+    "editorEnsureOriginal",
     "editorViewOriginal",
     "editorUpgrade",
     "editorShare",
@@ -432,6 +435,7 @@ export const sourceRequest = Schema.Struct({
     "editorImport",
     "editorStageTeam",
     "editorStageCommunity",
+    "editorStageUrl",
     "upgrade",
     "create",
     "open",
@@ -458,6 +462,7 @@ export const sourceRequest = Schema.Struct({
     "nativeSelection",
     "windowWidth",
     "shortcut",
+    "macAppPin",
     "macAppStatus",
     "macAppInstall",
     "macAppRemove",
@@ -572,6 +577,7 @@ export const sourceRequest = Schema.Struct({
   displayName: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
   reviewedCss: Schema.optional(text),
   reviewedDigest: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
+  modUrl: Schema.optional(Schema.String.check(Schema.isMaxLength(400))),
   listingEdit: Schema.optional(
     Schema.Struct({
       title: Schema.String.check(Schema.isMaxLength(80)),
@@ -662,7 +668,7 @@ export function createSourceLauncher(
     const { shell } = await import("electron");
     await shell.openExternal(url);
   },
-  ensurePackage?: (id: string) => Promise<{ version: string }>,
+  ensurePackage?: (id: string, transfer: LauncherTransfer) => Promise<{ version: string }>,
   transport?: CommunityTransport,
   teamServiceFor?: (environmentId: string | undefined) => TeamModService | undefined,
   editorEditionsOptions?: EditorSourceEditionsOptions,
@@ -1329,7 +1335,7 @@ export function createSourceLauncher(
     });
     const packageCheck = async () => {
       if (spec.kind !== "rust-trunk" || !ensurePackage) return;
-      const installed = await ensurePackage(appId);
+      const installed = await ensurePackage(appId, { signal });
       if (installed.version !== spec.version)
         throw new Error("Update this editor before installing mods.");
     };
@@ -1673,6 +1679,17 @@ export function createSourceLauncher(
         return Promise.reject(new Error("Invalid background Get request."));
       if (id === undefined && t3Supported)
         return withLocalModWork(() => gets.start("t3", requestId, owner, host.install));
+      if (id && editorSourceById(id)?.kind === "rust-trunk" && ensurePackage) {
+        return withLocalModWork(() =>
+          gets.start(id, requestId, owner, async (signal, publish) => {
+            const installed = await ensurePackage(id, {
+              signal,
+              beforeApply: async () => publish(),
+            });
+            return installed.version;
+          }),
+        );
+      }
       if (id === "appflowy" && t3Supported)
         return withLocalModWork(() =>
           gets.start(id, requestId, owner, (signal, publish, report) =>
@@ -1833,6 +1850,7 @@ export function createSourceLauncher(
       deferMacAgents,
       reviewedCss,
       reviewedDigest,
+      modUrl,
       listingEdit,
       receiptId,
       checkpointId,
@@ -2219,6 +2237,15 @@ export function createSourceLauncher(
     if (action === "standaloneStatus") {
       return standaloneStatus();
     }
+    if (action === "macAppPin") {
+      if (!id) throw new Error("Choose an installed app.");
+      if (isNativeExternalAppId(id)) {
+        const current = await nativeExternalApps.status(id);
+        if (!current.installed || !current.verified)
+          throw new Error("Get the app before pinning it.");
+      }
+      return pinMacApp(id, macApp);
+    }
     if (action === "macAppStatus" || action === "macAppInstall" || action === "macAppRemove") {
       if (!macApp) throw new Error("Choose an app.");
       const result =
@@ -2503,6 +2530,10 @@ export function createSourceLauncher(
       return {
         publicMods: (await modReview.list()).map((row) => ({ ...row, digest: proposalHash(row) })),
       };
+    if (action === "modUrlPreview") {
+      if (!modUrl) throw new Error("Paste a GitHub link to a mod.");
+      return { modUrl: await previewGitHubMod(modUrl) };
+    }
     if (action === "modDownload") {
       const entry = (await modReview.list()).find((row) => proposalHash(row) === reviewedDigest);
       if (!entry || !owner || owner.isDestroyed())
@@ -2945,7 +2976,8 @@ export function createSourceLauncher(
       const editionScheme = new URL(origin).protocol;
       async function withEditionUrl<T extends object>(reply: T) {
         if (id === "hyperframes" || id === "opencode" || isolatedEditions.has(id!)) return reply;
-        const active = (await editorEditions.activeDist(id!)) ?? releaseStock(id!);
+        const active =
+          (await editorEditions.activeDist(id!, action === "editorStatus")) ?? releaseStock(id!);
         return {
           ...reply,
           ...(active ? { editionUrl: `${editionScheme}//${id}.artcraft.invalid/` } : {}),
@@ -2953,13 +2985,6 @@ export function createSourceLauncher(
       }
       switch (action) {
         case "editorStatus":
-          // The original is built once, after any pending native patch refresh, so it matches
-          // the base the app will serve. A skipped or failed refresh still gets one.
-          void refreshStale(id!)
-            .then(() =>
-              disposed || installer.active(id!) ? undefined : editorEditions.ensureOriginal(id!),
-            )
-            .catch(() => undefined);
           return withEditionUrl(await editorEditions.status(id));
         case "editorStock": {
           // Fetches the release build pinned for this app. A kept edition stays in use.
@@ -3015,6 +3040,9 @@ export function createSourceLauncher(
           return withEditionUrl(await editorEditions.discard(id, reviewedPatch));
         case "editorRollback":
           return withEditionUrl(await editorEditions.rollback(id));
+        case "editorEnsureOriginal":
+          await editorEditions.ensureOriginal(id);
+          return {};
         case "editorViewOriginal":
           return withEditionUrl(await editorEditions.viewOriginal(id!, enabled === true, commit));
         case "editorCheckpoints":
@@ -3059,6 +3087,24 @@ export function createSourceLauncher(
           if (ready.setupIssue) return ready;
           if (owner.isDestroyed()) return setupReply("cancelled");
           const item = await currentStoreMod(id);
+          const patch = await editorEditions.stageImported(id, item.patch, item.base);
+          return { item, patch };
+        }
+        case "editorStageUrl": {
+          if (!owner || owner.isDestroyed() || !reviewedDigest || !modUrl)
+            throw new Error("Review the mod before installing it.");
+          // The link can change while setup runs. Install only the bytes the person reviewed.
+          const current = async () => {
+            const preview = await previewGitHubMod(modUrl);
+            if (preview.digest !== reviewedDigest || preview.mod.app !== id)
+              throw new Error("This mod changed on GitHub. Review it again.");
+            return preview.mod;
+          };
+          await current();
+          const ready = await prepareEditorSource();
+          if (ready.setupIssue) return ready;
+          if (owner.isDestroyed()) return setupReply("cancelled");
+          const item = await current();
           const patch = await editorEditions.stageImported(id, item.patch, item.base);
           return { item, patch };
         }
@@ -3624,39 +3670,6 @@ export function createSourceLauncher(
       checkingUpdate = false;
     }
   }
-  // Rebuild kept editions made on an older bundled native patch, once per launch, replaying the
-  // user's edits and mods onto the new base. A failure keeps the last good edition serving and
-  // Mods keeps offering the update. Opening the app starts it early; a skipped one may run later.
-  // Resolves true when the refresh was skipped for now and may run later.
-  async function refreshStaleEdition(id: string) {
-    if (disposed) return false;
-    if (!macToolsSupported && (id === "hyperframes" || id === "opencode")) return false;
-    if (installer.active(id) || (await builds.paused(id))) return true;
-    if (!(await editorEditions.nativeBaseChanged(id).catch(() => false)) || disposed) return false;
-    await withLocalModWork(() => editorEditions.upgrade(id, true)).catch(() => undefined);
-    return false;
-  }
-  const staleRefreshes = new Map<string, Promise<void>>();
-  function refreshStale(id: string) {
-    let refresh = staleRefreshes.get(id);
-    if (!refresh) {
-      refresh = refreshStaleEdition(id).then(
-        (skipped) => void (skipped && staleRefreshes.delete(id)),
-        () => void staleRefreshes.delete(id),
-      );
-      staleRefreshes.set(id, refresh);
-    }
-    return refresh;
-  }
-  async function refreshStaleEditions() {
-    for (const { id } of editorSourceSpecs) {
-      if (disposed) return;
-      await refreshStale(id);
-    }
-  }
-  // @effect-diagnostics-next-line globalTimers:off -- The launcher owns this one-shot timer and clears it on disposal.
-  const staleRefresh = setTimeout(() => void refreshStaleEditions(), 30_000);
-  staleRefresh.unref();
   const unsubscribe = listenForT3Shortcut(openWindow, (enabled) => {
     void requestT3Update(enabled).catch(() => {});
   });
@@ -3771,7 +3784,6 @@ export function createSourceLauncher(
       const draining = gets.dispose();
       clearInterval(appUpdates);
       clearTimeout(standaloneRetry);
-      clearTimeout(staleRefresh);
       editorEditions.stopBuilds();
       await installer.close();
       if (signalPath) NodeFS.unwatchFile(signalPath, launched);

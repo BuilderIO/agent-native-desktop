@@ -10,6 +10,7 @@ import { useStoreDirectory } from "./StoreDirectory";
 import { matchesAgentMentions } from "./AgentMentionsMod";
 import { CommunityMods } from "./CommunityMods";
 import { GitHubGet, GitHubImport, CommunityApps } from "./CommunityApps";
+import { GitHubModImport } from "./GitHubModImport";
 import {
   appPinKey,
   DESKTOP_ORIGIN_ALLOWLIST,
@@ -225,7 +226,7 @@ function AppAction({
 }) {
   const { library, busy } = useLibrary();
   const gt = useGT();
-  const open = app.id === t3App.id || !!library.installed[app.id] || hasInstalledMod(app, reviewed);
+  const open = !!library.installed[app.id] || hasInstalledMod(app, reviewed);
   if (!hasAction(app, open, reviewed)) return null;
   if (!open && canImportEditor(app)) return <GitHubGet repo={repo(app)} name={app.name} />;
   const website = opensWebsite(app);
@@ -716,9 +717,11 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const gt = useGT();
   const resolveMessage = useMessages();
   const pitch = (message?: string) => (message ? resolveMessage(message) : undefined);
-  const { library, busy, choosing, error, active, retry, requestedDetail, newApp } = useLibrary();
+  const { library, busy, getting, choosing, error, active, retry, requestedDetail, newApp } =
+    useLibrary();
   // Waiting on the user's choice is not work: no spinner or timer until setup actually runs.
-  const working = busy === choosing ? null : busy;
+  const working =
+    getting.filter((id) => id !== choosing).at(-1) ?? (busy === choosing ? null : busy);
   const appFlowyRequest = useAppFlowyInstall();
   const { projects, refreshLocalApps, localIssue } = useLocalApps(active);
   const localApps = projects ?? [];
@@ -759,7 +762,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       {createButton(gt("Create app"))}
     </div>
   ) : null;
-  const preparing = [...editors, ...localApps].find((app) => app.id === busy);
+  const preparing = [...editors, ...localApps].find((app) => app.id === working);
   const errorText = splitLauncherError(error ?? "");
   const { page: chosenPage } = useLibrary();
   const page = initialPage ?? chosenPage;
@@ -911,7 +914,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   );
   const compareApps = (a: App, b: App) =>
     (appSort === "popular" && stars(b) - stars(a)) || label(a).localeCompare(label(b));
-  const available = listed.filter((app) => app.id !== t3App.id && canLaunch(app)).sort(compareApps);
+  const available = listed.filter(canLaunch).sort(compareApps);
 
   const subtitle = useWorkspaceSubtitle();
   const query = search
@@ -1023,17 +1026,12 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         rankListingMods(query, resolveMessage).length +
         editors.filter((app) => canLaunch(app) && matchesAgentMentions(app.id, query)).length +
         rankStore(
-          reviewed.items.filter((item) =>
-            item.appId === t3App.id ? hasT3 : available.some((app) => app.id === item.appId),
-          ),
+          reviewed.items.filter((item) => available.some((app) => app.id === item.appId)),
           query,
           (item) => ({
             modFor: item.appId,
             name: item.name,
-            text:
-              (available.find((app) => app.id === item.appId)?.name ?? t3App.name) +
-              " " +
-              item.description,
+            text: available.find((app) => app.id === item.appId)?.name + " " + item.description,
           }),
         ).length
       : 0;
@@ -1209,23 +1207,32 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               <T>No apps found matching your search</T>
             )}
           </h2>
-          {hasSource && tab !== "mods" && (
+          {hasSource && (
             <p className="mt-1 text-sm text-muted-foreground">
-              {gt("You can add an app using its GitHub URL.")}
+              {tab === "mods"
+                ? gt("You can add a mod using its GitHub URL.")
+                : gt("You can add an app using its GitHub URL.")}
             </p>
           )}
           <div className="mt-5 flex flex-wrap justify-center gap-2">
             <Button variant="outline" onClick={() => changeSearch("")}>
               {gt("Clear search")}
             </Button>
-            {hasSource && tab !== "mods" && (
-              <GitHubImport
-                label={gt("Import from GitHub")}
-                search={search}
-                showInstaller={setDetail}
-                disabled={creating || !!busy}
-              />
-            )}
+            {hasSource &&
+              (tab === "mods" ? (
+                <GitHubModImport
+                  label={gt("Import mod from GitHub")}
+                  search={search}
+                  disabled={creating || !!busy}
+                />
+              ) : (
+                <GitHubImport
+                  label={gt("Import from GitHub")}
+                  search={search}
+                  showInstaller={setDetail}
+                  disabled={creating || !!busy}
+                />
+              ))}
           </div>
         </div>
       ) : (
@@ -1475,7 +1482,9 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               </h1>
               <div className="flex min-w-0 max-w-full flex-wrap items-center gap-3">
                 {hasSource && page === "home" ? createButton(gt("Create new app")) : null}
-                {hasSource && (!inStore || (tab !== "installed" && !query)) ? (
+                {hasSource && inStore && tab === "mods" && !query ? (
+                  <GitHubModImport disabled={creating || !!busy} />
+                ) : hasSource && (!inStore || (tab !== "installed" && !query)) ? (
                   <GitHubImport showInstaller={setDetail} disabled={creating || !!busy} />
                 ) : null}
                 {tab !== "installed" || !inStore ? (
