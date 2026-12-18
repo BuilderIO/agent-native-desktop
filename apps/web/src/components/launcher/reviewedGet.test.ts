@@ -184,6 +184,40 @@ function repairFixture(patches: string[], failures: string[]) {
   return { source, bind, building, run };
 }
 
+it.each(["completed", "cancelled"] as const)(
+  "dispatches a setup turn before attempting a private copy (%s)",
+  async (status) => {
+    const { applyReviewedGet, captureChat } = await import("./reviewedGet");
+    const { host, source } = makeHost();
+    mocks.follow.mockClear();
+    mocks.runs = [(messageId) => [{ id: "setup", userMessageId: messageId, status }]];
+    const ref = { environmentId: EnvironmentId.make("local"), threadId: ThreadId.make("scratch") };
+    const selection = [item.id, "t3:tools", "t3:colors"];
+    const run = applyReviewedGet(
+      host,
+      { ...item, selection, needsSetup: true },
+      captureChat(ref),
+      new AbortController().signal,
+      vi.fn(),
+      vi.fn(),
+    );
+    if (status === "cancelled") {
+      await expect(run).rejects.toThrow();
+      expect(source).not.toHaveBeenCalled();
+      expect(mocks.follow).toHaveBeenCalledOnce();
+    } else {
+      await run;
+      expect(mocks.follow).toHaveBeenCalledTimes(2);
+      expect(mocks.follow.mock.invocationCallOrder[0]).toBeLessThan(
+        source.mock.invocationCallOrder[0]!,
+      );
+      expect(actions(source)).toEqual(["reviewedAdapt", "reviewedInspect", "reviewedApply"]);
+    }
+    for (const id of selection)
+      expect(JSON.stringify(mocks.follow.mock.calls[0]?.[4])).toContain(id);
+  },
+);
+
 it("continues an empty edit then a compiler error in the same chat and applies only inspected edits", async () => {
   const f = repairFixture(["", "bad", "fixed"], ["Check the syntax in theme.ts"]);
   await f.run();

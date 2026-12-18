@@ -3,6 +3,7 @@ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { DraftId, useComposerDraftStore } from "./composerDraftStore";
 import {
+  adjacentChatTab,
   addAgentChatTab,
   addChatSidebarTab,
   captureAgentChatOrigin,
@@ -33,11 +34,14 @@ it("adds side chats to the tab strip of the chat they started beside", () => {
 it("closes a tab to its neighbour and keeps the strip reachable from any member", () => {
   addChatSidebarTab("a", "b");
   addChatSidebarTab("a", "c");
-  expect(closeChatSidebarTab("a")).toBe("b");
+  expect(adjacentChatTab("a")).toBe("b");
+  closeChatSidebarTab("a");
   expect(chatTabsFor(useChatSidebarTabs.getState().groups, "c")).toEqual(["b", "c"]);
   expect([...readSideChatKeys()]).toEqual(["c"]);
-  expect(closeChatSidebarTab("c")).toBe("b");
-  expect(closeChatSidebarTab("b")).toBeNull();
+  expect(adjacentChatTab("c")).toBe("b");
+  closeChatSidebarTab("c");
+  expect([...readSideChatKeys()]).toEqual([]);
+  expect(adjacentChatTab("b")).toBeNull();
   expect(chatTabsFor(useChatSidebarTabs.getState().groups, "b")).toEqual(["b"]);
 });
 
@@ -59,7 +63,8 @@ it("keeps a repeated mention out of another app's strip with an unsent draft", (
   expect(chatTabsFor(groups, key)).toEqual(["calendar", key]);
   expect(chatTabsFor(groups, "mention")).toEqual(["photo", "mention"]);
   expect(readSideChatKeys().has("photo")).toBe(false);
-  expect(closeChatSidebarTab("calendar")).toBe(key);
+  expect(adjacentChatTab("calendar")).toBe(key);
+  closeChatSidebarTab("calendar");
   expect(readSideChatKeys().has(key)).toBe(false);
   expect(chatTabRoute(ref)).toEqual({ to: "/draft/$draftId", params: { draftId } });
   expect(store.getComposerDraft(draftId)?.prompt).toBe("Move the meeting");

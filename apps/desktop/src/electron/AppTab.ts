@@ -34,6 +34,7 @@ type TabApp =
     }
   | {
       id: LocalWebId;
+      originalProfile?: () => Promise<string | undefined>;
       name: string;
       actions?: readonly LocalWebAssistantAction[];
       start: (
@@ -113,7 +114,13 @@ export function createAppTab(app: TabApp) {
       });
       return true;
     }
-    const server = "start" in app ? await app.start(signal, forward) : undefined;
+    const original =
+      "profile" in app
+        ? app.profile
+        : "originalProfile" in app
+          ? await app.originalProfile?.()
+          : undefined;
+    const server = !original && "start" in app ? await app.start(signal, forward) : undefined;
     if (server) session.server = server;
     signal.throwIfAborted();
     const tab =
@@ -123,8 +130,8 @@ export function createAppTab(app: TabApp) {
           ? server.guest
             ? createLocalTab(server.origin, undefined, server.guest)
             : createLocalTab(server.origin)
-          : app.id === "drawdb"
-            ? createDrawDBTab(app.profile)
+          : original
+            ? createDrawDBTab(original)
             : createWorldMonitorTab();
     session.tab = tab;
     const contents = tab.view.webContents;

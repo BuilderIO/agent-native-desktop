@@ -1,0 +1,216 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Read an-mod's local registry and launch the CLI only on confirmation.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeUtil from "node:util";
+
+const { join, dirname } = NodePath;
+const slug = /^[a-z0-9][a-z0-9-]{0,99}$/;
+const commit = /^[a-f0-9]{40}$/;
+const hash = (text: string) => NodeCrypto.hash("sha256", text);
+const unsafe = /[\p{Cc}\p{Bidi_Control}]/u;
+
+async function regular(file: string, limit = 16_384) {
+  const info = await NodeFSP.lstat(file);
+  if (
+    !info.isFile() ||
+    info.nlink !== 1 ||
+    info.size > limit ||
+    (await NodeFSP.realpath(file)) !== file
+  )
+    throw new Error("Invalid an-mod file.");
+  return NodeFSP.readFile(file, "utf8");
+}
+
+async function readApp(home: string, key: string) {
+  if (!/^cli-[a-f0-9]{64}$/.test(key)) throw new Error("Invalid an-mod ID.");
+  const file = join(home, ".agent-native/mods/apps", key.slice(4) + ".json");
+  const raw = await regular(file);
+  const { id, name, root, base, launch, setup, recipe } = JSON.parse(raw);
+  if (
+    typeof id !== "string" ||
+    !slug.test(id) ||
+    typeof name !== "string" ||
+    !name.trim() ||
+    name.length > 100 ||
+    unsafe.test(name) ||
+    typeof root !== "string" ||
+    !NodePath.isAbsolute(root) ||
+    unsafe.test(root) ||
+    /(?:^|[\\/])(?:launcher-packages|\.agent-native-desktop|\.t3[\\/]userdata)(?:[\\/]|$)/i.test(
+      root,
+    ) ||
+    NodePath.basename(root) !== id ||
+    "cli-" + hash(dirname(root) + "\n" + id) !== key ||
+    typeof base !== "string" ||
+    !commit.test(base) ||
+    !Array.isArray(launch) ||
+    !Array.isArray(setup) ||
+    (await NodeFSP.realpath(root)) !== root
+  )
+    throw new Error("Invalid an-mod installation.");
+  const marker = JSON.parse(await regular(join(root, ".git/agent-native/base.json")));
+  if (
+    marker.base !== base ||
+    !Array.isArray(recipe) ||
+    JSON.stringify(marker.recipe) !== JSON.stringify(recipe)
+  )
+    throw new Error("The an-mod installation changed.");
+  const [runner, run, script] = launch;
+  const runnable =
+    launch.length === 3 &&
+    ["npm", "yarn", "pnpm"].includes(runner) &&
+    run === "run" &&
+    ["start", "dev", "serve"].includes(script) &&
+    JSON.stringify(setup) ===
+      JSON.stringify([
+        runner,
+        "install",
+        "--ignore-scripts",
+        ...(runner === "npm" ? [] : ["--frozen-lockfile"]),
+      ]);
+  if (!runnable && (launch.length || setup.length)) throw new Error("Unexpected an-mod command.");
+  return { id, name: name.trim(), root, raw, runnable };
+}
+
+// The working tree stays on the user's branch. Only the journal whose result is
+// the published ref describes the live stack, even after a rollback or failed apply.
+async function publishedMods(root: string) {
+  const git = join(root, ".git");
+  const head = (await regular(join(git, "HEAD"))).trim();
+  if (!head.startsWith("ref: refs/heads/") && !commit.test(head)) return [];
+  const branch = head.replace(/^ref: refs\/heads\//, "");
+  const ref = "refs/heads/agent-native/mods/" + hash(branch).slice(0, 16);
+  const target = await regular(join(git, ref)).then(
+    (value) => value.trim(),
+    async () =>
+      (await regular(join(git, "packed-refs"), 2_097_152))
+        .split("\n")
+        .find((line) => line.endsWith(" " + ref))
+        ?.split(" ")[0],
+  );
+  if (!target || !commit.test(target)) return [];
+  const jobs = join(git, "agent-native/operations");
+  if ((await NodeFSP.realpath(jobs)) !== jobs) return [];
+  for (const file of await NodeFSP.readdir(jobs)) {
+    if (!/^[a-f0-9-]{36}\.json$/.test(file)) continue;
+    const job = await regular(join(jobs, file), 2_097_152)
+      .then((text) => JSON.parse(text))
+      .catch(() => null);
+    if (
+      job?.root !== root ||
+      job.ref !== ref ||
+      job.result !== target ||
+      job.stack?.schemaVersion !== 1 ||
+      !Array.isArray(job.stack.mods)
+    )
+      continue;
+    const mods: { id: string; name: string }[] = [];
+    for (const mod of job.stack.mods) {
+      if (typeof mod?.id !== "string" || !slug.test(mod.id) || !commit.test(mod.commit)) continue;
+      const name =
+        typeof mod.intent === "string" &&
+        !unsafe.test(mod.intent) &&
+        mod.intent.trim().length <= 100
+          ? mod.intent.trim()
+          : "";
+      mods.push({ id: mod.id, name: name || mod.id });
+    }
+    return mods;
+  }
+  return [];
+}
+
+async function run(home: string, id: string, parent: string) {
+  const path = [
+    ...new Set([
+      ...(process.env.PATH ?? "").split(NodePath.delimiter).filter(NodePath.isAbsolute),
+      "/opt/homebrew/bin",
+      "/usr/local/bin",
+      "/usr/bin",
+      "/bin",
+    ]),
+  ];
+  const args = ["open", id, "--dir", parent, "--json"];
+  await using temp = await NodeFSP.mkdtempDisposable(join(NodeOS.tmpdir(), "an-mod-"));
+  const options = {
+    cwd: temp.path,
+    env: { HOME: home, PATH: path.join(NodePath.delimiter), GIT_TERMINAL_PROMPT: "0" },
+    timeout: 120_000,
+    maxBuffer: 64 * 1024,
+  };
+  const exec = NodeUtil.promisify(NodeChildProcess.execFile);
+  try {
+    const { stdout } = await exec("an-mod", args, options).catch(
+      async (error: NodeJS.ErrnoException) => {
+        // A non-searchable PATH directory can make a missing command report EACCES.
+        if (error.code !== "ENOENT" && error.code !== "EACCES") throw error;
+        // npm caches the three entry points separately. Only a cache miss proves
+        // that npx did not run the app, so never retry an application error.
+        for (const pkg of ["an-mod", "@agent-native/mods", "an-mods"]) {
+          try {
+            return await exec("npx", ["--offline", "--yes", pkg, ...args], options);
+          } catch (cause) {
+            if (
+              !(
+                cause instanceof Error &&
+                "stderr" in cause &&
+                typeof cause.stderr === "string" &&
+                /^npm (?:error|ERR!) code ENOTCACHED$/m.test(cause.stderr)
+              )
+            )
+              throw cause;
+          }
+        }
+        throw error;
+      },
+    );
+    if (JSON.parse(stdout).state !== "started") throw new Error();
+  } catch {
+    throw new Error(
+      `Could not open this app. Run an-mod open ${id} in Terminal to check its setup.`,
+    );
+  }
+}
+
+export function createCliApps(profile = process.env.AGENT_NATIVE_PROFILE_ROOT || NodeOS.homedir()) {
+  return {
+    async list() {
+      const home = await NodeFSP.realpath(profile);
+      const dir = join(home, ".agent-native/mods/apps");
+      if ((await NodeFSP.realpath(dir).catch(() => null)) !== dir) return [];
+      const apps = [];
+      for (const file of await NodeFSP.readdir(dir)) {
+        if (!/^[a-f0-9]{64}\.json$/.test(file)) continue;
+        const id = "cli-" + file.slice(0, -5);
+        const app = await readApp(home, id).catch(() => undefined);
+        if (!app) continue;
+        apps.push({
+          id,
+          name: app.name,
+          cliMods: await publishedMods(app.root).catch(() => []),
+          updatedAt: 0,
+          canRollback: false,
+        });
+      }
+      return apps;
+    },
+    async open(key: string, confirm: (name: string, root: string) => Promise<boolean>) {
+      const home = await NodeFSP.realpath(profile);
+      const app = await readApp(home, key).catch(() => undefined);
+      if (!app) throw new Error("This an-mod installation is no longer available.");
+      if (!app.runnable) {
+        const { shell } = await import("electron");
+        shell.showItemInFolder(app.root);
+        return false;
+      }
+      if (!(await confirm(app.name, app.root))) return false;
+      if ((await readApp(home, key)).raw !== app.raw)
+        throw new Error("The an-mod installation changed. Try again.");
+      await run(home, app.id, dirname(app.root));
+      return true;
+    },
+  };
+}

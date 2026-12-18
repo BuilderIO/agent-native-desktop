@@ -675,7 +675,7 @@ export const EditorBackgroundRequest = Schema.Struct({
 export const AppAcquireRequest = Schema.Struct({
   operation: Schema.Literal("acquireApp"),
   app: Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9._-]{1,80}$/)),
-  action: Schema.Literals(["get", "open"]),
+  action: Schema.Literals(["get", "open", "pin_to_dock"]),
 });
 /** Imports a GitHub repository through the launcher's own import dialog. */
 export const AppImportRequest = Schema.Struct({
@@ -731,6 +731,70 @@ export const AppManageResult = Schema.Struct({
   reopenBlocked: Schema.optionalKey(Schema.Boolean),
   updateReady: Schema.optionalKey(Schema.Boolean),
 });
+/** One in-flight install, update, build, restart, setup or conflict resolution for an app. */
+export const LiveAppJob = Schema.Struct({
+  kind: Schema.Literals(["install", "update", "remove", "build", "restart", "setup", "conflict"]),
+  title: Schema.String,
+  stage: Schema.String,
+  elapsedSeconds: Schema.Number,
+});
+export type LiveAppJob = typeof LiveAppJob.Type;
+export const LiveAppMod = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  installed: Schema.Boolean,
+  enabled: Schema.Boolean,
+});
+export type LiveAppMod = typeof LiveAppMod.Type;
+/** The desktop's live view of one Store or launcher app, read fresh for each turn and tool call. */
+export const LiveAppState = Schema.Struct({
+  appId: Schema.String,
+  displayName: Schema.String,
+  kind: Schema.Literals(["stock-prebuilt", "local-source-dev", "native-external"]),
+  running: Schema.Boolean,
+  mode: Schema.Literals(["stock", "dev"]),
+  devServer: Schema.NullOr(
+    Schema.Struct({
+      url: Schema.String,
+      port: Schema.NullOr(Schema.Number),
+      healthy: Schema.Boolean,
+    }),
+  ),
+  workspace: Schema.NullOr(Schema.String),
+  activeJobs: Schema.Array(LiveAppJob),
+  installedMods: Schema.Array(LiveAppMod),
+  availableModsCount: Schema.Number,
+  lastError: Schema.NullOr(Schema.String),
+});
+export type LiveAppState = typeof LiveAppState.Type;
+export const LiveAppModIds = Schema.Array(
+  Schema.String.check(Schema.isPattern(/^[\w.:@/-]{1,200}$/)),
+).check(Schema.isMinLength(1), Schema.isMaxLength(10));
+/** Reads or changes one app through the launcher's own mod, build, edition and listing actions. */
+export const AppControlRequest = Schema.Struct({
+  operation: Schema.Literal("appControl"),
+  /** Omitted: the app whose tab is active in the calling chat. */
+  app: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9._-]{1,80}$/))),
+  action: Schema.Literals([
+    "state",
+    "listMods",
+    "installMod",
+    "removeMod",
+    "rebuild",
+    "dev",
+    "publish",
+  ]),
+  mods: Schema.optionalKey(LiveAppModIds),
+});
+export type AppControlRequest = typeof AppControlRequest.Type;
+export const AppControlResult = Schema.Struct({
+  status: Schema.Literals(["ok", "busy", "unavailable", "failed", "needs_listing"]),
+  message: Schema.String,
+  state: Schema.optionalKey(LiveAppState),
+  mods: Schema.optionalKey(Schema.Array(LiveAppMod)),
+  workspace: Schema.optionalKey(Schema.String),
+});
+export type AppControlResult = typeof AppControlResult.Type;
 /** Writes a SQL script into the managed DBeaver workspace and opens it there. Never runs SQL. */
 export const DBeaverScriptRequest = Schema.Struct({
   operation: Schema.Literal("dbeaverScript"),
@@ -739,6 +803,7 @@ export const DBeaverScriptRequest = Schema.Struct({
 });
 export const AppAcquireResult = Schema.Struct({
   status: Schema.Literals([
+    "pinned",
     "opened",
     "busy",
     "unavailable",

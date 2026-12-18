@@ -1,6 +1,13 @@
 import { requestConnectAi } from "~/lib/connectAi";
 import { ReviewedProgress, useRepairPhase } from "./ReviewedProgress";
-import { Elapsed, useGetStage, type GetStage } from "./getProgress";
+import {
+  Elapsed,
+  roughDuration,
+  useBuildTiming,
+  useGetStage,
+  type BuildTiming,
+  type GetStage,
+} from "./getProgress";
 import { useLocalModRefresh } from "./localModRefresh";
 import { useId } from "react";
 import { useRouter } from "@tanstack/react-router";
@@ -27,7 +34,7 @@ export function ReviewedPreviewNotice({ items }: { items: readonly ReviewedMod[]
   if (!items.some(previewLocked)) return null;
   return (
     <p role="status" className="text-xs leading-relaxed text-muted-foreground">
-      {gt("Review your unsaved changes in Custom mods.")}
+      {gt("Save or discard your unsaved edits in Custom mods first.")}
     </p>
   );
 }
@@ -59,9 +66,16 @@ export function useReviewedError(item: ReviewedMod) {
 
 /**
  * The first Get of an app downloads its source and tools. This line replaces the card's own
- * description while that runs, so the card never changes size. Null for every other state.
+ * description while that runs, so the card never changes size. It says only what this Mac has
+ * measured: a first build has no history to quote, a later one quotes the last build.
+ * Null for every other state.
  */
-export function firstSetupNote(item: ReviewedMod, gt: ReturnType<typeof useGT>, stage?: GetStage) {
+export function firstSetupNote(
+  item: ReviewedMod,
+  gt: ReturnType<typeof useGT>,
+  stage?: GetStage,
+  timing?: BuildTiming,
+) {
   const installing = item.operation === undefined || item.operation === "install";
   const running = item.phase === "preparing" || item.phase === "building" || !!item.submitting;
   if (
@@ -75,12 +89,64 @@ export function firstSetupNote(item: ReviewedMod, gt: ReturnType<typeof useGT>, 
     return undefined;
   // The host names what it is doing. Without a report, the installer's own phase decides.
   const building = stage === "building" || (!stage && item.phase === "building");
-  if (stage === "installing") return gt("Installing tools…");
-  if (building) return gt("Integrating… This can take a few minutes.");
-  return gt("Downloading source and tools. This can take a few minutes.");
+  if (stage === "installing") return gt("Setting up build tools. Happens once.");
+  if (building) {
+    if (timing && !timing.cold && timing.lastMs !== undefined)
+      return gt("Last build took {duration}.", {
+        duration: roughDuration(gt, timing.lastMs),
+      });
+    if (timing?.cold) return gt("Slowest the first time. Then seconds.");
+    return gt("Building the app.");
+  }
+  return gt("Downloading app files. Happens once.");
+}
+/** While an agent combines this mod with one already installed, say what happens and in what order. */
+function repairNote(item: ReviewedMod, gt: ReturnType<typeof useGT>) {
+  const running = item.phase === "preparing" || item.phase === "building";
+  if (!item.adaptationChat || !running || item.installed || item.stopping) return undefined;
+  return gt("Overlap found.");
 }
 export function useFirstSetupNote(item: ReviewedMod) {
-  return firstSetupNote(item, useGT(), useGetStage(item.appId)?.stage);
+  const gt = useGT();
+  const stage = useGetStage(item.appId)?.stage;
+  const timing = useBuildTiming(item.appId, item.phase === "building" || stage === "building");
+  return firstSetupNote(item, gt, stage, timing) ?? repairNote(item, gt);
+}
+
+const ACTIVE_BLOCKER_PHASES = new Set(["preparing", "building"]);
+/** The mod this one is waiting behind, so a queued row says what it waits for. */
+function blockerName(item: ReviewedMod) {
+  for (const [id, entry] of getQueueSnapshot()) {
+    if (id !== item.id && entry.item.appId === item.appId && ACTIVE_BLOCKER_PHASES.has(entry.phase))
+      return entry.item.name;
+  }
+  return undefined;
+}
+
+function stepLabel(
+  gt: ReturnType<typeof useGT>,
+  stage: GetStage | undefined,
+  fallback: string,
+  phase: ReviewedMod["phase"],
+) {
+  switch (stage) {
+    case "approval":
+      return gt("Waiting for approval");
+    case "downloading":
+      return gt("Downloading");
+    case "installing":
+      return gt("Setting up tools");
+    case "building":
+      return gt("Building app");
+    case "opening":
+      return gt("Opening");
+    default:
+      return phase === "building"
+        ? gt("Building app")
+        : phase === "preparing"
+          ? gt("Applying mod")
+          : fallback;
+  }
 }
 
 interface ModActionState {
@@ -274,14 +340,27 @@ function PendingAction({
   chat: ScopedThreadRef | undefined;
 }) {
   const gt = useGT();
-  const startedAt = useGetStage(item.appId)?.startedAt;
+  const entry = useGetStage(item.appId);
+  const startedAt = entry?.startedAt;
   const phase = useRepairPhase(chat, !!item.applying || item.phase === "building");
+  const installing =
+    (item.operation === undefined || item.operation === "install") &&
+    !item.stopping &&
+    !item.submitting;
+  const waiting = action.queued
+    ? (() => {
+        const blocker = blockerName(item);
+        return blocker ? gt("After {name} finishes", { name: blocker }) : gt("Next in line");
+      })()
+    : undefined;
+  const text =
+    phase ??
+    waiting ??
+    (installing ? stepLabel(gt, entry?.stage, action.label, item.phase) : action.label);
   return (
     <span className="inline-flex flex-wrap items-center gap-1 text-xs font-medium">
       <ReviewedProgress label={phase ?? action.label} name={item.name} onCancel={action.cancel} />
-      <span className="min-w-0 text-pretty">
-        {phase ?? (action.queued ? gt("Waiting for installer") : action.label)}
-      </span>
+      <span className="min-w-0 text-pretty">{text}</span>
       {!action.queued && <Elapsed startedAt={chat ? undefined : startedAt} />}
       {chat && <ViewChat chat={chat} />}
     </span>

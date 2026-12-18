@@ -142,7 +142,7 @@ async function preparedChat() {
 }
 
 async function applySource(visibleThreadId: string, threadId: string, requestId: string) {
-  using _bridge = stubGlobal("desktopBridge", {});
+  using _bridge = stubGlobal("desktopBridge", { getClientPlatform: () => "darwin" });
   commands.mockClear();
   pending.requests = Atom.make(
     AsyncResult.success({

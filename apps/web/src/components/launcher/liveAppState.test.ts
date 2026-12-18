@@ -1,0 +1,375 @@
+import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { showThreadTab, useLauncherThreads } from "~/launcherThreadTabs";
+import { trackAppRestart } from "./appRestarts";
+
+const host = vi.hoisted(() => ({
+  source: vi.fn(),
+  productionBuild: vi.fn(),
+  reviewed: { items: [] as Record<string, unknown>[] },
+  remove: vi.fn(),
+  native: null as Record<string, unknown> | null,
+  setMod: vi.fn(),
+  prepareEdit: vi.fn(),
+  tabs: new Map<string, { url: string }>(),
+  flags: [] as string[],
+  toggle: vi.fn(),
+  showListing: vi.fn(),
+  visible: null as string | null,
+  workspace: null as string | null,
+  stage: undefined as { stage: string; startedAt: number } | undefined,
+  localWeb: [] as { id: string; name: string; description: string; enabled: boolean }[],
+  changeLocalWeb: vi.fn(),
+  installed: true,
+}));
+
+vi.mock("./sourceClient", () => ({
+  hasSource: true,
+  source: host.source,
+  productionBuild: host.productionBuild,
+  supportsProductionBuild: (id: string) => id === "figcraft",
+}));
+vi.mock("./editorFeatureRequest", () => ({
+  sourceEditor: (id: string) => (id === "figcraft" ? { id, name: "FigCraft" } : undefined),
+}));
+vi.mock("./getProgress", () => ({ readGetStage: () => host.stage }));
+vi.mock("./library", () => ({
+  editors: [
+    { id: "figcraft", name: "FigCraft" },
+    { id: "ghostty", name: "Ghostty" },
+    { id: "plannotator", name: "Plannotator" },
+  ],
+  isNativeApp: (app: { id: string }) => app.id === "ghostty",
+  liveTab: (id: string) => host.tabs.get(id),
+  appModFlags: () => host.flags,
+  isAppInstalled: () => host.installed,
+  toggleMod: host.toggle,
+  showModListing: host.showListing,
+  visibleChatEditor: () => host.visible,
+}));
+vi.mock("./LocalWebMods", () => ({
+  hasLocalWebMods: (id: string) => id === "plannotator",
+  changeLocalWebMod: host.changeLocalWeb,
+}));
+vi.mock("./localWebClient", () => ({ localWebMods: () => Promise.resolve(host.localWeb) }));
+vi.mock("./modJobs", () => ({
+  modJobStore: { list: () => [] },
+  modFailureMessage: (_kind: string | undefined, detail?: string) => detail ?? "failed",
+}));
+vi.mock("./nativeExternalClient", () => ({
+  isExternalNativeApp: (app: { id: string }) => app.id === "ghostty",
+  nativeExternalStatus: () => Promise.resolve(host.native),
+  nativeExternalSetMod: host.setMod,
+  nativeExternalPrepareEdit: host.prepareEdit,
+}));
+vi.mock("./runtimeMods", () => ({
+  runtimeMods: {
+    tabs: {
+      id: "original-tabs",
+      kind: "runtime-asset",
+      defaultOn: false,
+      inverted: true,
+      supports: (id: string) => id === "figcraft",
+    },
+  },
+  runtimeModEnabled: (mod: { id: string; inverted: boolean }, flags: readonly string[]) =>
+    flags.includes(mod.id) !== mod.inverted,
+}));
+vi.mock("./sourceTurn", () => ({
+  preparedSourceCheckout: () => host.workspace,
+  latestSourceTurn: () => ({ messageId: "message:edit" }),
+}));
+vi.mock("./useReviewedMods", () => ({
+  isPending: (item: { phase: string; submitting?: boolean }) =>
+    !!item.submitting || ["waiting", "preparing", "building"].includes(item.phase),
+  reviewedModsForAgent: {
+    read: () => Promise.resolve(host.reviewed),
+    remove: host.remove,
+  },
+}));
+
+const { appControl, launcherAppStateForSend, readLiveAppState } = await import("./liveAppState");
+
+const editorStatus = (status: Record<string, unknown>) =>
+  host.source.mockImplementation(({ action }: { action: string }) =>
+    Promise.resolve(action === "editorStatus" ? { prepared: false, saved: false, ...status } : {}),
+  );
+const mod = (id: string, overrides: Record<string, unknown> = {}) => ({
+  id: `figcraft:${id}`,
+  appId: "figcraft",
+  name: `Mod ${id}`,
+  installed: false,
+  canUndo: false,
+  phase: "idle",
+  description: "",
+  ...overrides,
+});
+const NOW = Date.UTC(2026, 11, 18);
+const context = { threadId: "chat", threadKey: "local:chat", installReviewed: vi.fn() };
+
+beforeEach(() => {
+  vi.setSystemTime(NOW);
+  vi.clearAllMocks();
+  host.reviewed = { items: [] };
+  host.native = null;
+  host.tabs = new Map();
+  host.flags = [];
+  host.visible = null;
+  host.workspace = null;
+  host.stage = undefined;
+  host.localWeb = [];
+  host.installed = true;
+  useLauncherThreads.setState(new Map(), true);
+  editorStatus({});
+  host.toggle.mockImplementation((_app: string, id: string, on: boolean) => {
+    host.flags = on ? [...host.flags, id] : host.flags.filter((flag) => flag !== id);
+  });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+it("follows a stock app into dev mode and reports a rebuild as work in progress, not a closed app", async () => {
+  host.tabs.set("figcraft", { url: "https://figcraft.artcraft.invalid/" });
+  host.reviewed = { items: [mod("a", { installed: true }), mod("b")] };
+  expect(await readLiveAppState("figcraft", "chat")).toEqual({
+    appId: "figcraft",
+    displayName: "FigCraft",
+    kind: "stock-prebuilt",
+    running: true,
+    mode: "stock",
+    devServer: null,
+    workspace: null,
+    activeJobs: [],
+    installedMods: [
+      { id: "figcraft:a", title: "Mod a", installed: true, enabled: true },
+      { id: "original-tabs", title: "original-tabs", installed: true, enabled: true },
+    ],
+    availableModsCount: 1,
+    lastError: null,
+  });
+
+  // Dev mode: the source checkout is prepared and its first build is running.
+  host.workspace = "/managed/figcraft";
+  editorStatus({
+    prepared: true,
+    building: true,
+    buildAction: "prepare",
+    buildStartedAt: NOW - 42_000,
+    editionUrl: "https://figcraft.artcraft.invalid/",
+  });
+  // The tab closes its view while the edition reloads; the host answers "App is closed." meanwhile.
+  host.tabs.delete("figcraft");
+  let finish!: () => void;
+  const restart = trackAppRestart("figcraft", () => new Promise<void>((done) => (finish = done)));
+  const during = await readLiveAppState("figcraft", "chat");
+  expect(during).toMatchObject({
+    kind: "local-source-dev",
+    mode: "dev",
+    running: true,
+    workspace: "/managed/figcraft",
+    devServer: { url: "https://figcraft.artcraft.invalid/", port: null, healthy: false },
+    activeJobs: [
+      { kind: "restart", stage: "restarting" },
+      { kind: "build", stage: "prepare", elapsedSeconds: 42 },
+    ],
+  });
+  finish();
+  await restart;
+  host.tabs.set("figcraft", { url: "https://figcraft.artcraft.invalid/" });
+  editorStatus({ prepared: true, editionUrl: "https://figcraft.artcraft.invalid/" });
+  expect(await readLiveAppState("figcraft", "chat")).toMatchObject({
+    mode: "dev",
+    running: true,
+    activeJobs: [],
+    devServer: { healthy: true },
+  });
+});
+
+it("reports a pending mod install, a local server and the last failure", async () => {
+  host.tabs.set("figcraft", { url: "http://127.0.0.1:5173/board" });
+  host.stage = { stage: "downloading", startedAt: NOW - 3000 };
+  host.reviewed = {
+    items: [
+      mod("a", { phase: "building", operation: "install" }),
+      mod("b", { phase: "failed", error: "This mod overlaps installed changes." }),
+    ],
+  };
+  editorStatus({ lastBuild: { outcome: "failed", durationMs: 10, message: "tsc failed" } });
+  expect(await readLiveAppState("figcraft")).toMatchObject({
+    devServer: { url: "http://127.0.0.1:5173/", port: 5173, healthy: false },
+    activeJobs: [
+      { kind: "setup", stage: "downloading", elapsedSeconds: 3 },
+      { kind: "install", title: "Mod a", stage: "building" },
+    ],
+    lastError: "tsc failed",
+  });
+});
+
+it("installs, stacks and removes mods through the Store's own actions", async () => {
+  host.reviewed = {
+    items: [mod("a"), mod("b"), mod("c", { installed: true })],
+  };
+  const installed = await appControl(
+    { app: "figcraft", action: "installMod", mods: ["figcraft:a", "figcraft:b"] },
+    context,
+  );
+  expect(context.installReviewed).toHaveBeenCalledWith(["figcraft:a", "figcraft:b"]);
+  expect(installed).toMatchObject({
+    status: "ok",
+    message: expect.stringContaining("Installing figcraft:a, figcraft:b in the background"),
+    state: { appId: "figcraft" },
+  });
+
+  const removed = await appControl(
+    { app: "figcraft", action: "removeMod", mods: ["figcraft:c", "original-tabs"] },
+    context,
+  );
+  expect(host.remove).toHaveBeenCalledWith("figcraft:c");
+  // original-tabs is inverted: turning it off stores its opt-out flag.
+  expect(host.toggle).toHaveBeenCalledWith("figcraft", "original-tabs", true);
+  expect(removed).toMatchObject({
+    status: "ok",
+    message: "Removed: figcraft:c, original-tabs.",
+  });
+
+  expect(
+    await appControl({ app: "figcraft", action: "installMod", mods: ["figcraft:zzz"] }, context),
+  ).toMatchObject({ status: "failed", message: expect.stringContaining("app_list_mods") });
+  expect(await appControl({ app: "figcraft", action: "listMods" }, context)).toMatchObject({
+    mods: [
+      { id: "figcraft:a", installed: false },
+      { id: "figcraft:b", installed: false },
+      { id: "figcraft:c", installed: true },
+      { id: "original-tabs", installed: true, enabled: false },
+    ],
+  });
+});
+
+it("lists Plannotator's enabled mods from the host, the same source as Installed and uninstall", async () => {
+  host.tabs.set("plannotator", { url: "http://127.0.0.1:19432/" });
+  host.localWeb = [
+    { id: "check-anchors", name: "Check anchors", description: "", enabled: true },
+    { id: "check-overlaps", name: "Check overlaps", description: "", enabled: true },
+  ];
+  expect(await readLiveAppState("plannotator")).toMatchObject({
+    installedMods: [
+      { id: "check-anchors", installed: true, enabled: true },
+      { id: "check-overlaps", installed: true, enabled: true },
+    ],
+    availableModsCount: 0,
+  });
+  host.changeLocalWeb.mockImplementation(async (_app: string, id: string, enabled: boolean) => {
+    host.localWeb = host.localWeb.map((mod) => (mod.id === id ? { ...mod, enabled } : mod));
+    return host.localWeb;
+  });
+  expect(
+    await appControl({ app: "plannotator", action: "removeMod", mods: ["check-anchors"] }, context),
+  ).toMatchObject({
+    status: "ok",
+    message: "Removed: check-anchors.",
+    state: { installedMods: [{ id: "check-overlaps" }], availableModsCount: 1 },
+  });
+  expect(host.changeLocalWeb).toHaveBeenCalledWith("plannotator", "check-anchors", false);
+  // Adding a mod to an app that is not installed waits for the app: Get it first.
+  host.installed = false;
+  expect(
+    await appControl(
+      { app: "plannotator", action: "installMod", mods: ["check-anchors"] },
+      context,
+    ),
+  ).toMatchObject({ status: "busy" });
+  expect(host.changeLocalWeb).toHaveBeenCalledOnce();
+});
+
+it("rebuilds and reloads an embedded app, and relaunches a native one", async () => {
+  const { handleAppReloads } = await import("./appRestarts");
+  const reload = vi.fn(() => Promise.resolve());
+  const stop = handleAppReloads(reload);
+  host.tabs.set("figcraft", { url: "https://figcraft.artcraft.invalid/" });
+  host.productionBuild.mockImplementation((_id: string, command: string) =>
+    Promise.resolve({ paused: false, building: false, rebuildable: command === "status" }),
+  );
+  expect(await appControl({ app: "figcraft", action: "rebuild" }, context)).toMatchObject({
+    status: "ok",
+    message: "Rebuilt FigCraft and reloaded it.",
+  });
+  expect(host.productionBuild.mock.calls).toEqual([
+    ["figcraft", "status"],
+    ["figcraft", "rebuild"],
+  ]);
+  expect(reload).toHaveBeenCalledWith("figcraft");
+  stop();
+
+  host.native = {
+    id: "ghostty",
+    installed: true,
+    running: true,
+    canRollbackEdit: false,
+    editableWorkspace: "/profiles/ghostty",
+    mods: [{ id: "agent-split", name: "Agent split", summary: "", enabled: false }],
+  };
+  expect(await appControl({ app: "ghostty", action: "rebuild" }, context)).toMatchObject({
+    status: "ok",
+    state: { kind: "native-external", running: true, mode: "stock" },
+  });
+  expect(host.source).toHaveBeenCalledWith({ action: "nativeExternalLaunch", id: "ghostty" });
+  await appControl({ app: "ghostty", action: "installMod", mods: ["agent-split"] }, context);
+  expect(host.setMod).toHaveBeenCalledWith("ghostty", "agent-split", true);
+  host.prepareEdit.mockResolvedValue({
+    status: host.native,
+    workspace: "/profiles/ghostty",
+    prompt: "Edit the config.",
+  });
+  expect(await appControl({ app: "ghostty", action: "dev" }, context)).toMatchObject({
+    status: "ok",
+    workspace: "/profiles/ghostty",
+  });
+});
+
+it("opens the mod listing only once this chat's change has one", async () => {
+  expect(await appControl({ app: "figcraft", action: "publish" }, context)).toMatchObject({
+    status: "unavailable",
+  });
+  host.workspace = "/managed/figcraft";
+  expect(await appControl({ app: "figcraft", action: "publish" }, context)).toMatchObject({
+    status: "needs_listing",
+    workspace: "/managed/figcraft",
+  });
+  expect(host.showListing).not.toHaveBeenCalled();
+  host.source.mockImplementation(({ action }: { action: string }) =>
+    Promise.resolve(
+      action === "sourceDraft" ? { proposalStamp: "saved" } : { prepared: true, saved: true },
+    ),
+  );
+  host.visible = "figcraft";
+  expect(await appControl({ app: "figcraft", action: "publish" }, context)).toMatchObject({
+    status: "ok",
+    message: expect.stringContaining("Only the person can submit it"),
+  });
+  expect(host.showListing).toHaveBeenCalledWith("/managed/figcraft", "message:edit", "figcraft");
+});
+
+it("uses the chat's own app tab when no app is named, and never guesses one", async () => {
+  expect(await appControl({ action: "state" }, context)).toMatchObject({
+    status: "failed",
+    message: expect.stringContaining("Pass app"),
+  });
+  showThreadTab("local:chat", "editor:figcraft", true);
+  expect(await appControl({ action: "state" }, context)).toMatchObject({
+    status: "ok",
+    state: { appId: "figcraft" },
+  });
+  expect(await launcherAppStateForSend("local:chat", "chat")).toMatchObject({ appId: "figcraft" });
+  expect(await appControl({ app: "nope", action: "state" }, context)).toMatchObject({
+    status: "unavailable",
+  });
+});
+
+it("reports a host failure as failed instead of an invalid request", async () => {
+  host.reviewed = { items: [mod("c", { installed: true })] };
+  host.remove.mockRejectedValueOnce(new Error("The installer is busy."));
+  expect(
+    await appControl({ app: "figcraft", action: "removeMod", mods: ["figcraft:c"] }, context),
+  ).toEqual({ status: "failed", message: "The installer is busy." });
+});

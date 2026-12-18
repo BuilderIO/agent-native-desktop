@@ -152,7 +152,37 @@ it.effect("checks the current app turn before computer access even on a reused s
       runId = RunId.make("run:ordinary");
       active = { ...shell, activeRunId: runId };
       expect(yield* run()).toMatchObject({ status: "needs_user" });
-      expect(calls).toEqual(["access", "release", "access"]);
+      // A launcher chat that carries only its app's live state, with no editor or pane, still
+      // allows computer use as it did before the state was sent.
+      runId = RunId.make("run:app-state");
+      active = { ...shell, activeRunId: runId };
+      context = {
+        version: 1,
+        records: [
+          {
+            version: 1,
+            contextId: ComposerContextId.make("state"),
+            kind: "app-view",
+            label: "Ghostty",
+            payload: { app: "Ghostty", appId: "ghostty", liveAppState: "{}" },
+          },
+        ],
+      };
+      expect(yield* run()).toMatchObject({ status: "needs_user" });
+      context = {
+        version: 1,
+        records: [
+          {
+            version: 1,
+            contextId: ComposerContextId.make("pane"),
+            kind: "app-view",
+            label: "FigCraft",
+            payload: { appId: "figcraft", liveAppState: "{}", note: "The open editor." },
+          },
+        ],
+      };
+      expect(yield* run().pipe(Effect.flip)).toMatchObject(refused);
+      expect(calls).toEqual(["access", "release", "access", "access"]);
     }).pipe(
       Effect.provide(
         Layer.merge(

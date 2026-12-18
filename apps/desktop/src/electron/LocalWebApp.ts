@@ -27,7 +27,7 @@ const exec = NodeUtil.promisify(NodeChildProcess.execFile);
 const SOCKET_PATH_LIMIT = 90;
 const MODS_FILE = "mods.json";
 
-async function directory(path: string) {
+export async function directory(path: string) {
   await NodeFSP.mkdir(path, { recursive: true, mode: 0o700 });
   if (!(await NodeFSP.lstat(path)).isDirectory()) throw new Error("Invalid app directory.");
   return NodeFSP.realpath(path);

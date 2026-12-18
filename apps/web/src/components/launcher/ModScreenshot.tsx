@@ -31,6 +31,8 @@ const captures = [
   "pdfcraft-find-blanks",
   "pdfcraft-interleave-scans",
   "pdfcraft-split-spreads",
+  "jspaint-mirror-brush",
+  "jspaint-tile-preview",
   "deckcraft-estimate-pacing",
   "deckcraft-flag-overflow",
   "wordcraft-find-repeats",
@@ -39,8 +41,24 @@ const captures = [
   "designcraft-weigh-copies",
   "cadcraft-total-paths",
   "cadcraft-group-circles",
+  "filmcraft-copy-chapters",
+  "filmcraft-zoom-clicks",
+  "soundcraft-select-alternates",
+  "soundcraft-strum-chords",
+  "materialcraft-find-dead-ends",
+  "materialcraft-trace-impact",
+  "effectcraft-find-gaps",
+  "effectcraft-find-busy-frames",
   "gridcraft-unpivot-columns",
   "gridcraft-compare-sheets",
+  "notecraft-show-backlinks",
+  "notecraft-find-broken-links",
+  "mailcraft-split-inbox",
+  "mailcraft-check-audience",
+  "vectorcraft-compare-gaps",
+  "vectorcraft-flag-fractional-edges",
+  "lightcraft-focus-peaking",
+  "lightcraft-blink-compare",
   "solidcraft-check-bed-fit",
   "solidcraft-compare-blanks",
   "texturecraft-check-seams",
@@ -104,6 +122,8 @@ export function modScreenshots(id: string): readonly string[] {
     id === "pdfcraft-find-blanks" ||
     id === "pdfcraft-interleave-scans" ||
     id === "pdfcraft-split-spreads" ||
+    id === "jspaint-mirror-brush" ||
+    id === "jspaint-tile-preview" ||
     id === "deckcraft-estimate-pacing" ||
     id === "deckcraft-flag-overflow" ||
     id === "wordcraft-find-repeats" ||
@@ -112,8 +132,24 @@ export function modScreenshots(id: string): readonly string[] {
     id === "designcraft-weigh-copies" ||
     id === "cadcraft-total-paths" ||
     id === "cadcraft-group-circles" ||
+    id === "filmcraft-copy-chapters" ||
+    id === "filmcraft-zoom-clicks" ||
+    id === "soundcraft-select-alternates" ||
+    id === "soundcraft-strum-chords" ||
+    id === "materialcraft-find-dead-ends" ||
+    id === "materialcraft-trace-impact" ||
+    id === "effectcraft-find-gaps" ||
+    id === "effectcraft-find-busy-frames" ||
     id === "gridcraft-unpivot-columns" ||
     id === "gridcraft-compare-sheets" ||
+    id === "notecraft-show-backlinks" ||
+    id === "notecraft-find-broken-links" ||
+    id === "mailcraft-split-inbox" ||
+    id === "mailcraft-check-audience" ||
+    id === "vectorcraft-compare-gaps" ||
+    id === "vectorcraft-flag-fractional-edges" ||
+    id === "lightcraft-focus-peaking" ||
+    id === "lightcraft-blink-compare" ||
     id === "solidcraft-check-bed-fit" ||
     id === "solidcraft-compare-blanks" ||
     id === "texturecraft-check-seams" ||

@@ -75,6 +75,8 @@ it("requires exact wasm-bindgen version and wasm32 sysroot before reusing local 
   await tools.ensure(figcraft, false, confirm);
   expect(confirm).not.toHaveBeenCalled();
   expect((await tools.command(figcraft, "trunk")).program).toBe(NodePath.join(bin, "trunk"));
+  const effectcraft = editorSourceById("effectcraft")!;
+  expect((await tools.command(effectcraft, "cargo")).program).toBe(NodePath.join(bin, "cargo"));
 
   // PhotoCraft requires Rust >= 1.100 and wasm-bindgen 0.2.130.
   await expect(tools.ensure(photocraft, false, confirm)).rejects.toThrow("cancelled");
@@ -83,6 +85,21 @@ it("requires exact wasm-bindgen version and wasm32 sysroot before reusing local 
       appId: "photocraft",
       tools: ["Rust 1.100.0 (wasm32)", "wasm-bindgen 0.2.130"],
     }),
+  );
+
+  confirm.mockClear();
+  await NodeFSP.unlink(NodePath.join(bin, "trunk"));
+  const filmcraft = editorSourceById("filmcraft")!;
+  await tools.ensure(filmcraft, false, confirm);
+  expect(confirm).not.toHaveBeenCalled();
+  expect((await tools.command(filmcraft, "cargo")).program).toBe(NodePath.join(bin, "cargo"));
+  expect((await tools.command(filmcraft, "wasm-bindgen")).program).toBe(
+    NodePath.join(bin, "wasm-bindgen"),
+  );
+  const soundcraft = editorSourceById("soundcraft")!;
+  await expect(tools.ensure(soundcraft, false, confirm)).rejects.toThrow("cancelled");
+  expect(confirm).toHaveBeenCalledWith(
+    expect.objectContaining({ appId: "soundcraft", tools: ["Trunk"] }),
   );
 });
 
