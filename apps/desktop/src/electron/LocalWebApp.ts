@@ -459,7 +459,11 @@ export function createLocalWebApp(
       }
       throw new Error(`Could not start ${manifest.name}.`);
     },
-    remove: () => NodeFSP.rm(NodePath.join(base, "runtime"), { recursive: true, force: true }),
+    async remove() {
+      await NodeFSP.rm(NodePath.join(base, "runtime"), { recursive: true, force: true });
+      await NodeFSP.rm(NodePath.join(base, "custom"), { recursive: true, force: true });
+      await NodeFSP.rm(NodePath.join(base, MODS_FILE), { force: true });
+    },
   });
 
   return {
