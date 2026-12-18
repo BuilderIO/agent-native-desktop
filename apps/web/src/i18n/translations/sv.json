@@ -15643,5 +15643,11 @@
   "166fc824e7d983b1": "Hoppa till sidbrytningar med för lite paus för att hinna vända blad.",
   "012ef422d8cdbb6b": "Analysera två valda enstämmiga stämmor vid gemensamma anslag för att hitta parallella kvinter, oktaver och primparalleller utan att skriva färger eller text i partituret. Öppna Plugins > Find parallels för att stega mellan varje misstänkt par med Föregående och Nästa via MuseScores inbyggda notmarkering. Stäng av när som helst för att ta bort QML-tillägget rent.",
   "aa0000ba16fcfb74": "Granska utlagda sidgränser i ditt partitur eller din stämma och flagga varje sidvändning som saknar tillräcklig paus före och efter brytningen (eller har en överbindning över sidbytet). Öppna Plugins > Check page turns, välj minsta paus i slag och hoppa direkt till varje trång sidbrytning med inbyggd markering utan att ändra noterna. Stäng av när som helst för att ta bort QML-tillägget rent.",
-  "73f64f9e5ddd091f": "Valfria QML-moddar för parallella kvinter/oktaver och trånga sidvändningar"
+  "73f64f9e5ddd091f": "Valfria QML-moddar för parallella kvinter/oktaver och trånga sidvändningar",
+  "fcc44fdb4e1a0aaf": "Allow Agent Native to use macOS Accessibility to recognize ⌘I and paste suggested commands into your isolated Ghostty window? Commands never auto-run.",
+  "0caf0fbb1c0bc72c": "Allow Agent Native to use macOS Accessibility to recognize ⇧⌘I, read your selected error, and paste fix commands into your isolated Ghostty window? Commands never auto-run.",
+  "a40ff7fb6e4e6ef0": "Press ⌘I in Ghostty to open the floating command overlay.",
+  "2cc8e9dba7a0899c": "Select an error and press ⇧⌘I in Ghostty to open the floating fix overlay.",
+  "32883b445cdfd1e2": "Select an error and press ⇧⌘I to open a floating fix overlay powered by your connected AI.",
+  "1394fe0ba3d7e9eb": "Press ⌘I to describe what you want in a floating overlay and insert a shell command."
 }

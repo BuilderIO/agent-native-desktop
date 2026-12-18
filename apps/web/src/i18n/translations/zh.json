@@ -15650,5 +15650,11 @@
   "166fc824e7d983b1": "跳转到休止时间不足以翻页的分谱分页处。",
   "012ef422d8cdbb6b": "在共同起音处分析所选的两个单声部，检测平行五度、平行八度和平行同度，且不会向乐谱写入任何颜色或文字。打开 Plugins > Find parallels，即可使用 MuseScore 原生音符选中状态通过“上一个/下一个”逐步查看每一处疑似平行。随时关闭即可干净移除该 QML 插件。",
   "aa0000ba16fcfb74": "检查总谱或分谱的实际排版分页边界，标记前后休止拍数不足或存在跨页延音线的翻页处。打开 Plugins > Check page turns，设置所需的最少休止拍数，即可在不修改乐谱的情况下通过原生选中直接跳转到每一处紧张的分页点。随时关闭即可干净移除该 QML 插件。",
-  "73f64f9e5ddd091f": "可选 QML 模组，用于检查平行五八度与紧张的翻页位置"
+  "73f64f9e5ddd091f": "可选 QML 模组，用于检查平行五八度与紧张的翻页位置",
+  "fcc44fdb4e1a0aaf": "Allow Agent Native to use macOS Accessibility to recognize ⌘I and paste suggested commands into your isolated Ghostty window? Commands never auto-run.",
+  "0caf0fbb1c0bc72c": "Allow Agent Native to use macOS Accessibility to recognize ⇧⌘I, read your selected error, and paste fix commands into your isolated Ghostty window? Commands never auto-run.",
+  "a40ff7fb6e4e6ef0": "Press ⌘I in Ghostty to open the floating command overlay.",
+  "2cc8e9dba7a0899c": "Select an error and press ⇧⌘I in Ghostty to open the floating fix overlay.",
+  "32883b445cdfd1e2": "Select an error and press ⇧⌘I to open a floating fix overlay powered by your connected AI.",
+  "1394fe0ba3d7e9eb": "Press ⌘I to describe what you want in a floating overlay and insert a shell command."
 }
