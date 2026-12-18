@@ -38,6 +38,7 @@ export function AppGet({
   }
   return pending ? (
     <ReviewedProgress
+      actionLabel={actionLabel}
       label={progress?.stage === "approval" ? gt("Waiting for approval") : gt("Preparing…")}
       name={app.name}
       onCancel={

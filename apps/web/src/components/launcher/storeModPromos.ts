@@ -693,7 +693,7 @@ type StarterState = Pick<
   "state" | "activity" | "resolved"
 >;
 
-export function starterInUse(workspace: StarterState, id: string) {
+function starterInUse(workspace: StarterState, id: string) {
   return (
     modStatus(workspace.state, id) !== "available" ||
     !!workspace.activity?.some(
