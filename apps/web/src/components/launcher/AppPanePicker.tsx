@@ -34,6 +34,7 @@ import {
 } from "./library";
 import { requestSideTool, useOfferedSideTools, type SideToolId } from "./sideTools";
 import { LaunchTile } from "./LaunchTile";
+import { Input } from "../ui/input";
 import { Button } from "../ui/button";
 import { splitLauncherError } from "./launcherError";
 import { useWorkspaceApp, useWorkspaceAppMode } from "@agent-native/shell";
@@ -69,6 +70,8 @@ export function AppPanePicker({ onDismiss }: { readonly onDismiss: () => void })
   const [opening, setOpening] = useState<App | null>(null);
   const [localApps, setLocalApps] = useState<LocalApp[]>([]);
   const [showAll, setShowAll] = useState(false);
+  const [query, setQuery] = useState("");
+  const search = useRef<HTMLInputElement>(null);
   const opener = useRef<Element | null>(null);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the apps on disk, an async source outside React, and drops the result on unmount
@@ -106,7 +109,13 @@ export function AppPanePicker({ onDismiss }: { readonly onDismiss: () => void })
     ...editors.filter((app) => library.installed[app.id]),
     ...entries.filter((entry) => entry.appId !== "browser"),
   ].toSorted((a, b) => rank(a) - rank(b));
-  const shown = showAll ? apps : apps.slice(0, INITIAL_COUNT);
+  const filter = query.trim().toLocaleLowerCase();
+  const matches = (name: string) => name.toLocaleLowerCase().includes(filter);
+  const shown = filter
+    ? apps.filter((app) => matches(nameOf(app)))
+    : showAll
+      ? apps
+      : apps.slice(0, INITIAL_COUNT);
 
   async function launch(app: App, retry = false) {
     if (busy || (opening && "appId" in opening)) return;
@@ -158,6 +167,9 @@ export function AppPanePicker({ onDismiss }: { readonly onDismiss: () => void })
     device: gt("Device"),
   };
 
+  const tools = sideTools.filter((tool) => matches(sideToolLabels[tool]));
+  const hasResults = shown.length + tools.length > 0;
+
   return (
     <section
       aria-label={gt("Open an app")}
@@ -165,20 +177,61 @@ export function AppPanePicker({ onDismiss }: { readonly onDismiss: () => void })
       data-testid="app-pane-picker"
       className="flex h-full min-h-0 w-full min-w-0 flex-col items-center overflow-y-auto bg-background px-4 py-10 scrollbar-gutter-both"
       onKeyDown={(event) => {
+        const input = search.current;
         if (
-          event.key !== "Escape" ||
+          !input ||
           event.defaultPrevented ||
+          event.nativeEvent.isComposing ||
           !event.currentTarget.contains(event.target as Node)
         )
           return;
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          if (opener.current instanceof HTMLElement) opener.current.focus({ preventScroll: true });
+          onDismiss();
+          return;
+        }
+        if (event.metaKey || event.ctrlKey || event.altKey) return;
+        const typing = event.target === input;
+        if (!typing && (event.key.length === 1 || event.key === "Backspace")) {
+          event.stopPropagation();
+          input.focus();
+          return;
+        }
+        const forward = event.key === "ArrowDown" || (!typing && event.key === "ArrowRight");
+        const backward = event.key === "ArrowUp" || (!typing && event.key === "ArrowLeft");
+        if (!forward && !backward && !(typing && event.key === "Enter")) return;
         event.preventDefault();
         event.stopPropagation();
-        if (opener.current instanceof HTMLElement) opener.current.focus({ preventScroll: true });
-        onDismiss();
+        const results = Array.from(
+          event.currentTarget.querySelectorAll<HTMLButtonElement>("[data-app-id], [data-tool-id]"),
+        );
+        const index = results.findIndex((result) => result === event.target);
+        if (event.key === "Enter") results[0]?.click();
+        else if (forward) (results[index + 1] ?? results[0])?.focus();
+        else (results[index - 1] ?? results.at(-1))?.focus();
       }}
     >
       <div className="flex w-full max-w-xl flex-col gap-6">
-        <h2 className="text-center text-lg font-medium text-foreground">{gt("Open an app")}</h2>
+        <div className="text-center text-lg font-medium text-foreground [&_input]:text-center [&_input]:placeholder:text-foreground">
+          <Input
+            unstyled
+            nativeInput
+            ref={search}
+            aria-label={gt("Search apps and tools")}
+            placeholder={gt("Open an app")}
+            autoComplete="off"
+            spellCheck={false}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        </div>
+        {filter && !hasResults ? (
+          <p role="status" className="text-center text-sm text-muted-foreground">
+            {gt("No results found.")}
+          </p>
+        ) : null}
         {opening && error && !busy ? (
           <div
             role="alert"
@@ -190,7 +243,7 @@ export function AppPanePicker({ onDismiss }: { readonly onDismiss: () => void })
             </Button>
           </div>
         ) : null}
-        {apps.length > 0 ? (
+        {shown.length > 0 ? (
           <div className="flex flex-col gap-2">
             <ul
               role="list"
@@ -220,7 +273,7 @@ export function AppPanePicker({ onDismiss }: { readonly onDismiss: () => void })
                 </li>
               ))}
             </ul>
-            {apps.length > INITIAL_COUNT ? (
+            {!filter && apps.length > INITIAL_COUNT ? (
               <button
                 type="button"
                 aria-expanded={showAll}
@@ -232,19 +285,19 @@ export function AppPanePicker({ onDismiss }: { readonly onDismiss: () => void })
             ) : null}
           </div>
         ) : null}
-        {sideTools.length > 0 ? (
+        {tools.length > 0 ? (
           <ul
             role="list"
             aria-label={gt("Tools")}
             className="divide-y overflow-hidden rounded-(--control-radius) border"
           >
-            {sideTools.map((tool, position) => {
+            {tools.map((tool, position) => {
               const Icon = SIDE_TOOL_ICONS[tool];
               return (
                 <li key={tool}>
                   <button
                     type="button"
-                    ref={apps.length === 0 && position === 0 ? focusFirst : undefined}
+                    ref={shown.length === 0 && position === 0 ? focusFirst : undefined}
                     data-tool-id={tool}
                     className="flex w-full cursor-pointer items-center gap-3 px-3 py-2.5 text-left text-sm text-foreground outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                     onClick={() => openSideTool(tool)}

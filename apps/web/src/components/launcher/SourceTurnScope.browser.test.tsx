@@ -56,8 +56,7 @@ const patch = (file: string, line: string) =>
 const earlier = patch("earlier.ts", "earlier edit");
 const added = patch("view.ts", "Share file");
 const sameLine = patch("earlier.ts", "later edit");
-const rejected =
-  "Not saved: the source changed while this edit was building, so the newer change was kept. Ask again to redo this edit.";
+const rejected = "Your newer changes were kept.";
 
 async function sha(text: string) {
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
@@ -230,7 +229,7 @@ it("builds a distinct follow-up edit after the running build instead of joining 
     expect(sourceBaseline("follow", app, checkout)?.digest).toBe("");
     host.dirty = added;
     await screen.rerender(status("follow", "chat"));
-    await expect.element(screen.getByText("Building preview…")).toBeVisible();
+    await expect.element(screen.getByText("Applying to Excalidraw…")).toBeVisible();
     host.hold = undefined;
     saved.resolve();
     await expect.element(screen.getByText("Installed")).toBeVisible();
@@ -390,9 +389,7 @@ it("gives a no-op turn no receipt for a slow save, then queues its same-line edi
     host.hold = undefined;
     saved.resolve();
     await expect.element(screen.getByTestId("prepare").getByText("Installed")).toBeVisible();
-    await expect
-      .element(screen.getByTestId("noop").getByText("No source changes found."))
-      .toBeVisible();
+    await expect.element(screen.getByTestId("noop").getByText("No changes found.")).toBeVisible();
     expect(screen.getByTestId("noop").element().textContent).not.toMatch(/Installed|Saved/);
 
     await rememberSourceDraft("/chat", "edit");
@@ -449,7 +446,7 @@ it.each(["no-op", "same-line"])(
       if (mode === "no-op") {
         await expect.element(screen.getByTestId(first).getByText("Installed")).toBeVisible();
         await expect
-          .element(screen.getByTestId(second).getByText("No source changes found."))
+          .element(screen.getByTestId(second).getByText("No changes found."))
           .toBeVisible();
         expect(screen.getByTestId(second).element().textContent).not.toMatch(/Installed|Saved/);
         expect(host.patches).toEqual([earlier]);
@@ -459,7 +456,7 @@ it.each(["no-op", "same-line"])(
         // The first chat's save lost to the newer line: it says so instead of claiming a no-op.
         await expect.element(screen.getByTestId(first).getByText(rejected)).toBeVisible();
         expect(screen.getByTestId(first).element().textContent).not.toMatch(
-          /Installed|Saved|No source changes found/,
+          /Installed|Saved|No changes found/,
         );
       }
       // Remounting either turn, as a thread switch does, keeps each receipt with its own chat.
@@ -618,7 +615,7 @@ it("gives no stale Saved credit when a steer prepares a fresh baseline and makes
       "stale-credit",
     );
     await using screen = await render(steeredStatus("orig-saved", "steer-noop", "stale-credit"));
-    await expect.element(screen.getByText("No source changes found.")).toBeVisible();
+    await expect.element(screen.getByText("No changes found.")).toBeVisible();
     expect(screen.container.textContent).not.toMatch(/Saved|Installed/);
     expect(host.patches).toEqual([earlier]);
   } finally {

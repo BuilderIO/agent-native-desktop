@@ -1,4 +1,5 @@
 import { createClerkBridge } from "@clerk/electron";
+import { parseGhosttyDraftDeepLink } from "../electron/GhosttyAgentProtocol.ts";
 import * as NodeURL from "node:url";
 import { storage } from "@clerk/electron/storage";
 import * as Context from "effect/Context";
@@ -253,6 +254,7 @@ export const make = Effect.gen(function* () {
         if (
           !value ||
           (readStoreLink(value) === null &&
+            parseGhosttyDraftDeepLink(value) === null &&
             readDesktopOnboardingResume(value) === null &&
             promptLinkAppPath(value) === null &&
             readPairingAppLink(value) === null)

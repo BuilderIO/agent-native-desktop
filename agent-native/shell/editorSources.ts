@@ -264,6 +264,21 @@ export const univerEditorSpec: PnpmViteEditorSourceSpec & EditorSourceSpec = {
       description: sourcePackages["univer-formula-auditor"].manifest.description,
       sha256: sourcePackages["univer-formula-auditor"].patchId,
     },
+    {
+      name: sourcePackages["univer-unpivot-columns"].manifest.title,
+      description: sourcePackages["univer-unpivot-columns"].manifest.description,
+      sha256: sourcePackages["univer-unpivot-columns"].patchId,
+    },
+    {
+      name: sourcePackages["univer-match-names"].manifest.title,
+      description: sourcePackages["univer-match-names"].manifest.description,
+      sha256: sourcePackages["univer-match-names"].patchId,
+    },
+    {
+      name: sourcePackages["univer-agent-mentions"].manifest.title,
+      description: sourcePackages["univer-agent-mentions"].manifest.description,
+      sha256: sourcePackages["univer-agent-mentions"].patchId,
+    },
   ],
 };
 
@@ -277,6 +292,13 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     version: "0.5.2",
     revision: "8984bf5adf302d12e2da3a00200fc24e086d946e",
     reviewedPatchSha256: sourcePackages["opendaw-count-in"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: "Strip silence",
+        description: sourcePackages["opendaw-strip-silence"].manifest.description,
+        sha256: sourcePackages["opendaw-strip-silence"].patchId,
+      },
+    ],
     webDir: "packages/app/studio",
     nodeMajor: 23,
     entryMarker: "openDAW Studio",
@@ -379,9 +401,10 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         sha256: sourcePackages["excalidraw-dark"].patchId,
       },
       {
-        name: "Slides sidebar",
+        name: sourcePackages["excalidraw-slides"].manifest.title,
         description: sourcePackages["excalidraw-slides"].manifest.description,
         sha256: sourcePackages["excalidraw-slides"].patchId,
+        previousPatchIds: sourcePackages["excalidraw-slides"].previousPatchIds,
       },
       {
         name: "Frame Navigator",
@@ -392,6 +415,16 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         name: "Paste Mermaid Diagrams",
         description: sourcePackages["excalidraw-mermaid-import"].manifest.description,
         sha256: sourcePackages["excalidraw-mermaid-import"].patchId,
+      },
+      {
+        name: sourcePackages["excalidraw-paste-table"].manifest.title,
+        description: sourcePackages["excalidraw-paste-table"].manifest.description,
+        sha256: sourcePackages["excalidraw-paste-table"].patchId,
+      },
+      {
+        name: sourcePackages["excalidraw-insert-equation"].manifest.title,
+        description: sourcePackages["excalidraw-insert-equation"].manifest.description,
+        sha256: sourcePackages["excalidraw-insert-equation"].patchId,
       },
     ],
     webDir: "excalidraw-app",
@@ -412,9 +445,20 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     previousReviewedPatchSha256: sourcePackages["squoosh-batch"].previousPatchIds,
     additionalReviewedPatches: [
       {
-        name: "Quality Presets",
+        name: sourcePackages["squoosh-presets"].manifest.title,
         description: sourcePackages["squoosh-presets"].manifest.description,
         sha256: sourcePackages["squoosh-presets"].patchId,
+        previousPatchIds: sourcePackages["squoosh-presets"].previousPatchIds,
+      },
+      {
+        name: sourcePackages["squoosh-crop-freely"].manifest.title,
+        description: sourcePackages["squoosh-crop-freely"].manifest.description,
+        sha256: sourcePackages["squoosh-crop-freely"].patchId,
+      },
+      {
+        name: sourcePackages["squoosh-choose-background"].manifest.title,
+        description: sourcePackages["squoosh-choose-background"].manifest.description,
+        sha256: sourcePackages["squoosh-choose-background"].patchId,
       },
     ],
     webDir: ".",
@@ -430,6 +474,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     version: "20.3.2",
     revision: "6b023e11b87c2e5087950ac203eea941e4d79ade",
     reviewedPatchSha256: sourcePackages["super-productivity-focus3"].patchId,
+    previousReviewedPatchSha256: sourcePackages["super-productivity-focus3"].previousPatchIds,
     additionalReviewedPatches: [
       {
         name: "All Tasks",
@@ -438,9 +483,8 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         sha256: sourcePackages["super-productivity-alltasks"].patchId,
       },
       {
-        name: "Overdue Fresh Start",
-        description:
-          "Reschedule soft-planned overdue tasks with explicit selection and Undo while leaving deadlines, times, reminders and repeats untouched.",
+        name: "Reschedule overdue tasks",
+        description: "Move missed plans together without changing deadlines.",
         sha256: sourcePackages["super-productivity-freshstart"].patchId,
       },
       {
@@ -462,6 +506,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     version: "0.10.42",
     revision: "929059f380980ee733dcf44edc1784ac25eabab1",
     reviewedPatchSha256: sourcePackages["hyperframes-narration"].patchId,
+    previousReviewedPatchSha256: sourcePackages["hyperframes-narration"].previousPatchIds,
     webDir: "packages/studio",
     nodeMajor: 22,
     bunVersion: "1.4.5",
@@ -543,13 +588,19 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     source: "https://github.com/open-pencil/open-pencil",
     version: "0.19.0-beta.1",
     revision: "c67206c77864d0c4cf45d5852e217cc20943f676",
-    reviewedPatchSha256: sourcePackages["openpencil-comments"].patchId,
+    reviewedPatchSha256: sourcePackages["openpencil-agent-mentions"].patchId,
+    previousReviewedPatchSha256: sourcePackages["openpencil-agent-mentions"].previousPatchIds,
     additionalReviewedPatches: [
       {
         name: "Compare gaps",
         description: sourcePackages["openpencil-spacing-guides"].manifest.description,
         sha256: sourcePackages["openpencil-spacing-guides"].patchId,
         previousPatchIds: sourcePackages["openpencil-spacing-guides"].previousPatchIds,
+      },
+      {
+        name: "Stress test text",
+        description: sourcePackages["openpencil-stress-test-text"].manifest.description,
+        sha256: sourcePackages["openpencil-stress-test-text"].patchId,
       },
     ],
     webDir: ".",
@@ -569,6 +620,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     revision: "94bd950352398dff9066ef6962dc7b26428fdf9b",
     reviewedPatchSha256: sourcePackages["openslide-comments"].patchId,
     additionalReviewedPatches: [
+      {
+        name: "Skip slides",
+        description: sourcePackages["openslide-skip-slides"].manifest.description,
+        sha256: sourcePackages["openslide-skip-slides"].patchId,
+      },
       {
         name: "Rehearse slide timing",
         description: sourcePackages["openslide-speaker-notes"].manifest.description,
@@ -614,7 +670,7 @@ export const editorPatchIntents = {
   "super-productivity": sourcePackages["super-productivity-focus3"].manifest.metadata.intent,
   posthog: sourcePackages["posthog-dense"].manifest.metadata.intent,
   openslide: sourcePackages["openslide-comments"].manifest.metadata.intent,
-  openpencil: sourcePackages["openpencil-comments"].manifest.metadata.intent,
+  openpencil: sourcePackages["openpencil-agent-mentions"].manifest.metadata.intent,
   univer:
     "Add an Ask button that shows the exact cells I selected, then asks one of my local agents about only those cells. Show what will be sent before I press Ask, send nothing until I do, and show the answer in the same window. Verify that closing the window shares nothing and that my sheet is unchanged.",
 } as const;

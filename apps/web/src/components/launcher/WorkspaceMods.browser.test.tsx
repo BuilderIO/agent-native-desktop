@@ -61,7 +61,7 @@ it("lists workspace apps without a badge and opens them directly from the Store"
       await expect.element(listing(entry.displayName)).not.toBeInTheDocument();
       continue;
     }
-    const name = entry.catalogId === "design" ? "Studio" : entry.displayName;
+    const name = entry.displayName;
     await expect.element(listing(name)).not.toHaveAccessibleDescription();
     expect(listing(name).element().textContent).toContain("Agent-Native " + name);
     expect(listing(name).element().textContent).not.toContain("Preview");
@@ -118,7 +118,7 @@ it("filters live workspace additions before discovery, categories and search", a
   expect(screen.container.textContent).not.toMatch(excluded);
   for (const name of ["Meetings", "Slides", "Decks", "Forms", "Future"]) {
     await screen.getByRole("searchbox").fill("Agent-Native " + name);
-    await expect.element(screen.getByText("No apps found.")).toBeVisible();
+    await expect.element(screen.getByText("No apps found matching your search")).toBeVisible();
   }
   for (const request of [
     "decks-2",
@@ -149,7 +149,7 @@ it("keeps excluded apps and their mods closed even on direct Store requests", as
   open.mockClear();
   await screen.getByRole("tab", { name: "Apps" }).click();
   const search = screen.getByRole("searchbox");
-  const viewMods = screen.getByRole("button", { name: "View mods" });
+  const viewMods = screen.getByRole("button", { name: /^View \d+ matching mod/ });
   await search.fill("Priority Inbox");
   await expect.element(viewMods).toBeVisible();
   await search.fill("Assistant Mentions");

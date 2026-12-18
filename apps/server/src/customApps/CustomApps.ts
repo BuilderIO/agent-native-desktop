@@ -748,6 +748,24 @@ const make = Effect.gen(function* () {
         });
       }
     } else {
+      // A fork interrupted before saving its record can leave a Labs worktree at the path
+      // now used by a public app. Never adopt or modify that checkout as a public fork.
+      if (!existing && !source.labs) {
+        const common = yield* git(["rev-parse", "--git-common-dir"], path, "identify worktree");
+        const actual = yield* io(
+          "read worktree",
+          fs.realPath(paths.resolve(path, common.stdout.trim())),
+        );
+        const expected = yield* io("read clone", fs.realPath(join(clone, ".git")));
+        if (paths.relative(expected, actual) !== "") {
+          return yield* new CustomAppError({
+            operation: "fork",
+            reason: "command",
+            detail:
+              "An existing checkout belongs to another repository. Your local files are unchanged.",
+          });
+        }
+      }
       // Worktrees made before a folder joined APP_SHARED_CHECKOUT get it here. Only a type check
       // needs it, so a worktree git won't update (mid-merge, say) still opens.
       const missing = yield* Effect.filter(sharedCheckout(source), (folder) =>
@@ -1479,20 +1497,25 @@ const make = Effect.gen(function* () {
   // Public apps need no sign-in, so their source is cloned on first read; Labs waits for access.
   const listMods = Effect.fn("CustomApps.listMods")(function* (appId: string | undefined) {
     if (appId !== undefined) yield* validate(appId);
+    if (!loaded) yield* load().pipe(lock.withPermit);
     const sources = appId === undefined ? [labsSource, publicSource] : [sourceOf(appId)];
-    const catalogs = yield* Effect.forEach(sources, (source) =>
+    const recipes = yield* Effect.forEach(sources, (source) =>
       Effect.gen(function* () {
         if (!source.labs) {
-          if (PUBLIC_CUSTOM_APP_IDS.length === 0) return undefined;
+          if (PUBLIC_CUSTOM_APP_IDS.length === 0) return [];
           yield* ensureSourceClone(source, "list mods");
         }
-        return yield* refreshCatalog(source);
-      }).pipe(Effect.orElseSucceed((): ModsCatalog | undefined => undefined)),
+        // Only offer recipes from the same source installMod will use.
+        const catalog = yield* refreshCatalog(source);
+        return (
+          catalog?.mods.filter(
+            (recipe) =>
+              (appId === undefined || recipe.app === appId) && usesLabs(recipe.app) === source.labs,
+          ) ?? []
+        );
+      }).pipe(Effect.orElseSucceed(() => [])),
     );
-    const all = catalogs.flatMap((catalog) => catalog?.mods ?? []);
-    return {
-      mods: appId === undefined ? all : all.filter((recipe) => recipe.app === appId),
-    };
+    return { mods: recipes.flat() };
   });
   const revertMod = Effect.fn("CustomApps.revertMod")(function* (appId: string, commitSha: string) {
     yield* decodeRevertMod({ appId, commitSha }).pipe(

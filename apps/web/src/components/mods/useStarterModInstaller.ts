@@ -28,7 +28,24 @@ import { changeModStatus, allowsRemoteActivation, modStatus, type ModState } fro
 
 type Status = ReturnType<typeof modStatus>;
 type ModChange = { readonly id: string; readonly status: Status };
-type Activity = ModChange & { phase: "queued" | "saving" | "failed" | "done" };
+type RemoteError = "sign-in-required" | "unavailable";
+type Activity = ModChange &
+  (
+    | { phase: "queued" | "applying" | "remote-applied" | "settings-pending" | "confirmed" }
+    | { phase: "rejected"; reason: RemoteError }
+  );
+
+function displayActivity(entry: Activity) {
+  const phase =
+    entry.phase === "queued"
+      ? "queued"
+      : entry.phase === "confirmed"
+        ? "done"
+        : entry.phase === "rejected" || entry.phase === "settings-pending"
+          ? "failed"
+          : "saving";
+  return { id: entry.id, status: entry.status, phase } as const;
+}
 type RemoteState = {
   readonly overrides: DispatchStarterSetupOverrides;
   readonly available?: readonly DispatchStarterSetupId[] | undefined;
@@ -36,8 +53,8 @@ type RemoteState = {
   readonly checking: boolean;
   readonly saving: boolean;
   readonly activity: readonly Activity[];
-  readonly sessionChanged?: boolean;
-  readonly error?: "sign-in-required" | "unavailable" | undefined;
+  readonly generation: number;
+  readonly error?: RemoteError | undefined;
 };
 
 const EMPTY_REMOTE_STATE: RemoteState = {
@@ -47,7 +64,7 @@ const EMPTY_REMOTE_STATE: RemoteState = {
   saving: false,
   available: undefined,
   activity: [],
-  sessionChanged: false,
+  generation: 0,
 };
 const remoteStates = new Map<EnvironmentId, RemoteState>();
 const listeners = new Set<() => void>();
@@ -75,22 +92,33 @@ async function refreshRemoteState(
   reason: "focus" | "session" | "refresh" = "refresh",
 ) {
   const current = getRemoteState(environmentId);
-  if (current.saving) {
-    // Never carry a queued write across a change of workspace session.
-    if (reason === "session") setRemoteState(environmentId, { sessionChanged: true, activity: [] });
-    return;
-  }
-  if (current.checking && reason !== "session") return;
+  const switched = reason === "session";
+  if (!switched && (current.saving || current.checking)) return;
   const pending = setRemoteState(environmentId, {
-    // Keep the current rows read-only on focus. A new session must start empty.
-    ...(reason === "focus" && current.resolved ? {} : EMPTY_REMOTE_STATE),
+    ...(switched ? { ...EMPTY_REMOTE_STATE, generation: current.generation + 1 } : {}),
     checking: true,
     error: undefined,
   });
-  const result = await readWorkspaceStarterSetups(environmentId);
+  const result = await readWorkspaceStarterSetups(environmentId).catch(() => ({
+    status: "unavailable" as const,
+  }));
   if (getRemoteState(environmentId) !== pending) return;
+  if (readPrimaryEnvironmentId() !== environmentId) {
+    setRemoteState(environmentId, {
+      ...EMPTY_REMOTE_STATE,
+      generation: pending.generation + 1,
+      error: undefined,
+    });
+    return;
+  }
   if (result.status === "ready") {
     setRemoteState(environmentId, {
+      activity: pending.activity.filter(
+        (entry) =>
+          entry.phase === "settings-pending" &&
+          (!isDispatchStarterSetupId(entry.id) ||
+            result.overrides[entry.id] === (entry.status === "installed")),
+      ),
       overrides: result.overrides,
       available: result.available,
       resolved: true,
@@ -99,6 +127,7 @@ async function refreshRemoteState(
   } else {
     setRemoteState(environmentId, {
       ...EMPTY_REMOTE_STATE,
+      generation: pending.generation + 1,
       error: result.status === "sign-in-required" ? result.status : "unavailable",
     });
   }
@@ -146,6 +175,10 @@ export function useStarterModInstaller({ observe = false } = {}) {
     window.addEventListener("focus", refresh);
     return () => {
       stop();
+      if (readPrimaryEnvironmentId() !== environmentId) {
+        const generation = getRemoteState(environmentId).generation + 1;
+        setRemoteState(environmentId, { ...EMPTY_REMOTE_STATE, generation, error: undefined });
+      }
       window.removeEventListener("focus", refresh);
     };
   }, [observe, ready, environmentId]);
@@ -173,149 +206,148 @@ export function useStarterModInstaller({ observe = false } = {}) {
       return fail();
     const current = getRemoteState(environmentId);
     if (current.saving || current.checking) return false;
-    const change = updates.length === 1 ? updates[0] : undefined;
+    const generation = current.generation;
+    const stillCurrent = () => {
+      if (getRemoteState(environmentId).generation !== generation) return false;
+      if (readPrimaryEnvironmentId() === environmentId) return true;
+      setRemoteState(environmentId, {
+        ...EMPTY_REMOTE_STATE,
+        generation: generation + 1,
+        error: undefined,
+      });
+      return false;
+    };
+    const local = appAtomRegistry.get(primaryServerConfigAtom)?.settings;
+    if (!local) {
+      setRemoteState(environmentId, {
+        activity: current.activity.map((entry): Activity =>
+          entry.phase === "queued" && updates.some((update) => update.id === entry.id)
+            ? { ...entry, phase: "rejected", reason: "unavailable" }
+            : entry,
+        ),
+      });
+      return fail();
+    }
+    const changes: DispatchStarterSetupChange[] = [];
+    const batch = updates.map((update): Activity => {
+      const { id, status } = update;
+      const prior = current.activity.find((entry) => entry.id === id && entry.status === status);
+      if (prior?.phase === "confirmed") return prior;
+      if (isDispatchStarterSetupId(id) && prior?.phase !== "settings-pending") {
+        changes.push({ id, enabled: status === "installed" });
+        return { ...update, phase: "applying" };
+      }
+      return { ...update, phase: "remote-applied" };
+    });
     setRemoteState(environmentId, {
       saving: true,
-      activity: change
-        ? [
-            ...current.activity.filter((entry) => entry.id !== change.id),
-            { ...change, phase: "saving" },
-          ]
-        : [],
+      activity: [
+        ...current.activity.filter((entry) => !batch.some((update) => update.id === entry.id)),
+        ...batch,
+      ],
     });
-    const applyAndConfirm = async () => {
-      const local = appAtomRegistry.get(primaryServerConfigAtom)?.settings;
-      if (!local) return fail();
-      const changes: DispatchStarterSetupChange[] = [];
-      for (const { id, status } of updates) {
-        if (isDispatchStarterSetupId(id)) changes.push({ id, enabled: status === "installed" });
-      }
-      const applied: Partial<Record<DispatchStarterSetupChange["id"], boolean>> = {};
-      let error: RemoteState["error"];
-      if (changes.length > 0) {
-        const results = await applyWorkspaceStarterSetups(environmentId, changes);
-        for (const [index, change] of changes.entries()) {
-          const result = results[index];
-          if (
-            result?.status === "applied" &&
-            result.id === change.id &&
-            result.enabled === change.enabled
-          ) {
-            applied[change.id] = change.enabled;
-          } else {
-            error = result?.status === "sign-in-required" ? result.status : "unavailable";
-            break;
-          }
-        }
-        // A failed write is not a failed catalog read. Removing the catalog here
-        // drops the clicked row and clamps the Store scroll position. A lost
-        // session must still clear account-specific state immediately.
-        if (error === "sign-in-required") {
-          setRemoteState(environmentId, {
-            ...EMPTY_REMOTE_STATE,
-            saving: true,
-            error,
-          });
-        } else if (!error || Object.keys(applied).length) {
-          setRemoteState(environmentId, { overrides: { ...current.overrides, ...applied } });
-        }
-      }
-      if (
-        readPrimaryEnvironmentId() !== environmentId ||
-        getRemoteState(environmentId).sessionChanged
-      )
-        return fail();
-      const confirmed = updates.filter(
-        ({ id }) => !isDispatchStarterSetupId(id) || applied[id] !== undefined,
-      );
-      if (confirmed.length > 0) {
-        const latest = appAtomRegistry.get(primaryServerConfigAtom)?.settings ?? local;
-        const patch = confirmed.reduce<ModState>(
-          (settings, { id, status }) => changeModStatus(settings, id, status),
-          latest,
-        );
-        const result = await persist({ environmentId, input: { patch } });
-        if (
-          result._tag !== "Success" ||
-          !confirmed.every(({ id, status }) => modStatus(result.value, id) === status)
-        ) {
-          trackDesktopEvent(
-            updates.length === 1 ? "desktop.mod.toggled" : "desktop.mod.batch_applied",
-            {
-              ...(updates.length === 1
-                ? { modId: updates[0]!.id, action: updates[0]!.status }
-                : {}),
-              modCount: updates.length,
-              modKind: "starter",
-              outcome: "failed",
-              errorCategory: error ?? "persist_failed",
-            },
-            environmentId,
-          );
-          return fail(error);
-        }
-      }
-      if (error) {
-        trackDesktopEvent(
-          updates.length === 1 ? "desktop.mod.toggled" : "desktop.mod.batch_applied",
-          {
-            ...(updates.length === 1 ? { modId: updates[0]!.id, action: updates[0]!.status } : {}),
-            modCount: updates.length,
-            modKind: "starter",
-            outcome: "failed",
-            errorCategory: error,
-          },
-          environmentId,
-        );
-        return fail(error);
-      }
-      for (const { id, status } of updates) {
-        trackDesktopEvent(
-          "desktop.mod.toggled",
-          {
-            modId: id,
-            modKind: "starter",
-            action: status,
-            outcome: "succeeded",
-          },
-          environmentId,
-        );
-      }
-      if (updates.length > 1) {
-        trackDesktopEvent(
-          "desktop.mod.batch_applied",
-          {
-            modCount: updates.length,
-            modKind: "starter",
-            outcome: "succeeded",
-          },
-          environmentId,
-        );
-      }
-      return true;
-    };
-    const saved = await applyAndConfirm().catch(() => fail());
-    const latest = getRemoteState(environmentId);
-    if (latest.sessionChanged || readPrimaryEnvironmentId() !== environmentId) {
-      setRemoteState(environmentId, EMPTY_REMOTE_STATE);
-      if (readPrimaryEnvironmentId() === environmentId)
-        void refreshRemoteState(environmentId, "session");
-      return false;
+    const results = changes.length
+      ? await applyWorkspaceStarterSetups(environmentId, changes).catch(() => [])
+      : [];
+    if (!stillCurrent()) return false;
+    if (results.some((result) => result.status === "sign-in-required")) {
+      setRemoteState(environmentId, {
+        ...EMPTY_REMOTE_STATE,
+        generation: generation + 1,
+        error: "sign-in-required",
+      });
+      return fail("sign-in-required");
     }
-    const activity = latest.activity.map((entry): Activity =>
-      entry.id === change?.id ? { ...entry, phase: saved ? "done" : "failed" } : entry,
+    const applied: Partial<Record<DispatchStarterSetupId, boolean>> = {};
+    for (const result of results) {
+      if (
+        result.status === "applied" &&
+        changes.some((change) => change.id === result.id && change.enabled === result.enabled)
+      )
+        applied[result.id] = result.enabled;
+    }
+    const reconciled = getRemoteState(environmentId).activity.map((entry): Activity => {
+      if (entry.phase !== "applying") return entry;
+      return isDispatchStarterSetupId(entry.id) && applied[entry.id] !== undefined
+        ? { ...entry, phase: "remote-applied" }
+        : { ...entry, phase: "rejected", reason: "unavailable" };
+    });
+    setRemoteState(environmentId, {
+      overrides: { ...current.overrides, ...applied },
+      activity: reconciled,
+    });
+    const pending = reconciled.filter((entry) => entry.phase === "remote-applied");
+    const confirmed = new Set<string>();
+    if (pending.length) {
+      if (!stillCurrent()) return false;
+      const latest = appAtomRegistry.get(primaryServerConfigAtom)?.settings ?? local;
+      const patch = pending.reduce<ModState>(
+        (settings, { id, status }) => changeModStatus(settings, id, status),
+        latest,
+      );
+      const result = await persist({ environmentId, input: { patch } }).catch(() => undefined);
+      if (!stillCurrent()) return false;
+      if (result?._tag === "Success") {
+        for (const { id, status } of pending)
+          if (modStatus(result.value, id) === status) confirmed.add(id);
+      }
+    }
+    const activity = getRemoteState(environmentId).activity.map((entry): Activity =>
+      entry.phase === "remote-applied"
+        ? { ...entry, phase: confirmed.has(entry.id) ? "confirmed" : "settings-pending" }
+        : entry,
     );
     setRemoteState(environmentId, { saving: false, activity });
-    return saved;
+    let error: RemoteError | "persist_failed" | undefined;
+    for (const { id, status } of updates) {
+      const item = activity.find((entry) => entry.id === id);
+      const reason =
+        item?.phase === "rejected"
+          ? item.reason
+          : item?.phase === "settings-pending"
+            ? "persist_failed"
+            : undefined;
+      error = error ?? reason;
+      trackDesktopEvent(
+        "desktop.mod.toggled",
+        {
+          modId: id,
+          modKind: "starter",
+          action: status,
+          ...(reason ? { outcome: "failed", errorCategory: reason } : { outcome: "succeeded" }),
+        },
+        environmentId,
+      );
+    }
+    if (updates.length > 1)
+      trackDesktopEvent(
+        "desktop.mod.batch_applied",
+        {
+          modCount: updates.length,
+          modKind: "starter",
+          ...(error ? { outcome: "failed", errorCategory: error } : { outcome: "succeeded" }),
+        },
+        environmentId,
+      );
+    return !error || fail();
   }
 
   async function save(updates: readonly ModChange[]) {
+    const generation = getRemoteState(environmentId).generation;
     const result = await write(updates);
     // Re-read after each write. A waiting choice can be cancelled, or a new
     // workspace session can invalidate the entire queue while a write runs.
-    while (ready && readPrimaryEnvironmentId() === environmentId) {
+    if (!ready) return result;
+    while (readPrimaryEnvironmentId() === environmentId) {
       const current = getRemoteState(environmentId);
-      if (current.saving || current.checking || current.error || !current.resolved) break;
+      if (
+        current.generation !== generation ||
+        current.saving ||
+        current.checking ||
+        current.error ||
+        !current.resolved
+      )
+        break;
       const next = current.activity.find((entry) => entry.phase === "queued");
       if (!next) break;
       await write([{ id: next.id, status: next.status }]);
@@ -330,14 +362,18 @@ export function useStarterModInstaller({ observe = false } = {}) {
       fail(current.error);
       return;
     }
-    if (!current.resolved || current.checking || current.sessionChanged) return;
+    if (!current.resolved || current.checking) return;
     if (!current.saving) {
       void save([{ id, status: "installed" }]);
       return;
     }
     if (
       current.activity.some(
-        (entry) => entry.id === id && (entry.phase === "saving" || entry.phase === "queued"),
+        (entry) =>
+          entry.id === id &&
+          (entry.phase === "applying" ||
+            entry.phase === "remote-applied" ||
+            entry.phase === "queued"),
       )
     )
       return;
@@ -363,10 +399,10 @@ export function useStarterModInstaller({ observe = false } = {}) {
     available: remote.resolved ? remote.available : undefined,
     resolved: remote.resolved,
     saving: remote.saving,
-    activity: remote.activity,
+    activity: remote.activity.map(displayActivity),
     queueInstall,
     cancelQueued,
-    checking: remote.checking || !!remote.sessionChanged,
+    checking: remote.checking,
     error: remote.error,
     refresh: () => {
       if (ready) void refreshRemoteState(environmentId);

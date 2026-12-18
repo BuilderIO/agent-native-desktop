@@ -27,7 +27,16 @@ import {
   pendingAppSetup,
   syncInstalledSourceApp,
 } from "./library";
-import { MOD_JOB_FAILURE_TEXT, classifyFailure, errorDetail, modJobStore } from "./modJobs";
+import {
+  MOD_JOB_FAILURE_TEXT,
+  classifyFailure,
+  errorDetail,
+  modJobStore,
+  repairFailure,
+  RepairError,
+  isRepairError,
+  type HostAttempt,
+} from "./modJobs";
 import { applyReviewedGet, connected, diagnoseReviewedGet, waitForModAccount } from "./reviewedGet";
 import type { useAdaptationHost } from "./useAdaptationHost";
 import type { ReviewedMod, ReviewedStatus } from "./useReviewedMods";
@@ -44,8 +53,8 @@ type Entry = {
   failure?: string;
   hostFailure?: ReviewedMod["failure"];
   native?: PromiseWithResolvers<ReviewedMod>;
-  submittedToHost?: boolean;
-  attemptId?: string;
+  attempt?: HostAttempt;
+  repairError?: RepairError;
   submitted?: PromiseWithResolvers<void>;
   done: Promise<void>;
 };
@@ -74,44 +83,92 @@ export function hasPendingGets(appId: string) {
   return [...active].some((entry) => entry.item.appId === appId);
 }
 
+function accepted(entry: Readonly<Entry>) {
+  return entry.attempt?.phase !== "submitting" ? entry.attempt : undefined;
+}
+
 function pending(entry: Entry) {
   return entry.phase !== "failed" && entry.phase !== "cancelled";
 }
 
-// An Update runs in the host one at a time. Clicks that arrive while another
-// is running wait here, in order, and start on their own.
-const waitingUpdates = new Set<string>();
-let updateTail: Promise<void> = Promise.resolve();
-let updatesInFlight = 0;
+type UpdateTicket = {
+  id: string;
+  done: PromiseWithResolvers<void>;
+  idle: () => Promise<void>;
+  run: (accepted: (attemptId: string) => void) => Promise<void>;
+  finish?: ((attemptId: string) => Promise<void>) | undefined;
+  state:
+    | { phase: "waiting" }
+    | { phase: "submitted"; attemptId?: string }
+    | { phase: "cancelled" }
+    | { phase: "done"; result: "settled" | "rejected" };
+};
 
-export function enqueueUpdate(id: string, idle: () => Promise<void>, run: () => Promise<void>) {
-  if (waitingUpdates.has(id)) return updateTail;
-  const queued = updatesInFlight > 0;
-  updatesInFlight++;
-  if (queued) {
-    waitingUpdates.add(id);
+const updates: UpdateTicket[] = [];
+
+function dequeue(ticket: UpdateTicket) {
+  const index = updates.indexOf(ticket);
+  if (index < 0) return;
+  updates.splice(index, 1);
+  if (index === 0 && updates[0]) void submitUpdate(updates[0]);
+  notify();
+}
+
+async function submitUpdate(ticket: UpdateTicket) {
+  try {
+    await ticket.idle();
+    if (updates[0] !== ticket || ticket.state.phase !== "waiting") return;
+    ticket.state = { phase: "submitted" };
     notify();
+    await ticket.run((attemptId) => {
+      ticket.state = { phase: "submitted", attemptId };
+    });
+    await ticket.idle();
+    const { attemptId } = ticket.state;
+    ticket.state = { phase: "done", result: "settled" };
+    ticket.done.resolve(attemptId && ticket.finish ? ticket.finish(attemptId) : undefined);
+  } catch (error) {
+    ticket.state = { phase: "done", result: "rejected" };
+    ticket.done.reject(error);
+  } finally {
+    dequeue(ticket);
   }
-  const mine = updateTail.then(async () => {
-    await idle();
-    if (queued && !waitingUpdates.delete(id)) return;
-    notify();
-    await run();
-    await idle();
-  });
-  updateTail = mine.catch(() => {}).finally(() => void updatesInFlight--);
-  return mine;
+}
+
+export function enqueueUpdate(
+  id: string,
+  idle: UpdateTicket["idle"],
+  run: UpdateTicket["run"],
+  finish?: UpdateTicket["finish"],
+) {
+  const existing = updates.find((ticket) => ticket.id === id);
+  if (existing) return existing.done.promise;
+  const ticket: UpdateTicket = {
+    id,
+    idle,
+    run,
+    finish,
+    state: { phase: "waiting" },
+    done: Promise.withResolvers<void>(),
+  };
+  updates.push(ticket);
+  if (updates.length === 1) void submitUpdate(ticket);
+  notify();
+  return ticket.done.promise;
 }
 
 export function cancelUpdate(id: string) {
-  const waiting = waitingUpdates.delete(id);
-  if (waiting) notify();
-  return waiting;
+  const ticket = updates.find((item) => item.id === id && item.state.phase === "waiting");
+  if (!ticket) return false;
+  ticket.state = { phase: "cancelled" };
+  ticket.done.resolve();
+  dequeue(ticket);
+  return true;
 }
 
 export function getRow(item: ReviewedMod, queue: typeof snapshot): ReviewedMod {
   const entry = queue.get(item.id);
-  if (waitingUpdates.has(item.id) && !entry)
+  if (updates.some((ticket) => ticket.id === item.id && ticket.state.phase === "waiting") && !entry)
     return { ...item, phase: "waiting", operation: "update", canAdapt: false };
   if (item.installed) return item;
   if (!entry) {
@@ -122,7 +179,7 @@ export function getRow(item: ReviewedMod, queue: typeof snapshot): ReviewedMod {
   const { error: _error, failure: _failure, disabledReason: _disabled, attempt, ...base } = item;
   return {
     ...base,
-    ...(entry.submittedToHost && attempt && { attempt }),
+    ...(accepted(entry) && attempt && { attempt }),
     phase:
       entry.native && (item.phase === "waiting" || item.phase === "building")
         ? item.phase
@@ -135,7 +192,7 @@ export function getRow(item: ReviewedMod, queue: typeof snapshot): ReviewedMod {
       ? { connectAI: true, error: m(msg("Connect AI")) }
       : entry.phase === "failed" && {
           ...(entry.hostFailure && { failure: entry.hostFailure }),
-          error: entry.failure ?? m(MOD_JOB_FAILURE_TEXT.unknown),
+          error: entry.repairError?.message ?? entry.failure ?? m(MOD_JOB_FAILURE_TEXT.unknown),
         }),
   };
 }
@@ -144,8 +201,10 @@ export function getRow(item: ReviewedMod, queue: typeof snapshot): ReviewedMod {
 export function markGetSubmitted(id: string, attemptId?: string) {
   const entry = entries.get(id);
   if (entry) {
-    entry.submittedToHost = true;
-    if (attemptId) entry.attemptId = attemptId;
+    entry.attempt = {
+      phase: entry.controller.signal.aborted ? "cancel-requested" : "accepted",
+      attemptId,
+    };
     notify();
   }
   return !!entry?.native && entry.controller.signal.aborted;
@@ -163,10 +222,11 @@ export function rejectGetSubmission(id: string, error?: string) {
 // click from this renderer, never a historical failure or a card mounting.
 export function observeGets(status: ReviewedStatus) {
   for (const entry of entries.values()) {
-    if (status.snapshot && !entry.submittedToHost) continue;
+    const attempt = accepted(entry);
+    if (status.snapshot && !attempt) continue;
     const row = status.items.find((item) => item.id === entry.item.id);
     // A retry in another window owns its own outcome and any recovery chat.
-    if (entry.attemptId && row?.attempt && entry.attemptId !== row.attempt.id) {
+    if (attempt?.attemptId && row?.attempt && attempt.attemptId !== row.attempt.id) {
       if (entry.native || (pending(entry) && entry.phase !== "building")) {
         entry.controller.abort();
         entry.native?.reject(new Error("The install was superseded."));
@@ -178,7 +238,7 @@ export function observeGets(status: ReviewedStatus) {
       }
       continue;
     }
-    if (!entry.native) continue;
+    if (!entry.native || attempt?.phase === "finished") continue;
     if (
       row &&
       (row.canAdapt ||
@@ -186,8 +246,13 @@ export function observeGets(status: ReviewedStatus) {
         row.phase === "failed" ||
         (row.phase === "cancelled" && !status.busy))
     ) {
+      entry.attempt = {
+        phase: "finished",
+        attemptId: attempt?.attemptId ?? row.attempt?.id,
+        result: row.installed ? "installed" : row.phase === "cancelled" ? "cancelled" : "failed",
+      };
       entry.native.resolve(row);
-    } else if (!status.busy && entry.submittedToHost) {
+    } else if (!status.busy && attempt) {
       entry.native.reject(new Error("The install did not finish."));
     }
   }
@@ -203,15 +268,22 @@ function fail(entry: Entry) {
   const phase = entry.controller.signal.aborted ? "cancelled" : "failed";
   entry.phase = phase;
   delete entry.native;
-  const failure =
-    phase === "failed" ? (entry.hostFailure?.kind ?? classifyFailure(entry.failure)) : undefined;
-  const detail =
-    phase === "failed"
-      ? errorDetail(entry.connectAI ? "Connect AI to continue." : entry.failure)
+  const repair = phase === "failed" ? entry.repairError : undefined;
+  const failure = repair
+    ? "unknown"
+    : phase === "failed"
+      ? (entry.hostFailure?.kind ?? classifyFailure(entry.failure))
       : undefined;
+  const detail = phase === "failed" ? errorDetail(repair?.message ?? entry.failure) : undefined;
   modJobStore.patch(entry.jobId, (j) => ({
     ...j,
     status: phase,
+    repair: repair
+      ? repair.kind === "needs-account"
+        ? { phase: "needs-account" }
+        : { phase: "failed", kind: repair.kind }
+      : undefined,
+    updatedAt: Date.now(),
     ...(failure ? { failure } : {}),
     ...(detail ? { detail } : {}),
     items: j.items.map((row) => ({
@@ -228,6 +300,10 @@ export function cancelGet(id: string) {
   const entry = entries.get(id);
   if (!entry || !pending(entry)) return false;
   if (entry.native) {
+    if (entry.attempt?.phase === "accepted") {
+      entry.attempt = { ...entry.attempt, phase: "cancel-requested" };
+      notify();
+    }
     entry.controller.abort();
     return false;
   }
@@ -282,13 +358,13 @@ async function submitNative(input: GetInput, entry: Entry, current: ReviewedMod)
   const { signal } = entry.controller;
   const native = Promise.withResolvers<ReviewedMod>();
   entry.native = native;
-  entry.submittedToHost = false;
+  entry.attempt = { phase: "submitting", jobId: entry.jobId };
   notify();
   try {
     const [row] = await Promise.all([
       native.promise,
       input.install(id, entry.jobId).then(() => {
-        entry.submittedToHost = true;
+        if (!accepted(entry)) markGetSubmitted(id);
         entry.submitted?.resolve();
       }),
     ]);
@@ -297,16 +373,15 @@ async function submitNative(input: GetInput, entry: Entry, current: ReviewedMod)
     signal.throwIfAborted();
     // An idle acknowledgement can precede the final catalog row. Never
     // attribute an earlier attempt's conflict to a rejected submission.
-    const rejected = !entry.submittedToHost || !!entry.failure;
+    const attemptId = !entry.failure && accepted(entry)?.attemptId;
     entry.failure ??= "The install status could not be verified.";
     await input.refresh();
     const fresh = input.latest();
     if (
-      rejected ||
       !fresh ||
       fresh === current ||
-      !entry.attemptId ||
-      entry.attemptId !== fresh.attempt?.id ||
+      !attemptId ||
+      attemptId !== fresh.attempt?.id ||
       fresh.attempt.requestedId !== id ||
       fresh.attempt.operation !== "install"
     )
@@ -318,11 +393,10 @@ async function submitNative(input: GetInput, entry: Entry, current: ReviewedMod)
   }
 }
 
-function connectForGet(input: GetInput, entry: Entry, diagnosisAttempt: string | undefined): never {
+function connectForGet(input: GetInput, entry: Entry, diagnosisAttempt: string | undefined) {
   const { item, host } = input;
   const { id } = item;
   const { signal } = entry.controller;
-  entry.failure = "Connect AI to continue.";
   // Reopening the account picker invalidates a previous model-list wait.
   let generation = 0;
   entry.connectAI = () => {
@@ -363,7 +437,6 @@ function connectForGet(input: GetInput, entry: Entry, diagnosisAttempt: string |
     });
   };
   entry.connectAI();
-  throw new Error(entry.failure);
 }
 
 export function enqueueGet(input: GetInput) {
@@ -392,10 +465,7 @@ export function enqueueGet(input: GetInput) {
   if (prior && prior.job.items[0]?.appId !== appId) return Promise.resolve();
   const last = modJobStore.latestInstall(item);
   const connecting =
-    last &&
-    !last.superseded &&
-    last.status === "failed" &&
-    last.detail === "Connect AI to continue."
+    last && !last.superseded && last.status === "failed" && last.repair?.phase === "needs-account"
       ? last
       : undefined;
   const previousAttempt =
@@ -416,7 +486,9 @@ export function enqueueGet(input: GetInput) {
   const entry: Entry = {
     item,
     jobId: job.id,
-    ...(previousAttempt && { attemptId: previousAttempt, submittedToHost: true }),
+    ...(previousAttempt && {
+      attempt: { phase: "finished", attemptId: previousAttempt, result: "failed" } as const,
+    }),
     controller,
     phase: "waiting",
     done: Promise.resolve(),
@@ -467,6 +539,7 @@ export function enqueueGet(input: GetInput) {
       chat: "ready",
       repairMessageId,
       repairRequestId,
+      ...(repairRequestId && { repair: { phase: "repairing" as const } }),
     }));
     notify();
     // Watch the first repair only while the originating app is still in front.
@@ -567,8 +640,9 @@ export function enqueueGet(input: GetInput) {
       if (row.phase === "cancelled") controller.abort();
     }
     signal.throwIfAborted();
+    const nativeId = accepted(entry)?.attemptId;
     const unknown =
-      !row.canAdapt && row.phase === "failed" && row.failure?.kind === "unknown" && entry.attemptId;
+      !row.canAdapt && row.phase === "failed" && row.failure?.kind === "unknown" && nativeId;
     if (!row.canAdapt && !unknown && !prior) {
       if (row.phase === "failed") {
         entry.hostFailure = row.failure;
@@ -587,7 +661,7 @@ export function enqueueGet(input: GetInput) {
       !latest ||
       latest.id !== id ||
       latest.appId !== appId ||
-      (entry.attemptId && latest.attempt?.id !== entry.attemptId)
+      (nativeId && latest.attempt?.id !== nativeId)
     )
       throw new Error("The selection changed.");
     if (latest.installed) return;
@@ -618,16 +692,16 @@ export function enqueueGet(input: GetInput) {
       entry.failure = latest.error ?? "The install status could not be verified.";
       throw new Error(entry.failure);
     }
-    if (latest.attempt && !entry.attemptId) {
+    if (latest.attempt && !nativeId) {
       const attemptId = latest.attempt.id;
-      markGetSubmitted(id, attemptId);
+      entry.attempt = { phase: "finished", attemptId, result: "failed" };
       modJobStore.patch(entry.jobId, (j) => ({
         ...j,
         items: j.items.map((row) => ({ ...row, attemptId })),
       }));
     }
     if (!prior && !connected(host, null, input.provider)) {
-      connectForGet(input, entry, diagnosis ? entry.attemptId : undefined);
+      throw new RepairError({ kind: "needs-account" });
     }
     if (diagnosis) {
       entry.hostFailure = row.failure;
@@ -640,9 +714,12 @@ export function enqueueGet(input: GetInput) {
         signal,
         (thread) => bind(thread, true),
         input.provider,
-      );
+      ).catch((error: unknown) => {
+        throw repairFailure(error);
+      });
       throw new Error(entry.failure);
     }
+    modJobStore.patch(entry.jobId, (j) => ({ ...j, repair: { phase: "repairing" } }));
     await applyReviewedGet(
       host,
       { ...latest, name: item.name },
@@ -651,13 +728,13 @@ export function enqueueGet(input: GetInput) {
       (thread, messageId, requestId) => bind(thread, true, messageId, requestId),
       () => {
         entry.phase = "building";
+        modJobStore.patch(entry.jobId, (j) => ({ ...j, repair: { phase: "applying" } }));
         notify();
       },
       prior,
       input.provider,
     ).catch((error: unknown) => {
-      entry.failure = "The requested edit did not finish.";
-      throw error;
+      throw repairFailure(error);
     });
     noteModChanges([item]);
     window.dispatchEvent(new Event("launcher-source-updated"));
@@ -671,22 +748,18 @@ export function enqueueGet(input: GetInput) {
         modJobStore.patch(job.id, (j) => ({
           ...j,
           status: "succeeded",
+          updatedAt: Date.now(),
+          repair: j.repair ? { phase: "installed" } : undefined,
           items: j.items.map((row) => ({ ...row, phase: "installed" })),
         }));
       },
       (error: unknown) => {
-        // Host/provider errors can contain source, paths, and credentials.
-        if (
-          error instanceof Error &&
-          [
-            "The chat is paused. Resume it in the chat, then try again.",
-            "The requested edit did not finish.",
-            "No source changes found.",
-            "The mod was not applied.",
-            "The connected model changed. Try again.",
-          ].includes(error.message)
-        )
-          entry.failure = error.message;
+        if (isRepairError(error) && !signal.aborted) {
+          entry.repairError = error;
+          if (error.kind === "needs-account" && !entry.connectAI) {
+            connectForGet(input, entry, accepted(entry)?.attemptId);
+          }
+        }
         fail(entry);
         void showBlocker();
       },

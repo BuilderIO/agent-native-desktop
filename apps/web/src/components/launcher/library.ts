@@ -39,6 +39,7 @@ export type Schedule = "weekly" | "daily" | "manual";
 export type Edition = { url: string; version: string; checkedAt: number };
 type Runtime = {
   readonly macToolsSupported?: boolean;
+  readonly immichSupported?: boolean;
   onControl?(listener: (command: LauncherControl) => LauncherResult): () => void;
   ensure(id: string, frequency: Schedule | "now"): Promise<Edition>;
   status?(id: string): Promise<{
@@ -261,6 +262,18 @@ const syncthingApp: ArtcraftApp = {
   url: "",
   source: "https://github.com/syncthing/syncthing",
 };
+const immichApp: ArtcraftApp = {
+  id: "immich",
+  name: "Immich",
+  get summary() {
+    return m(msg("Keep photos and videos in a private library on this computer."));
+  },
+  get category() {
+    return m(msg("Photography"));
+  },
+  url: "",
+  source: "https://github.com/immich-app/immich",
+};
 const openWebuiApp: ArtcraftApp = {
   id: "open-webui",
   name: "Open WebUI",
@@ -369,6 +382,7 @@ export const editors = [
   codeServerApp,
   ...developerToolApps,
   syncthingApp,
+  immichApp,
   openWebuiApp,
   comfyuiApp,
   ...openApps,
@@ -391,6 +405,7 @@ export function canOpenSourceEdition(app: ArtcraftApp) {
 }
 export const hasMacTools = hasSource && (runtime?.macToolsSupported ?? hasT3);
 export function canLaunch(app: ArtcraftApp) {
+  if (app.id === immichApp.id) return hasSource && runtime?.immichSupported === true;
   if (app.id === "worldmonitor" || app.id === "drawdb") return hasSource;
   if (needsAppleSilicon(app.id)) return hasMacTools && hasT3;
   if (isAppTab(app.id)) return hasMacTools;
@@ -503,7 +518,14 @@ export function canMatchTheme({ app, version, url }: Tab) {
   );
 }
 export type LauncherPage = "home" | "store" | "mods" | "updates";
+type NewApp =
+  | { tag: "Creating" }
+  | { tag: "CreateFailed" }
+  | { tag: "Created" | "Opening" | "OpenFailed"; id: string; workspace: string }
+  | { tag: "Open"; id: string };
+
 type Session = {
+  newApp?: NewApp;
   page: LauncherPage;
   visit: number;
   library: Library;
@@ -519,6 +541,7 @@ type Session = {
   sideChat: boolean;
   styleWorkspace: string | null;
   sourceChat: boolean;
+  composeMod?: "requested" | "preparing" | undefined;
   proposalMessage?: string | undefined;
   proposalWorkspace?: string | undefined;
   panel: "chat" | "mods" | null;
@@ -684,6 +707,7 @@ function patch(next: Partial<Session>, options?: { requireSave: true }) {
     next.storeOffer = null;
     next.styleWorkspace ??= null;
     next.sourceChat ??= false;
+    next.composeMod = undefined;
     next.pickerOpen ??= false;
     next.appPaneHidden ??= false;
     // A saved app keeps its placeholder until its own tab takes over.
@@ -801,9 +825,18 @@ export function restoreEditorTab(id: string, chat: boolean, hidden = false) {
   else if (!chat) toggleEditorChat();
   if (session.opening) patch({ opening: null });
 }
-export async function openEditorMods(app: ArtcraftApp) {
+export async function openEditorMods(app: ArtcraftApp, intent?: "compose") {
   await acquire(app, "open");
-  if (session.active === app.id) patch({ panel: "mods" });
+  if (session.active !== app.id) return;
+  patch(intent === "compose" ? { panel: null, composeMod: "requested" } : { panel: "mods" });
+}
+export function takeModRequest(id: string) {
+  if (session.active !== id || session.composeMod !== "requested") return;
+  const requestedFrom = selection;
+  patch({ composeMod: "preparing" });
+  return () => {
+    if (selection === requestedFrom) patch({ composeMod: undefined, panel: "mods" });
+  };
 }
 /** Whether the chat column is showing, alone or beside the Mods drawer. */
 export function isChatShown(state: Pick<Session, "panel" | "modsBesideChat">) {
@@ -912,6 +945,35 @@ export function closeEditor(id: string, error = "") {
     ...(session.active === id ? { active: null, sideChat: false, panel: null, error } : {}),
   });
 }
+export async function createNewApp(chat: (workspace: string, prompt: string) => Promise<DraftId>) {
+  const current = session.newApp;
+  if (session.busy || current?.tag === "Creating" || current?.tag === "Opening") return;
+  let app;
+  if (current?.tag === "OpenFailed" || current?.tag === "Created") {
+    app = current;
+  } else {
+    patch({ newApp: { tag: "Creating" } });
+    try {
+      const { id, workspace } = await source({ action: "create" });
+      if (!id || !workspace) throw new Error("Missing local app.");
+      app = { tag: "Created", id, workspace } as const;
+      patch({ newApp: app });
+    } catch {
+      patch({ newApp: { tag: "CreateFailed" } });
+      return;
+    }
+  }
+  const { id, workspace } = app;
+  patch({ newApp: { tag: "Opening", id, workspace } });
+  try {
+    const draft = await chat(workspace, "");
+    startLocalApp(id, draft);
+    patch({ newApp: { tag: "Open", id } });
+  } catch {
+    patch({ newApp: { tag: "OpenFailed", id, workspace } });
+  }
+}
+
 export function startLocalApp(id: string, buildDraft?: DraftId, name?: string) {
   const app = localApp(id, name?.trim() || m(msg("New app")), false);
   patch({
