@@ -124,6 +124,27 @@ const summaries = new Map([
   ],
   ["openslide-comments", msg("Ask @Claude about a slide.")],
   ["openpencil-comments", msg("Mention @Claude in an OpenPencil comment.")],
+  ["zen-agent-split-view", msg("Tile Zen beside your full Agent Native chat window.")],
+  [
+    "zen-command-center",
+    msg("Switch tabs, jump workspaces and run browser actions from the keyboard."),
+  ],
+  ["zen-ask-my-tabs", msg("Compare and summarize selected open tabs in Agent Native.")],
+  ["zen-website-redesign", msg("Customize typography, layout and per-site CSS with instant undo.")],
+  ["zen-tab-cleanup", msg("Archive duplicate and stale tabs safely with one-click restore.")],
+  [
+    "zen-little-browser",
+    msg("Preview links in a compact floating window before promoting to a tab."),
+  ],
+  ["zen-smart-history", msg("Search local browsing history by topic, domain or date on demand.")],
+  [
+    "brave-command-center",
+    msg("Switch Brave tabs and run Agent Native workflows from one palette."),
+  ],
+  [
+    "brave-ask-my-tabs",
+    msg("Compare and synthesize chosen Brave tabs with explicit pre-send review."),
+  ],
 ]);
 
 // Scope captures of app-specific tools to the app shown in the frame.
@@ -145,6 +166,15 @@ const nativeKeys = new Map([
   ["ghostty:assistant-handoff", "ghostty-assistant-handoff"],
   ["ghostty:macos-comfort", "ghostty-macos-comfort"],
   ["openpencil:comments", "openpencil-comments"],
+  ["zen:agent-split-view", "zen-agent-split-view"],
+  ["zen:command-center", "zen-command-center"],
+  ["zen:ask-my-tabs", "zen-ask-my-tabs"],
+  ["zen:website-redesign", "zen-website-redesign"],
+  ["zen:tab-cleanup", "zen-tab-cleanup"],
+  ["zen:little-browser", "zen-little-browser"],
+  ["zen:smart-history", "zen-smart-history"],
+  ["brave:command-center", "brave-command-center"],
+  ["brave:ask-my-tabs", "brave-ask-my-tabs"],
 ]);
 
 function keyFor(id: string) {

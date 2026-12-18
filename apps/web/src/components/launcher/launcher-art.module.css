@@ -310,9 +310,39 @@
 [data-mod="photocraft-comments"].cover,
 [data-mod="agent-inbox"].cover,
 [data-mod^="calendar-"].cover,
-[data-mod="excalidraw-code"].cover {
+[data-mod="excalidraw-code"].cover,
+[data-mod="zen-agent-split-view"].cover,
+[data-mod="zen:agent-split-view"].cover,
+[data-mod="zen-tab-cleanup"].cover,
+[data-mod="zen:tab-cleanup"].cover {
   background: linear-gradient(125deg, #ffe5cb, #ffae9b);
   color: #581b21;
+}
+[data-mod="zen-command-center"].cover,
+[data-mod="zen:command-center"].cover,
+[data-mod="zen-little-browser"].cover,
+[data-mod="zen:little-browser"].cover {
+  background: linear-gradient(125deg, #d7e7ff, #8ea8ff);
+  color: #14275b;
+}
+[data-mod="zen-ask-my-tabs"].cover,
+[data-mod="zen:ask-my-tabs"].cover,
+[data-mod="zen-smart-history"].cover,
+[data-mod="zen:smart-history"].cover {
+  background: linear-gradient(125deg, #bff4e5, #5cc7b2);
+  color: #08393a;
+}
+[data-mod="zen-website-redesign"].cover,
+[data-mod="zen:website-redesign"].cover {
+  background: linear-gradient(125deg, #e7dcff, #b394ff);
+  color: #29185c;
+}
+[data-mod="brave-command-center"].cover,
+[data-mod="brave:command-center"].cover,
+[data-mod="brave-ask-my-tabs"].cover,
+[data-mod="brave:ask-my-tabs"].cover {
+  background: linear-gradient(125deg, #322254, #6c3a94);
+  color: #ffffff;
 }
 .cover[data-mod] {
   flex: 1;
