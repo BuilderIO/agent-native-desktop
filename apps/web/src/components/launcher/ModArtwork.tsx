@@ -158,7 +158,12 @@ const summaries = new Map([
     msg("Use Option as Alt, copy-on-select, balanced padding and the Ctrl+` quick terminal."),
   ],
   ["univer-formula-auditor", msg("Trace a formula’s inputs and see which totals depend on it.")],
-  ["openslide-comments", msg("Ask @Claude about a slide.")],
+  [
+    "openslide-agent-mentions",
+    msg(
+      "Tag @Claude or @ChatGPT on any slide comment to tighten copy, charts, or layout without leaving the deck.",
+    ),
+  ],
   ["openslide-speaker-notes", msg("See which slides run long before you present.")],
   ["openpencil-comments", msg("Mention @Claude in an OpenPencil comment.")],
   ["openpencil-spacing-guides", msg("Spot the one uneven gap in a row of cards.")],
@@ -211,7 +216,7 @@ const summaries = new Map([
 const nativeKeys = new Map([
   ["opencode", "opencode-review"],
   ["posthog", "posthog-dense"],
-  ["openslide", "openslide-comments"],
+  ["openslide", "openslide-agent-mentions"],
   ["openpencil", "openpencil-comments"],
   ["opendaw", "opendaw-count-in"],
   ["appflowy:assistant", "appflowy-assistant"],

@@ -565,7 +565,8 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     source: "https://github.com/open-slide/open-slide",
     version: "2.6.0",
     revision: "94bd950352398dff9066ef6962dc7b26428fdf9b",
-    reviewedPatchSha256: sourcePackages["openslide-comments"].patchId,
+    reviewedPatchSha256: sourcePackages["openslide-agent-mentions"].patchId,
+    previousReviewedPatchSha256: sourcePackages["openslide-agent-mentions"].previousPatchIds,
     additionalReviewedPatches: [
       {
         name: "Rehearse slide timing",
@@ -611,7 +612,7 @@ export const editorPatchIntents = {
   excalidraw: sourcePackages["excalidraw-code"].manifest.metadata.intent,
   "super-productivity": sourcePackages["super-productivity-focus3"].manifest.metadata.intent,
   posthog: sourcePackages["posthog-dense"].manifest.metadata.intent,
-  openslide: sourcePackages["openslide-comments"].manifest.metadata.intent,
+  openslide: sourcePackages["openslide-agent-mentions"].manifest.metadata.intent,
   openpencil: sourcePackages["openpencil-comments"].manifest.metadata.intent,
   univer:
     "Add an Ask button that shows the exact cells I selected, then asks one of my local agents about only those cells. Show what will be sent before I press Ask, send nothing until I do, and show the answer in the same window. Verify that closing the window shares nothing and that my sheet is unchanged.",

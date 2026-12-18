@@ -1,7 +1,7 @@
 import opendawCountIn from "../mods/opendaw/opendaw-count-in/mod.json" with { type: "json" };
 import openpencilComments from "../mods/openpencil/openpencil-comments/mod.json" with { type: "json" };
 import openpencilSpacingGuides from "../mods/openpencil/openpencil-spacing-guides/mod.json" with { type: "json" };
-import openslideComments from "../mods/openslide/openslide-comments/mod.json" with { type: "json" };
+import openslideAgentMentions from "../mods/openslide/openslide-agent-mentions/mod.json" with { type: "json" };
 import openslideSpeakerNotes from "../mods/openslide/openslide-speaker-notes/mod.json" with { type: "json" };
 import univerFormulaAuditor from "../mods/univer/univer-formula-auditor/mod.json" with { type: "json" };
 import simpleSidebar from "../mods/t3/simple-sidebar/mod.json" with { type: "json" };
@@ -44,9 +44,10 @@ export const sourcePackages = {
     patchId: "595fbcbfec41fd4625816c6830b2b6bc84c3fd801fae151f76c6e8e42f5892c4",
     previousPatchIds: ["cc6638076581cd29b9ed105b5f9ad5e50d4266a3463cadcdb5713ef6e238a9bf"],
   },
-  "openslide-comments": {
-    manifest: openslideComments,
-    patchId: "251707158152f4f4210a141dde671577d1b927749abc58044af3bdfbea2017f9",
+  "openslide-agent-mentions": {
+    manifest: openslideAgentMentions,
+    patchId: "a889e6b6d0b47cdbcf31289ca32eddc3c40fd9a818c4a9ecf67c1e80707d6893",
+    previousPatchIds: ["251707158152f4f4210a141dde671577d1b927749abc58044af3bdfbea2017f9"],
   },
   "openslide-speaker-notes": {
     manifest: openslideSpeakerNotes,

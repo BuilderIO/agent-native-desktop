@@ -2147,8 +2147,9 @@ agent-native/mods/openpencil/openpencil-comments/assets/preview.webp
   Captured from the local OpenPencil build with Canvas comments enabled.
   Sample design and simulated assistant response, no account data.
 
-agent-native/mods/openslide/openslide-comments/assets/preview.webp
-  Local Open Slide build with Slide comments enabled and a simulated reply.
+agent-native/mods/openslide/openslide-agent-mentions/assets/preview-1.webp
+agent-native/mods/openslide/openslide-agent-mentions/assets/preview-2.webp
+  Local Open Slide build with Agent mentions enabled and a simulated reply.
 
 agent-native/mods/excalidraw/excalidraw-mermaid-import/assets/preview-1.webp
 agent-native/mods/excalidraw/excalidraw-mermaid-import/assets/preview-2.webp
