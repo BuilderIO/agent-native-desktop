@@ -32,7 +32,9 @@
   "t3/browser-element-picker": "6d3d75ba93542f54c58e4b4fb32d210e853af0bbcefa897468b7ce51918392fd",
   "t3/last-project": "a96112fc56328cac79258a60c198fd123c1f6ad14e445f85b91806648e567987",
   "t3/simple-sidebar": "36db22726f6666cb6ccd0f74e2a0cc82eca16e28f605d46713baeaa9392bee9a",
+  "univer/univer-compare-sheets": "f9424b342cb41fffbda915992d2e99f2e4394fb1ef37b8120847a3c2b57903b3",
   "univer/univer-formula-auditor": "086a82884572a06ecb01993351fb15f243be7d129985633255785d299470cbf0",
   "univer/univer-match-names": "30d2b14d4f29c731df2a4844f9d810c40e55da69366848fdf6d8481b62cb5bb5",
+  "univer/univer-split-rows": "cb987cdb3d3e767d855d5dffaab02345969a188e23cb0d5e40eb850335b7ca34",
   "univer/univer-unpivot-columns": "5fa324362da7b46221e82048444d36c5b638050ed8d4a06c202d6b4ff2a91ac2"
 }

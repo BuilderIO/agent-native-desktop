@@ -157,6 +157,16 @@ const summaries = new Map([
     "ghostty-macos-comfort",
     msg("Use Option as Alt, copy-on-select, balanced padding and the Ctrl+` quick terminal."),
   ],
+  [
+    "univer-compare-sheets",
+    msg("See exactly which prices changed between two versions of a quote."),
+  ],
+  [
+    "univer-split-rows",
+    msg(
+      "Turn a comma-separated guest list into one row per person with the event details copied down.",
+    ),
+  ],
   ["univer-formula-auditor", msg("Trace a formula’s inputs and see which totals depend on it.")],
   [
     "univer-unpivot-columns",

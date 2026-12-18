@@ -6,6 +6,8 @@ import openslideSpeakerNotes from "../mods/openslide/openslide-speaker-notes/mod
 import univerFormulaAuditor from "../mods/univer/univer-formula-auditor/mod.json" with { type: "json" };
 import univerUnpivotColumns from "../mods/univer/univer-unpivot-columns/mod.json" with { type: "json" };
 import univerMatchNames from "../mods/univer/univer-match-names/mod.json" with { type: "json" };
+import univerCompareSheets from "../mods/univer/univer-compare-sheets/mod.json" with { type: "json" };
+import univerSplitRows from "../mods/univer/univer-split-rows/mod.json" with { type: "json" };
 import simpleSidebar from "../mods/t3/simple-sidebar/mod.json" with { type: "json" };
 import browserElementPicker from "../mods/t3/browser-element-picker/mod.json" with { type: "json" };
 import agentInbox from "../mods/t3/agent-inbox/mod.json" with { type: "json" };
@@ -65,6 +67,14 @@ export const sourcePackages = {
   "univer-match-names": {
     manifest: univerMatchNames,
     patchId: "965ee05d8c2384f9bb992e459907f313b66633a7bbfeab95b75aa0e1e67c802d",
+  },
+  "univer-compare-sheets": {
+    manifest: univerCompareSheets,
+    patchId: "0c29bad1b97802710ae101b7302b875c896f6125195c96fbe6dde9c84ebc4869",
+  },
+  "univer-split-rows": {
+    manifest: univerSplitRows,
+    patchId: "975b256144041e4c2e3129746be50581bfd3f2b0e9f48235e5297827c511bc61",
   },
   "simple-sidebar": {
     manifest: simpleSidebar,

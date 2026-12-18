@@ -2,6 +2,8 @@ import { ScreenshotGallery, galleryImages } from "./StoreGallery";
 import compactRows from "./previews/compact-after.jpg";
 
 const captures = [
+  "univer-compare-sheets",
+  "univer-split-rows",
   "univer-formula-auditor",
   "univer-unpivot-columns",
   "univer-match-names",
@@ -45,6 +47,8 @@ export function modScreenshots(id: string): readonly string[] {
   const images = galleryImages(id) ?? [];
   if (
     id === "super-productivity-freshstart" ||
+    id === "univer-compare-sheets" ||
+    id === "univer-split-rows" ||
     id === "univer-formula-auditor" ||
     id === "univer-unpivot-columns" ||
     id === "univer-match-names" ||

@@ -14,6 +14,10 @@ import unpivotDetail from "../../../../../agent-native/mods/univer/univer-unpivo
 import unpivotSheet from "../../../../../agent-native/mods/univer/univer-unpivot-columns/assets/preview-2.webp";
 import matchNamesDetail from "../../../../../agent-native/mods/univer/univer-match-names/assets/preview-1.webp";
 import matchNamesSheet from "../../../../../agent-native/mods/univer/univer-match-names/assets/preview-2.webp";
+import univerCompareSheets1 from "../../../../../agent-native/mods/univer/univer-compare-sheets/assets/preview-1.webp";
+import univerCompareSheets2 from "../../../../../agent-native/mods/univer/univer-compare-sheets/assets/preview-2.webp";
+import univerSplitRows1 from "../../../../../agent-native/mods/univer/univer-split-rows/assets/preview-1.webp";
+import univerSplitRows2 from "../../../../../agent-native/mods/univer/univer-split-rows/assets/preview-2.webp";
 import markmap from "./previews/markmap.png";
 import opencut from "./previews/opencut.png";
 
@@ -29,6 +33,8 @@ const galleries = new Map<string, string[]>([
   ["univer-formula-auditor", [auditorDetail, auditorSheet]],
   ["univer-unpivot-columns", [unpivotDetail, unpivotSheet]],
   ["univer-match-names", [matchNamesDetail, matchNamesSheet]],
+  ["univer-compare-sheets", [univerCompareSheets1, univerCompareSheets2]],
+  ["univer-split-rows", [univerSplitRows1, univerSplitRows2]],
   ["super-productivity-freshstart", [missedPlans, movedPlans]],
   ["markmap", [markmap]],
   ["opencut", [opencut]],

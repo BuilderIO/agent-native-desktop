@@ -78,6 +78,8 @@ const mods = new Map([
     "squoosh-presets",
     "excalidraw-mermaid-import",
     "openpencil-spacing-guides",
+    "univer-compare-sheets",
+    "univer-split-rows",
     "univer-formula-auditor",
     "univer-unpivot-columns",
     "univer-match-names",

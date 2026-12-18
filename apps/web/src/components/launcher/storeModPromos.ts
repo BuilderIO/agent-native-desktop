@@ -103,6 +103,18 @@ const picks = [
     search: "compare gaps",
   },
   {
+    id: "univer-compare-sheets",
+    appId: "univer",
+    name: msg("Compare sheets"),
+    search: "compare sheets",
+  },
+  {
+    id: "univer-split-rows",
+    appId: "univer",
+    name: msg("Split rows"),
+    search: "split rows",
+  },
+  {
     id: "univer-formula-auditor",
     appId: "univer",
     name: msg("Univer: Formula Auditor & Precedent Highlighter"),
