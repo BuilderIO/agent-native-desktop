@@ -1,4 +1,4 @@
-import { immichModListings } from "./developerToolsCatalog";
+import { immichModListings, staticEditorListings } from "./developerToolsCatalog";
 import { msg } from "gt-react";
 import { supportsStoreMods } from "./library";
 import { modImages, modSummary } from "./ModArtwork";
@@ -478,6 +478,11 @@ const picks = [
     name: msg("Check anchors"),
     search: "check anchors",
   },
+  ...staticEditorListings.map((mod) => ({
+    ...mod,
+    id: mod.promoId,
+    listingId: mod.appId + ":" + mod.id,
+  })),
   {
     id: "open-webui-compare-answers",
     listingId: "open-webui:compare-answers",
