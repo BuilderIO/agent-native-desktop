@@ -346,7 +346,6 @@
   "05311e202483c5c6": "Esta é uma edição não oficial do app de código aberto.",
   "0533a41379803ede": "Terminal: alternar",
   "05340d7dfcc34edf": "App",
-  "05384ec0bf89234e": "A versão disponível mudou. Consulte Atualizações novamente.",
   "053929f7cf1d1348": "Fórmulas, formatação de células, ordenação e filtros de coluna",
   "0539452268ce2b8e": "Mostrar o feed prioritário",
   "0543ac8dca9dd4ba": "Carregando processos ativos...",
@@ -2469,7 +2468,6 @@
   "276fd16c71d8a1d7": "{status, select, inProgress {Reordenando uma execução na fila} completed {Reordenou uma execução na fila} failed {Falha ao reordenar uma execução na fila} declined {Recusou-se a reordenar uma execução na fila} stopped {Parou de reordenar uma execução na fila} other {Reordenando uma execução na fila}}",
   "27727bda79d97ffa": "Só pastas podem ser adicionadas como projetos",
   "2783bab4dc0dd697": "Parece que você está offline.",
-  "2784e6f1eadf7e9d": "Não foi possível atualizar. Confira o rascunho ou resolva os conflitos e tente de novo.",
   "2789404f0dbcdebe": "O modelo foi baixado, mas este ambiente não conseguiu selecioná-lo. Tente novamente.",
   "278bc394e784218a": "Worktrees Git isoladas para tarefas independentes",
   "27952e294c84580b": "Em resposta a",
@@ -14196,7 +14194,6 @@
   "e8347ce8761562be": "{count, plural, one {{count} solicitação aguardando} other {{count} solicitações aguardando}} há mais de {thresholdSeconds}s.",
   "e844429038ce5a11": "Desinstalar…",
   "e84541d1c938a462": "Captura {id}: {error}",
-  "e849c61b019927ae": "Uma versão revisada está disponível. Seus mods serão aplicados a ela.",
   "e853db3f751bf5e4": "Carregando os pull requests…",
   "e854d0e805882190": "combinar repositórios correspondentes ambientes barra lateral",
   "e860c536bb9cad2d": "Entrar com o GitHub",
@@ -15726,5 +15723,6 @@
   "1224d9cd901e85b5": "O Helio abre em uma janela própria com um perfil isolado para Apple Silicon. Seus projetos pessoais ficam separados. Na aba Mods, adicione uma escala personalizável ou padrões de arpejo prontos para tocar.",
   "000708f298d0f8e9": "Padrões de arpejo",
   "bded9db345adeec7": "Experimente cinco padrões de arpejo nos acordes selecionados.",
-  "cfadfe27e17779a7": "O mod opcional Padrões de arpejo adiciona cinco padrões prontos para tocar ao menu Arpejar"
+  "cfadfe27e17779a7": "O mod opcional Padrões de arpejo adiciona cinco padrões prontos para tocar ao menu Arpejar",
+  "589e11598700c5a6": "Ver conversa da restauração"
 }

@@ -20,6 +20,11 @@ import { T3Editor } from "./T3Editor";
 import { hasAdvancedAction, runAdvancedAction, type AdvancedAction } from "./customModAdvanced";
 import type { SourceMod } from "./sourceClient";
 
+vi.mock("./backgroundAction", () => ({
+  useBackgroundAction: () => null,
+  runBackgroundAction: ({ execute }: { execute: (signal: AbortSignal) => Promise<unknown> }) =>
+    execute(new AbortController().signal),
+}));
 const mocks = vi.hoisted(() => ({
   onWindowChange: vi.fn<(listener: (separate: boolean) => void) => () => void>(),
   chat: vi.fn(async (_path: string, _prompt: string) => {}),

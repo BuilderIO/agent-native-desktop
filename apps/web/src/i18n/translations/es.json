@@ -346,7 +346,6 @@
   "05311e202483c5c6": "Esta es una edición no oficial de la aplicación de código abierto.",
   "0533a41379803ede": "Terminal: alternar",
   "05340d7dfcc34edf": "App",
-  "05384ec0bf89234e": "La versión disponible ha cambiado. Vuelve a consultar Actualizaciones.",
   "053929f7cf1d1348": "Fórmulas, formato de celdas, ordenación y filtros por columna",
   "0539452268ce2b8e": "Mostrar la actividad prioritaria",
   "0543ac8dca9dd4ba": "Cargando procesos activos...",
@@ -2469,7 +2468,6 @@
   "276fd16c71d8a1d7": "{status, select, inProgress {Reordenando una ejecución en cola} completed {Reordenó una ejecución en cola} failed {No se pudo reordenar una ejecución en cola} declined {Se rechazó reordenar una ejecución en cola} stopped {Se dejó de reordenar una ejecución en cola} other {Reordenando una ejecución en cola}}",
   "27727bda79d97ffa": "Solo se pueden añadir carpetas como proyectos",
   "2783bab4dc0dd697": "Parece que no tienes conexión.",
-  "2784e6f1eadf7e9d": "No se pudo actualizar. Revisa el borrador o resuelve los conflictos e inténtalo de nuevo.",
   "2789404f0dbcdebe": "El modelo se descargó, pero este entorno no pudo seleccionarlo. Vuelve a intentarlo.",
   "278bc394e784218a": "Worktrees de Git aislados para tareas independientes",
   "27952e294c84580b": "En respuesta a",
@@ -14193,7 +14191,6 @@
   "e8347ce8761562be": "{count, plural, one {{count} solicitud lleva} other {{count} solicitudes llevan}} esperando más de {thresholdSeconds} s.",
   "e844429038ce5a11": "Desinstalar…",
   "e84541d1c938a462": "Captura {id}: {error}",
-  "e849c61b019927ae": "Hay una versión revisada disponible. Se le aplicarán tus mods.",
   "e853db3f751bf5e4": "Cargando pull requests…",
   "e854d0e805882190": "combinar repositorios coincidentes entornos barra lateral",
   "e860c536bb9cad2d": "Iniciar sesión con GitHub",
@@ -15722,5 +15719,6 @@
   "1224d9cd901e85b5": "Helio se abre en su propia ventana con un perfil aislado para Apple silicon. Tus proyectos personales se mantienen aparte. En la pestaña Mods puedes añadir una escala personalizable o patrones de arpegio prediseñados.",
   "000708f298d0f8e9": "Patrones de arpegio",
   "bded9db345adeec7": "Prueba cinco patrones de arpegio con los acordes seleccionados.",
-  "cfadfe27e17779a7": "El mod opcional Patrones de arpegio añade cinco patrones listos para tocar al menú Arpegiar"
+  "cfadfe27e17779a7": "El mod opcional Patrones de arpegio añade cinco patrones listos para tocar al menú Arpegiar",
+  "589e11598700c5a6": "Ver chat de restauración"
 }

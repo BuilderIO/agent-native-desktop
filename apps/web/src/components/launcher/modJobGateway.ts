@@ -100,7 +100,7 @@ export const modJobGateway: ModJobGateway = {
                 environmentId: pending.environmentId,
                 threadId: pending.input.threadId,
               })?.runtimeMode ?? appAtomRegistry.get(primaryServerSettingsAtom).defaultRuntimeMode,
-            interactionMode: "default",
+            interactionMode: install?.diagnostic ? "plan" : "default",
             createdAt: new Date().toISOString(),
           },
         },

@@ -45,7 +45,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
-import { requestConfirmDialog } from "~/confirmDialog";
+import { BackgroundChat } from "./BackgroundChat";
 import { openContextMenuFromKeyboard } from "~/contextMenuSource";
 import { useLocalApps } from "./useLocalApps";
 import { hasWorkspaceDetail, useWorkspaceSubtitle, WorkspaceAppDetail } from "./WorkspaceAppDetail";
@@ -124,7 +124,8 @@ import {
   localPackage,
   packageTab,
   packageHistory,
-  restorePackage,
+  requestPackageChange,
+  confirmPackageRestore,
   preferences,
   recordLaunch,
   isLocalBuild,
@@ -290,21 +291,8 @@ function PackageRestore({ app }: { app: ArtcraftApp }) {
       </span>
     );
   async function confirm(version: string) {
-    if (
-      await requestConfirmDialog(
-        history?.sourceVersion
-          ? gt(
-              "Restore {name} and your saved source build to {version}? This switches to the edits saved for that version.",
-              { name: app.name, version },
-            )
-          : gt(
-              "Restore {name} to {version}? Your mod settings will stay in place. Use Check now to install this update again.",
-              { name: app.name, version },
-            ),
-        { variant: "default" },
-      )
-    ) {
-      await restorePackage(app, version, history?.sourceVersion);
+    if (await confirmPackageRestore(app, version, history?.sourceVersion)) {
+      await requestPackageChange(app, { version, sourceVersion: history?.sourceVersion });
       setHistory(undefined);
     }
   }
@@ -395,7 +383,7 @@ function InstalledApps({
           <>
             <MenuItem
               disabled={!!busy || checking || (!!running && !isT3)}
-              onClick={() => (isT3 ? void check("now") : void acquire(updatable, "check"))}
+              onClick={() => (isT3 ? void check("now") : void requestPackageChange(updatable))}
             >
               <RefreshCwIcon />
               {running && !isT3
@@ -456,7 +444,9 @@ function InstalledApps({
             </h3>
             <p className="truncate text-xs text-muted-foreground">{status}</p>
           </div>
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
+            {updatable && !isT3 && <BackgroundChat appId={updatable.id} action="update" />}
+            {updatable && !isT3 && <BackgroundChat appId={updatable.id} action="restore" />}
             {updates || removable ? (
               <Menu>
                 <MenuTrigger

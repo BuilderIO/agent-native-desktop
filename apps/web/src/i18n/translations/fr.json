@@ -346,7 +346,6 @@
   "05311e202483c5c6": "Ceci est une édition non officielle de l’application open source.",
   "0533a41379803ede": "Terminal : afficher/masquer",
   "05340d7dfcc34edf": "App",
-  "05384ec0bf89234e": "La version disponible a changé. Consultez à nouveau les mises à jour.",
   "053929f7cf1d1348": "Formules, mise en forme des cellules, tri et filtres de colonnes",
   "0539452268ce2b8e": "Afficher le flux prioritaire",
   "0543ac8dca9dd4ba": "Chargement des processus actifs...",
@@ -2469,7 +2468,6 @@
   "276fd16c71d8a1d7": "{status, select, inProgress {Réordonnancement d’une exécution en file d’attente} completed {Exécution en file d’attente réordonnée} failed {Impossible de réordonner une exécution en file d’attente} declined {Refus de réordonner une exécution en file d’attente} stopped {Arrêt du réordonnancement d’une exécution en file d’attente} other {Réordonnancement d’une exécution en file d’attente}}",
   "27727bda79d97ffa": "Seuls des dossiers peuvent être ajoutés comme projets",
   "2783bab4dc0dd697": "Vous semblez hors ligne.",
-  "2784e6f1eadf7e9d": "Échec de la mise à jour. Vérifiez votre brouillon ou résolvez les conflits avant de réessayer.",
   "2789404f0dbcdebe": "Le modèle a été téléchargé, mais cet environnement n’a pas pu le sélectionner. Réessayez.",
   "278bc394e784218a": "Worktrees Git isolés pour des tâches indépendantes",
   "27952e294c84580b": "En réponse à",
@@ -14197,7 +14195,6 @@
   "e8347ce8761562be": "{count, plural, one {{count} requête attend} other {{count} requêtes attendent}} depuis plus de {thresholdSeconds} s.",
   "e844429038ce5a11": "Désinstaller…",
   "e84541d1c938a462": "Capture {id} : {error}",
-  "e849c61b019927ae": "Une version vérifiée est disponible. Vos mods y seront appliqués.",
   "e853db3f751bf5e4": "Chargement des pull requests…",
   "e854d0e805882190": "combiner dépôts correspondants environnements barre latérale",
   "e860c536bb9cad2d": "Se connecter avec GitHub",
@@ -15726,5 +15723,6 @@
   "1224d9cd901e85b5": "Helio s’ouvre dans sa propre fenêtre avec un profil isolé pour les Mac à puce Apple. Vos projets personnels restent séparés. Dans l’onglet Mods, ajoutez une gamme personnalisable ou des motifs d’arpège prêts à jouer.",
   "000708f298d0f8e9": "Motifs d’arpège",
   "bded9db345adeec7": "Essayez cinq motifs d’arpège sur les accords sélectionnés.",
-  "cfadfe27e17779a7": "Le mod facultatif Motifs d’arpège ajoute cinq motifs prêts à jouer au menu Arpéger"
+  "cfadfe27e17779a7": "Le mod facultatif Motifs d’arpège ajoute cinq motifs prêts à jouer au menu Arpéger",
+  "589e11598700c5a6": "Voir la discussion de restauration"
 }

@@ -553,7 +553,7 @@ const AppOpenRecentTool = Tool.make("agent_native_app_open_recent", {
 const AppManageTool = Tool.make("agent_native_manage_app", {
   ...shared,
   description:
-    "Update an installed guest with target installed, action update, app id and optional modId. Uninstall and restore require a matching confirmed request. For T3 use check or update on t3_mods for installed mods, t3_upstream for latest verified GitHub source + replay, t3_build for saved rebuild + Mac sync, t3 for bundled update. mac_app open syncs it, install only if missing. desktop restarts Desktop. Respect decline and reopenBlocked.",
+    "Installed guest: target installed, app id, update (optional modId), status for history, restore with confirmation, uninstall on request. T3 check/update: t3_mods installed mods, t3_upstream verified GitHub + replay, t3_build saved rebuild + Mac sync, t3 bundled. mac_app open syncs, install if missing. desktop restarts Desktop. Respect declines.",
   parameters: Schema.Struct({
     target: AppManageRequest.fields.target,
     action: AppManageRequest.fields.action,

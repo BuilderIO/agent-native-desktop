@@ -346,7 +346,6 @@
   "05311e202483c5c6": "Dies ist eine inoffizielle Edition der Open-Source-App.",
   "0533a41379803ede": "Terminal: Umschalten",
   "05340d7dfcc34edf": "App",
-  "05384ec0bf89234e": "Die verfügbare Version hat sich geändert. Sieh noch einmal unter Updates nach.",
   "053929f7cf1d1348": "Formeln, Zellformatierung, Sortierung und Spaltenfilter",
   "0539452268ce2b8e": "Den priorisierten Feed anzeigen",
   "0543ac8dca9dd4ba": "Laufende Prozesse werden geladen...",
@@ -2466,7 +2465,6 @@
   "276fd16c71d8a1d7": "{status, select, inProgress {Eingereihte Ausführung wird neu angeordnet} completed {Eingereihte Ausführung neu angeordnet} failed {Eingereihte Ausführung konnte nicht neu angeordnet werden} declined {Neuanordnen einer eingereihten Ausführung abgelehnt} stopped {Neuanordnen einer eingereihten Ausführung abgebrochen} other {Eingereihte Ausführung wird neu angeordnet}}",
   "27727bda79d97ffa": "Nur Ordner können als Projekte hinzugefügt werden",
   "2783bab4dc0dd697": "Du scheinst offline zu sein.",
-  "2784e6f1eadf7e9d": "Update fehlgeschlagen. Prüfe deinen Entwurf oder löse Konflikte und versuche es erneut.",
   "2789404f0dbcdebe": "Das Modell wurde heruntergeladen, aber diese Umgebung konnte es nicht auswählen. Versuche es erneut.",
   "278bc394e784218a": "Isolierte Git-Worktrees für unabhängige Aufgaben",
   "27952e294c84580b": "Antwort auf",
@@ -14198,7 +14196,6 @@
   "e8347ce8761562be": "{count, plural, one {{count} Anfrage wartet} other {{count} Anfragen warten}} länger als {thresholdSeconds} s.",
   "e844429038ce5a11": "Deinstallieren…",
   "e84541d1c938a462": "Aufnahme {id}: {error}",
-  "e849c61b019927ae": "Eine geprüfte Version ist verfügbar. Deine Mods werden darauf angewendet.",
   "e853db3f751bf5e4": "Pull Requests werden geladen…",
   "e854d0e805882190": "gleiche repositorys zusammenfassen umgebungen seitenleiste",
   "e860c536bb9cad2d": "Mit GitHub anmelden",
@@ -15728,5 +15725,6 @@
   "1224d9cd901e85b5": "Helio öffnet sich in einem eigenen Fenster mit einem isolierten Profil für Apple Silicon. Ihre persönlichen Projekte bleiben getrennt. Im Tab „Mods“ können Sie eine anpassbare Tonleiter oder fertige Arpeggio-Muster hinzufügen.",
   "000708f298d0f8e9": "Arpeggio-Muster",
   "bded9db345adeec7": "Probieren Sie fünf Arpeggio-Muster mit ausgewählten Akkorden aus.",
-  "cfadfe27e17779a7": "Der optionale Mod „Arpeggio-Muster“ ergänzt das Menü „Arpeggiate“ um fünf spielbereite Muster"
+  "cfadfe27e17779a7": "Der optionale Mod „Arpeggio-Muster“ ergänzt das Menü „Arpeggiate“ um fünf spielbereite Muster",
+  "589e11598700c5a6": "Chat zur Wiederherstellung ansehen"
 }
