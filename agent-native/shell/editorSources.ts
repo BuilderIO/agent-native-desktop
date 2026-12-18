@@ -194,6 +194,7 @@ export type EditorSourceSpec = (
       readonly name: string;
       readonly description: string;
       readonly sha256: string;
+      readonly previousPatchIds?: readonly string[];
     }[];
   };
 
@@ -257,6 +258,11 @@ export const univerEditorSpec: PnpmViteEditorSourceSpec & EditorSourceSpec = {
       description:
         "Search everyday formulas and add one below your selected cells, filled in for you. It never reads what is in your cells.",
       sha256: "bcce61c65082b90a82d7eea6c2844767278bd030ef92e71f87acb27e55992086",
+    },
+    {
+      name: sourcePackages["univer-formula-auditor"].manifest.title,
+      description: sourcePackages["univer-formula-auditor"].manifest.description,
+      sha256: sourcePackages["univer-formula-auditor"].patchId,
     },
   ],
 };
@@ -402,6 +408,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     version: "2.0.0-e8d35e0",
     revision: "e8d35e0fb66eb16eff6fe8fc773eabcbb7128de3",
     reviewedPatchSha256: sourcePackages["squoosh-batch"].patchId,
+    previousReviewedPatchSha256: sourcePackages["squoosh-batch"].previousPatchIds,
     additionalReviewedPatches: [
       {
         name: "Quality Presets",
@@ -430,9 +437,8 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         sha256: sourcePackages["super-productivity-alltasks"].patchId,
       },
       {
-        name: "Overdue Fresh Start",
-        description:
-          "Reschedule soft-planned overdue tasks with explicit selection and Undo while leaving deadlines, times, reminders and repeats untouched.",
+        name: "Reschedule overdue tasks",
+        description: "Move missed plans together without changing deadlines.",
         sha256: sourcePackages["super-productivity-freshstart"].patchId,
       },
       {
@@ -512,6 +518,13 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     version: "2.5.1",
     revision: "d98c6c183c72d0f9aa66108721b2a27c04936df2",
     reviewedPatchSha256: sourcePackages["opencode-review"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: "Diff bookmarks",
+        description: sourcePackages["opencode-diff-bookmarks"].manifest.description,
+        sha256: sourcePackages["opencode-diff-bookmarks"].patchId,
+      },
+    ],
     webDir: "packages/app",
     nodeMajor: 22,
     bunVersion: "1.4.5",
@@ -531,9 +544,10 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     reviewedPatchSha256: sourcePackages["openpencil-comments"].patchId,
     additionalReviewedPatches: [
       {
-        name: "Smart Spacing & Redline Guides",
+        name: "Compare gaps",
         description: sourcePackages["openpencil-spacing-guides"].manifest.description,
         sha256: sourcePackages["openpencil-spacing-guides"].patchId,
+        previousPatchIds: sourcePackages["openpencil-spacing-guides"].previousPatchIds,
       },
     ],
     webDir: ".",
@@ -554,7 +568,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     reviewedPatchSha256: sourcePackages["openslide-comments"].patchId,
     additionalReviewedPatches: [
       {
-        name: "Presenter Speaker Notes & Timer",
+        name: "Rehearse slide timing",
         description: sourcePackages["openslide-speaker-notes"].manifest.description,
         sha256: sourcePackages["openslide-speaker-notes"].patchId,
       },

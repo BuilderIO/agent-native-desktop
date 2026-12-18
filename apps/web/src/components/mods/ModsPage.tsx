@@ -15,7 +15,7 @@ import { useReviewedMods } from "../launcher/useReviewedMods";
 import { StoreModArt } from "../launcher/StoreModArt";
 import { ModArtwork } from "../launcher/ModArtwork";
 import { sidebarListing } from "../launcher/SidebarModCard";
-import { ModCard } from "../launcher/ModCard";
+import { ModCard, ModCollection } from "../launcher/ModCard";
 import { ModManageMenu } from "../launcher/ModManageMenu";
 import { ModAppLabel } from "../launcher/ModListing";
 import {
@@ -88,14 +88,16 @@ export function ModsStore(props: InstalledModsProps) {
       </WorkspacePageHeader>
       <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both">
         <div className="mx-auto flex max-w-6xl flex-col gap-6 px-5 py-6 sm:px-8 sm:py-8">
-          <InstalledModsList
-            {...props}
-            heading={
-              <h1 className="text-2xl font-semibold tracking-tight">
-                <T>Installed</T>
-              </h1>
-            }
-          />
+          <ModCollection>
+            <InstalledModsList
+              {...props}
+              heading={
+                <h1 className="text-2xl font-semibold tracking-tight">
+                  <T>Installed</T>
+                </h1>
+              }
+            />
+          </ModCollection>
         </div>
       </div>
     </main>
@@ -117,14 +119,14 @@ function InstalledModsList({
   const reviewed = useReviewedMods(hasSource);
   const local = reviewed.items.filter((item) => item.installed || item.canUndo);
   const appName = (mod: StarterModOption) => firstPartyAppName(mod.appCatalogId, m(mod.appName));
-  const apps = new Map(catalog.map((mod) => [mod.appCatalogId, appName(mod)]));
+  const installedCatalog = catalog.filter((mod) => modStatus(state, mod.id) !== "available");
+  const apps = new Map(installedCatalog.map((mod) => [mod.appCatalogId, appName(mod)]));
   for (const { appId } of local) {
     apps.set(appId, editors.find((editor) => editor.id === appId)?.name ?? appId);
   }
   const filter = apps.has(app) ? app : "all";
-  const matching = discoverMods(filter, catalog);
+  const installed = discoverMods(filter, installedCatalog);
   const localRows = local.filter((item) => filter === "all" || item.appId === filter);
-  const installed = matching.filter((mod) => modStatus(state, mod.id) !== "available");
   // Built-in app mods live in the signed-in workspace. Without it their state is a local guess.
   const unverified = new Set(
     signInRequired
@@ -177,14 +179,14 @@ function InstalledModsList({
             <li key={item.id} className="space-y-2 px-4 py-3">
               <div className="flex flex-wrap items-center gap-3">
                 <ModArtwork id={sidebarListing(item).promoId} small />
-                <div className="min-w-40 flex-1">
+                <div className="min-w-28 flex-1">
                   <p className="text-sm font-medium">{item.name}</p>
                   <p className="text-xs text-muted-foreground">
                     <ModAppLabel app={apps.get(item.appId) ?? item.appId} />
                   </p>
                 </div>
                 {!reviewed.error && (
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
                     {!item.installed && item.phase === "idle" && (
                       <Badge variant="outline">{gt("Not installed")}</Badge>
                     )}
@@ -196,7 +198,7 @@ function InstalledModsList({
                 localRows.findIndex((other) => other.appId === item.appId) === index && (
                   <>
                     <ReviewedGroupUndo appId={item.appId} controller={reviewed} management />
-                    <ModReopenNotice appId={item.appId} />
+                    <ModReopenNotice appId={item.appId} items={reviewed.items} />
                   </>
                 )}
             </li>
@@ -207,6 +209,7 @@ function InstalledModsList({
               <li key={mod.id} className="px-4">
                 <ModCard
                   name={m(mod.title)}
+                  appId={mod.appCatalogId}
                   appName={m(mod.appName)}
                   summary={m(mod.tagline)}
                   promoId={mod.id}
@@ -220,6 +223,7 @@ function InstalledModsList({
                         </span>
                       ) : null}
                       <ModManageMenu
+                        installed={!paused && !unverified.has(mod.id)}
                         name={m(mod.title)}
                         disabled={readOnly}
                         items={[
@@ -245,10 +249,8 @@ function InstalledModsList({
             <p className="text-sm text-muted-foreground" role="status">
               {checking || (hasSource && reviewed.loading) ? (
                 <T>Checking installed mods…</T>
-              ) : filter === "all" ? (
-                <T>No mods installed yet.</T>
               ) : (
-                <T>No installed mods for this app.</T>
+                <T>No mods installed yet.</T>
               )}
             </p>
           ) : null}
@@ -262,9 +264,12 @@ export function useModUninstall(change: (id: string, status: Status) => void) {
   const gt = useGT();
   const m = useMessages();
   return async (mod: StarterModOption) => {
-    const confirmed = await requestConfirmDialog(gt("Uninstall {name}?", { name: m(mod.title) }), {
-      variant: "destructive",
-    });
+    const confirmed = await requestConfirmDialog(
+      gt("Uninstall {name}?", { name: m(mod.title) }) +
+        "\n" +
+        gt("This removes the mod from your workspace and stops it from running."),
+      { variant: "destructive", confirmLabel: gt("Uninstall") },
+    );
     if (confirmed) change(mod.id, "available");
   };
 }
@@ -273,7 +278,6 @@ export function ModInformation({ mod }: { mod: StarterModOption }) {
   const m = useMessages();
   return (
     <div className="space-y-5">
-      {" "}
       <p className="text-xs text-muted-foreground">{MOD_PUBLISHER}</p>
       <StoreHighlights id={mod.id} />
       <section className="space-y-1">
@@ -281,39 +285,6 @@ export function ModInformation({ mod }: { mod: StarterModOption }) {
           <T>Compatible app versions</T>
         </h3>
         <p className="text-sm text-muted-foreground">{m(MOD_COMPATIBILITY)}</p>
-      </section>
-      <section className="space-y-2">
-        <h3 className="text-sm font-semibold">
-          <T>Requested permissions</T>
-        </h3>
-        <dl className="grid gap-3 rounded-xl border p-3 text-sm">
-          <div>
-            <dt className="font-medium">
-              <T>Data access</T>
-            </dt>
-            <dd className="text-muted-foreground">{m(mod.permissions.data)}</dd>
-          </div>
-          <div>
-            <dt className="font-medium">
-              <T>Allowed actions</T>
-            </dt>
-            <dd className="text-muted-foreground">{m(mod.permissions.actions)}</dd>
-          </div>
-          <div>
-            <dt className="font-medium">
-              <T>Triggers</T>
-            </dt>
-            <dd className="text-muted-foreground">{m(mod.permissions.triggers)}</dd>
-          </div>
-          <div>
-            <dt className="font-medium">
-              <T>Network destinations</T>
-            </dt>
-            <dd className="text-muted-foreground">
-              <T>No external destinations requested.</T>
-            </dd>
-          </div>
-        </dl>
       </section>
     </div>
   );

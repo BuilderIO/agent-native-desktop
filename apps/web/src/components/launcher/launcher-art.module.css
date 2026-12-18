@@ -132,6 +132,30 @@
   background: linear-gradient(130deg, #161c20, #2c3e44);
   color: #f3f7f8;
 }
+.cover[data-art="chrome-devtools"] {
+  background: linear-gradient(130deg, #172554, #1d4ed8);
+  color: #ffffff;
+}
+.cover[data-art="storybook"] {
+  background: linear-gradient(130deg, #9f1239, #ff4785);
+  color: #ffffff;
+}
+.cover[data-art="musescore"] {
+  background: linear-gradient(130deg, #121c6b, #2338a8);
+  color: #ffffff;
+}
+.cover[data-art="helio"] {
+  background: linear-gradient(130deg, #2b2f52, #43497a);
+  color: #f2f4ff;
+}
+.cover[data-art="audacity"] {
+  background: linear-gradient(130deg, #1c1452, #382480);
+  color: #ffffff;
+}
+.cover[data-art="mixxx"] {
+  background: linear-gradient(130deg, #22252b, #3e4450);
+  color: #ffffff;
+}
 .feature {
   display: flex;
   flex-direction: column;
@@ -438,4 +462,25 @@
     transform: none;
     margin: 14px 0 16px;
   }
+}
+
+[data-mod="lapce-modal-editing"].cover,
+[data-mod="lapce:modal-editing"].cover {
+  background: linear-gradient(125deg, #ffe3c4, #ff9f5a);
+  color: #4a1f06;
+}
+[data-mod="codeedit-focused-defaults"].cover,
+[data-mod="codeedit:focused-defaults"].cover {
+  background: linear-gradient(125deg, #d3e6ff, #6fa8ff);
+  color: #0f2a5c;
+}
+[data-mod="compositor-navigator"].cover,
+[data-mod="compositor:navigator"].cover {
+  background: linear-gradient(125deg, #eadcff, #c58cff);
+  color: #34135e;
+}
+[data-mod="rustyfiles-adaptive-layout"].cover,
+[data-mod="rustyfiles:adaptive-layout"].cover {
+  background: linear-gradient(125deg, #ffd9c4, #f08a5d);
+  color: #4a1a08;
 }

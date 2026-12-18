@@ -1,3 +1,4 @@
+import { rankStore } from "@t3tools/shared/storeSearch";
 import { firstPartyAppName, T3_APP_NAME } from "@agent-native/shell/appNames";
 import { DiscoverSkeleton, ModRowsSkeleton } from "./StoreSkeleton";
 import { ModReopenNotice } from "./ModReopenNotice";
@@ -33,7 +34,9 @@ import { useStarterModInstaller } from "../mods/useStarterModInstaller";
 import { editorPatchIdea } from "./SourceModIdeas";
 import {
   acquire,
+  canGet,
   canLaunch,
+  closeEditor,
   editors,
   hasMacTools,
   openEditorMods,
@@ -41,6 +44,8 @@ import {
   t3App,
   useLibrary,
 } from "./library";
+import { developerToolModListings, isDeveloperToolApp } from "./developerToolsCatalog";
+import { setLocalWebMod } from "./localWebClient";
 import { isPending, useReviewedMods, type ReviewedMod } from "./useReviewedMods";
 import { firstSetupNote, ReviewedAction, ReviewedGroupUndo } from "./ReviewedAction";
 import { hasT3, source } from "./sourceClient";
@@ -255,7 +260,108 @@ export function T3CatalogStatus({ loading }: { loading: boolean }) {
   );
 }
 
-const STORE_BROWSER_MOD_APPS: readonly NativeExternalAppId[] = ["zen", "brave"];
+function NoModResults() {
+  const gt = useGT();
+  return (
+    <p role="status" className="text-sm text-muted-foreground">
+      {gt("No results found.")}
+    </p>
+  );
+}
+
+const STORE_BROWSER_MOD_APPS: readonly NativeExternalAppId[] = [
+  "zen",
+  "brave",
+  "lapce",
+  "codeedit",
+  "compositor",
+  "rustyfiles",
+];
+
+function DeveloperToolModCard({
+  app,
+  modId,
+  name,
+  summary,
+  compact,
+  note,
+}: {
+  readonly app: (typeof editors)[number];
+  readonly modId: string;
+  readonly name: string;
+  readonly summary: string;
+  readonly compact: boolean;
+  readonly note?: ReactNode;
+}) {
+  const gt = useGT();
+  const [installed, setInstalled] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | undefined>(undefined);
+
+  function toggle(enable: boolean) {
+    if (pending) return;
+    setPending(true);
+    setError(undefined);
+    const prepare = enable ? acquire(app, "get") : Promise.resolve();
+    void prepare
+      .then(() => setLocalWebMod(app.id, modId, enable))
+      .then(
+        (next) => {
+          setInstalled(next.some((entry) => entry.id === modId && entry.enabled));
+          closeEditor(app.id);
+        },
+        (cause: unknown) => {
+          setError(cause instanceof Error ? cause.message : gt("Something went wrong. Try again."));
+        },
+      )
+      .finally(() => {
+        setPending(false);
+      });
+  }
+
+  return (
+    <ModCard
+      name={name}
+      summary={summary}
+      appId={app.id}
+      appName={app.name}
+      promoId={`${app.id}:${modId}`}
+      compact={compact}
+      note={note}
+      installed={installed}
+      pending={pending}
+      error={error}
+      onGet={() => void toggle(true)}
+      onRemove={() => void toggle(false)}
+    />
+  );
+}
+
+export function rankListingMods(query: string, m: ReturnType<typeof useMessages>, active = "all") {
+  const candidates = STORE_BROWSER_MOD_APPS.flatMap((appId) => {
+    if (active !== "all" && active !== appId) return [];
+    const listing = nativeExternalListing(appId);
+    const app = editors.find((entry) => entry.id === appId);
+    if (!listing || !app || !canGet(app) || !canLaunch(app)) return [];
+    return listing.mods.map((mod) => ({
+      app,
+      modId: mod.id,
+      name: m(mod.name),
+      summary: m(mod.summary),
+    }));
+  });
+  for (const mod of developerToolModListings) {
+    if (active !== "all" && active !== mod.appId) continue;
+    const app = editors.find((entry) => entry.id === mod.appId);
+    if (!app || !canGet(app) || !canLaunch(app)) continue;
+    candidates.push({ app, modId: mod.id, name: m(mod.name), summary: m(mod.summary) });
+  }
+  return rankStore(candidates, query, ({ app, name, summary }) => ({
+    modFor: app.id,
+    name,
+    text: [app.name, app.id, summary].join(" "),
+  }));
+}
 
 function BrowserModCard({
   appId,
@@ -330,6 +436,7 @@ function BrowserModCard({
 
 function SourceList({
   morePromos,
+  empty,
   state,
   query,
   active,
@@ -337,6 +444,7 @@ function SourceList({
   embedded = false,
 }: {
   readonly morePromos?: ReactNode;
+  empty?: ReactNode;
   workspace?: ReactNode;
   embedded?: boolean;
   state: ReturnType<typeof useSourceCatalog>;
@@ -349,13 +457,14 @@ function SourceList({
   const stages = useGetStages();
 
   const title = gt("Source patches for {name}", { name: t3App.name });
-  const results = (catalog?.mods ?? []).filter((mod) =>
-    [title, mod.name, mod.instructions].join(" ").toLowerCase().includes(query),
-  );
+  const ordered = rankStore(orderedT3Mods(catalog?.mods ?? []), query, ({ mod }) => ({
+    modFor: "t3",
+    name: mod.name,
+    text: title + " " + mod.instructions,
+  }));
   const paged = catalog?.nextPage || catalog?.previousPage;
-  const ordered = orderedT3Mods(results);
   const editorIds = catalog?.editorPatches;
-  const patches = editors.flatMap<{
+  const candidates = editors.flatMap<{
     app: (typeof editors)[number];
     name: string;
     summary: string;
@@ -364,18 +473,15 @@ function SourceList({
   }>((app) => {
     if (app.id === t3App.id) return [];
     if (active !== "all" && active !== app.id) return [];
-    if (!canLaunch(app) || active === "t3") return [];
+    if (!canLaunch(app) || !canGet(app) || active === "t3") return [];
     const items = reviewed.items.filter((i) => i.appId === app.id);
     if (items.length)
-      return items
-        .filter((i) => [app.name, i.name, i.description].join(" ").toLowerCase().includes(query))
-        .map((item) => ({ app, name: item.name, summary: item.description, item }));
+      return items.map((item) => ({ app, name: item.name, summary: item.description, item }));
     if (!editorIds?.includes(app.id)) return [];
     const idea = editorPatchIdea(app.id);
     if (!idea) return [];
     const name = m(idea.name);
     const summary = m(idea.patchSummary);
-    if (![app.name, name, summary].join(" ").toLowerCase().includes(query)) return [];
     return [
       {
         app,
@@ -386,7 +492,12 @@ function SourceList({
       },
     ];
   });
-  const noMatches = !!query && !results.length && !failed && !offline;
+  const patches = rankStore(candidates, query, ({ app, name, summary }) => ({
+    modFor: app.id,
+    name,
+    text: app.name + " " + summary,
+  }));
+  const noMatches = !!query && !ordered.length && !failed && !offline;
   // Keep Refresh reachable on an empty store without crowding matches from other sections.
   const fallback = noMatches && !paged && !title.toLowerCase().includes(query);
   const t3Installed = hasT3 && !!library.installed[t3App.id];
@@ -416,11 +527,7 @@ function SourceList({
         {!embedded && !offline && !failed && (
           <T3CatalogStatus loading={(loading && !catalog) || syncing} />
         )}
-        {noMatches && !loading && !syncing ? (
-          <p role="status" className="text-sm text-muted-foreground">
-            {gt("No results found.")}
-          </p>
-        ) : null}
+        {noMatches && !loading && !syncing ? (empty ?? <NoModResults />) : null}
         {!embedded && <ModReopenNotice appId={t3App.id} items={reviewed.items} />}
         {offline ? (
           <p role="status" className="text-sm text-muted-foreground">
@@ -483,25 +590,32 @@ function SourceList({
       canLaunch(app) &&
       matchesAgentMentions(app.id, query),
   );
-  const browserMods = STORE_BROWSER_MOD_APPS.flatMap((appId) => {
-    if (active !== "all" && active !== appId) return [];
-    const listing = nativeExternalListing(appId);
-    const app = editors.find((entry) => entry.id === appId);
-    if (!listing || !app || !canLaunch(app)) return [];
-    return listing.mods
-      .map((mod) => ({
-        app,
-        modId: mod.id,
-        name: m(mod.name),
-        summary: m(mod.summary),
-      }))
-      .filter((entry) =>
-        [entry.app.name, entry.app.id, entry.name, entry.summary]
-          .join(" ")
-          .toLowerCase()
-          .includes(query),
-      );
-  });
+  const listingMods = rankListingMods(query, m, active);
+  const browserMods = listingMods.filter(({ app }) => !isDeveloperToolApp(app.id));
+  const developerToolMods = listingMods.filter(({ app }) => isDeveloperToolApp(app.id));
+  function developerToolRows(items: typeof developerToolMods) {
+    if (!items.length) return null;
+    return (
+      <div className="grid min-w-0 gap-x-6 gap-y-4 @2xl:grid-cols-2">
+        {items.map(({ app, modId, name, summary }) => (
+          <div key={`${app.id}:${modId}`} className="min-w-0">
+            <DeveloperToolModCard
+              app={app}
+              modId={modId}
+              name={name}
+              summary={summary}
+              compact={active === "all"}
+              note={
+                appInstalledByMod(app.id, library.installed) && (
+                  <InstallsAppNote appId={app.id} name={app.name} />
+                )
+              }
+            />
+          </div>
+        ))}
+      </div>
+    );
+  }
   function browserRows(items: typeof browserMods) {
     if (!items.length) return null;
     return (
@@ -606,10 +720,14 @@ function SourceList({
         {t3}
         {editorRows(patches, mentions)}
         {browserRows(browserMods)}
-        {!t3 && !patches.length && !mentions.length && !browserMods.length && !workspace ? (
-          <p role="status" className="hidden text-sm text-muted-foreground only:block">
-            {gt("No results found.")}
-          </p>
+        {developerToolRows(developerToolMods)}
+        {!t3 &&
+        !patches.length &&
+        !mentions.length &&
+        !browserMods.length &&
+        !developerToolMods.length &&
+        !workspace ? (
+          <div className="hidden only:block">{empty ?? <NoModResults />}</div>
         ) : null}
       </>
     );
@@ -619,22 +737,32 @@ function SourceList({
   const more = patches.filter(({ app }) => !library.installed[app.id]);
   const installedBrowserMods = browserMods.filter(({ app }) => library.installed[app.id]);
   const moreBrowserMods = browserMods.filter(({ app }) => !library.installed[app.id]);
+  const installedDeveloperToolMods = developerToolMods.filter(
+    ({ app }) => library.installed[app.id],
+  );
+  const moreDeveloperToolMods = developerToolMods.filter(({ app }) => !library.installed[app.id]);
   return (
     <>
       {workspace ||
       installed.length ||
       installedMentions.length ||
       installedBrowserMods.length ||
+      installedDeveloperToolMods.length ||
       t3Installed ? (
         <section className="space-y-4">
           <h2 className="text-lg font-semibold tracking-tight">{gt("For your apps")}</h2>
           {t3Installed ? t3 : null}
           {editorRows(installed, installedMentions)}
           {browserRows(installedBrowserMods)}
+          {developerToolRows(installedDeveloperToolMods)}
           {workspace}
         </section>
       ) : null}
-      {more.length || moreMentions.length || moreBrowserMods.length || (hasT3 && !t3Installed) ? (
+      {more.length ||
+      moreMentions.length ||
+      moreBrowserMods.length ||
+      moreDeveloperToolMods.length ||
+      (hasT3 && !t3Installed) ? (
         <section className="space-y-4">
           {morePromos ? (
             <FeaturedRail title={gt("Discover more mods")} label={gt("Discover more mods")}>
@@ -646,6 +774,7 @@ function SourceList({
           {!t3Installed ? t3 : null}
           {editorRows(more, moreMentions)}
           {browserRows(moreBrowserMods)}
+          {developerToolRows(moreDeveloperToolMods)}
         </section>
       ) : null}
     </>
@@ -706,7 +835,20 @@ function WorkspaceModAction({
   );
 }
 
+export function rankStarterMods(
+  items: readonly StarterModOption[],
+  query: string,
+  m: ReturnType<typeof useMessages>,
+) {
+  return rankStore(items, query, (item) => ({
+    modFor: item.appCatalogId,
+    name: m(item.title),
+    text: firstPartyAppName(item.appCatalogId, m(item.appName)) + " " + m(item.tagline),
+  }));
+}
+
 export function BuiltInMods({
+  empty,
   morePromos,
   sidebar = false,
   children,
@@ -717,6 +859,7 @@ export function BuiltInMods({
 }: {
   readonly morePromos?: ReactNode;
   readonly children?: ((active: string) => ReactNode) | undefined;
+  readonly empty?: ReactNode;
   readonly sidebar?: boolean;
   readonly store?: boolean;
   readonly catalogId?: string | undefined;
@@ -749,6 +892,7 @@ export function BuiltInMods({
           catalog?.editorPatches?.includes(app.id) ||
           sourceState.reviewed.items.some((i) => i.appId === app.id)) &&
         canLaunch(app) &&
+        canGet(app) &&
         editorPatchIdea(app.id)
       ) {
         apps.set(app.id, app.name);
@@ -760,13 +904,14 @@ export function BuiltInMods({
       ) {
         apps.set(app.id, app.name);
         sourceApps.set(app.id, app);
+      } else if (isDeveloperToolApp(app.id) && canLaunch(app)) {
+        apps.set(app.id, app.name);
+        sourceApps.set(app.id, app);
       }
     }
   }
   const active = catalogId ?? (apps.has(filter) ? filter : "all");
-  const catalog = discoverMods(active, available).filter((item) =>
-    [m(item.title), appName(item), m(item.tagline)].join(" ").toLowerCase().includes(query),
-  );
+  const catalog = rankStarterMods(discoverMods(active, available), query, m);
   function appIcon(id: string, className: string) {
     if (id === "t3") return <AppTile app={t3App} small />;
     const editor = sourceApps.get(id);
@@ -782,7 +927,7 @@ export function BuiltInMods({
     </Button>
   );
   // The Store lists mods under the app they change. Apps without their own artwork share one group.
-  const grouped = store && active === "all" && catalog.length > 0;
+  const grouped = store && active === "all" && !query && catalog.length > 0;
   const groups = grouped
     ? [
         ...catalog
@@ -931,6 +1076,7 @@ export function BuiltInMods({
         <div className="space-y-9">
           {showSource ? (
             <SourceList
+              empty={empty}
               morePromos={morePromos}
               query={query}
               state={sourceState}
@@ -940,9 +1086,7 @@ export function BuiltInMods({
           ) : catalog.length ? (
             workspace
           ) : (
-            <p role="status" className="hidden text-sm text-muted-foreground only:block">
-              {gt("No results found.")}
-            </p>
+            <div className="hidden only:block">{empty ?? <NoModResults />}</div>
           )}
           {children?.(active)}
         </div>
@@ -951,6 +1095,7 @@ export function BuiltInMods({
   );
 }
 export function StoreMods({
+  empty,
   morePromos,
   children,
   header,
@@ -958,6 +1103,7 @@ export function StoreMods({
   query,
 }: {
   readonly morePromos?: ReactNode;
+  readonly empty?: ReactNode;
   readonly header?: ReactNode;
   readonly onManage: () => void;
   readonly query: string;
@@ -966,7 +1112,7 @@ export function StoreMods({
   return (
     <div className="group/store-mods space-y-6">
       {header && <div className="group-has-[[data-store-mod]]/store-mods:hidden">{header}</div>}
-      <BuiltInMods store morePromos={morePromos} onManage={onManage} query={query}>
+      <BuiltInMods store empty={empty} morePromos={morePromos} onManage={onManage} query={query}>
         {children}
       </BuiltInMods>
     </div>

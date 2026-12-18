@@ -7,11 +7,13 @@ import {
 import { GTProvider } from "gt-react";
 import { expect, it, onTestFinished, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
+import { m } from "~/i18n/messages";
 import { act, render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { setGetStage } from "./getProgress";
 import { LauncherHome } from "./LauncherHome";
 import { editors, openEditorMods, recordLaunch, setAppHidden, t3App } from "./library";
+import { nativeExternalListing } from "./nativeExternalClient";
 import { StoreMods } from "./StoreMods";
 
 const { source } = vi.hoisted(() => {
@@ -39,7 +41,7 @@ const t3Mod = { name: "Quiet sidebar", instructions: "Hide the footer.", patch: 
 const squooshItem = {
   appId: "squoosh",
   id: "squoosh:batch",
-  name: "Batch compression",
+  name: "Compress multiple images",
   description: "Compress a folder of photos together.",
   installed: false,
   canUndo: false,
@@ -96,7 +98,7 @@ it("names the app on every Store mod card and detail header", async () => {
   await expect
     .element(
       screen
-        .getByRole("article", { name: "Batch compression" })
+        .getByRole("article", { name: "Compress multiple images" })
         .getByText("for Squoosh", { exact: true }),
     )
     .toBeVisible();
@@ -129,10 +131,10 @@ it("says which app a mod Get installs first and follows its download", async () 
   await setup();
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
-      <StoreMods query="batch" onManage={vi.fn()} />
+      <StoreMods query="multiple images" onManage={vi.fn()} />
     </GTProvider>,
   );
-  const card = screen.getByRole("article", { name: "Batch compression" });
+  const card = screen.getByRole("article", { name: "Compress multiple images" });
   await expect.element(card.getByText("Installs Squoosh")).toBeVisible();
   expect(page.getByRole("dialog").query()).toBeNull();
   await act(() => setGetStage("squoosh", "downloading"));
@@ -220,6 +222,25 @@ it("leaves a hidden built-in app out of My Apps and its recommendations", async 
   const recommended = screen.getByRole("region", { name: "Recommended apps" });
   await expect.element(recommended).toBeVisible();
   expect(recommended.getByText("Agent-Native Mail", { exact: true }).query()).toBeNull();
+});
+
+it("shares semantic matches across Apps and Mods", async () => {
+  await setup();
+  await using screen = await render(launcher("store"));
+  await screen.getByRole("tab", { name: "Apps" }).click();
+  const search = screen.getByRole("searchbox");
+  await search.fill("close duplicates");
+  await screen.getByRole("button", { name: "View mods" }).click();
+  const cleanup = nativeExternalListing("zen")!.mods.filter((mod) => mod.id === "tab-cleanup");
+  expect(cleanup).toHaveLength(1);
+  await expect
+    .element(screen.getByRole("article", { name: m(cleanup[0]!.name), exact: true }))
+    .toBeVisible();
+  await search.fill("fotoshop");
+  await screen.getByRole("button", { name: "View apps" }).click();
+  await expect
+    .element(screen.getByRole("button", { name: "Get PhotoCraft" }).first())
+    .toBeVisible();
 });
 
 it("points a search to matches on the other Store tab", async () => {

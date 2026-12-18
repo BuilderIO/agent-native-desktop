@@ -80,15 +80,27 @@ function MailspringCards({
     ? [
         {
           id: "keyboard-palette",
-          name: gt("Keyboard palette"),
-          screenshotName: gt("Mailspring's keyboard palette listing mail commands"),
-          summary: gt(
-            "Press Cmd+Shift+P in Mailspring to find any mail command and run it. Turn it off to return to stock Mailspring.",
-          ),
+          name: gt("Mail commands"),
+          screenshotName: gt("Mailspring's Mail commands palette listing mail actions"),
+          summary: gt("Type an action and apply it to the selected message."),
           installed: state.modEnabled,
           unavailable: state.installed ? undefined : gt("Mailspring is not installed."),
           get: () => run("mod", () => mailspringSetMod(true)),
           remove: () => run("mod", () => mailspringSetMod(false)),
+        },
+        {
+          id: "mailspring-smart-followups",
+          name: gt("Follow-up nudges"),
+          screenshotName: gt("Mailspring sent threads with inline follow-up nudges"),
+          summary: gt(
+            "Flag sent threads still awaiting a reply with one-click snooze or follow-up draft.",
+          ),
+          installed: state.smartFollowupsEnabled === true,
+          unavailable: state.installed ? undefined : gt("Mailspring is not installed."),
+          get: () =>
+            run("smart-followups", () => mailspringSetMod(true, "mailspring-smart-followups")),
+          remove: () =>
+            run("smart-followups", () => mailspringSetMod(false, "mailspring-smart-followups")),
         },
         {
           id: "local-agents",

@@ -1,3 +1,4 @@
+import { rankStore } from "@t3tools/shared/storeSearch";
 import * as DateTime from "effect/DateTime";
 import { firstPartyAppName } from "@agent-native/shell/appNames";
 import { DESKTOP_WORKSPACES } from "@agent-native/shell/appProfile";
@@ -31,6 +32,11 @@ const workspaceMeta: Readonly<Record<string, readonly [category: string, tagline
 };
 
 const workspaceMods: Readonly<Record<string, readonly string[]>> = {
+  appflowy: ["Ask an assistant about selected text: Ask about a selection on a page."],
+  dbeaver: [
+    "Ask an assistant about SQL: Ask about selected SQL in the editor.",
+    "Dark query studio: Use a dark theme with line numbers and striped result grids.",
+  ],
   "mail-2": [
     "Priority Inbox: See the conversations that need your attention first.",
     "Split Reading Pane: Keep your inbox list open on the left while reading an email.",
@@ -45,22 +51,42 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
   zed: [
     "Assistant handoff & Git tasks: Adds selection/file assistant handoff and Git status tasks to Zed's task runner in its isolated profile.",
     "Focused editor defaults: Turns off telemetry, hides the minimap and enables autosave, format on save and Git tab status in Zed's isolated profile.",
+    "Minimal focus workspace: Hide tabs, breadcrumbs and extra panels for focused editing.",
   ],
   ghostty: [
     "Assistant scrollback & screen handoff: Binds Cmd+Shift+A and Cmd+Option+A to export terminal output for an assistant with an isolated handoff helper.",
     "macOS comfort & quick terminal: Sets Option as Alt, copy-on-select, balanced padding, subtle opacity and the Ctrl+` drop-down terminal in Ghostty's isolated config.",
   ],
+  lapce: [
+    "Focused editor defaults: Enables autosave, format on save, colored bracket pairs and whitespace guides in Lapce's isolated profile.",
+    "Vim controls: Switches between normal and insert modes with Vim keybindings.",
+    "Quiet workspace: Hides breadcrumbs, sticky headers and the open editors list.",
+  ],
+  codeedit: [
+    "Focused editor defaults: Hides the minimap, dims inactive splits and shows an 80-column guide.",
+    "Quiet workspace: Hides the jump bar and uses compact navigation with monochrome icons.",
+    "Option as Meta: Uses Option as Meta in the terminal and keeps autosave on.",
+  ],
+  compositor: [
+    "Match Mac appearance: Switches the editor between light and dark with macOS.",
+    "Show Navigator: Shows a map of the canvas at 300% zoom or higher.",
+  ],
+  rustyfiles: [
+    "Solid windows: Uses an opaque window background for better contrast.",
+    "Media folders as tiles: Switches to tiles in folders that mostly contain photos or videos.",
+  ],
   zen: [
     "Agent Split View: Open Zen beside your full Agent Native chat window with one click.",
     "Browser Command Center: Switch tabs, jump workspaces and run quick browser actions from one keyboard palette.",
-    "Ask My Tabs: Choose open tabs to compare or summarize in Agent Native after reviewing what is shared.",
-    "Website Redesign: Customize fonts, contrast and per-domain CSS on any site with one-click reset.",
-    "Tab Cleanup: Review duplicate and inactive tabs, archive them safely before closing and restore anytime.",
+    "Ask across tabs: Choose pages and edit exactly what goes to your assistant.",
+    "Site reading styles: Save a type size and contrast setting for one site.",
+    "Archive idle tabs: Close duplicate and idle tabs in one pass and restore them later.",
     "Little Browser: Preview external links in a lightweight floating window and promote keepers to a full tab.",
     "Smart History: Search local browsing history by topic, site or date range without uploading data.",
     "Compact sidebar: Hide the sidebar until you hover over it. Keep the address bar visible.",
     "Right-hand tabs: Move the tab sidebar to the right edge of the window.",
     "Separate address bar: Give the full address its own toolbar above the page.",
+    "Arc-style command bar: Float the address bar and hide the sidebar until needed.",
   ],
   brave: [
     "Browser Command Center: Switch tabs, run quick actions and open Agent Native workflows from one keyboard palette.",
@@ -76,6 +102,24 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
     "Library shortcuts: Open Photos, Albums or Favorites with Alt + Shift + 1, 2 or 3.",
     "Selection focus: Dim unselected thumbnails while choosing photos.",
     "Blur thumbnails: Reveal a thumbnail by pointing at it or focusing it with the keyboard.",
+  ],
+  "chrome-devtools": [
+    "Responsive Viewport Bar: Switch the inspected page between 390px mobile, 768px tablet and full width in one click.",
+    "Quick Dev Server Presets: Fill common localhost ports (Vite, Next.js, Astro, Storybook) in one click without scanning.",
+  ],
+  storybook: [
+    "Quick Story Jump: Jump straight to any story from your local Storybook index directly from the top bar.",
+    "Responsive Viewport Bar: Preview stories at 390px mobile, 768px tablet or full width right from the Storybook toolbar.",
+  ],
+  musescore: [
+    "New score on launch: Open the new score wizard at startup. Recovering unfinished work comes first.",
+  ],
+  helio: [
+    "Custom scale: Add a blues scale you can edit. Use this if you haven’t added custom scales yet.",
+  ],
+  audacity: [
+    "New project on launch: Start with a blank project after first-time setup and any project recovery.",
+    "Larger controls: Make text and controls 25% larger, or choose a size that suits you.",
   ],
 };
 
@@ -100,6 +144,30 @@ const curatedExtraApps: readonly BaseStoreApp[] = toBaseApps([
     "Ghostty",
     "Developer tools",
     "Run a fast native macOS terminal with an isolated Agent-Native config.",
+  ],
+  [
+    "lapce",
+    "Lapce",
+    "Developer tools",
+    "Write code in a native editor with built-in Vim controls and an isolated profile.",
+  ],
+  [
+    "codeedit",
+    "CodeEdit",
+    "Developer tools",
+    "Edit projects in a native Swift editor with an isolated profile.",
+  ],
+  [
+    "compositor",
+    "Compositor",
+    "Design",
+    "Edit images on a zoomable canvas. Needs macOS 26 or later.",
+  ],
+  [
+    "rustyfiles",
+    "RustyFiles",
+    "Productivity",
+    "Browse and organize files in a native file manager. Needs macOS 26 or later.",
   ],
   [
     "zen",
@@ -145,10 +213,40 @@ const curatedExtraApps: readonly BaseStoreApp[] = toBaseApps([
     "Compose, sequence and mix music in a free open-source multitrack digital audio workstation.",
   ],
   [
+    "musescore",
+    "MuseScore Studio",
+    "Audio",
+    "Write sheet music, arrange full scores and audition parts on an Apple silicon Mac.",
+  ],
+  [
+    "helio",
+    "Helio",
+    "Audio",
+    "Sketch melodies and arrange music in a piano roll sequencer on an Apple silicon Mac.",
+  ],
+  [
+    "audacity",
+    "Audacity",
+    "Audio",
+    "Edit multitrack audio offline in an isolated workspace on an Apple silicon Mac.",
+  ],
+  [
     "plannotator",
     "Plannotator",
     "Developer tools",
     "Review a local Markdown plan and copy your notes.",
+  ],
+  [
+    "chrome-devtools",
+    "Chrome DevTools",
+    "Developer tools",
+    "Inspect local web pages with Chromium DevTools in an isolated session.",
+  ],
+  [
+    "storybook",
+    "Storybook",
+    "Developer tools",
+    "Preview and verify isolated UI components from your running local Storybook.",
   ],
   [
     "posthog",
@@ -246,14 +344,14 @@ const liveArtcraftApps: readonly BaseStoreApp[] = artcraftCatalog
   .filter((app) => app.web || isSourceEditableEditor(app.id))
   .map(({ id, name, category, summary }) => ({ id, name, category, tagline: summary }));
 
-function modsFor(id: string): readonly string[] {
+function modsFor(id: string) {
   const seen = new Set<string>();
-  const mods: string[] = [];
+  const mods: { title: string; summary: string }[] = [];
   const add = (title: string, summary: string) => {
     const key = title.toLowerCase();
     if (seen.has(key)) return;
     seen.add(key);
-    mods.push(`${title}: ${summary}`);
+    mods.push({ title, summary });
   };
   for (const pkg of Object.values(sourcePackages)) {
     if (pkg.manifest.app === id) add(pkg.manifest.title, pkg.manifest.summary);
@@ -283,94 +381,31 @@ for (const app of [
   dedupedBaseApps.push(app);
 }
 
-const storeApps: readonly StoreApp[] = dedupedBaseApps.map((app) => ({
+export const storeSearchCatalog = dedupedBaseApps.map((app) => ({
   ...app,
   mods: modsFor(app.id),
 }));
 
-const searchAliases: Readonly<Record<string, readonly string[]>> = {
-  "code-server": ["VS Code", "vscode", "Visual Studio Code"],
-  immich: ["Google Photos", "photo albums"],
-  zen: ["Arc", "Aside", "Firefox", "browser"],
-  brave: ["Chrome", "Chromium", "browser"],
-  opendaw: ["DAW", "Ableton", "Ableton Live", "Logic Pro", "GarageBand", "synth", "music studio"],
-};
-
-// Plain words people use for a job that the tagline words do not cover.
-const synonyms: Readonly<Record<string, string>> = {
-  psd: "photo image edit photoshop",
-  photoshop: "photo image edit",
-  word: "docx document write",
-  docx: "document write",
-  pdf: "document",
-  excel: "xlsx spreadsheet formulas",
-  spreadsheet: "xlsx formulas",
-  diagram: "diagrams flowchart whiteboard sketch",
-  notes: "note markdown write",
-  slides: "presentation deck",
-  figma: "design interface prototype",
-  sql: "database tables query",
-  gmail: "email mail inbox",
-  daw: "music audio synth studio sequence mix",
-  ableton: "daw music audio studio",
-  garageband: "daw music audio studio",
-};
-
-const STOP_WORDS: ReadonlySet<string> = new Set([
-  "a",
-  "an",
-  "the",
-  "for",
-  "to",
-  "of",
-  "in",
-  "on",
-  "with",
-  "and",
-  "or",
-  "my",
-  "me",
-  "i",
-  "app",
-  "apps",
-  "tool",
-  "tools",
-  "mod",
-  "mods",
-  "store",
-]);
-
-const tokens = (text: string) => text.toLowerCase().match(/[a-z0-9.+#]+/g) ?? [];
-
-const tokenMatches = (haystack: readonly string[], word: string) =>
-  haystack.some((token) =>
-    word.length <= 2 ? token === word : token === word || token.startsWith(word),
-  );
+const listings = storeSearchCatalog.map(({ mods, ...app }) => {
+  const listing: StoreApp = {
+    ...app,
+    mods: mods.map(({ title, summary }) => `${title}: ${summary}`),
+  };
+  return {
+    listing,
+    id: app.id,
+    name: app.name,
+    text: [app.id, app.tagline, app.category, ...listing.mods].join(" "),
+    mods: mods.map((mod) => mod.title),
+  };
+});
 
 export function searchStoreApps(query: string | undefined, category: string | undefined) {
   const wanted = category?.trim().toLowerCase();
   const pool = wanted
-    ? storeApps.filter((app) => app.category.toLowerCase() === wanted)
-    : storeApps;
-  const raw = tokens(query ?? "");
-  if (raw.length === 0) return pool;
-  const meaningful = raw.filter((word) => !STOP_WORDS.has(word));
-  if (meaningful.length === 0) return pool;
-  const words = meaningful.flatMap((word) => [word, ...tokens(synonyms[word] ?? "")]);
-  return pool
-    .map((app) => {
-      const nameTokens = tokens(`${app.name} ${(searchAliases[app.id] ?? []).join(" ")}`);
-      const restTokens = tokens(`${app.id} ${app.tagline} ${app.category} ${app.mods.join(" ")}`);
-      const score = words.reduce(
-        (sum, word) =>
-          sum + (tokenMatches(nameTokens, word) ? 3 : 0) + (tokenMatches(restTokens, word) ? 1 : 0),
-        0,
-      );
-      return { app, score };
-    })
-    .filter((hit) => hit.score > 0)
-    .toSorted((a, b) => b.score - a.score)
-    .map((hit) => hit.app);
+    ? listings.filter(({ listing }) => listing.category.toLowerCase() === wanted)
+    : listings;
+  return rankStore(pool, query ?? "", (row) => row).map((row) => row.listing);
 }
 
 interface GitHubSearchResponse {

@@ -1,4 +1,4 @@
-import type { AppVerifyImportResult, ReviewedCommand } from "@t3tools/contracts";
+import type { AppVerifyImportResult, ReviewedCommand, ScopedThreadRef } from "@t3tools/contracts";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import type { LocalWebId } from "@t3tools/shared/localWebApps";
 import type { ModListing } from "./submitListing";
@@ -129,6 +129,7 @@ type Request = {
   authorized?: boolean;
   requestId?: string;
   attemptId?: string;
+  diagnosisThread?: ScopedThreadRef;
   deferMacAgents?: boolean;
   ids?: readonly string[];
   action:
@@ -140,6 +141,7 @@ type Request = {
     | "cancelApproval"
     | "reviewedAdapt"
     | "reviewedResume"
+    | "reviewedClaimDiagnosis"
     | "reviewedInspect"
     | "reviewedDiscard"
     | ReviewedCommand
@@ -243,6 +245,7 @@ type Request = {
     | "studioRemove"
     | "reviewRemove"
     | "opencodeRemove"
+    | "developerToolRemove"
     | "localWebMods"
     | "localWebSetMod"
     | "localWebRemove"
@@ -436,6 +439,7 @@ type Reply = Partial<SourceStatus> & {
   submission?: { repo: string; status: "pending" };
   prompt?: string;
   applied?: boolean;
+  claimed?: boolean;
   repair?: string;
   reviewedStatus?: import("./useReviewedMods").ReviewedStatus;
   version?: string;

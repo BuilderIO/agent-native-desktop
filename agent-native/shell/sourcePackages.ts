@@ -3,6 +3,7 @@ import openpencilComments from "../mods/openpencil/openpencil-comments/mod.json"
 import openpencilSpacingGuides from "../mods/openpencil/openpencil-spacing-guides/mod.json" with { type: "json" };
 import openslideComments from "../mods/openslide/openslide-comments/mod.json" with { type: "json" };
 import openslideSpeakerNotes from "../mods/openslide/openslide-speaker-notes/mod.json" with { type: "json" };
+import univerFormulaAuditor from "../mods/univer/univer-formula-auditor/mod.json" with { type: "json" };
 import simpleSidebar from "../mods/t3/simple-sidebar/mod.json" with { type: "json" };
 import browserElementPicker from "../mods/t3/browser-element-picker/mod.json" with { type: "json" };
 import agentInbox from "../mods/t3/agent-inbox/mod.json" with { type: "json" };
@@ -15,6 +16,7 @@ import hyperframesNarration from "../mods/hyperframes/hyperframes-narration/mod.
 import squooshBatch from "../mods/squoosh/squoosh-batch/mod.json" with { type: "json" };
 import squooshPresets from "../mods/squoosh/squoosh-presets/mod.json" with { type: "json" };
 import opencodeReview from "../mods/opencode/opencode-review/mod.json" with { type: "json" };
+import opencodeDiffBookmarks from "../mods/opencode/opencode-diff-bookmarks/mod.json" with { type: "json" };
 import excalidrawCode from "../mods/excalidraw/excalidraw-code/mod.json" with { type: "json" };
 import excalidrawDark from "../mods/excalidraw/excalidraw-dark/mod.json" with { type: "json" };
 import excalidrawSlides from "../mods/excalidraw/excalidraw-slides/mod.json" with { type: "json" };
@@ -39,7 +41,8 @@ export const sourcePackages = {
   },
   "openpencil-spacing-guides": {
     manifest: openpencilSpacingGuides,
-    patchId: "cc6638076581cd29b9ed105b5f9ad5e50d4266a3463cadcdb5713ef6e238a9bf",
+    patchId: "595fbcbfec41fd4625816c6830b2b6bc84c3fd801fae151f76c6e8e42f5892c4",
+    previousPatchIds: ["cc6638076581cd29b9ed105b5f9ad5e50d4266a3463cadcdb5713ef6e238a9bf"],
   },
   "openslide-comments": {
     manifest: openslideComments,
@@ -47,7 +50,11 @@ export const sourcePackages = {
   },
   "openslide-speaker-notes": {
     manifest: openslideSpeakerNotes,
-    patchId: "28f84329c8f2a07eafaaaa5b3c0cfed587a6da7d1a3065e0614464569e3420f6",
+    patchId: "c1f12283f4366d98a92f272648c6376a2d2ca1cd88a613310494a8893d012f97",
+  },
+  "univer-formula-auditor": {
+    manifest: univerFormulaAuditor,
+    patchId: "028c40cd69b8bda17dfb230bf8df48ee0b973a71068199bbcba71d35cf6c51c8",
   },
   "simple-sidebar": {
     manifest: simpleSidebar,
@@ -92,7 +99,8 @@ export const sourcePackages = {
   },
   "squoosh-batch": {
     manifest: squooshBatch,
-    patchId: "0a110750a72e04677a4afab581d30d20a0f0c9c036ea046d1eaa41b0c1b3268b",
+    patchId: "298c3928420f28c9c18bd31b436f199f6ab53f9f189a5a5324773682072ed0e7",
+    previousPatchIds: ["0a110750a72e04677a4afab581d30d20a0f0c9c036ea046d1eaa41b0c1b3268b"],
   },
   "squoosh-presets": {
     manifest: squooshPresets,
@@ -101,6 +109,10 @@ export const sourcePackages = {
   "opencode-review": {
     manifest: opencodeReview,
     patchId: "d46b30584fba11790c75df60edf8f8553d63effe0c45d42b67552c61d8a1da86",
+  },
+  "opencode-diff-bookmarks": {
+    manifest: opencodeDiffBookmarks,
+    patchId: "11cae69a50e1e94b697275e8828d8b33edae13a7f8b6f38c13b808333a00aafe",
   },
   "excalidraw-code": {
     manifest: excalidrawCode,
@@ -145,7 +157,7 @@ export const sourcePackages = {
   },
   "super-productivity-freshstart": {
     manifest: superProductivityFreshstart,
-    patchId: "8f598d5d909fa2ae74c3b04ba59638a56f0a90639a5b585f4bcb17d7fedebaaf",
+    patchId: "be49910c972835484cdd267d7e6f100f1db703dc17d3d4de154dd704587303d4",
   },
   "super-productivity-focus-bar": {
     manifest: superProductivityFocusBar,

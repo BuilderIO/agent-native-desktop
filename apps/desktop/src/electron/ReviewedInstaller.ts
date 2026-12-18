@@ -7,7 +7,12 @@ import type {
   ReviewedFailure,
   ReviewedSnapshot,
 } from "@t3tools/contracts";
-import type { createReviewedJobStore, ReviewedJobs } from "./ReviewedJobStore.ts";
+import {
+  type createReviewedJobStore,
+  type ReviewedDiagnosisThread,
+  type ReviewedJobs,
+  updateRevision,
+} from "./ReviewedJobStore.ts";
 import { reviewedBlock, ReviewedError, reviewedFailure } from "./ReviewedFailure.ts";
 import {
   isReviewedConflict,
@@ -34,9 +39,10 @@ type Task = {
   error?: string;
   failure?: ReviewedFailure;
   replacementId?: string;
+  update?: NonNullable<ReviewedJobs[number]["update"]>;
   conflicts?: string[];
   group?: symbol;
-  diagnosis?: "pending" | "ready";
+  diagnosis?: "pending" | "ready" | ReviewedDiagnosisThread;
 };
 type Batch = {
   controller: AbortController;
@@ -45,6 +51,20 @@ type Batch = {
   applying?: boolean;
   publishing?: boolean;
 };
+
+function matchesUpdate(
+  row: ReviewedItem,
+  update: NonNullable<Task["update"]>,
+  replacementId: string | undefined,
+) {
+  return (
+    row.appId === update.appId &&
+    row.installed &&
+    row.replacement !== undefined &&
+    row.replacement.id === replacementId &&
+    updateRevision(row.patch, row.replacement.patch) === update.revision
+  );
+}
 
 function canExplain(error: unknown) {
   if (!(error instanceof Error)) return false;
@@ -112,6 +132,11 @@ export function createReviewedInstaller(driver: {
         attemptId: task.attemptId,
         phase: task.phase,
         ...(task.replacementId && { replacementId: task.replacementId }),
+        ...(task.update && { update: task.update }),
+        ...(task.update &&
+          task.diagnosis && {
+            diagnosis: task.diagnosis === "ready" ? ("pending" as const) : task.diagnosis,
+          }),
         ...(task.failure && { failure: task.failure }),
       });
     }
@@ -158,10 +183,19 @@ export function createReviewedInstaller(driver: {
             const row = find(saved.id);
             if (!row || row.drift || row.installed !== !!saved.replacementId) continue;
             if (saved.replacementId && row.replacement?.id !== saved.replacementId) continue;
+            if (saved.update && !matchesUpdate(row, saved.update, saved.replacementId)) continue;
             tasks.set(saved.id, {
               attemptId: saved.attemptId ?? SecureRandom.uuidV4Unsafe(),
               operation: saved.replacementId ? "update" : "install",
               ...(saved.replacementId && { replacementId: saved.replacementId }),
+              ...(saved.update && { update: saved.update }),
+              ...(saved.update &&
+                saved.attemptId &&
+                saved.phase === "failed" &&
+                saved.diagnosis &&
+                (saved.failure?.kind === "conflict" || saved.failure?.kind === "unknown") && {
+                  diagnosis: saved.diagnosis,
+                }),
               phase: "failed",
               failure: saved.failure ?? { kind: "unknown" },
             });
@@ -169,15 +203,17 @@ export function createReviewedInstaller(driver: {
           restored = true;
         }
         for (const [id, task] of tasks) {
+          const row = find(id);
           if (
-            !find(id) ||
-            (task.operation === "update" && find(id)?.replacement?.id !== task.replacementId) ||
-            (task.phase === "failed" && settled(task.operation, find(id)))
+            !row ||
+            (task.operation === "update" && row.replacement?.id !== task.replacementId) ||
+            (task.update && !matchesUpdate(row, task.update, task.replacementId)) ||
+            (task.phase === "failed" && settled(task.operation, row))
           )
             tasks.delete(id);
           else if (
             task.diagnosis === "pending" &&
-            (!pendingApps.size || pendingApps.has(find(id)!.appId))
+            (!pendingApps.size || pendingApps.has(row.appId))
           )
             task.diagnosis = "ready";
         }
@@ -188,6 +224,55 @@ export function createReviewedInstaller(driver: {
       });
     return refreshing;
   }
+  async function currentUpdate(id: string, task: Task) {
+    if (!task.update) return false;
+    const rows = await driver.catalog(task.update.appId);
+    const row = rows.find((item) => item.id === id);
+    return (
+      !!row &&
+      !row.disabledReason &&
+      !row.drift &&
+      matchesUpdate(row, task.update, task.replacementId)
+    );
+  }
+
+  async function claimDiagnosis(id: string, attemptId: string, thread: ReviewedDiagnosisThread) {
+    const task = tasks.get(id);
+    if (
+      closed ||
+      !driver.jobs ||
+      !task?.update ||
+      task.attemptId !== attemptId ||
+      task.phase !== "failed" ||
+      task.diagnosis !== "ready" ||
+      running.has(task.update.appId)
+    )
+      return false;
+    if (!(await currentUpdate(id, task))) return false;
+    if (closed || tasks.get(id) !== task || running.has(task.update.appId)) return false;
+
+    // Claim before dispatch. A lost reply or renderer restart must reconnect to the
+    // original chat, never start another turn. Ordinary progress saves are best effort,
+    // so require a durable receipt before granting the claim.
+    const claimed = { ...task, diagnosis: thread };
+    tasks.set(id, claimed);
+    await save();
+    const saved = (await driver.jobs.read()).find(
+      (row) => row.id === id && row.attemptId === attemptId,
+    );
+    return (
+      !closed &&
+      tasks.get(id) === claimed &&
+      saved?.phase === "failed" &&
+      saved.update?.appId === task.update.appId &&
+      saved.update.revision === task.update.revision &&
+      saved.replacementId === task.replacementId &&
+      typeof saved.diagnosis === "object" &&
+      saved.diagnosis.environmentId === thread.environmentId &&
+      saved.diagnosis.threadId === thread.threadId
+    );
+  }
+
   function conflicts(item: Pick<ReviewedItem, "id" | "disabledReason" | "drift">) {
     const task = tasks.get(item.id);
     if (item.disabledReason && !item.drift) return;
@@ -202,6 +287,7 @@ export function createReviewedInstaller(driver: {
   function status() {
     return {
       reviewedStatus: {
+        hostUpdates: true,
         snapshot: { sessionId, sequence: ++sequence } satisfies ReviewedSnapshot,
         ...(driver.jobs && { hostRecovery: true }),
         busy: busy(),
@@ -224,6 +310,7 @@ export function createReviewedInstaller(driver: {
             ...(item.installed && replacement ? { updateAvailable: true } : {}),
             ...(task ? { operation: task.operation } : {}),
             canAdapt,
+            ...(typeof task?.diagnosis === "object" && { diagnosisThread: task.diagnosis }),
             canDiagnose:
               task?.diagnosis === "ready" &&
               !item.disabledReason &&
@@ -293,6 +380,14 @@ export function createReviewedInstaller(driver: {
         });
         if (driver.jobs) await save();
         signal.throwIfAborted();
+        // Preparation and the compiler queue can both outlive the revision that
+        // was clicked. Read only this app and never substitute a newer target.
+        if (operation === "update") {
+          const id = batch.ids[0]!;
+          const task = tasks.get(id)!;
+          if (!(await currentUpdate(id, task))) throw reviewedBlock("stale-revision");
+          signal.throwIfAborted();
+        }
         batch.applying = true;
         await driver.apply(appId, {
           operation,
@@ -382,10 +477,8 @@ export function createReviewedInstaller(driver: {
           signal.aborted
             ? { ...tasks.get(id)!, phase: "waiting" }
             : {
-                attemptId: tasks.get(id)!.attemptId,
-                operation,
+                ...tasks.get(id)!,
                 phase: "failed",
-                ...(operation === "update" && { replacementId: find(id)!.replacement!.id }),
                 failure,
                 ...(diagnose && { diagnosis: "pending" }),
                 ...(conflict ? { conflicts: culprit ? [culprit] : batch.ids } : {}),
@@ -478,7 +571,12 @@ export function createReviewedInstaller(driver: {
         ? items.filter((i) => i.appId === ids[0] && i.canUndo).map((i) => i.id)
         : action === "reviewedRetry"
           ? [...tasks]
-              .filter(([id, t]) => !pending(t) && (!ids.length || ids.includes(id)))
+              .filter(
+                ([id, t]) =>
+                  !pending(t) &&
+                  (!expectedAttempt || t.attemptId === expectedAttempt) &&
+                  (!ids.length || ids.includes(id)),
+              )
               .map(([id]) => id)
           : [...new Set(ids)];
     // Retry on a failure that already reconciled to installed is done, not an error.
@@ -504,8 +602,21 @@ export function createReviewedInstaller(driver: {
         throw new Error(row?.disabledReason ?? "This version needs review. Refresh the catalog.");
       if (operation === "update" && (!row.installed || !row.replacement))
         throw reviewedBlock("stale-revision");
+      const previous = tasks.get(id);
+      if (
+        operation === "update" &&
+        previous &&
+        pending(previous) &&
+        previous.operation !== "update"
+      )
+        throw new Error("Wait for this app to finish.");
       const activeBatch = running.get(row.appId);
-      if (operation !== "install" && activeBatch && !activeBatch.controller.signal.aborted)
+      if (
+        operation !== "install" &&
+        operation !== "update" &&
+        activeBatch &&
+        !activeBatch.controller.signal.aborted
+      )
         throw new Error("Wait for this app to finish.");
       return { row, operation };
     });
@@ -521,7 +632,10 @@ export function createReviewedInstaller(driver: {
         attemptId: SecureRandom.uuidV4Unsafe(),
         operation,
         phase: "waiting",
-        ...(operation === "update" && { replacementId: row.replacement!.id }),
+        ...(operation === "update" && {
+          replacementId: row.replacement!.id,
+          update: { appId: row.appId, revision: updateRevision(row.patch, row.replacement!.patch) },
+        }),
       });
     }
     start();
@@ -530,6 +644,7 @@ export function createReviewedInstaller(driver: {
   }
   return {
     handle,
+    claimDiagnosis,
     busy,
     // Resolve progress recipients from the same catalog used by handle. Re-scanning the
     // workspaces here can queue a warm Get behind the very build it should join.

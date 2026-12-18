@@ -6,9 +6,9 @@ import {
 } from "@agent-native/shell";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
-import { render } from "../../../test/render";
+import { act, render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
-import { recordLaunch } from "./library";
+import { recordLaunch, requestStoreDetail } from "./library";
 import { LauncherHome } from "./LauncherHome";
 
 vi.mock("./sourceClient", () => ({
@@ -55,10 +55,24 @@ it.each([
 
   for (const query of queries) {
     await store.getByRole("searchbox").fill(query);
-    await expect.element(store.getByText("No apps found.")).toBeVisible();
+    await expect.element(store.getByText("No apps found matching your search")).toBeVisible();
   }
   await store.getByRole("searchbox").fill("mail");
   await expect.element(mail).toBeVisible();
+});
+
+it("distinguishes unsupported public apps from hidden and unknown links without a desktop host", async () => {
+  requestStoreDetail({ tab: "apps", app: "zed" });
+  await using store = await render_("store");
+  await expect.element(store.getByRole("heading", { name: "Zed", exact: true })).toBeVisible();
+  const message = store.getByText("This app isn’t available on this device.");
+  await expect.element(message).toBeVisible();
+  await expect.element(store.getByRole("button", { name: "Get Zed" })).not.toBeInTheDocument();
+  for (const app of ["docs", "merge", "slides", "skyline", "unknown"]) {
+    await act(() => requestStoreDetail({ tab: "apps", app }));
+    await expect.element(store.getByRole("searchbox")).toBeVisible();
+    await expect.element(message).not.toBeInTheDocument();
+  }
 });
 
 it("never offers fake Get for desktop-only apps when running without a desktop host", async () => {
@@ -77,7 +91,7 @@ it("never offers fake Get for desktop-only apps when running without a desktop h
     "Univer Sheets",
   ]) {
     await search.fill(name);
-    await expect.element(store.getByText("No apps found.")).toBeVisible();
+    await expect.element(store.getByText("No apps found matching your search")).toBeVisible();
     await expect.element(store.getByRole("button", { name: /^Get / })).not.toBeInTheDocument();
   }
 });

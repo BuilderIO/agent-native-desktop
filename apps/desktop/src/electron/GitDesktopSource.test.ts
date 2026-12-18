@@ -164,6 +164,7 @@ describe("Agent Native Git source pin", () => {
       "review-progress/changes.patch",
       "ask-agent/changes.patch",
       "review-since/changes.patch",
+      "github-desktop-pr-checklist/changes.patch",
     ]);
     expect(githubDesktopSource.patches.map((patch) => patch.name)).toEqual([
       "002-rebrand-and-gates.patch",
@@ -179,13 +180,18 @@ describe("Agent Native Git source pin", () => {
     for (const patch of await readVerifiedPatches(modsDir)) {
       for (const path of patchPaths(patch.text)) owned.add(path);
     }
-    const [mod] = await readVerifiedPatches(
+    const optionalMods = await readVerifiedPatches(
       modsDir,
       githubDesktopSource.optionalPatches.map(({ name, sha256 }) => ({ name, sha256 })),
     );
-    const touched = patchPaths(mod!.text);
-    expect(touched.length).toBeGreaterThan(0);
-    expect(touched.filter((path) => owned.has(path))).toEqual([]);
+    for (const mod of optionalMods) {
+      const touched = patchPaths(mod.text);
+      expect(touched.length, mod.name).toBeGreaterThan(0);
+      expect(
+        touched.filter((path) => owned.has(path)),
+        mod.name,
+      ).toEqual([]);
+    }
   });
 
   it("never lets edits reach the main process, build scripts or package files", () => {

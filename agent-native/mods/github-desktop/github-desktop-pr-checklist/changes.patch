@@ -1,0 +1,831 @@
+diff --git a/app/src/lib/pr-checklist/scanner.ts b/app/src/lib/pr-checklist/scanner.ts
+new file mode 100644
+index 0000000..192a9b7
+--- /dev/null
++++ b/app/src/lib/pr-checklist/scanner.ts
+@@ -0,0 +1,287 @@
++import { readFile, stat } from 'fs/promises'
++import { basename, join } from 'path'
++import { git } from '../git/core'
++import {
++  AppFileStatusKind,
++  WorkingDirectoryFileChange,
++} from '../../models/status'
++import { DiffSelectionType } from '../../models/diff'
++
++export type HygieneFindingKind = 'secret' | 'debug-log' | 'large-file'
++
++export interface HygieneFinding {
++  readonly id: string
++  readonly kind: HygieneFindingKind
++  readonly path: string
++  readonly line: number | null
++  readonly label: string
++  readonly detail: string
++}
++
++export interface HygieneScanResult {
++  readonly stagedCount: number
++  readonly findings: ReadonlyArray<HygieneFinding>
++  readonly secretCount: number
++  readonly debugLogCount: number
++  readonly largeFileCount: number
++}
++
++export const DEFAULT_LARGE_FILE_BYTES = 512 * 1024
++const MAX_INSPECT_BYTES = 2 * 1024 * 1024
++
++interface SecretPattern {
++  readonly name: string
++  readonly regex: RegExp
++}
++
++const SECRET_PATTERNS: ReadonlyArray<SecretPattern> = [
++  { name: 'AWS access key', regex: /\bAKIA[0-9A-Z]{16}\b/ },
++  {
++    name: 'GitHub token',
++    regex: /\b(?:ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{20,})\b/,
++  },
++  {
++    name: 'Stripe live key',
++    regex: /\b(?:sk_live_|rk_live_)[A-Za-z0-9]{16,}\b/,
++  },
++  {
++    name: 'API secret key',
++    regex: /\bsk-(?:proj-|ant-)[A-Za-z0-9_-]{20,}\b/,
++  },
++  {
++    name: 'Slack token',
++    regex: /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/,
++  },
++  {
++    name: 'Private key block',
++    regex: /-----BEGIN (?:RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----/,
++  },
++]
++
++const SENSITIVE_FILE_PATTERN =
++  /^(?:\.env(?:\.(?:local|production|prod|staging|development))?|id_rsa|id_ed25519|.*\.(?:pem|p12|key))$/i
++
++const PLACEHOLDER_PATTERN =
++  /example|placeholder|dummy|fake|sample|your[_-]?key|xxxx|redacted|<[^>]+>/i
++
++const DEBUG_LOG_PATTERNS: ReadonlyArray<{
++  readonly label: string
++  readonly regex: RegExp
++}> = [
++  { label: 'console.log()', regex: /\bconsole\.(?:log|debug|trace)\s*\(/ },
++  { label: 'debugger statement', regex: /^\s*debugger\s*;?\s*(?:\/\/.*)?$/ },
++  { label: 'Python breakpoint', regex: /\b(?:pdb\.set_trace|breakpoint)\s*\(/ },
++  { label: 'Ruby breakpoint', regex: /\bbinding\.pry\b/ },
++  { label: 'DO NOT COMMIT marker', regex: /\b(?:TODO|FIXME)\s*\(\s*nocommit\s*\)/i },
++]
++
++export function formatBytes(bytes: number): string {
++  if (bytes >= 1024 * 1024) {
++    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
++  }
++  return `${Math.round(bytes / 1024)} KB`
++}
++
++/** Masks detected secret tokens so raw credentials never surface in UI chrome. */
++export function redactSecret(raw: string): string {
++  if (raw.startsWith('-----BEGIN')) {
++    return 'PRIVATE KEY'
++  }
++  if (raw.length <= 10) {
++    return '••••••••'
++  }
++  const prefix = raw.slice(0, Math.min(7, raw.length - 4))
++  const suffix = raw.slice(-4)
++  return `${prefix}••••${suffix}`
++}
++
++export function scanAddedLines(
++  filePath: string,
++  addedLines: ReadonlyArray<{ readonly line: number; readonly text: string }>
++): ReadonlyArray<HygieneFinding> {
++  const findings: HygieneFinding[] = []
++  const fileName = basename(filePath)
++  if (SENSITIVE_FILE_PATTERN.test(fileName)) {
++    findings.push({
++      id: `secret-file:${filePath}`,
++      kind: 'secret',
++      path: filePath,
++      line: 1,
++      label: 'Sensitive file',
++      detail: `${fileName} should stay out of Git`,
++    })
++  }
++
++  for (const entry of addedLines) {
++    const lineText = entry.text
++    if (!PLACEHOLDER_PATTERN.test(lineText)) {
++      for (const pattern of SECRET_PATTERNS) {
++        const match = pattern.regex.exec(lineText)
++        if (match) {
++          findings.push({
++            id: `secret:${filePath}:${entry.line}:${pattern.name}`,
++            kind: 'secret',
++            path: filePath,
++            line: entry.line,
++            label: pattern.name,
++            detail: redactSecret(match[0]),
++          })
++          break
++        }
++      }
++    }
++
++    for (const pattern of DEBUG_LOG_PATTERNS) {
++      if (pattern.regex.test(lineText)) {
++        findings.push({
++          id: `debug:${filePath}:${entry.line}:${pattern.label}`,
++          kind: 'debug-log',
++          path: filePath,
++          line: entry.line,
++          label: pattern.label,
++          detail: lineText.trim().slice(0, 56),
++        })
++        break
++      }
++    }
++  }
++
++  return findings
++}
++
++/** Extracts newly added lines and their 1-based new-file line numbers from unified diff text. */
++export function parseAddedLinesFromDiff(
++  diffText: string
++): ReadonlyArray<{ readonly line: number; readonly text: string }> {
++  const results: Array<{ readonly line: number; readonly text: string }> = []
++  let currentLine = 0
++  let inHunk = false
++
++  for (const rawLine of diffText.split('\n')) {
++    const hunkMatch = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(rawLine)
++    if (hunkMatch) {
++      currentLine = Number(hunkMatch[1])
++      inHunk = true
++      continue
++    }
++    if (!inHunk) {
++      continue
++    }
++    if (rawLine.startsWith('+++') || rawLine.startsWith('---')) {
++      continue
++    }
++    if (rawLine.startsWith('+')) {
++      results.push({ line: currentLine, text: rawLine.slice(1) })
++      currentLine += 1
++    } else if (rawLine.startsWith(' ')) {
++      currentLine += 1
++    }
++  }
++
++  return results
++}
++
++export function summarizeFindings(
++  stagedCount: number,
++  findings: ReadonlyArray<HygieneFinding>
++): HygieneScanResult {
++  let secretCount = 0
++  let debugLogCount = 0
++  let largeFileCount = 0
++  for (const item of findings) {
++    if (item.kind === 'secret') secretCount += 1
++    else if (item.kind === 'debug-log') debugLogCount += 1
++    else if (item.kind === 'large-file') largeFileCount += 1
++  }
++  return {
++    stagedCount,
++    findings,
++    secretCount,
++    debugLogCount,
++    largeFileCount,
++  }
++}
++
++/**
++ * Scans included working-directory files for large files, accidental secrets
++ * and leftover debug statements. Read-only: never modifies the repository.
++ */
++export async function scanStagedHygiene(
++  repoPath: string,
++  filesSelected: ReadonlyArray<WorkingDirectoryFileChange>,
++  options: { readonly largeFileBytes?: number } = {}
++): Promise<HygieneScanResult> {
++  const included = filesSelected.filter(
++    file => file.selection.getSelectionType() !== DiffSelectionType.None
++  )
++  const threshold = options.largeFileBytes ?? DEFAULT_LARGE_FILE_BYTES
++  const findings: HygieneFinding[] = []
++
++  const headResult = await git(
++    ['rev-parse', '--verify', 'HEAD'],
++    repoPath,
++    'prChecklistHead',
++    { successExitCodes: new Set([0, 128]) }
++  ).catch(() => ({ exitCode: 128, stdout: '' }))
++  const hasHead = headResult.exitCode === 0
++
++  for (const file of included) {
++    if (file.status.kind === AppFileStatusKind.Deleted) {
++      continue
++    }
++    const fullPath = join(repoPath, file.path)
++    const info = await stat(fullPath).catch(() => null)
++    if (!info || info.isDirectory()) {
++      continue
++    }
++    if (info.size >= threshold) {
++      findings.push({
++        id: `large:${file.path}`,
++        kind: 'large-file',
++        path: file.path,
++        line: null,
++        label: 'Large file',
++        detail: formatBytes(info.size),
++      })
++    }
++
++    if (info.size > MAX_INSPECT_BYTES) {
++      continue
++    }
++
++    const isUntracked =
++      file.status.kind === AppFileStatusKind.Untracked || !hasHead
++    if (isUntracked) {
++      const content = await readFile(fullPath, 'utf8').catch(() => '')
++      if (content && !content.includes('\0')) {
++        const added = content
++          .split('\n')
++          .map((text, index) => ({ line: index + 1, text }))
++        findings.push(...scanAddedLines(file.path, added))
++      }
++    } else {
++      const diff = await git(
++        [
++          'diff',
++          '--no-ext-diff',
++          '--no-textconv',
++          '--no-color',
++          '-U0',
++          'HEAD',
++          '--',
++          file.path,
++        ],
++        repoPath,
++        'prChecklistDiff',
++        { successExitCodes: new Set([0, 1]) }
++      ).catch(() => ({ stdout: '' }))
++      if (diff.stdout) {
++        findings.push(
++          ...scanAddedLines(file.path, parseAddedLinesFromDiff(diff.stdout))
++        )
++      }
++    }
++  }
++
++  return summarizeFindings(included.length, findings)
++}
+diff --git a/app/src/ui/changes/commit-message.tsx b/app/src/ui/changes/commit-message.tsx
+index 5f91a21..35bf053 100644
+--- a/app/src/ui/changes/commit-message.tsx
++++ b/app/src/ui/changes/commit-message.tsx
+@@ -85,6 +85,7 @@ import {
+ } from '../dropdown-select-button'
+ import { CSSTransition } from 'react-transition-group'
+ import { CopilotCommitPanel } from './copilot-commit-panel'
++import { PrChecklistStrip } from './pr-checklist-strip'
+ import { CommitIdentityMode } from '../../lib/managed-commit-identity'
+ import { getRepositoryAccountIdentity } from '../../models/repository'
+ 
+@@ -2346,6 +2347,10 @@ export class CommitMessage extends React.Component<
+         onContextMenu={this.onContextMenu}
+         ref={this.wrapperRef}
+       >
++        <PrChecklistStrip
++          repository={this.props.repository}
++          filesSelected={this.props.filesSelected}
++        />
+         <div className="commit-mode-stage">
+           <div
+             className="manual-commit-fields"
+diff --git a/app/src/ui/changes/pr-checklist-strip.tsx b/app/src/ui/changes/pr-checklist-strip.tsx
+new file mode 100644
+index 0000000..c579b86
+--- /dev/null
++++ b/app/src/ui/changes/pr-checklist-strip.tsx
+@@ -0,0 +1,181 @@
++import * as React from 'react'
++import { Repository } from '../../models/repository'
++import { WorkingDirectoryFileChange } from '../../models/status'
++import { Octicon } from '../octicons'
++import * as octicons from '../octicons/octicons.generated'
++import {
++  HygieneFinding,
++  HygieneScanResult,
++  scanStagedHygiene,
++  summarizeFindings,
++} from '../../lib/pr-checklist/scanner'
++
++export const PR_CHECKLIST_JUMP_EVENT = 'agent-native-pr-checklist-jump'
++
++export interface IPrChecklistJumpDetail {
++  readonly path: string
++  readonly line: number | null
++}
++
++interface IPrChecklistStripProps {
++  readonly repository: Repository
++  readonly filesSelected: ReadonlyArray<WorkingDirectoryFileChange>
++}
++
++interface IPrChecklistStripState {
++  readonly result: HygieneScanResult
++  readonly expanded: boolean
++}
++
++function summarizeBreakdown(result: HygieneScanResult): string {
++  const parts: string[] = []
++  if (result.secretCount > 0) {
++    parts.push(
++      `${result.secretCount} ${result.secretCount === 1 ? 'secret' : 'secrets'}`
++    )
++  }
++  if (result.debugLogCount > 0) {
++    parts.push(`${result.debugLogCount} debug`)
++  }
++  if (result.largeFileCount > 0) {
++    parts.push(`${result.largeFileCount} large`)
++  }
++  return parts.join(' · ')
++}
++
++/**
++ * Flush native pre-push check section docked above the commit box.
++ * Renders nothing when staged files are clean (zero idle pixels).
++ */
++export class PrChecklistStrip extends React.Component<
++  IPrChecklistStripProps,
++  IPrChecklistStripState
++> {
++  private scanRun = 0
++  private unmounted = false
++  private containerRef = React.createRef<HTMLDivElement>()
++
++  public constructor(props: IPrChecklistStripProps) {
++    super(props)
++    this.state = {
++      result: summarizeFindings(props.filesSelected.length, []),
++      expanded: true,
++    }
++  }
++
++  public componentDidMount() {
++    void this.runScan()
++  }
++
++  public componentDidUpdate(prevProps: IPrChecklistStripProps) {
++    if (
++      prevProps.repository.path !== this.props.repository.path ||
++      prevProps.filesSelected !== this.props.filesSelected
++    ) {
++      void this.runScan()
++    }
++  }
++
++  public componentWillUnmount() {
++    this.unmounted = true
++  }
++
++  private async runScan() {
++    const run = ++this.scanRun
++    const next = await scanStagedHygiene(
++      this.props.repository.path,
++      this.props.filesSelected
++    ).catch(() => summarizeFindings(this.props.filesSelected.length, []))
++    if (run !== this.scanRun || this.unmounted) {
++      return
++    }
++    this.setState(prev => ({
++      result: next,
++      expanded: next.findings.length > 0 ? prev.expanded : false,
++    }))
++  }
++
++  private jumpToFinding = (finding: HygieneFinding) => {
++    const target = this.containerRef.current
++    if (!target) {
++      return
++    }
++    target.dispatchEvent(
++      new CustomEvent<IPrChecklistJumpDetail>(PR_CHECKLIST_JUMP_EVENT, {
++        bubbles: true,
++        detail: { path: finding.path, line: finding.line },
++      })
++    )
++  }
++
++  public render() {
++    const { result, expanded } = this.state
++    if (result.stagedCount === 0 || result.findings.length === 0) {
++      return null
++    }
++
++    const total = result.findings.length
++    const hasSecret = result.secretCount > 0
++    const breakdown = summarizeBreakdown(result)
++
++    return (
++      <div
++        ref={this.containerRef}
++        className="pr-checklist-strip"
++        role="region"
++        aria-label="Pre-push checks"
++      >
++        <button
++          type="button"
++          className="pr-checklist-header"
++          aria-expanded={expanded}
++          onClick={() => this.setState(prev => ({ expanded: !prev.expanded }))}
++        >
++          <span
++            className={`pr-checklist-dot ${hasSecret ? 'is-secret' : 'is-debug'}`}
++            aria-hidden="true"
++          />
++          <span className="pr-checklist-title">
++            {total} {total === 1 ? 'issue' : 'issues'}
++          </span>
++          <span className="pr-checklist-breakdown">{breakdown}</span>
++          <Octicon
++            className="pr-checklist-chevron"
++            symbol={expanded ? octicons.chevronDown : octicons.chevronRight}
++          />
++        </button>
++
++        {expanded && (
++          <ul className="pr-checklist-findings" role="list">
++            {result.findings.map(finding => (
++              <li key={finding.id} className="pr-checklist-finding">
++                <button
++                  type="button"
++                  className={`pr-checklist-row is-${finding.kind}`}
++                  onClick={() => this.jumpToFinding(finding)}
++                  title={`Open ${finding.path}${
++                    finding.line !== null ? `:${finding.line}` : ''
++                  }`}
++                >
++                  <span
++                    className={`pr-checklist-dot is-${finding.kind}`}
++                    aria-hidden="true"
++                  />
++                  <span className="pr-checklist-row-body">
++                    <span className="pr-checklist-row-path">
++                      {finding.path}
++                      {finding.line !== null ? `:${finding.line}` : ''}
++                    </span>
++                    <span className="pr-checklist-row-detail">
++                      {finding.label} · {finding.detail}
++                    </span>
++                  </span>
++                </button>
++              </li>
++            ))}
++          </ul>
++        )}
++      </div>
++    )
++  }
++}
+diff --git a/app/src/ui/changes/sidebar.tsx b/app/src/ui/changes/sidebar.tsx
+index 4ea74ae..c91f4ca 100644
+--- a/app/src/ui/changes/sidebar.tsx
++++ b/app/src/ui/changes/sidebar.tsx
+@@ -32,6 +32,10 @@ import { getAccountForRepository } from '../../lib/get-account-for-repository'
+ import { IAheadBehind } from '../../models/branch'
+ import { Emoji } from '../../lib/emoji'
+ import { FilterChangesList } from './filter-changes-list'
++import {
++  IPrChecklistJumpDetail,
++  PR_CHECKLIST_JUMP_EVENT,
++} from './pr-checklist-strip'
+ import { HookProgress } from '../../lib/git'
+ import { ICopilotAssistedCommitRequest } from '../../models/copilot-assisted-commit'
+ import {
+@@ -135,6 +139,7 @@ export class ChangesSidebar extends React.Component<IChangesSidebarProps, {}> {
+     IAutocompletionProvider<any>
+   > | null = null
+   private changesListRef = React.createRef<FilterChangesList>()
++  private panelRef = React.createRef<HTMLDivElement>()
+ 
+   public constructor(props: IChangesSidebarProps) {
+     super(props)
+@@ -142,6 +147,50 @@ export class ChangesSidebar extends React.Component<IChangesSidebarProps, {}> {
+     this.receiveProps(props)
+   }
+ 
++  public componentDidMount() {
++    this.panelRef.current?.addEventListener(
++      PR_CHECKLIST_JUMP_EVENT,
++      this.onChecklistJump as EventListener
++    )
++  }
++
++  public componentWillUnmount() {
++    this.panelRef.current?.removeEventListener(
++      PR_CHECKLIST_JUMP_EVENT,
++      this.onChecklistJump as EventListener
++    )
++  }
++
++  private onChecklistJump = (event: CustomEvent<IPrChecklistJumpDetail>) => {
++    const detail = event.detail
++    if (!detail) {
++      return
++    }
++    const target = this.props.changes.workingDirectory.files.find(
++      file => file.path === detail.path
++    )
++    if (!target) {
++      return
++    }
++    this.props.dispatcher.selectWorkingDirectoryFiles(this.props.repository, [
++      target,
++    ])
++    if (detail.line !== null) {
++      const targetLine = String(detail.line)
++      window.setTimeout(() => {
++        const lines = document.querySelectorAll<HTMLElement>(
++          '.diff-container .line-number'
++        )
++        for (const el of lines) {
++          if (el.textContent?.trim() === targetLine) {
++            el.scrollIntoView({ block: 'center', behavior: 'auto' })
++            break
++          }
++        }
++      }, 60)
++    }
++  }
++
+   public componentWillReceiveProps(nextProps: IChangesSidebarProps) {
+     this.receiveProps(nextProps)
+   }
+@@ -475,7 +524,12 @@ export class ChangesSidebar extends React.Component<IChangesSidebarProps, {}> {
+     )
+ 
+     return (
+-      <div className="panel" role="tabpanel" aria-labelledby="changes-tab">
++      <div
++        ref={this.panelRef}
++        className="panel"
++        role="tabpanel"
++        aria-labelledby="changes-tab"
++      >
+         <FilterChangesList
+           commitIdentityMode={this.props.commitIdentityMode}
+           ref={this.changesListRef}
+diff --git a/app/styles/ui/changes/_commit-message.scss b/app/styles/ui/changes/_commit-message.scss
+index a3c6c46..bf27c17 100644
+--- a/app/styles/ui/changes/_commit-message.scss
++++ b/app/styles/ui/changes/_commit-message.scss
+@@ -1,4 +1,5 @@
+ @import '../../mixins';
++@import './pr-checklist';
+ 
+ /** A React component holding the commit message entry */
+ .commit-message-component {
+diff --git a/app/styles/ui/changes/_pr-checklist.scss b/app/styles/ui/changes/_pr-checklist.scss
+new file mode 100644
+index 0000000..5e2dc31
+--- /dev/null
++++ b/app/styles/ui/changes/_pr-checklist.scss
+@@ -0,0 +1,126 @@
++.pr-checklist-strip {
++  display: flex;
++  flex-direction: column;
++  margin: calc(var(--spacing) * -1) calc(var(--spacing) * -1) var(--spacing);
++  border-bottom: 1px solid var(--box-border-color);
++  background: var(--background-color);
++  font-size: var(--font-size-sm);
++  font-variant-numeric: tabular-nums;
++
++  .pr-checklist-header {
++    display: flex;
++    align-items: center;
++    gap: 6px;
++    width: 100%;
++    height: 28px;
++    padding: 0 var(--spacing);
++    border: 0;
++    background: var(--box-alt-background-color);
++    color: var(--text-color);
++    font: inherit;
++    text-align: left;
++    cursor: pointer;
++
++    &:hover {
++      background: var(--box-hover-background-color);
++    }
++  }
++
++  .pr-checklist-title {
++    font-weight: var(--font-weight-semibold);
++    white-space: nowrap;
++  }
++
++  .pr-checklist-breakdown {
++    flex: 1;
++    min-width: 0;
++    overflow: hidden;
++    text-overflow: ellipsis;
++    white-space: nowrap;
++    color: var(--text-secondary-color);
++    font-size: 11px;
++  }
++
++  .pr-checklist-chevron {
++    flex-shrink: 0;
++    width: 12px;
++    height: 12px;
++    color: var(--text-secondary-color);
++  }
++
++  .pr-checklist-dot {
++    width: 6px;
++    height: 6px;
++    border-radius: 50%;
++    flex-shrink: 0;
++
++    &.is-secret {
++      background: var(--color-deleted);
++    }
++
++    &.is-debug,
++    &.is-debug-log {
++      background: var(--color-modified);
++    }
++
++    &.is-large-file {
++      background: var(--text-secondary-color);
++    }
++  }
++
++  .pr-checklist-findings {
++    list-style: none;
++    margin: 0;
++    padding: 0;
++    max-height: 136px;
++    overflow-y: auto;
++  }
++
++  .pr-checklist-finding {
++    border-top: 1px solid var(--box-border-color);
++  }
++
++  .pr-checklist-row {
++    display: flex;
++    align-items: baseline;
++    gap: 8px;
++    width: 100%;
++    padding: 5px var(--spacing);
++    border: 0;
++    background: transparent;
++    color: var(--text-color);
++    font: inherit;
++    text-align: left;
++    cursor: pointer;
++
++    &:hover {
++      background: var(--box-hover-background-color);
++    }
++  }
++
++  .pr-checklist-row-body {
++    display: flex;
++    flex-direction: column;
++    min-width: 0;
++    flex: 1;
++    gap: 1px;
++  }
++
++  .pr-checklist-row-path {
++    font-weight: var(--font-weight-semibold);
++    font-size: 11.5px;
++    line-height: 1.3;
++    overflow: hidden;
++    text-overflow: ellipsis;
++    white-space: nowrap;
++  }
++
++  .pr-checklist-row-detail {
++    color: var(--text-secondary-color);
++    font-size: 11px;
++    line-height: 1.3;
++    overflow: hidden;
++    text-overflow: ellipsis;
++    white-space: nowrap;
++  }
++}
+diff --git a/app/test/unit/pr-checklist-test.ts b/app/test/unit/pr-checklist-test.ts
+new file mode 100644
+index 0000000..dbad093
+--- /dev/null
++++ b/app/test/unit/pr-checklist-test.ts
+@@ -0,0 +1,92 @@
++import { describe, it } from 'node:test'
++import assert from 'node:assert'
++import {
++  formatBytes,
++  parseAddedLinesFromDiff,
++  redactSecret,
++  scanAddedLines,
++  summarizeFindings,
++} from '../../src/lib/pr-checklist/scanner'
++
++describe('pre-push hygiene scanner', () => {
++  it('parses unified diff added lines with exact new-file line numbers', () => {
++    const diff = [
++      '@@ -10,2 +10,4 @@ function sync() {',
++      ' const ok = true',
++      '+console.log("debug payload")',
++      '+const value = 42',
++      ' return value',
++    ].join('\n')
++
++    assert.deepEqual(parseAddedLinesFromDiff(diff), [
++      { line: 11, text: 'console.log("debug payload")' },
++      { line: 12, text: 'const value = 42' },
++    ])
++  })
++
++  it('flags accidental secrets, masks token values and ignores obvious placeholders', () => {
++    const findings = scanAddedLines('src/config/payments.ts', [
++      {
++        line: 8,
++        text: `const stripe = "${["sk", "live", "51N9xAbCdEfGhIjKlMnOpQrSt"].join("_")}"`,
++      },
++      {
++        line: 12,
++        text: `const sample = "${["sk", "live", "example_placeholder_key_1234"].join("_")}"`,
++      },
++      { line: 18, text: 'console.log("token loaded")' },
++    ])
++
++    assert.equal(findings.length, 2)
++    assert.equal(findings[0].kind, 'secret')
++    assert.equal(findings[0].line, 8)
++    assert.equal(findings[0].detail, 'sk_live••••QrSt')
++    assert.equal(findings[1].kind, 'debug-log')
++    assert.equal(findings[1].line, 18)
++  })
++
++  it('flags sensitive filenames like .env.local', () => {
++    const findings = scanAddedLines('.env.local', [
++      { line: 1, text: 'DATABASE_URL=postgres://localhost/dev' },
++    ])
++    assert.equal(findings.length, 1)
++    assert.equal(findings[0].kind, 'secret')
++    assert.equal(findings[0].label, 'Sensitive file')
++  })
++
++  it('summarizes counts and formats byte sizes cleanly', () => {
++    const summary = summarizeFindings(4, [
++      {
++        id: '1',
++        kind: 'secret',
++        path: '.env',
++        line: 1,
++        label: 'Sensitive file',
++        detail: '.env',
++      },
++      {
++        id: '2',
++        kind: 'debug-log',
++        path: 'src/app.ts',
++        line: 22,
++        label: 'console.log()',
++        detail: 'console.log(state)',
++      },
++      {
++        id: '3',
++        kind: 'large-file',
++        path: 'assets/raw.bin',
++        line: null,
++        label: 'Large file',
++        detail: '1.5 MB',
++      },
++    ])
++
++    assert.equal(summary.stagedCount, 4)
++    assert.equal(summary.secretCount, 1)
++    assert.equal(summary.debugLogCount, 1)
++    assert.equal(summary.largeFileCount, 1)
++    assert.equal(formatBytes(1536 * 1024), '1.5 MB')
++    assert.equal(redactSecret('-----BEGIN RSA PRIVATE KEY-----'), 'PRIVATE KEY')
++  })
++})

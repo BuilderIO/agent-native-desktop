@@ -1293,7 +1293,7 @@ these captures.
 App detail mod previews
 PhotoCraft comments are synthetic documents from local Desktop QA.
 Classic tools, History wipe, Compare OCR, Code window, Linked narration and
-Batch compression are local captures of the corresponding stock and edited applications,
+Compress multiple images are local captures of the corresponding stock and edited applications,
 converted to WebP. All artwork, example documents and project data in these
 captures are test fixtures. The frames show the change, not its release status.
 
@@ -2155,13 +2155,31 @@ agent-native/mods/excalidraw/excalidraw-mermaid-import/assets/preview-2.webp
   Captured from the local Excalidraw build with Paste Mermaid Diagrams enabled.
 
 agent-native/mods/openpencil/openpencil-spacing-guides/assets/preview-1.webp
-  Captured from the local OpenPencil build with Smart Spacing & Redline Guides enabled.
+agent-native/mods/openpencil/openpencil-spacing-guides/assets/preview-2.webp
+  Captured from the local OpenPencil build with Compare gaps enabled.
+
+agent-native/mods/univer/univer-formula-auditor/assets/preview-1.webp
+agent-native/mods/univer/univer-formula-auditor/assets/preview-2.webp
+  Local Univer Sheets build with Formula Auditor enabled on a synthetic Q4 budget.
 
 agent-native/mods/openslide/openslide-speaker-notes/assets/preview-1.webp
-  Captured from the local Open Slide build with Presenter Speaker Notes & Timer enabled.
+agent-native/mods/openslide/openslide-speaker-notes/assets/preview-2.webp
+  Captured from the local Open Slide build with Rehearse slide timing enabled using a synthetic board deck.
 
 agent-native/mods/super-productivity/super-productivity-focus-bar/assets/preview-1.webp
   Captured from the local Super Productivity build with Compact Focus Timer Bar enabled.
+
+agent-native/mods/opencode/opencode-diff-bookmarks/assets/preview-1.webp
+agent-native/mods/opencode/opencode-diff-bookmarks/assets/preview-2.webp
+  Captured from OpenCode with Diff bookmarks enabled using synthetic diff fixtures.
+
+agent-native/mods/github-desktop/github-desktop-pr-checklist/assets/preview-1.webp
+agent-native/mods/github-desktop/github-desktop-pr-checklist/assets/preview-2.webp
+  Captured from GitHub Desktop with Pre-push checks enabled using synthetic repository fixtures.
+
+agent-native/mods/mailspring/mailspring-smart-followups/assets/preview-1.webp
+agent-native/mods/mailspring/mailspring-smart-followups/assets/preview-2.webp
+  Captured from Mailspring with Follow-up nudges enabled using purely synthetic local fixtures.
 
 Zen Browser, https://zen-browser.app/
 zen-1.webp is a frame from /media/split-views/video.mp4.
@@ -2177,3 +2195,38 @@ These upstream images identify the original browsers. Leo is Brave's own assista
 Immich, https://immich.app/
 Immich gallery and mod screenshots show the local v3.4.3 web app with generated sample images.
 The Store app and mod icons are original Agent-Native artwork.
+
+MuseScore Studio 4.7.8, https://github.com/musescore/MuseScore (GPL-3.0-only)
+musescore-1.webp: Captured from the verified official Apple silicon MuseScore 4.app
+  running with the New score on launch mod enabled (--session-type start-with-new).
+musescore-2.webp: Captured from MuseScore 4.app rendering a synthetic MusicXML/MSCZ
+  piano etude fixture inside an isolated Store profile.
+MuseScore Studio icon extracted at 256px from Contents/Resources/AppIcon.icns of
+  MuseScore-Studio-4.7.8.261202124.dmg.
+
+Helio 3.18, https://github.com/helio-fm/helio-sequencer (GPL-3.0-only)
+helio-1.webp: Captured from the verified official Apple silicon Helio.app scale picker
+  with the Custom scale mod enabled (Studio Blues scale in Documents/Helio/scales.json).
+helio-2.webp: Captured from Helio.app after applying Studio Blues to a synthetic piano
+  roll project and reopening it from the isolated Store profile.
+Helio icon extracted at 256px from Contents/Resources/Icon.icns of helio-3.18.dmg.
+
+Audacity 4.0.2, https://github.com/audacity/audacity (GPL-3.0-only)
+audacity-1.webp and audacity-2.webp: Captured from the verified official Apple silicon
+  Audacity 4.app running inside the macOS Seatbelt sandbox with Larger controls (125%)
+  enabled and a synthetic stereo WAV fixture loaded.
+Audacity icon extracted at 256px from Contents/Resources/AppIcon.icns of
+  audacity-macOS-4.0.2-arm64.dmg.
+
+Mixxx 2.5.6, https://github.com/mixxxdj/mixxx (GPL-2.0-or-later)
+Mixxx icon extracted at 256px from Contents/Resources/application.icns of
+  mixxx-2.5.6-macosarm.dmg.
+App names and marks belong to their respective owners.
+
+Chrome DevTools and Storybook (Local Web Developer Tools Pack)
+The chrome-devtools.svg and storybook.svg tile icons and mod-promo SVG icons are original artwork
+made for this project under the MIT license of this repository.
+The chrome-devtools-{1,2}.webp, storybook-{1,2}.webp, and mod-promo/{chrome-devtools,storybook}-*-{1,2}.webp
+screenshots were captured locally on macOS from isolated synthetic loopback UI servers running
+with this repository's real controller UIs and synthetic fixture pages. No personal browser
+profile, account, or private project data was used.

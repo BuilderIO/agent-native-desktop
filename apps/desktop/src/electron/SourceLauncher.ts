@@ -11,6 +11,7 @@ import { publishModRepository } from "./ModRepository.ts";
 import { privateAppDrafts } from "./PrivateAppDraft.ts";
 import { readModProposal, modProposalFolder } from "./ModProposals.ts";
 import { createModReview, proposalHash } from "./CommunityModReview.ts";
+import { createDeveloperToolsApps, isDeveloperToolAppId } from "./DeveloperToolsApps.ts";
 import { createAppTab } from "./AppTab.ts";
 import { createLocalAppView } from "./LocalTab.ts";
 import { verifyLocalApp } from "./LocalAppVerify.ts";
@@ -63,7 +64,7 @@ import { createLocalApps } from "./LocalApps.ts";
 import { createEditorStyles } from "./EditorStyles.ts";
 import type { AdaptationRequest } from "./ModAdaptation.ts";
 import { isReviewedConflict } from "./ReviewedTransaction.ts";
-import { createReviewedJobStore } from "./ReviewedJobStore.ts";
+import { createReviewedJobStore, ReviewedDiagnosisThread } from "./ReviewedJobStore.ts";
 import { createReviewedInstaller, type ReviewedItem } from "./ReviewedInstaller.ts";
 import {
   editorPatchIntents,
@@ -370,6 +371,7 @@ export const sourceRequest = Schema.Struct({
   authorized: Schema.optional(Schema.Boolean),
   requestId: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(128))),
   attemptId: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(128))),
+  diagnosisThread: Schema.optional(ReviewedDiagnosisThread),
   repo: Schema.optional(Schema.String.check(Schema.isMaxLength(256))),
   revision: Schema.optional(Schema.String.check(Schema.isPattern(/^[a-f0-9]{40}$/))),
   slug: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
@@ -386,6 +388,7 @@ export const sourceRequest = Schema.Struct({
     "reviewedApply",
     "reviewedInspect",
     "reviewedDiscard",
+    "reviewedClaimDiagnosis",
     ...reviewedCommands,
     "teamList",
     "teamSubmit",
@@ -490,6 +493,7 @@ export const sourceRequest = Schema.Struct({
     "studioRemove",
     "reviewRemove",
     "opencodeRemove",
+    "developerToolRemove",
     "localWebMods",
     "localWebSetMod",
     "localWebRemove",
@@ -863,7 +867,14 @@ export function createSourceLauncher(
     { "code-server": { project: () => codeServerProjects.current() } },
     immichSupported ? { modsRoot: resolveBundledEditorDir("editor-mods", "immich") } : undefined,
   );
-  const tabs = new Map([
+  let t3GuestOrigin = "";
+  const developerTools = createDeveloperToolsApps(NodePath.join(root, "developer-tools"), {
+    blockedOrigins: () => [origin, t3GuestOrigin],
+  });
+  const tabs = new Map<
+    string,
+    Pick<ReturnType<typeof createAppTab>, "open" | "close" | "remove" | "bounds" | "capture">
+  >([
     ["worldmonitor", createAppTab({ id: "worldmonitor" })],
     ["drawdb", createAppTab({ id: "drawdb", profile: NodePath.join(root, "drawdb") })],
   ]);
@@ -879,6 +890,7 @@ export function createSourceLauncher(
         activeDist: () => editorEditions.activeDist("opendaw"),
       }),
     );
+    for (const [id, tab] of developerTools.tabs) tabs.set(id, tab);
   }
   for (const [id, tab] of localWeb.tabs) {
     if (id === "immich" || macToolsSupported) tabs.set(id, tab);
@@ -1077,6 +1089,7 @@ export function createSourceLauncher(
       await host.stop();
       throw error;
     });
+    t3GuestOrigin = URL.parse(url)?.origin ?? "";
     if (closeRequested) return;
     try {
       if (preview) await view.load(url, undefined, { preview: true });
@@ -1753,6 +1766,7 @@ export function createSourceLauncher(
       background,
       requestId,
       attemptId,
+      diagnosisThread,
       repo,
       revision,
       slug,
@@ -2032,6 +2046,11 @@ export function createSourceLauncher(
         environmentId: teamEnv,
       });
     }
+    if (action === "reviewedClaimDiagnosis") {
+      if (!owner || owner.isDestroyed() || ids?.length !== 1 || !attemptId || !diagnosisThread)
+        return { claimed: false };
+      return { claimed: await installer.claimDiagnosis(ids[0]!, attemptId, diagnosisThread) };
+    }
     if (isReviewedCommand(action)) {
       if (!owner || owner.isDestroyed()) throw new Error("Open the Store to change reviewed mods.");
       if (
@@ -2257,7 +2276,12 @@ export function createSourceLauncher(
         mailspring: await mailspring.launch(enabled === undefined ? {} : { modEnabled: enabled }),
       };
     if (action === "mailspringSetMod")
-      return { mailspring: await mailspring.setMod(enabled === true) };
+      return {
+        mailspring: await mailspring.setMod(
+          enabled === true,
+          modId === "mailspring-smart-followups" ? "mailspring-smart-followups" : "keyboard-triage",
+        ),
+      };
     if (action === "mailspringSetAgents")
       return { mailspring: await mailspring.setAgents(enabled === true) };
     if (action === "mailspringRevertSource") return { mailspring: await mailspring.revertSource() };
@@ -2488,8 +2512,27 @@ export function createSourceLauncher(
             "Prepare Store assets for this app locally. Keep the description to one sentence. Refine these files in place when the user requests changes. Write listing.json last each time. Do not push, deploy or change the app. Write listing.json with name (80 characters max) and description (500 max), app.yaml with the build and verification steps (16 KiB max), icon.png, tile-1.png and tile-2.png (each under 512 KiB). Use original artwork or accurate app screenshots without private data. Verify all files and stop for review.",
         };
     }
-    if (action === "localWebMods" || action === "localWebSetMod" || action === "localWebRemove")
+    if (action === "localWebMods" || action === "localWebSetMod" || action === "localWebRemove") {
+      if (macToolsSupported && isDeveloperToolAppId(id)) {
+        if (action === "localWebMods") return { localWebMods: await developerTools.mods(id) };
+        if (action === "localWebSetMod") {
+          if (!modId || typeof enabled !== "boolean")
+            throw new Error("Choose a mod and an enabled state.");
+          return { localWebMods: await developerTools.setMod(id, modId, enabled) };
+        }
+        const tool = developerTools.tabs.get(id)!;
+        await tool.close();
+        await tool.remove();
+        return {};
+      }
       return localWeb.handle(action, id, modId, enabled);
+    }
+    if (action === "developerToolRemove" && macToolsSupported && isDeveloperToolAppId(id)) {
+      const tool = developerTools.tabs.get(id)!;
+      await tool.close();
+      await tool.remove();
+      return {};
+    }
     if (isLocalWebEditAction(id, action))
       return localWeb.edit(action, id, { workspace: expectedWorkspace, reviewedPatch });
     if (action === "localVerify") {
@@ -3502,7 +3545,8 @@ export function createSourceLauncher(
       readonly from: { readonly version: string; readonly sha256: string };
       readonly to: { readonly version: string; readonly sha256: string };
     }): Promise<"completed" | "reverted"> {
-      if (!editorEditions.supported(context.id)) return "reverted";
+      if (!editorEditions.supported(context.id))
+        throw new Error("This editor is unavailable. Try restoring it again later.");
       return editorEditions.reconcilePackageRollback(context.id, {
         fromVersion: context.from.version,
         toVersion: context.to.version,
@@ -3575,7 +3619,12 @@ export function createSourceLauncher(
       );
       unsubscribe();
       closeRequested = true;
-      await Promise.all([draining, close(), ...Array.from(tabs.values(), (tab) => tab.close())]);
+      await Promise.all([
+        draining,
+        close(),
+        developerTools.dispose(),
+        ...Array.from(tabs.values(), (tab) => tab.close()),
+      ]);
     },
   };
 }

@@ -3,7 +3,19 @@ import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { source } from "./sourceClient";
 
-export type NativeExternalAppId = "zed" | "ghostty" | "zen" | "brave";
+export type NativeExternalAppId =
+  | "zed"
+  | "ghostty"
+  | "zen"
+  | "brave"
+  | "lapce"
+  | "codeedit"
+  | "compositor"
+  | "rustyfiles"
+  | "musescore"
+  | "helio"
+  | "audacity"
+  | "mixxx";
 
 export interface NativeExternalModStatus {
   readonly id: string;
@@ -49,7 +61,93 @@ export interface NativeExternalListing {
   readonly mods: readonly NativeExternalModCopy[];
 }
 
+const largerControls = {
+  id: "large-controls",
+  name: msg("Larger controls"),
+  summary: msg("Make text and controls 25% larger, or choose a size that suits you."),
+};
+
 const nativeExternalListings: readonly NativeExternalListing[] = [
+  {
+    id: "musescore",
+    name: "MuseScore Studio",
+    version: "4.7.8",
+    source: "https://github.com/musescore/MuseScore",
+    website: "https://musescore.org/",
+    summary: msg(
+      "Write sheet music, arrange full scores and audition parts on an Apple silicon Mac.",
+    ),
+    category: msg("Audio"),
+    storeEnabled: true,
+    mods: [
+      {
+        id: "new-score",
+        name: msg("New score on launch"),
+        summary: msg(
+          "Open the new score wizard at startup. Recovering unfinished work comes first.",
+        ),
+      },
+    ],
+  },
+  {
+    id: "helio",
+    name: "Helio",
+    version: "3.18",
+    source: "https://github.com/helio-fm/helio-sequencer",
+    website: "https://helio.fm/",
+    summary: msg(
+      "Sketch melodies and arrange music in a piano roll sequencer on an Apple silicon Mac.",
+    ),
+    category: msg("Audio"),
+    storeEnabled: true,
+    mods: [
+      {
+        id: "custom-scale",
+        name: msg("Custom scale"),
+        summary: msg(
+          "Add a blues scale you can edit. Use this if you haven’t added custom scales yet.",
+        ),
+      },
+    ],
+  },
+  {
+    id: "audacity",
+    name: "Audacity",
+    version: "4.0.2",
+    source: "https://github.com/audacity/audacity",
+    website: "https://www.audacityteam.org/",
+    summary: msg("Edit multitrack audio offline in an isolated workspace on an Apple silicon Mac."),
+    category: msg("Audio"),
+    storeEnabled: true,
+    mods: [
+      {
+        id: "new-project",
+        name: msg("New project on launch"),
+        summary: msg("Start with a blank project after first-time setup and any project recovery."),
+      },
+      largerControls,
+    ],
+  },
+  {
+    id: "mixxx",
+    name: "Mixxx",
+    version: "2.5.6",
+    source: "https://github.com/mixxxdj/mixxx",
+    website: "https://mixxx.org/",
+    summary: msg(
+      "Mix tracks in an isolated DJ library with dual decks and beat sync on Apple silicon.",
+    ),
+    category: msg("Audio"),
+    storeEnabled: false,
+    mods: [
+      {
+        id: "classic-meters",
+        name: msg("Classic meters"),
+        summary: msg("Show audio levels with the mixer’s classic VU meters."),
+      },
+      largerControls,
+    ],
+  },
   {
     id: "zen",
     name: "Zen Browser",
@@ -74,24 +172,18 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
       },
       {
         id: "ask-my-tabs",
-        name: msg("Ask My Tabs"),
-        summary: msg(
-          "Choose open tabs to compare or summarize in Agent Native after reviewing what is shared.",
-        ),
+        name: msg("Ask across tabs"),
+        summary: msg("Choose pages and edit exactly what goes to your assistant."),
       },
       {
         id: "website-redesign",
-        name: msg("Website Redesign"),
-        summary: msg(
-          "Customize fonts, contrast and per-domain CSS on any site with one-click reset.",
-        ),
+        name: msg("Site reading styles"),
+        summary: msg("Save a type size and contrast setting for one site."),
       },
       {
         id: "tab-cleanup",
-        name: msg("Tab Cleanup"),
-        summary: msg(
-          "Review duplicate and inactive tabs, archive them safely before closing and restore anytime.",
-        ),
+        name: msg("Archive idle tabs"),
+        summary: msg("Close duplicate and idle tabs in one pass and restore them later."),
       },
       {
         id: "little-browser",
@@ -230,6 +322,114 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
         summary: msg(
           "Sets Option as Alt, copy-on-select, balanced padding, subtle opacity and the Ctrl+` drop-down terminal in Ghostty's isolated config.",
         ),
+      },
+    ],
+  },
+  {
+    id: "lapce",
+    name: "Lapce",
+    version: "0.4.6",
+    source: "https://github.com/lapce/lapce",
+    website: "https://lap.dev/",
+    summary: msg(
+      "Write code with built-in Vim controls and language server support on Apple silicon Macs.",
+    ),
+    category: msg("Developer tools"),
+    storeEnabled: true,
+    mods: [
+      {
+        id: "focused-defaults",
+        name: msg("Focused editor defaults"),
+        summary: msg(
+          "Enable autosave, format on save, colored bracket pairs and whitespace guides.",
+        ),
+      },
+      {
+        id: "modal-editing",
+        name: msg("Vim controls"),
+        summary: msg("Switch between normal and insert modes with Vim keybindings."),
+      },
+      {
+        id: "minimal-chrome",
+        name: msg("Quiet workspace"),
+        summary: msg("Hide breadcrumbs, sticky headers and the open editors list."),
+      },
+    ],
+  },
+  {
+    id: "codeedit",
+    name: "CodeEdit",
+    version: "0.3.6",
+    source: "https://github.com/CodeEditApp/CodeEdit",
+    website: "https://www.codeedit.app/",
+    summary: msg(
+      "Edit projects in a Swift editor on Apple silicon Macs. Other CodeEdit installs can share recent projects and some macOS preferences.",
+    ),
+    category: msg("Developer tools"),
+    storeEnabled: true,
+    mods: [
+      {
+        id: "focused-defaults",
+        name: msg("Focused editor defaults"),
+        summary: msg("Hide the minimap, dim inactive splits and show an 80-column guide."),
+      },
+      {
+        id: "minimal-chrome",
+        name: msg("Quiet workspace"),
+        summary: msg("Hide the jump bar and use compact navigation with monochrome icons."),
+      },
+      {
+        id: "terminal-comfort",
+        name: msg("Option as Meta"),
+        summary: msg("Use Option as Meta in the terminal and keep autosave on."),
+      },
+    ],
+  },
+  {
+    id: "compositor",
+    name: "Compositor",
+    version: "1.9.5",
+    source: "https://github.com/robbietilton/Compositor",
+    website: "https://github.com/robbietilton/Compositor",
+    summary: msg(
+      "Edit images on a zoomable canvas. Requires an Apple silicon Mac with macOS 26 or later. Recent files can be shared across copies.",
+    ),
+    category: msg("Design"),
+    storeEnabled: true,
+    mods: [
+      {
+        id: "follow-system",
+        name: msg("Match Mac appearance"),
+        summary: msg("Switch the editor between light and dark with macOS."),
+      },
+      {
+        id: "navigator",
+        name: msg("Show Navigator"),
+        summary: msg("Show a map of the canvas at 300% zoom or higher."),
+      },
+    ],
+  },
+  {
+    id: "rustyfiles",
+    name: "RustyFiles",
+    version: "1.3.0",
+    source: "https://github.com/gelenmedya/rustyfiles",
+    website: "https://github.com/gelenmedya/rustyfiles",
+    summary: msg(
+      "Browse and organize files on an Apple silicon Mac with macOS 26 or later. This beta leaves nearby sharing and automatic organization off.",
+    ),
+    category: msg("Productivity"),
+    storeEnabled: true,
+    mods: [
+      {
+        id: "solid-surface",
+        name: msg("Solid windows"),
+        summary: msg("Use an opaque window background for better contrast."),
+      },
+      {
+        id: "adaptive-layout",
+        name: msg("Media folders as tiles"),
+        summary: msg("Switch to tiles in folders that mostly contain photos or videos."),
       },
     ],
   },

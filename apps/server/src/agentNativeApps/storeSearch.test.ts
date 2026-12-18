@@ -1,11 +1,97 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { searchGitHubApps, searchStoreApps } from "./storeSearch.ts";
+import { searchGitHubApps, searchStoreApps, storeSearchCatalog } from "./storeSearch.ts";
 
 const names = (query: string) => searchStoreApps(query, undefined).map((app) => app.name);
 const ids = (query?: string) => searchStoreApps(query, undefined).map((app) => app.id);
 
 describe("store search", () => {
+  it.each([
+    ["photoshop", "photocraft"],
+    ["figma", "figcraft"],
+    ["video editor", "filmcraft"],
+    ["whiteboard", "excalidraw"],
+    ["sql", "dbeaver"],
+    ["compress png", "squoosh"],
+    ["make slides", "deckcraft"],
+    ["email client", "mail-2"],
+    ["remove background", "photocraft"],
+    ["edit video", "filmcraft"],
+    ["flowchart", "mermaid"],
+    ["database browser", "dbeaver"],
+    ["shrink jpeg", "squoosh"],
+    ["presentation", "deckcraft"],
+    ["email", "mail-2"],
+    ["markdown notes", "stackedit"],
+    ["json viewer", "jsoncrack"],
+    ["fotoshop", "photocraft"],
+    ["excalidrw", "excalidraw"],
+    ["keynote", "deckcraft"],
+    ["miro", "excalidraw"],
+    ["premiere pro", "filmcraft"],
+    ["notion", "appflowy"],
+    ["screen recorder", "clips"],
+    ["edit .xlsx", "gridcraft"],
+  ])("ranks %s first for the intended task", (query, id) => {
+    expect(ids(query)[0]).toBe(id);
+  });
+
+  it("ranks every eligible full name first and never expands the selected category", () => {
+    for (const app of searchStoreApps(undefined, undefined)) {
+      expect(ids(app.name)[0]).toBe(app.id);
+    }
+    const owners = new Map<string, Set<string>>();
+    for (const app of storeSearchCatalog) {
+      for (const { title } of app.mods) {
+        const idsForTitle = owners.get(title) ?? new Set<string>();
+        idsForTitle.add(app.id);
+        owners.set(title, idsForTitle);
+      }
+    }
+    for (const [name, matches] of owners) {
+      expect(new Set(ids(name).slice(0, matches.size)), name).toEqual(matches);
+    }
+    expect(searchStoreApps("photoshop", "drawing")).toEqual([]);
+    expect(ids("ad blocker")[0]).toBe("brave");
+    expect(ids("split screen web browser")[0]).toBe("zen");
+    expect(ids("git gui")).toEqual([]);
+    expect(ids("important mail")[0]).toBe("mail-2");
+  });
+
+  it("ranks eligible third-party intents without matching excluded workspace apps", () => {
+    expect(ids("visual studio code")[0]).toBe("code-server");
+    expect(ids("inspector")[0]).toBe("chrome-devtools");
+    expect(ids("ui workshop")[0]).toBe("storybook");
+    expect(ids("finder")[0]).toBe("rustyfiles");
+    expect(ids("pixelmator")[0]).toBe("compositor");
+    expect(ids("xcode")[0]).toBe("codeedit");
+    expect(ids("vim")[0]).toBe("lapce");
+    expect(ids("terminal emulator")[0]).toBe("ghostty");
+    expect(ids("folder sync")[0]).toBe("syncthing");
+    expect(ids("ai image generator")[0]).toBe("comfyui");
+    for (const query of [
+      "forms",
+      "survey",
+      "slack",
+      "meeting notes",
+      "notion",
+      "make slides",
+      "decks",
+    ]) {
+      const matches = ids(query);
+      for (const hidden of [
+        "forms-2",
+        "slack-2",
+        "meeting-notes-2",
+        "content-2",
+        "decks-2",
+        "slides",
+      ]) {
+        expect(matches).not.toContain(hidden);
+      }
+    }
+  });
+
   it("finds apps by the task, not just the name", () => {
     expect(names("edit a PSD")[0]).toBe("PhotoCraft");
     expect(names("draw a diagram")).toContain("Excalidraw");
@@ -31,6 +117,10 @@ describe("store search", () => {
     for (const liveId of [
       "zed",
       "ghostty",
+      "lapce",
+      "codeedit",
+      "compositor",
+      "rustyfiles",
       "zen",
       "brave",
       "univer",
@@ -42,6 +132,9 @@ describe("store search", () => {
       "open-webui",
       "comfyui",
       "opendaw",
+      "musescore",
+      "helio",
+      "audacity",
     ]) {
       expect(allIds.has(liveId), liveId).toBe(true);
     }
@@ -51,6 +144,20 @@ describe("store search", () => {
     for (const alias of ["Ableton Live", "Logic Pro", "GarageBand", "openDAW"]) {
       expect(ids(alias)[0], alias).toBe("opendaw");
     }
+    for (const alias of ["Sibelius", "Finale", "Dorico", "MuseScore"]) {
+      expect(ids(alias)[0], alias).toBe("musescore");
+    }
+    for (const alias of ["FL Studio", "piano roll", "Helio"]) {
+      expect(ids(alias)[0], alias).toBe("helio");
+    }
+    for (const alias of ["Adobe Audition", "Audacity"]) {
+      expect(ids(alias)[0], alias).toBe("audacity");
+    }
+    expect(searchStoreApps("musescore", undefined)[0]?.mods.join()).toContain(
+      "New score on launch",
+    );
+    expect(searchStoreApps("helio", undefined)[0]?.mods.join()).toContain("Custom scale");
+    expect(searchStoreApps("audacity", undefined)[0]?.mods.join()).toContain("Larger controls");
     expect(searchStoreApps("opendaw", undefined)[0]?.mods.join()).toContain("Compact count-in");
     expect(names("vertical tabs browser")).toContain("Zen Browser");
     expect(names("block trackers browser")).toContain("Brave Browser");
@@ -58,6 +165,10 @@ describe("store search", () => {
     expect(searchStoreApps("brave", undefined)[0]?.mods.join()).toContain("Vertical tabs");
     expect(searchStoreApps("zed", undefined)[0]?.mods.join()).toContain("Focused editor defaults");
     expect(searchStoreApps("ghostty", undefined)[0]?.mods.join()).toContain("macOS comfort");
+    expect(searchStoreApps("lapce", undefined)[0]?.mods.join()).toContain("Vim controls");
+    expect(searchStoreApps("codeedit", undefined)[0]?.mods.join()).toContain("Option as Meta");
+    expect(searchStoreApps("compositor", undefined)[0]?.mods.join()).toContain("Show Navigator");
+    expect(searchStoreApps("rustyfiles", undefined)[0]?.mods.join()).toContain("Solid windows");
     expect(searchStoreApps("univer", undefined)[0]?.mods.join()).toContain("Formula Helper");
     expect(searchStoreApps("Google Photos", "Photography")[0]).toMatchObject({
       id: "immich",
@@ -85,6 +196,7 @@ describe("store search", () => {
       "tasks-2",
       "t3",
       "dispatch",
+      "mixxx",
       "mailspring",
       "agent-native-git",
       "skyline",

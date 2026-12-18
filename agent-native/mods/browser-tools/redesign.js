@@ -6,7 +6,6 @@
   const CONTENT_SCRIPT_FILE = "redesign-content.js";
   const UI_ATTR = "data-an-redesign-ui";
   const MAX_ELEMENTS = 32;
-  const MAX_UNDO = 20;
   const MAX_SELECTOR_LENGTH = 220;
   const MAX_SELECTOR_SEGMENTS = 8;
 
@@ -71,12 +70,12 @@
   };
 
   const THEME_OPTIONS = [
-    { id: "original", label: "Original", swatch: "transparent" },
-    { id: "paper", label: "Paper", swatch: "#f6f1e7" },
-    { id: "midnight", label: "Midnight", swatch: "#0f131a" },
-    { id: "nordic", label: "Nordic", swatch: "#eef2f6" },
-    { id: "forest", label: "Forest", swatch: "#0f1915" },
-    { id: "high-contrast", label: "High contrast", swatch: "#09090b" },
+    { id: "original", label: "Original" },
+    { id: "paper", label: "Paper" },
+    { id: "midnight", label: "Midnight" },
+    { id: "nordic", label: "Nordic" },
+    { id: "forest", label: "Forest" },
+    { id: "high-contrast", label: "High contrast" },
   ];
 
   const ACCENTS = {
@@ -89,12 +88,12 @@
   };
 
   const ACCENT_OPTIONS = [
-    { id: "default", label: "Default", swatch: "transparent" },
-    { id: "cobalt", label: "Cobalt", swatch: "#3653ba" },
-    { id: "emerald", label: "Emerald", swatch: "#0f766e" },
-    { id: "amber", label: "Amber", swatch: "#b45309" },
-    { id: "rose", label: "Rose", swatch: "#be123c" },
-    { id: "violet", label: "Violet", swatch: "#6d28d9" },
+    { id: "default", label: "Default" },
+    { id: "cobalt", label: "Cobalt" },
+    { id: "emerald", label: "Emerald" },
+    { id: "amber", label: "Amber" },
+    { id: "rose", label: "Rose" },
+    { id: "violet", label: "Violet" },
   ];
 
   const FONTS = {
@@ -1106,7 +1105,7 @@
       const liveSite = liveTab && !liveTab.incognito ? normalizeSite(liveTab.url) : null;
       if (!liveSite || (payload && payload.origin && liveSite.origin !== payload.origin)) {
         throw new Error(
-          "The tab navigated to a different page. Reopen Website Redesign on the new page.",
+          "The tab navigated to a different page. Reopen Site reading styles on the new page.",
         );
       }
     }
@@ -1168,51 +1167,21 @@
     return node;
   }
 
-  function makeSwatchDot(color) {
-    const dot = el("span");
-    Object.assign(dot.style, {
-      display: "inline-block",
-      width: "10px",
-      height: "10px",
-      borderRadius: "999px",
-      flexShrink: "0",
-      border: "1px solid var(--line)",
-      background:
-        color === "transparent" ? "linear-gradient(135deg, Canvas 48%, CanvasText 52%)" : color,
-    });
-    return dot;
-  }
-
   function presetLabel(presetId) {
     const found = RESTYLE_PRESET_OPTIONS.find((item) => item.id === presetId);
     return found ? found.label : "Soft card";
   }
 
   async function redesign(api) {
-    const { browser, root, done, fail, tab, back } = api;
+    const { browser, root, done, fail, tab } = api;
     const reportDone = typeof done === "function" ? done : () => {};
     const reportFail = typeof fail === "function" ? fail : () => {};
 
     const site = tab && !tab.incognito ? normalizeSite(tab.url) : null;
     if (!tab || typeof tab.id !== "number" || !site) {
-      const empty = el("div", "", "stack");
-      empty.append(
-        el(
-          "p",
-          "Website Redesign works on standard http and https pages in regular windows.",
-          "muted",
-        ),
+      root.replaceChildren(
+        el("p", "Open a regular web page to change its reading style.", "muted"),
       );
-      if (typeof back === "function") {
-        const backBtn = el("button", "Back to commands");
-        backBtn.type = "button";
-        backBtn.addEventListener("click", () => {
-          Promise.resolve(back()).catch(reportFail);
-        });
-        empty.append(backBtn);
-      }
-      root.replaceChildren(empty);
-      reportDone("Open a regular website to redesign it.");
       return;
     }
 
@@ -1244,13 +1213,6 @@
         : defaultConfig();
     let selectedRestylePreset = "card";
     let pickingMode = null;
-    const undoStack = [];
-
-    function pushUndo(snapshot) {
-      undoStack.push(normalizeConfig(snapshot));
-      if (undoStack.length > MAX_UNDO) undoStack.shift();
-    }
-
     function hasUnsavedChanges() {
       if (savedConfig) return !configsEqual(workingConfig, savedConfig);
       return !isDefaultConfig(workingConfig);
@@ -1271,320 +1233,97 @@
       await writeStore(browser, store);
     }
 
-    async function applyLiveConfig(nextRaw, statusMessage, options) {
-      const prev = normalizeConfig(workingConfig);
+    async function applyLiveConfig(nextRaw, statusMessage = "") {
       const next = normalizeConfig(nextRaw);
-      if ((!options || options.pushUndo !== false) && !configsEqual(prev, next)) {
-        pushUndo(prev);
-      }
       workingConfig = next;
       syncUi();
       await persistPreviewState(next);
       if (!next.enabled || isDefaultConfig(next)) {
-        await sendToTab(browser, tab.id, { type: "an-redesign:clear" });
+        await sendToTab(browser, tab.id, { origin: site.origin, type: "an-redesign:clear" });
       } else {
-        await sendToTab(browser, tab.id, { type: "an-redesign:apply", config: next });
+        await sendToTab(browser, tab.id, {
+          origin: site.origin,
+          type: "an-redesign:apply",
+          config: next,
+        });
       }
-      if (statusMessage) reportDone(statusMessage);
+      reportDone(statusMessage);
     }
 
     function runAction(fn) {
       return Promise.resolve().then(fn).catch(reportFail);
     }
 
-    // Header row: host, live status, undo, revert
-    const headerRow = el("div", "", "row");
-    headerRow.style.justifyContent = "space-between";
-    const siteMeta = el("div", "", "stack");
-    siteMeta.style.gap = "2px";
-    const hostHeading = el("h2", site.host);
-    const stateCaption = el("small", "", "muted");
-    siteMeta.append(hostHeading, stateCaption);
+    const siteRow = el("div", "", "row site");
+    const stateCaption = el("small");
+    stateCaption.setAttribute("role", "status");
+    const host = el("h2", site.host);
+    host.title = site.host;
+    siteRow.append(host, stateCaption);
 
-    const headerActions = el("div", "", "row");
-    headerActions.style.gap = "6px";
-    const undoBtn = el("button", "Undo");
-    undoBtn.type = "button";
-    undoBtn.addEventListener("click", () =>
-      runAction(async () => {
-        if (undoStack.length === 0) return;
-        const previous = undoStack.pop();
-        await applyLiveConfig(previous, "Undid last change.", { pushUndo: false });
-      }),
-    );
-
-    const revertBtn = el("button", "Revert");
-    revertBtn.type = "button";
-    revertBtn.addEventListener("click", () =>
-      runAction(async () => {
-        if (pickingMode) {
-          pickingMode = null;
-          await sendToTab(browser, tab.id, { type: "an-redesign:cancel-pick" }).catch(() => {});
-        }
-        const target = savedConfig ? normalizeConfig(savedConfig) : defaultConfig();
-        await applyLiveConfig(
-          target,
-          savedConfig
-            ? "Discarded unsaved preview changes."
-            : "Preview reverted. Original page restored.",
-        );
-      }),
-    );
-    headerActions.append(undoBtn, revertBtn);
-    headerRow.append(siteMeta, headerActions);
-
-    // Plain-language local operations form
-    const commandForm = el("form", "", "row");
-    const commandInput = el("input");
-    commandInput.type = "search";
-    commandInput.placeholder = "Describe a change (e.g. warm paper, bigger serif, hide sidebars)";
-    commandInput.setAttribute("aria-label", "Describe a redesign change");
-    commandInput.style.flex = "1";
-    const commandSubmit = el("button", "Apply");
-    commandSubmit.type = "submit";
-    commandForm.append(commandInput, commandSubmit);
-    commandForm.addEventListener("submit", (event) => {
-      event.preventDefault();
-      runAction(async () => {
-        const result = parsePlainLanguageCommand(commandInput.value, workingConfig);
-        if (result.rejectedReason === "empty") {
-          reportDone("Try a phrase like: warm paper, bigger serif, hide sidebars.");
-          return;
-        }
-        if (result.rejectedReason === "css-or-code") {
-          reportDone("Describe changes in plain English. Custom CSS and scripts are not accepted.");
-          return;
-        }
-        if (result.rejectedReason === "unrecognized") {
-          reportDone(
-            "Try phrases like: dark mode, warm paper, reading mode, bigger text, narrow, or hide sidebars.",
-          );
-          return;
-        }
-        commandInput.value = "";
-        await applyLiveConfig(result.config, "Previewing: " + result.applied.join(", ") + ".");
-      });
-    });
-
-    // Theme swatch controls
-    const themeSection = el("div", "", "stack");
-    themeSection.style.gap = "6px";
-    themeSection.append(el("h3", "Theme"));
-    const themeRow = el("div", "", "row");
-    themeRow.style.flexWrap = "wrap";
-    themeRow.style.gap = "6px";
-    const themeButtons = new Map();
-    for (const option of THEME_OPTIONS) {
-      const btn = el("button", "");
-      btn.type = "button";
-      btn.style.display = "inline-flex";
-      btn.style.alignItems = "center";
-      btn.style.gap = "6px";
-      btn.style.padding = "6px 9px";
-      btn.append(makeSwatchDot(option.swatch), el("span", option.label));
-      btn.addEventListener("click", () =>
-        runAction(async () => {
-          const next = Object.assign({}, workingConfig, { enabled: true, theme: option.id });
-          await applyLiveConfig(next, "Previewing " + option.label + " theme.");
-        }),
-      );
-      themeButtons.set(option.id, btn);
-      themeRow.append(btn);
-    }
-    themeSection.append(themeRow);
-
-    // Accent controls
-    const accentRow = el("div", "", "row");
-    accentRow.style.flexWrap = "wrap";
-    accentRow.style.gap = "6px";
-    accentRow.append(el("small", "Accent", "muted"));
-    const accentButtons = new Map();
-    for (const option of ACCENT_OPTIONS) {
-      const btn = el("button", "");
-      btn.type = "button";
-      btn.style.display = "inline-flex";
-      btn.style.alignItems = "center";
-      btn.style.gap = "5px";
-      btn.style.padding = "5px 8px";
-      btn.append(makeSwatchDot(option.swatch), el("span", option.label));
-      btn.addEventListener("click", () =>
-        runAction(async () => {
-          const next = Object.assign({}, workingConfig, { enabled: true, accent: option.id });
-          await applyLiveConfig(next, "Updated accent to " + option.label + ".");
-        }),
-      );
-      accentButtons.set(option.id, btn);
-      accentRow.append(btn);
-    }
-    const customAccentInput = el("input");
-    customAccentInput.type = "color";
-    customAccentInput.setAttribute("aria-label", "Custom accent color");
-    customAccentInput.style.width = "28px";
-    customAccentInput.style.height = "28px";
-    customAccentInput.style.padding = "2px";
-    customAccentInput.style.borderRadius = "7px";
-    customAccentInput.addEventListener("change", () =>
-      runAction(async () => {
-        const value = normalizeAccent(customAccentInput.value);
-        const next = Object.assign({}, workingConfig, { enabled: true, accent: value });
-        await applyLiveConfig(next, "Updated custom accent color.");
-      }),
-    );
-    accentRow.append(customAccentInput);
-    themeSection.append(accentRow);
-
-    // Typography & layout controls
-    const layoutSection = el("div", "", "stack");
-    layoutSection.style.gap = "6px";
-    layoutSection.append(el("h3", "Typography & layout"));
-
-    const typoRow = el("div", "", "row");
-    const fontSelect = el("select");
-    fontSelect.setAttribute("aria-label", "Font family");
-    fontSelect.style.flex = "1";
-    for (const option of FONT_OPTIONS) {
-      const opt = el("option", option.label);
-      opt.value = option.id;
-      fontSelect.append(opt);
-    }
-    fontSelect.addEventListener("change", () =>
-      runAction(async () => {
-        const next = Object.assign({}, workingConfig, { enabled: true, font: fontSelect.value });
-        await applyLiveConfig(next, "Updated typography.");
-      }),
-    );
-
-    const scaleLabel = el("small", "100%", "muted");
-    scaleLabel.style.minWidth = "34px";
-    scaleLabel.style.textAlign = "right";
+    const scaleRow = el("label", "Text size", "row setting");
+    const scaleLabel = el("output");
     const scaleInput = el("input");
     scaleInput.type = "range";
     scaleInput.min = "85";
     scaleInput.max = "140";
     scaleInput.step = "5";
     scaleInput.setAttribute("aria-label", "Text size");
-    scaleInput.style.width = "96px";
-    scaleInput.addEventListener("input", () =>
-      runAction(async () => {
-        const scale = normalizeFontScale(scaleInput.value);
-        const next = Object.assign({}, workingConfig, { enabled: true, fontScale: scale });
-        await applyLiveConfig(next, "Text size " + scale + "%.");
-      }),
+    scaleInput.addEventListener("input", () => {
+      scaleLabel.textContent = scaleInput.value + "%";
+    });
+    scaleInput.addEventListener("change", () => change("fontScale", scaleInput.value));
+    scaleRow.append(scaleInput, scaleLabel);
+
+    function change(key, value) {
+      return runAction(() => applyLiveConfig({ ...workingConfig, enabled: true, [key]: value }));
+    }
+
+    const fields = new Map();
+    function setting(key, label, options) {
+      const row = el("label", label, "row setting");
+      const select = el("select");
+      select.setAttribute("aria-label", label);
+      for (const option of options) {
+        const opt = el("option", option.label);
+        opt.value = option.id;
+        select.append(opt);
+      }
+      select.addEventListener("change", () => change(key, select.value));
+      fields.set(key, select);
+      row.append(select);
+      return row;
+    }
+
+    const contrastRow = setting("theme", "Contrast", THEME_OPTIONS);
+    const more = el("details");
+    const layout = el("div", "", "stack");
+    const accentRow = setting("accent", "Accent", ACCENT_OPTIONS);
+    const custom = el("option", "Custom");
+    fields.get("accent").append(custom);
+    const color = el("input");
+    color.type = "color";
+    color.setAttribute("aria-label", "Custom accent color");
+    color.addEventListener("change", () => change("accent", color.value));
+    accentRow.append(color);
+    layout.append(
+      setting("font", "Font", FONT_OPTIONS),
+      setting("readingWidth", "Width", WIDTH_OPTIONS),
+      setting("lineHeight", "Line spacing", LINE_HEIGHT_OPTIONS),
+      setting("density", "Spacing", DENSITY_OPTIONS),
+      setting("corners", "Corners", CORNER_OPTIONS),
+      accentRow,
     );
-    typoRow.append(fontSelect, scaleLabel, scaleInput);
-
-    const widthRow = el("div", "", "row");
-    widthRow.style.flexWrap = "wrap";
-    widthRow.style.gap = "6px";
-    widthRow.append(el("small", "Width", "muted"));
-    const widthButtons = new Map();
-    for (const option of WIDTH_OPTIONS) {
-      const btn = el("button", option.label);
-      btn.type = "button";
-      btn.style.padding = "5px 9px";
-      btn.addEventListener("click", () =>
-        runAction(async () => {
-          const next = Object.assign({}, workingConfig, {
-            enabled: true,
-            readingWidth: option.id,
-          });
-          await applyLiveConfig(next, "Reading width set to " + option.label + ".");
-        }),
-      );
-      widthButtons.set(option.id, btn);
-      widthRow.append(btn);
+    const toggles = el("div", "", "toggles");
+    for (const { key, label } of TOGGLE_OPTIONS) {
+      const row = el("label", "", "row");
+      const input = el("input");
+      input.type = "checkbox";
+      input.addEventListener("change", () => change(key, input.checked));
+      fields.set(key, input);
+      row.append(input, label);
+      toggles.append(row);
     }
-
-    const detailRow = el("div", "", "row");
-    detailRow.style.flexWrap = "wrap";
-    detailRow.style.gap = "6px";
-
-    const lineHeightSelect = el("select");
-    lineHeightSelect.setAttribute("aria-label", "Line spacing");
-    lineHeightSelect.style.flex = "1";
-    for (const option of LINE_HEIGHT_OPTIONS) {
-      const opt = el("option", option.label);
-      opt.value = option.id;
-      lineHeightSelect.append(opt);
-    }
-    lineHeightSelect.addEventListener("change", () =>
-      runAction(async () => {
-        const next = Object.assign({}, workingConfig, {
-          enabled: true,
-          lineHeight: lineHeightSelect.value,
-        });
-        await applyLiveConfig(next, "Updated line spacing.");
-      }),
-    );
-
-    const densitySelect = el("select");
-    densitySelect.setAttribute("aria-label", "Spacing density");
-    densitySelect.style.flex = "1";
-    for (const option of DENSITY_OPTIONS) {
-      const opt = el("option", option.label);
-      opt.value = option.id;
-      densitySelect.append(opt);
-    }
-    densitySelect.addEventListener("change", () =>
-      runAction(async () => {
-        const next = Object.assign({}, workingConfig, {
-          enabled: true,
-          density: densitySelect.value,
-        });
-        await applyLiveConfig(next, "Updated page spacing.");
-      }),
-    );
-
-    const cornerSelect = el("select");
-    cornerSelect.setAttribute("aria-label", "Corner style");
-    cornerSelect.style.flex = "1";
-    for (const option of CORNER_OPTIONS) {
-      const opt = el("option", option.label);
-      opt.value = option.id;
-      cornerSelect.append(opt);
-    }
-    cornerSelect.addEventListener("change", () =>
-      runAction(async () => {
-        const next = Object.assign({}, workingConfig, {
-          enabled: true,
-          corners: cornerSelect.value,
-        });
-        await applyLiveConfig(next, "Updated corner style.");
-      }),
-    );
-
-    detailRow.append(lineHeightSelect, densitySelect, cornerSelect);
-    layoutSection.append(typoRow, widthRow, detailRow);
-
-    // Focus & cleanup toggles
-    const cleanupSection = el("div", "", "stack");
-    cleanupSection.style.gap = "6px";
-    cleanupSection.append(el("h3", "Focus & cleanup"));
-    const toggleRow = el("div", "", "row");
-    toggleRow.style.flexWrap = "wrap";
-    toggleRow.style.gap = "6px";
-    const toggleButtons = new Map();
-    for (const option of TOGGLE_OPTIONS) {
-      const btn = el("button", option.label);
-      btn.type = "button";
-      btn.style.padding = "5px 9px";
-      btn.addEventListener("click", () =>
-        runAction(async () => {
-          const nextValue = !workingConfig[option.key];
-          const next = Object.assign({}, workingConfig, {
-            enabled: true,
-            [option.key]: nextValue,
-          });
-          await applyLiveConfig(
-            next,
-            (nextValue ? "Enabled " : "Disabled ") + option.label.toLowerCase() + ".",
-          );
-        }),
-      );
-      toggleButtons.set(option.key, btn);
-      toggleRow.append(btn);
-    }
-    cleanupSection.append(toggleRow);
 
     // Element picker section
     const elementsSection = el("div", "", "stack");
@@ -1654,7 +1393,7 @@
     cancelPickBtn.addEventListener("click", () =>
       runAction(async () => {
         pickingMode = null;
-        await sendToTab(browser, tab.id, { type: "an-redesign:cancel-pick" });
+        await sendToTab(browser, tab.id, { origin: site.origin, type: "an-redesign:cancel-pick" });
         syncUi();
         reportDone("Element picker cancelled.");
       }),
@@ -1665,19 +1404,10 @@
     elementsList.hidden = true;
     elementsSection.append(elementsHeading, pickerRow, elementsList);
 
-    // Opt-in persistence footer
-    const persistSection = el("div", "", "stack");
-    persistSection.style.gap = "6px";
-    persistSection.style.borderTop = "1px solid var(--line)";
-    persistSection.style.paddingTop = "9px";
+    more.append(el("summary", "More options"), layout, toggles, elementsSection);
 
-    const persistHint = el("small", "", "muted");
-    const persistRow = el("div", "", "row");
-    persistRow.style.flexWrap = "wrap";
-    persistRow.style.gap = "6px";
-
-    const saveBtn = el("button", "Save for " + site.host, "primary");
-    saveBtn.type = "button";
+    const actions = el("div", "", "row actions");
+    const saveBtn = el("button", "Save for site", "primary");
     saveBtn.addEventListener("click", () =>
       runAction(async () => {
         if (isDefaultConfig(workingConfig)) {
@@ -1691,7 +1421,7 @@
           }
           const granted = await browser.permissions.request({ origins: [site.matchPattern] });
           if (!granted) {
-            reportDone("Kept as preview only. Site access was not granted.");
+            reportDone("Allow access to this site to save changes.");
             return;
           }
           hasSitePermission = true;
@@ -1704,11 +1434,13 @@
         await syncRegisteredScript(browser, site, true);
         savedConfig = saved;
         workingConfig = normalizeConfig(saved);
-        await sendToTab(browser, tab.id, { type: "an-redesign:apply", config: saved });
+        await sendToTab(browser, tab.id, {
+          origin: site.origin,
+          type: "an-redesign:apply",
+          config: saved,
+        });
         syncUi();
-        reportDone(
-          "Saved redesign for " + site.host + ". It will apply automatically on future visits.",
-        );
+        reportDone("");
       }),
     );
 
@@ -1722,7 +1454,7 @@
         if (nextEnabled && !hasSitePermission) {
           const granted = await browser.permissions.request({ origins: [site.matchPattern] });
           if (!granted) {
-            reportDone("Site access is needed to resume automatic redesign.");
+            reportDone("Allow access to this site to resume.");
             return;
           }
           hasSitePermission = true;
@@ -1740,31 +1472,32 @@
           nextEnabled || hasOtherSiteForPattern(store, site.matchPattern, site.origin, true);
         await syncRegisteredScript(browser, site, keepScript);
         if (nextEnabled) {
-          await sendToTab(browser, tab.id, { type: "an-redesign:apply", config: workingConfig });
+          await sendToTab(browser, tab.id, {
+            origin: site.origin,
+            type: "an-redesign:apply",
+            config: workingConfig,
+          });
         } else {
-          await sendToTab(browser, tab.id, { type: "an-redesign:clear" });
+          await sendToTab(browser, tab.id, { origin: site.origin, type: "an-redesign:clear" });
         }
         syncUi();
-        reportDone(
-          nextEnabled
-            ? "Resumed redesign for " + site.host + "."
-            : "Paused redesign for " + site.host + ".",
-        );
+        reportDone("");
       }),
     );
 
-    const removeSavedBtn = el("button", "Remove saved");
-    removeSavedBtn.type = "button";
-    removeSavedBtn.hidden = true;
-    removeSavedBtn.addEventListener("click", () =>
+    const resetBtn = el("button", "Reset", "quiet");
+    resetBtn.type = "button";
+    resetBtn.hidden = true;
+    resetBtn.addEventListener("click", () =>
       runAction(async () => {
         store = await readStore(browser);
+        const hadSavedStyle = Boolean(store.sites[site.origin]);
         delete store.sites[site.origin];
         delete store.previews[site.origin];
         await writeStore(browser, store);
         savedConfig = null;
         workingConfig = defaultConfig();
-        undoStack.length = 0;
+        pickingMode = null;
 
         const otherEnabled = hasOtherSiteForPattern(store, site.matchPattern, site.origin, true);
         if (!otherEnabled) {
@@ -1772,6 +1505,7 @@
         }
         const otherSaved = hasOtherSiteForPattern(store, site.matchPattern, site.origin, false);
         if (
+          hadSavedStyle &&
           !otherSaved &&
           hasSitePermission &&
           browser.permissions &&
@@ -1784,24 +1518,14 @@
             // Keep state consistent even if browser rejects optional permission removal.
           }
         }
-        await sendToTab(browser, tab.id, { type: "an-redesign:clear" });
+        await sendToTab(browser, tab.id, { origin: site.origin, type: "an-redesign:clear" });
         syncUi();
-        reportDone("Removed saved redesign and restored " + site.host + ".");
+        reportDone("");
       }),
     );
 
-    persistRow.append(saveBtn, pauseBtn, removeSavedBtn);
-    persistSection.append(persistHint, persistRow);
-
-    panel.append(
-      headerRow,
-      commandForm,
-      themeSection,
-      layoutSection,
-      cleanupSection,
-      elementsSection,
-      persistSection,
-    );
+    actions.append(resetBtn, pauseBtn, saveBtn);
+    panel.append(siteRow, scaleRow, contrastRow, more, actions);
 
     function renderElementsList() {
       const items = workingConfig.elements;
@@ -1869,88 +1593,38 @@
       const dirty = hasUnsavedChanges();
       const isDefault = isDefaultConfig(workingConfig);
 
-      if (savedConfig) {
-        if (!hasSitePermission) {
-          stateCaption.textContent = "Saved (site permission needed)";
-        } else if (!savedConfig.enabled) {
-          stateCaption.textContent = "Paused for this site";
-        } else if (dirty) {
-          stateCaption.textContent = "Saved (previewing edits)";
-        } else {
-          stateCaption.textContent = "Saved for this site";
-        }
-      } else {
-        stateCaption.textContent = isDefault ? "Original page" : "Previewing on this tab";
-      }
-
-      undoBtn.disabled = undoStack.length === 0;
-      revertBtn.hidden = !dirty;
-      revertBtn.textContent = savedConfig ? "Discard" : "Revert";
-
-      for (const [id, btn] of themeButtons.entries()) {
-        btn.setAttribute("aria-selected", workingConfig.theme === id ? "true" : "false");
-      }
-      for (const [id, btn] of accentButtons.entries()) {
-        btn.setAttribute("aria-selected", workingConfig.accent === id ? "true" : "false");
-      }
-      if (HEX_COLOR_RE.test(workingConfig.accent)) {
-        customAccentInput.value = workingConfig.accent;
-      } else {
-        customAccentInput.value = "#3653ba";
-      }
-
-      fontSelect.value = workingConfig.font;
+      const needsPermission = savedConfig && !hasSitePermission;
+      stateCaption.textContent = dirty
+        ? "Unsaved"
+        : !savedConfig
+          ? "Default"
+          : needsPermission
+            ? "Access needed"
+            : savedConfig.enabled
+              ? "Saved"
+              : "Paused";
       scaleLabel.textContent = workingConfig.fontScale + "%";
       scaleInput.value = String(workingConfig.fontScale);
-      for (const [id, btn] of widthButtons.entries()) {
-        btn.setAttribute("aria-selected", workingConfig.readingWidth === id ? "true" : "false");
+      scaleInput.setAttribute("aria-valuetext", scaleLabel.textContent);
+      custom.hidden = !HEX_COLOR_RE.test(workingConfig.accent);
+      custom.value = workingConfig.accent;
+      if (!custom.hidden) color.value = custom.value;
+      for (const [key, field] of fields) {
+        if (field.type === "checkbox") field.checked = workingConfig[key];
+        else field.value = workingConfig[key];
       }
-      lineHeightSelect.value = workingConfig.lineHeight;
-      densitySelect.value = workingConfig.density;
-      cornerSelect.value = workingConfig.corners;
-
-      for (const [key, btn] of toggleButtons.entries()) {
-        const on = Boolean(workingConfig[key]);
-        btn.setAttribute("aria-pressed", on ? "true" : "false");
-        btn.setAttribute("aria-selected", on ? "true" : "false");
-      }
-
       pickHideBtn.setAttribute("aria-selected", pickingMode === "hide" ? "true" : "false");
       pickRestyleBtn.setAttribute("aria-selected", pickingMode === "restyle" ? "true" : "false");
       cancelPickBtn.hidden = !pickingMode;
 
       renderElementsList();
 
-      if (savedConfig && hasSitePermission) {
-        saveBtn.textContent = "Update saved";
-        saveBtn.hidden = !dirty;
-        saveBtn.disabled = isDefault;
-        pauseBtn.hidden = false;
-        pauseBtn.textContent = savedConfig.enabled ? "Pause" : "Resume";
-        removeSavedBtn.hidden = false;
-        persistHint.textContent =
-          "Applies automatically on " + site.host + " using a single-site permission.";
-      } else if (savedConfig && !hasSitePermission) {
-        saveBtn.textContent = "Grant access & save";
-        saveBtn.hidden = false;
-        saveBtn.disabled = isDefault;
-        pauseBtn.hidden = true;
-        removeSavedBtn.hidden = false;
-        persistHint.textContent =
-          "Site access was removed in browser settings. Grant access for " +
-          site.host +
-          " to auto-apply on future visits.";
-      } else {
-        saveBtn.textContent = "Save for " + site.host;
-        saveBtn.hidden = false;
-        saveBtn.disabled = isDefault;
-        pauseBtn.hidden = true;
-        removeSavedBtn.hidden = true;
-        persistHint.textContent =
-          "Preview stays on this tab only. Save asks for access to " +
-          site.host +
-          " so future visits apply automatically.";
-      }
+      resetBtn.hidden = !savedConfig && isDefault;
+      saveBtn.hidden = !!savedConfig && !dirty && !needsPermission;
+      saveBtn.disabled = isDefault;
+      saveBtn.textContent = needsPermission ? "Allow access and save" : "Save for site";
+      pauseBtn.hidden = !saveBtn.hidden;
+      pauseBtn.textContent = savedConfig?.enabled ? "Pause" : "Resume";
     }
 
     syncUi();
@@ -1986,6 +1660,8 @@
           workingConfig = nextWorking;
         } else if (nextSaved) {
           workingConfig = normalizeConfig(nextSaved);
+        } else {
+          workingConfig = defaultConfig();
         }
         syncUi();
       };

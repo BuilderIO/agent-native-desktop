@@ -4,7 +4,8 @@ import { storeStarterMods } from "../mods/modState";
 
 const site = "https://www.agent-native.com/apps/";
 
-// Only published catalog IDs can become URLs. Never forward an account, local app, or patch ID.
+// A published link identifies a listing. LauncherHome still checks what this device can open.
+// Never forward an account, local app, or patch ID.
 const apps = new Map([
   ...artcraftCatalog.map(({ id }) => [id, id] as const),
   ...[
@@ -23,11 +24,33 @@ const apps = new Map([
     "jspaint",
     "graphviz",
     "hyperframes",
+    "univer",
     "opendaw",
     "posthog",
     "plannotator",
+    "chrome-devtools",
+    "storybook",
     "appflowy",
     "dbeaver",
+    "memos",
+    "openslide",
+    "mailspring",
+    "openpencil",
+    "comfyui",
+    "sculta",
+    "pixelorama",
+    "opencut",
+    "code-server",
+    "zed",
+    "ghostty",
+    "openclaw",
+    "markmap",
+    "zen",
+    "brave",
+    "syncthing",
+    "immich",
+    "open-webui",
+    "worldmonitor",
   ].map((id) => [id, id] as const),
   ...firstPartyStoreApps,
 ]);
@@ -56,15 +79,23 @@ const mods = new Map([
     "squoosh-presets",
     "excalidraw-mermaid-import",
     "openpencil-spacing-guides",
+    "univer-formula-auditor",
     "openslide-speaker-notes",
     "photocraft-darkroom",
     "opencode-review",
+    "opencode-diff-bookmarks",
+    "github-desktop-pr-checklist",
+    "mailspring-smart-followups",
     "posthog-dense",
     "super-productivity-focus3",
     "super-productivity-alltasks",
     "super-productivity-freshstart",
     "super-productivity-focus-bar",
     "opendaw-count-in",
+    "chrome-devtools:responsive-bar",
+    "chrome-devtools:quick-ports",
+    "storybook:story-jump",
+    "storybook:viewport-bar",
   ].map((id) => [id, id.replace(":", "-")] as const),
   ["agent-inbox", "inbox"],
   ["figcraft-classic", "figcraft-classic-tools"],
@@ -76,11 +107,13 @@ const mods = new Map([
 ]);
 const categories = new Map([
   ["productivity", "productivity"],
+  ["documents", "documents"],
   ["communication", "communication"],
   ["development", "develop"],
   ["data", "data"],
   ["creative", "creative"],
   ["media", "media"],
+  ["utilities", "utilities"],
 ]);
 
 function desktopId(mapping: Map<string, string>, slug: string) {

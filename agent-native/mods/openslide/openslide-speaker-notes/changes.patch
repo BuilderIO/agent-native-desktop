@@ -1,581 +1,355 @@
-diff --git a/packages/core/src/app/components/notes-drawer.tsx b/packages/core/src/app/components/notes-drawer.tsx
-index 1033976..db98724 100644
---- a/packages/core/src/app/components/notes-drawer.tsx
-+++ b/packages/core/src/app/components/notes-drawer.tsx
-@@ -1,12 +1,4 @@
--import { ChevronDown, ChevronUp, NotebookPen } from 'lucide-react';
--import { useEffect, useRef, useState } from 'react';
--import { PANEL_TRANSITION_MS, usePanelMount } from '@/components/panel/panel-shell';
--import { useNotes } from '@/lib/inspector/use-notes';
--import { format, useLocale } from '@/lib/use-locale';
--import { cn } from '@/lib/utils';
--
--const STORAGE_KEY = 'open-slide:notes-drawer-open';
--const DRAWER_CONTENT_H = 166;
-+import { PresenterNotesDrawer } from '@/mods/speaker-notes/presenter-notes-drawer';
+diff --git a/packages/core/src/app/routes/presenter.tsx b/packages/core/src/app/routes/presenter.tsx
+index 1722b75..5eba18b 100644
+--- a/packages/core/src/app/routes/presenter.tsx
++++ b/packages/core/src/app/routes/presenter.tsx
+@@ -22,10 +22,13 @@ import {
+   useState,
+ } from 'react';
+ import { useNavigate, useParams } from 'react-router-dom';
+-import { buttonVariants } from '@/components/ui/button';
++import { Button, buttonVariants } from '@/components/ui/button';
+ import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
++import { Input } from '@/components/ui/input';
++import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+ import { hasModifier, isBackwardKey, isForwardKey, isTypingTarget } from '@/lib/keys';
++import { getEffectivePagePlan } from '@/lib/local-store';
+ import { useDocumentTitle } from '@/lib/use-document-title';
+ import { format, useLocale } from '@/lib/use-locale';
+ import { useNow } from '@/lib/use-now';
+@@ -55,6 +58,7 @@ export function Presenter() {
+   const { slideId = '' } = useParams();
+   const { slide, error } = useSlideModule(slideId);
+   useDocumentTitle(slide?.meta?.title);
++  const [targets, setTargets] = useState(() => readTargets(slideId));
  
- type Props = {
-   slideId: string;
-@@ -15,103 +7,6 @@ type Props = {
-   initial: string | undefined;
- };
+   // Presenter view is a passive mirror of the projection window. It only
+   // tracks the index it last heard about; navigation buttons send commands
+@@ -93,6 +97,7 @@ export function Presenter() {
+   const prevSlideIdRef = useRef(slideId);
+   if (prevSlideIdRef.current !== slideId) {
+     prevSlideIdRef.current = slideId;
++    setTargets(readTargets(slideId));
+     if (state) setLocalStart(state.startedAt);
+     setLocalPageTimes(createPageTimes(Date.now()));
+     setState(null);
+@@ -194,6 +199,13 @@ export function Presenter() {
+   const total = pages.length;
+   const index = Math.max(0, Math.min(total - 1, state?.index ?? 0));
+   const note = slide.notes?.[index];
++  const plan = getEffectivePagePlan(slideId, total);
++  const pageKey = plan[index]?.pageKey ?? `src-${index}`;
++  const durations = plan.map(
++    (page) =>
++      targets[page.pageKey] ??
++      (page.kind === 'source' ? pageBudget(slide.durations, page.sourceIndex) : undefined),
++  );
+   const blackout = state?.blackout ?? null;
+   const startedAt = ownStart ?? state?.startedAt ?? localStart;
+   const pageTimes = state?.pageTimes ?? localPageTimes;
+@@ -263,7 +275,7 @@ export function Presenter() {
+         onSwitchDeck={switchDeck}
+         scheduleDelta={
+           slide.durations && (
+-            <ScheduleDelta pageTimes={pageTimes} durations={slide.durations} index={index} />
++            <ScheduleDelta pageTimes={pageTimes} durations={durations} index={index} />
+           )
+         }
+       />
+@@ -274,11 +286,10 @@ export function Presenter() {
+       >
+         <div className="presenter-columns flex min-h-full flex-col gap-4 lg:grid lg:h-full lg:grid-rows-[minmax(0,1fr)] lg:gap-5">
+           <div className="flex min-h-0 flex-col gap-4">
+-            <NowShowing
+-              pageTimes={pageTimes}
+-              index={index}
+-              budget={pageBudget(slide.durations, index)}
+-              showBudget={slide.durations !== undefined}
++            <section
++              aria-label={t.presenter.nowShowing}
++              className="relative w-full shrink-0 overflow-hidden rounded-[8px] bg-black shadow-[0_20px_50px_-24px_oklch(0_0_0/0.9)] ring-1 ring-white/10"
++              style={{ aspectRatio: `${CANVAS_WIDTH}/${CANVAS_HEIGHT}` }}
+             >
+               <SlideCanvas flat design={slide.design}>
+                 <SlidePageProvider index={index} total={total}>
+@@ -299,10 +310,25 @@ export function Presenter() {
+                   {blackout === 'black' ? t.presenter.blackScreen : t.presenter.whiteScreen}
+                 </div>
+               )}
+-            </NowShowing>
++            </section>
  
--export function NotesDrawer({ slideId, index, total, initial }: Props) {
--  const t = useLocale();
--  const [open, setOpen] = useState(() => {
--    if (typeof window === 'undefined') return false;
--    return window.localStorage.getItem(STORAGE_KEY) === '1';
--  });
--  const { value, setValue, status, flush } = useNotes(slideId, index, initial);
--  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
--  const { mounted, animVisible } = usePanelMount(open);
--
--  useEffect(() => {
--    if (typeof window === 'undefined') return;
--    window.localStorage.setItem(STORAGE_KEY, open ? '1' : '0');
--  }, [open]);
--
--  const statusLabel = (() => {
--    switch (status.kind) {
--      case 'saving':
--        return t.notesDrawer.statusSaving;
--      case 'saved':
--        return t.notesDrawer.statusSaved;
--      case 'error':
--        return format(t.notesDrawer.statusError, { msg: status.message });
--      default:
--        return '';
--    }
--  })();
--
--  return (
--    <aside data-notes-drawer className="hidden shrink-0 bg-sidebar md:block">
--      <button
--        type="button"
--        onClick={() => {
--          setOpen((o) => {
--            if (o) void flush();
--            return !o;
--          });
--        }}
--        className="flex h-9 w-full items-center gap-2 px-3 text-[12px] text-foreground/80 transition-colors duration-150 hover:bg-muted/40 active:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/30"
--        aria-expanded={open}
--      >
--        <NotebookPen className="size-3.5 text-muted-foreground" />
--        <span className="font-medium">{t.notesDrawer.toggle}</span>
--        <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
--          {format(t.notesDrawer.pageLabel, { n: index + 1, total })}
--        </span>
--        <span
--          className={cn(
--            'ml-auto truncate text-[11px]',
--            status.kind === 'error' ? 'text-destructive' : 'text-muted-foreground',
--          )}
--          aria-live="polite"
--        >
--          {statusLabel}
--        </span>
--        {open ? (
--          <ChevronDown className="size-3.5 text-muted-foreground" />
--        ) : (
--          <ChevronUp className="size-3.5 text-muted-foreground" />
--        )}
--      </button>
--      {mounted && (
--        <div
--          className="overflow-hidden transition-[height] ease-swift motion-reduce:transition-none"
--          style={{
--            height: animVisible ? DRAWER_CONTENT_H : 0,
--            transitionDuration: `${PANEL_TRANSITION_MS}ms`,
--          }}
--        >
--          <div className="px-3 py-2">
--            <textarea
--              ref={textareaRef}
--              value={value}
--              onChange={(e) => setValue(e.target.value)}
--              onBlur={() => {
--                void flush();
--              }}
--              onKeyDown={(e) => {
--                if (e.key === 'Escape') {
--                  // Escape during IME composition dismisses the candidate
--                  // list; it must not blur the textarea.
--                  if (e.nativeEvent.isComposing) return;
--                  e.preventDefault();
--                  textareaRef.current?.blur();
--                } else if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
--                  e.preventDefault();
--                  void flush();
--                }
--              }}
--              placeholder={t.notesDrawer.placeholder}
--              rows={6}
--              spellCheck
--              className="block h-[150px] w-full resize-none rounded-[6px] border border-border bg-card px-3 py-2 text-[13px] leading-relaxed text-card-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
--            />
--          </div>
--        </div>
--      )}
--    </aside>
--  );
-+export function NotesDrawer(props: Props) {
-+  return <PresenterNotesDrawer {...props} />;
+             <div className="presenter-row grid shrink-0 gap-4 sm:grid-cols-[minmax(0,1fr)_30%]">
+               <PresenterConsole
++                timing={
++                  <SlideTime
++                    key={pageKey}
++                    pageTimes={pageTimes}
++                    index={index}
++                    budget={pageBudget(durations, index)}
++                    onSave={(seconds) => {
++                      const next = { ...targets };
++                      if (seconds === undefined) delete next[pageKey];
++                      else next[pageKey] = seconds;
++                      localStorage.setItem(targetKey(slideId), JSON.stringify(next));
++                      setTargets(next);
++                    }}
++                  />
++                }
+                 index={index}
+                 total={total}
+                 stepIndex={stepIndex}
+@@ -360,80 +386,138 @@ export function Presenter() {
+   );
  }
-diff --git a/packages/core/src/app/mods/speaker-notes/__tests__/timer.test.ts b/packages/core/src/app/mods/speaker-notes/__tests__/timer.test.ts
-new file mode 100644
-index 0000000..1966044
---- /dev/null
-+++ b/packages/core/src/app/mods/speaker-notes/__tests__/timer.test.ts
-@@ -0,0 +1,23 @@
-+import { describe, expect, it } from 'vitest';
-+import { countWords, estimateSpeakSeconds, evaluatePace, formatDuration } from '../timer';
+ 
+-// The canvas arrives as `children` so the once-a-second tick re-renders only
+-// this frame's chrome, not the slide preview inside it.
+-function NowShowing({
++function targetKey(slideId: string) {
++  return `open-slide:rehearsal:${slideId}`;
++}
 +
-+describe('speaker-notes timer helpers', () => {
-+  it('formats elapsed durations in mm:ss and h:mm:ss', () => {
-+    expect(formatDuration(0)).toBe('00:00');
-+    expect(formatDuration(65)).toBe('01:05');
-+    expect(formatDuration(3661)).toBe('1:01:01');
-+  });
++function readTargets(slideId: string): Record<string, number> {
++  try {
++    const saved: Record<string, number> = JSON.parse(
++      localStorage.getItem(targetKey(slideId)) ?? '{}',
++    );
++    return Object.fromEntries(
++      Object.entries(saved).filter(
++        ([, seconds]) =>
++          typeof seconds === 'number' && Number.isSafeInteger(seconds) && seconds > 0,
++      ),
++    );
++  } catch {
++    return {};
++  }
++}
 +
-+  it('counts words and estimates speaking duration at 140 wpm', () => {
-+    expect(countWords('   ')).toBe(0);
-+    expect(countWords('Open with customer story and metrics')).toBe(6);
-+    expect(estimateSpeakSeconds('one '.repeat(140))).toBe(60);
-+  });
++function shortTime(seconds: number) {
++  return formatClock(seconds).replace(/^0(?=\d:)/, '');
++}
 +
-+  it('evaluates talk pacing across idle, on-pace, warning and over-time', () => {
-+    expect(evaluatePace(0, 10).status).toBe('idle');
-+    expect(evaluatePace(300, 10)).toMatchObject({ status: 'on-pace', label: 'On pace' });
-+    expect(evaluatePace(540, 10)).toMatchObject({ status: 'warning', label: '01:00 left' });
-+    expect(evaluatePace(645, 10)).toMatchObject({ status: 'over', label: '+00:45 over' });
-+  });
-+});
-diff --git a/packages/core/src/app/mods/speaker-notes/presenter-notes-drawer.tsx b/packages/core/src/app/mods/speaker-notes/presenter-notes-drawer.tsx
-new file mode 100644
-index 0000000..573a919
---- /dev/null
-+++ b/packages/core/src/app/mods/speaker-notes/presenter-notes-drawer.tsx
-@@ -0,0 +1,361 @@
-+import {
-+  ChevronDown,
-+  ChevronUp,
-+  Clock,
-+  NotebookPen,
-+  Pause,
-+  Play,
-+  RotateCcw,
-+  Timer,
-+} from 'lucide-react';
-+import { useEffect, useMemo, useRef, useState } from 'react';
-+import { PANEL_TRANSITION_MS, usePanelMount } from '@/components/panel/panel-shell';
-+import { useNotes } from '@/lib/inspector/use-notes';
-+import { format, useLocale } from '@/lib/use-locale';
-+import { cn } from '@/lib/utils';
-+import {
-+  countWords,
-+  estimateSpeakSeconds,
-+  evaluatePace,
-+  formatDuration,
-+  PRESENTER_CUES,
-+  TARGET_PRESETS_MIN,
-+} from './timer';
-+
-+const OPEN_STORAGE_KEY = 'open-slide:notes-drawer-open';
-+const FONT_STORAGE_KEY = 'open-slide:notes-font-size';
-+const TARGET_STORAGE_KEY = 'open-slide:notes-target-min';
-+const DRAWER_CONTENT_H = 196;
-+
-+export type PresenterNotesProps = {
-+  slideId: string;
-+  index: number;
-+  total: number;
-+  initial: string | undefined;
++const timingLabels = {
++  en: {
++    setTarget: 'Set target',
++    targetSeconds: 'Slide target (seconds)',
++    saveError: 'Could not save the target.',
++  },
++  es: {
++    setTarget: 'Fijar objetivo',
++    targetSeconds: 'Objetivo (segundos)',
++    saveError: 'No se pudo guardar el objetivo.',
++  },
++  ja: {
++    setTarget: '目標を設定',
++    targetSeconds: '目標時間（秒）',
++    saveError: '目標を保存できませんでした。',
++  },
++  'zh-CN': {
++    setTarget: '设置目标',
++    targetSeconds: '目标时间（秒）',
++    saveError: '无法保存目标时间。',
++  },
++  'zh-TW': {
++    setTarget: '設定目標',
++    targetSeconds: '目標時間（秒）',
++    saveError: '無法儲存目標時間。',
++  },
 +};
 +
-+export function PresenterNotesDrawer({ slideId, index, total, initial }: PresenterNotesProps) {
-+  const t = useLocale();
-+  const [open, setOpen] = useState(() => {
-+    if (typeof window === 'undefined') return false;
-+    return window.localStorage.getItem(OPEN_STORAGE_KEY) === '1';
-+  });
-+  const [fontSize, setFontSize] = useState<number>(() => {
-+    if (typeof window === 'undefined') return 14;
-+    const stored = Number(window.localStorage.getItem(FONT_STORAGE_KEY));
-+    return stored >= 12 && stored <= 20 ? stored : 14;
-+  });
-+  const [targetMin, setTargetMin] = useState<number>(() => {
-+    if (typeof window === 'undefined') return 10;
-+    const stored = Number(window.localStorage.getItem(TARGET_STORAGE_KEY));
-+    return TARGET_PRESETS_MIN.includes(stored as (typeof TARGET_PRESETS_MIN)[number]) ? stored : 10;
-+  });
-+
-+  const [running, setRunning] = useState(false);
-+  const [elapsedSec, setElapsedSec] = useState(0);
-+  const [slideSec, setSlideSec] = useState(0);
-+
-+  const { value, setValue, status, flush } = useNotes(slideId, index, initial);
-+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-+  const { mounted, animVisible } = usePanelMount(open);
-+
-+  useEffect(() => {
-+    if (typeof window === 'undefined') return;
-+    window.localStorage.setItem(OPEN_STORAGE_KEY, open ? '1' : '0');
-+  }, [open]);
-+
-+  useEffect(() => {
-+    if (typeof window === 'undefined') return;
-+    window.localStorage.setItem(FONT_STORAGE_KEY, String(fontSize));
-+  }, [fontSize]);
-+
-+  useEffect(() => {
-+    if (typeof window === 'undefined') return;
-+    window.localStorage.setItem(TARGET_STORAGE_KEY, String(targetMin));
-+  }, [targetMin]);
-+
-+  // Reset per-slide clock when moving between slides while keeping total talk clock running.
-+  const prevSlideKeyRef = useRef(`${slideId}:${index}`);
-+  const currentSlideKey = `${slideId}:${index}`;
-+  if (prevSlideKeyRef.current !== currentSlideKey) {
-+    prevSlideKeyRef.current = currentSlideKey;
-+    setSlideSec(0);
++function SlideTime({
+   pageTimes,
+   index,
+   budget,
+-  showBudget,
+-  children,
++  onSave,
+ }: {
+   pageTimes: PageTimes;
+   index: number;
+   budget: number | undefined;
+-  showBudget: boolean;
+-  children: ReactNode;
++  onSave: (seconds?: number) => void;
+ }) {
+   const t = useLocale();
+-  const now = useNow(showBudget);
+-  const elapsed = Math.floor(pageElapsedMs(pageTimes, index, now) / 1000);
++  const labels = timingLabels[t.id];
++  const elapsed = Math.floor(pageElapsedMs(pageTimes, index, useNow()) / 1000);
+   const over = budget !== undefined && elapsed > budget;
+-  const pct = budget ? Math.min(1, elapsed / budget) : 0;
++  const [open, setOpen] = useState(false);
++  const [failed, setFailed] = useState(false);
++  function save(seconds?: number) {
++    try {
++      onSave(seconds);
++      setOpen(false);
++    } catch {
++      setFailed(true);
++    }
 +  }
-+
-+  useEffect(() => {
-+    if (!running) return;
-+    const id = window.setInterval(() => {
-+      setElapsedSec((s) => s + 1);
-+      setSlideSec((s) => s + 1);
-+    }, 1000);
-+    return () => window.clearInterval(id);
-+  }, [running]);
-+
-+  useEffect(() => {
-+    const onKeyDown = (event: KeyboardEvent) => {
-+      if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === 'n') {
-+        event.preventDefault();
-+        setOpen((prev) => {
-+          if (prev) void flush();
-+          return !prev;
-+        });
-+      }
-+    };
-+    window.addEventListener('keydown', onKeyDown);
-+    return () => window.removeEventListener('keydown', onKeyDown);
-+  }, [flush]);
-+
-+  const words = useMemo(() => countWords(value), [value]);
-+  const estSpeakSec = useMemo(() => estimateSpeakSeconds(value), [value]);
-+  const pace = useMemo(() => evaluatePace(elapsedSec, targetMin), [elapsedSec, targetMin]);
-+
-+  const statusLabel = (() => {
-+    switch (status.kind) {
-+      case 'saving':
-+        return t.notesDrawer.statusSaving;
-+      case 'saved':
-+        return t.notesDrawer.statusSaved;
-+      case 'error':
-+        return format(t.notesDrawer.statusError, { msg: status.message });
-+      default:
-+        return '';
-+    }
-+  })();
-+
-+  const insertCue = (snippet: string) => {
-+    const el = textareaRef.current;
-+    if (!el) {
-+      setValue(value ? `${value}\n${snippet}` : snippet);
-+      return;
-+    }
-+    const start = el.selectionStart ?? value.length;
-+    const end = el.selectionEnd ?? value.length;
-+    const next = `${value.slice(0, start)}${snippet}${value.slice(end)}`;
-+    setValue(next);
-+    window.requestAnimationFrame(() => {
-+      el.focus();
-+      const caret = start + snippet.length;
-+      el.setSelectionRange(caret, caret);
-+    });
-+  };
-+
-+  return (
-+    <aside
-+      data-notes-drawer
-+      data-testid="presenter-notes-drawer"
-+      className="hidden shrink-0 border-t border-border bg-sidebar md:block"
+   return (
+-    <>
+-      <section
+-        aria-label={t.presenter.nowShowing}
+-        className={cn(
+-          'relative w-full shrink-0 overflow-hidden rounded-[8px] bg-black shadow-[0_20px_50px_-24px_oklch(0_0_0/0.9)]',
+-          over ? 'ring-2 ring-destructive' : 'ring-1 ring-white/10',
+-        )}
+-        style={{ aspectRatio: `${CANVAS_WIDTH}/${CANVAS_HEIGHT}` }}
+-      >
+-        {children}
+-      </section>
+-      {showBudget && (
+-        <div className="flex h-5 shrink-0 items-center gap-3">
+-          <span className="eyebrow">{t.presenter.slideTime}</span>
+-          {budget !== undefined && (
+-            <div
+-              role="progressbar"
+-              aria-label={t.presenter.slideTime}
+-              aria-valuemin={0}
+-              aria-valuemax={budget}
+-              aria-valuenow={Math.min(budget, elapsed)}
+-              className="h-[3px] flex-1 overflow-hidden rounded-full bg-white/10"
+-            >
+-              <div
+-                key={index}
+-                className={cn(
+-                  'h-full w-full origin-left motion-safe:transition-transform motion-safe:duration-1000 motion-safe:ease-linear',
+-                  over ? 'bg-destructive' : 'bg-foreground/60',
+-                )}
+-                style={{ transform: `scaleX(${pct})` }}
+-              />
+-            </div>
+-          )}
+-          <span
+-            className={cn(
+-              'ml-auto font-mono text-[12px] tabular-nums',
+-              over ? 'text-destructive' : 'text-muted-foreground',
+-            )}
+-          >
+-            {formatClock(elapsed)}
+-            {budget !== undefined && ` / ${formatClock(budget)}`}
+-          </span>
+-          {over && budget !== undefined && (
+-            <span
+-              title={format(t.presenter.overBudget, { time: formatClock(elapsed - budget) })}
+-              className="rounded-[3px] border border-destructive/40 bg-destructive/15 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-destructive"
+-            >
+-              +{formatClock(elapsed - budget)}
++    <Popover
++      open={open}
++      onOpenChange={(value) => {
++        setOpen(value);
++        setFailed(false);
++      }}
 +    >
-+      <div className="relative flex h-10 w-full items-center gap-2 px-3 text-[12px] text-foreground/90">
-+        <button
-+          type="button"
-+          data-testid="presenter-notes-toggle"
-+          onClick={() => {
-+            setOpen((o) => {
-+              if (o) void flush();
-+              return !o;
-+            });
-+          }}
-+          className="flex h-7 items-center gap-2 rounded-md px-1.5 text-left transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
-+          aria-expanded={open}
-+        >
-+          <NotebookPen className="size-3.5 text-muted-foreground" />
-+          <span className="font-medium">{t.notesDrawer.toggle}</span>
-+          <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
-+            {format(t.notesDrawer.pageLabel, { n: index + 1, total })}
-+          </span>
-+          {open ? (
-+            <ChevronDown className="size-3.5 text-muted-foreground" />
++      <PopoverTrigger className="slide-time flex flex-col items-start gap-1 self-start rounded-md hover:bg-white/5">
++        <span className="eyebrow">{t.presenter.slideTime}</span>
++        <span className={cn(READOUT, 'gap-2')}>
++          <span className={cn(over && 'text-amber-300')}>{shortTime(elapsed)}</span>
++          <span className="text-foreground/40">/</span>
++          {budget === undefined ? (
++            <span className="text-sm tracking-normal text-muted-foreground">
++              {labels.setTarget}
+             </span>
 +          ) : (
-+            <ChevronUp className="size-3.5 text-muted-foreground" />
-+          )}
-+        </button>
-+
-+        <div className="h-4 w-px bg-border" aria-hidden="true" />
-+
-+        <div
-+          className="flex items-center gap-1.5"
-+          data-testid="presenter-timer-bar"
-+          aria-label="Presentation timer"
-+        >
-+          <Timer className="size-3.5 text-muted-foreground" />
-+          <span
-+            data-testid="presenter-elapsed"
-+            className="font-mono text-[12px] font-semibold tabular-nums text-foreground"
-+          >
-+            {formatDuration(elapsedSec)}
-+          </span>
-+          <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
-+            (slide {formatDuration(slideSec)})
-+          </span>
-+
-+          <button
-+            type="button"
-+            data-testid="presenter-timer-toggle"
-+            aria-label={running ? 'Pause presentation timer' : 'Start presentation timer'}
-+            onClick={() => setRunning((r) => !r)}
-+            className={cn(
-+              'inline-flex h-6 items-center gap-1 rounded-md border px-2 text-[11px] font-medium transition-colors',
-+              running
-+                ? 'border-amber-500/40 bg-amber-500/15 text-amber-600 dark:text-amber-300'
-+                : 'border-border bg-card text-foreground hover:bg-muted/70',
-+            )}
-+          >
-+            {running ? <Pause className="size-3" /> : <Play className="size-3" />}
-+            <span>{running ? 'Pause' : 'Start'}</span>
-+          </button>
-+
-+          <button
-+            type="button"
-+            data-testid="presenter-timer-reset"
-+            aria-label="Reset presentation timer"
-+            onClick={() => {
-+              setRunning(false);
-+              setElapsedSec(0);
-+              setSlideSec(0);
-+            }}
-+            className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-border bg-card text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground"
-+          >
-+            <RotateCcw className="size-3" />
-+          </button>
-+
-+          <div className="ml-1 flex items-center gap-1" role="group" aria-label="Target duration">
-+            {TARGET_PRESETS_MIN.map((mins) => (
-+              <button
-+                key={mins}
-+                type="button"
-+                onClick={() => setTargetMin(mins)}
-+                className={cn(
-+                  'rounded px-1.5 py-0.5 font-mono text-[10px] transition-colors',
-+                  targetMin === mins
-+                    ? 'bg-primary text-primary-foreground'
-+                    : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground',
-+                )}
-+              >
-+                {mins}m
-+              </button>
-+            ))}
-+          </div>
-+
-+          <span
-+            data-testid="presenter-pace-badge"
-+            className={cn(
-+              'ml-1 rounded-full px-2 py-0.5 text-[10px] font-medium tabular-nums',
-+              pace.status === 'over' && 'bg-destructive/15 text-destructive',
-+              pace.status === 'warning' && 'bg-amber-500/15 text-amber-600 dark:text-amber-300',
-+              pace.status === 'on-pace' && 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
-+              pace.status === 'idle' && 'bg-muted text-muted-foreground',
-+            )}
-+          >
-+            {pace.label}
-+          </span>
-+        </div>
-+
-+        <div className="ml-auto flex items-center gap-2 text-[11px] text-muted-foreground">
-+          <span
-+            data-testid="presenter-speak-estimate"
-+            className="inline-flex items-center gap-1 font-mono tabular-nums"
-+          >
-+            <Clock className="size-3" />
-+            {words}w{estSpeakSec > 0 ? ` (~${formatDuration(estSpeakSec)})` : ''}
-+          </span>
-+          {statusLabel && (
-+            <span
-+              className={cn(
-+                'truncate',
-+                status.kind === 'error' ? 'text-destructive' : 'text-muted-foreground',
-+              )}
-+              aria-live="polite"
-+            >
-+              {statusLabel}
-+            </span>
-+          )}
-+        </div>
-+
-+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-border/40">
-+          <div
-+            className={cn(
-+              'h-full transition-[width] duration-300',
-+              pace.status === 'over'
-+                ? 'bg-destructive'
-+                : pace.status === 'warning'
-+                  ? 'bg-amber-500'
-+                  : 'bg-emerald-500',
-+            )}
-+            style={{ width: `${Math.min(100, Math.round(pace.ratio * 100))}%` }}
-+          />
-+        </div>
-+      </div>
-+
-+      {mounted && (
-+        <div
-+          className="overflow-hidden transition-[height] ease-swift motion-reduce:transition-none"
-+          style={{
-+            height: animVisible ? DRAWER_CONTENT_H : 0,
-+            transitionDuration: `${PANEL_TRANSITION_MS}ms`,
++            <span className="text-muted-foreground">{shortTime(budget)}</span>
+           )}
+-        </div>
+-      )}
+-    </>
++          <ChevronDown className="size-4 text-muted-foreground" />
++        </span>
++      </PopoverTrigger>
++      <PopoverContent align="end" className="dark">
++        <form
++          className="grid gap-3"
++          onSubmit={(event) => {
++            event.preventDefault();
++            save(Number(new FormData(event.currentTarget).get('seconds')));
 +          }}
 +        >
-+          <div className="flex flex-col gap-1.5 px-3 py-2">
-+            <div className="flex items-center justify-between gap-2">
-+              <div className="flex items-center gap-1">
-+                {PRESENTER_CUES.map((cue) => (
-+                  <button
-+                    key={cue.id}
-+                    type="button"
-+                    data-testid={`presenter-cue-${cue.id}`}
-+                    onClick={() => insertCue(cue.snippet)}
-+                    className="rounded border border-border bg-card px-2 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground"
-+                  >
-+                    + {cue.label}
-+                  </button>
-+                ))}
-+              </div>
-+              <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
-+                <span>Text size</span>
-+                <button
-+                  type="button"
-+                  aria-label="Decrease speaker notes font size"
-+                  onClick={() => setFontSize((s) => Math.max(12, s - 1))}
-+                  className="rounded border border-border bg-card px-1.5 py-0.5 font-mono text-[11px] hover:bg-muted/70"
-+                >
-+                  A-
-+                </button>
-+                <button
-+                  type="button"
-+                  aria-label="Increase speaker notes font size"
-+                  onClick={() => setFontSize((s) => Math.min(20, s + 1))}
-+                  className="rounded border border-border bg-card px-1.5 py-0.5 font-mono text-[11px] hover:bg-muted/70"
-+                >
-+                  A+
-+                </button>
-+              </div>
-+            </div>
-+            <textarea
-+              ref={textareaRef}
-+              data-testid="presenter-notes-textarea"
-+              value={value}
-+              onChange={(e) => setValue(e.target.value)}
-+              onBlur={() => {
-+                void flush();
-+              }}
-+              onKeyDown={(e) => {
-+                if (e.key === 'Escape') {
-+                  if (e.nativeEvent.isComposing) return;
-+                  e.preventDefault();
-+                  textareaRef.current?.blur();
-+                } else if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-+                  e.preventDefault();
-+                  void flush();
-+                }
-+              }}
-+              placeholder={t.notesDrawer.placeholder}
-+              rows={5}
-+              spellCheck
-+              style={{ fontSize: `${fontSize}px` }}
-+              className="block h-[144px] w-full resize-none rounded-[6px] border border-border bg-card px-3 py-2 leading-relaxed text-card-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
++          <label htmlFor="slide-target" className="grid gap-2 text-sm">
++            {labels.targetSeconds}
++            <Input
++              type="number"
++              name="seconds"
++              id="slide-target"
++              min={1}
++              max={86400}
++              required
++              defaultValue={budget}
 +            />
++          </label>
++          {failed && <span role="alert">{labels.saveError}</span>}
++          <div className="flex justify-end gap-2">
++            <Button type="button" variant="ghost" size="sm" onClick={() => save()}>
++              {t.presenter.reset}
++            </Button>
++            <Button type="submit" size="sm">
++              {t.common.save}
++            </Button>
 +          </div>
-+        </div>
-+      )}
-+    </aside>
-+  );
-+}
-diff --git a/packages/core/src/app/mods/speaker-notes/timer.ts b/packages/core/src/app/mods/speaker-notes/timer.ts
-new file mode 100644
-index 0000000..3ca65a4
---- /dev/null
-+++ b/packages/core/src/app/mods/speaker-notes/timer.ts
-@@ -0,0 +1,55 @@
-+export type PaceStatus = 'idle' | 'on-pace' | 'warning' | 'over';
-+
-+export interface PaceSummary {
-+  readonly status: PaceStatus;
-+  readonly label: string;
-+  readonly ratio: number;
-+}
-+
-+export const TARGET_PRESETS_MIN = [5, 10, 15, 30] as const;
-+
-+export const PRESENTER_CUES = [
-+  { id: 'pause', label: 'Pause', snippet: '[PAUSE 2s] ' },
-+  { id: 'demo', label: 'Live Demo', snippet: '[SWITCH TO DEMO] ' },
-+  { id: 'takeaway', label: 'Key Point', snippet: '[KEY TAKEAWAY] ' },
-+] as const;
-+
-+export function formatDuration(totalSeconds: number): string {
-+  const safe = Math.max(0, Math.floor(totalSeconds));
-+  const hours = Math.floor(safe / 3600);
-+  const mins = Math.floor((safe % 3600) / 60);
-+  const secs = safe % 60;
-+  const mm = String(mins).padStart(2, '0');
-+  const ss = String(secs).padStart(2, '0');
-+  return hours > 0 ? `${hours}:${mm}:${ss}` : `${mm}:${ss}`;
-+}
-+
-+export function countWords(text: string): number {
-+  const trimmed = text.trim();
-+  if (!trimmed) return 0;
-+  return trimmed.split(/\s+/).length;
-+}
-+
-+/** Estimate natural speaking duration at 140 words per minute. */
-+export function estimateSpeakSeconds(text: string, wordsPerMinute = 140): number {
-+  const words = countWords(text);
-+  if (words === 0) return 0;
-+  return Math.max(1, Math.round((words / wordsPerMinute) * 60));
-+}
-+
-+export function evaluatePace(elapsedSeconds: number, targetMinutes: number): PaceSummary {
-+  const targetSeconds = Math.max(60, targetMinutes * 60);
-+  if (elapsedSeconds <= 0) {
-+    return { status: 'idle', label: `Target ${targetMinutes}m`, ratio: 0 };
++        </form>
++      </PopoverContent>
++    </Popover>
+   );
+ }
+ 
+@@ -679,6 +763,7 @@ const READOUT =
+   'nums flex h-[1em] items-center font-heading text-[clamp(26px,8cqw,44px)] leading-none font-medium tracking-[-0.03em]';
+ 
+ function PresenterConsole({
++  timing,
+   index,
+   total,
+   stepIndex,
+@@ -696,6 +781,7 @@ function PresenterConsole({
+   onTogglePause,
+   onResetTimer,
+ }: {
++  timing: ReactNode;
+   index: number;
+   total: number;
+   stepIndex: number;
+@@ -751,6 +837,7 @@ function PresenterConsole({
+         <SlideCounter total={total} current={index} onJump={onJump} />
+       </div>
+ 
++      {timing}
+       <div className="flex flex-col gap-3">
+         <DeckProgress
+           total={total}
+diff --git a/packages/core/src/app/styles.css b/packages/core/src/app/styles.css
+index 58f1b1e..f8732d1 100644
+--- a/packages/core/src/app/styles.css
++++ b/packages/core/src/app/styles.css
+@@ -429,7 +429,7 @@ html[data-translucent] body {
+   .presenter-columns {
+     --notes-min: clamp(300px, 30cqw, 480px);
+     --fit-preview: calc((100cqh - 38px) * var(--slide-ar) / 1.3);
+-    --fit-console: calc((100cqh - 176px) * var(--slide-ar));
++    --fit-console: calc((100cqh - 204px) * var(--slide-ar));
+     grid-template-columns:
+       min(calc(100cqw - 20px - var(--notes-min)), var(--fit-preview), var(--fit-console))
+       minmax(0, 1fr);
+@@ -443,6 +443,16 @@ html[data-translucent] body {
+   .presenter-next {
+     width: min(45cqw, 100cqw - 16px - 288px, (100cqh - 22px) * var(--slide-ar));
+   }
++  @container (max-height: 231px) {
++    .slide-time {
++      flex-direction: row;
++      align-items: center;
++      gap: 8px;
++    }
++    .slide-time > :last-child {
++      font-size: 18px;
++    }
 +  }
-+  const ratio = elapsedSeconds / targetSeconds;
-+  if (ratio > 1) {
-+    const over = formatDuration(elapsedSeconds - targetSeconds);
-+    return { status: 'over', label: `+${over} over`, ratio: 1 };
-+  }
-+  if (ratio >= 0.85) {
-+    const left = formatDuration(targetSeconds - elapsedSeconds);
-+    return { status: 'warning', label: `${left} left`, ratio };
-+  }
-+  return { status: 'on-pace', label: 'On pace', ratio };
-+}
+   @container (max-width: 439px) {
+     .presenter-next {
+       display: none;

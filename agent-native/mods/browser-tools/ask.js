@@ -434,18 +434,14 @@
     const lines = [];
     const trimmedQuestion = String(question || "").trim();
     if (trimmedQuestion) {
-      lines.push(`Question: ${trimmedQuestion}`);
-      lines.push("");
+      lines.push(trimmedQuestion);
     }
-    lines.push(`Selected tabs (${captures.length}):`);
     for (let i = 0; i < captures.length; i += 1) {
       const item = captures[i];
-      const sourceLabel = item.mode === "selection" ? "selected text" : "visible page content";
       lines.push("");
-      lines.push(`## ${i + 1}. ${item.title || item.hostname}`);
-      lines.push(`URL: ${item.url}`);
-      lines.push(`Source: ${sourceLabel}`);
-      lines.push("");
+      lines.push(`${i + 1}. ${item.title || item.hostname}`);
+      lines.push(item.url);
+      if (item.mode === "selection") lines.push("Selected text:");
       lines.push(item.text);
     }
     if (skippedNotes.length > 0) {
@@ -478,48 +474,35 @@
     if (!api || !api.root || !api.browser) {
       throw new Error("browserTools.ask requires api with browser and root.");
     }
-    const { browser, root, done, fail, tab, back, review } = api;
+    const { browser, root, tab, review } = api;
     const doc = root.ownerDocument || globalScope.document;
     const mountToken = Symbol("askMount");
     root.__browserToolsMount = mountToken;
 
     function isMounted() {
-      return root.__browserToolsMount === mountToken;
+      return root.isConnected && root.__browserToolsMount === mountToken;
     }
 
     function reportFail(err, fallbackMessage) {
       const error = toError(err, fallbackMessage);
       statusEl.textContent = error.message;
-      if (typeof fail === "function") {
-        fail(error);
-      }
     }
 
     clearElement(root);
     const container = createEl(doc, "div", { className: "stack" });
 
-    const headerRow = createEl(doc, "div", { className: "row" });
-    const backBtn = createEl(doc, "button", { type: "button", text: "Back" });
-    backBtn.addEventListener("click", () => {
-      root.__browserToolsMount = null;
-      if (typeof back === "function") back();
-    });
-    const heading = createEl(doc, "strong", { text: "Ask My Tabs" });
-    headerRow.appendChild(backBtn);
-    headerRow.appendChild(heading);
-
     const questionInput = createEl(doc, "input", {
       type: "text",
-      placeholder: "Ask a question about the selected tabs...",
+      placeholder: "Ask about the selected pages…",
       attrs: { "aria-label": "Question about selected tabs" },
     });
 
-    const controlsRow = createEl(doc, "div", { className: "row" });
+    const controlsRow = createEl(doc, "div", { className: "row toolbar" });
     const countLabel = createEl(doc, "span", {
       className: "muted",
       text: "Loading tabs...",
     });
-    const activeOnlyBtn = createEl(doc, "button", { type: "button", text: "Active" });
+    const activeOnlyBtn = createEl(doc, "button", { type: "button", text: "Current" });
     const selectAllBtn = createEl(doc, "button", { type: "button", text: "All" });
     const clearBtn = createEl(doc, "button", { type: "button", text: "Clear" });
     controlsRow.appendChild(countLabel);
@@ -535,20 +518,19 @@
       attrs: { role: "status", "aria-live": "polite" },
     });
 
-    const actionsRow = createEl(doc, "div", { className: "row" });
+    const actionsRow = createEl(doc, "div", { className: "row actions" });
     const submitBtn = createEl(doc, "button", {
       type: "button",
       className: "primary",
-      text: "Review draft",
+      text: "Edit message",
       disabled: true,
     });
+    actionsRow.appendChild(noteEl);
     actionsRow.appendChild(submitBtn);
 
-    container.appendChild(headerRow);
     container.appendChild(questionInput);
     container.appendChild(controlsRow);
     container.appendChild(listEl);
-    container.appendChild(noteEl);
     container.appendChild(statusEl);
     container.appendChild(actionsRow);
     root.appendChild(container);
@@ -562,7 +544,7 @@
       const total = eligibleTabs.length;
       const count = selectedIds.size;
       if (total === 0) {
-        countLabel.textContent = "0 HTTP(S) tabs available";
+        countLabel.textContent = "No open pages";
       } else {
         countLabel.textContent = `${count} of ${total} tab${total === 1 ? "" : "s"} selected`;
       }
@@ -600,10 +582,7 @@
       if (busy) return;
       const chosen = eligibleTabs.filter((entry) => selectedIds.has(entry.id));
       if (chosen.length === 0) {
-        reportFail(
-          new Error("Select at least one HTTP(S) tab."),
-          "Select at least one HTTP(S) tab.",
-        );
+        reportFail("Select at least one page.");
         return;
       }
 
@@ -630,10 +609,7 @@
         if (!granted) {
           busy = false;
           syncSelectionUi();
-          reportFail(
-            new Error("Host permission was not granted for the selected tabs."),
-            "Host permission was not granted for the selected tabs.",
-          );
+          reportFail("Allow access to read the selected pages.");
           return;
         }
 
@@ -697,28 +673,15 @@
         if (captures.length === 0) {
           busy = false;
           syncSelectionUi();
-          reportFail(
-            new Error("No readable non-private content was found in the selected tabs."),
-            "No readable non-private content was found in the selected tabs.",
-          );
+          reportFail("No readable text found on the selected pages.");
           return;
         }
 
         const draftText = formatAskDraft(questionInput.value, captures, skippedNotes);
-        statusEl.textContent = "Opening editable review draft...";
-        if (typeof review !== "function") {
-          throw new Error("Review handler is unavailable.");
-        }
+        statusEl.textContent = "";
         await review(draftText);
-        if (!isMounted()) return;
-
         busy = false;
         syncSelectionUi();
-        const message = `Prepared review draft from ${captures.length} tab${captures.length === 1 ? "" : "s"}.`;
-        statusEl.textContent = message;
-        if (typeof done === "function") {
-          await done(message);
-        }
       } catch (err) {
         if (!isMounted()) return;
         busy = false;
@@ -727,9 +690,7 @@
       }
     }
 
-    submitBtn.addEventListener("click", () => {
-      void handleSubmit();
-    });
+    submitBtn.addEventListener("click", handleSubmit);
     questionInput.addEventListener("keydown", (event) => {
       if (event.key === "Enter" && !submitBtn.disabled) {
         event.preventDefault();
@@ -746,16 +707,13 @@
             : [];
       if (!isMounted()) return;
 
-      let hiddenCount = 0;
       const rawEligible = [];
       for (const item of Array.isArray(queriedTabs) ? queriedTabs : []) {
         if (!item || item.incognito || typeof item.id !== "number") {
-          hiddenCount += 1;
           continue;
         }
         const parsed = parseHttpUrl(item.url);
         if (!parsed) {
-          hiddenCount += 1;
           continue;
         }
         rawEligible.push({
@@ -783,12 +741,12 @@
         listEl.appendChild(
           createEl(doc, "div", {
             className: "muted",
-            text: "No HTTP(S) tabs are open. Open a web page to ask across tabs.",
+            text: "Open a web page to ask across tabs.",
           }),
         );
       } else {
         for (const entry of eligibleTabs) {
-          const row = createEl(doc, "label", { className: "row" });
+          const row = createEl(doc, "label", { className: "row tab" });
           const checkbox = createEl(doc, "input", {
             type: "checkbox",
             checked: selectedIds.has(entry.id),
@@ -820,10 +778,7 @@
         }
       }
 
-      noteEl.textContent =
-        hiddenCount > 0
-          ? `${hiddenCount} non-HTTP(S) tab${hiddenCount === 1 ? "" : "s"} hidden. Only selected tabs request site permission.`
-          : "Only selected HTTP(S) tabs request site permission. Review draft before sending.";
+      noteEl.textContent = "Reads checked tabs only.";
       syncSelectionUi();
     } catch (err) {
       if (!isMounted()) return;

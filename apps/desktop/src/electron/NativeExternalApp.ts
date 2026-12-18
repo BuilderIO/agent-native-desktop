@@ -9,6 +9,13 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeStreamPromises from "node:stream/promises";
 import * as NodeUtil from "node:util";
+import { COMPOSITOR_NATIVE_MANIFEST } from "./CompositorSupport.ts";
+import { RUSTYFILES_NATIVE_MANIFEST } from "./RustyFilesSupport.ts";
+import { NATIVE_CODE_EDITOR_MANIFESTS } from "./NativeCodeEditorsSupport.ts";
+import { AUDACITY_NATIVE_MANIFEST } from "./AudacitySupport.ts";
+import { HELIO_NATIVE_MANIFEST } from "./HelioSupport.ts";
+import { MIXXX_NATIVE_MANIFEST } from "./MixxxSupport.ts";
+import { MUSESCORE_NATIVE_MANIFEST } from "./MuseScoreSupport.ts";
 import {
   NATIVE_BROWSER_APP_IDS,
   NATIVE_BROWSER_MANIFESTS,
@@ -22,7 +29,19 @@ export { NATIVE_BROWSER_APP_IDS, supportsLocalWebExtensionLaunch, type NativeBro
 
 const execFileAsync = NodeUtil.promisify(NodeChildProcess.execFile);
 
-export type NativeExternalAppId = "zed" | "ghostty" | "zen" | "brave";
+export type NativeExternalAppId =
+  | "zed"
+  | "ghostty"
+  | "zen"
+  | "brave"
+  | "lapce"
+  | "codeedit"
+  | "compositor"
+  | "rustyfiles"
+  | "musescore"
+  | "helio"
+  | "audacity"
+  | "mixxx";
 
 export interface NativeExternalLaunchOptions {
   /** Opt-in unpacked local WebExtension directories for this isolated launch (disabled by default). */
@@ -94,6 +113,8 @@ export interface NativeExternalProfileCleanupResult {
 type ProfileCleanupResult = NativeExternalProfileCleanupResult;
 
 export interface NativeExternalManifest {
+  readonly minDarwinMajor?: number | undefined;
+  readonly minDarwinMinor?: number | undefined;
   readonly id: NativeExternalAppId;
   readonly name: string;
   readonly version: string;
@@ -138,8 +159,12 @@ export interface NativeExternalManifest {
     profileDir: string,
     baseEnv: NodeJS.ProcessEnv,
     options?: ResolvedNativeExternalLaunchOptions,
-    enabledMods?: ReadonlySet<string>,
-  ) => { readonly args: readonly string[]; readonly env: NodeJS.ProcessEnv };
+    enabledMods?: ReadonlySet<string> | readonly string[],
+  ) => {
+    readonly args: readonly string[];
+    readonly env: NodeJS.ProcessEnv;
+    readonly sandboxProfile?: string;
+  };
 }
 
 export interface NativeExternalSpawnedProcess {
@@ -168,9 +193,30 @@ export interface NativeExternalRunner {
   readonly startupCheckMs?: number | undefined;
 }
 
+function execNativeExternalFile(
+  file: string,
+  args: readonly string[],
+): Promise<{ readonly stdout: string; readonly stderr: string }> {
+  if (file !== "/usr/bin/hdiutil" || args[0] !== "attach") {
+    return execFileAsync(file, [...args], { maxBuffer: 4 * 1024 * 1024, timeout: 120_000 });
+  }
+  return new Promise((resolve, reject) => {
+    const child = NodeChildProcess.execFile(
+      file,
+      [...args],
+      { maxBuffer: 4 * 1024 * 1024, timeout: 120_000, env: { ...process.env, PAGER: "cat" } },
+      (error, stdout, stderr) => {
+        if (error) reject(error);
+        else resolve({ stdout, stderr });
+      },
+    );
+    child.stdin?.on("error", () => {});
+    child.stdin?.end("Y\n");
+  });
+}
+
 const defaultRunner: NativeExternalRunner = {
-  execFile: (file, args) =>
-    execFileAsync(file, [...args], { maxBuffer: 4 * 1024 * 1024, timeout: 120_000 }),
+  execFile: execNativeExternalFile,
   spawn: (file, args, env) => {
     const child = NodeChildProcess.spawn(file, [...args], { detached: true, stdio: "ignore", env });
     child.unref();
@@ -1828,6 +1874,13 @@ export const NATIVE_EXTERNAL_APP_MANIFESTS: Readonly<
       },
     }),
   },
+  compositor: COMPOSITOR_NATIVE_MANIFEST,
+  rustyfiles: RUSTYFILES_NATIVE_MANIFEST,
+  ...NATIVE_CODE_EDITOR_MANIFESTS,
+  audacity: AUDACITY_NATIVE_MANIFEST,
+  mixxx: MIXXX_NATIVE_MANIFEST,
+  musescore: MUSESCORE_NATIVE_MANIFEST,
+  helio: HELIO_NATIVE_MANIFEST,
   ...NATIVE_BROWSER_MANIFESTS,
 };
 
@@ -2025,9 +2078,15 @@ function defaultSystemSearchPaths(manifest: NativeExternalManifest): readonly st
 function createSingleNativeExternalApp(
   manifest: NativeExternalManifest,
   appRoot: string,
-  supported: boolean,
+  platformSupported: boolean,
   runner: NativeExternalRunner,
 ) {
+  const [major = 0, minor = 0] = NodeOS.release().split(".").map(Number);
+  const supported =
+    platformSupported &&
+    (manifest.minDarwinMajor === undefined ||
+      major > manifest.minDarwinMajor ||
+      (major === manifest.minDarwinMajor && minor >= (manifest.minDarwinMinor ?? 0)));
   const base = NodePath.resolve(appRoot);
   const managedAppPath = NodePath.join(base, manifest.bundleName);
   const statePath = NodePath.join(base, "state.json");
@@ -2169,7 +2228,22 @@ function createSingleNativeExternalApp(
         await NodeFSP.rm(launchedFilePath, { force: true }).catch(() => {});
         return null;
       }
-      if (!line.includes(profileDir)) return null;
+      if (manifest.id === "musescore" || manifest.id === "helio") {
+        const executable = NodePath.join(
+          managedAppPath,
+          "Contents",
+          "MacOS",
+          manifest.executableName,
+        );
+        const command = line.slice(firstToken.length).trimStart();
+        if (
+          parsed.source !== "managed" ||
+          parsed.appPath !== managedAppPath ||
+          (command !== executable && !command.startsWith(executable + " "))
+        ) {
+          return null;
+        }
+      } else if (!line.includes(profileDir)) return null;
       return { pid: parsed.pid, source: parsed.source, appPath: parsed.appPath };
     } catch {
       return null;
@@ -2259,6 +2333,13 @@ function createSingleNativeExternalApp(
 
   async function install(): Promise<NativeExternalAppStatus> {
     if (!supported) {
+      if (platformSupported && manifest.minDarwinMajor) {
+        const minimum =
+          manifest.minDarwinMajor >= 25 ? manifest.minDarwinMajor + 1 : manifest.minDarwinMajor - 9;
+        throw new Error(
+          `${manifest.name} requires macOS ${minimum}${manifest.minDarwinMinor ? "." + manifest.minDarwinMinor : ""} or later.`,
+        );
+      }
       throw new Error(`${manifest.name} desktop installation requires an Apple silicon Mac.`);
     }
     return serialize(async () => {
@@ -2712,7 +2793,10 @@ function createSingleNativeExternalApp(
         );
       }
       if (running && running.source === "managed" && running.appPath === detected.appPath) {
-        await runner.execFile("/usr/bin/open", ["-a", detected.appPath]).catch(() => {});
+        // A bare Launch Services retry can race process exit and reopen the personal profile.
+        if (["zed", "ghostty", "zen", "brave"].includes(manifest.id)) {
+          await runner.execFile("/usr/bin/open", ["-a", detected.appPath]).catch(() => {});
+        }
         return statusImpl();
       }
       if (running && manifest.guardWhileRunning) {
@@ -2728,13 +2812,20 @@ function createSingleNativeExternalApp(
       await NodeFSP.mkdir(profileDir, { recursive: true, mode: 0o700 });
       await NodeFSP.mkdir(runtimeDir, { recursive: true, mode: 0o700 });
 
-      const { args, env } = manifest.buildLaunch(
+      const { args, env, sandboxProfile } = manifest.buildLaunch(
         profileDir,
         process.env,
         resolvedOptions,
-        new Set(synced.enabledMods),
+        synced.enabledMods,
       );
-      const child = runner.spawn(detected.execPath, args, env);
+      const child =
+        sandboxProfile === undefined
+          ? runner.spawn(detected.execPath, args, env)
+          : runner.spawn(
+              "/usr/bin/sandbox-exec",
+              ["-p", sandboxProfile, detected.execPath, ...args],
+              env,
+            );
       const startup = await observeStartupOutcome(child, runner.startupCheckMs ?? 250);
       if (startup.kind === "error") {
         await NodeFSP.rm(launchedFilePath, { force: true }).catch(() => {});

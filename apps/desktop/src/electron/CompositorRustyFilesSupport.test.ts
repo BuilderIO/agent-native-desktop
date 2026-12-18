@@ -1,0 +1,181 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Native launch tests use disposable folders and a synthetic DMG.
+import * as NodeCrypto from "node:crypto";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import { describe, expect, it } from "vite-plus/test";
+import {
+  NATIVE_EXTERNAL_APP_MANIFESTS,
+  createNativeExternalApps,
+  type NativeExternalRunner,
+} from "./NativeExternalApp.ts";
+
+const cases = [
+  {
+    id: "compositor",
+    artifact: "macosArm64Dmg",
+    preset: "follow-system",
+    toggle: "navigator",
+    toggleKey: "navigator.visible",
+    key: "compositorAppearance",
+    value: "Auto",
+    override: "Light",
+    forbidden: { mcpAccess: "allowed" },
+    fixed: ["-mcpAccess", "denied"],
+  },
+  {
+    id: "rustyfiles",
+    artifact: "macosUniversalDmg",
+    preset: "solid-surface",
+    toggle: "adaptive-layout",
+    toggleKey: "adaptiveLayout",
+    key: "material",
+    value: "solid",
+    override: "finder",
+    forbidden: { startupPages: ["/private"] },
+    fixed: ["-startup", "home", "-scriptState", "NO"],
+  },
+] as const;
+
+function fixture(root: string, id: (typeof cases)[number]["id"], minDarwinMajor = 0) {
+  const manifest = NATIVE_EXTERNAL_APP_MANIFESTS[id];
+  const body = `synthetic ${id} image`;
+  const launches: { file: string; args: readonly string[]; env: NodeJS.ProcessEnv }[] = [];
+  const runner: NativeExternalRunner = {
+    fetchImpl: async () => new Response(body),
+    execFile: async (file, args) => {
+      if (file === "/usr/bin/ditto") {
+        const contents = NodePath.join(args.at(-1)!, "Contents");
+        await NodeFSP.mkdir(NodePath.join(contents, "MacOS"), { recursive: true });
+        await NodeFSP.writeFile(NodePath.join(contents, "MacOS", manifest.executableName), "");
+        await NodeFSP.writeFile(
+          NodePath.join(contents, "Info.plist"),
+          `<plist><dict><key>CFBundleIdentifier</key><string>${manifest.bundleId}</string>
+          <key>CFBundleShortVersionString</key><string>${manifest.version}</string></dict></plist>`,
+        );
+      }
+      const stderr =
+        file === "/usr/bin/codesign" && args[0] === "-dv"
+          ? `Identifier=${manifest.bundleId}\nTeamIdentifier=${manifest.teamId}\n`
+          : "";
+      return { stdout: "", stderr };
+    },
+    spawn: (file, args, env) => {
+      launches.push({ file, args, env });
+      return { exitCode: 0 };
+    },
+  };
+  const apps = createNativeExternalApps(root, true, runner, {
+    ...NATIVE_EXTERNAL_APP_MANIFESTS,
+    [id]: {
+      ...manifest,
+      minDarwinMajor,
+      bytes: body.length,
+      sha256: NodeCrypto.createHash("sha256").update(body).digest("hex"),
+    },
+  });
+  return { apps, launches, manifest };
+}
+
+describe.each(cases)("$id", (entry) => {
+  const { id, preset, key, value, override } = entry;
+  it("blocks install and launch when macOS is below the app's minimum", async () => {
+    await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "cocoa-"));
+    const { apps, launches } = fixture(tmp.path, id, Number.MAX_SAFE_INTEGER);
+    expect((await apps.status(id)).supported).toBe(false);
+    await expect(apps.install(id)).rejects.toThrow();
+    await expect(apps.launch(id)).rejects.toThrow();
+    expect(launches).toHaveLength(0);
+    expect(await NodeFSP.readdir(tmp.path)).toEqual([]);
+  });
+
+  it("matches the recorded release and accepts only the pinned managed copy", async () => {
+    const manifest = NATIVE_EXTERNAL_APP_MANIFESTS[id];
+    const file = new URL(`../../../../agent-native/mods/${id}/source.json`, import.meta.url);
+    const source = JSON.parse(await NodeFSP.readFile(file, "utf8"));
+    expect(source.upstream[entry.artifact]).toMatchObject({
+      url: manifest.urls[0],
+      sha256: manifest.sha256,
+      bytes: manifest.bytes,
+      shortVersion: manifest.version,
+      teamId: manifest.teamId,
+      executableName: manifest.executableName,
+      bundleName: manifest.bundleName,
+      bundleId: manifest.bundleId,
+      minimumSystemVersion: "26.0",
+      architectures: expect.arrayContaining(["arm64"]),
+    });
+    expect(source.storeMods).toEqual(manifest.mods.map((mod) => mod.id));
+    expect(manifest.minDarwinMajor).toBe(25);
+    expect(manifest.systemAppNames).toEqual([]);
+    expect(manifest.stripCopyMetadataPreserveQuarantine).toBe(true);
+    expect(manifest.verifyGatekeeper).toBe(true);
+    expect(manifest.normalizeVersion?.("99.0.0")).toBeNull();
+  });
+
+  it("applies preferences to the next launch, undoes edits and preserves files on removal", async () => {
+    await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "cocoa-"));
+    const { apps, launches, manifest } = fixture(tmp.path, id);
+    const installed = await apps.install(id);
+    expect(installed.verified).toBe(true);
+    const home = NodePath.join(installed.profileDir, "home");
+    const document = NodePath.join(home, "user document");
+    await NodeFSP.writeFile(document, "keep");
+    await apps.setMod(id, preset, true);
+    const { workspace } = await apps.prepareEdit(id);
+    const file = NodePath.join(workspace, "layout.json");
+    await NodeFSP.writeFile(file, JSON.stringify({ [key]: override }));
+    await apps.launch(id);
+    const launch = launches[0]!;
+    expect(launch.file).toBe(
+      NodePath.join(installed.appPath!, "Contents", "MacOS", manifest.executableName),
+    );
+    expect(launch.env.HOME).toBe(home);
+    expect(launch.env.CFFIXED_USER_HOME).toBe(home);
+    if (id === "rustyfiles") expect(launch.env.RF_NOFERRY).toBe("1");
+    expect(launch.args).toEqual(expect.arrayContaining([...entry.fixed, installed.profileDir]));
+    expect(launch.args.slice(-2)).toEqual([`-${key}`, override]);
+    expect(launch.args).not.toContain(value);
+    await apps.rollbackEdit(id);
+    await apps.launch(id);
+    expect(launches[1]!.args.slice(-2)).toEqual([`-${key}`, value]);
+    await apps.setMod(id, preset, false);
+    await apps.setMod(id, entry.toggle, true);
+    await apps.launch(id);
+    expect(launches[2]!.args).not.toContain(`-${key}`);
+    expect(launches[2]!.args.slice(-2)).toEqual([`-${entry.toggleKey}`, "YES"]);
+    await NodeFSP.writeFile(file, JSON.stringify(entry.forbidden));
+    await expect(apps.launch(id)).rejects.toThrow(/Unsupported/);
+    expect(launches).toHaveLength(3);
+    expect((await apps.remove(id)).installed).toBe(false);
+    expect(await NodeFSP.readFile(document, "utf8")).toBe("keep");
+    expect(await NodeFSP.readFile(file, "utf8")).toBe(JSON.stringify(entry.forbidden));
+  });
+
+  it("rejects arbitrary options, inherited launch overrides and linked layouts", async () => {
+    await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "cocoa-"));
+    const { apps, launches, manifest } = fixture(tmp.path, id);
+    const { profileDir, editableWorkspace } = await apps.install(id);
+    const { env } = manifest.buildLaunch(profileDir, {
+      RF_START: "/unrequested",
+      RF_SELFTEST: "1",
+      DYLD_INSERT_LIBRARIES: "untrusted",
+      HOME: "/personal",
+    });
+    expect(env.RF_START).toBeUndefined();
+    expect(env.RF_SELFTEST).toBeUndefined();
+    expect(env.DYLD_INSERT_LIBRARIES).toBeUndefined();
+    await expect(apps.launch(id, { localExtensionDirs: [tmp.path] })).rejects.toThrow();
+    for (const bad of ['{"__proto__":true}', '{"args":["--state"]}', "[]", "null"]) {
+      expect(() => manifest.validateEditableFile?.("layout.json", bad)).toThrow();
+    }
+    const file = NodePath.join(editableWorkspace, "layout.json");
+    const external = NodePath.join(tmp.path, "external.json");
+    await NodeFSP.writeFile(external, "{}");
+    await NodeFSP.unlink(file);
+    await NodeFSP.symlink(external, file);
+    await expect(apps.launch(id)).rejects.toThrow();
+    expect(launches).toHaveLength(0);
+    expect(await NodeFSP.readFile(external, "utf8")).toBe("{}");
+  });
+});

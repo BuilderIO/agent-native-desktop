@@ -118,7 +118,7 @@ it("filters live workspace additions before discovery, categories and search", a
   expect(screen.container.textContent).not.toMatch(excluded);
   for (const name of ["Meetings", "Slides", "Decks", "Forms", "Future"]) {
     await screen.getByRole("searchbox").fill("Agent-Native " + name);
-    await expect.element(screen.getByText("No apps found.")).toBeVisible();
+    await expect.element(screen.getByText("No apps found matching your search")).toBeVisible();
   }
   for (const request of [
     "decks-2",
@@ -198,13 +198,13 @@ it("previews without changing the workspace and reads back the confirmed selecti
   await screen.getByRole("tab", { name: "Mods" }).click();
   await expect.element(screen.getByText("Priority Feed")).not.toBeInTheDocument();
   await screen.getByRole("button", { name: "Split Reading Pane", exact: true }).click();
-  await expect.element(page.getByText("Requested permissions")).toBeVisible();
+  await expect.element(page.getByText("Compatible app versions")).toBeVisible();
   const detail = page.getByRole("article", { name: "Split Reading Pane" });
   await expect.element(detail.getByRole("link")).not.toBeInTheDocument();
   expect(detail.element().querySelectorAll("ul li")).toHaveLength(2);
   expect(change).not.toHaveBeenCalled();
   await detail.getByRole("button", { name: "Back to mods" }).click();
-  await expect.element(page.getByText("Requested permissions")).not.toBeInTheDocument();
+  await expect.element(page.getByText("Compatible app versions")).not.toBeInTheDocument();
   await expect
     .element(screen.getByRole("button", { name: "Split Reading Pane", exact: true }))
     .toHaveFocus();
@@ -289,10 +289,10 @@ it("scopes Calendar and Mail mods to the live listing", async () => {
   await expect.element(screen.getByText("Pre-Meeting Briefs")).not.toBeInTheDocument();
   await expect.element(screen.getByText("Conflict Preview")).not.toBeInTheDocument();
   await screen.getByRole("button", { name: "Focus Blocks", exact: true }).click();
-  await expect.element(page.getByText("Requested permissions")).toBeVisible();
+  await expect.element(page.getByText("Compatible app versions")).toBeVisible();
   installer.mockReturnValue({ ...current, available: [] });
   await screen.rerender(store());
-  await expect.element(page.getByText("Requested permissions")).not.toBeInTheDocument();
+  await expect.element(page.getByText("Compatible app versions")).not.toBeInTheDocument();
   await expect.element(screen.getByText("No mods yet.")).toBeVisible();
   await back.click();
   await listing("Mail").click();
@@ -423,7 +423,7 @@ it("finds available and installed mods in the open Mail pane without leaving the
     await expect.element(dialog).toBeVisible();
     await expect.element(dialog.getByText("Priority Feed")).not.toBeInTheDocument();
     await preview.click();
-    await expect.element(dialog.getByText("Requested permissions")).toBeVisible();
+    await expect.element(dialog.getByText("Compatible app versions")).toBeVisible();
     await dialog.getByRole("button", { name: "Back to mods" }).click();
     await expect.element(preview).toBeVisible();
     await userEvent.keyboard("{Escape}");
