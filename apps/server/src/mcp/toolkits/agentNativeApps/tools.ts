@@ -466,16 +466,28 @@ const ReadElementsTool = Tool.make("agent_native_read_elements", {
 const AppGetTool = Tool.make("agent_native_app_get", {
   ...shared,
   description:
-    'Get (install) or open a catalog app in the desktop launcher, exactly like its Get or Open button: same target, progress and retry. Use for any ask to get, install, add or open an app from the catalog, however worded, such as "Get and open Excalidraw": never answer with a website preview or a browser install suggestion. Reports opened, busy (another app is installing), unavailable (not in the catalog or not launchable here) or failed with the launcher\'s own error; on failed the launcher shows Try again.',
+    "Install (get) or open a Store app by id, such as ghostty. Find mods by intent with store_find_apps, then use app_install_mod with ids from app_list_mods. Never use a website or shell.",
   parameters: Schema.Struct({
     app: AppAcquireRequest.fields.app,
-    action: AppAcquireRequest.fields.action,
+    action: Schema.Literals(["get", "open"]),
   }),
   success: AppAcquireResult,
 })
   .annotate(Tool.Title, "Get or open app")
   .annotate(Tool.Destructive, false)
   .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+const AppPinTool = Tool.make("agent_native_app_pin_to_dock", {
+  ...shared,
+  description:
+    "Only when asked, pin an installed custom app to the Mac Dock. Pass its Store id (ghostty for managed Ghostty, t3 for T3 (Custom)). Repeating keeps one pin. Never pin a stock copy.",
+  parameters: Schema.Struct({ app: AppAcquireRequest.fields.app }),
+  success: AppAcquireResult,
+})
+  .annotate(Tool.Title, "Pin app to Dock")
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.OpenWorld, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const TabsTool = Tool.make("agent_native_tabs", {
@@ -679,6 +691,7 @@ export const AgentNativeAppsToolkit = Toolkit.make(
   AppCallTool,
   AppOpenTool,
   AppGetTool,
+  AppPinTool,
   AppImportGithubTool,
   AppVerifyImportTool,
   AppOpenRecentTool,
