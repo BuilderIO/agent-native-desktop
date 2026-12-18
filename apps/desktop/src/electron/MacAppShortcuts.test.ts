@@ -54,6 +54,12 @@ it("generates a script that only relaunches Agent-Native with the app URL", asyn
   expect(script).toContain(`"--launcher-open-app=${url}"`);
 });
 
+it("opens a local Store app by its catalog ID", async () => {
+  const { macAppScript } = await import("./MacAppShortcuts.ts");
+  const script = macAppScript("/Applications/Agent-Native.app", "agentnative-app://open/figcraft");
+  expect(script).toContain('"--launcher-open-app=agentnative-app://open/figcraft"');
+});
+
 it.runIf(NodeFS.existsSync("/usr/bin/osacompile"))(
   "installs, reports, refreshes and removes a standalone applet",
   async () => {

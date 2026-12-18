@@ -1,4 +1,4 @@
-import { CheckIcon, Share2Icon } from "lucide-react";
+import { CheckIcon } from "lucide-react";
 import { T } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 
@@ -13,7 +13,6 @@ import {
   DialogHeader,
   DialogPopup,
   DialogTitle,
-  DialogTrigger,
 } from "../ui/dialog";
 
 function updatePendingSignup(email: string, offline: boolean) {
@@ -32,17 +31,15 @@ function updatePendingSignup(email: string, offline: boolean) {
   }
 }
 
+// Opens from the My Apps Share menu item.
 export function SharingWaitlist({
-  kind,
   signedInEmail,
   open,
   onOpenChange,
 }: {
-  kind: "mod" | "app";
   signedInEmail: string;
-  // Controlled mode opens from a menu item and renders no trigger button.
-  open?: boolean;
-  onOpenChange?: (open: boolean) => void;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 }) {
   const waitlistRequest = useRef<AbortController | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Cancel the pending signup if the account changes or the Store closes.
@@ -53,34 +50,24 @@ export function SharingWaitlist({
   >("idle");
   return (
     <Dialog
-      {...(open !== undefined && { open })}
+      open={open}
       onOpenChange={(next) => {
-        onOpenChange?.(next);
-        if (next) {
+        onOpenChange(next);
+        // The menu opens this dialog without a change event, so leave it fresh on close.
+        if (!next) {
+          waitlistRequest.current?.abort();
           setWaitlistEmail(signedInEmail);
           setWaitlistState("idle");
-        } else {
-          waitlistRequest.current?.abort();
         }
       }}
     >
-      {open === undefined ? (
-        <DialogTrigger render={<Button variant="outline" />}>
-          <Share2Icon />
-          {kind === "app" ? <T>Share</T> : <T>Share your mod</T>}
-        </DialogTrigger>
-      ) : null}
       <DialogPopup>
         <DialogHeader>
           <DialogTitle>
-            {kind === "app" ? <T>App sharing is coming soon</T> : <T>Mod sharing coming soon</T>}
+            <T>App sharing is coming soon</T>
           </DialogTitle>
           <DialogDescription>
-            {kind === "app" ? (
-              <T>Join the waitlist to share your apps with your team or the Store.</T>
-            ) : (
-              <T>Get an email when you can share your mods with your team.</T>
-            )}
+            <T>Join the waitlist to share your apps with your team or the Store.</T>
           </DialogDescription>
         </DialogHeader>
         {waitlistState === "joined" ? (

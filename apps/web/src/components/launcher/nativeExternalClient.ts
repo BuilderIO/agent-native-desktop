@@ -57,7 +57,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     source: "https://github.com/zen-browser/desktop",
     website: "https://zen-browser.app/",
     summary: msg("Browse in workspaces with vertical tabs and split views."),
-    category: msg("Productivity"),
+    category: msg("Browser"),
     storeEnabled: true,
     mods: [
       {
@@ -84,7 +84,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     source: "https://github.com/brave/brave-browser",
     website: "https://brave.com/",
     summary: msg("Block trackers and ask Leo about the page you’re reading."),
-    category: msg("Productivity"),
+    category: msg("Browser"),
     storeEnabled: true,
     mods: [
       {

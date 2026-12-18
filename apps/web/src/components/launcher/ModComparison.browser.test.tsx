@@ -206,11 +206,13 @@ it("keeps Git and Calendar descriptions on the page without tinted panels or obs
     </GTProvider>
   );
   await using screen = await render(details("agent-native-git", "GitHub Desktop"));
-  await expect.element(screen.getByRole("heading", { name: "Ask Agent" })).toBeVisible();
+  await expect
+    .element(screen.getByText("Optional diff-line questions for a connected coding assistant"))
+    .toBeVisible();
   expect(screen.container.textContent).not.toContain("Agents tab");
   function checkDescription() {
     const about = screen.container.querySelector("section")!;
-    expect(about.querySelectorAll("h3")).toHaveLength(3);
+    expect(about.querySelectorAll("h3")).toHaveLength(0);
     for (const block of about.querySelectorAll("div, dt, dd, p, li")) {
       const style = getComputedStyle(block);
       expect(style.backgroundColor).toBe("rgba(0, 0, 0, 0)");

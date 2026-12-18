@@ -6,6 +6,9 @@ import { expect, it, vi } from "vite-plus/test";
 
 import { act, render, stubGlobal } from "../../../test/render";
 
+const { acquireById } = vi.hoisted(() => ({
+  acquireById: vi.fn(async (_id: string, _action: string) => ({ status: "opened" as const })),
+}));
 const state = vi.hoisted(() => ({
   projects: [] as EnvironmentProject[],
   routeParams: {} as Record<string, string>,
@@ -88,6 +91,10 @@ vi.mock(import("../../browser/browserController"), async (original) => ({
 }));
 vi.mock("../../state/use-atom-query-runner", () => ({
   useAtomQueryRunner: () => state.preview,
+}));
+vi.mock("../launcher/library", async (original) => ({
+  ...(await original<typeof import("../launcher/library")>()),
+  acquireById,
 }));
 vi.mock("../../browser/useOpenLink", () => ({ useOpenLink: () => state.openLink }));
 vi.mock(import("../../confirmDialog"), async (original) => ({
@@ -381,4 +388,15 @@ it("routes a Store link to the launcher without opening a guest, conversation, o
   expect(state.openLink).not.toHaveBeenCalled();
   expect(state.openScratchProject).not.toHaveBeenCalled();
   expect(state.confirm).not.toHaveBeenCalled();
+});
+
+it("opens a Store app from its Mac app shortcut in the launcher", async () => {
+  setup();
+  await using _coordinator = await mount(
+    "agent-native-shortcut:open?href=" + encodeURIComponent("agentnative-app://open/figcraft"),
+  );
+  await vi.waitFor(() => expect(acquireById).toHaveBeenCalledExactlyOnceWith("figcraft", "open"));
+  expect(state.navigate).toHaveBeenCalledWith({ to: "/", search: {}, hash: "" });
+  expect(state.openBrowser).not.toHaveBeenCalled();
+  expect(state.openLink).not.toHaveBeenCalled();
 });

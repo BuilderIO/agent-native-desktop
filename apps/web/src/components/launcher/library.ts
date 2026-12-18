@@ -86,7 +86,7 @@ const studioApp: ArtcraftApp = {
     return m(msg("Edit a video on a timeline and preview it locally."));
   },
   get category() {
-    return m(msg("Video · No export"));
+    return m(msg("Video"));
   },
   url: "",
   source: "https://github.com/heygen-com/hyperframes",
@@ -213,7 +213,7 @@ const memosApp: ArtcraftApp = {
     return m(msg("Capture quick notes and thoughts in a private notebook on this Mac."));
   },
   get category() {
-    return m(msg("Productivity"));
+    return m(msg("Notes"));
   },
   url: "",
   source: "https://github.com/usememos/memos",
@@ -255,7 +255,7 @@ const syncthingApp: ArtcraftApp = {
     );
   },
   get category() {
-    return m(msg("Productivity"));
+    return m(msg("Utilities"));
   },
   url: "",
   source: "https://github.com/syncthing/syncthing",
@@ -267,7 +267,7 @@ const openWebuiApp: ArtcraftApp = {
     return m(msg("Chat with AI models you connect, in a private workspace on this Mac."));
   },
   get category() {
-    return m(msg("Productivity"));
+    return m(msg("AI chat"));
   },
   url: "",
   source: "https://github.com/open-webui/open-webui",
@@ -442,6 +442,8 @@ type Library = {
   pins: string[];
   // Workspace launches don't install a package. Keep membership beyond the 16 recent slots.
   workspaceProfiles: string[];
+  // Built-in apps hidden from My Apps. Store > Installed lists them and shows them again.
+  hidden: string[];
 };
 export type LocalApp = ArtcraftApp & {
   localId: string;
@@ -532,7 +534,13 @@ type Session = {
 };
 const key = "agent-native:launcher-library:v1";
 function loadLibrary(): Library {
-  const empty: Library = { installed: {}, recent: [], pins: [], workspaceProfiles: [] };
+  const empty: Library = {
+    installed: {},
+    recent: [],
+    pins: [],
+    workspaceProfiles: [],
+    hidden: [],
+  };
   try {
     const data = JSON.parse(localStorage.getItem(key) ?? "null");
     if (!data || !Array.isArray(data.pins) || !Array.isArray(data.recent) || !data.installed)
@@ -558,6 +566,9 @@ function loadLibrary(): Library {
       workspaceProfiles: Array.isArray(data.workspaceProfiles)
         ? data.workspaceProfiles.filter((v: unknown) => typeof v === "string")
         : recent.filter((id) => id.startsWith("anapp-")),
+      hidden: Array.isArray(data.hidden)
+        ? data.hidden.filter((v: unknown) => typeof v === "string")
+        : [],
     };
   } catch {
     return empty;
@@ -1100,6 +1111,18 @@ export function togglePin(id: string) {
     library: {
       ...library,
       pins: pinned ? [id, ...library.pins] : library.pins.filter((v) => v !== id),
+    },
+  });
+}
+export function setAppHidden(id: string, hidden: boolean) {
+  const library = session.library;
+  patch({
+    library: {
+      ...library,
+      hidden: hidden
+        ? [...library.hidden.filter((v) => v !== id), id]
+        : library.hidden.filter((v) => v !== id),
+      pins: hidden ? library.pins.filter((v) => v !== id) : library.pins,
     },
   });
 }
