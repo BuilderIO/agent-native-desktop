@@ -70,6 +70,8 @@ import excalidrawTidyDiagram from "../mods/excalidraw/excalidraw-tidy-diagram/mo
 import superProductivityFocus3 from "../mods/super-productivity/super-productivity-focus3/mod.json" with { type: "json" };
 import superProductivityFreshstart from "../mods/super-productivity/super-productivity-freshstart/mod.json" with { type: "json" };
 import superProductivityQuickCapture from "../mods/super-productivity/super-productivity-quick-capture/mod.json" with { type: "json" };
+import jspaintMirrorBrush from "../mods/jspaint/jspaint-mirror-brush/mod.json" with { type: "json" };
+import jspaintTilePreview from "../mods/jspaint/jspaint-tile-preview/mod.json" with { type: "json" };
 import lastProject from "../mods/t3/last-project/mod.json" with { type: "json" };
 
 // The installed identity remains SHA-256(base + patch) for T3 and SHA-256(patch) for editors.
@@ -403,6 +405,14 @@ export const sourcePackages = {
   "super-productivity-quick-capture": {
     manifest: superProductivityQuickCapture,
     patchId: "8bedc0ce1074adf9db6072c6a30958265efbd24b3db55759dc279406ce7d0d44",
+  },
+  "jspaint-mirror-brush": {
+    manifest: jspaintMirrorBrush,
+    patchId: "7d3936b20e5479b3710302a0e153188d7943b8db88ea864b8dd6a519e9fc4357",
+  },
+  "jspaint-tile-preview": {
+    manifest: jspaintTilePreview,
+    patchId: "5c117be2ea20f9b1a69d83bf1aefb9b0481fd101d7285be945ffc7030e75a681",
   },
   "last-project": {
     manifest: lastProject,

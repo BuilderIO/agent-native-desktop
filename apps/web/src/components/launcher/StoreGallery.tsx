@@ -40,6 +40,10 @@ import interleaveDialog from "../../../../../agent-native/mods/pdfcraft/pdfcraft
 import interleaveMenu from "../../../../../agent-native/mods/pdfcraft/pdfcraft-interleave-scans/assets/preview-2.webp";
 import splitSpreadsDialog from "../../../../../agent-native/mods/pdfcraft/pdfcraft-split-spreads/assets/preview-1.webp";
 import splitSpreadsResult from "../../../../../agent-native/mods/pdfcraft/pdfcraft-split-spreads/assets/preview-2.webp";
+import jspaintMirrorBrush1 from "../../../../../agent-native/mods/jspaint/jspaint-mirror-brush/assets/preview-1.webp";
+import jspaintMirrorBrush2 from "../../../../../agent-native/mods/jspaint/jspaint-mirror-brush/assets/preview-2.webp";
+import jspaintTilePreview1 from "../../../../../agent-native/mods/jspaint/jspaint-tile-preview/assets/preview-1.webp";
+import jspaintTilePreview2 from "../../../../../agent-native/mods/jspaint/jspaint-tile-preview/assets/preview-2.webp";
 import deckcraftEstimatePacing1 from "../../../../../agent-native/mods/deckcraft/deckcraft-estimate-pacing/assets/preview-1.webp";
 import deckcraftEstimatePacing2 from "../../../../../agent-native/mods/deckcraft/deckcraft-estimate-pacing/assets/preview-2.webp";
 import deckcraftFlagOverflow1 from "../../../../../agent-native/mods/deckcraft/deckcraft-flag-overflow/assets/preview-1.webp";
@@ -72,6 +76,8 @@ const galleries = new Map<string, string[]>([
   ["pdfcraft-find-blanks", [blanksMenu, blanksSelection]],
   ["pdfcraft-interleave-scans", [interleaveDialog, interleaveMenu]],
   ["pdfcraft-split-spreads", [splitSpreadsDialog, splitSpreadsResult]],
+  ["jspaint-mirror-brush", [jspaintMirrorBrush1, jspaintMirrorBrush2]],
+  ["jspaint-tile-preview", [jspaintTilePreview1, jspaintTilePreview2]],
   ["deckcraft-estimate-pacing", [deckcraftEstimatePacing1, deckcraftEstimatePacing2]],
   ["deckcraft-flag-overflow", [deckcraftFlagOverflow1, deckcraftFlagOverflow2]],
   ["wordcraft-find-repeats", [wordcraftFindRepeats1, wordcraftFindRepeats2]],

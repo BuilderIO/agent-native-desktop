@@ -1,4 +1,5 @@
 import { sourcePackages } from "./sourcePackages.ts";
+import { jspaintSource } from "@agent-native/shell/jspaintSource";
 import { skylineRelease, skylineSource } from "@agent-native/shell/skylineSource";
 
 export const dbeaverMermaidPatchSha256 =
@@ -186,6 +187,19 @@ export interface NpmWasmEditorSourceSpec extends Omit<
   readonly nodeMajor: 23;
 }
 
+export interface StaticEditorSourceSpec {
+  readonly kind: "static";
+  readonly id: "jspaint";
+  readonly name: string;
+  readonly source: string;
+  readonly version: string;
+  readonly revision: string;
+  readonly webDir: string;
+  readonly files: readonly string[];
+  readonly entryMarker: string;
+  readonly editableRoots: readonly string[];
+}
+
 export type EditorSourceSpec = (
   | RustTrunkEditorSourceSpec
   | NodeViteEditorSourceSpec
@@ -195,6 +209,7 @@ export type EditorSourceSpec = (
   | NpmWasmEditorSourceSpec
   | PnpmEditorSourceSpec
   | NpmViteEditorSourceSpec
+  | StaticEditorSourceSpec
 ) &
   EditorCapabilities & {
     // A production build of the pinned source, published by release CI and fetched on Get.
@@ -881,6 +896,27 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     build: { program: "pnpm", args: ["run", "build"] },
     distDir: "dist",
   },
+  {
+    ...localEdition,
+    kind: "static",
+    id: jspaintSource.id,
+    name: "JS Paint",
+    source: jspaintSource.upstream,
+    version: jspaintSource.version,
+    revision: jspaintSource.revision,
+    reviewedPatchSha256: sourcePackages["jspaint-mirror-brush"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["jspaint-tile-preview"].manifest.title,
+        description: sourcePackages["jspaint-tile-preview"].manifest.description,
+        sha256: sourcePackages["jspaint-tile-preview"].patchId,
+      },
+    ],
+    webDir: ".",
+    files: jspaintSource.files,
+    entryMarker: "JS Paint",
+    editableRoots: ["index.html", "src/", "styles/"],
+  },
   ...(skylineRelease ? [skylineEditorSpec] : []),
   univerEditorSpec,
 ];
@@ -913,6 +949,7 @@ export const editorPatchIntents = {
   "super-productivity": sourcePackages["super-productivity-focus3"].manifest.metadata.intent,
   openslide: sourcePackages["openslide-agent-mentions"].manifest.metadata.intent,
   openpencil: sourcePackages["openpencil-agent-mentions"].manifest.metadata.intent,
+  jspaint: sourcePackages["jspaint-mirror-brush"].manifest.metadata.intent,
   univer:
     "Add an Ask button that shows the exact cells I selected, then asks one of my local agents about only those cells. Show what will be sent before I press Ask, send nothing until I do, and show the answer in the same window. Verify that closing the window shares nothing and that my sheet is unchanged.",
 } as const;

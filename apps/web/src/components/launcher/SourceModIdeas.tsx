@@ -740,6 +740,27 @@ const ideas = new Map(
         instructions: sourcePackages["super-productivity-quick-capture"].manifest.metadata.intent,
       },
     ],
+    jspaint: [
+      {
+        name: msg("Mirror brush"),
+        capture: "jspaint-mirror-brush" as const,
+        patchSummary: msg(
+          "Paint symmetrical shapes in one stroke with horizontal or vertical brush mirroring.",
+        ),
+        icon: BrushIcon,
+        instructions: editorPatchIntents.jspaint,
+      },
+      {
+        name: msg("Tile preview"),
+        capture: "jspaint-tile-preview" as const,
+        patchSha256: sourcePackages["jspaint-tile-preview"].patchId,
+        patchSummary: msg(
+          "Preview seamless patterns in a live 3x3 grid while painting the center tile.",
+        ),
+        icon: Grid3X3Icon,
+        instructions: sourcePackages["jspaint-tile-preview"].manifest.metadata.intent,
+      },
+    ],
   }),
 );
 

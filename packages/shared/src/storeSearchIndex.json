@@ -155,5 +155,7 @@
   "immich:Selection focus": "dim unselected | focus selected photos | highlight photo selection",
   "immich:Blur thumbnails": "privacy blur | hide photo thumbnails | hover reveal thumbnails",
   "pdfcraft:Interleave scans": "interleave | duplex scan | fronts and backs | reverse backs | odd even pages | alternate pages | collate pdf | simplex scanner",
-  "pdfcraft:Split spreads": "split spreads | two-up | book scan | double page | gutter line | single pages | manga rtl | cut pages in half"
+  "pdfcraft:Split spreads": "split spreads | two-up | book scan | double page | gutter line | single pages | manga rtl | cut pages in half",
+  "jspaint:Mirror brush": "mirror brush | symmetry | symmetrical painting | horizontal vertical mirror | four way brush | pixel art symmetry",
+  "jspaint:Tile preview": "tile preview | seamless pattern | repeating texture | 3x3 grid | sprite tile | wraparound canvas"
 }

@@ -15586,5 +15586,9 @@
   "b72d7b1fd12c90f8": "Buscar repeticiones",
   "56396501aeb680b9": "Salta entre las copias de un mismo párrafo del documento.",
   "fc78e03ff9cd11d1": "Revisar siglas",
-  "79ea2329a2e5f67c": "Encuentra siglas que usas antes de explicar su significado."
+  "79ea2329a2e5f67c": "Encuentra siglas que usas antes de explicar su significado.",
+  "e194bb2c03ba7f72": "Pincel espejo",
+  "108fc597032ede82": "Vista en mosaico",
+  "3396495c3eb15027": "Pinta formas simétricas de un solo trazo con espejo horizontal o vertical del pincel.",
+  "ac7c1ae8d7b888f3": "Previsualiza patrones continuos en una cuadrícula 3x3 en vivo mientras pintas el mosaico central."
 }

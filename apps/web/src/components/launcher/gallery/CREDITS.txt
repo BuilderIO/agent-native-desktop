@@ -2269,3 +2269,10 @@ agent-native/mods/wordcraft/wordcraft-check-acronyms/assets/preview-{1,2}.webp
 Captured from locally compiled WebAssembly builds with the review commands enabled, using
 DeckCraft's Northern Lights sample with edited timings, notes and shapes, and a synthetic
 WordCraft launch brief. The four original icons are licensed under this repository's MIT license.
+
+JS Paint 1.1.0, https://github.com/1j01/jspaint (MIT)
+agent-native/mods/jspaint/jspaint-mirror-brush/assets/preview-{1,2}.webp
+agent-native/mods/jspaint/jspaint-tile-preview/assets/preview-{1,2}.webp
+Captured locally from the pinned JS Paint 1.1.0 static checkout (bd7ae78e33405b1b0632a9c6e6aeb5afc96575fa)
+in Classic theme with original synthetic butterfly, 4-way mandala, and seamless tile art.
+The two original mod icons are licensed under this repository's MIT license.

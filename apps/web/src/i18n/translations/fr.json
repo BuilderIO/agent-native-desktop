@@ -15590,5 +15590,9 @@
   "b72d7b1fd12c90f8": "Repérer les doublons",
   "56396501aeb680b9": "Passez d’une occurrence à l’autre d’un même paragraphe dans le document.",
   "fc78e03ff9cd11d1": "Vérifier les sigles",
-  "79ea2329a2e5f67c": "Repérez les sigles utilisés avant leur première définition."
+  "79ea2329a2e5f67c": "Repérez les sigles utilisés avant leur première définition.",
+  "e194bb2c03ba7f72": "Pinceau miroir",
+  "108fc597032ede82": "Aperçu en mosaïque",
+  "3396495c3eb15027": "Peignez des formes symétriques en un seul trait avec un miroir horizontal ou vertical du pinceau.",
+  "ac7c1ae8d7b888f3": "Prévisualisez vos motifs sans couture dans une grille 3x3 en direct tout en peignant la tuile centrale."
 }

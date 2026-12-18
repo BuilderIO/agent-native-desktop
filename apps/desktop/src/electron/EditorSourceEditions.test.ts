@@ -5448,3 +5448,143 @@ it.each([
     });
   },
 );
+
+it("stages static JS Paint runtime files, applies both reviewed mods independently, serves via LauncherPackages, and rolls back", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "jspaint-static-"),
+  );
+  const upstreamDir = NodePath.join(tmp.path, "jspaint-upstream");
+  const profileDir = NodePath.join(tmp.path, "profile");
+  const binDir = NodePath.join(tmp.path, "bin");
+  const modsDir = NodePath.join(tmp.path, "mods");
+  await NodeFSP.mkdir(binDir, { recursive: true });
+  await NodeFSP.mkdir(modsDir, { recursive: true });
+
+  const realGit = (await execFile("which", ["git"])).stdout.trim();
+  await NodeFSP.writeFile(NodePath.join(binDir, "git"), `#!/bin/sh\nexec "${realGit}" "$@"\n`, {
+    mode: 0o755,
+  });
+
+  const rev = await makeFixtureRepo(upstreamDir, {
+    "index.html": "<!doctype html><title>JS Paint</title><script src='src/tools.js'></script>\n",
+    "src/tools.js": "export const brush = 'stock';\n",
+    "src/menus.js": "export const menus = ['View'];\n",
+    "styles/layout.css": "body { margin: 0; }\n",
+    "tests/should-not-ship.txt": "ignored test file\n",
+  });
+
+  const patchMirror = [
+    "diff --git a/src/tools.js b/src/tools.js",
+    "--- a/src/tools.js",
+    "+++ b/src/tools.js",
+    "@@ -1 +1 @@",
+    "-export const brush = 'stock';",
+    "+export const brush = 'mirror';",
+    "",
+  ].join("\n");
+  const patchTile = [
+    "diff --git a/src/menus.js b/src/menus.js",
+    "--- a/src/menus.js",
+    "+++ b/src/menus.js",
+    "@@ -1 +1 @@",
+    "-export const menus = ['View'];",
+    "+export const menus = ['View', 'Tile Preview'];",
+    "",
+  ].join("\n");
+  const mirrorSha = NodeCrypto.hash("sha256", patchMirror);
+  const tileSha = NodeCrypto.hash("sha256", patchTile);
+  await NodeFSP.mkdir(NodePath.join(modsDir, "reviewed"), { recursive: true });
+  await NodeFSP.writeFile(NodePath.join(modsDir, "reviewed", rev + ".patch"), patchMirror);
+  await NodeFSP.writeFile(NodePath.join(modsDir, "reviewed", tileSha + ".patch"), patchTile);
+
+  const spec: EditorSourceSpec = {
+    kind: "static",
+    isolate: true,
+    allowDraft: true,
+    requiresLocalEdition: true,
+    id: "jspaint",
+    name: "JS Paint",
+    source: upstreamDir,
+    version: "1.1.0",
+    revision: rev,
+    reviewedPatchSha256: mirrorSha,
+    additionalReviewedPatches: [
+      {
+        name: "Tile preview",
+        description: "Preview seamless patterns in a live 3x3 grid while painting the center tile.",
+        sha256: tileSha,
+      },
+    ],
+    webDir: ".",
+    files: ["index.html", "src", "styles"],
+    entryMarker: "JS Paint",
+    editableRoots: ["index.html", "src/", "styles/"],
+  };
+
+  const makeMgr = () =>
+    createEditorSourceEditions(profileDir, {
+      resolveSpec: (id) => (id === "jspaint" ? spec : undefined),
+      basePatchesDir: () => modsDir,
+      env: { PATH: `${binDir}${NodePath.delimiter}/usr/bin:/bin` },
+    });
+
+  const mgr = makeMgr();
+  await mgr.ensureTools("jspaint", async () => true);
+  await mgr.prepare("jspaint");
+
+  // Apply both reviewed mods together using the real static staging path (no mock buildCommand).
+  await mgr.applyReviewed("jspaint", {
+    operation: "install",
+    patches: [
+      { id: "jspaint:" + mirrorSha, name: "Mirror brush", patch: patchMirror },
+      { id: "jspaint:" + tileSha, name: "Tile preview", patch: patchTile },
+    ],
+    signal: new AbortController().signal,
+  });
+
+  const cold = makeMgr();
+  expect((await cold.batchPatch("jspaint"))?.installed).toBe(true);
+  expect((await cold.batchPatch("jspaint", tileSha))?.installed).toBe(true);
+
+  const packages = createLauncherPackages(tmp.path, "t3code-dev://app", [], Date.now, {
+    resolveEdition: (app) => cold.activeDist(app),
+  });
+  try {
+    const html = await (
+      await packages.serve(new Request("t3code-dev://jspaint.artcraft.invalid/"))
+    ).text();
+    expect(html).toContain("JS Paint");
+    const toolsJs = await (
+      await packages.serve(new Request("t3code-dev://jspaint.artcraft.invalid/src/tools.js"))
+    ).text();
+    expect(toolsJs).toContain("mirror");
+    const menusJs = await (
+      await packages.serve(new Request("t3code-dev://jspaint.artcraft.invalid/src/menus.js"))
+    ).text();
+    expect(menusJs).toContain("Tile Preview");
+    // Unlisted files outside spec.files must never enter the served static edition.
+    const testFile = await packages.serve(
+      new Request("t3code-dev://jspaint.artcraft.invalid/tests/should-not-ship.txt"),
+    );
+    expect(testFile.status).toBe(404);
+
+    // Removing Mirror brush leaves Tile preview active and restores stock tools.js.
+    await cold.applyReviewed("jspaint", {
+      operation: "remove",
+      patches: [{ id: "jspaint:" + mirrorSha, name: "Mirror brush", patch: patchMirror }],
+      signal: new AbortController().signal,
+    });
+    expect((await cold.batchPatch("jspaint"))?.installed).toBe(false);
+    expect((await cold.batchPatch("jspaint", tileSha))?.installed).toBe(true);
+    const toolsAfterRemove = await (
+      await packages.serve(new Request("t3code-dev://jspaint.artcraft.invalid/src/tools.js"))
+    ).text();
+    expect(toolsAfterRemove).toContain("stock");
+    const menusAfterRemove = await (
+      await packages.serve(new Request("t3code-dev://jspaint.artcraft.invalid/src/menus.js"))
+    ).text();
+    expect(menusAfterRemove).toContain("Tile Preview");
+  } finally {
+    packages.close();
+  }
+});

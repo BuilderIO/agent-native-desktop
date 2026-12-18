@@ -168,6 +168,7 @@ it("maps GridCraft source patches to their own distinct cards", () => {
 it.each([
   ["deckcraft", "deckcraft-estimate-pacing", "deckcraft-flag-overflow"],
   ["wordcraft", "wordcraft-find-repeats", "wordcraft-check-acronyms"],
+  ["jspaint", "jspaint-mirror-brush", "jspaint-tile-preview"],
 ] as const)("keeps the two %s review commands independently addressable", (id, first, second) => {
   const primary = sourcePackages[first];
   const extra = sourcePackages[second];

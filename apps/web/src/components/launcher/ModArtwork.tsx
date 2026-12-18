@@ -130,6 +130,14 @@ const summaries = new Map([
     msg("Turn a scan with two book pages per image into individually readable pages in order."),
   ],
   [
+    "jspaint-mirror-brush",
+    msg("Paint symmetrical shapes in one stroke with horizontal or vertical brush mirroring."),
+  ],
+  [
+    "jspaint-tile-preview",
+    msg("Preview seamless patterns in a live 3x3 grid while painting the center tile."),
+  ],
+  [
     "posthog-pin-baseline",
     msg("Pin the numbers on a dashboard and see how much each one changes after a refresh."),
   ],

@@ -30,6 +30,8 @@ const captures = [
   "pdfcraft-find-blanks",
   "pdfcraft-interleave-scans",
   "pdfcraft-split-spreads",
+  "jspaint-mirror-brush",
+  "jspaint-tile-preview",
   "deckcraft-estimate-pacing",
   "deckcraft-flag-overflow",
   "wordcraft-find-repeats",
@@ -94,6 +96,8 @@ export function modScreenshots(id: string): readonly string[] {
     id === "pdfcraft-find-blanks" ||
     id === "pdfcraft-interleave-scans" ||
     id === "pdfcraft-split-spreads" ||
+    id === "jspaint-mirror-brush" ||
+    id === "jspaint-tile-preview" ||
     id === "deckcraft-estimate-pacing" ||
     id === "deckcraft-flag-overflow" ||
     id === "wordcraft-find-repeats" ||

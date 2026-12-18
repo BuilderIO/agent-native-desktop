@@ -434,10 +434,10 @@ const githubEditors = new Set([
 export function canImportEditor(app: ArtcraftApp) {
   return hasSource && githubEditors.has(app.id) && !canGet(app) && !opensWebsite(app);
 }
-// JS Paint opens its website until its package is published. It must work with no AI
-// connection, so it never goes through the GitHub import.
+// JS Paint opens its website when desktop source editing is unavailable and no release package
+// is pinned. It must work with no AI connection, so it never goes through the GitHub import.
 export function opensWebsite(app: ArtcraftApp) {
-  return app.id === jspaintSource.id && !app.web && !!app.url;
+  return app.id === jspaintSource.id && !app.web && !!app.url && !canOpenSourceEdition(app);
 }
 type Install = { version: string; checkedAt: number; schedule: Schedule; mods: string[] };
 type Library = {

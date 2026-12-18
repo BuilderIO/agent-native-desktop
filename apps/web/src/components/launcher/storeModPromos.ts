@@ -54,6 +54,18 @@ const picks = [
     search: "split spreads",
   },
   {
+    id: "jspaint-mirror-brush",
+    appId: "jspaint",
+    name: msg("Mirror brush"),
+    search: "mirror brush symmetry flip horizontal vertical paint",
+  },
+  {
+    id: "jspaint-tile-preview",
+    appId: "jspaint",
+    name: msg("Tile preview"),
+    search: "tile preview seamless pattern repeat 3x3 texture sprite",
+  },
+  {
     id: "deckcraft-estimate-pacing",
     appId: "deckcraft",
     name: msg("Estimate pacing"),

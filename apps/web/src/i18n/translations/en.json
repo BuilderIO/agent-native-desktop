@@ -15597,5 +15597,9 @@
   "b72d7b1fd12c90f8": "Find repeats",
   "56396501aeb680b9": "Jump between copies of the same paragraph in your document.",
   "fc78e03ff9cd11d1": "Check acronyms",
-  "79ea2329a2e5f67c": "Find acronyms used before you spell them out."
+  "79ea2329a2e5f67c": "Find acronyms used before you spell them out.",
+  "e194bb2c03ba7f72": "Mirror brush",
+  "108fc597032ede82": "Tile preview",
+  "3396495c3eb15027": "Paint symmetrical shapes in one stroke with horizontal or vertical brush mirroring.",
+  "ac7c1ae8d7b888f3": "Preview seamless patterns in a live 3x3 grid while painting the center tile."
 }
