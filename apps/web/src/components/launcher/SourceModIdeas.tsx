@@ -476,9 +476,7 @@ const ideas = new Map(
       {
         name: msg("Focus peaking"),
         capture: "lightcraft-focus-peaking" as const,
-        patchSummary: msg(
-          "Highlight in-focus edges directly on your photo to judge sharpness at a glance.",
-        ),
+        patchSummary: msg("Highlight sharp edges to check focus."),
         icon: FocusIcon,
         instructions: editorPatchIntents.lightcraft,
       },

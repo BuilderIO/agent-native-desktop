@@ -423,7 +423,7 @@ export const sourcePackages = {
   },
   "lightcraft-focus-peaking": {
     manifest: lightcraftFocusPeaking,
-    patchId: "626ca74dcf678de137c876b5c301abd1c59b538c6fda2df5235e9f5749ad26d3",
+    patchId: "5490a578300b71b280a6384ccfc5a199dbd8b10ca4131952bedbe45cc6241b7e",
   },
   "lightcraft-blink-compare": {
     manifest: lightcraftBlinkCompare,

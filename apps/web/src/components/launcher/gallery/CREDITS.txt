@@ -2317,9 +2317,11 @@ agent-native/mods/lightcraft/lightcraft-focus-peaking/assets/preview-1.webp
 agent-native/mods/lightcraft/lightcraft-focus-peaking/assets/preview-2.webp
 agent-native/mods/lightcraft/lightcraft-blink-compare/assets/preview-1.webp
 agent-native/mods/lightcraft/lightcraft-blink-compare/assets/preview-2.webp
-Captured locally from the compiled LightCraft 0.22.0 WebAssembly build running the bundled
-synthetic demo photos with each source mod applied. Icon SVGs are original artwork under the MIT
-license of this repository.
+Captured locally in LightCraft 0.22.0 with each source mod applied. Focus peaking shows
+Ansel Adams, The Tetons and the Snake River (1942), U.S. National Archives, public domain.
+The photo was cropped from LightCraft's docs/images/hero-tetons.jpg and imported into the Loupe.
+Blink compare uses bundled demo photos. Icon SVGs are original artwork under the MIT license
+of this repository.
 
 DeckCraft 0.20.0, https://github.com/storytold/deckcraft (MIT OR Apache-2.0)
 WordCraft 0.21.0, https://github.com/storytold/wordcraft (MIT OR Apache-2.0)
