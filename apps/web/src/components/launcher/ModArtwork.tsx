@@ -6,6 +6,7 @@ import { packageForPatch, sourcePackages } from "@agent-native/shell/sourcePacka
 import keyboard from "../../../../../agent-native/mods/mailspring/keyboard-triage/mod.json";
 import smartFollowups from "../../../../../agent-native/mods/mailspring/mailspring-smart-followups/mod.json";
 import dbeaver from "../../../../../agent-native/mods/dbeaver/dbeaver-assistant/mod.json";
+import zedOpenWorkspace from "../../../../../agent-native/mods/zed/zed-open-workspace/mod.json" with { type: "json" };
 import { descriptionFor } from "./storeDescriptions";
 import { msg } from "gt-react";
 import { m, type MessageResolver } from "~/i18n/messages";
@@ -41,6 +42,7 @@ const packaged = new Map<
 packaged.set("mailspring-palette", keyboard);
 packaged.set(smartFollowups.id, smartFollowups);
 packaged.set(dbeaver.id, dbeaver);
+packaged.set(zedOpenWorkspace.id, zedOpenWorkspace);
 packaged.set(prChecklist.id, prChecklist);
 for (const manifest of [reviewProgress, prChecklist, askAgent, reviewSince])
   packaged.set("agent-native-git:" + manifest.id, manifest);
@@ -132,6 +134,12 @@ const summaries = new Map([
     msg("Flag sent threads still awaiting a reply with one-click snooze or follow-up draft."),
   ],
   ["mailspring-agents", msg("Let local agents read mail without sending it.")],
+  [
+    "zed-open-workspace",
+    msg(
+      "Open a VS Code workspace file and watch every local project folder appear together in Zed.",
+    ),
+  ],
   [
     "zed-agent-tasks",
     msg("Hand off selected code or files to an assistant from Zed's task runner."),
@@ -236,6 +244,7 @@ const nativeKeys = new Map([
   ["mailspring:mailspring-smart-followups", "mailspring-smart-followups"],
   ["mailspring:local-agents", "mailspring-agents"],
   ["zen:arc-command-chrome", "zen-arc-command-chrome"],
+  ["zed:open-workspace", "zed-open-workspace"],
   ["zed:minimal-focus", "zed-minimal-focus"],
   ["dbeaver:query-studio", "dbeaver-query-studio"],
   ["lapce:modal-editing", "lapce-modal-editing"],
