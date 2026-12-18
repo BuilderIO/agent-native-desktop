@@ -7,7 +7,7 @@ export type StarterModKind = "ai" | "ui";
 
 export const MOD_PUBLISHER = "Agent-Native";
 export const ASSISTANT_MENTIONS_MOD = "local-assistant-mentions";
-export const MOD_COMPATIBILITY = msg("Built-in Agent-Native apps");
+export const MOD_COMPATIBILITY = msg("Agent-Native apps");
 
 export interface StarterModOption {
   readonly featured?: boolean;

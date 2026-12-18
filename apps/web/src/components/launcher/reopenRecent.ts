@@ -1,8 +1,10 @@
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId } from "@t3tools/contracts";
-import { readThreadLayout } from "~/appChatStore";
-import { useLauncherThreads, visitThreadTabs } from "~/launcherThreadTabs";
-import { readThreadShells } from "~/state/entities";
+import type { AnyRouter } from "@tanstack/react-router";
+import { isLiveAppChat } from "~/lib/appChat.logic";
+import { openModChat } from "./modAppChat";
+import { threadSelection, useLauncherThreads } from "~/launcherThreadTabs";
+import { readThreadShells, resolveAppChatThread } from "~/state/entities";
 import { launchTab } from "./appThread";
 import { editors } from "./library";
 import { matchRecentApp, type RecentApp } from "./recentApps";
@@ -10,19 +12,16 @@ import { matchRecentApp, type RecentApp } from "./recentApps";
 export type ReopenRecentResult =
   | { status: "opened"; detail: string }
   | { status: "choose"; choices: { id: string; name: string }[] }
-  | { status: "none" };
+  | { status: "none" | "unavailable" };
 
 /** The sidebar's Recent: app chats that are still open, with what the catalog says about each app. */
-function recentApps(environmentId: EnvironmentId): (RecentApp & { threadId: string })[] {
+function recentApps(
+  environmentId: EnvironmentId,
+  threads: ReturnType<typeof readThreadShells>,
+): RecentApp[] {
   const launcherThreads = useLauncherThreads.getState();
-  return readThreadShells().flatMap((thread) => {
-    if (
-      thread.environmentId !== environmentId ||
-      thread.archivedAt ||
-      thread.deletedAt ||
-      thread.settledOverride === "settled"
-    )
-      return [];
+  return threads.flatMap((thread) => {
+    if (thread.environmentId !== environmentId || !isLiveAppChat(thread)) return [];
     const key = scopedThreadKey({ environmentId, threadId: thread.id });
     const tab = launchTab(key) ?? (thread.originApp ? `workspace:${thread.originApp}` : undefined);
     if (!tab) return [];
@@ -32,7 +31,6 @@ function recentApps(environmentId: EnvironmentId): (RecentApp & { threadId: stri
     return [
       {
         id: key,
-        threadId: thread.id,
         name: editor?.name ?? launcherThreads.get(key)?.name ?? thread.title,
         title: thread.title,
         about: editor ? [editor.category, editor.summary] : [],
@@ -49,16 +47,26 @@ function recentApps(environmentId: EnvironmentId): (RecentApp & { threadId: stri
 export async function reopenRecentApp(
   input: { query?: string | undefined; id?: string | undefined },
   environmentId: EnvironmentId,
-  navigate: (ref: { environmentId: EnvironmentId; threadId: string }) => Promise<void>,
+  router: AnyRouter,
+  isCurrent: () => boolean,
 ): Promise<ReopenRecentResult> {
-  const recent = recentApps(environmentId);
+  let threads;
+  if (input.id) {
+    const ref = parseScopedThreadKey(input.id);
+    if (!ref || ref.environmentId !== environmentId) return { status: "none" };
+    const shell = await resolveAppChatThread(ref);
+    if (shell === undefined || !isCurrent()) return { status: "unavailable" };
+    threads = shell ? [shell] : [];
+  } else threads = readThreadShells();
+  const recent = recentApps(environmentId, threads);
   const match = matchRecentApp(input, recent);
   if (match.kind === "none") return { status: "none" };
   if (match.kind === "choose")
     return { status: "choose", choices: match.apps.map(({ id, name }) => ({ id, name })) };
-  const target = recent.find((candidate) => candidate.id === match.app.id)!;
-  const saved = readThreadLayout(target.id);
-  if (saved && !useLauncherThreads.getState().has(target.id)) visitThreadTabs(target.id, saved);
-  await navigate({ environmentId, threadId: target.threadId });
-  return { status: "opened", detail: target.name };
+  const ref = parseScopedThreadKey(match.app.id);
+  if (!ref || !isCurrent()) return { status: "unavailable" };
+  await openModChat(router, ref);
+  return threadSelection.current === match.app.id
+    ? { status: "opened", detail: match.app.name }
+    : { status: "unavailable" };
 }

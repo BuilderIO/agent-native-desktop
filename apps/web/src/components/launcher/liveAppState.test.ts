@@ -20,9 +20,13 @@ const host = vi.hoisted(() => ({
   stage: undefined as { stage: string; startedAt: number } | undefined,
   localWeb: [] as { id: string; name: string; description: string; enabled: boolean }[],
   changeLocalWeb: vi.fn(),
+  acquire: vi.fn(),
   installed: true,
 }));
 
+vi.mock("./installSession", () => ({
+  isInstallThread: ({ threadId }: { threadId: string }) => threadId === "install",
+}));
 vi.mock("./manageApp", () => ({ manageApp: host.manage }));
 vi.mock("./sourceClient", () => ({
   hasSource: true,
@@ -45,15 +49,19 @@ vi.mock("./library", () => ({
   liveTab: (id: string) => host.tabs.get(id),
   appModFlags: () => host.flags,
   isAppInstalled: () => host.installed,
+  closeEditor: vi.fn(),
+  acquireForMod: host.acquire,
   toggleMod: host.toggle,
   showModListing: host.showListing,
   visibleChatEditor: () => host.visible,
 }));
 vi.mock("./LocalWebMods", () => ({
   hasLocalWebMods: (id: string) => id === "plannotator",
-  changeLocalWebMod: host.changeLocalWeb,
 }));
-vi.mock("./localWebClient", () => ({ localWebMods: () => Promise.resolve(host.localWeb) }));
+vi.mock("./localWebClient", () => ({
+  setLocalWebMod: host.changeLocalWeb,
+  localWebMods: () => Promise.resolve(host.localWeb),
+}));
 vi.mock("./modJobs", () => ({
   modJobStore: { list: () => [] },
   modFailureMessage: (_kind: string | undefined, detail?: string) => detail ?? "failed",
@@ -121,6 +129,7 @@ beforeEach(() => {
   host.stage = undefined;
   host.localWeb = [];
   host.installed = true;
+  host.acquire.mockResolvedValue(true);
   useLauncherThreads.setState(new Map(), true);
   editorStatus({});
   host.toggle.mockImplementation((_app: string, id: string, on: boolean) => {
@@ -299,15 +308,23 @@ it("lists Plannotator's enabled mods from the host, the same source as Installed
     state: { installedMods: [{ id: "check-overlaps" }], availableModsCount: 1 },
   });
   expect(host.changeLocalWeb).toHaveBeenCalledWith("plannotator", "check-anchors", false);
-  // Adding a mod to an app that is not installed waits for the app: Get it first.
+  // A transient success without a saved parent must not enable the mod.
   host.installed = false;
   expect(
     await appControl(
       { app: "plannotator", action: "installMod", mods: ["check-anchors"] },
       context,
     ),
-  ).toMatchObject({ status: "busy" });
+  ).toMatchObject({ status: "failed" });
   expect(host.changeLocalWeb).toHaveBeenCalledOnce();
+  host.acquire.mockImplementationOnce(async () => (host.installed = true));
+  expect(
+    await appControl(
+      { app: "plannotator", action: "installMod", mods: ["check-anchors"] },
+      context,
+    ),
+  ).toMatchObject({ status: "ok" });
+  expect(host.changeLocalWeb).toHaveBeenLastCalledWith("plannotator", "check-anchors", true);
 });
 
 it("rebuilds and reloads an embedded app, and relaunches a native one", async () => {
@@ -342,7 +359,13 @@ it("rebuilds and reloads an embedded app, and relaunches a native one", async ()
     state: { kind: "native-external", running: true, mode: "stock" },
   });
   expect(host.source).toHaveBeenCalledWith({ action: "nativeExternalLaunch", id: "ghostty" });
-  await appControl({ app: "ghostty", action: "installMod", mods: ["agent-split"] }, context);
+  host.setMod.mockResolvedValueOnce({
+    ...host.native,
+    mods: [{ id: "agent-split", enabled: true }],
+  });
+  expect(
+    await appControl({ app: "ghostty", action: "installMod", mods: ["agent-split"] }, context),
+  ).toMatchObject({ status: "ok" });
   expect(host.setMod).toHaveBeenCalledWith("ghostty", "agent-split", true);
   host.prepareEdit.mockResolvedValue({
     status: host.native,
@@ -400,4 +423,41 @@ it("reports a host failure as failed instead of an invalid request", async () =>
   expect(
     await appControl({ app: "figcraft", action: "removeMod", mods: ["figcraft:c"] }, context),
   ).toEqual({ status: "failed", message: "The installer is busy." });
+});
+
+it("rejects unclaimed and mixed install selections before inspecting or changing any app", async () => {
+  const scoped = { ...context, threadKey: "local:install" };
+  for (const mods of [["original-tabs"], ["figcraft:a", "original-tabs"]]) {
+    const result = await appControl({ action: "installMod", app: "figcraft", mods }, scoped);
+    expect(result.status).toBe("unavailable");
+  }
+  expect(host.source).not.toHaveBeenCalled();
+  expect(host.toggle).not.toHaveBeenCalled();
+  expect(context.installReviewed).not.toHaveBeenCalled();
+});
+
+it("reports a partially refused batch even when another item queues", async () => {
+  host.reviewed = { items: [mod("queued"), mod("working", { phase: "building" })] };
+  const result = await appControl(
+    { action: "installMod", app: "figcraft", mods: ["figcraft:queued", "figcraft:working"] },
+    context,
+  );
+  expect(result.status).toBe("busy");
+  expect(result.message).toContain("Not changed: figcraft:working");
+  expect(context.installReviewed).toHaveBeenCalledExactlyOnceWith(["figcraft:queued"]);
+});
+
+it("will not mistake default runtime flags for an installed app or a saved mod", async () => {
+  host.installed = false;
+  host.acquire.mockResolvedValueOnce(true);
+  const result = await appControl(
+    { action: "installMod", app: "figcraft", mods: ["original-tabs"] },
+    context,
+  );
+  expect(result.status).not.toBe("ok");
+  expect(host.toggle).not.toHaveBeenCalled();
+  const listed = await appControl({ action: "listMods", app: "figcraft" }, context);
+  expect(listed.mods).toContainEqual(
+    expect.objectContaining({ id: "original-tabs", installed: false, enabled: false }),
+  );
 });

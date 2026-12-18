@@ -3,6 +3,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { expect, it, vi } from "vite-plus/test";
 import { exportManifest, readManifest } from "./CommunityManifest.ts";
 import { checkListing, createGitHubApps, parseRepo } from "./GitHubApps.ts";
@@ -105,6 +106,25 @@ it("parses only GitHub repositories", () => {
     "acme",
   ])
     expect(() => parseRepo(bad)).toThrow("GitHub");
+});
+
+it("finds Git for Windows on PATH when importing a Store repository", async () => {
+  await using root = await temp();
+  const repo = await fixture(root.path, { "index.html": "<p>Hello</p>" });
+  const { hub } = setup(root.path);
+  const gitExe = join(root.path, "git.exe");
+  await NodeFSP.writeFile(gitExe, '#!/bin/sh\ntouch "$0.ran"\nexec git "$@"\n', {
+    mode: 0o755,
+  });
+  using _platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("win32");
+  vi.stubEnv("PATH", root.path + NodePath.delimiter + process.env.PATH);
+  try {
+    const { id } = await hub.importRepo("acme/tool");
+    expect((await hub.metadata(id))?.revision).toBe(repo.first);
+    await NodeFSP.access(gitExe + ".ran");
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });
 
 it("imports a public repo as untrusted source beside the app guide and never runs it", async () => {

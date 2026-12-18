@@ -114,6 +114,7 @@ import {
   canOpenSourceEdition,
   clearError,
   clearRequestedDetail,
+  requestStoreDetail,
   selectLauncherPage,
   editors,
   isLocalApp,
@@ -129,10 +130,10 @@ import {
   isLocalBuild,
   t3App,
   togglePin,
-  setWorkspaceInstalled,
   useLibrary,
 } from "./library";
 
+import { WorkspaceGet } from "./WorkspaceGet";
 import { useSourceChat } from "./useSourceChat";
 import { hasSource, hasT3, source } from "./sourceClient";
 import { nativeExternalListing } from "./nativeExternalClient";
@@ -216,7 +217,7 @@ function AppAction({
 }) {
   const { library, busy } = useLibrary();
   const gt = useGT();
-  const open = !!library.installed[app.id] || hasInstalledMod(app, reviewed);
+  const open = !!library.installed[app.id] || (!canGet(app) && hasInstalledMod(app, reviewed));
   if (!hasAction(app, open, reviewed)) return null;
   if (!open && canImportEditor(app)) return <GitHubGet repo={repo(app)} name={app.name} />;
   const action = open ? gt("Open") : gt("Get");
@@ -696,8 +697,18 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const gt = useGT();
   const resolveMessage = useMessages();
   const pitch = (message?: string) => (message ? resolveMessage(message) : undefined);
-  const { library, busy, getting, choosing, error, active, retry, requestedDetail, newApp } =
-    useLibrary();
+  const {
+    library,
+    busy,
+    getting,
+    cancelEditorGet,
+    choosing,
+    error,
+    active,
+    retry,
+    requestedDetail,
+    newApp,
+  } = useLibrary();
   // Waiting on the user's choice is not work: no spinner or timer until setup actually runs.
   const working =
     getting.filter((id) => id !== choosing).at(-1) ?? (busy === choosing ? null : busy);
@@ -737,6 +748,12 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     </div>
   ) : null;
   const preparing = [...editors, ...localApps].find((app) => app.id === working);
+  const progressApp = appFlowyRequest ? { id: "appflowy", name: "AppFlowy" } : preparing;
+  const cancelGet = appFlowyRequest
+    ? () => void cancelAppFlowyInstall(appFlowyRequest)
+    : working
+      ? cancelEditorGet.get(working)
+      : undefined;
   const errorText = splitLauncherError(error ?? "");
   const { page: chosenPage } = useLibrary();
   const page = initialPage ?? chosenPage;
@@ -905,7 +922,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       };
     const id = isLocalApp(app) ? undefined : app.id;
     const mods = (
-      id && hasLocalWebListings(id)
+      id && !canImportEditor(app) && hasLocalWebListings(id)
         ? localWebModListings.filter((mod) => mod.appId === id)
         : (id && nativeExternalListing(id)?.mods) || []
     ).map((mod) => resolveMessage(mod.name));
@@ -1056,9 +1073,10 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     if ("appId" in app) {
       if (opening.includes(app.profileId)) return;
       setOpening((current) => [...current, app.profileId]);
-      void Promise.resolve(onOpenApp(app))
+      return Promise.resolve(onOpenApp(app))
         .then((opened) => {
           if (opened === true) recordLaunch(app);
+          return opened;
         })
         .finally(() => {
           setOpening((current) => current.filter((id) => id !== app.profileId));
@@ -1070,19 +1088,14 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     } else setDetail(app);
   }
   function workspaceAction(app: ShellAppEntry, prominent = false) {
-    const installed = inMyApps(app);
-    const action = installed ? gt("Open") : gt("Get");
     return (
-      <StoreActionButton
-        installed={installed}
+      <WorkspaceGet
+        app={app}
+        name={label(app)}
+        installed={inMyApps(app)}
         prominent={prominent}
-        aria-label={gt("{action} {name}", { action, name: label(app) })}
-        onClick={() => {
-          if (installed || setWorkspaceInstalled(app, true)) open(app);
-        }}
-      >
-        {action}
-      </StoreActionButton>
+        open={() => open(app)}
+      />
     );
   }
   const describe = (app: App) =>
@@ -1103,7 +1116,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           onClick={(event) => {
             if ("appId" in app) {
               if (workspaceDetails) setDetail(app, event.currentTarget);
-              else open(app);
+              else if (inMyApps(app)) open(app);
             } else if (isLocalApp(app)) open(app);
             else setDetail(app, event.currentTarget);
           }}
@@ -1251,6 +1264,8 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     if (!target) return null;
     const bundled = "appId" in target;
     if (bundled && !inMyApps(target)) return workspaceAction(target, true);
+    if (!bundled && !library.installed[target.id] && canGet(target))
+      return <AppAction app={target} reviewed={reviewed} prominent />;
     return (
       <StoreActionButton
         installed
@@ -1604,19 +1619,16 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               </div>
             </div>
           ) : null}
-          {appFlowyRequest ? (
+          {progressApp && cancelGet ? (
             <div
               role="status"
               className={cn(noticeDock, "flex items-center gap-2 rounded-lg bg-muted px-4 py-2")}
             >
               <Spinner size="sm" aria-hidden />
-              <GetProgressText app="appflowy" name="AppFlowy" />
-              <Button
-                size="sm"
-                variant="outline"
-                className="ml-auto"
-                onClick={() => void cancelAppFlowyInstall(appFlowyRequest)}
-              >
+              <span className="flex items-center gap-2">
+                <GetProgressText app={progressApp.id} name={progressApp.name} />
+              </span>
+              <Button size="sm" variant="outline" className="ml-auto" onClick={cancelGet}>
                 <T>Cancel</T>
               </Button>
             </div>
@@ -1824,7 +1836,20 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                     aria-label={gt("Recommended apps")}
                     className="mt-2 border-t border-border/65 pt-6"
                   >
-                    <Title>{gt("Recommended apps")}</Title>
+                    <Title
+                      action={
+                        <Button
+                          variant="ghost-muted"
+                          size="sm"
+                          onClick={() => requestStoreDetail({ tab: "discover" })}
+                        >
+                          {gt("View all")}
+                          <ChevronRightIcon />
+                        </Button>
+                      }
+                    >
+                      {gt("Recommended apps")}
+                    </Title>
                     {list(recommended)}
                   </section>
                 )}

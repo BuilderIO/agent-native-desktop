@@ -62,7 +62,8 @@ The most common defect in this repo is a change that works on the path you teste
 ## Consolidate, don't duplicate
 
 - **One surface = one component, one pipeline.** Never create a second card, modal, or install flow for another app type. When you find two or more ways of doing or rendering the same thing, consolidate onto the simpler one and delete the rest.
-- **Zero internal engineering jargon in user UI.** Never expose `draft`, `preview`, `reviewed`, `local review`, `adaptation`, `approval-required`, or account emails in product chrome. Keep actions seamless (one `Get` button -> spinner -> silent install or auto-open chat in Auto mode).
+- **Zero internal engineering jargon in user UI.** Never expose `draft`, `preview`, `reviewed`, `local review`, `adaptation`, `approval-required`, or account emails in product chrome.
+- **Store installs.** Keep browsing and opening installed apps available without AI. For every app or mod `Get`, require a connected agent before installation. Use one chat per app and environment. The agent calls the installer and verifies the result.
 - **Own the user journey, not a file hunk.** Verify the real end-to-end user flow in the running app rather than trusting synthetic/fixture tests alone.
 - **QA sweeps fix reproducible bugs only.** Never ship subjective UX or copy opinions from QA sweeps without explicit direction from Steve.
 - **When unsure which pattern is better, Telegram Steve.** Send one concise message with the two options and your recommendation rather than leaving multiple competing patterns in the codebase.

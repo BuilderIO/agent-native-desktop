@@ -45,10 +45,10 @@ it("installs and removes any app as a Mac app from the More menu", async () => {
     .mockResolvedValueOnce({ macApp: { supported: true, installed: false } });
   await using screen = await render(<AppPaneMoreMenu entry={mail} mode="fullPage" />);
   await screen.getByRole("button", { name: "More" }).click();
-  await page.getByRole("menuitem", { name: "Install as Mac app" }).click();
+  await page.getByRole("menuitem", { name: "Add Mac shortcut" }).click();
   await userEvent.keyboard("{Escape}");
   await screen.getByRole("button", { name: "More" }).click();
-  await page.getByRole("menuitem", { name: "Remove Mac app" }).click();
+  await page.getByRole("menuitem", { name: "Remove Mac shortcut" }).click();
   expect(source.mock.calls.map(([request]) => request)).toEqual([
     { action: "macAppStatus", macApp },
     {
@@ -70,7 +70,7 @@ it("skips apps that already are Mac apps", async () => {
     await screen.getByRole("button", { name: "More" }).click();
     await expect.element(page.getByRole("menuitem", { name: /^Reload/ })).toBeVisible();
     await expect
-      .element(page.getByRole("menuitem", { name: "Install as Mac app" }))
+      .element(page.getByRole("menuitem", { name: "Add Mac shortcut" }))
       .not.toBeInTheDocument();
     await userEvent.keyboard("{Escape}");
   }

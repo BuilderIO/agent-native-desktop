@@ -11,6 +11,7 @@ import {
   useLauncherThreads,
   visitThreadTabs,
 } from "~/launcherThreadTabs";
+import { isLiveAppChat } from "~/lib/appChat.logic";
 import { focusComposerOnceVisible } from "~/lib/focusComposerOnceVisible";
 import { readThreadShell } from "~/state/entities";
 import { readPrimaryEnvironmentId } from "~/state/environments";
@@ -42,7 +43,7 @@ export function currentModAppChat(
   const draftId = draftFor(ref);
   if (draftId) return { ref, draftId };
   const shell = readThreadShell(ref);
-  return shell?.archivedAt || shell?.deletedAt ? null : { ref };
+  return shell && !isLiveAppChat(shell) ? null : { ref };
 }
 
 export function reviewModFix(
@@ -65,6 +66,8 @@ export function reviewModFix(
 }
 
 export async function openModChat(router: AnyRouter, ref: ScopedThreadRef): Promise<void> {
+  const shell = readThreadShell(ref);
+  if (shell && !isLiveAppChat(shell)) return;
   const key = scopedThreadKey(ref);
   // On a cold open the router would otherwise restore the saved collapsed sidebar.
   const layout = useLauncherThreads.getState().get(key) ?? readThreadLayout(key);

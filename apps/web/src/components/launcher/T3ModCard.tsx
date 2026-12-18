@@ -248,9 +248,7 @@ export function T3ModCard({
       grouped={grouped}
       actionsDisabled={actionsDisabled}
       promoId={guestCrops.has(kind) || kind === "last-project" ? kind : undefined}
-      compact={
-        !featured || installed || !!current?.installed || !!reopen || !!action?.pending || !!pending
-      }
+      compact={!featured || installed || !!current?.installed || !!reopen}
       action={
         opening ??
         (item && reviewed ? (

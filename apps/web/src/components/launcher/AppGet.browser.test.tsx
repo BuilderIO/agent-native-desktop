@@ -1,3 +1,4 @@
+import "../../../test/storeAgent";
 import "~/index.css";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { GTProvider } from "gt-react";
@@ -5,6 +6,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
+import { setGetStage } from "./getProgress";
 import { LauncherHome } from "./LauncherHome";
 import {
   activeEditor,
@@ -67,7 +69,10 @@ function fixture() {
   let failed: string | undefined;
   source.mockReset().mockImplementation(async ({ action, ids, retryStartup }) => {
     actions.push(action);
-    if (action === "open") return retryStartup ? { version: "1" } : opening.promise;
+    if (action === "open")
+      return retryStartup || actions.filter((a) => a === "open").length > 1
+        ? { version: "1" }
+        : opening.promise;
     if (action === "reviewedInstall") {
       added.add(ids[0]);
       if (failed === ids[0]) failed = undefined;
@@ -161,17 +166,15 @@ it("opens T3 Code on first use without an extensions sheet or a locked Store", a
   expect(job.added.size).toBe(0);
 });
 
-it("retries a failed app download from the Store without any extension step", async () => {
+it("recovers a failed download through the same tool without a second Get", async () => {
   await using job = fixture();
   requestStoreDetail("t3");
   await using screen = await render(<Store />);
   await screen.getByRole("button", { name: "Get T3 Code", exact: true }).first().click();
   await act(() => job.opening.reject(new Error("T3 download failed (503).")));
   const alert = screen.getByRole("alert");
-  await expect.element(alert.getByText(/^Could not (?:install|download) T3 Code\b/)).toBeVisible();
-  expect(alert.element().textContent).not.toMatch(/T3 download failed|503/);
-  expect(activeEditor()).toBeNull();
-  await alert.getByRole("button", { name: "Retry", exact: true }).click();
+  expect(screen.container.textContent).not.toMatch(/T3 download failed|503/);
+  expect(screen.getByRole("button", { name: "Retry", exact: true }).query()).toBeNull();
   await vi.waitFor(() => expect(activeEditor()).toBe("t3"));
   await expect.element(alert).not.toBeInTheDocument();
   await expect.element(dialog()).not.toBeInTheDocument();
@@ -195,6 +198,14 @@ it("opens an installed app from the Store without any extension step", async () 
   await expect.element(dialog()).not.toBeInTheDocument();
   expect(job.actions.filter((a) => a === "open")).toHaveLength(2);
 });
+
+async function removeExcalidraw(app: (typeof editors)[number]) {
+  closeEditor(app.id);
+  remove.mockClear();
+  expect(await removeEditor(app)).toBe(true);
+  expect(remove).toHaveBeenCalledExactlyOnceWith(app.id);
+  expect(isAppInstalled(app.id)).toBe(false);
+}
 
 it("lets a new web editor open immediately without an extension sheet or a source checkout", async () => {
   const app = editors.find((editor) => editor.id === "excalidraw")!;
@@ -244,9 +255,54 @@ it("lets a new web editor open immediately without an extension sheet or a sourc
     expect(screen.getByTestId("open-tabs").element().textContent).toBe(app.id);
     expect(localStorage.getItem("agent-native:launcher-library:v1")).toContain(app.id);
   } finally {
-    closeEditor(app.id);
-    expect(await removeEditor(app)).toBe(true);
-    expect(remove).toHaveBeenCalledWith(app.id);
-    expect(isAppInstalled(app.id)).toBe(false);
+    await removeExcalidraw(app);
+  }
+});
+
+it("cancels ordinary Excalidraw setup from the reopened Store and retries after draining", async () => {
+  const app = editors.find((entry) => entry.id === "excalidraw")!;
+  const pending = Promise.withResolvers<{ setupIssue: "cancelled" }>();
+  const requests: string[] = [];
+  source.mockReset().mockImplementation(async ({ action, requestId }) => {
+    if (action === "editorInstall") {
+      requests.push(requestId);
+      return requests.length === 1
+        ? pending.promise
+        : { editionUrl: "t3code://excalidraw.artcraft.invalid/" };
+    }
+    if (action === "cancelOpen") return { cancelled: true };
+    return { apps: [] };
+  });
+  try {
+    {
+      await using screen = await render(<Store />);
+      await screen.getByRole("button", { name: "Get Excalidraw", exact: true }).first().click();
+      await vi.waitFor(() => expect(requests).toHaveLength(1));
+      expect(
+        screen.getByRole("button", { name: "Cancel Excalidraw" }).first().query(),
+      ).toBeTruthy();
+    }
+    requestStoreDetail(app.id);
+    await using screen = await render(<Store />);
+    await act(() => setGetStage(app.id, "installing"));
+    await expect.element(screen.getByText(/Installing dependencies for Excalidraw…/)).toBeVisible();
+    await screen.getByRole("button", { name: "Cancel", exact: true }).click();
+    expect(requests[0]).toEqual(expect.any(String));
+    expect(source).toHaveBeenCalledWith({ action: "cancelOpen", requestId: requests[0] });
+    const get = screen.getByRole("button", { name: "Get Excalidraw", exact: true }).first();
+    expect(get.query()).toBeNull();
+    await act(() => pending.resolve({ setupIssue: "cancelled" }));
+    await expect.element(get).toBeVisible();
+    expect(activeEditor()).toBeNull();
+    expect(
+      JSON.parse(localStorage.getItem("agent-native:launcher-library:v1") ?? "{}").installed
+        ?.excalidraw,
+    ).toBeUndefined();
+    await get.click();
+    await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
+    expect(new Set(requests).size).toBe(2);
+  } finally {
+    pending.resolve({ setupIssue: "cancelled" });
+    await removeExcalidraw(app);
   }
 });

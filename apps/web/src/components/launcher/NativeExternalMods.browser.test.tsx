@@ -1,18 +1,20 @@
+import "../../../test/storeAgent";
 import "~/index.css";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
+import { isAppInstalled } from "./library";
 import { NativeExternalDetailMods } from "./NativeExternalMods";
 
 const source = vi.hoisted(() => vi.fn());
 const confirm = vi.hoisted(() => vi.fn());
-const rememberNativeInstall = vi.hoisted(() => vi.fn());
+
 const openPromptChat = vi.hoisted(() => vi.fn());
 
 vi.mock("./sourceClient", () => ({ hasT3: true, hasSource: true, source }));
 vi.mock("~/confirmDialog", () => ({ requestConfirmDialog: confirm }));
-vi.mock("./library", () => ({ rememberNativeInstall, pendingAppSetup: () => undefined }));
+
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => openPromptChat }));
 
 function makeStatus(
@@ -83,7 +85,6 @@ function makeStatus(
 it("installs Zed on first mod Get, toggles starter mods and runs reversible prompt customization", async () => {
   source.mockReset();
   confirm.mockReset();
-  rememberNativeInstall.mockReset();
   openPromptChat.mockReset();
 
   let installed = false;
@@ -127,7 +128,7 @@ it("installs Zed on first mod Get, toggles starter mods and runs reversible prom
   await expect
     .element(screen.getByRole("button", { name: "Manage Focused editor defaults" }))
     .toBeEnabled();
-  expect(rememberNativeInstall).toHaveBeenCalledWith("zed", "1.33.0");
+  expect(isAppInstalled("zed")).toBe(true);
 
   await screen.getByRole("button", { name: "Manage Focused editor defaults" }).click();
   await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
@@ -147,7 +148,6 @@ it("installs Zed on first mod Get, toggles starter mods and runs reversible prom
 it("clears busy state on prompt edit failure, rollback cancellation, and rollback failure", async () => {
   source.mockReset();
   confirm.mockReset();
-  rememberNativeInstall.mockReset();
   openPromptChat.mockReset();
 
   source.mockImplementation(async (req: { action: string }) => {
@@ -258,7 +258,7 @@ it.each([
   },
 );
 
-it("renders custom icons, 2-image 16:10 galleries and independent toggles for all new Zen and Brave browser mods", async () => {
+it("renders custom icons, 2-image 16:10 galleries and independent toggles for Zen, Brave and Helio mods", async () => {
   await page.viewport(1200, 900);
   for (const [appId, appName, expectedMods] of [
     [
@@ -275,6 +275,7 @@ it("renders custom icons, 2-image 16:10 galleries and independent toggles for al
       ],
     ],
     ["brave", "Brave Browser", [["ask-my-tabs", "Compare selected tabs"]]],
+    ["helio", "Helio", [["arpeggio-patterns", "Arpeggio patterns"]]],
   ] as const) {
     source.mockReset();
     const enabled = new Set<string>();
@@ -365,7 +366,9 @@ it("explains Ghostty Accessibility access before enabling the last-tab shortcut"
   await Promise.all(images.map((image) => image.decode()));
   expect(images.some((image) => image.naturalWidth * 10 === image.naturalHeight * 16)).toBe(true);
   await get.click();
-  expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/Accessibility.*⌘B/));
+  await vi.waitFor(() =>
+    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/Accessibility.*⌘B/)),
+  );
   expect(source).not.toHaveBeenCalledWith(
     expect.objectContaining({ action: "nativeExternalSetMod" }),
   );
@@ -377,4 +380,24 @@ it("explains Ghostty Accessibility access before enabling the last-tab shortcut"
     slug: "toggle-tabs",
     enabled: true,
   });
+});
+
+it("does not start customization after a declined host installation", async () => {
+  source.mockReset().mockResolvedValue({ nativeExternal: makeStatus("zed", { installed: false }) });
+  openPromptChat.mockClear();
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <NativeExternalDetailMods appId="zed" appName="Zed" />
+    </GTProvider>,
+  );
+  const customize = screen.getByRole("button", { name: "Customize with a prompt" });
+  await customize.click();
+  await vi.waitFor(() =>
+    expect(source).toHaveBeenCalledWith({ action: "nativeExternalInstall", id: "zed" }),
+  );
+  await expect.element(customize).toBeEnabled();
+  expect(source).not.toHaveBeenCalledWith(
+    expect.objectContaining({ action: "nativeExternalPrepareEdit" }),
+  );
+  expect(openPromptChat).not.toHaveBeenCalled();
 });
