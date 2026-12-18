@@ -46,6 +46,8 @@ export interface RustTrunkEditorSourceSpec {
     | "pdfcraft"
     | "designcraft"
     | "cadcraft"
+    | "materialcraft"
+    | "effectcraft"
     | "gridcraft"
     | "deckcraft"
     | "wordcraft"
@@ -597,6 +599,56 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
   },
   {
     kind: "rust-trunk",
+    id: "materialcraft",
+    name: "MaterialCraft",
+    source: "https://github.com/storytold/materialcraft",
+    version: "0.5.0",
+    revision: "c913d46dd0d04061be13b885212dc366e6a89123",
+    reviewedPatchSha256: sourcePackages["materialcraft-find-dead-ends"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["materialcraft-trace-impact"].manifest.title,
+        description: sourcePackages["materialcraft-trace-impact"].manifest.description,
+        sha256: sourcePackages["materialcraft-trace-impact"].patchId,
+      },
+    ],
+    webDir: "apps/materialcraft-web",
+    cargoBin: "materialcraft-web",
+    cargoProfile: "wasm-release",
+    wasmBindgen: "0.2.130",
+    minRustMinor: 95,
+    fontsSource: "https://github.com/storytold/craft-fonts",
+    fontsRevision: "c1db6d1a8ed772191241c3d185e2104be84d8691",
+    canvasId: "materialcraft_canvas",
+    editableRoots: ["apps/materialcraft-web/", "crates/"],
+  },
+  {
+    kind: "rust-trunk",
+    id: "effectcraft",
+    name: "EffectCraft",
+    source: "https://github.com/storytold/effectcraft",
+    version: "0.26.0",
+    revision: "c9339144c4ed1c5fc58292273b1c2c81c6116b58",
+    reviewedPatchSha256: sourcePackages["effectcraft-find-gaps"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["effectcraft-find-busy-frames"].manifest.title,
+        description: sourcePackages["effectcraft-find-busy-frames"].manifest.description,
+        sha256: sourcePackages["effectcraft-find-busy-frames"].patchId,
+      },
+    ],
+    webDir: "apps/effectcraft-web/web",
+    cargoBin: "effectcraft-web",
+    cargoProfile: "release",
+    wasmBindgen: "0.2.129",
+    minRustMinor: 95,
+    fontsSource: "https://github.com/storytold/craft-fonts",
+    fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
+    canvasId: "effectcraft_canvas",
+    editableRoots: ["apps/effectcraft-web/", "crates/"],
+  },
+  {
+    kind: "rust-trunk",
     id: "filmcraft",
     name: "FilmCraft",
     source: "https://github.com/storytold/filmcraft",
@@ -1114,6 +1166,8 @@ export const editorPatchIntents = {
   wordcraft: sourcePackages["wordcraft-find-repeats"].manifest.metadata.intent,
   designcraft: sourcePackages["designcraft-size-cover"].manifest.metadata.intent,
   cadcraft: sourcePackages["cadcraft-total-paths"].manifest.metadata.intent,
+  materialcraft: sourcePackages["materialcraft-find-dead-ends"].manifest.metadata.intent,
+  effectcraft: sourcePackages["effectcraft-find-gaps"].manifest.metadata.intent,
   filmcraft: sourcePackages["filmcraft-copy-chapters"].manifest.metadata.intent,
   soundcraft: sourcePackages["soundcraft-select-alternates"].manifest.metadata.intent,
   gridcraft: sourcePackages["gridcraft-unpivot-columns"].manifest.metadata.intent,

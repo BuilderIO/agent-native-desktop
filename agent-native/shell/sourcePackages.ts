@@ -53,6 +53,10 @@ import designcraftSizeCover from "../mods/designcraft/designcraft-size-cover/mod
 import designcraftWeighCopies from "../mods/designcraft/designcraft-weigh-copies/mod.json" with { type: "json" };
 import cadcraftTotalPaths from "../mods/cadcraft/cadcraft-total-paths/mod.json" with { type: "json" };
 import cadcraftGroupCircles from "../mods/cadcraft/cadcraft-group-circles/mod.json" with { type: "json" };
+import materialcraftFindDeadEnds from "../mods/materialcraft/materialcraft-find-dead-ends/mod.json" with { type: "json" };
+import materialcraftTraceImpact from "../mods/materialcraft/materialcraft-trace-impact/mod.json" with { type: "json" };
+import effectcraftFindGaps from "../mods/effectcraft/effectcraft-find-gaps/mod.json" with { type: "json" };
+import effectcraftFindBusyFrames from "../mods/effectcraft/effectcraft-find-busy-frames/mod.json" with { type: "json" };
 import filmcraftCopyChapters from "../mods/filmcraft/filmcraft-copy-chapters/mod.json" with { type: "json" };
 import filmcraftZoomClicks from "../mods/filmcraft/filmcraft-zoom-clicks/mod.json" with { type: "json" };
 import soundcraftSelectAlternates from "../mods/soundcraft/soundcraft-select-alternates/mod.json" with { type: "json" };
@@ -332,6 +336,22 @@ export const sourcePackages = {
   "cadcraft-group-circles": {
     manifest: cadcraftGroupCircles,
     patchId: "794e9d3d018ee83fd131ac85d918052ae85d3eee288cbfa7ee36fb6eddbc2edc",
+  },
+  "materialcraft-find-dead-ends": {
+    manifest: materialcraftFindDeadEnds,
+    patchId: "ebd93f2c02d8f9622b827c4741bf593e4d9d29cc97b95df32f6fd3e0476eb839",
+  },
+  "materialcraft-trace-impact": {
+    manifest: materialcraftTraceImpact,
+    patchId: "a6516dd345293e7bdda71b0c26097d2a898f8dcad71329c5f503a24106f4373a",
+  },
+  "effectcraft-find-gaps": {
+    manifest: effectcraftFindGaps,
+    patchId: "e803fd92dc214affaa75a4b1baf7257ee5d4f6bcc5919dadb505352b5f1d7a3b",
+  },
+  "effectcraft-find-busy-frames": {
+    manifest: effectcraftFindBusyFrames,
+    patchId: "752ad58f46e650d27a911345a833beca870d80ffaab7c9062aec3858d8f7eaec",
   },
   "filmcraft-copy-chapters": {
     manifest: filmcraftCopyChapters,

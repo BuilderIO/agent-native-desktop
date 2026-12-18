@@ -21,7 +21,6 @@ import {
 } from "@agent-native/shell";
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
-import { isLocalWebId } from "@t3tools/shared/localWebApps";
 import {
   isDeveloperToolApp,
   localWebModListings,
@@ -53,7 +52,7 @@ import {
 } from "react";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { openContextMenuFromKeyboard } from "~/contextMenuSource";
-import { useStableCallback } from "~/hooks/useStableCallback";
+import { useLocalApps } from "./useLocalApps";
 import {
   hasWorkspaceDetail,
   isWorkspaceApp,
@@ -120,6 +119,7 @@ import {
   canImportEditor,
   opensWebsite,
   canLaunch,
+  usesLocalWeb,
   canOpenSourceEdition,
   clearError,
   clearRequestedDetail,
@@ -128,9 +128,7 @@ import {
   isLocalApp,
   isNativeApp,
   openLocalApp,
-  readLocalApps,
   createNewApp,
-  type LocalApp,
   localPackage,
   packageTab,
   packageHistory,
@@ -641,7 +639,7 @@ function Detail({
                     ? canLaunch(app)
                       ? gt("213 MB download")
                       : gt("Requires Agent-Native on an Apple silicon Mac")
-                    : isLocalWebId(app.id) || isDeveloperToolApp(app.id)
+                    : usesLocalWeb(app.id) || isDeveloperToolApp(app.id)
                       ? canLaunch(app)
                         ? gt("Local app")
                         : gt("Requires Agent-Native on an Apple silicon Mac")
@@ -722,36 +720,13 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   // Waiting on the user's choice is not work: no spinner or timer until setup actually runs.
   const working = busy === choosing ? null : busy;
   const appFlowyRequest = useAppFlowyInstall();
-  const [projects, setProjects] = useState<LocalApp[] | null>(hasSource ? null : []);
+  const { projects, refreshLocalApps, localIssue } = useLocalApps(active);
   const localApps = projects ?? [];
   const workspacePins = useSyncExternalStore(
     subscribeWorkspacePreferences,
     getPinnedAppKeys,
     getPinnedAppKeys,
   );
-  const [localIssue, setLocalIssue] = useState(false);
-  const localRead = useRef(0);
-  const refreshLocalApps = useStableCallback(() => {
-    const request = ++localRead.current;
-    void readLocalApps().then(
-      (apps) => {
-        if (localRead.current !== request) return;
-        setProjects(apps);
-        setLocalIssue(false);
-      },
-      () => {
-        if (localRead.current === request) setLocalIssue(true);
-      },
-    );
-  });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The desktop library is authoritative after edits and restarts.
-  useEffect(() => {
-    if (!hasSource || active) return;
-    refreshLocalApps();
-    return () => {
-      localRead.current++;
-    };
-  }, [active, refreshLocalApps]);
   const openingChat = newApp?.tag === "Opening";
   const creating = newApp?.tag === "Creating" || newApp?.tag === "Created" || openingChat;
   const retryChat = newApp?.tag === "OpenFailed";
@@ -1019,8 +994,6 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
             ),
         ].slice(0, 6)
       : [];
-  const readyToOpen = (app: App) =>
-    "appId" in app || opensWebsite(app) || hasInstalledMod(app, reviewed);
   const storeTabs: readonly (readonly [StoreTab, string])[] = [
     ["discover", gt("Discover")],
     ["apps", gt("Apps")],
@@ -1210,7 +1183,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     return (
       <div className="grid min-w-0 gap-x-7 @2xl:grid-cols-2 @6xl:grid-cols-3">
         {items.map((app, i, visible) =>
-          row(app, i > 0 && isCraft(key(app)) && isCraft(key(visible[i - 1]!))),
+          row(app, inStore && i > 0 && isCraft(key(app)) && isCraft(key(visible[i - 1]!))),
         )}
       </div>
     );
@@ -1734,7 +1707,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                   open={open}
                   describe={describe}
                 />
-                <InstalledMods initialApp={manageApp} />
+                <InstalledMods initialApp={manageApp} projects={localApps} />
               </ModCollection>
             ) : inStore && tab === "mods" ? (
               <StoreMods
@@ -1834,29 +1807,15 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                     </Button>
                   </div>
                 )}
-                {!(projects === null && !mainApps.length) &&
-                  [
-                    {
-                      title: gt("Ready to open"),
-                      items: recommended.filter(readyToOpen),
-                    },
-                    {
-                      title: gt("Recommended apps"),
-                      items: recommended.filter((app) => !readyToOpen(app)),
-                    },
-                  ].map(
-                    ({ title, items }) =>
-                      items.length > 0 && (
-                        <section
-                          key={title}
-                          aria-label={title}
-                          className="mt-2 border-t border-border/65 pt-6"
-                        >
-                          <Title>{title}</Title>
-                          {list(items)}
-                        </section>
-                      ),
-                  )}
+                {recommended.length > 0 && (projects !== null || mainApps.length > 0) && (
+                  <section
+                    aria-label={gt("Recommended apps")}
+                    className="mt-2 border-t border-border/65 pt-6"
+                  >
+                    <Title>{gt("Recommended apps")}</Title>
+                    {list(recommended)}
+                  </section>
+                )}
               </>
             ) : tab === "discover" ? (
               <>

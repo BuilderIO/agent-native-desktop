@@ -204,6 +204,8 @@ it("maps TextureCraft source patches to their own distinct cards", () => {
 });
 
 it.each([
+  ["materialcraft", "materialcraft-find-dead-ends", "materialcraft-trace-impact"],
+  ["effectcraft", "effectcraft-find-gaps", "effectcraft-find-busy-frames"],
   ["filmcraft", "filmcraft-copy-chapters", "filmcraft-zoom-clicks"],
   ["soundcraft", "soundcraft-select-alternates", "soundcraft-strum-chords"],
   ["deckcraft", "deckcraft-estimate-pacing", "deckcraft-flag-overflow"],

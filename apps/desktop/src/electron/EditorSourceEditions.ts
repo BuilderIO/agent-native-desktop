@@ -703,7 +703,7 @@ export function createEditorSourceEditions(
   async function run(
     spec: EditorSourceSpec,
     cwd: string,
-    program: "git" | "cargo" | "wasm-bindgen" | "trunk" | "node" | "yarn" | "bun" | "npm" | "pnpm",
+    program: "git" | "trunk" | "cargo" | "wasm-bindgen" | "node" | "yarn" | "bun" | "npm" | "pnpm",
     args: string[],
     opts: {
       input?: string | undefined;
@@ -1921,6 +1921,14 @@ export function createEditorSourceEditions(
                 ...(latest && { source: { workspace, delta: latest } }),
               }),
             );
+          } else if (spec.id === "effectcraft") {
+            // Upstream packages the WASM library with its own loader, worker and offline assets.
+            await run(spec, workspace, "cargo", ["run", "--locked", "-p", "xtask", "--", "web"], {
+              env: buildEnv,
+              timeout: 1_800_000,
+              ...(latest && { source: { workspace, delta: latest } }),
+            });
+            await NodeFSP.rename(NodePath.join(buildEnv.CARGO_TARGET_DIR!, "web", "dist"), outDir);
           } else {
             await run(
               spec,

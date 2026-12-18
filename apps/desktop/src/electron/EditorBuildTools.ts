@@ -974,12 +974,12 @@ export function createEditorBuildTools(
     const missing: Array<"git" | "rust" | "trunk" | "wasm-bindgen"> = [];
     if (!git) missing.push("git");
     if (!rust) missing.push("rust");
-    if (!trunk) missing.push("trunk");
+    if (spec.id !== "effectcraft" && spec.id !== "filmcraft" && !trunk) missing.push("trunk");
     if (!bindgen) missing.push("wasm-bindgen");
     if (!missing.length && !checkout) return;
     if (missing.length && !canAutoInstall()) {
       throw new Error(
-        `Install ${missing.join(", ")} (Rust with wasm32-unknown-unknown target, trunk, and wasm-bindgen ${spec.wasmBindgen}) to edit ${spec.name} source on this platform.`,
+        `Install ${missing.join(", ")} (Rust with wasm32-unknown-unknown target and wasm-bindgen ${spec.wasmBindgen}) to edit ${spec.name} source on this platform.`,
       );
     }
     const wbSpec = wasmBindgenReleases[spec.wasmBindgen];
@@ -1023,7 +1023,7 @@ export function createEditorBuildTools(
 
   async function command(
     spec: EditorSourceSpec,
-    program: "git" | "cargo" | "wasm-bindgen" | "trunk" | "node" | "yarn" | "bun" | "npm" | "pnpm",
+    program: "git" | "trunk" | "cargo" | "wasm-bindgen" | "node" | "yarn" | "bun" | "npm" | "pnpm",
   ): Promise<{
     readonly program: string;
     readonly prefixArgs?: readonly string[];
@@ -1169,12 +1169,12 @@ export function createEditorBuildTools(
       findTrunk(),
       findWasmBindgen(spec.wasmBindgen),
     ]);
-    if (!rust || !trunk || !bindgen) {
+    if (!rust || (program === "trunk" && !trunk) || !bindgen) {
       throw new Error(`Set up ${spec.name} source editing to finish installing build tools.`);
     }
     const path = [
       NodePath.dirname(bindgen),
-      NodePath.dirname(trunk),
+      program === "trunk" && trunk && NodePath.dirname(trunk),
       NodePath.dirname(rust.rustc),
       NodePath.dirname(git),
       env.PATH,
@@ -1182,7 +1182,7 @@ export function createEditorBuildTools(
       .filter(Boolean)
       .join(NodePath.delimiter);
     return {
-      program: program === "cargo" ? rust.cargo : program === "wasm-bindgen" ? bindgen : trunk,
+      program: program === "cargo" ? rust.cargo : program === "wasm-bindgen" ? bindgen : trunk!,
       env: {
         ...env,
         PATH: path,

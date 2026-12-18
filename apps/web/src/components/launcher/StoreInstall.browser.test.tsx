@@ -645,7 +645,7 @@ it.each([
   ["Apps", /^Squoosh (?!View app)/, null, /Save your file before switching/],
   ["Apps", /^FilmCraft (?!View app)/, null, /Mods run in a local copy of the web app/],
   ["Apps", /^SoundCraft (?!View app)/, null, /Mods run in a local copy of the web app/],
-  ["Apps", /^EffectCraft (?!View app)/, null, /Use the original app/],
+  ["Apps", /^NoteCraft (?!View app)/, null, /Use the original app/],
 ] as const)(
   "keeps the %s listing %s free of badges and shows limits on both detail tabs",
   async (tab, name, scope, note) => {

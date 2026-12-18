@@ -75,6 +75,18 @@ it("requires exact wasm-bindgen version and wasm32 sysroot before reusing local 
   await tools.ensure(figcraft, false, confirm);
   expect(confirm).not.toHaveBeenCalled();
   expect((await tools.command(figcraft, "trunk")).program).toBe(NodePath.join(bin, "trunk"));
+  const effectcraft = editorSourceById("effectcraft")!;
+  expect((await tools.command(effectcraft, "cargo")).program).toBe(NodePath.join(bin, "cargo"));
+
+  await NodeFSP.unlink(NodePath.join(bin, "trunk"));
+  const filmcraft = editorSourceById("filmcraft")!;
+  await tools.ensure(filmcraft, false, confirm);
+  expect(confirm).not.toHaveBeenCalled();
+  expect((await tools.command(filmcraft, "cargo")).program).toBe(NodePath.join(bin, "cargo"));
+  expect((await tools.command(filmcraft, "wasm-bindgen")).program).toBe(
+    NodePath.join(bin, "wasm-bindgen"),
+  );
+  await writeExe(bin, "trunk", `echo "trunk 0.22.2"`);
 
   // PhotoCraft requires Rust >= 1.100 and wasm-bindgen 0.2.130.
   await expect(tools.ensure(photocraft, false, confirm)).rejects.toThrow("cancelled");

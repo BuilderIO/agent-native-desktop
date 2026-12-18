@@ -1,4 +1,4 @@
-import { immichModListings } from "./developerToolsCatalog";
+import { immichModListings, staticEditorListings } from "./developerToolsCatalog";
 import { msg } from "gt-react";
 import { supportsStoreMods } from "./library";
 import { modImages, modSummary } from "./ModArtwork";
@@ -106,6 +106,30 @@ const picks = [
     appId: "cadcraft",
     name: msg("Group circles"),
     search: "group circles diameter drill hole schedule radius centers count layers",
+  },
+  {
+    id: "materialcraft-find-dead-ends",
+    appId: "materialcraft",
+    name: msg("Find dead ends"),
+    search: "find dead ends unused nodes disconnected graph branches outputs",
+  },
+  {
+    id: "materialcraft-trace-impact",
+    appId: "materialcraft",
+    name: msg("Trace impact"),
+    search: "trace impact connections downstream dependency paths graph outputs",
+  },
+  {
+    id: "effectcraft-find-gaps",
+    appId: "effectcraft",
+    name: msg("Find gaps"),
+    search: "find gaps uncovered frames empty timeline work area duration",
+  },
+  {
+    id: "effectcraft-find-busy-frames",
+    appId: "effectcraft",
+    name: msg("Find busy frames"),
+    search: "find busy frames concurrent layers overlap peak timeline work area",
   },
   {
     id: "filmcraft-copy-chapters",
@@ -478,6 +502,11 @@ const picks = [
     name: msg("Check anchors"),
     search: "check anchors",
   },
+  ...staticEditorListings.map((mod) => ({
+    ...mod,
+    id: mod.promoId,
+    listingId: mod.appId + ":" + mod.id,
+  })),
   {
     id: "open-webui-compare-answers",
     listingId: "open-webui:compare-answers",
@@ -505,6 +534,48 @@ const picks = [
     appId: "storybook",
     name: msg("Responsive Viewport Bar"),
     search: "storybook responsive viewport",
+  },
+  {
+    id: "svgedit-select-matching-paint",
+    listingId: "svgedit:select-matching-paint",
+    appId: "svgedit",
+    name: msg("Select matching paint"),
+    search: "select matching paint",
+  },
+  {
+    id: "svgedit-merge-shades",
+    listingId: "svgedit:merge-shades",
+    appId: "svgedit",
+    name: msg("Merge shades"),
+    search: "svgedit merge shades",
+  },
+  {
+    id: "graphviz-trace-branch",
+    listingId: "graphviz:trace-branch",
+    appId: "graphviz",
+    name: msg("Trace branch"),
+    search: "trace branch",
+  },
+  {
+    id: "graphviz-shortest-route",
+    listingId: "graphviz:shortest-route",
+    appId: "graphviz",
+    name: msg("Shortest route"),
+    search: "shortest route",
+  },
+  {
+    id: "jsoncrack-create-patch",
+    listingId: "jsoncrack:create-patch",
+    appId: "jsoncrack",
+    name: msg("Create patch"),
+    search: "create patch rfc 6902",
+  },
+  {
+    id: "jsoncrack-find-outliers",
+    listingId: "jsoncrack:find-outliers",
+    appId: "jsoncrack",
+    name: msg("Find outliers"),
+    search: "find outliers",
   },
   { id: "figcraft-classic", appId: "figcraft", name: msg("Classic UI"), search: "classic ui" },
   {
