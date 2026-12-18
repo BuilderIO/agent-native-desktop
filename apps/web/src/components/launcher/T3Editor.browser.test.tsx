@@ -792,6 +792,29 @@ it("shows only a quiet Create a mod prompt, with rare actions kept out of Custom
   expect(mocks.chat).toHaveBeenCalledExactlyOnceWith("/managed/app", "");
 });
 
+it("confirms and runs the T3 update before the Mods drawer has ever opened", async () => {
+  const state = edition();
+  state.prepared = true;
+  state.updatePending = true;
+  vi.clearAllMocks();
+  setEditor("t3");
+  try {
+    await using _screen = await render(<Surface />);
+    mocks.confirm.mockResolvedValueOnce(false);
+    await advanced("latest");
+    await vi.waitFor(() => expect(mocks.confirm).toHaveBeenCalledOnce());
+    expect(mocks.call).not.toHaveBeenCalledWith({ action: "upgrade" });
+    await advanced("latest");
+    await vi.waitFor(() => expect(state.updatePending).toBe(false));
+    expect(mocks.call.mock.calls.filter(([request]) => request.action === "upgrade")).toHaveLength(
+      1,
+    );
+    await vi.waitFor(() => expect(hasAdvancedAction("t3", "latest")).toBe(false));
+  } finally {
+    setEditor(null);
+  }
+});
+
 it("lends Advanced actions from a cold T3 before the Mods drawer is opened", async () => {
   const state = edition();
   state.prepared = true;

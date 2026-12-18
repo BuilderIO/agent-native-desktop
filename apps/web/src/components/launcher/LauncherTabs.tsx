@@ -42,6 +42,7 @@ import {
   PanelRightCloseIcon,
   PlusIcon,
   PuzzleIcon,
+  LinkIcon,
   ShareIcon,
   Trash2Icon,
 } from "lucide-react";
@@ -531,13 +532,14 @@ function StoreAppActions({
 }) {
   const gt = useGT();
   const link = appLink("appId" in app ? app.catalogId : app.id);
+  const t3 = "id" in app && app.id === "t3";
   const { copyToClipboard } = useCopyToClipboard({
     onCopy: () => toastManager.add({ type: "success", title: gt("URL copied") }),
     onError: () => toastManager.add({ type: "error", title: gt("Could not copy") }),
   });
   return (
     <>
-      {supportsMods && (
+      {supportsMods && !t3 && (
         <MenuItem onClick={showModsDrawer}>
           <PuzzleIcon />
           {gt("Mods")}
@@ -545,8 +547,8 @@ function StoreAppActions({
       )}
       {link && (
         <MenuItem onClick={() => copyToClipboard(link, undefined)}>
-          <ShareIcon />
-          {gt("Share")}
+          {t3 ? <LinkIcon /> : <ShareIcon />}
+          {t3 ? gt("Copy link") : gt("Share")}
         </MenuItem>
       )}
       {("appId" in app || canUninstall(app, true)) && (

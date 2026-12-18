@@ -990,6 +990,7 @@ export function createEditorSourceEditions(
 
     // Names the version the next published save creates. Calls for one app are serialized.
     let checkpointTitle: string | undefined;
+    let restoredFrom: string | undefined;
     // Every saved version lands in the history. History never blocks a save.
     async function track(old: State | undefined, next: State) {
       const moved = !!old && old.active.id !== next.active.id;
@@ -1012,7 +1013,12 @@ export function createEditorSourceEditions(
             tree: await repo.savedTree(old.saved),
             title: "Earlier changes",
           });
-        await book.record({ ...entry, tree: await repo.savedTree(next.saved), title });
+        await book.record({
+          ...entry,
+          tree: await repo.savedTree(next.saved),
+          title,
+          restoredFrom,
+        });
       } catch {
         // A missing history entry only shortens the list.
       }
@@ -2952,9 +2958,9 @@ export function createEditorSourceEditions(
       const state = await read();
       if (!state) return { checkpoints: [], dirty: false };
       const repo = checkout(state.active);
-      if (!(await repo.prepared())) return { checkpoints: [], dirty: false };
+      if (!(await repo.prepared())) throw new Error("The app source is unavailable.");
       const saved = await repo.savedTree(state.saved);
-      const draft = await repo.snapshot().catch(() => saved);
+      const draft = await repo.snapshot();
       return {
         checkpoints: await createCheckpoints(repo.git).entries(saved, await repo.baseTree()),
         dirty: draft !== saved,
@@ -3011,12 +3017,15 @@ export function createEditorSourceEditions(
       }
       await repo.replace(draft, tree, state);
       checkpointTitle = `Restored: ${title}`;
+      restoredFrom = checkpointId;
       try {
         await preview(await repo.patch(saved, tree), repo.workspace);
       } catch (error) {
         checkpointTitle = undefined;
         await repo.replace(tree, draft).catch(() => undefined);
         throw error;
+      } finally {
+        restoredFrom = undefined;
       }
       return status();
     }
@@ -3795,6 +3804,77 @@ export function createEditorSourceEditions(
       );
     }
 
+    async function remove() {
+      if (!(await exists(root))) return;
+      await checkDirectory(root);
+      if (!(await exists(paths.appDir))) return;
+      await checkDirectory(paths.appDir);
+      const state = await read();
+      // Once the pointer moves, retry can finish deleting the detached files
+      // without requiring the partially removed checkout to work.
+      if (!state) {
+        for (const entry of await NodeFSP.readdir(paths.appDir, { withFileTypes: true })) {
+          if (entry.isDirectory() && /^\.uninstall-[a-zA-Z0-9]{6}$/.test(entry.name))
+            await NodeFSP.rm(NodePath.join(paths.appDir, entry.name), {
+              recursive: true,
+              force: true,
+            });
+        }
+        if (!(await NodeFSP.readdir(paths.appDir)).length) await NodeFSP.rmdir(paths.appDir);
+        return;
+      }
+      if (state.preview || state.pendingTree)
+        throw new Error(`Finish reviewing your ${spec.name} changes before uninstalling.`);
+
+      // Only a clean, detached Desktop checkout can be discarded. Never follow
+      // links to an external repository or drop a draft, index or user branch.
+      const repo = checkout(state.active);
+      await checkDirectory(repo.workspace);
+      await checkDirectory(NodePath.join(repo.workspace, ".git"));
+      await checkDirectory(NodePath.join(repo.workspace, ".agent-native-base-patches"));
+      await repo.assertClean(state.saved);
+      const refs = await repo.git(["for-each-ref", "--format=%(refname)"]);
+      const entries = await history.list();
+      const preserve =
+        !!state.prior ||
+        !!state.draftMods?.length ||
+        refs.split("\n").some((ref) => ref && ref !== "refs/agent-native/checkpoints") ||
+        entries.some((entry) => entry.kind === "edit") ||
+        (state.saved && state.saved.sourceDigest !== unmodifiedSource && !entries.length);
+      await unchanged(state);
+      // Keep personal source and its Git history out of both the active
+      // inventory and the workspace path reused by a subsequent Get.
+      const retained = preserve
+        ? await NodeFSP.mkdtemp(NodePath.join(root, `.kept-${id}-`))
+        : undefined;
+      const trash = await NodeFSP.mkdtemp(NodePath.join(paths.appDir, ".uninstall-"));
+      const moved: Array<[string, string]> = [];
+      async function detach(name: string | undefined, destination = trash) {
+        if (!name) return;
+        const from = NodePath.join(paths.appDir, name);
+        if (!(await exists(from))) return;
+        const to = NodePath.join(destination, name);
+        await NodeFSP.rename(from, to);
+        moved.push([from, to]);
+      }
+      try {
+        for (const edition of [state.stock, state.saved, state.previous]) await detach(edition?.id);
+        if (spec.kind === "rust-trunk") await detach("target");
+        await detach("history", retained);
+        await detach(state.prior?.id, retained);
+        await detach(state.active.id, retained);
+        await detach("editions.json");
+      } catch (error) {
+        for (const [from, to] of moved.reverse()) await NodeFSP.rename(to, from);
+        await NodeFSP.rmdir(trash);
+        if (retained) await NodeFSP.rmdir(retained);
+        throw error;
+      }
+      await NodeFSP.rm(trash, { recursive: true, force: true });
+      // Documents and unrelated directories under this profile are never ours.
+      if (!(await NodeFSP.readdir(paths.appDir)).length) await NodeFSP.rmdir(paths.appDir);
+    }
+
     async function status(): Promise<EditorSourceStatus> {
       const state = await read();
       const prepared = !!state && (await checkout(state.active).prepared());
@@ -3908,6 +3988,8 @@ export function createEditorSourceEditions(
     // Quitting or a crash mid-operation leaves its staging behind. This runs before the app's
     // first queued operation of a launch, so no stage is in use; anything published is kept.
     async function sweepLeftovers() {
+      if (!(await exists(root))?.isDirectory() || !(await exists(paths.appDir))?.isDirectory())
+        return;
       const state = await read();
       if (!state?.active) return;
       const kept = new Set(
@@ -4256,6 +4338,7 @@ export function createEditorSourceEditions(
       inspectPackageStatus,
       preparePackageRollback,
       reconcilePackageRollback,
+      remove,
       status,
       viewOriginal,
       ensureOriginal,
@@ -4337,7 +4420,8 @@ export function createEditorSourceEditions(
   return {
     remove: (id: string) =>
       serial(id, async () => {
-        await NodeFSP.rm(appPaths(id).appDir, { recursive: true, force: true });
+        await appManager(id).remove();
+        lastBuilds.delete(id);
         previewing.delete(id);
         showingOriginal.delete(id);
         verifiedAssets.delete(id);

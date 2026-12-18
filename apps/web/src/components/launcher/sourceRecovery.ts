@@ -67,3 +67,8 @@ export function withRecoveryBrief(draft: string, brief: string) {
   if (draft.includes(brief)) return draft;
   return draft.trim() ? `${draft.trimEnd()}\n\n${brief}` : brief;
 }
+
+// A background action can report only the scoped check. Never send paths, patches or build output.
+export function recoveryReceipt(status: "ok" | "declined" | "failed", message: string) {
+  return { status, message };
+}
