@@ -95,6 +95,7 @@ it("maps each additional editor patch to its own distinct card", () => {
     ["openslide", "openslide-speaker-notes", "Rehearse slide timing"],
     ["openslide", "openslide-print-handouts", "Print handouts"],
     ["openslide", "openslide-loop-slides", "Loop slides"],
+    ["openslide", "openslide-speaker-teleprompter", "Speaker teleprompter"],
   ] as const) {
     const pkg = sourcePackages[modId];
     const idea = editorPatchIdea(appId, pkg.patchId);

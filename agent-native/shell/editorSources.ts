@@ -714,6 +714,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         description: sourcePackages["openslide-loop-slides"].manifest.description,
         sha256: sourcePackages["openslide-loop-slides"].patchId,
       },
+      {
+        name: sourcePackages["openslide-speaker-teleprompter"].manifest.title,
+        description: sourcePackages["openslide-speaker-teleprompter"].manifest.description,
+        sha256: sourcePackages["openslide-speaker-teleprompter"].patchId,
+      },
     ],
     webDir: "apps/demo",
     nodeMajor: 26,

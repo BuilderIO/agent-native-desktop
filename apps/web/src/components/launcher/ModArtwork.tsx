@@ -269,6 +269,10 @@ const summaries = new Map([
     "openslide-loop-slides",
     msg("Let a product demo repeat on a booth screen while the opening slides play only once."),
   ],
+  [
+    "openslide-speaker-teleprompter",
+    msg("Read scrolling speaker notes while keeping the next slide and elapsed time in view."),
+  ],
   ["openpencil-agent-mentions", msg("Apply layout and copy fixes from design comments.")],
   ["openpencil-spacing-guides", msg("Spot the one uneven gap in a row of cards.")],
   [

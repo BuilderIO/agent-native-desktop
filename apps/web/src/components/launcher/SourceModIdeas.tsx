@@ -325,6 +325,15 @@ const ideas = new Map(
         icon: RepeatIcon,
         instructions: sourcePackages["openslide-loop-slides"].manifest.metadata.intent,
       },
+      {
+        name: msg("Speaker teleprompter"),
+        patchSha256: sourcePackages["openslide-speaker-teleprompter"].patchId,
+        patchSummary: msg(
+          "Read scrolling speaker notes while keeping the next slide and elapsed time in view.",
+        ),
+        icon: ScanTextIcon,
+        instructions: sourcePackages["openslide-speaker-teleprompter"].manifest.metadata.intent,
+      },
     ],
     univer: [
       {
