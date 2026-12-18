@@ -331,3 +331,40 @@ it("does not carry a pending Get to a replacement account on the same provider",
     handle.cancel();
   }
 });
+
+it.each(["installed", "cancelled", "unverified"] as const)(
+  "keeps the chat free for source repair until the first mod finishes (%s)",
+  async (outcome) => {
+    api.connected = true;
+    const thread = scope("source-" + outcome);
+    const unrelated = scope("other-" + outcome);
+    api.createThread.mockResolvedValueOnce(thread).mockResolvedValueOnce(unrelated);
+    const first = startAppInstall("squoosh", here, { modId: "batch", sourceMod: true });
+    const second = startAppInstall("squoosh", here, { modId: "crop", sourceMod: true });
+    await first.thread;
+    const other = startAppInstall("reader", here, { modId: "links", sourceMod: true });
+    const claims: string[] = [];
+    api.sendTurn.mockImplementation(async (ref: ScopedThreadRef) => {
+      const reader = ref.threadId === unrelated.threadId;
+      const id = reader ? "links" : claims.includes("batch") ? "crop" : "batch";
+      if (claimInstallMod(ref, reader ? "reader" : "squoosh", id)) claims.push(id);
+    });
+    const started = first.run();
+    const queued = second.run();
+    try {
+      expect(await started).toBe(true);
+      // The tool turn ended, but the same chat is about to diagnose or repair it.
+      expect(await other.run()).toBe(true);
+      other.finish("installed");
+      expect(claims).toEqual(["batch", "links"]);
+      first.finish(outcome);
+      expect(await queued).toBe(true);
+      expect(claims).toEqual(["batch", "links", "crop"]);
+    } finally {
+      first.cancel();
+      second.cancel();
+      other.cancel();
+      api.sendTurn.mockReset();
+    }
+  },
+);

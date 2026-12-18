@@ -171,7 +171,7 @@ it("runs the deterministic installer first and escalates a conflict in its own c
 });
 
 it.each(["app", "fresh", "store", "tool", "left", "environment"])(
-  "opens the repair once only on the initiating surface (%s)",
+  "keeps a repair available without changing the initiating surface (%s)",
   async (surface) => {
     const store = surface === "store" || surface === "tool" || surface === "left";
     const { enqueueGet, getQueueSnapshot, getRow } = await import("./reviewedGetQueue");
@@ -216,14 +216,9 @@ it.each(["app", "fresh", "store", "tool", "left", "environment"])(
         refresh: vi.fn(),
         latest: () => item,
       });
-      if (surface === "tool" || surface === "left" || surface === "environment")
-        expect(mocks.openModChat).not.toHaveBeenCalled();
-      else expect(mocks.openModChat).toHaveBeenCalledExactlyOnceWith(router, ref);
+      expect(mocks.openModChat).not.toHaveBeenCalled();
       if (surface === "fresh" || surface === "store")
-        expect(useLauncherThreads.getState().get("local:repair-" + surface)).toMatchObject({
-          active: "editor:figcraft",
-          chat: true,
-        });
+        expect(useLauncherThreads.getState().has("local:repair-" + surface)).toBe(false);
       expect(getRow(item, getQueueSnapshot())).toMatchObject({
         phase: "failed",
         adaptationChat: ref,

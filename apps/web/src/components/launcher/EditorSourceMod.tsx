@@ -5,6 +5,8 @@ import { markStoreStep } from "~/lib/storeMilestones";
 import { LendAdvancedActions } from "./customModAdvanced";
 import { trackDesktopEvent } from "../../lib/analytics";
 import { editorSourceById } from "@agent-native/shell/editorSources";
+import { recoveryReceipt } from "./sourceRecovery";
+import { useSourceRecovery } from "./useSourceRecovery";
 import { useGT } from "gt-react";
 import { CheckIcon, LoaderCircleIcon, PlusIcon } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
@@ -121,6 +123,7 @@ function SourceSession({
 }: Props) {
   const gt = useGT();
   const chat = useSourceChat(true);
+  const recovery = useSourceRecovery(appId, "build");
   const state = useSyncExternalStore(
     (cb) => subscribeSession(appId, cb),
     () => readSession(appId),
@@ -253,13 +256,10 @@ function SourceSession({
         failure ||
         gt("Couldn’t finish this step. Try again or review your changes.");
       updateSession(appId, { error: message });
-      if (kind === "build" || kind === "upgrade") {
+      if (kind === "upgrade") {
         toastManager.add({
           type: "error",
-          title:
-            kind === "upgrade"
-              ? gt("{name} update stopped", { name })
-              : gt("{name} preview build failed", { name }),
+          title: gt("{name} update stopped", { name }),
           description: message,
         });
       }
@@ -311,36 +311,84 @@ function SourceSession({
     );
   }
 
+  async function buildPreview(patch: string, signal?: AbortSignal) {
+    const result = await source({
+      action: "editorPreview",
+      id: appId,
+      reviewedPatch: patch,
+      ...(signal && { background: true }),
+    });
+    if (setupInterrupted(result) || signal?.aborted) return false;
+    if (!result.previewing || !result.editionId) throw new Error("Unverified build");
+    updateSession(appId, { status: result, previewPatch: patch, reviewPatch: null });
+    editionCallbacks.get(appId)?.();
+    return true;
+  }
+
   function build() {
     void run(
       gt("Building {name} preview…", { name }),
       "build",
       async () => {
-        const current = await source({ action: "editorReview", id: appId });
-        if (setupInterrupted(current)) return;
-        const patch = current.patch ?? "";
-        if (!patch) {
-          updateSession(appId, { reviewPatch: null, note: gt("No source changes found.") });
-          return;
-        }
-        const expected = readSession(appId).reviewPatch;
-        if (expected !== null && patch !== expected) {
+        const before = readSession(appId);
+        const expected = before.reviewPatch;
+        if (!expected) return;
+        const changed = (patch: string) => {
           updateSession(appId, {
-            reviewPatch: patch,
-            note: gt("Your edits changed. Review them again before building."),
+            reviewPatch: patch || null,
+            note: patch
+              ? gt("Your edits changed. Review them again before building.")
+              : gt("No source changes found."),
           });
-          return;
-        }
-        const result = await source({ action: "editorPreview", id: appId, reviewedPatch: patch });
-        if (setupInterrupted(result)) return;
-        updateSession(appId, {
-          status: result,
-          previewPatch: patch,
-          reviewPatch: null,
-        });
-        editionCallbacks.get(appId)?.();
+        };
+        const review = await source({ action: "editorReview", id: appId }).catch(() => null);
+        if (review && setupInterrupted(review)) return;
+        if (review && review.patch !== expected) return changed(review.patch ?? "");
+        if (review && (await buildPreview(expected).catch(() => null)) !== null) return;
+        const result = await recovery.recover(
+          review
+            ? "Check a failed local mod build"
+            : "Check a failed source review before building",
+          async (signal) => {
+            const stale = () => signal.aborted || readSession(appId) !== before;
+            const stopped = recoveryReceipt("declined", "The build request changed.");
+            if (stale()) return stopped;
+            const latest = await source({ action: "editorStatus", id: appId });
+            if (
+              stale() ||
+              !latest.prepared ||
+              latest.building ||
+              latest.updating ||
+              latest.activeVersion !== before.status?.activeVersion ||
+              latest.lastBuild?.outcome === "cancelled"
+            )
+              return stopped;
+            const check = await source({ action: "editorReview", id: appId, background: true });
+            if (stale() || setupInterrupted(check)) return stopped;
+            if (check.patch !== expected) {
+              changed(check.patch ?? "");
+              return recoveryReceipt(
+                "declined",
+                "The source changed. Leave the new changes for review before running any code.",
+              );
+            }
+            // A failed read can now proceed. A failed compile needs a changed build input.
+            if (review && !(before.status?.coldBuild === true && latest.coldBuild === false))
+              return recoveryReceipt(
+                "failed",
+                "The build failed and the inputs are unchanged. Preserve the edits and previous edition. Diagnose without rerunning unchanged code or writing files.",
+              );
+            if (!(await buildPreview(expected, signal))) return stopped;
+            return recoveryReceipt(
+              "ok",
+              "Verified a new local build of the approved changes. It has not been saved.",
+            );
+          },
+        );
+        if (result.status !== "ok" && readSession(appId) === before)
+          updateSession(appId, { error: gt("Build failed") });
       },
-      gt("Could not build this preview. Ask your agent to fix any compiler errors and try again."),
+      gt("Build failed"),
     );
   }
 
@@ -615,6 +663,12 @@ function SourceSession({
             <p role="alert" className="wrap-anywhere text-xs text-destructive">
               {error}
             </p>
+          ) : null}
+
+          {recovery.open ? (
+            <Button size="compact" variant="outline" onClick={recovery.open}>
+              {gt("Open repair chat")}
+            </Button>
           ) : null}
 
           {note ? (

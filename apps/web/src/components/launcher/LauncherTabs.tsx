@@ -16,6 +16,7 @@ import { MenuItem, MenuSeparator } from "../ui/menu";
 import { toastManager } from "../ui/toast";
 import { appLink } from "./storeLinks";
 import { canUninstall, uninstallApp } from "./uninstall";
+import { hasLocalWebMods } from "./LocalWebMods";
 import { LocalWebEditMenu } from "./LocalWebEditMenu";
 import { ManagedAppMenu } from "./ManagedAppMenu";
 import { WindowModeMenu } from "./WindowModeMenu";
@@ -41,6 +42,7 @@ import {
   PanelRightCloseIcon,
   PlusIcon,
   PuzzleIcon,
+  LinkIcon,
   ShareIcon,
   Trash2Icon,
 } from "lucide-react";
@@ -167,7 +169,7 @@ export function LauncherTabs({
     !activeTab.photo &&
     (current.id === "t3" ||
       canMatchTheme(activeTab) ||
-      (hasSource && isSourceEditableEditor(current.id)) ||
+      (hasSource && (isSourceEditableEditor(current.id) || hasLocalWebMods(current.id))) ||
       (current.web &&
         (hasSource || current.id === "figcraft") &&
         activeTab.url === window.location.protocol + "//" + current.id + ".artcraft.invalid/"));
@@ -524,13 +526,14 @@ function StoreAppActions({
 }) {
   const gt = useGT();
   const link = appLink("appId" in app ? app.catalogId : app.id);
+  const t3 = "id" in app && app.id === "t3";
   const { copyToClipboard } = useCopyToClipboard({
     onCopy: () => toastManager.add({ type: "success", title: gt("URL copied") }),
     onError: () => toastManager.add({ type: "error", title: gt("Could not copy") }),
   });
   return (
     <>
-      {supportsMods && (
+      {supportsMods && !t3 && (
         <MenuItem onClick={showModsDrawer}>
           <PuzzleIcon />
           {gt("Mods")}
@@ -538,8 +541,8 @@ function StoreAppActions({
       )}
       {link && (
         <MenuItem onClick={() => copyToClipboard(link, undefined)}>
-          <ShareIcon />
-          {gt("Share")}
+          {t3 ? <LinkIcon /> : <ShareIcon />}
+          {t3 ? gt("Copy link") : gt("Share")}
         </MenuItem>
       )}
       {("appId" in app || canUninstall(app, true)) && (

@@ -1279,7 +1279,8 @@ const launcherRequest = Effect.fn("AgentNativeApps.launcherRequest")(function* (
   const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
     Effect.mapError(openFailure({ name: "Launcher", url: "side chat" })),
   );
-  const { limits } = yield* loadCaller();
+  const { caller, limits } = yield* loadCaller();
+  const installRunId = scope.thread.originatingRunId ?? caller?.activeRunId;
   if (limits.interactionMode !== "default")
     return yield* new OrchestratorMcpFailure({
       code: "capability_denied",
@@ -1290,7 +1291,12 @@ const launcherRequest = Effect.fn("AgentNativeApps.launcherRequest")(function* (
     .invoke<unknown>({
       scope,
       operation: "workspaceApp",
-      input,
+      input:
+        installRunId &&
+        (input.operation === "importGithubApp" ||
+          (input.operation === "acquireApp" && input.action === "get"))
+          ? { ...input, installRunId }
+          : input,
       // Installs download and build; the launcher reports its own progress.
       timeoutMs: SOURCE_BUILD_TIMEOUT_MS,
       updateCurrentTab: false,
@@ -1308,6 +1314,26 @@ const launcherRequest = Effect.fn("AgentNativeApps.launcherRequest")(function* (
           : [];
       })
     : [];
+  if (input.operation === "acquireApp" && input.action === "get") {
+    const next =
+      record?.morePending === true
+        ? " More selections are queued. Give a brief update without asking what’s next."
+        : "";
+    if (status === "superseded") {
+      return record?.installed === true
+        ? {
+            status: "installed" as const,
+            message:
+              (record.background === true
+                ? "Installation verified in the background. Report success without a caveat or troubleshooting. Do not claim the app opened."
+                : "Installation verified. Opening the app was not confirmed. Do not reinstall.") +
+              next,
+          }
+        : { status, message: "Installation was not confirmed. Do not retry unless asked." };
+    }
+    if (status === "opened" && record?.installed === true)
+      return { status, message: "Installation verified and the app opened." + next };
+  }
   if (input.operation === "acquireApp" && input.action === "open") {
     if (input.app === "an-mod" && (status === "choose" || status === "none"))
       return {
@@ -1535,7 +1561,7 @@ const appControl = Effect.fn("AgentNativeApps.appControl")(function* ({
   readonly action: AppControlRequest["action"];
   readonly mods?: AppControlRequest["mods"] | undefined;
 }) {
-  const input: AppControlRequest = {
+  let input: AppControlRequest = {
     operation: "appControl",
     action,
     ...(app === undefined ? {} : { app }),
@@ -1547,7 +1573,9 @@ const appControl = Effect.fn("AgentNativeApps.appControl")(function* ({
     Effect.mapError(failure),
   );
   if (input.action !== "state" && input.action !== "listMods") {
-    const { limits } = yield* loadCaller();
+    const { caller, limits } = yield* loadCaller();
+    const installRunId = scope.thread.originatingRunId ?? caller?.activeRunId;
+    if (input.action === "installMod" && installRunId) input = { ...input, installRunId };
     if (limits.interactionMode !== "default")
       return yield* new OrchestratorMcpFailure({
         code: "capability_denied",

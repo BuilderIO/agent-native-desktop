@@ -138,8 +138,8 @@ export function NativeExternalDetailMods({
                 setError("");
               }
             }}
-            onRestored={(next) => {
-              setState(next);
+            onStatus={setState}
+            onRestored={() => {
               setNotice(gt("Restored previous {name} profile files.", { name: appName }));
             }}
           />

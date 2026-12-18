@@ -185,24 +185,43 @@ it.each(["serial", "preparing", "building", "failed first", "cancel"] as const)(
   },
 );
 
-it.each(["setup", "compiler", "slow", "published", "denied"] as const)(
+it("finishes a healthy agent build even when compilation takes longer than five seconds", async () => {
+  const job = fixture();
+  const ids = ["squoosh:batch", "squoosh:crop-freely"];
+  ids.forEach((id, i) => Object.assign(job.items[i]!, { appId: "squoosh", id }));
+  const clock = new AbortController();
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  using _timeout = vi
+    .spyOn(AbortSignal, "timeout")
+    .mockImplementation((ms) => (ms === 5_000 ? clock.signal : timeout(ms)));
+  const apply = job.apply.getMockImplementation()!;
+  job.apply.mockImplementationOnce(async (app, change) => {
+    clock.abort();
+    await apply(app, change);
+  });
+  const accepted = (await job.handle("reviewedInstall", ids, undefined, true)).reviewedStatus;
+  await job.idle("squoosh");
+  const rows = (await job.handle("reviewedList")).reviewedStatus.items.slice(0, 2);
+  expect(job.apply).toHaveBeenCalledOnce();
+  for (const [i, row] of rows.entries()) {
+    expect(row).toMatchObject({
+      id: ids[i],
+      installed: true,
+      canAdapt: false,
+      attempt: { id: accepted.items[i]!.attempt!.id, requestedId: ids[i], phase: "committed" },
+    });
+  }
+  await job.close();
+});
+
+it.each(["setup", "compiler", "published", "denied"] as const)(
   "hands the complete explicit Get to one agent before publication (%s)",
   async (phase) => {
     const job = fixture();
     const ids = ["t3:a", "t3:b"];
-    const timer = new AbortController();
-    using _timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(timer.signal);
     if (phase === "setup") job.prepare.mockRejectedValueOnce(new Error("missing dependency"));
     job.apply.mockImplementationOnce(async (_, change) => {
-      if (phase === "slow") {
-        timer.abort();
-        change.signal.throwIfAborted();
-      }
-      if (phase === "published") {
-        change.beforePublish?.();
-        timer.abort();
-        expect(change.signal.aborted).toBe(false);
-      }
+      if (phase === "published") change.beforePublish?.();
       if (phase === "denied") throw new Error("build", { cause: new Error("permission denied") });
       throw new Error("compiler detail");
     });

@@ -366,7 +366,6 @@ export function ReviewedButton({ action, item }: { action: ModActionState; item:
     <ActionSlot>
       <StoreActionButton
         installed={false}
-        data-mod-get-app={item.appId}
         aria-label={gt("{action} {name}", { action: action.label, name: item.name })}
         disabled={!action.adapt && !!item.disabledReason}
         onClick={action.run}
@@ -481,6 +480,11 @@ export function ReviewedGroupUndo({
   );
 }
 
+export function InstalledModChat({ item }: { item: ReviewedMod }) {
+  const viewChat = useModInstallProgress(item.appId, item.id);
+  return viewChat ? <ViewChat chat={viewChat} /> : null;
+}
+
 export function ReviewedAction({
   item,
   controller,
@@ -492,7 +496,6 @@ export function ReviewedAction({
 }) {
   const gt = useGT();
   const activity = useContext(ModBatchRow);
-  const viewChat = useModInstallProgress(item.appId, item.id);
   const action = useReviewedAction(item, controller, management)!;
   const disabled = controller.busy || !!item.disabledReason;
   const menuAction =
@@ -538,8 +541,8 @@ export function ReviewedAction({
       !(item.installed && !item.updateAvailable && action.ready) ? (
         <ReviewedButton action={action} item={item} />
       ) : null}
-      {viewChat && item.installed && !action.pending && !activity && !management && (
-        <ViewChat chat={viewChat} />
+      {item.installed && !action.pending && !activity && !management && (
+        <InstalledModChat item={item} />
       )}
       {menuItems.length > 0 ? (
         <ModManageMenu
