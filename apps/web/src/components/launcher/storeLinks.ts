@@ -86,6 +86,7 @@ const mods = new Map([
     "excalidraw-highlight-words",
     "openpencil-agent-mentions",
     "openpencil-spacing-guides",
+    "openpencil-remap-fonts",
     "openpencil-stress-test-text",
     "univer-agent-mentions",
     "univer-formula-auditor",

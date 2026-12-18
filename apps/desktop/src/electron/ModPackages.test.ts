@@ -119,6 +119,7 @@ it("validates Flagship Mod Pack 2 patches against their editor path policies", (
   for (const id of [
     "excalidraw-mermaid-import",
     "openpencil-spacing-guides",
+    "openpencil-remap-fonts",
     "openslide-speaker-notes",
     "super-productivity-focus-bar",
   ] as const) {

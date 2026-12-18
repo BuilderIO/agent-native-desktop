@@ -238,6 +238,10 @@ const summaries = new Map([
   ["openpencil-agent-mentions", msg("Apply layout and copy fixes from design comments.")],
   ["openpencil-spacing-guides", msg("Spot the one uneven gap in a row of cards.")],
   [
+    "openpencil-remap-fonts",
+    msg("Switch a page to a new typeface and map missing Semibold to Medium in one pass."),
+  ],
+  [
     "openpencil-stress-test-text",
     msg("Stretch labels by 35% to see which buttons break when the design gets translated."),
   ],

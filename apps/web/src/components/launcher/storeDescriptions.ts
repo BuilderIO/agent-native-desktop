@@ -126,6 +126,9 @@ const descriptions: Readonly<Record<string, string>> = {
     "Tag @Claude or @ChatGPT directly in design comments to apply layout and copy fixes on the canvas.",
   ),
   "openpencil-spacing-guides": msg("Spot the one uneven gap in a row of cards."),
+  "openpencil-remap-fonts": msg(
+    "Switch a page to a new typeface and map missing Semibold to Medium in one pass.",
+  ),
   "openpencil-stress-test-text": msg(
     "Stretch labels by 35% to see which buttons break when the design gets translated.",
   ),

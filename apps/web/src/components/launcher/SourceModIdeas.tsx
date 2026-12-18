@@ -190,6 +190,16 @@ const ideas = new Map(
         instructions: sourcePackages["openpencil-spacing-guides"].manifest.metadata.intent,
       },
       {
+        name: msg("Remap fonts"),
+        capture: "openpencil-remap-fonts" as const,
+        patchSha256: sourcePackages["openpencil-remap-fonts"].patchId,
+        patchSummary: msg(
+          "Switch a page to a new typeface and map missing Semibold to Medium in one pass.",
+        ),
+        icon: TypeIcon,
+        instructions: sourcePackages["openpencil-remap-fonts"].manifest.metadata.intent,
+      },
+      {
         name: msg("Stress test text"),
         patchSha256: sourcePackages["openpencil-stress-test-text"].patchId,
         patchSummary: msg(
