@@ -1,4 +1,4 @@
-import type { ModelSelection, OrchestrationMessageContext } from "@t3tools/contracts";
+import type { MessageId, ModelSelection, OrchestrationMessageContext } from "@t3tools/contracts";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import type { captureAgentChatOrigin } from "~/chatSidebarTabs";
 import { modContext } from "~/lib/appViewContext";
@@ -20,6 +20,7 @@ export type ModJobGateway = {
     thread: ModJobThread,
     text: string,
     context?: OrchestrationMessageContext,
+    install?: { messageId: MessageId; modelSelection: ModelSelection },
   ): Promise<void>;
   /** Answers a question the agent asked in the job's thread. */
   answer(thread: ModJobThread, requestId: string, answers: Record<string, unknown>): Promise<void>;

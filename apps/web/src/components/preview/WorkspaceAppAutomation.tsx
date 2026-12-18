@@ -50,6 +50,7 @@ import { writeDBeaverScript } from "../launcher/dbeaverClient";
 import { appControl } from "../launcher/liveAppState";
 import { useAdaptationHost } from "../launcher/useAdaptationHost";
 import { reviewedModsForAgent } from "../launcher/useReviewedMods";
+import { manageInstalledApp } from "../launcher/backgroundAction";
 import { manageApp } from "../launcher/manageApp";
 import {
   createVisibleContent,
@@ -282,13 +283,20 @@ export function WorkspaceAppAutomation({
                 ? await writeDBeaverScript(input.sql, input.name)
                 : { status: "unavailable" };
             } else if (input.operation === "manageApp") {
-              response = isVisible(request.threadId)
-                ? await manageApp(input)
-                : {
-                    status: "unavailable",
-                    // oxlint-disable-next-line t3code/no-untranslated-copy -- tool result read by the agent
-                    message: "This chat is not visible.",
-                  };
+              response =
+                input.target === "installed"
+                  ? await manageInstalledApp(
+                      scopeThreadRef(environmentId, ThreadId.make(request.threadId)),
+                      input,
+                      !disposed && isVisible(request.threadId),
+                    )
+                  : isVisible(request.threadId)
+                    ? await manageApp(input)
+                    : {
+                        status: "unavailable",
+                        // oxlint-disable-next-line t3code/no-untranslated-copy -- tool result read by the agent
+                        message: "This chat is not visible.",
+                      };
             } else if (input.operation === "tabs") {
               response = isVisible(request.threadId)
                 ? await runChatTabAction(

@@ -385,7 +385,12 @@ async function desktop({ action }: Request): Promise<Result> {
 /** The Mac app, T3 edition and Desktop update buttons, run for the agent with their own dialogs. */
 export async function manageApp(request: Request): Promise<Result> {
   try {
-    if (request.action === "open" && request.target !== "mac_app")
+    if (
+      request.target === "installed" ||
+      request.action === "uninstall" ||
+      request.action === "restore" ||
+      (request.action === "open" && request.target !== "mac_app")
+    )
       return { status: "unavailable", message: say.unsupported };
     if (
       request.target === "t3_build" ||
