@@ -129,6 +129,8 @@ const mods = new Map([
     "openslide-speaker-teleprompter",
     "hyperframes-copy-chapters",
     "pdfcraft-find-blanks",
+    "pdfcraft-interleave-scans",
+    "pdfcraft-split-spreads",
     "deckcraft-estimate-pacing",
     "deckcraft-flag-overflow",
     "wordcraft-find-repeats",

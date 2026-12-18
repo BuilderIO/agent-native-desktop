@@ -42,6 +42,18 @@ const picks = [
     search: "find blanks",
   },
   {
+    id: "pdfcraft-interleave-scans",
+    appId: "pdfcraft",
+    name: msg("Interleave scans"),
+    search: "interleave scans",
+  },
+  {
+    id: "pdfcraft-split-spreads",
+    appId: "pdfcraft",
+    name: msg("Split spreads"),
+    search: "split spreads",
+  },
+  {
     id: "deckcraft-estimate-pacing",
     appId: "deckcraft",
     name: msg("Estimate pacing"),

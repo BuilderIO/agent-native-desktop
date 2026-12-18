@@ -28,6 +28,8 @@ const captures = [
   "pdfcraft-agent-mentions",
   "pdfcraft-ocr",
   "pdfcraft-find-blanks",
+  "pdfcraft-interleave-scans",
+  "pdfcraft-split-spreads",
   "deckcraft-estimate-pacing",
   "deckcraft-flag-overflow",
   "wordcraft-find-repeats",
@@ -94,6 +96,8 @@ export function modScreenshots(id: string): readonly string[] {
     id === "openpencil-remap-fonts" ||
     id === "browser-element-picker" ||
     id === "pdfcraft-find-blanks" ||
+    id === "pdfcraft-interleave-scans" ||
+    id === "pdfcraft-split-spreads" ||
     id === "deckcraft-estimate-pacing" ||
     id === "deckcraft-flag-overflow" ||
     id === "wordcraft-find-repeats" ||
