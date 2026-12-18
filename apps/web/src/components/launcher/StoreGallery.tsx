@@ -8,6 +8,8 @@ import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { Dialog, DialogPopup, DialogTitle, DialogTrigger } from "../ui/dialog";
 import { descriptionFor } from "./storeDescriptions";
+import remapDetail from "../../../../../agent-native/mods/openpencil/openpencil-remap-fonts/assets/preview-1.webp";
+import remapPage from "../../../../../agent-native/mods/openpencil/openpencil-remap-fonts/assets/preview-2.webp";
 import mentionReply from "../../../../../agent-native/mods/univer/univer-agent-mentions/assets/preview-1.webp";
 import mentionQuestion from "../../../../../agent-native/mods/univer/univer-agent-mentions/assets/preview-2.webp";
 import auditorDetail from "../../../../../agent-native/mods/univer/univer-formula-auditor/assets/preview-1.webp";
@@ -18,6 +20,8 @@ import unpivotDetail from "../../../../../agent-native/mods/univer/univer-unpivo
 import unpivotSheet from "../../../../../agent-native/mods/univer/univer-unpivot-columns/assets/preview-2.webp";
 import matchNamesDetail from "../../../../../agent-native/mods/univer/univer-match-names/assets/preview-1.webp";
 import matchNamesSheet from "../../../../../agent-native/mods/univer/univer-match-names/assets/preview-2.webp";
+import blanksMenu from "../../../../../agent-native/mods/pdfcraft/pdfcraft-find-blanks/assets/preview-1.webp";
+import blanksSelection from "../../../../../agent-native/mods/pdfcraft/pdfcraft-find-blanks/assets/preview-2.webp";
 import markmap from "./previews/markmap.png";
 import opencut from "./previews/opencut.png";
 
@@ -30,9 +34,11 @@ const captures = import.meta.glob<string>("./gallery/*.webp", {
   import: "default",
 });
 const galleries = new Map<string, string[]>([
+  ["openpencil-remap-fonts", [remapDetail, remapPage]],
   ["univer-agent-mentions", [mentionReply, mentionQuestion]],
   ["univer-formula-auditor", [auditorDetail, auditorSheet]],
   ["hyperframes-narration", [narrationDetail, narrationStudio]],
+  ["pdfcraft-find-blanks", [blanksMenu, blanksSelection]],
   ["univer-unpivot-columns", [unpivotDetail, unpivotSheet]],
   ["univer-match-names", [matchNamesDetail, matchNamesSheet]],
   ["super-productivity-freshstart", [missedPlans, movedPlans]],
@@ -227,6 +233,7 @@ const focus = new Map<string, Focus>([
   ["excalidraw-code", [1.8, 50, 47]],
   ["excalidraw-dark", [1.12, 50, 38]],
   ["excalidraw-frame-navigator", [1.22, 50, 98]],
+  ["excalidraw-agent-mentions", [2.35, 77, 84]],
   ["photocraft-comments", [2.15, 91, 47]],
   ["figcraft:agent-mentions", [2, 60, 49]],
   ["photocraft:agent-mentions", [2.85, 44, 77]],
@@ -251,6 +258,8 @@ const focus = new Map<string, Focus>([
   ["mailspring-palette", [1, 50, 50]],
   ["mailspring-smart-followups", [1, 50, 50]],
   ["mailspring:mailspring-smart-followups", [1, 50, 50]],
+  ["mailspring-check-recipients", [1, 50, 50]],
+  ["mailspring:check-recipients", [1, 50, 50]],
   ["figcraft:original-tabs", [2, 0, 0]],
   ["inbox", [2.4, 50, 50]],
   ["sidebar", [3, 0, 0]],

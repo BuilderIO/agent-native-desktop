@@ -7,6 +7,7 @@ const captures = [
   "univer-formula-auditor",
   "univer-unpivot-columns",
   "univer-match-names",
+  "openpencil-remap-fonts",
   "browser-element-picker",
   "rows",
   "simple-sidebar",
@@ -20,6 +21,7 @@ const captures = [
   "excalidraw-code",
   "pdfcraft-agent-mentions",
   "pdfcraft-ocr",
+  "pdfcraft-find-blanks",
   "squoosh-batch",
   "squoosh-presets",
   "super-productivity-focus3",
@@ -60,7 +62,9 @@ export function modScreenshots(id: string): readonly string[] {
     id === "hyperframes-narration" ||
     id === "univer-unpivot-columns" ||
     id === "univer-match-names" ||
+    id === "openpencil-remap-fonts" ||
     id === "browser-element-picker" ||
+    id === "pdfcraft-find-blanks" ||
     id === "photocraft-darkroom"
   )
     return images;

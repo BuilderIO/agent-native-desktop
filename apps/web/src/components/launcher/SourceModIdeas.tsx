@@ -11,6 +11,8 @@ import {
   CropIcon,
   DownloadIcon,
   EyeOffIcon,
+  FileSearchIcon,
+  Grid3X3Icon,
   HighlighterIcon,
   InboxIcon,
   LayersIcon,
@@ -22,7 +24,9 @@ import {
   PanelsTopLeftIcon,
   PictureInPicture2Icon,
   PresentationIcon,
+  PrinterIcon,
   RefreshCwIcon,
+  RepeatIcon,
   RulerIcon,
   ScanLineIcon,
   ScanTextIcon,
@@ -72,11 +76,9 @@ const ideas = new Map(
         instructions: sourcePackages["figcraft-swatch-pinning"].manifest.metadata.intent,
       },
       {
-        name: msg("Quick Export Presets"),
+        name: msg("Export sets"),
         patchSha256: sourcePackages["figcraft-export-presets"].patchId,
-        patchSummary: msg(
-          "Save time exporting assets in FigCraft, a free open-source Figma alternative. Click once in the Export panel to toggle @1x, @2x, and @3x PNG, SVG, 2x WebP, or a full Retina PNG bundle without rebuilding export rows by hand, while keeping custom rows and live previews intact.",
-        ),
+        patchSummary: msg("Add 1x, 2x and 3x PNG exports together, or choose SVG or WebP."),
         icon: DownloadIcon,
         instructions: sourcePackages["figcraft-export-presets"].manifest.metadata.intent,
       },
@@ -100,6 +102,15 @@ const ideas = new Map(
         patchSummary: msg("Drag a divider to compare the canvas with a pinned history state."),
         icon: ScanLineIcon,
         instructions: editorPatchIntents.photocraft,
+      },
+      {
+        name: msg("Separate texture"),
+        patchSha256: sourcePackages["photocraft-separate-texture"].patchId,
+        patchSummary: msg(
+          "Move the radius slider until skin texture separates from skin tone, then retouch either layer independently.",
+        ),
+        icon: LayersIcon,
+        instructions: sourcePackages["photocraft-separate-texture"].manifest.metadata.intent,
       },
       {
         name: msg("Darkroom Layout"),
@@ -144,6 +155,16 @@ const ideas = new Map(
         ),
         icon: MessageCircleIcon,
         instructions: sourcePackages["pdfcraft-agent-mentions"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Find blanks"),
+        capture: "pdfcraft-find-blanks" as const,
+        patchSha256: sourcePackages["pdfcraft-find-blanks"].patchId,
+        patchSummary: msg(
+          "Select likely blank backs in a duplex scan so you can review and delete them together.",
+        ),
+        icon: FileSearchIcon,
+        instructions: sourcePackages["pdfcraft-find-blanks"].manifest.metadata.intent,
       },
     ],
     hyperframes: [
@@ -201,6 +222,16 @@ const ideas = new Map(
         instructions: sourcePackages["openpencil-spacing-guides"].manifest.metadata.intent,
       },
       {
+        name: msg("Remap fonts"),
+        capture: "openpencil-remap-fonts" as const,
+        patchSha256: sourcePackages["openpencil-remap-fonts"].patchId,
+        patchSummary: msg(
+          "Switch a page to a new typeface and map missing Semibold to Medium in one pass.",
+        ),
+        icon: TypeIcon,
+        instructions: sourcePackages["openpencil-remap-fonts"].manifest.metadata.intent,
+      },
+      {
         name: msg("Stress test text"),
         patchSha256: sourcePackages["openpencil-stress-test-text"].patchId,
         patchSummary: msg(
@@ -234,6 +265,22 @@ const ideas = new Map(
         patchSummary: msg("See which slides run long before you present."),
         icon: TimerIcon,
         instructions: sourcePackages["openslide-speaker-notes"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Print handouts"),
+        patchSha256: sourcePackages["openslide-print-handouts"].patchId,
+        patchSummary: msg("Put three slides beside ruled note space on each PDF page."),
+        icon: PrinterIcon,
+        instructions: sourcePackages["openslide-print-handouts"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Loop slides"),
+        patchSha256: sourcePackages["openslide-loop-slides"].patchId,
+        patchSummary: msg(
+          "Let a product demo repeat on a booth screen while the opening slides play only once.",
+        ),
+        icon: RepeatIcon,
+        instructions: sourcePackages["openslide-loop-slides"].manifest.metadata.intent,
       },
     ],
     univer: [
@@ -405,16 +452,35 @@ const ideas = new Map(
         instructions: sourcePackages["excalidraw-insert-equation"].manifest.metadata.intent,
       },
       {
+        name: msg("Export grid"),
+        patchSha256: sourcePackages["excalidraw-export-grid"].patchId,
+        patchSummary: msg("Keep the graph paper behind a floor plan when saving it as a PNG."),
+        icon: Grid3X3Icon,
+        instructions: sourcePackages["excalidraw-export-grid"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Highlight words"),
+        patchSha256: sourcePackages["excalidraw-highlight-words"].patchId,
+        patchSummary: msg(
+          "Mark just the deadline in yellow without breaking a paragraph into separate boxes.",
+        ),
+        icon: HighlighterIcon,
+        instructions: sourcePackages["excalidraw-highlight-words"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Agent mentions"),
+        patchSha256: sourcePackages["excalidraw-agent-mentions"].patchId,
+        patchSummary: msg(
+          "Drop a comment pin on any diagram and tag @Claude or @ChatGPT to redraw flows or add missing steps.",
+        ),
+        icon: MessageCircleIcon,
+        instructions: sourcePackages["excalidraw-agent-mentions"].manifest.metadata.intent,
+      },
+      {
         name: msg("Editable tables"),
         icon: TableIcon,
         instructions:
           "Add editable tables with bound text and a row insert control. Wrap long cell text and reflow neighbors together. Test a 3 by 3 table, undo a row insertion and verify that stock Excalidraw can still read every cell after export.",
-      },
-      {
-        name: msg("Highlight words"),
-        icon: HighlighterIcon,
-        instructions:
-          "Let me highlight just a phrase inside a text box. Keep the highlight anchored to the words as I type before them or wrap across lines. Support undo and export while preserving stock-readable text.",
       },
     ],
     "super-productivity": [

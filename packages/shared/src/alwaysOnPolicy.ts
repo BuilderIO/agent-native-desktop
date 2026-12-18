@@ -30,6 +30,7 @@ export const assistantDiscussionThreadPrefix = (app: string) =>
     : ASSISTANT_DISCUSSION_THREAD_PREFIX;
 /** Editors whose pages may start a chat with a local agent through the desktop bridge. */
 export const isEditorMentionApp = (app: string) =>
+  app === "excalidraw" ||
   app === "figcraft" ||
   app === "photocraft" ||
   app === "posthog" ||

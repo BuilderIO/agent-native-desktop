@@ -16,6 +16,12 @@ const picks = [
     search: "darkroom",
   },
   {
+    id: "pdfcraft-find-blanks",
+    appId: "pdfcraft",
+    name: msg("Find blanks"),
+    search: "find blanks",
+  },
+  {
     id: "zed-open-workspace",
     appId: "zed",
     name: msg("Open workspace"),
@@ -53,6 +59,13 @@ const picks = [
     name: msg("Follow-up nudges"),
     search: "follow-up nudges",
     listingId: "mailspring:mailspring-smart-followups",
+  },
+  {
+    id: "mailspring-check-recipients",
+    appId: "mailspring",
+    name: msg("Check recipients"),
+    search: "check recipients",
+    openDetail: true,
   },
   {
     id: "zen-agent-split-view",
@@ -104,6 +117,18 @@ const picks = [
     search: "smart history",
   },
   {
+    id: "zen-snooze-tabs",
+    appId: "zen",
+    name: msg("Snooze tabs"),
+    search: "snooze tabs",
+  },
+  {
+    id: "zen-link-scrolling",
+    appId: "zen",
+    name: msg("Link scrolling"),
+    search: "link scrolling",
+  },
+  {
     id: "brave-ask-my-tabs",
     listingId: "brave:ask-my-tabs",
     appId: "brave",
@@ -128,6 +153,12 @@ const picks = [
     appId: "openpencil",
     name: msg("Compare gaps"),
     search: "compare gaps",
+  },
+  {
+    id: "openpencil-remap-fonts",
+    appId: "openpencil",
+    name: msg("Remap fonts"),
+    search: "remap fonts replace typeface family weight semibold medium",
   },
   {
     id: "openpencil-stress-test-text",
