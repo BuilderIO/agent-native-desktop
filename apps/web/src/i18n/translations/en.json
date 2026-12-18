@@ -15585,5 +15585,13 @@
   "f82dbf0118f157a4": "Split headings",
   "fc198bbd36bf1d09": "Review and create a linked memo for each Markdown heading.",
   "2b1fe78366a1dcf1": "Keep latest",
-  "03b4bbbf7a7ffaef": "Keep the newest row for each ID and save older rows for reference."
+  "03b4bbbf7a7ffaef": "Keep the newest row for each ID and save older rows for reference.",
+  "ecc2788b46939418": "Check bed fit",
+  "de5080d216bb1101": "Test a solid in all six axis orientations against your printer volume and edge clearance.",
+  "1e8cffb36e455a70": "Compare blanks",
+  "cffdc58e82f54cda": "Compare rectangular billet and round bar stock, allowance, volume removed, and yield per solid.",
+  "df9a7c34264d2bef": "Check seams",
+  "a4483e7fa15938aa": "Compare opposite edges of a composed channel against nearby gradients and mark the worst wrap seams.",
+  "ecc9c9c365b04f83": "Budget maps",
+  "1813c7363a81f9a6": "Estimate delivery memory by set and channel with mip levels, comparing full and half resolution formats."
 }

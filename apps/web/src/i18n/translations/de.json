@@ -15580,5 +15580,13 @@
   "f82dbf0118f157a4": "Nach Überschriften aufteilen",
   "fc198bbd36bf1d09": "Für jede Markdown-Überschrift eine verknüpfte Notiz prüfen und erstellen.",
   "2b1fe78366a1dcf1": "Neueste behalten",
-  "03b4bbbf7a7ffaef": "Behalte die neueste Zeile pro ID und speichere ältere Zeilen zum Nachschlagen."
+  "03b4bbbf7a7ffaef": "Behalte die neueste Zeile pro ID und speichere ältere Zeilen zum Nachschlagen.",
+  "ecc2788b46939418": "Druckbett prüfen",
+  "de5080d216bb1101": "Prüfen Sie einen Körper in allen sechs Achsausrichtungen gegen das Druckervolumen und den Randabstand.",
+  "1e8cffb36e455a70": "Rohlinge vergleichen",
+  "cffdc58e82f54cda": "Vergleichen Sie Rechteckblock und Rundmaterial mit Aufmaß, Abtragvolumen und Materialausbeute pro Körper.",
+  "df9a7c34264d2bef": "Nähte prüfen",
+  "a4483e7fa15938aa": "Vergleichen Sie gegenüberliegende Kanten eines Kanals mit nahen Verläufen und markieren Sie die stärksten Kachelnähte.",
+  "ecc9c9c365b04f83": "Map-Budget",
+  "1813c7363a81f9a6": "Schätzen Sie den Grafikspeicher pro Set und Kanal inklusive Mip-Stufen im Vergleich von voller und halber Auflösung."
 }

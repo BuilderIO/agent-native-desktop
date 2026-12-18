@@ -78,6 +78,10 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
     "pdfcraft-find-blanks",
     "gridcraft-unpivot-columns",
     "gridcraft-compare-sheets",
+    "solidcraft-check-bed-fit",
+    "solidcraft-compare-blanks",
+    "texturecraft-check-seams",
+    "texturecraft-budget-maps",
     "calendar-focus-blocks",
     "code-server:route-comments",
     "code-server:modern-workbench",
@@ -113,6 +117,12 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
     galleryImages("gridcraft-unpivot-columns"),
   );
   expect(modImages("gridcraft-compare-sheets")).toEqual(galleryImages("gridcraft-compare-sheets"));
+  expect(modImages("solidcraft-check-bed-fit")).toEqual(galleryImages("solidcraft-check-bed-fit"));
+  expect(modImages("solidcraft-compare-blanks")).toEqual(
+    galleryImages("solidcraft-compare-blanks"),
+  );
+  expect(modImages("texturecraft-check-seams")).toEqual(galleryImages("texturecraft-check-seams"));
+  expect(modImages("texturecraft-budget-maps")).toEqual(galleryImages("texturecraft-budget-maps"));
   expect(modImages("calendar-meeting-briefs")).toHaveLength(1);
   expect(modImages("photocraft:agent-mentions")).toEqual(galleryImages("photocraft-mentions"));
   expect(modImages("figcraft:agent-mentions")).toEqual(galleryImages("figcraft-mentions"));

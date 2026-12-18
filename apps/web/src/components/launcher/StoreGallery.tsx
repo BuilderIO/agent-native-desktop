@@ -40,6 +40,14 @@ import gridcraftUnpivot1 from "../../../../../agent-native/mods/gridcraft/gridcr
 import gridcraftUnpivot2 from "../../../../../agent-native/mods/gridcraft/gridcraft-unpivot-columns/assets/preview-2.webp";
 import gridcraftCompare1 from "../../../../../agent-native/mods/gridcraft/gridcraft-compare-sheets/assets/preview-1.webp";
 import gridcraftCompare2 from "../../../../../agent-native/mods/gridcraft/gridcraft-compare-sheets/assets/preview-2.webp";
+import solidcraftBedFit1 from "../../../../../agent-native/mods/solidcraft/solidcraft-check-bed-fit/assets/preview-1.webp";
+import solidcraftBedFit2 from "../../../../../agent-native/mods/solidcraft/solidcraft-check-bed-fit/assets/preview-2.webp";
+import solidcraftBlanks1 from "../../../../../agent-native/mods/solidcraft/solidcraft-compare-blanks/assets/preview-1.webp";
+import solidcraftBlanks2 from "../../../../../agent-native/mods/solidcraft/solidcraft-compare-blanks/assets/preview-2.webp";
+import texturecraftSeams1 from "../../../../../agent-native/mods/texturecraft/texturecraft-check-seams/assets/preview-1.webp";
+import texturecraftSeams2 from "../../../../../agent-native/mods/texturecraft/texturecraft-check-seams/assets/preview-2.webp";
+import texturecraftBudget1 from "../../../../../agent-native/mods/texturecraft/texturecraft-budget-maps/assets/preview-1.webp";
+import texturecraftBudget2 from "../../../../../agent-native/mods/texturecraft/texturecraft-budget-maps/assets/preview-2.webp";
 import markmap from "./previews/markmap.png";
 import opencut from "./previews/opencut.png";
 
@@ -60,6 +68,10 @@ const galleries = new Map<string, string[]>([
   ["pdfcraft-find-blanks", [blanksMenu, blanksSelection]],
   ["gridcraft-unpivot-columns", [gridcraftUnpivot1, gridcraftUnpivot2]],
   ["gridcraft-compare-sheets", [gridcraftCompare1, gridcraftCompare2]],
+  ["solidcraft-check-bed-fit", [solidcraftBedFit1, solidcraftBedFit2]],
+  ["solidcraft-compare-blanks", [solidcraftBlanks1, solidcraftBlanks2]],
+  ["texturecraft-check-seams", [texturecraftSeams1, texturecraftSeams2]],
+  ["texturecraft-budget-maps", [texturecraftBudget1, texturecraftBudget2]],
   ["univer-unpivot-columns", [unpivotDetail, unpivotSheet]],
   ["univer-match-names", [matchNamesDetail, matchNamesSheet]],
   ["univer-compare-sheets", [univerCompareSheets1, univerCompareSheets2]],

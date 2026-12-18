@@ -15574,5 +15574,13 @@
   "f82dbf0118f157a4": "Dividir por encabezados",
   "fc198bbd36bf1d09": "Revisa y crea una nota vinculada por cada encabezado de Markdown.",
   "2b1fe78366a1dcf1": "Conservar la más reciente",
-  "03b4bbbf7a7ffaef": "Conserva la fila más reciente de cada ID y guarda las anteriores como referencia."
+  "03b4bbbf7a7ffaef": "Conserva la fila más reciente de cada ID y guarda las anteriores como referencia.",
+  "ecc2788b46939418": "Comprobar cama",
+  "de5080d216bb1101": "Comprueba un sólido en las seis orientaciones de ejes frente al volumen de impresión y el margen lateral.",
+  "1e8cffb36e455a70": "Comparar bloques",
+  "cffdc58e82f54cda": "Compara tocho rectangular y barra redonda con creces, volumen retirado y aprovechamiento por sólido.",
+  "df9a7c34264d2bef": "Revisar costuras",
+  "a4483e7fa15938aa": "Compara los bordes opuestos de un canal compuesto con gradientes cercanos y marca las peores costuras.",
+  "ecc9c9c365b04f83": "Presupuesto de mapas",
+  "1813c7363a81f9a6": "Estima la memoria por conjunto y canal con niveles mip, comparando formatos a resolución completa y media."
 }

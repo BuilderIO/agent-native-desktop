@@ -15585,5 +15585,13 @@
   "f82dbf0118f157a4": "Dela upp efter rubrik",
   "fc198bbd36bf1d09": "Granska och skapa en länkad anteckning för varje Markdown-rubrik.",
   "2b1fe78366a1dcf1": "Behåll den senaste",
-  "03b4bbbf7a7ffaef": "Behåll den senaste raden för varje ID och spara äldre rader som referens."
+  "03b4bbbf7a7ffaef": "Behåll den senaste raden för varje ID och spara äldre rader som referens.",
+  "ecc2788b46939418": "Kontrollera byggyta",
+  "de5080d216bb1101": "Testa en solid i alla sex axelriktningar mot skrivarens byggvolym och kantmarginal.",
+  "1e8cffb36e455a70": "Jämför ämnen",
+  "cffdc58e82f54cda": "Jämför rektangulärt ämne och rundstång, arbetsmån, borttagen volym och materialutbyte per solid.",
+  "df9a7c34264d2bef": "Kontrollera skarvar",
+  "a4483e7fa15938aa": "Jämför motsatta kanter i en sammansatt kanal mot närliggande gradienter och markera värsta skarvarna.",
+  "ecc9c9c365b04f83": "Kartbudget",
+  "1813c7363a81f9a6": "Beräkna minnesåtgång per uppsättning och kanal med mip-nivåer och jämför full och halv upplösning."
 }

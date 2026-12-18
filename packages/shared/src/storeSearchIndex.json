@@ -149,5 +149,9 @@
   "immich": "google photos | photo albums | photo library | private photos | self hosted photos | backup photos timeline favorites",
   "immich:Library shortcuts": "keyboard shortcuts | jump to albums | favorites shortcut | photos navigation",
   "immich:Selection focus": "dim unselected | focus selected photos | highlight photo selection",
-  "immich:Blur thumbnails": "privacy blur | hide photo thumbnails | hover reveal thumbnails"
+  "immich:Blur thumbnails": "privacy blur | hide photo thumbnails | hover reveal thumbnails",
+  "solidcraft:Check bed fit": "3d print | build volume | printer bed | check print fit | part orientation clearance overage",
+  "solidcraft:Compare blanks": "cnc stock | billet vs round bar | machining allowance | material yield volume removed",
+  "texturecraft:Check seams": "tileable texture | seamless uv | edge wrap discontinuity | check tiling seams",
+  "texturecraft:Budget maps": "texture memory | vram budget | mipmaps | bc7 bc5 compression | full vs half resolution"
 }

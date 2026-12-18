@@ -15578,5 +15578,13 @@
   "f82dbf0118f157a4": "Séparer par titre",
   "fc198bbd36bf1d09": "Vérifiez et créez une note liée pour chaque titre Markdown.",
   "2b1fe78366a1dcf1": "Garder la plus récente",
-  "03b4bbbf7a7ffaef": "Conservez la ligne la plus récente de chaque identifiant et gardez les anciennes lignes pour référence."
+  "03b4bbbf7a7ffaef": "Conservez la ligne la plus récente de chaque identifiant et gardez les anciennes lignes pour référence.",
+  "ecc2788b46939418": "Vérifier le plateau",
+  "de5080d216bb1101": "Testez un solide dans les six orientations selon le volume de votre imprimante et la marge périphérique.",
+  "1e8cffb36e455a70": "Comparer les bruts",
+  "cffdc58e82f54cda": "Comparez bloc rectangulaire et barre ronde, surépaisseur, volume retiré et rendement matière par solide.",
+  "df9a7c34264d2bef": "Vérifier les coutures",
+  "a4483e7fa15938aa": "Comparez les bords opposés d'un canal aux gradients voisins et marquez les pires raccords de répétition.",
+  "ecc9c9c365b04f83": "Budget des textures",
+  "1813c7363a81f9a6": "Estimez la mémoire par jeu et par canal avec les niveaux mip, en comparant pleine et demi-résolution."
 }

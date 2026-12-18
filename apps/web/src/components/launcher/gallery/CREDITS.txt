@@ -2251,3 +2251,21 @@ agent-native/mods/gridcraft/gridcraft-compare-sheets/assets/preview-2.webp
 Captured locally from the compiled GridCraft 0.20.0 WebAssembly build running synthetic sales
 and quote workbooks with each source mod applied. Icon SVGs are original artwork under the MIT
 license of this repository.
+
+SolidCraft 0.62.0, https://github.com/tangency-labs/solidcraft (MIT OR Apache-2.0)
+agent-native/mods/solidcraft/solidcraft-check-bed-fit/assets/preview-1.webp
+agent-native/mods/solidcraft/solidcraft-check-bed-fit/assets/preview-2.webp
+agent-native/mods/solidcraft/solidcraft-compare-blanks/assets/preview-1.webp
+agent-native/mods/solidcraft/solidcraft-compare-blanks/assets/preview-2.webp
+Captured locally from the compiled SolidCraft 0.62.0 WebAssembly build running its built-in
+parametric sample part with each source mod applied. Icon SVGs are original artwork under the MIT
+license of this repository.
+
+TextureCraft 0.7.3, https://github.com/storytold/texturecraft (MIT OR Apache-2.0)
+agent-native/mods/texturecraft/texturecraft-check-seams/assets/preview-1.webp
+agent-native/mods/texturecraft/texturecraft-check-seams/assets/preview-2.webp
+agent-native/mods/texturecraft/texturecraft-budget-maps/assets/preview-1.webp
+agent-native/mods/texturecraft/texturecraft-budget-maps/assets/preview-2.webp
+Captured locally from the compiled TextureCraft 0.7.3 WebAssembly build running the bundled
+Material Ball sample project with each source mod applied. Icon SVGs are original artwork under the
+MIT license of this repository.
