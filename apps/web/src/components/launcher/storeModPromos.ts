@@ -54,6 +54,13 @@ const picks = [
     listingId: "mailspring:mailspring-smart-followups",
   },
   {
+    id: "mailspring-split-inbox",
+    appId: "mailspring",
+    name: msg("Split inbox"),
+    search: "split inbox",
+    listingId: "mailspring:split-inbox",
+  },
+  {
     id: "mailspring-check-recipients",
     appId: "mailspring",
     name: msg("Check recipients"),
