@@ -613,6 +613,45 @@ it("submits only on explicit confirmation and shows pending review", async () =>
   await expect.element(screen.getByRole("button", { name: "Withdraw" })).not.toBeInTheDocument();
 });
 
+it("shows both public listing screenshots and explains who receives them before submission", async () => {
+  const modDraft = {
+    mod: { app: "figcraft", base: listing.revision, patch: "+ Show selected panel" },
+    listing: {
+      title: "Focus mode",
+      summary: "Keep the current panel in view.",
+      screenshots: listing.tiles,
+      extras: { icon: "🎯" },
+    },
+  };
+  source.mockReset().mockResolvedValue({ modDraft, proposalDigest: "a".repeat(64) });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ReviewMod id="figcraft" workspace="/local/studio" />
+    </GTProvider>,
+  );
+  const preview = screen.getByRole("article", { name: "Focus mode" });
+  await expect.element(preview.getByText("for FigCraft")).toBeVisible();
+  await expect.element(preview.getByText(modDraft.listing.summary)).toBeVisible();
+  const secondShot = preview.getByRole("button", {
+    name: "Enlarge Focus mode screenshot 2 of 2",
+  });
+  await secondShot.click();
+  const dialog = page.getByRole("dialog", { name: "Focus mode" });
+  await expect
+    .element(dialog.getByRole("img", { name: "Focus mode screenshot 2 of 2" }))
+    .toHaveAttribute("src", second);
+  await userEvent.keyboard("{Escape}");
+  const submit = screen.getByRole("button", { name: "Submit for review" });
+  await expect.element(submit).toBeEnabled();
+  await expect.element(screen.getByText("Only reviewers can see this submission")).toBeVisible();
+  await expect.element(screen.getByText(/2 screenshots/)).toBeVisible();
+  expect(source).toHaveBeenCalledExactlyOnceWith({
+    action: "modProposal",
+    id: "figcraft",
+    workspace: "/local/studio",
+  });
+});
+
 it("keeps a submitted draft visible without Submit while its status cannot be read", async () => {
   const draft = {
     modDraft: {
