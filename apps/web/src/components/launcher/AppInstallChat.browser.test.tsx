@@ -7,13 +7,15 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
 import { environmentServerConfigsAtom } from "~/state/server";
 import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
-import { threadSelection } from "~/launcherThreadTabs";
+import { threadSelection, useLauncherThreads } from "~/launcherThreadTabs";
+import { readThreadLayout, rememberThreadLayout, markChatTabClosed } from "~/appChatStore";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { closeConnectAi, completeConnectAi, readConnectAi } from "~/lib/connectAi";
 import { ProviderInstanceId } from "@t3tools/contracts";
 import { setExploringWithoutAI, exploringWithoutAI } from "~/lib/appLauncher";
 import { InstallStatus } from "./InstallStatus";
 import { useComposerDraftStore } from "~/composerDraftStore";
-import { acquireFromChat, startAppInstall } from "./installChat";
+import { acquireFromChat, claimInstallMod, isInstallThread, startAppInstall } from "./installChat";
 import { render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { AppGet } from "./AppGet";
@@ -50,7 +52,9 @@ let active = 0;
 const controls = new Map<string, ReturnType<typeof makeTurn>>();
 function makeTurn() {
   return Atom.make({
-    projection: { runs: [] as { id?: string; userMessageId: string; status: string }[] },
+    projection: {
+      runs: [] as { id?: string; userMessageId: string; status: string; queueHeld?: boolean }[],
+    },
   });
 }
 const nextThread = () => ({ environmentId: local, threadId: ThreadId.make("install-" + ++active) });
@@ -279,6 +283,7 @@ it("finishes only the requested Get from its own chat after switching, preservin
   await screen.getByRole("button", { name: "Get openDAW" }).click();
   await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
   setEditor("figcraft", true);
+  threadSelection.current = scopedThreadKey(other);
   drafts.setPrompt(other, "Keep this draft");
   try {
     await expect.element(screen.getByRole("progressbar")).toBeVisible();
@@ -309,6 +314,12 @@ it("finishes only the requested Get from its own chat after switching, preservin
       JSON.parse(localStorage.getItem("agent-native:launcher-library:v1")!).installed.opendaw,
     ).toBeDefined();
     expect(activeEditor()).toBe("figcraft");
+    await expect.element(screen.getByRole("progressbar")).not.toBeInTheDocument();
+    expect(readThreadLayout(scopedThreadKey(thread))).toMatchObject({
+      active: "editor:opendaw",
+      tabs: ["editor:opendaw"],
+      chat: true,
+    });
     expect(drafts.getComposerDraft(other)?.prompt).toBe("Keep this draft");
     expect(openModChat).toHaveBeenCalledOnce();
   } finally {
@@ -601,3 +612,106 @@ it("reports a failed tool separately from verified and cancelled siblings, witho
   expect(sendTurn).toHaveBeenCalledOnce();
   expect(resume).toHaveBeenCalledOnce();
 });
+
+it.each([true, false])(
+  "keeps the next mod queued across Stop without releasing a held user message (%s)",
+  async (held) => {
+    using _agent = setupAgent();
+    const thread = nextThread();
+    createThread.mockResolvedValueOnce(thread);
+    const first = startAppInstall("excalidraw", () => true, { modId: "a" });
+    const next = startAppInstall("excalidraw", () => true, { modId: "b" });
+    const a = first.run();
+    const b = next.run();
+    await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+    const detail = controls.get(thread.threadId)!;
+    const stopped = {
+      id: "a",
+      userMessageId: sendTurn.mock.calls[0]![3].messageId,
+      status: "interrupted",
+    };
+    const user = { id: "user", userMessageId: "question", status: "queued", queueHeld: true };
+    const subscriptions = vi.spyOn(appAtomRegistry, "subscribe");
+    appAtomRegistry.set(detail, { projection: { runs: held ? [stopped, user] : [stopped] } });
+    expect(await a).toBe(false);
+    expect(first.signal.aborted).toBe(true);
+    expect(next.signal.aborted).toBe(false);
+    if (held) {
+      await vi.waitFor(() =>
+        expect(subscriptions.mock.calls.some(([atom]) => atom === detail)).toBe(true),
+      );
+      expect(sendTurn).toHaveBeenCalledOnce();
+      expect(claimInstallMod(thread, "excalidraw", "b")).toBe(false);
+      appAtomRegistry.set(detail, {
+        projection: { runs: [stopped, { ...user, status: "completed", queueHeld: false }] },
+      });
+    }
+    await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledTimes(2));
+    expect(claimInstallMod(thread, "excalidraw", "b")).toBe(true);
+    end(thread.threadId);
+    expect(await b).toBe(true);
+    next.finish("installed");
+    const shell = Atom.make({ source: { activeRunId: "user" } });
+    vi.spyOn(environmentThreadShells, "quietThreadShellAtom").mockReturnValue(shell as never);
+    appAtomRegistry.set(detail, {
+      projection: { runs: [{ ...user, status: "running", queueHeld: false }] },
+    });
+    expect(isInstallThread(thread)).toBe(false);
+    expect(claimInstallMod(thread, "excalidraw", "b")).toBe(false);
+    expect(createThread).toHaveBeenCalledOnce();
+  },
+);
+
+it("reveals the app for a Store mod when its last route is still selected behind Store", async () => {
+  using _agent = setupAgent();
+  await using screen = await render(<div />);
+  const thread = nextThread();
+  threadSelection.current = local + ":" + thread.threadId;
+  createThread.mockResolvedValueOnce(thread);
+  const mod = startAppInstall("squoosh", () => true, {
+    router: screen.router,
+    modId: "crop",
+  });
+  try {
+    await mod.thread;
+    expect(openModChat).toHaveBeenCalledExactlyOnceWith(screen.router, thread);
+  } finally {
+    mod.cancel();
+  }
+});
+
+it.each(["absent", "closed", "empty", "other"])(
+  "records a background Ghostty install without opening a guest or restoring a closed tab (%s)",
+  async (layout) => {
+    using _agent = setupAgent();
+    const thread = nextThread();
+    const key = scopedThreadKey(thread);
+    const original = threadSelection.current;
+    threadSelection.current = "local:other";
+    createThread.mockResolvedValueOnce(thread);
+    const app = startAppInstall("ghostty", () => false);
+    try {
+      expect(await app.thread).toEqual(thread);
+      if (layout !== "absent") {
+        const active = layout === "empty" ? null : "editor:figcraft";
+        rememberThreadLayout(key, { active, tabs: active ? [active] : [], chat: true });
+        if (layout === "closed") markChatTabClosed(key);
+      }
+      const before = readThreadLayout(key);
+      app.finish("installed");
+      if (layout === "absent") {
+        expect(readThreadLayout(key)).toMatchObject({
+          active: "editor:ghostty",
+          tabs: ["editor:ghostty"],
+          chat: true,
+        });
+      } else expect(readThreadLayout(key)).toEqual(before);
+      expect(threadSelection.current).toBe("local:other");
+      expect(useLauncherThreads.getState().has(key)).toBe(false);
+      expect(openModChat).not.toHaveBeenCalled();
+    } finally {
+      app.cancel();
+      threadSelection.current = original;
+    }
+  },
+);

@@ -11,7 +11,7 @@ import {
   useWorkspaceAppMode,
   workspaceAppHoldsKeyboard,
 } from "@agent-native/shell";
-import { useAppLaunch, useThreadReopenApp } from "../appChatStore";
+import { markChatTabClosed, useAppLaunch, useThreadReopenApp } from "../appChatStore";
 import { resolveOriginAppLabel } from "../lib/originAppLabel";
 import { PendingAppApprovals } from "./chat/PendingAppApprovals";
 import { APP_BASE_NAME } from "~/branding";
@@ -1387,6 +1387,7 @@ export default function ChatView(props: ChatViewProps) {
     if (!next) return;
     if (key === activeThreadKey) await selectChatTab(next);
     closeChatSidebarTab(key);
+    markChatTabClosed(key);
   };
   const handleNewThreadInActiveProject = () => {
     if (launcherChat || launcherHeader) {

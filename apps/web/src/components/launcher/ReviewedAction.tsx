@@ -365,6 +365,7 @@ export function ReviewedButton({ action, item }: { action: ModActionState; item:
     <ActionSlot>
       <StoreActionButton
         installed={false}
+        data-mod-get-app={item.appId}
         aria-label={gt("{action} {name}", { action: action.label, name: item.name })}
         disabled={!action.adapt && !!item.disabledReason}
         onClick={action.run}

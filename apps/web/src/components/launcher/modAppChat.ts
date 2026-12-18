@@ -2,7 +2,7 @@ import { applyWorkspaceAppMode, selectedWorkspaceAppKey } from "@agent-native/sh
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
-import { addAgentChatTab } from "~/chatSidebarTabs";
+import { addAgentChatTab, chatTabsFor, useChatSidebarTabs } from "~/chatSidebarTabs";
 import { readThreadLayout, rememberThreadApp } from "~/appChatStore";
 import { useComposerDraftStore, type DraftId } from "~/composerDraftStore";
 import {
@@ -72,12 +72,18 @@ export async function openModChat(router: AnyRouter, ref: ScopedThreadRef): Prom
   // On a cold open the router would otherwise restore the saved collapsed sidebar.
   const layout = useLauncherThreads.getState().get(key) ?? readThreadLayout(key);
   const tab = layout?.active;
+  const showingEditor = tab?.startsWith("editor:") && tab === `editor:${activeEditor()}`;
   if (layout && !layout.chat) visitThreadTabs(key, { ...layout, chat: true });
   if (threadSelection.current === key) {
     // Navigating to the same route skips the launcher's tab restoration.
-    if (tab && tab === `editor:${activeEditor()}`) revealEditorChat();
+    if (showingEditor) revealEditorChat();
     else if (tab) restoreThreadTab(key, tab, true);
   } else {
+    if (
+      showingEditor &&
+      chatTabsFor(useChatSidebarTabs.getState().groups, threadSelection.current).includes(key)
+    )
+      revealEditorChat();
     const draftId = draftFor(ref);
     if (draftId) await router.navigate({ to: "/draft/$draftId", params: { draftId } });
     else
