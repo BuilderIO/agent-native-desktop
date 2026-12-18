@@ -14247,6 +14247,7 @@
     }
   ],
   "ebd8fcabd21bedb9": "読み取り専用です。最大 50 列、セルあたり 1,024 文字まで表示します。BLOB の内容は省略されます。",
+  "ebe6719ae0a37790": "重複する値や行を見つけ、整理したデータを新しいシートにコピーします。",
   "ebe6ecf547a0636b": "{count, plural, other {#件一致}}",
   "ebe849816bbc5ebd": "Customize with a prompt",
   "ebed9750b9975e78": "または",
@@ -14471,6 +14472,7 @@
   "efe5701992b34dfd": "の取り込み元は",
   "efe62bb40bf66d6a": "モバイルアプリを開き、「環境を追加」をタップしてからQR枠をタップしてスキャンしてください。",
   "eff30339f9f1cb4d": "一致するアプリ {count} 件を表示",
+  "eff72c99d8e51f4e": "重複を強調表示",
   "effe26aaf2941c69": "このコンピューターのサーバーはまだ接続されていません",
   "f0003aa75b3a1898": "Your unsaved changes are in the way. Save or discard them, then try again.",
   "f001fa7b329c8fbf": "成功したものを非表示",

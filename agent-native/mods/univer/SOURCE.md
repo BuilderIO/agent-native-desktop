@@ -35,6 +35,7 @@ The base patch and reviewed mods in this folder are licensed under the Apache Li
   `Matched Names` sheet, flags ties for review, and undoes in one step.
 - [Compare sheets](univer-compare-sheets/README.md) ships as a source package. It compares
   two sheets by a chosen column or row number and lists changes on a new sheet.
+- [Highlight duplicates](univer-highlight-duplicates/README.md) finds repeated values or rows and copies cleaned data to a new sheet.
 - [Split rows](univer-split-rows/README.md) ships as a source package. It expands lists
   separated by commas, semicolons or line breaks and copies sibling values to each new row.
 

@@ -14245,6 +14245,7 @@
     }
   ],
   "ebd8fcabd21bedb9": "읽기 전용입니다. 최대 50열, 셀당 1,024자까지 표시합니다. Blob 내용은 생략됩니다.",
+  "ebe6719ae0a37790": "중복된 값이나 행을 찾아 정리한 데이터를 새 시트에 복사합니다.",
   "ebe6ecf547a0636b": "{count, plural, other {#개 일치}}",
   "ebe849816bbc5ebd": "Customize with a prompt",
   "ebed9750b9975e78": "또는",
@@ -14469,6 +14470,7 @@
   "efe5701992b34dfd": "다음 브랜치의 변경 사항을 받음",
   "efe62bb40bf66d6a": "모바일 앱을 열고 환경 추가를 탭한 다음 QR 상자를 탭해 스캔하세요.",
   "eff30339f9f1cb4d": "일치하는 앱 {count}개 보기",
+  "eff72c99d8e51f4e": "중복 강조 표시",
   "effe26aaf2941c69": "이 컴퓨터의 서버가 아직 연결되지 않았습니다",
   "f0003aa75b3a1898": "Your unsaved changes are in the way. Save or discard them, then try again.",
   "f001fa7b329c8fbf": "성공한 항목 숨기기",

@@ -17,6 +17,7 @@ import univerUnpivotColumns from "../mods/univer/univer-unpivot-columns/mod.json
 import univerMatchNames from "../mods/univer/univer-match-names/mod.json" with { type: "json" };
 import univerCompareSheets from "../mods/univer/univer-compare-sheets/mod.json" with { type: "json" };
 import univerSplitRows from "../mods/univer/univer-split-rows/mod.json" with { type: "json" };
+import univerHighlightDuplicates from "../mods/univer/univer-highlight-duplicates/mod.json" with { type: "json" };
 import simpleSidebar from "../mods/t3/simple-sidebar/mod.json" with { type: "json" };
 import browserElementPicker from "../mods/t3/browser-element-picker/mod.json" with { type: "json" };
 import agentInbox from "../mods/t3/agent-inbox/mod.json" with { type: "json" };
@@ -139,6 +140,10 @@ export const sourcePackages = {
   "univer-split-rows": {
     manifest: univerSplitRows,
     patchId: "975b256144041e4c2e3129746be50581bfd3f2b0e9f48235e5297827c511bc61",
+  },
+  "univer-highlight-duplicates": {
+    manifest: univerHighlightDuplicates,
+    patchId: "d2c80f4198f1461c61bbfb80eed6d127efcc462bd56d18fcba3412a868ddb9a8",
   },
   "simple-sidebar": {
     manifest: simpleSidebar,

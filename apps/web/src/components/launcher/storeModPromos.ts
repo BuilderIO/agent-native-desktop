@@ -183,6 +183,12 @@ const picks = [
     search: "split rows",
   },
   {
+    id: "univer-highlight-duplicates",
+    appId: "univer",
+    name: msg("Highlight duplicates"),
+    search: "highlight duplicates",
+  },
+  {
     id: "univer-formula-auditor",
     appId: "univer",
     name: msg("Audit formulas"),
