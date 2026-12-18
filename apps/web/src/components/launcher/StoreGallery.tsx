@@ -241,7 +241,6 @@ const focus = new Map<string, Focus>([
   ["squoosh-presets", [1.65, 100, 74]],
   ["pdfcraft-ocr", [1.95, 100, 0]],
   ["super-productivity-focus3", [1.32, 65, 5]],
-  ["super-productivity-alltasks", [1.38, 66, 0]],
   ["mail-priority-inbox", [1.75, 0, 0]],
   ["mail-split-pane", [1.14, 0, 0]],
   ["mail-compose-dock", [2, 100, 100]],

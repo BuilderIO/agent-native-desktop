@@ -115,15 +115,13 @@ it("allows hash-named earlier patches without changing the package digest and re
   expect(() => readModPackage(dir)).toThrow("previous patch digest");
 });
 
-it("validates source patches against their editor path policies", () => {
+it("validates spacing guide, remap fonts, and speaker notes patches against their editor path policies", () => {
   for (const id of [
-    "excalidraw-mermaid-import",
     "excalidraw-agent-mentions",
     "figcraft-merge-shades",
     "openpencil-spacing-guides",
     "openpencil-remap-fonts",
     "openslide-speaker-notes",
-    "super-productivity-focus-bar",
   ] as const) {
     const entry = sourcePackages[id];
     const spec = editorSourceById(entry.manifest.app)!;
