@@ -1,4 +1,5 @@
 import { useStoreGet, useRequestedStoreGet } from "./storeGet";
+import { ModRowsSkeleton } from "./StoreSkeleton";
 import { rankStore } from "@t3tools/shared/storeSearch";
 import { StoreActionButton } from "./StoreActionButton";
 import { ModCard } from "./ModCard";
@@ -92,7 +93,7 @@ export function CommunityMods({ query, active = "all" }: { query: string; active
     target && "community:" + target.digest,
     target && !preparing && reviewTarget(target) ? () => start(target) : undefined,
   );
-  if (!matches.length && !failure) return null;
+  if (!matches.length && !failure) return query && !data ? <ModRowsSkeleton /> : null;
   return (
     <section className="space-y-3">
       <h2 className="text-lg font-semibold">{gt("Community mods")}</h2>

@@ -91,7 +91,7 @@ it("never offers fake Get for desktop-only apps when running without a desktop h
     "Univer Sheets",
   ]) {
     await search.fill(name);
-    await expect.element(store.getByText("No apps found matching your search")).toBeVisible();
+    await expect.element(store.getByText("No results found.")).toBeVisible();
     await expect.element(store.getByRole("button", { name: /^Get / })).not.toBeInTheDocument();
   }
 });
