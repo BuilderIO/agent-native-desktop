@@ -154,11 +154,15 @@ export const sourcePackages = {
   },
   "figcraft-classic": {
     manifest: figcraftClassic,
-    patchId: "f4c5bf784fde0b3ae092cc6774951ff2e10e8c4769646d854341dde93d3f0581",
+    patchId: "862079971385ce6c27ffca3f660d17e192ed4c7a2d86f680b8e9be7ad4eb39c9",
     // Older releases of this mod. Their patches ship under previous/ so an install of one is offered an Update.
     previousPatchIds: [
+      "d3e535127e0351008db7e3d4831a545ba812fb23434b8048de66f2c2bfa7cf0a",
+      "5dc6e714819d8877e689ca5d96bb9914790367b266fa9b760c8e0c84d36f3b71",
+      "da6dde806ce72ab618fe8cfcab525bf1c1700d63d2670fff1e62554f28e521ec",
       "9b1c148f3324188ffd43ee171f73c4e6c5df4c5560b543e46fbc1937e447eef2",
       "3e37ddad57134cc39c927e5864dfc0f1616a1c50db07bd6ec1c9fc77052d03ad",
+      "f4c5bf784fde0b3ae092cc6774951ff2e10e8c4769646d854341dde93d3f0581",
     ],
   },
   "figcraft-swatch-pinning": {

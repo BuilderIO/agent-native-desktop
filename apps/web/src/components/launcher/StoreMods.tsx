@@ -162,7 +162,7 @@ export function featuredT3Mods(
 // Show only recognized patches that can be reviewed on this installation.
 // Opening the Store must never trigger a network sync or install a mod.
 export function StoreListings({ children }: { children: ReactNode }) {
-  const { catalog, reviewed, failed, library } = useSourceCatalog(hasT3);
+  const { catalog, reviewed, failed } = useSourceCatalog(hasT3);
   const gt = useGT();
   // Keep the cancel control in place for a Get started on this page.
   const [startedHere, setStartedHere] = useState<readonly string[]>([]);
@@ -199,11 +199,6 @@ export function StoreListings({ children }: { children: ReactNode }) {
             <div key={mod.name + mod.patch} className="@container">
               <T3ModCard
                 actionsDisabled={!!reviewed.error && !reviewed.items.some(isPending)}
-                note={
-                  appInstalledByMod(t3App.id, library.installed) && (
-                    <InstallsAppNote appId={t3App.id} name={t3App.name} />
-                  )
-                }
                 reviewed={{
                   ...reviewed,
                   install: (ids) => {
@@ -503,9 +498,6 @@ function SourceList({
   // Keep Refresh reachable on an empty store without crowding matches from other sections.
   const fallback = noMatches && !paged && !title.toLowerCase().includes(query);
   const t3Installed = hasT3 && !!library.installed[t3App.id];
-  const installsT3 = appInstalledByMod(t3App.id, library.installed) && (
-    <InstallsAppNote appId={t3App.id} name={t3App.name} />
-  );
   const grouped = active === "all" && !query;
   const t3 =
     !(empty && noMatches && !loading && !paged) &&
@@ -559,7 +551,6 @@ function SourceList({
                   key={key}
                   mod={mod}
                   actionsDisabled={(syncing || !!reviewed.error) && !reviewed.items.some(isPending)}
-                  note={!props.installed && installsT3}
                   {...props}
                 />
               );
