@@ -1,5 +1,17 @@
 import { defaultRun, type CommunityTransport, type CommandRunner } from "./CommunityApps.ts";
 
+export class PublicationSignInRequired extends Error {
+  readonly service: "store" | "github";
+  constructor(service: "store" | "github") {
+    super(
+      service === "store"
+        ? "Sign in to Agent Native to submit your listing."
+        : "Sign in to GitHub CLI to publish.",
+    );
+    this.service = service;
+  }
+}
+
 export async function storeAccount(transport?: CommunityTransport, expected?: string) {
   const response = await transport?.({
     method: "GET",
@@ -7,7 +19,7 @@ export async function storeAccount(transport?: CommunityTransport, expected?: st
   });
   const { account, name } = (response?.json ?? {}) as Record<string, unknown>;
   if (response?.status !== 200 || typeof account !== "string" || !/^[a-f0-9]{64}$/.test(account))
-    throw new Error("Sign in to Agent Native to submit your listing.");
+    throw new PublicationSignInRequired("store");
   if (expected !== undefined && account !== expected)
     throw new Error("The Store account changed. Open the listing again.");
   return { account, name: typeof name === "string" && !name.includes("@") ? name : undefined };
@@ -23,8 +35,7 @@ export async function githubDestination(
       () => "",
     )
   ).trim();
-  if (!/^[a-z0-9][a-z0-9-]{0,38}$/i.test(owner))
-    throw new Error("Sign in to GitHub CLI to publish.");
+  if (!/^[a-z0-9][a-z0-9-]{0,38}$/i.test(owner)) throw new PublicationSignInRequired("github");
   return owner + "/" + slug;
 }
 
@@ -51,6 +62,7 @@ export async function reviewStatus(
     return { receipt, destination: { ...profile, repo } };
   } catch (error) {
     return {
+      ...(error instanceof PublicationSignInRequired ? { signInRequired: error.service } : {}),
       receiptError: error instanceof Error ? error.message : "Could not confirm the review status.",
     };
   }

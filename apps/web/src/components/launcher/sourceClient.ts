@@ -430,6 +430,7 @@ type Reply = Partial<SourceStatus> & {
   destination?: { account: string; name?: string; repo?: string };
   files?: string[];
   receipt?: ReviewReceipt;
+  signInRequired?: "store" | "github";
   /** A submitted draft whose review status could not be read. */
   receiptError?: string;
   publicMods?: PublishedMod[];

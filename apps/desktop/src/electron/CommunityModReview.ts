@@ -5,6 +5,7 @@ import * as NodePath from "node:path";
 import type { CommunityTransport } from "./CommunityApps.ts";
 import { validateSourceModPackage } from "./SourceModPackage.ts";
 import type { readModProposal } from "./ModProposals.ts";
+import { PublicationSignInRequired } from "./StorePublication.ts";
 
 type Proposal = NonNullable<Awaited<ReturnType<typeof readModProposal>>>;
 const path = "/_agent-native/community-mod-review";
@@ -78,7 +79,7 @@ export function createModReview(root: string, transport?: CommunityTransport) {
           : {}),
     });
     if (result.status === 401 || result.status === 403)
-      throw new Error("Sign in to Agent Native before submitting a mod.");
+      throw new PublicationSignInRequired("store");
     if (result.status < 200 || result.status >= 300) {
       const message = (result.json as { message?: unknown } | null)?.message;
       throw new Error(

@@ -3475,6 +3475,7 @@ it("keeps a private mod draft through an offline Refresh and reconnect", async (
     );
 
   let online = true;
+  let signedIn = false;
   const calls: string[] = [];
   const launcher = createSourceLauncher(
     dir.path,
@@ -3484,6 +3485,7 @@ it("keeps a private mod draft through an offline Refresh and reconnect", async (
     undefined,
     undefined,
     async ({ method, path }) => {
+      if (!signedIn) return { status: 401, json: {} };
       if (path.endsWith("?account=1"))
         return { status: 200, json: { account: "b".repeat(64), name: "Designer" } };
       calls.push(`${method} ${online ? "online" : "offline"}`);
@@ -3523,6 +3525,14 @@ it("keeps a private mod draft through an offline Refresh and reconnect", async (
       ),
     ).rejects.toThrow("Open the listing");
     expect(calls).toEqual([]);
+    await expect(
+      launcher.handle({ action: "modProposal", includeDestination: true, id: "t3", workspace }),
+    ).resolves.toMatchObject({
+      proposalDigest: first.proposalDigest,
+      signInRequired: "store",
+      receiptError: expect.stringContaining("Sign in to Agent Native"),
+    });
+    signedIn = true;
     await expect(
       launcher.handle({ action: "modProposal", includeDestination: true, id: "t3", workspace }),
     ).resolves.toMatchObject({ destination: { name: "Designer", account: "b".repeat(64) } });

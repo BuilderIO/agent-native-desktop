@@ -419,6 +419,7 @@ async function publish(current: Snapshot, threadId: string): Promise<AppControlR
     action: "modProposal",
     id: appId,
     workspace,
+    includeDestination: true,
     ...(turn?.selectedChange ? { selectedChange: turn.selectedChange } : {}),
   }).catch((error: unknown) => ({
     problem: error instanceof Error ? error.message : "Check the listing.",
@@ -432,6 +433,22 @@ async function publish(current: Snapshot, threadId: string): Promise<AppControlR
       { workspace },
     );
   showModListing(workspace, turn?.messageId ?? `publish:${Date.now()}`, appId);
+  if (checked.signInRequired) {
+    const service = checked.signInRequired === "store" ? "Agent Native" : "GitHub CLI";
+    return result(
+      "ok",
+      `The listing is ready locally. Tell the person to sign in to ${service} and refresh the listing. No confirmation button is available. Do not sign in, submit or publish for them.`,
+      current,
+      { workspace },
+    );
+  }
+  if (checked.receiptError)
+    return result(
+      "ok",
+      "The listing is ready locally. Review status is unavailable. Tell the person to refresh the listing. No submission is available.",
+      current,
+      { workspace },
+    );
   if (checked.receipt?.repo && checked.receipt.revision)
     return result(
       "ok",
