@@ -35,7 +35,8 @@ vi.mock("./library", async (original) => ({
 vi.mock("./sourceClient", () => ({ hasT3: true, hasSource: true, source }));
 vi.unstubAllGlobals();
 
-const removeFromMenu = () => page.getByRole("menuitem", { name: "Remove", exact: true }).click();
+const removeFromMenu = () =>
+  page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
 
 it("fills Discover from eligible revisions and retains only the current visit’s live controls", () => {
   const ranked = Array.from({ length: 9 }, (_, index) => ({
@@ -265,7 +266,7 @@ it("adds two T3 Code mods and an editor without blocking the next card, and reco
   await expect.element(group).not.toBeInTheDocument();
   await screen.getByRole("button", { name: "Manage Compress multiple images" }).click();
   await expect
-    .element(page.getByRole("menuitem", { name: "Roll back", exact: true }))
+    .element(page.getByRole("menuitem", { name: "Undo last change", exact: true }))
     .toBeEnabled();
   await userEvent.keyboard("{Escape}");
   await page.viewport(400, 740);
@@ -474,7 +475,7 @@ it("shows removal and keeps the reopen instruction on a stale T3 tab until undo 
     const undoFromManagement = async () => {
       await screen.rerender(managementView());
       await screen.getByRole("button", { name: "Manage Inbox" }).click();
-      await page.getByRole("menuitem", { name: "Roll back", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Undo last change", exact: true }).click();
       await expect
         .element(screen.getByRole("progressbar", { name: "Undoing… Inbox" }))
         .toBeVisible();

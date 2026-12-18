@@ -7,13 +7,15 @@ import {
   BookmarkIcon,
   BracesIcon,
   BrushIcon,
+  CalendarArrowUpIcon,
   CropIcon,
   DownloadIcon,
+  EyeOffIcon,
   HighlighterIcon,
   InboxIcon,
   LayersIcon,
   ListChecksIcon,
-  ListOrderedIcon,
+  PlayIcon,
   MoonIcon,
   MessageCircleIcon,
   PaletteIcon,
@@ -24,10 +26,13 @@ import {
   RulerIcon,
   ScanLineIcon,
   ScanTextIcon,
+  ScissorsIcon,
   SlidersHorizontalIcon,
+  SigmaIcon,
   StarIcon,
   TableIcon,
   TimerIcon,
+  TypeIcon,
   WorkflowIcon,
 } from "lucide-react";
 
@@ -142,9 +147,9 @@ const ideas = new Map(
     ],
     hyperframes: [
       {
-        name: msg("Linked narration"),
+        name: msg("Replace narration"),
         capture: "hyperframes-narration" as const,
-        patchSummary: msg("Audition a new take and replace a caption and its audio together."),
+        patchSummary: msg("Listen to a new take and update the audio and caption together."),
         icon: AudioLinesIcon,
         instructions: editorPatchIntents.hyperframes,
       },
@@ -157,6 +162,15 @@ const ideas = new Map(
         ),
         icon: AudioLinesIcon,
         instructions: editorPatchIntents.opendaw,
+      },
+      {
+        name: msg("Strip silence"),
+        patchSha256: sourcePackages["opendaw-strip-silence"].patchId,
+        patchSummary: msg(
+          "Cut the dead air between vocal takes while keeping every phrase on the beat.",
+        ),
+        icon: ScissorsIcon,
+        instructions: sourcePackages["opendaw-strip-silence"].manifest.metadata.intent,
       },
     ],
     posthog: [
@@ -171,8 +185,10 @@ const ideas = new Map(
     ],
     openpencil: [
       {
-        name: msg("Canvas comments"),
-        patchSummary: msg("Tag @Claude in a design comment and get a reply in the same thread."),
+        name: msg("Agent mentions"),
+        patchSummary: msg(
+          "Tag @Claude or @ChatGPT directly in design comments to apply layout and copy fixes on the canvas.",
+        ),
         icon: MessageCircleIcon,
         instructions: editorPatchIntents.openpencil,
       },
@@ -183,15 +199,33 @@ const ideas = new Map(
         icon: RulerIcon,
         instructions: sourcePackages["openpencil-spacing-guides"].manifest.metadata.intent,
       },
+      {
+        name: msg("Stress test text"),
+        patchSha256: sourcePackages["openpencil-stress-test-text"].patchId,
+        patchSummary: msg(
+          "Stretch labels by 35% to see which buttons break when the design gets translated.",
+        ),
+        icon: TypeIcon,
+        instructions: sourcePackages["openpencil-stress-test-text"].manifest.metadata.intent,
+      },
     ],
     openslide: [
       {
-        name: msg("Slide comments"),
+        name: msg("Agent mentions"),
         patchSummary: msg(
-          "Tag @Claude on a slide to get a second opinion on the headline or layout.",
+          "Tag @Claude or @ChatGPT on any slide comment to tighten copy, charts, or layout without leaving the deck.",
         ),
         icon: MessageCircleIcon,
         instructions: editorPatchIntents.openslide,
+      },
+      {
+        name: msg("Skip slides"),
+        patchSha256: sourcePackages["openslide-skip-slides"].patchId,
+        patchSummary: msg(
+          "Give the short version of a talk without deleting the technical slides from your deck.",
+        ),
+        icon: EyeOffIcon,
+        instructions: sourcePackages["openslide-skip-slides"].manifest.metadata.intent,
       },
       {
         name: msg("Rehearse slide timing"),
@@ -211,6 +245,16 @@ const ideas = new Map(
         instructions: editorPatchIntents.univer,
       },
       {
+        name: msg("Agent mentions"),
+        capture: "univer-agent-mentions" as const,
+        patchSha256: sourcePackages["univer-agent-mentions"].patchId,
+        patchSummary: msg(
+          "Tag @Claude or @ChatGPT in any cell comment to debug formulas, clean columns, or explain numbers in place.",
+        ),
+        icon: MessageCircleIcon,
+        instructions: sourcePackages["univer-agent-mentions"].manifest.metadata.intent,
+      },
+      {
         name: msg("Univer: Formula Auditor & Precedent Highlighter"),
         capture: "univer-formula-auditor" as const,
         patchSha256: sourcePackages["univer-formula-auditor"].patchId,
@@ -219,6 +263,26 @@ const ideas = new Map(
         ),
         icon: HighlighterIcon,
         instructions: sourcePackages["univer-formula-auditor"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Unpivot columns"),
+        capture: "univer-unpivot-columns" as const,
+        patchSha256: sourcePackages["univer-unpivot-columns"].patchId,
+        patchSummary: msg(
+          "Turn twelve monthly columns into a clean list of dates and sales with each customer still attached.",
+        ),
+        icon: TableIcon,
+        instructions: sourcePackages["univer-unpivot-columns"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Match names"),
+        capture: "univer-match-names" as const,
+        patchSha256: sourcePackages["univer-match-names"].patchId,
+        patchSummary: msg(
+          "Pair 'Acme, Inc.' with 'ACME Incorporated' across two lists and leave ambiguous matches for review.",
+        ),
+        icon: WorkflowIcon,
+        instructions: sourcePackages["univer-match-names"].manifest.metadata.intent,
       },
     ],
     opencode: [
@@ -247,13 +311,32 @@ const ideas = new Map(
         instructions: editorPatchIntents.squoosh,
       },
       {
-        name: msg("Quality Presets"),
+        name: msg("Compression recipes"),
+        capture: "squoosh-presets" as const,
         patchSha256: sourcePackages["squoosh-presets"].patchId,
         patchSummary: msg(
-          "Compress images in one click inside Squoosh, a free local open-source alternative to TinyPNG and ImageOptim. Pick Web AVIF, WebP 80, Social JPG, Tiny PNG (with 256-color palette reduction), or Retina WebP right above the encoder controls while keeping every manual slider intact.",
+          "Pick a recipe for web images, avatars or social posts, then fine-tune the quality.",
         ),
         icon: SlidersHorizontalIcon,
         instructions: sourcePackages["squoosh-presets"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Crop freely"),
+        patchSha256: sourcePackages["squoosh-crop-freely"].patchId,
+        patchSummary: msg(
+          "Drag a crop around the face you want to keep and compare both encoders on that exact image.",
+        ),
+        icon: CropIcon,
+        instructions: sourcePackages["squoosh-crop-freely"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Choose background"),
+        patchSha256: sourcePackages["squoosh-choose-background"].patchId,
+        patchSummary: msg(
+          "Put a transparent logo on the exact brand color before exporting a JPEG.",
+        ),
+        icon: PaletteIcon,
+        instructions: sourcePackages["squoosh-choose-background"].manifest.metadata.intent,
       },
     ],
     excalidraw: [
@@ -276,12 +359,12 @@ const ideas = new Map(
         instructions: sourcePackages["excalidraw-dark"].manifest.metadata.intent,
       },
       {
-        name: msg("Slides sidebar"),
+        name: msg("Present frames"),
         patchSha256: sourcePackages["excalidraw-slides"].patchId,
         patchSummary: msg(
-          "Open Slides in the sidebar to see your frames as numbered slides. Sort left to right puts them in canvas order after you duplicate or drag a frame.",
+          "Use the arrow keys to move between frames and Esc to return to your canvas.",
         ),
-        icon: ListOrderedIcon,
+        icon: PlayIcon,
         instructions: sourcePackages["excalidraw-slides"].manifest.metadata.intent,
       },
       {
@@ -303,6 +386,24 @@ const ideas = new Map(
         instructions: sourcePackages["excalidraw-mermaid-import"].manifest.metadata.intent,
       },
       {
+        name: msg("Paste table"),
+        patchSha256: sourcePackages["excalidraw-paste-table"].patchId,
+        patchSummary: msg(
+          "Turn copied spreadsheet cells into an editable whiteboard table in one paste.",
+        ),
+        icon: TableIcon,
+        instructions: sourcePackages["excalidraw-paste-table"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Insert equation"),
+        patchSha256: sourcePackages["excalidraw-insert-equation"].patchId,
+        patchSummary: msg(
+          "Type a LaTeX fraction and get a sharp equation you can reopen and edit on the board.",
+        ),
+        icon: SigmaIcon,
+        instructions: sourcePackages["excalidraw-insert-equation"].manifest.metadata.intent,
+      },
+      {
         name: msg("Editable tables"),
         icon: TableIcon,
         instructions:
@@ -317,10 +418,10 @@ const ideas = new Map(
     ],
     "super-productivity": [
       {
-        name: msg("Daily Focus 3"),
+        name: msg("Today three"),
         capture: "super-productivity-focus3" as const,
         patchSummary: msg(
-          "Pin up to 3 Today tasks and fold the rest into a calm queue while keeping urgent items visible.",
+          "Pin up to three tasks in Today and fold the rest away without hiding urgent work.",
         ),
         icon: StarIcon,
         instructions: editorPatchIntents["super-productivity"],
@@ -336,13 +437,11 @@ const ideas = new Map(
         instructions: sourcePackages["super-productivity-alltasks"].manifest.metadata.intent,
       },
       {
-        name: msg("Overdue Fresh Start"),
+        name: msg("Reschedule overdue tasks"),
         capture: "super-productivity-freshstart" as const,
         patchSha256: sourcePackages["super-productivity-freshstart"].patchId,
-        patchSummary: msg(
-          "Reschedule soft-planned overdue tasks with explicit selection and Undo, leaving deadlines and repeats untouched.",
-        ),
-        icon: RefreshCwIcon,
+        patchSummary: msg("Move missed plans together without changing deadlines."),
+        icon: CalendarArrowUpIcon,
         instructions: sourcePackages["super-productivity-freshstart"].manifest.metadata.intent,
       },
       {

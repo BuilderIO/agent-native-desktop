@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- managed editions live inside this launcher's isolated desktop profile.
+import { consumeGhosttyDraft } from "./GhosttyAgent.ts";
 import {
   LAUNCHER_GET_STAGE_CHANNEL,
   LAUNCHER_SOURCE_PREPARING_CHANNEL,
@@ -24,6 +25,7 @@ import { createHyperFrames } from "./HyperFrames.ts";
 import { createOpenDaw } from "./OpenDawApp.ts";
 import { createOpenCode } from "./OpenCode.ts";
 import { createLocalWebApps, isLocalWebEditAction } from "./localWeb/index.ts";
+import { immichSupportedOnHost } from "./ImmichRuntime.ts";
 import { createCodeServerProjectStore } from "./localWeb/codeServerProject.ts";
 import { createPlannotator, installPlannotatorRuntime } from "./Plannotator.ts";
 import { createBlenderApp } from "./BlenderApp.ts";
@@ -557,6 +559,7 @@ export const sourceRequest = Schema.Struct({
     "dbeaverSourceSave",
     "dbeaverSourceDiscard",
     "dbeaverSourceRollback",
+    "nativeExternalConsumeGhosttyDraft",
     "nativeExternalStatus",
     "nativeExternalInstall",
     "nativeExternalLaunch",
@@ -582,17 +585,11 @@ export const sourceRequest = Schema.Struct({
   version: Schema.optional(Schema.String.check(Schema.isMaxLength(128))),
   deferMacAgents: Schema.optional(Schema.Boolean),
   enabled: Schema.optional(Schema.Boolean),
-  // editorViewOriginal: the editorStatus frames key the user agreed to reload.
   frames: Schema.optional(Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/))),
-  // editorViewOriginal: the user confirmed losing unsaved work in those frames.
   consented: Schema.optional(Schema.Boolean),
-  // editorViewOriginal: names one switch, so a later `cancel` can drop it before it happens.
   switchId: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
-  // editorViewOriginal: epoch ms from which the switch must not happen; its views thaw after.
   expiresAt: Schema.optional(Schema.Finite),
-  // editorViewOriginal: drop the switch `switchId` instead of switching.
   cancel: Schema.optional(Schema.Boolean),
-  // editorViewOriginal: hold the views in other windows for `switchId` instead of switching.
   hold: Schema.optional(Schema.Boolean),
   macApp: Schema.optional(
     Schema.Struct({
@@ -678,6 +675,17 @@ export const sourceRequest = Schema.Struct({
     }),
   ),
 });
+
+// A guarded Commit must still hold the agreed frames when the edition flips.
+export function decodeEditionSwitch(request: typeof sourceRequest.Type) {
+  if (request.action !== "editorViewOriginal") return;
+  if (request.cancel) return { tag: "Cancel", switchId: request.switchId } as const;
+  if (!request.id) throw new Error("Choose an editor.");
+  const { id, switchId, expiresAt, frames, consented, enabled } = request;
+  if (request.hold) return { tag: "Hold", id, switchId, expiresAt } as const;
+  return { tag: "Commit", id, switchId, expiresAt, frames, consented, enabled } as const;
+}
+
 export function createSourceLauncher(
   root: string,
   origin = "t3code://app",
@@ -860,9 +868,12 @@ export function createSourceLauncher(
     NodePath.join(root, "code-server"),
     (target) => chooseFolder("Choose a project folder for Code OSS", "Open Folder", target),
   );
-  const localWeb = createLocalWebApps((id) => NodePath.join(root, id), {
-    "code-server": { project: () => codeServerProjects.current() },
-  });
+  const immichSupported = immichSupportedOnHost();
+  const localWeb = createLocalWebApps(
+    (id) => NodePath.join(root, id),
+    { "code-server": { project: () => codeServerProjects.current() } },
+    immichSupported ? { modsRoot: resolveBundledEditorDir("editor-mods", "immich") } : undefined,
+  );
   let t3GuestOrigin = "";
   const developerTools = createDeveloperToolsApps(NodePath.join(root, "developer-tools"), {
     blockedOrigins: () => [origin, t3GuestOrigin],
@@ -887,7 +898,9 @@ export function createSourceLauncher(
       }),
     );
     for (const [id, tab] of developerTools.tabs) tabs.set(id, tab);
-    for (const [id, tab] of localWeb.tabs) tabs.set(id, tab);
+  }
+  for (const [id, tab] of localWeb.tabs) {
+    if (id === "immich" || macToolsSupported) tabs.set(id, tab);
   }
   const updates = createT3Updates(NodePath.join(root, "t3-host"));
   let t3DownloadStartedAt = 0;
@@ -1639,7 +1652,8 @@ export function createSourceLauncher(
         return withLocalModWork(() => gets.start("t3", requestId, owner, host.install));
       if (id === "appflowy" && t3Supported)
         return withLocalModWork(() => gets.start(id, requestId, owner, appflowySource.install));
-      const install = id && macToolsSupported && appInstalls.get(id);
+      const install =
+        id && (id === "immich" ? immichSupported : macToolsSupported) && appInstalls.get(id);
       if (!id || !install) return Promise.reject(new Error("Unsupported background Get."));
       return withLocalModWork(() =>
         gets.start(id, requestId, owner, (signal, beforePublish) =>
@@ -1674,6 +1688,7 @@ export function createSourceLauncher(
       case "mailspringStatus":
       case "dbeaverStatus":
       case "dbeaverSourceStatus":
+      case "nativeExternalConsumeGhosttyDraft":
       case "nativeExternalStatus":
         return dispatch(request, owner);
       default:
@@ -2150,6 +2165,45 @@ export function createSourceLauncher(
       return { blenderResult: await blender.action(blenderAction, blenderParams) };
     }
     if (action === "blenderRemove") return { blender: await blender.remove() };
+    type SetupResult<Value> =
+      | { tag: "Ready"; value: Value }
+      | { tag: "Declined" }
+      | { tag: "Disposed" }
+      | { tag: "Failed"; kind: "prepare" | "status" };
+
+    async function localSetup<Plan, Value>(
+      prepare: (
+        confirm: (plan: Plan) => Promise<boolean>,
+      ) => Promise<{ readonly setupIssue?: string }>,
+      ask: (plan: Plan) => Promise<boolean>,
+      status: () => Promise<Value>,
+    ): Promise<SetupResult<Value>> {
+      let declined = false;
+      const closed = () => disposed || owner?.isDestroyed();
+      const stopped = (): SetupResult<Value> | undefined =>
+        closed() ? { tag: "Disposed" } : declined ? { tag: "Declined" } : undefined;
+      let kind: "prepare" | "status" = "prepare";
+      if (closed()) return { tag: "Disposed" };
+      try {
+        const ready = await prepare(async (plan) => {
+          if (closed()) return false;
+          declined = !(await ask(plan));
+          return !stopped();
+        });
+        const issue = stopped();
+        if (issue) return issue;
+        if (ready.setupIssue) return { tag: "Failed", kind };
+        kind = "status";
+        const value = await status();
+        return stopped() ?? { tag: "Ready", value };
+      } catch {
+        return stopped() ?? { tag: "Failed", kind };
+      }
+    }
+    function setupResult<Value>(result: SetupResult<Value>) {
+      if (result.tag === "Ready") return result.value;
+      return { setupIssue: result.tag === "Failed" ? "failed" : "cancelled" } as const;
+    }
     if (action === "gitStatus") return { git: await gitDesktop.status() };
     if (action === "gitInstall") {
       const status = await gitDesktop.status();
@@ -2170,20 +2224,12 @@ export function createSourceLauncher(
         git: await gitDesktop.launch({ preview: true, ...(gitRepo ? { repo: gitRepo } : {}) }),
       };
     if (action === "gitSourceStatus") return { gitSource: await gitSource.status() };
-    if (action === "gitSourcePrepare") {
-      let cancelled = false;
-      try {
-        const ready = await gitSource.prepare(async () => {
-          const approved = !disposed && (await confirmGitDesktopSetup(owner, warnings.signal));
-          cancelled = !approved || disposed;
-          return !cancelled;
-        });
-        if (ready.setupIssue) return { setupIssue: cancelled ? "cancelled" : "failed" };
-      } catch {
-        return { setupIssue: cancelled ? "cancelled" : "failed" };
-      }
-      return { gitSource: await gitSource.status() };
-    }
+    if (action === "gitSourcePrepare")
+      return localSetup(
+        gitSource.prepare,
+        () => confirmGitDesktopSetup(owner, warnings.signal),
+        async () => ({ gitSource: await gitSource.status() }),
+      ).then(setupResult);
     if (action === "gitSourceReview") return { patch: await gitSource.diff() };
     if (action === "gitSourceMod") {
       if (!gitMod) throw new Error("Choose a mod.");
@@ -2229,20 +2275,12 @@ export function createSourceLauncher(
     }
     if (action === "appflowyRemove") return { appflowy: await appflowy.remove() };
     if (action === "appflowySourceStatus") return { appflowySource: await appflowySource.status() };
-    if (action === "appflowySourcePrepare") {
-      let cancelled = false;
-      try {
-        const ready = await appflowySource.prepare(async (plan) => {
-          const approved = !disposed && (await confirmEditorSetup(plan, owner, warnings.signal));
-          cancelled = !approved || disposed;
-          return !cancelled;
-        });
-        if (ready.setupIssue) return { setupIssue: cancelled ? "cancelled" : "failed" };
-      } catch {
-        return { setupIssue: cancelled ? "cancelled" : "failed" };
-      }
-      return { appflowySource: await appflowySource.status() };
-    }
+    if (action === "appflowySourcePrepare")
+      return localSetup(
+        appflowySource.prepare,
+        (plan) => confirmEditorSetup(plan, owner, warnings.signal),
+        async () => ({ appflowySource: await appflowySource.status() }),
+      ).then(setupResult);
     if (action === "appflowySourceReview") return { patch: await appflowySource.diff() };
     if (action === "appflowySourcePreview") {
       // An empty reviewed patch is a build of the pinned source with no edits.
@@ -2307,20 +2345,12 @@ export function createSourceLauncher(
     }
     if (action === "dbeaverRemove") return { dbeaver: await dbeaver.remove() };
     if (action === "dbeaverSourceStatus") return { dbeaverSource: await dbeaverSource.status() };
-    if (action === "dbeaverSourcePrepare") {
-      let cancelled = false;
-      try {
-        const ready = await dbeaverSource.prepare(async (plan) => {
-          const approved = !disposed && (await confirmEditorSetup(plan, owner, warnings.signal));
-          cancelled = !approved || disposed;
-          return !cancelled;
-        });
-        if (ready.setupIssue) return { setupIssue: cancelled ? "cancelled" : "failed" };
-      } catch {
-        return { setupIssue: cancelled ? "cancelled" : "failed" };
-      }
-      return { dbeaverSource: await dbeaverSource.status() };
-    }
+    if (action === "dbeaverSourcePrepare")
+      return localSetup(
+        dbeaverSource.prepare,
+        (plan) => confirmEditorSetup(plan, owner, warnings.signal),
+        async () => ({ dbeaverSource: await dbeaverSource.status() }),
+      ).then(setupResult);
     if (action === "dbeaverSourceReview") return { patch: await dbeaverSource.diff() };
     if (action === "dbeaverSourcePreview") {
       if (!reviewedPatch) throw new Error("Review the changes before building.");
@@ -2338,6 +2368,18 @@ export function createSourceLauncher(
     if (action === "dbeaverSourceRollback") {
       await dbeaverSource.rollback();
       return { dbeaverSource: await dbeaverSource.status() };
+    }
+    if (action === "nativeExternalConsumeGhosttyDraft") {
+      if (
+        !owner ||
+        owner.isDestroyed() ||
+        owner.getType() !== "window" ||
+        !slug ||
+        id !== "ghostty"
+      )
+        throw new Error("Invalid terminal draft request.");
+      const result = await consumeGhosttyDraft(nativeExternalApps.profileDir("ghostty"), slug);
+      return { ghosttyPrompt: result.ok ? result.draft.prompt : null };
     }
     if (
       action === "nativeExternalStatus" ||
@@ -2937,13 +2979,13 @@ export function createSourceLauncher(
           // Setup waits on the person for minutes. The author may have withdrawn or replaced it.
           await requireCurrent();
           if (disposed || owner?.isDestroyed()) return setupReply("cancelled");
-          const patch = await editorEditions.stageImported(
-            id,
-            pkg.patch,
-            pkg.base,
-            teamUpdate(entry),
-          );
-          return { item: pkg, patch, source: "team" as const };
+          const result = await editorEditions.stageTeam(id, pkg.patch, pkg.base, teamUpdate(entry));
+          return {
+            item: pkg,
+            patch: result.patch,
+            source: "team" as const,
+            ...(result.tag === "Staged" ? { recordPending: result.recordPending } : {}),
+          };
         }
         case "editorUpgrade": {
           const setupIssue = await setupEditor();
@@ -3538,7 +3580,8 @@ export function createSourceLauncher(
       readonly from: { readonly version: string; readonly sha256: string };
       readonly to: { readonly version: string; readonly sha256: string };
     }): Promise<"completed" | "reverted"> {
-      if (!editorEditions.supported(context.id)) return "reverted";
+      if (!editorEditions.supported(context.id))
+        throw new Error("This editor is unavailable. Try restoring it again later.");
       return editorEditions.reconcilePackageRollback(context.id, {
         fromVersion: context.from.version,
         toVersion: context.to.version,

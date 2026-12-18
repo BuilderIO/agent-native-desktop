@@ -251,3 +251,12 @@ it("sends a verification correction to the exact source thread without another b
     reviewedPatch: "exact patch",
   });
 });
+
+it("requires an account when the provider disconnects before turn creation", async () => {
+  const f = fixture();
+  expect(connected(f.host, null)).toBe(true);
+  f.host.currentConfig = () => undefined;
+  await expect(f.run(false)).rejects.toMatchObject({ kind: "needs-account" });
+  expect(f.start).not.toHaveBeenCalled();
+  expect(f.source).toHaveBeenLastCalledWith({ action: "reviewedDiscard", id: item.id, workspace });
+});

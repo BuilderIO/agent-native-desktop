@@ -66,7 +66,7 @@ it("replaces the installed list with details, preserves pause and resume and res
   await expect.element(screen.getByRole("combobox", { name: "Filter by app" })).toBeVisible();
   await expect.element(screen.getByRole("button", { name: "Editorial SEO Suite" })).toHaveFocus();
   await screen.getByRole("button", { name: "Manage Editorial SEO Suite" }).click();
-  await expect.element(page.getByRole("menuitem", { name: "Uninstall" })).toBeEnabled();
+  await expect.element(page.getByRole("menuitem", { name: "Uninstall mod" })).toBeEnabled();
 });
 
 it("offers only installed and paused apps and resets an emptied filter", async () => {
@@ -107,9 +107,11 @@ it("explains uninstall and requires an explicit Uninstall click", async () => {
   );
   const ask = async () => {
     await screen.getByRole("button", { name: "Manage Editorial SEO Suite" }).click();
-    await page.getByRole("menuitem", { name: "Uninstall", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
   };
-  const dialog = page.getByRole("alertdialog", { name: "Uninstall Editorial SEO Suite?" });
+  const dialog = page.getByRole("alertdialog", {
+    name: "Uninstall Editorial SEO Suite from Agent-Native Docs?",
+  });
   await ask();
   await expect
     .element(
@@ -120,6 +122,6 @@ it("explains uninstall and requires an explicit Uninstall click", async () => {
   await expect.element(dialog).not.toBeInTheDocument();
   expect(change).not.toHaveBeenCalled();
   await ask();
-  await dialog.getByRole("button", { name: "Uninstall", exact: true }).click();
+  await dialog.getByRole("button", { name: "Uninstall mod", exact: true }).click();
   expect(change).toHaveBeenCalledExactlyOnceWith("docs-editorial-seo", "available");
 });
