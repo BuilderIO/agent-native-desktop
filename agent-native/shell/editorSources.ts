@@ -1,6 +1,9 @@
 import { sourcePackages } from "./sourcePackages.ts";
 import { skylineRelease, skylineSource } from "@agent-native/shell/skylineSource";
 
+export const dbeaverMermaidPatchSha256 =
+  "daa1a2b489f76565591b611173532d0bc7dfb4d6afa5c781057f36d60b6dbda1";
+
 interface EditorCapabilities {
   readonly extraExtensions?: readonly string[];
   readonly baseOnlyPaths?: readonly string[];

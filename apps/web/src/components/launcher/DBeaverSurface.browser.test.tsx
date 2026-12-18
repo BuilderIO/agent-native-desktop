@@ -28,6 +28,7 @@ const status = {
   assistantEnabled: false,
   assistantId: "dbeaver",
   studioEnabled: false,
+  mermaidEnabled: false,
   studioId: "dbeaver-query-studio",
   running: false,
   bridge: null,
@@ -73,13 +74,21 @@ it("installs DBeaver from Get, remembers it, then turns the assistant on and off
   expect(confirm).not.toHaveBeenCalled();
 });
 
-it("turns the dark query studio on and off without touching the assistant", async () => {
+it("installs and removes Copy Mermaid independently of Dark query studio", async () => {
   source.mockReset();
   let studio = false;
+  let mermaid = false;
   source.mockImplementation(async (req: { action: string; enabled?: boolean }) => {
+    if (req.action === "dbeaverSetMermaid") mermaid = req.enabled === true;
     if (req.action === "dbeaverSetStudio") studio = req.enabled === true;
     return {
-      dbeaver: { ...status, installed: true, version: "26.3.0", studioEnabled: studio },
+      dbeaver: {
+        ...status,
+        installed: true,
+        version: "26.3.0",
+        studioEnabled: studio,
+        mermaidEnabled: mermaid,
+      },
     };
   });
   await using screen = await render(
@@ -92,6 +101,12 @@ it("turns the dark query studio on and off without touching the assistant", asyn
     .element(screen.getByRole("button", { name: "Manage Dark query studio" }))
     .toBeEnabled();
   expect(source).toHaveBeenCalledWith({ action: "dbeaverSetStudio", enabled: true });
+  const get = screen.getByRole("button", { name: "Get Copy Mermaid" });
+  await get.click();
+  await screen.getByRole("button", { name: "Manage Copy Mermaid" }).click();
+  await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
+  await expect.element(get).toBeEnabled();
+  expect(source).toHaveBeenLastCalledWith({ action: "dbeaverSetMermaid", enabled: false });
   await screen.getByRole("button", { name: "Manage Dark query studio" }).click();
   await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
   await expect.element(screen.getByRole("button", { name: "Get Dark query studio" })).toBeEnabled();

@@ -5631,6 +5631,7 @@
   "5d79508ce4a8ff68": "La transcription vocale a été annulée.",
   "5d7ee2409e2c527c": "Ouvrir l’activité sur l’hôte",
   "5d8212844f27c738": "Copier le dessin du site web sur le canevas local vide ? Ce mod pourra lire la copie. Le dessin du site web restera distinct.",
+  "5d8b4505da3a4390": "Copier le code Mermaid",
   "5d8d278ff828102d": "Tous les workflows",
   "5d904c042d6d1802": "Restaurer le prompt mis de côté : {snippet}",
   "5d92daec8fde9379": "Attendez la fin de l’envoi des pièces jointes, ou retirez les envois en échec.",
@@ -7986,6 +7987,7 @@
   ],
   "83a174f9e78fe2f1": "Fichiers",
   "83a70af86d06dd23": "Native macOS app for Apple silicon on macOS 26 or later",
+  "83a8ea206bbe5bde": "Collez un diagramme modifiable des relations de la base de données directement dans un fichier README.",
   "83ac3423d6dfc4a7": "Diff",
   "83adb766f1491abc": "installation impossible",
   "83b9d10c053bf0e8": "{list, select, pullRequest {Impossible d’enregistrer les vues de PR} other {Impossible d’enregistrer les vues de tickets}}",
@@ -13390,6 +13392,7 @@
     },
     " »."
   ],
+  "dc7fa5b805cceb98": "Rouvrez DBeaver, sélectionnez les tables, faites un clic droit et choisissez Copy Mermaid.",
   "dc81fa2b1e43b197": "Moyenne",
   "dc81fbf58295c211": "La mise à jour t3@{version} s’est arrêtée avant que le serveur n’accepte le redémarrage.",
   "dc827550691bafd1": "Connecté · {ms} ms",

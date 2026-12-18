@@ -5630,6 +5630,7 @@
   "5d79508ce4a8ff68": "Die Sprachtranskription wurde abgebrochen.",
   "5d7ee2409e2c527c": "Aktivität auf dem Host öffnen",
   "5d8212844f27c738": "Die Zeichnung von der Website auf die leere lokale Zeichenfläche kopieren? Diese Mod kann die Kopie lesen. Das Original auf der Website bleibt davon getrennt.",
+  "5d8b4505da3a4390": "Mermaid kopieren",
   "5d8d278ff828102d": "Alle Workflows",
   "5d904c042d6d1802": "Abgelegten Prompt wiederherstellen: {snippet}",
   "5d92daec8fde9379": "Warte, bis die Anhänge hochgeladen sind, oder entferne fehlgeschlagene Uploads.",
@@ -7991,6 +7992,7 @@
   ],
   "83a174f9e78fe2f1": "Dateien",
   "83a70af86d06dd23": "Native macOS app for Apple silicon on macOS 26 or later",
+  "83a8ea206bbe5bde": "Füge ein bearbeitbares Diagramm der Datenbankbeziehungen direkt in eine README-Datei ein.",
   "83ac3423d6dfc4a7": "Diff",
   "83adb766f1491abc": "konnte nicht installiert werden",
   "83b9d10c053bf0e8": "{list, select, pullRequest {PR-Ansichten konnten nicht gespeichert werden} other {Issue-Ansichten konnten nicht gespeichert werden}}",
@@ -13394,6 +13396,7 @@
     },
     "“."
   ],
+  "dc7fa5b805cceb98": "Öffne DBeaver erneut, wähle Tabellen aus und klicke mit der rechten Maustaste auf „Copy Mermaid“.",
   "dc81fa2b1e43b197": "Durchschnitt",
   "dc81fbf58295c211": "Das Update auf t3@{version} wurde beendet, bevor der Server den Neustart angenommen hat.",
   "dc827550691bafd1": "Verbunden · {ms} ms",

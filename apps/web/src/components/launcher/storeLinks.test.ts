@@ -91,6 +91,7 @@ it("round-trips public mod aliases and nested details", () => {
     ["hyperframes-narration", "hyperframes-linked-narration"],
     ["squoosh-batch", "squoosh-batch-compression"],
     ["excalidraw-code", "excalidraw-code-window"],
+    ["dbeaver:copy-mermaid", "dbeaver-copy-mermaid"],
     ["dbeaver:assistant", "dbeaver-assistant"],
     ["figcraft:original-tabs", "figcraft-original-tabs"],
     ["appflowy:assistant", "appflowy-assistant"],

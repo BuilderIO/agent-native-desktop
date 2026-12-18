@@ -8,9 +8,10 @@ import * as NodePath from "node:path";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
   DBEAVER_ASSISTANT,
+  DBEAVER_MERMAID,
   DBEAVER_RELEASE,
   createDBeaverApp,
-  readDBeaverAssistantPackage,
+  readDBeaverPackage,
   type DBeaverRunner,
 } from "./DBeaverApp.ts";
 
@@ -27,7 +28,7 @@ function sha256(data: Buffer | string) {
 }
 
 const cleanupDirs: string[] = [];
-const jarBytes = Buffer.from("reviewed jar");
+const modsDir = NodePath.dirname(REVIEWED_PACKAGE);
 
 async function makeTempDir() {
   const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "dbeaver-app-test-"));
@@ -83,7 +84,7 @@ function makeRunner(overrides: Partial<DBeaverRunner> = {}): DBeaverRunner {
     spawn: () => ({ pid: process.pid }),
     fetchImpl: async () => new Response("not mocked", { status: 500 }),
     systemSearchPaths: [],
-    readAssistantJar: async () => jarBytes,
+    modsDir: () => modsDir,
     readyTimeoutMs: 20,
     settleStartup: async () => {},
     ...overrides,
@@ -141,7 +142,7 @@ describe("DBeaverApp", () => {
     expect(DBEAVER_ASSISTANT.packageDigest).toMatch(/^[a-f0-9]{64}$/);
     expect(DBEAVER_RELEASE.sha256).toMatch(/^[a-f0-9]{64}$/);
 
-    const pkg = readDBeaverAssistantPackage(REVIEWED_PACKAGE);
+    const pkg = readDBeaverPackage(REVIEWED_PACKAGE, DBEAVER_ASSISTANT);
     expect(pkg.manifest).toMatchObject({
       schemaVersion: 1,
       id: "dbeaver-assistant",
@@ -613,28 +614,28 @@ describe("DBeaverApp", () => {
     const root = await makeTempDir();
     const systemApp = NodePath.join(root, "System", "DBeaver.app");
     await createFakeBundle(systemApp);
+    const dir = NodePath.join(root, "mods", "dbeaver");
+    await NodeFSP.cp(modsDir, dir, { recursive: true });
+    await NodeFSP.writeFile(NodePath.join(dir, "assistant.jar"), "tampered");
     const app = createDBeaverApp(
       NodePath.join(root, "data"),
       true,
       makeRunner({
         systemSearchPaths: [systemApp],
-        readAssistantJar: async () => Buffer.from("tampered"),
+        modsDir: () => dir,
       }),
     );
     await app.setAssistant(true);
     await expect(app.launch()).rejects.toThrow(/reviewed version/);
 
-    const tamperedPkgDir = NodePath.join(root, "mods", "dbeaver", "dbeaver-assistant");
-    await NodeFSP.cp(REVIEWED_PACKAGE, tamperedPkgDir, { recursive: true });
+    const tamperedPkgDir = NodePath.join(dir, "dbeaver-assistant");
     await NodeFSP.appendFile(NodePath.join(tamperedPkgDir, "README.md"), "\ntampered\n");
-    const realJar = await NodeFSP.readFile(REVIEWED_JAR);
     const tampered = createDBeaverApp(
       NodePath.join(root, "data-tampered"),
       true,
       makeRunner({
         systemSearchPaths: [systemApp],
-        readAssistantJar: async () => realJar,
-        assistantPackageDir: () => tamperedPkgDir,
+        modsDir: () => dir,
       }),
     );
     await tampered.setAssistant(true);
@@ -645,8 +646,7 @@ describe("DBeaverApp", () => {
       true,
       makeRunner({
         systemSearchPaths: [systemApp],
-        readAssistantJar: async () => realJar,
-        assistantPackageDir: () => undefined,
+        modsDir: () => undefined,
       }),
     );
     await missing.setAssistant(true);
@@ -658,14 +658,11 @@ describe("DBeaverApp", () => {
     const systemApp = NodePath.join(root, "System", "DBeaver.app");
     await createFakeBundle(systemApp);
     const spawned: Array<{ env: NodeJS.ProcessEnv }> = [];
-    const realJar = await NodeFSP.readFile(REVIEWED_JAR);
     const app = createDBeaverApp(
       NodePath.join(root, "data"),
       true,
       makeRunner({
         systemSearchPaths: [systemApp],
-        readAssistantJar: async () => realJar,
-        assistantPackageDir: () => REVIEWED_PACKAGE,
         spawn: (_file, _args, env) => {
           spawned.push({ env });
           return { pid: 1 };
@@ -692,6 +689,37 @@ describe("DBeaverApp", () => {
     );
     expect(bundles).toContain(`${DBEAVER_ASSISTANT.id},${DBEAVER_ASSISTANT.version},file:`);
     expect(bundles).toContain("com.google.gson");
+  });
+
+  it("loads Copy Mermaid independently, stacks with the assistant and removes only its own entry", async () => {
+    const root = await makeTempDir();
+    const systemApp = NodePath.join(root, "DBeaver.app");
+    await createFakeBundle(systemApp);
+    const runner = makeRunner({ systemSearchPaths: [systemApp], spawn: () => ({}) });
+    const app = createDBeaverApp(root, true, runner);
+    const bundles = () =>
+      NodeFSP.readFile(
+        NodePath.join(
+          root,
+          "profile",
+          "configuration",
+          "org.eclipse.equinox.simpleconfigurator",
+          "bundles.info",
+        ),
+        "utf8",
+      );
+    expect((await app.status()).mermaidEnabled).toBe(false);
+    await app.setMermaid(true);
+    expect((await createDBeaverApp(root, true, runner).launch()).mermaidEnabled).toBe(true);
+    expect(await bundles()).toContain(DBEAVER_MERMAID.id);
+    expect(await bundles()).not.toContain(DBEAVER_ASSISTANT.id);
+    await app.launch({ assistantEnabled: true });
+    expect(await bundles()).toContain(DBEAVER_MERMAID.id);
+    expect(await bundles()).toContain(DBEAVER_ASSISTANT.id);
+    await app.setMermaid(false);
+    await app.launch();
+    expect(await bundles()).not.toContain(DBEAVER_MERMAID.id);
+    expect(await bundles()).toContain(DBEAVER_ASSISTANT.id);
   });
 
   it("launches a kept source edition with its own Java runtime", async () => {
