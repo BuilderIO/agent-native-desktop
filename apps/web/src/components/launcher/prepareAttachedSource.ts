@@ -66,13 +66,13 @@ export async function prepareAttachedSource(
   const tab = useLauncherThreads.getState().get(key);
   const project = { environmentId: ref.environmentId, projectId };
   const root = readProject(project)?.workspaceRoot;
+  // Setup can take minutes. Looking at another window or chat meanwhile is not a reason to drop
+  // it: only the start needs this chat on screen, and later checks keep the turn's ownership.
   const current = () => {
     const chat = readThreadShell(ref);
     return (
-      visible() &&
       hasSource &&
       !!sourceEditor(appId) &&
-      activeEditorChat() === appId &&
       tab?.active === "editor:" + appId &&
       useLauncherThreads.getState().get(key) === tab &&
       appAtomRegistry.get(localEnvironmentIdAtom) === ref.environmentId &&
@@ -88,7 +88,7 @@ export async function prepareAttachedSource(
       (chat.runtimeMode === "auto" || chat.runtimeMode === "full-access")
     );
   };
-  if (!current()) return { reason: "stale" };
+  if (!visible() || activeEditorChat() !== appId || !current()) return { reason: "stale" };
   if (editorSourceBusy(appId, ref)) return { reason: "busy" };
   const previous = decisions.get(appId);
   const checkout = preparedSourceCheckout(appId, ref.threadId);

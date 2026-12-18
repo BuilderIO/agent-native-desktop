@@ -1,3 +1,4 @@
+import { staticEditorListings } from "./developerToolsCatalog";
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
 import { firstPartyStoreApps, type StoreLink } from "@t3tools/shared/storeLink";
 import { storeStarterMods } from "../mods/modState";
@@ -58,6 +59,7 @@ const apps = new Map([
 ]);
 
 const nestedMods = new Map([
+  ...staticEditorListings.map((m) => [m.appId + ":" + m.id, m.appId] as const),
   ["immich:compare-details", "immich"],
   ["immich:rank-sharpness", "immich"],
   ["memos:carry-unfinished", "memos"],
@@ -152,6 +154,10 @@ const mods = new Map([
     "designcraft-weigh-copies",
     "cadcraft-total-paths",
     "cadcraft-group-circles",
+    "materialcraft-find-dead-ends",
+    "materialcraft-trace-impact",
+    "effectcraft-find-gaps",
+    "effectcraft-find-busy-frames",
     "gridcraft-unpivot-columns",
     "gridcraft-compare-sheets",
     "solidcraft-check-bed-fit",

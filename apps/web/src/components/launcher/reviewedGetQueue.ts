@@ -456,6 +456,8 @@ export function hasGet(id: string) {
 
 type GetInput = {
   item: ReviewedMod;
+  /** An app tool keeps the originating conversation in front. */
+  background?: boolean;
   appId?: string | undefined;
   router: AnyRouter;
   host: ReturnType<typeof useAdaptationHost>;
@@ -669,7 +671,7 @@ export function enqueueGet(input: GetInput) {
       entry.asked = true;
       entry.phase = "preparing";
     }
-    if (firstTurn && !sibling) addAgentChatTab(thread, origin);
+    if (firstTurn && !sibling && !input.background) addAgentChatTab(thread, origin);
     modJobStore.patch(entry.jobId, (j) => ({
       ...j,
       thread,
@@ -683,7 +685,7 @@ export function enqueueGet(input: GetInput) {
     notify();
     // Watch the first repair only while the originating app is still in front.
     // A follow-up in the same chat must never reopen a tab the person left.
-    if (firstTurn && !sibling) return reveal(thread);
+    if (firstTurn && !sibling && !input.background) return reveal(thread);
   }
   // Keep the legacy cold checkout optimization. Warm overlap requires explicit
   // host support for per-item outcomes and cancellation within a shared build.
@@ -734,6 +736,7 @@ export function enqueueGet(input: GetInput) {
   notify();
   function attachReadyApp() {
     if (
+      !input.background &&
       !input.appId &&
       entry.chat &&
       threadSelection.current === scopedThreadKey(entry.chat) &&

@@ -1,6 +1,6 @@
 import { StoreTitle } from "./StoreTitle";
 import { useGT, useMessages } from "gt-react";
-import { createContext, useContext, useRef, useState, type ReactNode } from "react";
+import { createContext, Fragment, useContext, useRef, useState, type ReactNode } from "react";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { createPortal } from "react-dom";
 import { StoreShare, StoreDetailHeader } from "./StoreShare";
@@ -20,7 +20,7 @@ export function ModCollection({ children }: { children: ReactNode }) {
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   return (
     <DetailHost.Provider value={host}>
-      <div ref={setHost} className="empty:hidden [&:not(:empty)+*]:hidden" />
+      <div ref={setHost} data-mod-detail="" className="empty:hidden [&:not(:empty)+*]:hidden" />
       <div className="min-w-0 space-y-4">{children}</div>
     </DetailHost.Provider>
   );
@@ -40,8 +40,7 @@ type ModCardProps = {
   // Store cards say which app the mod changes. Sidebars inside that app leave it out.
   appName?: string | undefined;
   grouped?: boolean;
-  // A line under the summary, such as the app a Get installs first.
-  note?: ReactNode;
+  requiresApp?: string | undefined;
   // Blocks Get and Manage only. People can still read a mod while the installer is busy.
   actionsDisabled?: boolean | undefined;
   promoId?: string | undefined;
@@ -64,6 +63,47 @@ type ModCardProps = {
     }
 );
 
+/** Whether a card renders as a big promo tile, rather than a compact row. */
+export function isPromoTile(
+  props: Pick<ModCardProps, "promoId" | "compact" | "installedStatus"> & {
+    installed?: boolean;
+  },
+) {
+  return (
+    !!props.promoId &&
+    !!modImages(props.promoId)[0] &&
+    !props.compact &&
+    !props.installedStatus &&
+    !props.installed
+  );
+}
+
+/**
+ * Promo tiles first, then a rule and the compact rows. One keyed list, so a card that turns
+ * compact on Get moves without remounting and keeps its open detail.
+ */
+export function ModGrid({
+  items,
+}: {
+  items: readonly { key: string; promo: boolean; node: ReactNode }[];
+}) {
+  const ordered = [...items.filter((item) => item.promo), ...items.filter((item) => !item.promo)];
+  const split = items.some((item) => item.promo) && items.some((item) => !item.promo);
+  const divider = ordered.findIndex((item) => !item.promo);
+  return (
+    <div className="grid gap-x-6 gap-y-6 empty:hidden @2xl:grid-cols-2">
+      {ordered.map((item, index) => (
+        <Fragment key={item.key}>
+          {split && index === divider && (
+            <div aria-hidden className="col-span-full -mb-2 border-t" />
+          )}
+          <div className="min-w-0">{item.node}</div>
+        </Fragment>
+      ))}
+    </div>
+  );
+}
+
 export function ModCard(props: ModCardProps) {
   const gt = useGT();
   const resolve = useMessages();
@@ -81,6 +121,11 @@ export function ModCard(props: ModCardProps) {
     if (saved.scroller) saved.scroller.scrollTop = saved.top;
   });
   const { name, summary, children, error, onDetail, promoId } = props;
+  const setupNote =
+    props.setupNote ??
+    ("pending" in props && props.pending && !props.installed && props.requiresApp
+      ? gt("Installing {name}", { name: props.requiresApp })
+      : undefined);
   const images = promoId ? modImages(promoId) : [];
   const badge = images.length && props.appId ? modAppBadge(props.appId) : null;
   const pitch = promoId ? modSummary(promoId, resolve) : undefined;
@@ -184,7 +229,6 @@ export function ModCard(props: ModCardProps) {
                 <ModAppLabel app={app} />
               </p>
             )}
-            {props.note}
           </div>
           <div
             className={
@@ -214,17 +258,17 @@ export function ModCard(props: ModCardProps) {
         {!images.length && props.fallbackGallery}
         <div className="grid">
           <p
-            aria-hidden={!!props.setupNote}
-            className={`col-start-1 row-start-1 max-w-prose text-base leading-relaxed wrap-anywhere whitespace-pre-line text-foreground/85 ${props.setupNote ? "invisible" : ""}`}
+            aria-hidden={!!setupNote}
+            className={`col-start-1 row-start-1 max-w-prose text-base leading-relaxed wrap-anywhere whitespace-pre-line text-foreground/85 ${setupNote ? "invisible" : ""}`}
           >
             {(promoId && modDescription(promoId)) || summary}
           </p>
-          {props.setupNote && (
+          {setupNote && (
             <p
               role="status"
               className="col-start-1 row-start-1 max-w-prose text-base leading-relaxed text-muted-foreground"
             >
-              {props.setupNote}
+              {setupNote}
             </p>
           )}
         </div>
@@ -233,13 +277,7 @@ export function ModCard(props: ModCardProps) {
     );
     return detail && host ? createPortal(body, host) : body;
   }
-  if (
-    promoId &&
-    images[0] &&
-    !props.compact &&
-    !props.installedStatus &&
-    !("installed" in props && (props.installed || props.pending))
-  ) {
+  if (images[0] && isPromoTile({ ...props, promoId })) {
     return (
       <article
         aria-label={name}
@@ -264,10 +302,16 @@ export function ModCard(props: ModCardProps) {
               </span>
             )}
             <span data-mod-summary="" className={styles.coverPitch}>
-              <StoreTitle>{props.setupNote ?? (pitch || summary)}</StoreTitle>
+              <StoreTitle>{pitch || summary}</StoreTitle>
             </span>
-            {props.note}
-            <div className={styles.modActions}>{action}</div>
+            <div className={styles.modActions}>
+              {action}
+              {setupNote && (
+                <span role="status" className="min-w-0 truncate text-xs font-medium">
+                  {setupNote}
+                </span>
+              )}
+            </div>
             <StoreScreenshot src={images[0]} modId={promoId} alt="" badge={badge} />
           </div>
         </div>
@@ -279,9 +323,9 @@ export function ModCard(props: ModCardProps) {
     <div className="min-w-0">
       <ModListing
         name={name}
-        summary={props.installedStatus ? undefined : (props.setupNote ?? summary)}
+        summary={props.installedStatus ? undefined : summary}
+        setupNote={setupNote}
         app={app}
-        note={props.note}
         icon={icon}
         action={props.installedStatus || action}
         triggerRef={restoreTrigger}

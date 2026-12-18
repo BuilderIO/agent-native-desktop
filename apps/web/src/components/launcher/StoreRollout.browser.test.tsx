@@ -70,6 +70,9 @@ it("finds VS Code (Open Source) via VS Code aliases and installs it from Store s
 });
 
 it.each([
+  ["drawdb", "copy-join", "Copy join", "find-unindexed-keys", "Find unindexed keys"],
+  ["stackedit", "paste-table", "Paste table", "check-anchors", "Check anchors"],
+  ["mermaid", "rename-node", "Rename node", "number-edges", "Number edges"],
   ["memos", "carry-unfinished", "Carry unfinished", "split-headings", "Split headings"],
   ["comfyui", "trace-inputs", "Trace inputs", "compare-workflows", "Compare workflows"],
   ["open-webui", "compare-answers", "Compare answers", "collect-code", "Collect code"],
@@ -115,7 +118,8 @@ it.each([
       );
       const button = (name: string) => screen.getByRole("button", { name, exact: true });
       const appName = editors.find((app) => app.id === appId)!.name;
-      await expect.element(screen.getByText(`Installs ${appName} first`).first()).toBeVisible();
+      await expect.element(button(`Get ${secondName}`)).toBeVisible();
+      expect(screen.container.textContent).not.toContain(`Installs ${appName} first`);
       await button(`Get ${secondName}`).click();
       await button(`Manage ${secondName}`).click();
       await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
@@ -132,6 +136,9 @@ it.each([
   { id: "zed", name: "Zed", kind: "native", version: "1.33.0" },
   { id: "ghostty", name: "Ghostty", kind: "native", version: "1.4.0" },
   { id: "univer", name: "Univer Sheets", kind: "localBuild", version: "1.6.3" },
+  { id: "drawdb", name: "drawDB", kind: "localWeb", version: "8eb1a425b59b" },
+  { id: "stackedit", name: "StackEdit", kind: "localWeb", version: "f4f33d3882d2" },
+  { id: "mermaid", name: "Mermaid Live Editor", kind: "localWeb", version: "aa3dd4f7d1c8" },
   { id: "memos", name: "Memos", kind: "localWeb", version: "26.11.3" },
   { id: "syncthing", name: "Syncthing", kind: "localWeb", version: "2.2.0" },
   { id: "openclaw", name: "OpenClaw", kind: "localWeb", version: "2026.12.13" },
@@ -228,6 +235,10 @@ it("opens Test ignores from its Store link with the saved toggle", async () => {
 });
 
 it.each([
+  ["materialcraft-find-dead-ends", "Find dead ends", "MaterialCraft"],
+  ["materialcraft-trace-impact", "Trace impact", "MaterialCraft"],
+  ["effectcraft-find-gaps", "Find gaps", "EffectCraft"],
+  ["effectcraft-find-busy-frames", "Find busy frames", "EffectCraft"],
   ["deckcraft-estimate-pacing", "Estimate pacing", "DeckCraft"],
   ["deckcraft-flag-overflow", "Flag overflow", "DeckCraft"],
   ["wordcraft-find-repeats", "Find repeats", "WordCraft"],
