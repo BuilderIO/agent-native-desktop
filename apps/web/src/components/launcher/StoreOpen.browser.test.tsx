@@ -791,6 +791,11 @@ it.each([
         .getByRole("button", { name: app.name, exact: true });
       await expect.element(tab).toBeVisible();
       const preparingTab = tab.element();
+      const header = screen.getByRole("heading", { name: app.name, exact: true }).element();
+      const modsTop = screen
+        .getByRole("heading", { name: "Mods", exact: true })
+        .element()
+        .getBoundingClientRect().top;
       const mod = button("Get Quiet mode").element();
       await expect.element(screen.getByText(new RegExp("Preparing " + app.name))).toBeVisible();
       expect(button("Open " + app.name).query()).toBeNull();
@@ -820,6 +825,13 @@ it.each([
       await expect.element(open).toBeEnabled();
       if (!away) {
         expect(tab.element()).toBe(preparingTab);
+        expect(header.isConnected).toBe(true);
+        expect(
+          screen
+            .getByRole("heading", { name: "Mods", exact: true })
+            .element()
+            .getBoundingClientRect().top,
+        ).toBe(modsTop);
         expect(button("Get Quiet mode").element()).toBe(mod);
       }
       if (away) expect(screen.getByText(/· Custom/).query()).toBeNull();
