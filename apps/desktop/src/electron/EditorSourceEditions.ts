@@ -1367,12 +1367,16 @@ export function createEditorSourceEditions(
         return (await indexed(["write-tree"])).trim();
       }
 
-      async function baseTree(baseRevision = ref.revision, basePatches?: readonly string[]) {
+      async function stageBase(baseRevision = ref.revision, basePatches?: readonly string[]) {
         await indexed(["read-tree", baseRevision]);
         const patches = basePatches ?? (await readBasePatchesCopy());
         for (const text of patches) {
           if (text) await indexed(["apply", "--cached", "--whitespace=nowarn", "-"], text);
         }
+      }
+
+      async function baseTree(baseRevision = ref.revision, basePatches?: readonly string[]) {
+        await stageBase(baseRevision, basePatches);
         return tree();
       }
 
@@ -1416,9 +1420,8 @@ export function createEditorSourceEditions(
         baseRevision = ref.revision,
         basePatches?: readonly string[],
       ) {
-        const base = await baseTree(baseRevision, basePatches);
-        if (!saved) return base;
-        await indexed(["read-tree", base]);
+        await stageBase(baseRevision, basePatches);
+        if (!saved) return tree();
         const text = await NodeFSP.readFile(paths.changes(saved), "utf8");
         if (Buffer.byteLength(text) > maxPatch || (text && !validEditorPatch(spec, text))) {
           throw new Error(`The stored ${spec.name} source patch is invalid.`);
@@ -1472,10 +1475,9 @@ export function createEditorSourceEditions(
       async function assertClean(saved?: Edition, restoring = false) {
         if (!restoring || !saved?.sourceDigest) await verify(saved);
         const draft = await snapshot();
-        const base = await baseTree();
         const matches =
           restoring && saved?.sourceDigest
-            ? NodeCrypto.hash("sha256", await patch(base, draft)) === saved.sourceDigest
+            ? NodeCrypto.hash("sha256", await patch(await baseTree(), draft)) === saved.sourceDigest
             : draft === (await savedTree(saved));
         if (
           !matches ||
@@ -2680,12 +2682,12 @@ export function createEditorSourceEditions(
     async function receiptsFor(
       state: State,
       repo: ReturnType<typeof checkout>,
+      saved: string,
       patches: readonly string[],
     ) {
       if (!state.saved) return [];
       const receipts = await readAdapted(paths.dir(state.saved));
       if (state.active.revision !== spec.revision) return receipts;
-      const saved = await repo.savedTree(state.saved);
       const pathsChanged = new Set(
         patches.flatMap((patch) => extractPatchFiles(spec.id, patch) ?? []),
       );
@@ -2760,19 +2762,15 @@ export function createEditorSourceEditions(
       try {
         const current = await recoverPending(state);
         await verify(current.saved);
+        const baseTree = await repo.baseTree();
+        const saved = current.saved ? await repo.savedTree(current.saved) : baseTree;
         const stored = await receiptsFor(
           current,
           repo,
+          saved,
           change.patches.map((item) => item.patch),
         );
-        const resolved = await composeEditorChange(
-          repo,
-          await repo.savedTree(),
-          await repo.savedTree(current.saved),
-          stored,
-          change,
-          addition,
-        );
+        const resolved = await composeEditorChange(repo, baseTree, saved, stored, change, addition);
         checkpointTitle = reviewedTitle(change);
         const affected = (mod: AdaptedMod) => change.patches.some((item) => item.id === mod.id);
         const combined =
@@ -3121,7 +3119,12 @@ export function createEditorSourceEditions(
       }
       if (!latest) throw new Error("No source changes found to preview.");
       const adapted = state.saved
-        ? await carryAdapted(await receiptsFor(state, active, [latest]), active, before, saved)
+        ? await carryAdapted(
+            await receiptsFor(state, active, saved, [latest]),
+            active,
+            before,
+            saved,
+          )
         : [];
       const candidate = await trackJob("preview", () => active.build(before, latest, adapted));
       try {
@@ -4005,12 +4008,11 @@ export function createEditorSourceEditions(
         const allowDraft =
           spec.allowDraft || spec.kind === "rust-trunk" || !!spec.reviewedPatchSha256;
         const original = allowDraft ? await repo.snapshot() : await repo.assertClean(state.saved);
-        let clean = true;
+        let saved = original;
         if (allowDraft) {
           await verify(state.saved);
-          const saved = await repo.savedTree(state.saved);
+          saved = await repo.savedTree(state.saved);
           if (original !== saved) {
-            clean = false;
             await repo.patch(saved, original);
             if (request.action !== "reviewedAdapt") {
               // The agent edits a copy of the draft. Bind the request to
@@ -4045,7 +4047,7 @@ export function createEditorSourceEditions(
           state.active.revision,
           original,
           request,
-          clean &&
+          original === saved &&
             (!request.candidate ||
               (state.previous?.id === request.candidate.edition && !!state.reviewedUndo)),
         );
@@ -4057,6 +4059,7 @@ export function createEditorSourceEditions(
         const receipts = await receiptsFor(
           state,
           repo,
+          saved,
           selected.map((mod) => mod.patch),
         );
         if (request.previousPatch) {
@@ -4069,7 +4072,7 @@ export function createEditorSourceEditions(
           result.patch,
           repo,
           original,
-          await repo.savedTree(state.saved),
+          saved,
           receipts,
           selected,
           result.removals,
