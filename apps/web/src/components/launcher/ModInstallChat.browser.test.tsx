@@ -40,6 +40,8 @@ vi.mock("~/state/server", async (original) => ({
 }));
 vi.mock("./sourceAgent", async (original) => ({
   ...(await original<typeof import("./sourceAgent")>()),
+  preferredAppChoice: () =>
+    agent.connected ? { selection: { instanceId: "codex", model: "test" } } : undefined,
   choices: () => (agent.connected ? [{ selection: { instanceId: "codex", model: "test" } }] : []),
 }));
 vi.mock("~/lib/appLauncher", async (original) => ({

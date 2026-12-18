@@ -44,8 +44,8 @@ vi.mock("~/shortcuts/dispatcher", () => ({ dispatchMenuAction: vi.fn() }));
 vi.mock("./modJobGateway", () => ({ modJobGateway: transport }));
 vi.mock("./modAppChat", () => ({ openModChat: vi.fn() }));
 vi.mock("./sourceAgent", () => ({
-  choices: () =>
-    transport.connected ? [{ selection: { instanceId: "codex", model: "test" } }] : [],
+  preferredAppChoice: () =>
+    transport.connected ? { selection: { instanceId: "codex", model: "test" } } : undefined,
 }));
 vi.mock("~/lib/appLauncher", () => ({
   exploringWithoutAI: () => transport.skipped,
@@ -54,10 +54,11 @@ vi.mock("~/lib/appLauncher", () => ({
 vi.mock("~/launcherThreadTabs", () => ({ threadSelection: { current: null } }));
 vi.mock("~/state/environments", () => ({ readPrimaryEnvironmentId: () => "local" }));
 vi.mock("~/rpc/atomRegistry", () => ({
-  appAtomRegistry: { get: () => new Map([["local", { settings: {} }]]) },
+  appAtomRegistry: { subscribe: () => () => {}, get: () => new Map([["local", { settings: {} }]]) },
 }));
 vi.mock("~/state/server", () => ({ environmentServerConfigsAtom: "accounts" }));
 vi.mock("~/state/threads", () => ({
+  environmentThreadShells: { quietThreadShellAtom: () => "shell" },
   environmentThreadDetails: { quietThreadAtom: () => "detail" },
 }));
 vi.mock("~/state/waitForAtomValue", () => ({ waitForAtomValue: async () => true }));
@@ -104,7 +105,7 @@ it.each(["dismiss", "no tool", "claimed"])(
   "does not register a skipped workspace selection without a matching tool (%s)",
   async (mode) => {
     transport.skipped = true;
-    transport.connected = true;
+    transport.connected = false;
     const open = vi.fn();
     const request = startAppInstall("calendar-2", () => true, { name: "Calendar" });
     const statuses: string[] = [];

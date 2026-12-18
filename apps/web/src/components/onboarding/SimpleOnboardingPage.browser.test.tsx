@@ -883,6 +883,28 @@ it("hides Explore without AI in the Connect AI modal but keeps it on the full pa
   await expect.element(page_.getByRole("button", explore)).toBeVisible();
 });
 
+it("passes the current router to a pending Get when choosing More providers", async () => {
+  const { onDone, bridge } = renderWithAccount({ status: "signed-out" });
+  using _bridge = bridge;
+  const onExit = vi.fn();
+  const onMoreProviders = vi.fn();
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage
+        embedded
+        environmentId={environmentId}
+        onDone={onDone}
+        onExit={onExit}
+        onMoreProviders={onMoreProviders}
+      />
+    </AppAtomRegistryProvider>,
+  );
+  await screen.getByRole("button", { name: "More providers" }).click();
+  expect(onMoreProviders).toHaveBeenCalledExactlyOnceWith(screen.router);
+  expect(onExit).not.toHaveBeenCalled();
+  expect(onDone).not.toHaveBeenCalled();
+});
+
 it("hands other harnesses to the Settings provider setup without finishing onboarding", async () => {
   using analytics = captureOnboarding();
   const { onDone, bridge } = renderWithAccount({ status: "signed-out" });

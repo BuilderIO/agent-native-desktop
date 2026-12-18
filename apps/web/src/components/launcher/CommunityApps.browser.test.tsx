@@ -1,4 +1,9 @@
-import "../../../test/storeAgent";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { environmentServerConfigsAtom } from "~/state/server";
+import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
+import { importForInstall, sessionForThread } from "./installSession";
+import { claimModTool } from "./modInstall";
+import { ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
 import { t3Guest } from "@agent-native/shell/t3Guest";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { appControl } from "./liveAppState";
@@ -7,7 +12,7 @@ import { ModCollection } from "./ModCard";
 import { ReviewMod, CommunityMods } from "./CommunityMods";
 import "~/index.css";
 import { GTProvider } from "gt-react";
-import { expect, it, vi } from "vite-plus/test";
+import { expect, it, onTestFinished, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { StrictMode } from "react";
 import { RegistryContext } from "@effect/atom-react";
@@ -99,6 +104,38 @@ vi.mock("@t3tools/client-runtime/state/runtime", async (original) => ({
     return { _tag: "Success", value: undefined };
   },
 }));
+const { makeChat, send } = vi.hoisted(() => ({ makeChat: vi.fn(), send: vi.fn() }));
+vi.mock("./modJobGateway", () => ({
+  modJobGateway: { createThread: makeChat, sendTurn: send },
+  resumeModJobs: vi.fn(),
+}));
+vi.mock("./modAppChat", async (original) => ({
+  ...(await original<typeof import("./modAppChat")>()),
+  openModChat: async (_router: unknown, ref: ScopedThreadRef) =>
+    nav({ to: "/$environmentId/$threadId", params: ref }),
+}));
+vi.mock("~/state/waitForAtomValue", () => ({ waitForAtomValue: async () => true }));
+let number = 0;
+let currentConfig: unknown;
+function setupAccount() {
+  // Reconnecting updates the same fixture within a test.
+  if (currentConfig) return;
+  const read = appAtomRegistry.get.bind(appAtomRegistry);
+  const account = vi.spyOn(appAtomRegistry, "get").mockImplementation((atom) => {
+    if (atom === primaryEnvironmentIdAtom) return "local";
+    if (atom === environmentServerConfigsAtom) return new Map([["local", currentConfig]]);
+    return read(atom);
+  });
+  makeChat.mockImplementation(async () => ({
+    environmentId: "local",
+    threadId: ThreadId.make("import-" + ++number),
+  }));
+  send.mockClear();
+  onTestFinished(() => {
+    account.mockRestore();
+    currentConfig = undefined;
+  });
+}
 const listing = {
   name: "Studio",
   description: "Sketch layouts, refine typography and export your designs locally.",
@@ -115,6 +152,7 @@ function setup(
   additional: "chatgpt" | { work: "ready" | "empty" | "legacy" } | null = null,
   provider = { instanceId: "claude", driver: "claudeAgent", displayName: "Claude" },
 ) {
+  setupAccount();
   source.mockReset().mockImplementation(async ({ action }) => {
     if (action === "communityList") return { listings: [listing] };
     if (action === "communityPreview")
@@ -177,7 +215,24 @@ function setup(
       projectSettingsOverrides: {},
     },
   };
-  const start = vi.fn(async () => ({ _tag: "Success" }));
+  currentConfig = config;
+  const start = vi.fn(async (_input?: unknown) => ({ _tag: "Success" }));
+  send.mockImplementation(async (ref: ScopedThreadRef, text, context, install) => {
+    const session = sessionForThread(ref)!;
+    if (session.repository) {
+      await start({
+        input: { modelSelection: install.modelSelection, message: { text, context } },
+      });
+      await importForInstall(ref, session.repository.repo);
+    } else if (session.active?.modId) {
+      await claimModTool(ref, {
+        operation: "appControl",
+        action: "installMod",
+        app: session.appId,
+        mods: [session.active.modId],
+      });
+    }
+  });
   vi.mocked(useAdaptationHost).mockReturnValue({
     localId: "local",
     platform: "linux",
@@ -321,27 +376,21 @@ it("puts Import mod in the Mods tab and keeps a pasted mod link", async () => {
   await expect.element(screen.getByRole("button", { name: "Import", exact: true })).toBeVisible();
 });
 
-it("keeps the URL and shows a missing model instead of looping after Continue", async () => {
+it("keeps the URL but withdraws the import when account setup is dismissed", async () => {
   setup(null);
   await using screen = await render(<Store />);
-  try {
-    await screen.getByRole("button", { name: "Import", exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: "Import from GitHub" });
-    const url = dialog.getByRole("textbox", { name: "GitHub repository URL" });
-    await url.fill("Ardour/ardour");
-    await dialog.getByRole("button", { name: "Connect AI" }).click();
-    await act(async () => completeConnectAi("claude"));
-    await expect.element(url).toHaveValue("Ardour/ardour");
-    await expect
-      .element(dialog.getByRole("status"))
-      .toHaveTextContent("No models are available for this provider.");
-    await expect
-      .element(dialog.getByRole("button", { name: "Connect AI" }))
-      .not.toBeInTheDocument();
-    expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "githubImport" }));
-  } finally {
-    closeConnectAi();
-  }
+  await screen.getByRole("button", { name: "Import", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Import from GitHub" });
+  const url = dialog.getByRole("textbox", { name: "GitHub repository URL" });
+  await url.fill("Ardour/ardour");
+  await dialog.getByRole("button", { name: "Connect AI" }).click();
+  expect(readConnectAi()).toBeTruthy();
+  await act(() => closeConnectAi());
+  setup();
+  completeConnectAi("claude");
+  await expect.element(url).toHaveValue("Ardour/ardour");
+  expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "githubImport" }));
+  expect(send).not.toHaveBeenCalled();
 });
 
 it("continues GitHub import with a newly connected Claude without requiring Sonnet", async () => {
@@ -356,9 +405,12 @@ it("continues GitHub import with a newly connected Claude without requiring Sonn
     await dialog.getByRole("button", { name: "Connect AI" }).click();
     expect(readConnectAi()).not.toBeNull();
     const start = setup("claude-opus-5-5", "chatgpt");
-    await act(async () => completeConnectAi("claude"));
-    await expect.element(url).toHaveValue(repo);
-    await dialog.getByRole("button", { name: "Import", exact: true }).click();
+    await act(async () =>
+      completeConnectAi("claude", {
+        instanceId: ProviderInstanceId.make("claude"),
+        model: "claude-opus-5-5",
+      }),
+    );
     await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
     expect(source).toHaveBeenCalledWith({ action: "githubImport", repo: "Ardour/ardour" });
     expect(start).toHaveBeenCalledWith(
@@ -384,7 +436,6 @@ it.each(["ready", "empty", "legacy"] as const)(
       await screen.getByRole("button", { name: "Import", exact: true }).click();
       const dialog = page.getByRole("dialog", { name: "Import from GitHub" });
       const url = dialog.getByRole("textbox", { name: "GitHub repository URL" });
-      const submit = dialog.getByRole("button", { name: "Import", exact: true });
       const instanceId = ProviderInstanceId.make("claude-work");
       const model = "claude-opus-5-5";
       await url.fill("example/studio");
@@ -394,21 +445,15 @@ it.each(["ready", "empty", "legacy"] as const)(
       const selection = work === "ready" ? { instanceId, model } : null;
       await act(() => completeConnectAi("claude", selection, request, instanceId));
 
-      if (selection) {
-        await expect.element(dialog.getByText("Claude Work", { exact: true })).toBeVisible();
+      if (!selection) {
+        await expect.element(url).toHaveValue("example/studio");
+        expect(source).not.toHaveBeenCalledWith(
+          expect.objectContaining({ action: "githubImport" }),
+        );
+        expect(initial).not.toHaveBeenCalled();
+        return;
       }
-      // The chosen account either disappeared or has no usable models. The first is still ready.
-      const unavailable = selection ? setup(model) : initial;
-      await url.fill("example/studio.git");
-      await expect.element(submit).toBeDisabled();
-      await userEvent.keyboard("{Enter}");
-      expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "githubImport" }));
-      expect(unavailable).not.toHaveBeenCalled();
-
-      const start = setup(model, { work: "ready" });
-      await url.fill("example/studio");
-      await expect.element(submit).toBeEnabled();
-      await submit.click();
+      const start = initial;
       await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
       expect(start).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -489,7 +534,9 @@ it.each(["My Apps", "Store"])(
       await expect.element(submit).toBeEnabled();
       if (destination === "Store") await submit.click();
       else await userEvent.keyboard("{Enter}");
-      await vi.waitFor(() => expect(activeEditor()).toBe("local:studio"));
+      await vi.waitFor(() =>
+        expect(source).toHaveBeenCalledWith({ action: "githubImport", repo: "example/studio" }),
+      );
       await expect.element(dialog).not.toBeInTheDocument();
       expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "localImport" }));
       expect(source.mock.calls.filter(([request]) => request.action === "githubImport")).toEqual([
@@ -499,8 +546,7 @@ it.each(["My Apps", "Store"])(
       expect(start).toHaveBeenCalledWith(
         expect.objectContaining({
           input: expect.objectContaining({
-            runtimeMode: "auto",
-            message: expect.objectContaining({ text: "Build the local app." }),
+            message: expect.objectContaining({ text: expect.stringContaining("example/studio") }),
           }),
         }),
       );
