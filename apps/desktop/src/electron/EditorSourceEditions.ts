@@ -4087,6 +4087,13 @@ export function createEditorSourceEditions(
   }
 
   return {
+    remove: (id: string) =>
+      serial(id, async () => {
+        await NodeFSP.rm(appPaths(id).appDir, { recursive: true, force: true });
+        previewing.delete(id);
+        showingOriginal.delete(id);
+        verifiedAssets.delete(id);
+      }),
     supported: (id: string) => !!resolveSpec(id),
     building: (id: string) => activeJobs.has(id),
     blocked: (id: string) =>

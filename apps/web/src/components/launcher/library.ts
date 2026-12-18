@@ -2114,6 +2114,7 @@ export async function removeEditor(app: ArtcraftApp) {
         recent: library.recent.filter((v) => v !== app.id),
       },
     });
+    window.dispatchEvent(new Event("launcher-mods-changed"));
   } catch (error) {
     patch({
       busy: null,

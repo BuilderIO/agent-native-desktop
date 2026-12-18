@@ -38,6 +38,25 @@ function fixture(jobs?: ReturnType<typeof createReviewedJobStore>) {
   return { ...installer, items, prepare, apply, freeBytes };
 }
 
+it("clears an installed editor mod when its app is removed", async () => {
+  const job = fixture();
+  await job.handle("reviewedList");
+  await job.handle("reviewedInstall", ["editor:c"]);
+  await job.idle("editor");
+  expect((await job.handle("reviewedList")).reviewedStatus.items).toContainEqual(
+    expect.objectContaining({ id: "editor:c", installed: true }),
+  );
+  const remove = vi.fn(async () => {
+    job.items.find((row) => row.id === "editor:c")!.installed = false;
+  });
+  await job.removeApp("editor", remove);
+  expect(remove).toHaveBeenCalledOnce();
+  expect((await job.handle("reviewedList")).reviewedStatus.items).toContainEqual(
+    expect.objectContaining({ id: "editor:c", installed: false, phase: "idle" }),
+  );
+  await job.close();
+});
+
 it("starts two targets during setup and composes rapid adds in stable order in one build per app", async () => {
   const job = fixture();
   const hold = Promise.withResolvers<void>();
