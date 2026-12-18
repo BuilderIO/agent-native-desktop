@@ -6,7 +6,7 @@ import { TooltipProvider } from "../ui/tooltip";
 import { page } from "vite-plus/test/browser";
 import { LocalWebDetailMods } from "./LocalWebMods";
 import { LauncherHome } from "./LauncherHome";
-import { activeEditor, closeEditor, editors, removeEditor } from "./library";
+import { activeEditor, closeEditor, editors, removeEditor, requestStoreDetail } from "./library";
 
 const { source } = vi.hoisted(() => {
   const source = vi.fn().mockResolvedValue({ apps: [] });
@@ -37,7 +37,7 @@ const renderStore = () =>
     </GTProvider>,
   );
 
-it("finds Code OSS via VS Code aliases and installs it from Store search", async () => {
+it("finds VS Code (Open Source) via VS Code aliases and installs it from Store search", async () => {
   source.mockImplementation(async (request: { action: string; id?: string }) =>
     request.action === "open" && request.id === "code-server"
       ? { version: "4.150.0" }
@@ -47,13 +47,18 @@ it("finds Code OSS via VS Code aliases and installs it from Store search", async
   try {
     await using screen = await renderStore();
     const search = screen.getByRole("searchbox", { name: "Search" });
-    for (const alias of ["VS Code", "vscode", "Visual Studio Code"]) {
+    for (const alias of ["VS Code", "vscode", "Visual Studio Code", "Code OSS"]) {
       await search.fill(alias);
       await expect
-        .element(screen.getByRole("button", { name: "Get Code OSS", exact: true }).first())
+        .element(
+          screen.getByRole("button", { name: "Get VS Code (Open Source)", exact: true }).first(),
+        )
         .toBeVisible();
     }
-    await screen.getByRole("button", { name: "Get Code OSS", exact: true }).first().click();
+    await screen
+      .getByRole("button", { name: "Get VS Code (Open Source)", exact: true })
+      .first()
+      .click();
     await vi.waitFor(() => expect(activeEditor()).toBe("code-server"));
     expect(source).toHaveBeenCalledWith({ action: "open", id: "code-server" });
   } finally {
@@ -64,7 +69,12 @@ it("finds Code OSS via VS Code aliases and installs it from Store search", async
 });
 
 it.each([
+  ["memos", "carry-unfinished", "Carry unfinished", "split-headings", "Split headings"],
+  ["comfyui", "trace-inputs", "Trace inputs", "compare-workflows", "Compare workflows"],
+  ["open-webui", "compare-answers", "Compare answers", "collect-code", "Collect code"],
   ["code-server", "modern-workbench", "Modern Workbench", "vertical-tabs", "Vertical Tabs"],
+  ["syncthing", "sync-help", "Copy a sync report", "test-ignores", "Test ignores"],
+  ["code-server", "route-comments", "Route comments", "ask-selection", "Ask about selected code"],
   [
     "openclaw",
     "prompt-preflight",
@@ -184,6 +194,26 @@ it.each([
   } finally {
     closeEditor(app.id);
     await removeEditor(app);
+    source.mockResolvedValue({ apps: [] });
+  }
+});
+
+it("opens Test ignores from its Store link with the saved toggle", async () => {
+  source.mockImplementation(async ({ action, id }) =>
+    action === "localWebMods" && id === "syncthing"
+      ? { localWebMods: [{ id: "test-ignores", enabled: true }] }
+      : { apps: [] },
+  );
+  requestStoreDetail({ tab: "mods", mod: "syncthing-test-ignores" });
+  try {
+    await using screen = await renderStore();
+    await expect.element(page.getByRole("heading", { name: "Test ignores" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Manage Test ignores" })).toBeVisible();
+    await expect
+      .element(screen.getByRole("tab", { name: "Mods" }))
+      .toHaveAttribute("aria-selected", "true");
+  } finally {
+    requestStoreDetail(null);
     source.mockResolvedValue({ apps: [] });
   }
 });

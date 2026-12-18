@@ -97,7 +97,7 @@ type BuildCommand = NonNullable<
   NonNullable<Parameters<typeof createEditorSourceEditions>[1]>["buildCommand"]
 >;
 
-async function createTestHarness(basePath: string) {
+async function createTestHarness(basePath: string, earlierFooter = "Default") {
   const upstreamDir = NodePath.join(basePath, "upstream");
   const fontsDir = NodePath.join(basePath, "fonts");
   const patchesDir = NodePath.join(basePath, "patches");
@@ -140,7 +140,9 @@ async function createTestHarness(basePath: string) {
     "",
   ].join("\n");
   await NodeFSP.mkdir(NodePath.join(patchesDir, "reviewed"));
-  const earlierPatch = optionalPatch.replace("Custom V1", "Custom V0");
+  const earlierPatch = optionalPatch
+    .replace("Default", earlierFooter)
+    .replace("Custom V1", "Custom V0");
   const earlier = NodeCrypto.hash("sha256", earlierPatch);
   await NodeFSP.writeFile(NodePath.join(patchesDir, "reviewed", earlier + ".patch"), earlierPatch);
   const reviewedFile = NodePath.join(patchesDir, "reviewed", rev1 + ".patch");
@@ -159,6 +161,7 @@ async function createTestHarness(basePath: string) {
   let currentSource = upstreamDir;
   let currentRev = rev1;
   let currentVersion = "0.20.0";
+  const additions = [{ name: "Title", description: "Change title", sha256: extra }];
   const resolveSpec = (id: string): EditorSourceSpec | undefined =>
     id === "figcraft"
       ? {
@@ -170,9 +173,7 @@ async function createTestHarness(basePath: string) {
           revision: currentRev,
           reviewedPatchSha256: NodeCrypto.hash("sha256", optionalPatch),
           previousReviewedPatchSha256: [earlier],
-          additionalReviewedPatches: [
-            { name: "Title", description: "Change title", sha256: extra },
-          ],
+          additionalReviewedPatches: additions,
           webDir: "apps/figcraft-web",
           cargoBin: "figcraft-web",
           cargoProfile: "web-release",
@@ -205,6 +206,12 @@ async function createTestHarness(basePath: string) {
     buildCommand,
     reviewedFile,
     earlierPatch,
+    async add(name: string, patch: string) {
+      const sha256 = NodeCrypto.hash("sha256", patch);
+      additions.push({ name, description: name, sha256 });
+      await NodeFSP.writeFile(NodePath.join(patchesDir, "reviewed", sha256 + ".patch"), patch);
+      return sha256;
+    },
     revision: () => currentRev,
     extra,
     setRelease(rev: string, version: string, source = upstreamDir) {
@@ -1101,6 +1108,7 @@ async function createCoordinatedHarness(
         }
         return { dir: active.dir, id: active.id };
       },
+      onBeforeRemove: (id) => editions.remove(id),
       onBeforeUpgrade: async ({ id, automatic }) => {
         if (!editions.supported(id)) return;
         const st = await editions.status(id);
@@ -1233,6 +1241,57 @@ it.each([
     }
   } finally {
     fetchSpy.mockRestore();
+  }
+});
+
+it("uninstalls PhotoCraft and its saved mod across restart", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "editor-uninstall-"),
+  );
+  const id = "photocraft";
+  const h = await createCoordinatedHarness(tmp.path, {
+    id,
+    name: "PhotoCraft",
+    webDir: "apps/photocraft-web",
+    canvasId: "photocraft_canvas",
+    wasmBindgen: "0.2.130",
+    v1: "0.24.5",
+    v2: "0.24.6",
+  });
+  using _fetch = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async () => new Response(new Uint8Array(h.zip1)));
+  const { editions, packages } = h.makeStack();
+  try {
+    await packages.ensure(id, "weekly");
+    await editions.ensureTools(id, async () => true);
+    const workspace = await editions.prepare(id);
+    await NodeFSP.appendFile(
+      NodePath.join(workspace, "apps/photocraft-web/src/web.rs"),
+      "\n// Mod\n",
+    );
+    await editions.preview(id, await editions.diff(id));
+    await editions.save(id);
+    expect(await editions.activeDist(id)).toBeDefined();
+
+    await packages.remove(id);
+    expect(await editions.activeDist(id)).toBeUndefined();
+    await expect(NodeFSP.stat(NodePath.join(h.pkgRoot, id))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    await expect(NodeFSP.stat(NodePath.join(h.storeRoot, id))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+
+    const cold = h.makeStack();
+    try {
+      expect(await cold.editions.activeDist(id)).toBeUndefined();
+      expect(await cold.packages.status(id)).not.toHaveProperty("version");
+    } finally {
+      cold.packages.close();
+    }
+  } finally {
+    packages.close();
   }
 });
 
@@ -2435,6 +2494,42 @@ it("registers managed PdfCraft 0.23.2 rust-trunk source spec and enforces editab
   expect(validEditorPatch(spec, blockedPatch)).toBe(false);
 });
 
+it("registers managed GridCraft 0.20.0 rust-trunk source spec and enforces editable patch boundaries", async () => {
+  const { editorSourceById, isSourceEditableEditor } =
+    await import("@agent-native/shell/editorSources");
+  const spec = editorSourceById("gridcraft");
+  expect(spec?.kind).toBe("rust-trunk");
+  expect(spec?.version).toBe("0.20.0");
+  expect(spec?.revision).toBe("fc9fd456b70041e7beced6d295085b83349c3ea3");
+  expect(isSourceEditableEditor("gridcraft")).toBe(true);
+  if (!spec || spec.kind !== "rust-trunk") throw new Error("Expected rust-trunk gridcraft spec");
+  expect(spec.wasmBindgen).toBe("0.2.129");
+  expect(spec.minRustMinor).toBe(95);
+  expect(spec.fontsRevision).toBe("b076417b5880bd4154bd22f00695b1d28c6bea83");
+  expect(spec.canvasId).toBe("gridcraft_canvas");
+
+  const allowedPatch = [
+    "diff --git a/crates/engine/src/cmd/data/unpivot.rs b/crates/engine/src/cmd/data/unpivot.rs",
+    "--- a/crates/engine/src/cmd/data/unpivot.rs",
+    "+++ b/crates/engine/src/cmd/data/unpivot.rs",
+    "@@ -1 +1 @@",
+    "-old",
+    "+new",
+    "",
+  ].join("\n");
+  const blockedPatch = [
+    "diff --git a/apps/gridcraft-web/Trunk.toml b/apps/gridcraft-web/Trunk.toml",
+    "--- a/apps/gridcraft-web/Trunk.toml",
+    "+++ b/apps/gridcraft-web/Trunk.toml",
+    "@@ -1 +1 @@",
+    "-old",
+    "+new",
+    "",
+  ].join("\n");
+  expect(validEditorPatch(spec, allowedPatch)).toBe(true);
+  expect(validEditorPatch(spec, blockedPatch)).toBe(false);
+});
+
 it("enforces HyperFrames Studio allowlist and supports prepare, preview, keep, cold reopen, and rollback", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "hf-src-"));
   const upstreamDir = NodePath.join(tmp.path, "hyperframes-upstream");
@@ -2735,6 +2830,13 @@ it("installs the exact reviewed editor patch and restores stock on removal with 
   expect(await cold.activeDist(id)).toEqual(dist);
   await NodeFSP.appendFile(fixture.reviewedFile, "changed");
   await expect(cold.applyReviewed(id, change)).rejects.toThrow("changed");
+
+  await cold.remove(id);
+  await expect(NodeFSP.stat(dist.dir)).rejects.toMatchObject({ code: "ENOENT" });
+  await NodeFSP.writeFile(fixture.reviewedFile, entry.text);
+  const relaunched = fixture.makeManager();
+  expect(await relaunched.activeDist(id)).toBeUndefined();
+  expect((await relaunched.batchPatch(id))?.installed).toBe(false);
 });
 
 it("offers an installed earlier reviewed version an Update that replaces it in place", async () => {
@@ -2782,43 +2884,69 @@ it("offers an installed earlier reviewed version an Update that replaces it in p
   expect(bundle).not.toContain("Custom V0");
 });
 
-it("updates an earlier reviewed version on a cold launch over an older bundled base", async () => {
-  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "base-update-"));
-  const fixture = await createTestHarness(tmp.path);
-  const id = "figcraft";
-  const mgr = fixture.makeManager();
-  await mgr.ensureReviewed(id, async () => true);
-  await mgr.prepare(id);
-  await mgr.applyReviewed(id, {
-    operation: "install",
-    patches: [{ id: "earlier", name: "Footer", patch: fixture.earlierPatch }],
-    signal: new AbortController().signal,
-  });
-  await addBundledPatch(tmp.path, "crates/ui-egui/src/defaults.rs");
-  const cold = fixture.makeManager();
-  const offered = (await cold.batchPatch(id))!;
-  expect(offered).toMatchObject({ installed: true, text: fixture.earlierPatch });
-  await cold.applyReviewed(id, {
-    operation: "update",
-    patches: [
-      {
-        id: offered.replacement!.id,
-        name: "Footer",
-        patch: offered.text,
-        replacement: offered.replacement!,
-      },
-    ],
-    signal: new AbortController().signal,
-  });
-  const reopened = fixture.makeManager();
-  expect(await reopened.batchPatch(id)).toMatchObject({ installed: true });
-  expect((await reopened.batchPatch(id))?.replacement).toBeUndefined();
-  expect((await reopened.status(id)).updatePending).toBeUndefined();
-  const dist = (await reopened.activeDist(id))!;
-  const bundle = await NodeFSP.readFile(NodePath.join(dist.dir, "figcraft-web.js"), "utf8");
-  expect(bundle).toContain("Custom V1");
-  expect(bundle).not.toContain("Custom V0");
-});
+it.each(["Default", "Old footer"])(
+  "updates an earlier reviewed version on a cold launch over an older bundled base (%s)",
+  async (earlierFooter) => {
+    await using tmp = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "base-update-"),
+    );
+    const fixture = await createTestHarness(tmp.path, earlierFooter);
+    const nativeFile = NodePath.join(tmp.path, "patches/001-native.patch");
+    const native = await NodeFSP.readFile(nativeFile, "utf8");
+    if (earlierFooter !== "Default") {
+      await NodeFSP.writeFile(
+        nativeFile,
+        native.replace(
+          ' pub const FOOTER: &str = "Default";',
+          '-pub const FOOTER: &str = "Default";\n+pub const FOOTER: &str = "Old footer";',
+        ),
+      );
+    }
+    const id = "figcraft";
+    const mgr = fixture.makeManager();
+    await mgr.ensureReviewed(id, async () => true);
+    await mgr.prepare(id);
+    await mgr.applyReviewed(id, {
+      operation: "install",
+      patches: [
+        { id: "earlier", name: "Footer", patch: fixture.earlierPatch },
+        { id: "other", name: "Title", patch: (await mgr.batchPatch(id, fixture.extra))!.text },
+      ],
+      signal: new AbortController().signal,
+    });
+    await NodeFSP.writeFile(nativeFile, native);
+    await addBundledPatch(tmp.path, "crates/ui-egui/src/defaults.rs");
+    const cold = fixture.makeManager();
+    const offered = (await cold.batchPatch(id))!;
+    expect(offered).toMatchObject({ installed: true, text: fixture.earlierPatch });
+    await cold.applyReviewed(id, {
+      operation: "update",
+      patches: [
+        {
+          id: offered.replacement!.id,
+          name: "Footer",
+          patch: offered.text,
+          replacement: offered.replacement!,
+        },
+      ],
+      signal: new AbortController().signal,
+    });
+    const reopened = fixture.makeManager();
+    expect(await reopened.batchPatch(id)).toMatchObject({ installed: true });
+    expect((await reopened.batchPatch(id))?.replacement).toBeUndefined();
+    expect((await reopened.status(id)).updatePending).toBeUndefined();
+    const dist = (await reopened.activeDist(id))!;
+    const bundle = await NodeFSP.readFile(NodePath.join(dist.dir, "figcraft-web.js"), "utf8");
+    expect(bundle).toContain("Custom V1");
+    expect(bundle).not.toContain("Custom V0");
+    expect((await reopened.batchPatch(id, fixture.extra))?.installed).toBe(true);
+    await reopened.rollback(id);
+    expect(await reopened.batchPatch(id)).toMatchObject({
+      installed: true,
+      text: fixture.earlierPatch,
+    });
+  },
+);
 
 it("keeps the running edition usable until the exact agent draft builds, then permits rollback", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "draft-apply-"));
@@ -3891,6 +4019,7 @@ it("verifies bundled Super Productivity base and reviewed patches match pinned S
   expect(spec?.reviewedPatchSha256).toMatch(/^[a-f0-9]{64}$/);
   expect(spec?.additionalReviewedPatches?.map(({ sha256 }) => sha256)).toEqual([
     sourcePackages["super-productivity-freshstart"].patchId,
+    sourcePackages["super-productivity-quick-capture"].patchId,
   ]);
 
   const modsDir = NodePath.resolve(
@@ -5009,6 +5138,188 @@ it("removes private original checkouts left by a quit or crash, keeping every ed
   expect(await relaunched.activeDist(fixture.id)).toEqual(fixture.prior);
   expect(await relaunched.viewOriginal(fixture.id, true)).toMatchObject({ viewingOriginal: true });
 });
+
+it.each(["batch", "sequential", "context", "update"])(
+  "composes FigCraft changes (%s) and retains both mods after a cold start",
+  async (mode) => {
+    await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "fig-stack-"));
+    const fixture = await createTestHarness(tmp.path);
+    const mgr = fixture.makeManager();
+    const app = "figcraft";
+    await mgr.ensureReviewed(app, async () => true);
+    const cwd = await mgr.prepare(app);
+    const file = "crates/ui-egui/src/menus.rs";
+    const latest = (await mgr.batchPatch(app))!.text;
+    const first = mode === "update" ? fixture.earlierPatch : latest;
+    const classic = mode === "update" ? "Custom V0" : "Custom V1";
+    const second =
+      mode === "context"
+        ? first
+            .replace(" pub const MENU", "-pub const MENU")
+            .replace("-pub const FOOTER", '+pub const MENU: &str = "Actions";\n pub const FOOTER')
+            .replace(/\+pub const FOOTER.*\n/, "")
+        : first.replace(classic, "Tools");
+    const digest = await fixture.add("Tools", second);
+    const items = [first, second, (await mgr.batchPatch(app, fixture.extra))!.text].map(
+      (patch, i) => ({
+        appId: app,
+        id: app + ":" + NodeCrypto.hash("sha256", patch),
+        patch,
+        name: ["Classic", "Tools", "Title"][i]!,
+        description: "",
+        installed: false,
+        canUndo: false,
+      }),
+    );
+    const installer = createReviewedInstaller({
+      catalog: async () => items,
+      freeBytes: async () => 64e9,
+      prepare: async () => {},
+      apply: async (id, change) => {
+        await mgr.applyReviewed(id, change);
+      },
+    });
+    try {
+      const get = async (ids: string[]) => {
+        await installer.handle("reviewedInstall", ids);
+        await installer.idle(app);
+        expect(installer.busy()).toBe(false);
+      };
+      const [a, b, c] = items as [
+        (typeof items)[number],
+        (typeof items)[number],
+        (typeof items)[number],
+      ];
+      if (mode === "batch") await get([a.id, b.id]);
+      else {
+        await get([a.id]);
+        await get([b.id]);
+      }
+      if (mode !== "context") {
+        const target = items.find((i) => !i.installed)!;
+        const sibling = items.find((i) => i.installed)!;
+        expect(installer.adaptationIds(target.id)).toContain(target.id);
+        const mods = [target, sibling].map((i) => ({
+          version: 1 as const,
+          app: "figcraft" as const,
+          base: fixture.revision(),
+          name: i.name,
+          instructions: i.name,
+          patch: i.patch,
+        }));
+        const { candidate, prompt } = await mgr.adapt(app, { action: "reviewedAdapt", mods });
+        if (!candidate) throw new Error("Missing candidate");
+        try {
+          expect(prompt).toContain("conflicting-files");
+          expect(prompt).toContain(target.id);
+          expect(prompt).toContain(sibling.id);
+          expect(prompt).toContain(file);
+          expect(prompt).toContain("trunk build");
+          if (mode === "batch") await get([c.id]);
+          const copy = NodePath.join(candidate.workspace, file);
+          await NodeFSP.writeFile(
+            copy,
+            (await NodeFSP.readFile(copy, "utf8")).replace(
+              /Custom V[01]|Tools/,
+              classic + " + Tools",
+            ),
+          );
+          const { patch } = await mgr.adapt(app, { action: "reviewedInspect", mods, candidate });
+          await mgr.adapt(app, { action: "reviewedApply", mods, candidate, expected: patch });
+        } finally {
+          await NodeFSP.rm(candidate.workspace, { recursive: true, force: true });
+        }
+      }
+      if (mode === "update") {
+        const offered = await mgr.batchPatch(app);
+        expect(offered?.replacement?.patch).toBe(latest);
+        const replacement = offered!.replacement!;
+        const row = { ...a, id: replacement.id, replacement };
+        const upgrade = createReviewedInstaller({
+          catalog: async () => [row],
+          freeBytes: async () => 64e9,
+          prepare: async () => {},
+          apply: async (id, change) => {
+            await mgr.applyReviewed(id, change);
+          },
+        });
+        try {
+          await upgrade.handle("reviewedUpdate", [row.id]);
+          await upgrade.idle(app);
+          const status = (await upgrade.handle("reviewedList")).reviewedStatus.items[0]!;
+          expect(status).toMatchObject({
+            canAdapt: true,
+            canDiagnose: true,
+            failure: { kind: "conflict" },
+          });
+          expect(upgrade.canAdaptUpdate(row.id, status.attempt!.id, row)).toBe(true);
+          expect(upgrade.canAdaptUpdate(row.id, "stale", row)).toBe(false);
+          const mods = [{ ...a, patch: latest }, b].map((i) => ({
+            version: 1 as const,
+            app: "figcraft" as const,
+            base: fixture.revision(),
+            name: i.name,
+            instructions: i.name,
+            patch: i.patch,
+          }));
+          const request = { mods, previousPatch: first };
+          const { candidate, prompt } = await mgr.adapt(app, {
+            action: "reviewedAdapt",
+            ...request,
+          });
+          if (!candidate) throw new Error("Missing update copy");
+          try {
+            expect(prompt).toContain("Custom V0");
+            expect(prompt).toContain("Custom V1");
+            const copy = NodePath.join(candidate.workspace, file);
+            await NodeFSP.writeFile(
+              copy,
+              (await NodeFSP.readFile(copy, "utf8")).replace("Custom V0", "Custom V1"),
+            );
+            const { patch } = await mgr.adapt(app, {
+              action: "reviewedInspect",
+              candidate,
+              ...request,
+            });
+            await mgr.adapt(app, {
+              action: "reviewedApply",
+              candidate,
+              expected: patch,
+              ...request,
+            });
+            expect((await mgr.batchPatch(app))?.replacement).toBeUndefined();
+            expect(await NodeFSP.readFile(NodePath.join(cwd, file), "utf8")).toContain(
+              "Custom V1 + Tools",
+            );
+          } finally {
+            await NodeFSP.rm(candidate.workspace, { recursive: true, force: true });
+          }
+        } finally {
+          await upgrade.close();
+        }
+      }
+      if (mode === "sequential") await get([c.id]);
+      const cold = fixture.makeManager();
+      expect((await cold.batchPatch(app))?.installed).toBe(true);
+      expect((await cold.batchPatch(app, digest))?.installed).toBe(true);
+      if (mode === "update" || mode === "context") return;
+      const remove = async (item: typeof a) =>
+        cold.applyReviewed(app, {
+          operation: "remove",
+          patches: [item],
+          signal: new AbortController().signal,
+        });
+      await remove(a);
+      expect((await cold.batchPatch(app, digest))?.installed).toBe(true);
+      expect(await NodeFSP.readFile(NodePath.join(cwd, file), "utf8")).toContain("Tools");
+      await remove(b);
+      expect(await NodeFSP.readFile(NodePath.join(cwd, file), "utf8")).toContain("Default");
+      expect((await cold.batchPatch(app, fixture.extra))?.installed).toBe(true);
+    } finally {
+      await installer.close();
+    }
+  },
+);
 
 it("preempts a background original build when a reviewed mod install starts and retries it later", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(

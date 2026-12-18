@@ -2,6 +2,7 @@ import type { EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
   CODE_SERVER_APP_KEY,
+  reviewReplacement,
   buildCodeServerPrompt,
   codeServerAssistantRoster,
   deliverCodeServerMention,
@@ -62,7 +63,7 @@ describe("codeServerMention", () => {
         editorProvider: "claude-personal-1",
         source: {
           conversationId: "code-server:demo-repo",
-          label: "Code OSS · Claude",
+          label: "VS Code (Open Source) · Claude",
         },
         prompt: 'Working in Code OSS project "demo-repo":\n\nReview the diff in auth.ts',
       }),
@@ -112,4 +113,17 @@ describe("codeServerMention", () => {
     const noop = subscribeCodeServerSelection(() => {}, {});
     expect(() => noop()).not.toThrow();
   });
+});
+
+it("accepts one complete fenced edit and rejects ambiguous or incomplete replies", () => {
+  const example = "```ts\n  if (n) return n;\n```";
+  expect(reviewReplacement(example)).toBe("  if (n) return n;");
+  for (const reply of [
+    "No changes",
+    "```ts\ntruncated",
+    example + "\n" + example,
+    "```\n \n```",
+    "Explanation\n" + example,
+  ])
+    expect(reviewReplacement(reply)).toBe("");
 });

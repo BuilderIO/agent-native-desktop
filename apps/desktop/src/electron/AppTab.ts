@@ -21,6 +21,7 @@ interface LocalServer {
   version: string;
   // The guest keeps its browser storage here and presents this token on every request.
   guest?: LocalGuest;
+  reviewReply?: (id: string, answer: string) => boolean;
   exited: Promise<void | string>;
   stop(): Promise<void>;
 }
@@ -35,7 +36,10 @@ type TabApp =
       id: LocalWebId;
       name: string;
       actions?: readonly LocalWebAssistantAction[];
-      start: (signal: AbortSignal) => Promise<LocalServer>;
+      start: (
+        signal: AbortSignal,
+        forward: (selection: string, action: "inline" | "theme" | "route-comment") => boolean,
+      ) => Promise<LocalServer>;
       remove: () => Promise<void>;
     }
   | {
@@ -93,7 +97,23 @@ export function createAppTab(app: TabApp) {
   async function launch(session: TabSession, recovery?: GuestRecovery) {
     const { signal } = session.controller;
     signal.throwIfAborted();
-    const server = "start" in app ? await app.start(signal) : undefined;
+    function forward(selection: string, action: "inline" | "theme" | "route-comment") {
+      if (
+        app.id !== "code-server" ||
+        current !== session ||
+        (action !== "theme" && (!session.loaded || !session.rect || session.hidden)) ||
+        session.owner.isDestroyed()
+      )
+        return false;
+      // The workbench publishes its colors during startup, before it has visible bounds.
+      session.owner.send(LAUNCHER_LOCAL_WEB_SELECTION_CHANNEL, {
+        id: app.id,
+        action,
+        selection,
+      });
+      return true;
+    }
+    const server = "start" in app ? await app.start(signal, forward) : undefined;
     if (server) session.server = server;
     signal.throwIfAborted();
     const tab =
@@ -218,6 +238,9 @@ export function createAppTab(app: TabApp) {
       }
       current.rect = rect;
       layout(current);
+    },
+    reviewReply(owner: Electron.WebContents, id: string, answer: string) {
+      return current?.owner === owner && current.server?.reviewReply?.(id, answer);
     },
     capture(owner: Electron.WebContents): Electron.WebContents | undefined {
       if (!current || current.owner !== owner || current.hidden) return undefined;

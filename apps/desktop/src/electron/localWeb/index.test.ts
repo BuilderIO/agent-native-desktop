@@ -68,7 +68,7 @@ it("changes Memos from a prompt, keeps it, and undoes it through the shared sour
 
   await step("editorRollback");
   await expect(NodeFSP.readFile(slot, "utf8")).rejects.toThrow();
-  expect(await mods()).toEqual([]);
+  expect((await mods()).map((mod) => mod.id)).toEqual(["carry-unfinished", "split-headings"]);
 });
 
 it("answers the edit steps only for local web apps", () => {
@@ -93,11 +93,17 @@ it("ignores retired starter mods from older local app profiles", async () => {
   expect(await apps.handle("localWebMods", "code-server")).toEqual({
     localWebMods: [
       expect.objectContaining({ id: "ask-selection", enabled: false }),
+      expect.objectContaining({ id: "route-comments", enabled: false }),
       expect.objectContaining({ id: "modern-workbench", enabled: true }),
       expect.objectContaining({ id: "vertical-tabs", enabled: false }),
     ],
   });
-  expect(await apps.handle("localWebMods", "open-webui")).toEqual({ localWebMods: [] });
+  expect(await apps.handle("localWebMods", "open-webui")).toEqual({
+    localWebMods: [
+      expect.objectContaining({ id: "compare-answers", enabled: false }),
+      expect.objectContaining({ id: "collect-code", enabled: false }),
+    ],
+  });
 });
 
 it("ignores a script in a style-only app's changes when it starts", async () => {
@@ -111,4 +117,20 @@ it("ignores a script in a style-only app's changes when it starts", async () => 
   expect((await styled.mods()).map((mod) => mod.id)).not.toContain("custom");
   await NodeFSP.writeFile(join(base, "custom", "mod.css"), "a{}");
   expect((await styled.mods()).map((mod) => mod.id)).toContain("custom");
+});
+
+it("persists both Memos choices independently across launches", async () => {
+  await using root = await temp();
+  const apps = createLocalWebApps((id) => join(root.path, id));
+  for (const [id, on, expected] of [
+    ["carry-unfinished", true, ["carry-unfinished"]],
+    ["split-headings", true, ["carry-unfinished", "split-headings"]],
+    ["carry-unfinished", false, ["split-headings"]],
+    ["split-headings", false, []],
+  ] as const) {
+    await apps.handle("localWebSetMod", "memos", id, on);
+    expect(
+      (await memosApps(root.path).mods()).filter((mod) => mod.enabled).map((mod) => mod.id),
+    ).toEqual(expected);
+  }
 });

@@ -69,6 +69,8 @@ it("resolves every public group against Desktop listings without granting Get", 
     vi.resetModules();
     vi.stubGlobal("launcherPackages", { source, t3Supported: false, macToolsSupported: false });
     const restricted = await import("./library");
+    expect(restricted.supportsStoreMods("posthog")).toBe(true);
+    expect(restricted.supportsStoreMods("opencode")).toBe(false);
     for (const slug of ["zen", "brave", "zed", "ghostty"]) {
       const { appId } = storeDestination(readStoreLink(protocol + "app/" + slug));
       const app = restricted.editors.find((entry) => entry.id === appId)!;
@@ -84,24 +86,36 @@ it("resolves every public group against Desktop listings without granting Get", 
 
 it("round-trips public mod aliases and nested details", () => {
   const aliases = [
+    ["comfyui:trace-inputs", "comfyui-trace-inputs"],
+    ["comfyui:compare-workflows", "comfyui-compare-workflows"],
     ["agent-inbox", "inbox"],
+    ["syncthing:test-ignores", "syncthing-test-ignores"],
     ["figcraft-classic", "figcraft-classic-tools"],
     ["photocraft-history", "photocraft-history-wipe"],
     ["pdfcraft-ocr", "pdfcraft-compare-ocr"],
     ["hyperframes-narration", "hyperframes-linked-narration"],
     ["squoosh-batch", "squoosh-batch-compression"],
     ["excalidraw-code", "excalidraw-code-window"],
+    ["code-server:route-comments", "code-server-route-comments"],
     ["dbeaver:copy-mermaid", "dbeaver-copy-mermaid"],
+    ["memos:carry-unfinished", "memos-carry-unfinished"],
+    ["memos:split-headings", "memos-split-headings"],
     ["dbeaver:assistant", "dbeaver-assistant"],
+    ["mailspring:split-inbox", "mailspring-split-inbox"],
     ["mailspring:check-recipients", "mailspring-check-recipients"],
     ["figcraft:original-tabs", "figcraft-original-tabs"],
+    ["appflowy:agent-mentions", "appflowy-agent-mentions"],
     ["appflowy:export-markdown", "appflowy-export-markdown"],
     ["appflowy:assistant", "appflowy-assistant"],
     ["figcraft:agent-mentions", "figcraft-agent-mentions"],
     ["photocraft:agent-mentions", "photocraft-agent-mentions"],
   ] as const;
   const direct = [
+    "hyperframes-copy-chapters",
     "univer-agent-mentions",
+    "univer-quick-pivot",
+    "univer-keep-latest",
+    "univer-highlight-duplicates",
     "simple-sidebar",
     "squoosh-crop-freely",
     "squoosh-choose-background",
@@ -115,22 +129,32 @@ it("round-trips public mod aliases and nested details", () => {
     "mail-unanswered-questions",
     "calendar-meeting-briefs",
     "super-productivity-freshstart",
+    "super-productivity-quick-capture",
     "super-productivity-focus3",
     "excalidraw-slides",
     "excalidraw-paste-table",
     "excalidraw-insert-equation",
     "excalidraw-dark",
     "last-project",
+    "posthog-pin-baseline",
     "opendaw-strip-silence",
+    "openslide-speaker-teleprompter",
     "openpencil-agent-mentions",
+    "posthog-rotate-dashboards",
     "opencode-review",
     "photocraft-darkroom",
     "figcraft-simulate-colorblindness",
+    "gridcraft-unpivot-columns",
+    "gridcraft-compare-sheets",
   ];
   for (const [id, slug] of [...aliases, ...direct.map((id) => [id, id] as const)]) {
     expect(modLink(id)).toBe(base + "?tab=mods&mod=" + slug);
     expect(storeDestination(readStoreLink(protocol + "mod/" + slug)).modId).toBe(id);
   }
+  expect(storeDestination({ tab: "mods", mod: "code-server-route-comments" })).toMatchObject({
+    appId: "code-server",
+    modId: "code-server:route-comments",
+  });
   expect(storeDestination({ tab: "mods", mod: "dbeaver-assistant" })).toMatchObject({
     appId: "dbeaver",
     modId: "dbeaver:assistant",
@@ -151,6 +175,15 @@ it("keeps private IDs, unlisted destinations and actions out of public links", (
   ).toBeUndefined();
   expect(collectionLink("installed", "personal", null)).toBe(base + "?tab=apps");
   expect(collectionLink("mods", "", null, "private")).toBe(base + "?tab=mods");
+});
+
+it.each(["compare-answers", "collect-code"])("opens the Open WebUI %s listing", (id) => {
+  const modId = "open-webui:" + id;
+  expect(modLink(modId)).toBe(base + "?tab=mods&mod=open-webui-" + id);
+  expect(storeDestination(readStoreLink(protocol + "mod/open-webui-" + id))).toMatchObject({
+    appId: "open-webui",
+    modId,
+  });
 });
 
 it.each([
@@ -197,10 +230,10 @@ it.each([
   expect(destination.query).toBe("tasks");
 });
 
-it("only publishes starter mods for the Store's Mail and Calendar listings", () => {
+it("only publishes starter mods for first-party Store listings", () => {
   for (const { id, appCatalogId } of STARTER_MODS) {
     const destination = storeDestination({ tab: "mods", mod: id });
-    if (appCatalogId === "mail-2" || appCatalogId === "calendar-2") {
+    if (["mail-2", "calendar-2", "clips", "design"].includes(appCatalogId)) {
       expect(modLink(id)).toBe("https://www.agent-native.com/apps/?tab=mods&mod=" + id);
       expect(destination.modId).toBe(id);
     } else {
@@ -209,4 +242,13 @@ it("only publishes starter mods for the Store's Mail and Calendar listings", () 
       expect(destination.appId).toBeUndefined();
     }
   }
+});
+
+it.each(["rank-sharpness", "compare-details"])("opens the Immich %s listing", (id) => {
+  const modId = "immich:" + id;
+  expect(modLink(modId)).toBe(base + "?tab=mods&mod=immich-" + id);
+  expect(storeDestination(readStoreLink(protocol + "mod/immich-" + id))).toMatchObject({
+    appId: "immich",
+    modId,
+  });
 });

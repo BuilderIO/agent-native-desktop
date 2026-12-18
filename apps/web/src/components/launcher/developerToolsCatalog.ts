@@ -9,9 +9,9 @@ export function isDeveloperToolApp(id: string): id is DeveloperToolId {
   return id === "chrome-devtools" || id === "storybook";
 }
 
-export interface DeveloperToolModListing {
+export interface LocalWebModListing {
   readonly id: string;
-  readonly appId: DeveloperToolId;
+  readonly appId: DeveloperToolId | "comfyui" | "memos" | "syncthing" | "immich";
   readonly promoId: string;
   readonly name: string;
   readonly summary: string;
@@ -44,7 +44,73 @@ export const developerToolApps: readonly ArtcraftApp[] = [
   },
 ];
 
-export const developerToolModListings: readonly DeveloperToolModListing[] = [
+export const immichModListings = [
+  {
+    id: "rank-sharpness",
+    appId: "immich",
+    promoId: "immich-rank-sharpness",
+    name: msg("Rank sharpness"),
+    summary: msg("See which near-duplicate has the clearest detail before choosing what to keep."),
+  },
+  {
+    id: "compare-details",
+    appId: "immich",
+    promoId: "immich-compare-details",
+    name: msg("Compare details"),
+    summary: msg("Zoom into the same face in two photos at once and pick the better expression."),
+  },
+] as const;
+
+export const localWebModListings: readonly LocalWebModListing[] = [
+  ...immichModListings,
+  {
+    id: "test-ignores",
+    appId: "syncthing",
+    promoId: "syncthing-test-ignores",
+    name: msg("Test ignores"),
+    summary: msg(
+      "Paste relative paths in Ignore Patterns to see the first matching rule before saving.",
+    ),
+  },
+  {
+    id: "sync-help",
+    appId: "syncthing",
+    promoId: "syncthing-sync-help",
+    name: msg("Copy a sync report"),
+    summary: msg(
+      "Open Help to check exactly what you’ll copy. Folder names, paths and device IDs stay private.",
+    ),
+  },
+  {
+    id: "split-headings",
+    appId: "memos",
+    promoId: "memos-split-headings",
+    name: msg("Split headings"),
+    summary: msg("Review and create a linked memo for each Markdown heading."),
+  },
+  {
+    id: "carry-unfinished",
+    appId: "memos",
+    promoId: "memos-carry-unfinished",
+    name: msg("Carry unfinished"),
+    summary: msg("Start a linked draft with only the unchecked tasks from a memo."),
+  },
+  {
+    id: "compare-workflows",
+    appId: "comfyui",
+    promoId: "comfyui-compare-workflows",
+    name: msg("Compare workflows"),
+    summary: msg(
+      "Open Workflow to compare seeds, steps, samplers and links with another JSON file.",
+    ),
+  },
+  {
+    id: "trace-inputs",
+    appId: "comfyui",
+    promoId: "comfyui-trace-inputs",
+    name: msg("Trace inputs"),
+    summary: msg("Right-click a node to select everything that feeds it. Press Esc to clear."),
+  },
   {
     id: "responsive-bar",
     appId: "chrome-devtools",
@@ -82,3 +148,7 @@ export const developerToolModListings: readonly DeveloperToolModListing[] = [
     ),
   },
 ];
+
+export function hasLocalWebListings(id: string) {
+  return localWebModListings.some((mod) => mod.appId === id);
+}

@@ -248,6 +248,7 @@ it("adds two T3 Code mods and an editor without blocking the next card, and reco
   for (const item of items) {
     const add = screen.getByRole("button", { name: "Get " + item.name });
     await expect.element(add).toBeEnabled();
+    expect(screen.getByText("Installs T3 Code").query()).toBeNull();
     await add.click();
   }
   await vi.waitFor(() => expect([...started]).toEqual([items[0]!.id, items[2]!.id]));
@@ -640,7 +641,9 @@ it("recovers reviewed mod polling after a transient reviewedList error during an
 
 it("manages installed local mods alongside workspace selections without installing anything", async () => {
   let installed = true;
+  let offline = false;
   source.mockReset().mockImplementation(async ({ action, ids }) => {
+    if (offline && action === "reviewedList") throw new Error("Unavailable");
     if (action === "reviewedRemove" && ids[0] === "excalidraw:code") installed = false;
     return {
       reviewedStatus: {
@@ -679,29 +682,41 @@ it("manages installed local mods alongside workspace selections without installi
       />
     </GTProvider>,
   );
+  // Background retries must see the same outage until the user clicks Retry.
+  async function retry() {
+    const button = screen.getByRole("button", { name: "Retry" });
+    button.element().addEventListener(
+      "click",
+      () => {
+        offline = false;
+      },
+      { once: true },
+    );
+    await button.click();
+  }
   const remove = screen.getByRole("button", { name: "Manage Code window" });
   await expect.element(screen.getByRole("button", { name: "Priority Inbox" })).toBeVisible();
   await expect.element(remove).toBeEnabled();
-  source.mockRejectedValueOnce(new Error("Unavailable"));
+  offline = true;
   window.dispatchEvent(new Event("launcher-source-updated"));
   await expect.element(screen.getByRole("alert")).toBeVisible();
   await expect.element(remove).not.toBeInTheDocument();
   await expect.element(screen.getByRole("button", { name: "Priority Inbox" })).toBeVisible();
-  await screen.getByRole("button", { name: "Retry" }).click();
+  await retry();
   await expect.element(remove).toBeEnabled();
   await expect.element(screen.getByText("Compress multiple images")).not.toBeInTheDocument();
   const filter = screen.getByRole("combobox", { name: "Filter by app" });
   await filter.click();
   await page.getByRole("option", { name: "Excalidraw", exact: true }).click();
   await expect.element(screen.getByText("Priority Inbox")).not.toBeInTheDocument();
-  source.mockRejectedValueOnce(new Error("Unavailable"));
+  offline = true;
   window.dispatchEvent(new Event("launcher-source-updated"));
   await expect.element(screen.getByRole("alert")).toBeVisible();
   await expect.element(filter).toHaveTextContent("Excalidraw");
   await expect.element(screen.getByText("Code window")).toBeVisible();
   await expect.element(remove).not.toBeInTheDocument();
   await expect.element(screen.getByRole("button", { name: "Undo" })).not.toBeInTheDocument();
-  await screen.getByRole("button", { name: "Retry" }).click();
+  await retry();
   await expect.element(filter).toHaveTextContent("Excalidraw");
   await remove.click();
   await removeFromMenu();

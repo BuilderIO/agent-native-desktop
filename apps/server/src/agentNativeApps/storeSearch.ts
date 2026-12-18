@@ -53,6 +53,7 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
   ],
   syncthing: [
     "Copy a sync report: Check the report in Help before copying it without folder names, paths or device IDs.",
+    "Test ignores: Paste relative paths in Ignore Patterns to see the first matching rule before saving.",
   ],
   zed: [
     "Open workspace: Open a VS Code workspace file in Zed.",
@@ -293,9 +294,9 @@ const localWebApps: readonly BaseStoreApp[] = toBaseApps([
   ],
   [
     "code-server",
-    "Code OSS",
+    "VS Code (Open Source)",
     "Developer tools",
-    "Edit a local project in Code OSS with Open VSX extensions and a private profile.",
+    "Open-source VS Code editor with a built-in terminal, Git and Open VSX extensions.",
   ],
   [
     "syncthing",

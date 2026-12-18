@@ -5,8 +5,12 @@ export const dbeaverMermaidPatchSha256 =
   "daa1a2b489f76565591b611173532d0bc7dfb4d6afa5c781057f36d60b6dbda1";
 export const photoCraftCommentsSha256 =
   "3f1fba2bfe68d77c2d25791408edd5d2a6a8e60f342f7dbbfdaace22afc62c26";
+export const splitInboxPatchSha256 =
+  "3bfd6cf6e3517aeef7b46b70eb4a12705fbaa97726d8d3c6fa05d96a210198d8";
 export const checkRecipientsPatchSha256 =
   "b39a09f5035b9de4429d48a1e3c14539aef5f1442fe69ecf7841223900b7d614";
+export const appFlowyMentionsSha256 =
+  "fbe58eb78d421ce1d953bf8b7514d27502218289c442727b21c2e2bfadb5ce6f";
 export const appFlowyMarkdownSha256 =
   "f8aa82eedfb68e8724a56140454dd56f05ecde3b4b4885a428148eba147d6e66";
 
@@ -34,7 +38,7 @@ export const drawingCapabilities = {
 
 export interface RustTrunkEditorSourceSpec {
   readonly kind: "rust-trunk";
-  readonly id: "figcraft" | "photocraft" | "pdfcraft";
+  readonly id: "figcraft" | "photocraft" | "pdfcraft" | "gridcraft";
   readonly name: string;
   readonly source: string;
   readonly version: string;
@@ -299,6 +303,21 @@ export const univerEditorSpec: PnpmViteEditorSourceSpec & EditorSourceSpec = {
       description: sourcePackages["univer-split-rows"].manifest.description,
       sha256: sourcePackages["univer-split-rows"].patchId,
     },
+    {
+      name: sourcePackages["univer-quick-pivot"].manifest.title,
+      description: sourcePackages["univer-quick-pivot"].manifest.description,
+      sha256: sourcePackages["univer-quick-pivot"].patchId,
+    },
+    {
+      name: sourcePackages["univer-keep-latest"].manifest.title,
+      description: sourcePackages["univer-keep-latest"].manifest.description,
+      sha256: sourcePackages["univer-keep-latest"].patchId,
+    },
+    {
+      name: sourcePackages["univer-highlight-duplicates"].manifest.title,
+      description: sourcePackages["univer-highlight-duplicates"].manifest.description,
+      sha256: sourcePackages["univer-highlight-duplicates"].patchId,
+    },
   ],
 };
 
@@ -453,6 +472,31 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     editableRoots: ["apps/pdfcraft-web/", "crates/"],
   },
   {
+    kind: "rust-trunk",
+    id: "gridcraft",
+    name: "GridCraft",
+    source: "https://github.com/storytold/gridcraft",
+    version: "0.20.0",
+    revision: "fc9fd456b70041e7beced6d295085b83349c3ea3",
+    reviewedPatchSha256: sourcePackages["gridcraft-unpivot-columns"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["gridcraft-compare-sheets"].manifest.title,
+        description: sourcePackages["gridcraft-compare-sheets"].manifest.description,
+        sha256: sourcePackages["gridcraft-compare-sheets"].patchId,
+      },
+    ],
+    webDir: "apps/gridcraft-web",
+    cargoBin: "gridcraft-web",
+    cargoProfile: "release",
+    wasmBindgen: "0.2.129",
+    minRustMinor: 95,
+    fontsSource: "https://github.com/storytold/craft-fonts",
+    fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
+    canvasId: "gridcraft_canvas",
+    editableRoots: ["apps/gridcraft-web/", "crates/"],
+  },
+  {
     kind: "node-vite",
     ...drawingCapabilities,
     baseOnlyPaths: ["packages/excalidraw/tests/__snapshots__/regressionTests.test.tsx.snap"],
@@ -494,6 +538,16 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         name: "Highlight words",
         description: sourcePackages["excalidraw-highlight-words"].manifest.description,
         sha256: sourcePackages["excalidraw-highlight-words"].patchId,
+      },
+      {
+        name: "Select branch",
+        description: sourcePackages["excalidraw-select-branch"].manifest.description,
+        sha256: sourcePackages["excalidraw-select-branch"].patchId,
+      },
+      {
+        name: "Tidy diagram",
+        description: sourcePackages["excalidraw-tidy-diagram"].manifest.description,
+        sha256: sourcePackages["excalidraw-tidy-diagram"].patchId,
       },
       {
         name: "Agent mentions",
@@ -560,6 +614,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         description: "Move missed plans together without changing deadlines.",
         sha256: sourcePackages["super-productivity-freshstart"].patchId,
       },
+      {
+        name: sourcePackages["super-productivity-quick-capture"].manifest.title,
+        description: sourcePackages["super-productivity-quick-capture"].manifest.description,
+        sha256: sourcePackages["super-productivity-quick-capture"].patchId,
+      },
     ],
     webDir: ".",
     nodeMajor: 22,
@@ -575,6 +634,14 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     revision: "929059f380980ee733dcf44edc1784ac25eabab1",
     reviewedPatchSha256: sourcePackages["hyperframes-narration"].patchId,
     previousReviewedPatchSha256: sourcePackages["hyperframes-narration"].previousPatchIds,
+    additionalReviewedPatches: [
+      {
+        name: "Copy chapters",
+        description:
+          "Paste a finished list of chapter titles and timestamps straight into a video description.",
+        sha256: sourcePackages["hyperframes-copy-chapters"].patchId,
+      },
+    ],
     webDir: "packages/studio",
     nodeMajor: 22,
     bunVersion: "1.4.5",
@@ -593,11 +660,24 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     source: "https://github.com/PostHog/posthog",
     version: "2026-12-15",
     revision: "91bf421c3992a75773e7b2a5194978f76b57fa22",
+    reviewedPatchSha256: sourcePackages["posthog-pin-baseline"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["posthog-rotate-dashboards"].manifest.title,
+        description: sourcePackages["posthog-rotate-dashboards"].manifest.summary,
+        sha256: sourcePackages["posthog-rotate-dashboards"].patchId,
+      },
+    ],
     webDir: "frontend",
     nodeMajor: 26,
     pnpmVersion: "11.28.5",
     entryMarker: "root",
-    editableRoots: ["frontend/src/", "frontend/build.mjs", "products/dashboards/frontend/"],
+    editableRoots: [
+      "frontend/src/",
+      "frontend/build.mjs",
+      "products/dashboards/frontend/",
+      "products/product_analytics/frontend/insights/shared/BoldNumber/BoldNumber.tsx",
+    ],
     installFilters: ["@posthog/frontend..."],
     build: { program: "node", args: ["build.mjs"] },
     distDir: "dist",
@@ -676,9 +756,19 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         sha256: sourcePackages["openpencil-stress-test-text"].patchId,
       },
       {
+        name: "Preview breakpoints",
+        description: sourcePackages["openpencil-preview-breakpoints"].manifest.description,
+        sha256: sourcePackages["openpencil-preview-breakpoints"].patchId,
+      },
+      {
         name: "Simulate colorblindness",
         description: sourcePackages["openpencil-simulate-colorblindness"].manifest.description,
         sha256: sourcePackages["openpencil-simulate-colorblindness"].patchId,
+      },
+      {
+        name: "Export sets",
+        description: sourcePackages["openpencil-export-sets"].manifest.description,
+        sha256: sourcePackages["openpencil-export-sets"].patchId,
       },
       {
         name: "Merge shades",
@@ -724,6 +814,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         description: sourcePackages["openslide-loop-slides"].manifest.description,
         sha256: sourcePackages["openslide-loop-slides"].patchId,
       },
+      {
+        name: sourcePackages["openslide-speaker-teleprompter"].manifest.title,
+        description: sourcePackages["openslide-speaker-teleprompter"].manifest.description,
+        sha256: sourcePackages["openslide-speaker-teleprompter"].patchId,
+      },
     ],
     webDir: "apps/demo",
     nodeMajor: 26,
@@ -753,10 +848,12 @@ export function isSourceEditableEditor(id: string): id is EditorSourceSpec["id"]
 
 // Shared by the editable idea and the matching pinned patch when adapting it.
 export const editorPatchIntents = {
+  posthog: sourcePackages["posthog-pin-baseline"].manifest.metadata.intent,
   opendaw: sourcePackages["opendaw-strip-silence"].manifest.metadata.intent,
   figcraft: sourcePackages["figcraft-classic"].manifest.metadata.intent,
   photocraft: sourcePackages["photocraft-history"].manifest.metadata.intent,
   pdfcraft: sourcePackages["pdfcraft-ocr"].manifest.metadata.intent,
+  gridcraft: sourcePackages["gridcraft-unpivot-columns"].manifest.metadata.intent,
   hyperframes: sourcePackages["hyperframes-narration"].manifest.metadata.intent,
   opencode: sourcePackages["opencode-review"].manifest.metadata.intent,
   squoosh: sourcePackages["squoosh-batch"].manifest.metadata.intent,

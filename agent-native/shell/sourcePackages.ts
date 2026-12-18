@@ -1,22 +1,29 @@
+import posthogPinBaseline from "../mods/posthog/posthog-pin-baseline/mod.json" with { type: "json" };
 import opendawSelectAlternates from "../mods/opendaw/opendaw-select-alternates/mod.json" with { type: "json" };
 import opendawStripSilence from "../mods/opendaw/opendaw-strip-silence/mod.json" with { type: "json" };
 import openpencilAgentMentions from "../mods/openpencil/openpencil-agent-mentions/mod.json" with { type: "json" };
 import openpencilSpacingGuides from "../mods/openpencil/openpencil-spacing-guides/mod.json" with { type: "json" };
 import openpencilRemapFonts from "../mods/openpencil/openpencil-remap-fonts/mod.json" with { type: "json" };
 import openpencilStressTestText from "../mods/openpencil/openpencil-stress-test-text/mod.json" with { type: "json" };
+import openpencilPreviewBreakpoints from "../mods/openpencil/openpencil-preview-breakpoints/mod.json" with { type: "json" };
 import openpencilSimulateColorblindness from "../mods/openpencil/openpencil-simulate-colorblindness/mod.json" with { type: "json" };
+import openpencilExportSets from "../mods/openpencil/openpencil-export-sets/mod.json" with { type: "json" };
 import openpencilMergeShades from "../mods/openpencil/openpencil-merge-shades/mod.json" with { type: "json" };
 import openslideAgentMentions from "../mods/openslide/openslide-agent-mentions/mod.json" with { type: "json" };
 import openslideSkipSlides from "../mods/openslide/openslide-skip-slides/mod.json" with { type: "json" };
 import openslideSpeakerNotes from "../mods/openslide/openslide-speaker-notes/mod.json" with { type: "json" };
 import openslidePrintHandouts from "../mods/openslide/openslide-print-handouts/mod.json" with { type: "json" };
 import openslideLoopSlides from "../mods/openslide/openslide-loop-slides/mod.json" with { type: "json" };
+import openslideSpeakerTeleprompter from "../mods/openslide/openslide-speaker-teleprompter/mod.json" with { type: "json" };
 import univerAgentMentions from "../mods/univer/univer-agent-mentions/mod.json" with { type: "json" };
 import univerFormulaAuditor from "../mods/univer/univer-formula-auditor/mod.json" with { type: "json" };
 import univerUnpivotColumns from "../mods/univer/univer-unpivot-columns/mod.json" with { type: "json" };
 import univerMatchNames from "../mods/univer/univer-match-names/mod.json" with { type: "json" };
 import univerCompareSheets from "../mods/univer/univer-compare-sheets/mod.json" with { type: "json" };
 import univerSplitRows from "../mods/univer/univer-split-rows/mod.json" with { type: "json" };
+import univerQuickPivot from "../mods/univer/univer-quick-pivot/mod.json" with { type: "json" };
+import univerKeepLatest from "../mods/univer/univer-keep-latest/mod.json" with { type: "json" };
+import univerHighlightDuplicates from "../mods/univer/univer-highlight-duplicates/mod.json" with { type: "json" };
 import simpleSidebar from "../mods/t3/simple-sidebar/mod.json" with { type: "json" };
 import browserElementPicker from "../mods/t3/browser-element-picker/mod.json" with { type: "json" };
 import agentInbox from "../mods/t3/agent-inbox/mod.json" with { type: "json" };
@@ -34,12 +41,16 @@ import pdfcraftOcr from "../mods/pdfcraft/pdfcraft-ocr/mod.json" with { type: "j
 import pdfcraftFindBlanks from "../mods/pdfcraft/pdfcraft-find-blanks/mod.json" with { type: "json" };
 import pdfcraftInterleaveScans from "../mods/pdfcraft/pdfcraft-interleave-scans/mod.json" with { type: "json" };
 import pdfcraftSplitSpreads from "../mods/pdfcraft/pdfcraft-split-spreads/mod.json" with { type: "json" };
+import gridcraftUnpivotColumns from "../mods/gridcraft/gridcraft-unpivot-columns/mod.json" with { type: "json" };
+import gridcraftCompareSheets from "../mods/gridcraft/gridcraft-compare-sheets/mod.json" with { type: "json" };
+import hyperframesCopyChapters from "../mods/hyperframes/hyperframes-copy-chapters/mod.json" with { type: "json" };
 import hyperframesNarration from "../mods/hyperframes/hyperframes-narration/mod.json" with { type: "json" };
 import squooshBatch from "../mods/squoosh/squoosh-batch/mod.json" with { type: "json" };
 import squooshPresets from "../mods/squoosh/squoosh-presets/mod.json" with { type: "json" };
 import squooshCropFreely from "../mods/squoosh/squoosh-crop-freely/mod.json" with { type: "json" };
 import squooshChooseBackground from "../mods/squoosh/squoosh-choose-background/mod.json" with { type: "json" };
 import squooshLimitSize from "../mods/squoosh/squoosh-limit-size/mod.json" with { type: "json" };
+import posthogRotateDashboards from "../mods/posthog/posthog-rotate-dashboards/mod.json" with { type: "json" };
 import opencodeReview from "../mods/opencode/opencode-review/mod.json" with { type: "json" };
 import opencodeDiffBookmarks from "../mods/opencode/opencode-diff-bookmarks/mod.json" with { type: "json" };
 import excalidrawCode from "../mods/excalidraw/excalidraw-code/mod.json" with { type: "json" };
@@ -50,12 +61,19 @@ import excalidrawPasteTable from "../mods/excalidraw/excalidraw-paste-table/mod.
 import excalidrawInsertEquation from "../mods/excalidraw/excalidraw-insert-equation/mod.json" with { type: "json" };
 import excalidrawExportGrid from "../mods/excalidraw/excalidraw-export-grid/mod.json" with { type: "json" };
 import excalidrawHighlightWords from "../mods/excalidraw/excalidraw-highlight-words/mod.json" with { type: "json" };
+import excalidrawSelectBranch from "../mods/excalidraw/excalidraw-select-branch/mod.json" with { type: "json" };
+import excalidrawTidyDiagram from "../mods/excalidraw/excalidraw-tidy-diagram/mod.json" with { type: "json" };
 import superProductivityFocus3 from "../mods/super-productivity/super-productivity-focus3/mod.json" with { type: "json" };
 import superProductivityFreshstart from "../mods/super-productivity/super-productivity-freshstart/mod.json" with { type: "json" };
+import superProductivityQuickCapture from "../mods/super-productivity/super-productivity-quick-capture/mod.json" with { type: "json" };
 import lastProject from "../mods/t3/last-project/mod.json" with { type: "json" };
 
 // The installed identity remains SHA-256(base + patch) for T3 and SHA-256(patch) for editors.
 export const sourcePackages = {
+  "posthog-pin-baseline": {
+    manifest: posthogPinBaseline,
+    patchId: "c0bf3b2cc66cce6614f5a8297dba2c780c9254a6375b98bd25bcb0cc32ec30bf",
+  },
   "opendaw-strip-silence": {
     manifest: opendawStripSilence,
     patchId: "bc98be18e8e93d83930f5b2790a70903d135f2f9340b2e2fbaaf0991a2ceb5a3",
@@ -85,9 +103,17 @@ export const sourcePackages = {
     manifest: openpencilStressTestText,
     patchId: "0f9286a34f97a05d1eb0fafb5e5e1e921e83f0caa627d3061fb02ea8b3d7e241",
   },
+  "openpencil-preview-breakpoints": {
+    manifest: openpencilPreviewBreakpoints,
+    patchId: "2fb2de3dc71431b4cf3116385b6a6b12db5aa8ca7fd9c2e6d79fb73e97176a94",
+  },
   "openpencil-simulate-colorblindness": {
     manifest: openpencilSimulateColorblindness,
     patchId: "f5cbac918d0c1879b1f53566e0756f6173ac7efc8cf63f1590c07c5e1851b214",
+  },
+  "openpencil-export-sets": {
+    manifest: openpencilExportSets,
+    patchId: "330a20a6b235ed7c507c1a0072150407a2be5e51c5ef57d6932aeb4688ecf1cb",
   },
   "openpencil-merge-shades": {
     manifest: openpencilMergeShades,
@@ -117,6 +143,10 @@ export const sourcePackages = {
     manifest: openslideLoopSlides,
     patchId: "c297769eb7f963de5212afd6a68eed5effa9eae3bf1d96846c7f22f734baa08a",
   },
+  "openslide-speaker-teleprompter": {
+    manifest: openslideSpeakerTeleprompter,
+    patchId: "456607b88d56aed3cfa399808354701f02d0dbd1834fa7857d4f2b16501e0161",
+  },
   "univer-agent-mentions": {
     manifest: univerAgentMentions,
     patchId: "196f8959fa6c02ec945ce862fae7e624d788829bfc9d2e2ff5ac947ef06fd653",
@@ -142,6 +172,18 @@ export const sourcePackages = {
     manifest: univerSplitRows,
     patchId: "975b256144041e4c2e3129746be50581bfd3f2b0e9f48235e5297827c511bc61",
   },
+  "univer-quick-pivot": {
+    manifest: univerQuickPivot,
+    patchId: "b1c5373ec7a6e7f9789b62c9cfe405edaa54f6a255c6e3ccd3d62ccf1a8a4bcf",
+  },
+  "univer-keep-latest": {
+    manifest: univerKeepLatest,
+    patchId: "7839b15e9b1a879e4cced06d7d9a77f1b7dff5f8d9073cad570b740e961aa8d6",
+  },
+  "univer-highlight-duplicates": {
+    manifest: univerHighlightDuplicates,
+    patchId: "d2c80f4198f1461c61bbfb80eed6d127efcc462bd56d18fcba3412a868ddb9a8",
+  },
   "simple-sidebar": {
     manifest: simpleSidebar,
     patchId: "623903d11baca80b1fc1acdb049c0db9ea7070af897854a8fe101dc93b21bd32",
@@ -156,11 +198,15 @@ export const sourcePackages = {
   },
   "figcraft-classic": {
     manifest: figcraftClassic,
-    patchId: "f4c5bf784fde0b3ae092cc6774951ff2e10e8c4769646d854341dde93d3f0581",
+    patchId: "862079971385ce6c27ffca3f660d17e192ed4c7a2d86f680b8e9be7ad4eb39c9",
     // Older releases of this mod. Their patches ship under previous/ so an install of one is offered an Update.
     previousPatchIds: [
+      "d3e535127e0351008db7e3d4831a545ba812fb23434b8048de66f2c2bfa7cf0a",
+      "5dc6e714819d8877e689ca5d96bb9914790367b266fa9b760c8e0c84d36f3b71",
+      "da6dde806ce72ab618fe8cfcab525bf1c1700d63d2670fff1e62554f28e521ec",
       "9b1c148f3324188ffd43ee171f73c4e6c5df4c5560b543e46fbc1937e447eef2",
       "3e37ddad57134cc39c927e5864dfc0f1616a1c50db07bd6ec1c9fc77052d03ad",
+      "f4c5bf784fde0b3ae092cc6774951ff2e10e8c4769646d854341dde93d3f0581",
     ],
   },
   "figcraft-swatch-pinning": {
@@ -218,6 +264,18 @@ export const sourcePackages = {
     manifest: pdfcraftSplitSpreads,
     patchId: "93b2e5b1c6a73b9012f6ef177c9b956f562bf119485d98fb7a92150adcbb19cd",
   },
+  "gridcraft-unpivot-columns": {
+    manifest: gridcraftUnpivotColumns,
+    patchId: "26836960c1b3d22deda351f6b32181a716a0d8592a1ae565b5ff9c40a72a76bc",
+  },
+  "gridcraft-compare-sheets": {
+    manifest: gridcraftCompareSheets,
+    patchId: "ecf5efba5565c7a1ca232ca3e2f9e58a253f835ecaabc9f16d6d6a4f6e5d6376",
+  },
+  "hyperframes-copy-chapters": {
+    manifest: hyperframesCopyChapters,
+    patchId: "29f63aa668679f648bdb7e2c73f59e75b0121de3ea1241c76658be8469646b78",
+  },
   "hyperframes-narration": {
     manifest: hyperframesNarration,
     patchId: "fb20aeb3dfda71af2a721c204f0de796150bf7b26ed7e0ed1d1b05b61384858a",
@@ -245,6 +303,10 @@ export const sourcePackages = {
     manifest: squooshLimitSize,
     patchId: "c98050fb1ff106efef1b5f13412b41390b1b0cdf0a002770d609b301a7bab24b",
   },
+  "posthog-rotate-dashboards": {
+    manifest: posthogRotateDashboards,
+    patchId: "6dd46d9333cafc8974b4f324001e8328695b084cd011b0199c0b657802f2a504",
+  },
   "opencode-review": {
     manifest: opencodeReview,
     patchId: "411055e2ed696f252569cf2a195870c70f98a33ef62c6ff0d7ed15b5cfe94813",
@@ -256,9 +318,10 @@ export const sourcePackages = {
   },
   "excalidraw-code": {
     manifest: excalidrawCode,
-    patchId: "2a696b17c934e47bf6422aa2d670e0a5ba6cc07b1ff25f6f983545aff6522823",
+    patchId: "3f4c1876c7ebe6f63b0a53672246f381f2d4c816f47dbef983870aed6e998889",
     // Older releases of this mod. Their patches ship under previous/ so an install of one is offered an Update.
     previousPatchIds: [
+      "2a696b17c934e47bf6422aa2d670e0a5ba6cc07b1ff25f6f983545aff6522823",
       "20efb4204e767e3bb67b712003367ef8965d416e8ca28de02126b9aff308432c",
       "fc1406b5fb0bee6b9a0ac96935fa6db60835e2e13958a5496bc4de70d34f6ca0",
       "bb3d7338cd3e1b4b4f7be533424388bac334e0e4efbfbf8054b5be29569337fd",
@@ -300,6 +363,14 @@ export const sourcePackages = {
     manifest: excalidrawHighlightWords,
     patchId: "b809c326e8b0b632cb34bc8686fee14eef3cd514cdf3dc6f773e917cc4ec6647",
   },
+  "excalidraw-select-branch": {
+    manifest: excalidrawSelectBranch,
+    patchId: "23f7e97c997ef4a885cc17f808b24201d0e01bb58a2300ad4004e630fbd2b3d1",
+  },
+  "excalidraw-tidy-diagram": {
+    manifest: excalidrawTidyDiagram,
+    patchId: "fddbcdc9796cc38466feda709d3946ed3204c4cc01885bafc15560b698573d72",
+  },
   "super-productivity-focus3": {
     manifest: superProductivityFocus3,
     patchId: "2aaa80a8a7cc08788f693aede1a67d5c06a8f8052edca2650baf839692194d80",
@@ -308,6 +379,10 @@ export const sourcePackages = {
   "super-productivity-freshstart": {
     manifest: superProductivityFreshstart,
     patchId: "be49910c972835484cdd267d7e6f100f1db703dc17d3d4de154dd704587303d4",
+  },
+  "super-productivity-quick-capture": {
+    manifest: superProductivityQuickCapture,
+    patchId: "8bedc0ce1074adf9db6072c6a30958265efbd24b3db55759dc279406ce7d0d44",
   },
   "last-project": {
     manifest: lastProject,

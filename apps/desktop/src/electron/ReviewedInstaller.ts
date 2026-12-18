@@ -96,6 +96,7 @@ export function createReviewedInstaller(driver: {
     { attempt: ReviewedAttempt; installed: boolean; patch: string }
   >();
   const tasks = new Map<string, Task>();
+  const removing = new Set<string>();
   const running = new Map<string, Batch>();
   const idleWaiters = new Map<string, Array<() => void>>();
   function settleIdle(appId: string) {
@@ -303,7 +304,14 @@ export function createReviewedInstaller(driver: {
                   task.phase === "failed" || task.phase === "cancelled" ? task.phase : "pending",
               }
             : committed.get(item.id)?.attempt;
-          const canAdapt = !item.installed && !!conflicts(item);
+          const canAdapt =
+            (!item.installed && !!conflicts(item)) ||
+            (item.appId !== "t3" &&
+              item.installed &&
+              replacement?.id === item.id &&
+              task?.operation === "update" &&
+              task.phase === "failed" &&
+              task.failure?.kind === "conflict");
           const batch = running.get(item.appId);
           // An applying driver can still report a commit after its signal is aborted.
           // Once this card is out of apply, unrelated work need not delay its retry.
@@ -499,8 +507,11 @@ export function createReviewedInstaller(driver: {
       reserved -= charge;
       running.delete(appId);
       start();
-      if (driver.jobs) await save();
-      settleIdle(appId);
+      try {
+        if (driver.jobs) await save();
+      } finally {
+        settleIdle(appId);
+      }
     }
   }
   function start() {
@@ -609,6 +620,7 @@ export function createReviewedInstaller(driver: {
                 : "install";
       if (!row || row.disabledReason || (operation === "undo" && !row.canUndo))
         throw new Error(row?.disabledReason ?? "This version needs review. Refresh the catalog.");
+      if (removing.has(row.appId)) throw new Error("Wait for this app to finish.");
       if (operation === "update" && (!row.installed || !row.replacement))
         throw reviewedBlock("stale-revision");
       const previous = tasks.get(id);
@@ -654,6 +666,26 @@ export function createReviewedInstaller(driver: {
   return {
     handle,
     claimDiagnosis,
+    async removeApp(appId: string, remove: () => Promise<void>) {
+      await refresh();
+      if (running.has(appId) || removing.has(appId))
+        throw new Error("Wait for the mod changes to finish.");
+      removing.add(appId);
+      try {
+        await remove();
+        for (const row of items) {
+          if (row.appId !== appId) continue;
+          tasks.delete(row.id);
+          committed.delete(row.id);
+          row.installed = false;
+          row.canUndo = false;
+          delete row.replacement;
+        }
+        await save();
+      } finally {
+        removing.delete(appId);
+      }
+    },
     busy,
     // Resolve progress recipients from the same catalog used by handle. Re-scanning the
     // workspaces here can queue a warm Get behind the very build it should join.
@@ -662,13 +694,49 @@ export function createReviewedInstaller(driver: {
       if (!items.length) await refresh();
       return new Set(items.filter((row) => ids.includes(row.id)).map((row) => row.appId));
     },
+    canAdaptUpdate(id: string, attemptId: string, row: ReviewedItem) {
+      const task = tasks.get(id);
+      return (
+        !!task?.update &&
+        task.attemptId === attemptId &&
+        task.phase === "failed" &&
+        task.failure?.kind === "conflict" &&
+        task.replacementId === id &&
+        row.appId !== "t3" &&
+        matchesUpdate(row, task.update, id)
+      );
+    },
     adaptationIds(id: string) {
       const row = find(id);
       if (!row || row.installed || running.has(row.appId)) return;
       return conflicts(row);
     },
-    clearFailure(ids: readonly string[]) {
-      for (const id of ids) if (tasks.get(id)?.phase === "failed") tasks.delete(id);
+    clearFailure(ids: readonly string[], applied?: ReviewedItem) {
+      for (const id of ids) {
+        const task = tasks.get(id);
+        if (task?.phase !== "failed") continue;
+        tasks.delete(id);
+        // An unrelated build can postpone the next catalog scan. Publish the
+        // same per-attempt outcome as the deterministic path immediately.
+        const row = find(id);
+        if (!row || applied?.id !== id) continue;
+        row.installed = true;
+        row.patch = applied.patch;
+        delete row.replacement;
+        for (const item of items) {
+          if (item.appId === row.appId) item.canUndo = item.id === id;
+        }
+        committed.set(id, {
+          attempt: {
+            id: task.attemptId,
+            requestedId: id,
+            operation: task.operation,
+            phase: "committed",
+          },
+          installed: true,
+          patch: row.patch,
+        });
+      }
       void save();
     },
     active: (id: string) => running.has(id),

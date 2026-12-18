@@ -37,19 +37,18 @@ import {
   acquire,
   canGet,
   canLaunch,
-  closeEditor,
   editors,
-  hasMacTools,
   openEditorMods,
   selectSourceMod,
+  supportsStoreMods,
   t3App,
   useLibrary,
 } from "./library";
-import { developerToolModListings, isDeveloperToolApp } from "./developerToolsCatalog";
-import { setLocalWebMod } from "./localWebClient";
+import { localWebModListings, hasLocalWebListings } from "./developerToolsCatalog";
+import { useLocalWebMods } from "./LocalWebMods";
 import { isPending, useReviewedMods, type ReviewedMod } from "./useReviewedMods";
 import { firstSetupNote, ReviewedAction, ReviewedGroupUndo } from "./ReviewedAction";
-import { hasT3, source } from "./sourceClient";
+import { hasSource, hasT3, source } from "./sourceClient";
 import { InstalledMod, orderedT3Mods, reviewedT3Id, reviewedT3Item, T3ModCard } from "./T3ModCard";
 import { AppTile } from "./StoreArt";
 import { appInstalledByMod, InstallsAppNote } from "./InstallsAppNote";
@@ -162,7 +161,7 @@ export function featuredT3Mods(
 // Show only recognized patches that can be reviewed on this installation.
 // Opening the Store must never trigger a network sync or install a mod.
 export function StoreListings({ children }: { children: ReactNode }) {
-  const { catalog, reviewed, failed, library } = useSourceCatalog(hasT3);
+  const { catalog, reviewed, failed } = useSourceCatalog(hasT3);
   const gt = useGT();
   // Keep the cancel control in place for a Get started on this page.
   const [startedHere, setStartedHere] = useState<readonly string[]>([]);
@@ -199,11 +198,6 @@ export function StoreListings({ children }: { children: ReactNode }) {
             <div key={mod.name + mod.patch} className="@container">
               <T3ModCard
                 actionsDisabled={!!reviewed.error && !reviewed.items.some(isPending)}
-                note={
-                  appInstalledByMod(t3App.id, library.installed) && (
-                    <InstallsAppNote appId={t3App.id} name={t3App.name} />
-                  )
-                }
                 reviewed={{
                   ...reviewed,
                   install: (ids) => {
@@ -280,7 +274,7 @@ const STORE_BROWSER_MOD_APPS: readonly NativeExternalAppId[] = [
   "rustyfiles",
 ];
 
-function DeveloperToolModCard({
+function LocalWebModCard({
   app,
   modId,
   name,
@@ -296,7 +290,12 @@ function DeveloperToolModCard({
   readonly note?: ReactNode;
 }) {
   const gt = useGT();
-  const [installed, setInstalled] = useState(false);
+  const { library } = useLibrary();
+  const promoId = app.id + ":" + modId;
+  const linked = useContext(StoreShare)?.mod === promoId;
+  const readChoice = !!library.installed[app.id] || linked || app.id === "immich";
+  const { state, set, error: readError } = useLocalWebMods(app.id, readChoice);
+  const installed = state?.some((entry) => entry.id === modId && entry.enabled) ?? false;
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
 
@@ -304,17 +303,11 @@ function DeveloperToolModCard({
     if (pending) return;
     setPending(true);
     setError(undefined);
-    const prepare = enable ? acquire(app, "get") : Promise.resolve();
+    const prepare = enable && app.id !== "immich" ? acquire(app, "get") : Promise.resolve();
     void prepare
-      .then(() => setLocalWebMod(app.id, modId, enable))
-      .then(
-        (next) => {
-          setInstalled(next.some((entry) => entry.id === modId && entry.enabled));
-          closeEditor(app.id);
-        },
-        (cause: unknown) => {
-          setError(cause instanceof Error ? cause.message : gt("Something went wrong. Try again."));
-        },
+      .then(() => set(modId, enable))
+      .catch((cause: unknown) =>
+        setError(cause instanceof Error ? cause.message : gt("Something went wrong. Try again.")),
       )
       .finally(() => {
         setPending(false);
@@ -327,12 +320,12 @@ function DeveloperToolModCard({
       summary={summary}
       appId={app.id}
       appName={app.name}
-      promoId={`${app.id}:${modId}`}
+      promoId={promoId}
       compact={compact}
       note={note}
       installed={installed}
       pending={pending}
-      error={error}
+      error={error || readError || undefined}
       onGet={() => void toggle(true)}
       onRemove={() => void toggle(false)}
     />
@@ -352,7 +345,7 @@ export function rankListingMods(query: string, m: ReturnType<typeof useMessages>
       summary: m(mod.summary),
     }));
   });
-  for (const mod of developerToolModListings) {
+  for (const mod of localWebModListings) {
     if (active !== "all" && active !== mod.appId) continue;
     const app = editors.find((entry) => entry.id === mod.appId);
     if (!app || !canGet(app) || !canLaunch(app)) continue;
@@ -473,7 +466,7 @@ function SourceList({
     item: ReviewedMod | undefined;
     fallbackId?: string;
   }>((app) => {
-    if (app.id === t3App.id) return [];
+    if (app.id === t3App.id || !supportsStoreMods(app.id)) return [];
     if (active !== "all" && active !== app.id) return [];
     if (!canLaunch(app) || !canGet(app) || active === "t3") return [];
     const items = reviewed.items.filter((i) => i.appId === app.id);
@@ -503,9 +496,6 @@ function SourceList({
   // Keep Refresh reachable on an empty store without crowding matches from other sections.
   const fallback = noMatches && !paged && !title.toLowerCase().includes(query);
   const t3Installed = hasT3 && !!library.installed[t3App.id];
-  const installsT3 = appInstalledByMod(t3App.id, library.installed) && (
-    <InstallsAppNote appId={t3App.id} name={t3App.name} />
-  );
   const grouped = active === "all" && !query;
   const t3 =
     !(empty && noMatches && !loading && !paged) &&
@@ -559,7 +549,6 @@ function SourceList({
                   key={key}
                   mod={mod}
                   actionsDisabled={(syncing || !!reviewed.error) && !reviewed.items.some(isPending)}
-                  note={!props.installed && installsT3}
                   {...props}
                 />
               );
@@ -592,24 +581,26 @@ function SourceList({
     (app) =>
       (active === "all" || active === app.id) &&
       canLaunch(app) &&
+      supportsStoreMods(app.id) &&
       matchesAgentMentions(app.id, query),
   );
   const listingMods = rankListingMods(query, m, active);
-  const browserMods = listingMods.filter(({ app }) => !isDeveloperToolApp(app.id));
-  const developerToolMods = listingMods.filter(({ app }) => isDeveloperToolApp(app.id));
-  function developerToolRows(items: typeof developerToolMods) {
+  const browserMods = listingMods.filter(({ app }) => !hasLocalWebListings(app.id));
+  const localMods = listingMods.filter(({ app }) => hasLocalWebListings(app.id));
+  function localRows(items: typeof localMods) {
     if (!items.length) return null;
     return (
       <div className="grid min-w-0 gap-x-6 gap-y-4 @2xl:grid-cols-2">
         {items.map(({ app, modId, name, summary }) => (
           <div key={`${app.id}:${modId}`} className="min-w-0">
-            <DeveloperToolModCard
+            <LocalWebModCard
               app={app}
               modId={modId}
               name={name}
               summary={summary}
               compact={active === "all"}
               note={
+                app.id !== "immich" &&
                 appInstalledByMod(app.id, library.installed) && (
                   <InstallsAppNote appId={app.id} name={app.name} />
                 )
@@ -724,12 +715,12 @@ function SourceList({
         {t3}
         {editorRows(patches, mentions)}
         {browserRows(browserMods)}
-        {developerToolRows(developerToolMods)}
+        {localRows(localMods)}
         {!t3 &&
         !patches.length &&
         !mentions.length &&
         !browserMods.length &&
-        !developerToolMods.length &&
+        !localMods.length &&
         !workspace ? (
           <div className="hidden only:block">{empty ?? <NoModResults />}</div>
         ) : null}
@@ -741,31 +732,29 @@ function SourceList({
   const more = patches.filter(({ app }) => !library.installed[app.id]);
   const installedBrowserMods = browserMods.filter(({ app }) => library.installed[app.id]);
   const moreBrowserMods = browserMods.filter(({ app }) => !library.installed[app.id]);
-  const installedDeveloperToolMods = developerToolMods.filter(
-    ({ app }) => library.installed[app.id],
-  );
-  const moreDeveloperToolMods = developerToolMods.filter(({ app }) => !library.installed[app.id]);
+  const installedLocalMods = localMods.filter(({ app }) => library.installed[app.id]);
+  const moreLocalMods = localMods.filter(({ app }) => !library.installed[app.id]);
   return (
     <>
       {workspace ||
       installed.length ||
       installedMentions.length ||
       installedBrowserMods.length ||
-      installedDeveloperToolMods.length ||
+      installedLocalMods.length ||
       t3Installed ? (
         <section className="space-y-4">
           <h2 className="text-lg font-semibold tracking-tight">{gt("For your apps")}</h2>
           {t3Installed ? t3 : null}
           {editorRows(installed, installedMentions)}
           {browserRows(installedBrowserMods)}
-          {developerToolRows(installedDeveloperToolMods)}
+          {localRows(installedLocalMods)}
           {workspace}
         </section>
       ) : null}
       {more.length ||
       moreMentions.length ||
       moreBrowserMods.length ||
-      moreDeveloperToolMods.length ||
+      moreLocalMods.length ||
       (hasT3 && !t3Installed) ? (
         <section className="space-y-4">
           {morePromos ? (
@@ -778,7 +767,7 @@ function SourceList({
           {!t3Installed ? t3 : null}
           {editorRows(more, moreMentions)}
           {browserRows(moreBrowserMods)}
-          {developerToolRows(moreDeveloperToolMods)}
+          {localRows(moreLocalMods)}
         </section>
       ) : null}
     </>
@@ -884,13 +873,13 @@ export function BuiltInMods({
   );
   const appName = (item: StarterModOption) => firstPartyAppName(item.appCatalogId, m(item.appName));
   const apps = new Map(available.map((item) => [item.appCatalogId, appName(item)]));
-  const sourceState = useSourceCatalog(store && hasMacTools);
+  const sourceState = useSourceCatalog(store && hasSource);
   const sourceApps = new Map<string, (typeof editors)[number]>();
-  if (hasMacTools) {
+  if (hasSource) {
     if (hasT3) apps.set("t3", t3App.name);
     const catalog = sourceState.catalog;
     for (const app of editors) {
-      if (app.id === t3App.id) continue;
+      if (app.id === t3App.id || !supportsStoreMods(app.id)) continue;
       if (
         (matchesAgentMentions(app.id, "") ||
           catalog?.editorPatches?.includes(app.id) ||
@@ -908,7 +897,7 @@ export function BuiltInMods({
       ) {
         apps.set(app.id, app.name);
         sourceApps.set(app.id, app);
-      } else if (isDeveloperToolApp(app.id) && canLaunch(app)) {
+      } else if (hasLocalWebListings(app.id) && canLaunch(app)) {
         apps.set(app.id, app.name);
         sourceApps.set(app.id, app);
       }

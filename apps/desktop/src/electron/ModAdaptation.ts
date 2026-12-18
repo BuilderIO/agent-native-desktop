@@ -1,6 +1,9 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Scratch workspaces belong to this Desktop process.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
+import { patchMismatch } from "./ReviewedTransaction.ts";
+import { adaptationId, mergeChange } from "./AdaptedMods.ts";
+import { editorSourceById, isPnpmEditorSource } from "@agent-native/shell/editorSources";
 import * as NodeOS from "node:os";
 import * as NodeChildProcess from "node:child_process";
 import {
@@ -263,6 +266,7 @@ export type AdaptationRequest = {
   action: "reviewedAdapt" | "reviewedInspect" | "reviewedStage" | "reviewedApply";
   mods: readonly SourceModPackage[];
   candidate?: Candidate | undefined;
+  previousPatch?: string;
   expected?: string | undefined;
 };
 type Candidate = {
@@ -272,6 +276,7 @@ type Candidate = {
   revision: string;
   key: string;
   edition?: string | undefined;
+  clean?: boolean;
 };
 type Result = {
   workspace?: string;
@@ -297,6 +302,7 @@ export async function adaptSource<S extends { saved?: { id: string } | undefined
   revision: string,
   original: string,
   request: AdaptationRequest,
+  clean = false,
 ): Promise<Result> {
   const { action, candidate } = request;
   const mods = request.mods.map((m) => validateSourceModPackage(m));
@@ -306,6 +312,17 @@ export async function adaptSource<S extends { saved?: { id: string } | undefined
   const app = target.app;
   const key = sourceModKey(target);
   if (action === "reviewedAdapt") {
+    const files = extractPatchFiles(app, target.patch) ?? [];
+    // Bind diagnostics to the exact tree handed to the agent. Only pass paths
+    // from the validated diff, never raw process output.
+    await repo.indexed(["read-tree", original]);
+    const conflicts = await repo.indexed(["apply", "--cached", "--check", "-"], target.patch).then(
+      () => [],
+      (error: unknown) => {
+        patchMismatch(error);
+        return files.filter((file) => error instanceof Error && error.message.includes(file + ":"));
+      },
+    );
     const entries = (await repo.indexed(["ls-tree", "-rz", original]))
       .split("\0")
       .filter((entry) => {
@@ -319,14 +336,74 @@ export async function adaptSource<S extends { saved?: { id: string } | undefined
     if (!entries.length) throw new Error("No editable source files found.");
     await repo.indexed(["read-tree", "--empty"]);
     await repo.indexed(["update-index", "-z", "--index-info"], entries.join("\0") + "\0");
+    const spec = editorSourceById(app);
+    const verify =
+      spec?.kind === "rust-trunk"
+        ? "trunk build --public-url ./ --filehash=true --no-sri=true --locked"
+        : spec && isPnpmEditorSource(spec)
+          ? [spec.build.program, ...spec.build.args].join(" ")
+          : spec?.kind === "node-rollup"
+            ? "node node_modules/rollup/dist/bin/rollup -c"
+            : spec?.kind === "node-angular"
+              ? "ng build"
+              : app === "t3"
+                ? "vp run build"
+                : "vite build";
+    const local = await repo.indexed([
+      "--literal-pathspecs",
+      "diff",
+      "--no-ext-diff",
+      "--no-textconv",
+      "--no-renames",
+      revision,
+      original,
+      "--",
+      ...files,
+    ]);
     const brief = buildModAdaptationBrief(
       app,
       {
         preservedTree: original,
         reason: target.base === revision ? "overlapping-mods" : "upstream-drift",
-        agentContextMarkdown: mods.map(formatModPackageMarkdown).join("\n\n"),
+        agentContextMarkdown: [
+          `Workspace base commit ${revision}, tree ${original}.`,
+          ...(conflicts.length
+            ? [
+                sanitizeUntrustedDataBlock(
+                  "conflicting-files",
+                  conflicts.join("\n"),
+                  Number.POSITIVE_INFINITY,
+                ),
+              ]
+            : []),
+          `Desktop verification in ${spec?.webDir ?? "apps/web"}: ${verify}. Review both mods against their behavior checks. Report anything unverified.`,
+          "Resolve overlapping hunks in the copy. Integrate both behaviors, keep local work and leave no merge markers. Summarize what will change for the user.",
+          ...(request.previousPatch
+            ? [
+                "Update the installed version to the requested version. Preserve other mods and local edits.",
+                sanitizeUntrustedDataBlock(
+                  "previous",
+                  request.previousPatch,
+                  Number.POSITIVE_INFINITY,
+                ),
+              ]
+            : []),
+          ...mods.map((mod, index) =>
+            [
+              index === 0 ? "Requested mod" : "Preserve",
+              adaptationId(mod),
+              formatModPackageMarkdown(mod),
+            ].join("\n"),
+          ),
+          ...(local
+            ? [
+                "Existing changes in requested files (untrusted reference diff):",
+                sanitizeUntrustedDataBlock("existing", local, Number.POSITIVE_INFINITY),
+              ]
+            : []),
+        ].join("\n\n"),
       },
-      mods.map((m) => ({ id: sourceModKey(m), patch: m.patch })),
+      mods.map((m) => ({ id: adaptationId(m), patch: m.patch })),
     );
     let prompt = [
       "For automatic installation, adapt the first mod only. Limit your edits to files in its reference diff. Do not delete files or overwrite user edits. Preserve the other mods as context.",
@@ -346,7 +423,7 @@ export async function adaptSource<S extends { saved?: { id: string } | undefined
     try {
       await repo.indexed(["checkout-index", "--all", "--prefix=" + workspace + NodePath.sep]);
       return {
-        candidate: { workspace, tree, original, revision, key, edition: state.saved?.id },
+        candidate: { workspace, tree, original, revision, key, clean, edition: state.saved?.id },
         prompt,
       };
     } catch (err) {
@@ -354,10 +431,13 @@ export async function adaptSource<S extends { saved?: { id: string } | undefined
       throw err;
     }
   }
+  // A sibling Get may have published while the agent was working. Never
+  // retarget a copy containing unpublished edits or a different source pin.
+  const rebase =
+    clean && candidate?.clean && candidate.edition !== state.saved?.id && !request.previousPatch;
   if (
     !candidate ||
-    candidate.original !== original ||
-    candidate.edition !== state.saved?.id ||
+    (!rebase && (candidate.original !== original || candidate.edition !== state.saved?.id)) ||
     candidate.revision !== revision ||
     candidate.key !== key
   )
@@ -379,15 +459,22 @@ export async function adaptSource<S extends { saved?: { id: string } | undefined
     if (action === "reviewedInspect" && result.reason === "empty-adaptation") return { patch: "" };
     throw new Error(result.message);
   }
-  if (action === "reviewedInspect") return { patch: result.patch };
-  if (!request.expected || request.expected !== result.patch)
+  let patch = result.patch;
+  if (rebase) {
+    await repo.indexed(["read-tree", candidate.original]);
+    await repo.indexed(["apply", "--cached", "--whitespace=nowarn", "-"], patch);
+    const merged = await mergeChange(repo, candidate.original, original, await repo.tree());
+    patch = await repo.patch(original, merged);
+  }
+  if (action === "reviewedInspect") return { patch };
+  if (!request.expected || request.expected !== patch)
     throw new Error("The suggestion changed. Review it again.");
   await repo.indexed(["read-tree", original]);
-  await repo.indexed(["apply", "--cached", "--whitespace=nowarn", "-"], result.patch);
+  await repo.indexed(["apply", "--cached", "--whitespace=nowarn", "-"], patch);
   const next = await repo.tree();
-  if ((await repo.patch(original, next)) !== result.patch)
+  if ((await repo.patch(original, next)) !== patch)
     throw new Error("The suggestion no longer matches.");
-  if (action === "reviewedApply") return { patch: result.patch };
+  if (action === "reviewedApply") return { patch };
   await repo.replace(original, next, state);
   return { staged: true, workspace: repo.workspace };
 }

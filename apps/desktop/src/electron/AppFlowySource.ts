@@ -57,6 +57,9 @@ const XCODE_APP_DEVELOPER_DIR = "/Applications/Xcode.app/Contents/Developer";
 const MAX_DIFF_BYTES = 2 * 1024 * 1024;
 const BUILD_TIMEOUT_MS = 120 * 60_000;
 const BASE_TAG = "agent-native-base";
+const MENTIONS_ACTION = "frontend/appflowy_flutter/lib/agent_native/agent_mentions.dart";
+const MENTIONS_TAG = "agent-native-agent-mentions";
+const BOTH_TAG = "agent-native-markdown-and-mentions";
 const MARKDOWN_TAG = "agent-native-export-markdown";
 const MARKDOWN_ACTION = "frontend/appflowy_flutter/lib/agent_native/markdown_action.dart";
 const UPSTREAM_TAG = "agent-native-upstream";
@@ -513,6 +516,9 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
     // The upstream pubspec lags its release tag; show the version this source really is.
     await set("CFBundleShortVersionString", APPFLOWY_SOURCE.version);
     await set("CFBundleVersion", APPFLOWY_SOURCE.version);
+    if (await isFile(NodePath.join(repoDir, MENTIONS_ACTION))) {
+      await NodeFSP.writeFile(NodePath.join(NodePath.dirname(target), "agent-mentions"), "");
+    }
     if (await isFile(NodePath.join(repoDir, MARKDOWN_ACTION))) {
       await NodeFSP.writeFile(NodePath.join(NodePath.dirname(target), "export-markdown"), "");
     }
@@ -618,6 +624,7 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
     beforePublish: () => void,
     report: (stage: GetStage) => void = () => {},
     markdownSha256?: string,
+    mentionsSha256?: string,
   ) {
     return serialize(async () => {
       signal.throwIfAborted();
@@ -630,12 +637,12 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
           timeout: 300_000,
           signal,
         });
-      if (active && (!markdownSha256 || active.markdown)) {
+      if (active && (!markdownSha256 || active.markdown) && (!mentionsSha256 || active.mentions)) {
         await verify(active.appPath);
         return APPFLOWY_SOURCE.version;
       }
       const release = "release" in options ? options.release : APPFLOWY_RELEASE;
-      if (!markdownSha256 && release && release.arch === hostArch()) {
+      if (!markdownSha256 && !mentionsSha256 && release && release.arch === hostArch()) {
         await installRelease(release, state, signal, beforePublish, report);
         return APPFLOWY_SOURCE.version;
       }
@@ -663,12 +670,20 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
       await checkOut(signal);
       const head = async () => (await git(repoDir, ["rev-parse", "HEAD"], signal)).trim();
       let commit = await head();
-      const patched = await isFile(NodePath.join(repoDir, MARKDOWN_ACTION));
+      const markdown = await isFile(NodePath.join(repoDir, MARKDOWN_ACTION));
+      const mentions = await isFile(NodePath.join(repoDir, MENTIONS_ACTION));
+      const tag =
+        markdown && mentions
+          ? BOTH_TAG
+          : markdown
+            ? MARKDOWN_TAG
+            : mentions
+              ? MENTIONS_TAG
+              : BASE_TAG;
       if (
         state.preview ||
         (await diff()) ||
-        commit !==
-          (await git(repoDir, ["rev-parse", patched ? MARKDOWN_TAG : BASE_TAG], signal)).trim()
+        commit !== (await git(repoDir, ["rev-parse", tag], signal)).trim()
       ) {
         throw new Error("Review your AppFlowy changes before building a new edition.");
       }
@@ -677,22 +692,38 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
       signal.throwIfAborted();
       if ((await head()) !== commit || (await diff()))
         throw new Error("AppFlowy changes moved during setup.");
-      if (markdownSha256 && !patched) {
+      const mod =
+        mentionsSha256 && !mentions
+          ? {
+              id: "agent-mentions",
+              title: "Agent mentions",
+              pin: mentionsSha256,
+              tag: markdown ? BOTH_TAG : MENTIONS_TAG,
+            }
+          : markdownSha256 && !markdown
+            ? {
+                id: "export-markdown",
+                title: "Export Markdown",
+                pin: markdownSha256,
+                tag: mentions ? BOTH_TAG : MARKDOWN_TAG,
+              }
+            : null;
+      if (mod) {
         const dir = options.patchesDir();
-        if (!dir) throw new Error("Export Markdown is missing from this build.");
+        if (!dir) throw new Error(`${mod.title} is missing from this build.`);
         const patch = await NodeFSP.readFile(
-          NodePath.join(dir, "appflowy-export-markdown", "changes.patch"),
+          NodePath.join(dir, `appflowy-${mod.id}`, "changes.patch"),
         );
-        if (NodeCrypto.hash("sha256", patch) !== markdownSha256)
-          throw new Error("Export Markdown did not match its reviewed version.");
-        const file = NodePath.join(base, ".markdown-" + NodeCrypto.randomUUID());
+        if (NodeCrypto.hash("sha256", patch) !== mod.pin)
+          throw new Error(`${mod.title} did not match its reviewed version.`);
+        const file = NodePath.join(base, ".mod-" + NodeCrypto.randomUUID());
         try {
           await NodeFSP.writeFile(file, patch, { flag: "wx", mode: 0o600 });
           signal.throwIfAborted();
           // Finish recording this clean source revision even if the build is cancelled.
           await git(repoDir, ["apply", "--index", file]);
-          await git(repoDir, ["commit", "-q", "-m", "Export Markdown"]);
-          await git(repoDir, ["tag", "-f", MARKDOWN_TAG, "HEAD"]);
+          await git(repoDir, ["commit", "-q", "-m", mod.title]);
+          await git(repoDir, ["tag", "-f", mod.tag, "HEAD"]);
           commit = await head();
         } finally {
           await NodeFSP.rm(file, { force: true });
@@ -770,7 +801,11 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
     if (!id) return null;
     const appPath = NodePath.join(editionsDir, id, "AppFlowy.app");
     return (await isFile(NodePath.join(appPath, "Contents", "MacOS", "AppFlowy")))
-      ? { appPath, markdown: await isFile(NodePath.join(editionsDir, id, "export-markdown")) }
+      ? {
+          appPath,
+          mentions: await isFile(NodePath.join(editionsDir, id, "agent-mentions")),
+          markdown: await isFile(NodePath.join(editionsDir, id, "export-markdown")),
+        }
       : null;
   }
 
@@ -785,6 +820,7 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
   }
 
   return {
+    remove: () => serialize(() => NodeFSP.rm(base, { recursive: true, force: true })),
     install,
     plan,
     prepare,

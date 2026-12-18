@@ -6,6 +6,9 @@ const captures = [
   "univer-agent-mentions",
   "univer-compare-sheets",
   "univer-split-rows",
+  "univer-quick-pivot",
+  "univer-keep-latest",
+  "univer-highlight-duplicates",
   "univer-formula-auditor",
   "univer-unpivot-columns",
   "univer-match-names",
@@ -18,17 +21,22 @@ const captures = [
   "figcraft-classic",
   "photocraft-history",
   "photocraft-darkroom",
+  "hyperframes-copy-chapters",
   "hyperframes-narration",
+  "posthog-pin-baseline",
   "excalidraw-code",
   "pdfcraft-agent-mentions",
   "pdfcraft-ocr",
   "pdfcraft-find-blanks",
   "pdfcraft-interleave-scans",
   "pdfcraft-split-spreads",
+  "gridcraft-unpivot-columns",
+  "gridcraft-compare-sheets",
   "squoosh-batch",
   "squoosh-presets",
   "super-productivity-focus3",
   "super-productivity-freshstart",
+  "super-productivity-quick-capture",
 ] as const;
 export type ModCapture = (typeof captures)[number];
 
@@ -45,9 +53,15 @@ const supported = new Set<string>([
 // Most archived sets start with a stock QA control. Only show the mod in use.
 export function modScreenshots(id: string): readonly string[] {
   if (
+    id === "clips-copy-chapters" ||
+    id === "clips-loop-selection" ||
+    id === "design-stress-text" ||
+    id === "design-check-tap-zones" ||
     id === "pdfcraft-agent-mentions" ||
     id === "pdfcraft-ocr" ||
+    id === "posthog-pin-baseline" ||
     id === "squoosh-presets" ||
+    id === "super-productivity-quick-capture" ||
     id === "super-productivity-focus3"
   )
     return modImages(id);
@@ -63,7 +77,11 @@ export function modScreenshots(id: string): readonly string[] {
     id === "univer-agent-mentions" ||
     id === "univer-compare-sheets" ||
     id === "univer-split-rows" ||
+    id === "univer-quick-pivot" ||
+    id === "univer-keep-latest" ||
+    id === "univer-highlight-duplicates" ||
     id === "univer-formula-auditor" ||
+    id === "hyperframes-copy-chapters" ||
     id === "hyperframes-narration" ||
     id === "univer-unpivot-columns" ||
     id === "univer-match-names" ||
@@ -72,6 +90,8 @@ export function modScreenshots(id: string): readonly string[] {
     id === "pdfcraft-find-blanks" ||
     id === "pdfcraft-interleave-scans" ||
     id === "pdfcraft-split-spreads" ||
+    id === "gridcraft-unpivot-columns" ||
+    id === "gridcraft-compare-sheets" ||
     id === "photocraft-darkroom"
   )
     return images;

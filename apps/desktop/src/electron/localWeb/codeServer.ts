@@ -3,6 +3,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import type { LocalWebManifest } from "../LocalWebManifest.ts";
+import { reviewExtension, reviewScript } from "./codeServerRouteComments.ts";
 import { codeServerDesignMods } from "./codeServerDesign.ts";
 
 export const CODE_SERVER_VERSION = "4.150.0";
@@ -76,7 +77,20 @@ async function writeExtensionFile(path: string, data: string) {
 }
 
 // Code OSS caches contributions by the profile index. Deleting just the extension leaves a stale command.
-export async function prepareAskSelection(profile: string, enabled: boolean) {
+export function prepareAskSelection(profile: string, enabled: boolean) {
+  return prepareExtension(profile, enabled, extension, extensionScript);
+}
+
+export function prepareRouteComments(profile: string, enabled: boolean) {
+  return prepareExtension(profile, enabled, reviewExtension, reviewScript);
+}
+
+async function prepareExtension(
+  profile: string,
+  enabled: boolean,
+  extension: { publisher: string; name: string; version: string },
+  extensionScript: string,
+) {
   const extensions = NodePath.join(profile, "extensions");
   const id = extension.publisher + "." + extension.name;
   const dir = NodePath.join(extensions, id);
@@ -129,7 +143,7 @@ const launcherEntrySha256 = "0f2fff5dd3ad998e0259665be361cf0ac7ffa1aa0b0b10d2b2f
 // is Apple hardened-runtime signed by TeamIdentifier=HX7739G8FX; the shell entry relies on pinned SHA-256).
 export const codeServer: LocalWebManifest = {
   id: "code-server",
-  name: "Code OSS",
+  name: "VS Code (Open Source)",
   version: CODE_SERVER_VERSION,
   repo: "https://github.com/coder/code-server",
   license: "MIT",
@@ -173,7 +187,7 @@ export const codeServer: LocalWebManifest = {
       "--disable-proxy",
       "--ignore-last-opened",
       "--app-name",
-      "Code OSS",
+      "VS Code (Open Source)",
       ...(project ? [project] : []),
     ],
     env: ({ secret }) => ({
@@ -204,6 +218,13 @@ export const codeServer: LocalWebManifest = {
       description:
         "Copy selected code and its file name for chat from the context menu or Command Palette.",
       prepare: prepareAskSelection,
+    },
+    {
+      id: "route-comments",
+      name: "Route comments",
+      description:
+        "Turn a // @Claude or // @ChatGPT review note into a targeted edit you can inspect before applying.",
+      prepare: prepareRouteComments,
     },
     ...codeServerDesignMods,
   ],

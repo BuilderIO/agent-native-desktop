@@ -89,13 +89,11 @@ it.each(surfaces)("%s shows one failed Undo and retries only Squoosh", async (su
   const mine = screen.getByRole("region", { name: "Squoosh" });
   await expect.element(mine.getByText(failure)).toBeVisible();
   expect(screen.getByText(failure).elements()).toHaveLength(1);
-  if (surface === "Installed") {
+  if (surface !== "Sidebar") {
     await mine.getByRole("button", { name: "Manage One" }).click();
     await browserPage.getByRole("menuitem", { name: "Undo last change", exact: true }).click();
   } else {
-    await mine
-      .getByRole("button", { name: surface === "App details" ? "Undo last change" : "Roll back" })
-      .click();
+    await mine.getByRole("button", { name: "Roll back" }).click();
   }
   expect(mods.undo).toHaveBeenCalledExactlyOnceWith("squoosh");
   await screen.rerender(view(mod("squoosh", "One", { canUndo: false })));

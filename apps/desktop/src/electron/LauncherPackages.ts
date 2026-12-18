@@ -67,6 +67,7 @@ export interface LauncherPackageHooks {
     readonly root: string;
     readonly readEntryText: (path: string, maxBytes?: number) => Promise<string>;
   }) => void | Promise<void>;
+  readonly onBeforeRemove?: (id: string) => Promise<void>;
   readonly onBeforeUpgrade?: (context: LauncherPackageUpgrade) => void | Promise<void>;
   readonly onBeforeRollback?: (context: {
     readonly id: string;
@@ -1003,6 +1004,7 @@ export function createLauncherPackages(
         const job = staging.get(id);
         job?.controller.abort();
         await job?.done;
+        await hooks?.onBeforeRemove?.(id);
         mounted.get(id)?.zip.close();
         mounted.delete(id);
         fallbacks.delete(id);
