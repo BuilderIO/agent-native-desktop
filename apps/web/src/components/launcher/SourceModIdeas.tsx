@@ -224,6 +224,42 @@ const ideas = new Map(
         instructions: sourcePackages["pdfcraft-split-spreads"].manifest.metadata.intent,
       },
     ],
+    deckcraft: [
+      {
+        name: msg("Estimate pacing"),
+        capture: "deckcraft-estimate-pacing" as const,
+        patchSummary: msg(
+          "Spot slides whose speaker notes take longer to read than the time you set.",
+        ),
+        icon: PlayIcon,
+        instructions: editorPatchIntents.deckcraft,
+      },
+      {
+        name: msg("Flag overflow"),
+        capture: "deckcraft-flag-overflow" as const,
+        patchSha256: sourcePackages["deckcraft-flag-overflow"].patchId,
+        patchSummary: msg("Jump to text boxes that still spill past their edges after auto-fit."),
+        icon: EyeIcon,
+        instructions: sourcePackages["deckcraft-flag-overflow"].manifest.metadata.intent,
+      },
+    ],
+    wordcraft: [
+      {
+        name: msg("Find repeats"),
+        capture: "wordcraft-find-repeats" as const,
+        patchSummary: msg("Jump between copies of the same paragraph in your document."),
+        icon: CopyIcon,
+        instructions: editorPatchIntents.wordcraft,
+      },
+      {
+        name: msg("Check acronyms"),
+        capture: "wordcraft-check-acronyms" as const,
+        patchSha256: sourcePackages["wordcraft-check-acronyms"].patchId,
+        patchSummary: msg("Find acronyms used before you spell them out."),
+        icon: FileSearchIcon,
+        instructions: sourcePackages["wordcraft-check-acronyms"].manifest.metadata.intent,
+      },
+    ],
     gridcraft: [
       {
         name: msg("Unpivot columns"),

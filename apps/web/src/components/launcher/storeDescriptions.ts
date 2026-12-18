@@ -51,6 +51,14 @@ const descriptions: Readonly<Record<string, string>> = {
   "pdfcraft-split-spreads": msg(
     "Turn a scan with two book pages per image into individually readable pages in order.",
   ),
+  "deckcraft-estimate-pacing": msg(
+    "Spot slides whose speaker notes take longer to read than the time you set.",
+  ),
+  "deckcraft-flag-overflow": msg(
+    "Jump to text boxes that still spill past their edges after auto-fit.",
+  ),
+  "wordcraft-find-repeats": msg("Jump between copies of the same paragraph in your document."),
+  "wordcraft-check-acronyms": msg("Find acronyms used before you spell them out."),
   "gridcraft-unpivot-columns": msg(
     "Turn wide monthly columns into a clean normalized table on a new sheet with your source untouched.",
   ),

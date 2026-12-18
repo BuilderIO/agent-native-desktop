@@ -41,6 +41,10 @@ import pdfcraftOcr from "../mods/pdfcraft/pdfcraft-ocr/mod.json" with { type: "j
 import pdfcraftFindBlanks from "../mods/pdfcraft/pdfcraft-find-blanks/mod.json" with { type: "json" };
 import pdfcraftInterleaveScans from "../mods/pdfcraft/pdfcraft-interleave-scans/mod.json" with { type: "json" };
 import pdfcraftSplitSpreads from "../mods/pdfcraft/pdfcraft-split-spreads/mod.json" with { type: "json" };
+import deckcraftEstimatePacing from "../mods/deckcraft/deckcraft-estimate-pacing/mod.json" with { type: "json" };
+import deckcraftFlagOverflow from "../mods/deckcraft/deckcraft-flag-overflow/mod.json" with { type: "json" };
+import wordcraftFindRepeats from "../mods/wordcraft/wordcraft-find-repeats/mod.json" with { type: "json" };
+import wordcraftCheckAcronyms from "../mods/wordcraft/wordcraft-check-acronyms/mod.json" with { type: "json" };
 import gridcraftUnpivotColumns from "../mods/gridcraft/gridcraft-unpivot-columns/mod.json" with { type: "json" };
 import gridcraftCompareSheets from "../mods/gridcraft/gridcraft-compare-sheets/mod.json" with { type: "json" };
 import hyperframesCopyChapters from "../mods/hyperframes/hyperframes-copy-chapters/mod.json" with { type: "json" };
@@ -263,6 +267,22 @@ export const sourcePackages = {
   "pdfcraft-split-spreads": {
     manifest: pdfcraftSplitSpreads,
     patchId: "93b2e5b1c6a73b9012f6ef177c9b956f562bf119485d98fb7a92150adcbb19cd",
+  },
+  "deckcraft-estimate-pacing": {
+    manifest: deckcraftEstimatePacing,
+    patchId: "8e9d0b7089b33c0103340fa90dbdf7663e37ce8ee277f69716adc90453e31f97",
+  },
+  "deckcraft-flag-overflow": {
+    manifest: deckcraftFlagOverflow,
+    patchId: "63d67c8695d795852c5bf18d4126d97754ef50949718e94c1c61cbd9c93aca7e",
+  },
+  "wordcraft-find-repeats": {
+    manifest: wordcraftFindRepeats,
+    patchId: "f4b8af0132e5f9cff40b490022b87bf004a478940ca49adaea0b5d8fa0bf368f",
+  },
+  "wordcraft-check-acronyms": {
+    manifest: wordcraftCheckAcronyms,
+    patchId: "eac5472482ed122311eb922aeeced90d728a798d1d5748dc648bdcd9fd0a16f1",
   },
   "gridcraft-unpivot-columns": {
     manifest: gridcraftUnpivotColumns,

@@ -54,6 +54,30 @@ const picks = [
     search: "split spreads",
   },
   {
+    id: "deckcraft-estimate-pacing",
+    appId: "deckcraft",
+    name: msg("Estimate pacing"),
+    search: "estimate pacing timing rehearsal speaking time presenter notes budget",
+  },
+  {
+    id: "deckcraft-flag-overflow",
+    appId: "deckcraft",
+    name: msg("Flag overflow"),
+    search: "flag overflow clipped text box slide sorter cut off layout",
+  },
+  {
+    id: "wordcraft-find-repeats",
+    appId: "wordcraft",
+    name: msg("Find repeats"),
+    search: "find repeats duplicate paragraphs repeated text proofread",
+  },
+  {
+    id: "wordcraft-check-acronyms",
+    appId: "wordcraft",
+    name: msg("Check acronyms"),
+    search: "check acronyms undefined abbreviations initials first use definitions",
+  },
+  {
     id: "gridcraft-unpivot-columns",
     appId: "gridcraft",
     name: msg("Unpivot columns"),
