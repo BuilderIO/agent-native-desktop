@@ -15732,5 +15732,12 @@
   "0ada3a5c82025a12": "Focus peaking",
   "c20e83381ff5795b": "Blink compare",
   "e194bb2c03ba7f72": "Mirror brush",
-  "108fc597032ede82": "Tile preview"
+  "108fc597032ede82": "Tile preview",
+  "0b8fd92f5088eb7e": "Label the pops and thumps in a voice recording so you can fix each one.",
+  "132f04bcaf997efb": "Soften harsh S and SH sounds in a voice recording.",
+  "486dd322bfe26d84": "Detect plosives",
+  "b44ab86ad4012911": "Tame sibilance",
+  "20bdb745202ace1d": "Scan the selected voice track for the low thumps that p and b sounds make on a microphone and drop a label on each one. Open Analyze > Nyquist > Agent Native > Detect plosives, then step through the labels to cut, fade or EQ each pop. Your audio is never changed, and undo removes the labels. Turn it off anytime to remove the plug-in cleanly.",
+  "f84966732bc0f71c": "Reduce the harsh hiss of S and SH sounds in the selected voice track without dulling the rest of the voice. Open Effect > Nyquist > Agent Native > Tame sibilance, choose where sibilance starts, a threshold and how much to reduce, then preview and apply. Undo restores the original. Turn it off anytime to remove the plug-in cleanly.",
+  "9be270f23deac131": "Optional mods label voice pops and soften harsh S sounds"
 }

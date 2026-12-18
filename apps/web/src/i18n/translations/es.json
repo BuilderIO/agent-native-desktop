@@ -15721,5 +15721,12 @@
   "0ada3a5c82025a12": "Enfoque con resaltado",
   "c20e83381ff5795b": "Comparación parpadeante",
   "e194bb2c03ba7f72": "Pincel espejo",
-  "108fc597032ede82": "Vista en mosaico"
+  "108fc597032ede82": "Vista en mosaico",
+  "0b8fd92f5088eb7e": "Marca los pops y golpes de una grabación de voz para que puedas corregir cada uno.",
+  "132f04bcaf997efb": "Suaviza los sonidos S y SH ásperos en una grabación de voz.",
+  "486dd322bfe26d84": "Detectar plosivas",
+  "b44ab86ad4012911": "Domar la sibilancia",
+  "20bdb745202ace1d": "Analiza la pista de voz seleccionada en busca de los golpes graves que hacen las P y las B en el micrófono y coloca una etiqueta en cada uno. Abre Analyze > Nyquist > Agent Native > Detect plosives y recorre las etiquetas para cortar, atenuar o ecualizar cada pop. Tu audio nunca se modifica y deshacer elimina las etiquetas. Desactívalo cuando quieras para quitar el plugin sin dejar rastro.",
+  "f84966732bc0f71c": "Reduce el siseo áspero de los sonidos S y SH en la pista de voz seleccionada sin apagar el resto de la voz. Abre Effect > Nyquist > Agent Native > Tame sibilance, elige dónde empieza la sibilancia, un umbral y cuánto reducir, y luego previsualiza y aplica. Deshacer restaura el original. Desactívalo cuando quieras para quitar el plugin sin dejar rastro.",
+  "9be270f23deac131": "Mods opcionales que marcan los pops de la voz y suavizan las S ásperas"
 }

@@ -15725,5 +15725,12 @@
   "0ada3a5c82025a12": "Foco com destaque",
   "c20e83381ff5795b": "Comparação intermitente",
   "e194bb2c03ba7f72": "Pincel espelhado",
-  "108fc597032ede82": "Prévia em mosaico"
+  "108fc597032ede82": "Prévia em mosaico",
+  "0b8fd92f5088eb7e": "Marque os estouros e pancadas em uma gravação de voz para corrigir cada um deles.",
+  "132f04bcaf997efb": "Suavize os sons de S e SH ásperos em uma gravação de voz.",
+  "486dd322bfe26d84": "Detectar plosivas",
+  "b44ab86ad4012911": "Domar a sibilância",
+  "20bdb745202ace1d": "Analisa a faixa de voz selecionada em busca das pancadas graves que os sons P e B fazem no microfone e coloca um marcador em cada uma. Abra Analyze > Nyquist > Agent Native > Detect plosives e percorra os marcadores para cortar, aplicar fade ou equalizar cada estouro. Seu áudio nunca é alterado e desfazer remove os marcadores. Desative quando quiser para remover o plug-in por completo.",
+  "f84966732bc0f71c": "Reduz o chiado áspero dos sons de S e SH na faixa de voz selecionada sem abafar o resto da voz. Abra Effect > Nyquist > Agent Native > Tame sibilance, escolha onde a sibilância começa, um limite e quanto reduzir; depois ouça a prévia e aplique. Desfazer restaura o original. Desative quando quiser para remover o plug-in por completo.",
+  "9be270f23deac131": "Mods opcionais marcam estouros na voz e suavizam os S ásperos"
 }

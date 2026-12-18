@@ -727,6 +727,12 @@ const descriptions: Readonly<Record<string, string>> = {
   "musescore-find-parallels": msg(
     "Analyze two selected monophonic parts at shared note attacks to spot parallel 5ths, parallel octaves and parallel unisons without writing colors or text into your score. Open Plugins > Find parallels to step through each suspect pair with Previous and Next using MuseScore's native note selection. Turn it off anytime to remove the QML plugin cleanly.",
   ),
+  "audacity-detect-plosives": msg(
+    "Scan the selected voice track for the low thumps that p and b sounds make on a microphone and drop a label on each one. Open Analyze > Nyquist > Agent Native > Detect plosives, then step through the labels to cut, fade or EQ each pop. Your audio is never changed, and undo removes the labels. Turn it off anytime to remove the plug-in cleanly.",
+  ),
+  "audacity-tame-sibilance": msg(
+    "Reduce the harsh hiss of S and SH sounds in the selected voice track without dulling the rest of the voice. Open Effect > Nyquist > Agent Native > Tame sibilance, choose where sibilance starts, a threshold and how much to reduce, then preview and apply. Undo restores the original. Turn it off anytime to remove the plug-in cleanly.",
+  ),
   "musescore-check-page-turns": msg(
     "Inspect laid-out page boundaries across your score or instrumental part and flag every page turn that lacks enough trailing and leading rest (or has a note tied across the break). Open Plugins > Check page turns, pick your minimum rest in beats, and jump straight to each tight page break with native selection without editing the score. Turn it off anytime to remove the QML plugin cleanly.",
   ),
@@ -1292,6 +1298,7 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Import and export WAV, FLAC, MP3 and Ogg Vorbis audio locally"),
     msg("Apply built-in EQ, compression, noise reduction and pitch effects offline"),
     msg("Runs inside a macOS sandbox that keeps projects private and blocks network egress"),
+    msg("Optional mods label voice pops and soften harsh S sounds"),
   ],
   mixxx: [
     msg("Beatmatch across dual decks with scrolling waveforms, BPM detection and sync"),

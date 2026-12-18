@@ -177,7 +177,8 @@ describe("store search", () => {
     expect(searchStoreApps("musescore", undefined)[0]?.mods.join()).toContain("Find parallels");
     expect(searchStoreApps("musescore", undefined)[0]?.mods.join()).toContain("Check page turns");
     expect(searchStoreApps("helio", undefined)[0]?.mods.join()).toContain("Custom scale");
-    expect(searchStoreApps("audacity", undefined)[0]?.mods).toEqual([]);
+    expect(searchStoreApps("audacity", undefined)[0]?.mods.join()).toContain("Detect plosives");
+    expect(searchStoreApps("audacity", undefined)[0]?.mods.join()).toContain("Tame sibilance");
     expect(searchStoreApps("opendaw", undefined)[0]?.mods.join()).toContain("Strip silence");
     expect(ids("pireel")[0]).toBe("pireel");
     expect(ids("import srt")[0]).toBe("pireel");

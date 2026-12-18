@@ -15732,5 +15732,12 @@
   "0ada3a5c82025a12": "Fokusmarkering",
   "c20e83381ff5795b": "Blinkjämförelse",
   "e194bb2c03ba7f72": "Spegelpensel",
-  "108fc597032ede82": "Kakelförhandsvisning"
+  "108fc597032ede82": "Kakelförhandsvisning",
+  "0b8fd92f5088eb7e": "Markera smällar och dunsar i en röstinspelning så att du kan åtgärda var och en.",
+  "132f04bcaf997efb": "Mildra hårda S- och SJ-ljud i en röstinspelning.",
+  "486dd322bfe26d84": "Hitta plosiver",
+  "b44ab86ad4012911": "Tämja sibilans",
+  "20bdb745202ace1d": "Söker igenom det markerade röstspåret efter de låga dunsar som P- och B-ljud ger i mikrofonen och sätter en etikett på varje. Öppna Analyze > Nyquist > Agent Native > Detect plosives och gå igenom etiketterna för att klippa, tona ut eller EQ:a varje smäll. Ditt ljud ändras aldrig och Ångra tar bort etiketterna. Stäng av när du vill för att ta bort insticksmodulen rent.",
+  "f84966732bc0f71c": "Dämpar det hårda väsandet i S- och SJ-ljud i det markerade röstspåret utan att göra resten av rösten dov. Öppna Effect > Nyquist > Agent Native > Tame sibilance, välj var sibilansen börjar, en tröskel och hur mycket som ska dämpas, förhandsgranska sedan och tillämpa. Ångra återställer originalet. Stäng av när du vill för att ta bort insticksmodulen rent.",
+  "9be270f23deac131": "Valfria mods markerar smällar i rösten och mildrar hårda S-ljud"
 }

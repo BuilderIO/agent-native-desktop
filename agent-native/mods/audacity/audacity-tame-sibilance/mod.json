@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "audacity-tame-sibilance",
+  "app": "audacity",
+  "title": "Tame sibilance",
+  "summary": "Soften harsh S and SH sounds in a voice recording.",
+  "description": "Reduce the harsh hiss of S and SH sounds in the selected voice track without dulling the rest of the voice. Open Effect > Nyquist > Agent Native > Tame sibilance, choose where sibilance starts, a threshold and how much to reduce, then preview and apply. Undo restores the original. Turn it off anytime to remove the plug-in cleanly.",
+  "base": "9d6f24d9cdf7293a1c6e9c5486e8f281ea18c91bf6794c48bc20ded255e63207",
+  "version": 1,
+  "defaultOn": false,
+  "icon": "assets/icon.svg",
+  "promoTile": "assets/preview-1.webp",
+  "screenshots": ["assets/preview-1.webp", "assets/preview-2.webp"],
+  "author": "Agent Native",
+  "kind": "preset",
+  "metadata": {
+    "audacityVersion": "4.0.2",
+    "nativeExternalAppId": "audacity",
+    "nativeExternalModId": "tame-sibilance",
+    "menuPath": "Effect > Nyquist > Agent Native > Tame sibilance"
+  }
+}

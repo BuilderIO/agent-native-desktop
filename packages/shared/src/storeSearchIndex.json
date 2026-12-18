@@ -138,6 +138,8 @@
   "musescore:Check page turns": "page turn check | tight page breaks | instrumental part rests | orchestra part layout",
   "helio": "fl studio | piano roll | midi sequencer | sequencer | arrange melodies midi composition",
   "helio:Custom scale": "blues scale | custom musical scales",
+  "audacity:Detect plosives": "remove p pops | plosive remover | pop filter | mic thumps | fix plosives podcast",
+  "audacity:Tame sibilance": "de-esser | deesser | harsh s sounds | reduce sibilance | podcast vocal cleanup",
   "audacity": "adobe audition | waveform | audio editor | podcast editor | multitrack audio | edit sound tracks",
   "openpencil:Compare gaps": "measure pixels | inspect spacing | figma redlines | design handoff distances",
   "openslide:Print handouts": "print handouts | three slides per page | ruled notes | presentation pdf",

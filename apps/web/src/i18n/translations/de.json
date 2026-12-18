@@ -15727,5 +15727,12 @@
   "0ada3a5c82025a12": "Schärfe-Peaking",
   "c20e83381ff5795b": "Blinkvergleich",
   "e194bb2c03ba7f72": "Spiegelpinsel",
-  "108fc597032ede82": "Kachelvorschau"
+  "108fc597032ede82": "Kachelvorschau",
+  "0b8fd92f5088eb7e": "Pops und Wummern in einer Sprachaufnahme markieren, damit du jeden einzeln beheben kannst.",
+  "132f04bcaf997efb": "Harte S- und SCH-Laute in einer Sprachaufnahme abschwächen.",
+  "486dd322bfe26d84": "Plosive erkennen",
+  "b44ab86ad4012911": "Zischlaute bändigen",
+  "20bdb745202ace1d": "Durchsucht die ausgewählte Sprachspur nach den tiefen Wummern, die P- und B-Laute am Mikrofon erzeugen, und setzt an jede Stelle eine Markierung. Öffne Analyze > Nyquist > Agent Native > Detect plosives und springe dann durch die Markierungen, um jeden Pop zu schneiden, auszublenden oder zu entzerren. Dein Audio wird nie verändert, und Rückgängig entfernt die Markierungen. Schalte es jederzeit aus, um das Plug-in sauber zu entfernen.",
+  "f84966732bc0f71c": "Verringert das harte Zischen von S- und SCH-Lauten in der ausgewählten Sprachspur, ohne den Rest der Stimme dumpf zu machen. Öffne Effect > Nyquist > Agent Native > Tame sibilance, wähle, wo die Zischlaute beginnen, einen Schwellenwert und die Stärke der Reduzierung, dann Vorhören und Anwenden. Rückgängig stellt das Original wieder her. Schalte es jederzeit aus, um das Plug-in sauber zu entfernen.",
+  "9be270f23deac131": "Optionale Mods markieren Pops in der Stimme und mildern harte S-Laute"
 }

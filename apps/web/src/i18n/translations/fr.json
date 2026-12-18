@@ -15725,5 +15725,12 @@
   "0ada3a5c82025a12": "Focus peaking",
   "c20e83381ff5795b": "Comparaison clignotante",
   "e194bb2c03ba7f72": "Pinceau miroir",
-  "108fc597032ede82": "Aperçu en mosaïque"
+  "108fc597032ede82": "Aperçu en mosaïque",
+  "0b8fd92f5088eb7e": "Repère les pops et les bruits sourds d'un enregistrement vocal pour pouvoir corriger chacun d'eux.",
+  "132f04bcaf997efb": "Adoucit les sons S et CH trop durs dans un enregistrement vocal.",
+  "486dd322bfe26d84": "Détecter les plosives",
+  "b44ab86ad4012911": "Atténuer les sifflantes",
+  "20bdb745202ace1d": "Analyse la piste vocale sélectionnée pour trouver les bruits graves que les P et les B produisent au micro et place une étiquette sur chacun. Ouvrez Analyze > Nyquist > Agent Native > Detect plosives, puis parcourez les étiquettes pour couper, atténuer ou égaliser chaque pop. Votre audio n'est jamais modifié et Annuler supprime les étiquettes. Désactivez-le à tout moment pour retirer proprement le plug-in.",
+  "f84966732bc0f71c": "Réduit le sifflement agressif des sons S et CH dans la piste vocale sélectionnée sans ternir le reste de la voix. Ouvrez Effect > Nyquist > Agent Native > Tame sibilance, choisissez où commencent les sifflantes, un seuil et le niveau de réduction, puis écoutez l'aperçu et appliquez. Annuler restaure l'original. Désactivez-le à tout moment pour retirer proprement le plug-in.",
+  "9be270f23deac131": "Des mods facultatifs repèrent les pops de la voix et adoucissent les S trop durs"
 }

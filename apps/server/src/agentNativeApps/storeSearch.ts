@@ -145,6 +145,10 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
     "Find parallels: Step through parallel 5ths and octaves between two parts using native selection.",
     "Check page turns: Jump to part page breaks with too little rest to turn the page.",
   ],
+  audacity: [
+    "Detect plosives: Label the pops and thumps in a voice recording so you can fix each one.",
+    "Tame sibilance: Soften harsh S and SH sounds in a voice recording.",
+  ],
   helio: [
     "Custom scale: Add a blues scale you can edit. Use this if you haven’t added custom scales yet.",
   ],
