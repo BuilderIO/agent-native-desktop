@@ -120,9 +120,10 @@ export function privateAppDrafts(
       });
       return receipt;
     },
-    async published(digest: string, repo: string) {
-      const receipt = await load(digest);
+    async published(digest: string, repo: string, imported = false) {
+      const receipt = imported ? { id: repo } : await load(digest);
       if (!receipt) throw new Error("Missing app review receipt.");
+      if (imported) await NodeFSP.mkdir(root, { recursive: true, mode: 0o700 });
       await NodeFSP.writeFile(receiptFile(digest), JSON.stringify({ ...receipt, repo }), {
         mode: 0o600,
       });
@@ -130,7 +131,10 @@ export function privateAppDrafts(
     async verify(id: string, listing: CommunityDraft, expected: string, receiptId?: string) {
       const { digest } = await snapshot(id, listing);
       if (digest !== expected) throw new Error("The listing changed. Review it again.");
-      if (listing.repo) return;
+      if (listing.repo) {
+        if (await load(digest)) throw new Error("This listing was already submitted for review.");
+        return;
+      }
       const review = await status(digest);
       if (review?.status !== "approved" || (receiptId && review.id !== receiptId))
         throw new Error("Submit your saved app for private review first.");

@@ -83,22 +83,27 @@ it.skipIf(!id || !source)(
     await editions.applyReviewed(id, { operation: "install", patches, signal });
     expect((await editions.activeDist(id))?.id).not.toBe(first!.id);
     expect((await editions.batchPatch(id, spec.reviewedPatchSha256))?.installed).toBe(true);
-    const correction = id === "pireel" ? spec.additionalReviewedPatches?.[0] : undefined;
-    const secondary = correction && (await editions.batchPatch(id, correction.sha256));
-    const second = correction &&
+    const paired = ["pireel", "opendesign", "presenton"].includes(id);
+    const companion = paired ? spec.additionalReviewedPatches?.[0] : undefined;
+    const secondary = companion && (await editions.batchPatch(id, companion.sha256));
+    const second = companion &&
       secondary && {
-        id: id + ":" + correction.sha256,
-        name: correction.name,
+        id: id + ":" + companion.sha256,
+        name: companion.name,
         patch: secondary.text,
       };
-    if (id === "pireel") expect(second).toBeDefined();
-    if (second)
+    if (paired) expect(second).toBeDefined();
+    if (second && companion) {
       await editions.applyReviewed(id, { operation: "install", patches: [second], signal });
+      expect((await editions.batchPatch(id, spec.reviewedPatchSha256))?.installed).toBe(true);
+      expect((await editions.batchPatch(id, companion.sha256))?.installed).toBe(true);
+    }
     await editions.applyReviewed(id, { operation: "remove", patches, signal });
-    if (second && correction) {
-      expect((await editions.batchPatch(id, correction.sha256))?.installed).toBe(true);
+    if (second && companion) {
+      expect((await editions.batchPatch(id, spec.reviewedPatchSha256))?.installed).toBe(false);
+      expect((await editions.batchPatch(id, companion.sha256))?.installed).toBe(true);
       await editions.applyReviewed(id, { operation: "remove", patches: [second], signal });
-      expect((await editions.batchPatch(id, correction.sha256))?.installed).toBe(false);
+      expect((await editions.batchPatch(id, companion.sha256))?.installed).toBe(false);
     }
     expect((await editions.batchPatch(id, spec.reviewedPatchSha256))?.installed).toBe(false);
     expect(await entryHtml()).toMatch(id === "presenton" ? /next/i : /<html/i);

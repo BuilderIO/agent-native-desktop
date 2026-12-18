@@ -586,6 +586,7 @@ it.each([true, false])(
       await screen.getByRole("searchbox", { name: "Search" }).fill(app.name);
       await button("Get Plannotator").first().click();
       await expect.element(button("Get Check anchors")).toBeEnabled();
+      expect(screen.getByRole("searchbox", { name: "Search mods" }).query()).toBeNull();
       const path = screen.router!.state.location.pathname;
       const key = threadSelection.current!;
       expect(installed).toEqual([]);
@@ -618,6 +619,7 @@ it.each([true, false])(
       if (away) await button("Mods").click();
       await expect.element(button("Manage Check anchors")).toBeVisible();
       await expect.element(button("Manage Check overlaps")).toBeVisible();
+      expect(screen.getByRole("searchbox", { name: "Search mods" }).query()).toBeNull();
       expect(screen.router!.state.location.pathname).toBe(path);
       await button("Close mods").click();
       await act(() => setAppPaneHidden(true));
@@ -690,12 +692,15 @@ it("keeps a dirty open editor and its drawer through three quick Gets and a chat
       screen.container.querySelector<HTMLIFrameElement>('[data-style-tab="excalidraw"] iframe')!;
     const drawing = frame().contentDocument!;
     drawing.body.dataset.unsaved = "diagram";
-    const picker = screen.getByRole("searchbox", { name: "Search mods" }).element();
+    const picker = screen.getByRole("button", { name: "Close mods" }).element();
+    expect(screen.getByRole("searchbox", { name: "Search mods" }).query()).toBeNull();
     const choices = names.map((name) =>
       screen.getByRole("button", { name: "Get " + name, exact: true }),
     );
     for (const choice of choices) await expect.element(choice).toBeEnabled();
     await choices[0]!.click();
+    await expect.element(screen.getByLabelText("Chat draft")).not.toBeInTheDocument();
+    await screen.getByRole("button", { name: "View progress" }).click();
     await screen.getByLabelText("Chat draft").fill("Unsent instructions");
     await choices[1]!.click();
     await choices[2]!.click();

@@ -15,8 +15,9 @@ once, never edited by Store mods.
 - Pinned release: `v0.9.13-beta`
 - Pinned revision: `604acf2e385e436367ee8179f1a7d47de44394ad`
 - Base patch: `001-local.patch` (frontend only)
-- Reviewed mods (under `presenton-comments/`):
-  - `Ask @Claude on a slide` (`changes.patch`): adds an Ask button in the slide editor's
+- Optional mods
+  - [Flag overflow](presenton-flag-overflow/README.md) checks slides for clipped content without editing the deck.
+  - Deck feedback (`presenton-comments/changes.patch`): adds an Ask button in the slide editor's
     comment affordance that shows the exact slide context before anything is sent, then
     asks one of your local agents about only that slide through the launcher's editor
     bridge. It shows what will be sent before you press Ask, sends nothing until you do,
