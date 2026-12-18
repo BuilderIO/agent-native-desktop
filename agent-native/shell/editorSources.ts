@@ -392,6 +392,16 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         description: sourcePackages["excalidraw-mermaid-import"].manifest.description,
         sha256: sourcePackages["excalidraw-mermaid-import"].patchId,
       },
+      {
+        name: sourcePackages["excalidraw-paste-table"].manifest.title,
+        description: sourcePackages["excalidraw-paste-table"].manifest.description,
+        sha256: sourcePackages["excalidraw-paste-table"].patchId,
+      },
+      {
+        name: sourcePackages["excalidraw-insert-equation"].manifest.title,
+        description: sourcePackages["excalidraw-insert-equation"].manifest.description,
+        sha256: sourcePackages["excalidraw-insert-equation"].patchId,
+      },
     ],
     webDir: "excalidraw-app",
     nodeMajor: 22,
