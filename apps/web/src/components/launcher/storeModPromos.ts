@@ -29,6 +29,13 @@ const picks = [
     openDetail: true,
   },
   {
+    id: "mailspring-palette",
+    appId: "mailspring",
+    name: msg("Mail commands"),
+    search: "mail commands",
+    openDetail: true,
+  },
+  {
     id: "mailspring-smart-followups",
     appId: "mailspring",
     name: msg("Follow-up nudges"),
@@ -100,6 +107,18 @@ const picks = [
     appId: "univer",
     name: msg("Univer: Formula Auditor & Precedent Highlighter"),
     search: "formula auditor",
+  },
+  {
+    id: "univer-unpivot-columns",
+    appId: "univer",
+    name: msg("Unpivot columns"),
+    search: "unpivot columns",
+  },
+  {
+    id: "univer-match-names",
+    appId: "univer",
+    name: msg("Match names"),
+    search: "match names",
   },
   {
     id: "chrome-devtools-responsive-bar",

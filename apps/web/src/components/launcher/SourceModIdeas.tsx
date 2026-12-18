@@ -7,6 +7,7 @@ import {
   BookmarkIcon,
   BracesIcon,
   BrushIcon,
+  CalendarArrowUpIcon,
   CropIcon,
   DownloadIcon,
   HighlighterIcon,
@@ -211,6 +212,26 @@ const ideas = new Map(
         icon: HighlighterIcon,
         instructions: sourcePackages["univer-formula-auditor"].manifest.metadata.intent,
       },
+      {
+        name: msg("Unpivot columns"),
+        capture: "univer-unpivot-columns" as const,
+        patchSha256: sourcePackages["univer-unpivot-columns"].patchId,
+        patchSummary: msg(
+          "Turn twelve monthly columns into a clean list of dates and sales with each customer still attached.",
+        ),
+        icon: TableIcon,
+        instructions: sourcePackages["univer-unpivot-columns"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Match names"),
+        capture: "univer-match-names" as const,
+        patchSha256: sourcePackages["univer-match-names"].patchId,
+        patchSummary: msg(
+          "Pair 'Acme, Inc.' with 'ACME Incorporated' across two lists and leave ambiguous matches for review.",
+        ),
+        icon: WorkflowIcon,
+        instructions: sourcePackages["univer-match-names"].manifest.metadata.intent,
+      },
     ],
     opencode: [
       {
@@ -328,13 +349,11 @@ const ideas = new Map(
         instructions: sourcePackages["super-productivity-alltasks"].manifest.metadata.intent,
       },
       {
-        name: msg("Overdue Fresh Start"),
+        name: msg("Reschedule overdue tasks"),
         capture: "super-productivity-freshstart" as const,
         patchSha256: sourcePackages["super-productivity-freshstart"].patchId,
-        patchSummary: msg(
-          "Reschedule soft-planned overdue tasks with explicit selection and Undo, leaving deadlines and repeats untouched.",
-        ),
-        icon: RefreshCwIcon,
+        patchSummary: msg("Move missed plans together without changing deadlines."),
+        icon: CalendarArrowUpIcon,
         instructions: sourcePackages["super-productivity-freshstart"].manifest.metadata.intent,
       },
       {

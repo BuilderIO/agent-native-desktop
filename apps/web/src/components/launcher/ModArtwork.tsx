@@ -86,7 +86,7 @@ const summaries = new Map([
     msg("Pin up to three tasks in Today and fold the rest away without hiding urgent work."),
   ],
   ["super-productivity-alltasks", msg("Search tasks across all your projects.")],
-  ["super-productivity-freshstart", msg("Reschedule overdue tasks without moving deadlines.")],
+  ["super-productivity-freshstart", msg("Move missed plans together without changing deadlines.")],
   [
     "super-productivity-focus-bar",
     msg("Keep a compact Pomodoro and active-task strip pinned up top."),
@@ -125,7 +125,7 @@ const summaries = new Map([
   ],
   ["appflowy-assistant", msg("Ask about selected text on a page.")],
   ["dbeaver-assistant", msg("Ask about selected SQL without running it.")],
-  ["mailspring-palette", msg("Find mail commands from your keyboard.")],
+  ["mailspring-palette", msg("Type an action and apply it to the selected message.")],
   [
     "mailspring-smart-followups",
     msg("Flag sent threads still awaiting a reply with one-click snooze or follow-up draft."),
@@ -161,6 +161,18 @@ const summaries = new Map([
     msg("Use Option as Alt, copy-on-select, balanced padding and the Ctrl+` quick terminal."),
   ],
   ["univer-formula-auditor", msg("Trace a formula’s inputs and see which totals depend on it.")],
+  [
+    "univer-unpivot-columns",
+    msg(
+      "Turn twelve monthly columns into a clean list of dates and sales with each customer still attached.",
+    ),
+  ],
+  [
+    "univer-match-names",
+    msg(
+      "Pair 'Acme, Inc.' with 'ACME Incorporated' across two lists and leave ambiguous matches for review.",
+    ),
+  ],
   ["openslide-comments", msg("Ask @Claude about a slide.")],
   ["openslide-speaker-notes", msg("See which slides run long before you present.")],
   ["openpencil-comments", msg("Mention @Claude in an OpenPencil comment.")],
@@ -231,6 +243,8 @@ const nativeKeys = new Map([
   ["rustyfiles:adaptive-layout", "rustyfiles-adaptive-layout"],
   ["zed:agent-tasks", "zed-agent-tasks"],
   ["zed:quiet-defaults", "zed-quiet-defaults"],
+  ["code-server:modern-workbench", "code-server-modern-workbench"],
+  ["code-server:vertical-tabs", "code-server-vertical-tabs"],
   ["ghostty:assistant-handoff", "ghostty-assistant-handoff"],
   ["ghostty:macos-comfort", "ghostty-macos-comfort"],
   ["openpencil:comments", "openpencil-comments"],
