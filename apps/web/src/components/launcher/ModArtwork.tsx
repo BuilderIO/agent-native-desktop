@@ -59,6 +59,14 @@ const summaries = new Map([
     msg("Present frames with arrow keys, a jump pill, and a 1-click laser spotlight."),
   ],
   ["excalidraw-mermaid-import", msg("Paste Mermaid syntax into editable Excalidraw shapes.")],
+  [
+    "excalidraw-export-grid",
+    msg("Keep the graph paper behind a floor plan when saving it as a PNG."),
+  ],
+  [
+    "excalidraw-highlight-words",
+    msg("Mark just the deadline in yellow without breaking a paragraph into separate boxes."),
+  ],
   ["simple-sidebar", msg("Keep chats in order as agents finish.")],
   ["browser-element-picker", msg("Attach page elements to chat.")],
   ["agent-inbox", msg("Find chats that need a response.")],

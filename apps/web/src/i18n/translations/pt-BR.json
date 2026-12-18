@@ -681,6 +681,7 @@
       "v": "v"
     }
   ],
+  "0c4e6f6ac66607eb": "Exportar grade",
   "0c4f94983b71ebde": "{count, plural, one {Remover o checkout \"{label}\" e excluir a {count} thread dele?} other {Remover o checkout \"{label}\" e excluir as {count} threads dele?}}",
   "0c51d148d2a7a6af": "{term, select, mr {Merge request reaberto} cr {Solicitação de alteração reaberta} other {Pull request reaberto}}",
   "0c5771889f55c1fe": "interrompido",
@@ -5975,6 +5976,7 @@
   "63f29261262fab40": "Arredondamento de cantos e padrões repetidos para ferragens de fixação",
   "63f69ea20f8e4418": "Expand",
   "63fd02d55f0e4417": "Vincular uma máquina a este ambiente",
+  "64067dc68234af77": "Mantenha a grade de fundo ao salvar uma planta baixa como PNG.",
   "640914bc91985c4c": "Repositório",
   "64103dee63e54d6a": "{status, select, inProgress {Criando threads do T3} completed {Criou threads do T3} failed {Falha ao criar threads do T3} declined {Recusou-se a criar threads do T3} stopped {Parou de criar threads do T3} other {Criando threads do T3}}",
   "64142a49e6bf92e7": "O Xcode e o iOS Simulator estão disponíveis.",
@@ -13750,6 +13752,7 @@
   "e3f888c79a6b0cc6": "Gravação de áudio multipista e edição de clipes em linha do tempo",
   "e3f8d50bf5858cc2": "Essa resposta de checksum do Open VSX é inválida.",
   "e404c74f7aa9627e": "Refused to open this review: its URL does not match the configured app approval endpoint.",
+  "e4071d9ed80a6c48": "Destaque apenas o prazo em amarelo sem dividir o parágrafo em várias caixas de texto.",
   "e407cc274c656f2a": "Renova em instantes",
   "e4099af6d85770ff": "\"{font}\" não é monoespaçada",
   "e40e6d4ec89b5365": "Padrão",

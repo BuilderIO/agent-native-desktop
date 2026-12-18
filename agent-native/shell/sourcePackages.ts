@@ -24,6 +24,8 @@ import excalidrawDark from "../mods/excalidraw/excalidraw-dark/mod.json" with { 
 import excalidrawSlides from "../mods/excalidraw/excalidraw-slides/mod.json" with { type: "json" };
 import excalidrawFrameNavigator from "../mods/excalidraw/excalidraw-frame-navigator/mod.json" with { type: "json" };
 import excalidrawMermaidImport from "../mods/excalidraw/excalidraw-mermaid-import/mod.json" with { type: "json" };
+import excalidrawExportGrid from "../mods/excalidraw/excalidraw-export-grid/mod.json" with { type: "json" };
+import excalidrawHighlightWords from "../mods/excalidraw/excalidraw-highlight-words/mod.json" with { type: "json" };
 import superProductivityFocus3 from "../mods/super-productivity/super-productivity-focus3/mod.json" with { type: "json" };
 import superProductivityAlltasks from "../mods/super-productivity/super-productivity-alltasks/mod.json" with { type: "json" };
 import superProductivityFreshstart from "../mods/super-productivity/super-productivity-freshstart/mod.json" with { type: "json" };
@@ -156,6 +158,14 @@ export const sourcePackages = {
   "excalidraw-mermaid-import": {
     manifest: excalidrawMermaidImport,
     patchId: "dad288276e11416f05b9b422abfa27f49d9a6da573ee5580f24fe1a7a2a18690",
+  },
+  "excalidraw-export-grid": {
+    manifest: excalidrawExportGrid,
+    patchId: "b245ad4a8e69622852f4ee6a7b629b4aab144170832a1d6e27a002436160c8eb",
+  },
+  "excalidraw-highlight-words": {
+    manifest: excalidrawHighlightWords,
+    patchId: "b809c326e8b0b632cb34bc8686fee14eef3cd514cdf3dc6f773e917cc4ec6647",
   },
   "super-productivity-focus3": {
     manifest: superProductivityFocus3,

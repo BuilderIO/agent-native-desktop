@@ -402,6 +402,16 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         description: sourcePackages["excalidraw-mermaid-import"].manifest.description,
         sha256: sourcePackages["excalidraw-mermaid-import"].patchId,
       },
+      {
+        name: "Export grid",
+        description: sourcePackages["excalidraw-export-grid"].manifest.description,
+        sha256: sourcePackages["excalidraw-export-grid"].patchId,
+      },
+      {
+        name: "Highlight words",
+        description: sourcePackages["excalidraw-highlight-words"].manifest.description,
+        sha256: sourcePackages["excalidraw-highlight-words"].patchId,
+      },
     ],
     webDir: "excalidraw-app",
     nodeMajor: 22,

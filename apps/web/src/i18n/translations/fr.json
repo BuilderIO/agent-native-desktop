@@ -681,6 +681,7 @@
       "v": "v"
     }
   ],
+  "0c4e6f6ac66607eb": "Exporter la grille",
   "0c4f94983b71ebde": "{count, plural, one {Retirer le checkout « {label} » et supprimer son fil ({count}) ?} other {Retirer le checkout « {label} » et supprimer ses {count} fils ?}}",
   "0c51d148d2a7a6af": "{term, select, mr {Merge request rouverte} cr {Demande de modification rouverte} other {Pull request rouverte}}",
   "0c5771889f55c1fe": "interrompu",
@@ -5975,6 +5976,7 @@
   "63f29261262fab40": "Congés d’angles et répétitions de fonctions pour la visserie et les fixations",
   "63f69ea20f8e4418": "Expand",
   "63fd02d55f0e4417": "Associer une machine à cet environnement",
+  "64067dc68234af77": "Conservez le quadrillage en arrière-plan lorsque vous enregistrez un plan au format PNG.",
   "640914bc91985c4c": "Dépôt",
   "64103dee63e54d6a": "{status, select, inProgress {Création de fils T3} completed {Fils T3 créés} failed {Impossible de créer des fils T3} declined {Refus de créer des fils T3} stopped {Arrêt de la création de fils T3} other {Création de fils T3}}",
   "64142a49e6bf92e7": "Xcode et le simulateur iOS sont disponibles.",
@@ -13751,6 +13753,7 @@
   "e3f888c79a6b0cc6": "Enregistrement audio multipiste et édition de clips sur une timeline",
   "e3f8d50bf5858cc2": "La réponse de somme de contrôle d’Open VSX n’est pas valide.",
   "e404c74f7aa9627e": "Refused to open this review: its URL does not match the configured app approval endpoint.",
+  "e4071d9ed80a6c48": "Surlignez uniquement la date limite en jaune sans diviser le paragraphe en plusieurs zones de texte.",
   "e407cc274c656f2a": "Réinitialisation imminente",
   "e4099af6d85770ff": "« {font} » n’est pas à chasse fixe",
   "e40e6d4ec89b5365": "Par défaut",

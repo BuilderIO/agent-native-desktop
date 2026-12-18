@@ -77,6 +77,8 @@ const mods = new Map([
     "figcraft-export-presets",
     "squoosh-presets",
     "excalidraw-mermaid-import",
+    "excalidraw-export-grid",
+    "excalidraw-highlight-words",
     "openpencil-spacing-guides",
     "univer-formula-auditor",
     "univer-unpivot-columns",

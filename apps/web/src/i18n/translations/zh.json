@@ -682,6 +682,7 @@
       "v": "v"
     }
   ],
+  "0c4e6f6ac66607eb": "导出网格",
   "0c4f94983b71ebde": "{count, plural, other {移除工作副本“{label}”并删除其 {count} 个会话？}}",
   "0c51d148d2a7a6af": "{term, select, mr {MR} cr {change request} other {PR}} 已重新打开",
   "0c5771889f55c1fe": "已中断",
@@ -5986,6 +5987,7 @@
   "63f29261262fab40": "圆角过渡与重复特征阵列，轻松设计安装结构",
   "63f69ea20f8e4418": "Expand",
   "63fd02d55f0e4417": "将一台机器关联到此环境",
+  "64067dc68234af77": "将平面图保存为 PNG 时保留背景网格。",
   "640914bc91985c4c": "仓库",
   "64103dee63e54d6a": "{status, select, inProgress {正在创建 T3 会话} completed {已创建 T3 会话} failed {创建 T3 会话失败} declined {已拒绝创建 T3 会话} stopped {已停止创建 T3 会话} other {正在创建 T3 会话}}",
   "64142a49e6bf92e7": "可以使用 Xcode 和 iOS 模拟器。",
@@ -13763,6 +13765,7 @@
   "e3f888c79a6b0cc6": "时间轴上的多轨音频录制与片段剪辑",
   "e3f8d50bf5858cc2": "该 Open VSX 校验和响应无效。",
   "e404c74f7aa9627e": "Refused to open this review: its URL does not match the configured app approval endpoint.",
+  "e4071d9ed80a6c48": "只用黄色标出截止日期，无需把段落拆成多个文本框。",
   "e407cc274c656f2a": "即将重置",
   "e4099af6d85770ff": "“{font}”不是等宽字体",
   "e40e6d4ec89b5365": "默认",

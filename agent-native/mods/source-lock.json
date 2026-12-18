@@ -1,7 +1,9 @@
 {
   "excalidraw/excalidraw-code": "6c4104e01a505b470e61d96a7efb78286c5bdabf7b0dc3fc458ee65bed957708",
   "excalidraw/excalidraw-dark": "cbbaee2bc1b93d4c50e2159f5fc86dbc73475d56177a7ba5854be0bd563b0c00",
+  "excalidraw/excalidraw-export-grid": "f6e584d808e1dbc17b2b35ed4135d40ee303213c4410a3695d5c52f8acbb310a",
   "excalidraw/excalidraw-frame-navigator": "d3f3a26b13540d3f34e6d5ba1a329da104968e818974e5368457c31b6fcc1d08",
+  "excalidraw/excalidraw-highlight-words": "8511944b3d21c0b47b6399307d0ce062c0b292d17d3eef5b8707359b22834e4c",
   "excalidraw/excalidraw-mermaid-import": "a57596a1da800fb597b2da1437e5bb63e6df4685ddfab20d393107202cb46101",
   "excalidraw/excalidraw-slides": "2bceb1983ca44b2b7f7f8f5b6b6248990d4eb62413ad46fe0ae20b544e6fb8cf",
   "figcraft/figcraft-classic": "a9f946763510799005855f70c28b28019d080c784a49b3e30d1d461238fb64d3",

@@ -681,6 +681,7 @@
       "v": "v"
     }
   ],
+  "0c4e6f6ac66607eb": "Exportar cuadrícula",
   "0c4f94983b71ebde": "{count, plural, one {¿Quitar el checkout \"{label}\" y eliminar su {count} hilo?} other {¿Quitar el checkout \"{label}\" y eliminar sus {count} hilos?}}",
   "0c51d148d2a7a6af": "{term, select, mr {Merge request} cr {Solicitud de cambios} other {Pull request}} reabierta",
   "0c5771889f55c1fe": "interrumpido",
@@ -5972,6 +5973,7 @@
   "63f29261262fab40": "Redondeo de esquinas y patrones repetidos para tornillería y fijaciones",
   "63f69ea20f8e4418": "Expand",
   "63fd02d55f0e4417": "Vincular una máquina a este entorno",
+  "64067dc68234af77": "Conserva la cuadrícula de fondo al guardar un plano como PNG.",
   "640914bc91985c4c": "Repositorio",
   "64103dee63e54d6a": "{status, select, inProgress {Creando hilos de T3} completed {Creó hilos de T3} failed {No se pudo crear hilos de T3} declined {Se rechazó crear hilos de T3} stopped {Se dejó de crear hilos de T3} other {Creando hilos de T3}}",
   "64142a49e6bf92e7": "Xcode y el simulador de iOS están disponibles.",
@@ -13747,6 +13749,7 @@
   "e3f888c79a6b0cc6": "Grabación de audio multipista y edición de clips en una línea de tiempo",
   "e3f8d50bf5858cc2": "La respuesta de suma de comprobación de Open VSX no es válida.",
   "e404c74f7aa9627e": "Refused to open this review: its URL does not match the configured app approval endpoint.",
+  "e4071d9ed80a6c48": "Resalta solo la fecha límite en amarillo sin dividir el párrafo en varios cuadros de texto.",
   "e407cc274c656f2a": "Se restablece en un momento",
   "e4099af6d85770ff": "\"{font}\" no es monoespaciada",
   "e40e6d4ec89b5365": "Predeterminado",

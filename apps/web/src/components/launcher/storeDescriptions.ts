@@ -74,6 +74,12 @@ const descriptions: Readonly<Record<string, string>> = {
   "excalidraw-mermaid-import": msg(
     "Turn pasted Mermaid flowchart, sequence, architecture and class syntax into native editable shapes in Excalidraw, the open-source alternative to Miro and FigJam. Strips Markdown code fences automatically, previews shape counts live and inserts with one click and native Undo.",
   ),
+  "excalidraw-export-grid": msg(
+    "Keep the graph paper behind a floor plan when saving it as a PNG.",
+  ),
+  "excalidraw-highlight-words": msg(
+    "Mark just the deadline in yellow without breaking a paragraph into separate boxes.",
+  ),
   "posthog-dense": msg(
     "Show more charts on one screen with shorter rows and tighter gaps. Only this window changes.",
   ),

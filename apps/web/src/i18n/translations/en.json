@@ -681,6 +681,7 @@
       "v": "v"
     }
   ],
+  "0c4e6f6ac66607eb": "Export grid",
   "0c4f94983b71ebde": "{count, plural, one {Remove checkout \"{label}\" and delete its {count} thread?} other {Remove checkout \"{label}\" and delete its {count} threads?}}",
   "0c51d148d2a7a6af": "{term, select, mr {Merge request} cr {Change request} other {Pull request}} reopened",
   "0c5771889f55c1fe": "interrupted",
@@ -5982,6 +5983,7 @@
   "63f29261262fab40": "Corner rounding and repeated feature patterns for mounting hardware",
   "63f69ea20f8e4418": "Expand",
   "63fd02d55f0e4417": "Link a machine to this environment",
+  "64067dc68234af77": "Keep the graph paper behind a floor plan when saving it as a PNG.",
   "640914bc91985c4c": "Repository",
   "64103dee63e54d6a": "{status, select, inProgress {Creating T3 threads} completed {Created T3 threads} failed {Failed to create T3 threads} declined {Declined to create T3 threads} stopped {Stopped creating T3 threads} other {Creating T3 threads}}",
   "64142a49e6bf92e7": "Xcode and iOS Simulator are available.",
@@ -13759,6 +13761,7 @@
   "e3f888c79a6b0cc6": "Multitrack audio recording and clip editing on a timeline",
   "e3f8d50bf5858cc2": "That Open VSX checksum response is invalid.",
   "e404c74f7aa9627e": "Refused to open this review: its URL does not match the configured app approval endpoint.",
+  "e4071d9ed80a6c48": "Mark just the deadline in yellow without breaking a paragraph into separate boxes.",
   "e407cc274c656f2a": "Resets momentarily",
   "e4099af6d85770ff": "\"{font}\" isn't monospace",
   "e40e6d4ec89b5365": "Default",
