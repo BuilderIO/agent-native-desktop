@@ -24,7 +24,7 @@ import {
 } from "~/state/threads";
 import { waitForAtomValue } from "~/state/waitForAtomValue";
 import { activeEditor, revealEditorChat, visibleChatEditor } from "./library";
-import { choices, startBoundSourceTurn } from "./sourceAgent";
+import { preferredAppChoice, startBoundSourceTurn } from "./sourceAgent";
 import { source } from "./sourceClient";
 import { rememberSourceDraft } from "./sourceTurn";
 
@@ -41,11 +41,10 @@ function selection(
   const config =
     environmentId && appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId);
   if (!config) return;
-  const available = choices(config, "app", ref ? conversation(ref)?.projectId : null);
-  const instance = provider ?? config.settings.defaultModelSelection?.instanceId;
-  const choice =
-    available.find((item) => item.selection.instanceId === instance) ??
-    (!provider && available.length === 1 ? available[0] : undefined);
+  const choice = preferredAppChoice(config, {
+    instanceId: provider,
+    projectId: ref ? (conversation(ref)?.projectId ?? null) : null,
+  });
   if (!choice) return;
   return preferred &&
     config.providers.some(
@@ -95,7 +94,9 @@ async function connect(ref: ScopedThreadRef | null, current: () => boolean) {
   const connected = await answer.promise;
   off();
   if (!connected || !current()) return;
-  const ready = () => selection(ref, connected.model, connected.provider);
+  const instanceId = connected.model?.instanceId ?? connected.provider;
+  const ready = () =>
+    selection(ref, preferred?.instanceId === instanceId ? preferred : connected.model, instanceId);
   await waitForAtomValue({
     registry: appAtomRegistry,
     atom: environmentServerConfigsAtom,
@@ -171,9 +172,10 @@ export async function publicationTurn(
     const config = currentConfig();
     const identity = () => {
       const chat = conversation(ref);
-      const provider = choices(currentConfig(), "app", chat?.projectId).find(
-        (choice) => choice.selection.instanceId === modelSelection.instanceId,
-      );
+      const provider = preferredAppChoice(currentConfig(), {
+        instanceId: modelSelection.instanceId,
+        projectId: chat?.projectId ?? null,
+      });
       if (!provider) return;
       const { endpoint, email, label, profileId, workspaceId } = provider.auth;
       return JSON.stringify([endpoint, email, label, profileId, workspaceId]);

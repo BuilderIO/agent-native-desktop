@@ -16,6 +16,8 @@ const fixture = vi.hoisted(() => ({
   runs: [] as { userMessageId: string; status: string }[],
   selection: { current: "local:chat" },
   model: { instanceId: "connected", model: "current" },
+  saved: { instanceId: "connected", model: "saved" },
+  models: [{ slug: "current", isDefault: true }, { slug: "saved" }],
 }));
 vi.mock("~/launcherThreadTabs", () => ({ threadSelection: fixture.selection }));
 vi.mock("~/lib/appLauncher", () => ({
@@ -59,7 +61,7 @@ vi.mock("~/rpc/atomRegistry", () => ({
                   "local",
                   {
                     settings: { defaultModelSelection: fixture.model },
-                    providers: [{ instanceId: "connected", models: [{ slug: "current" }] }],
+                    providers: [{ instanceId: "connected", models: fixture.models }],
                   },
                 ],
               ]),
@@ -76,12 +78,19 @@ vi.mock("~/providerInstances", () => ({
       status: "ready",
       isAvailable: true,
       displayName: "Fixture",
-      models: [{ slug: "current", isDefault: true }],
+      models: fixture.models,
       snapshot: { auth: fixture.auth },
     },
   ],
 }));
-vi.mock("~/composerDraftStore", () => ({ useComposerDraftStore: { getState: () => ({}) } }));
+vi.mock("~/composerDraftStore", () => ({
+  useComposerDraftStore: {
+    getState: () => ({
+      stickyActiveProvider: fixture.saved.instanceId,
+      stickyModelSelectionByProvider: { connected: fixture.saved },
+    }),
+  },
+}));
 vi.mock("./modJobGateway", () => ({ modJobGateway: { createThread: fixture.create } }));
 vi.mock("./modAppChat", () => ({
   showEditorMention: () => {
@@ -120,7 +129,7 @@ it("dismisses or resumes the selected change once and consumes consent only in i
     fixture.runs.push({ userMessageId: input.message.messageId, status: "completed" });
     return { _tag: "Success" };
   });
-  completeConnectAi("chatgpt", model, request);
+  completeConnectAi("chatgpt", { ...model, model: "saved" }, request);
   completeConnectAi("chatgpt", model, request);
   await prepared;
   expect(fixture.visible).toBe(true);
@@ -152,6 +161,7 @@ it("dismisses or resumes the selected change once and consumes consent only in i
   };
   fixture.source.mockResolvedValue({ receipt: approved });
   fixture.start.mockImplementation(async (_, __, { input }) => {
+    expect(input.modelSelection).toEqual(fixture.model);
     const { messageId, context } = input.message;
     expect(context.records[0].payload.instructions).toContain(messageId);
     const run = { userMessageId: messageId, status: "running" };
@@ -181,43 +191,57 @@ it("dismisses or resumes the selected change once and consumes consent only in i
   expect(fixture.source).toHaveBeenCalledExactlyOnceWith(publication);
 });
 
-it("creates a local conversation before preparing a saved edit when no sidebar thread exists", async () => {
-  fixture.selection.current = "";
-  fixture.visible = false;
-  fixture.connected = true;
-  fixture.start.mockReset().mockImplementationOnce(async (_, __, { input }) => {
-    expect(input.threadId).toBe("fresh");
-    fixture.runs.push({ userMessageId: input.message.messageId, status: "completed" });
-    return { _tag: "Success" };
-  });
-  fixture.create.mockResolvedValueOnce({ environmentId: "local", threadId: "fresh" });
-  fixture.source.mockReset().mockImplementationOnce(() => {
-    expect(fixture.visible).toBe(true);
-    return { workspace: "/saved" };
-  });
-  await publicationTurn(
-    "figcraft",
-    undefined,
-    { isConnected: true } as HTMLElement,
-    "Publish mod",
-    () => "Prepare only",
-    undefined,
-    "selected",
-    {} as import("@tanstack/react-router").AnyRouter,
-  );
-  expect(fixture.create).toHaveBeenCalledOnce();
-  expect(fixture.source).toHaveBeenCalledExactlyOnceWith({
-    action: "editorPrepare",
-    id: "figcraft",
-  });
-  expect(fixture.remember).toHaveBeenLastCalledWith(
-    "/saved",
-    expect.any(String),
-    "figcraft",
-    undefined,
-    "fresh",
-    true,
-    "selected",
-  );
-  expect(fixture.start).toHaveBeenCalledOnce();
-});
+it.each([true, false])(
+  "uses the saved model for a new Publish chat (already connected: %s)",
+  async (connected) => {
+    fixture.selection.current = "";
+    fixture.visible = false;
+    fixture.connected = connected;
+    fixture.start.mockReset().mockImplementationOnce(async (_, __, { input }) => {
+      expect(input.threadId).toBe("fresh");
+      expect(input.modelSelection).toEqual(fixture.saved);
+      fixture.runs.push({ userMessageId: input.message.messageId, status: "completed" });
+      return { _tag: "Success" };
+    });
+    fixture.create.mockReset().mockResolvedValueOnce({ environmentId: "local", threadId: "fresh" });
+    fixture.source.mockReset().mockImplementationOnce(() => {
+      expect(fixture.visible).toBe(true);
+      return { workspace: "/saved" };
+    });
+    const prepared = publicationTurn(
+      "figcraft",
+      undefined,
+      { isConnected: true } as HTMLElement,
+      "Publish mod",
+      () => "Prepare only",
+      undefined,
+      "selected",
+      {} as import("@tanstack/react-router").AnyRouter,
+    );
+    if (!connected) {
+      expect(fixture.create).not.toHaveBeenCalled();
+      expect(fixture.source).not.toHaveBeenCalled();
+      completeConnectAi("chatgpt", null, readConnectAi(), ProviderInstanceId.make("connected"));
+    }
+    await prepared;
+    expect(fixture.create).toHaveBeenCalledExactlyOnceWith(
+      "Publish mod",
+      null,
+      expect.objectContaining({ modelSelection: fixture.saved }),
+    );
+    expect(fixture.source).toHaveBeenCalledExactlyOnceWith({
+      action: "editorPrepare",
+      id: "figcraft",
+    });
+    expect(fixture.remember).toHaveBeenLastCalledWith(
+      "/saved",
+      expect.any(String),
+      "figcraft",
+      undefined,
+      "fresh",
+      true,
+      "selected",
+    );
+    expect(fixture.start).toHaveBeenCalledOnce();
+  },
+);
