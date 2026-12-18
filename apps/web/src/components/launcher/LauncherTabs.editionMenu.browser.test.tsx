@@ -179,7 +179,11 @@ it("opens History from the app's own ... menu and restores a version from it", a
   ];
   bridge.source.mockReset().mockImplementation(async ({ action }) => {
     if (action === "editorCheckpoints") return { checkpoints, dirty: false };
-    if (action === "editorCheckpointRestore") return { saved: true };
+    if (action === "editorCheckpointRestore") {
+      checkpoints[0]!.current = false;
+      checkpoints[1]!.current = true;
+      return { saved: true };
+    }
     return {};
   });
   setPickerOpen(false);
@@ -199,6 +203,7 @@ it("opens History from the app's own ... menu and restores a version from it", a
     id: editor.id,
     checkpointId: "original",
   });
+  await expect.element(page.getByRole("listitem").nth(1)).toHaveAttribute("data-current", "true");
 });
 
 it("keeps both tabs in order while managing the focused app", async () => {
