@@ -57,8 +57,11 @@ const apps = new Map([
 ]);
 
 const nestedMods = new Map([
+  ["immich:compare-details", "immich"],
+  ["immich:rank-sharpness", "immich"],
   ["memos:carry-unfinished", "memos"],
   ["memos:split-headings", "memos"],
+  ["code-server:route-comments", "code-server"],
   ["comfyui:compare-workflows", "comfyui"],
   ["comfyui:trace-inputs", "comfyui"],
   ["figcraft:original-tabs", "figcraft"],
@@ -111,6 +114,7 @@ const mods = new Map([
     "univer-compare-sheets",
     "univer-split-rows",
     "univer-quick-pivot",
+    "univer-keep-latest",
     "univer-highlight-duplicates",
     "univer-formula-auditor",
     "univer-unpivot-columns",
@@ -131,6 +135,7 @@ const mods = new Map([
     "mailspring-smart-followups",
     "super-productivity-focus3",
     "super-productivity-freshstart",
+    "posthog-pin-baseline",
     "super-productivity-quick-capture",
     "opendaw-select-alternates",
     "opendaw-strip-silence",
@@ -138,6 +143,8 @@ const mods = new Map([
     "pireel-correct-all",
     "chrome-devtools:responsive-bar",
     "chrome-devtools:quick-ports",
+    "syncthing:test-ignores",
+    "syncthing:sync-help",
     "storybook:story-jump",
     "storybook:viewport-bar",
     "zed:cursor-mode",

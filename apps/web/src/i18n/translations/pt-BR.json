@@ -931,6 +931,7 @@
   "0f8bee1d8602ddf7": "Reconectar",
   "0f959b69c5eb2499": "Este e-book exige um leitor compatível com seu DRM.",
   "0f9a5786e6c3fb3c": "Avançar",
+  "0fac6e60446c5e42": "Fixar valores de referência",
   "0fb02ded4e3a6879": "O clone começou, mas o projeto não apareceu.",
   "0fb181773c3465b1": "Dimensões HEIF inválidas.",
   "0fb5b8ddb668d1bd": "{kind}, {label}",
@@ -2568,6 +2569,7 @@
   "2a0148ea9068a814": "Porta HTTPS",
   "2a08dc733f2fbfac": "Aguardando aprovação",
   "2a0963aa16f8f743": "Resposta inesperada do stream de fala.",
+  "2a0dd66eb21715ba": "Veja qual das fotos quase idênticas tem os detalhes mais nítidos antes de escolher qual guardar.",
   "2a10afc112b6e96c": "Gráficos conectados e linhas de tendência na célula para relatórios",
   "2a1419da20c2bb27": "Na fila",
   "2a1758375b2701f3": "Não foi possível adicionar o backend",
@@ -2627,6 +2629,7 @@
     }
   ],
   "2ae47d2c824dc0ff": "Defina hot cues, loops de batida, trava de tom e transições com EQ de 3 bandas",
+  "2ae577ba5bd70dfd": "Comparar detalhes",
   "2af7b3e160ea9a42": "Open the recording flow from the menu bar.",
   "2b067fba95e3312b": "Consumo do sistema T3",
   "2b06a4b6f5369ae2": "O acesso à pré-visualização não está disponível para este cliente.",
@@ -2973,6 +2976,7 @@
   "2fe2acc9ff127813": "Brilho de {label}",
   "2ff0807c6ca9cb7d": "Pasta local",
   "2ffc366d6a7f88db": "Remover {name}",
+  "3005b2f74a3ba3dd": "Ordenar por nitidez",
   "300d4800cd6292f9": "Nenhum login no app foi anunciado. Siga a documentação do provedor para concluir a configuração.",
   "300e757f4e399ef0": "Simular daltonismo",
   "301f702eb6255101": "Menu atual: {options}",
@@ -4787,6 +4791,7 @@
       "v": "v"
     }
   ],
+  "4dc5c4790733c767": "Fixe os números de um painel e veja quanto cada um mudou após a atualização.",
   "4dc86e84bb5ece63": "Não foi possível ler as pessoas",
   "4dd09c829329a994": "Mensagem na fila",
   "4dd6a7e617cbdf85": "Acelere a depuração web local com atalhos de portas localhost em um clique para Vite (:5173), Next.js (:3000), Astro (:4321) e Storybook (:6006) na tela de conexão do Chrome DevTools. Clicar em um chip preenche o campo de URL sem escanear portas nem sondar servidores.",
@@ -5160,6 +5165,8 @@
   "54e19e5408c831c7": "Abrir o login do ChatGPT",
   "54e2443c49dbf6a4": "Intervalo de verificação dos provedores em segundos",
   "54e33e572cc71746": "workspace padrão modo rascunho local worktree",
+  "4c43cc077fc8cf7c": "Testar exclusões",
+  "9dee4191e0b3b416": "Cole caminhos relativos em “Padrões a ignorar” para ver a primeira regra correspondente antes de salvar.",
   "54ebd0e3b92c1939": "Copiar relatório de sincronização",
   "54f15ec501a87fa2": "Atualizar pull requests",
   "54f1a9e3c9e146cd": "Editor",
@@ -7347,6 +7354,7 @@
   "794121b116bd44a3": "Referenciar uma issue ou solicitação de alteração",
   "794293bd95a339d7": "Uma versão anterior do Agent-Native baixou o AppFlowy oficial. Ele não pode ser aberto de forma privada, por isso não é mais usado. Remover exclui essa cópia. Suas páginas e o seu próprio AppFlowy continuam.",
   "794422807b4a8af0": "Cancelar registro",
+  "79443cff28e4ca19": "Esta revisão expirou. Execute a Correção Rápida novamente.",
   "7948f8bd21d282f2": "Comentário no arquivo",
   "795283fe03fcfac4": "Acessa repositórios das contas e organizações que instalaram o app.",
   "79528abbfce757ea": "Instale ou atualize o assistente de captura para ativar os efeitos.",
@@ -7989,6 +7997,7 @@
   "8381e38420ae57f3": "Maximizar painel",
   "8382185ec8f04bb0": "Pré-visualização da fonte do terminal",
   "83830f423b579c96": "Loading voice settings…",
+  "838acc37232a10fa": "Transforme um comentário de revisão com // @Claude ou // @ChatGPT em uma alteração específica que você pode revisar antes de aplicar.",
   "83915f0968cde2cc": "Executando",
   "8399bc5237a1ccb2": "Cancelado",
   "83a0e763474f61be": [
@@ -8537,6 +8546,7 @@
   "8c32e9085e525c19": "Aumentar zoom",
   "8c373cfba06c51f9": "O provedor {provider} tem disponibilidade limitada.",
   "8c42d7dc363a0a69": "Editar {title}",
+  "8c4e291f9137c003": "A resposta não contém uma única substituição. Confira a conversa.",
   "8c4f4ec4de08ed72": "Conectar",
   "8c5e41125455243d": "Compilar novamente",
   "8c6311d0a8ed5dcb": "Quando você pede, os agentes mostram um breve relatório sobre o Agent-Native e o enviam se você aprovar.",
@@ -13413,6 +13423,7 @@
   "dc93b51af3f7d8b5": "{status, select, inProgress {Usando transferências de threads} completed {Usou transferências de threads} failed {Falha ao usar transferências de threads} declined {Recusou-se a usar transferências de threads} stopped {Parou de usar transferências de threads} other {Usando transferências de threads}}",
   "dc9525e0cf5c1df7": "Misture faixas em uma biblioteca de DJ isolada com decks duplos e sincronização de batidas no Apple Silicon.",
   "dc96c09cd7c6e3de": "{label} em dias",
+  "dc99f954c4c12db3": "Amplie o mesmo rosto em duas fotos ao mesmo tempo e escolha a melhor expressão.",
   "dc9a0b68d101e904": "Já vinculado. Vincular novamente renova o vínculo com o acesso escolhido.",
   "dc9fef01949a098f": "Objetivo",
   "dca2ca8303bfc14e": "Fazer commit e push na ref padrão?",
@@ -13937,6 +13948,7 @@
   "e5ab0bbc2785b277": "Fechar com comentário",
   "e5ac7abeaeb78750": "Desmarcar tudo",
   "e5b2f1800e17c1d2": "Mostrar link",
+  "e5b4b973aa685130": "Encaminhar comentários",
   "e5b6aad9736b97d6": "Crie seu próprio mod",
   "e5ba045957d50f0e": "Nenhuma thread encontrada.",
   "e5cdd1d5189f5acc": "Faça uma pergunta para abrir uma conversa ao lado do editor.",
@@ -15556,5 +15568,7 @@
   "324b6da32327bc9e": "Levar tarefas pendentes",
   "dc6f1e5de3379806": "Crie um rascunho vinculado apenas com as tarefas desmarcadas de uma nota.",
   "f82dbf0118f157a4": "Dividir por títulos",
-  "fc198bbd36bf1d09": "Confira e crie uma nota vinculada para cada título Markdown."
+  "fc198bbd36bf1d09": "Confira e crie uma nota vinculada para cada título Markdown.",
+  "2b1fe78366a1dcf1": "Manter a mais recente",
+  "03b4bbbf7a7ffaef": "Mantenha a linha mais recente de cada ID e salve as anteriores para consulta."
 }

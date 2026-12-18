@@ -48,7 +48,7 @@ import { localWebModListings, hasLocalWebListings } from "./developerToolsCatalo
 import { useLocalWebMods } from "./LocalWebMods";
 import { isPending, useReviewedMods, type ReviewedMod } from "./useReviewedMods";
 import { firstSetupNote, ReviewedAction, ReviewedGroupUndo } from "./ReviewedAction";
-import { hasT3, source } from "./sourceClient";
+import { hasSource, hasT3, source } from "./sourceClient";
 import { InstalledMod, orderedT3Mods, reviewedT3Id, reviewedT3Item, T3ModCard } from "./T3ModCard";
 import { AppTile } from "./StoreArt";
 import { appInstalledByMod, InstallsAppNote } from "./InstallsAppNote";
@@ -291,7 +291,10 @@ function LocalWebModCard({
 }) {
   const gt = useGT();
   const { library } = useLibrary();
-  const { state, set, error: readError } = useLocalWebMods(app.id, !!library.installed[app.id]);
+  const promoId = app.id + ":" + modId;
+  const linked = useContext(StoreShare)?.mod === promoId;
+  const readChoice = !!library.installed[app.id] || linked || app.id === "immich";
+  const { state, set, error: readError } = useLocalWebMods(app.id, readChoice);
   const installed = state?.some((entry) => entry.id === modId && entry.enabled) ?? false;
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
@@ -300,7 +303,7 @@ function LocalWebModCard({
     if (pending) return;
     setPending(true);
     setError(undefined);
-    const prepare = enable ? acquire(app, "get") : Promise.resolve();
+    const prepare = enable && app.id !== "immich" ? acquire(app, "get") : Promise.resolve();
     void prepare
       .then(() => set(modId, enable))
       .catch((cause: unknown) =>
@@ -317,7 +320,7 @@ function LocalWebModCard({
       summary={summary}
       appId={app.id}
       appName={app.name}
-      promoId={`${app.id}:${modId}`}
+      promoId={promoId}
       compact={compact}
       note={note}
       installed={installed}
@@ -596,6 +599,7 @@ function SourceList({
               summary={summary}
               compact={active === "all"}
               note={
+                app.id !== "immich" &&
                 appInstalledByMod(app.id, library.installed) && (
                   <InstallsAppNote appId={app.id} name={app.name} />
                 )
@@ -868,9 +872,9 @@ export function BuiltInMods({
   );
   const appName = (item: StarterModOption) => firstPartyAppName(item.appCatalogId, m(item.appName));
   const apps = new Map(available.map((item) => [item.appCatalogId, appName(item)]));
-  const sourceState = useSourceCatalog(store && hasMacTools);
+  const sourceState = useSourceCatalog(store && hasSource);
   const sourceApps = new Map<string, (typeof editors)[number]>();
-  if (hasMacTools) {
+  if (hasSource) {
     if (hasT3) apps.set("t3", t3App.name);
     const catalog = sourceState.catalog;
     for (const app of editors) {
@@ -886,6 +890,7 @@ export function BuiltInMods({
         apps.set(app.id, app.name);
         sourceApps.set(app.id, app);
       } else if (
+        hasMacTools &&
         STORE_BROWSER_MOD_APPS.includes(app.id as NativeExternalAppId) &&
         canLaunch(app) &&
         nativeExternalListing(app.id)?.mods.length

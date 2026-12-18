@@ -1,3 +1,4 @@
+import posthogPinBaseline from "../mods/posthog/posthog-pin-baseline/mod.json" with { type: "json" };
 import pireelImport from "../mods/pireel/pireel-import-captions/mod.json" with { type: "json" };
 import pireelCorrect from "../mods/pireel/pireel-correct-all/mod.json" with { type: "json" };
 import opendawSelectAlternates from "../mods/opendaw/opendaw-select-alternates/mod.json" with { type: "json" };
@@ -21,6 +22,7 @@ import univerMatchNames from "../mods/univer/univer-match-names/mod.json" with {
 import univerCompareSheets from "../mods/univer/univer-compare-sheets/mod.json" with { type: "json" };
 import univerSplitRows from "../mods/univer/univer-split-rows/mod.json" with { type: "json" };
 import univerQuickPivot from "../mods/univer/univer-quick-pivot/mod.json" with { type: "json" };
+import univerKeepLatest from "../mods/univer/univer-keep-latest/mod.json" with { type: "json" };
 import univerHighlightDuplicates from "../mods/univer/univer-highlight-duplicates/mod.json" with { type: "json" };
 import simpleSidebar from "../mods/t3/simple-sidebar/mod.json" with { type: "json" };
 import browserElementPicker from "../mods/t3/browser-element-picker/mod.json" with { type: "json" };
@@ -65,6 +67,10 @@ import lastProject from "../mods/t3/last-project/mod.json" with { type: "json" }
 
 // The installed identity remains SHA-256(base + patch) for T3 and SHA-256(patch) for editors.
 export const sourcePackages = {
+  "posthog-pin-baseline": {
+    manifest: posthogPinBaseline,
+    patchId: "c0bf3b2cc66cce6614f5a8297dba2c780c9254a6375b98bd25bcb0cc32ec30bf",
+  },
   "pireel-import-captions": {
     manifest: pireelImport,
     patchId: "d237e1231f639e3680516460d8402644ce26d44dc35a292b390a81bcc8cb03b3",
@@ -166,6 +172,10 @@ export const sourcePackages = {
   "univer-quick-pivot": {
     manifest: univerQuickPivot,
     patchId: "b1c5373ec7a6e7f9789b62c9cfe405edaa54f6a255c6e3ccd3d62ccf1a8a4bcf",
+  },
+  "univer-keep-latest": {
+    manifest: univerKeepLatest,
+    patchId: "7839b15e9b1a879e4cced06d7d9a77f1b7dff5f8d9073cad570b740e961aa8d6",
   },
   "univer-highlight-duplicates": {
     manifest: univerHighlightDuplicates,

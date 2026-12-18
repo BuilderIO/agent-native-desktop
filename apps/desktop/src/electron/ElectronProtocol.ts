@@ -75,7 +75,10 @@ export type DesktopProtocolRegistrationInput = {
   readonly scheme: string;
   readonly servePackage?: (request: Request) => Promise<Response>;
   readonly clerkFrontendApiHostname: string | undefined;
-} & ({ readonly targetOrigin: URL } | { readonly assetDirectory: string });
+} & (
+  | { readonly targetOrigin: URL }
+  | { readonly assetDirectory: string; readonly waitlistOrigin?: () => URL | undefined }
+);
 
 export class ElectronProtocol extends Context.Service<
   ElectronProtocol,
@@ -247,6 +250,27 @@ export const make = Effect.gen(function* () {
                 return input.servePackage(request);
               }
               if ("assetDirectory" in input) {
+                const url = new URL(request.url);
+                if (
+                  url.host === DESKTOP_HOST &&
+                  request.method === "POST" &&
+                  url.pathname === "/api/mod-sharing-waitlist"
+                ) {
+                  const origin = input.waitlistOrigin?.();
+                  if (!origin) return new Response(null, { status: 503 });
+                  try {
+                    // @effect-diagnostics-next-line globalFetch:off -- Use the host network for the bundled server, independent of Chromium session routing.
+                    return await fetch(new URL(url.pathname, origin), {
+                      method: "POST",
+                      headers: { "content-type": "application/json" },
+                      body: await request.text(),
+                      redirect: "error",
+                      signal: AbortSignal.any([request.signal, AbortSignal.timeout(10_000)]),
+                    });
+                  } catch {
+                    return new Response(null, { status: 502 });
+                  }
+                }
                 return withContentSecurityPolicy(
                   await runPromise(serveDesktopAsset(request, input.assetDirectory)),
                   contentSecurityPolicy,

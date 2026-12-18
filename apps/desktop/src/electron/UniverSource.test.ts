@@ -70,6 +70,26 @@ describe("Univer source edition", () => {
     }
   });
 
+  it("loads Keep latest alongside the other range mods through independent entries", () => {
+    const ids = [
+      ["univer-keep-latest", "keep-latest", "univer-keep-latest"],
+      ["univer-quick-pivot", "quick-pivot", "univer-quick-pivot"],
+      ["univer-compare-sheets", "compare-sheets", "compare-sheets"],
+      ["univer-highlight-duplicates", "highlight-duplicates", "sheets.highlight-duplicates"],
+    ] as const;
+    const paths = new Set<string>();
+    for (const [mod, entry, id] of ids) {
+      const patch = read(mod, "changes.patch");
+      expect(patch).toContain("'univer-ready'");
+      expect(patch).toContain("'" + id + "'");
+      expect(patch).toContain("+++ b/examples/src/mods/" + entry + ".ts");
+      for (const [, path] of patch.matchAll(/^\+\+\+ b\/(.+)$/gm)) {
+        expect(paths.has(path!)).toBe(false);
+        paths.add(path!);
+      }
+    }
+  });
+
   it("never reaches a server", () => {
     expect(allPatches()).not.toMatch(/\bfetch\(|XMLHttpRequest|WebSocket|sendBeacon|https?:\/\//);
   });

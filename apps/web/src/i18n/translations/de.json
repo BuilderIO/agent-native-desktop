@@ -931,6 +931,7 @@
   "0f8bee1d8602ddf7": "Neu verbinden",
   "0f959b69c5eb2499": "Dieses E-Book benötigt ein Lesegerät, das sein DRM unterstützt.",
   "0f9a5786e6c3fb3c": "Vorwärts",
+  "0fac6e60446c5e42": "Ausgangswerte fixieren",
   "0fb02ded4e3a6879": "Das Klonen wurde gestartet, aber das Projekt ist nicht erschienen.",
   "0fb181773c3465b1": "Ungültige HEIF-Abmessungen.",
   "0fb5b8ddb668d1bd": "{kind}, {label}",
@@ -2565,6 +2566,7 @@
   "2a0148ea9068a814": "HTTPS-Port",
   "2a08dc733f2fbfac": "Wartet auf Genehmigung",
   "2a0963aa16f8f743": "Unerwartete Antwort des Sprachstreams.",
+  "2a0dd66eb21715ba": "Sieh vor der Auswahl, welches der fast identischen Fotos die klarsten Details zeigt.",
   "2a10afc112b6e96c": "Verknüpfte Diagramme und Trendlinien direkt in der Zelle für Berichte",
   "2a1419da20c2bb27": "In der Warteschlange",
   "2a1758375b2701f3": "Backend konnte nicht hinzugefügt werden",
@@ -2624,6 +2626,7 @@
     }
   ],
   "2ae47d2c824dc0ff": "Hot Cues, Beat-Loops, Key-Lock und sanfte 3-Band-EQ-Übergänge setzen",
+  "2ae577ba5bd70dfd": "Details vergleichen",
   "2af7b3e160ea9a42": "Open the recording flow from the menu bar.",
   "2b067fba95e3312b": "Systembedarf von T3",
   "2b06a4b6f5369ae2": "Vorschauzugriff ist für diesen Client nicht verfügbar.",
@@ -2970,6 +2973,7 @@
   "2fe2acc9ff127813": "Helligkeit von {label}",
   "2ff0807c6ca9cb7d": "Lokaler Ordner",
   "2ffc366d6a7f88db": "{name} entfernen",
+  "3005b2f74a3ba3dd": "Nach Schärfe sortieren",
   "300d4800cd6292f9": "Keine In-App-Anmeldung angeboten. Folge der Dokumentation des Anbieters, um die Einrichtung abzuschließen.",
   "300e757f4e399ef0": "Farbenblindheit simulieren",
   "301f702eb6255101": "Menü jetzt: {options}",
@@ -4786,6 +4790,7 @@
       "v": "v"
     }
   ],
+  "4dc5c4790733c767": "Halte die Zahlen auf einem Dashboard fest und sieh nach jeder Aktualisierung, wie stark sie sich verändert haben.",
   "4dc86e84bb5ece63": "Die Personen konnten nicht gelesen werden",
   "4dd09c829329a994": "Eingereihte Nachricht",
   "4dd6a7e617cbdf85": "Beschleunigen Sie das lokale Web-Debugging mit Ein-Klick-Port-Vorlagen für Vite (:5173), Next.js (:3000), Astro (:4321) und Storybook (:6006) direkt im Verbindungsbildschirm von Chrome DevTools. Ein Klick füllt das URL-Feld, ohne Ports zu scannen oder Hintergrundserver abzufragen.",
@@ -5159,6 +5164,8 @@
   "54e19e5408c831c7": "ChatGPT-Anmeldung öffnen",
   "54e2443c49dbf6a4": "Intervall der Anbieterprüfung in Sekunden",
   "54e33e572cc71746": "standard arbeitsbereich modus entwurf lokal worktree",
+  "4c43cc077fc8cf7c": "Ignorierregeln testen",
+  "9dee4191e0b3b416": "Füge unter „Ignoriermuster“ relative Pfade ein, um vor dem Speichern die erste passende Regel zu sehen.",
   "54ebd0e3b92c1939": "Synchronisierungsbericht kopieren",
   "54f15ec501a87fa2": "Pull Requests aktualisieren",
   "54f1a9e3c9e146cd": "Editor",
@@ -7352,6 +7359,7 @@
   "794121b116bd44a3": "Auf ein Issue oder eine Änderungsanfrage verweisen",
   "794293bd95a339d7": "Eine frühere Version von Agent-Native hat das offizielle AppFlowy heruntergeladen. Es lässt sich nicht privat öffnen und wird deshalb nicht mehr verwendet. Beim Entfernen wird diese Kopie gelöscht. Deine Seiten und dein eigenes AppFlowy bleiben erhalten.",
   "794422807b4a8af0": "Abmelden",
+  "79443cff28e4ca19": "Diese Überprüfung ist abgelaufen. Rufe die Schnellkorrektur erneut auf.",
   "7948f8bd21d282f2": "Dateikommentar",
   "795283fe03fcfac4": "Erreicht Repositorys in Konten und Organisationen, die die App installiert haben.",
   "79528abbfce757ea": "Installiere oder aktualisiere das Aufnahme-Hilfsprogramm, um Effekte zu aktivieren.",
@@ -7995,6 +8003,7 @@
   "8381e38420ae57f3": "Panel maximieren",
   "8382185ec8f04bb0": "Vorschau der Terminal-Schrift",
   "83830f423b579c96": "Loading voice settings…",
+  "838acc37232a10fa": "Verwandle einen Prüfhinweis mit // @Claude oder // @ChatGPT in eine gezielte Änderung, die du vor dem Anwenden prüfen kannst.",
   "83915f0968cde2cc": "Läuft",
   "8399bc5237a1ccb2": "Abgebrochen",
   "83a0e763474f61be": [
@@ -8542,6 +8551,7 @@
   "8c32e9085e525c19": "Vergrößern",
   "8c373cfba06c51f9": "Der Anbieter {provider} ist eingeschränkt verfügbar.",
   "8c42d7dc363a0a69": "{title} bearbeiten",
+  "8c4e291f9137c003": "Kein eindeutiger Ersatzvorschlag erhalten. Sieh im Chat nach.",
   "8c4f4ec4de08ed72": "Verbinden",
   "8c5e41125455243d": "Erneut erstellen",
   "8c6311d0a8ed5dcb": "Wenn du darum bittest, zeigen dir Agenten einen kurzen Bericht über Agent-Native und senden ihn, wenn du zustimmst.",
@@ -13417,6 +13427,7 @@
   "dc93b51af3f7d8b5": "{status, select, inProgress {Thread-Übertragungen werden verwendet} completed {Thread-Übertragungen verwendet} failed {Thread-Übertragungen konnten nicht verwendet werden} declined {Verwenden von Thread-Übertragungen abgelehnt} stopped {Verwenden von Thread-Übertragungen abgebrochen} other {Thread-Übertragungen werden verwendet}}",
   "dc9525e0cf5c1df7": "Tracks in einer isolierten DJ-Bibliothek mit zwei Decks und Beat-Sync auf Apple Silicon mixen.",
   "dc96c09cd7c6e3de": "{label} in Tagen",
+  "dc99f954c4c12db3": "Vergrößere dasselbe Gesicht auf zwei Fotos gleichzeitig und wähle den besseren Gesichtsausdruck.",
   "dc9a0b68d101e904": "Bereits verknüpft. Erneutes Verknüpfen verlängert sie mit dem gewählten Zugriff.",
   "dc9fef01949a098f": "Zielvorgabe",
   "dca2ca8303bfc14e": "In die Standard-Ref committen & pushen?",
@@ -13939,6 +13950,7 @@
   "e5ab0bbc2785b277": "Mit Kommentar schließen",
   "e5ac7abeaeb78750": "Nichts auswählen",
   "e5b2f1800e17c1d2": "Link anzeigen",
+  "e5b4b973aa685130": "Kommentare weiterleiten",
   "e5b6aad9736b97d6": "Eigenen Mod erstellen",
   "e5ba045957d50f0e": "Keine Threads gefunden.",
   "e5cdd1d5189f5acc": "Stelle eine Frage, um einen Chat neben dem Editor zu öffnen.",
@@ -15558,5 +15570,7 @@
   "324b6da32327bc9e": "Unerledigtes übernehmen",
   "dc6f1e5de3379806": "Einen verknüpften Entwurf nur mit den offenen Aufgaben einer Notiz beginnen.",
   "f82dbf0118f157a4": "Nach Überschriften aufteilen",
-  "fc198bbd36bf1d09": "Für jede Markdown-Überschrift eine verknüpfte Notiz prüfen und erstellen."
+  "fc198bbd36bf1d09": "Für jede Markdown-Überschrift eine verknüpfte Notiz prüfen und erstellen.",
+  "2b1fe78366a1dcf1": "Neueste behalten",
+  "03b4bbbf7a7ffaef": "Behalte die neueste Zeile pro ID und speichere ältere Zeilen zum Nachschlagen."
 }

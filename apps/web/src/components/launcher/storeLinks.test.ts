@@ -87,12 +87,14 @@ it("round-trips public mod aliases and nested details", () => {
     ["comfyui:trace-inputs", "comfyui-trace-inputs"],
     ["comfyui:compare-workflows", "comfyui-compare-workflows"],
     ["agent-inbox", "inbox"],
+    ["syncthing:test-ignores", "syncthing-test-ignores"],
     ["figcraft-classic", "figcraft-classic-tools"],
     ["photocraft-history", "photocraft-history-wipe"],
     ["pdfcraft-ocr", "pdfcraft-compare-ocr"],
     ["hyperframes-narration", "hyperframes-linked-narration"],
     ["squoosh-batch", "squoosh-batch-compression"],
     ["excalidraw-code", "excalidraw-code-window"],
+    ["code-server:route-comments", "code-server-route-comments"],
     ["dbeaver:copy-mermaid", "dbeaver-copy-mermaid"],
     ["memos:carry-unfinished", "memos-carry-unfinished"],
     ["memos:split-headings", "memos-split-headings"],
@@ -110,6 +112,7 @@ it("round-trips public mod aliases and nested details", () => {
     "hyperframes-copy-chapters",
     "univer-agent-mentions",
     "univer-quick-pivot",
+    "univer-keep-latest",
     "univer-highlight-duplicates",
     "simple-sidebar",
     "squoosh-crop-freely",
@@ -131,6 +134,7 @@ it("round-trips public mod aliases and nested details", () => {
     "excalidraw-insert-equation",
     "excalidraw-dark",
     "last-project",
+    "posthog-pin-baseline",
     "opendaw-strip-silence",
     "pireel-import-captions",
     "pireel-correct-all",
@@ -145,6 +149,10 @@ it("round-trips public mod aliases and nested details", () => {
     expect(modLink(id)).toBe(base + "?tab=mods&mod=" + slug);
     expect(storeDestination(readStoreLink(protocol + "mod/" + slug)).modId).toBe(id);
   }
+  expect(storeDestination({ tab: "mods", mod: "code-server-route-comments" })).toMatchObject({
+    appId: "code-server",
+    modId: "code-server:route-comments",
+  });
   expect(storeDestination({ tab: "mods", mod: "dbeaver-assistant" })).toMatchObject({
     appId: "dbeaver",
     modId: "dbeaver:assistant",
@@ -223,4 +231,13 @@ it("only publishes starter mods for the Store's Mail and Calendar listings", () 
       expect(destination.appId).toBeUndefined();
     }
   }
+});
+
+it.each(["rank-sharpness", "compare-details"])("opens the Immich %s listing", (id) => {
+  const modId = "immich:" + id;
+  expect(modLink(modId)).toBe(base + "?tab=mods&mod=immich-" + id);
+  expect(storeDestination(readStoreLink(protocol + "mod/immich-" + id))).toMatchObject({
+    appId: "immich",
+    modId,
+  });
 });
