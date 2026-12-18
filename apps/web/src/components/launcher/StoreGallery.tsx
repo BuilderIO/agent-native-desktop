@@ -44,6 +44,14 @@ import wordcraftFindRepeats1 from "../../../../../agent-native/mods/wordcraft/wo
 import wordcraftFindRepeats2 from "../../../../../agent-native/mods/wordcraft/wordcraft-find-repeats/assets/preview-2.webp";
 import wordcraftCheckAcronyms1 from "../../../../../agent-native/mods/wordcraft/wordcraft-check-acronyms/assets/preview-1.webp";
 import wordcraftCheckAcronyms2 from "../../../../../agent-native/mods/wordcraft/wordcraft-check-acronyms/assets/preview-2.webp";
+import designcraftSizeCover1 from "../../../../../agent-native/mods/designcraft/designcraft-size-cover/assets/preview-1.webp";
+import designcraftSizeCover2 from "../../../../../agent-native/mods/designcraft/designcraft-size-cover/assets/preview-2.webp";
+import designcraftWeighCopies1 from "../../../../../agent-native/mods/designcraft/designcraft-weigh-copies/assets/preview-1.webp";
+import designcraftWeighCopies2 from "../../../../../agent-native/mods/designcraft/designcraft-weigh-copies/assets/preview-2.webp";
+import cadcraftTotalPaths1 from "../../../../../agent-native/mods/cadcraft/cadcraft-total-paths/assets/preview-1.webp";
+import cadcraftTotalPaths2 from "../../../../../agent-native/mods/cadcraft/cadcraft-total-paths/assets/preview-2.webp";
+import cadcraftGroupCircles1 from "../../../../../agent-native/mods/cadcraft/cadcraft-group-circles/assets/preview-1.webp";
+import cadcraftGroupCircles2 from "../../../../../agent-native/mods/cadcraft/cadcraft-group-circles/assets/preview-2.webp";
 import gridcraftUnpivot1 from "../../../../../agent-native/mods/gridcraft/gridcraft-unpivot-columns/assets/preview-1.webp";
 import gridcraftUnpivot2 from "../../../../../agent-native/mods/gridcraft/gridcraft-unpivot-columns/assets/preview-2.webp";
 import gridcraftCompare1 from "../../../../../agent-native/mods/gridcraft/gridcraft-compare-sheets/assets/preview-1.webp";
@@ -70,6 +78,10 @@ const galleries = new Map<string, string[]>([
   ["deckcraft-flag-overflow", [deckcraftFlagOverflow1, deckcraftFlagOverflow2]],
   ["wordcraft-find-repeats", [wordcraftFindRepeats1, wordcraftFindRepeats2]],
   ["wordcraft-check-acronyms", [wordcraftCheckAcronyms1, wordcraftCheckAcronyms2]],
+  ["designcraft-size-cover", [designcraftSizeCover1, designcraftSizeCover2]],
+  ["designcraft-weigh-copies", [designcraftWeighCopies1, designcraftWeighCopies2]],
+  ["cadcraft-total-paths", [cadcraftTotalPaths1, cadcraftTotalPaths2]],
+  ["cadcraft-group-circles", [cadcraftGroupCircles1, cadcraftGroupCircles2]],
   ["gridcraft-unpivot-columns", [gridcraftUnpivot1, gridcraftUnpivot2]],
   ["gridcraft-compare-sheets", [gridcraftCompare1, gridcraftCompare2]],
   ["univer-unpivot-columns", [unpivotDetail, unpivotSheet]],

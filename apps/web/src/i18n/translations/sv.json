@@ -15593,5 +15593,13 @@
   "b72d7b1fd12c90f8": "Hitta upprepningar",
   "56396501aeb680b9": "Hoppa mellan likadana stycken i dokumentet.",
   "fc78e03ff9cd11d1": "Kontrollera förkortningar",
-  "79ea2329a2e5f67c": "Hitta förkortningar som används innan de skrivs ut i sin helhet."
+  "79ea2329a2e5f67c": "Hitta förkortningar som används innan de skrivs ut i sin helhet.",
+  "e73fc1a3c27e1ecd": "Beräkna omslag",
+  "c104514a81e8fa0b": "Beräkna ryggbredd, viklinjer och hela omslagets mått för en limmad bok.",
+  "f9635aaa0464f2b2": "Väg exemplar",
+  "c658314ccd01184d": "Uppskatta pappersvikten för ett exemplar eller hela upplagan.",
+  "3674d2207120ed38": "Summera banor",
+  "618b988bec7b0343": "Summera banornas längd per lager och kopiera summorna till en skärkalkyl.",
+  "fb783796ad711ee1": "Gruppera cirklar",
+  "c899ecf3ebe3e44d": "Jämför cirklarnas diametrar och kopiera mittpunkternas koordinater per lager."
 }

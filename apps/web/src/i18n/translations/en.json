@@ -15593,5 +15593,13 @@
   "b72d7b1fd12c90f8": "Find repeats",
   "56396501aeb680b9": "Jump between copies of the same paragraph in your document.",
   "fc78e03ff9cd11d1": "Check acronyms",
-  "79ea2329a2e5f67c": "Find acronyms used before you spell them out."
+  "79ea2329a2e5f67c": "Find acronyms used before you spell them out.",
+  "e73fc1a3c27e1ecd": "Size cover",
+  "c104514a81e8fa0b": "Calculate the spine, folds and full cover size for a perfect-bound book.",
+  "f9635aaa0464f2b2": "Weigh copies",
+  "c658314ccd01184d": "Estimate the paper weight of one copy or a whole print run.",
+  "3674d2207120ed38": "Total paths",
+  "618b988bec7b0343": "Add up path lengths by layer and copy the totals for a cutting estimate.",
+  "fb783796ad711ee1": "Group circles",
+  "c899ecf3ebe3e44d": "Compare circle diameters and copy center coordinates by layer."
 }

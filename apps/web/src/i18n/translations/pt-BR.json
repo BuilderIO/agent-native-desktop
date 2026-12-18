@@ -15586,5 +15586,13 @@
   "b72d7b1fd12c90f8": "Encontrar repetições",
   "56396501aeb680b9": "Alterne entre as cópias do mesmo parágrafo no documento.",
   "fc78e03ff9cd11d1": "Verificar siglas",
-  "79ea2329a2e5f67c": "Encontre siglas usadas antes de serem escritas por extenso."
+  "79ea2329a2e5f67c": "Encontre siglas usadas antes de serem escritas por extenso.",
+  "e73fc1a3c27e1ecd": "Dimensionar capa",
+  "c104514a81e8fa0b": "Calcule a lombada, as dobras e o tamanho total da capa de um livro com encadernação colada.",
+  "f9635aaa0464f2b2": "Pesar exemplares",
+  "c658314ccd01184d": "Estime o peso do papel de um exemplar ou da tiragem inteira.",
+  "3674d2207120ed38": "Somar caminhos",
+  "618b988bec7b0343": "Some os comprimentos dos caminhos por camada e copie os totais para um orçamento de corte.",
+  "fb783796ad711ee1": "Agrupar círculos",
+  "c899ecf3ebe3e44d": "Compare os diâmetros dos círculos e copie as coordenadas dos centros por camada."
 }

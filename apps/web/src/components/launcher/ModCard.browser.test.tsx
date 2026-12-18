@@ -80,6 +80,10 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
     "deckcraft-flag-overflow",
     "wordcraft-find-repeats",
     "wordcraft-check-acronyms",
+    "designcraft-size-cover",
+    "designcraft-weigh-copies",
+    "cadcraft-total-paths",
+    "cadcraft-group-circles",
     "gridcraft-unpivot-columns",
     "gridcraft-compare-sheets",
     "calendar-focus-blocks",
@@ -119,6 +123,10 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
   expect(modImages("deckcraft-flag-overflow")).toEqual(galleryImages("deckcraft-flag-overflow"));
   expect(modImages("wordcraft-find-repeats")).toEqual(galleryImages("wordcraft-find-repeats"));
   expect(modImages("wordcraft-check-acronyms")).toEqual(galleryImages("wordcraft-check-acronyms"));
+  expect(modImages("designcraft-size-cover")).toEqual(galleryImages("designcraft-size-cover"));
+  expect(modImages("designcraft-weigh-copies")).toEqual(galleryImages("designcraft-weigh-copies"));
+  expect(modImages("cadcraft-total-paths")).toEqual(galleryImages("cadcraft-total-paths"));
+  expect(modImages("cadcraft-group-circles")).toEqual(galleryImages("cadcraft-group-circles"));
   expect(modImages("gridcraft-unpivot-columns")).toEqual(
     galleryImages("gridcraft-unpivot-columns"),
   );

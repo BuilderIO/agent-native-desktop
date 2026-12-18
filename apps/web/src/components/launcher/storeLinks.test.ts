@@ -148,6 +148,10 @@ it("round-trips public mod aliases and nested details", () => {
     "deckcraft-flag-overflow",
     "wordcraft-find-repeats",
     "wordcraft-check-acronyms",
+    "designcraft-size-cover",
+    "designcraft-weigh-copies",
+    "cadcraft-total-paths",
+    "cadcraft-group-circles",
     "gridcraft-unpivot-columns",
     "gridcraft-compare-sheets",
   ];

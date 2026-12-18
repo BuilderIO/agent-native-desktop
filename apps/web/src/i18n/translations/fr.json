@@ -15586,5 +15586,13 @@
   "b72d7b1fd12c90f8": "Repérer les doublons",
   "56396501aeb680b9": "Passez d’une occurrence à l’autre d’un même paragraphe dans le document.",
   "fc78e03ff9cd11d1": "Vérifier les sigles",
-  "79ea2329a2e5f67c": "Repérez les sigles utilisés avant leur première définition."
+  "79ea2329a2e5f67c": "Repérez les sigles utilisés avant leur première définition.",
+  "e73fc1a3c27e1ecd": "Dimensionner la couverture",
+  "c104514a81e8fa0b": "Calculez le dos, les plis et les dimensions de la couverture d’un livre à dos carré collé.",
+  "f9635aaa0464f2b2": "Peser les exemplaires",
+  "c658314ccd01184d": "Estimez le poids du papier pour un exemplaire ou tout le tirage.",
+  "3674d2207120ed38": "Additionner les tracés",
+  "618b988bec7b0343": "Additionnez les longueurs des tracés par calque et copiez les totaux pour un devis de découpe.",
+  "fb783796ad711ee1": "Grouper les cercles",
+  "c899ecf3ebe3e44d": "Comparez les diamètres des cercles et copiez les coordonnées de leurs centres par calque."
 }

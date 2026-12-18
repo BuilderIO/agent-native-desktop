@@ -15582,5 +15582,13 @@
   "b72d7b1fd12c90f8": "Buscar repeticiones",
   "56396501aeb680b9": "Salta entre las copias de un mismo párrafo del documento.",
   "fc78e03ff9cd11d1": "Revisar siglas",
-  "79ea2329a2e5f67c": "Encuentra siglas que usas antes de explicar su significado."
+  "79ea2329a2e5f67c": "Encuentra siglas que usas antes de explicar su significado.",
+  "e73fc1a3c27e1ecd": "Calcular cubierta",
+  "c104514a81e8fa0b": "Calcula el lomo, los pliegues y el tamaño total de la cubierta para un libro encuadernado con cola.",
+  "f9635aaa0464f2b2": "Pesar ejemplares",
+  "c658314ccd01184d": "Estima el peso del papel de un ejemplar o de toda la tirada.",
+  "3674d2207120ed38": "Sumar trazados",
+  "618b988bec7b0343": "Suma las longitudes de los trazados por capa y copia los totales para presupuestar el corte.",
+  "fb783796ad711ee1": "Agrupar círculos",
+  "c899ecf3ebe3e44d": "Compara los diámetros de los círculos y copia las coordenadas de los centros por capa."
 }
