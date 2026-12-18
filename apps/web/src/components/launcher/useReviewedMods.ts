@@ -8,6 +8,7 @@ import type {
 } from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
 import { useAdaptationHost } from "./useAdaptationHost";
+import { diagnoseReviewedGet } from "./reviewedGet";
 import {
   cancelGet,
   cancelUpdate,
@@ -90,6 +91,7 @@ export type ReviewedStatus = Pick<
 // Only older hosts need recovery from renderer history. A new host owns all retry decisions.
 const interrupted = new Set<string>();
 for (const job of modJobStore.list().toReversed()) {
+  if (job.kind !== "install") continue;
   for (const item of job.items) {
     if (
       (job.status === "running" || job.status === "failed") &&
@@ -185,6 +187,7 @@ async function request(
   action: ReviewedCommand,
   ids: readonly string[] = [],
   queuedJob?: { id: string; retry: boolean },
+  onAccepted?: (status: ReviewedStatus) => void,
 ) {
   if (!hasSource) return;
   if (
@@ -272,6 +275,7 @@ async function request(
       ...(cancelling?.phase === "pending" && { attemptId: cancelling.id }),
     });
     let { reviewedStatus } = reply;
+    if (reviewedStatus) onAccepted?.(reviewedStatus);
     if (action === "reviewedInstall" && !reviewedStatus) {
       // An empty acknowledgement cannot identify a host attempt.
       for (const id of ids) rejectGetSubmission(id, "The install status could not be verified.");
@@ -451,8 +455,68 @@ function whenIdle() {
     subscribers.add(check);
   });
 }
+function failedUpdate(item: ReviewedMod) {
+  return (
+    item.installed &&
+    item.updateAvailable &&
+    !item.submitting &&
+    !item.disabledReason &&
+    item.phase === "failed" &&
+    item.operation === "update" &&
+    item.attempt?.operation === "update" &&
+    item.attempt.requestedId === item.id &&
+    item.attempt.phase === "failed" &&
+    (item.failure?.kind === "conflict" || item.failure?.kind === "unknown")
+  );
+}
+
+async function updateMod(host: ReturnType<typeof useAdaptationHost>, id: string) {
+  const selected = state.items.find((row) => row.id === id);
+  if (!selected?.installed || !selected.updateAvailable) return;
+  const matches = (row: ReviewedMod) => row.id === id && row.appId === selected.appId;
+  let accepted: string | undefined;
+  await enqueueUpdate(id, whenIdle, async () => {
+    const before = state.items.find(matches);
+    if (!before?.installed || !before.updateAvailable || before.submitting) return;
+    await request("reviewedUpdate", [id], undefined, (status) => {
+      const attempt = status.items.find(matches)?.attempt;
+      if (
+        attempt?.operation === "update" &&
+        attempt.requestedId === id &&
+        attempt.id !== before.attempt?.id
+      )
+        accepted = attempt.id;
+    });
+  });
+  if (!accepted) return;
+  const failed = () =>
+    state.items.find((row) => matches(row) && row.attempt?.id === accepted && failedUpdate(row));
+  const previous = failed();
+  if (!previous) return;
+
+  // Only the host can verify that the original revision and replacement still match.
+  await refresh();
+  const row = failed();
+  if (!row?.canDiagnose || row === previous || state.error) return;
+  const job = modJobStore.recordFailedUpdate(row);
+  if (!job) return;
+  const controller = new AbortController();
+  const guard = () => {
+    if (!failed()?.canDiagnose || state.error) controller.abort();
+  };
+  const unsubscribe = subscribe(guard);
+  try {
+    await diagnoseReviewedGet(host, row, state.items, job.id, controller.signal, (thread) => {
+      modJobStore.patch(job.id, (j) => ({ ...j, thread, asked: true, chat: "ready" }));
+    });
+  } catch {
+    // Keep the original failure and any attached chat available for manual help.
+  } finally {
+    unsubscribe();
+  }
+}
+
 const actions = {
-  update: (id: string) => enqueueUpdate(id, whenIdle, () => request("reviewedUpdate", [id])),
   remove: (id: string) => request("reviewedRemove", [id]),
   undo: (id: string) => request("reviewedUndo", [id]),
   cancel: async (id?: string) => {
@@ -469,6 +533,10 @@ export function useReviewedMods(enabled = true, appId?: string): ReviewedMods {
   const host = useAdaptationHost(null);
   const queue = useSyncExternalStore(subscribeToGets, getQueueSnapshot);
   const current = useSyncExternalStore(enabled ? subscribe : skip, () => state);
+  const jobs = useSyncExternalStore(
+    enabled && current.items.some(failedUpdate) ? modJobStore.subscribe : skip,
+    modJobStore.list,
+  );
 
   const m = useMessages();
   const items = (enabled ? current.items : []).map((row) => {
@@ -480,7 +548,27 @@ export function useReviewedMods(enabled = true, appId?: string): ReviewedMods {
           (tab.app.id === saved.appId || (saved.appId === "photocraft" && tab.photo)) &&
           tab.pendingMods?.has(saved.id),
       );
-    const item = stale ? { ...saved, reopenRequired: true } : saved;
+    const thread =
+      failedUpdate(saved) &&
+      jobs.find(
+        (job) =>
+          job.kind === "update" &&
+          job.status === "failed" &&
+          job.items.some(
+            (item) =>
+              item.id === saved.id &&
+              item.appId === saved.appId &&
+              item.attemptId === saved.attempt?.id,
+          ),
+      )?.thread;
+    const item =
+      stale || thread
+        ? {
+            ...saved,
+            ...(thread && { adaptationChat: thread as ScopedThreadRef }),
+            ...(stale && { reopenRequired: true }),
+          }
+        : saved;
     const spec = editorSourceById(item.appId);
     const pinned = spec?.reviewedPatchSha256;
     const digest = item.id.startsWith(item.appId + ":") ? item.id.slice(item.appId.length + 1) : "";
@@ -534,7 +622,16 @@ export function useReviewedMods(enabled = true, appId?: string): ReviewedMods {
       ),
     items,
     install,
-    retry: (id?: string) =>
-      id && hasGet(id) ? install([id], true) : request("reviewedRetry", id ? [id] : []),
+    update: (id: string) => updateMod(host, id),
+    retry: (id?: string) => {
+      const row = id && state.items.find((item) => item.id === id);
+      if (row && row.operation === "update" && row.installed) {
+        // Older hosts retain the replacement behind their own Retry command.
+        return row.attempt?.operation === "update"
+          ? updateMod(host, row.id)
+          : request("reviewedRetry", [row.id]);
+      }
+      return id && hasGet(id) ? install([id], true) : request("reviewedRetry", id ? [id] : []);
+    },
   };
 }
