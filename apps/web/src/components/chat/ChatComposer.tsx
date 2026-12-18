@@ -1,3 +1,4 @@
+import { modMentionContext } from "./composerMods";
 import { formatAppTag, useWorkspaceAppEntries } from "@agent-native/shell";
 import { copySnapshot } from "./copySnapshot";
 import { VoiceInputSetup } from "./VoiceInputSetup";
@@ -67,11 +68,7 @@ import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environ
 import { serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
 import { type FolderDropTarget, folderDropTarget, resolveDroppedFolderPath } from "./folderDrop";
 import { splitTransferredFiles } from "./workspaceFileDrop";
-import {
-  createModelSelection,
-  normalizeModelSlug,
-  isCurrentChatModel,
-} from "@t3tools/shared/model";
+import { createModelSelection, normalizeModelSlug } from "@t3tools/shared/model";
 import { USAGE_LIMITS_COMMAND } from "@t3tools/shared/usageLimits";
 import {
   memo,
@@ -1128,7 +1125,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         settings,
         entry,
         entry.instanceId === selectedInstanceId ? selectedModelForPicker : null,
-      ).filter((model) => !model.isLegacy && isCurrentChatModel(model.slug, model.name)),
+        { includeLegacy: true },
+      ),
     );
   }
 
@@ -1284,6 +1282,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     isLoading: isComposerMenuLoading,
     emptyState: composerMenuEmptyState,
   } = useComposerMenuItems({
+    prompt,
     composerTrigger,
     environmentId,
     linkedEnvironments,
@@ -2211,8 +2210,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         }
         return;
       }
-      if (item.command === "side" || item.command === "btw") {
-        if (props.sideChatDisabledReason) return;
+      if (item.command === "side" || item.command === "btw" || item.command === "find-mods") {
+        if (item.command !== "find-mods" && props.sideChatDisabledReason) return;
         const applied = applyPromptReplacement(
           trigger.rangeStart,
           trigger.rangeEnd,
@@ -2288,6 +2287,25 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         addComposerDraftReviewComment(composerDraftTarget, comment, {
           appendReference: false,
         });
+        setComposerHighlightedItemId(null);
+      }
+      return;
+    }
+    if (item.type === "mod") {
+      if (trigger.kind !== "path") return;
+      const record = modMentionContext(item.mod);
+      const replacement = formatComposerContextReference(record) + " ";
+      const end = extendReplacementRangeForTrailingSpace(
+        snapshot.value,
+        trigger.rangeEnd,
+        replacement,
+      );
+      if (
+        applyPromptReplacement(trigger.rangeStart, end, replacement, {
+          expectedText: snapshot.value.slice(trigger.rangeStart, end),
+        })
+      ) {
+        addComposerDraftAppViewContexts(composerDraftTarget, [record], { appendReference: false });
         setComposerHighlightedItemId(null);
       }
       return;

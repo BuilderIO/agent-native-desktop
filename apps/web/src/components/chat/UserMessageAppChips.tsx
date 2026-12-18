@@ -1,8 +1,13 @@
+import { composerApps, openTaggedApp } from "./composerApps";
+import { threadSelection } from "../../launcherThreadTabs";
+import { TimelineRowCtx } from "./timelineRowContext";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { useNavigateToLauncher } from "../../hooks/useNavigateToLauncher";
+import { requestStoreDetail } from "../launcher/library";
 import {
   MessageAppChips,
   appsUsedByRun,
   messageAppChipEntries,
-  openWorkspaceApp,
   reportWorkspaceAppError,
   useWorkspaceAppEntries,
   type AppToolItem,
@@ -40,7 +45,9 @@ export function messageAppsUsed(entries: ReadonlyArray<TimelineEntry>) {
 /** The apps a sent message tagged, then the apps the agent used answering it. */
 export function UserMessageAppChips(props: { text: string; runId: string | null | undefined }) {
   const gt = useGT();
-  const entries = useWorkspaceAppEntries();
+  const { threadRef } = use(TimelineRowCtx);
+  const entries = composerApps(useWorkspaceAppEntries());
+  const navigate = useNavigateToLauncher();
   const used = use(MessageAppsContext);
   const chips = messageAppChipEntries(
     props.text,
@@ -53,9 +60,19 @@ export function UserMessageAppChips(props: { text: string; runId: string | null 
       entries={chips}
       openLabel={(entry) => gt("Open {name}", { name: entry.displayName })}
       onOpen={(entry) => {
-        openWorkspaceApp(entry, "panel").catch(() =>
-          reportWorkspaceAppError(gt("Could not open {name}.", { name: entry.displayName })),
-        );
+        const key = threadRef && scopedThreadKey(threadRef);
+        void openTaggedApp(entry, threadRef, () => !key || key === threadSelection.current)
+          .then(async (result) => {
+            if (result === "store" && key === threadSelection.current) {
+              await navigate("store");
+              requestStoreDetail(
+                "profileId" in entry ? (entry.catalogId ?? entry.appId) : entry.appId,
+              );
+            }
+          })
+          .catch(() =>
+            reportWorkspaceAppError(gt("Could not open {name}.", { name: entry.displayName })),
+          );
       }}
     />
   );

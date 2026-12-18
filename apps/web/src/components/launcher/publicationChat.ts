@@ -23,7 +23,7 @@ import {
   threadEnvironment,
 } from "~/state/threads";
 import { waitForAtomValue } from "~/state/waitForAtomValue";
-import { activeEditor, editors, revealEditorChat, visibleChatEditor } from "./library";
+import { activeEditor, editors, liveTab, revealEditorChat, visibleChatEditor } from "./library";
 import { preferredAppChoice, startBoundSourceTurn } from "./sourceAgent";
 import { source } from "./sourceClient";
 import { rememberSourceDraft } from "./sourceTurn";
@@ -56,14 +56,21 @@ function selection(
     : choice.selection;
 }
 
-async function connect(ref: ScopedThreadRef | null, current: () => boolean) {
+async function connect(ref: ScopedThreadRef | null, current: () => boolean, app = false) {
   const environmentId = readPrimaryEnvironmentId();
   if (!environmentId) return;
   const shell = ref && readThreadShell(ref);
   const draft = shell || !ref ? null : useComposerDraftStore.getState().getComposerDraft(ref);
-  const preferred =
-    shell?.modelSelection ??
-    (draft?.activeProvider ? draft.modelSelectionByProvider[draft.activeProvider] : undefined);
+  const fresh =
+    app &&
+    ref &&
+    shell &&
+    !shell.latestRun &&
+    (await import("./appThread")).takeFreshAppThread(ref);
+  const preferred = fresh
+    ? undefined
+    : (shell?.modelSelection ??
+      (draft?.activeProvider ? draft.modelSelectionByProvider[draft.activeProvider] : undefined));
   const model =
     !exploringWithoutAI() &&
     selection(ref, preferred, preferred?.instanceId ?? draft?.activeProvider ?? undefined);
@@ -83,7 +90,9 @@ async function connect(ref: ScopedThreadRef | null, current: () => boolean) {
   } | null>();
   requestConnectAi({
     environmentId,
-    context: m(msg("Connect AI to publish your mod")),
+    context: app
+      ? m(msg("Connect AI to publish your app"))
+      : m(msg("Connect AI to publish your mod")),
     onConnected: (_, selected, provider) =>
       answer.resolve(selected ? { model: selected } : provider ? { provider } : null),
   });
@@ -109,6 +118,21 @@ async function connect(ref: ScopedThreadRef | null, current: () => boolean) {
   return ready();
 }
 
+export async function connectForAppPublication(current: () => boolean) {
+  return !!(await connect(null, current, true)) && current();
+}
+
+export async function prepareAppListing(id: string, host: HTMLElement) {
+  await publicationTurn(
+    id,
+    undefined,
+    host,
+    m(msg("Publish app")),
+    () =>
+      "First call app_open_publish_app to inspect this saved app. Prepare any missing listing assets locally following that tool's instructions. Check the listing again with app_open_publish_app, then briefly explain the next step. Never sign in, upload, submit, push or publish.",
+  );
+}
+
 const starting = new Set<string>();
 
 export async function publicationTurn(
@@ -121,14 +145,15 @@ export async function publicationTurn(
   selectedChange?: string,
   router?: AnyRouter,
 ) {
+  const app = id.startsWith("local:");
   let key = threadSelection.current;
   const original = key ? parseScopedThreadKey(key) : null;
   const environmentId = readPrimaryEnvironmentId();
   if (!environmentId || (original && original.environmentId !== environmentId))
-    throw new Error(m(msg("Open the app’s chat to publish this mod.")));
+    throw new Error(m(msg("Open the app’s chat to publish.")));
   const existing = original && conversation(original) ? original : null;
   if (!existing && (register || !router))
-    throw new Error(m(msg("Open the app’s chat to publish this mod.")));
+    throw new Error(m(msg("Open the app’s chat to publish.")));
   const current = () =>
     (!register || trigger.isConnected) &&
     threadSelection.current === key &&
@@ -140,7 +165,7 @@ export async function publicationTurn(
   starting.add(action);
   let release: (() => void) | undefined;
   try {
-    const modelSelection = await connect(existing, current);
+    const modelSelection = await connect(existing, current, app);
     if (!modelSelection || !current()) return;
     let target = existing;
     if (!target && router) {
@@ -186,7 +211,7 @@ export async function publicationTurn(
     const inChat = () => current() && visibleChatEditor() === id && identity() === account;
     if (!inChat()) return;
     const messageId = newMessageId();
-    if (!register) {
+    if (!register && !app) {
       const checkout =
         workspace ??
         (await source({ action: id === "t3" ? "prepare" : "editorPrepare", id })).workspace;
@@ -205,9 +230,9 @@ export async function publicationTurn(
     const shell = conversation(ref);
     if (!inChat() || !shell) return;
     if (shell.interactionMode !== "default" || !selection(ref, modelSelection))
-      throw new Error(m(msg("Open the app’s chat to publish this mod.")));
+      throw new Error(m(msg("Open the app’s chat to publish.")));
     const record = modContext(
-      editors.find((app) => app.id === id)?.name ?? id,
+      (app ? liveTab(id)?.app.name : editors.find((editor) => editor.id === id)?.name) ?? id,
       instructions(messageId),
     );
     const atom = environmentThreadDetails.quietThreadAtom(ref);

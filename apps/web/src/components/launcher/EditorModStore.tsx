@@ -1,5 +1,6 @@
 import { isExternalNativeApp } from "./nativeExternalClient";
 import { NativePaneAction } from "./NativeReloadBar";
+import { NativeRollback } from "./NativeRollback";
 import { hasLocalWebMods, useHostModCards } from "./LocalWebMods";
 import { NativeModCard } from "./NativeMods";
 import { AgentMentionsMod, matchesAgentMentions } from "./AgentMentionsMod";
@@ -16,6 +17,7 @@ import { useGT, useMessages } from "gt-react";
 import { ChevronLeftIcon, ChevronRightIcon, XIcon, SearchIcon, PencilIcon } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import { Button } from "../ui/button";
+import { toastManager } from "../ui/toast";
 import { t3App, editors, canMatchTheme, toggleDrawer, toggleMod, useLibrary } from "./library";
 import { modSummary } from "./ModArtwork";
 import { hasPendingGets } from "./reviewedGetQueue";
@@ -78,6 +80,7 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
   const dismiss = "preparing" in props ? props.onDismiss : external ? undefined : toggleDrawer;
   const local = hasSource && (external || hasLocalWebMods(app.id));
   const host = useHostModCards(app.id, local);
+  const [restoring, setRestoring] = useState(false);
   const available = hasSource && (!!t3 || isSourceEditableEditor(app.id));
   const reviewed = useReviewedMods(available, app.id);
   const listings = reviewed.items.filter((item) => item.appId === app.id).map(sidebarListing);
@@ -123,6 +126,42 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
   const hostResults = local
     ? host.mods.filter((mod) => matches(mod.name, mod.summary, app.id + ":" + mod.id))
     : [];
+  // Keep one keyed list as a card moves from Get to Installed.
+  const cardsInOrder: ReactNode[] = [];
+  const installedCards: ReactNode[] = [];
+  const group = (installed: boolean) => (installed ? installedCards : cardsInOrder);
+  for (const row of results) {
+    group(row.item.installed).push(
+      <SidebarModCard
+        hideReopen={hideReopen}
+        key={row.item.id}
+        listing={row}
+        mods={reviewed}
+        onSelect={() => select(row.item.id)}
+      />,
+    );
+  }
+  if (!external) {
+    for (const mod of hostResults) {
+      group(mod.installed).push(<NativeModCard key={mod.id} sidebar appId={app.id} mod={mod} />);
+    }
+  }
+  if (agentMentions) {
+    group(!!library.installed[app.id]?.mods.includes("agent-mentions")).push(
+      <AgentMentionsMod key="agent-mentions" sidebar appId={app.id} />,
+    );
+  }
+  if (installedCards.length && cardsInOrder.length) {
+    cardsInOrder.push(
+      <h3
+        key="installed"
+        className="col-span-full border-t pt-4 text-xs font-medium text-muted-foreground"
+      >
+        {gt("Installed")}
+      </h3>,
+    );
+  }
+  cardsInOrder.push(...installedCards);
   const options = mods.filter((mod) => matches(mod.name, mod.summary, app.id + ":" + mod.id));
   const requested =
     t3?.requested && !t3.privateMod
@@ -175,7 +214,12 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
       )}
     >
       {(external || (fullPane && preparing)) && (
-        <NativePaneAction app={app} state={host.nativeStatus} preparing={!!preparing} />
+        <NativePaneAction
+          app={app}
+          state={host.nativeStatus}
+          preparing={!!preparing}
+          restoring={restoring}
+        />
       )}
       <header className={cn("space-y-3 px-4 py-3", !fullPane && "border-b")}>
         <div className="flex items-center gap-2">
@@ -271,16 +315,8 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
                 : "space-y-4 not-empty:py-4"
             }
           >
-            {results.map((row) => (
-              <SidebarModCard
-                hideReopen={hideReopen}
-                key={row.item.id}
-                listing={row}
-                mods={reviewed}
-                onSelect={() => select(row.item.id)}
-              />
-            ))}
-            {fullPane && hostResults.length > 0 ? (
+            {cardsInOrder}
+            {external && hostResults.length > 0 && (
               <div className="col-span-full">
                 <ModGrid
                   items={hostResults.map((mod) => {
@@ -293,17 +329,32 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
                     return {
                       key: mod.id,
                       promo: isPromoTile(card),
-                      node: <NativeModCard sidebar appId={app.id} mod={mod} />,
+                      node: <NativeModCard sidebar appId={app.id} mod={mod} busy={restoring} />,
                     };
                   })}
                 />
               </div>
-            ) : (
-              hostResults.map((mod) => (
-                <NativeModCard key={mod.id} sidebar appId={app.id} mod={mod} />
-              ))
             )}
-            {agentMentions && <AgentMentionsMod sidebar appId={app.id} />}
+            {external &&
+              tab &&
+              host.nativeStatus?.installed &&
+              host.nativeStatus.verified &&
+              host.nativeStatus.source === "managed" && (
+                <div className="col-span-full flex flex-wrap items-center gap-2 border-t pt-3 empty:hidden">
+                  <NativeRollback
+                    appId={host.nativeStatus.id}
+                    state={host.nativeStatus}
+                    onBusyChange={setRestoring}
+                    onStatus={host.setStatus}
+                    onRestored={() => {
+                      toastManager.add({
+                        type: "success",
+                        title: gt("Restored previous {name} profile files.", { name: app.name }),
+                      });
+                    }}
+                  />
+                </div>
+              )}
             {results.some(({ item }) => item.canUndo) && (
               <ReviewedGroupUndo controller={reviewed} appId={app.id} />
             )}

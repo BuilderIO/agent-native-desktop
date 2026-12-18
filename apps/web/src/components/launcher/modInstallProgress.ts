@@ -1,0 +1,81 @@
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import { create } from "zustand";
+import { readThreadLayout } from "~/appChatStore";
+import { isLiveAppChat } from "~/lib/appChat.logic";
+import { readThreadShell } from "~/state/entities";
+import { readPrimaryEnvironmentId } from "~/state/environments";
+
+type Attempt = {
+  appId: string;
+  environmentId: EnvironmentId;
+  pending: Promise<ScopedThreadRef | null>;
+  thread?: ScopedThreadRef;
+};
+const useAttempts = create<ReadonlyMap<string, Attempt>>(() => new Map());
+
+function cardKey(appId: string, modId: string) {
+  return JSON.stringify([readPrimaryEnvironmentId(), appId, modId]);
+}
+
+export function useModInstallThread(appId: string, modId: string) {
+  const key = cardKey(appId, modId);
+  return useAttempts((state) => state.get(key)?.thread);
+}
+
+function latestAttempt(appId: string, modId?: string) {
+  const attempts = useAttempts.getState();
+  if (modId !== undefined) return attempts.get(cardKey(appId, modId));
+  const environmentId = readPrimaryEnvironmentId();
+  let latest: Attempt | undefined;
+  for (const attempt of attempts.values()) {
+    if (attempt.appId === appId && attempt.environmentId === environmentId) latest = attempt;
+  }
+  return latest;
+}
+
+// Open can race thread creation. Keep Get order even when a retry resolves
+// first or one of several selections sharing the same thread is cancelled.
+export async function resolveModInstallThread(appId: string, modId?: string) {
+  const attempt = latestAttempt(appId, modId);
+  if (!attempt) return null;
+  const thread = await attempt.pending;
+  if (
+    !thread ||
+    thread.environmentId !== readPrimaryEnvironmentId() ||
+    latestAttempt(appId, modId)?.pending !== attempt.pending ||
+    readThreadLayout(scopedThreadKey(thread))?.closed
+  )
+    return null;
+  const shell = readThreadShell(thread);
+  return shell && !isLiveAppChat(shell) ? null : thread;
+}
+
+export function trackModInstall(
+  appId: string,
+  modId: string,
+  pending: Promise<ScopedThreadRef | null>,
+  signal: AbortSignal,
+) {
+  const environmentId = readPrimaryEnvironmentId();
+  if (!environmentId || signal.aborted) return;
+  const key = cardKey(appId, modId);
+  const attempt = { appId, environmentId, pending };
+  const state = new Map(useAttempts.getState());
+  state.delete(key);
+  state.set(key, attempt);
+  useAttempts.setState(state, true);
+  void pending.then((thread) => {
+    if (useAttempts.getState().get(key) !== attempt) return;
+    const next = new Map(useAttempts.getState());
+    if (
+      !thread ||
+      signal.aborted ||
+      thread.environmentId !== environmentId ||
+      environmentId !== readPrimaryEnvironmentId()
+    )
+      next.delete(key);
+    else next.set(key, { ...attempt, thread });
+    useAttempts.setState(next, true);
+  });
+}

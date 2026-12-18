@@ -1,3 +1,29 @@
+/* Reuse the subtitle line so a long translation never moves Get or wraps the app name. */
+.appRow:has([data-view-progress]) [data-app-summary] {
+  visibility: hidden;
+}
+.appRow [data-view-progress] {
+  position: absolute;
+  inset-inline-start: calc(44px + 0.75rem);
+  bottom: 0.75rem;
+  max-width: calc(100% - 9rem);
+  height: 1.25rem;
+  padding: 0;
+  justify-content: start;
+}
+.appRow [data-view-progress] span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.action [data-get-progress] {
+  flex-direction: row;
+}
+.action [data-view-progress] svg {
+  display: block;
+}
+.action [data-view-progress] span {
+  display: none;
+}
 .editorIcon {
   background-image: linear-gradient(
     to bottom right in oklab,
@@ -51,7 +77,8 @@
   inset-inline-start: 5%;
 }
 .previewLink,
-.action button {
+.action > button,
+.action [data-store-action] {
   display: inline-flex;
   align-items: center;
   border: 0;
@@ -63,7 +90,8 @@
   font-size: 13px;
   font-weight: 600;
 }
-.action button:hover {
+.action > button:hover,
+.action [data-store-action]:hover {
   background: white;
 }
 .screen {
@@ -152,6 +180,12 @@
     margin-block: auto 0;
     aspect-ratio: 2 / 1;
   }
+  .action [data-get-progress] {
+    flex-direction: row-reverse;
+  }
+  .cover:has([data-view-progress]) .coverName {
+    margin-inline-end: 6.5rem;
+  }
   .action {
     top: 19px;
     inset-inline: auto 12px;
@@ -163,7 +197,8 @@
     margin-top: 12px;
   }
   .previewLink,
-  .action button {
+  .action > button,
+  .action [data-store-action] {
     font-size: 11px;
     padding: 0 9px;
   }

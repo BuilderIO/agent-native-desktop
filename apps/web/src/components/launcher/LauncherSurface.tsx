@@ -71,7 +71,7 @@ import { CodeServerActions } from "./CodeServerActions";
 import { localWebMods } from "./localWebClient";
 import { useLocalWebEditableProject } from "./useLocalWebEditableProject";
 import { EditorFrame } from "./FigcraftTabs";
-import { editorSaved } from "./editorDirty";
+import { editorSaved, refreshPhotoCraft } from "./editorDirty";
 import { hasPendingGets } from "./reviewedGetQueue";
 import { ReviewedActivation } from "./ReviewedActivation";
 import { ExcalidrawEditions } from "./ExcalidrawEditions";
@@ -329,11 +329,22 @@ export function LauncherSurface({
   const [pendingSwitches, setPendingSwitches] = useState<
     Record<string, EditionSwitchPending & { readonly urlAtDecision: string }>
   >({});
+  const refreshPhoto = () => {
+    const tab = liveTab("photocraft");
+    return refreshPhotoCraft(
+      () => !!tab && liveTab("photocraft") === tab && !hasPendingGets("photocraft"),
+    );
+  };
   const reloadEditionNow = async (id: string, automatic?: ReadonlySet<string>) => {
     // Background activation may only remount the exact saved build the user
     // left open. Never close a native tab, prompt to switch origins or replace
     // an editor that became dirty while the status request was in flight.
     if (automatic && isAppTab(id)) return;
+    if (id.startsWith("photo-copy-")) return;
+    if (id === "photocraft") {
+      await refreshPhoto();
+      return;
+    }
     if (
       isAppTab(id) &&
       !["worldmonitor", "plannotator"].includes(id) &&
@@ -497,6 +508,8 @@ export function LauncherSurface({
   const app = session && editors.find((editor) => editor.id === session.appId);
   const verified = request?.state === "installed";
   const owner = thread && scopedThreadKey(thread);
+  const hasLayout = useLauncherThreads((threads) => !!owner && threads.has(owner));
+  const arriving = verified && !!app && !active && !hasLayout && !!library.installed[app.id];
   const [dismissed, dismiss] = useState<AbortSignal>();
   const offer =
     !home &&
@@ -508,7 +521,8 @@ export function LauncherSurface({
     !appPaneHidden &&
     (!active || active === app.id) &&
     request.signal !== dismissed &&
-    ["queued", "starting", "installing", "connecting", "storage"].includes(request.state) &&
+    (["queued", "starting", "installing", "connecting", "storage"].includes(request.state) ||
+      (arriving && isExternalNativeApp(app))) &&
     hasSource &&
     (isExternalNativeApp(app) ||
       editorSourceById(app.id)?.reviewedPatchSha256 ||
@@ -552,18 +566,16 @@ export function LauncherSurface({
       !owner ||
       owner !== threadSelection.current ||
       !app ||
-      !verified ||
-      active ||
+      !arriving ||
       opening ||
       pickerOpen ||
       workspaceApp ||
-      useLauncherThreads.getState().has(owner) ||
-      !library.installed[app.id]
+      useLauncherThreads.getState().has(owner)
     )
       return;
     showThreadTab(owner, `editor:${app.id}`, true, app.name);
     restoreEditorTab(app.id, true);
-  }, [home, owner, app, verified, active, opening, pickerOpen, workspaceApp, library.installed]);
+  }, [home, owner, app, arriving, opening, pickerOpen, workspaceApp]);
   const split = opening ? opening.chat !== undefined : sideChat;
   const chatHidden = opening ? !opening.chat : !isChatShown({ panel, modsBesideChat });
   const allowControl = useStableCallback(
@@ -583,7 +595,12 @@ export function LauncherSurface({
     () => subscribeLauncherControl(allowControl, activeWorkspaceNotes),
     [allowControl],
   );
-  const reloadForAgent = useStableCallback(reloadEdition);
+  const reloadForAgent = useStableCallback(async (id: string) => {
+    if (id.startsWith("photo-copy-")) return false;
+    if (id === "photocraft") return trackAppRestart(id, refreshPhoto);
+    await reloadEdition(id);
+    return true;
+  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Only the mounted launcher can reload the apps it shows.
   useEffect(() => handleAppReloads(reloadForAgent), [reloadForAgent]);
   return (

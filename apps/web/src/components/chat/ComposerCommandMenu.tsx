@@ -1,3 +1,4 @@
+import type { StoreMod } from "../launcher/storeModCatalog";
 import { AppTagMenuHeader, AppTagMenuLabel, type AppTagMatch } from "@agent-native/shell";
 import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
 import type { ComposerPathSearchTarget } from "@t3tools/client-runtime/state/threads";
@@ -17,6 +18,7 @@ import {
   type ServerProviderSlashCommand,
 } from "@t3tools/contracts";
 import {
+  PuzzleIcon,
   BlocksIcon,
   FolderIcon,
   MessagesSquareIcon,
@@ -108,6 +110,13 @@ export type ComposerCommandItem =
     }
   | {
       id: string;
+      type: "mod";
+      mod: StoreMod;
+      label: string;
+      description: string;
+    }
+  | {
+      id: string;
       type: "app";
       match: AppTagMatch;
       label: string;
@@ -182,8 +191,11 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
             scrollAreaClassName="max-h-72"
           >
             <CommandGroup>
-              {props.items.map((item) => (
+              {props.items.map((item, index) => (
                 <Fragment key={item.id}>
+                  {item.type === "mod" && props.items[index - 1]?.type !== "mod" ? (
+                    <AppTagMenuHeader label={gt("Mods")} />
+                  ) : null}
                   {item.type === "app" && item.match.header ? (
                     <AppTagMenuHeader label={item.match.header} />
                   ) : null}
@@ -274,6 +286,9 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
           kind={props.item.pathKind}
           theme={props.resolvedTheme}
         />
+      ) : null}
+      {props.item.type === "mod" ? (
+        <PuzzleIcon aria-hidden="true" className="size-4 shrink-0 text-secondary-label" />
       ) : null}
       {props.item.type === "thread" ? (
         <MessagesSquareIcon aria-hidden="true" className="size-4 shrink-0 text-secondary-label" />
