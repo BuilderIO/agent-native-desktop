@@ -120,7 +120,7 @@ export async function runModInstall(
   try {
     const reply = await session.claimed;
     if (!reply || session.signal.aborted) return false;
-    installed = await apply(session.signal).catch(() => false);
+    installed = (await apply(session.signal).catch(() => false)) && !session.signal.aborted;
     if (installed) reply("ok", "The selected mod was installed and verified.");
     else reply("failed", "The installation could not be verified. Do not report success.");
     return installed;
