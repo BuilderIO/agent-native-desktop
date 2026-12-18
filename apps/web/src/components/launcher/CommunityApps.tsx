@@ -1,3 +1,4 @@
+import { AppGetProgress, usePendingAppInstall } from "./AppGetProgress";
 import { useStoreGet } from "./storeGet";
 import { rankStore } from "@t3tools/shared/storeSearch";
 import { ScreenshotGallery } from "./StoreGallery";
@@ -91,6 +92,10 @@ function validRepo(repo: string) {
   );
 }
 
+function repositoryKey(repo: string, revision?: string) {
+  return "github:" + repo.toLowerCase() + "@" + (revision ?? "HEAD");
+}
+
 function AgentSetup({
   task,
   close,
@@ -170,10 +175,11 @@ function AgentSetup({
       const location = router.state.location;
       const name = app?.name ?? catalog?.name ?? repo;
       const install = startAppInstall(
-        "github:" + repo.toLowerCase() + "@" + (app?.revision ?? "HEAD"),
+        repositoryKey(repo, app?.revision),
         () => router.state.location === location,
         {
           router,
+          ...(catalog && { fromEditor: false }),
           name,
           provider: selected?.selection.instanceId,
           repository: { repo, ...(app && { revision: app.revision }) },
@@ -436,13 +442,17 @@ export function GitHubImport({
   const gt = useGT();
   const [open, setOpen] = useState(false);
   const name = app?.name ?? catalog?.name;
+  const id = catalog && repositoryKey(catalog.repo, app?.revision);
+  const pending = usePendingAppInstall(id);
   useStoreGet(
     app ? "community:" + app.id : catalog?.repo,
-    !disabled ? () => setOpen(true) : undefined,
+    !disabled && !pending ? () => setOpen(true) : undefined,
   );
   return (
     <>
-      {name ? (
+      {id && name && pending ? (
+        <AppGetProgress appId={id} name={name} label={gt("Preparing…")} onCancel={pending.cancel} />
+      ) : name ? (
         <StoreActionButton
           installed={false}
           disabled={disabled}

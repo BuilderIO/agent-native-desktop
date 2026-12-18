@@ -1,3 +1,4 @@
+import { shellAppKey, type ShellAppEntry } from "@agent-native/shell";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { AnyRouter } from "@tanstack/react-router";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
@@ -10,7 +11,12 @@ import type {
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
-import { readThreadLayout, rememberAppLaunch, rememberThreadLayout } from "~/appChatStore";
+import {
+  readThreadLayout,
+  rememberAppLaunch,
+  rememberThreadLayout,
+  rememberWorkspaceLaunch,
+} from "~/appChatStore";
 import { captureAgentChatOrigin, showChatInRecents } from "~/chatSidebarTabs";
 import { threadSelection, useLauncherThreads } from "~/launcherThreadTabs";
 import { isStoreTurn, modContext } from "~/lib/appViewContext";
@@ -39,6 +45,7 @@ import { modJobGateway } from "./modJobGateway";
 import { preferredAppChoice } from "./sourceAgent";
 
 type Options = {
+  workspace?: ShellAppEntry;
   fromEditor?: boolean | undefined;
   sourceMod?: boolean;
   router?: AnyRouter | undefined;
@@ -822,6 +829,31 @@ function pending(item: Item) {
   return !["installed", "review", "reload", "unverified", "cancelled"].includes(item.state);
 }
 
+function activeSession(appId: string) {
+  const session = sessions.get(JSON.stringify([readPrimaryEnvironmentId(), appId]));
+  return session?.items.some(pending) ? session : undefined;
+}
+
+export function pendingAppInstall(appId: string, includeSetup = false) {
+  const session = activeSession(appId);
+  const item = session?.snapshot?.items.find((entry) => !entry.modId && pending(entry));
+  return includeSetup || session?.ref ? item : undefined;
+}
+
+export async function resolveAppInstallThread(appId: string) {
+  const session = activeSession(appId);
+  if (!session) return null;
+  const ref = await session.thread;
+  if (
+    !ref ||
+    session !== activeSession(appId) ||
+    !authorized(session) ||
+    readThreadLayout(scopedThreadKey(ref))?.closed
+  )
+    return null;
+  return ref;
+}
+
 export function startAppInstall(appId: string, current: () => boolean, options: Options = {}) {
   const key = JSON.stringify([readPrimaryEnvironmentId(), appId]);
   let session = sessions.get(key);
@@ -864,10 +896,11 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
     if (
       owner.ref &&
       (outcome === "installed" || outcome === "reload") &&
-      editors.some((app) => app.id === appId)
+      (options.workspace || editors.some((app) => app.id === appId))
     ) {
       const key = scopedThreadKey(owner.ref);
-      rememberAppLaunch(key, { editor: appId });
+      if (options.workspace) rememberWorkspaceLaunch(key, options.workspace);
+      else rememberAppLaunch(key, { editor: appId });
       // A background install never mounted a guest. Save its first layout for
       // the next visit, preserving even an intentionally empty or closed strip.
       if (
@@ -875,7 +908,9 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
         !readThreadLayout(key) &&
         !useLauncherThreads.getState().has(key)
       ) {
-        const active = `editor:${appId}` as const;
+        const active = options.workspace
+          ? (`workspace:${shellAppKey(options.workspace)}` as const)
+          : (`editor:${appId}` as const);
         rememberThreadLayout(key, { active, tabs: [active], chat: true });
       }
     }
