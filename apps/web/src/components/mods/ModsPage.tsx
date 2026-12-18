@@ -81,6 +81,7 @@ export function starterBatchEntries(
   state: ModState,
   catalog: readonly StarterModOption[],
   m: ReturnType<typeof useMessages>,
+  renderMod: (mod: StarterModOption) => ReactNode,
 ): ModBatchEntry[] {
   if (!activity?.length) return [];
   const byId = new Map(catalog.map((mod) => [mod.id, mod]));
@@ -101,7 +102,7 @@ export function starterBatchEntries(
               : liveStatus === "installed"
                 ? "installed"
                 : "cancelled";
-    return [{ id: entry.id, name: m(mod.title), state: batchState }];
+    return [{ id: entry.id, name: m(mod.title), state: batchState, link: renderMod(mod) }];
   });
 }
 
@@ -227,11 +228,53 @@ function InstalledModsList({
   );
 
   const uninstall = useModUninstall(change);
+  function starterCard(mod: StarterModOption, batchRow = false) {
+    const status = modStatus(state, mod.id);
+    const paused = status === "paused";
+    return (
+      <ModCard
+        name={m(mod.title)}
+        appId={mod.appCatalogId}
+        appName={m(mod.appName)}
+        summary={m(mod.tagline)}
+        promoId={mod.id}
+        batchRow={batchRow}
+        compact
+        fallbackGallery={<StoreModArt modId={mod.id} name={m(mod.title)} detail />}
+        action={
+          status !== "available" && (
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {unverified.has(mod.id) || paused ? (
+                <span className="text-xs text-muted-foreground">
+                  {unverified.has(mod.id) ? gt("Not verified") : gt("Paused")}
+                </span>
+              ) : null}
+              <ModManageMenu
+                installed={!paused && !unverified.has(mod.id)}
+                name={m(mod.title)}
+                disabled={readOnly}
+                items={[
+                  {
+                    label: paused ? gt("Resume") : gt("Pause"),
+                    onSelect: () => change(mod.id, paused ? "installed" : "paused"),
+                  },
+                  { label: gt("Uninstall mod"), onSelect: () => void uninstall(mod) },
+                ]}
+              />
+            </div>
+          )
+        }
+      >
+        <ModInformation mod={mod} />
+      </ModCard>
+    );
+  }
   const starterBatch = starterBatchEntries(
     activity,
     state,
     filter === "all" ? catalog : discoverMods(filter, catalog),
     m,
+    (mod) => starterCard(mod, true),
   );
 
   return (
@@ -310,10 +353,11 @@ function InstalledModsList({
               {!("cli" in item) &&
                 !reviewed.error &&
                 localRows.findIndex((other) => other.appId === item.appId) === index && (
-                  <>
-                    <ReviewedGroupUndo appId={item.appId} controller={reviewed} management />
-                    <ModReopenNotice appId={item.appId} items={reviewed.items} />
-                  </>
+                  <ModReopenNotice
+                    appId={item.appId}
+                    controller={reviewed}
+                    undo={<ReviewedGroupUndo appId={item.appId} controller={reviewed} management />}
+                  />
                 )}
             </li>
           ))}
@@ -335,45 +379,11 @@ function InstalledModsList({
               />
             </li>
           ))}
-          {installed.map((mod) => {
-            const paused = modStatus(state, mod.id) === "paused";
-            return (
-              <li key={mod.id} className="px-4">
-                <ModCard
-                  name={m(mod.title)}
-                  appId={mod.appCatalogId}
-                  appName={m(mod.appName)}
-                  summary={m(mod.tagline)}
-                  promoId={mod.id}
-                  compact
-                  fallbackGallery={<StoreModArt modId={mod.id} name={m(mod.title)} detail />}
-                  action={
-                    <div className="flex flex-wrap items-center justify-end gap-2">
-                      {unverified.has(mod.id) || paused ? (
-                        <span className="text-xs text-muted-foreground">
-                          {unverified.has(mod.id) ? gt("Not verified") : gt("Paused")}
-                        </span>
-                      ) : null}
-                      <ModManageMenu
-                        installed={!paused && !unverified.has(mod.id)}
-                        name={m(mod.title)}
-                        disabled={readOnly}
-                        items={[
-                          {
-                            label: paused ? gt("Resume") : gt("Pause"),
-                            onSelect: () => change(mod.id, paused ? "installed" : "paused"),
-                          },
-                          { label: gt("Uninstall mod"), onSelect: () => void uninstall(mod) },
-                        ]}
-                      />
-                    </div>
-                  }
-                >
-                  <ModInformation mod={mod} />
-                </ModCard>
-              </li>
-            );
-          })}
+          {installed.map((mod) => (
+            <li key={mod.id} className="px-4">
+              {starterCard(mod)}
+            </li>
+          ))}
         </ul>
       ) : loadFailed ? null : (
         <div className="flex flex-col items-start gap-3 rounded-xl border p-6">

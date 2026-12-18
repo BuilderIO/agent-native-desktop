@@ -229,9 +229,17 @@ function desktopId(mapping: Map<string, string>, slug: string) {
   return undefined;
 }
 
-export function storeDestination(request: string | StoreLink | null) {
+// Local mod selections can name an unpublished listing. Public links only resolve catalog slugs.
+export type StoreRequest = string | StoreLink | { tab: "mods"; localModId: string } | null;
+
+export function storeDestination(request: StoreRequest) {
   if (!request || typeof request === "string") return { appId: request };
-  const modId = "mod" in request ? desktopId(mods, request.mod) : undefined;
+  const modId =
+    "localModId" in request
+      ? request.localModId
+      : "mod" in request
+        ? desktopId(mods, request.mod)
+        : undefined;
   const filter = "filter" in request ? request.filter : null;
   return {
     tab: request.tab,
