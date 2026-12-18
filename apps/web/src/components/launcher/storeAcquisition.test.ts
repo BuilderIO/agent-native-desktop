@@ -247,7 +247,11 @@ it("completes independent workspace installs even when navigation changes during
     expect(await b).toBe(true);
     first.resolve(true);
     expect(await a).toBe(true);
-    expect(results.get("calendar-2")).toMatchObject({ status: "superseded", installed: true });
+    expect(results.get("calendar-2")).toMatchObject({
+      status: "superseded",
+      installed: true,
+      background: true,
+    });
     expect(results.get("design")).toMatchObject({ status: "opened", installed: true });
     expect(profiles()).toEqual(expect.arrayContaining([app.profileId, design.profileId]));
     expect(second).toHaveBeenCalledOnce();

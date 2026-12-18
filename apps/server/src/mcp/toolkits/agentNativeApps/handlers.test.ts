@@ -1120,6 +1120,7 @@ describe("agent_native_app_open", () => {
     "separates a verified install from guest placement and never invents a user switch",
     () => {
       const responses = [
+        { status: "superseded", installed: true, background: true, morePending: true },
         { status: "superseded", installed: true },
         { status: "superseded" },
         { status: "opened", installed: true },
@@ -1133,6 +1134,11 @@ describe("agent_native_app_open", () => {
         (call) =>
           Effect.gen(function* () {
             const get = () => call("agent_native_app_get", { app: "excalidraw", action: "get" });
+            const background = yield* get();
+            expect(background.structuredContent).toMatchObject({ status: "installed" });
+            expect(text(background)).toContain("Installation verified in the background");
+            expect(text(background)).toContain("More selections are queued");
+            expect(text(background)).not.toMatch(/not confirmed|interrupted|superseded/);
             const installed = yield* get();
             expect(installed.structuredContent).toMatchObject({ status: "installed" });
             expect(text(installed)).toContain("Opening the app was not confirmed");

@@ -11,6 +11,7 @@ import { threadSelection } from "~/launcherThreadTabs";
 import { closeConnectAi, completeConnectAi, readConnectAi } from "~/lib/connectAi";
 import { ProviderInstanceId } from "@t3tools/contracts";
 import { setExploringWithoutAI, exploringWithoutAI } from "~/lib/appLauncher";
+import { modContext } from "~/lib/appViewContext";
 import { matchesInstallRun } from "./installSession";
 import { InstallStatus } from "./InstallStatus";
 import { useComposerDraftStore } from "~/composerDraftStore";
@@ -18,7 +19,15 @@ import { acquireFromChat, claimInstallMod, startAppInstall } from "./installChat
 import { render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { AppGet } from "./AppGet";
-import { editors, activeEditor, setEditor, useLibrary, clearError, acquireForMod } from "./library";
+import {
+  editors,
+  closeEditor,
+  activeEditor,
+  setEditor,
+  useLibrary,
+  clearError,
+  acquireForMod,
+} from "./library";
 
 const ensure = vi.hoisted(() => {
   const ensure = vi.fn();
@@ -305,7 +314,11 @@ it("finishes only the requested Get from its own chat after switching, preservin
       editors.find((a) => a.id === "opendaw")!,
       new AbortController().signal,
     );
-    expect(await background(thread)).toMatchObject({ status: "superseded", installed: true });
+    expect(await background(thread)).toMatchObject({
+      status: "superseded",
+      installed: true,
+      background: true,
+    });
     end(thread.threadId);
     expect(await prerequisite).toBe(true);
     expect(await background(thread)).toMatchObject({ status: "unavailable" });
@@ -387,6 +400,57 @@ it("cancels skipped setup permanently and reconnects a failed turn without losin
   drafts.setPrompt(thread, "");
 });
 
+it("keeps a missing foreground guest distinct from an intentional background install", async () => {
+  using _agent = setupAgent();
+  const thread = nextThread();
+  createThread.mockResolvedValueOnce(thread);
+  source.mockResolvedValue({ saved: true, version: "1" });
+  // The install conversation stays selected, but no launcher guest slot is mounted.
+  await using screen = await render(<View id="pireel" />);
+  await screen.getByRole("button", { name: "Get Pireel" }).click();
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+  try {
+    const result = await acquireFromChat(thread, "pireel", "get", () => true);
+    expect(activeEditor()).toBe("pireel");
+    expect(result).toMatchObject({ status: "superseded", installed: true });
+    expect(result).not.toHaveProperty("background");
+  } finally {
+    end(thread.threadId);
+    closeEditor("pireel");
+  }
+});
+
+it("rejects stale Store calls after restart while allowing a later ordinary turn", async () => {
+  const thread = nextThread();
+  const messages = [
+    {
+      id: "selection",
+      role: "user",
+      runId: "store",
+      context: { records: [modContext("Art", "Get Art", "art")] },
+    },
+    { id: "followup", role: "user", runId: "ordinary" },
+  ];
+  const detail = Atom.make({
+    projection: {
+      runs: [
+        ...messages.map(({ id, runId }) => ({ id: runId, userMessageId: id, status: "running" })),
+        { id: "unloaded", userMessageId: "missing", status: "running" },
+        { id: "ended", userMessageId: "followup", status: "cancelled" },
+      ],
+      messages,
+    },
+  });
+  using _detail = vi
+    .spyOn(environmentThreadDetails, "quietThreadAtom")
+    .mockReturnValue(detail as never);
+  expect(await matchesInstallRun(thread, "store")).toBe(false);
+  expect(await matchesInstallRun(thread, undefined)).toBe(false);
+  expect(await matchesInstallRun(thread, "unloaded")).toBe(false);
+  expect(await matchesInstallRun(thread, "ended")).toBe(false);
+  expect(await matchesInstallRun(thread, "ordinary")).toBe(true);
+});
+
 it("aborts an already claimed tool when Stop targets that run, without handing it off again", async () => {
   using _agent = setupAgent();
   const thread = nextThread();
@@ -412,9 +476,9 @@ it("aborts an already claimed tool when Stop targets that run, without handing i
       turnItems: [],
     },
   });
-  expect(matchesInstallRun(thread, "unrelated")).toBe(false);
-  expect(matchesInstallRun(thread, undefined)).toBe(false);
-  expect(matchesInstallRun(thread, "owned")).toBe(true);
+  expect(await matchesInstallRun(thread, "unrelated")).toBe(false);
+  expect(await matchesInstallRun(thread, undefined)).toBe(false);
+  expect(await matchesInstallRun(thread, "owned")).toBe(true);
   const tool = acquireFromChat(thread, "opendaw", "get", () => false);
   expect(resume).toHaveBeenCalledOnce();
   appAtomRegistry.set(shell, {
@@ -429,7 +493,7 @@ it("aborts an already claimed tool when Stop targets that run, without handing i
   expect(await done).toBe(false);
   expect(handle.signal.aborted).toBe(true);
   expect(cancel).toHaveBeenCalledOnce();
-  expect(matchesInstallRun(thread, "owned")).toBe(false);
+  expect(await matchesInstallRun(thread, "owned")).toBe(false);
   expect(await acquireFromChat(thread, "opendaw", "get", () => true)).toMatchObject({
     status: "unavailable",
   });

@@ -1825,7 +1825,8 @@ async function runStoreInstall(
       // Opening the install thread itself restores its tab. Only changes
       // after the tool begins should invalidate this presentation.
       const started = selection;
-      running = run(() => started === selection && install.current() && visible());
+      const current = () => started === selection && install.current() && visible();
+      running = run(current);
       const result = await running;
       running = undefined;
       declined = result.status === "declined" || install.signal.aborted;
@@ -1833,7 +1834,12 @@ async function runStoreInstall(
         !declined && (result.status === "opened" || result.status === "superseded") && verified();
       // Registration is independent of whether the guest could take focus.
       // Give the calling agent the same evidence the install chip uses.
-      if (receipt) return { ...result, installed: true };
+      if (receipt)
+        return {
+          ...result,
+          installed: true,
+          ...(result.status === "superseded" && !current() && { background: true }),
+        };
       if (result.status === "opened")
         return { status: "failed" as const, detail: installHints.unknown };
       return result;

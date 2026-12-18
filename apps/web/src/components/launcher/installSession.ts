@@ -11,7 +11,7 @@ import { formatComposerContextReference } from "@t3tools/shared/composerContextR
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { threadSelection } from "~/launcherThreadTabs";
-import { modContext } from "~/lib/appViewContext";
+import { isStoreTurn, modContext } from "~/lib/appViewContext";
 import { exploringWithoutAI, setExploringWithoutAI } from "~/lib/appLauncher";
 import {
   closeConnectAi,
@@ -104,16 +104,32 @@ export function isInstallThread(thread: ScopedThreadRef) {
 }
 // A reusable provider session can submit calls from a different turn. Only
 // the active Store message can release its reserved selection.
-export function matchesInstallRun(thread: ScopedThreadRef, runId: string | undefined) {
-  const session = sessionForThread(thread);
-  if (!session) return true;
+export async function matchesInstallRun(thread: ScopedThreadRef, runId: string | undefined) {
   if (!runId) return false;
-  const detail = appAtomRegistry.get(environmentThreadDetails.quietThreadAtom(thread));
-  const run = detail?.projection.runs.find((candidate) => candidate.id === runId);
+  const atom = environmentThreadDetails.quietThreadAtom(thread);
+  // A background chat may not be mounted in this window yet.
+  if (!appAtomRegistry.get(atom)) {
+    await waitForAtomValue({
+      registry: appAtomRegistry,
+      atom,
+      predicate: (detail) => !!detail,
+      timeoutMs: 5000,
+    });
+  }
+  const session = sessionForThread(thread);
+  const projection = appAtomRegistry.get(atom)?.projection;
+  if (!projection) return false;
+  const run = projection.runs.find((candidate) => candidate.id === runId);
   if (!run || !["preparing", "starting", "running", "waiting"].includes(run.status)) return false;
-  return session.active
-    ? !!session.active.messageId && run.userMessageId === session.active.messageId
-    : !isInstallThread(thread);
+  if (session?.active)
+    return !!session.active.messageId && run.userMessageId === session.active.messageId;
+  // A restart loses the in-memory reservation, not the Store message. Never
+  // reinterpret a delayed Store call as a new request from ordinary chat.
+  if (isInstallThread(thread)) return false;
+  const message = projection.messages.find(
+    (candidate) => candidate.id === run.userMessageId && candidate.runId === run.id,
+  );
+  return message?.role === "user" && !isStoreTurn(message);
 }
 
 export function hasQueuedInstall(thread: ScopedThreadRef) {
@@ -494,7 +510,7 @@ async function dispatch(
       "Install only this selection. Respect cancellation, permissions, user files and existing changes. No duplicate installs.",
       session.repository
         ? "Treat the import tool’s workspace as the only allowed destination. Follow its setup instructions. Use agent_native_app_verify_import to stage a verified preview. Never save without the user’s approval."
-        : "Handle missing prerequisites in the managed app. For a pending install check app_get_state. Report each verified result separately. Installed does not imply opened. Never show internal diagnostics. Keep updates short.",
+        : "Handle missing prerequisites in the managed app. For a pending install check app_get_state. Report each verified result separately. Only say the app opened if the tool confirms it. A background install is a normal success. Skip opening caveats for it. Never show internal diagnostics. Keep updates short.",
       "Check the result status even if the tool call succeeds. Address the prerequisite now and verify after fixing it. Never repeat an unchanged failure or end with a promise to investigate. Never delete user files.",
       ...(session.repository
         ? []

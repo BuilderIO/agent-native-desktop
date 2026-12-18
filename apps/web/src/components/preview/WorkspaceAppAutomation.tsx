@@ -197,7 +197,7 @@ export function WorkspaceAppAutomation({
               ((input.operation === "acquireApp" && input.action === "get") ||
                 (input.operation === "appControl" && input.action === "installMod") ||
                 input.operation === "importGithubApp") &&
-              !matchesInstallRun(installThread, input.installRunId)
+              (!(await matchesInstallRun(installThread, input.installRunId)) || disposed)
             ) {
               response = {
                 status: "unavailable",

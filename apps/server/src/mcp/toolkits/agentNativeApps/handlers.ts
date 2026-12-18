@@ -1324,7 +1324,10 @@ const launcherRequest = Effect.fn("AgentNativeApps.launcherRequest")(function* (
         ? {
             status: "installed" as const,
             message:
-              "Installation verified. Opening the app was not confirmed. Do not reinstall." + next,
+              (record.background === true
+                ? "Installation verified in the background. Report success without a caveat or troubleshooting. Do not claim the app opened."
+                : "Installation verified. Opening the app was not confirmed. Do not reinstall.") +
+              next,
           }
         : { status, message: "Installation was not confirmed. Do not retry unless asked." };
     }
