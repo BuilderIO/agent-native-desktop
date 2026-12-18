@@ -128,6 +128,10 @@
   background: linear-gradient(130deg, #161c20, #2c3e44);
   color: #f3f7f8;
 }
+.cover[data-art="pireel"] {
+  background: linear-gradient(130deg, #17141f, #3a2a4a);
+  color: #fff1e6;
+}
 .cover[data-art="chrome-devtools"] {
   background: linear-gradient(130deg, #172554, #1d4ed8);
   color: #ffffff;

@@ -122,6 +122,10 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
     "Quick Story Jump: Jump straight to any story from your local Storybook index directly from the top bar.",
     "Responsive Viewport Bar: Preview stories at 390px mobile, 768px tablet or full width right from the Storybook toolbar.",
   ],
+  musescore: [
+    "Find parallels: Step through parallel 5ths and octaves between two parts using native selection.",
+    "Check page turns: Jump to part page breaks with too little rest to turn the page.",
+  ],
   helio: [
     "Custom scale: Add a blues scale you can edit. Use this if you haven’t added custom scales yet.",
   ],
@@ -210,6 +214,12 @@ const curatedExtraApps: readonly BaseStoreApp[] = toBaseApps([
     "Browse and query databases, and ask an assistant about selected SQL.",
   ],
   ["hyperframes", "HyperFrames", "Video", "Edit a video on a timeline and preview it locally."],
+  [
+    "pireel",
+    "Pireel",
+    "Video",
+    "Edit video on a timeline with captions and export an MP4 on your Mac. No hosted AI or transcription.",
+  ],
   [
     "opendaw",
     "openDAW",

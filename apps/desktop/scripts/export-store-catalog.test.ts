@@ -82,10 +82,16 @@ it.layer(NodeServices.layer)("Desktop Store catalog", (it) => {
         }),
       );
       expect(catalog.mods.map(({ id }) => id)).toContain("photocraft-separate-texture");
-      for (const id of ["audacity", "musescore"]) {
-        expect(catalog.apps).toContainEqual(expect.objectContaining({ id, storeListed: true }));
-        expect(catalog.mods.filter(({ appId }) => appId === id)).toEqual([]);
-      }
+      expect(catalog.apps).toContainEqual(
+        expect.objectContaining({ id: "audacity", storeListed: true }),
+      );
+      expect(catalog.mods.filter(({ appId }) => appId === "audacity")).toEqual([]);
+      expect(catalog.apps).toContainEqual(
+        expect.objectContaining({ id: "musescore", storeListed: true }),
+      );
+      expect(catalog.mods.filter(({ appId }) => appId === "musescore").map(({ id }) => id)).toEqual(
+        ["musescore-check-page-turns", "musescore-find-parallels"],
+      );
       expect(catalog.mods).toContainEqual(
         expect.objectContaining({
           id: "zen-agent-split-view",

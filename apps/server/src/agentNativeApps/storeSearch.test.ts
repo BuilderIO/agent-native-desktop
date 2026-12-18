@@ -163,10 +163,15 @@ describe("store search", () => {
     for (const alias of ["Adobe Audition", "Audacity"]) {
       expect(ids(alias)[0], alias).toBe("audacity");
     }
-    expect(searchStoreApps("musescore", undefined)[0]?.mods).toEqual([]);
+    expect(searchStoreApps("musescore", undefined)[0]?.mods.join()).toContain("Find parallels");
+    expect(searchStoreApps("musescore", undefined)[0]?.mods.join()).toContain("Check page turns");
     expect(searchStoreApps("helio", undefined)[0]?.mods.join()).toContain("Custom scale");
     expect(searchStoreApps("audacity", undefined)[0]?.mods).toEqual([]);
     expect(searchStoreApps("opendaw", undefined)[0]?.mods.join()).toContain("Strip silence");
+    expect(ids("pireel")[0]).toBe("pireel");
+    expect(ids("import srt")[0]).toBe("pireel");
+    expect(searchStoreApps("pireel", undefined)[0]?.mods.join()).toContain("Import captions");
+    expect(searchStoreApps("pireel", undefined)[0]?.mods.join()).toContain("Find and replace");
     expect(names("vertical tabs browser")).toContain("Zen Browser");
     expect(names("block trackers browser")).toContain("Brave Browser");
     expect(searchStoreApps("zen", undefined)[0]?.mods.join()).toContain("Compact sidebar");
