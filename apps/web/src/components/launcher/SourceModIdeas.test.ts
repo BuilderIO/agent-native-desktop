@@ -33,6 +33,7 @@ it("gives each Excalidraw mod its own card and never borrows the Code window", (
     "Insert equation",
     "Export grid",
     "Highlight words",
+    "Agent mentions",
   ]);
   expect(editorPatchIdea("excalidraw", "0".repeat(64))).toBeNull();
   expect(editorPatchIdea("excalidraw", sourcePackages["excalidraw-slides"].patchId)?.name).toBe(
