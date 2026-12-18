@@ -170,6 +170,12 @@ const picks = [
     search: "stress test text",
   },
   {
+    id: "openpencil-preview-breakpoints",
+    appId: "openpencil",
+    name: msg("Preview breakpoints"),
+    search: "preview breakpoints",
+  },
+  {
     id: "appflowy-agent-mentions",
     listingId: "appflowy:agent-mentions",
     appId: "appflowy",

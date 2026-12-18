@@ -728,6 +728,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         sha256: sourcePackages["openpencil-stress-test-text"].patchId,
       },
       {
+        name: "Preview breakpoints",
+        description: sourcePackages["openpencil-preview-breakpoints"].manifest.description,
+        sha256: sourcePackages["openpencil-preview-breakpoints"].patchId,
+      },
+      {
         name: "Simulate colorblindness",
         description: sourcePackages["openpencil-simulate-colorblindness"].manifest.description,
         sha256: sourcePackages["openpencil-simulate-colorblindness"].patchId,

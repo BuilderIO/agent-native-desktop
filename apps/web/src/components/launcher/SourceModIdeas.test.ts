@@ -89,6 +89,7 @@ it("maps each additional editor patch to its own distinct card", () => {
     ["openpencil", "openpencil-spacing-guides", "Compare gaps"],
     ["openpencil", "openpencil-remap-fonts", "Remap fonts"],
     ["openpencil", "openpencil-stress-test-text", "Stress test text"],
+    ["openpencil", "openpencil-preview-breakpoints", "Preview breakpoints"],
     ["openpencil", "openpencil-simulate-colorblindness", "Simulate colorblindness"],
     ["openpencil", "openpencil-export-sets", "Export sets"],
     ["openpencil", "openpencil-merge-shades", "Merge shades"],

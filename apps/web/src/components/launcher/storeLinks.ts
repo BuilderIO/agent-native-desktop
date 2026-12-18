@@ -103,6 +103,7 @@ const mods = new Map([
     "openpencil-spacing-guides",
     "openpencil-remap-fonts",
     "openpencil-stress-test-text",
+    "openpencil-preview-breakpoints",
     "openpencil-simulate-colorblindness",
     "openpencil-export-sets",
     "openpencil-merge-shades",

@@ -298,6 +298,15 @@ const ideas = new Map(
         instructions: sourcePackages["openpencil-stress-test-text"].manifest.metadata.intent,
       },
       {
+        name: msg("Preview breakpoints"),
+        patchSha256: sourcePackages["openpencil-preview-breakpoints"].patchId,
+        patchSummary: msg(
+          "See the same checkout at phone, tablet and desktop widths before a button wraps offscreen.",
+        ),
+        icon: PanelsTopLeftIcon,
+        instructions: sourcePackages["openpencil-preview-breakpoints"].manifest.metadata.intent,
+      },
+      {
         name: msg("Simulate colorblindness"),
         patchSha256: sourcePackages["openpencil-simulate-colorblindness"].patchId,
         patchSummary: msg(
