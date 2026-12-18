@@ -8,7 +8,11 @@ export function useModInstallProgress(appId: string, modId: string) {
   const thread = useModInstallThread(appId, modId);
   if (!thread || thread.environmentId !== readPrimaryEnvironmentId()) return;
   return async () => {
-    if ((await resolveModInstallThread(appId, modId)) === thread)
-      await openModChat(router, thread, true);
+    const location = router.state.location;
+    if (
+      (await resolveModInstallThread(appId, modId)) === thread &&
+      router.state.location === location
+    )
+      await openModChat(router, thread, { progressFor: appId });
   };
 }

@@ -3,7 +3,7 @@ import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/e
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
 import { addAgentChatTab, chatTabsFor, useChatSidebarTabs } from "~/chatSidebarTabs";
-import { readThreadLayout, rememberThreadApp } from "~/appChatStore";
+import { readAppLaunch, readThreadLayout, rememberThreadApp } from "~/appChatStore";
 import { useComposerDraftStore, type DraftId } from "~/composerDraftStore";
 import {
   showThreadTab,
@@ -18,7 +18,14 @@ import { readPrimaryEnvironmentId } from "~/state/environments";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { modContext } from "~/lib/appViewContext";
 import { withRecoveryBrief } from "./sourceRecovery";
-import { activeEditor, revealEditorChat, visibleChatEditor } from "./library";
+import {
+  activeEditor,
+  isAppInstalled,
+  restoreEditorTab,
+  revealEditorChat,
+  visibleChatEditor,
+} from "./library";
+import { isExternalNativeApp } from "./nativeExternalClient";
 import { restoreThreadTab } from "./ThreadTabs";
 
 function draftFor(ref: ScopedThreadRef) {
@@ -65,33 +72,65 @@ export function reviewModFix(
   focusComposerOnceVisible(current);
 }
 
+function restoreProgressTab(key: string, id: string) {
+  if (
+    !isExternalNativeApp({ id }) ||
+    !isAppInstalled(id) ||
+    activeEditor() ||
+    selectedWorkspaceAppKey()
+  )
+    return;
+  const launch = readAppLaunch(key);
+  const saved = readThreadLayout(key);
+  const layout = useLauncherThreads.getState().get(key) ?? saved;
+  const tab = `editor:${id}` as const;
+  if (
+    launch &&
+    "editor" in launch &&
+    launch.editor === id &&
+    !saved?.closed &&
+    layout?.active === tab &&
+    !layout.hiddenTab &&
+    layout.tabs.includes(tab)
+  )
+    restoreEditorTab(id, true);
+}
+
 export async function openModChat(
   router: AnyRouter,
   ref: ScopedThreadRef,
-  chatOnly = false,
+  progress?: { progressFor: string },
 ): Promise<void> {
   const shell = readThreadShell(ref);
   if (shell && !isLiveAppChat(shell)) return;
   const key = scopedThreadKey(ref);
-  if (chatOnly && threadSelection.shortcut) return;
+  if (progress && (threadSelection.shortcut || readThreadLayout(key)?.closed)) return;
   // On a cold open the router would otherwise restore the saved collapsed sidebar.
   const layout = useLauncherThreads.getState().get(key) ?? readThreadLayout(key);
   const tab = layout?.active;
   const showingEditor = tab?.startsWith("editor:") && tab === `editor:${activeEditor()}`;
   if (layout && !layout.chat) visitThreadTabs(key, { ...layout, chat: true });
-  if (chatOnly && !showingEditor) {
-    // Keep a matching open guest on screen. Restoring a different saved
-    // editor here could launch an external app and take focus from Desktop.
+  if (progress && (!showingEditor || tab !== `editor:${progress.progressFor}`)) {
+    // Suppress normal route restoration. Only a saved external app's passive
+    // controls can be restored without opening a guest or activating a window.
     threadSelection.shortcut = key;
     try {
       await router.navigate({
         to: "/$environmentId/$threadId",
         params: buildThreadRouteParams(ref),
       });
+      if (
+        threadSelection.shortcut === key &&
+        threadSelection.current === key &&
+        readPrimaryEnvironmentId() === ref.environmentId
+      )
+        restoreProgressTab(key, progress.progressFor);
     } finally {
       if (threadSelection.shortcut === key) threadSelection.shortcut = null;
     }
-  } else if (threadSelection.current === key) {
+    return;
+  }
+  if (threadSelection.current === key) {
     // Navigating to the same route skips the launcher's tab restoration.
     if (showingEditor) revealEditorChat();
     else if (tab) restoreThreadTab(key, tab, true);
@@ -109,7 +148,7 @@ export async function openModChat(
         params: buildThreadRouteParams(ref),
       });
   }
-  if (!chatOnly) focusComposerOnceVisible(() => threadSelection.current === key);
+  if (!progress) focusComposerOnceVisible(() => threadSelection.current === key);
 }
 
 /** A mention from a canvas opens its conversation beside that canvas, never behind it. */
