@@ -40,13 +40,6 @@ const picks = [
     search: "diff bookmarks",
   },
   {
-    id: "github-desktop-pr-checklist",
-    appId: "agent-native-git",
-    name: msg("Pre-push checks"),
-    search: "pre-push checks",
-    listingId: "agent-native-git:github-desktop-pr-checklist",
-  },
-  {
     id: "mailspring-palette",
     appId: "mailspring",
     name: msg("Mail commands"),
@@ -152,6 +145,13 @@ const picks = [
     search: "stress test text",
   },
   {
+    id: "pdfcraft-agent-mentions",
+    appId: "pdfcraft",
+    name: msg("Agent mentions"),
+    search: "agent mentions",
+    openDetail: true,
+  },
+  {
     id: "openpencil-simulate-colorblindness",
     appId: "openpencil",
     name: msg("Simulate colorblindness"),
@@ -169,6 +169,18 @@ const picks = [
     name: msg("Agent mentions"),
     search: "agent mentions",
     openDetail: true,
+  },
+  {
+    id: "univer-compare-sheets",
+    appId: "univer",
+    name: msg("Compare sheets"),
+    search: "compare sheets",
+  },
+  {
+    id: "univer-split-rows",
+    appId: "univer",
+    name: msg("Split rows"),
+    search: "split rows",
   },
   {
     id: "univer-formula-auditor",

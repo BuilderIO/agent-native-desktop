@@ -20,6 +20,10 @@ import unpivotDetail from "../../../../../agent-native/mods/univer/univer-unpivo
 import unpivotSheet from "../../../../../agent-native/mods/univer/univer-unpivot-columns/assets/preview-2.webp";
 import matchNamesDetail from "../../../../../agent-native/mods/univer/univer-match-names/assets/preview-1.webp";
 import matchNamesSheet from "../../../../../agent-native/mods/univer/univer-match-names/assets/preview-2.webp";
+import univerCompareSheets1 from "../../../../../agent-native/mods/univer/univer-compare-sheets/assets/preview-1.webp";
+import univerCompareSheets2 from "../../../../../agent-native/mods/univer/univer-compare-sheets/assets/preview-2.webp";
+import univerSplitRows1 from "../../../../../agent-native/mods/univer/univer-split-rows/assets/preview-1.webp";
+import univerSplitRows2 from "../../../../../agent-native/mods/univer/univer-split-rows/assets/preview-2.webp";
 import queryGrid from "./mod-promo/dbeaver-query-studio/preview-1.webp";
 import queryWorkspace from "./mod-promo/dbeaver-query-studio/preview-2.webp";
 import blanksMenu from "../../../../../agent-native/mods/pdfcraft/pdfcraft-find-blanks/assets/preview-1.webp";
@@ -43,6 +47,8 @@ const galleries = new Map<string, string[]>([
   ["pdfcraft-find-blanks", [blanksMenu, blanksSelection]],
   ["univer-unpivot-columns", [unpivotDetail, unpivotSheet]],
   ["univer-match-names", [matchNamesDetail, matchNamesSheet]],
+  ["univer-compare-sheets", [univerCompareSheets1, univerCompareSheets2]],
+  ["univer-split-rows", [univerSplitRows1, univerSplitRows2]],
   ["super-productivity-freshstart", [missedPlans, movedPlans]],
   ["dbeaver-query-studio", [queryGrid, queryWorkspace]],
   ["markmap", [markmap]],
@@ -255,8 +261,6 @@ const focus = new Map<string, Focus>([
   ["merge-review-draft-tray", [1.8, 100, 0]],
   ["opencode-review", [1, 100, 0]],
   ["opencode-diff-bookmarks", [1, 50, 50]],
-  ["github-desktop-pr-checklist", [1, 50, 50]],
-  ["agent-native-git:github-desktop-pr-checklist", [1, 50, 50]],
   ["mailspring:keyboard-palette", [1, 50, 50]],
   ["mailspring-palette", [1, 50, 50]],
   ["mailspring-smart-followups", [1, 50, 50]],

@@ -9,6 +9,7 @@ import {
   BracesIcon,
   BrushIcon,
   CalendarArrowUpIcon,
+  Columns2Icon,
   CropIcon,
   DownloadIcon,
   EyeOffIcon,
@@ -28,6 +29,7 @@ import {
   PrinterIcon,
   RefreshCwIcon,
   RepeatIcon,
+  Rows3Icon,
   RulerIcon,
   ScanLineIcon,
   ScanTextIcon,
@@ -155,6 +157,16 @@ const ideas = new Map(
         ),
         icon: ScanTextIcon,
         instructions: editorPatchIntents.pdfcraft,
+      },
+      {
+        name: msg("Agent mentions"),
+        capture: "pdfcraft-agent-mentions" as const,
+        patchSha256: sourcePackages["pdfcraft-agent-mentions"].patchId,
+        patchSummary: msg(
+          "Tag @Claude or @ChatGPT in any PDF comment to summarize clauses, flag risks, or draft redlines in place.",
+        ),
+        icon: MessageCircleIcon,
+        instructions: sourcePackages["pdfcraft-agent-mentions"].manifest.metadata.intent,
       },
       {
         name: msg("Find blanks"),
@@ -358,6 +370,24 @@ const ideas = new Map(
         ),
         icon: WorkflowIcon,
         instructions: sourcePackages["univer-match-names"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Compare sheets"),
+        capture: "univer-compare-sheets" as const,
+        patchSha256: sourcePackages["univer-compare-sheets"].patchId,
+        patchSummary: msg("See exactly which prices changed between two versions of a quote."),
+        icon: Columns2Icon,
+        instructions: sourcePackages["univer-compare-sheets"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Split rows"),
+        capture: "univer-split-rows" as const,
+        patchSha256: sourcePackages["univer-split-rows"].patchId,
+        patchSummary: msg(
+          "Turn a comma-separated guest list into one row per person with the event details copied down.",
+        ),
+        icon: Rows3Icon,
+        instructions: sourcePackages["univer-split-rows"].manifest.metadata.intent,
       },
     ],
     opencode: [

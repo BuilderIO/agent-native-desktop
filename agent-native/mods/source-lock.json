@@ -12,10 +12,6 @@
   "figcraft/figcraft-export-presets": "1ff82c64d5de8891ba12131962299a8ea785f6d4269a39f1d3740d2ee6af9eef",
   "figcraft/figcraft-merge-shades": "cd61dc67586c6d026bab3b1aa94b76d8906d08e0ffdddeb58f7e43ee7cfd8c97",
   "figcraft/figcraft-swatch-pinning": "30f9dba0e4f53588e6bee2c0491e27bbee6d095b68a3aa476bb3f94a80652b4f",
-  "github-desktop/ask-agent": "86590b4af9aadd53768e469d915d02034b44ecb4cf4436096bb16a798ffbd41a",
-  "github-desktop/github-desktop-pr-checklist": "20ad2831997a52d1f98a0ee997347030121fad848ed4808f339e295163151a9a",
-  "github-desktop/review-progress": "6a9a975e17c9d466e41facedf63acf824a979041e4096a879830bb5d273ce340",
-  "github-desktop/review-since": "3c30072b5e6e3ff23e3f229687a67b44f865b128e773afc7bd04075396d7ef11",
   "hyperframes/hyperframes-narration": "dbb2d7d2d64442f2732ed708d64bf64e6ee2e1045c94152347886e16ac855260",
   "opencode/opencode-diff-bookmarks": "f6a5f016d42d7f232909e3eae5d0281566e60a07905432cf0648eee965566e5b",
   "opencode/opencode-review": "a96c0656e35944482ed32af8454e77fcf7586e9f9c3932228aac0107341ad443",
@@ -33,6 +29,7 @@
   "openslide/openslide-print-handouts": "3eabf2041a2ffba302062ef86bca20a12e8b41f5943870b5267ce851cf330891",
   "openslide/openslide-skip-slides": "aa3dba6315b1e808eaf6bbadddbcc75db74416b718e5deff25b14eee98e9f93f",
   "openslide/openslide-speaker-notes": "a045d3b113b880b07112a4c7618f418195aa417843cb3437476f1b4124eb86f3",
+  "pdfcraft/pdfcraft-agent-mentions": "b51f174ac5741644f8f5ae6b2ea219522ac6ca291a6ccfe081f3b3205bbe2373",
   "pdfcraft/pdfcraft-find-blanks": "6fd4063ef927d130b091bf14568a0b7624e5dcc58081616ca913f93da58325ed",
   "pdfcraft/pdfcraft-ocr": "856778b0527cc0e383043ffc05275b4fa73ef50461e59b8307bdad5c8bb8435a",
   "photocraft/photocraft-history": "bf4126225dcf939da5560ea220960162f794fb3ca4dab6cdc0689a892ff6d18e",
@@ -49,7 +46,9 @@
   "t3/last-project": "a96112fc56328cac79258a60c198fd123c1f6ad14e445f85b91806648e567987",
   "t3/simple-sidebar": "36db22726f6666cb6ccd0f74e2a0cc82eca16e28f605d46713baeaa9392bee9a",
   "univer/univer-agent-mentions": "930ee630a5819949b27c2d41d754db2d0f2b6e414419c99efe23cb94ece1af2f",
+  "univer/univer-compare-sheets": "f9424b342cb41fffbda915992d2e99f2e4394fb1ef37b8120847a3c2b57903b3",
   "univer/univer-formula-auditor": "eecd1d7b5d30b34c304fda94ce245ecb828746970f251ad33b8828a7dcd816d6",
   "univer/univer-match-names": "30d2b14d4f29c731df2a4844f9d810c40e55da69366848fdf6d8481b62cb5bb5",
+  "univer/univer-split-rows": "cb987cdb3d3e767d855d5dffaab02345969a188e23cb0d5e40eb850335b7ca34",
   "univer/univer-unpivot-columns": "5fa324362da7b46221e82048444d36c5b638050ed8d4a06c202d6b4ff2a91ac2"
 }

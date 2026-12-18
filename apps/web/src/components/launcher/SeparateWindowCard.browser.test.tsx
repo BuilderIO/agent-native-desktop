@@ -82,7 +82,6 @@ it("brings the selected native app forward without opening T3", async () => {
     nativeWindowMode: "off",
     appflowy: { running: true },
     dbeaver: { running: true },
-    git: { running: true },
   }));
   const card = (id: string) => (
     <GTProvider translations={{ en: {} }} locale="en">
@@ -93,7 +92,6 @@ it("brings the selected native app forward without opening T3", async () => {
   for (const [id, action] of [
     ["appflowy", "appflowyLaunch"],
     ["dbeaver", "dbeaverLaunch"],
-    ["agent-native-git", "gitLaunch"],
   ] as const) {
     await view.rerender(card(id));
     await page.getByRole("button", { name: "Bring to front" }).click();

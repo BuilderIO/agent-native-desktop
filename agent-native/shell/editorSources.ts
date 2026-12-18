@@ -1,6 +1,8 @@
 import { sourcePackages } from "./sourcePackages.ts";
 import { skylineRelease, skylineSource } from "@agent-native/shell/skylineSource";
 
+export const dbeaverMermaidPatchSha256 =
+  "daa1a2b489f76565591b611173532d0bc7dfb4d6afa5c781057f36d60b6dbda1";
 export const checkRecipientsPatchSha256 =
   "b39a09f5035b9de4429d48a1e3c14539aef5f1442fe69ecf7841223900b7d614";
 export const appFlowyMarkdownSha256 =
@@ -285,6 +287,16 @@ export const univerEditorSpec: PnpmViteEditorSourceSpec & EditorSourceSpec = {
       description: sourcePackages["univer-agent-mentions"].manifest.description,
       sha256: sourcePackages["univer-agent-mentions"].patchId,
     },
+    {
+      name: sourcePackages["univer-compare-sheets"].manifest.title,
+      description: sourcePackages["univer-compare-sheets"].manifest.description,
+      sha256: sourcePackages["univer-compare-sheets"].patchId,
+    },
+    {
+      name: sourcePackages["univer-split-rows"].manifest.title,
+      description: sourcePackages["univer-split-rows"].manifest.description,
+      sha256: sourcePackages["univer-split-rows"].patchId,
+    },
   ],
 };
 
@@ -395,6 +407,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     revision: "1955e5635f37405e001a086eb00f06762d3296a7",
     reviewedPatchSha256: sourcePackages["pdfcraft-ocr"].patchId,
     additionalReviewedPatches: [
+      {
+        name: sourcePackages["pdfcraft-agent-mentions"].manifest.title,
+        description: sourcePackages["pdfcraft-agent-mentions"].manifest.description,
+        sha256: sourcePackages["pdfcraft-agent-mentions"].patchId,
+      },
       {
         name: sourcePackages["pdfcraft-find-blanks"].manifest.title,
         description: sourcePackages["pdfcraft-find-blanks"].manifest.description,

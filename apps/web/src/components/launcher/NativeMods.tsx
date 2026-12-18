@@ -67,9 +67,6 @@ function update(id: string, queue: Queue) {
   queues.set(id, queue);
   for (const listener of listeners) listener();
 }
-export function useNativeModsPending(app: string) {
-  return useSyncExternalStore(subscribe, () => snapshot(app).jobs.length > 0);
-}
 async function drain(app: string) {
   let job = snapshot(app).jobs[0];
   while (job) {
