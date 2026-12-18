@@ -169,6 +169,7 @@ export function modContext(
   instructions: string,
   installAppId?: string,
   installTool?: "agent_native_app_get" | "app_install_mod",
+  modMention?: { appId: string; modId: string },
 ): UnknownContextRecord {
   const record = {
     version: 1 as const,
@@ -180,6 +181,7 @@ export function modContext(
       instructions,
       ...(installAppId && { installAppId }),
       ...(installTool && { installTool }),
+      ...(modMention && { modMention }),
     },
   };
   if (JSON.stringify(record.payload).length > 64_000) throw new Error("Mod context is too large.");

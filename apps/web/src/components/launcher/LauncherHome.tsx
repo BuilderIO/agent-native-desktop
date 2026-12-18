@@ -798,6 +798,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const [promo, setPromo] = useState<ReturnType<typeof featuredMods>[number]>();
   const [manageApp, setManageApp] = useState<string>();
   const [discoverReturn, setDiscoverReturn] = useState<{ top: number; left: number; id: string }>();
+  const appsAnchor = useRef<HTMLElement>(null);
   const seeAll = useRef<HTMLButtonElement>(null);
   const [back] = useState(() =>
     page === "store" &&
@@ -1301,8 +1302,13 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     detail && !("unavailable" in detail)
       ? groups.find(({ items }) => items.includes(detail))?.title
       : undefined;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Restore the Discover scroller when returning from a category.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Scroll to the Apps section or restore the Discover rail on Back.
   useLayoutEffect(() => {
+    if (tab === "apps" && appsAnchor.current) {
+      appsAnchor.current.scrollIntoView({ block: "start", behavior: "instant" });
+      appsAnchor.current.focus({ preventScroll: true });
+      return;
+    }
     if (tab !== "discover" || !discoverReturn || !scroller.current) return;
     scroller.current.scrollTop = discoverReturn.top;
     const grid = seeAll.current?.closest("section")?.querySelector("[data-discover-grid]");
@@ -1327,6 +1333,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     colors,
   }: (typeof categories)[number]) {
     const browsing = tab === "discover";
+    const anchored = !browsing && discoverReturn?.id === id;
     const viewAll = browsing && rows.length > 3 && (
       <Button
         variant="ghost-muted"
@@ -1342,7 +1349,8 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
             left: grid?.scrollLeft ?? 0,
             id,
           });
-          setCollection(id);
+          setSort("category");
+          setCollection(null);
           setTab("apps");
         }}
       >
@@ -1351,8 +1359,27 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       </Button>
     );
     return (
-      <section key={id} aria-label={category} className="min-w-0 space-y-3">
-        <Title action={viewAll}>{category}</Title>
+      <section
+        key={id}
+        aria-label={category}
+        ref={anchored ? appsAnchor : undefined}
+        tabIndex={anchored ? -1 : undefined}
+        className="min-w-0 scroll-mt-6 space-y-3"
+      >
+        <Title
+          action={
+            anchored ? (
+              <Button variant="ghost-muted" size="sm" onClick={() => setTab("discover")}>
+                <ChevronLeftIcon />
+                {gt("Back")}
+              </Button>
+            ) : (
+              viewAll
+            )
+          }
+        >
+          {category}
+        </Title>
         <HighlightGrid>{highlights.map((app, i) => appPromo(app, colors[i]))}</HighlightGrid>
         {rows.length ? (
           browsing ? (
@@ -1916,11 +1943,10 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                       size="sm"
                       onClick={() => {
                         setCollection(null);
-                        if (discoverReturn !== undefined) setTab("discover");
                       }}
                     >
                       <ChevronLeftIcon />
-                      {discoverReturn !== undefined ? gt("Back") : gt("All apps")}
+                      {gt("All apps")}
                     </Button>
                     {categorySection(selected)}
                   </section>
