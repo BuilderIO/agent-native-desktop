@@ -136,6 +136,8 @@ it("round-trips public mod aliases and nested details", () => {
     "opencode-review",
     "photocraft-darkroom",
     "figcraft-simulate-colorblindness",
+    "gridcraft-unpivot-columns",
+    "gridcraft-compare-sheets",
   ];
   for (const [id, slug] of [...aliases, ...direct.map((id) => [id, id] as const)]) {
     expect(modLink(id)).toBe(base + "?tab=mods&mod=" + slug);

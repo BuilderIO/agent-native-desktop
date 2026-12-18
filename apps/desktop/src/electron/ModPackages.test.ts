@@ -128,6 +128,8 @@ it("validates additional source patches against their editor path policies", () 
   for (const id of [
     "excalidraw-agent-mentions",
     "figcraft-merge-shades",
+    "gridcraft-unpivot-columns",
+    "gridcraft-compare-sheets",
     "opendaw-select-alternates",
     "openpencil-spacing-guides",
     "openpencil-remap-fonts",

@@ -2242,3 +2242,12 @@ The chrome-devtools-{1,2}.webp, storybook-{1,2}.webp, and mod-promo/{chrome-devt
 screenshots were captured locally on macOS from isolated synthetic loopback UI servers running
 with this repository's real controller UIs and synthetic fixture pages. No personal browser
 profile, account, or private project data was used.
+
+GridCraft 0.20.0, https://github.com/storytold/gridcraft (MIT OR Apache-2.0)
+agent-native/mods/gridcraft/gridcraft-unpivot-columns/assets/preview-1.webp
+agent-native/mods/gridcraft/gridcraft-unpivot-columns/assets/preview-2.webp
+agent-native/mods/gridcraft/gridcraft-compare-sheets/assets/preview-1.webp
+agent-native/mods/gridcraft/gridcraft-compare-sheets/assets/preview-2.webp
+Captured locally from the compiled GridCraft 0.20.0 WebAssembly build running synthetic sales
+and quote workbooks with each source mod applied. Icon SVGs are original artwork under the MIT
+license of this repository.
