@@ -75,25 +75,11 @@ const picks = [
     search: "ask across tabs",
   },
   {
-    id: "zen-command-center",
-    listingId: "zen:command-center",
-    appId: "zen",
-    name: msg("Browser Command Center"),
-    search: "command center",
-  },
-  {
     id: "zen-website-redesign",
     listingId: "zen:website-redesign",
     appId: "zen",
     name: msg("Site reading styles"),
     search: "site reading styles",
-  },
-  {
-    id: "zen-little-browser",
-    listingId: "zen:little-browser",
-    appId: "zen",
-    name: msg("Little Browser"),
-    search: "little browser",
   },
   {
     id: "zen-tab-cleanup",
@@ -127,13 +113,6 @@ const picks = [
     appId: "brave",
     name: msg("Ask My Tabs"),
     search: "brave ask my tabs",
-  },
-  {
-    id: "brave-command-center",
-    listingId: "brave:command-center",
-    appId: "brave",
-    name: msg("Browser Command Center"),
-    search: "brave command center",
   },
   {
     id: "openpencil-agent-mentions",
