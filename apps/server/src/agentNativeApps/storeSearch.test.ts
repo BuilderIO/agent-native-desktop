@@ -57,11 +57,17 @@ describe("store search", () => {
     ["midi every other note", "soundcraft"],
     ["strum chords", "soundcraft"],
     ["estimate pacing", "deckcraft"],
-    ["flag overflow", "deckcraft"],
+    ["DeckCraft flag overflow", "deckcraft"],
+    ["Presenton flag overflow", "presenton"],
+    ["OpenDesign check tap targets", "opendesign"],
     ["find repeats", "wordcraft"],
     ["check acronyms", "wordcraft"],
   ])("ranks %s first for the intended task", (query, id) => {
     expect(ids(query)[0]).toBe(id);
+  });
+
+  it("returns both hosts before partial matches for the shared Flag overflow title", () => {
+    expect(ids("flag overflow").slice(0, 2).sort()).toEqual(["deckcraft", "presenton"]);
   });
 
   it("finds each local and guest mod once on its own host by ID", () => {
