@@ -26,6 +26,24 @@ export function readPreference(path: string) {
   }
 }
 
+export async function prepareMusicHome(profile: string) {
+  await privateDirectory(NodePath.dirname(profile));
+  await privateDirectory(profile);
+  await Promise.all(
+    ["Documents", "Library", "tmp"].map((name) => privateDirectory(NodePath.join(profile, name))),
+  );
+}
+
+export function musicHomeEnv(profile: string) {
+  return {
+    HOME: profile,
+    CFFIXED_USER_HOME: profile,
+    TMPDIR: NodePath.join(profile, "tmp") + NodePath.sep,
+    PATH: "/usr/bin:/bin:/usr/sbin:/sbin",
+    LANG: "en_US.UTF-8",
+  };
+}
+
 export function musicProfile<T>(file: string, initial: T, parse: (content: string) => T) {
   const editableRelativeDir = "../preferences";
   const folder = (profile: string) => NodePath.resolve(profile, editableRelativeDir);
@@ -41,14 +59,8 @@ export function musicProfile<T>(file: string, initial: T, parse: (content: strin
       },
     },
     async prepare(profile: string) {
-      await privateDirectory(NodePath.dirname(profile));
-      await privateDirectory(profile);
-      await Promise.all([
-        privateDirectory(folder(profile)),
-        ...["Documents", "Library", "tmp"].map((name) =>
-          privateDirectory(NodePath.join(profile, name)),
-        ),
-      ]);
+      await prepareMusicHome(profile);
+      await privateDirectory(folder(profile));
       try {
         await NodeFSP.writeFile(
           NodePath.join(folder(profile), file),
@@ -67,14 +79,6 @@ export function musicProfile<T>(file: string, initial: T, parse: (content: strin
         throw new Error("Invalid preferences folder.");
       return parse(readPreference(NodePath.join(folder(profile), file)));
     },
-    env(profile: string) {
-      return {
-        HOME: profile,
-        CFFIXED_USER_HOME: profile,
-        TMPDIR: NodePath.join(profile, "tmp") + NodePath.sep,
-        PATH: "/usr/bin:/bin:/usr/sbin:/sbin",
-        LANG: "en_US.UTF-8",
-      };
-    },
+    env: musicHomeEnv,
   };
 }

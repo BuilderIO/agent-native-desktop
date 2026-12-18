@@ -15,8 +15,8 @@ import {
 const cases = [
   {
     manifest: AUDACITY_NATIVE_MANIFEST,
-    mod: "new-project",
-    extra: ["--session-type", "start-with-new"],
+    mod: undefined,
+    extra: [],
     file: "Documents/song.aup4",
   },
   {
@@ -114,10 +114,16 @@ describe.each(cases)("$manifest.name Store launch", ({ manifest, mod, extra, fil
       } else {
         expect(defaults.args).toEqual(["--settings-path", NodePath.join(profile, "settings")]);
       }
-      await apps.setMod(id, mod, true);
-      const { workspace } = await apps.prepareEdit(id);
-      await NodeFSP.writeFile(NodePath.join(workspace, "scale.json"), "150");
-      await apps.setMod(id, "large-controls", true);
+      if (mod) {
+        await apps.setMod(id, mod, true);
+        const { workspace } = await apps.prepareEdit(id);
+        await NodeFSP.writeFile(NodePath.join(workspace, "scale.json"), "150");
+        await apps.setMod(id, "large-controls", true);
+      } else {
+        expect(installed.mods).toEqual([]);
+        expect(installed.editableWorkspace).toBe("");
+        await expect(apps.prepareEdit(id)).rejects.toThrow(/no editable profile settings/);
+      }
       setRunning(true);
       await apps.launch(id);
       expect(spawn).toHaveBeenCalledWith(
@@ -129,21 +135,23 @@ describe.each(cases)("$manifest.name Store launch", ({ manifest, mod, extra, fil
           ...defaults.args,
           ...extra,
         ],
-        { ...defaults.env, QT_SCALE_FACTOR: "1.5" },
+        mod ? { ...defaults.env, QT_SCALE_FACTOR: "1.5" } : defaults.env,
       );
       await apps.launch(id);
       expect(spawn).toHaveBeenCalledTimes(1);
       expect(execFile.mock.calls.some(([command]) => command === "/usr/bin/open")).toBe(false);
       await expect(apps.remove(id)).rejects.toThrow(/Quit/);
       setRunning(false);
-      const restored = await apps.rollbackEdit(id);
-      expect(
-        manifest.buildLaunch(profile, {}, undefined, restored.enabledMods).env.QT_SCALE_FACTOR,
-      ).toBe("1.25");
-      await apps.setMod(id, mod, false);
-      const off = await apps.setMod(id, "large-controls", false);
-      expect(manifest.buildLaunch(profile, {}, undefined, off.enabledMods)).toEqual(defaults);
-      await apps.setMod(id, mod, true);
+      if (mod) {
+        const restored = await apps.rollbackEdit(id);
+        expect(
+          manifest.buildLaunch(profile, {}, undefined, restored.enabledMods).env.QT_SCALE_FACTOR,
+        ).toBe("1.25");
+        await apps.setMod(id, mod, false);
+        const off = await apps.setMod(id, "large-controls", false);
+        expect(manifest.buildLaunch(profile, {}, undefined, off.enabledMods)).toEqual(defaults);
+        await apps.setMod(id, mod, true);
+      }
       const removed = await apps.remove(id);
       expect(removed.installed).toBe(false);
       expect(removed.enabledMods).toEqual([]);
@@ -168,19 +176,21 @@ describe.each(cases)("$manifest.name Store launch", ({ manifest, mod, extra, fil
     }
   });
 
-  it("refuses sandbox failure, redirected libraries and nonnumeric display overrides", async () => {
+  it("refuses sandbox failure and redirected libraries", async () => {
     const { apps, root, profile, spawn } = await fixture(manifest);
     try {
       await apps.install(id);
       spawn.mockReturnValue({ exitCode: 1 });
       await expect(apps.launch(id)).rejects.toThrow(/exited immediately/);
       expect(spawn).toHaveBeenCalledTimes(1);
-      const { workspace } = await apps.prepareEdit(id);
-      await NodeFSP.writeFile(
-        NodePath.join(workspace, "scale.json"),
-        '{"args":["--start-autodj"]}',
-      );
-      await expect(apps.setMod(id, "large-controls", true)).rejects.toThrow(/percent/);
+      if (mod) {
+        const { workspace } = await apps.prepareEdit(id);
+        await NodeFSP.writeFile(
+          NodePath.join(workspace, "scale.json"),
+          '{"args":["--start-autodj"]}',
+        );
+        await expect(apps.setMod(id, "large-controls", true)).rejects.toThrow(/percent/);
+      }
       await NodeFSP.rmdir(NodePath.join(profile, "Music"));
       await NodeFSP.symlink(root, NodePath.join(profile, "Music"), "dir");
       await expect(apps.launch(id)).rejects.toThrow(/real directories/);

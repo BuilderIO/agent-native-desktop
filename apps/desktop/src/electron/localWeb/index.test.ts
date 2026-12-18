@@ -68,7 +68,7 @@ it("changes Memos from a prompt, keeps it, and undoes it through the shared sour
 
   await step("editorRollback");
   await expect(NodeFSP.readFile(slot, "utf8")).rejects.toThrow();
-  expect((await mods()).map((mod) => mod.id)).toEqual(["journal-shortcut", "larger-text"]);
+  expect(await mods()).toEqual([]);
 });
 
 it("answers the edit steps only for local web apps", () => {

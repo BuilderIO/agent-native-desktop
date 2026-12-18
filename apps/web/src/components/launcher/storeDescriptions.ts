@@ -116,6 +116,10 @@ const descriptions: Readonly<Record<string, string>> = {
     "Add swatch pinning for Figma workflows inside FigCraft, a free open-source Figma alternative. Pin favorite brand and UI colors right inside the color picker, keep them saved across pages and files, click any pinned swatch to apply it, or right-click any page or recent color to pin it immediately.",
   ),
   "figcraft-export-presets": msg("Add 1x, 2x and 3x PNG exports together, or choose SVG or WebP."),
+  "figcraft-compare-gaps": msg("Spot the one uneven gap in a row of cards."),
+  "figcraft-stress-test-text": msg(
+    "Stretch labels by 35% to see which buttons break when the design gets translated.",
+  ),
   "excalidraw-code": msg(
     "Choose Code window, paste your code and pick a language. Double-click the block to edit it again.",
   ),
@@ -323,6 +327,9 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   "zen-arc-command-chrome": msg(
     "Get the Arc Browser feel in Zen: a floating command bar over a full-bleed page and a sidebar that appears only when you reach for it. Turn it off to bring back your previous Zen layout exactly.",
+  ),
+  "zed-compare-syntax": msg(
+    "Diff the active file by syntax instead of raw lines so reformatting, line wraps, quote style, semicolons and trailing commas disappear and only real expression changes stand out. Press Opt+Shift+Cmd+D or run Compare syntax from Zed's task runner to compare the current file against git HEAD using Difftastic when installed or a built-in structural AST diff for TypeScript, JavaScript, JSON, CSS and HTML with zero extra setup. Turn it off to remove the shortcut, task and helper cleanly.",
   ),
   "zed-open-workspace": msg(
     "Open a VS Code .code-workspace file in Zed and load every local project folder together in one multi-folder window. Press Opt+Shift+Cmd+O or run Open workspace from Zed's task runner to open the active .code-workspace file or choose one from Finder. Supports JSON and JSONC comments, relative paths and file:// links while cleanly skipping remote URIs, missing folders and VS Code-only settings. Turn it off to remove the shortcut, task and helper cleanly.",
@@ -1066,7 +1073,6 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Edit with palettes for clefs, key signatures, dynamics and articulations"),
     msg("Audition parts with built-in playback, mixer controls and concert pitch"),
     msg("Import and export MusicXML, MIDI, PDF and standalone .mscz score files"),
-    msg("Optional New score on launch mod to jump straight into instrument setup"),
   ],
   helio: [
     msg("Compose melodies and chords in a clean, distraction-free piano roll"),
@@ -1080,7 +1086,6 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Import and export WAV, FLAC, MP3 and Ogg Vorbis audio locally"),
     msg("Apply built-in EQ, compression, noise reduction and pitch effects offline"),
     msg("Runs inside a macOS sandbox that keeps projects private and blocks network egress"),
-    msg("Optional New project on launch and Larger controls mods for comfortable editing"),
   ],
   mixxx: [
     msg("Beatmatch across dual decks with scrolling waveforms, BPM detection and sync"),

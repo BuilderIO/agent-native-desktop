@@ -7,7 +7,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { createLocalWebApp, localWebEnv, seedProfileFiles } from "../LocalWebApp.ts";
 import { createLocalWebApps } from "./index.ts";
-import { helpScript, privateConfig, summaryScript, syncthing } from "./syncthing.ts";
+import { helpScript, privateConfig, syncthing } from "./syncthing.ts";
 
 vi.mock("../AppTab.ts", () => ({ createAppTab: (app: unknown) => app }));
 
@@ -69,81 +69,9 @@ it("starts with discovery, relays, port mapping and reporting off and no folder 
 });
 
 it("registers a manifest id the launcher knows, with prompt editing closed", () => {
+  expect(syncthing.mods?.map((mod) => mod.id)).toEqual(["sync-help"]);
   expect(isLocalWebId(syncthing.id)).toBe(true);
   expect(isLocalWebEditable(syncthing.id)).toBe(false);
-});
-
-it("ships two starter mods that only add to the page", () => {
-  expect(syncthing.mods?.map((mod) => mod.id)).toEqual(["sync-summary", "sync-help"]);
-  expect(syncthing.mods?.[0]?.script).toBe(summaryScript);
-  expect(syncthing.mods?.[1]?.script).toBe(helpScript);
-  for (const script of [summaryScript, helpScript]) {
-    expect(script).not.toMatch(/https?:\/\//);
-    expect(script).not.toContain("innerHTML");
-    expect(script).not.toMatch(/method:\s*["']/);
-  }
-  expect(syncthing.mods?.every((mod) => mod.style === undefined)).toBe(true);
-});
-
-async function summary(states: Record<string, string>, fail = false) {
-  const line: {
-    textContent: string;
-    isConnected: boolean;
-    setAttribute: () => void;
-    style: object;
-  } = {
-    textContent: "",
-    isConnected: false,
-    setAttribute: () => {},
-    style: {},
-  };
-  const requests: string[] = [];
-  const document = {
-    hidden: false,
-    readyState: "complete",
-    body: {
-      firstChild: null,
-      insertBefore: (node: typeof line) => {
-        node.isConnected = true;
-      },
-    },
-    createElement: () => line,
-    addEventListener: () => {},
-  };
-  const fetch = async (path: string) => {
-    requests.push(path);
-    if (fail) return { ok: false, json: async () => ({}) };
-    if (path === "/rest/config/folders")
-      return { ok: true, json: async () => Object.keys(states).map((id) => ({ id })) };
-    const id = decodeURIComponent(path.split("folder=")[1] ?? "");
-    return { ok: true, json: async () => ({ state: states[id] }) };
-  };
-  NodeVM.runInNewContext(summaryScript, {
-    document,
-    fetch,
-    Promise,
-    Set,
-    Error,
-    String,
-    encodeURIComponent,
-    decodeURIComponent,
-    setInterval: () => 0,
-  });
-  for (let turn = 0; turn < 50; turn++) await Promise.resolve();
-  return { line, requests };
-}
-
-it("summarizes folder health with read-only requests to its own origin", async () => {
-  const { line, requests } = await summary({ a: "idle", b: "syncing", c: "error", d: "idle" });
-  expect(line.textContent).toBe("4 folders: 2 up to date, 1 working, 1 need attention.");
-  expect(requests.every((path) => path.startsWith("/rest/"))).toBe(true);
-});
-
-it("says so when nothing is shared or the status cannot be read", async () => {
-  expect((await summary({})).line.textContent).toBe("No folders are shared yet.");
-  expect((await summary({ a: "idle" }, true)).line.textContent).toBe(
-    "Sync status is not available right now.",
-  );
 });
 
 it("copies a count-only status for an assistant only when the button is clicked", async () => {

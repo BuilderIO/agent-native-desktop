@@ -14,17 +14,8 @@ export const AUDACITY_NATIVE_MANIFEST = musicManifest({
   bundleId: "org.audacityteam.audacity4",
   executableName: "audacity",
   teamId: "6EPAF2X3PR",
-  mod: {
-    id: "new-project",
-    name: "New project on launch",
-    summary: "Open a blank project when Audacity starts. First launch and recovery take priority.",
-  },
-  launch: (profile, newProject) => ({
-    args: [
-      "--crash-dumps-dir",
-      profile + "/tmp",
-      ...(newProject ? ["--session-type", "start-with-new"] : []),
-    ],
+  launch: (profile) => ({
+    args: ["--crash-dumps-dir", profile + "/tmp"],
     // Skip both sides of Audacity 4's forwarding to a per-user singleton.
     env: { AU_ALLOW_MULTIPLE_PROCESSES: "1" },
   }),
