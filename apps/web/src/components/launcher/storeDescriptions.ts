@@ -397,7 +397,7 @@ const descriptions: Readonly<Record<string, string>> = {
     "Clips is a screen recorder and an alternative to Loom for sharing walkthroughs, product demos and asynchronous feedback. Capture your screen with a camera overlay, trim recordings and let teammates jump straight to any moment using searchable transcripts and chapters.",
   ),
   design: msg(
-    "Agent-Native Studio is an infinite canvas for prototyping and refining interactive web apps from a prompt, visual reference or HTML page. Compare variations side by side, edit layout and styling directly on the canvas and export working project files for development.",
+    "Agent-Native Design is an infinite canvas for prototyping and refining interactive web apps from a prompt, visual reference or HTML page. Compare variations side by side, edit layout and styling directly on the canvas and export working project files for development.",
   ),
   "local-assistant-mentions": msg(
     "Type @ in a Docs comment or Team Chat thread and choose a desktop assistant. Posting the mention opens a discussion with that assistant and prepares a reply for you to review.",

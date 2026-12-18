@@ -681,7 +681,7 @@ it.each(["Clips", "Docs"])(
     expect(document.activeElement).not.toBe(guest);
     for (let attempt = 0; attempt < 2; attempt++) {
       await screen.rerender(pane(true));
-      for (const name of ["Agent-Native Clips", "Agent-Native Studio", "Agent-Native Docs"]) {
+      for (const name of ["Agent-Native Clips", "Agent-Native Design", "Agent-Native Docs"]) {
         const tile = screen.getByRole("button", { name }).element();
         const { x, y, width, height } = tile.getBoundingClientRect();
         expect(tile.contains(document.elementFromPoint(x + width / 2, y + height / 2))).toBe(true);
