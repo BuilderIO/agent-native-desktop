@@ -181,7 +181,8 @@ function installOverlaps(doc: Document, win: Window, core: PageCore) {
     if (!pairs.length || !header) {
       button?.remove();
       button = undefined;
-      at = -1;
+      // Closing the annotations panel hides the control, not the remaining conflicts.
+      if (!pairs.length) at = -1;
       return;
     }
     if (!button?.isConnected) {
@@ -321,7 +322,8 @@ function installAnchors(doc: Document, win: Window, core: PageCore) {
     if (!dead.length || !row) {
       button?.remove();
       button = undefined;
-      at = -1;
+      // Edit temporarily unmounts the toolbar. Escape returns to the next link.
+      if (!dead.length) at = -1;
       return;
     }
     if (!button?.isConnected) {

@@ -240,3 +240,60 @@ it("returns to the reading view on Escape only when the jump opened the editor",
   expect(modesDone).toHaveBeenCalledOnce();
   dispose();
 });
+
+it("advances through broken links across Edit and Escape when the toolbar unmounts", async () => {
+  vi.useFakeTimers();
+  const plan = "# Rules\n[weather](#weather-policy)\n[notes](./missing.md)\n[map](#map)\n";
+  const { doc, run, view, dispatch } = page(draft, plan);
+  const actions = doc.querySelector("[data-sticky-actions]")!;
+  doc.querySelector("#edit")!.addEventListener("click", () => {
+    actions.remove();
+    const content = doc.createElement("div");
+    content.className = "cm-content";
+    Object.assign(content, { cmTile: { root: { view } } });
+    doc.body.append(content);
+  });
+  doc.querySelector("#modes-done")!.addEventListener("click", () => {
+    doc.querySelector(".cm-content")!.remove();
+    doc.body.append(actions);
+  });
+  const dispose = run(plannotatorMods[1]!);
+  await settle();
+  for (const target of ["#weather-policy", "./missing.md", "#map", "#weather-policy"]) {
+    doc.querySelector<HTMLButtonElement>("[data-anw-anchor-check]")!.click();
+    await settle();
+    const anchor = plan.indexOf(target);
+    expect(dispatch).toHaveBeenLastCalledWith({
+      selection: { anchor, head: anchor + target.length },
+      scrollIntoView: true,
+    });
+    doc.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    await settle();
+  }
+  dispose();
+});
+
+it("keeps the next overlap when the annotations panel closes and reopens", async () => {
+  vi.useFakeTimers();
+  const { doc, run } = page({
+    annotations: [...draft.annotations, span("second", "COMMENT", 6, 9)],
+  });
+  const panel = doc.querySelector("aside")!;
+  panel.insertAdjacentHTML("beforeend", '<div data-annotation-id="second"></div>');
+  doc.querySelector("mark")!.scrollIntoView = vi.fn();
+  const dispose = run(plannotatorMods[0]!);
+  await settle();
+  for (const id of ["note", "second", "note"]) {
+    doc.querySelector<HTMLButtonElement>("[data-anw-overlap-check]")!.click();
+    await settle();
+    expect(doc.querySelectorAll("[data-annotation-id][data-anw-overlap]")).toHaveLength(2);
+    expect(doc.querySelector('[data-annotation-id="' + id + '"][data-anw-overlap]')).not.toBeNull();
+    doc.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(doc.querySelector("[data-anw-overlap]")).toBeNull();
+    panel.remove();
+    await settle();
+    doc.body.append(panel);
+    await settle();
+  }
+  dispose();
+});
