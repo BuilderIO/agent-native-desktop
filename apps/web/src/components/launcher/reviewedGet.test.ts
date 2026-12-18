@@ -1,4 +1,4 @@
-import { EnvironmentId, ThreadId, MessageId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId, MessageId, ProviderInstanceId } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 import type { useAdaptationHost } from "./useAdaptationHost";
 import type { ReviewedMod } from "./useReviewedMods";
@@ -9,6 +9,8 @@ const mocks = vi.hoisted(() => ({
   // Each state the Get's chat passes through, in order. Running out means the wait timed out.
   runs: [] as ((messageId: string) => Run[])[],
   messageId: "",
+  pinned: true,
+  preferred: vi.fn(),
   follow: vi.fn(async (...args: unknown[]) => {
     mocks.messageId = String(args[5]);
   }),
@@ -33,7 +35,7 @@ vi.mock("~/state/entities", () => ({
   readProject: () => ({ workspaceRoot: "/private/tmp/get-copy" }),
   readThreadShell: () => ({
     projectId: "project",
-    modelSelection: { instanceId: "codex", model: "gpt" },
+    modelSelection: mocks.pinned ? { instanceId: "codex", model: "gpt" } : undefined,
     runtimeMode: "auto",
   }),
 }));
@@ -58,6 +60,7 @@ vi.mock("./modJobChat", () => ({
 }));
 vi.mock("./modJobGateway", () => ({ modJobGateway: {} }));
 vi.mock("./sourceAgent", () => ({
+  preferredAppChoice: mocks.preferred,
   choices: () => [{ selection: { instanceId: "codex", model: "gpt" }, name: "ChatGPT" }],
   startBoundSourceTurn: mocks.follow,
   startSourceAgent: async (
@@ -426,3 +429,57 @@ it.each([true, false])(
     expect(source).not.toHaveBeenCalled();
   },
 );
+
+it.each([
+  ["codex", "sol"],
+  ["claude", "sonnet"],
+  ["claude", "saved-model"],
+])(
+  "dispatches an unbound diagnosis with the selected %s project choice %s",
+  async (instance, model) => {
+    const { diagnoseReviewedGet } = await import("./reviewedGet");
+    const { host } = makeHost();
+    const instanceId = ProviderInstanceId.make(instance);
+    mocks.pinned = false;
+    mocks.preferred.mockReturnValue({ selection: { instanceId, model } });
+    mocks.follow.mockClear();
+    try {
+      await diagnoseReviewedGet(
+        host,
+        { ...item, appId: "t3" },
+        [],
+        "job",
+        new AbortController().signal,
+        vi.fn(),
+        instanceId,
+      );
+      expect(mocks.preferred).toHaveBeenCalledWith(host.config, {
+        instanceId,
+        projectId: "project",
+      });
+      expect(mocks.follow.mock.calls[0]?.[1]).toMatchObject({
+        modelSelection: { instanceId, model },
+      });
+    } finally {
+      mocks.pinned = true;
+    }
+  },
+);
+
+it("does not switch a pinned diagnostic thread to a reconnected account", async () => {
+  const { diagnoseReviewedGet } = await import("./reviewedGet");
+  const { host } = makeHost();
+  mocks.follow.mockClear();
+  await expect(
+    diagnoseReviewedGet(
+      host,
+      { ...item, appId: "t3" },
+      [],
+      "job",
+      new AbortController().signal,
+      vi.fn(),
+      ProviderInstanceId.make("other"),
+    ),
+  ).rejects.toMatchObject({ kind: "needs-account" });
+  expect(mocks.follow).not.toHaveBeenCalled();
+});
