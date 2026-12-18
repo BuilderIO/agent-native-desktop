@@ -17,7 +17,6 @@ import {
   sourceModModel,
   type ProviderInstanceEntry,
 } from "~/providerInstances";
-import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
   preferredInstanceId,
   preferredModelForEntry,
@@ -43,7 +42,7 @@ function appPreferences(
   projectId: ProjectId | null,
 ): ModelPreferences {
   const project = projectId
-    ? resolveProjectSettings(config.settings, projectId).overrides.defaultModelSelection
+    ? config.settings.projectSettingsOverrides?.[projectId]?.defaultModelSelection
     : null;
   return {
     ...readStickyPreferences(),
@@ -81,21 +80,21 @@ export function choices(
 /**
  * The one answer to "which app model do I send?" for installs, background updates and imports.
  * `instanceId` pins an account (a connect or repair result). Otherwise the user's saved account
- * wins, and a single ready account is used only when nothing is saved. Never picks among several.
+ * wins, and an unavailable saved account yields undefined, never another account. A single ready
+ * account is used only when nothing is saved.
  */
 export function preferredAppChoice(
   config: ReturnType<typeof useAdaptationHost>["config"],
-  { instanceId, projectId = null }: { instanceId?: ProviderInstanceId | undefined; projectId?: ProjectId | null } = {},
+  {
+    instanceId,
+    projectId = null,
+  }: { instanceId?: ProviderInstanceId | undefined; projectId?: ProjectId | null } = {},
 ) {
-  const available = choices(config, "app", projectId);
   if (!config) return undefined;
-  const prefs = appPreferences(config, projectId);
-  const order = instanceId ? [instanceId] : preferredInstanceId(prefs);
-  for (const id of order) {
-    const match = available.find((choice) => choice.selection.instanceId === id);
-    if (match) return match;
-  }
-  return !instanceId && available.length === 1 ? available[0] : undefined;
+  const available = choices(config, "app", projectId);
+  const target = instanceId ?? preferredInstanceId(appPreferences(config, projectId))[0];
+  if (target) return available.find((choice) => choice.selection.instanceId === target);
+  return available.length === 1 ? available[0] : undefined;
 }
 
 export async function startSourceAgent(
