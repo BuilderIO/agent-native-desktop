@@ -78,6 +78,10 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
     "pdfcraft-find-blanks",
     "gridcraft-unpivot-columns",
     "gridcraft-compare-sheets",
+    "notecraft-show-backlinks",
+    "notecraft-find-broken-links",
+    "mailcraft-split-inbox",
+    "mailcraft-check-audience",
     "calendar-focus-blocks",
     "code-server:route-comments",
     "code-server:modern-workbench",
@@ -111,6 +115,12 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
     galleryImages("gridcraft-unpivot-columns"),
   );
   expect(modImages("gridcraft-compare-sheets")).toEqual(galleryImages("gridcraft-compare-sheets"));
+  expect(modImages("notecraft-show-backlinks")).toEqual(galleryImages("notecraft-show-backlinks"));
+  expect(modImages("notecraft-find-broken-links")).toEqual(
+    galleryImages("notecraft-find-broken-links"),
+  );
+  expect(modImages("mailcraft-split-inbox")).toEqual(galleryImages("mailcraft-split-inbox"));
+  expect(modImages("mailcraft-check-audience")).toEqual(galleryImages("mailcraft-check-audience"));
   expect(modImages("calendar-meeting-briefs")).toHaveLength(1);
   expect(modImages("photocraft:agent-mentions")).toEqual(galleryImages("photocraft-mentions"));
   expect(modImages("figcraft:agent-mentions")).toEqual(galleryImages("figcraft-mentions"));

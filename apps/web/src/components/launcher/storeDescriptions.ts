@@ -51,6 +51,18 @@ const descriptions: Readonly<Record<string, string>> = {
   "gridcraft-compare-sheets": msg(
     "Compare two sheets cell by cell and highlight changed, added, and removed values right on the grid.",
   ),
+  "notecraft-show-backlinks": msg(
+    "Open referring paragraphs from other pages in your notebooks that link to the current page.",
+  ),
+  "notecraft-find-broken-links": msg(
+    "Scan your notebooks from search and list unresolved local link targets without creating new pages.",
+  ),
+  "mailcraft-split-inbox": msg(
+    "Separate mailing lists and automated notices from direct conversations inside your Inbox.",
+  ),
+  "mailcraft-check-audience": msg(
+    "Highlight recipients added since the previous reply alongside external and lookalike checks on Reply All.",
+  ),
   "pdfcraft-ocr": msg("Check what changed and replace only the words you choose."),
   "posthog-pin-baseline": msg(
     "Pin the numbers on a dashboard and see how much each one changes after a refresh.",

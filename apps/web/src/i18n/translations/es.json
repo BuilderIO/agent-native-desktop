@@ -15563,5 +15563,12 @@
   "f82dbf0118f157a4": "Dividir por encabezados",
   "fc198bbd36bf1d09": "Revisa y crea una nota vinculada por cada encabezado de Markdown.",
   "2b1fe78366a1dcf1": "Conservar la más reciente",
-  "03b4bbbf7a7ffaef": "Conserva la fila más reciente de cada ID y guarda las anteriores como referencia."
+  "03b4bbbf7a7ffaef": "Conserva la fila más reciente de cada ID y guarda las anteriores como referencia.",
+  "ed0da3bae65f5fe1": "Mostrar vínculos entrantes",
+  "0a6f869d869d8784": "Buscar enlaces rotos",
+  "8ba2ff42f81bfd55": "Revisar destinatarios",
+  "06df6913f3f9bcfa": "Abre los párrafos de otras páginas de tus cuadernos que enlazan con la página actual.",
+  "e1350df680fcd321": "Explora tus cuadernos desde la búsqueda y enumera destinos locales sin resolver sin crear páginas nuevas.",
+  "a1e5a3fe0f1fd731": "Separa las listas de correo y avisos automáticos de las conversaciones directas en tu Bandeja de entrada.",
+  "0934fa07b6df38b8": "Resalta los destinatarios añadidos desde la respuesta anterior junto con las comprobaciones de direcciones externas y similares en Responder a todos."
 }

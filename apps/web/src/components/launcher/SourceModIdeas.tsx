@@ -20,6 +20,7 @@ import {
   HighlighterIcon,
   InboxIcon,
   LayersIcon,
+  Link2Icon,
   ListChecksIcon,
   PinIcon,
   PlayIcon,
@@ -42,6 +43,8 @@ import {
   TableIcon,
   TimerIcon,
   TypeIcon,
+  Unlink2Icon,
+  UsersIcon,
   WorkflowIcon,
 } from "lucide-react";
 
@@ -223,6 +226,48 @@ const ideas = new Map(
         ),
         icon: Columns2Icon,
         instructions: sourcePackages["gridcraft-compare-sheets"].manifest.metadata.intent,
+      },
+    ],
+    notecraft: [
+      {
+        name: msg("Show backlinks"),
+        capture: "notecraft-show-backlinks" as const,
+        patchSummary: msg(
+          "Open referring paragraphs from other pages in your notebooks that link to the current page.",
+        ),
+        icon: Link2Icon,
+        instructions: editorPatchIntents.notecraft,
+      },
+      {
+        name: msg("Find broken links"),
+        capture: "notecraft-find-broken-links" as const,
+        patchSha256: sourcePackages["notecraft-find-broken-links"].patchId,
+        patchSummary: msg(
+          "Scan your notebooks from search and list unresolved local link targets without creating new pages.",
+        ),
+        icon: Unlink2Icon,
+        instructions: sourcePackages["notecraft-find-broken-links"].manifest.metadata.intent,
+      },
+    ],
+    mailcraft: [
+      {
+        name: msg("Split inbox"),
+        capture: "mailcraft-split-inbox" as const,
+        patchSummary: msg(
+          "Separate mailing lists and automated notices from direct conversations inside your Inbox.",
+        ),
+        icon: InboxIcon,
+        instructions: editorPatchIntents.mailcraft,
+      },
+      {
+        name: msg("Check audience"),
+        capture: "mailcraft-check-audience" as const,
+        patchSha256: sourcePackages["mailcraft-check-audience"].patchId,
+        patchSummary: msg(
+          "Highlight recipients added since the previous reply alongside external and lookalike checks on Reply All.",
+        ),
+        icon: UsersIcon,
+        instructions: sourcePackages["mailcraft-check-audience"].manifest.metadata.intent,
       },
     ],
     hyperframes: [

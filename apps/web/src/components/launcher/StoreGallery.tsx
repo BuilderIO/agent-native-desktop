@@ -40,6 +40,14 @@ import gridcraftUnpivot1 from "../../../../../agent-native/mods/gridcraft/gridcr
 import gridcraftUnpivot2 from "../../../../../agent-native/mods/gridcraft/gridcraft-unpivot-columns/assets/preview-2.webp";
 import gridcraftCompare1 from "../../../../../agent-native/mods/gridcraft/gridcraft-compare-sheets/assets/preview-1.webp";
 import gridcraftCompare2 from "../../../../../agent-native/mods/gridcraft/gridcraft-compare-sheets/assets/preview-2.webp";
+import notecraftBacklinks1 from "../../../../../agent-native/mods/notecraft/notecraft-show-backlinks/assets/preview-1.webp";
+import notecraftBacklinks2 from "../../../../../agent-native/mods/notecraft/notecraft-show-backlinks/assets/preview-2.webp";
+import notecraftBroken1 from "../../../../../agent-native/mods/notecraft/notecraft-find-broken-links/assets/preview-1.webp";
+import notecraftBroken2 from "../../../../../agent-native/mods/notecraft/notecraft-find-broken-links/assets/preview-2.webp";
+import mailcraftSplit1 from "../../../../../agent-native/mods/mailcraft/mailcraft-split-inbox/assets/preview-1.webp";
+import mailcraftSplit2 from "../../../../../agent-native/mods/mailcraft/mailcraft-split-inbox/assets/preview-2.webp";
+import mailcraftAudience1 from "../../../../../agent-native/mods/mailcraft/mailcraft-check-audience/assets/preview-1.webp";
+import mailcraftAudience2 from "../../../../../agent-native/mods/mailcraft/mailcraft-check-audience/assets/preview-2.webp";
 import markmap from "./previews/markmap.png";
 import opencut from "./previews/opencut.png";
 
@@ -60,6 +68,10 @@ const galleries = new Map<string, string[]>([
   ["pdfcraft-find-blanks", [blanksMenu, blanksSelection]],
   ["gridcraft-unpivot-columns", [gridcraftUnpivot1, gridcraftUnpivot2]],
   ["gridcraft-compare-sheets", [gridcraftCompare1, gridcraftCompare2]],
+  ["notecraft-show-backlinks", [notecraftBacklinks1, notecraftBacklinks2]],
+  ["notecraft-find-broken-links", [notecraftBroken1, notecraftBroken2]],
+  ["mailcraft-split-inbox", [mailcraftSplit1, mailcraftSplit2]],
+  ["mailcraft-check-audience", [mailcraftAudience1, mailcraftAudience2]],
   ["univer-unpivot-columns", [unpivotDetail, unpivotSheet]],
   ["univer-match-names", [matchNamesDetail, matchNamesSheet]],
   ["univer-compare-sheets", [univerCompareSheets1, univerCompareSheets2]],

@@ -15574,5 +15574,12 @@
   "f82dbf0118f157a4": "Split headings",
   "fc198bbd36bf1d09": "Review and create a linked memo for each Markdown heading.",
   "2b1fe78366a1dcf1": "Keep latest",
-  "03b4bbbf7a7ffaef": "Keep the newest row for each ID and save older rows for reference."
+  "03b4bbbf7a7ffaef": "Keep the newest row for each ID and save older rows for reference.",
+  "ed0da3bae65f5fe1": "Show backlinks",
+  "0a6f869d869d8784": "Find broken links",
+  "8ba2ff42f81bfd55": "Check audience",
+  "06df6913f3f9bcfa": "Open referring paragraphs from other pages in your notebooks that link to the current page.",
+  "e1350df680fcd321": "Scan your notebooks from search and list unresolved local link targets without creating new pages.",
+  "a1e5a3fe0f1fd731": "Separate mailing lists and automated notices from direct conversations inside your Inbox.",
+  "0934fa07b6df38b8": "Highlight recipients added since the previous reply alongside external and lookalike checks on Reply All."
 }
