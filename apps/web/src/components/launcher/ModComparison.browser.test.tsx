@@ -159,7 +159,6 @@ it("omits stock controls and never borrows screenshots for unknown mods", () => 
     "squoosh-batch",
     "excalidraw-code",
     "hyperframes-narration",
-    "super-productivity-focus3",
     "super-productivity-freshstart",
     "super-productivity-alltasks",
     "mail-unanswered-questions",
@@ -171,6 +170,9 @@ it("omits stock controls and never borrows screenshots for unknown mods", () => 
     const frames = galleryImages(id)!;
     expect(frames).toHaveLength(2);
     expect(modScreenshots(id)).toEqual([frames[1]]);
+  }
+  for (const id of ["squoosh-presets", "super-productivity-focus3"]) {
+    expect(modScreenshots(id)).toHaveLength(2);
   }
   expect(modScreenshots("t3")).toEqual([]);
   const mentions = galleryImages("local-assistant-mentions");

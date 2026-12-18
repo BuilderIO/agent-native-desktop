@@ -1079,7 +1079,7 @@ it("lists Super Productivity in the Store with Get, its mod limits as text and a
   const app = editors.find((entry) => entry.id === "super-productivity")!;
   const reviewedItems = [
     {
-      id: "super-productivity:a2e54a0db132722bb98d3bc1703f63480a10e44d61b3bcadffb291164d85f98c",
+      id: "super-productivity:" + editorSourceById("super-productivity")!.reviewedPatchSha256,
       appId: "super-productivity",
       name: "Super Productivity",
       description: "",
@@ -1152,7 +1152,7 @@ it("lists Super Productivity in the Store with Get, its mod limits as text and a
     await expect.element(screen.getByText("Built on this device", { exact: true })).toBeVisible();
     expect(screen.container.textContent).not.toContain("Source only");
     await screen.getByRole("tab", { name: "Mods" }).click();
-    const suggestions = ["Daily Focus 3", "All Tasks", "Overdue Fresh Start"];
+    const suggestions = ["Today three", "All Tasks", "Overdue Fresh Start"];
     for (const modName of suggestions) {
       await screen.getByRole("button", { name: modName, exact: true }).click();
       await expect

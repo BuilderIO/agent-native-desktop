@@ -238,10 +238,11 @@ const ideas = new Map(
         instructions: editorPatchIntents.squoosh,
       },
       {
-        name: msg("Quality Presets"),
+        name: msg("Compression recipes"),
+        capture: "squoosh-presets" as const,
         patchSha256: sourcePackages["squoosh-presets"].patchId,
         patchSummary: msg(
-          "Compress images in one click inside Squoosh, a free local open-source alternative to TinyPNG and ImageOptim. Pick Web AVIF, WebP 80, Social JPG, Tiny PNG (with 256-color palette reduction), or Retina WebP right above the encoder controls while keeping every manual slider intact.",
+          "Pick a recipe for web images, avatars or social posts, then fine-tune the quality.",
         ),
         icon: SlidersHorizontalIcon,
         instructions: sourcePackages["squoosh-presets"].manifest.metadata.intent,
@@ -308,10 +309,10 @@ const ideas = new Map(
     ],
     "super-productivity": [
       {
-        name: msg("Daily Focus 3"),
+        name: msg("Today three"),
         capture: "super-productivity-focus3" as const,
         patchSummary: msg(
-          "Pin up to 3 Today tasks and fold the rest into a calm queue while keeping urgent items visible.",
+          "Pin up to three tasks in Today and fold the rest away without hiding urgent work.",
         ),
         icon: StarIcon,
         instructions: editorPatchIntents["super-productivity"],

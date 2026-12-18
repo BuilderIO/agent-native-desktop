@@ -79,9 +79,12 @@ const summaries = new Map([
   ["squoosh-batch", msg("Compare a set of photos and save the finished JPEGs together.")],
   [
     "squoosh-presets",
-    msg("1-click Web AVIF, WebP 80, Social JPG, Tiny PNG, and Retina WebP presets."),
+    msg("Pick a recipe for web images, avatars or social posts, then fine-tune the quality."),
   ],
-  ["super-productivity-focus3", msg("Pin three tasks for today and fold the rest away.")],
+  [
+    "super-productivity-focus3",
+    msg("Pin up to three tasks in Today and fold the rest away without hiding urgent work."),
+  ],
   ["super-productivity-alltasks", msg("Search tasks across all your projects.")],
   ["super-productivity-freshstart", msg("Reschedule overdue tasks without moving deadlines.")],
   [
