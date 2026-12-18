@@ -21,7 +21,7 @@ const exec = NodeUtil.promisify(NodeChildProcess.execFile);
 const SOCKET_PATH_LIMIT = 90;
 const MODS_FILE = "mods.json";
 
-async function directory(path: string) {
+export async function directory(path: string) {
   await NodeFSP.mkdir(path, { recursive: true, mode: 0o700 });
   if (!(await NodeFSP.lstat(path)).isDirectory()) throw new Error("Invalid app directory.");
   return NodeFSP.realpath(path);
@@ -471,11 +471,20 @@ export function createLocalWebApp(
     },
   });
 
+  const store = createLocalWebModStore(base, (root) => modsFor(root, manifest));
+  return { tab, mods: store.mods, setMod: store.setMod };
+}
+
+// The saved choice of mods lives in one file beside an app's folders. Reading it never fails: a
+// missing or damaged file means every mod is off.
+export function createLocalWebModStore(
+  base: string,
+  catalogOf: (root: string) => Promise<readonly LocalWebMod[]>,
+) {
   return {
-    tab,
     async mods() {
       const root = await directory(base);
-      const catalog = await modsFor(root, manifest);
+      const catalog = await catalogOf(root);
       const enabled = await readEnabled(root, catalog);
       return catalog.map((mod) => ({
         id: mod.id,
@@ -486,7 +495,7 @@ export function createLocalWebApp(
     },
     async setMod(id: string, enabled: boolean) {
       const root = await directory(base);
-      const catalog = await modsFor(root, manifest);
+      const catalog = await catalogOf(root);
       if (!catalog.some((mod) => mod.id === id)) throw new Error("Unknown mod.");
       const next = await readEnabled(root, catalog);
       if (enabled) next.add(id);
@@ -495,6 +504,12 @@ export function createLocalWebApp(
       const temp = `${file}.${NodeCrypto.randomUUID()}.tmp`;
       await NodeFSP.writeFile(temp, JSON.stringify([...next]), { mode: 0o600 });
       await NodeFSP.rename(temp, file);
+    },
+    async enabled(): Promise<readonly LocalWebMod[]> {
+      const root = await directory(base);
+      const catalog = await catalogOf(root);
+      const on = await readEnabled(root, catalog);
+      return catalog.filter((mod) => on.has(mod.id));
     },
   };
 }

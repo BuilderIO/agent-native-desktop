@@ -1,0 +1,212 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Exercise the injected scripts in a separate page context.
+import * as NodeVM from "node:vm";
+import { afterEach, expect, it, vi } from "vite-plus/test";
+import {
+  annotationConflicts,
+  headingSlugs,
+  localLinks,
+  markdownLinks,
+  plannotatorBundle,
+  plannotatorMods,
+} from "./plannotatorMods.ts";
+
+afterEach(() => vi.useRealTimers());
+
+const span = (id: string, type: string, start: number, end: number, blockId = "block-3") => ({
+  id,
+  blockId,
+  startOffset: start,
+  endOffset: end,
+  type,
+});
+
+it("pairs a deletion with a comment or another deletion on the same words, in document order", () => {
+  expect(
+    annotationConflicts([
+      span("late", "DELETION", 0, 5, "block-9"),
+      span("late-note", "COMMENT", 2, 4, "block-9"),
+      span("cut", "DELETION", 0, 10),
+      span("note", "COMMENT", 4, 12),
+      span("other", "COMMENT", 11, 20),
+      span("cut-again", "DELETION", 9, 11),
+    ]),
+  ).toEqual([
+    ["cut", "note"],
+    ["cut", "cut-again"],
+    ["note", "cut-again"],
+    ["late", "late-note"],
+  ]);
+});
+
+it("ignores comments on comments, touching spans, other blocks and global notes", () => {
+  expect(
+    annotationConflicts([
+      span("a", "COMMENT", 0, 10),
+      span("b", "COMMENT", 2, 6),
+      span("c", "DELETION", 10, 14),
+      span("d", "DELETION", 0, 4, "block-4"),
+      { id: "g", type: "GLOBAL_COMMENT" },
+      { id: "empty", blockId: "block-3", startOffset: 3, endOffset: 3, type: "DELETION" },
+    ]),
+  ).toEqual([]);
+});
+
+it("finds link targets outside code, with offsets into the Markdown", () => {
+  const source = [
+    "See [setup](#setup) and `[no](#x)` and ![pic](./a.png \"t\").",
+    "```md",
+    "[code](#skip)",
+    "```",
+    "[ref]: <./notes.md> \"x\"",
+    "[web](https://example.com/a(b))",
+  ].join("\n");
+  const found = markdownLinks(source);
+  expect(found.map((link) => link.target)).toEqual([
+    "#setup",
+    "./a.png",
+    "./notes.md",
+    "https://example.com/a(b)",
+  ]);
+  for (const link of found) expect(source.slice(link.start, link.end)).toBe(link.target);
+});
+
+it("slugs headings the way GitHub does, including repeats, links and punctuation", () => {
+  expect([
+    ...headingSlugs(
+      "# Plan & Goals\n## Setup\n## Setup\n### [Docs](x) `code`\n```\n# Not a heading\n```\n## Über uns ##",
+    ),
+  ]).toEqual(["plan--goals", "setup", "setup-1", "docs-code", "über-uns"]);
+});
+
+it("reports dead heading links and leaves external, absolute and valid links alone", () => {
+  const source = "# Setup\n[ok](#setup) [bad](#nope) [enc](#Se%74up) [web](http://x.y) [abs](/etc) [f](./a.md#top)";
+  const { dead, files } = localLinks(source);
+  expect(dead.map((link) => source.slice(link.start, link.end))).toEqual(["#nope"]);
+  expect(files.map((file) => file.path)).toEqual(["./a.md"]);
+});
+
+function page(draft: unknown, plan = "# Setup\n[gone](#nope)\n[file](./other.md)\n") {
+  const doc = document.implementation.createHTMLDocument();
+  doc.body.innerHTML =
+    `<script src="${plannotatorBundle}"></script>` +
+    '<div data-sticky-actions><button class="copy">Copy file</button></div>' +
+    '<p data-block-id="block-3"><mark data-highlight-id="cut" data-highlight-id-extra="">Run</mark>' +
+    '<mark data-highlight-id="note" data-highlight-id-extra="cut">th</mark></p>' +
+    '<aside data-annotation-panel="true"><div class="flex justify-between"><div><h2>Annotations</h2></div></div>' +
+    '<div data-annotation-id="cut"></div><div data-annotation-id="note"></div></aside>' +
+    '<button>Edit</button>';
+  const fetch = vi.fn(async (url: string, init?: { body?: string }) => {
+    if (url === "/api/draft") return { ok: true, status: 200, json: async () => draft };
+    if (url === "/api/plan") return { ok: true, status: 200, json: async () => ({ plan }) };
+    if (url === "/api/doc/exists") {
+      const { paths } = JSON.parse(init!.body!) as { paths: string[] };
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ results: Object.fromEntries(paths.map((p) => [p, { status: "missing" }])) }),
+      };
+    }
+    throw new Error(url);
+  });
+  const dispatch = vi.fn();
+  const view = { state: { doc: { toString: () => plan } }, dispatch, focus: vi.fn() };
+  const run = (mod: (typeof plannotatorMods)[number]) =>
+    NodeVM.runInNewContext(mod.script!, {
+      document: doc,
+      window: { fetch, matchMedia: () => ({ matches: true }) },
+      MutationObserver: MutationObserver,
+      setTimeout,
+      clearTimeout,
+    }) as () => void;
+  return { doc, fetch, run, view, dispatch };
+}
+
+const draft = { annotations: [span("cut", "DELETION", 0, 10), span("note", "COMMENT", 4, 12)] };
+const settle = async () => {
+  await vi.advanceTimersByTimeAsync(3500);
+};
+
+it.each([0, 1, 2, 3])("mounts only the enabled Plannotator mods (mask %i)", async (mask) => {
+  vi.useFakeTimers();
+  const { doc, run, fetch } = page(draft);
+  const disposers = plannotatorMods.flatMap((mod, i) => (mask & (1 << i) ? [run(mod)] : []));
+  expect(plannotatorMods.map((mod) => mod.id)).toEqual(["check-overlaps", "check-anchors"]);
+  await settle();
+  expect(doc.querySelector("[data-anw-overlap-check]") !== null).toBe((mask & 1) !== 0);
+  expect(doc.querySelector("[data-anw-anchor-check]") !== null).toBe((mask & 2) !== 0);
+  if (!mask) expect(fetch).not.toHaveBeenCalled();
+  const before = doc.body.innerHTML;
+  for (const dispose of disposers) dispose();
+  expect(doc.querySelector("[data-anw-overlap-check], [data-anw-anchor-check]")).toBeNull();
+  // Turning a mod off leaves the page exactly as the app rendered it.
+  expect(doc.body.innerHTML).toBe(
+    before.replace(/<button[^>]*data-anw-[^>]*>.*?<\/button>/g, ""),
+  );
+});
+
+it("cycles through each overlap, outlines both marks and clears on Escape", async () => {
+  vi.useFakeTimers();
+  const { doc, run } = page({
+    annotations: [...draft.annotations, span("later", "COMMENT", 1, 3, "block-9")],
+  });
+  const dispose = run(plannotatorMods[0]!);
+  await settle();
+  const button = doc.querySelector<HTMLButtonElement>("[data-anw-overlap-check]")!;
+  expect(button.textContent).toBe("Check overlaps · 1");
+  const scroll = vi.fn();
+  doc.querySelector("mark")!.scrollIntoView = scroll;
+  button.click();
+  await vi.advanceTimersByTimeAsync(10);
+  expect(doc.querySelectorAll("mark[data-anw-overlap]")).toHaveLength(2);
+  expect(doc.querySelectorAll("[data-annotation-id][data-anw-overlap]")).toHaveLength(2);
+  expect(scroll).toHaveBeenCalledWith({ block: "center", behavior: "auto" });
+  doc.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  expect(doc.querySelector("[data-anw-overlap]")).toBeNull();
+  dispose();
+});
+
+it("stays hidden when nothing overlaps or the page is a different Plannotator build", async () => {
+  vi.useFakeTimers();
+  const none = page({ annotations: [span("a", "COMMENT", 0, 4)] });
+  none.run(plannotatorMods[0]!);
+  await settle();
+  expect(none.doc.querySelector("[data-anw-overlap-check]")).toBeNull();
+
+  const other = page(draft);
+  other.doc.querySelector("script")!.setAttribute("src", "/assets/index-NEW.js");
+  other.run(plannotatorMods[0]!);
+  other.run(plannotatorMods[1]!);
+  await settle();
+  expect(other.fetch).not.toHaveBeenCalled();
+  expect(other.doc.querySelector("[data-anw-overlap-check], [data-anw-anchor-check]")).toBeNull();
+});
+
+it("jumps from a dead link to its Markdown in the editor and keeps the page otherwise intact", async () => {
+  vi.useFakeTimers();
+  const plan = "# Setup\n[gone](#nope)\n[file](./other.md)\n";
+  const { doc, run, view, dispatch } = page(draft, plan);
+  doc.body.insertAdjacentHTML("beforeend", '<div class="cm-content"></div>');
+  (doc.querySelector(".cm-content") as unknown as { cmTile: unknown }).cmTile = { root: { view } };
+  const dispose = run(plannotatorMods[1]!);
+  await settle();
+  const button = doc.querySelector<HTMLButtonElement>("[data-anw-anchor-check]")!;
+  expect(button.textContent).toBe("Check anchors · 2");
+  expect(button.className).toBe("copy");
+  button.click();
+  await vi.advanceTimersByTimeAsync(10);
+  expect(dispatch).toHaveBeenLastCalledWith({
+    selection: { anchor: plan.indexOf("#nope"), head: plan.indexOf("#nope") + 5 },
+    scrollIntoView: true,
+  });
+  button.click();
+  await vi.advanceTimersByTimeAsync(10);
+  expect(dispatch).toHaveBeenLastCalledWith({
+    selection: { anchor: plan.indexOf("./other.md"), head: plan.indexOf("./other.md") + 10 },
+    scrollIntoView: true,
+  });
+  expect(doc.body.hasAttribute("data-anw-anchors")).toBe(true);
+  doc.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  expect(doc.body.hasAttribute("data-anw-anchors")).toBe(false);
+  dispose();
+  expect(doc.querySelector("[data-anw-anchor-check]")).toBeNull();
+});
