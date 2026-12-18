@@ -1,6 +1,6 @@
-import { ShellIcon, workspaceMailShortcut, type ShellAppEntry } from "@agent-native/shell";
-import { Menu } from "@base-ui/react/menu";
-import { IconBookmark, IconBookmarkMinus, IconMail } from "@tabler/icons-react";
+import { workspaceMailShortcut, type ShellAppEntry } from "@agent-native/shell";
+import { MenuItem } from "../ui/menu";
+import { BookmarkIcon, BookmarkMinusIcon, MailIcon } from "lucide-react";
 import { useGT } from "gt-react";
 import { useRef, useState } from "react";
 
@@ -39,15 +39,12 @@ export function useMailShortcutMenu(entry: ShellAppEntry) {
     onOpenChange,
     items: (
       <>
-        <Menu.Item
-          className="menu-item"
+        <MenuItem
           disabled={busy || !shortcut}
           closeOnClick={shortcut?.saved === true}
           onClick={() => void run(shortcut?.saved ? "open" : "save")}
         >
-          <span className="menu-item-leading">
-            <ShellIcon icon={shortcut?.saved ? IconMail : IconBookmark} />
-          </span>
+          {shortcut?.saved ? <MailIcon /> : <BookmarkIcon />}
           {shortcut === undefined
             ? gt("Checking mailbox…")
             : shortcut === null
@@ -55,20 +52,12 @@ export function useMailShortcutMenu(entry: ShellAppEntry) {
               : shortcut?.saved
                 ? gt("Open unread mail")
                 : gt("Save unread mail shortcut")}
-          <span className="ml-auto pl-2 text-xs text-muted-foreground">{gt("Preview")}</span>
-        </Menu.Item>
+        </MenuItem>
         {shortcut?.saved ? (
-          <Menu.Item
-            className="menu-item"
-            disabled={busy}
-            closeOnClick={false}
-            onClick={() => void run("remove")}
-          >
-            <span className="menu-item-leading">
-              <ShellIcon icon={IconBookmarkMinus} />
-            </span>
+          <MenuItem disabled={busy} closeOnClick={false} onClick={() => void run("remove")}>
+            <BookmarkMinusIcon />
             {gt("Remove unread mail shortcut")}
-          </Menu.Item>
+          </MenuItem>
         ) : null}
       </>
     ),

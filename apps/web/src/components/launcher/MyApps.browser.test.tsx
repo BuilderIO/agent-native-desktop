@@ -322,3 +322,21 @@ it("retries the editing chat for the same new app after the launcher remounts", 
     "/projects/app-one/workspace",
   ]);
 });
+
+it("opens Discover from Recommended apps without restoring a previous Store search", async () => {
+  localList.mockResolvedValue({ apps: [] });
+  selectLauncherPage("home");
+  await using screen = await render(view());
+  const viewAll = screen
+    .getByRole("region", { name: "Recommended apps" })
+    .getByRole("button", { name: "View all" });
+  const discover = screen.getByRole("tab", { name: "Discover" });
+  await viewAll.click();
+  await expect.element(discover).toHaveAttribute("aria-selected", "true");
+  await screen.getByRole("tab", { name: "Apps", exact: true }).click();
+  await screen.getByRole("searchbox").fill("photocraft");
+  await act(() => selectLauncherPage("home"));
+  await viewAll.click();
+  await expect.element(discover).toHaveAttribute("aria-selected", "true");
+  await expect.element(screen.getByRole("searchbox")).toHaveValue("");
+});

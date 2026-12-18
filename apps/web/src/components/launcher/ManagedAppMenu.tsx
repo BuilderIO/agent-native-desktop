@@ -1,27 +1,17 @@
+import { AppOptionsMenu } from "./AppOptionsMenu";
 import { useGT } from "gt-react";
-import {
-  DownloadIcon,
-  EllipsisIcon,
-  LinkIcon,
-  PauseIcon,
-  PlayIcon,
-  RefreshCwIcon,
-  UnlinkIcon,
-} from "lucide-react";
+import { DownloadIcon, PauseIcon, PlayIcon, RefreshCwIcon, UnlinkIcon } from "lucide-react";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
-import { Button } from "../ui/button";
-import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
-import { Spinner } from "../ui/spinner";
+import { MenuItem, MenuSeparator } from "../ui/menu";
 import { toastManager } from "../ui/toast";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { editorShortcutHref } from "@t3tools/shared/appShortcutLink";
-import { useMacAppShortcut } from "../appPane/useMacAppShortcut";
+import { useMacShortcutMenu } from "../appPane/useMacAppMenu";
 import { formatLauncherError } from "./launcherError";
 import { artcraftIcons } from "./icons";
 import { canLaunch, editors, isNativeApp } from "./library";
 import { ExcalidrawEditionMenu } from "./excalidrawEditionControls";
 import { AdvancedMenuItems } from "./customModAdvanced";
-import { OriginalMark, type HistorySlot } from "./historySlot";
+import type { HistorySlot } from "./historySlot";
 import { source, supportsProductionBuild, productionBuild } from "./sourceClient";
 
 type Action = "install" | "update" | "remove";
@@ -30,11 +20,13 @@ type Action = "install" | "update" | "remove";
 export function ManagedAppMenu({
   appId,
   storeActions,
+  editing,
   showMacActions = false,
   history = null,
 }: {
   readonly appId: string;
   readonly storeActions?: ReactNode;
+  readonly editing?: { busy: boolean; onOpen: () => void; items: ReactNode };
   readonly showMacActions?: boolean;
   readonly history?: HistorySlot | null;
 }) {
@@ -54,27 +46,16 @@ export function ManagedAppMenu({
     builds && build?.rebuildable !== false ? <BuildActions appId={appId} status={build} /> : null;
   // Standalone Mac apps already have their own launcher.
   const listed = editors.find((entry) => entry.id === appId);
-  const shortcut = useMacAppShortcut(
+  const shortcut = useMacShortcutMenu(
     listed && appId !== "t3" && !isNativeApp(listed) && canLaunch(listed)
       ? { name: listed.name, url: editorShortcutHref(listed.id), artwork: artcraftIcons[listed.id] }
       : null,
   );
-  const shortcutItem = shortcut && (
-    <MenuItem disabled={shortcut.disabled} onClick={shortcut.toggle}>
-      {shortcut.installed ? <UnlinkIcon /> : <LinkIcon />}
-      {shortcut.installed === undefined
-        ? gt("Checking Mac shortcut…")
-        : shortcut.installed === null
-          ? gt("Mac shortcut unavailable")
-          : shortcut.installed
-            ? gt("Remove Mac shortcut")
-            : gt("Add Mac shortcut")}
-    </MenuItem>
-  );
   const sections = [
     ["store", storeActions],
+    ["editing", editing?.items],
     ["build", buildItems],
-    ["mac", shortcutItem],
+    ["mac", shortcut?.items],
   ].filter(([, section]) => section);
   const actions = sections.length ? (
     <>
@@ -92,62 +73,39 @@ export function ManagedAppMenu({
         history={history}
         onOpen={() => {
           loadBuild();
-          shortcut?.refresh(true);
+          shortcut?.onOpenChange(true);
         }}
       >
         {actions}
       </ExcalidrawEditionMenu>
     );
-  if (!showMacActions && !builds && !history && !storeActions && !shortcut) return null;
+  if (!showMacActions && !builds && !history && !storeActions && !editing && !shortcut) return null;
   const label = showMacActions ? gt("Mac app options") : gt("App options");
   return (
-    <Menu
-      open={open}
+    <AppOptionsMenu
+      label={label}
+      busy={busy || !!editing?.busy}
+      history={history}
       onOpenChange={(next) => {
         setOpen(next);
         if (next) {
+          editing?.onOpen();
           loadBuild();
-          shortcut?.refresh(true);
-          history?.onOpen?.();
+          shortcut?.onOpenChange(true);
         }
       }}
     >
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <MenuTrigger
-              ref={history?.anchor}
-              render={
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  className="relative"
-                  aria-label={label}
-                  aria-busy={busy}
-                  disabled={busy}
-                />
-              }
-            />
-          }
-        >
-          {busy ? <Spinner /> : <EllipsisIcon />}
-          <OriginalMark slot={history} />
-        </TooltipTrigger>
-        <TooltipPopup>{label}</TooltipPopup>
-      </Tooltip>
-      <MenuPopup align="end">
-        {open && actions}
-        {open && showMacActions && <MacActions setBusy={setBusy} separate={!!actions} />}
-        {history && (
-          <>
-            {(showMacActions || actions) && <MenuSeparator />}
-            {history.compare}
-            {history.item}
-          </>
-        )}
-        <AdvancedMenuItems appId={appId} />
-      </MenuPopup>
-    </Menu>
+      {open && actions}
+      {open && showMacActions && <MacActions setBusy={setBusy} separate={!!actions} />}
+      {history && (
+        <>
+          {(showMacActions || actions) && <MenuSeparator />}
+          {history.compare}
+          {history.item}
+        </>
+      )}
+      <AdvancedMenuItems appId={appId} />
+    </AppOptionsMenu>
   );
 }
 

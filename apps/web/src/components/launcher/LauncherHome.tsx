@@ -113,6 +113,7 @@ import {
   canOpenSourceEdition,
   clearError,
   clearRequestedDetail,
+  requestStoreDetail,
   selectLauncherPage,
   editors,
   isLocalApp,
@@ -1783,7 +1784,20 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                     aria-label={gt("Recommended apps")}
                     className="mt-2 border-t border-border/65 pt-6"
                   >
-                    <Title>{gt("Recommended apps")}</Title>
+                    <Title
+                      action={
+                        <Button
+                          variant="ghost-muted"
+                          size="sm"
+                          onClick={() => requestStoreDetail({ tab: "discover" })}
+                        >
+                          {gt("View all")}
+                          <ChevronRightIcon />
+                        </Button>
+                      }
+                    >
+                      {gt("Recommended apps")}
+                    </Title>
                     {list(recommended)}
                   </section>
                 )}

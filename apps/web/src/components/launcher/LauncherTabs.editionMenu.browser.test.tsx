@@ -38,6 +38,7 @@ vi.mock("@agent-native/shell", async (original) => ({
 vi.mock("./sourceClient", async (original) => ({
   ...(await original<typeof import("./sourceClient")>()),
   hasSource: true,
+  hasT3Shortcut: true,
   source: bridge.source,
 }));
 vi.mock("./modJobGateway", () => ({
@@ -79,7 +80,12 @@ vi.mock("./library", async (original) => {
         ...state,
         active: editor.id,
         tabs: [{ app: editor, url: editor.url, version: "1" }],
-        library: { installed: { excalidraw: {} }, pins: [], recent: [] },
+        library: {
+          installedProfiles: [mail.profileId],
+          installed: { excalidraw: {} },
+          pins: [],
+          recent: [],
+        },
       };
     },
   };
@@ -219,4 +225,30 @@ it("keeps both tabs in order while managing the focused app", async () => {
   );
   await button("Cancel").click();
   expect(labels()).toEqual([workspaceAppName(mail), editor.name]);
+});
+
+it("offers one vertical options menu for Mail even without a history slot", async () => {
+  bridge.selected = mail;
+  bridge.guests = [mail];
+  bridge.source.mockReset().mockResolvedValue({ macApp: { supported: true, installed: false } });
+  setPickerOpen(false);
+  order(tabKey(mail));
+  try {
+    await using _ = await render(<Pane />);
+    const more = button("More");
+    await expect.element(more).toBeVisible();
+    expect(more.element().querySelector("svg.lucide-ellipsis-vertical")).not.toBeNull();
+    await more.click();
+    for (const name of ["Reload Mail", "Add Mac shortcut", /Uninstall/]) {
+      await expect.element(page.getByRole("menuitem", { name })).toBeVisible();
+    }
+    expect(bridge.source).toHaveBeenCalledWith({
+      action: "macAppStatus",
+      macApp: { name: mail.displayName, url: mail.url },
+    });
+    await userEvent.keyboard("{Escape}");
+  } finally {
+    bridge.selected = null;
+    bridge.guests = [];
+  }
 });
