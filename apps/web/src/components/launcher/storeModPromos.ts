@@ -30,6 +30,12 @@ const picks = [
     search: "pin baseline",
   },
   {
+    id: "hyperframes-zoom-clicks",
+    appId: "hyperframes",
+    name: msg("Zoom clicks"),
+    search: "zoom clicks",
+  },
+  {
     id: "hyperframes-copy-chapters",
     appId: "hyperframes",
     name: msg("Copy chapters"),
@@ -40,6 +46,42 @@ const picks = [
     appId: "pdfcraft",
     name: msg("Find blanks"),
     search: "find blanks",
+  },
+  {
+    id: "pdfcraft-interleave-scans",
+    appId: "pdfcraft",
+    name: msg("Interleave scans"),
+    search: "interleave scans",
+  },
+  {
+    id: "pdfcraft-split-spreads",
+    appId: "pdfcraft",
+    name: msg("Split spreads"),
+    search: "split spreads",
+  },
+  {
+    id: "deckcraft-estimate-pacing",
+    appId: "deckcraft",
+    name: msg("Estimate pacing"),
+    search: "estimate pacing timing rehearsal speaking time presenter notes budget",
+  },
+  {
+    id: "deckcraft-flag-overflow",
+    appId: "deckcraft",
+    name: msg("Flag overflow"),
+    search: "flag overflow clipped text box slide sorter cut off layout",
+  },
+  {
+    id: "wordcraft-find-repeats",
+    appId: "wordcraft",
+    name: msg("Find repeats"),
+    search: "find repeats duplicate paragraphs repeated text proofread",
+  },
+  {
+    id: "wordcraft-check-acronyms",
+    appId: "wordcraft",
+    name: msg("Check acronyms"),
+    search: "check acronyms undefined abbreviations initials first use definitions",
   },
   {
     id: "gridcraft-unpivot-columns",
@@ -158,6 +200,18 @@ const picks = [
     appId: "brave",
     name: msg("Compare selected tabs"),
     search: "compare selected tabs",
+  },
+  {
+    id: "pireel-import-captions",
+    appId: "pireel",
+    name: msg("Import captions"),
+    search: "import captions srt subtitles",
+  },
+  {
+    id: "pireel-correct-all",
+    appId: "pireel",
+    name: msg("Find and replace"),
+    search: "find and replace captions",
   },
   {
     id: "opendaw-select-alternates",

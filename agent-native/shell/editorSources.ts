@@ -1,6 +1,8 @@
 import { sourcePackages } from "./sourcePackages.ts";
 import { skylineRelease, skylineSource } from "@agent-native/shell/skylineSource";
 
+export const dbeaverComparePatchSha256 =
+  "9c0679df7a823c67ebe8d731db943cda23ba2516b75294eb4df566237263bacb";
 export const dbeaverMermaidPatchSha256 =
   "daa1a2b489f76565591b611173532d0bc7dfb4d6afa5c781057f36d60b6dbda1";
 export const photoCraftCommentsSha256 =
@@ -38,7 +40,7 @@ export const drawingCapabilities = {
 
 export interface RustTrunkEditorSourceSpec {
   readonly kind: "rust-trunk";
-  readonly id: "figcraft" | "photocraft" | "pdfcraft" | "gridcraft";
+  readonly id: "figcraft" | "photocraft" | "pdfcraft" | "gridcraft" | "deckcraft" | "wordcraft";
   readonly name: string;
   readonly source: string;
   readonly version: string;
@@ -137,7 +139,7 @@ export interface PnpmEsbuildEditorSourceSpec extends PnpmWorkspaceEditorSourceSp
 
 export interface PnpmViteEditorSourceSpec extends PnpmWorkspaceEditorSourceSpec {
   readonly kind: "pnpm-vite";
-  readonly id: "univer" | "openslide";
+  readonly id: "univer" | "openslide" | "pireel";
 }
 
 export type PnpmEditorSourceSpec = PnpmEsbuildEditorSourceSpec | PnpmViteEditorSourceSpec;
@@ -450,6 +452,16 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         description: sourcePackages["pdfcraft-find-blanks"].manifest.description,
         sha256: sourcePackages["pdfcraft-find-blanks"].patchId,
       },
+      {
+        name: sourcePackages["pdfcraft-interleave-scans"].manifest.title,
+        description: sourcePackages["pdfcraft-interleave-scans"].manifest.description,
+        sha256: sourcePackages["pdfcraft-interleave-scans"].patchId,
+      },
+      {
+        name: sourcePackages["pdfcraft-split-spreads"].manifest.title,
+        description: sourcePackages["pdfcraft-split-spreads"].manifest.description,
+        sha256: sourcePackages["pdfcraft-split-spreads"].patchId,
+      },
     ],
     webDir: "apps/pdfcraft-web",
     cargoBin: "pdfcraft-web",
@@ -460,6 +472,56 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
     canvasId: "pdfcraft",
     editableRoots: ["apps/pdfcraft-web/", "crates/"],
+  },
+  {
+    kind: "rust-trunk",
+    id: "deckcraft",
+    name: "DeckCraft",
+    source: "https://github.com/storytold/deckcraft",
+    version: "0.20.0",
+    revision: "99f845c691382f9d6e38d224cd19b617ac49096d",
+    reviewedPatchSha256: sourcePackages["deckcraft-estimate-pacing"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["deckcraft-flag-overflow"].manifest.title,
+        description: sourcePackages["deckcraft-flag-overflow"].manifest.description,
+        sha256: sourcePackages["deckcraft-flag-overflow"].patchId,
+      },
+    ],
+    webDir: "apps/deckcraft-web",
+    cargoBin: "deckcraft-web",
+    cargoProfile: "release",
+    wasmBindgen: "0.2.129",
+    minRustMinor: 95,
+    fontsSource: "https://github.com/storytold/craft-fonts",
+    fontsRevision: "37827adc41fd165f9a9234ac40f94dbad353aa69",
+    canvasId: "deckcraft_canvas",
+    editableRoots: ["apps/deckcraft-web/", "crates/"],
+  },
+  {
+    kind: "rust-trunk",
+    id: "wordcraft",
+    name: "WordCraft",
+    source: "https://github.com/storytold/wordcraft",
+    version: "0.21.0",
+    revision: "261c6192c03d90fe6de6ca2ccd4beae37f865159",
+    reviewedPatchSha256: sourcePackages["wordcraft-find-repeats"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["wordcraft-check-acronyms"].manifest.title,
+        description: sourcePackages["wordcraft-check-acronyms"].manifest.description,
+        sha256: sourcePackages["wordcraft-check-acronyms"].patchId,
+      },
+    ],
+    webDir: "apps/wordcraft-web",
+    cargoBin: "wordcraft-web",
+    cargoProfile: "release",
+    wasmBindgen: "0.2.129",
+    minRustMinor: 95,
+    fontsSource: "https://github.com/storytold/craft-fonts",
+    fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
+    canvasId: "wordcraft_canvas",
+    editableRoots: ["apps/wordcraft-web/", "crates/"],
   },
   {
     kind: "rust-trunk",
@@ -630,6 +692,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         description:
           "Paste a finished list of chapter titles and timestamps straight into a video description.",
         sha256: sourcePackages["hyperframes-copy-chapters"].patchId,
+      },
+      {
+        name: sourcePackages["hyperframes-zoom-clicks"].manifest.title,
+        description: sourcePackages["hyperframes-zoom-clicks"].manifest.description,
+        sha256: sourcePackages["hyperframes-zoom-clicks"].patchId,
       },
     ],
     webDir: "packages/studio",
@@ -821,12 +888,39 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     build: { program: "pnpm", args: ["run", "build"] },
     distDir: "dist",
   },
+  {
+    ...localEdition,
+    kind: "pnpm-vite",
+    id: "pireel",
+    name: "Pireel",
+    source: "https://github.com/pireel/pireel",
+    version: "0.1.0",
+    revision: "f5a06e00da77573c52b324864a3742f5ca706aa5",
+    reviewedPatchSha256: sourcePackages["pireel-import-captions"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["pireel-correct-all"].manifest.title,
+        description: sourcePackages["pireel-correct-all"].manifest.description,
+        sha256: sourcePackages["pireel-correct-all"].patchId,
+      },
+    ],
+    webDir: "apps/studio-oss",
+    nodeMajor: 26,
+    pnpmVersion: "9.12.0",
+    entryMarker: "Pireel Studio",
+    editableRoots: ["packages/studio-ui/src/", "apps/studio-oss/src/"],
+    baseOnlyPaths: ["packages/studio-engine/src/caption-word-edit.ts"],
+    installFilters: [],
+    workspacePrereqs: [],
+    build: { program: "pnpm", args: ["exec", "vite", "build"] },
+    distDir: "dist",
+  },
   ...(skylineRelease ? [skylineEditorSpec] : []),
   univerEditorSpec,
 ];
 
 // These curated editors run in dedicated cross-origin-isolated WebContentsView tabs.
-export const isolatedSourceTabs: ReadonlySet<string> = new Set(["opendaw"]);
+export const isolatedSourceTabs: ReadonlySet<string> = new Set(["opendaw", "pireel"]);
 
 export function editorSourceById(id: string): EditorSourceSpec | undefined {
   return editorSourceSpecs.find((spec) => spec.id === id);
@@ -839,10 +933,13 @@ export function isSourceEditableEditor(id: string): id is EditorSourceSpec["id"]
 // Shared by the editable idea and the matching pinned patch when adapting it.
 export const editorPatchIntents = {
   posthog: sourcePackages["posthog-pin-baseline"].manifest.metadata.intent,
+  pireel: sourcePackages["pireel-import-captions"].manifest.metadata.intent,
   opendaw: sourcePackages["opendaw-strip-silence"].manifest.metadata.intent,
   figcraft: sourcePackages["figcraft-classic"].manifest.metadata.intent,
   photocraft: sourcePackages["photocraft-history"].manifest.metadata.intent,
   pdfcraft: sourcePackages["pdfcraft-ocr"].manifest.metadata.intent,
+  deckcraft: sourcePackages["deckcraft-estimate-pacing"].manifest.metadata.intent,
+  wordcraft: sourcePackages["wordcraft-find-repeats"].manifest.metadata.intent,
   gridcraft: sourcePackages["gridcraft-unpivot-columns"].manifest.metadata.intent,
   hyperframes: sourcePackages["hyperframes-narration"].manifest.metadata.intent,
   opencode: sourcePackages["opencode-review"].manifest.metadata.intent,

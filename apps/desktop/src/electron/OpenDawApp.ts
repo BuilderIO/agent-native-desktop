@@ -1,7 +1,6 @@
-import * as Electron from "electron";
-import { createAppTab } from "./AppTab.ts";
+import type * as Electron from "electron";
+import { createIsolatedEditorTab } from "./IsolatedEditorTab.ts";
 import type { EditorActiveDist } from "./EditorSourceEditions.ts";
-import { isolatedView } from "./LocalTab.ts";
 import {
   openDawExport,
   openDawNavigation,
@@ -20,28 +19,15 @@ function download(event: Electron.Event, item: Electron.DownloadItem) {
 }
 
 export function createOpenDaw({ root, activeDist }: OpenDawOptions) {
-  return createAppTab({
+  return createIsolatedEditorTab({
     id: "opendaw",
     name: "openDAW",
-    url: openDawOrigin + "/",
-    createView(signal) {
-      const session = Electron.session.fromPath(root);
-      const tab = isolatedView(openDawNavigation, openDawRequest, undefined, { session, download });
-      const ready = Promise.all([
-        tab.ready,
-        session.clearCache(),
-        session.clearStorageData({ storages: ["serviceworkers", "cachestorage"] }),
-        activeDist(),
-      ]).then(([, , , edition]) => {
-        signal.throwIfAborted();
-        if (!edition?.verifyAsset) throw new Error("Rebuild openDAW before opening the studio.");
-        if (session.protocol.isProtocolHandled?.("https")) session.protocol.unhandle("https");
-        session.protocol.handle("https", (request) =>
-          serveOpenDaw(request, edition).catch(() => new Response(null, { status: 500 })),
-        );
-        signal.addEventListener("abort", () => session.protocol.unhandle("https"), { once: true });
-      });
-      return { ...tab, ready };
-    },
+    root,
+    activeDist,
+    origin: openDawOrigin,
+    navigate: openDawNavigation,
+    request: openDawRequest,
+    download,
+    serve: serveOpenDaw,
   });
 }

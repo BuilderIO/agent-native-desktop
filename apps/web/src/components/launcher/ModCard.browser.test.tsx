@@ -11,6 +11,24 @@ import { ModCard } from "./ModCard";
 import { galleryImages, ScreenshotGallery } from "./StoreGallery";
 import "~/index.css";
 
+it("shows distinct, readable Pireel artwork for the editor and each caption mod", async () => {
+  const studio = galleryImages("pireel") ?? [];
+  const imported = modImages("pireel-import-captions");
+  const corrected = modImages("pireel-correct-all");
+  expect(modImages("pireel")).toEqual(imported);
+  expect(studio).toHaveLength(3);
+  expect(imported).toHaveLength(2);
+  expect(corrected).toHaveLength(2);
+  const images = new Set([...studio, ...imported, ...corrected]);
+  expect(images.size).toBe(7);
+  for (const url of images) {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    expect(image.naturalWidth).toBeGreaterThanOrEqual(640);
+  }
+});
+
 it("keeps Get, cancellation and removal separate from opening a mod", async () => {
   const get = vi.fn();
   const cancel = vi.fn();
@@ -76,6 +94,10 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
     "univer-match-names",
     "openpencil-remap-fonts",
     "pdfcraft-find-blanks",
+    "deckcraft-estimate-pacing",
+    "deckcraft-flag-overflow",
+    "wordcraft-find-repeats",
+    "wordcraft-check-acronyms",
     "gridcraft-unpivot-columns",
     "gridcraft-compare-sheets",
     "calendar-focus-blocks",
@@ -109,6 +131,12 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
   expect(modImages("univer-match-names")).toEqual(galleryImages("univer-match-names"));
   expect(modImages("openpencil-remap-fonts")).toEqual(galleryImages("openpencil-remap-fonts"));
   expect(modImages("pdfcraft-find-blanks")).toEqual(galleryImages("pdfcraft-find-blanks"));
+  expect(modImages("deckcraft-estimate-pacing")).toEqual(
+    galleryImages("deckcraft-estimate-pacing"),
+  );
+  expect(modImages("deckcraft-flag-overflow")).toEqual(galleryImages("deckcraft-flag-overflow"));
+  expect(modImages("wordcraft-find-repeats")).toEqual(galleryImages("wordcraft-find-repeats"));
+  expect(modImages("wordcraft-check-acronyms")).toEqual(galleryImages("wordcraft-check-acronyms"));
   expect(modImages("gridcraft-unpivot-columns")).toEqual(
     galleryImages("gridcraft-unpivot-columns"),
   );

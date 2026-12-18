@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
   DBEAVER_ASSISTANT,
   DBEAVER_MERMAID,
+  DBEAVER_COMPARE,
   DBEAVER_RELEASE,
   createDBeaverApp,
   readDBeaverPackage,
@@ -721,6 +722,20 @@ describe("DBeaverApp", () => {
     expect(await bundles()).toContain(DBEAVER_MERMAID.id);
     expect(await bundles()).not.toContain(DBEAVER_ASSISTANT.id);
     await app.launch({ assistantEnabled: true });
+    expect(await bundles()).toContain(DBEAVER_MERMAID.id);
+    expect(await bundles()).toContain(DBEAVER_ASSISTANT.id);
+    expect((await app.status()).compareEnabled).toBe(false);
+    await app.setStudio(true);
+    await app.setCompare(true);
+    const stacked = await app.launch();
+    expect(stacked.compareEnabled).toBe(true);
+    expect(stacked.studioEnabled).toBe(true);
+    expect(await bundles()).toContain(DBEAVER_COMPARE.id);
+    expect(await bundles()).toContain(DBEAVER_MERMAID.id);
+    expect(await bundles()).toContain(DBEAVER_ASSISTANT.id);
+    await app.setCompare(false);
+    expect((await app.launch()).studioEnabled).toBe(true);
+    expect(await bundles()).not.toContain(DBEAVER_COMPARE.id);
     expect(await bundles()).toContain(DBEAVER_MERMAID.id);
     expect(await bundles()).toContain(DBEAVER_ASSISTANT.id);
     await app.setMermaid(false);
