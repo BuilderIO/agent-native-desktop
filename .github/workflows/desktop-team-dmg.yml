@@ -700,3 +700,36 @@ jobs:
             ' <<<"$release" >/dev/null || { echo "::error::Could not verify ${file##*/} on team-latest."; exit 1; }
             echo "Published https://github.com/$GH_REPO/releases/download/team-latest/${file##*/}"
           done
+
+      - id: releases-token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510
+        with: *release-token
+      # agent-native.com/download reads the newest public release. Like the Intel DMG, the AppImages
+      # extend the release this run published and never create, promote or move one.
+      - name: Add the AppImages to this version's public release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.releases-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(appimages/*.AppImage)
+          repo=BuilderIO/agent-native-desktop-releases
+          tag="v0.2.$GITHUB_RUN_NUMBER"
+          if ! release=$(gh release view "$tag" --repo "$repo" --json isDraft); then
+            echo "$repo has no $tag; nothing to extend."
+            exit 0
+          fi
+          if [[ "$(jq -r .isDraft <<<"$release")" != false ]]; then
+            echo "::warning::$tag is still a draft, so its AppImages were not added."
+            exit 0
+          fi
+          gh release upload "$tag" --repo "$repo" "${files[@]}" --clobber
+          release=$(gh release view "$tag" --repo "$repo" --json assets)
+          for file in "${files[@]}"; do
+            sha=$(sha256sum "$file" | awk '{print $1}')
+            jq -e --arg name "${file##*/}" --arg digest "sha256:$sha" '
+              any(.assets[]; .name == $name and .state == "uploaded" and .digest == $digest)
+            ' <<<"$release" >/dev/null || { echo "::error::Could not verify ${file##*/} on $tag."; exit 1; }
+            echo "Published https://github.com/$repo/releases/download/$tag/${file##*/}"
+          done
