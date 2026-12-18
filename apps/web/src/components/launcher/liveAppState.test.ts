@@ -24,6 +24,9 @@ const host = vi.hoisted(() => ({
   installed: true,
 }));
 
+vi.mock("./installSession", () => ({
+  isInstallThread: ({ threadId }: { threadId: string }) => threadId === "install",
+}));
 vi.mock("./manageApp", () => ({ manageApp: host.manage }));
 vi.mock("./sourceClient", () => ({
   hasSource: true,
@@ -420,4 +423,41 @@ it("reports a host failure as failed instead of an invalid request", async () =>
   expect(
     await appControl({ app: "figcraft", action: "removeMod", mods: ["figcraft:c"] }, context),
   ).toEqual({ status: "failed", message: "The installer is busy." });
+});
+
+it("rejects unclaimed and mixed install selections before inspecting or changing any app", async () => {
+  const scoped = { ...context, threadKey: "local:install" };
+  for (const mods of [["original-tabs"], ["figcraft:a", "original-tabs"]]) {
+    const result = await appControl({ action: "installMod", app: "figcraft", mods }, scoped);
+    expect(result.status).toBe("unavailable");
+  }
+  expect(host.source).not.toHaveBeenCalled();
+  expect(host.toggle).not.toHaveBeenCalled();
+  expect(context.installReviewed).not.toHaveBeenCalled();
+});
+
+it("reports a partially refused batch even when another item queues", async () => {
+  host.reviewed = { items: [mod("queued"), mod("working", { phase: "building" })] };
+  const result = await appControl(
+    { action: "installMod", app: "figcraft", mods: ["figcraft:queued", "figcraft:working"] },
+    context,
+  );
+  expect(result.status).toBe("busy");
+  expect(result.message).toContain("Not changed: figcraft:working");
+  expect(context.installReviewed).toHaveBeenCalledExactlyOnceWith(["figcraft:queued"]);
+});
+
+it("will not mistake default runtime flags for an installed app or a saved mod", async () => {
+  host.installed = false;
+  host.acquire.mockResolvedValueOnce(true);
+  const result = await appControl(
+    { action: "installMod", app: "figcraft", mods: ["original-tabs"] },
+    context,
+  );
+  expect(result.status).not.toBe("ok");
+  expect(host.toggle).not.toHaveBeenCalled();
+  const listed = await appControl({ action: "listMods", app: "figcraft" }, context);
+  expect(listed.mods).toContainEqual(
+    expect.objectContaining({ id: "original-tabs", installed: false, enabled: false }),
+  );
 });

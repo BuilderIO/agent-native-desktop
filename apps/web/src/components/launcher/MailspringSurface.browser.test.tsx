@@ -1,3 +1,4 @@
+import "../../../test/storeAgent";
 import "~/index.css";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
@@ -211,7 +212,9 @@ it.each([
       .element(screen.getByRole("img", { name: `${alt} screenshot 1 of 2` }))
       .toBeVisible();
     await screen.getByRole("button", { name: `Get ${name}` }).click();
-    expect(source).toHaveBeenCalledWith({ action: "mailspringSetMod", modId, enabled: true });
+    await vi.waitFor(() =>
+      expect(source).toHaveBeenCalledWith({ action: "mailspringSetMod", modId, enabled: true }),
+    );
     await screen.getByRole("button", { name: `Manage ${name}` }).click();
     await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
     expect(source).toHaveBeenCalledWith({ action: "mailspringSetMod", modId, enabled: false });
@@ -235,11 +238,13 @@ it("installs and removes Follow-up nudges via mailspringSetMod", async () => {
   );
 
   await screen.getByRole("button", { name: "Get Follow-up nudges" }).click();
-  expect(source).toHaveBeenCalledWith({
-    action: "mailspringSetMod",
-    enabled: true,
-    modId: "mailspring-smart-followups",
-  });
+  await vi.waitFor(() =>
+    expect(source).toHaveBeenCalledWith({
+      action: "mailspringSetMod",
+      enabled: true,
+      modId: "mailspring-smart-followups",
+    }),
+  );
   await expect
     .element(screen.getByRole("button", { name: "Manage Follow-up nudges" }))
     .toBeEnabled();

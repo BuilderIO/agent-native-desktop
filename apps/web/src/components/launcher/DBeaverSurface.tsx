@@ -243,12 +243,24 @@ function DBeaverCards({
     let current = state;
     if (enabled && !current?.installed) {
       current = await dbeaverInstall();
+      signal?.throwIfAborted();
       setState(current);
       if (!current.installed) throw new Error(gt("Could not install DBeaver. Try again."));
       rememberNativeInstall("dbeaver", current.version ?? DBEAVER_VERSION);
     }
     signal?.throwIfAborted();
-    setState(await toggle(enabled));
+    const next = await toggle(enabled);
+    setState(next);
+    const saved =
+      toggle === dbeaverSetAssistant
+        ? next.assistantEnabled
+        : toggle === dbeaverSetMermaid
+          ? next.mermaidEnabled
+          : toggle === dbeaverSetCompare
+            ? next.compareEnabled
+            : next.studioEnabled;
+    if (enabled && (!next.installed || !saved))
+      throw new Error(gt("Something went wrong. Try again."));
   }
   const note = assistantNote(gt, "DBeaver", state, assistants);
   const remove = nativeRemoval("dbeaver", setState);

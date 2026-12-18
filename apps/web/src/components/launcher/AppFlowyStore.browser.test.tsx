@@ -1,3 +1,4 @@
+import "../../../test/storeAgent";
 import "~/index.css";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
@@ -129,7 +130,7 @@ it("names each setup stage on the AppFlowy banner and keeps Cancel working", asy
   await expect.element(screen.getByText(/AppFlowy…/)).not.toBeInTheDocument();
 });
 
-it("keeps the Xcode instruction in chat and Store retry without leaking build output", async () => {
+it("keeps the Xcode instruction in chat without a duplicate Store error or build output", async () => {
   serve();
   const messages = [
     "Open Xcode and finish its setup before getting AppFlowy.",
@@ -151,13 +152,10 @@ it("keeps the Xcode instruction in chat and Store retry without leaking build ou
   await screen.getByRole("searchbox", { name: "Search" }).fill("AppFlowy");
   const get = screen.getByRole("button", { name: "Get AppFlowy" }).first();
   await get.click();
-  await expect
-    .element(screen.getByText(/AppFlowy needs full Xcode.*finish its setup/))
-    .toBeVisible();
-  expect(screen.container.textContent).not.toContain("/private");
-  await screen.getByRole("button", { name: "Retry", exact: true }).first().click();
   await expect.element(get).toBeEnabled();
-  expect(attempts).toBe(3);
+  expect(screen.container.textContent).not.toContain("/private");
+  expect(screen.getByRole("button", { name: "Retry", exact: true }).query()).toBeNull();
+  expect(attempts).toBe(2);
   expect(actions()).not.toContain("appflowyLaunch");
 });
 

@@ -4,15 +4,15 @@ import { useState } from "react";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { Button } from "../ui/button";
 import { hostModActions, useHostMods } from "./hostMods";
-import { rememberNativeInstall } from "./library";
+import { useRouter } from "@tanstack/react-router";
+import { acquire, editors, isAppInstalled } from "./library";
+import { startAppInstall } from "./installChat";
 import { NativeMods, type NativeMod } from "./NativeMods";
 import {
-  nativeExternalInstall,
   nativeExternalListing,
   nativeExternalPrepareEdit,
   nativeExternalRollbackEdit,
   type NativeExternalAppId,
-  type NativeExternalAppStatus,
 } from "./nativeExternalClient";
 import { useSourceChat } from "./useSourceChat";
 
@@ -33,17 +33,28 @@ export function NativeExternalDetailMods({
   const [error, setError] = useState("");
   const listing = nativeExternalListing(appId);
 
-  async function ensureInstalled(): Promise<NativeExternalAppStatus> {
-    let current = state;
-    if (!current?.installed) {
-      current = await nativeExternalInstall(appId);
-      setState(current);
-      if (!current.installed) {
-        throw new Error(gt("Could not install {name}. Try again.", { name: appName }));
-      }
-      rememberNativeInstall(appId, current.version ?? listing?.version ?? current.pinnedVersion);
+  const router = useRouter();
+  async function prepareCustomization() {
+    let visible: (() => boolean) | undefined;
+    if (!state?.installed) {
+      const app = editors.find((entry) => entry.id === appId);
+      if (!app) return;
+      const location = router?.state.location;
+      const current = () => router?.state.location === location;
+      const install = startAppInstall(appId, current, { router });
+      if (
+        (await acquire(app, { current, install })) ||
+        !isAppInstalled(appId) ||
+        !install.current()
+      )
+        return;
+      visible = install.current;
     }
-    return current;
+    const session = await nativeExternalPrepareEdit(appId);
+    if (visible && !visible()) return;
+    setState(session.status);
+    if (visible) await openPromptChat(session.workspace, session.prompt, visible);
+    else await openPromptChat(session.workspace, session.prompt);
   }
 
   function customizeWithPrompt() {
@@ -51,12 +62,7 @@ export function NativeExternalDetailMods({
     setBusyEdit("edit");
     setError("");
     setNotice("");
-    void ensureInstalled()
-      .then(() => nativeExternalPrepareEdit(appId))
-      .then((session) => {
-        setState(session.status);
-        return openPromptChat(session.workspace, session.prompt);
-      })
+    void prepareCustomization()
       .then(
         () => undefined,
         (cause: unknown) => {

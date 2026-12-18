@@ -47,10 +47,11 @@ import {
   settledSourceTurns,
 } from "../launcher/sourceTurn";
 import { writeDBeaverScript } from "../launcher/dbeaverClient";
+import { claimModTool } from "../launcher/modInstall";
 import { appControl } from "../launcher/liveAppState";
 import { useAdaptationHost } from "../launcher/useAdaptationHost";
 import { reviewedModsForAgent } from "../launcher/useReviewedMods";
-import { manageInstalledApp } from "../launcher/backgroundAction";
+import { manageInstalledApp, permitsBackgroundTool } from "../launcher/backgroundAction";
 import { manageApp } from "../launcher/manageApp";
 import {
   createVisibleContent,
@@ -145,9 +146,6 @@ export function WorkspaceAppAutomation({
   const isVisible = useEffectEvent((threadId: string) => visibleThreadId === threadId);
   const registry = useContext(RegistryContext);
   const router = useRouter();
-  const openThread = useEffectEvent((params: { environmentId: EnvironmentId; threadId: string }) =>
-    router.navigate({ to: "/$environmentId/$threadId", params }),
-  );
   const host = useAdaptationHost(null);
   const installReviewed = useEffectEvent((ids: readonly string[]) =>
     reviewedModsForAgent.install(ids, { router, host }),
@@ -173,7 +171,11 @@ export function WorkspaceAppAutomation({
           let response;
           try {
             const input = decodeInput(request.input);
-            const visibleThread = isVisible(request.threadId);
+            const allowed = permitsBackgroundTool(
+              scopeThreadRef(environmentId, ThreadId.make(request.threadId)),
+              input,
+            );
+            const visibleThread = allowed && isVisible(request.threadId);
             if (
               visibleThread &&
               (input.operation === "liveContext"
@@ -181,7 +183,12 @@ export function WorkspaceAppAutomation({
                 : input.operation === undefined && peekWorkspaceAppView()?.appId !== input.app)
             )
               cancelWorkspaceAppRouting();
-            if (input.operation === "captureVisibleApp") {
+            if (!allowed) {
+              response = {
+                status: "unavailable",
+                message: m(msg("The pane request was invalid.")),
+              };
+            } else if (input.operation === "captureVisibleApp") {
               response = await captureVisibleApp(() => !disposed && isVisible(request.threadId));
             } else if (input.operation === "createContent") {
               response = await createVisibleContent(
@@ -259,13 +266,13 @@ export function WorkspaceAppAutomation({
             } else if (input.operation === "appControl") {
               // App state and controls belong to the app, not to a chat on screen, so a hidden or
               // background chat reaches them too.
-              response = await appControl(input, {
-                threadId: request.threadId,
-                threadKey: scopedThreadKey(
-                  scopeThreadRef(environmentId, request.threadId as ThreadId),
-                ),
-                installReviewed,
-              });
+              const thread = scopeThreadRef(environmentId, ThreadId.make(request.threadId));
+              response = await (claimModTool(thread, input) ??
+                appControl(input, {
+                  threadId: request.threadId,
+                  threadKey: scopedThreadKey(thread),
+                  installReviewed,
+                }));
             } else if (input.operation === "acquireApp") {
               response = await acquireFromChat(
                 scopeThreadRef(environmentId, ThreadId.make(request.threadId)),
@@ -276,7 +283,12 @@ export function WorkspaceAppAutomation({
             } else if (input.operation === "openRecentApp") {
               response =
                 isVisible(request.threadId) && environmentId
-                  ? await reopenRecentApp(input, environmentId, openThread)
+                  ? await reopenRecentApp(
+                      input,
+                      environmentId,
+                      router,
+                      () => !disposed && isVisible(request.threadId),
+                    )
                   : { status: "unavailable" };
             } else if (input.operation === "dbeaverScript") {
               response = isVisible(request.threadId)
@@ -291,7 +303,10 @@ export function WorkspaceAppAutomation({
                       !disposed && isVisible(request.threadId),
                     )
                   : isVisible(request.threadId)
-                    ? await manageApp(input)
+                    ? await manageApp({
+                        ...input,
+                        thread: scopeThreadRef(environmentId, ThreadId.make(request.threadId)),
+                      })
                     : {
                         status: "unavailable",
                         // oxlint-disable-next-line t3code/no-untranslated-copy -- tool result read by the agent
@@ -515,7 +530,7 @@ export function WorkspaceAppAutomation({
       stopAccountChanges();
       stopPreferences();
     };
-  }, [registry, environmentId]);
+  }, [registry, environmentId, router]);
   return githubImport &&
     githubImport.environmentId === environmentId &&
     githubImport.threadId === visibleThreadId &&

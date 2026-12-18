@@ -240,17 +240,23 @@ function AppFlowyCards({
   async function enable(signal: AbortSignal, mod?: "agent-mentions" | "export-markdown") {
     if (mod || !state?.assistantAvailable) {
       const version = await ensureAppFlowy(signal, mod);
-      if (!version) return "cancelled" as const;
+      if (!version || signal.aborted) return "cancelled" as const;
       rememberNativeInstall("appflowy", version);
     }
     signal.throwIfAborted();
-    setState(
-      await (mod === "agent-mentions"
-        ? appflowySetMentions(true)
+    const next = await (mod === "agent-mentions"
+      ? appflowySetMentions(true)
+      : mod
+        ? appflowySetMarkdown(true)
+        : appflowySetAssistant(true));
+    setState(next);
+    const saved =
+      mod === "agent-mentions"
+        ? next.mentionsEnabled
         : mod
-          ? appflowySetMarkdown(true)
-          : appflowySetAssistant(true)),
-    );
+          ? next.markdownEnabled
+          : next.assistantEnabled;
+    if (!next.installed || !saved) throw new Error(gt("Something went wrong. Try again."));
   }
   const note = assistantNote(gt, "AppFlowy", state, assistants);
   const availability = {

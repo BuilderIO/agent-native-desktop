@@ -105,7 +105,7 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
         );
       case "helio":
         return gt(
-          "Helio opens in its own native window with an isolated Apple silicon profile. Your personal projects stay separate. Check the Mods tab to add a customizable scale to the scale picker.",
+          "Helio opens in its own native window with an isolated Apple silicon profile. Your personal projects stay separate. Check the Mods tab to add a customizable scale or ready-made arpeggio patterns.",
         );
       case "audacity":
         return gt(

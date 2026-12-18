@@ -4,6 +4,7 @@ import type { AnyRouter } from "@tanstack/react-router";
 import {
   hasBackgroundAction,
   manageInstalledApp,
+  permitsBackgroundTool,
   openBackgroundAction,
   registerReviewedModUpdate,
   runBackgroundAction,
@@ -16,18 +17,27 @@ const fake = vi.hoisted(() => ({
   send: vi.fn(),
   open: vi.fn(),
   deleted: false,
+  disconnected: false,
+  stops: new Map<string, (shell: unknown) => void>(),
   runs: new Map<string, { userMessageId: string; status: string }>(),
 }));
 vi.mock("~/state/environments", () => ({ readPrimaryEnvironmentId: () => fake.environment }));
 vi.mock("~/state/entities", () => ({
-  readThreadShell: () => ({ source: {}, deletedAt: fake.deleted ? "now" : null }),
+  readThreadShell: () => ({ source: {}, archivedAt: null, deletedAt: fake.deleted ? "now" : null }),
+  resolveAppChatThread: async () =>
+    fake.disconnected ? undefined : fake.deleted ? null : { archivedAt: null, deletedAt: null },
 }));
 vi.mock("~/state/server", () => ({ environmentServerConfigsAtom: "server" }));
 vi.mock("~/state/threads", () => ({
+  environmentThreadShells: { quietThreadShellAtom: (ref: ScopedThreadRef) => ref.threadId },
   environmentThreadDetails: { quietThreadAtom: (ref: ScopedThreadRef) => ref.threadId },
 }));
 vi.mock("~/rpc/atomRegistry", () => ({
   appAtomRegistry: {
+    subscribe: (id: string, callback: (shell: unknown) => void) => {
+      fake.stops.set(id, callback);
+      return () => fake.stops.delete(id);
+    },
     get: (atom: string) =>
       atom === "server"
         ? new Map([[fake.environment, { settings: {} }]])
@@ -80,6 +90,11 @@ it("isolates simultaneous app actions and retains only a locator after the initi
   const execute = vi.fn(async () => ok);
   const task = runBackgroundAction({ ...photo, title: "Photo", execute });
   const ref = await first.promise;
+  const state = { operation: "appControl", app: photo.appId, action: "state" };
+  expect(permitsBackgroundTool(ref, state)).toBe(true);
+  expect(permitsBackgroundTool(ref, { ...state, app: fig.appId })).toBe(false);
+  expect(permitsBackgroundTool(ref, { ...state, action: "publish" })).toBe(false);
+  expect(permitsBackgroundTool(ref, { operation: "manageApp", target: "desktop" })).toBe(false);
   expect((await update(ref, fig.appId)).status).toBe("unavailable");
   expect(
     (await update({ ...ref, environmentId: "remote" } as ScopedThreadRef, photo.appId)).status,
@@ -141,4 +156,126 @@ it("requires foreground intent for a mod outside an active handoff", async () =>
   expect((await manageInstalledApp(ref, input, false)).status).toBe("unavailable");
   expect(await manageInstalledApp(ref, input, true)).toEqual(ok);
   expect(handler).toHaveBeenCalledTimes(1);
+});
+
+it("does not grant a stopped, offline, or superseded action and retains a verified receipt across disconnect", async () => {
+  const execute = vi.fn(async () => ok);
+  const request = { appId: "draw", action: "update" as const, title: "Draw", execute };
+  const controller = new AbortController();
+  const count = fake.counter;
+  vi.stubGlobal("navigator", { onLine: false });
+  try {
+    expect((await runBackgroundAction(request)).status).toBe("unavailable");
+    expect(fake.counter).toBe(count);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+  fake.send.mockImplementationOnce(async (ref: ScopedThreadRef) => {
+    controller.abort();
+    expect((await update(ref, "draw")).status).toBe("unavailable");
+  });
+  expect((await runBackgroundAction({ ...request, signal: controller.signal })).status).toBe(
+    "failed",
+  );
+  fake.send.mockImplementationOnce(async (ref: ScopedThreadRef) => {
+    fake.runs.get(ref.threadId)!.userMessageId = "new-request";
+    expect((await update(ref, "draw")).status).toBe("unavailable");
+  });
+  expect((await runBackgroundAction(request)).status).toBe("failed");
+  expect(execute).not.toHaveBeenCalled();
+  fake.send.mockImplementationOnce(async (ref: ScopedThreadRef) => {
+    await update(ref, "draw");
+    throw new Error("Disconnected");
+  });
+  expect(await runBackgroundAction(request)).toEqual(ok);
+  expect(execute).toHaveBeenCalledOnce();
+});
+
+it("reopens the same interrupted conversation after restart and only replaces a closed conversation once", async () => {
+  const storage = new Map<string, string>();
+  vi.stubGlobal(
+    "window",
+    Object.assign(new EventTarget(), {
+      localStorage: {
+        getItem: (key: string) => storage.get(key) ?? null,
+        setItem: (key: string, value: string) => storage.set(key, value),
+        removeItem: (key: string) => storage.delete(key),
+      },
+    }),
+  );
+  try {
+    const request = {
+      appId: "photo",
+      action: "restore" as const,
+      title: "Photo",
+      execute: vi.fn(async () => ({ status: "failed" as const, message: "/private/local/path" })),
+      retryable: false,
+    };
+    const input = {
+      operation: "manageApp",
+      target: "installed",
+      app: "photo",
+      action: "restore",
+    } as const;
+    let first!: ScopedThreadRef;
+    fake.send.mockImplementationOnce(async (ref: ScopedThreadRef) => {
+      first = ref;
+      await manageInstalledApp(ref, input, false);
+      await manageInstalledApp(ref, input, false);
+    });
+    expect((await runBackgroundAction(request)).status).toBe("failed");
+    expect(request.execute).toHaveBeenCalledOnce();
+    expect([...storage.values()].join("")).not.toContain("/private");
+    vi.resetModules();
+    const restarted = await import("./backgroundAction");
+    expect(await restarted.openBackgroundAction(request, router)).toBe(true);
+    expect(fake.open).toHaveBeenLastCalledWith(router, first);
+    expect((await restarted.manageInstalledApp(first, input, true)).status).toBe("unavailable");
+    const count = fake.counter;
+    fake.disconnected = true;
+    expect(await restarted.openBackgroundAction(request, router)).toBe(false);
+    expect(fake.counter).toBe(count);
+    fake.disconnected = false;
+    expect(await restarted.openBackgroundAction(request, router)).toBe(true);
+    expect(fake.open).toHaveBeenLastCalledWith(router, first);
+    fake.deleted = true;
+    const opening = restarted.openBackgroundAction(request, router);
+    expect(restarted.openBackgroundAction(request, router)).toBe(opening);
+    expect(await opening).toBe(true);
+    expect(fake.counter).toBe(count + 1);
+    const prompt = fake.send.mock.calls.at(-1)![1];
+    expect(prompt).toContain("Do not repeat");
+    expect(prompt).not.toContain("/private");
+  } finally {
+    fake.deleted = false;
+    vi.unstubAllGlobals();
+  }
+});
+
+it("revokes permission when Stop arrives during the scoped preflight", async () => {
+  const write = vi.fn();
+  const started = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  fake.send.mockImplementationOnce(async (ref: ScopedThreadRef) => {
+    const task = update(ref, "music");
+    await started.promise;
+    fake.stops.get(ref.threadId)!({ archivedAt: null, source: { latestRunStopRequested: true } });
+    resume.resolve();
+    await task;
+  });
+  const result = await runBackgroundAction({
+    appId: "music",
+    action: "update",
+    title: "Music",
+    async execute(signal) {
+      started.resolve();
+      await resume.promise;
+      signal.throwIfAborted();
+      write();
+      return ok;
+    },
+  });
+  expect(result.status).toBe("failed");
+  expect(write).not.toHaveBeenCalled();
+  expect(fake.stops.size).toBe(0);
 });

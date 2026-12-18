@@ -1,6 +1,8 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   ThreadId,
+  MessageId,
+  type DesktopAppActivationPlatform,
   type AppManageRequest,
   type AppManageResult,
   type ScopedThreadRef,
@@ -8,18 +10,25 @@ import {
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import type { AnyRouter } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
-import { readLocalStorageValue, writeLocalStorageValue } from "~/hooks/useLocalStorage";
+import {
+  readLocalStorageValue,
+  writeLocalStorageValue,
+  useLocalStorage,
+} from "~/hooks/useLocalStorage";
 import { exploringWithoutAI } from "~/lib/appLauncher";
 import { modContext } from "~/lib/appViewContext";
 import { newMessageId } from "~/lib/utils";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { readThreadShell } from "~/state/entities";
+import { readThreadShell, resolveAppChatThread } from "~/state/entities";
+import { isLiveAppChat } from "~/lib/appChat.logic";
 import { readPrimaryEnvironmentId } from "~/state/environments";
 import { environmentServerConfigsAtom } from "~/state/server";
-import { environmentThreadDetails } from "~/state/threads";
+import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
 import { waitForAtomValue } from "~/state/waitForAtomValue";
 import { modJobGateway } from "./modJobGateway";
-import { choices } from "./sourceAgent";
+import type { useAdaptationHost } from "./useAdaptationHost";
+import { threadSelection } from "~/launcherThreadTabs";
+import { choices, startSourceAgent } from "./sourceAgent";
 
 type Result = typeof AppManageResult.Type;
 type Target = {
@@ -33,6 +42,11 @@ type Request = Target & {
   onThread?: (ref: ScopedThreadRef) => void;
   retryable?: boolean;
   signal?: AbortSignal;
+  github?: {
+    host: ReturnType<typeof useAdaptationHost>;
+    platform: DesktopAppActivationPlatform;
+    workspace: string;
+  };
 };
 const unavailable: Result = {
   status: "unavailable",
@@ -47,6 +61,7 @@ const failed: Result = {
 const record = Schema.NullOr(
   Schema.Struct({
     threadId: ThreadId,
+    messageId: Schema.optionalKey(MessageId),
     status: Schema.Literals(["started", "ok", "declined", "busy", "unavailable", "failed"]),
   }),
 );
@@ -59,29 +74,65 @@ function key(target: Target, environmentId = readPrimaryEnvironmentId()) {
 function saved(target: Target) {
   return readLocalStorageValue(key(target), null, record);
 }
+export function useBackgroundAction(target: Target) {
+  const [prior] = useLocalStorage(key(target), null, record);
+  return prior;
+}
 export function hasBackgroundAction(target: Target) {
   return !!saved(target);
 }
 
-export async function openBackgroundAction(target: Target, router: AnyRouter) {
+const opening = new Map<string, Promise<boolean>>();
+export function openBackgroundAction(target: Target, router: AnyRouter) {
+  const scope = key(target);
+  const existing = opening.get(scope);
+  if (existing) return existing;
+  const task = revealAction(target, router)
+    .catch(() => false)
+    .finally(() => opening.delete(scope));
+  opening.set(scope, task);
+  return task;
+}
+
+async function revealAction(target: Target, router: AnyRouter) {
   const environmentId = readPrimaryEnvironmentId();
   const prior = saved(target);
   if (!environmentId || !prior) return false;
   const ref = { environmentId, threadId: prior.threadId };
+  const location = router.state?.location;
+  const selected = threadSelection.current;
+  const current = (threadId = ref.threadId) =>
+    readPrimaryEnvironmentId() === environmentId &&
+    router.state?.location === location &&
+    threadSelection.current === selected &&
+    saved(target)?.threadId === threadId;
   const { openModChat } = await import("./modAppChat");
-  if (readPrimaryEnvironmentId() !== environmentId) return false;
-  const shell = readThreadShell(ref);
-  // A missing shell may simply be reconnecting, or outside the current Recent page.
-  if (!shell?.deletedAt) {
+  if (!current()) return false;
+  const shell = await resolveAppChatThread(ref);
+  if (shell === undefined || !current()) return false;
+  if (isLiveAppChat(shell)) {
     await openModChat(router, ref);
     return true;
   }
-  if (exploringWithoutAI()) return false;
+  if (exploringWithoutAI() || globalThis.navigator?.onLine === false) return false;
   const title = target.action + " " + target.appId;
-  const replacement = await modJobGateway.createThread(title, null);
-  if (replacement?.environmentId !== environmentId || environmentId !== readPrimaryEnvironmentId())
-    return false;
+  const config = appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId);
+  const modelSelection = config && selectAccount(config)?.selection;
+  if (!modelSelection) return false;
+  const replacement = await modJobGateway.createThread(title, null, {
+    environmentId,
+    modelSelection,
+    signal: new AbortController().signal,
+  });
+  if (replacement?.environmentId !== environmentId || !current()) return false;
   const next = { environmentId, threadId: ThreadId.make(replacement.threadId) };
+  const messageId = newMessageId();
+  writeLocalStorageValue(
+    key(target, environmentId),
+    { ...prior, threadId: next.threadId, messageId },
+    null,
+    record,
+  );
   await modJobGateway.sendTurn(
     next,
     "Previous conversation unavailable. Requested " +
@@ -89,14 +140,18 @@ export async function openBackgroundAction(target: Target, router: AnyRouter) {
       (target.modId ? " (" + target.modId + ")" : "") +
       ". Last recorded step: " +
       prior.status +
-      ". Inspect the installed state and explain the next safe action. Do not repeat or change anything.",
+      (prior.status === "started"
+        ? ". The previous run was interrupted before verification."
+        : prior.status === "declined"
+          ? ". Permission was declined."
+          : prior.status === "failed"
+            ? ". The requested change was not verified."
+            : ". The original conversation cannot be opened.") +
+      " Inspect the installed state and explain the next safe action. Do not repeat or change anything.",
+    undefined,
+    { messageId, modelSelection, diagnostic: true },
   );
-  writeLocalStorageValue(
-    key(target, environmentId),
-    { ...prior, threadId: next.threadId },
-    null,
-    record,
-  );
+  if (!current(next.threadId)) return false;
   await openModChat(router, next);
   return true;
 }
@@ -113,7 +168,21 @@ export function registerReviewedModUpdate(handler: Handler) {
 }
 
 // Only the locator survives a restart. Never restore permission to mutate from local storage.
-const active = new Map<string, { target: Target; claim: () => Promise<Result> }>();
+const active = new Map<string, { target: Request; claim: () => Promise<Result> }>();
+export function permitsBackgroundTool(
+  thread: ScopedThreadRef,
+  input: { operation?: string | undefined; target?: unknown; app?: unknown; action?: unknown },
+) {
+  const item = active.get(scopedThreadKey(thread));
+  if (!item) return true;
+  if (input.operation === "manageApp") return input.target === "installed";
+  if (input.operation === "verifyImport") return !!item.target.github;
+  return (
+    input.operation === "appControl" &&
+    input.app === item.target.appId &&
+    (input.action === "state" || input.action === "listMods")
+  );
+}
 const pending = new Map<string, Promise<Result>>();
 export async function manageInstalledApp(
   thread: ScopedThreadRef,
@@ -136,8 +205,33 @@ export async function manageInstalledApp(
       return unavailable;
     return item.claim();
   }
-  if (!visible || input.action !== "update" || !input.modId || !updateMod) return unavailable;
-  return updateMod(input.app, input.modId, thread, new AbortController().signal);
+  if (!visible) return unavailable;
+  if (input.action === "uninstall" || input.action === "restore" || input.action === "update") {
+    const prior = saved({ action: input.action, appId: input.app, modId: input.modId });
+    if (prior?.threadId === thread.threadId) {
+      const latest = appAtomRegistry
+        .get(environmentThreadDetails.quietThreadAtom(thread))
+        ?.projection.runs.at(-1);
+      if (!latest || !prior.messageId || latest.userMessageId === prior.messageId)
+        return unavailable;
+    }
+  }
+  const signal = new AbortController().signal;
+  if (input.modId)
+    return input.action === "update" && updateMod
+      ? updateMod(input.app, input.modId, thread, signal)
+      : unavailable;
+  const { installedAction } = await import("./installedAction");
+  return installedAction(input.app, input.action, signal, thread);
+}
+
+function selectAccount(config: NonNullable<Parameters<typeof choices>[0]>) {
+  const available = choices(config, "app");
+  const preferred = config.settings.defaultModelSelection?.instanceId;
+  return (
+    available.find((c) => c.selection.instanceId === preferred) ??
+    (available.length === 1 ? available[0] : undefined)
+  );
 }
 
 async function dispatch(
@@ -152,40 +246,13 @@ async function dispatch(
     globalThis.navigator?.onLine === false
   )
     return unavailable;
-  const available = choices(config, "app");
-  const preferred = config.settings.defaultModelSelection?.instanceId;
-  const modelSelection = (
-    available.find((c) => c.selection.instanceId === preferred) ??
-    (available.length === 1 ? available[0] : undefined)
-  )?.selection;
-  if (!modelSelection) return unavailable;
+  const selected = selectAccount(config);
+  if (!selected) return unavailable;
+  const modelSelection = selected.selection;
   const controller = new AbortController();
   const signal = request.signal
     ? AbortSignal.any([request.signal, controller.signal])
     : controller.signal;
-  const created = await modJobGateway.createThread(request.title, null, {
-    environmentId,
-    modelSelection,
-    signal,
-  });
-  if (
-    !created ||
-    created.environmentId !== environmentId ||
-    readPrimaryEnvironmentId() !== environmentId ||
-    signal.aborted
-  )
-    return unavailable;
-  const thread = { environmentId, threadId: ThreadId.make(created.threadId) };
-  const id = scopedThreadKey(thread);
-  const save = (status: NonNullable<typeof record.Type>["status"]) =>
-    writeLocalStorageValue(
-      key(request, environmentId),
-      { threadId: thread.threadId, status },
-      null,
-      record,
-    );
-  save("started");
-  request.onThread?.(thread);
   const input = {
     target: "installed",
     action: request.action,
@@ -196,8 +263,10 @@ async function dispatch(
     request.title,
     [
       "First use agent_native_manage_app " + JSON.stringify(input) + ". Search if deferred.",
-      "Work only on this request. Preserve edits and data. No publishing, other apps, shell, or focus changes.",
-      "Check the tool receipt. Resolve recoverable problems with scoped app tools before asking for help.",
+      request.github
+        ? "After staging, rebuild only this app in its managed workspace and verify it. Preserve the saved copy and edits. Leave activation to the owner. Never publish."
+        : "Work only on this request. Preserve edits and data. No publishing, other apps, shell, or focus changes.",
+      "Check the receipt. On failure inspect this app with app_get_state and resolve recoverable problems before asking for help.",
       request.retryable === false
         ? "Do not repeat this action."
         : "Retry once only after resolving a failure.",
@@ -205,18 +274,50 @@ async function dispatch(
     ].join(" "),
   );
   const messageId = newMessageId();
-  const atom = environmentThreadDetails.quietThreadAtom(thread);
+  let thread: ScopedThreadRef | undefined;
+  const save = (status: NonNullable<typeof record.Type>["status"]) => {
+    if (thread)
+      writeLocalStorageValue(
+        key(request, environmentId),
+        { threadId: thread.threadId, messageId, status },
+        null,
+        record,
+      );
+  };
+  let unsubscribe: (() => void) | undefined;
+  function bind(ref: ScopedThreadRef) {
+    if (
+      signal.aborted ||
+      ref.environmentId !== environmentId ||
+      readPrimaryEnvironmentId() !== environmentId
+    )
+      return false;
+    thread = ref;
+    save("started");
+    unsubscribe = appAtomRegistry.subscribe(
+      environmentThreadShells.quietThreadShellAtom(ref),
+      (shell) => {
+        if (shell && (!isLiveAppChat(shell) || shell.source.latestRunStopRequested))
+          controller.abort();
+      },
+    );
+    request.onThread?.(ref);
+    active.set(scopedThreadKey(ref), { target: request, claim });
+    return true;
+  }
   let receipt: Result | undefined;
   let running: Promise<Result> | undefined;
   let attempts = 0;
   function claim(): Promise<Result> {
+    if (!thread) return Promise.resolve(unavailable);
     const shell = readThreadShell(thread);
-    const latest = appAtomRegistry.get(atom)?.projection.runs.at(-1);
+    const latest = appAtomRegistry
+      .get(environmentThreadDetails.quietThreadAtom(thread))
+      ?.projection.runs.at(-1);
     if (
       signal.aborted ||
-      shell?.archivedAt ||
-      shell?.deletedAt ||
-      shell?.source.latestRunStopRequested ||
+      !isLiveAppChat(shell) ||
+      shell.source.latestRunStopRequested ||
       latest?.userMessageId !== messageId ||
       !["running", "waiting"].includes(latest.status) ||
       exploringWithoutAI() ||
@@ -228,7 +329,7 @@ async function dispatch(
       return Promise.resolve(receipt);
     attempts++;
     running = Promise.resolve()
-      .then(() => request.execute(signal))
+      .then(() => (signal.aborted ? unavailable : request.execute(signal)))
       .catch(() => failed)
       .then((result) => {
         receipt = result;
@@ -238,14 +339,43 @@ async function dispatch(
       });
     return running;
   }
-  active.set(id, { target: request, claim });
   try {
-    await modJobGateway.sendTurn(
-      thread,
-      request.title + " " + formatComposerContextReference(context),
-      { version: 1, records: [context] },
-      { messageId, modelSelection },
-    );
+    const text = request.title + " " + formatComposerContextReference(context);
+    const records = { version: 1 as const, records: [context] };
+    if (request.github) {
+      const { host, workspace, platform } = request.github;
+      await startSourceAgent(
+        host,
+        platform,
+        selected,
+        workspace,
+        text,
+        request.title,
+        () => {},
+        {
+          context: records,
+          messageId,
+          claim: async (ref) => bind(ref),
+        },
+        signal,
+      );
+    } else {
+      const created = await modJobGateway.createThread(request.title, null, {
+        environmentId,
+        modelSelection,
+        signal,
+      });
+      if (
+        !created ||
+        created.environmentId !== environmentId ||
+        !bind({ environmentId, threadId: ThreadId.make(created.threadId) }) ||
+        !thread
+      )
+        return unavailable;
+      await modJobGateway.sendTurn(thread, text, records, { messageId, modelSelection });
+    }
+    if (!thread) return unavailable;
+    const atom = environmentThreadDetails.quietThreadAtom(thread);
     await waitForAtomValue({
       registry: appAtomRegistry,
       atom,
@@ -262,12 +392,16 @@ async function dispatch(
         );
       },
     });
+  } catch {
+    // A lost provider connection cannot undo a completed and verified tool receipt.
+    if (!receipt && !running) return failed;
   } finally {
-    active.delete(id);
+    unsubscribe?.();
+    if (thread) active.delete(scopedThreadKey(thread));
     controller.abort();
     await running;
+    if (!receipt) save("failed");
   }
-  if (!receipt) save("failed");
   return receipt ?? failed;
 }
 
