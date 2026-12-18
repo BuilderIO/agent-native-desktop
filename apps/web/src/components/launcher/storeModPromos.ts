@@ -16,6 +16,12 @@ const picks = [
     search: "darkroom",
   },
   {
+    id: "pdfcraft-find-blanks",
+    appId: "pdfcraft",
+    name: msg("Find blanks"),
+    search: "find blanks",
+  },
+  {
     id: "zed-open-workspace",
     appId: "zed",
     name: msg("Open workspace"),
