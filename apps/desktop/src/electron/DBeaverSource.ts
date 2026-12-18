@@ -442,5 +442,17 @@ export function createDBeaverSource(options: DBeaverSourceOptions) {
       : null;
   }
 
-  return { plan, prepare, status, diff, preview, save, discard, rollback, edition, previewEdition };
+  return {
+    remove: () => serialize(() => NodeFSP.rm(base, { recursive: true, force: true })),
+    plan,
+    prepare,
+    status,
+    diff,
+    preview,
+    save,
+    discard,
+    rollback,
+    edition,
+    previewEdition,
+  };
 }

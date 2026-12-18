@@ -53,6 +53,7 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
   ],
   syncthing: [
     "Copy a sync report: Check the report in Help before copying it without folder names, paths or device IDs.",
+    "Test ignores: Paste relative paths in Ignore Patterns to see the first matching rule before saving.",
   ],
   zed: [
     "Open workspace: Open a VS Code workspace file in Zed.",

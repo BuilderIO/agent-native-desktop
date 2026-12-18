@@ -21,6 +21,7 @@ import {
   InboxIcon,
   LayersIcon,
   ListChecksIcon,
+  PinIcon,
   PlayIcon,
   MoonIcon,
   MessageCircleIcon,
@@ -243,6 +244,17 @@ const ideas = new Map(
         instructions: sourcePackages["hyperframes-copy-chapters"].manifest.metadata.intent,
       },
     ],
+    posthog: [
+      {
+        name: msg("Pin baseline"),
+        capture: "posthog-pin-baseline" as const,
+        patchSummary: msg(
+          "Pin the numbers on a dashboard and see how much each one changes after a refresh.",
+        ),
+        icon: PinIcon,
+        instructions: editorPatchIntents.posthog,
+      },
+    ],
     opendaw: [
       {
         name: msg("Strip silence"),
@@ -441,6 +453,14 @@ const ideas = new Map(
         patchSummary: msg("Turn a sales sheet into totals by region and month in one click."),
         icon: TableIcon,
         instructions: sourcePackages["univer-quick-pivot"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Keep latest"),
+        capture: "univer-keep-latest" as const,
+        patchSha256: sourcePackages["univer-keep-latest"].patchId,
+        patchSummary: msg("Keep the newest row for each ID and save older rows for reference."),
+        icon: TableIcon,
+        instructions: sourcePackages["univer-keep-latest"].manifest.metadata.intent,
       },
       {
         name: msg("Highlight duplicates"),

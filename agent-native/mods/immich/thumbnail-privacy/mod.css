@@ -6,3 +6,7 @@
 #asset-grid [data-asset]:not(:hover, :focus-within) > .group {
   filter: blur(18px);
 }
+
+[data-sharpness-group] button[aria-pressed]:not(:hover, :focus-visible) > img {
+  filter: blur(18px);
+}

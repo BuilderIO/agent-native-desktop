@@ -15,6 +15,18 @@ import type { LocalWebMod } from "./LocalWebManifest.ts";
 
 const catalog = [
   {
+    id: "compare-details",
+    name: "Compare details",
+    description: "Zoom into the same face in two photos at once and pick the better expression.",
+    file: "mod.js",
+  },
+  {
+    id: "rank-sharpness",
+    name: "Rank sharpness",
+    description: "See which near-duplicate has the clearest detail before choosing what to keep.",
+    file: "mod.js",
+  },
+  {
     id: "selection-focus",
     name: "Selection focus",
     description: "Dim the other thumbnails while you choose photos for an album.",

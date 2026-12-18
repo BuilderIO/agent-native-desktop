@@ -1,3 +1,4 @@
+import { GUEST_STARTER_APPS } from "@agent-native/shell";
 import { msg } from "gt-react";
 
 type MsgText = string;
@@ -28,8 +29,63 @@ export interface StarterModOption {
   readonly defaultEnabled?: boolean;
 }
 
-// Only the flag-backed Labs setups and the live Tasks review belong in the installable catalog.
 export const STARTER_MODS: ReadonlyArray<StarterModOption> = [
+  {
+    id: "clips-copy-chapters",
+    appCatalogId: GUEST_STARTER_APPS["clips-copy-chapters"],
+    appName: msg("Clips"),
+    appIcon: "clips",
+    kind: "ui",
+    title: msg("Copy chapters"),
+    tagline: msg("Preview and copy edited chapters as YouTube timestamps."),
+    permissions: {
+      data: msg("Chapter titles and edited times"),
+      actions: msg("Preview and copy edited chapters as YouTube timestamps."),
+      triggers: msg("Only when you choose the command"),
+    },
+  },
+  {
+    id: "clips-loop-selection",
+    appCatalogId: GUEST_STARTER_APPS["clips-loop-selection"],
+    appName: msg("Clips"),
+    appIcon: "clips",
+    kind: "ui",
+    title: msg("Loop selection"),
+    tagline: msg("Replay a selected transcript passage until you press Escape."),
+    permissions: {
+      data: msg("Transcript timing and playback"),
+      actions: msg("Replay a selected transcript passage until you press Escape."),
+      triggers: msg("Only when you choose the command"),
+    },
+  },
+  {
+    id: "design-stress-text",
+    appCatalogId: GUEST_STARTER_APPS["design-stress-text"],
+    appName: msg("Design"),
+    appIcon: "design",
+    kind: "ui",
+    title: msg("Stress text"),
+    tagline: msg("Expand labels by 35% without changing the design."),
+    permissions: {
+      data: msg("Selected screen"),
+      actions: msg("Expand labels by 35% without changing the design."),
+      triggers: msg("Only when you choose the command"),
+    },
+  },
+  {
+    id: "design-check-tap-zones",
+    appCatalogId: GUEST_STARTER_APPS["design-check-tap-zones"],
+    appName: msg("Design"),
+    appIcon: "design",
+    kind: "ui",
+    title: msg("Check tap zones"),
+    tagline: msg("Highlight small or overlapping touch targets."),
+    permissions: {
+      data: msg("Selected screen"),
+      actions: msg("Highlight small or overlapping touch targets."),
+      triggers: msg("Only when you choose the command"),
+    },
+  },
   {
     id: ASSISTANT_MENTIONS_MOD,
     requiresCatalog: true,

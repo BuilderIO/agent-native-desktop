@@ -90,6 +90,37 @@ describe("ElectronProtocol", () => {
     }).pipe(Effect.provide(Layer.merge(layerProtocol, NodeServices.layer))),
   );
 
+  it.effect("forwards packaged waitlist signup to the local server", () =>
+    Effect.gen(function* () {
+      const protocol = yield* ElectronProtocol.ElectronProtocol;
+      yield* protocol.registerDesktopProtocol({
+        scheme: "t3code",
+        assetDirectory: "/unused",
+        waitlistOrigin: () => new URL("http://127.0.0.1:3773"),
+        clerkFrontendApiHostname: undefined,
+      });
+      using fetchMock = vi
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValue(Response.json({ ok: true }));
+      const body = JSON.stringify({ email: "reader@example.com" });
+      const response = yield* Effect.promise<Response>(() =>
+        handleMock.mock.calls[0]![1](
+          new Request("t3code://app/api/mod-sharing-waitlist", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body,
+          }),
+        ),
+      );
+      const [url, init] = fetchMock.mock.calls[0]!;
+      assert.equal(String(url), "http://127.0.0.1:3773/api/mod-sharing-waitlist");
+      assert.equal(init?.method, "POST");
+      assert.equal(new Headers(init?.headers).get("content-type"), "application/json");
+      assert.equal(init?.body, body);
+      assert.equal(response.status, 200);
+    }).pipe(Effect.provide(layerProtocol)),
+  );
+
   it.effect("proxies the stable renderer origin to the current app server", () =>
     Effect.gen(function* () {
       let handler: ((request: Request) => Promise<Response>) | undefined;
