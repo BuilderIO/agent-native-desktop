@@ -19,6 +19,7 @@ const captures = [
   "figcraft-classic",
   "photocraft-history",
   "photocraft-darkroom",
+  "hyperframes-copy-chapters",
   "hyperframes-narration",
   "excalidraw-code",
   "pdfcraft-agent-mentions",
@@ -64,6 +65,7 @@ export function modScreenshots(id: string): readonly string[] {
     id === "univer-split-rows" ||
     id === "univer-highlight-duplicates" ||
     id === "univer-formula-auditor" ||
+    id === "hyperframes-copy-chapters" ||
     id === "hyperframes-narration" ||
     id === "univer-unpivot-columns" ||
     id === "univer-match-names" ||

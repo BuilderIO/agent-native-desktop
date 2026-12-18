@@ -16,6 +16,12 @@ const picks = [
     search: "darkroom",
   },
   {
+    id: "hyperframes-copy-chapters",
+    appId: "hyperframes",
+    name: msg("Copy chapters"),
+    search: "copy chapters",
+  },
+  {
     id: "pdfcraft-find-blanks",
     appId: "pdfcraft",
     name: msg("Find blanks"),
