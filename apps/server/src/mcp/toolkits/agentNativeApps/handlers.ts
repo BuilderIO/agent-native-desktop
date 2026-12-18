@@ -302,7 +302,7 @@ const threadOriginApp = McpInvocationContext.McpInvocationContext.pipe(
  */
 const findApp = Effect.fn("AgentNativeAppsToolkit.findApp")(function* (
   app: string | undefined,
-  /** A pane open may name Dispatch, which no other call can reach. */
+  /** Only a pane open can name Dispatch or session-only apps. */
   pane = false,
 ) {
   const apps = yield* AgentNativeApps.AgentNativeApps;
@@ -2557,6 +2557,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         composed?: boolean;
         writeId?: string | undefined;
       } =
+        entry.sessionPane ||
         navigate === undefined ||
         (manifest && path !== undefined && click === undefined && type === undefined)
           ? { navigated: false }
@@ -2614,6 +2615,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         };
       // An app whose content comes from data tools only has its view shown; any other open is a read.
       const mode =
+        !entry.sessionPane &&
         (manifest ? !!path : appGuideHasDataTools(entry.app)) &&
         paneClick === undefined &&
         paneType === undefined
