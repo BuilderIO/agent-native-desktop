@@ -507,7 +507,9 @@ function SourceList({
   );
   const grouped = active === "all" && !query;
   const t3 =
-    hasT3 && (active === "all" || active === "t3") ? (
+    !(empty && noMatches && !loading && !paged) &&
+    hasT3 &&
+    (active === "all" || active === "t3") ? (
       <section className={fallback ? "hidden space-y-4 only:block" : "space-y-4"}>
         <div className="flex items-center gap-2">
           <AppTile app={t3App} small />
@@ -849,6 +851,7 @@ export function rankStarterMods(
 }
 
 export function BuiltInMods({
+  header,
   empty,
   morePromos,
   sidebar = false,
@@ -860,19 +863,18 @@ export function BuiltInMods({
 }: {
   readonly morePromos?: ReactNode;
   readonly children?: ((active: string) => ReactNode) | undefined;
+  readonly header?: ReactNode;
   readonly empty?: ReactNode;
   readonly sidebar?: boolean;
   readonly store?: boolean;
   readonly catalogId?: string | undefined;
-  readonly onManage?: () => void;
+  readonly onManage?: (active: string) => void;
   readonly query: string;
 }) {
   const m = useMessages();
   const gt = useGT();
-  const mods = useStarterModInstaller({ observe: true });
+  const mods = useStarterModInstaller({ observe: !store || !catalogId });
   const uninstall = useModUninstall(mods.change);
-  const blocked = !mods.ready || !mods.resolved || mods.checking || !!mods.error;
-  const disabled = blocked || mods.saving;
   const sharing = useContext(StoreShare);
   const [filter, setFilter] = useState(sharing?.filter ?? "all");
   const available = (sidebar ? STARTER_MODS : storeStarterMods).filter(
@@ -923,7 +925,7 @@ export function BuiltInMods({
     (hasT3 && (active === "all" || active === "t3")) ||
     (active === "all" ? sourceApps.size > 0 : sourceApps.has(active));
   const manage = onManage && (
-    <Button variant="outline" size="sm" onClick={onManage}>
+    <Button variant="outline" size="sm" onClick={() => onManage(active)}>
       <T>Manage installed mods</T>
     </Button>
   );
@@ -947,6 +949,7 @@ export function BuiltInMods({
       <ModCard
         key={mod.id}
         sidebar={sidebar}
+        grouped={grouped && !!workspaceAppArtwork(mod.appCatalogId)}
         appId={mod.appCatalogId}
         promoId={mod.id}
         compact={active === "all" || starterInUse(mods, mod.id)}
@@ -964,16 +967,6 @@ export function BuiltInMods({
         action={<WorkspaceModAction mod={mod} mods={mods} onRemove={() => void uninstall(mod)} />}
       >
         <ModInformation mod={mod} />
-        {status !== "available" && (
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={disabled}
-            onClick={() => void uninstall(mod)}
-          >
-            <T>Uninstall</T>
-          </Button>
-        )}
       </ModCard>
     );
   };
@@ -1032,53 +1025,58 @@ export function BuiltInMods({
     return catalog.length || catalogId ? <ModCollection>{workspace}</ModCollection> : null;
   return (
     <div className="space-y-6" data-store-filter={active}>
-      <div className="flex items-center justify-between gap-2 group-has-[[data-store-mod]]/store-mods:hidden">
-        <Select
-          value={active}
-          onValueChange={(value) => {
-            sharing?.clearMod();
-            if (value) setFilter(value);
-          }}
-        >
-          <SelectTrigger aria-label={gt("Filter by app")} size="sm" variant="ghost">
-            <SelectValue>
-              {active === "all" ? (
-                <T>All apps</T>
-              ) : (
-                <span className="flex items-center gap-2">
-                  {appIcon(active, "size-5 rounded-md")}
-                  {apps.get(active)}
-                </span>
-              )}
-            </SelectValue>
-          </SelectTrigger>
-          <SelectPopup align="start" alignItemWithTrigger={false}>
-            <SelectItem value="all">
-              <T>All apps</T>
-            </SelectItem>
-            {[...apps]
-              .sort(([, a], [, b]) => a.localeCompare(b))
-              .map(([id, name]) => (
-                <SelectItem key={id} value={id}>
+      {!catalogId && (
+        <div className="flex flex-wrap items-center justify-between gap-2 group-has-[[data-store-mod]]/store-mods:hidden">
+          <Select
+            value={active}
+            onValueChange={(value) => {
+              sharing?.clearMod();
+              if (value) setFilter(value);
+            }}
+          >
+            <SelectTrigger aria-label={gt("Filter by app")} size="sm" variant="ghost">
+              <SelectValue>
+                {active === "all" ? (
+                  <T>All apps</T>
+                ) : (
                   <span className="flex items-center gap-2">
-                    {appIcon(id, "size-5 rounded-md")}
-                    {name}
+                    {appIcon(active, "size-5 rounded-md")}
+                    {apps.get(active)}
                   </span>
-                </SelectItem>
-              ))}
-          </SelectPopup>
-        </Select>
-        <div className="flex flex-wrap items-center gap-2">
-          <MakeModButton active={active} />
-          {manage}
+                )}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectPopup align="start" alignItemWithTrigger={false}>
+              <SelectItem value="all">
+                <T>All apps</T>
+              </SelectItem>
+              {[...apps]
+                .sort(([, a], [, b]) => a.localeCompare(b))
+                .map(([id, name]) => (
+                  <SelectItem key={id} value={id}>
+                    <span className="flex items-center gap-2">
+                      {appIcon(id, "size-5 rounded-md")}
+                      {name}
+                    </span>
+                  </SelectItem>
+                ))}
+            </SelectPopup>
+          </Select>
+          <div className="flex flex-wrap items-center gap-2">
+            <MakeModButton active={active} />
+            {manage}
+          </div>
         </div>
-      </div>
+      )}
+      {active === "all" && header && (
+        <div className="group-has-[[data-store-mod]]/store-mods:hidden">{header}</div>
+      )}
       <ModCollection>
         <div className="space-y-9">
           {showSource ? (
             <SourceList
+              morePromos={active === "all" ? morePromos : null}
               empty={empty}
-              morePromos={morePromos}
               query={query}
               state={sourceState}
               active={active}
@@ -1095,27 +1093,17 @@ export function BuiltInMods({
     </div>
   );
 }
-export function StoreMods({
-  empty,
-  morePromos,
-  children,
-  header,
-  onManage,
-  query,
-}: {
+export function StoreMods(props: {
   readonly morePromos?: ReactNode;
-  readonly empty?: ReactNode;
   readonly header?: ReactNode;
-  readonly onManage: () => void;
+  readonly empty?: ReactNode;
+  readonly onManage: (active: string) => void;
   readonly query: string;
   readonly children?: ((active: string) => ReactNode) | undefined;
 }) {
   return (
-    <div className="group/store-mods space-y-6">
-      {header && <div className="group-has-[[data-store-mod]]/store-mods:hidden">{header}</div>}
-      <BuiltInMods store empty={empty} morePromos={morePromos} onManage={onManage} query={query}>
-        {children}
-      </BuiltInMods>
+    <div className="group/store-mods">
+      <BuiltInMods store {...props} />
     </div>
   );
 }

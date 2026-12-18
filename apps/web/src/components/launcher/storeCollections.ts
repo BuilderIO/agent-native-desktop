@@ -45,6 +45,7 @@ const collections = [
       "figcraft",
       "design",
       "photocraft",
+      "immich",
       "openpencil",
       "excalidraw",
       "vectorcraft",

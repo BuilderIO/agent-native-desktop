@@ -1,5 +1,6 @@
 import {
   ChatAttachmentId,
+  type ThreadId,
   DESKTOP_APP_ACTIVATION_PROTOCOL_VERSION,
   DesktopAppActivationPlatform,
 } from "@t3tools/contracts";
@@ -12,7 +13,13 @@ import { useGT } from "gt-react";
 
 import { useLocation, useRouter } from "@tanstack/react-router";
 import { activeEditor, useLibrary } from "./library";
-import type { ComposerFileAttachment, DraftId } from "~/composerDraftStore";
+import { focusComposerOnceVisible } from "~/lib/focusComposerOnceVisible";
+import {
+  useComposerDraftStore,
+  composerDraftHasUserContent,
+  type ComposerFileAttachment,
+  type DraftId,
+} from "~/composerDraftStore";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useOpenLocalWorkspace } from "~/hooks/useOpenLocalWorkspace";
@@ -94,6 +101,28 @@ export function useSourceChat(sourceMod = false) {
       },
       async (projectRef) => {
         if (request !== latestRequest || !current()) return null;
+        const attachEditor = (threadId: ThreadId) => {
+          if (active && readLauncherPreview())
+            showThreadTab(
+              scopedThreadKey({ environmentId: projectRef.environmentId, threadId }),
+              `editor:${active}`,
+              true,
+              tabs.find((tab) => tab.app.id === active)?.app.name,
+            );
+        };
+        const store = useComposerDraftStore.getState();
+        const existing = sourceMod && !prompt && store.getDraftSessionByProjectRef(projectRef);
+        if (
+          existing &&
+          existing.envMode === "local" &&
+          !existing.worktreePath &&
+          composerDraftHasUserContent(store.getComposerDraft(existing.draftId))
+        ) {
+          opened = existing.draftId;
+          attachEditor(existing.threadId);
+          await router.navigate({ to: "/draft/$draftId", params: { draftId: opened } });
+          return existing;
+        }
         // Source ideas and listing drafts have a display title followed by their full brief.
         const heading = prompt.split("\n\n", 1)[0];
         const selected =
@@ -114,17 +143,7 @@ export function useSourceChat(sourceMod = false) {
         const draft = await createDraft(projectRef, {
           fresh: true,
           localSource: true,
-          ...(active && readLauncherPreview()
-            ? {
-                onFreshDraft: (threadId) =>
-                  showThreadTab(
-                    scopedThreadKey({ environmentId: projectRef.environmentId, threadId }),
-                    `editor:${active}`,
-                    true,
-                    tabs.find((tab) => tab.app.id === active)?.app.name,
-                  ),
-              }
-            : {}),
+          onFreshDraft: attachEditor,
           ...(sourceMod && prompt ? { sourceMod: true } : {}),
           envMode: "local",
           startFromOrigin: false,
@@ -143,6 +162,10 @@ export function useSourceChat(sourceMod = false) {
       router.state.location.pathname !== "/draft/" + opened
     )
       throw new Error("The active chat changed.");
+    if (sourceMod && !prompt)
+      focusComposerOnceVisible(
+        () => activeEditor() === active && router.state.location.pathname === "/draft/" + opened,
+      );
     return opened;
   };
 }

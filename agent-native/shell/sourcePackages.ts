@@ -1,6 +1,7 @@
 import opendawCountIn from "../mods/opendaw/opendaw-count-in/mod.json" with { type: "json" };
-import openpencilComments from "../mods/openpencil/openpencil-comments/mod.json" with { type: "json" };
+import openpencilAgentMentions from "../mods/openpencil/openpencil-agent-mentions/mod.json" with { type: "json" };
 import openpencilSpacingGuides from "../mods/openpencil/openpencil-spacing-guides/mod.json" with { type: "json" };
+import openpencilStressTestText from "../mods/openpencil/openpencil-stress-test-text/mod.json" with { type: "json" };
 import openslideComments from "../mods/openslide/openslide-comments/mod.json" with { type: "json" };
 import openslideSkipSlides from "../mods/openslide/openslide-skip-slides/mod.json" with { type: "json" };
 import openslideSpeakerNotes from "../mods/openslide/openslide-speaker-notes/mod.json" with { type: "json" };
@@ -38,14 +39,19 @@ export const sourcePackages = {
     manifest: opendawCountIn,
     patchId: "9aa928faa7e0f005eb7d8e3fc136328eced45572613cfb2259e85fe5b9f807e9",
   },
-  "openpencil-comments": {
-    manifest: openpencilComments,
-    patchId: "cd5f227a63bc249337cb43e19c085344d2b04455219830f3d19e66955a50462a",
+  "openpencil-agent-mentions": {
+    manifest: openpencilAgentMentions,
+    patchId: "e584c569dd4eacc2b7b8a66b32a3b957510b1b120217910dd3041cdfb729b2dc",
+    previousPatchIds: ["cd5f227a63bc249337cb43e19c085344d2b04455219830f3d19e66955a50462a"],
   },
   "openpencil-spacing-guides": {
     manifest: openpencilSpacingGuides,
     patchId: "595fbcbfec41fd4625816c6830b2b6bc84c3fd801fae151f76c6e8e42f5892c4",
     previousPatchIds: ["cc6638076581cd29b9ed105b5f9ad5e50d4266a3463cadcdb5713ef6e238a9bf"],
+  },
+  "openpencil-stress-test-text": {
+    manifest: openpencilStressTestText,
+    patchId: "0f9286a34f97a05d1eb0fafb5e5e1e921e83f0caa627d3061fb02ea8b3d7e241",
   },
   "openslide-comments": {
     manifest: openslideComments,

@@ -105,10 +105,13 @@ const descriptions: Readonly<Record<string, string>> = {
   "photocraft-history": msg(
     "Pin a state in History, then drag the divider to compare it with your current image.",
   ),
-  "openpencil-comments": msg(
-    "Post a canvas comment with @Claude to ask about a layout or color choice. The reply appears on the same thread. Ordinary comments stay local.",
+  "openpencil-agent-mentions": msg(
+    "Tag @Claude or @ChatGPT directly in design comments to apply layout and copy fixes on the canvas.",
   ),
   "openpencil-spacing-guides": msg("Spot the one uneven gap in a row of cards."),
+  "openpencil-stress-test-text": msg(
+    "Stretch labels by 35% to see which buttons break when the design gets translated.",
+  ),
   "openslide-skip-slides": msg(
     "Give the short version of a talk without deleting the technical slides from your deck.",
   ),
@@ -325,6 +328,9 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   opendaw: msg(
     "openDAW is a free, open-source desktop digital audio workstation built as an alternative to Ableton Live, Logic Pro and GarageBand. Arrange multitrack clips, edit melodies in the piano roll, and mix built-in synthesizers, samplers and mastering effects with a 48 kHz WebAssembly AudioWorklet engine.",
+  ),
+  immich: msg(
+    "Immich is an open-source alternative to Google Photos. Browse a timeline, organize albums and mark favorites in a library that stays on this computer.",
   ),
   musescore: msg(
     "MuseScore Studio is a free, open-source music notation and engraving suite built as an alternative to Sibelius, Finale and Dorico. Write full orchestral scores, lead sheets and guitar tablature with live playback inside an isolated Apple silicon profile.",
@@ -766,6 +772,12 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Sync with Google Drive, Dropbox and GitHub repositories"),
     msg("Custom styling, HTML export and direct blog publishing"),
   ],
+  immich: [
+    msg("Upload photos and videos from your computer"),
+    msg("Browse your timeline, albums and favorites"),
+    msg("Sign in with a local Immich account"),
+    msg("Keep your library when you remove and reinstall the app"),
+  ],
   syncthing: [
     msg("Direct device-to-device folder synchronization with no cloud intermediary"),
     msg("End-to-end encrypted transfers across local and remote networks"),
@@ -1174,7 +1186,7 @@ const summaries: Readonly<Record<string, string>> = {
   stay: msg("Keep working threads in the main sidebar list."),
   corners: msg("Give buttons and inputs tighter corners."),
   scrollbar: msg("Make scrollbars ten pixels wide."),
-  "openpencil-comments": msg("Mention @Claude in OpenPencil comments."),
+  "openpencil-agent-mentions": msg("Apply layout and copy fixes from design comments."),
 };
 export function summaryFor(id: string) {
   const value = summaries[id];

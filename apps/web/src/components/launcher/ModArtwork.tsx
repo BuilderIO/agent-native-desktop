@@ -188,8 +188,12 @@ const summaries = new Map([
     msg("Give the short version of a talk without deleting the technical slides from your deck."),
   ],
   ["openslide-speaker-notes", msg("See which slides run long before you present.")],
-  ["openpencil-comments", msg("Mention @Claude in an OpenPencil comment.")],
+  ["openpencil-agent-mentions", msg("Apply layout and copy fixes from design comments.")],
   ["openpencil-spacing-guides", msg("Spot the one uneven gap in a row of cards.")],
+  [
+    "openpencil-stress-test-text",
+    msg("Stretch labels by 35% to see which buttons break when the design gets translated."),
+  ],
   ["zen-agent-split-view", msg("Tile Zen beside your full Agent Native chat window.")],
   [
     "zen-command-center",
@@ -237,10 +241,13 @@ const summaries = new Map([
 
 // Scope captures of app-specific tools to the app shown in the frame.
 const nativeKeys = new Map([
+  ["immich:library-shortcuts", "immich-library-shortcuts"],
+  ["immich:selection-focus", "immich-selection-focus"],
+  ["immich:thumbnail-privacy", "immich-thumbnail-privacy"],
   ["opencode", "opencode-review"],
   ["posthog", "posthog-dense"],
   ["openslide", "openslide-comments"],
-  ["openpencil", "openpencil-comments"],
+  ["openpencil", "openpencil-agent-mentions"],
   ["opendaw", "opendaw-count-in"],
   ["appflowy:assistant", "appflowy-assistant"],
   ["dbeaver:assistant", "dbeaver-assistant"],
@@ -261,7 +268,7 @@ const nativeKeys = new Map([
   ["code-server:vertical-tabs", "code-server-vertical-tabs"],
   ["ghostty:assistant-handoff", "ghostty-assistant-handoff"],
   ["ghostty:macos-comfort", "ghostty-macos-comfort"],
-  ["openpencil:comments", "openpencil-comments"],
+  ["openpencil:comments", "openpencil-agent-mentions"],
   ["zen:agent-split-view", "zen-agent-split-view"],
   ["zen:command-center", "zen-command-center"],
   ["zen:ask-my-tabs", "zen-ask-my-tabs"],

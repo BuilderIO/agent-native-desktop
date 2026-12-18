@@ -2144,8 +2144,9 @@ ComfyUI (workflow tutorials)
 https://mintcdn.com/dripart/Y1vvksJIVhyGxEpl/images/tutorial/gettingstarted/result.png
 https://mintcdn.com/dripart/OltlUSVBSNcJsDMs/images/tutorial/basic/text-image-workflow.jpg
 
-agent-native/mods/openpencil/openpencil-comments/assets/preview.webp
-  Captured from the local OpenPencil build with Canvas comments enabled.
+agent-native/mods/openpencil/openpencil-agent-mentions/assets/preview-1.webp
+agent-native/mods/openpencil/openpencil-agent-mentions/assets/preview-2.webp
+  Captured in local OpenPencil with a synthetic design and assistant response.
   Sample design and simulated assistant response, no account data.
 
 agent-native/mods/openslide/openslide-comments/assets/preview.webp
@@ -2200,6 +2201,10 @@ brave-2.webp from /home-assets/images/desktop-brave-allrecipes.png.
 brave-1.webp and brave-3.webp from /leo/images/demo.png and /leo/images/easy-to-access-desktop.png.
 Brave icon from /static-assets/images/cropped-brave_appicon_release-192x192.png.
 These upstream images identify the original browsers. Leo is Brave's own assistant.
+
+Immich, https://immich.app/
+Immich gallery and mod screenshots show the local v3.4.3 web app with generated sample images.
+The Store app and mod icons are original Agent-Native artwork.
 
 MuseScore Studio 4.7.8, https://github.com/musescore/MuseScore (GPL-3.0-only)
 musescore-1.webp: Captured from the verified official Apple silicon MuseScore 4.app
