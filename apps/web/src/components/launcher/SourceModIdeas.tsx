@@ -211,6 +211,26 @@ const ideas = new Map(
         icon: HighlighterIcon,
         instructions: sourcePackages["univer-formula-auditor"].manifest.metadata.intent,
       },
+      {
+        name: msg("Unpivot columns"),
+        capture: "univer-unpivot-columns" as const,
+        patchSha256: sourcePackages["univer-unpivot-columns"].patchId,
+        patchSummary: msg(
+          "Turn twelve monthly columns into a clean list of dates and sales with each customer still attached.",
+        ),
+        icon: TableIcon,
+        instructions: sourcePackages["univer-unpivot-columns"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Match names"),
+        capture: "univer-match-names" as const,
+        patchSha256: sourcePackages["univer-match-names"].patchId,
+        patchSummary: msg(
+          "Pair 'Acme, Inc.' with 'ACME Incorporated' across two lists and leave ambiguous matches for review.",
+        ),
+        icon: WorkflowIcon,
+        instructions: sourcePackages["univer-match-names"].manifest.metadata.intent,
+      },
     ],
     opencode: [
       {

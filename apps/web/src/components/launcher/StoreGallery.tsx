@@ -10,6 +10,10 @@ import { Dialog, DialogPopup, DialogTitle, DialogTrigger } from "../ui/dialog";
 import { descriptionFor } from "./storeDescriptions";
 import auditorDetail from "../../../../../agent-native/mods/univer/univer-formula-auditor/assets/preview-1.webp";
 import auditorSheet from "../../../../../agent-native/mods/univer/univer-formula-auditor/assets/preview-2.webp";
+import unpivotDetail from "../../../../../agent-native/mods/univer/univer-unpivot-columns/assets/preview-1.webp";
+import unpivotSheet from "../../../../../agent-native/mods/univer/univer-unpivot-columns/assets/preview-2.webp";
+import matchNamesDetail from "../../../../../agent-native/mods/univer/univer-match-names/assets/preview-1.webp";
+import matchNamesSheet from "../../../../../agent-native/mods/univer/univer-match-names/assets/preview-2.webp";
 import markmap from "./previews/markmap.png";
 import opencut from "./previews/opencut.png";
 
@@ -20,6 +24,8 @@ const captures = import.meta.glob<string>("./gallery/*.webp", {
 });
 const galleries = new Map<string, string[]>([
   ["univer-formula-auditor", [auditorDetail, auditorSheet]],
+  ["univer-unpivot-columns", [unpivotDetail, unpivotSheet]],
+  ["univer-match-names", [matchNamesDetail, matchNamesSheet]],
   ["markmap", [markmap]],
   ["opencut", [opencut]],
 ]);
