@@ -837,6 +837,23 @@ export function createEditorBuildTools(
     confirm: (plan: EditorSetupPlan) => Promise<boolean>,
   ) {
     await NodeFSP.mkdir(root, { recursive: true, mode: 0o700 });
+    if (spec.kind === "static") {
+      const git = await findGit();
+      if (git && !checkout) return;
+      if (!git && !canAutoInstall())
+        throw new Error(`Install git to edit ${spec.name} source on this platform.`);
+      const approved = await confirm({
+        appId: spec.id,
+        appName: spec.name,
+        tools: git ? [] : [gitRelease.title],
+        downloadBytes: git ? 0 : gitRelease.bytes,
+        checkout,
+      });
+      if (!approved) throw new Error(`${spec.name} source setup was cancelled.`);
+      if (!git) await installGit(root, gitDir());
+      return;
+    }
+
     if (spec.kind === "npm-vite" || spec.kind === "npm-wasm") {
       const [git] = await Promise.all([
         findGit(),

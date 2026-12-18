@@ -187,6 +187,8 @@ it("validates additional source patches against their editor path policies", () 
     "openpencil-spacing-guides",
     "openpencil-remap-fonts",
     "openslide-speaker-notes",
+    "jspaint-mirror-brush",
+    "jspaint-tile-preview",
   ] as const) {
     const entry = sourcePackages[id];
     const spec = editorSourceById(entry.manifest.app)!;

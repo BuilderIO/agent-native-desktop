@@ -2328,3 +2328,10 @@ agent-native/mods/soundcraft/soundcraft-strum-chords/assets/preview-{1,2}.webp
 Captured from local stock and modified WebAssembly builds using the FilmCraft demo with
 custom timeline markers and recorded clicks, and SoundCraft's Midnight Groove demo.
 The four original icons are licensed under this repository's MIT license.
+
+JS Paint 1.1.0, https://github.com/1j01/jspaint (MIT)
+agent-native/mods/jspaint/jspaint-mirror-brush/assets/preview-{1,2}.webp
+agent-native/mods/jspaint/jspaint-tile-preview/assets/preview-{1,2}.webp
+Captured locally from the pinned JS Paint 1.1.0 static checkout (bd7ae78e33405b1b0632a9c6e6aeb5afc96575fa)
+in Classic theme with original synthetic butterfly, 4-way mandala, and seamless tile art.
+The two original mod icons are licensed under this repository's MIT license.

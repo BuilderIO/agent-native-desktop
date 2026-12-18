@@ -144,6 +144,8 @@ const mods = new Map([
     "pdfcraft-find-blanks",
     "pdfcraft-interleave-scans",
     "pdfcraft-split-spreads",
+    "jspaint-mirror-brush",
+    "jspaint-tile-preview",
     "deckcraft-estimate-pacing",
     "deckcraft-flag-overflow",
     "wordcraft-find-repeats",
