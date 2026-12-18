@@ -84,6 +84,30 @@ const picks = [
     search: "check acronyms undefined abbreviations initials first use definitions",
   },
   {
+    id: "designcraft-size-cover",
+    appId: "designcraft",
+    name: msg("Size cover"),
+    search: "size cover book spine cover wrap bleed perfect binding folds trim",
+  },
+  {
+    id: "designcraft-weigh-copies",
+    appId: "designcraft",
+    name: msg("Weigh copies"),
+    search: "weigh copies paper mass gsm duplex print run shipping weight",
+  },
+  {
+    id: "cadcraft-total-paths",
+    appId: "cadcraft",
+    name: msg("Total paths"),
+    search: "total paths layer length takeoff cutting path totals perimeter polyline arcs",
+  },
+  {
+    id: "cadcraft-group-circles",
+    appId: "cadcraft",
+    name: msg("Group circles"),
+    search: "group circles diameter drill hole schedule radius centers count layers",
+  },
+  {
     id: "gridcraft-unpivot-columns",
     appId: "gridcraft",
     name: msg("Unpivot columns"),

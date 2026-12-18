@@ -636,6 +636,8 @@ it("requires the exact saved mod and a separate refresh to see approved changes"
       "pdfcraft",
       "deckcraft",
       "wordcraft",
+      "designcraft",
+      "cadcraft",
       "gridcraft",
       "excalidraw",
       "squoosh",
