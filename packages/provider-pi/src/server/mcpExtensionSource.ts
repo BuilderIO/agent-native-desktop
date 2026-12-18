@@ -671,7 +671,6 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     "agent_native_set_canvas_background",
     "agent_native_read_elements",
     "agent_native_screenshot",
-    "agent_native_git_context",
     "agent_native_selected_chart",
   ]);
   const ALIAS_PREFIX = "mcp__t3_code__";

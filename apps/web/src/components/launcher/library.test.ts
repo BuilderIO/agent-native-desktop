@@ -162,30 +162,6 @@ it("keeps the current download active when a mod finishes installing another app
   expect(saved().installed.figcraft.version).toBe("1");
 });
 
-it("hides GitHub Desktop without disabling installed copies", async () => {
-  const { saved } = setup();
-  const id = "agent-native-git";
-  const previous = { version: "4.0.0", checkedAt: 123, mods: [], schedule: "manual" };
-  localStorage.setItem(
-    key,
-    JSON.stringify({ installed: { [id]: previous }, pins: [], recent: [] }),
-  );
-  const source = vi.fn(async () => ({ git: { installed: true, version: previous.version } }));
-  vi.stubGlobal("launcherPackages", { source, t3Supported: true });
-  const library = await import("./library");
-  const git = library.editors.find((app) => app.id === id)!;
-  expect(library.canGet(git)).toBe(false);
-  await library.acquire(git, "get");
-  expect(source).not.toHaveBeenCalled();
-  await library.acquire(git, "open");
-  expect(source).toHaveBeenCalledWith({ action: "gitStatus" });
-  expect(saved().installed[id].version).toBe(previous.version);
-  library.closeEditor(id);
-  await library.removeEditor(git);
-  expect(source).toHaveBeenLastCalledWith({ action: "gitRemove" });
-  expect(saved().installed[id]).toBeUndefined();
-});
-
 it("offers theme matching only for the compatible local editor and remembers opt-out per app", async () => {
   const { saved } = setup();
   vi.stubGlobal("window", { location: { protocol: "t3code:" } });

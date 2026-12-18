@@ -4,6 +4,8 @@ import compactRows from "./previews/compact-after.jpg";
 
 const captures = [
   "univer-agent-mentions",
+  "univer-compare-sheets",
+  "univer-split-rows",
   "univer-formula-auditor",
   "univer-unpivot-columns",
   "univer-match-names",
@@ -19,6 +21,7 @@ const captures = [
   "photocraft-darkroom",
   "hyperframes-narration",
   "excalidraw-code",
+  "pdfcraft-agent-mentions",
   "pdfcraft-ocr",
   "pdfcraft-find-blanks",
   "squoosh-batch",
@@ -40,7 +43,12 @@ const supported = new Set<string>([
 
 // Most archived sets start with a stock QA control. Only show the mod in use.
 export function modScreenshots(id: string): readonly string[] {
-  if (id === "squoosh-presets" || id === "super-productivity-focus3") return modImages(id);
+  if (
+    id === "pdfcraft-agent-mentions" ||
+    id === "squoosh-presets" ||
+    id === "super-productivity-focus3"
+  )
+    return modImages(id);
   if (id === "rows") return [compactRows];
   if (id === "sidebar" || id === "inbox") {
     const frames = galleryImages("needs-you") ?? [];
@@ -51,6 +59,8 @@ export function modScreenshots(id: string): readonly string[] {
   if (
     id === "super-productivity-freshstart" ||
     id === "univer-agent-mentions" ||
+    id === "univer-compare-sheets" ||
+    id === "univer-split-rows" ||
     id === "univer-formula-auditor" ||
     id === "hyperframes-narration" ||
     id === "univer-unpivot-columns" ||

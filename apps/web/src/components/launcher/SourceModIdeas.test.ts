@@ -49,7 +49,7 @@ it("gives each FigCraft, PDFCraft and Squoosh mod its own card with matching pat
       "figcraft",
       ["Classic UI", "Pinned Swatches", "Export sets", "Merge shades", "Simulate colorblindness"],
     ],
-    ["pdfcraft", ["Compare OCR", "Find blanks"]],
+    ["pdfcraft", ["Compare OCR", "Agent mentions", "Find blanks"]],
     [
       "squoosh",
       ["Compress multiple images", "Compression recipes", "Crop freely", "Choose background"],
@@ -101,8 +101,10 @@ it("maps Flagship Mod Pack 3 OpenCode bookmarks patch to its own distinct card",
   expect(idea!.instructions).toBe(pkg.manifest.metadata.intent);
 });
 
-it("maps Univer Unpivot columns and Match names patches to their own distinct cards", () => {
+it("maps Univer source patches to their own distinct cards", () => {
   for (const [modId, expectedName] of [
+    ["univer-compare-sheets", "Compare sheets"],
+    ["univer-split-rows", "Split rows"],
     ["univer-unpivot-columns", "Unpivot columns"],
     ["univer-match-names", "Match names"],
   ] as const) {
