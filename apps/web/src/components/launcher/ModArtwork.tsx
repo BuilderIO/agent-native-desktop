@@ -203,9 +203,7 @@ const summaries = new Map([
   ],
   [
     "gridcraft-unpivot-columns",
-    msg(
-      "Turn wide monthly columns into a clean normalized table on a new sheet with your source untouched.",
-    ),
+    msg("Turn columns into rows on a new sheet. Keep the original intact."),
   ],
   [
     "gridcraft-compare-sheets",
