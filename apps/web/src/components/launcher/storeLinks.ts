@@ -84,6 +84,7 @@ const mods = new Map([
     "univer-formula-auditor",
     "univer-unpivot-columns",
     "univer-match-names",
+    "openslide-skip-slides",
     "openslide-speaker-notes",
     "photocraft-darkroom",
     "opencode-review",
