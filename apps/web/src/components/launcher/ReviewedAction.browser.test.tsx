@@ -283,6 +283,16 @@ it("states unavailable Undo directly without offering a Retry button", async () 
   expect(screen.getByRole("button", { name: /Continue in chat|View chat/ }).query()).toBeNull();
 });
 
+it("restores Manage instead of retrying a cancelled uninstall", async () => {
+  const item = { ...base, installed: true, operation: "remove" as const };
+  await using screen = await render(sidebar(item, 360));
+  await screen.getByRole("button", { name: "Cancel Dark" }).click();
+  expect(controller.cancel).toHaveBeenCalledWith(item.id);
+  await screen.rerender(sidebar({ ...item, phase: "cancelled" }, 360));
+  expect(screen.getByRole("button", { name: "Retry Dark" }).query()).toBeNull();
+  await expect.element(screen.getByRole("button", { name: "Manage Dark" })).toBeVisible();
+});
+
 it("shows Get cancellation immediately and offers Retry only after confirmation", async () => {
   const item = { ...base, name: "Slides sidebar", phase: "preparing" as const };
   const card = (row: ReviewedMod) => sidebar(row, 360);
