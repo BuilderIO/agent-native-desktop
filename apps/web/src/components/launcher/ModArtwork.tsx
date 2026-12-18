@@ -228,6 +228,8 @@ const nativeKeys = new Map([
   ["rustyfiles:adaptive-layout", "rustyfiles-adaptive-layout"],
   ["zed:agent-tasks", "zed-agent-tasks"],
   ["zed:quiet-defaults", "zed-quiet-defaults"],
+  ["code-server:modern-workbench", "code-server-modern-workbench"],
+  ["code-server:vertical-tabs", "code-server-vertical-tabs"],
   ["ghostty:assistant-handoff", "ghostty-assistant-handoff"],
   ["ghostty:macos-comfort", "ghostty-macos-comfort"],
   ["openpencil:comments", "openpencil-comments"],

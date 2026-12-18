@@ -3,6 +3,8 @@ import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
+import { page } from "vite-plus/test/browser";
+import { LocalWebDetailMods } from "./LocalWebMods";
 import { LauncherHome } from "./LauncherHome";
 import { activeEditor, closeEditor, editors, removeEditor } from "./library";
 
@@ -57,6 +59,43 @@ it("finds Code OSS via VS Code aliases and installs it from Store search", async
   } finally {
     closeEditor(app.id);
     await removeEditor(app);
+    source.mockResolvedValue({ apps: [] });
+  }
+});
+
+it("lets LocalWebMods add and remove Vertical Tabs without changing Modern Workbench", async () => {
+  const mods = ["modern-workbench", "vertical-tabs"].map((id) => ({
+    id,
+    name: id,
+    description: id,
+    enabled: id === "modern-workbench",
+  }));
+  source.mockImplementation(
+    async (request: { action: string; id?: string; modId?: string; enabled?: boolean }) => {
+      if (request.id !== "code-server") return { apps: [] };
+      if (request.action === "localWebSetMod") {
+        const mod = mods.find((entry) => entry.id === request.modId)!;
+        mod.enabled = !!request.enabled;
+      }
+      return { localWebMods: mods.map((mod) => ({ ...mod })) };
+    },
+  );
+  try {
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <LocalWebDetailMods appId="code-server" />
+        </TooltipProvider>
+      </GTProvider>,
+    );
+    const button = (name: string) => screen.getByRole("button", { name, exact: true });
+    await button("Get Vertical Tabs").click();
+    await button("Manage Vertical Tabs").click();
+    await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
+    await expect.element(button("Get Vertical Tabs")).toBeVisible();
+    await expect.element(button("Manage Modern Workbench")).toBeVisible();
+    expect(mods.map((mod) => mod.enabled)).toEqual([true, false]);
+  } finally {
     source.mockResolvedValue({ apps: [] });
   }
 });

@@ -877,7 +877,7 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Built-in Git diffs and folder-scoped project access"),
     msg("Community extensions from the Open VSX registry"),
     msg("Isolated profile with telemetry and update checks disabled"),
-    msg("Reversible mods for assistant handoff and focused layout"),
+    msg("Optional vertical tabs and a softer workbench in your current theme"),
   ],
   opencode: [
     msg("Live code reading, editing and command execution"),
