@@ -6,11 +6,15 @@ For T3, **Share mod** offers the latest independently applicable change. A secon
 
 ## Add reviewed changes
 
-In the Store, choose **Add** on each source patch you want. The first Add prepares a private checkout and downloads local build tools if needed. Allow about 6 GB for T3 or 5 GB per editor during setup. You can leave the Store and keep working. Changes selected for the same app before compilation starts share a build.
+Browsing the Store and opening apps you already installed are free and need no AI. Choose **Get** on an app or **Add** on each source patch you want. **Get** and **Add** need a connected AI. They open one agent chat for that app before anything installs: no download, checkout, or build starts first. All selections for the same app use that one chat. Asking in plain words in a chat, such as "Get this app" or "Add these mods", does the same thing.
 
-**Ready** means the change is saved. If the app was already running, save your document and reopen the app to load the change. **Remove** takes out just that patch. **Undo** restores the app’s previous edition, including all changes from that build. If the selection conflicts, the previous edition stays available. Keep or discard any open source draft before retrying.
+If no AI is connected, **Connect AI** keeps your selections. Dismissing it does nothing. After you connect, your **Get** resumes once with the same selections.
 
-Imports, changed packages and new edits still go through review. An exact reviewed install runs locally without sending code to a model.
+The agent handles missing local build tools and other recoverable steps in the chat, and asks for consent only when a step needs it. Allow about 6 GB for T3 or 5 GB per editor during setup. You can leave the Store and keep working. Selections for the same app queue in the chat and share a build when they can. You can cancel one queued item without stopping the others. Items for other apps run independently. Cancelling an install leaves no downloads, builds, or counted installs behind.
+
+**Ready** means the change is saved and verified. If the app was already running, save your document and reopen the app to load the change. **Remove** takes out just that patch. **Undo** restores the app’s previous edition, including all changes from that build. If the selection conflicts, the previous edition stays available. Keep or discard any open source draft before retrying.
+
+Imports, changed packages and new edits still go through review. An exact reviewed patch is applied as-is; the agent does not rewrite it.
 
 If the source version has changed or patches overlap, choose **Adapt with** on the mod. Confirm the account and model before sharing an editable copy of the app source and the mod details. This uses an available GPT Sol model on ChatGPT or Sonnet on Claude. Your normal chat preferences stay the same.
 
@@ -47,7 +51,7 @@ Anyone can propose a mod. No team account, token or GitHub CLI is needed, and th
 2. Save the `.t3mod.json` file when the save dialog opens. Cancel to send nothing.
 3. GitHub opens the upload page for [`BuilderIO/agent-native`](https://github.com/BuilderIO/agent-native) at `community-mods/t3/<base>`. Drop the saved file in and choose **Propose changes**. GitHub forks the repository under your own account and opens a pull request.
 
-Open **App Store → T3 → Mods** before installing T3. A new public profile can browse Simple Sidebar and Inbox offline. Browser Element Picker appears on compatible hosts. Desktop includes these reviewed patches from the [public manifest](https://github.com/BuilderIO/agent-native/blob/49ec10287caa7ebaaea593bb4ee27a5d447a917e/community-mods/t3/manifest.json). Browsing makes no catalog request. Adding a mod for the first time can require downloads.
+Open **App Store → T3 → Mods** before installing T3. A new public profile can browse Simple Sidebar and Inbox offline. Browser Element Picker appears on compatible hosts. Desktop includes these reviewed patches from the [public manifest](https://github.com/BuilderIO/agent-native/blob/49ec10287caa7ebaaea593bb4ee27a5d447a917e/community-mods/t3/manifest.json). Browsing makes no catalog request. Adding a mod opens an agent chat for T3, and the first build can require downloads, which the agent handles in the chat.
 
 **Mod Store → Refresh T3 mods** replaces that snapshot with the current compatible listings, even when the new list is empty. Desktop reads the manifest and files anonymously from `raw.githubusercontent.com`, checks the listed sizes, Git blob IDs and mod format, and keeps the last successful page for offline use. The directory is owned by CODEOWNERS. Only changes reviewed and merged into `main` appear. Private and local catalogs stay separate.
 
