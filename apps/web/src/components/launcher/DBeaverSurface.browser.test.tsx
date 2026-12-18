@@ -12,7 +12,10 @@ const rememberNativeInstall = vi.hoisted(() => vi.fn());
 vi.mock("./sourceClient", () => ({ hasT3: true, hasSource: true, source }));
 vi.mock("~/confirmDialog", () => ({ requestConfirmDialog: confirm }));
 vi.mock("./library", () => ({ rememberNativeInstall, pendingAppSetup: () => undefined }));
-vi.mock("@agent-native/shell", () => ({ registerAppCaptureTarget: () => () => {} }));
+vi.mock("@agent-native/shell", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@agent-native/shell")>()),
+  registerAppCaptureTarget: () => () => {},
+}));
 
 const status = {
   supported: true,
@@ -24,6 +27,8 @@ const status = {
   teamId: null,
   assistantEnabled: false,
   assistantId: "dbeaver",
+  studioEnabled: false,
+  studioId: "dbeaver-query-studio",
   running: false,
   bridge: null,
 };
@@ -54,7 +59,7 @@ it("installs DBeaver from Get, remembers it, then turns the assistant on and off
     </GTProvider>,
   );
   const get = screen.getByRole("button", { name: "Get Ask an assistant about SQL" });
-  await expect.element(screen.getByText("Installs DBeaver first")).toBeVisible();
+  await expect.element(screen.getByText("Installs DBeaver first").first()).toBeVisible();
   await get.click();
   await expect
     .element(screen.getByRole("button", { name: "Manage Ask an assistant about SQL" }))
@@ -66,4 +71,29 @@ it("installs DBeaver from Get, remembers it, then turns the assistant on and off
   await expect.element(get).toBeEnabled();
   expect(source).toHaveBeenLastCalledWith({ action: "dbeaverSetAssistant", enabled: false });
   expect(confirm).not.toHaveBeenCalled();
+});
+
+it("turns the dark query studio on and off without touching the assistant", async () => {
+  source.mockReset();
+  let studio = false;
+  source.mockImplementation(async (req: { action: string; enabled?: boolean }) => {
+    if (req.action === "dbeaverSetStudio") studio = req.enabled === true;
+    return {
+      dbeaver: { ...status, installed: true, version: "26.3.0", studioEnabled: studio },
+    };
+  });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <DBeaverDetailMods />
+    </GTProvider>,
+  );
+  await screen.getByRole("button", { name: "Get Dark query studio" }).click();
+  await expect
+    .element(screen.getByRole("button", { name: "Manage Dark query studio" }))
+    .toBeEnabled();
+  expect(source).toHaveBeenCalledWith({ action: "dbeaverSetStudio", enabled: true });
+  await screen.getByRole("button", { name: "Manage Dark query studio" }).click();
+  await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
+  await expect.element(screen.getByRole("button", { name: "Get Dark query studio" })).toBeEnabled();
+  expect(source).toHaveBeenLastCalledWith({ action: "dbeaverSetStudio", enabled: false });
 });

@@ -34,6 +34,62 @@ export const DBEAVER_ASSISTANT = {
   packageDigest: "cc8ca69e5b3a4945f84bbec8064fde5e9729e96ac97bb613588475e7bfe66494",
 } as const;
 
+const DBEAVER_QUERY_STUDIO = { id: "dbeaver-query-studio" } as const;
+
+/**
+ * Workspace preferences the query studio mod owns, by Eclipse preference node. Disabling the mod
+ * restores each value it replaced and deletes each key it added, so it stacks with the assistant.
+ */
+const DBEAVER_QUERY_STUDIO_PREFS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  "org.eclipse.e4.ui.css.swt.theme": {
+    themeid: "org.eclipse.e4.ui.css.theme.e4_dark",
+    "themeIsDark.org.eclipse.e4.ui.css.theme.e4_dark": "true",
+  },
+  "org.jkiss.dbeaver.core": {
+    "resultset.show.oddRows": "true",
+    "resultset.show.colorizeDataTypes": "true",
+    "resultset.show.rightJustifyNumbers": "true",
+    "resultset.show.cellIcons": "false",
+    "resultset.show.columnDescription": "false",
+    "resultset.highlight.selectedRows": "true",
+    "resultset.automatic.row.count": "true",
+    "SQLEditor.Folding.enabled": "false",
+    "SQLEditor.markOccurrences": "true",
+  },
+  "org.eclipse.ui.workbench": {
+    "org.eclipse.jface.textfont": "1|Menlo|14.0|0|COCOA|1|",
+    "org.jkiss.dbeaver.ui.fonts.monospace": "1|Menlo|13.0|0|COCOA|1|",
+    "org.jkiss.dbeaver.sql.resultset.font": "1|Menlo|13.0|0|COCOA|1|",
+  },
+  "org.eclipse.ui.editors": {
+    lineNumberRuler: "true",
+    currentLine: "true",
+    printMargin: "false",
+  },
+};
+
+interface ManagedPrefRecord {
+  readonly value: string;
+  readonly hadPrevious: boolean;
+  readonly previous?: string | undefined;
+}
+
+type ManagedPrefs = Record<string, Record<string, ManagedPrefRecord>>;
+
+function parsePrefsFile(raw: string) {
+  const entries = new Map<string, string>();
+  for (const line of raw.split(/\r?\n/)) {
+    if (!line || line.startsWith("#") || line.startsWith("!")) continue;
+    const at = line.indexOf("=");
+    if (at > 0) entries.set(line.slice(0, at), line.slice(at + 1));
+  }
+  return entries;
+}
+
+function renderPrefsFile(entries: ReadonlyMap<string, string>) {
+  return `${[...entries].map(([key, value]) => `${key}=${value}`).join("\n")}\n`;
+}
+
 export function readDBeaverAssistantPackage(
   packageDir: string,
   expectedDigest: string | undefined = DBEAVER_ASSISTANT.packageDigest,
@@ -108,12 +164,16 @@ export interface DBeaverStatus {
   readonly teamId: string | null;
   readonly assistantEnabled: boolean;
   readonly assistantId: string;
+  readonly studioEnabled: boolean;
+  readonly studioId: string;
   readonly running: boolean;
   readonly bridge: DBeaverBridgeContext | null;
 }
 
 interface StoredState {
   assistantEnabled: boolean;
+  studioEnabled?: boolean | undefined;
+  managedPrefs?: ManagedPrefs | undefined;
   installedAt?: number | undefined;
   source?: "managed" | "system" | undefined;
   version?: string | undefined;
@@ -245,6 +305,13 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
   // DBeaver resolves its global data folder (secure storage, settings, drivers) from DBEAVER_DATA.
   const dataRootDir = NodePath.join(profileDir, "data");
   const secureDir = NodePath.join(dataRootDir, "DBeaverData", "secure");
+  const prefsDir = NodePath.join(
+    workspaceDir,
+    ".metadata",
+    ".plugins",
+    "org.eclipse.core.runtime",
+    ".settings",
+  );
   const bridgeFilePath = NodePath.join(runtimeDir, "bridge.json");
   const launchedFilePath = NodePath.join(runtimeDir, "launched.json");
   const signatureCache = new Map<
@@ -271,6 +338,8 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
       const parsed = JSON.parse(await NodeFSP.readFile(statePath, "utf8")) as Partial<StoredState>;
       return {
         assistantEnabled: parsed.assistantEnabled === true,
+        studioEnabled: parsed.studioEnabled === true,
+        managedPrefs: parsed.managedPrefs,
         installedAt: parsed.installedAt,
         source: parsed.source,
         version: parsed.version,
@@ -448,6 +517,8 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
       teamId: detected?.teamId ?? null,
       assistantEnabled: state.assistantEnabled,
       assistantId: DBEAVER_ASSISTANT.id,
+      studioEnabled: state.studioEnabled === true,
+      studioId: DBEAVER_QUERY_STUDIO.id,
       running,
       bridge: running ? (health as unknown as DBeaverBridgeContext) : null,
     };
@@ -557,7 +628,7 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
 
         signatureCache.delete(managedAppPath);
         await writeState({
-          assistantEnabled: state.assistantEnabled,
+          ...state,
           source: "managed",
           version: DBEAVER_RELEASE.version,
           installedAt: Date.now(),
@@ -582,6 +653,80 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
       if (!enabled && (await readBridgeDescriptor()) && !(await setBridgeEnabled(false))) {
         throw new Error("Could not turn the assistant off in DBeaver. Quit DBeaver to be sure.");
       }
+      return statusImpl();
+    });
+  }
+
+  /**
+   * Brings the isolated workspace preferences in line with the saved query studio choice. A value
+   * the person changed since is left alone; one the mod replaced comes back when it turns off.
+   */
+  async function syncStudioPrefs(): Promise<void> {
+    const state = await readState();
+    const wanted = state.studioEnabled === true ? DBEAVER_QUERY_STUDIO_PREFS : {};
+    const previous = state.managedPrefs ?? {};
+    const next: ManagedPrefs = {};
+    for (const node of new Set([...Object.keys(previous), ...Object.keys(wanted)])) {
+      const file = NodePath.join(prefsDir, `${node}.prefs`);
+      let raw: string | undefined;
+      try {
+        raw = await NodeFSP.readFile(file, "utf8");
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
+      const entries = parsePrefsFile(raw ?? "");
+      const records: Record<string, ManagedPrefRecord> = {};
+      for (const [key, record] of Object.entries(previous[node] ?? {})) {
+        if (Object.hasOwn(wanted[node] ?? {}, key)) {
+          records[key] = record;
+        } else if (entries.get(key) === record.value) {
+          if (record.hadPrevious && record.previous !== undefined) {
+            entries.set(key, record.previous);
+          } else {
+            entries.delete(key);
+          }
+        }
+      }
+      for (const [key, value] of Object.entries(wanted[node] ?? {})) {
+        const existing = records[key];
+        if (existing) {
+          // The person edited it since; keep their value and the saved way back.
+          if (entries.get(key) === existing.value) entries.set(key, value);
+          records[key] = { ...existing, value };
+        } else {
+          const had = entries.get(key);
+          records[key] =
+            had === undefined
+              ? { value, hadPrevious: false }
+              : { value, hadPrevious: true, previous: had };
+          entries.set(key, value);
+        }
+      }
+      if (Object.keys(records).length > 0) next[node] = records;
+      entries.set("eclipse.preferences.version", entries.get("eclipse.preferences.version") ?? "1");
+      const onlyVersion = entries.size === 1;
+      if (onlyVersion && raw === undefined) continue;
+      if (onlyVersion && Object.keys(previous[node] ?? {}).length > 0 && raw !== undefined) {
+        await NodeFSP.rm(file, { force: true });
+        continue;
+      }
+      await NodeFSP.mkdir(prefsDir, { recursive: true, mode: 0o700 });
+      await NodeFSP.writeFile(file, renderPrefsFile(entries), { mode: 0o600 });
+    }
+    const persisted = await readState();
+    await writeState({
+      ...persisted,
+      managedPrefs: Object.keys(next).length > 0 ? next : undefined,
+    });
+  }
+
+  async function setStudio(enabled: boolean): Promise<DBeaverStatus> {
+    if (!supported) throw new Error("DBeaver requires an Apple silicon Mac.");
+    return serialize(async () => {
+      const state = await readState();
+      await writeState({ ...state, studioEnabled: enabled });
+      // A running DBeaver rewrites its preferences on exit, so those changes wait for the next launch.
+      if (!(await readRunningLaunch())) await syncStudioPrefs();
       return statusImpl();
     });
   }
@@ -696,6 +841,7 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
       await NodeFSP.rm(bridgeFilePath, { force: true }).catch(() => {});
       await prepareProfile(detected.appPath, assistantEnabled);
       await prepareDataRoot();
+      await syncStudioPrefs();
 
       const env: NodeJS.ProcessEnv = { ...process.env, DBEAVER_DATA: dataRootDir };
       delete env.DBEAVER_WORKSPACE;
@@ -824,6 +970,10 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
     return serialize(async () => {
       // The workspace and data root hold the user's connections, scripts and saved passwords; only the app and its wiring go.
       await setBridgeEnabled(false);
+      if (!(await readRunningLaunch())) {
+        await writeState({ ...(await readState()), studioEnabled: false });
+        await syncStudioPrefs().catch(() => {});
+      }
       await NodeFSP.rm(runtimeDir, { recursive: true, force: true }).catch(() => {});
       await NodeFSP.rm(configDir, { recursive: true, force: true }).catch(() => {});
       await NodeFSP.rm(pluginDir, { recursive: true, force: true }).catch(() => {});
@@ -834,5 +984,14 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
     });
   }
 
-  return { status: statusImpl, install, launch, setAssistant, action, remove, workspaceDir };
+  return {
+    status: statusImpl,
+    install,
+    launch,
+    setAssistant,
+    setStudio,
+    action,
+    remove,
+    workspaceDir,
+  };
 }
