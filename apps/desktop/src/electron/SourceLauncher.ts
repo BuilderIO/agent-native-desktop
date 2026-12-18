@@ -68,6 +68,7 @@ import { isReviewedConflict } from "./ReviewedTransaction.ts";
 import { createReviewedJobStore, ReviewedDiagnosisThread } from "./ReviewedJobStore.ts";
 import { createReviewedInstaller, type ReviewedItem } from "./ReviewedInstaller.ts";
 import {
+  appFlowyMarkdownSha256,
   editorPatchIntents,
   editorSourceById,
   editorSourceSpecs,
@@ -527,6 +528,7 @@ export const sourceRequest = Schema.Struct({
     "appflowyLaunch",
     "appflowyLaunchPreview",
     "appflowySetAssistant",
+    "appflowySetMarkdown",
     "appflowyAction",
     "appflowyRemove",
     "appflowySourceStatus",
@@ -1651,7 +1653,16 @@ export function createSourceLauncher(
       if (id === undefined && t3Supported)
         return withLocalModWork(() => gets.start("t3", requestId, owner, host.install));
       if (id === "appflowy" && t3Supported)
-        return withLocalModWork(() => gets.start(id, requestId, owner, appflowySource.install));
+        return withLocalModWork(() =>
+          gets.start(id, requestId, owner, (signal, publish, report) =>
+            appflowySource.install(
+              signal,
+              publish,
+              report,
+              request.appflowyAction === "export-markdown" ? appFlowyMarkdownSha256 : undefined,
+            ),
+          ),
+        );
       const install =
         id && (id === "immich" ? immichSupported : macToolsSupported) && appInstalls.get(id);
       if (!id || !install) return Promise.reject(new Error("Unsupported background Get."));
@@ -2267,6 +2278,8 @@ export function createSourceLauncher(
     }
     if (action === "appflowyLaunchPreview")
       return { appflowy: await appflowy.launch({ preview: true }) };
+    if (action === "appflowySetMarkdown")
+      return { appflowy: await appflowy.setMarkdown(enabled === true) };
     if (action === "appflowySetAssistant")
       return { appflowy: await appflowy.setAssistant(enabled === true) };
     if (action === "appflowyAction") {

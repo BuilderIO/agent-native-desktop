@@ -333,6 +333,38 @@ describe("AppFlowyApp", () => {
     }
   });
 
+  it("only enables export on a matching edition, independently of the assistant", async () => {
+    const root = await makeTempDir();
+    const appPath = NodePath.join(root, "AppFlowy.app");
+    await createFakeBundle(appPath, "0.15.3", APPFLOWY_EDITION_BUNDLE_ID);
+    let markdown = false;
+    const environments: NodeJS.ProcessEnv[] = [];
+    const runner = makeRunner({
+      edition: async () => ({ appPath, markdown }),
+      spawn: (_file, _args, env) => {
+        environments.push(env);
+        return { pid: 1 };
+      },
+    });
+    const app = createAppFlowyApp(root, true, runner);
+    await expect(app.setMarkdown(true)).rejects.toThrow(/Get Export Markdown/);
+    markdown = true;
+    expect((await app.status()).markdownEnabled).toBe(false);
+    await app.setMarkdown(true);
+    const restarted = createAppFlowyApp(root, true, runner);
+    expect((await restarted.launch()).markdownEnabled).toBe(true);
+    expect(environments[0]?.AGENT_NATIVE_APPFLOWY_MARKDOWN).toBe("1");
+    expect(environments[0]?.AGENT_NATIVE_APPFLOWY_TOKEN).toBeUndefined();
+    await restarted.setAssistant(true);
+    expect(await restarted.setMarkdown(false)).toMatchObject({
+      assistantEnabled: true,
+      markdownEnabled: false,
+    });
+    await restarted.launch();
+    expect(environments[1]?.AGENT_NATIVE_APPFLOWY_MARKDOWN).toBeUndefined();
+    expect(environments[1]?.AGENT_NATIVE_APPFLOWY_TOKEN).toBeTruthy();
+  });
+
   it("launches a kept source edition under its own bundle id with an opt-in bridge", async () => {
     const root = await makeTempDir();
     const edition = NodePath.join(root, "edition", "AppFlowy.app");
