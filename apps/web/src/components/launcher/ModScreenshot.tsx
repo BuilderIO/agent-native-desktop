@@ -47,6 +47,10 @@ const supported = new Set<string>([
 // Most archived sets start with a stock QA control. Only show the mod in use.
 export function modScreenshots(id: string): readonly string[] {
   if (
+    id === "clips-copy-chapters" ||
+    id === "clips-loop-selection" ||
+    id === "design-stress-text" ||
+    id === "design-check-tap-zones" ||
     id === "pdfcraft-agent-mentions" ||
     id === "pdfcraft-ocr" ||
     id === "squoosh-presets" ||

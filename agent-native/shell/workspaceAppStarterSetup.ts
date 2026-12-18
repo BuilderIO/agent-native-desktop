@@ -1,5 +1,13 @@
 // @effect-diagnostics globalFetch:off - Serialized guest code uses the signed-in browser session.
 
+// Delivered to the app guest from Desktop settings, without a Dispatch account override.
+export const GUEST_STARTER_APPS = {
+  "clips-copy-chapters": "clips",
+  "clips-loop-selection": "clips",
+  "design-stress-text": "design",
+  "design-check-tap-zones": "design",
+} as const;
+
 export const DISPATCH_STARTER_SETUP_APPS = {
   "mail-priority-inbox": ["mail-2"],
   "mail-split-pane": ["mail-2"],
