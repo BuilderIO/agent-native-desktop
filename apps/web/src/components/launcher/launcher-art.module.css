@@ -1,16 +1,3 @@
-/* Fixed artwork colors remain the same across workspace themes. */
-.cover[data-art="mail-2"] {
-  background: linear-gradient(125deg, #dbefff, #8fbcff);
-  color: #092858;
-}
-.cover[data-art="content-2"] {
-  background: linear-gradient(125deg, #c6f1e6, #79d1b8);
-  color: #103b30;
-}
-.cover[data-art="calendar-2"] {
-  background: linear-gradient(120deg, #ffe5cb, #ffae9b);
-  color: #581b21;
-}
 .editorIcon {
   background-image: linear-gradient(
     to bottom right in oklab,
@@ -33,136 +20,6 @@
   isolation: isolate;
   overflow: hidden;
   border-radius: 14px;
-  background: linear-gradient(125deg, #dedcff, #aca5fa);
-  color: #242052;
-}
-.cover[data-art="t3"] {
-  background: linear-gradient(130deg, #43267a, #9779f5);
-  color: white;
-}
-.cover[data-art="hyperframes"] {
-  background: linear-gradient(135deg, #ffdfb5, #ffaf94);
-  color: #4c251f;
-}
-.cover[data-art="drawdb"],
-.cover[data-art="lightcraft"],
-.cover[data-art="gridcraft"],
-.cover[data-art="figcraft"] {
-  background: linear-gradient(120deg, #c8efeb, #94d9ed);
-  color: #0e3c56;
-}
-.cover[data-art="orca"] {
-  background: linear-gradient(135deg, #15356a, #4077bb);
-  color: white;
-}
-.cover[data-art="super-productivity"],
-.cover[data-art="mermaid"],
-.cover[data-art="soundcraft"],
-.cover[data-art="memos"] {
-  background: linear-gradient(125deg, #baf5df, #6cd7c7);
-  color: #073c36;
-}
-.cover[data-art="comfyui"] {
-  background: linear-gradient(125deg, #412566, #9655ca);
-  color: #ffffff;
-}
-.cover[data-art="univer"] {
-  background: linear-gradient(125deg, #ccf5bd, #89deb0);
-  color: #123a2d;
-}
-.cover[data-art="opencode"],
-.cover[data-art="svgedit"],
-.cover[data-art="pdfcraft"],
-.cover[data-art="code-server"] {
-  background: linear-gradient(125deg, #173672, #3675b3);
-  color: #ffffff;
-}
-.cover[data-art="jsoncrack"],
-.cover[data-art="vectorcraft"],
-.cover[data-art="wordcraft"],
-.cover[data-art="openclaw"] {
-  background: linear-gradient(125deg, #ffe7cf, #ff9886);
-  color: #561b22;
-}
-.cover[data-art="dbeaver"],
-.cover[data-art="filmcraft"],
-.cover[data-art="notecraft"],
-.cover[data-art="ghostty"] {
-  background: linear-gradient(125deg, #28224c, #5255a9);
-  color: #ffffff;
-}
-.cover[data-art="plannotator"],
-.cover[data-art="markmap"],
-.cover[data-art="syncthing"] {
-  background: linear-gradient(125deg, #d4f5ff, #7ac5fb);
-  color: #103354;
-}
-.cover[data-art="stackedit"],
-.cover[data-art="jspaint"],
-.cover[data-art="effectcraft"],
-.cover[data-art="open-webui"] {
-  background: linear-gradient(125deg, #ffe9be, #ffb15d);
-  color: #46250f;
-}
-.cover[data-art="zen"] {
-  background: linear-gradient(125deg, #faf3dc, #ffb299);
-  color: #55261e;
-}
-.cover[data-art="brave"] {
-  background: linear-gradient(125deg, #302253, #623998);
-  color: #fff;
-}
-.cover[data-art="zed"] {
-  background: linear-gradient(125deg, #1c304a, #466c84);
-  color: #ffffff;
-}
-.cover[data-art="openpencil"] {
-  background: linear-gradient(125deg, #d7f2ec, #7ec9be);
-  color: #073834;
-}
-.cover[data-art="opendesign"] {
-  background: linear-gradient(125deg, #1b1d20, #393e46);
-  color: #ffffff;
-}
-.cover[data-art="openslide"] {
-  background: linear-gradient(125deg, #ffe4d9, #ff9d7a);
-  color: #541a0b;
-}
-.cover[data-art="presenton"] {
-  background: linear-gradient(125deg, #3c2278, #7455e6);
-  color: #fff;
-}
-.cover[data-art="opendaw"] {
-  background: linear-gradient(130deg, #161c20, #2c3e44);
-  color: #f3f7f8;
-}
-.cover[data-art="pireel"] {
-  background: linear-gradient(130deg, #17141f, #3a2a4a);
-  color: #fff1e6;
-}
-.cover[data-art="chrome-devtools"] {
-  background: linear-gradient(130deg, #172554, #1d4ed8);
-  color: #ffffff;
-}
-.cover[data-art="storybook"] {
-  background: linear-gradient(130deg, #9f1239, #ff4785);
-  color: #ffffff;
-}
-.cover[data-art="musescore"] {
-  background: linear-gradient(130deg, #121c6b, #2338a8);
-  color: #ffffff;
-}
-.cover[data-art="helio"] {
-  background: linear-gradient(130deg, #2b2f52, #43497a);
-  color: #f2f4ff;
-}
-.cover[data-art="audacity"] {
-  background: linear-gradient(130deg, #1c1452, #382480);
-  color: #ffffff;
-}
-.cover[data-art="mixxx"] {
-  background: linear-gradient(130deg, #22252b, #3e4450);
-  color: #ffffff;
 }
 .feature {
   display: flex;
@@ -186,7 +43,6 @@
   font-weight: 450;
   line-height: 1.35;
   text-wrap: pretty;
-  opacity: 0.89;
 }
 .previewLink,
 .action {
@@ -200,7 +56,7 @@
   align-items: center;
   border: 0;
   background: #ffffffeb;
-  color: #1c2953;
+  color: var(--promo-ink);
   border-radius: 999px;
   height: 30px;
   padding: 0 15px;
@@ -315,75 +171,13 @@
 .orcaIcon {
   background: linear-gradient(135deg, #4085fc, #0b152b);
 }
-
-.cover[data-mod] {
-  background: linear-gradient(125deg, #dedcff, #aca5fa);
-  color: #242052;
-}
-.cover[data-art="photocraft"],
-[data-mod="photocraft-darkroom"].cover {
-  background: linear-gradient(130deg, #07303e, #196e7d);
-  color: white;
-}
-[data-mod="simple-sidebar"].cover,
-[data-mod^="mail-"].cover,
-[data-mod="figcraft-classic"].cover {
-  background: linear-gradient(125deg, #d5efff, #85adff);
-  color: #122d5b;
-}
-[data-mod="browser-element-picker"].cover,
-[data-mod="photocraft-history"].cover,
-[data-mod="merge-review-draft-tray"].cover,
-[data-mod="openpencil-agent-mentions"].cover {
-  background: linear-gradient(125deg, #bcf6e1, #56c9c3);
-  color: #063842;
-}
-[data-mod="opendesign-comments"].cover {
-  background: linear-gradient(125deg, #1b1d20, #393e46);
-  color: #ffffff;
-}
-[data-mod="presenton-comments"].cover {
-  background: linear-gradient(125deg, #3c2278, #7455e6);
-  color: #ffffff;
-}
-[data-mod="agent-inbox"].cover,
-[data-mod^="calendar-"].cover,
-[data-mod="excalidraw-code"].cover,
-[data-mod="zen-agent-split-view"].cover,
-[data-mod="zen:agent-split-view"].cover,
-[data-mod="zen-tab-cleanup"].cover,
-[data-mod="zen:tab-cleanup"].cover {
-  background: linear-gradient(125deg, #ffe5cb, #ffae9b);
-  color: #581b21;
-}
-[data-mod="zen-ask-my-tabs"].cover,
-[data-mod="zen:ask-my-tabs"].cover,
-[data-mod="zen-link-scrolling"].cover,
-[data-mod="zen:link-scrolling"].cover,
-[data-mod="zen-smart-history"].cover,
-[data-mod="zen:smart-history"].cover {
-  background: linear-gradient(125deg, #bff4e5, #5cc7b2);
-  color: #08393a;
-}
-[data-mod="zen-snooze-tabs"].cover,
-[data-mod="zen:snooze-tabs"].cover,
-[data-mod="zen-website-redesign"].cover,
-[data-mod="zen:website-redesign"].cover {
-  background: linear-gradient(125deg, #e7dcff, #b394ff);
-  color: #29185c;
-}
-[data-mod="brave-ask-my-tabs"].cover,
-[data-mod="brave:ask-my-tabs"].cover {
-  background: linear-gradient(125deg, #322254, #6c3a94);
-  color: #ffffff;
-}
 .cover[data-mod] {
   flex: 1;
   display: flex;
   --contrast-muted-foreground: currentColor;
   --contrast-foreground: currentColor;
   --secondary: #ffffffeb;
-  --contrast-secondary-foreground: #1c2953;
+  --contrast-secondary-foreground: var(--promo-ink);
   --background: #ffffffeb;
   --border: #0002;
 }
@@ -471,25 +265,4 @@
     transform: none;
     margin: 14px 0 16px;
   }
-}
-
-[data-mod="lapce-modal-editing"].cover,
-[data-mod="lapce:modal-editing"].cover {
-  background: linear-gradient(125deg, #ffe3c4, #ff9f5a);
-  color: #4a1f06;
-}
-[data-mod="codeedit-focused-defaults"].cover,
-[data-mod="codeedit:focused-defaults"].cover {
-  background: linear-gradient(125deg, #d3e6ff, #6fa8ff);
-  color: #0f2a5c;
-}
-[data-mod="compositor-navigator"].cover,
-[data-mod="compositor:navigator"].cover {
-  background: linear-gradient(125deg, #eadcff, #c58cff);
-  color: #34135e;
-}
-[data-mod="rustyfiles-adaptive-layout"].cover,
-[data-mod="rustyfiles:adaptive-layout"].cover {
-  background: linear-gradient(125deg, #ffd9c4, #f08a5d);
-  color: #4a1a08;
 }

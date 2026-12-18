@@ -89,6 +89,7 @@ import { ModArtwork } from "./ModArtwork";
 import { mixCraft, splitHighlights } from "./storeMix";
 import { storeCollections, storeId } from "./storeCollections";
 import { compactAppName, workspaceAppName } from "@agent-native/shell/appNames";
+import { storePalettes, type StorePalette } from "./storePalette";
 import { desktopPromoIds, emptyDiscoverIds, featuredPitch } from "./storeFeatured";
 import { appLink, collectionLink, storeDestination } from "./storeLinks";
 import { StoreShare, StoreDetailHeader, useStoreCopy } from "./StoreShare";
@@ -690,6 +691,38 @@ function Detail({
     </div>
   );
 }
+function categoryHighlights(
+  groups: ReturnType<typeof storeCollections>,
+  picks: readonly App[],
+  shuffle: ReturnType<typeof usePromoShuffle>["shuffle"],
+) {
+  const featuredColors = storePalettes(picks.map((app) => storeId(app)!));
+  let previous = featuredColors;
+  const categories = [];
+  for (const group of groups) {
+    const { highlights, rows } = splitHighlights(
+      shuffle(group.items),
+      (app) => storeId(app) ?? "",
+      (app) => {
+        const id = storeId(app);
+        return (
+          !!id &&
+          !picks.includes(app) &&
+          !!featureImage(id) &&
+          (!("appId" in app) || !!hasWorkspaceDetail(app))
+        );
+      },
+    );
+    const colors = storePalettes(
+      highlights.map((app) => storeId(app)!),
+      previous,
+    );
+    if (colors.length) previous = colors;
+    categories.push({ id: group.id, title: group.title, highlights, rows, colors });
+  }
+  return { featuredColors, categories, lastColors: previous };
+}
+
 export function LauncherHome(props: Props) {
   const { visit, page } = useLibrary();
   const environment = usePrimaryEnvironmentId();
@@ -1292,7 +1325,6 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     grid?.scrollTo({ left: discoverReturn.left, behavior: "instant" });
     seeAll.current?.focus({ preventScroll: true });
   }, [tab, discoverReturn, scroller]);
-  const selected = groups.find(({ id }) => id === collection);
   const picks = [...emptyDiscoverIds, "design", "code-server"]
     .flatMap((id) => {
       const app =
@@ -1301,21 +1333,16 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       return app && featureImage(id) ? [app] : [];
     })
     .slice(0, 4);
-  function categorySection({ id, title: category, items }: (typeof groups)[number]) {
+  const { featuredColors, categories, lastColors } = categoryHighlights(groups, picks, shuffle);
+  const selected = categories.find(({ id }) => id === collection);
+  function categorySection({
+    id,
+    title: category,
+    highlights,
+    rows,
+    colors,
+  }: (typeof categories)[number]) {
     const browsing = tab === "discover";
-    const { highlights, rows } = splitHighlights(
-      shuffle(items),
-      (app) => storeId(app) ?? "",
-      (app) => {
-        const id = storeId(app);
-        return (
-          !!id &&
-          !picks.includes(app) &&
-          !!featureImage(id) &&
-          (!("appId" in app) || !!hasWorkspaceDetail(app))
-        );
-      },
-    );
     const viewAll = browsing && rows.length > 3 && (
       <Button
         variant="ghost-muted"
@@ -1342,7 +1369,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     return (
       <section key={id} aria-label={category} className="min-w-0 space-y-3">
         <Title action={viewAll}>{category}</Title>
-        <HighlightGrid>{highlights.map(appPromo)}</HighlightGrid>
+        <HighlightGrid>{highlights.map((app, i) => appPromo(app, colors[i]))}</HighlightGrid>
         {rows.length ? (
           browsing ? (
             <DiscoverGrid label={category}>{rows.map(row)}</DiscoverGrid>
@@ -1353,11 +1380,12 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       </section>
     );
   }
-  function appPromo(app: App) {
+  function appPromo(app: App, palette: StorePalette | undefined) {
     const id = storeId(app)!;
     return (
       <PromoCard
         key={key(app)}
+        palette={palette}
         id={id}
         name={label(app)}
         pitch={pitch(featuredPitch(id)) ?? ("appId" in app ? undefined : app.summary)}
@@ -1418,10 +1446,15 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     setCollection(null);
     scroller.current?.scrollTo({ top: 0 });
   };
-  function modPromo(mod: (typeof modPromos)[number]) {
+  const modColors = storePalettes(
+    modPicks.map((mod) => mod.id),
+    lastColors,
+  );
+  function modPromo(mod: (typeof modPromos)[number], index: number) {
     return (
       <PromoCard
         key={mod.key}
+        palette={modColors[index]}
         modBadge={modAppBadge(mod.appId)}
         id={mod.id}
         name={mod.name}
@@ -1434,7 +1467,11 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     );
   }
   const featured = picks.length ? (
-    <FeaturedRail>{mixCraft(shuffle(picks), key).map(appPromo)}</FeaturedRail>
+    <FeaturedRail>
+      {mixCraft(shuffle(picks), key).map((app) =>
+        appPromo(app, featuredColors[picks.indexOf(app)]),
+      )}
+    </FeaturedRail>
   ) : null;
   const nativePromo =
     promo && editors.find((app) => app.id === promo.appId && app.id === "mailspring");
@@ -1827,8 +1864,8 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
             ) : tab === "discover" ? (
               <>
                 {featured}
-                <div className="space-y-8">{groups.map(categorySection)}</div>
-                <StoreListings shuffle={shuffle}>
+                <div className="space-y-8">{categories.map(categorySection)}</div>
+                <StoreListings shuffle={shuffle} adjacent={[...lastColors, ...modColors]}>
                   {modPromos.length ? (
                     <section aria-label={gt("Popular mods")} className="min-w-0 space-y-3">
                       <Title
@@ -1930,7 +1967,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                           list([...available, ...workspace].sort(compareApps))}
                       </section>
                     ) : null}
-                    {sort === "category" && groups.map(categorySection)}
+                    {sort === "category" && categories.map(categorySection)}
                     {hasSource ? (
                       <CommunityApps query={query} sort={appSort} actions={communityActions} />
                     ) : null}
