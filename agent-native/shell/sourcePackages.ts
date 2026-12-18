@@ -4,6 +4,8 @@ import openpencilAgentMentions from "../mods/openpencil/openpencil-agent-mention
 import openpencilSpacingGuides from "../mods/openpencil/openpencil-spacing-guides/mod.json" with { type: "json" };
 import openpencilRemapFonts from "../mods/openpencil/openpencil-remap-fonts/mod.json" with { type: "json" };
 import openpencilStressTestText from "../mods/openpencil/openpencil-stress-test-text/mod.json" with { type: "json" };
+import openpencilSimulateColorblindness from "../mods/openpencil/openpencil-simulate-colorblindness/mod.json" with { type: "json" };
+import openpencilMergeShades from "../mods/openpencil/openpencil-merge-shades/mod.json" with { type: "json" };
 import openslideAgentMentions from "../mods/openslide/openslide-agent-mentions/mod.json" with { type: "json" };
 import openslideSkipSlides from "../mods/openslide/openslide-skip-slides/mod.json" with { type: "json" };
 import openslideSpeakerNotes from "../mods/openslide/openslide-speaker-notes/mod.json" with { type: "json" };
@@ -13,12 +15,15 @@ import univerAgentMentions from "../mods/univer/univer-agent-mentions/mod.json" 
 import univerFormulaAuditor from "../mods/univer/univer-formula-auditor/mod.json" with { type: "json" };
 import univerUnpivotColumns from "../mods/univer/univer-unpivot-columns/mod.json" with { type: "json" };
 import univerMatchNames from "../mods/univer/univer-match-names/mod.json" with { type: "json" };
+import univerCompareSheets from "../mods/univer/univer-compare-sheets/mod.json" with { type: "json" };
+import univerSplitRows from "../mods/univer/univer-split-rows/mod.json" with { type: "json" };
 import simpleSidebar from "../mods/t3/simple-sidebar/mod.json" with { type: "json" };
 import browserElementPicker from "../mods/t3/browser-element-picker/mod.json" with { type: "json" };
 import agentInbox from "../mods/t3/agent-inbox/mod.json" with { type: "json" };
 import figcraftClassic from "../mods/figcraft/figcraft-classic/mod.json" with { type: "json" };
 import figcraftSwatchPinning from "../mods/figcraft/figcraft-swatch-pinning/mod.json" with { type: "json" };
 import figcraftExportPresets from "../mods/figcraft/figcraft-export-presets/mod.json" with { type: "json" };
+import figcraftMergeShades from "../mods/figcraft/figcraft-merge-shades/mod.json" with { type: "json" };
 import photocraftHistory from "../mods/photocraft/photocraft-history/mod.json" with { type: "json" };
 import photocraftSeparateTexture from "../mods/photocraft/photocraft-separate-texture/mod.json" with { type: "json" };
 import pdfcraftOcr from "../mods/pdfcraft/pdfcraft-ocr/mod.json" with { type: "json" };
@@ -35,15 +40,12 @@ import excalidrawDark from "../mods/excalidraw/excalidraw-dark/mod.json" with { 
 import excalidrawSlides from "../mods/excalidraw/excalidraw-slides/mod.json" with { type: "json" };
 import excalidrawFrameNavigator from "../mods/excalidraw/excalidraw-frame-navigator/mod.json" with { type: "json" };
 import excalidrawAgentMentions from "../mods/excalidraw/excalidraw-agent-mentions/mod.json" with { type: "json" };
-import excalidrawMermaidImport from "../mods/excalidraw/excalidraw-mermaid-import/mod.json" with { type: "json" };
 import excalidrawPasteTable from "../mods/excalidraw/excalidraw-paste-table/mod.json" with { type: "json" };
 import excalidrawInsertEquation from "../mods/excalidraw/excalidraw-insert-equation/mod.json" with { type: "json" };
 import excalidrawExportGrid from "../mods/excalidraw/excalidraw-export-grid/mod.json" with { type: "json" };
 import excalidrawHighlightWords from "../mods/excalidraw/excalidraw-highlight-words/mod.json" with { type: "json" };
 import superProductivityFocus3 from "../mods/super-productivity/super-productivity-focus3/mod.json" with { type: "json" };
-import superProductivityAlltasks from "../mods/super-productivity/super-productivity-alltasks/mod.json" with { type: "json" };
 import superProductivityFreshstart from "../mods/super-productivity/super-productivity-freshstart/mod.json" with { type: "json" };
-import superProductivityFocusBar from "../mods/super-productivity/super-productivity-focus-bar/mod.json" with { type: "json" };
 import posthogDense from "../mods/posthog/posthog-dense/mod.json" with { type: "json" };
 import lastProject from "../mods/t3/last-project/mod.json" with { type: "json" };
 
@@ -75,6 +77,14 @@ export const sourcePackages = {
     manifest: openpencilStressTestText,
     patchId: "0f9286a34f97a05d1eb0fafb5e5e1e921e83f0caa627d3061fb02ea8b3d7e241",
   },
+  "openpencil-simulate-colorblindness": {
+    manifest: openpencilSimulateColorblindness,
+    patchId: "f5cbac918d0c1879b1f53566e0756f6173ac7efc8cf63f1590c07c5e1851b214",
+  },
+  "openpencil-merge-shades": {
+    manifest: openpencilMergeShades,
+    patchId: "e887a7ec447170201511411b2eaa72264e1341f562459f5938b7287dcb651149",
+  },
   "openslide-agent-mentions": {
     manifest: openslideAgentMentions,
     patchId: "a889e6b6d0b47cdbcf31289ca32eddc3c40fd9a818c4a9ecf67c1e80707d6893",
@@ -102,7 +112,8 @@ export const sourcePackages = {
   },
   "univer-formula-auditor": {
     manifest: univerFormulaAuditor,
-    patchId: "028c40cd69b8bda17dfb230bf8df48ee0b973a71068199bbcba71d35cf6c51c8",
+    patchId: "725c2ece9ef99ed69fb663fa55c9a14c02fcea5edc83bda3081fcffc406cf605",
+    previousPatchIds: ["028c40cd69b8bda17dfb230bf8df48ee0b973a71068199bbcba71d35cf6c51c8"],
   },
   "univer-unpivot-columns": {
     manifest: univerUnpivotColumns,
@@ -111,6 +122,14 @@ export const sourcePackages = {
   "univer-match-names": {
     manifest: univerMatchNames,
     patchId: "965ee05d8c2384f9bb992e459907f313b66633a7bbfeab95b75aa0e1e67c802d",
+  },
+  "univer-compare-sheets": {
+    manifest: univerCompareSheets,
+    patchId: "0c29bad1b97802710ae101b7302b875c896f6125195c96fbe6dde9c84ebc4869",
+  },
+  "univer-split-rows": {
+    manifest: univerSplitRows,
+    patchId: "975b256144041e4c2e3129746be50581bfd3f2b0e9f48235e5297827c511bc61",
   },
   "simple-sidebar": {
     manifest: simpleSidebar,
@@ -141,6 +160,10 @@ export const sourcePackages = {
     manifest: figcraftExportPresets,
     patchId: "a446f1223163035ff6acd6970cb93e8473a899ca8d8637dffb5234fbce1a80d6",
     previousPatchIds: ["686f52b2c3646d99ad0992a943d0d0aa92c121ee67009c9415972f5d3c385d98"],
+  },
+  "figcraft-merge-shades": {
+    manifest: figcraftMergeShades,
+    patchId: "dc08e0246ebf39e0b8e4507e39043658282f6c670a4807fc8f070c4729d338cf",
   },
   "photocraft-history": {
     manifest: photocraftHistory,
@@ -223,10 +246,6 @@ export const sourcePackages = {
     manifest: excalidrawAgentMentions,
     patchId: "6aae98bfdeae30973bf82d9fd13f176ade698b5c1d52ddb10793b143bd7157aa",
   },
-  "excalidraw-mermaid-import": {
-    manifest: excalidrawMermaidImport,
-    patchId: "dad288276e11416f05b9b422abfa27f49d9a6da573ee5580f24fe1a7a2a18690",
-  },
   "excalidraw-paste-table": {
     manifest: excalidrawPasteTable,
     patchId: "3f4c8e719b70d42407d9166ccffeaebd22114e6d43221c9edda4a8932624e04f",
@@ -248,17 +267,9 @@ export const sourcePackages = {
     patchId: "2aaa80a8a7cc08788f693aede1a67d5c06a8f8052edca2650baf839692194d80",
     previousPatchIds: ["a2e54a0db132722bb98d3bc1703f63480a10e44d61b3bcadffb291164d85f98c"],
   },
-  "super-productivity-alltasks": {
-    manifest: superProductivityAlltasks,
-    patchId: "968e3d506a0742875fb12c54e8b189af58acc323cc51ee49b1aaa3b88159e692",
-  },
   "super-productivity-freshstart": {
     manifest: superProductivityFreshstart,
     patchId: "be49910c972835484cdd267d7e6f100f1db703dc17d3d4de154dd704587303d4",
-  },
-  "super-productivity-focus-bar": {
-    manifest: superProductivityFocusBar,
-    patchId: "0c23ad00f556244d2b851391ba9b2134161b3fd97dbde42d6437a722affb7c28",
   },
   "posthog-dense": {
     manifest: posthogDense,

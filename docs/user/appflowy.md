@@ -24,6 +24,17 @@ Choose **Get** on the **Ask an assistant about selected text** card in the Mods 
 - The assistant cannot see other pages, the sidebar or your workspace, and it cannot change a page. The reply is shown in the dialog. Copy reply and Insert below only act when you press them.
 - The assistant button exists only in the AppFlowy you build here.
 
+## Export Markdown
+
+Choose **Get** on **Export Markdown** in AppFlowy’s Mods tab. The first time, Desktop builds an edition with the exporter. Quit AppFlowy if it’s running and launch it again from Desktop.
+
+- For a folder of notes, open the menu beside a page or space in the sidebar and choose **Export Markdown**. The export includes its subpages.
+- For the whole workspace, choose **Settings > Manage data > Export Markdown**.
+
+Pick a destination. Each export creates a new folder with a Markdown file for each document. A page with subpages has a matching folder next to its file. Headings, checklists, tables and code stay editable. Database contents, chats and attachment files are excluded.
+
+To remove the actions, choose **Manage > Uninstall mod** and reopen AppFlowy. Your notes and the copies you exported stay where they are.
+
 ## Edit and roll back
 
 Once the source is on this Mac you can edit the Dart files under `frontend/appflowy_flutter/lib/` with your own assistant, review the changes, build again, try it and keep or discard it.
@@ -32,4 +43,4 @@ Once the source is on this Mac you can edit the Dart files under `frontend/appfl
 
 ## Source
 
-AppFlowy is licensed AGPL-3.0. The pinned upstream revision and the change are in `agent-native/mods/appflowy` of this repository. Editions are built on your Mac and are not redistributed.
+AppFlowy is licensed AGPL-3.0. The pinned upstream revision and the changes are in `agent-native/mods/appflowy` of this repository. Editions are built on your Mac and are not redistributed.

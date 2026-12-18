@@ -72,12 +72,6 @@ export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
         "Add a status-bar button and Option+Shift+A shortcut to copy the active file and selection for a local Agent-Native assistant.",
       ),
     ],
-    "focus-workbench": [
-      gt("Compact Focus Mode"),
-      gt(
-        "Press Option+Shift+Z to dim sidebar and status chrome inside the embedded IDE tab. Turning it off restores stock Code OSS.",
-      ),
-    ],
     "prompt-preflight": [
       gt("Check before sending"),
       gt("Spot a risky action in your prompt before it runs."),
@@ -85,14 +79,6 @@ export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
     "session-brief-export": [
       gt("Copy a handoff"),
       gt("Take a clean summary of this session into another workspace."),
-    ],
-    "prompt-starters": [
-      gt("Prompt starters"),
-      gt("Buttons above the message box that start a summary, rewrite or plan."),
-    ],
-    "answer-style": [
-      gt("Answer style"),
-      gt("Buttons under the message box that ask for a shorter or step-by-step answer."),
     ],
     "image-starter": [
       gt("Image starter"),

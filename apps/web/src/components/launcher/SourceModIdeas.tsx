@@ -4,10 +4,12 @@ import { msg } from "gt-react";
 import {
   ApertureIcon,
   AudioLinesIcon,
+  BlendIcon,
   BookmarkIcon,
   BracesIcon,
   BrushIcon,
   CalendarArrowUpIcon,
+  Columns2Icon,
   CropIcon,
   DownloadIcon,
   EyeOffIcon,
@@ -27,6 +29,7 @@ import {
   PrinterIcon,
   RefreshCwIcon,
   RepeatIcon,
+  Rows3Icon,
   RulerIcon,
   ScanLineIcon,
   ScanTextIcon,
@@ -81,6 +84,15 @@ const ideas = new Map(
         patchSummary: msg("Add 1x, 2x and 3x PNG exports together, or choose SVG or WebP."),
         icon: DownloadIcon,
         instructions: sourcePackages["figcraft-export-presets"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Merge shades"),
+        patchSha256: sourcePackages["figcraft-merge-shades"].patchId,
+        patchSummary: msg(
+          "Turn six nearly identical grays into one consistent fill across the selection.",
+        ),
+        icon: BlendIcon,
+        instructions: sourcePackages["figcraft-merge-shades"].manifest.metadata.intent,
       },
       {
         name: msg("Linked SVG refresh"),
@@ -230,6 +242,24 @@ const ideas = new Map(
         icon: TypeIcon,
         instructions: sourcePackages["openpencil-stress-test-text"].manifest.metadata.intent,
       },
+      {
+        name: msg("Simulate colorblindness"),
+        patchSha256: sourcePackages["openpencil-simulate-colorblindness"].patchId,
+        patchSummary: msg(
+          "See which red and green chart lines become indistinguishable without changing a single fill.",
+        ),
+        icon: ApertureIcon,
+        instructions: sourcePackages["openpencil-simulate-colorblindness"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Merge shades"),
+        patchSha256: sourcePackages["openpencil-merge-shades"].patchId,
+        patchSummary: msg(
+          "Turn six nearly identical grays into one consistent fill across the selection.",
+        ),
+        icon: PaletteIcon,
+        instructions: sourcePackages["openpencil-merge-shades"].manifest.metadata.intent,
+      },
     ],
     openslide: [
       {
@@ -293,11 +323,11 @@ const ideas = new Map(
         instructions: sourcePackages["univer-agent-mentions"].manifest.metadata.intent,
       },
       {
-        name: msg("Univer: Formula Auditor & Precedent Highlighter"),
+        name: msg("Audit formulas"),
         capture: "univer-formula-auditor" as const,
         patchSha256: sourcePackages["univer-formula-auditor"].patchId,
         patchSummary: msg(
-          "Check an unexpected total in Univer Sheets. Select a formula to see intermediate values, then jump to the cells it reads or the formulas that use its result. Highlights leave your formatting intact.",
+          "Trace a formula step by step and highlight the cells it uses and affects.",
         ),
         icon: HighlighterIcon,
         instructions: sourcePackages["univer-formula-auditor"].manifest.metadata.intent,
@@ -321,6 +351,24 @@ const ideas = new Map(
         ),
         icon: WorkflowIcon,
         instructions: sourcePackages["univer-match-names"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Compare sheets"),
+        capture: "univer-compare-sheets" as const,
+        patchSha256: sourcePackages["univer-compare-sheets"].patchId,
+        patchSummary: msg("See exactly which prices changed between two versions of a quote."),
+        icon: Columns2Icon,
+        instructions: sourcePackages["univer-compare-sheets"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Split rows"),
+        capture: "univer-split-rows" as const,
+        patchSha256: sourcePackages["univer-split-rows"].patchId,
+        patchSummary: msg(
+          "Turn a comma-separated guest list into one row per person with the event details copied down.",
+        ),
+        icon: Rows3Icon,
+        instructions: sourcePackages["univer-split-rows"].manifest.metadata.intent,
       },
     ],
     opencode: [
@@ -415,15 +463,6 @@ const ideas = new Map(
         instructions: sourcePackages["excalidraw-frame-navigator"].manifest.metadata.intent,
       },
       {
-        name: msg("Paste Mermaid Diagrams"),
-        patchSha256: sourcePackages["excalidraw-mermaid-import"].patchId,
-        patchSummary: msg(
-          "Turn pasted Mermaid flowchart, sequence, architecture and class syntax into native editable shapes in Excalidraw, the open-source alternative to Miro and FigJam. Strips Markdown code fences automatically, previews shape counts live and inserts with one click and native Undo.",
-        ),
-        icon: WorkflowIcon,
-        instructions: sourcePackages["excalidraw-mermaid-import"].manifest.metadata.intent,
-      },
-      {
         name: msg("Paste table"),
         patchSha256: sourcePackages["excalidraw-paste-table"].patchId,
         patchSummary: msg(
@@ -484,31 +523,12 @@ const ideas = new Map(
         instructions: editorPatchIntents["super-productivity"],
       },
       {
-        name: msg("All Tasks"),
-        capture: "super-productivity-alltasks" as const,
-        patchSha256: sourcePackages["super-productivity-alltasks"].patchId,
-        patchSummary: msg(
-          "See every task across Inbox, projects and backlog in one filterable master list.",
-        ),
-        icon: ListChecksIcon,
-        instructions: sourcePackages["super-productivity-alltasks"].manifest.metadata.intent,
-      },
-      {
         name: msg("Reschedule overdue tasks"),
         capture: "super-productivity-freshstart" as const,
         patchSha256: sourcePackages["super-productivity-freshstart"].patchId,
         patchSummary: msg("Move missed plans together without changing deadlines."),
         icon: CalendarArrowUpIcon,
         instructions: sourcePackages["super-productivity-freshstart"].manifest.metadata.intent,
-      },
-      {
-        name: msg("Compact Focus Timer Bar"),
-        patchSha256: sourcePackages["super-productivity-focus-bar"].patchId,
-        patchSummary: msg(
-          "Keep an always-visible Pomodoro and active-task focus strip pinned below the header in Super Productivity, the free open-source alternative to Todoist and Things. Start 25m or 50m focus blocks, switch to breaks, track daily sessions and mark tasks done without leaving your current view.",
-        ),
-        icon: TimerIcon,
-        instructions: sourcePackages["super-productivity-focus-bar"].manifest.metadata.intent,
       },
     ],
   }),

@@ -12,6 +12,7 @@ import {
   appflowyLaunchPreview,
   appflowyRemove,
   appflowySetAssistant,
+  appflowySetMarkdown,
   appflowySourceDiscard,
   ensureAppFlowy,
   appflowySourcePreview,
@@ -234,15 +235,19 @@ function AppFlowyCards({
   assistants?: readonly { readonly name: string }[];
 }) {
   const gt = useGT();
-  async function enable() {
-    if (!state?.assistantAvailable) {
-      const version = await ensureAppFlowy();
+  async function enable(markdown = false) {
+    if (markdown || !state?.assistantAvailable) {
+      const version = await ensureAppFlowy(undefined, markdown);
       if (!version) return "cancelled" as const;
       rememberNativeInstall("appflowy", version);
     }
-    setState(await appflowySetAssistant(true));
+    setState(await (markdown ? appflowySetMarkdown(true) : appflowySetAssistant(true)));
   }
   const note = assistantNote(gt, "AppFlowy", state, assistants);
+  const availability = {
+    requiresApp: !state?.assistantAvailable && state?.supported ? "AppFlowy" : undefined,
+    unavailable: state?.supported ? undefined : gt("AppFlowy needs an Apple silicon Mac."),
+  };
   const mods: NativeMod[] = state
     ? [
         {
@@ -252,11 +257,26 @@ function AppFlowyCards({
             "Select text in a page and press the assistant button in the toolbar. Only that selection and your question are sent. Other pages and your workspace stay in AppFlowy, and nothing is changed for you.",
           ),
           installed: state.assistantEnabled,
-          requiresApp: !state.assistantAvailable && state.supported ? "AppFlowy" : undefined,
-          unavailable: state.supported ? undefined : gt("AppFlowy needs an Apple silicon Mac."),
+          ...availability,
           detail: note ? <p className="text-sm text-muted-foreground">{note}</p> : null,
           get: enable,
           remove: async () => setState(await appflowySetAssistant(false)),
+        },
+        {
+          id: "export-markdown",
+          name: gt("Export Markdown"),
+          summary: gt(
+            "Turn a folder of notes into readable Markdown files without opening each page.",
+          ),
+          ...availability,
+          installed: !!state.markdownEnabled,
+          status: state.markdownEnabled
+            ? gt(
+                "Reopen AppFlowy and choose Export Markdown beside a page or space, or in Manage data for the whole workspace.",
+              )
+            : undefined,
+          get: () => enable(true),
+          remove: async () => setState(await appflowySetMarkdown(false)),
         },
       ]
     : [];

@@ -42,7 +42,7 @@ import { createMailspringApp, defaultMailspringRunner } from "./MailspringApp.ts
 import { readModPackage } from "../../../../agent-native/modPackage.ts";
 import sourcePins from "../../../../agent-native/mods/source-lock.json" with { type: "json" };
 import { packageForPatch } from "@agent-native/shell/sourcePackages";
-import { createDBeaverApp, defaultDBeaverRunner, DBEAVER_ASSISTANT } from "./DBeaverApp.ts";
+import { createDBeaverApp, defaultDBeaverRunner } from "./DBeaverApp.ts";
 import { createDBeaverSource } from "./DBeaverSource.ts";
 import { githubDesktopSource } from "@agent-native/shell/githubDesktopSource";
 import { createNativeSelectedTextReader } from "./NativeSelectedText.ts";
@@ -68,6 +68,7 @@ import { isReviewedConflict } from "./ReviewedTransaction.ts";
 import { createReviewedJobStore, ReviewedDiagnosisThread } from "./ReviewedJobStore.ts";
 import { createReviewedInstaller, type ReviewedItem } from "./ReviewedInstaller.ts";
 import {
+  appFlowyMarkdownSha256,
   editorPatchIntents,
   editorSourceById,
   editorSourceSpecs,
@@ -527,6 +528,7 @@ export const sourceRequest = Schema.Struct({
     "appflowyLaunch",
     "appflowyLaunchPreview",
     "appflowySetAssistant",
+    "appflowySetMarkdown",
     "appflowyAction",
     "appflowyRemove",
     "appflowySourceStatus",
@@ -550,6 +552,7 @@ export const sourceRequest = Schema.Struct({
     "dbeaverLaunchPreview",
     "dbeaverSetAssistant",
     "dbeaverSetStudio",
+    "dbeaverSetMermaid",
     "dbeaverAction",
     "dbeaverRemove",
     "dbeaverSourceStatus",
@@ -779,17 +782,9 @@ export function createSourceLauncher(
     dbeaverRoot,
     t3Supported,
     defaultDBeaverRunner(
-      async () => {
-        const dir = resolveBundledEditorDir("editor-mods", "dbeaver");
-        if (!dir) throw new Error("The DBeaver assistant is missing from this build.");
-        return NodeFS.promises.readFile(NodePath.join(dir, "assistant.jar"));
-      },
+      () => resolveBundledEditorDir("editor-mods", "dbeaver"),
       dbeaverSource.edition,
       dbeaverSource.previewEdition,
-      () => {
-        const dir = resolveBundledEditorDir("editor-mods", "dbeaver");
-        return dir ? NodePath.join(dir, DBEAVER_ASSISTANT.packageId) : undefined;
-      },
     ),
   );
   const mailspring = createMailspringApp(
@@ -1651,7 +1646,16 @@ export function createSourceLauncher(
       if (id === undefined && t3Supported)
         return withLocalModWork(() => gets.start("t3", requestId, owner, host.install));
       if (id === "appflowy" && t3Supported)
-        return withLocalModWork(() => gets.start(id, requestId, owner, appflowySource.install));
+        return withLocalModWork(() =>
+          gets.start(id, requestId, owner, (signal, publish, report) =>
+            appflowySource.install(
+              signal,
+              publish,
+              report,
+              request.appflowyAction === "export-markdown" ? appFlowyMarkdownSha256 : undefined,
+            ),
+          ),
+        );
       const install =
         id && (id === "immich" ? immichSupported : macToolsSupported) && appInstalls.get(id);
       if (!id || !install) return Promise.reject(new Error("Unsupported background Get."));
@@ -2267,6 +2271,8 @@ export function createSourceLauncher(
     }
     if (action === "appflowyLaunchPreview")
       return { appflowy: await appflowy.launch({ preview: true }) };
+    if (action === "appflowySetMarkdown")
+      return { appflowy: await appflowy.setMarkdown(enabled === true) };
     if (action === "appflowySetAssistant")
       return { appflowy: await appflowy.setAssistant(enabled === true) };
     if (action === "appflowyAction") {
@@ -2339,6 +2345,8 @@ export function createSourceLauncher(
       return { dbeaver: await dbeaver.launch({ preview: true }) };
     if (action === "dbeaverSetAssistant")
       return { dbeaver: await dbeaver.setAssistant(enabled === true) };
+    if (action === "dbeaverSetMermaid")
+      return { dbeaver: await dbeaver.setMermaid(enabled === true) };
     if (action === "dbeaverSetStudio")
       return { dbeaver: await dbeaver.setStudio(enabled === true) };
     if (action === "dbeaverAction") {

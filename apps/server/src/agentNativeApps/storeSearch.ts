@@ -35,7 +35,7 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
   appflowy: ["Ask an assistant about selected text: Ask about a selection on a page."],
   dbeaver: [
     "Ask an assistant about SQL: Ask about selected SQL in the editor.",
-    "Dark query studio: Use a dark theme with line numbers and striped result grids.",
+    "Query studio: See more of your SQL and results with fewer toolbar buttons and compact, striped rows.",
   ],
   "mail-2": [
     "Priority Inbox: See the conversations that need your attention first.",
@@ -77,11 +77,9 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
   ],
   zen: [
     "Agent Split View: Open Zen beside your full Agent Native chat window with one click.",
-    "Browser Command Center: Switch tabs, jump workspaces and run quick browser actions from one keyboard palette.",
     "Ask across tabs: Choose pages and edit exactly what goes to your assistant.",
     "Site reading styles: Save a type size and contrast setting for one site.",
     "Archive idle tabs: Close duplicate and idle tabs in one pass and restore them later.",
-    "Little Browser: Preview external links in a lightweight floating window and promote keepers to a full tab.",
     "Find a past visit: Search a site within a date range from your keyboard.",
     "Snooze tabs: Send a research tab away until tomorrow morning and have it reopen in its workspace.",
     "Link scrolling: Scroll two versions of a document together in split view.",
@@ -91,7 +89,6 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
     "Arc-style command bar: Float the address bar and hide the sidebar until needed.",
   ],
   brave: [
-    "Browser Command Center: Switch tabs, run quick actions and open Agent Native workflows from one keyboard palette.",
     "Compare selected tabs: Check the sources and wording before sharing a question.",
     "Vertical tabs: Move tabs to the left and show a button to switch layouts.",
     "Quiet toolbar and new tab: Hide promotional cards and the Rewards, Wallet, VPN and Leo shortcuts. Keep Shields visible.",
