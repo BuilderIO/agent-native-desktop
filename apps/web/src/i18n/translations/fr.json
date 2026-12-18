@@ -15642,5 +15642,13 @@
   "a40ff7fb6e4e6ef0": "Press ⌘I in Ghostty to open the floating command overlay.",
   "2cc8e9dba7a0899c": "Select an error and press ⇧⌘I in Ghostty to open the floating fix overlay.",
   "32883b445cdfd1e2": "Select an error and press ⇧⌘I to open a floating fix overlay powered by your connected AI.",
-  "1394fe0ba3d7e9eb": "Press ⌘I to describe what you want in a floating overlay and insert a shell command."
+  "1394fe0ba3d7e9eb": "Press ⌘I to describe what you want in a floating overlay and insert a shell command.",
+  "ecc2788b46939418": "Vérifier le plateau",
+  "de5080d216bb1101": "Testez un solide dans les six orientations selon le volume de votre imprimante et la marge périphérique.",
+  "1e8cffb36e455a70": "Comparer les bruts",
+  "cffdc58e82f54cda": "Comparez bloc rectangulaire et barre ronde, surépaisseur, volume retiré et rendement matière par solide.",
+  "df9a7c34264d2bef": "Vérifier les coutures",
+  "a4483e7fa15938aa": "Comparez les bords opposés d'un canal aux gradients voisins et marquez les pires raccords de répétition.",
+  "ecc9c9c365b04f83": "Budget des textures",
+  "1813c7363a81f9a6": "Estimez la mémoire par jeu et par canal avec les niveaux mip, en comparant pleine et demi-résolution."
 }

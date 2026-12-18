@@ -15591,5 +15591,13 @@
   "a40ff7fb6e4e6ef0": "Press ⌘I in Ghostty to open the floating command overlay.",
   "2cc8e9dba7a0899c": "Select an error and press ⇧⌘I in Ghostty to open the floating fix overlay.",
   "32883b445cdfd1e2": "Select an error and press ⇧⌘I to open a floating fix overlay powered by your connected AI.",
-  "1394fe0ba3d7e9eb": "Press ⌘I to describe what you want in a floating overlay and insert a shell command."
+  "1394fe0ba3d7e9eb": "Press ⌘I to describe what you want in a floating overlay and insert a shell command.",
+  "ecc2788b46939418": "ベッド収まり確認",
+  "de5080d216bb1101": "ソリッドを6方向の軸向きでプリンターの造形範囲と余白に対して検証します。",
+  "1e8cffb36e455a70": "素材ブランク比較",
+  "cffdc58e82f54cda": "各ソリッドの角材と丸棒の取り代、切削体積、材料歩留まりを比較します。",
+  "df9a7c34264d2bef": "シーム確認",
+  "a4483e7fa15938aa": "合成チャンネルの対向する端を近傍の勾配と比較し、最も目立つ継ぎ目をマークします。",
+  "ecc9c9c365b04f83": "マップメモリ見積り",
+  "1813c7363a81f9a6": "ミップレベルを含むセット別・チャンネル別の配信メモリをフル解像度と半解像度で比較見積りします。"
 }

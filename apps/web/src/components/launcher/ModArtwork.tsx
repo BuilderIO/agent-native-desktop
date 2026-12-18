@@ -175,6 +175,30 @@ const summaries = new Map([
   ],
   ["hyperframes-zoom-clicks", msg("Zoom in on clicked controls using a recording’s click log.")],
   [
+    "solidcraft-check-bed-fit",
+    msg(
+      "Test a solid in all six axis orientations against your printer volume and edge clearance.",
+    ),
+  ],
+  [
+    "solidcraft-compare-blanks",
+    msg(
+      "Compare rectangular billet and round bar stock, allowance, volume removed, and yield per solid.",
+    ),
+  ],
+  [
+    "texturecraft-check-seams",
+    msg(
+      "Compare opposite edges of a composed channel against nearby gradients and mark the worst wrap seams.",
+    ),
+  ],
+  [
+    "texturecraft-budget-maps",
+    msg(
+      "Estimate delivery memory by set and channel with mip levels, comparing full and half resolution formats.",
+    ),
+  ],
+  [
     "hyperframes-copy-chapters",
     msg(
       "Paste a finished list of chapter titles and timestamps straight into a video description.",

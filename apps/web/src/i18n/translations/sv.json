@@ -15649,5 +15649,13 @@
   "a40ff7fb6e4e6ef0": "Press ⌘I in Ghostty to open the floating command overlay.",
   "2cc8e9dba7a0899c": "Select an error and press ⇧⌘I in Ghostty to open the floating fix overlay.",
   "32883b445cdfd1e2": "Select an error and press ⇧⌘I to open a floating fix overlay powered by your connected AI.",
-  "1394fe0ba3d7e9eb": "Press ⌘I to describe what you want in a floating overlay and insert a shell command."
+  "1394fe0ba3d7e9eb": "Press ⌘I to describe what you want in a floating overlay and insert a shell command.",
+  "ecc2788b46939418": "Kontrollera byggyta",
+  "de5080d216bb1101": "Testa en solid i alla sex axelriktningar mot skrivarens byggvolym och kantmarginal.",
+  "1e8cffb36e455a70": "Jämför ämnen",
+  "cffdc58e82f54cda": "Jämför rektangulärt ämne och rundstång, arbetsmån, borttagen volym och materialutbyte per solid.",
+  "df9a7c34264d2bef": "Kontrollera skarvar",
+  "a4483e7fa15938aa": "Jämför motsatta kanter i en sammansatt kanal mot närliggande gradienter och markera värsta skarvarna.",
+  "ecc9c9c365b04f83": "Kartbudget",
+  "1813c7363a81f9a6": "Beräkna minnesåtgång per uppsättning och kanal med mip-nivåer och jämför full och halv upplösning."
 }

@@ -15656,5 +15656,13 @@
   "a40ff7fb6e4e6ef0": "Press ⌘I in Ghostty to open the floating command overlay.",
   "2cc8e9dba7a0899c": "Select an error and press ⇧⌘I in Ghostty to open the floating fix overlay.",
   "32883b445cdfd1e2": "Select an error and press ⇧⌘I to open a floating fix overlay powered by your connected AI.",
-  "1394fe0ba3d7e9eb": "Press ⌘I to describe what you want in a floating overlay and insert a shell command."
+  "1394fe0ba3d7e9eb": "Press ⌘I to describe what you want in a floating overlay and insert a shell command.",
+  "ecc2788b46939418": "检查打印平台",
+  "de5080d216bb1101": "按六个轴向检查实体与打印机成型空间和边缘余量的匹配情况。",
+  "1e8cffb36e455a70": "比较毛坯",
+  "cffdc58e82f54cda": "按实体比较矩形方料与圆棒毛坯的余量、去除体积与材料利用率。",
+  "df9a7c34264d2bef": "检查接缝",
+  "a4483e7fa15938aa": "将合成通道的对边与邻近像素梯度对比，并标出最明显的平铺接缝。",
+  "ecc9c9c365b04f83": "贴图内存预算",
+  "1813c7363a81f9a6": "按贴图集和通道估算含多级渐远纹理的显存占用，并对比全分辨率与半分辨率格式。"
 }
