@@ -505,6 +505,12 @@ const descriptions: Readonly<Record<string, string>> = {
     "Send a research tab away until tomorrow morning and have it reopen in its workspace.",
   ),
   "zen-link-scrolling": msg("Scroll two versions of a document together in split view."),
+  "comfyui-compare-workflows": msg(
+    "Open Workflow to compare seeds, steps, samplers and links with another JSON file.",
+  ),
+  "comfyui-trace-inputs": msg(
+    "Right-click a node to select everything that feeds it. Press Esc to clear.",
+  ),
   "openclaw-prompt-preflight": msg("Spot a risky action in your prompt before it runs."),
   "openclaw-session-brief-export": msg(
     "Take a clean summary of this session into another workspace.",

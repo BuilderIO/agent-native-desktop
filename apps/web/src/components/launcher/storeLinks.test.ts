@@ -84,6 +84,8 @@ it("resolves every public group against Desktop listings without granting Get", 
 
 it("round-trips public mod aliases and nested details", () => {
   const aliases = [
+    ["comfyui:trace-inputs", "comfyui-trace-inputs"],
+    ["comfyui:compare-workflows", "comfyui-compare-workflows"],
     ["agent-inbox", "inbox"],
     ["figcraft-classic", "figcraft-classic-tools"],
     ["photocraft-history", "photocraft-history-wipe"],
