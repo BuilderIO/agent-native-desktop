@@ -39,6 +39,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "independent-theme": msg(
     "The editor follows the launcher when you switch between light and dark mode. Turn this off to choose the editor’s appearance separately.",
   ),
+  "pdfcraft-find-blanks": msg(
+    "Select likely blank backs in a duplex scan so you can review and delete them together.",
+  ),
   "pdfcraft-ocr": msg(
     "Compare a fresh scan with the text already in your PDF. Replace only the regions that read better in the new scan.",
   ),

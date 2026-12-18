@@ -20,6 +20,7 @@ const captures = [
   "hyperframes-narration",
   "excalidraw-code",
   "pdfcraft-ocr",
+  "pdfcraft-find-blanks",
   "squoosh-batch",
   "squoosh-presets",
   "super-productivity-focus3",
@@ -57,6 +58,7 @@ export function modScreenshots(id: string): readonly string[] {
     id === "univer-match-names" ||
     id === "openpencil-remap-fonts" ||
     id === "browser-element-picker" ||
+    id === "pdfcraft-find-blanks" ||
     id === "photocraft-darkroom"
   )
     return images;
