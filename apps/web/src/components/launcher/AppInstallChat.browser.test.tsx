@@ -1,10 +1,13 @@
 import "~/index.css";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { useComposerDraftStore } from "~/composerDraftStore";
+import { acquireFromChat } from "./installChat";
 import { render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { AppGet } from "./AppGet";
-import { editors, acquireById, useLibrary, clearError } from "./library";
+import { editors, activeEditor, setEditor, useLibrary, clearError, acquireForMod } from "./library";
 
 const { source, createThread, sendTurn, openModChat } = vi.hoisted(() => ({
   source: vi.fn(),
@@ -45,7 +48,7 @@ it.each([
   "requests one install turn for %s before a local build or after a failed stock check",
   async (id, name) => {
     vi.clearAllMocks();
-    const thread = { environmentId: "env", threadId: "chat" };
+    const thread = { environmentId: EnvironmentId.make("env"), threadId: ThreadId.make("chat") };
     createThread.mockResolvedValue(thread);
     source.mockImplementation(async ({ action }) => {
       if (action === "editorStock") throw new Error("fetch failed at /Users/private");
@@ -64,10 +67,10 @@ it.each([
     expect(source.mock.calls.map(([r]) => r.action)).toEqual(
       id === "opendaw" ? [] : ["editorStock"],
     );
-    await vi.waitFor(() =>
-      expect(screen.getByRole("button", { name: "Get " + name }).query()).toBeTruthy(),
-    );
-    expect(await acquireById(id, "get")).toMatchObject({ status: "failed" });
+    expect(await acquireFromChat(thread, id, "get", () => true)).toMatchObject({
+      status: "failed",
+    });
+    await expect.element(screen.getByRole("button", { name: "Get " + name })).toBeEnabled();
     expect(sendTurn).toHaveBeenCalledOnce();
     expect(screen.container.querySelector("output")!.textContent).toBe("");
   },
@@ -86,5 +89,96 @@ it("keeps diagnostics out of the Store if a provider cannot start", async () => 
     expect(createThread).toHaveBeenCalledOnce();
   } finally {
     clearError();
+  }
+});
+
+it("keeps other Get buttons enabled during a download and cancels only its own approval", async () => {
+  vi.clearAllMocks();
+  const first = Promise.withResolvers<{ setupIssue: string }>();
+  const second = Promise.withResolvers<{ setupIssue: string }>();
+  source.mockImplementation(async ({ action, id }) => {
+    if (action === "editorStock") return {};
+    if (action === "cancelApproval" && id === "excalidraw")
+      first.resolve({ setupIssue: "cancelled" });
+    return id === "excalidraw" ? first.promise : second.promise;
+  });
+  createThread.mockResolvedValue(null);
+  const { setGetStage } = await import("./getProgress");
+  await using screen = await render(
+    <>
+      <View id="excalidraw" />
+      <View id="posthog" />
+    </>,
+  );
+  try {
+    const a = screen.getByRole("button", { name: "Get Excalidraw" });
+    const b = screen.getByRole("button", { name: "Get PostHog" });
+    await a.click();
+    await vi.waitFor(() =>
+      expect(source).toHaveBeenCalledWith(
+        expect.objectContaining({ action: "editorInstall", id: "excalidraw" }),
+      ),
+    );
+    setGetStage("excalidraw", "approval");
+
+    expect(b.element()).toBeEnabled();
+    await b.click();
+    await expect.element(screen.getByRole("progressbar", { name: /PostHog/ })).toBeVisible();
+    await screen.getByRole("button", { name: "Cancel Excalidraw" }).click();
+    await expect.element(a).toBeEnabled();
+    await expect.element(screen.getByRole("progressbar", { name: /PostHog/ })).toBeVisible();
+  } finally {
+    first.resolve({ setupIssue: "cancelled" });
+    second.resolve({ setupIssue: "cancelled" });
+  }
+  await expect.element(screen.getByRole("button", { name: "Get PostHog" })).toBeEnabled();
+  expect(sendTurn).not.toHaveBeenCalled();
+});
+
+it("finishes only the requested Get from its own chat after switching, preserving the draft", async () => {
+  vi.clearAllMocks();
+  const thread = { environmentId: EnvironmentId.make("local"), threadId: ThreadId.make("setup") };
+  const other = { ...thread, threadId: ThreadId.make("writing") };
+  const drafts = useComposerDraftStore.getState();
+  const background = (ref: typeof thread, app = "opendaw", action: "get" | "open" = "get") =>
+    acquireFromChat(ref, app, action, () => false);
+  createThread.mockResolvedValue(thread);
+  source.mockResolvedValue({ saved: true });
+  await using screen = await render(<View id="opendaw" />);
+  await screen.getByRole("button", { name: "Get openDAW" }).click();
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+  setEditor("figcraft", true);
+  drafts.setPrompt(other, "Keep this draft");
+  try {
+    await expect.element(screen.getByRole("progressbar")).toBeVisible();
+    for (const result of await Promise.all([
+      background(other),
+      background({ ...thread, environmentId: EnvironmentId.make("remote") }),
+      background(thread, "pireel"),
+      background(thread, "opendaw", "open"),
+    ]))
+      expect(result.status).toBe("unavailable");
+    expect(source).not.toHaveBeenCalled();
+    const prerequisite = acquireForMod(
+      editors.find((a) => a.id === "opendaw")!,
+      new AbortController().signal,
+    );
+    expect(await background(thread)).toMatchObject({ status: "superseded" });
+    expect(await prerequisite).toBe(true);
+    expect(await background(thread)).toMatchObject({ status: "unavailable" });
+    expect(source).toHaveBeenCalledExactlyOnceWith({
+      action: "editorInstall",
+      id: "opendaw",
+      authorized: true,
+    });
+    expect(
+      JSON.parse(localStorage.getItem("agent-native:launcher-library:v1")!).installed.opendaw,
+    ).toBeDefined();
+    expect(activeEditor()).toBe("figcraft");
+    expect(drafts.getComposerDraft(other)?.prompt).toBe("Keep this draft");
+    expect(openModChat).toHaveBeenCalledOnce();
+  } finally {
+    drafts.setPrompt(other, "");
+    setEditor(null);
   }
 });

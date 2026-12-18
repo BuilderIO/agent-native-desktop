@@ -47,6 +47,10 @@ vi.mock("./sourceClient", () => ({
 const confirmRemoval = vi.hoisted(() => vi.fn());
 vi.mock("~/confirmDialog", () => ({ requestConfirmDialog: confirmRemoval }));
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
+vi.mock("./modJobGateway", () => ({
+  modJobGateway: { createThread: async () => null },
+  resumeModJobs: vi.fn(),
+}));
 // The library captures its runtime during import. Restore the global before any tests.
 vi.unstubAllGlobals();
 
@@ -91,7 +95,7 @@ it("retries the same editor after a failed first download without installing ext
     const progress = screen.getByText("Downloading FigCraft…").element().getBoundingClientRect();
     expect(progress.top).toBeGreaterThanOrEqual(list.getBoundingClientRect().top);
     pending.reject(new Error("Editor download interrupted"));
-    await expect.element(screen.getByText("Editor download interrupted")).toBeVisible();
+    await expect.element(screen.getByText("Could not install FigCraft. Try again.")).toBeVisible();
     const retry = screen.getByRole("button", { name: "Retry", exact: true });
     const bounds = retry.element().getBoundingClientRect();
     expect(bounds.top).toBeGreaterThanOrEqual(list.getBoundingClientRect().top);
@@ -106,7 +110,9 @@ it("retries the same editor after a failed first download without installing ext
     expect(
       JSON.parse(localStorage.getItem("agent-native:launcher-library:v1")!).installed.figcraft.mods,
     ).toEqual(["original-tabs", "agent-mentions"]);
-    await expect.element(screen.getByText("Editor download interrupted")).not.toBeInTheDocument();
+    await expect
+      .element(screen.getByText("Could not install FigCraft. Try again."))
+      .not.toBeInTheDocument();
     await act(() => closeEditor(app.id));
     await screen.getByRole("button", { name: /FigCraft View app/ }).click();
     await expect
@@ -147,7 +153,7 @@ it("shows a failed T3 start with its safe detail behind Show details and keeps R
       </TooltipProvider>
     </GTProvider>,
   );
-  await screen.getByRole("button", { name: "Get FigCraft" }).first().click();
+  await act(() => acquire(app, "open").then(() => {}));
   await expect.element(screen.getByText("T3 stopped before it finished starting.")).toBeVisible();
   await expect.element(screen.getByText("T3 exited with code 78.")).not.toBeVisible();
   await screen.getByText("Show details").click();
@@ -350,7 +356,10 @@ it.each([
     );
     await screen.getByRole("tab", { name: "Apps" }).click();
     await screen.getByRole("button", { name: button, exact: true }).click();
-    await expect.element(screen.getByText("App unavailable")).toBeVisible();
+    await expect
+      .element(screen.getByText("Could not install " + app.name + ". Try again."))
+      .toBeVisible();
+    expect(screen.container.textContent).not.toContain("App unavailable");
     expect(activeEditor()).toBeNull();
     await screen.getByRole("button", { name: "Retry", exact: true }).click();
     await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
@@ -844,9 +853,11 @@ function mockReviewedStore() {
   return { first, second, photo, phases, commands };
 }
 
-it("shows the PhotoCraft download notice without locking the Store, then opens it", async () => {
+it("shows both pending Gets and opens only the most recently selected app", async () => {
   const app = editors.find((editor) => editor.id === "photocraft")!;
+  const second = editors.find((editor) => editor.id === "figcraft")!;
   const download = Promise.withResolvers<void>();
+  const other = Promise.withResolvers<void>();
   ensure.mockImplementationOnce(async () => {
     await download.promise;
     return {
@@ -855,11 +866,19 @@ it("shows the PhotoCraft download notice without locking the Store, then opens i
       checkedAt: 1000,
     };
   });
+  ensure.mockImplementationOnce(async () => {
+    await other.promise;
+    return {
+      url: "t3code://figcraft.artcraft.invalid/",
+      version: second.web!.version,
+      checkedAt: 1001,
+    };
+  });
   const { commands } = mockReviewedStore();
   try {
     await page.viewport(1120, 800);
     await using screen = await renderStore("store");
-    await screen.getByRole("searchbox", { name: "Search" }).fill("PhotoCraft");
+    await screen.getByRole("searchbox").fill("craft");
     await screen.getByRole("button", { name: "Get PhotoCraft", exact: true }).first().click();
     const notice = screen
       .getByRole("status", { includeHidden: true })
@@ -869,19 +888,28 @@ it("shows the PhotoCraft download notice without locking the Store, then opens i
     // No extensions sheet, and nothing in the Store is hidden from the keyboard or screen readers.
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(screen.container.closest("[aria-hidden='true']")).toBeNull();
-    // A competing foreground Get must not steal the transfer.
-    const second = editors.find((editor) => editor.id === "figcraft")!;
-    const calls = ensure.mock.calls.length;
-    await acquire(second, "get");
-    expect(ensure).toHaveBeenCalledTimes(calls);
-    expect(ensure).toHaveBeenLastCalledWith(app.id, "weekly");
+    const getFig = screen.getByRole("button", { name: "Get FigCraft", exact: true }).first();
+    await expect.element(getFig).toBeEnabled();
+    await getFig.click();
+    const spinner = (name: string) =>
+      screen.getByRole("progressbar", { name: new RegExp(name) }).first();
+    await expect.element(spinner("PhotoCraft")).toBeVisible();
+    await expect.element(spinner("FigCraft")).toBeVisible();
     download.resolve();
-    await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
+    await expect
+      .element(screen.getByRole("button", { name: "Open PhotoCraft", exact: true }).first())
+      .toBeVisible();
+    expect(activeEditor()).toBeNull();
+    await expect.element(spinner("FigCraft")).toBeVisible();
+    other.resolve();
+    await vi.waitFor(() => expect(activeEditor()).toBe(second.id));
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     await expect.element(notice).not.toBeInTheDocument();
     expect(commands).toEqual([]);
   } finally {
     download.resolve();
+    other.resolve();
+    await removeEditor(second);
     await removeEditor(app);
     source.mockResolvedValue({ apps: [] });
   }

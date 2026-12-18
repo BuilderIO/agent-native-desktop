@@ -32,8 +32,8 @@ import { buildSourceEdits } from "../launcher/applySourceDraft";
 import { ChatGitHubImport } from "../launcher/CommunityApps";
 import { reopenRecentApp } from "../launcher/reopenRecent";
 import { prepareAttachedSource } from "../launcher/prepareAttachedSource";
+import { acquireFromChat } from "../launcher/installChat";
 import {
-  acquireById,
   stageVerifiedLocalPreview,
   visibleChatEditor,
   visibleSourceWorkspace,
@@ -247,9 +247,12 @@ export function WorkspaceAppAutomation({
                 ),
               };
             } else if (input.operation === "acquireApp") {
-              response = isVisible(request.threadId)
-                ? await acquireById(input.app, input.action)
-                : { status: "unavailable" };
+              response = await acquireFromChat(
+                scopeThreadRef(environmentId, ThreadId.make(request.threadId)),
+                input.app,
+                input.action,
+                () => !disposed && isVisible(request.threadId),
+              );
             } else if (input.operation === "openRecentApp") {
               response =
                 isVisible(request.threadId) && environmentId
