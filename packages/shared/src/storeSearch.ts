@@ -50,13 +50,11 @@ interface Listing {
 // Only callers know what is installable on this device. Profiles can enrich a row, never add one.
 export function rankStore<T>(items: readonly T[], query: string, describe: (item: T) => Listing) {
   if (!query.trim()) return items;
-  const phrase = normalize(query);
-  if (!phrase)
-    return items.filter((item) => {
-      const { name, text } = describe(item);
-      return (name + " " + text).includes(query.trim());
-    });
-  const words = [...new Set(tokens(phrase))];
+  return createStoreSearch(items, describe)(query);
+}
+
+// The command palette keeps the same catalog while the user types.
+export function createStoreSearch<T>(items: readonly T[], describe: (item: T) => Listing) {
   const frequency = new Map<string, number>();
   const docs = items.map((item) => {
     const { id, name, text, modFor, mods } = describe(item);
@@ -80,40 +78,57 @@ export function rankStore<T>(items: readonly T[], query: string, describe: (item
   const idf = new Map(
     [...frequency].map(([token, count]) => [token, 1 + Math.log((1 + items.length) / (1 + count))]),
   );
-  const hits = [];
-  for (const { item, title, fields, aliases, vector, mods } of docs) {
-    const boost =
-      title === phrase
-        ? 10
-        : mods?.some((mod) => normalize(mod) === phrase)
-          ? 8
-          : title.startsWith(phrase)
-            ? 5
-            : title.includes(phrase)
-              ? 4
-              : aliases.includes(phrase)
-                ? 3
-                : fields.includes(phrase)
-                  ? 1
-                  : 0;
-    // Sparse TF-IDF cosine. A prefix or misspelling contributes a fraction of its closest term.
+  const indexed = docs.map(({ vector, ...doc }) => {
     let norm = 0;
-    let dot = 0;
-    for (const [token, weight] of vector) norm += (weight * idf.get(token)!) ** 2;
-    for (const word of words) {
-      let best = 0;
-      for (const [token, weight] of vector) {
-        const match = similarity(word, token);
-        if (match) best = Math.max(best, weight * idf.get(token)! * match);
+    const terms = Array.from(vector, ([token, weight]) => {
+      const value = weight * idf.get(token)!;
+      norm += value ** 2;
+      return { token, value };
+    });
+    return { ...doc, terms, norm };
+  });
+  return (query: string) => {
+    if (!query.trim()) return items;
+    const phrase = normalize(query);
+    if (!phrase)
+      return items.filter((item) => {
+        const { name, text } = describe(item);
+        return (name + " " + text).includes(query.trim());
+      });
+    const words = [...new Set(tokens(phrase))];
+    const hits = [];
+    for (const { item, title, fields, aliases, terms, mods, norm } of indexed) {
+      const boost =
+        title === phrase
+          ? 10
+          : mods?.some((mod) => normalize(mod) === phrase)
+            ? 8
+            : title.startsWith(phrase)
+              ? 5
+              : title.includes(phrase)
+                ? 4
+                : aliases.includes(phrase)
+                  ? 3
+                  : fields.includes(phrase)
+                    ? 1
+                    : 0;
+      // Sparse TF-IDF cosine. A prefix or misspelling contributes a fraction of its closest term.
+      let dot = 0;
+      for (const word of words) {
+        let best = 0;
+        for (const { token, value } of terms) {
+          const match = similarity(word, token);
+          if (match) best = Math.max(best, value * match);
+        }
+        if (!best) {
+          dot = 0;
+          break;
+        }
+        dot += best;
       }
-      if (!best) {
-        dot = 0;
-        break;
-      }
-      dot += best;
+      const score = boost + (dot ? dot / Math.sqrt(norm * words.length) : 0);
+      if (score) hits.push({ item, score });
     }
-    const score = boost + (dot ? dot / Math.sqrt(norm * words.length) : 0);
-    if (score) hits.push({ item, score });
-  }
-  return hits.sort((a, b) => b.score - a.score).map((hit) => hit.item);
+    return hits.sort((a, b) => b.score - a.score).map((hit) => hit.item);
+  };
 }

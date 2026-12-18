@@ -1266,6 +1266,9 @@ https://creativecommons.org/licenses/by-sa/4.0/
 DBeaver (screenshot converted to WebP)
 Captured from DBeaver Community 26.3.0 (Apache-2.0) running locally with a synthetic SQLite database created for the screenshot.
 
+Plannotator mod previews (mod-promo/plannotator-check-anchors-*.webp and plannotator-check-overlaps-*.webp)
+Captured locally in Plannotator 0.29.29 with a synthetic Markdown document and annotations.
+
 Plannotator, annotate and guided-review from https://github.com/backnotprop/plannotator/tree/ce32bf3046a9ce0f835013e313f39c86193eb368/.github/assets
 MIT License
 
@@ -2146,7 +2149,7 @@ https://raw.githubusercontent.com/dream-num/univer/main/docs/img/readme/workspac
 Open WebUI (frame from the project demo)
 https://cdn.openwebui.com/open-webui-demo.gif
 
-OpenClaw 2026.12.13 (local Control UI capture, model settings)
+OpenClaw 2026.12.13 (local Control UI capture, chat with fictional session data)
 https://github.com/openclaw/openclaw
 
 Syncthing (Getting Started guide)
@@ -2234,7 +2237,10 @@ agent-native/mods/mailspring/mailspring-check-recipients/assets/preview-2.webp
   Captured in Mailspring with Check recipients and fictional mail.
 
 Zen Browser, https://zen-browser.app/
-zen-1.webp is a frame from /media/split-views/video.mp4.
+zen-1.webp is a local capture of Zen Browser 1.27b in split view with two sample pages.
+The Blue Marble (NASA / Apollo 17 crew) and Earthrise (NASA / Bill Anders):
+https://commons.wikimedia.org/wiki/File:The_Earth_seen_from_Apollo_17.jpg
+https://commons.wikimedia.org/wiki/File:NASA-Apollo8-Dec24-Earthrise.jpg
 zen-2.webp and zen-3.webp are /media/glance/poster.webp and /media/compact-mode/poster.webp.
 Zen icon from https://zen-browser.app/favicon.svg, rasterized at 256px.
 
@@ -2260,6 +2266,12 @@ agent-native/mods/musescore/musescore-check-page-turns/assets/{icon.svg,preview-
   Original geometric SVG icon artwork under this repository's MIT license and real captures
   from verified official Apple silicon MuseScore 4.app (4.7.8) running synthetic MusicXML
   fixtures inside an isolated Store profile.
+
+agent-native/mods/audacity/audacity-detect-plosives/assets/{icon.svg,preview-1.webp,preview-2.webp}
+agent-native/mods/audacity/audacity-tame-sibilance/assets/{icon.svg,preview-1.webp,preview-2.webp}
+  Original geometric SVG icon artwork under this repository's MIT license and real window
+  captures from verified official Apple silicon Audacity 4.0.2 running a synthetic generated
+  voice fixture (150 Hz harmonics, 60 Hz thumps, noise bursts) inside an isolated Store profile.
 
 Helio 3.18, https://github.com/helio-fm/helio-sequencer (GPL-3.0-only)
 helio-1.webp: Captured from the verified official Apple silicon Helio.app scale picker
@@ -2314,9 +2326,11 @@ agent-native/mods/lightcraft/lightcraft-focus-peaking/assets/preview-1.webp
 agent-native/mods/lightcraft/lightcraft-focus-peaking/assets/preview-2.webp
 agent-native/mods/lightcraft/lightcraft-blink-compare/assets/preview-1.webp
 agent-native/mods/lightcraft/lightcraft-blink-compare/assets/preview-2.webp
-Captured locally from the compiled LightCraft 0.22.0 WebAssembly build running the bundled
-synthetic demo photos with each source mod applied. Icon SVGs are original artwork under the MIT
-license of this repository.
+Captured locally in LightCraft 0.22.0 with each source mod applied. Focus peaking shows
+Ansel Adams, The Tetons and the Snake River (1942), U.S. National Archives, public domain.
+The photo was cropped from LightCraft's docs/images/hero-tetons.jpg and imported into the Loupe.
+Blink compare uses bundled demo photos. Icon SVGs are original artwork under the MIT license
+of this repository.
 
 DeckCraft 0.20.0, https://github.com/storytold/deckcraft (MIT OR Apache-2.0)
 WordCraft 0.21.0, https://github.com/storytold/wordcraft (MIT OR Apache-2.0)

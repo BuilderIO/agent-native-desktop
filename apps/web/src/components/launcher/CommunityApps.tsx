@@ -1,3 +1,4 @@
+import { useStoreGet } from "./storeGet";
 import { rankStore } from "@t3tools/shared/storeSearch";
 import { ScreenshotGallery } from "./StoreGallery";
 import { useStoreDirectory } from "./StoreDirectory";
@@ -410,6 +411,10 @@ export function GitHubImport({
   const gt = useGT();
   const [open, setOpen] = useState(false);
   const name = app?.name ?? catalog?.name;
+  useStoreGet(
+    app ? "community:" + app.id : catalog?.repo,
+    !disabled ? () => setOpen(true) : undefined,
+  );
   return (
     <>
       {name ? (

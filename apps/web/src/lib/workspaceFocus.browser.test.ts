@@ -414,3 +414,22 @@ describe("workspace area focus", () => {
     expect(outline(), "F6 onto the only, already focused area shows no ring").toBe("solid");
   });
 });
+
+it("focuses the visible launcher frame when the palette switches apps beside a composer", async () => {
+  using fixture = setup();
+  const composer = fixture.area("composer", 2);
+  composer.button.focus();
+  fixture.append('<iframe data-editor-id="excalidraw" inert></iframe>');
+  const palette = fixture.append("<div data-command-palette></div>");
+  fixture.controller.request({
+    area: "launcher-app",
+    selector: 'iframe[data-editor-id="excalidraw"]',
+  });
+  const frame = fixture.append('<iframe data-editor-id="excalidraw"></iframe>');
+  expect(
+    fixture.controller.focus("launcher-app", false, 'iframe[data-editor-id="excalidraw"]'),
+  ).toBe(false);
+  expect(document.activeElement).toBe(composer.button);
+  palette.remove();
+  await expect.poll(() => document.activeElement).toBe(frame);
+});

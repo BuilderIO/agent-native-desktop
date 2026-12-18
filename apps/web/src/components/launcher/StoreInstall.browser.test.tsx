@@ -1567,3 +1567,34 @@ it("manages an installed mod in the Store and returns to the same search", async
     source.mockResolvedValue({ apps: [] });
   }
 });
+
+it("delivers a palette Get once to the matching Store row and never runs a search link", async () => {
+  const { requestStoreGet } = await import("./storeGet");
+  const app = editors.find((entry) => entry.id === "figcraft")!;
+  const before = ensure.mock.calls.length;
+  ensure.mockResolvedValueOnce({
+    url: "t3code://figcraft.artcraft.invalid/",
+    version: app.web!.version,
+    checkedAt: 1000,
+  });
+  try {
+    requestStoreDetail({ tab: "apps", query: "FigCraft", filter: null });
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <LauncherHome entries={[]} initialPage="store" onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
+        </TooltipProvider>
+      </GTProvider>,
+    );
+    await expect
+      .element(screen.getByRole("button", { name: "Get FigCraft" }).first())
+      .toBeVisible();
+    expect(ensure.mock.calls.length).toBe(before);
+    await act(() => requestStoreGet("apps", "FigCraft", app.id));
+    await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
+    expect(ensure.mock.calls.length).toBe(before + 1);
+  } finally {
+    closeEditor(app.id);
+    await removeEditor(app);
+  }
+});

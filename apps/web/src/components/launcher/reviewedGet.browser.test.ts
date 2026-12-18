@@ -6,6 +6,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
+import { useComposerDraftStore } from "~/composerDraftStore";
 import { applyReviewedGet, captureChat, connected } from "./reviewedGet";
 import type { useAdaptationHost } from "./useAdaptationHost";
 import type { ReviewedMod } from "./useReviewedMods";
@@ -54,7 +55,7 @@ function fixture(defaultRuntimeMode?: string, projectMode?: string) {
     ],
     settings: {
       defaultRuntimeMode,
-      defaultModelSelection: selection,
+      defaultModelSelection: { instanceId, model: "gpt-6.3-sol" },
       projectSettingsOverrides: projectMode
         ? { [projectId]: { defaultRuntimeMode: projectMode } }
         : {},
@@ -157,6 +158,53 @@ it.each([
       workspace,
       reviewedPatch: "exact patch",
     });
+  },
+);
+
+it.each(["available", "missing", "lost capability"] as const)(
+  "checks the saved model at actual Store dispatch (%s)",
+  async (catalog) => {
+    const f = fixture();
+    const saved = { instanceId, model: catalog === "lost capability" ? "current" : "gpt-6.2-sol" };
+    const { stickyActiveProvider, stickyModelSelectionByProvider } =
+      useComposerDraftStore.getState();
+    useComposerDraftStore.setState({
+      stickyActiveProvider: instanceId,
+      stickyModelSelectionByProvider: { [instanceId]: saved },
+    });
+    try {
+      expect(connected(f.host, null)).toBe(true);
+      if (catalog !== "available") {
+        const now = structuredClone(f.config);
+        const account = now.providers[0]!;
+        account.models = account.models.filter(({ slug }) =>
+          catalog === "missing" ? slug !== saved.model : slug === saved.model,
+        );
+        f.host.currentConfig = () => now as unknown as typeof f.host.config;
+      }
+      f.finish.resolve();
+      if (catalog === "available") {
+        await f.run(false);
+        expect(f.start).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({
+            input: expect.objectContaining({
+              modelSelection: saved,
+              bootstrap: { createThread: expect.objectContaining({ modelSelection: saved }) },
+            }),
+          }),
+        );
+      } else {
+        await expect(f.run(false)).rejects.toThrow();
+        expect(f.start).not.toHaveBeenCalled();
+        expect(f.source).toHaveBeenLastCalledWith({
+          action: "reviewedDiscard",
+          id: item.id,
+          workspace,
+        });
+      }
+    } finally {
+      useComposerDraftStore.setState({ stickyActiveProvider, stickyModelSelectionByProvider });
+    }
   },
 );
 

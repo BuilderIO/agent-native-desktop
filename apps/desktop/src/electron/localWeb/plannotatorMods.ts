@@ -181,7 +181,8 @@ function installOverlaps(doc: Document, win: Window, core: PageCore) {
     if (!pairs.length || !header) {
       button?.remove();
       button = undefined;
-      at = -1;
+      // Closing the annotations panel hides the control, not the remaining conflicts.
+      if (!pairs.length) at = -1;
       return;
     }
     if (!button?.isConnected) {
@@ -207,16 +208,33 @@ function installOverlaps(doc: Document, win: Window, core: PageCore) {
     if (!pairs.length || gone) return;
     at = (at + 1) % pairs.length;
     clear();
-    let first: Element | undefined;
-    for (const id of pairs[at]!) {
-      const marks = doc.querySelectorAll(
-        'mark[data-highlight-id="' + id + '"], mark[data-highlight-id-extra="' + id + '"]',
-      );
-      marks.forEach((node) => node.setAttribute(mark, ""));
-      first ??= marks[0];
-      doc.querySelector('[data-annotation-id="' + id + '"]')?.setAttribute(mark, "");
+    const pair = pairs[at]!;
+    // Live edits share highlight ids on a single mark. Restored annotations
+    // nest marks instead. Underline the shared words without boxing each fragment.
+    let first: HTMLElement | undefined;
+    let shared: HTMLElement | undefined;
+    for (const node of doc.querySelectorAll<HTMLElement>(
+      "mark[data-highlight-id], mark[data-bind-id]",
+    )) {
+      const ids = [node.dataset.highlightId, ...(node.dataset.highlightIdExtra?.split(";") ?? [])];
+      for (
+        let markNode: HTMLElement | null = node;
+        markNode;
+        markNode = markNode.parentElement?.closest<HTMLElement>("mark[data-bind-id]") ?? null
+      ) {
+        if (markNode.dataset.bindId) ids.push(markNode.dataset.bindId);
+      }
+      if (!pair.some((id) => ids.includes(id))) continue;
+      first ??= node;
+      if (pair.every((id) => ids.includes(id))) {
+        node.setAttribute(mark, "");
+        shared ??= node;
+      }
     }
-    first?.scrollIntoView({
+    for (const card of doc.querySelectorAll<HTMLElement>("[data-annotation-id]")) {
+      if (pair.includes(card.dataset.annotationId!)) card.setAttribute(mark, "");
+    }
+    (shared ?? first)?.scrollIntoView({
       block: "center",
       behavior: win.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
     });
@@ -321,7 +339,8 @@ function installAnchors(doc: Document, win: Window, core: PageCore) {
     if (!dead.length || !row) {
       button?.remove();
       button = undefined;
-      at = -1;
+      // Edit temporarily unmounts the toolbar. Escape returns to the next link.
+      if (!dead.length) at = -1;
       return;
     }
     if (!button?.isConnected) {
@@ -438,9 +457,12 @@ const style = String.raw`
   outline: 2px solid var(--ring);
   outline-offset: 1px;
 }
-mark[data-anw-overlap], [data-annotation-id][data-anw-overlap] {
+mark[data-anw-overlap] {
+  box-shadow: 0 2px var(--primary);
+}
+[data-annotation-id][data-anw-overlap] {
   outline: 2px solid var(--primary);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 `;
 
