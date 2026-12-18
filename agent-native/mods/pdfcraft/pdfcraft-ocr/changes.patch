@@ -1,5 +1,5 @@
 diff --git a/crates/edit/src/lib.rs b/crates/edit/src/lib.rs
-index 886bfc3522145d3d0a5eedbae75b66516fade24c..9af585dd41d3db5548fe2248f72c66be6ff99b21 100644
+index 886bfc3..9af585d 100644
 --- a/crates/edit/src/lib.rs
 +++ b/crates/edit/src/lib.rs
 @@ -62,7 +62,7 @@ pub mod paragraph_align;
@@ -12,7 +12,7 @@ index 886bfc3522145d3d0a5eedbae75b66516fade24c..9af585dd41d3db5548fe2248f72c66be
  };
  pub mod printer_marks;
 diff --git a/crates/edit/src/text.rs b/crates/edit/src/text.rs
-index 01a736ef9fd6c6d16ad9c10fc9933ffe60b91518..fbe634805b9758aa5c5686bd2dbe005e493c796e 100644
+index 01a736e..fbe6348 100644
 --- a/crates/edit/src/text.rs
 +++ b/crates/edit/src/text.rs
 @@ -71,7 +71,7 @@ pub(crate) use lines::{
@@ -25,7 +25,7 @@ index 01a736ef9fd6c6d16ad9c10fc9933ffe60b91518..fbe634805b9758aa5c5686bd2dbe005e
  pub(crate) use rewrite::{paragraph_ops, reveal_ops, selectable_blocks, show_starts, translate_blocks};
  #[cfg(test)]
 diff --git a/crates/edit/src/text/rewrite.rs b/crates/edit/src/text/rewrite.rs
-index b9c7f21c8acd1664b242f78610c9f7766203ffbb..e53e5539ffd015792219ec57cd50fc34072293fb 100644
+index b9c7f21..e53e553 100644
 --- a/crates/edit/src/text/rewrite.rs
 +++ b/crates/edit/src/text/rewrite.rs
 @@ -1531,3 +1531,63 @@ pub(crate) fn translate_blocks(doc: &mut Document, page: usize, indexes: &[usize
@@ -93,7 +93,7 @@ index b9c7f21c8acd1664b242f78610c9f7766203ffbb..e53e5539ffd015792219ec57cd50fc34
 +    center_inside || (ox * oy) / line_area >= 0.25
 +}
 diff --git a/crates/engine/src/edit.rs b/crates/engine/src/edit.rs
-index bd65f1fa5f99c9a5f0413acc67c7b37c6c20bb34..b38a24a39fb22537e493f9fe94742c7f41e756e6 100644
+index bd65f1f..b38a24a 100644
 --- a/crates/engine/src/edit.rs
 +++ b/crates/engine/src/edit.rs
 @@ -489,6 +489,13 @@ pub enum Edit {
@@ -111,7 +111,7 @@ index bd65f1fa5f99c9a5f0413acc67c7b37c6c20bb34..b38a24a39fb22537e493f9fe94742c7f
      /// [`ScanCleanJob::run`](crate::scan_clean::ScanCleanJob::run) cleaned in place of the old
      /// ones (each object must still be an image). Built by
 diff --git a/crates/engine/src/edit/labels.rs b/crates/engine/src/edit/labels.rs
-index 829afea51671c1df42336c289664bdc91413c1d8..bf81a34e4c11f2fb15929007234fe923b869bcd2 100644
+index 829afea..bf81a34 100644
 --- a/crates/engine/src/edit/labels.rs
 +++ b/crates/engine/src/edit/labels.rs
 @@ -285,6 +285,7 @@ impl Edit {
@@ -123,7 +123,7 @@ index 829afea51671c1df42336c289664bdc91413c1d8..bf81a34e4c11f2fb15929007234fe923
              Edit::ApplyScriptChanges { .. } => Label::of("Run JavaScript"),
              Edit::XfaEvent { .. } => Label::of("Run form script"),
 diff --git a/crates/engine/src/edit/run.rs b/crates/engine/src/edit/run.rs
-index 8397e39655ee7e8ee4d6d2079d0dcf0716ea0672..7099097fffd5a880194294418497b426e39c464a 100644
+index 8397e39..7099097 100644
 --- a/crates/engine/src/edit/run.rs
 +++ b/crates/engine/src/edit/run.rs
 @@ -157,6 +157,7 @@ pub(crate) fn check_permission(edit: &Edit, p: &pdfcraft_cos::Permissions) -> Re
@@ -148,7 +148,7 @@ index 8397e39655ee7e8ee4d6d2079d0dcf0716ea0672..7099097fffd5a880194294418497b426
          Edit::EditPageImage { page, index, change } => run_edit_page_image(doc, *page, *index, change)?,
          Edit::MoveObjects { page, objects, offset } => pdfcraft_edit::move_objects(doc, *page, objects, *offset)?,
 diff --git a/crates/engine/src/history.rs b/crates/engine/src/history.rs
-index 7df69f0ac088ae44992b7b0751dc9f3d3d0047fd..83b6cb0338da387daf56b11140dfb3331a328da5 100644
+index 7df69f0..83b6cb0 100644
 --- a/crates/engine/src/history.rs
 +++ b/crates/engine/src/history.rs
 @@ -111,7 +111,8 @@ pub(crate) fn scope_of(edit: &Edit) -> Scope {
@@ -162,7 +162,7 @@ index 7df69f0ac088ae44992b7b0751dc9f3d3d0047fd..83b6cb0338da387daf56b11140dfb333
              let mut scopes = edits.iter().map(scope_of);
              let first = scopes.next().unwrap_or(Scope::Full);
 diff --git a/crates/engine/src/ocr.rs b/crates/engine/src/ocr.rs
-index b2a4717e46cc3414cc8786cd468882857fbbedde..1375a26020ffbf65da58b9d372dc630760e8ce16 100644
+index b2a4717..1375a26 100644
 --- a/crates/engine/src/ocr.rs
 +++ b/crates/engine/src/ocr.rs
 @@ -125,6 +125,9 @@ pub struct OcrSettings {
@@ -220,7 +220,7 @@ index b2a4717e46cc3414cc8786cd468882857fbbedde..1375a26020ffbf65da58b9d372dc6307
 @@ -1058,6 +1064,61 @@ impl Session {
          self.apply_ocr(id, found).map_err(|e| e.to_string())
      }
-
+ 
 +    /// Compare embedded text on each read page with the fresh OCR words in `found`, returning
 +    /// every discrepant region grouped by page (#9827).
 +    pub fn compare_embedded_ocr(&self, id: DocId, found: &[OcrPage]) -> std::collections::BTreeMap<usize, Vec<OcrDiscrepancy>> {
@@ -543,7 +543,7 @@ index b2a4717e46cc3414cc8786cd468882857fbbedde..1375a26020ffbf65da58b9d372dc6307
 +    }
 +}
 diff --git a/crates/ocr/src/ocrs.rs b/crates/ocr/src/ocrs.rs
-index 03bbfef808e9c5101c8c50775b102f1e200fae00..98189cdbba49314e2a0194c49ffc6df93625679e 100644
+index 03bbfef..98189cd 100644
 --- a/crates/ocr/src/ocrs.rs
 +++ b/crates/ocr/src/ocrs.rs
 @@ -191,7 +191,7 @@ impl Ocr {
@@ -563,7 +563,7 @@ index 03bbfef808e9c5101c8c50775b102f1e200fae00..98189cdbba49314e2a0194c49ffc6df9
 +            .collect();
 +        Ok(dedup_overlapping_words(raw_lines))
      }
-
+ 
      /// The words in a page, `rgb` (1 or 3 bytes per pixel) prepared as `page`. A page at least
 @@ -408,3 +409,112 @@ mod tests {
          );
@@ -679,7 +679,7 @@ index 03bbfef808e9c5101c8c50775b102f1e200fae00..98189cdbba49314e2a0194c49ffc6df9
 +    }
 +}
 diff --git a/crates/ui-egui/src/workflows/ocr_ui.rs b/crates/ui-egui/src/workflows/ocr_ui.rs
-index 3b43427e60da42cbd8f0cbfdd9e7901a76444525..96f1099df1f20bff2579af2b807dd03532f891d7 100644
+index 3b43427..96f1099 100644
 --- a/crates/ui-egui/src/workflows/ocr_ui.rs
 +++ b/crates/ui-egui/src/workflows/ocr_ui.rs
 @@ -58,6 +58,8 @@ pub struct OcrDraft {
@@ -708,23 +708,23 @@ index 3b43427e60da42cbd8f0cbfdd9e7901a76444525..96f1099df1f20bff2579af2b807dd035
          }
      }
 diff --git a/crates/ui-egui/src/workflows/ocr_verify.rs b/crates/ui-egui/src/workflows/ocr_verify.rs
-index aaaa39dd6aa4f005807989021a859a08371088ab..0ddd3e64182177e1b9a7be7ffc0607cfc90aa61d 100644
+index aaaa39d..b71b34d 100644
 --- a/crates/ui-egui/src/workflows/ocr_verify.rs
 +++ b/crates/ui-egui/src/workflows/ocr_verify.rs
 @@ -12,12 +12,12 @@
  //! Accept/Reject/Re-OCR are ignored outside ReviewReady instead of acting on nothing (Reject
  //! also throws away a reading whose Accept failed).
-
+ 
 -use std::collections::BTreeSet;
 +use std::collections::{BTreeMap, BTreeSet};
  use std::path::PathBuf;
  use std::sync::Arc;
-
+ 
  use craft::host::queue::Priority;
 -use pdfcraft_engine::ocr::{OcrGuard, OcrPage, OcrSettings, OutputMode, PlacedWord, clamp_region};
 +use pdfcraft_engine::ocr::{OcrDiscrepancy, OcrGuard, OcrPage, OcrRegionReplacement, OcrSettings, OutputMode, PlacedWord, clamp_region};
  use pdfcraft_engine::{DocId, Session};
-
+ 
  // PLAN: assumed `super::job_count::JobCount` (pdf-print-ocr-w6): `Default`, `set(done, total)`, `read() -> (usize, usize)`, `cancel()`, `cancelled() -> bool`.
 @@ -85,6 +85,12 @@ pub enum Op {
          before: Vec<PlacedWord>,
@@ -737,7 +737,7 @@ index aaaa39dd6aa4f005807989021a859a08371088ab..0ddd3e64182177e1b9a7be7ffc0607cf
 +        after: bool,
 +    },
  }
-
+ 
  /// One page's positional review marks (word indices), saved when its word list is replaced.
 @@ -221,6 +227,12 @@ pub struct OcrVerify {
      pub doc: Option<DocId>,
@@ -786,7 +786,7 @@ index aaaa39dd6aa4f005807989021a859a08371088ab..0ddd3e64182177e1b9a7be7ffc0607cf
 @@ -802,6 +824,44 @@ impl OcrVerify {
              .collect()
      }
-
+ 
 +    /// Discrepant regions on `page`, if compare-embedded ran and found differences.
 +    pub fn page_discrepancies(&self, page: usize) -> &[OcrDiscrepancy] {
 +        self.discrepancies.get(&page).map(Vec::as_slice).unwrap_or(&[])
@@ -895,7 +895,7 @@ index aaaa39dd6aa4f005807989021a859a08371088ab..0ddd3e64182177e1b9a7be7ffc0607cf
                  _ => {}
              }
 @@ -1244,7 +1347,7 @@ impl OcrVerify {
-
+ 
      /// Store a finished run, unless it is not the run in flight. A cancel keeps the pages the
      /// run had read.
 -    fn land_run(&mut self, ticket: u64, result: Result<Vec<OcrPage>, String>) {
@@ -903,7 +903,7 @@ index aaaa39dd6aa4f005807989021a859a08371088ab..0ddd3e64182177e1b9a7be7ffc0607cf
          let Some((current, count)) = &self.run else { return };
          if *current != ticket {
              return;
-@@ -1252,7 +1355,26 @@ impl OcrVerify {
+@@ -1252,7 +1355,27 @@ impl OcrVerify {
          let cancelled = count.cancelled();
          self.run = None;
          match result {
@@ -921,8 +921,9 @@ index aaaa39dd6aa4f005807989021a859a08371088ab..0ddd3e64182177e1b9a7be7ffc0607cf
 +                            .find_map(|(&p, list)| (!list.is_empty()).then_some((p, 0)));
 +                        let count = self.discrepancy_count();
 +                        if count > 0 {
++                            self.selected = None;
 +                            self.message = format!(
-+                                "Compared embedded text with fresh OCR: {count} discrepant region(s) found. Keep original or replace selected regions, then Accept."
++                                "{count} change(s) found between embedded text and fresh OCR. Check the words to replace, then Apply."
 +                            );
 +                        }
 +                    }
@@ -931,12 +932,13 @@ index aaaa39dd6aa4f005807989021a859a08371088ab..0ddd3e64182177e1b9a7be7ffc0607cf
              Err(why) => self.failed(&why),
          }
      }
-@@ -1282,6 +1404,13 @@ fn apply(app: &mut PdfCraftApp, ctx: &egui::Context, n: Intents) {
+@@ -1282,6 +1405,14 @@ fn apply(app: &mut PdfCraftApp, ctx: &egui::Context, n: Intents) {
          if let Some(k) = n.select_word {
              v.select(k);
          }
 +        if let Some(dk) = n.select_discrepancy {
 +            v.selected_discrepancy = Some(dk);
++            v.selected = None;
 +            v.current = dk.0;
 +        }
 +        if let Some((page, di, replace)) = n.toggle_region_replace {
@@ -946,68 +948,90 @@ index aaaa39dd6aa4f005807989021a859a08371088ab..0ddd3e64182177e1b9a7be7ffc0607cf
              let on = !v.review.verified_pages.contains(&v.current);
              v.set_page_verified(v.current, on);
 diff --git a/crates/ui-egui/src/workflows/ocr_verify/panes.rs b/crates/ui-egui/src/workflows/ocr_verify/panes.rs
-index 9834364..3355769 100644
+index 9834364..173d0ea 100644
 --- a/crates/ui-egui/src/workflows/ocr_verify/panes.rs
 +++ b/crates/ui-egui/src/workflows/ocr_verify/panes.rs
-@@ -4,11 +4,12 @@
- use std::borrow::Cow;
-
- use craft::behavior::{DisplayOrder, ItemSource, Selection, SelectionChange};
--use craft::theme::TypeRole;
-+use craft::theme::variant::{Emphasis, Tone};
-+use craft::theme::{TypeRole, Variant};
- use craft::ui::buttons::Button;
- use craft::ui::choice::Checkbox;
- use craft::ui::contract::{Bind, CollectionEvent, Props as _, SelectMode, Show as _, ShowCollection as _, ShowContainer as _};
--use craft::ui::display::{Picture, Shade, Text};
-+use craft::ui::display::{Badge, Divider, Picture, Shade, Text};
- use craft::ui::layout_components::{Row, Stack};
- use craft::ui::list::{List, ListRow, ThumbAspect};
- use craft::ui::patterns::panels::Inspector;
-@@ -90,6 +91,50 @@ pub(super) fn pages(app: &PdfCraftApp, ui: &mut egui::Ui, n: &mut Intents) {
+@@ -16,7 +16,7 @@ use craft::ui::primitives::textures::TextureState;
+ use craft::ui::runtime::focus::FocusRequest;
+ use craft::ui::text::{RunWord, TextField, WordRun, WordState};
+ use egui::Rect;
+-use pdfcraft_engine::ocr::{OcrPage, is_suspect};
++use pdfcraft_engine::ocr::{OcrDiscrepancy, OcrPage, is_suspect};
+ 
+ use super::screen::Intents;
+ use super::{source, suggestions};
+@@ -84,12 +84,78 @@ pub(super) fn pages(app: &PdfCraftApp, ui: &mut egui::Ui, n: &mut Intents) {
+     }
+ }
+ 
++/// One selectable row per OCR discrepancy on the current page.
++struct DiscrepancyRows<'a>(&'a [OcrDiscrepancy]);
++
++impl DisplayOrder<usize> for DiscrepancyRows<'_> {
++    fn len(&self) -> usize {
++        self.0.len()
++    }
++
++    fn key(&self, at: usize) -> usize {
++        at
++    }
++
++    fn index_of(&self, key: &usize) -> Option<usize> {
++        (*key < self.0.len()).then_some(*key)
++    }
++
++    fn text(&self, at: usize) -> Option<Cow<'_, str>> {
++        self.0.get(at).map(|d| Cow::Owned(format!("{} → {}", d.embedded_text, d.fresh_text)))
++    }
++}
++
++impl ItemSource<usize> for DiscrepancyRows<'_> {}
++
+ /// The RECOGNIZED pane: the page's words as the engine read them — a preview, not authoritative
+ /// (the source pane's boxes and the inspector are where corrections happen). Removed words show
+ /// struck out, corrected ones underlined; picking a word selects it in the inspector.
  pub(super) fn text(app: &PdfCraftApp, ui: &mut egui::Ui, n: &mut Intents) {
      let v = &app.ocr_verify;
      let Some(pg) = v.page(v.current) else { return };
 +    let diffs = v.page_discrepancies(pg.page);
 +    if !diffs.is_empty() {
-+        let replaced = (0..diffs.len()).filter(|&di| v.is_region_replaced((pg.page, di))).count();
-+        Text::new(format!("{} discrepant region(s) · {} marked to replace", diffs.len(), replaced))
++        let total_replaced = v.replaced_region_count();
++        let total_diffs = v.discrepancy_count();
++        Text::new(format!("{total_replaced} of {total_diffs} to replace"))
 +            .role(TypeRole::Caption)
 +            .shade(Shade::Muted)
 +            .show(ui);
-+        Stack::new().scroll(craft::ui::contract::Scroll::vertical()).room_height(260.0).show(ui, |ui, _| {
-+            for (di, disc) in diffs.iter().enumerate() {
-+                let key = (pg.page, di);
-+                let replace = v.is_region_replaced(key);
-+                let selected = v.selected_discrepancy == Some(key);
-+                if di > 0 {
-+                    Divider::horizontal().show(ui);
++        let rows = DiscrepancyRows(diffs);
++        let selected = v
++            .selected_discrepancy
++            .filter(|(page, di)| *page == pg.page && *di < diffs.len())
++            .map(|(_, di)| Selection::single(di))
++            .unwrap_or_default();
++        Stack::new().scroll(craft::ui::contract::Scroll::vertical()).room_height(TEXT_ROOM).show(ui, |ui, _| {
++            let out = List::<usize>::new(tl!("Compared text"))
++                .select(SelectMode::Single)
++                .selection(Bind::given(selected.clone()))
++                .natural_height(true)
++                .show_items(ui, &rows, &mut |key, _| {
++                    let Some(disc) = diffs.get(*key) else { return ListRow::spacer() };
++                    let replace = v.is_region_replaced((pg.page, *key));
++                    let row = ListRow::new(format!("{} → {}", disc.embedded_text, disc.fresh_text)).strong(replace);
++                    if replace { row.detail(tl!("Replace")) } else { row }
++                });
++            for event in out.events {
++                if let CollectionEvent::Selection(change) = event {
++                    match change {
++                        SelectionChange::Set(keys) => {
++                            if let Some(&di) = keys.last() {
++                                n.select_discrepancy = Some((pg.page, di));
++                            }
++                        }
++                        SelectionChange::Toggle(di) => {
++                            n.select_discrepancy = Some((pg.page, di));
++                        }
++                        _ => {}
++                    }
 +                }
-+                Row::new().wrap(true).show(ui, |ui, _| {
-+                    let region_variant = if selected { Variant::PRIMARY } else { Variant::SECONDARY };
-+                    if Button::new(format!("Region {}", di + 1)).variant(region_variant).show(ui).clicked() {
-+                        n.select_discrepancy = Some(key);
-+                    }
-+                    if selected {
-+                        Badge::new("Selected").variant(Variant::look(Emphasis::Soft, Tone::Neutral)).show(ui);
-+                    }
-+                    let (label, tone) = if replace { ("Will replace", Tone::Good) } else { ("Keeping original", Tone::Warn) };
-+                    Badge::new(label).variant(Variant::look(Emphasis::Soft, tone)).show(ui);
-+                });
-+                Text::new(format!("Embedded: {}", disc.embedded_text)).role(TypeRole::Caption).shade(Shade::Muted).show(ui);
-+                Text::new(format!("Fresh OCR: {}", disc.fresh_text)).role(TypeRole::Caption).show(ui);
-+                Row::new().wrap(true).show(ui, |ui, _| {
-+                    let keep_variant = if !replace { Variant::PRIMARY } else { Variant::SECONDARY };
-+                    let rep_variant = if replace { Variant::PRIMARY } else { Variant::SECONDARY };
-+                    if Button::new(format!("Keep original #{}", di + 1)).variant(keep_variant).show(ui).clicked() {
-+                        n.select_discrepancy = Some(key);
-+                        n.toggle_region_replace = Some((pg.page, di, false));
-+                    }
-+                    if Button::new(format!("Replace region #{}", di + 1)).variant(rep_variant).show(ui).clicked() {
-+                        n.select_discrepancy = Some(key);
-+                        n.toggle_region_replace = Some((pg.page, di, true));
-+                    }
-+                });
 +            }
 +        });
 +        return;
@@ -1015,8 +1039,115 @@ index 9834364..3355769 100644
      if let Some(why) = &pg.skipped {
          Text::new(why.clone()).shade(Shade::Muted).role(TypeRole::Caption).show(ui);
          return;
+@@ -130,6 +196,77 @@ const TEXT_ROOM: f32 = 180.0;
+ /// original box never moves), Remove/Restore, + Dictionary, the per-word Verified toggle, and
+ /// suggestions within edit distance 2.
+ pub(super) fn inspector(app: &mut PdfCraftApp, ui: &mut egui::Ui, n: &mut Intents) {
++    let page = app.ocr_verify.current;
++    let diffs = app.ocr_verify.page_discrepancies(page);
++    if !diffs.is_empty() {
++        let total = diffs.len();
++        let selected = app
++            .ocr_verify
++            .selected_discrepancy
++            .filter(|(p, di)| *p == page && *di < total)
++            .or(Some((page, 0)));
++        let Some((p, di)) = selected else {
++            Inspector::new(tl!("Change")).empty(tl!("Select a change to inspect it")).show(ui, |_, _| {});
++            return;
++        };
++        let disc = app.ocr_verify.page_discrepancies(p)[di].clone();
++        let mut replace = app.ocr_verify.is_region_replaced((p, di));
++        let replace_before = replace;
++        let has_undo = !app.ocr_verify.review.history.is_empty();
++        let crop = zoom_crop_view_rect(app, ui.ctx(), p, disc.view_rect);
++        let fresh_words: Vec<RunWord<(usize, usize)>> = app
++            .ocr_verify
++            .page(p)
++            .map(|pg| {
++                disc.word_indices
++                    .iter()
++                    .filter_map(|&wi| {
++                        let w = pg.words.get(wi)?;
++                        if w.text.trim().is_empty() {
++                            return None;
++                        }
++                        Some(RunWord {
++                            key: (p, wi),
++                            text: w.text.clone(),
++                            state: if replace { WordState::Underlined } else { WordState::Normal },
++                        })
++                    })
++                    .collect()
++            })
++            .unwrap_or_default();
++
++        Inspector::new(tl!("Change")).target((p, di)).header(format!("{} / {total}", di + 1)).show(ui, |ui, _| {
++            if let Some(crop) = &crop {
++                Picture::painter(tl!("Zoom"), crop.aspect(), |cx, rect| {
++                    if let Some(texture) = crop.texture {
++                        cx.picture(texture, rect, crop.uv, 0.0);
++                    }
++                })
++                .show(ui);
++            }
++            Text::new(format!("{}: {}", tl!("Embedded"), disc.embedded_text))
++                .role(TypeRole::Caption)
++                .shade(Shade::Muted)
++                .show(ui);
++            Text::new(tl!("Fresh OCR")).role(TypeRole::Caption).shade(Shade::Muted).show(ui);
++            if fresh_words.is_empty() {
++                Text::new(disc.fresh_text.clone()).role(TypeRole::Caption).show(ui);
++            } else {
++                WordRun::new(tl!("Fresh OCR"), &fresh_words, Bind::given(None)).show(ui);
++            }
++            Row::new().wrap(true).show(ui, |ui, _| {
++                Checkbox::new(Bind::bound(&mut replace)).label(tl!("Replace with fresh OCR")).show(ui);
++                if has_undo && Button::new(tl!("Undo")).tooltip(tl!("Undo the last review change (Ctrl+Z)")).show(ui).clicked() {
++                    n.undo = true;
++                }
++            });
++        });
++        if replace != replace_before {
++            n.toggle_region_replace = Some((p, di, replace));
++        }
++        return;
++    }
++
+     let key = app.ocr_verify.selected.filter(|key| app.ocr_verify.word(*key).is_some());
+     let gone = app.ocr_verify.selected.is_some() && key.is_none();
+     let empty = if gone { tl!("The selected word is gone; choose another") } else { tl!("Select a word on the page to inspect it") };
+@@ -237,6 +374,28 @@ impl Crop {
+     }
+ }
+ 
++/// The crop of a view-space rectangle `[x0, y0, x1, y1]` in the page picture, with a small margin.
++fn zoom_crop_view_rect(app: &PdfCraftApp, ctx: &egui::Context, page_index: usize, view_rect: [f32; 4]) -> Option<Crop> {
++    let doc = app.ocr_verify.doc?;
++    let info = app.session.get(doc)?.info.pages.get(page_index)?.clone();
++    let (x0, y0, x1, y1) = (view_rect[0].min(view_rect[2]), view_rect[1].min(view_rect[3]), view_rect[0].max(view_rect[2]), view_rect[1].max(view_rect[3]));
++    let (mw, mh) = ((x1 - x0).max(8.0) * 0.2, (y1 - y0).max(8.0) * 0.5);
++    let page = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(info.width.max(1.0), info.height.max(1.0)));
++    let crop = Rect::from_min_max(egui::pos2(x0 - mw, y0 - mh), egui::pos2(x1 + mw, y1 + mh)).intersect(page);
++    if crop.width() < 1.0 || crop.height() < 1.0 {
++        return None;
++    }
++    let uv = Rect::from_min_max(
++        egui::pos2(crop.left() / page.width(), crop.top() / page.height()),
++        egui::pos2(crop.right() / page.width(), crop.bottom() / page.height()),
++    );
++    let texture = match source::published_side(ctx).map(|side| source::page_state(app, ctx, doc, page_index, side)) {
++        Some(TextureState::Ready(texture)) => Some(texture.id),
++        _ => None,
++    };
++    Some(Crop { texture, uv, size: crop.size() })
++}
++
+ /// The crop of `key`'s word in the page picture (user → view through the page's rotation, plus
+ /// a margin), or `None` when the word or its page is not there or the crop is empty.
+ fn zoom_crop(app: &PdfCraftApp, ctx: &egui::Context, key: (usize, usize)) -> Option<Crop> {
 diff --git a/crates/ui-egui/src/workflows/ocr_verify/screen.rs b/crates/ui-egui/src/workflows/ocr_verify/screen.rs
-index adcd0b91736fe8b368c073ccbbe23d147d077068..b94557a5ecaa82a8f2f46afeec365e2de64397e3 100644
+index adcd0b9..744a085 100644
 --- a/crates/ui-egui/src/workflows/ocr_verify/screen.rs
 +++ b/crates/ui-egui/src/workflows/ocr_verify/screen.rs
 @@ -43,6 +43,8 @@ pub(super) struct Intents {
@@ -1028,7 +1159,17 @@ index adcd0b91736fe8b368c073ccbbe23d147d077068..b94557a5ecaa82a8f2f46afeec365e2d
      pub(super) correct: Option<String>,
      pub(super) set_removed: Option<bool>,
      pub(super) set_word_verified: Option<bool>,
-@@ -196,7 +198,7 @@ fn options_bar(app: &mut PdfCraftApp, ui: &mut Ui, n: &mut Intents) {
+@@ -96,7 +98,8 @@ pub(crate) fn show(app: &mut PdfCraftApp, ui: &mut Ui) {
+             });
+             centre(app, ui, &mut n);
+             Stack::new().fill().show(ui, |ui, _| {
+-                Panel::new(tl!("Recognized text"))
++                let text_title = if app.ocr_verify.has_discrepancies() { tl!("Compare scanned text") } else { tl!("Recognized text") };
++                Panel::new(text_title)
+                     .id(text_id)
+                     .least_width(LeastWidth::DockColumn)
+                     .selected(focus_within(&ctx, text_id))
+@@ -196,7 +199,7 @@ fn options_bar(app: &mut PdfCraftApp, ui: &mut Ui, n: &mut Intents) {
      let d = &mut app.ocr_draft;
      let review = v.phase == Phase::ReviewReady;
      let run_enabled = v.can_run() && v.reread.is_none();
@@ -1036,8 +1177,8 @@ index adcd0b91736fe8b368c073ccbbe23d147d077068..b94557a5ecaa82a8f2f46afeec365e2d
 +    let accept_enabled = review && if v.has_discrepancies() { v.replaced_region_count() > 0 } else { v.word_count() + v.review.applied_pages.len() > 0 };
      let (running, rereading, can_reject) = (v.phase == Phase::Running, v.reread.is_some(), v.can_reject());
      let page_done = review && v.review.verified_pages.contains(&v.current);
-
-@@ -235,8 +237,13 @@ fn options_bar(app: &mut PdfCraftApp, ui: &mut Ui, n: &mut Intents) {
+ 
+@@ -235,8 +238,13 @@ fn options_bar(app: &mut PdfCraftApp, ui: &mut Ui, n: &mut Intents) {
              (&mut d.deskew, tl!("Deskew"), tl!("Straightens skewed text lines before reading")),
              (&mut d.denoise, tl!("Denoise"), tl!("A 3×3 median filter against scan speckle")),
              (&mut d.binarize, tl!("Binarize"), tl!("Sauvola binarization: ink to black, paper to white")),
@@ -1052,13 +1193,35 @@ index adcd0b91736fe8b368c073ccbbe23d147d077068..b94557a5ecaa82a8f2f46afeec365e2d
          }
      };
      let mut scope = |ui: &mut Ui| {
+@@ -252,6 +260,12 @@ fn options_bar(app: &mut PdfCraftApp, ui: &mut Ui, n: &mut Intents) {
+         Text::new(tl!("to")).shade(Shade::Muted).show(ui);
+         NumberField::new(tl!("To page"), Bind::bound(&mut to)).range(1.0..=9999.0).enabled(ranged).show(ui);
+     };
++    let accept_label = if v.has_discrepancies() {
++        let count = v.replaced_region_count();
++        if count > 0 { format!("{} ({count})", tl!("Apply")) } else { tl!("Apply").to_owned() }
++    } else {
++        tl!("Accept").to_owned()
++    };
+     let actions = |ui: &mut Ui, n: &mut Intents| {
+         if wide {
+             Divider::vertical().show(ui);
+@@ -265,7 +279,7 @@ fn options_bar(app: &mut PdfCraftApp, ui: &mut Ui, n: &mut Intents) {
+         if rereading && Button::new(tl!("Cancel re-read")).variant(Variant::SECONDARY).show(ui).clicked() {
+             n.cancel_reread = true;
+         }
+-        if Button::new(tl!("Accept")).variant(Variant::SECONDARY).enabled(accept_enabled).show(ui).clicked() {
++        if Button::new(accept_label.clone()).variant(Variant::SECONDARY).enabled(accept_enabled).show(ui).clicked() {
+             n.accept = true;
+         }
+         if Button::new(tl!("Reject")).variant(Variant::SECONDARY).enabled(can_reject).show(ui).clicked() {
 diff --git a/crates/ui-egui/src/workflows/ocr_verify/source.rs b/crates/ui-egui/src/workflows/ocr_verify/source.rs
-index 0c264d2..9971dfd 100644
+index 0c264d2..24bb46b 100644
 --- a/crates/ui-egui/src/workflows/ocr_verify/source.rs
 +++ b/crates/ui-egui/src/workflows/ocr_verify/source.rs
 @@ -56,6 +56,27 @@ pub(super) fn page_state(app: &PdfCraftApp, ctx: &egui::Context, doc: DocId, pag
  }
-
+ 
  /// One recognized word as the pane draws and hits it, in view-space points.
 +struct DiscrepancyShape {
 +    key: (usize, usize),
@@ -1111,10 +1274,10 @@ index 0c264d2..9971dfd 100644
 +            .find(|d| at.x >= d.rect[0] - 2.0 && at.x <= d.rect[2] + 2.0 && at.y >= d.rect[1] - 2.0 && at.y <= d.rect[3] + 2.0)
 +            .map(|d| d.key)
      }
-
+ 
      /// `at` kept on the page.
 @@ -218,27 +252,47 @@ impl CanvasTool for RegionTool {
-
+ 
      fn paint(&self, draw: &Draw<'_>, cx: &ToolContext<'_>) {
          let (Some(space), Some(style)) = (cx.space(), cx.style()) else { return };
 -        let on_screen = |quad: &[Pos2; 4]| quad.map(|p| space.view.to_screen(Point::new(f64::from(p.x), f64::from(p.y)))).to_vec();
@@ -1186,19 +1349,23 @@ index 0c264d2..9971dfd 100644
      let pixels = PixelSize::new(info.width.ceil().max(1.0) as u32, info.height.ceil().max(1.0) as u32);
 -    let mut tool = RegionTool::new(word_shapes(app, &info, page), app.ocr_verify.region, size);
 +    let mut tool = RegionTool::new(word_shapes(app, &info, page), app.ocr_verify.region, size).with_discrepancies(discrepancy_shapes(app, page));
-
+ 
      // PLAN: assumed a kept `Bind<CanvasView>` lets the canvas own its view, fitted to the page when first shown (no `ToolHostResponse::view` copy).
      let shown = Canvas::new(tl!("Source page")).view(Bind::kept()).document(ViewTarget::new(size)).show(ui, |ui, body| {
-@@ -287,6 +341,11 @@ pub(super) fn show(app: &mut PdfCraftApp, ui: &mut Ui, n: &mut Intents) {
-
+@@ -287,7 +341,15 @@ pub(super) fn show(app: &mut PdfCraftApp, ui: &mut Ui, n: &mut Intents) {
+ 
      match tool.finished.take() {
          Some(Finished::Region(region)) => app.ocr_verify.region = Some(region),
 -        Some(Finished::Click(at)) => n.select_word = tool.hit(at),
 +        Some(Finished::Click(at)) => {
-+            if let Some(dk) = tool.hit_discrepancy(at) {
-+                n.select_discrepancy = Some(dk);
++            if !tool.discrepancies.is_empty() {
++                if let Some(dk) = tool.hit_discrepancy(at) {
++                    n.select_discrepancy = Some(dk);
++                }
++            } else {
++                n.select_word = tool.hit(at);
 +            }
-+            n.select_word = tool.hit(at);
 +        }
          None => {}
      }
+ 

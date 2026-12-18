@@ -45,7 +45,7 @@
   "figcraft:Classic UI": "classic figma | horizontal toolbar | top bar legacy layout",
   "photocraft:History wipe": "before and after | compare edits | slider original image differences",
   "photocraft:Darkroom Layout": "dark theme | compact workspace | floating layers panels fullscreen canvas",
-  "pdfcraft:Compare OCR": "text recognition | compare scans | fix scanned words extract text",
+  "pdfcraft:Compare scanned text": "ocr | compare ocr | text recognition | compare scans | fix scanned words extract text",
   "zen:Compact sidebar": "hide sidebar | auto hide | collapsed tabs",
   "zen:Right-hand tabs": "tabs on right | move sidebar",
   "zen:Separate address bar": "url bar | full address toolbar",

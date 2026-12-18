@@ -190,7 +190,8 @@ export const sourcePackages = {
   },
   "pdfcraft-ocr": {
     manifest: pdfcraftOcr,
-    patchId: "435be41446951b7f5a6001eaa02b89704c63d7a545c95d1960834016831b9a82",
+    patchId: "f9247254acd6513076c3ccd5047efb6344fecb18021cddc2686ef8796c809bc7",
+    previousPatchIds: ["435be41446951b7f5a6001eaa02b89704c63d7a545c95d1960834016831b9a82"],
   },
   "pdfcraft-find-blanks": {
     manifest: pdfcraftFindBlanks,

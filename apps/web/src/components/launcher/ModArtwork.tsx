@@ -104,7 +104,7 @@ const summaries = new Map([
   ["photocraft-separate-texture", msg("Retouch skin texture and tone separately.")],
   ["photocraft-darkroom", msg("Edit edge to edge in PhotoCraft.")],
   ["pdfcraft-agent-mentions", msg("Get a second opinion on a clause in the same comment thread.")],
-  ["pdfcraft-ocr", msg("Choose which scanned words to replace.")],
+  ["pdfcraft-ocr", msg("Check what changed and replace only the words you choose.")],
   [
     "pdfcraft-find-blanks",
     msg("Select likely blank backs in a duplex scan so you can review and delete them together."),

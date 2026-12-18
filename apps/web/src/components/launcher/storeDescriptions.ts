@@ -45,9 +45,7 @@ const descriptions: Readonly<Record<string, string>> = {
   "pdfcraft-find-blanks": msg(
     "Select likely blank backs in a duplex scan so you can review and delete them together.",
   ),
-  "pdfcraft-ocr": msg(
-    "Compare a fresh scan with the text already in your PDF. Replace only the regions that read better in the new scan.",
-  ),
+  "pdfcraft-ocr": msg("Check what changed and replace only the words you choose."),
   "hyperframes-narration": msg("Listen to a new take and update the audio and caption together."),
   "opendaw-count-in": msg(
     "Keep the middle of your timeline clear while you count in. A small, high-contrast dial beneath the transport shows the beats left before recording.",

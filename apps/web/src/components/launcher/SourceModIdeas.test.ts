@@ -57,7 +57,7 @@ it("gives each FigCraft, PDFCraft and Squoosh mod its own card with matching pat
         "Stress test text",
       ],
     ],
-    ["pdfcraft", ["Compare OCR", "Agent mentions", "Find blanks"]],
+    ["pdfcraft", ["Compare scanned text", "Agent mentions", "Find blanks"]],
     [
       "squoosh",
       ["Compress multiple images", "Compression recipes", "Crop freely", "Choose background"],
