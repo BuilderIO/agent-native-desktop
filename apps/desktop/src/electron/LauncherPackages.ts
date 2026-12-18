@@ -16,6 +16,7 @@ import {
 import { posthogHostTarget, type PosthogHost } from "./PosthogHost.ts";
 import * as Option from "effect/Option";
 import * as Yauzl from "yauzl";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { framePaintScript } from "@t3tools/shared/framePaint";
 import { editorStylesScript } from "./EditorStylesGuest.ts";
 import { editorAgentScript } from "./EditorAgentGuest.ts";
@@ -46,7 +47,6 @@ export interface LauncherPackageRelease {
 
 type RollbackTransaction = {
   readonly commit: () => void | Promise<void>;
-  readonly revert?: () => void | Promise<void>;
   readonly finalize?: () => void | Promise<void>;
 };
 
@@ -149,49 +149,43 @@ function validPrevious(
 }
 
 async function readMetadata(directory: string): Promise<InstalledMetadata | undefined> {
+  let text: string;
   try {
-    const raw = JSON.parse(
-      await NodeFSP.readFile(NodePath.join(directory, "installed.json"), "utf8"),
-    ) as {
-      sha256?: unknown;
-      version?: unknown;
-      checkedAt?: unknown;
-      previous?: unknown;
-      skippedSha256?: unknown;
-      pendingRollback?: unknown;
-    };
-    if (
-      typeof raw.sha256 === "string" &&
-      digest.test(raw.sha256) &&
-      typeof raw.version === "string" &&
-      raw.version.trim().length > 0 &&
-      Number.isSafeInteger(raw.checkedAt)
-    ) {
-      const previous = validPrevious(
-        { version: raw.version, sha256: raw.sha256 },
-        parsePinRef(raw.previous),
-      );
-      const pendingRollback = validPrevious(
-        { version: raw.version, sha256: raw.sha256 },
-        parsePinRef(raw.pendingRollback),
-      );
-      const skippedSha256 =
-        typeof raw.skippedSha256 === "string" && digest.test(raw.skippedSha256)
-          ? raw.skippedSha256
-          : undefined;
-      return {
-        version: raw.version,
-        sha256: raw.sha256,
-        checkedAt: raw.checkedAt as number,
-        ...(previous ? { previous } : {}),
-        ...(skippedSha256 ? { skippedSha256 } : {}),
-        ...(pendingRollback ? { pendingRollback } : {}),
-      };
-    }
-  } catch {
-    // A quit between writing the ZIP and publishing the index can leave only the verified ZIP.
+    text = await NodeFSP.readFile(NodePath.join(directory, "installed.json"), "utf8");
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") return undefined;
+    throw error;
   }
-  return undefined;
+  let raw: Partial<Record<keyof InstalledMetadata, unknown>>;
+  try {
+    raw = JSON.parse(text);
+  } catch (error) {
+    if (text.includes("pendingRollback")) throw error;
+    return undefined;
+  }
+  const active = parsePinRef(raw);
+  const previous = active && validPrevious(active, parsePinRef(raw.previous));
+  const pendingRollback = parsePinRef(raw?.pendingRollback);
+  if (
+    raw?.pendingRollback !== undefined &&
+    (!pendingRollback ||
+      !previous ||
+      pendingRollback.sha256 !== previous.sha256 ||
+      pendingRollback.version !== previous.version ||
+      !Number.isSafeInteger(raw.checkedAt))
+  )
+    throw new Error("Could not verify the saved versions.");
+  if (!active || !Number.isSafeInteger(raw.checkedAt)) return undefined;
+  return {
+    ...active,
+    checkedAt: raw.checkedAt as number,
+    ...(previous ? { previous } : {}),
+    ...(typeof raw.skippedSha256 === "string" && digest.test(raw.skippedSha256)
+      ? { skippedSha256: raw.skippedSha256 }
+      : {}),
+    ...(pendingRollback ? { pendingRollback } : {}),
+  };
 }
 
 function packageTemp(directory: string) {
@@ -203,9 +197,14 @@ async function writeMetadata(directory: string, metadata: InstalledMetadata) {
   try {
     await NodeFSP.writeFile(temp, JSON.stringify(metadata), {
       flag: "wx",
+      flush: true,
       mode: 0o600,
     });
     await NodeFSP.rename(temp, NodePath.join(directory, "installed.json"));
+    if (HostProcess.Platform.defaultValue() !== "win32") {
+      await using folder = await NodeFSP.open(directory, "r");
+      await folder.sync();
+    }
   } catch (error) {
     await NodeFSP.rm(temp, { force: true }).catch(() => {});
     throw error;
@@ -320,53 +319,84 @@ async function fromDisk(
   return mount(NodePath.join(directory, sha256 + ".zip"), sha256, check).catch(() => undefined);
 }
 
+type RollbackPins = { readonly from: PinnedRef; readonly to: PinnedRef };
+type RollbackJournal =
+  | (RollbackPins & { readonly state: "Pending" })
+  | (RollbackPins & { readonly state: "EditorSwitched" })
+  | (RollbackPins & { readonly state: "Blocked"; readonly reason: unknown })
+  | { readonly state: "Settled"; readonly active: Mounted };
+
+async function settleRollback(
+  directory: string,
+  id: string,
+  journal: Extract<RollbackJournal, { state: "Pending" | "EditorSwitched" }>,
+  metadata: InstalledMetadata,
+  hooks?: LauncherPackageHooks,
+  restored?: Awaited<ReturnType<typeof mount>>,
+): Promise<Extract<RollbackJournal, { state: "Blocked" | "Settled" }>> {
+  const { from, to } = journal;
+  let archive = restored;
+  try {
+    if (journal.state === "Pending") {
+      const outcome = await hooks?.reconcileRollback?.({ id, from, to });
+      if (outcome === "completed") journal = { state: "EditorSwitched", from, to };
+      else if (outcome !== "reverted")
+        throw new Error("Could not confirm the saved editor version.");
+    }
+    const switched = journal.state === "EditorSwitched";
+    const selected = switched ? to : from;
+    if (!switched && hooks?.inspectStatus) {
+      const editor = await hooks.inspectStatus({ id, version: from.version });
+      if (editor?.sourceVersion !== from.version)
+        throw new Error("Could not confirm the saved editor version.");
+    }
+    archive ??= await fromDisk(directory, selected.sha256, {
+      id,
+      version: selected.version,
+      verifyArchive: hooks?.verifyArchive,
+    });
+    if (!archive) throw new Error("The saved package is missing or damaged.");
+    const active: InstalledMetadata = {
+      ...selected,
+      checkedAt: metadata.checkedAt,
+      ...(switched
+        ? { skippedSha256: from.sha256 }
+        : {
+            previous: to,
+            ...(metadata.skippedSha256 ? { skippedSha256: metadata.skippedSha256 } : {}),
+          }),
+    };
+    await writeMetadata(directory, active);
+    if (switched) await pruneOldZips(directory, new Set([to.sha256]));
+    return { state: "Settled", active: { ...archive, ...active } };
+  } catch (reason) {
+    archive?.zip.close();
+    return { state: "Blocked", from, to, reason };
+  }
+}
+
 async function cached(
   directory: string,
   release: Release | undefined,
   id: string,
-  hooks?: Pick<LauncherPackageHooks, "verifyArchive" | "reconcileRollback">,
+  hooks?: LauncherPackageHooks,
 ): Promise<Mounted | undefined> {
   const verifyArchive = hooks?.verifyArchive;
-  let metadata = await readMetadata(directory);
+  const metadata = await readMetadata(directory);
   if (metadata?.pendingRollback) {
-    const pendingTarget = metadata.pendingRollback;
-    const outcome = hooks?.reconcileRollback
-      ? await hooks.reconcileRollback({
-          id,
-          from: { version: metadata.version, sha256: metadata.sha256 },
-          to: pendingTarget,
-        })
-      : "reverted";
-    if (outcome === "completed") {
-      const targetArchive = await fromDisk(directory, pendingTarget.sha256, {
-        id,
-        version: pendingTarget.version,
-        verifyArchive,
-      });
-      if (targetArchive) {
-        const completed: InstalledMetadata = {
-          version: pendingTarget.version,
-          sha256: pendingTarget.sha256,
-          checkedAt: metadata.checkedAt,
-          skippedSha256: metadata.sha256,
-        };
-        await writeMetadata(directory, completed).catch(() => {});
-        await pruneOldZips(directory, new Set([pendingTarget.sha256]));
-        return {
-          ...targetArchive,
-          ...completed,
-        };
-      }
-    }
-    const revertedMeta: InstalledMetadata = {
-      version: metadata.version,
-      sha256: metadata.sha256,
-      checkedAt: metadata.checkedAt,
-      ...(metadata.previous ? { previous: metadata.previous } : {}),
-      ...(metadata.skippedSha256 ? { skippedSha256: metadata.skippedSha256 } : {}),
-    };
-    await writeMetadata(directory, revertedMeta).catch(() => {});
-    metadata = revertedMeta;
+    const result = await settleRollback(
+      directory,
+      id,
+      {
+        state: "Pending",
+        from: { version: metadata.version, sha256: metadata.sha256 },
+        to: metadata.pendingRollback,
+      },
+      metadata,
+      hooks,
+    );
+    if (result.state === "Blocked") throw result.reason;
+    return result.active;
   }
   if (metadata) {
     const archive = await fromDisk(directory, metadata.sha256, {
@@ -407,13 +437,13 @@ async function cached(
     try {
       await writeMetadata(directory, repaired);
       if (unindexed) await pruneOldZips(directory, new Set([release.sha256]), unindexed);
+      if (metadata && metadata.sha256 !== release.sha256) {
+        await NodeFSP.rm(NodePath.join(directory, metadata.sha256 + ".zip"), {
+          force: true,
+        }).catch(() => {});
+      }
     } catch {
       // The verified ZIP is still usable when the index cannot be repaired.
-    }
-    if (metadata && metadata.sha256 !== release.sha256) {
-      await NodeFSP.rm(NodePath.join(directory, metadata.sha256 + ".zip"), {
-        force: true,
-      }).catch(() => {});
     }
     return {
       ...pinned,
@@ -434,10 +464,9 @@ async function cached(
         skippedSha256: metadata.sha256,
       };
       // Persist the verified fallback so cold restarts and unmounted status() never trust stale metadata.
-      await writeMetadata(directory, repaired).catch(() => {});
-      await NodeFSP.rm(NodePath.join(directory, metadata.sha256 + ".zip"), {
-        force: true,
-      }).catch(() => {});
+      await writeMetadata(directory, repaired)
+        .then(() => NodeFSP.rm(NodePath.join(directory, metadata.sha256 + ".zip"), { force: true }))
+        .catch(() => {});
       return {
         ...fallback,
         ...repaired,
@@ -925,81 +954,38 @@ export function createLauncherPackages(
         let transaction: RollbackTransaction | undefined;
         try {
           transaction = (await hooks?.onBeforeRollback?.(rollbackContext)) ?? undefined;
+          if (transaction) {
+            await writeMetadata(directory, {
+              ...rollbackContext.from,
+              checkedAt: current.checkedAt,
+              previous: target,
+              pendingRollback: target,
+              ...(current.skippedSha256 ? { skippedSha256: current.skippedSha256 } : {}),
+            });
+          }
         } catch (error) {
           restored.zip.close();
           if (!wasMounted) current.zip.close();
           throw error;
         }
-        const skippedSha256 = current.sha256;
-        const currentMeta: InstalledMetadata = {
-          version: current.version,
-          sha256: current.sha256,
-          checkedAt: current.checkedAt,
-          previous: target,
-          ...(current.skippedSha256 ? { skippedSha256: current.skippedSha256 } : {}),
-        };
-        const nextMeta: InstalledMetadata = {
-          version: target.version,
-          sha256: target.sha256,
-          checkedAt: current.checkedAt,
-          skippedSha256,
-        };
-        if (transaction) {
-          // Phase 1: persist rollback intent while keeping active=current and previous=target intact.
-          try {
-            await writeMetadata(directory, { ...currentMeta, pendingRollback: target });
-          } catch (error) {
-            restored.zip.close();
-            if (!wasMounted) current.zip.close();
-            throw error;
-          }
-          // Phase 2: commit companion source rollback (retaining superseded dirs until finalize).
-          try {
-            await transaction.commit();
-          } catch (error) {
-            await writeMetadata(directory, currentMeta).catch(() => {});
-            restored.zip.close();
-            if (!wasMounted) current.zip.close();
-            throw error;
-          }
-          // Phase 3: commit package metadata; revert companion source if the package write fails.
-          try {
-            await writeMetadata(directory, nextMeta);
-          } catch (error) {
-            let reverted = false;
-            if (transaction.revert) {
-              try {
-                await transaction.revert();
-                reverted = true;
-              } catch {
-                // Keep pendingRollback on disk so restart reconciliation can resolve the split state.
-              }
-            }
-            if (reverted) {
-              await writeMetadata(directory, currentMeta).catch(() => {});
-            }
-            restored.zip.close();
-            if (!wasMounted) current.zip.close();
-            throw error;
-          }
-        } else {
-          try {
-            await writeMetadata(directory, nextMeta);
-          } catch (error) {
-            restored.zip.close();
-            if (!wasMounted) current.zip.close();
-            throw error;
-          }
-        }
-        mounted.set(id, {
-          ...restored,
-          version: target.version,
-          sha256: target.sha256,
-          checkedAt: current.checkedAt,
-          skippedSha256,
-        });
+        mounted.delete(id);
         current.zip.close();
-        await pruneOldZips(directory, new Set([target.sha256]));
+        try {
+          await transaction?.commit();
+        } catch (error) {
+          restored.zip.close();
+          throw error;
+        }
+        const result = await settleRollback(
+          directory,
+          id,
+          { state: "EditorSwitched", ...rollbackContext },
+          current,
+          hooks,
+          restored,
+        );
+        if (result.state === "Blocked") throw result.reason;
+        mounted.set(id, result.active);
         if (transaction?.finalize) {
           try {
             await transaction.finalize();
