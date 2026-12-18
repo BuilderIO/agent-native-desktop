@@ -12,6 +12,7 @@ import {
 import {
   matchWorkspaceAppLink,
   type ComposerContextId,
+  type LiveAppState,
   type UnknownContextRecord,
 } from "@t3tools/contracts";
 import {
@@ -27,6 +28,15 @@ import { randomUUID } from "./utils";
 
 const APP_VIEW_NOTE =
   'What the user has open in the app beside this chat. Use it to resolve words like "this" or "these". Keep current-screen questions in this app and unsent drafts open until the user changes subject. Read or change the app\'s data with the agent_native_app_* tools, not by guessing from this text.';
+
+// Sent on every turn, so the agent never mistakes a restart or rebuild for a closed app.
+const LIVE_APP_STATE_NOTE =
+  "The app's live state when this message was sent. activeJobs means it is installing, building or restarting: wait and check app_get_state instead of reporting it closed or failed. Read or change mods, dev mode, builds and publishing with the app_* tools.";
+
+function liveAppStateField(state: LiveAppState) {
+  const compact = { ...state, installedMods: state.installedMods.slice(0, 20) };
+  return `${LIVE_APP_STATE_NOTE} (${new Date().toISOString()}):\n${JSON.stringify(compact)}`;
+}
 
 export const DROPPED_APP_VIEW_NOTE =
   'An item the user dragged into this message from the app. Use it to resolve words like "this" or "that one". Read or change the app\'s data with the agent_native_app_* tools, not by guessing from this text.';
@@ -225,6 +235,8 @@ export function appViewContextForSend(
     readonly replacesSnapshot?: boolean;
     readonly selectedItem?: SelectedItem | null;
     readonly editor?: EditorContext | null;
+    /** The launcher app this chat belongs to, read from the desktop for this send. */
+    readonly appState?: LiveAppState | null;
   } = {},
 ): AppViewContext | null {
   const editor = options.editor;
@@ -260,7 +272,10 @@ export function appViewContextForSend(
           selection: "",
         }
       : pane;
-  if (!view) return null;
+  // A pane of another app beside the chat keeps its own record; the state names one app only.
+  const appState =
+    options.appState && (!view || view.appId === options.appState.appId) ? options.appState : null;
+  if (!view && !appState) return null;
   // A restored failed send already holds the live pane's record; a second one would duplicate the
   // app. Dragged-in items, or a pasted reference with no record behind it, never stand in for it.
   // Checked first, so a retry never marks a newer pane state as delivered.
@@ -268,6 +283,7 @@ export function appViewContextForSend(
     livePaneContextIds.has(match[1]!),
   );
   if (restored) return null;
+  if (!view) return liveAppStateContext(appState!);
   const creation =
     editor && !editor.source && !editor.modWorkspace && !READ_UPDATE_EDITORS.has(editor.id)
       ? editor.prepareCreateTarget?.(item)
@@ -320,6 +336,7 @@ export function appViewContextForSend(
         ...(view.tabId ? { tabId: view.tabId } : {}),
         ...(createTarget ? { createTarget } : {}),
         note: appViewNote(view, item, editor, createTarget),
+        ...(appState ? { liveAppState: liveAppStateField(appState) } : {}),
         ...(changed
           ? {
               livePaneState: `Live pane state at the time of this message (${new Date().toISOString()}):\n${compact}`,
@@ -333,6 +350,27 @@ export function appViewContextForSend(
       label: view.displayName,
     }),
     markDelivered,
+  };
+}
+
+/** A launcher app chat with no editor or pane record still tells the agent what the app is doing. */
+function liveAppStateContext(state: LiveAppState): AppViewContext {
+  const contextId = toKindScopedComposerContextId(APP_VIEW_CONTEXT_KIND, randomUUID());
+  const label = sanitizeComposerContextLabel(state.displayName, "App");
+  return {
+    record: {
+      version: 1,
+      contextId,
+      kind: APP_VIEW_CONTEXT_KIND,
+      label,
+      payload: {
+        app: state.displayName,
+        appId: state.appId,
+        liveAppState: liveAppStateField(state),
+      },
+    },
+    reference: formatComposerContextReference({ kind: APP_VIEW_CONTEXT_KIND, contextId, label }),
+    markDelivered: () => () => {},
   };
 }
 
