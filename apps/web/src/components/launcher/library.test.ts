@@ -511,6 +511,33 @@ it.each(["excalidraw", "squoosh", "super-productivity"])(
   },
 );
 
+it.each([
+  ["preflight", "Not enough free space to set up Excalidraw. Free at least 11 GB and try again."],
+  [
+    "mid-build",
+    "Stopped building Excalidraw because the disk is almost full. Your current version and edits are unchanged. Free up space and try again.",
+  ],
+  [
+    "dependency install",
+    "yarn failed: ENOSPC: no space left on device, mkdir /private/build/node_modules",
+  ],
+  ["toolchain setup", "rustup download failed: no space left on device"],
+])("reports a %s disk guard to the Get tool without revealing build output", async (_, detail) => {
+  const { saved } = setup();
+  const source = vi.fn(async ({ action }: { action: string }) => {
+    if (action !== "editorInstall") return {};
+    return { setupIssue: "failed", setupError: detail };
+  });
+  vi.stubGlobal("launcherPackages", { source });
+  const library = await import("./library");
+  expect(await library.acquireById("excalidraw", "get")).toEqual({
+    status: "failed",
+    detail: "There is insufficient storage. Do not delete personal files.",
+  });
+  expect(saved().installed?.excalidraw).toBeUndefined();
+  expect(library.activeEditor()).toBeNull();
+});
+
 it.each(["excalidraw", "squoosh"])(
   "never reports a Get of %s opened on its public website",
   async (id) => {
