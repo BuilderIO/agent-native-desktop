@@ -1,12 +1,23 @@
 import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts";
 import { msg, T } from "gt-react";
 import { ArrowRightIcon } from "lucide-react";
+import { createRef } from "react";
+import { createRoot } from "react-dom/client";
 
+import { requestConfirmDialog } from "../confirmDialog";
+
+import { getDesktopUpdateButtonTooltip, getDesktopUpdateReleaseUrl } from "./desktopUpdate.logic";
 import {
-  getDesktopUpdateDownloadedVersion,
-  getDesktopUpdateReleaseUrl,
-} from "./desktopUpdate.logic";
-import { m } from "../i18n/messages";
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "./ui/alert-dialog";
+import { Button } from "./ui/button";
+import { m, type MessageResolver } from "../i18n/messages";
 import { toastManager } from "./ui/toast";
 
 type DesktopUpdateShell = Pick<DesktopBridge, "openExternal">;
@@ -30,7 +41,7 @@ function ReleaseNotesLink({
 }) {
   return (
     <button
-      className="ml-2 inline cursor-pointer text-muted-foreground underline decoration-dotted underline-offset-4 transition-colors hover:text-foreground"
+      className="inline cursor-pointer text-muted-foreground underline decoration-dotted underline-offset-4 transition-colors hover:text-foreground"
       onClick={() => {
         void openDesktopUpdateReleaseNotes(shell, releaseUrl);
       }}
@@ -46,19 +57,117 @@ function ReleaseNotesLink({
   );
 }
 
+export function readyWhenIdle(state: DesktopUpdateState) {
+  return (
+    state.enabled &&
+    state.status === "downloaded" &&
+    !!state.downloadedVersion &&
+    !state.errorContext &&
+    state.downloadedVersion !== state.notAppliedVersion &&
+    !state.channelBlockedByPolicy &&
+    !state.trackMismatch
+  );
+}
+
+export function desktopUpdateTooltip(state: DesktopUpdateState, resolve: MessageResolver) {
+  return readyWhenIdle(state)
+    ? resolve(msg("Ready to install when idle. Restart now"))
+    : getDesktopUpdateButtonTooltip(state, resolve);
+}
+
 export function showDesktopUpdateDownloadedToast(
   shell: DesktopUpdateShell,
   state: DesktopUpdateState,
+  restart: () => Promise<boolean>,
 ): void {
-  const releaseUrl = getDesktopUpdateReleaseUrl(getDesktopUpdateDownloadedVersion(state));
+  if (!readyWhenIdle(state)) return;
+  const releaseUrl = getDesktopUpdateReleaseUrl(state.downloadedVersion);
   toastManager.add({
     type: "success",
-    title: m(msg("Update downloaded")),
-    description: (
-      <>
-        <T>Restart the app from the update button to install it.</T>
-        {releaseUrl ? <ReleaseNotesLink releaseUrl={releaseUrl} shell={shell} /> : null}
-      </>
-    ),
+    title: m(msg("Ready to install when idle")),
+    description: releaseUrl ? (
+      <ReleaseNotesLink releaseUrl={releaseUrl} shell={shell} />
+    ) : undefined,
+    actionProps: { children: m(msg("Restart now")), onClick: () => void restart() },
+  });
+}
+
+// Both actions can originate outside React, and the text-only confirm host cannot
+// show a disclosure or name the safe action.
+export function confirmDesktopAction(options: {
+  title: string;
+  description: string;
+  warning?: string | undefined;
+  items?: readonly string[] | undefined;
+  summary?: string | undefined;
+  cancel?: string;
+  confirm: string;
+}): Promise<boolean> {
+  if (!options.items?.length) {
+    const message = [options.title, options.description, options.warning, options.summary]
+      .filter(Boolean)
+      .join("\n");
+    return (
+      requestConfirmDialog(message, { variant: "destructive", confirmLabel: options.confirm }) ??
+      Promise.resolve(false)
+    );
+  }
+  const root = createRoot(document.createDocumentFragment());
+  const cancel = createRef<HTMLButtonElement>();
+  const occurrences = new Map<string, number>();
+  const list = (
+    <ul className="list-disc space-y-1 ps-5 text-sm wrap-anywhere">
+      {options.items.map((name) => {
+        const count = (occurrences.get(name) ?? 0) + 1;
+        occurrences.set(name, count);
+        return <li key={JSON.stringify([name, count])}>{name}</li>;
+      })}
+    </ul>
+  );
+  return new Promise((resolve) => {
+    let confirmed = false;
+    root.render(
+      <AlertDialog
+        defaultOpen
+        onOpenChangeComplete={(open) => {
+          if (open) return;
+          queueMicrotask(() => root.unmount());
+          resolve(confirmed);
+        }}
+      >
+        <AlertDialogPopup initialFocus={cancel}>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{options.title}</AlertDialogTitle>
+            <AlertDialogDescription>{options.description}</AlertDialogDescription>
+            {options.warning && (
+              <p className="text-sm font-medium text-destructive">{options.warning}</p>
+            )}
+            <div className="min-h-0 overflow-y-auto text-left text-sm">
+              {options.summary ? (
+                <details>
+                  <summary className="cursor-pointer font-medium">{options.summary}</summary>
+                  <div className="mt-2 text-muted-foreground">{list}</div>
+                </details>
+              ) : (
+                list
+              )}
+            </div>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogClose render={<Button ref={cancel} variant="outline" />}>
+              {options.cancel ?? m(msg("Cancel"))}
+            </AlertDialogClose>
+            <AlertDialogClose
+              render={<Button variant="destructive" />}
+              onClick={() => {
+                confirmed = true;
+              }}
+            >
+              {options.confirm}
+            </AlertDialogClose>
+          </AlertDialogFooter>
+        </AlertDialogPopup>
+      </AlertDialog>,
+    );
   });
 }

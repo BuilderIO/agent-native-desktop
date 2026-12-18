@@ -63,7 +63,7 @@ it("starts empty despite the bundled catalog and returns from Get with just the 
   onTestFinished(() => refreshTheme());
   await using screen = await render(view());
   const button = (name: string) => screen.getByRole("button", { name, exact: true });
-  const empty = screen.getByRole("heading", { name: "No apps yet" });
+  const empty = screen.getByRole("heading", { name: "Add your first app to My Apps" });
   await expect.element(screen.getByRole("status", { name: "Loading apps…" })).toBeVisible();
   expect(empty.query()).toBeNull();
   await act(() => apps.resolve({ apps: [] }));
@@ -177,7 +177,8 @@ it("adds a workspace app only after a successful open and only for its profile",
       .click();
     expect(open).toHaveBeenLastCalledWith(mail);
     await act(() => selectLauncherPage("home"));
-    if (!success) await expect.element(screen.getByText("No apps yet")).toBeVisible();
+    if (!success)
+      await expect.element(screen.getByText("Add your first app to My Apps")).toBeVisible();
     else await expect.element(tile).toBeVisible();
     expect(screen.getByRole("button", { name: /Other Mail/ }).query()).toBeNull();
   }

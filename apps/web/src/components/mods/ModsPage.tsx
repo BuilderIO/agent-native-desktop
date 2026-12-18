@@ -38,12 +38,22 @@ export function ModsPage() {
 }
 
 /** Installed mods for the Store's Installed tab, beside the installed apps. */
-export function InstalledMods() {
+function focusMods(node: HTMLHeadingElement | null) {
+  node?.focus({ preventScroll: true });
+  node?.scrollIntoView({ block: "start" });
+}
+
+export function InstalledMods({ initialApp }: { initialApp?: string | undefined }) {
   return (
     <InstalledModsList
       {...useInstalledModsState()}
+      initialApp={initialApp}
       heading={
-        <h2 className="text-lg font-semibold tracking-tight">
+        <h2
+          ref={initialApp ? focusMods : undefined}
+          tabIndex={-1}
+          className="scroll-mt-5 text-lg font-semibold tracking-tight outline-none"
+        >
           <T>Mods</T>
         </h2>
       }
@@ -112,10 +122,11 @@ function InstalledModsList({
   change,
   signInRequired = false,
   heading,
-}: InstalledModsProps & { readonly heading: ReactNode }) {
+  initialApp,
+}: InstalledModsProps & { readonly heading: ReactNode; readonly initialApp?: string | undefined }) {
   const gt = useGT();
   const m = useMessages();
-  const [app, setApp] = useState("all");
+  const [app, setApp] = useState(initialApp ?? "all");
   const reviewed = useReviewedMods(hasSource);
   const local = reviewed.items.filter((item) => item.installed || item.canUndo);
   const appName = (mod: StarterModOption) => firstPartyAppName(mod.appCatalogId, m(mod.appName));
@@ -123,6 +134,13 @@ function InstalledModsList({
   const apps = new Map(installedCatalog.map((mod) => [mod.appCatalogId, appName(mod)]));
   for (const { appId } of local) {
     apps.set(appId, editors.find((editor) => editor.id === appId)?.name ?? appId);
+  }
+  if (initialApp && initialApp !== "all" && !apps.has(initialApp)) {
+    const starter = STARTER_MODS.find((mod) => mod.appCatalogId === initialApp);
+    const name = starter
+      ? appName(starter)
+      : editors.find((editor) => editor.id === initialApp)?.name;
+    if (name) apps.set(initialApp, name);
   }
   const filter = apps.has(app) ? app : "all";
   const installed = discoverMods(filter, installedCatalog);
@@ -231,7 +249,7 @@ function InstalledModsList({
                             label: paused ? gt("Resume") : gt("Pause"),
                             onSelect: () => change(mod.id, paused ? "installed" : "paused"),
                           },
-                          { label: gt("Uninstall"), onSelect: () => void uninstall(mod) },
+                          { label: gt("Uninstall mod"), onSelect: () => void uninstall(mod) },
                         ]}
                       />
                     </div>
@@ -265,10 +283,13 @@ export function useModUninstall(change: (id: string, status: Status) => void) {
   const m = useMessages();
   return async (mod: StarterModOption) => {
     const confirmed = await requestConfirmDialog(
-      gt("Uninstall {name}?", { name: m(mod.title) }) +
+      gt("Uninstall {name} from {app}?", {
+        name: m(mod.title),
+        app: firstPartyAppName(mod.appCatalogId, m(mod.appName)),
+      }) +
         "\n" +
         gt("This removes the mod from your workspace and stops it from running."),
-      { variant: "destructive", confirmLabel: gt("Uninstall") },
+      { variant: "destructive", confirmLabel: gt("Uninstall mod") },
     );
     if (confirmed) change(mod.id, "available");
   };

@@ -352,11 +352,13 @@ it("installs and removes a Store app as its own Mac app from the app menu", asyn
       : {},
   );
   await page.getByRole("button", { name: "Drawing options" }).click();
-  await item("Install as Mac app").click();
+  await item("Add Mac shortcut").click();
   await vi.waitFor(() =>
     expect(mocks.call).toHaveBeenCalledWith({ action: "macAppInstall", macApp }),
   );
   expect(mocks.call).toHaveBeenCalledWith({ action: "macAppStatus", macApp });
+  await page.getByRole("button", { name: "Drawing options" }).click();
+  await expect.element(item("Remove Mac shortcut")).toBeVisible();
 });
 
 it("offers no Mac app shortcut for T3, which has its own Mac app", async () => {

@@ -158,7 +158,6 @@ it("omits stock controls and never borrows screenshots for unknown mods", () => 
     "pdfcraft-ocr",
     "squoosh-batch",
     "excalidraw-code",
-    "super-productivity-focus3",
     "super-productivity-alltasks",
     "mail-unanswered-questions",
     "mail-compose-dock",
@@ -171,6 +170,9 @@ it("omits stock controls and never borrows screenshots for unknown mods", () => 
     expect(modScreenshots(id)).toEqual([frames[1]]);
   }
   expect(modScreenshots("hyperframes-narration")).toEqual(galleryImages("hyperframes-narration"));
+  for (const id of ["squoosh-presets", "super-productivity-focus3"]) {
+    expect(modScreenshots(id)).toHaveLength(2);
+  }
   const plans = galleryImages("super-productivity-freshstart");
   expect(plans).toHaveLength(2);
   expect(modScreenshots("super-productivity-freshstart")).toEqual(plans);

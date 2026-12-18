@@ -126,7 +126,7 @@ async function desktopInstaller() {
 it("keeps all warm Gets through a native batch conflict and sends only the blocked mod to chat", async () => {
   const { createReviewedInstaller, ReviewedConflict } = await desktopInstaller();
   const appId = "excalidraw";
-  const items = ["Code window", "Slides sidebar", "Fixed Dark Mode"].map((name, i) => ({
+  const items = ["Code window", "Present frames", "Fixed Dark Mode"].map((name, i) => ({
     appId,
     id: appId + ":" + i,
     name,
