@@ -165,3 +165,9 @@ it("validates Flagship Mod Pack 3 patches against their app path policies", () =
   }
   expect(opencodeEntry.manifest.screenshots).toHaveLength(2);
 });
+
+it("validates the hill-climbed Mailspring Mail commands mod", () => {
+  const pkg = readModPackage(NodePath.join(root, "mailspring", "keyboard-triage"));
+  expect(pkg.manifest.title).toBe("Mail commands");
+  expect(pkg.manifest.screenshots).toEqual(["assets/preview-1.webp", "assets/preview-2.webp"]);
+});

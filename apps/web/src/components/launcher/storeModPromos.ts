@@ -16,6 +16,12 @@ const picks = [
     search: "darkroom",
   },
   {
+    id: "zed-open-workspace",
+    appId: "zed",
+    name: msg("Open workspace"),
+    search: "open workspace",
+  },
+  {
     id: "opencode-diff-bookmarks",
     appId: "opencode",
     name: msg("Diff bookmarks"),
@@ -26,6 +32,13 @@ const picks = [
     appId: "agent-native-git",
     name: msg("Pre-push checks"),
     search: "pre-push checks",
+    openDetail: true,
+  },
+  {
+    id: "mailspring-palette",
+    appId: "mailspring",
+    name: msg("Mail commands"),
+    search: "mail commands",
     openDetail: true,
   },
   {
@@ -100,6 +113,18 @@ const picks = [
     appId: "univer",
     name: msg("Univer: Formula Auditor & Precedent Highlighter"),
     search: "formula auditor",
+  },
+  {
+    id: "univer-unpivot-columns",
+    appId: "univer",
+    name: msg("Unpivot columns"),
+    search: "unpivot columns",
+  },
+  {
+    id: "univer-match-names",
+    appId: "univer",
+    name: msg("Match names"),
+    search: "match names",
   },
   {
     id: "chrome-devtools-responsive-bar",
