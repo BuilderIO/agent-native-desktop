@@ -13,16 +13,21 @@ export function labsProxyTarget(path: string, appId: string): string | null {
   }
 }
 
-// The runner serves client modules, but attachment paths and mod item IDs can also end in .png.
-export function isLocalPreviewAsset(appRelativeUrl: string): boolean {
-  const [path = ""] = appRelativeUrl.split("?", 1);
-  if (/^\/(?:_agent-native|api|mcp|\.well-known)(?:\/|$)/.test(path)) return false;
-  return (
-    path.startsWith("/@") ||
-    path.startsWith("/node_modules/") ||
-    path.startsWith("/app/") ||
-    path.startsWith("/shared/") ||
-    path.startsWith("/packages/") ||
-    /\.(?:css|js|mjs|tsx?|jsx|svg|png|jpg|webp|woff2?|wasm|tflite)$/.test(path)
-  );
+// Loopback only serves one app. Its client bootstrap cannot render the hosted sign-in page.
+export function labsProxyRedirect(location: string, target: string, appId: string): string | null {
+  const redirect = URL.parse(location, target);
+  if (
+    !redirect ||
+    redirect.origin !== "https://labs.agent-native.com" ||
+    redirect.username ||
+    redirect.password
+  )
+    return null;
+  const path = redirect.pathname;
+  if (path === "/sign-in" || path === `/${appId}/sign-in`) {
+    redirect.pathname = `/${appId}/sign-in`;
+    return redirect.href;
+  }
+  if (path !== `/${appId}` && !path.startsWith(`/${appId}/`)) return null;
+  return path + redirect.search + redirect.hash;
 }

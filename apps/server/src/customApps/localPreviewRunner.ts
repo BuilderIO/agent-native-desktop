@@ -1,4 +1,5 @@
-import { isLocalPreviewAsset, labsProxyTarget } from "./localPreviewProxy.ts";
+import { isLocalPreviewAsset } from "@t3tools/shared/preview";
+import { labsProxyRedirect, labsProxyTarget } from "./localPreviewProxy.ts";
 
 export const localPreviewRunner = String.raw`
 import { createRequire } from "node:module";
@@ -8,6 +9,7 @@ import { request as httpsRequest } from "node:https";
 const [appPath, appId] = process.argv.slice(2);
 const require = createRequire(appPath + "/package.json");
 const { createServer } = await import(pathToFileURL(require.resolve("vite")));
+const labsProxyRedirect = ${labsProxyRedirect.toString()};
 const labsProxyTarget = ${labsProxyTarget.toString()};
 const isLocalPreviewAsset = ${isLocalPreviewAsset.toString()};
 process.chdir(appPath);
@@ -74,6 +76,10 @@ const proxy = {
       if (req.method === "GET" && isLocalPreviewAsset(assetPath)) return next();
       const target = labsProxyTarget(path, appId);
       if (!target) { res.writeHead(403).end(); return; }
+      if (req.method === "GET" && new URL(target).pathname === "/" + appId + "/sign-in") {
+        res.writeHead(302, { location: target, "cache-control": "no-store" }).end();
+        return;
+      }
       const headers = { ...req.headers, host: "labs.agent-native.com", origin: "https://labs.agent-native.com", "accept-encoding": "identity" };
       const session = headers["x-agent-native-labs-session"];
       delete headers["x-agent-native-labs-session"];
@@ -90,9 +96,11 @@ const proxy = {
         delete resultHeaders["content-length"];
         resultHeaders["cache-control"] = "no-store";
         if (resultHeaders.location) {
-          const redirect = new URL(resultHeaders.location, target);
-          if (redirect.origin !== "https://labs.agent-native.com") { res.writeHead(403).end(); response.destroy(); return; }
-          resultHeaders.location = redirect.pathname + redirect.search;
+          const redirect = labsProxyRedirect(resultHeaders.location, target, appId);
+          if (!redirect) { res.writeHead(403).end(); response.destroy(); return; }
+          resultHeaders.location = redirect;
+          res.writeHead(response.statusCode || 502, resultHeaders);
+          response.pipe(res); return;
         }
         if (!String(resultHeaders["content-type"]).includes("text/html")) {
           res.writeHead(response.statusCode || 502, resultHeaders);
