@@ -94,6 +94,10 @@ const summaries = new Map([
     msg("Pin favorite color swatches in the color picker and reuse them across files."),
   ],
   ["figcraft-export-presets", msg("Three PNG sizes in one step")],
+  [
+    "figcraft-merge-shades",
+    msg("Turn six nearly identical grays into one consistent fill across the selection."),
+  ],
   ["photocraft-history", msg("Slide across your canvas to compare edits.")],
   ["photocraft-separate-texture", msg("Retouch skin texture and tone separately.")],
   ["photocraft-darkroom", msg("Edit edge to edge in PhotoCraft.")],

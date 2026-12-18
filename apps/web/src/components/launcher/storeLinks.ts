@@ -80,6 +80,7 @@ const mods = new Map([
     "excalidraw-frame-navigator",
     "figcraft-swatch-pinning",
     "figcraft-export-presets",
+    "figcraft-merge-shades",
     "squoosh-presets",
     "squoosh-crop-freely",
     "squoosh-choose-background",
