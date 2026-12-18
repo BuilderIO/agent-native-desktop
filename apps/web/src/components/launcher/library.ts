@@ -928,6 +928,7 @@ export function isChatShown(state: Pick<Session, "panel" | "modsBesideChat">) {
 /** Opens the Mods drawer if it is closed, keeping the chat as toggleDrawer does. */
 export function showModsDrawer() {
   if (session.panel !== "mods") toggleDrawer();
+  else if (session.pickerOpen) patch({ pickerOpen: false });
 }
 export function toggleDrawer() {
   if (session.panel === "mods") {
@@ -935,7 +936,7 @@ export function toggleDrawer() {
     return;
   }
   // The conversation and its draft stay in view at every width.
-  patch({ panel: "mods", modsBesideChat: isChatShown(session) });
+  patch({ panel: "mods", modsBesideChat: isChatShown(session), pickerOpen: false });
 }
 export function openDrawingChat() {
   if (session.active !== excalidraw.id || session.appPaneHidden) return;

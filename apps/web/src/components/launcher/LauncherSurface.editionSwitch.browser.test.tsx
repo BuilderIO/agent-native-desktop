@@ -297,16 +297,17 @@ it("preserves the live Excalidraw board across status errors, declined origin sw
     }
   });
 
-  // Open sibling tab first, then Excalidraw on hosted fallback, and open Mods drawer.
+  // Open sibling tab first, then Excalidraw on hosted fallback.
   await acquire(sibling, "open");
   await acquire(excalidraw, "open");
-  toggleDrawer();
 
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
-      <LauncherSurface>
-        <div>home</div>
-      </LauncherSurface>
+      <div className="h-screen">
+        <LauncherSurface>
+          <div>home</div>
+        </LauncherSurface>
+      </div>
     </GTProvider>,
   );
 
@@ -326,8 +327,10 @@ it("preserves the live Excalidraw board across status errors, declined origin sw
     failNextReloadStatus = true;
     await button("Build preview").click();
     await vi.waitFor(() => expect(previewCalls).toBe(1));
+    await button("Mods").click();
     await boardInput.fill("two squares drawn during build");
     build.resolve();
+    await button("Mods").click();
     await expect.element(button("Retry switch")).toBeVisible();
     expect(previewCalls).toBe(1);
     expect(mocks.mountCount.excalidraw).toBe(1);
@@ -364,6 +367,7 @@ it("preserves the live Excalidraw board across status errors, declined origin sw
     expect(mocks.mountCount.excalidraw).toBe(2);
     expect(mocks.mountCount[sibling.id]).toBe(1);
 
+    await button("Mods").click();
     await boardInput.fill("local edits");
     await chooseEdition("Website drawing");
     await expect.element(boardInput).toHaveValue("two squares drawn during build");
@@ -373,17 +377,20 @@ it("preserves the live Excalidraw board across status errors, declined origin sw
     expect(previewCalls).toBe(1);
 
     // Keep the local build (same origin -> no prompt, updates cleanly).
+    await button("Mods").click();
     await button("Keep").click();
     await lent("excalidraw", "restore");
     const mountsAfterKeep = mocks.mountCount.excalidraw!;
 
     // Type unsaved content on the live local Excalidraw board.
+    await button("Mods").click();
     const localInput = page.getByLabelText("excalidraw unsaved board");
     await localInput.fill("unsaved local code window");
     await expect.element(localInput).toHaveValue("unsaved local code window");
 
     // 4. Roll back on backend (confirm rollback = true), then DECLINE switching back to website.
     // Live local board MUST remain mounted with unsaved text intact, and "Switch to website" appears.
+    await button("Mods").click();
     mocks.confirm.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
     await advanced("excalidraw", "restore");
     await expect.element(button("Switch to website")).toBeVisible();
@@ -406,6 +413,7 @@ it("preserves the live Excalidraw board across status errors, declined origin sw
     );
     expect(previewCalls).toBe(1);
     expect(mocks.mountCount[sibling.id]).toBe(1);
+    await button("Mods").click();
     await expect.element(boardInput).toHaveValue("two squares drawn during build");
   } finally {
     build.resolve();
@@ -519,9 +527,11 @@ it("reloads HyperFrames Studio via close/open AppTab lifecycle without a website
 
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
-      <LauncherSurface>
-        <div>home</div>
-      </LauncherSurface>
+      <div className="h-screen">
+        <LauncherSurface>
+          <div>home</div>
+        </LauncherSurface>
+      </div>
     </GTProvider>,
   );
 
@@ -1115,9 +1125,11 @@ it("does not prompt again or hide Retry when two switches start close together",
   toggleDrawer();
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
-      <LauncherSurface>
-        <div>home</div>
-      </LauncherSurface>
+      <div className="h-screen">
+        <LauncherSurface>
+          <div>home</div>
+        </LauncherSurface>
+      </div>
     </GTProvider>,
   );
   const frameUrl = () =>

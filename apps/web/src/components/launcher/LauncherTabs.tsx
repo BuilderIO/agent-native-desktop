@@ -337,6 +337,7 @@ export function LauncherTabs({
           if (preparing) return;
           if (selectedKey !== id) switchTo(app);
           else if (pickerOpen) setPickerOpen(false);
+          else if (drawer) toggleDrawer();
           if (doc) figcraft?.send({ action: "switch", id: doc.id });
         }}
         aria-label={doc ? name : undefined}
@@ -443,10 +444,13 @@ export function LauncherTabs({
                   render={
                     <Button
                       size="icon-sm"
-                      variant={drawer ? "secondary" : "ghost"}
+                      variant={drawer && !pickerOpen ? "secondary" : "ghost"}
                       aria-label={gt("Mods")}
-                      aria-expanded={drawer}
-                      onClick={toggleDrawer}
+                      aria-expanded={drawer && !pickerOpen}
+                      onClick={() => {
+                        if (pickerOpen) showModsDrawer();
+                        else toggleDrawer();
+                      }}
                     />
                   }
                 >
