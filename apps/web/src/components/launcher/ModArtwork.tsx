@@ -122,7 +122,7 @@ const summaries = new Map([
   ],
   ["appflowy-assistant", msg("Ask about selected text on a page.")],
   ["dbeaver-assistant", msg("Ask about selected SQL without running it.")],
-  ["mailspring-palette", msg("Find mail commands from your keyboard.")],
+  ["mailspring-palette", msg("Type an action and apply it to the selected message.")],
   [
     "mailspring-smart-followups",
     msg("Flag sent threads still awaiting a reply with one-click snooze or follow-up draft."),
