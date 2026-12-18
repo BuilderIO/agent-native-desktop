@@ -1,4 +1,6 @@
 {
+  "deckcraft/deckcraft-estimate-pacing": "0b20a0b3f3fa8fd9b93ff5e49ce8061350e03a3d140c6fe8fb6582d90e11d44f",
+  "deckcraft/deckcraft-flag-overflow": "599be799bc0e392e8a90c38a518f4eea6537029a77b9f08e1cc0394507411e02",
   "excalidraw/excalidraw-agent-mentions": "dbd7c8480d7c84ea664b450e25552a124852f361043fc1693d5cd2aefd352bf0",
   "excalidraw/excalidraw-code": "77b4d4067eece51c0c7b3f99dcb60b432cf81218565fa555da3f912e3369b268",
   "excalidraw/excalidraw-dark": "cbbaee2bc1b93d4c50e2159f5fc86dbc73475d56177a7ba5854be0bd563b0c00",
@@ -67,5 +69,7 @@
   "univer/univer-match-names": "30d2b14d4f29c731df2a4844f9d810c40e55da69366848fdf6d8481b62cb5bb5",
   "univer/univer-quick-pivot": "117839826a2eff81cc8cf396932be7ddf3a75d18ead1006d012911a27b60476a",
   "univer/univer-split-rows": "cb987cdb3d3e767d855d5dffaab02345969a188e23cb0d5e40eb850335b7ca34",
-  "univer/univer-unpivot-columns": "5fa324362da7b46221e82048444d36c5b638050ed8d4a06c202d6b4ff2a91ac2"
+  "univer/univer-unpivot-columns": "5fa324362da7b46221e82048444d36c5b638050ed8d4a06c202d6b4ff2a91ac2",
+  "wordcraft/wordcraft-check-acronyms": "a6084b7f3eec497bc8e3fc3a286173e8d508fe41145b238fa6385311f37acbf9",
+  "wordcraft/wordcraft-find-repeats": "89dfd4f7bedf6df554bb8162307f69bf786508ba46f165f55f5130f8ba1c4fd7"
 }
