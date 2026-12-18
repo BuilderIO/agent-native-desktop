@@ -1,3 +1,5 @@
+import presentonFlagOverflow from "../mods/presenton/presenton-flag-overflow/mod.json" with { type: "json" };
+import opendesignCheckTapTargets from "../mods/opendesign/opendesign-check-tap-targets/mod.json" with { type: "json" };
 import presentonComments from "../mods/presenton/presenton-comments/mod.json" with { type: "json" };
 import opendesignComments from "../mods/opendesign/opendesign-comments/mod.json" with { type: "json" };
 import posthogPinBaseline from "../mods/posthog/posthog-pin-baseline/mod.json" with { type: "json" };
@@ -107,6 +109,14 @@ import lastProject from "../mods/t3/last-project/mod.json" with { type: "json" }
 
 // The installed identity remains SHA-256(base + patch) for T3 and SHA-256(patch) for editors.
 export const sourcePackages = {
+  "presenton-flag-overflow": {
+    manifest: presentonFlagOverflow,
+    patchId: "d25021c5621aaff22dc0de286b1698bb341f28e8896ebe39facbdf298eb93ab8",
+  },
+  "opendesign-check-tap-targets": {
+    manifest: opendesignCheckTapTargets,
+    patchId: "07bb9072b7a78825102819ab0631bfa4e57f72a88927081ce3d48f7dcab76910",
+  },
   "presenton-comments": {
     manifest: presentonComments,
     patchId: "e71d3b1ef4c3815797f6c328e6673715b823f939881836191b150aa16078deb0",
