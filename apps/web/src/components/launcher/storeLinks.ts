@@ -100,6 +100,7 @@ const mods = new Map([
     "openpencil-remap-fonts",
     "openpencil-stress-test-text",
     "openpencil-simulate-colorblindness",
+    "openpencil-export-sets",
     "openpencil-merge-shades",
     "univer-agent-mentions",
     "univer-compare-sheets",

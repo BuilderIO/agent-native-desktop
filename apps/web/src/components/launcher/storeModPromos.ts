@@ -172,6 +172,12 @@ const picks = [
     search: "simulate colorblindness",
   },
   {
+    id: "openpencil-export-sets",
+    appId: "openpencil",
+    name: msg("Export sets"),
+    search: "export sets",
+  },
+  {
     id: "openpencil-merge-shades",
     appId: "openpencil",
     name: msg("Merge shades"),

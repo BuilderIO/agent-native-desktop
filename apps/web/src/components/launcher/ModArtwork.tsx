@@ -301,6 +301,10 @@ const summaries = new Map([
     ),
   ],
   [
+    "openpencil-export-sets",
+    msg("Add 1x, 2x and 3x PNGs plus SVG in one click. Export them together as a ZIP."),
+  ],
+  [
     "openpencil-merge-shades",
     msg("Turn six nearly identical grays into one consistent fill across the selection."),
   ],
