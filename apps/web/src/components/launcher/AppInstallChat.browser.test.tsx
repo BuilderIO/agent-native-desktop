@@ -7,7 +7,9 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
 import { environmentServerConfigsAtom } from "~/state/server";
 import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
-import { threadSelection } from "~/launcherThreadTabs";
+import { threadSelection, useLauncherThreads } from "~/launcherThreadTabs";
+import { readThreadLayout, rememberThreadLayout, markChatTabClosed } from "~/appChatStore";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { closeConnectAi, completeConnectAi, readConnectAi } from "~/lib/connectAi";
 import { ProviderInstanceId } from "@t3tools/contracts";
 import { setExploringWithoutAI, exploringWithoutAI } from "~/lib/appLauncher";
@@ -281,6 +283,7 @@ it("finishes only the requested Get from its own chat after switching, preservin
   await screen.getByRole("button", { name: "Get openDAW" }).click();
   await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
   setEditor("figcraft", true);
+  threadSelection.current = scopedThreadKey(other);
   drafts.setPrompt(other, "Keep this draft");
   try {
     await expect.element(screen.getByRole("progressbar")).toBeVisible();
@@ -311,6 +314,12 @@ it("finishes only the requested Get from its own chat after switching, preservin
       JSON.parse(localStorage.getItem("agent-native:launcher-library:v1")!).installed.opendaw,
     ).toBeDefined();
     expect(activeEditor()).toBe("figcraft");
+    await expect.element(screen.getByRole("progressbar")).not.toBeInTheDocument();
+    expect(readThreadLayout(scopedThreadKey(thread))).toMatchObject({
+      active: "editor:opendaw",
+      tabs: ["editor:opendaw"],
+      chat: true,
+    });
     expect(drafts.getComposerDraft(other)?.prompt).toBe("Keep this draft");
     expect(openModChat).toHaveBeenCalledOnce();
   } finally {
@@ -670,3 +679,39 @@ it("reveals the app for a Store mod when its last route is still selected behind
     mod.cancel();
   }
 });
+
+it.each(["absent", "closed", "empty", "other"])(
+  "records a background Ghostty install without opening a guest or restoring a closed tab (%s)",
+  async (layout) => {
+    using _agent = setupAgent();
+    const thread = nextThread();
+    const key = scopedThreadKey(thread);
+    const original = threadSelection.current;
+    threadSelection.current = "local:other";
+    createThread.mockResolvedValueOnce(thread);
+    const app = startAppInstall("ghostty", () => false);
+    try {
+      expect(await app.thread).toEqual(thread);
+      if (layout !== "absent") {
+        const active = layout === "empty" ? null : "editor:figcraft";
+        rememberThreadLayout(key, { active, tabs: active ? [active] : [], chat: true });
+        if (layout === "closed") markChatTabClosed(key);
+      }
+      const before = readThreadLayout(key);
+      app.finish("installed");
+      if (layout === "absent") {
+        expect(readThreadLayout(key)).toMatchObject({
+          active: "editor:ghostty",
+          tabs: ["editor:ghostty"],
+          chat: true,
+        });
+      } else expect(readThreadLayout(key)).toEqual(before);
+      expect(threadSelection.current).toBe("local:other");
+      expect(useLauncherThreads.getState().has(key)).toBe(false);
+      expect(openModChat).not.toHaveBeenCalled();
+    } finally {
+      app.cancel();
+      threadSelection.current = original;
+    }
+  },
+);

@@ -10,9 +10,9 @@ import type {
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
-import { rememberAppLaunch } from "~/appChatStore";
+import { readThreadLayout, rememberAppLaunch, rememberThreadLayout } from "~/appChatStore";
 import { captureAgentChatOrigin } from "~/chatSidebarTabs";
-import { showThreadTab, threadSelection } from "~/launcherThreadTabs";
+import { showThreadTab, threadSelection, useLauncherThreads } from "~/launcherThreadTabs";
 import { modContext } from "~/lib/appViewContext";
 import { exploringWithoutAI, setExploringWithoutAI } from "~/lib/appLauncher";
 import {
@@ -739,8 +739,21 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
       owner.ref &&
       (outcome === "installed" || outcome === "reload") &&
       editors.some((app) => app.id === appId)
-    )
-      rememberAppLaunch(scopedThreadKey(owner.ref), { editor: appId });
+    ) {
+      const key = scopedThreadKey(owner.ref);
+      rememberAppLaunch(key, { editor: appId });
+      // A background install never mounted a guest. Save its first layout for
+      // the next visit, preserving even an intentionally empty or closed strip.
+      if (
+        setup &&
+        threadSelection.current !== key &&
+        !readThreadLayout(key) &&
+        !useLauncherThreads.getState().has(key)
+      ) {
+        const active = `editor:${appId}` as const;
+        rememberThreadLayout(key, { active, tabs: [active], chat: true });
+      }
+    }
     if (outcome === "cancelled") {
       controller.abort();
       if (owner.active === item && !item.proceed) item.interrupt?.();
