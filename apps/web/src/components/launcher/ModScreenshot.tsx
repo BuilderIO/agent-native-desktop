@@ -39,6 +39,10 @@ const captures = [
   "designcraft-weigh-copies",
   "cadcraft-total-paths",
   "cadcraft-group-circles",
+  "filmcraft-copy-chapters",
+  "filmcraft-zoom-clicks",
+  "soundcraft-select-alternates",
+  "soundcraft-strum-chords",
   "gridcraft-unpivot-columns",
   "gridcraft-compare-sheets",
   "notecraft-show-backlinks",
@@ -116,6 +120,10 @@ export function modScreenshots(id: string): readonly string[] {
     id === "designcraft-weigh-copies" ||
     id === "cadcraft-total-paths" ||
     id === "cadcraft-group-circles" ||
+    id === "filmcraft-copy-chapters" ||
+    id === "filmcraft-zoom-clicks" ||
+    id === "soundcraft-select-alternates" ||
+    id === "soundcraft-strum-chords" ||
     id === "gridcraft-unpivot-columns" ||
     id === "gridcraft-compare-sheets" ||
     id === "notecraft-show-backlinks" ||

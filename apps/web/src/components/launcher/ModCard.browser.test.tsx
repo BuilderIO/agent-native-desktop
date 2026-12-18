@@ -102,6 +102,10 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
     "designcraft-weigh-copies",
     "cadcraft-total-paths",
     "cadcraft-group-circles",
+    "filmcraft-copy-chapters",
+    "filmcraft-zoom-clicks",
+    "soundcraft-select-alternates",
+    "soundcraft-strum-chords",
     "gridcraft-unpivot-columns",
     "gridcraft-compare-sheets",
     "notecraft-show-backlinks",
@@ -159,6 +163,12 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
   expect(modImages("designcraft-weigh-copies")).toEqual(galleryImages("designcraft-weigh-copies"));
   expect(modImages("cadcraft-total-paths")).toEqual(galleryImages("cadcraft-total-paths"));
   expect(modImages("cadcraft-group-circles")).toEqual(galleryImages("cadcraft-group-circles"));
+  expect(modImages("filmcraft-copy-chapters")).toEqual(galleryImages("filmcraft-copy-chapters"));
+  expect(modImages("filmcraft-zoom-clicks")).toEqual(galleryImages("filmcraft-zoom-clicks"));
+  expect(modImages("soundcraft-select-alternates")).toEqual(
+    galleryImages("soundcraft-select-alternates"),
+  );
+  expect(modImages("soundcraft-strum-chords")).toEqual(galleryImages("soundcraft-strum-chords"));
   expect(modImages("gridcraft-unpivot-columns")).toEqual(
     galleryImages("gridcraft-unpivot-columns"),
   );

@@ -108,6 +108,30 @@ const picks = [
     search: "group circles diameter drill hole schedule radius centers count layers",
   },
   {
+    id: "filmcraft-copy-chapters",
+    appId: "filmcraft",
+    name: msg("Copy chapters"),
+    search: "copy chapters youtube timestamps timeline markers video",
+  },
+  {
+    id: "filmcraft-zoom-clicks",
+    appId: "filmcraft",
+    name: msg("Zoom clicks"),
+    search: "zoom clicks recording pointer cursor motion keyframes tutorial",
+  },
+  {
+    id: "soundcraft-select-alternates",
+    appId: "soundcraft",
+    name: msg("Select alternates"),
+    search: "select alternates midi every other note offbeat velocity pitch",
+  },
+  {
+    id: "soundcraft-strum-chords",
+    appId: "soundcraft",
+    name: msg("Strum chords"),
+    search: "strum chords midi roll guitar piano stagger chord notes",
+  },
+  {
     id: "gridcraft-unpivot-columns",
     appId: "gridcraft",
     name: msg("Unpivot columns"),

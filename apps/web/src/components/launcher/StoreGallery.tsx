@@ -58,6 +58,14 @@ import cadcraftTotalPaths1 from "../../../../../agent-native/mods/cadcraft/cadcr
 import cadcraftTotalPaths2 from "../../../../../agent-native/mods/cadcraft/cadcraft-total-paths/assets/preview-2.webp";
 import cadcraftGroupCircles1 from "../../../../../agent-native/mods/cadcraft/cadcraft-group-circles/assets/preview-1.webp";
 import cadcraftGroupCircles2 from "../../../../../agent-native/mods/cadcraft/cadcraft-group-circles/assets/preview-2.webp";
+import filmcraftCopyChapters1 from "../../../../../agent-native/mods/filmcraft/filmcraft-copy-chapters/assets/preview-1.webp";
+import filmcraftCopyChapters2 from "../../../../../agent-native/mods/filmcraft/filmcraft-copy-chapters/assets/preview-2.webp";
+import filmcraftZoomClicks1 from "../../../../../agent-native/mods/filmcraft/filmcraft-zoom-clicks/assets/preview-1.webp";
+import filmcraftZoomClicks2 from "../../../../../agent-native/mods/filmcraft/filmcraft-zoom-clicks/assets/preview-2.webp";
+import soundcraftSelectAlternates1 from "../../../../../agent-native/mods/soundcraft/soundcraft-select-alternates/assets/preview-1.webp";
+import soundcraftSelectAlternates2 from "../../../../../agent-native/mods/soundcraft/soundcraft-select-alternates/assets/preview-2.webp";
+import soundcraftStrumChords1 from "../../../../../agent-native/mods/soundcraft/soundcraft-strum-chords/assets/preview-1.webp";
+import soundcraftStrumChords2 from "../../../../../agent-native/mods/soundcraft/soundcraft-strum-chords/assets/preview-2.webp";
 import gridcraftUnpivot1 from "../../../../../agent-native/mods/gridcraft/gridcraft-unpivot-columns/assets/preview-1.webp";
 import gridcraftUnpivot2 from "../../../../../agent-native/mods/gridcraft/gridcraft-unpivot-columns/assets/preview-2.webp";
 import gridcraftCompare1 from "../../../../../agent-native/mods/gridcraft/gridcraft-compare-sheets/assets/preview-1.webp";
@@ -107,6 +115,10 @@ const galleries = new Map<string, string[]>([
   ["designcraft-weigh-copies", [designcraftWeighCopies1, designcraftWeighCopies2]],
   ["cadcraft-total-paths", [cadcraftTotalPaths1, cadcraftTotalPaths2]],
   ["cadcraft-group-circles", [cadcraftGroupCircles1, cadcraftGroupCircles2]],
+  ["filmcraft-copy-chapters", [filmcraftCopyChapters1, filmcraftCopyChapters2]],
+  ["filmcraft-zoom-clicks", [filmcraftZoomClicks1, filmcraftZoomClicks2]],
+  ["soundcraft-select-alternates", [soundcraftSelectAlternates1, soundcraftSelectAlternates2]],
+  ["soundcraft-strum-chords", [soundcraftStrumChords1, soundcraftStrumChords2]],
   ["gridcraft-unpivot-columns", [gridcraftUnpivot1, gridcraftUnpivot2]],
   ["gridcraft-compare-sheets", [gridcraftCompare1, gridcraftCompare2]],
   ["notecraft-show-backlinks", [notecraftBacklinks1, notecraftBacklinks2]],

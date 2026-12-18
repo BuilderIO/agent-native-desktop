@@ -67,6 +67,18 @@ const descriptions: Readonly<Record<string, string>> = {
     "Add up path lengths by layer and copy the totals for a cutting estimate.",
   ),
   "cadcraft-group-circles": msg("Compare circle diameters and copy center coordinates by layer."),
+  "filmcraft-copy-chapters": msg(
+    "Preview timeline markers as YouTube chapters and copy the timestamps.",
+  ),
+  "filmcraft-zoom-clicks": msg(
+    "Turn recorded clicks into editable zoom keyframes on a video clip.",
+  ),
+  "soundcraft-select-alternates": msg(
+    "Select every other hit of each MIDI pitch to adjust its velocity.",
+  ),
+  "soundcraft-strum-chords": msg(
+    "Stagger MIDI chord notes from low to high or high to low in one edit.",
+  ),
   "gridcraft-unpivot-columns": msg(
     "Turn wide monthly columns into a clean normalized table on a new sheet with your source untouched.",
   ),

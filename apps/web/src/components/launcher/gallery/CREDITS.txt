@@ -2318,3 +2318,13 @@ agent-native/mods/mailcraft/mailcraft-check-audience/assets/preview-2.webp
 Captured locally from the compiled MailCraft 0.17.1 WebAssembly build running the built-in sample
 mailbox with each source mod applied. Icon SVGs are original artwork under the MIT license of
 this repository.
+
+FilmCraft 0.21.1, https://github.com/storytold/filmcraft (MIT OR Apache-2.0)
+SoundCraft 0.21.0, https://github.com/storytold/soundcraft (MIT OR Apache-2.0)
+agent-native/mods/filmcraft/filmcraft-copy-chapters/assets/preview-{1,2}.webp
+agent-native/mods/filmcraft/filmcraft-zoom-clicks/assets/preview-{1,2}.webp
+agent-native/mods/soundcraft/soundcraft-select-alternates/assets/preview-{1,2}.webp
+agent-native/mods/soundcraft/soundcraft-strum-chords/assets/preview-{1,2}.webp
+Captured from local stock and modified WebAssembly builds using the FilmCraft demo with
+custom timeline markers and recorded clicks, and SoundCraft's Midnight Groove demo.
+The four original icons are licensed under this repository's MIT license.
