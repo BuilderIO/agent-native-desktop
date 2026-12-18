@@ -237,6 +237,8 @@ const skylineApp: ArtcraftApp = {
 const plannotator: ArtcraftApp = {
   id: "plannotator",
   name: "Plannotator",
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- Capability fact for the model, never displayed as UI.
+  customizationHint: "Settings → Appearance → Text size adjusts the document text for review.",
   get summary() {
     return m(msg("Review a local Markdown plan and copy your notes."));
   },
@@ -451,6 +453,11 @@ export function isAppTab(id: string) {
 }
 export function canOpenSourceEdition(app: ArtcraftApp) {
   return !app.web && !isAppTab(app.id) && hasSource && isSourceEditableEditor(app.id);
+}
+export function canMakeMod(app: ArtcraftApp) {
+  return (
+    canLaunch(app) && (app.id === t3App.id ? hasT3 : hasSource && isSourceEditableEditor(app.id))
+  );
 }
 const hasMacTools = hasSource && (runtime?.macToolsSupported ?? hasT3);
 export function supportsStoreMods(appId: string) {
