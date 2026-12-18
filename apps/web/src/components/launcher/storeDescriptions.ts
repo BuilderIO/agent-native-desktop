@@ -105,8 +105,8 @@ const descriptions: Readonly<Record<string, string>> = {
   "photocraft-history": msg(
     "Pin a state in History, then drag the divider to compare it with your current image.",
   ),
-  "openpencil-comments": msg(
-    "Post a canvas comment with @Claude to ask about a layout or color choice. The reply appears on the same thread. Ordinary comments stay local.",
+  "openpencil-agent-mentions": msg(
+    "Tag @Claude or @ChatGPT directly in design comments to apply layout and copy fixes on the canvas.",
   ),
   "openpencil-spacing-guides": msg("Spot the one uneven gap in a row of cards."),
   "openslide-speaker-notes": msg("See which slides run long before you present."),
@@ -1162,7 +1162,7 @@ const summaries: Readonly<Record<string, string>> = {
   stay: msg("Keep working threads in the main sidebar list."),
   corners: msg("Give buttons and inputs tighter corners."),
   scrollbar: msg("Make scrollbars ten pixels wide."),
-  "openpencil-comments": msg("Mention @Claude in OpenPencil comments."),
+  "openpencil-agent-mentions": msg("Apply layout and copy fixes from design comments."),
 };
 export function summaryFor(id: string) {
   const value = summaries[id];

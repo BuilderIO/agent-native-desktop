@@ -1783,7 +1783,7 @@
   "1df18577b47fe833": "Niemand mit Zugriff passt dazu.",
   "1df95cbe8d51f396": "Mikrofonpegel",
   "1dfcf82916a57623": "{name} erneut versuchen",
-  "1e00f4e654ca7a70": "Post a canvas comment with @Claude to ask about a layout or color choice. The reply appears on the same thread. Ordinary comments stay local.",
+  "152eb369c8520812": "Markiere @Claude oder @ChatGPT direkt in Designkommentaren, um Layout und Texte auf der Zeichenfläche anzupassen.",
   "1e02d6062710ffb3": "Öffne auf {host} Einstellungen > Freigabe & Zugriff und aktiviere T3 Connect.",
   "1e0999a44da5da23": "Workflows konnten nicht genehmigt werden",
   "1e0a645ef3661af3": "Dienst",
@@ -4083,7 +4083,6 @@
   "431f261556bd1db8": "Automatisch",
   "4321f91645a6516a": "Der Neustart-Befehl konnte nicht in die Zwischenablage kopiert werden.",
   "43266be8edda12dd": "Inoffizielle lokale Edition mit dem veröffentlichten Memos-Release auf deinem Mac. Bei der ersten Anmeldung wird ein rein lokales Eigentümerkonto angelegt.",
-  "432ca37e92c2ab9c": "Tag @Claude in a design comment and get a reply in the same thread.",
   "432e85a50e2e7964": [
     "Zeige das Kontingent jedes Kontos, das der Hub bündelt, neben den Anbietern auf",
     " ",
@@ -4237,7 +4236,7 @@
   "4540e02f12cf1e2d": "AppFlowy ist erstellt. Probiere es aus und behalte es dann oder verwirf es.",
   "454d991748636c68": "Der Gerätestream konnte nicht empfangen werden. Verbinde neu, um es erneut zu versuchen.",
   "455002c606a67b6d": "Wähle einen laufenden lokalen Server, um ihn in diesem Browser-Tab zu öffnen.",
-  "45540cb9a1c6b821": "Mention @Claude in OpenPencil comments.",
+  "13cb7bea3316618e": "Layout und Texte direkt aus Designkommentaren anpassen.",
   "45674081908ac8aa": "Checkout-Befehl kopiert",
   "4568f63340b7a586": "Archivierte Threads werden geladen",
   "456fd3fcfe59cbdc": "Ein Fenster aus einer beliebigen App zur Aufnahme wählen.",
@@ -7849,7 +7848,7 @@
   ],
   "826aec9b0303008b": "Modelliere 3D-Teile für Web und Druck und exportiere .glb, .stl oder .step.",
   "826cb862b4a11fb3": "{label}:",
-  "82709ed90ab3cd18": "Canvas comments",
+  "c91f492056afc727": "Agenten erwähnen",
   "8273d53bd6a6f665": [
     "Nächste Ausführung ",
     {
@@ -10995,7 +10994,6 @@
   "b67cea5409800e8d": "labs agenten computer steuern apps bildschirm mac bedienungshilfen bildschirmaufnahme berechtigungen einrichten stoppen",
   "b67d6bd5c4e311b7": "Braucht deine Eingabe",
   "b689606071e7be24": "3D erfordert den H.264-Stream",
-  "b6898ff48fccee5d": "Mention @Claude in an OpenPencil comment.",
   "b697dad226502f29": "Retry local",
   "b6a29fff7c7c0808": "Niemand",
   "b6ad307ba765d6f4": "Name und Optionen bearbeiten",

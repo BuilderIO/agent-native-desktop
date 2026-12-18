@@ -163,8 +163,10 @@ const ideas = new Map(
     ],
     openpencil: [
       {
-        name: msg("Canvas comments"),
-        patchSummary: msg("Tag @Claude in a design comment and get a reply in the same thread."),
+        name: msg("Agent mentions"),
+        patchSummary: msg(
+          "Tag @Claude or @ChatGPT directly in design comments to apply layout and copy fixes on the canvas.",
+        ),
         icon: MessageCircleIcon,
         instructions: editorPatchIntents.openpencil,
       },

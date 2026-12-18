@@ -1784,7 +1784,7 @@
   "1df18577b47fe833": "Aucune personne ayant accès ne correspond.",
   "1df95cbe8d51f396": "Niveau d’entrée du microphone",
   "1dfcf82916a57623": "Réessayer {name}",
-  "1e00f4e654ca7a70": "Post a canvas comment with @Claude to ask about a layout or color choice. The reply appears on the same thread. Ordinary comments stay local.",
+  "152eb369c8520812": "Mentionnez @Claude ou @ChatGPT directement dans les commentaires de la maquette pour corriger la mise en page et les textes sur le canevas.",
   "1e02d6062710ffb3": "Sur {host}, ouvrez Paramètres > Partage et accès et activez T3 Connect.",
   "1e0999a44da5da23": "Impossible d’approuver les workflows",
   "1e0a645ef3661af3": "Service",
@@ -4085,7 +4085,6 @@
   "431f261556bd1db8": "Auto",
   "4321f91645a6516a": "Impossible de copier la commande de relance dans le presse-papiers.",
   "43266be8edda12dd": "Édition locale non officielle exécutant la version publiée de Memos sur votre Mac. La première inscription crée un compte propriétaire strictement local.",
-  "432ca37e92c2ab9c": "Tag @Claude in a design comment and get a reply in the same thread.",
   "432e85a50e2e7964": [
     "Affichez le quota de chaque compte regroupé par le hub, à côté des fournisseurs sur",
     " ",
@@ -4239,7 +4238,7 @@
   "4540e02f12cf1e2d": "AppFlowy est compilé. Essayez-le, puis gardez-le ou abandonnez-le.",
   "454d991748636c68": "Impossible de recevoir le flux de l’appareil. Reconnectez-vous pour réessayer.",
   "455002c606a67b6d": "Sélectionnez un serveur local actif pour l’ouvrir dans cet onglet du navigateur.",
-  "45540cb9a1c6b821": "Mention @Claude in OpenPencil comments.",
+  "13cb7bea3316618e": "Corrigez la mise en page et les textes depuis les commentaires.",
   "45674081908ac8aa": "Commande de checkout copiée",
   "4568f63340b7a586": "Chargement des fils archivés",
   "456fd3fcfe59cbdc": "Choisissez une fenêtre à capturer dans n’importe quelle app.",
@@ -7843,7 +7842,7 @@
   ],
   "826aec9b0303008b": "Modélisez des pièces 3D pour le web et l'impression, puis exportez en .glb, .stl ou .step.",
   "826cb862b4a11fb3": "{label} :",
-  "82709ed90ab3cd18": "Canvas comments",
+  "c91f492056afc727": "Mentions d’agents",
   "8273d53bd6a6f665": [
     "Prochaine exécution ",
     {
@@ -10991,7 +10990,6 @@
   "b67cea5409800e8d": "labs agents contrôler ordinateur apps écran mac accessibilité enregistrement d’écran autorisations configuration arrêter",
   "b67d6bd5c4e311b7": "Attend votre réponse",
   "b689606071e7be24": "La 3D nécessite le flux H.264",
-  "b6898ff48fccee5d": "Mention @Claude in an OpenPencil comment.",
   "b697dad226502f29": "Retry local",
   "b6a29fff7c7c0808": "Personne",
   "b6ad307ba765d6f4": "Modifier le nom et les options",

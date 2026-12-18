@@ -1784,7 +1784,7 @@
   "1df18577b47fe833": "Ninguém com acesso corresponde.",
   "1df95cbe8d51f396": "Nível de entrada do microfone",
   "1dfcf82916a57623": "Tentar {name} novamente",
-  "1e00f4e654ca7a70": "Post a canvas comment with @Claude to ask about a layout or color choice. The reply appears on the same thread. Ordinary comments stay local.",
+  "152eb369c8520812": "Marque @Claude ou @ChatGPT diretamente nos comentários do design para aplicar ajustes de layout e texto na tela.",
   "1e02d6062710ffb3": "Em {host}, abra Configurações > Compartilhamento e acesso e ative o T3 Connect.",
   "1e0999a44da5da23": "Não foi possível aprovar os workflows",
   "1e0a645ef3661af3": "Serviço",
@@ -4085,7 +4085,6 @@
   "431f261556bd1db8": "Automático",
   "4321f91645a6516a": "Falha ao copiar o comando de reinicialização para a área de transferência.",
   "43266be8edda12dd": "Edição local não oficial executando a versão publicada do Memos no seu Mac. O primeiro cadastro cria uma conta proprietária apenas local.",
-  "432ca37e92c2ab9c": "Tag @Claude in a design comment and get a reply in the same thread.",
   "432e85a50e2e7964": [
     "Mostra a cota de cada conta agrupada pelo hub, ao lado dos provedores em",
     " ",
@@ -4239,7 +4238,7 @@
   "4540e02f12cf1e2d": "AppFlowy compilado. Experimente e depois mantenha ou descarte.",
   "454d991748636c68": "Não foi possível receber o stream do dispositivo. Reconecte para tentar novamente.",
   "455002c606a67b6d": "Selecione um servidor local ativo para abri-lo nesta aba do navegador.",
-  "45540cb9a1c6b821": "Mention @Claude in OpenPencil comments.",
+  "13cb7bea3316618e": "Aplique ajustes de layout e texto pelos comentários do design.",
   "45674081908ac8aa": "Comando de checkout copiado",
   "4568f63340b7a586": "Carregando as threads arquivadas",
   "456fd3fcfe59cbdc": "Escolha uma janela de qualquer app para capturar.",
@@ -7843,7 +7842,7 @@
   ],
   "826aec9b0303008b": "Modele peças 3D para web e impressão e exporte .glb, .stl ou .step.",
   "826cb862b4a11fb3": "{label}:",
-  "82709ed90ab3cd18": "Canvas comments",
+  "c91f492056afc727": "Menções a agentes",
   "8273d53bd6a6f665": [
     "Próxima execução ",
     {
@@ -10991,7 +10990,6 @@
   "b67cea5409800e8d": "labs agentes controlar computador apps tela mac acessibilidade gravação de tela permissões configuração parar",
   "b67d6bd5c4e311b7": "Precisa da sua resposta",
   "b689606071e7be24": "3D exige o stream H.264",
-  "b6898ff48fccee5d": "Mention @Claude in an OpenPencil comment.",
   "b697dad226502f29": "Retry local",
   "b6a29fff7c7c0808": "Ninguém",
   "b6ad307ba765d6f4": "Editar nome e opções",

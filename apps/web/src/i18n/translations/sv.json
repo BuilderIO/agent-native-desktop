@@ -1784,7 +1784,7 @@
   "1df18577b47fe833": "Ingen med åtkomst matchar det.",
   "1df95cbe8d51f396": "Mikrofonens ingångsnivå",
   "1dfcf82916a57623": "Försök igen med {name}",
-  "1e00f4e654ca7a70": "Post a canvas comment with @Claude to ask about a layout or color choice. The reply appears on the same thread. Ordinary comments stay local.",
+  "152eb369c8520812": "Tagga @Claude eller @ChatGPT direkt i designkommentarer för att justera layout och text på arbetsytan.",
   "1e02d6062710ffb3": "Öppna Inställningar > Delning och åtkomst på {host} och aktivera T3 Connect.",
   "1e0999a44da5da23": "Kunde inte godkänna arbetsflöden",
   "1e0a645ef3661af3": "Tjänst",
@@ -4087,7 +4087,6 @@
   "431f261556bd1db8": "Auto",
   "4321f91645a6516a": "Kunde inte kopiera omstartskommandot till urklipp.",
   "43266be8edda12dd": "Inofficiell lokal version som kör den publicerade Memos-utgåvan på din Mac. Den första registreringen skapar ett rent lokalt ägarkonto.",
-  "432ca37e92c2ab9c": "Tag @Claude in a design comment and get a reply in the same thread.",
   "432e85a50e2e7964": [
     "Visa kvoten för alla konton som hubben samlar, bredvid leverantörerna på",
     " ",
@@ -4241,7 +4240,7 @@
   "4540e02f12cf1e2d": "AppFlowy är byggt. Prova det och behåll eller kasta det sedan.",
   "454d991748636c68": "Kunde inte ta emot enhetens ström. Återanslut för att försöka igen.",
   "455002c606a67b6d": "Välj en aktiv lokal server för att öppna den i den här webbläsarfliken.",
-  "45540cb9a1c6b821": "Mention @Claude in OpenPencil comments.",
+  "13cb7bea3316618e": "Ändra layout och text direkt från designkommentarer.",
   "45674081908ac8aa": "Utcheckningskommandot kopierades",
   "4568f63340b7a586": "Läser in arkiverade trådar",
   "456fd3fcfe59cbdc": "Välj ett fönster att fånga från valfri app.",
@@ -7847,7 +7846,7 @@
   ],
   "826aec9b0303008b": "Modellera 3D-delar för webben och utskrift och exportera .glb, .stl eller .step.",
   "826cb862b4a11fb3": "{label}:",
-  "82709ed90ab3cd18": "Canvas comments",
+  "c91f492056afc727": "Omnämnanden av agenter",
   "8273d53bd6a6f665": [
     "Nästa körning ",
     {
@@ -10999,7 +10998,6 @@
   "b67cea5409800e8d": "labs agenter styra dator appar skärm mac hjälpmedel skärminspelning behörigheter konfigurera stoppa",
   "b67d6bd5c4e311b7": "Behöver din input",
   "b689606071e7be24": "3D kräver H.264-strömmen",
-  "b6898ff48fccee5d": "Mention @Claude in an OpenPencil comment.",
   "b697dad226502f29": "Retry local",
   "b6a29fff7c7c0808": "Ingen",
   "b6ad307ba765d6f4": "Redigera namn och alternativ",
