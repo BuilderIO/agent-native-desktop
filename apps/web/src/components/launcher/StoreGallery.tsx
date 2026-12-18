@@ -26,8 +26,10 @@ import univerCompareSheets1 from "../../../../../agent-native/mods/univer/univer
 import univerCompareSheets2 from "../../../../../agent-native/mods/univer/univer-compare-sheets/assets/preview-2.webp";
 import univerSplitRows1 from "../../../../../agent-native/mods/univer/univer-split-rows/assets/preview-1.webp";
 import univerQuickPivot1 from "../../../../../agent-native/mods/univer/univer-quick-pivot/assets/preview-1.webp";
+import univerKeepLatest1 from "../../../../../agent-native/mods/univer/univer-keep-latest/assets/preview-1.webp";
 import univerSplitRows2 from "../../../../../agent-native/mods/univer/univer-split-rows/assets/preview-2.webp";
 import univerQuickPivot2 from "../../../../../agent-native/mods/univer/univer-quick-pivot/assets/preview-2.webp";
+import univerKeepLatest2 from "../../../../../agent-native/mods/univer/univer-keep-latest/assets/preview-2.webp";
 import univerHighlightDuplicates1 from "../../../../../agent-native/mods/univer/univer-highlight-duplicates/assets/preview-1.webp";
 import univerHighlightDuplicates2 from "../../../../../agent-native/mods/univer/univer-highlight-duplicates/assets/preview-2.webp";
 import queryGrid from "./mod-promo/dbeaver-query-studio/preview-1.webp";
@@ -63,6 +65,7 @@ const galleries = new Map<string, string[]>([
   ["univer-compare-sheets", [univerCompareSheets1, univerCompareSheets2]],
   ["univer-split-rows", [univerSplitRows1, univerSplitRows2]],
   ["univer-quick-pivot", [univerQuickPivot1, univerQuickPivot2]],
+  ["univer-keep-latest", [univerKeepLatest1, univerKeepLatest2]],
   ["univer-highlight-duplicates", [univerHighlightDuplicates1, univerHighlightDuplicates2]],
   ["super-productivity-freshstart", [missedPlans, movedPlans]],
   ["dbeaver-query-studio", [queryGrid, queryWorkspace]],
