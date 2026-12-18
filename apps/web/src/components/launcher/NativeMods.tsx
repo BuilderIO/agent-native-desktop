@@ -118,7 +118,8 @@ export function NativeModCard({
       id: mod.id,
       abort,
       phase: "waiting",
-      done: completion.promise,
+      // A queued Get can stop before apply waits for the preceding writer.
+      done: previous ? previous.then(() => completion.promise) : completion.promise,
     };
     update(appId, { jobs: [...current.jobs, job], errors: { ...current.errors, [mod.id]: "" } });
 

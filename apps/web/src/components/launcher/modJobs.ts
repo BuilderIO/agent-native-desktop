@@ -79,6 +79,7 @@ export type ModJobItem = {
   phase: ModJobPhase;
   savedForReopen?: boolean;
   attemptId?: string | undefined;
+  previousAttemptId?: string | undefined;
   failure?: ModJobFailureKind | undefined;
   detail?: string | undefined;
 };
@@ -294,6 +295,7 @@ export function observe(job: ModJob, status: InstallerStatus, now = Date.now()):
     )
   )
     return job;
+  let waitingForRetry = false;
   const items = job.items.map((previous): ModJobItem => {
     const live = status.items.find(
       (candidate) =>
@@ -303,6 +305,17 @@ export function observe(job: ModJob, status: InstallerStatus, now = Date.now()):
     );
     if (!live) return previous;
     const attempt = live.attempt;
+    // The old host result can still be visible in another window while the
+    // retry is waiting for its own acknowledgement.
+    if (
+      attempt &&
+      attempt.id === previous.previousAttemptId &&
+      attempt.id !== previous.attemptId &&
+      !live.installed
+    ) {
+      waitingForRetry = true;
+      return previous;
+    }
     if (attempt && previous.attemptId && previous.attemptId !== attempt.id)
       return { ...previous, phase: "cancelled" };
     const item = attempt ? { ...previous, attemptId: attempt.id, id: live.id } : previous;
@@ -325,7 +338,8 @@ export function observe(job: ModJob, status: InstallerStatus, now = Date.now()):
   // Busy covers every app. Only this job's results matter. A cancelled build can
   // still finish committing while the installer unwinds, so wait for idle then.
   const settled =
-    !status.busy || items.every(({ phase }) => phase === "installed" || phase === "failed");
+    !waitingForRetry &&
+    (!status.busy || items.every(({ phase }) => phase === "installed" || phase === "failed"));
   const status_: ModJobStatus = !settled
     ? "running"
     : failed
@@ -433,6 +447,7 @@ function parseJob(value: unknown): ModJob | null {
       isText(item.appId) &&
       isText(item.name) &&
       (item.attemptId === undefined || isText(item.attemptId)) &&
+      (item.previousAttemptId === undefined || isText(item.previousAttemptId)) &&
       PHASES.includes(item.phase),
   );
   if (!items.length && job.kind !== "t3-update") return null;
@@ -466,7 +481,7 @@ function parseJob(value: unknown): ModJob | null {
         ? job.chat
         : "pending",
     ...(thread ? { thread } : {}),
-    ...(thread && job.installChat === true && { installChat: true }),
+    ...(job.installChat === true && { installChat: true }),
     asked: job.asked === true,
     ...(thread &&
       job.asked === true &&
@@ -515,6 +530,7 @@ export function createModJobStore(
     }
   }
   let jobs = recent([...restored.values()]);
+  const unsaved = new Set<string>();
   const set = (changed: ModJob) => {
     jobs = recent([changed, ...jobs.filter((job) => job.id !== changed.id)]);
     try {
@@ -529,25 +545,29 @@ export function createModJobStore(
         storage.setItem(STORAGE_KEY, JSON.stringify(history));
         storage.removeItem?.(activeKey + changed.id);
       }
+      unsaved.delete(changed.id);
     } catch {
-      // Quota or private mode: the in-memory jobs still work for this session.
+      // A failed write leaves the in-memory version ahead of storage.
+      unsaved.add(changed.id);
     }
     for (const listener of listeners) listener();
   };
   const patch = (id: string, change: (job: ModJob) => ModJob) => {
     const current = jobs.find((job) => job.id === id);
     if (!current) return;
-    const saved = storage?.key
-      ? read(activeKey + id)[0]
-      : read(STORAGE_KEY).find((job) => job.id === id && job.status === "running");
-    const latest =
-      saved?.repair &&
-      (saved.repairRequestId !== current.repairRequestId ||
-        saved.repair.phase !== current.repair?.phase)
-        ? saved
-        : current;
+    // A second window can still have the pre-chat job in memory after the
+    // owner has bound its thread or moved the result from active to history.
+    const latest = unsaved.has(id)
+      ? current
+      : ((storage?.key ? read(activeKey + id)[0] : undefined) ??
+        read(STORAGE_KEY).find((job) => job.id === id) ??
+        current);
     const next = change(latest);
-    if (next !== current) set(next);
+    if (next !== latest) set(next);
+    else if (latest !== current && JSON.stringify(latest) !== JSON.stringify(current)) {
+      jobs = jobs.map((job) => (job.id === id ? latest : job));
+      for (const listener of listeners) listener();
+    }
   };
   return {
     list: () => jobs,
@@ -640,6 +660,7 @@ export function createModJobStore(
                 name: displayName(item),
                 phase: "waiting",
                 failure: undefined,
+                previousAttemptId: item.attemptId,
                 attemptId: undefined,
               }
             : item,
