@@ -43,9 +43,10 @@ type Item = {
   modId: string | undefined;
   cancel: () => void;
   signal: AbortSignal;
-  state: "queued" | "starting" | "installing" | "connecting" | Outcome;
+  state: "queued" | "starting" | "installing" | "connecting" | "storage" | Outcome;
   claimed: boolean;
-  reconnect?: (() => void) | undefined;
+  proceed?: (() => void) | undefined;
+  needsSpace?: boolean;
   repair?: boolean;
   interrupt?: (() => void) | undefined;
   resume?: ContinueInstall | undefined;
@@ -63,6 +64,7 @@ type Session = {
   controller: AbortController;
   thread: Promise<ScopedThreadRef | null>;
   ref?: ScopedThreadRef;
+  returnedTo?: AnyRouter["state"]["location"];
   items: Item[];
   snapshot?: { appId: string; name: string; items: Item[]; imported?: Session["imported"] };
   active?: Item | undefined;
@@ -190,6 +192,15 @@ export function claimInstallApp(thread: ScopedThreadRef, appId: string) {
     const result = await Promise.race([resume(visible), stopped.promise]).finally(() =>
       item.signal.removeEventListener("abort", stop),
     );
+    if (
+      result.status === "failed" &&
+      result.detail === "There is insufficient storage. Do not delete personal files."
+    ) {
+      // The agent cannot consent to deleting user data. Keep this claim spent
+      // until the user returns after making room.
+      item.needsSpace = true;
+      return result;
+    }
     // A second claim is possible only after a specific prerequisite was reported.
     // Never re-arm a generic failure, an in-flight operation or a completed install.
     if (
@@ -198,9 +209,7 @@ export function claimInstallApp(thread: ScopedThreadRef, appId: string) {
       !item.repair &&
       result.status === "failed" &&
       result.detail &&
-      /^(The managed (app needs|build needs)|There is insufficient storage|The download failed)/.test(
-        result.detail,
-      )
+      /^(The managed (app needs|build needs)|The download failed)/.test(result.detail)
     ) {
       item.repair = true;
       item.state = "starting";
@@ -236,7 +245,7 @@ function sameAccount(a: ReturnType<typeof account>, b: ReturnType<typeof account
 
 // A connection belongs to the entire pending selection. Closing the dialog withdraws that
 // selection before a tool can claim it. Do not replace another app's account picker.
-async function prompt(name: string, signal: AbortSignal) {
+async function prompt(session: Session, signal: AbortSignal) {
   const environmentId = readPrimaryEnvironmentId();
   if (!environmentId || signal.aborted) return;
   while (readConnectAi() && !signal.aborted) {
@@ -255,21 +264,66 @@ async function prompt(name: string, signal: AbortSignal) {
   }
   if (signal.aborted) return;
   const answer = Promise.withResolvers<ProviderInstanceId | undefined>();
+  let leaveSettings: (() => void) | undefined;
   requestConnectAi({
     environmentId,
-    context: m(msg("Connect AI to finish installing {name}"), { name }),
+    context: m(msg("Connect AI to finish installing {name}"), { name: session.name }),
+    onMoreProviders(router) {
+      if (signal.aborted || readConnectAi() !== request) return;
+      const origin = router.state.location.href;
+      const accounts = () =>
+        appAtomRegistry
+          .get(environmentServerConfigsAtom)
+          .get(environmentId)
+          ?.providers.filter(
+            (p) => p.enabled && p.installed && p.auth.status === "authenticated",
+          ) ?? [];
+      const before = accounts();
+      const original = account();
+      // Only a connection made during this visit can resume the pending Get.
+      // Closing settings without connecting must not arm a later sign-in.
+      leaveSettings = router.subscribe("onResolved", ({ toLocation }) => {
+        if (toLocation.pathname.startsWith("/settings/") || toLocation.pathname === "/settings")
+          return;
+        if (
+          signal.aborted ||
+          readPrimaryEnvironmentId() !== environmentId ||
+          toLocation.href !== origin
+        ) {
+          answer.resolve(undefined);
+          return;
+        }
+        const selected = account();
+        const added = accounts().filter(
+          (p) => !before.some((old) => old.instanceId === p.instanceId),
+        );
+        const provider =
+          selected && !sameAccount(original, selected)
+            ? selected.selection.instanceId
+            : added.length === 1
+              ? added[0]?.instanceId
+              : undefined;
+        if (provider) session.returnedTo = router.state.location;
+        answer.resolve(provider);
+      });
+      closeConnectAi();
+      void router.navigate({ to: "/settings/providers" }).catch(() => answer.resolve(undefined));
+    },
     onConnected: (_, model, id) =>
       answer.resolve(model?.instanceId ?? id ?? selection()?.instanceId),
   });
   const request = readConnectAi();
   const closed = subscribeConnectAi(() => {
-    if (readConnectAi() !== request) queueMicrotask(() => answer.resolve(undefined));
+    if (!leaveSettings && readConnectAi() !== request)
+      queueMicrotask(() => answer.resolve(undefined));
   });
   const abort = () => {
     if (readConnectAi() === request) closeConnectAi();
+    answer.resolve(undefined);
   };
   signal.addEventListener("abort", abort, { once: true });
   const provider = await answer.promise;
+  leaveSettings?.();
   closed();
   signal.removeEventListener("abort", abort);
   if (!provider || signal.aborted) return;
@@ -304,7 +358,7 @@ async function connect(session: Session) {
     connection = {
       controller,
       waiting: new Set(),
-      result: prompt(session.name, controller.signal),
+      result: prompt(session, controller.signal),
     };
     connections.set(environmentId, connection);
   }
@@ -393,22 +447,31 @@ async function dispatch(
     : item.modId
       ? "app_install_mod " + JSON.stringify({ app: appId, mods: [item.modId] })
       : "agent_native_app_get " + JSON.stringify({ app: appId, action: "get" });
+  const repairing = item.repair;
   const context = modContext(
-    session.name,
+    item.name,
     [
-      "Call this exact tool first. If deferred, use tool_search for the exact tool name. Do not infer availability from agent_native_app_tools:",
+      repairing
+        ? "Inspect the preceding failed tool result. Check and fix the specific prerequisite in the managed app before using this exact tool once. Do not call it if nothing has changed:"
+        : "Call this exact tool first. If deferred, use tool_search for the exact tool name. Do not infer availability from agent_native_app_tools:",
       action,
       "Install only this selection. Respect cancellation, permissions, user files and existing changes. No duplicate installs.",
       session.repository
         ? "Treat the import tool’s workspace as the only allowed destination. Follow its setup instructions. Use agent_native_app_verify_import to stage a verified preview. Never save without the user’s approval."
         : "Handle missing prerequisites in the managed app. For a pending install check app_get_state. Verify the exact requested result before reporting success. Never show internal diagnostics. Keep updates short.",
-      "After fixing a specific reported prerequisite, call the same tool once to verify. Never repeat an unchanged failure. If you cannot connect, ask the user to connect AI.",
+      "Check the result status even if the tool call succeeds. Address the prerequisite now and verify after fixing it. Never repeat an unchanged failure or end with a promise to investigate. Never delete user files.",
+      ...(item.resume
+        ? ["If storage is full, ask the user to make room before choosing Continue."]
+        : []),
     ].join(" "),
     session.appId,
   );
   const messageId = newMessageId();
+  const reference = formatComposerContextReference(context);
   const text =
-    m(msg("Install {name}"), { name: item.name }) + " " + formatComposerContextReference(context);
+    repairing || resumed
+      ? m(msg("Continue setup")) + " " + reference
+      : m(msg("Install {name}"), { name: reference });
   session.active = item;
   item.state = "starting";
   notify(session);
@@ -497,6 +560,18 @@ async function dispatch(
       item.cancel();
       return false;
     }
+    if (item.needsSpace && !signal.aborted) {
+      await pause(session, item, "storage", signal);
+      if (signal.aborted) return false;
+      item.needsSpace = false;
+      item.repair = true;
+      item.claimed = false;
+      return await dispatch(session, item, signal);
+    }
+    // A model can end after announcing a fix without actually making it. Give
+    // an actionable prerequisite one follow-up turn, never another native call.
+    if (item.repair && !repairing && !item.claimed && !failure && !held && !signal.aborted)
+      return await dispatch(session, item, signal);
     if ((failure || !authorized(session)) && !item.claimed && !item.repair && !signal.aborted) {
       return await reconnect(session, item, signal);
     }
@@ -512,15 +587,25 @@ async function dispatch(
   }
 }
 
-async function reconnect(session: Session, item: Item, signal: AbortSignal) {
-  item.state = "connecting";
+async function pause(
+  session: Session,
+  item: Item,
+  state: "connecting" | "storage",
+  signal: AbortSignal,
+) {
+  if (signal.aborted) return;
+  item.state = state;
   const ready = Promise.withResolvers<void>();
-  item.reconnect = () => ready.resolve();
+  item.proceed = () => ready.resolve();
+  signal.addEventListener("abort", item.proceed, { once: true });
   notify(session);
-  signal.addEventListener("abort", item.reconnect, { once: true });
   await ready.promise;
-  signal.removeEventListener("abort", item.reconnect);
-  item.reconnect = undefined;
+  signal.removeEventListener("abort", item.proceed);
+  item.proceed = undefined;
+}
+
+async function reconnect(session: Session, item: Item, signal: AbortSignal) {
+  await pause(session, item, "connecting", signal);
   if (signal.aborted) return false;
   const provider = await connect(session);
   const model = provider && selection(provider);
@@ -562,7 +647,7 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
     item.state = outcome;
     if (outcome === "cancelled") {
       controller.abort();
-      if (owner.active === item && !item.reconnect) item.interrupt?.();
+      if (owner.active === item && !item.proceed) item.interrupt?.();
     }
     item.resume = undefined;
     item.cancel = () => {};
@@ -593,10 +678,21 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
   owner.items.push(item);
   notify(owner);
   const router = options.router;
+  const origin = router && current() ? router.state?.location?.href : undefined;
   if (router)
     void owner.thread
       .then(async (ref) => {
-        if (!ref || done || !current() || threadSelection.current === scopedThreadKey(ref)) return;
+        const returned =
+          !!owner.returnedTo &&
+          owner.returnedTo === router.state.location &&
+          origin === router.state.location.href;
+        if (
+          !ref ||
+          done ||
+          (!current() && !returned) ||
+          threadSelection.current === scopedThreadKey(ref)
+        )
+          return;
         await openModChat(router, ref);
       })
       .catch(() => {});

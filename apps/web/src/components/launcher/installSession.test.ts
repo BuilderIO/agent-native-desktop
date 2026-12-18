@@ -153,7 +153,7 @@ it("checks the account again between turns and when a stale tool attempts a clai
   await vi.waitFor(() => expect(sessionForThread(thread)?.items[1]?.state).toBe("connecting"));
   expect(api.sendTurn).toHaveBeenCalledTimes(count + 1);
   expect(claimInstallMod(thread, "stencil", "b")).toBe(false);
-  sessionForThread(thread)?.items[1]?.reconnect?.();
+  sessionForThread(thread)?.items[1]?.proceed?.();
   await vi.waitFor(() => expect(readConnectAi()).toBeTruthy());
   api.connected = true;
   api.sendTurn.mockImplementationOnce(async () => {

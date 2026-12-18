@@ -64,11 +64,13 @@ function InstallChip({
       : undefined;
   const step = stage?.stage ?? (progress?.phase === "building" ? "building" : undefined);
   const detail =
-    progress && job?.repair?.phase === "applying"
-      ? gt("Applying the fix")
-      : progress && job?.repair?.phase === "repairing"
-        ? gt("Resolving conflict with agent")
-        : undefined;
+    current?.state === "storage"
+      ? gt("Local storage is unavailable or full.")
+      : progress && job?.repair?.phase === "applying"
+        ? gt("Applying the fix")
+        : progress && job?.repair?.phase === "repairing"
+          ? gt("Resolving conflict with agent")
+          : undefined;
   const finished = session.items.filter(
     (item) => item.state === "installed" || item.state === "reload",
   );
@@ -78,7 +80,14 @@ function InstallChip({
     session.imported?.preview && session.items.some((item) => item.state === "review")
       ? session.imported
       : null;
-  if (!current && !finished.length && !ready) return null;
+  const unverified = session.items
+    .filter((item) => item.state === "unverified")
+    .map((item) => item.name);
+  if (!current && !finished.length && !ready && !unverified.length) return null;
+  const incomplete = gt("Not verified") + " · " + unverified.join(", ");
+  const canOpen =
+    finished.length > 0 &&
+    !session.items.some((item) => !item.modId && item.state === "unverified");
   const installed = !!library.installed[session.appId];
   const labels = finished.map((item) => item.name).join(", ");
   return (
@@ -93,15 +102,22 @@ function InstallChip({
             {current
               ? current.state === "connecting"
                 ? gt("Connect AI to finish installing {name}", { name: current.name })
-                : step
-                  ? getStageLabel(gt, stage ? session.name : current.name, step)
-                  : gt("Installing {name}", { name: current.name })
+                : current.state === "storage"
+                  ? gt("Paused") + " · " + current.name
+                  : step
+                    ? getStageLabel(gt, stage ? session.name : current.name, step)
+                    : gt("Installing {name}", { name: current.name })
               : ready
                 ? gt("Ready to review")
-                : reload
-                  ? gt("Saved version") + " · " + labels
-                  : gt("Installed {names}", { names: labels })}
+                : !finished.length
+                  ? incomplete
+                  : reload
+                    ? gt("Saved version") + " · " + labels
+                    : gt("Installed {names}", { names: labels })}
           </div>
+          {unverified.length > 0 && (current || ready || finished.length > 0) && (
+            <div className="text-xs text-muted-foreground">{incomplete}</div>
+          )}
           {detail && <div className="text-xs text-muted-foreground">{detail}</div>}
           {pending.slice(1).map((item) => (
             <div
@@ -120,7 +136,7 @@ function InstallChip({
               </Button>
             </div>
           ))}
-          {!current && (
+          {!current && canOpen && (
             <div className="text-xs text-muted-foreground">
               {reload
                 ? gt("Changes saved. Reopen {appName} to apply them.", { appName: session.name })
@@ -130,9 +146,9 @@ function InstallChip({
         </div>
         {current ? (
           <>
-            {current.reconnect ? (
-              <Button size="sm" onClick={current.reconnect}>
-                {gt("Connect AI")}
+            {current.proceed ? (
+              <Button size="sm" onClick={current.proceed}>
+                {current.state === "storage" ? gt("Continue") : gt("Connect AI")}
               </Button>
             ) : (
               <ReviewedProgress
@@ -141,7 +157,7 @@ function InstallChip({
                 onCancel={current.cancel}
               />
             )}
-            {current.reconnect && (
+            {current.proceed && (
               <Button size="sm" variant="ghost" onClick={current.cancel}>
                 {gt("Cancel")}
               </Button>
@@ -164,7 +180,7 @@ function InstallChip({
           >
             {gt("Review")}
           </Button>
-        ) : (
+        ) : canOpen ? (
           <>
             <CheckCircle2Icon className="size-4 text-muted-foreground" />
             {app && installed && (
@@ -186,7 +202,7 @@ function InstallChip({
               {gt("Use app")}
             </Button>
           </>
-        )}
+        ) : null}
       </div>
     </div>
   );

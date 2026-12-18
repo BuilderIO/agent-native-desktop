@@ -4280,7 +4280,11 @@ export default function ChatView(props: ChatViewProps) {
                   onFooterGrow={onTimelineFooterGrowStable}
                   onScrollToEnd={scrollToEnd}
                   hideEmptyPlaceholder={
-                    buildHero || isDraftHeroState || threadDetailLoading || compactComposer
+                    buildHero ||
+                    isDraftHeroState ||
+                    threadDetailLoading ||
+                    compactComposer ||
+                    !!installTurn
                   }
                   emptyPlaceholderInset={composerReservedHeight}
                   topFadeEnabled={!hasTimelineTopBanner}

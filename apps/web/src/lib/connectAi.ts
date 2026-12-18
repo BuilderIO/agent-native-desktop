@@ -1,3 +1,4 @@
+import type { AnyRouter } from "@tanstack/react-router";
 import type { EnvironmentId, ModelSelection, ProviderInstanceId } from "@t3tools/contracts";
 import type { OnboardingPlanId } from "../onboarding/simpleOnboarding.logic";
 
@@ -5,6 +6,8 @@ export interface ConnectAiRequest {
   readonly environmentId?: EnvironmentId;
   /** One line of context, such as "Connect AI to finish installing Notes". */
   readonly context?: string | undefined;
+  /** Hand off a pending action to provider settings instead of dismissing it. */
+  readonly onMoreProviders?: ((router: AnyRouter) => void) | undefined;
   /** Runs once, after the user connects an AI account. Skipped when they dismiss. */
   readonly onConnected?:
     | ((
