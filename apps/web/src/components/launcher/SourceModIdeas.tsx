@@ -260,6 +260,44 @@ const ideas = new Map(
         instructions: sourcePackages["wordcraft-check-acronyms"].manifest.metadata.intent,
       },
     ],
+    designcraft: [
+      {
+        name: msg("Size cover"),
+        capture: "designcraft-size-cover" as const,
+        patchSummary: msg(
+          "Calculate the spine, folds and full cover size for a perfect-bound book.",
+        ),
+        icon: RulerIcon,
+        instructions: editorPatchIntents.designcraft,
+      },
+      {
+        name: msg("Weigh copies"),
+        capture: "designcraft-weigh-copies" as const,
+        patchSha256: sourcePackages["designcraft-weigh-copies"].patchId,
+        patchSummary: msg("Estimate the paper weight of one copy or a whole print run."),
+        icon: PrinterIcon,
+        instructions: sourcePackages["designcraft-weigh-copies"].manifest.metadata.intent,
+      },
+    ],
+    cadcraft: [
+      {
+        name: msg("Total paths"),
+        capture: "cadcraft-total-paths" as const,
+        patchSummary: msg(
+          "Add up path lengths by layer and copy the totals for a cutting estimate.",
+        ),
+        icon: SigmaIcon,
+        instructions: editorPatchIntents.cadcraft,
+      },
+      {
+        name: msg("Group circles"),
+        capture: "cadcraft-group-circles" as const,
+        patchSha256: sourcePackages["cadcraft-group-circles"].patchId,
+        patchSummary: msg("Compare circle diameters and copy center coordinates by layer."),
+        icon: ApertureIcon,
+        instructions: sourcePackages["cadcraft-group-circles"].manifest.metadata.intent,
+      },
+    ],
     gridcraft: [
       {
         name: msg("Unpivot columns"),

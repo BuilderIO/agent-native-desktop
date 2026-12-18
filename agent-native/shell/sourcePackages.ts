@@ -47,6 +47,10 @@ import deckcraftEstimatePacing from "../mods/deckcraft/deckcraft-estimate-pacing
 import deckcraftFlagOverflow from "../mods/deckcraft/deckcraft-flag-overflow/mod.json" with { type: "json" };
 import wordcraftFindRepeats from "../mods/wordcraft/wordcraft-find-repeats/mod.json" with { type: "json" };
 import wordcraftCheckAcronyms from "../mods/wordcraft/wordcraft-check-acronyms/mod.json" with { type: "json" };
+import designcraftSizeCover from "../mods/designcraft/designcraft-size-cover/mod.json" with { type: "json" };
+import designcraftWeighCopies from "../mods/designcraft/designcraft-weigh-copies/mod.json" with { type: "json" };
+import cadcraftTotalPaths from "../mods/cadcraft/cadcraft-total-paths/mod.json" with { type: "json" };
+import cadcraftGroupCircles from "../mods/cadcraft/cadcraft-group-circles/mod.json" with { type: "json" };
 import gridcraftUnpivotColumns from "../mods/gridcraft/gridcraft-unpivot-columns/mod.json" with { type: "json" };
 import gridcraftCompareSheets from "../mods/gridcraft/gridcraft-compare-sheets/mod.json" with { type: "json" };
 import hyperframesZoomClicks from "../mods/hyperframes/hyperframes-zoom-clicks/mod.json" with { type: "json" };
@@ -294,6 +298,22 @@ export const sourcePackages = {
   "wordcraft-check-acronyms": {
     manifest: wordcraftCheckAcronyms,
     patchId: "eac5472482ed122311eb922aeeced90d728a798d1d5748dc648bdcd9fd0a16f1",
+  },
+  "designcraft-size-cover": {
+    manifest: designcraftSizeCover,
+    patchId: "255f30436801fc1fb3fc11ce539971ace36323b3bcb9a647ff4713c2d9f0f2ab",
+  },
+  "designcraft-weigh-copies": {
+    manifest: designcraftWeighCopies,
+    patchId: "c9630f137210f3203da8814409d56ab65e4b702a28dad49addcd0df4aef87aef",
+  },
+  "cadcraft-total-paths": {
+    manifest: cadcraftTotalPaths,
+    patchId: "1c2a29ebdbc2063efc17ca917821cd8dbe7d519c21afc640ab59823585ebb5d4",
+  },
+  "cadcraft-group-circles": {
+    manifest: cadcraftGroupCircles,
+    patchId: "794e9d3d018ee83fd131ac85d918052ae85d3eee288cbfa7ee36fb6eddbc2edc",
   },
   "gridcraft-unpivot-columns": {
     manifest: gridcraftUnpivotColumns,

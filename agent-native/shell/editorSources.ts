@@ -40,7 +40,15 @@ export const drawingCapabilities = {
 
 export interface RustTrunkEditorSourceSpec {
   readonly kind: "rust-trunk";
-  readonly id: "figcraft" | "photocraft" | "pdfcraft" | "gridcraft" | "deckcraft" | "wordcraft";
+  readonly id:
+    | "figcraft"
+    | "photocraft"
+    | "pdfcraft"
+    | "designcraft"
+    | "cadcraft"
+    | "gridcraft"
+    | "deckcraft"
+    | "wordcraft";
   readonly name: string;
   readonly source: string;
   readonly version: string;
@@ -525,6 +533,56 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
   },
   {
     kind: "rust-trunk",
+    id: "designcraft",
+    name: "DesignCraft",
+    source: "https://github.com/storytold/designcraft",
+    version: "0.22.0",
+    revision: "d1cedf0989c950dabd1204e6e343b40510f42feb",
+    reviewedPatchSha256: sourcePackages["designcraft-size-cover"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["designcraft-weigh-copies"].manifest.title,
+        description: sourcePackages["designcraft-weigh-copies"].manifest.description,
+        sha256: sourcePackages["designcraft-weigh-copies"].patchId,
+      },
+    ],
+    webDir: "apps/designcraft-web",
+    cargoBin: "designcraft-web",
+    cargoProfile: "release",
+    wasmBindgen: "0.2.129",
+    minRustMinor: 95,
+    fontsSource: "https://github.com/storytold/craft-fonts",
+    fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
+    canvasId: "designcraft_canvas",
+    editableRoots: ["apps/designcraft-web/", "crates/"],
+  },
+  {
+    kind: "rust-trunk",
+    id: "cadcraft",
+    name: "CADCraft",
+    source: "https://github.com/storytold/cadcraft",
+    version: "0.21.0",
+    revision: "8c0f7658a3cadea9c9b303bd1cc80b5108328bc6",
+    reviewedPatchSha256: sourcePackages["cadcraft-total-paths"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["cadcraft-group-circles"].manifest.title,
+        description: sourcePackages["cadcraft-group-circles"].manifest.description,
+        sha256: sourcePackages["cadcraft-group-circles"].patchId,
+      },
+    ],
+    webDir: "apps/cadcraft-web",
+    cargoBin: "cadcraft-web",
+    cargoProfile: "release",
+    wasmBindgen: "0.2.129",
+    minRustMinor: 95,
+    fontsSource: "https://github.com/storytold/craft-fonts",
+    fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
+    canvasId: "cadcraft_canvas",
+    editableRoots: ["apps/cadcraft-web/", "crates/"],
+  },
+  {
+    kind: "rust-trunk",
     id: "gridcraft",
     name: "GridCraft",
     source: "https://github.com/storytold/gridcraft",
@@ -940,6 +998,8 @@ export const editorPatchIntents = {
   pdfcraft: sourcePackages["pdfcraft-ocr"].manifest.metadata.intent,
   deckcraft: sourcePackages["deckcraft-estimate-pacing"].manifest.metadata.intent,
   wordcraft: sourcePackages["wordcraft-find-repeats"].manifest.metadata.intent,
+  designcraft: sourcePackages["designcraft-size-cover"].manifest.metadata.intent,
+  cadcraft: sourcePackages["cadcraft-total-paths"].manifest.metadata.intent,
   gridcraft: sourcePackages["gridcraft-unpivot-columns"].manifest.metadata.intent,
   hyperframes: sourcePackages["hyperframes-narration"].manifest.metadata.intent,
   opencode: sourcePackages["opencode-review"].manifest.metadata.intent,
