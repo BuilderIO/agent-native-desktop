@@ -172,3 +172,81 @@ it("updates and undoes a Helio scale while preserving native edits", async () =>
   await expect(f.setMod(true)).rejects.toThrow(/already has custom scales/);
   await expect(NodeFSP.stat(path)).rejects.toMatchObject({ code: "ENOENT" });
 });
+
+it("adds playable Helio arpeggios, keeps the scale mod independent and preserves native collections", async () => {
+  await using f = await fixture(helio);
+  const documents = NodePath.join(f.profile, "Documents/Helio");
+  const arps = NodePath.join(documents, "arpeggiators.json");
+  const scales = NodePath.join(documents, "scales.json");
+  const toggle = (id: string, enabled: boolean) => f.apps.setMod("helio", id, enabled);
+
+  await toggle("arpeggio-patterns", true);
+  await expect(NodeFSP.stat(scales)).rejects.toMatchObject({ code: "ENOENT" });
+  const { arpeggiators } = JSON.parse(await NodeFSP.readFile(arps, "utf8")) as {
+    arpeggiators: {
+      arpeggiator: Array<{
+        name: string;
+        sequence: {
+          key: Array<{ key: number; period: number; ts: number; len: number; barStart?: boolean }>;
+        };
+      }>;
+    };
+  };
+  expect(arpeggiators.arpeggiator.map((a) => a.name)).toEqual([
+    "Up",
+    "Down",
+    "Up and down",
+    "Alberti",
+    "Sparkle",
+  ]);
+  const pitches = arpeggiators.arpeggiator.map(({ sequence }) =>
+    sequence.key.map(({ key, period }) => [60, 64, 67][key / 2]! + period * 12),
+  );
+  expect(pitches[0]).toEqual([60, 64, 67, 72, 60, 64, 67, 72]);
+  expect(pitches[1]).toEqual(pitches[0]!.toReversed());
+  expect(new Set(pitches.map((notes) => notes.join(","))).size).toBe(5);
+  for (const { sequence } of arpeggiators.arpeggiator) {
+    const keys = sequence.key;
+    // One bar of four beats (16 ticks each), gapless, and every key maps onto a chord of 3 or more notes.
+    expect(keys.filter((k) => k.barStart)).toHaveLength(1);
+    expect(keys[0]?.barStart).toBe(true);
+    keys.forEach((k, i) => {
+      expect([0, 2, 4]).toContain(k.key);
+      expect([0, 1]).toContain(k.period);
+      expect(k.ts).toBe(i === 0 ? 0 : keys[i - 1]!.ts + keys[i - 1]!.len);
+    });
+    const last = keys.at(-1)!;
+    expect(last.ts + last.len).toBe(64);
+  }
+
+  await toggle("custom-scale", true);
+  await toggle("arpeggio-patterns", false);
+  await expect(NodeFSP.stat(arps)).rejects.toMatchObject({ code: "ENOENT" });
+  expect(JSON.parse(await NodeFSP.readFile(scales, "utf8")).scales.scale[0].name).toBe(
+    "Studio Blues",
+  );
+
+  // A collection the user saved from Helio is never replaced or removed.
+  await NodeFSP.writeFile(arps, '{"arpeggiators":{"arpeggiator":[]}}');
+  await expect(toggle("arpeggio-patterns", true)).rejects.toThrow(
+    /already has custom arpeggiators/,
+  );
+  await toggle("arpeggio-patterns", false);
+  expect(await NodeFSP.readFile(arps, "utf8")).toBe('{"arpeggiators":{"arpeggiator":[]}}');
+  await NodeFSP.rename(arps, NodePath.join(f.profile, "Library/Helio/arpeggiators.json"));
+  await expect(toggle("arpeggio-patterns", true)).rejects.toThrow(
+    /already has custom arpeggiators/,
+  );
+  await expect(NodeFSP.stat(arps)).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+it("leaves a Helio arpeggio file the user saved after enabling in place on disable", async () => {
+  await using f = await fixture(helio);
+  const arps = NodePath.join(f.profile, "Documents/Helio/arpeggiators.json");
+  await f.apps.setMod("helio", "arpeggio-patterns", true);
+  await NodeFSP.writeFile(arps, '{"arpeggiators":{"arpeggiator":[{"name":"Mine"}]}}');
+  await f.apps.setMod("helio", "custom-scale", true);
+  await f.apps.setMod("helio", "custom-scale", false);
+  await f.apps.setMod("helio", "arpeggio-patterns", false);
+  expect(await NodeFSP.readFile(arps, "utf8")).toContain("Mine");
+});
