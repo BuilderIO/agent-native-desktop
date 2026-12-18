@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vite-plus/test";
 import { ALWAYS_ON_DEFAULT_THREAD_ID } from "@t3tools/shared/alwaysOnPolicy";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 
 const shell = vi.hoisted(() => ({
   mode: "panel" as "panel" | "fullPage",
@@ -29,30 +29,20 @@ import {
   readThreadIconApp,
   rememberThreadIconApp,
 } from "./appChatStore";
-import { DraftId } from "./composerDraftStore";
+import { DraftId, useComposerDraftStore } from "./composerDraftStore";
 
 const threadShells = vi.hoisted(() => new Map<string, unknown>());
-const draftSessions = vi.hoisted(() => new Map<string, unknown>());
+const projectId = ProjectId.make("app-chat-project");
 
+vi.mock("./state/environments", () => ({ readPrimaryEnvironmentId: () => "local" }));
+const resolveThread = vi.hoisted(() => vi.fn());
 vi.mock("./state/entities", () => ({
+  resolveAppChatThread: resolveThread,
   readThreadShell: vi.fn(
     (ref: { environmentId: string; threadId: string }) =>
       threadShells.get(`${ref.environmentId}:${ref.threadId}`) ?? null,
   ),
 }));
-vi.mock("./composerDraftStore", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("./composerDraftStore")>();
-  return {
-    ...actual,
-    useComposerDraftStore: {
-      getState: () => ({
-        getDraftSession: (draftId: string) => draftSessions.get(draftId) ?? null,
-        getPromotedDraftRedirect: () => null,
-        getDraftThreadByRef: () => null,
-      }),
-    },
-  };
-});
 
 it("keeps a dismissed chat pane closed while switching apps", async () => {
   shell.mode = "fullPage";
@@ -162,7 +152,6 @@ it("reopening the chat sidebar keeps Assistant, cross-app threads, general threa
   const archivedThreadId = ThreadId.make("archived-thread");
   const draftId = DraftId.make("draft-unsent");
   threadShells.clear();
-  draftSessions.clear();
   threadShells.set(`${environmentId}:${assistantThreadId}`, {
     originApp: null,
     archivedAt: null,
@@ -179,12 +168,7 @@ it("reopening the chat sidebar keeps Assistant, cross-app threads, general threa
     originApp: "mail",
     archivedAt: "2026-12-09T00:00:00.000Z",
   });
-  draftSessions.set(draftId, {
-    environmentId,
-    threadId: ThreadId.make("draft-thread"),
-    originApp: null,
-    promotedTo: null,
-  });
+  useComposerDraftStore.getState().setProjectDraftThreadId({ environmentId, projectId }, draftId);
 
   const navigate = vi.fn(async () => {});
   const handleNewThread = vi.fn();
@@ -280,5 +264,136 @@ it("keeps independent layouts for the same thread id on different environments w
     active: null,
     hiddenTab: "workspace:calendar",
     chat: true,
+  });
+});
+
+it("keeps the exact app chat in each environment through promotion and a cold restart", async () => {
+  const appKey = "restart-design";
+  const local = { environmentId: EnvironmentId.make("local"), threadId: ThreadId.make("sent") };
+  const remote = {
+    environmentId: EnvironmentId.make("remote"),
+    threadId: ThreadId.make("remote-sent"),
+  };
+  const draftId = DraftId.make("restart-draft");
+  const storage = new Map<string, string>();
+  vi.stubGlobal("window", {
+    localStorage: {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
+    },
+  });
+  try {
+    vi.resetModules();
+    const before = await import("./appChatStore");
+    const { useComposerDraftStore: composer } = await import("./composerDraftStore");
+    using subscriptions = new DisposableStack();
+    subscriptions.defer(before.subscribeAppChatPromotions());
+    composer
+      .getState()
+      .setLogicalProjectDraftThreadId(
+        "restart",
+        { environmentId: local.environmentId, projectId },
+        draftId,
+        { threadId: local.threadId, originApp: appKey },
+      );
+    before.rememberAppChatForRoute(appKey, { kind: "draft", draftId });
+    composer.getState().markDraftThreadPromoting(draftId, local);
+    composer.getState().finalizePromotedDraftThread(draftId);
+    expect(composer.getState().getDraftSession(draftId)).toBeNull();
+    before.rememberAppChatForRoute(appKey, { kind: "server", threadRef: remote });
+    for (const ref of [local, remote]) {
+      threadShells.set(`${ref.environmentId}:${ref.threadId}`, {
+        originApp: appKey,
+        archivedAt: null,
+      });
+    }
+    vi.resetModules();
+    const after = await import("./appChatStore");
+    for (const ref of [local, remote]) {
+      const navigate = vi.fn();
+      const handleNewThread = vi.fn();
+      await after.showAppChat({
+        appKey,
+        router: { navigate } as never,
+        projectRef: { environmentId: ref.environmentId, projectId: "project" } as never,
+        handleNewThread,
+      });
+      expect(navigate).toHaveBeenCalledExactlyOnceWith({
+        to: "/$environmentId/$threadId",
+        params: ref,
+      });
+      expect(handleNewThread).not.toHaveBeenCalled();
+    }
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("keeps the original binding through a disconnect and respects a newer explicit draft", async () => {
+  const appKey = "saved-clips";
+  const environmentId = EnvironmentId.make("local");
+  const threadRef = { environmentId, threadId: ThreadId.make("omitted") };
+  const navigate = vi.fn();
+  const handleNewThread = vi.fn();
+  const input = {
+    appKey,
+    currentChat: null,
+    projectRef: { environmentId, projectId: "project" } as never,
+    router: { navigate } as never,
+    handleNewThread,
+  };
+  rememberAppChatForRoute(appKey, { kind: "server", threadRef });
+  const live = { originApp: appKey, archivedAt: null };
+  resolveThread.mockResolvedValueOnce(undefined).mockResolvedValueOnce(live);
+  await reopenAppChat(input);
+  expect(navigate).not.toHaveBeenCalled();
+  expect(handleNewThread).not.toHaveBeenCalled();
+  await reopenAppChat(input);
+  expect(navigate).toHaveBeenCalledExactlyOnceWith({
+    to: "/$environmentId/$threadId",
+    params: threadRef,
+  });
+  navigate.mockClear();
+  const pending = Promise.withResolvers<typeof live>();
+  resolveThread.mockReturnValueOnce(pending.promise);
+  const reopening = reopenAppChat(input);
+  const draftId = DraftId.make("newer");
+  useComposerDraftStore
+    .getState()
+    .setLogicalProjectDraftThreadId("newer", { environmentId, projectId }, draftId, {
+      originApp: appKey,
+    });
+  rememberAppChatForRoute(appKey, { kind: "draft", draftId });
+  pending.resolve(live);
+  await reopening;
+  expect(navigate).not.toHaveBeenCalled();
+  await reopenAppChat(input);
+  expect(navigate).toHaveBeenCalledExactlyOnceWith({ to: "/draft/$draftId", params: { draftId } });
+  expect(handleNewThread).not.toHaveBeenCalled();
+});
+
+it("starts a new draft immediately after discard without looking up its reserved thread", async () => {
+  const appKey = "discarded-calendar";
+  const projectRef = { environmentId: EnvironmentId.make("local"), projectId };
+  const draftId = DraftId.make("discarded");
+  const drafts = useComposerDraftStore.getState();
+  drafts.setLogicalProjectDraftThreadId("discarded", projectRef, draftId, { originApp: appKey });
+  rememberAppChatForRoute(appKey, { kind: "draft", draftId });
+  drafts.clearDraftThread(draftId);
+  resolveThread.mockClear();
+  const handleNewThread = vi.fn();
+  const navigate = vi.fn();
+  await reopenAppChat({
+    appKey,
+    currentChat: null,
+    projectRef,
+    router: { navigate } as never,
+    handleNewThread,
+  });
+  expect(resolveThread).not.toHaveBeenCalled();
+  expect(navigate).not.toHaveBeenCalled();
+  expect(handleNewThread).toHaveBeenCalledExactlyOnceWith(projectRef, {
+    fresh: true,
+    originApp: appKey,
   });
 });
