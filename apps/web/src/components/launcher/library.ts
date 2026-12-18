@@ -1,8 +1,8 @@
 import { defaultMods, runtimeModEnabled, runtimeMods } from "./runtimeMods";
-import { editorShortcutHref } from "@t3tools/shared/appShortcutLink";
-import { macAppIcon } from "./macAppIcon";
 import { LABS_ORIGIN, LABS_WORKSPACE_ID, type ShellAppEntry } from "@agent-native/shell/appProfile";
 import { firstPartyStoreApps, isDesktopHostId, type StoreLink } from "@t3tools/shared/storeLink";
+import { editorShortcutHref } from "@t3tools/shared/appShortcutLink";
+import { macAppIcon } from "./macAppIcon";
 import { T3_APP_ID, T3_APP_NAME } from "@agent-native/shell/appNames";
 import { setGetStage } from "./getProgress";
 import type { DraftId } from "~/composerDraftStore";
@@ -1554,10 +1554,7 @@ export async function acquireById(
   action: AppAcquireAction,
   visible: () => boolean = () => true,
 ) {
-  if (
-    action !== "pin_to_dock" &&
-    [...firstPartyStoreApps].some(([catalogId, slug]) => id === catalogId || id === slug)
-  ) {
+  if ([...firstPartyStoreApps].some(([catalogId, slug]) => id === catalogId || id === slug)) {
     const { workspaceAppEntries, openWorkspaceApp } = await import("@agent-native/shell");
     const app = workspaceAppEntries().find(
       (entry) =>
@@ -1565,10 +1562,11 @@ export async function acquireById(
         entry.catalogId &&
         (entry.catalogId === id || firstPartyStoreApps.get(entry.catalogId) === id),
     );
-    if (!app || (action === "open" && !isWorkspaceInstalled(app)))
+    if (action === "pin_to_dock" || !app || (action === "open" && !isWorkspaceInstalled(app)))
       return { status: "unavailable" as const };
     if (action === "get" && !setWorkspaceInstalled(app, true))
       return { status: "failed" as const, detail: session.error };
+    if (!visible()) return { status: "superseded" as const, detail: app.displayName };
     const opened = await openWorkspaceApp(app, "panel", { persist: false }).catch(() => null);
     if (!opened)
       return { status: "failed" as const, detail: m(msg("Could not open this app. Try again.")) };
@@ -2055,7 +2053,6 @@ export async function acquire(
         throw new Error(m(msg("Could not open this app. Try again.")));
     }
     if (opensWebsite(app)) {
-      patch({ busy: null });
       if (action === "get") {
         rememberNativeInstall(app.id, "hosted");
         if (!isAppInstalled(app.id)) return;
@@ -2069,7 +2066,7 @@ export async function acquire(
       prerequisite
     ) {
       rememberInstall(app, result);
-    } else patch({ busy: null });
+    }
     if (action === "get") {
       trackDesktopEvent("desktop.app.installed", {
         appId: app.id,
