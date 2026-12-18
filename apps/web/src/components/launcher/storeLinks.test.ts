@@ -1,11 +1,13 @@
 import { expect, it } from "vite-plus/test";
+import { STARTER_MODS } from "../onboarding/starterCatalog";
 import { appLink, collectionLink, modLink, storeDestination } from "./storeLinks";
 
 it("maps published aliases both ways without exposing private IDs or accepting gated apps", () => {
   const base = "https://www.agent-native.com/apps/";
-  expect(appLink("content-2")).toBe(base + "store/docs/");
-  expect(storeDestination({ tab: "apps", app: "docs" }).appId).toBe("content-2");
+  expect(appLink("excalidraw")).toBe(base + "store/excalidraw/");
+  expect(storeDestination({ tab: "apps", app: "excalidraw" }).appId).toBe("excalidraw");
   expect(modLink("agent-inbox")).toBe(base + "?tab=mods&mod=inbox");
+  expect(modLink("excalidraw-slides")).toBe(base + "?tab=mods&mod=excalidraw-slides");
   expect(storeDestination({ tab: "mods", mod: "inbox" }).modId).toBe("agent-inbox");
   expect(storeDestination({ tab: "mods", mod: "dbeaver-assistant" })).toMatchObject({
     appId: "dbeaver",
@@ -33,23 +35,53 @@ it("copies a global search without the previously selected category", () => {
   );
 });
 
-it("opens link-only mods inside their workspace app, keeping shared mentions in Mods", () => {
-  for (const [mod, appId] of [
-    ["content-promise-checklist", "content-2"],
-    ["merge-review-draft-tray", "merge-2"],
-  ] as const) {
-    expect(storeDestination({ tab: "mods", mod })).toMatchObject({ modId: mod, appId });
-  }
-  expect(storeDestination({ tab: "mods", mod: "local-assistant-mentions" }).appId).toBeUndefined();
+it.each([
+  ["mail-2", "mail"],
+  ["calendar-2", "calendar"],
+  ["design", "design"],
+  ["clips", "clips"],
+])("round-trips the public %s listing and filter", (id, slug) => {
+  expect(appLink(id)).toBe("https://www.agent-native.com/apps/store/" + slug + "/");
+  expect(storeDestination({ tab: "apps", app: slug }).appId).toBe(id);
+  expect(collectionLink("mods", "", null, id)).toBe(
+    "https://www.agent-native.com/apps/?tab=mods&app=" + slug,
+  );
+  expect(storeDestination({ tab: "mods", filter: slug, query: "" }).filter).toBe(id);
 });
 
-it("round-trips the Meetings mod filter without adding an app detail page", () => {
-  expect(collectionLink("mods", "tasks", null, "meeting-notes-2")).toBe(
-    "https://www.agent-native.com/apps/?tab=mods&app=meetings&q=tasks",
+it.each([
+  ["content-2", "docs"],
+  ["merge-2", "merge"],
+  ["slack-2", "chat"],
+  ["tasks-2", "tasks"],
+  ["forms-2", "forms"],
+  ["meeting-notes-2", "meetings"],
+  ["decks-2", "slides"],
+  ["decks-2", "decks"],
+  ["slides", "slides"],
+  ["dispatch", "agent-native"],
+  ["future-2", "future"],
+])("drops %s from public details and filters, preserving search", (id, slug) => {
+  expect(appLink(id)).toBeUndefined();
+  expect(storeDestination({ tab: "apps", app: slug }).appId).toBeUndefined();
+  expect(collectionLink("mods", "tasks", null, id)).toBe(
+    "https://www.agent-native.com/apps/?tab=mods&q=tasks",
   );
-  expect(storeDestination({ tab: "mods", filter: "meetings", query: "tasks" })).toMatchObject({
-    filter: "meeting-notes-2",
-    query: "tasks",
-  });
-  expect(appLink("meeting-notes-2")).toBeUndefined();
+  const destination = storeDestination({ tab: "mods", filter: slug, query: "tasks" });
+  expect(destination.filter).toBeUndefined();
+  expect(destination.query).toBe("tasks");
+});
+
+it("only publishes starter mods for the Store's Mail and Calendar listings", () => {
+  for (const { id, appCatalogId } of STARTER_MODS) {
+    const destination = storeDestination({ tab: "mods", mod: id });
+    if (appCatalogId === "mail-2" || appCatalogId === "calendar-2") {
+      expect(modLink(id)).toBe("https://www.agent-native.com/apps/?tab=mods&mod=" + id);
+      expect(destination.modId).toBe(id);
+    } else {
+      expect(modLink(id)).toBeUndefined();
+      expect(destination.modId).toBeUndefined();
+      expect(destination.appId).toBeUndefined();
+    }
+  }
 });
