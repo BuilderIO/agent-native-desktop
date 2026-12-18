@@ -85,6 +85,7 @@ const mods = new Map([
     "squoosh-presets",
     "squoosh-crop-freely",
     "squoosh-choose-background",
+    "pdfcraft-agent-mentions",
     "excalidraw-export-grid",
     "excalidraw-highlight-words",
     "excalidraw-agent-mentions",

@@ -46,7 +46,7 @@ it("gives each Excalidraw mod its own card and never borrows the Code window", (
 it("gives each FigCraft, PDFCraft and Squoosh mod its own card with matching patch digest", () => {
   for (const [appId, expected] of [
     ["figcraft", ["Classic UI", "Pinned Swatches", "Export sets", "Merge shades"]],
-    ["pdfcraft", ["Compare OCR", "Find blanks"]],
+    ["pdfcraft", ["Compare OCR", "Agent mentions", "Find blanks"]],
     [
       "squoosh",
       ["Compress multiple images", "Compression recipes", "Crop freely", "Choose background"],
