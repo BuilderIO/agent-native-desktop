@@ -1,6 +1,6 @@
 diff --git a/packages/excalidraw/actions/actionCodeWindow.tsx b/packages/excalidraw/actions/actionCodeWindow.tsx
 new file mode 100644
-index 000000000..e94d5090b
+index 0000000..e94d509
 --- /dev/null
 +++ b/packages/excalidraw/actions/actionCodeWindow.tsx
 @@ -0,0 +1,508 @@
@@ -513,7 +513,7 @@ index 000000000..e94d5090b
 +  },
 +});
 diff --git a/packages/excalidraw/actions/index.ts b/packages/excalidraw/actions/index.ts
-index a556bfbea..c539186f0 100644
+index a556bfb..c539186 100644
 --- a/packages/excalidraw/actions/index.ts
 +++ b/packages/excalidraw/actions/index.ts
 @@ -90,3 +90,9 @@ export { actionToggleLinearEditor } from "./actionLinearEditor";
@@ -527,7 +527,7 @@ index a556bfbea..c539186f0 100644
 +  actionToggleCodeWindowTheme,
 +} from "./actionCodeWindow";
 diff --git a/packages/excalidraw/actions/types.ts b/packages/excalidraw/actions/types.ts
-index 71ac9f4ab..576856af0 100644
+index 71ac9f4..576856a 100644
 --- a/packages/excalidraw/actions/types.ts
 +++ b/packages/excalidraw/actions/types.ts
 @@ -138,7 +138,11 @@ export type ActionName =
@@ -544,7 +544,7 @@ index 71ac9f4ab..576856af0 100644
  export type PanelComponentProps = {
    elements: readonly ExcalidrawElement[];
 diff --git a/packages/excalidraw/components/Actions.tsx b/packages/excalidraw/components/Actions.tsx
-index cd9120fbc..1b21f91eb 100644
+index cd9120f..4b7826f 100644
 --- a/packages/excalidraw/components/Actions.tsx
 +++ b/packages/excalidraw/components/Actions.tsx
 @@ -21,6 +21,12 @@ import type { AppClassProperties, AppProps, UIAppState, Zoom } from "../types";
@@ -584,8 +584,8 @@ index cd9120fbc..1b21f91eb 100644
    );
  };
  
-+// The top bar needs this much width for its menu, toolbar with the Code window, share and library.
-+const CODE_WINDOW_INLINE_TOOLBAR_MIN_WIDTH = 860;
++// Below this width the mobile toolbar itself runs out of room, so the Code window moves into Extra tools.
++const CODE_WINDOW_INLINE_TOOLBAR_MIN_WIDTH = 520;
 +
  export const ShapesSwitcher = ({
    activeTool,
@@ -645,7 +645,7 @@ index cd9120fbc..1b21f91eb 100644
              onSelect={() => app.setActiveTool({ type: "laser" })}
              icon={laserPointerToolIcon}
 diff --git a/packages/excalidraw/components/App.tsx b/packages/excalidraw/components/App.tsx
-index a063d1618..502ea05eb 100644
+index a063d16..502ea05 100644
 --- a/packages/excalidraw/components/App.tsx
 +++ b/packages/excalidraw/components/App.tsx
 @@ -1,5 +1,7 @@
@@ -811,9 +811,43 @@ index a063d1618..502ea05eb 100644
        CONTEXT_MENU_SEPARATOR,
        actionAddToLibrary,
        CONTEXT_MENU_SEPARATOR,
+diff --git a/packages/excalidraw/components/Toolbar.scss b/packages/excalidraw/components/Toolbar.scss
+index 1565120..92aeaad 100644
+--- a/packages/excalidraw/components/Toolbar.scss
++++ b/packages/excalidraw/components/Toolbar.scss
+@@ -47,4 +47,29 @@
+     min-width: 11.875rem;
+     z-index: 1;
+   }
++
++  // Keep the inline Code window button, Share and Library inside the viewport when
++  // Excalidraw shares a laptop window with side panels (e.g. 730-900px pane widths).
++  @media screen and (max-width: 900px) {
++    .App-menu_top {
++      grid-gap: 0.5rem;
++    }
++  }
++
++  @media screen and (max-width: 820px) {
++    &:not(.excalidraw--mobile) .App-toolbar-container {
++      .ToolIcon__icon {
++        width: 2rem;
++        height: 2rem;
++      }
++
++      .App-toolbar__divider {
++        margin: 0 0.125rem;
++      }
++    }
++
++    &:not(.excalidraw--mobile) .default-sidebar-trigger .sidebar-trigger__label {
++      display: none;
++    }
++  }
+ }
 diff --git a/packages/excalidraw/element/codeWindow.ts b/packages/excalidraw/element/codeWindow.ts
 new file mode 100644
-index 000000000..46c13ed9a
+index 0000000..46c13ed
 --- /dev/null
 +++ b/packages/excalidraw/element/codeWindow.ts
 @@ -0,0 +1,1246 @@
@@ -2064,7 +2098,7 @@ index 000000000..46c13ed9a
 +  };
 +};
 diff --git a/packages/excalidraw/element/textElement.ts b/packages/excalidraw/element/textElement.ts
-index de948d9ce..7183cda9e 100644
+index de948d9..7183cda 100644
 --- a/packages/excalidraw/element/textElement.ts
 +++ b/packages/excalidraw/element/textElement.ts
 @@ -29,6 +29,17 @@ import {
@@ -2148,8 +2182,118 @@ index de948d9ce..7183cda9e 100644
    return height - BOUND_TEXT_PADDING * 2;
  };
  
+diff --git a/packages/excalidraw/element/textWysiwyg.test.tsx b/packages/excalidraw/element/textWysiwyg.test.tsx
+index 0842e30..d02da5e 100644
+--- a/packages/excalidraw/element/textWysiwyg.test.tsx
++++ b/packages/excalidraw/element/textWysiwyg.test.tsx
+@@ -886,7 +886,7 @@ describe("textWysiwyg", () => {
+ 
+       expect(text.fontFamily).toEqual(FONT_FAMILY.Excalifont);
+ 
+-      fireEvent.click(screen.getByTitle(/code/i));
++      fireEvent.click(screen.getByTitle("Code"));
+ 
+       expect(
+         (h.elements[1] as ExcalidrawTextElementWithContainer).fontFamily,
+@@ -1274,7 +1274,7 @@ describe("textWysiwyg", () => {
+       mouse.select(rectangle);
+       Keyboard.keyPress(KEYS.ENTER);
+ 
+-      fireEvent.click(screen.getByTitle(/code/i));
++      fireEvent.click(screen.getByTitle("Code"));
+ 
+       expect(
+         (h.elements[1] as ExcalidrawTextElementWithContainer).fontFamily,
+@@ -1302,7 +1302,7 @@ describe("textWysiwyg", () => {
+       mouse.select(rectangle);
+       Keyboard.keyPress(KEYS.ENTER);
+ 
+-      fireEvent.click(screen.getByTitle(/code/i));
++      fireEvent.click(screen.getByTitle("Code"));
+       expect(
+         (h.elements[1] as ExcalidrawTextElementWithContainer).fontFamily,
+       ).toEqual(FONT_FAMILY["Comic Shanns"]);
+diff --git a/packages/excalidraw/element/textWysiwyg.tsx b/packages/excalidraw/element/textWysiwyg.tsx
+index a757086..e5666c0 100644
+--- a/packages/excalidraw/element/textWysiwyg.tsx
++++ b/packages/excalidraw/element/textWysiwyg.tsx
+@@ -27,10 +27,11 @@ import {
+   redrawTextBoundingBox,
+   getBoundTextMaxHeight,
+   getBoundTextMaxWidth,
+-  computeContainerDimensionForBoundText,
++  getBoundTextContainerHeight,
+   computeBoundTextPosition,
+   getBoundTextElement,
+ } from "./textElement";
++import { getCodeWindowMeta } from "./codeWindow";
+ import { wrapText } from "./textWrapping";
+ import {
+   actionDecreaseFontSize,
+@@ -187,10 +188,7 @@ export const textWysiwyg = ({
+ 
+         // autogrow container height if text exceeds
+         if (!isArrowElement(container) && height > maxHeight) {
+-          const targetContainerHeight = computeContainerDimensionForBoundText(
+-            height,
+-            container.type,
+-          );
++          const targetContainerHeight = getBoundTextContainerHeight(container, height);
+ 
+           mutateElement(container, { height: targetContainerHeight });
+           return;
+@@ -201,10 +199,7 @@ export const textWysiwyg = ({
+           container.height > originalContainerData.height &&
+           height < maxHeight
+         ) {
+-          const targetContainerHeight = computeContainerDimensionForBoundText(
+-            height,
+-            container.type,
+-          );
++          const targetContainerHeight = getBoundTextContainerHeight(container, height);
+           mutateElement(container, { height: targetContainerHeight });
+         } else {
+           const { y } = computeBoundTextPosition(
+@@ -268,7 +263,7 @@ export const textWysiwyg = ({
+         verticalAlign,
+         color: updatedTextElement.strokeColor,
+         opacity: updatedTextElement.opacity / 100,
+-        filter: "var(--theme-filter)",
++        filter: getCodeWindowMeta(updatedTextElement) ? "none" : "var(--theme-filter)",
+         maxHeight: `${editorMaxHeight}px`,
+       });
+       editable.scrollTop = 0;
+diff --git a/packages/excalidraw/global.d.ts b/packages/excalidraw/global.d.ts
+index 2072657..24bcfef 100644
+--- a/packages/excalidraw/global.d.ts
++++ b/packages/excalidraw/global.d.ts
+@@ -8,6 +8,24 @@ interface Window {
+   gtag: Function;
+   sa_event: Function;
+   fathom: { trackEvent: Function };
++  __agentNativeCodeWindow?: {
++    readonly version: 1;
++    readonly create: (input: {
++      language:
++        | "typescript"
++        | "javascript"
++        | "python"
++        | "rust"
++        | "json"
++        | "bash"
++        | "css";
++      title?: string;
++      code: string;
++      x?: number;
++      y?: number;
++      width?: number;
++    }) => Promise<{ id: string; textId: string }>;
++  };
+ }
+ 
+ interface CanvasRenderingContext2D {
 diff --git a/packages/excalidraw/locales/en.json b/packages/excalidraw/locales/en.json
-index f14b79705..3aceeb715 100644
+index f14b797..3aceeb7 100644
 --- a/packages/excalidraw/locales/en.json
 +++ b/packages/excalidraw/locales/en.json
 @@ -94,6 +94,10 @@
@@ -2172,7 +2316,7 @@ index f14b79705..3aceeb715 100644
      "embeddable": "Web Embed",
      "laser": "Laser pointer",
 diff --git a/packages/excalidraw/renderer/renderElement.ts b/packages/excalidraw/renderer/renderElement.ts
-index d93469c2d..feeb283ad 100644
+index d93469c..feeb283 100644
 --- a/packages/excalidraw/renderer/renderElement.ts
 +++ b/packages/excalidraw/renderer/renderElement.ts
 @@ -59,6 +59,12 @@ import { LinearElementEditor } from "../element/linearElementEditor";
@@ -2243,7 +2387,7 @@ index d93469c2d..feeb283ad 100644
          context.restore();
          if (shouldTemporarilyAttach) {
 diff --git a/packages/excalidraw/renderer/staticSvgScene.ts b/packages/excalidraw/renderer/staticSvgScene.ts
-index b14faf7f4..35628e3d0 100644
+index b14faf7..35628e3 100644
 --- a/packages/excalidraw/renderer/staticSvgScene.ts
 +++ b/packages/excalidraw/renderer/staticSvgScene.ts
 @@ -30,6 +30,12 @@ import type {
@@ -2343,62 +2487,12 @@ index b14faf7f4..35628e3d0 100644
          }
  
          const g = maybeWrapNodesInFrameClipPath(
-diff --git a/packages/excalidraw/element/textWysiwyg.tsx b/packages/excalidraw/element/textWysiwyg.tsx
-index a7570862d..e5666c022 100644
---- a/packages/excalidraw/element/textWysiwyg.tsx
-+++ b/packages/excalidraw/element/textWysiwyg.tsx
-@@ -27,10 +27,11 @@ import {
-   redrawTextBoundingBox,
-   getBoundTextMaxHeight,
-   getBoundTextMaxWidth,
--  computeContainerDimensionForBoundText,
-+  getBoundTextContainerHeight,
-   computeBoundTextPosition,
-   getBoundTextElement,
- } from "./textElement";
-+import { getCodeWindowMeta } from "./codeWindow";
- import { wrapText } from "./textWrapping";
- import {
-   actionDecreaseFontSize,
-@@ -187,10 +188,7 @@ export const textWysiwyg = ({
- 
-         // autogrow container height if text exceeds
-         if (!isArrowElement(container) && height > maxHeight) {
--          const targetContainerHeight = computeContainerDimensionForBoundText(
--            height,
--            container.type,
--          );
-+          const targetContainerHeight = getBoundTextContainerHeight(container, height);
- 
-           mutateElement(container, { height: targetContainerHeight });
-           return;
-@@ -201,10 +199,7 @@ export const textWysiwyg = ({
-           container.height > originalContainerData.height &&
-           height < maxHeight
-         ) {
--          const targetContainerHeight = computeContainerDimensionForBoundText(
--            height,
--            container.type,
--          );
-+          const targetContainerHeight = getBoundTextContainerHeight(container, height);
-           mutateElement(container, { height: targetContainerHeight });
-         } else {
-           const { y } = computeBoundTextPosition(
-@@ -268,7 +263,7 @@ export const textWysiwyg = ({
-         verticalAlign,
-         color: updatedTextElement.strokeColor,
-         opacity: updatedTextElement.opacity / 100,
--        filter: "var(--theme-filter)",
-+        filter: getCodeWindowMeta(updatedTextElement) ? "none" : "var(--theme-filter)",
-         maxHeight: `${editorMaxHeight}px`,
-       });
-       editable.scrollTop = 0;
 diff --git a/packages/excalidraw/tests/codeWindow.test.tsx b/packages/excalidraw/tests/codeWindow.test.tsx
 new file mode 100644
-index 000000000..270779f2a
+index 0000000..b37dec0
 --- /dev/null
 +++ b/packages/excalidraw/tests/codeWindow.test.tsx
-@@ -0,0 +1,993 @@
+@@ -0,0 +1,997 @@
 +import React from "react";
 +import { vi } from "vitest";
 +import { Excalidraw } from "../index";
@@ -2579,13 +2673,17 @@ index 000000000..270779f2a
 +      });
 +    };
 +
-+    it("keeps the Code window button in the toolbar when there is room", () => {
-+      setWidth(1200);
-+      expect(screen.getByTestId("toolbar-code-window-btn")).toBeTruthy();
++    it("keeps the Code window button in the toolbar across desktop and side-panel widths", () => {
++      for (const width of [1200, 820, 760, 640]) {
++        setWidth(width);
++        expect(
++          document.querySelector("button[data-testid='toolbar-code-window-btn']"),
++        ).not.toBeNull();
++      }
 +    });
 +
-+    it("moves the button into the extra tools menu so the toolbar keeps its width", () => {
-+      setWidth(760);
++    it("moves the button into the extra tools menu below 520px so the toolbar keeps its width", () => {
++      setWidth(480);
 +      expect(
 +        document.querySelector("button[data-testid='toolbar-code-window-btn']"),
 +      ).toBeNull();
@@ -3392,68 +3490,8 @@ index 000000000..270779f2a
 +    });
 +  });
 +});
-diff --git a/packages/excalidraw/element/textWysiwyg.test.tsx b/packages/excalidraw/element/textWysiwyg.test.tsx
-index 0842e30fd..d02da5e43 100644
---- a/packages/excalidraw/element/textWysiwyg.test.tsx
-+++ b/packages/excalidraw/element/textWysiwyg.test.tsx
-@@ -886,7 +886,7 @@ describe("textWysiwyg", () => {
- 
-       expect(text.fontFamily).toEqual(FONT_FAMILY.Excalifont);
- 
--      fireEvent.click(screen.getByTitle(/code/i));
-+      fireEvent.click(screen.getByTitle("Code"));
- 
-       expect(
-         (h.elements[1] as ExcalidrawTextElementWithContainer).fontFamily,
-@@ -1274,7 +1274,7 @@ describe("textWysiwyg", () => {
-       mouse.select(rectangle);
-       Keyboard.keyPress(KEYS.ENTER);
- 
--      fireEvent.click(screen.getByTitle(/code/i));
-+      fireEvent.click(screen.getByTitle("Code"));
- 
-       expect(
-         (h.elements[1] as ExcalidrawTextElementWithContainer).fontFamily,
-@@ -1302,7 +1302,7 @@ describe("textWysiwyg", () => {
-       mouse.select(rectangle);
-       Keyboard.keyPress(KEYS.ENTER);
- 
--      fireEvent.click(screen.getByTitle(/code/i));
-+      fireEvent.click(screen.getByTitle("Code"));
-       expect(
-         (h.elements[1] as ExcalidrawTextElementWithContainer).fontFamily,
-       ).toEqual(FONT_FAMILY["Comic Shanns"]);
-diff --git a/packages/excalidraw/global.d.ts b/packages/excalidraw/global.d.ts
-index 207265716..24bcfef52 100644
---- a/packages/excalidraw/global.d.ts
-+++ b/packages/excalidraw/global.d.ts
-@@ -8,6 +8,24 @@ interface Window {
-   gtag: Function;
-   sa_event: Function;
-   fathom: { trackEvent: Function };
-+  __agentNativeCodeWindow?: {
-+    readonly version: 1;
-+    readonly create: (input: {
-+      language:
-+        | "typescript"
-+        | "javascript"
-+        | "python"
-+        | "rust"
-+        | "json"
-+        | "bash"
-+        | "css";
-+      title?: string;
-+      code: string;
-+      x?: number;
-+      y?: number;
-+      width?: number;
-+    }) => Promise<{ id: string; textId: string }>;
-+  };
- }
- 
- interface CanvasRenderingContext2D {
 diff --git a/packages/excalidraw/types.ts b/packages/excalidraw/types.ts
-index 0562736cd..0cb0528ea 100644
+index 0562736..0cb0528 100644
 --- a/packages/excalidraw/types.ts
 +++ b/packages/excalidraw/types.ts
 @@ -651,6 +651,7 @@ export type AppProps = Merge<
