@@ -1,3 +1,4 @@
+import "../../../test/storeAgent";
 import { sourcePackages } from "@agent-native/shell/sourcePackages";
 import { loadStoreFont } from "./storeTestFont";
 import "~/index.css";
