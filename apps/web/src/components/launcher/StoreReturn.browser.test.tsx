@@ -303,6 +303,37 @@ it("copies the public listing by button or shortcut and leaves editable text alo
   );
 });
 
+it.each([
+  ["mailspring", "Mailspring"],
+  ["markmap", "Markmap"],
+  ["worldmonitor", "World Monitor"],
+  ["mail", "Agent-Native Mail"],
+])("keeps an unavailable public %s link shareable until Back", async (app, name) => {
+  await page.viewport(370, 650);
+  directory(async () => ({ mods: [] }));
+  ensure.mockClear();
+  using write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  requestStoreDetail({ tab: "apps", app });
+  await using screen = await render(store());
+  expect(screen.container.querySelector("main h1")?.textContent ?? null).toBe(name);
+  await expect.element(screen.getByRole("heading", { name, exact: true })).toBeVisible();
+  await expect.element(screen.getByText("This app isn’t available on this device.")).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: /^(Get|Open|Import)\b/ }))
+    .not.toBeInTheDocument();
+  expect(ensure).not.toHaveBeenCalled();
+  const link = "https://www.agent-native.com/apps/store/" + app + "/";
+  await screen.getByRole("button", { name: "Share", exact: true }).click();
+  await userEvent.keyboard("{Meta>}l{/Meta}");
+  expect(write.mock.calls).toEqual([[link], [link]]);
+  await screen.getByRole("button", { name: "Back", exact: true }).click();
+  await expect
+    .element(screen.getByRole("tab", { name: "Apps" }))
+    .toHaveAttribute("aria-selected", "true");
+  await userEvent.keyboard("{Meta>}l{/Meta}");
+  expect(write).toHaveBeenLastCalledWith("https://www.agent-native.com/apps/?tab=apps");
+});
+
 it("opens a linked mod without getting it and copies its URL until Back", async () => {
   directory(async () => ({ mods: [] }));
   using write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);

@@ -9,7 +9,10 @@ import { CommunityMods } from "./CommunityMods";
 import { GitHubGet, GitHubImport, CommunityApps } from "./CommunityApps";
 import {
   appPinKey,
+  DESKTOP_ORIGIN_ALLOWLIST,
+  DESKTOP_WORKSPACES,
   getPinnedAppKeys,
+  resolveWorkspaceApps,
   subscribeWorkspacePreferences,
   type ShellAppEntry,
 } from "@agent-native/shell";
@@ -772,24 +775,33 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       back?.tab ??
       (page === "mods" ? "mods" : page === "updates" ? "installed" : "discover"),
   );
-  const [selection, setSelection] = useState<App | null>(
-    () =>
-      editors.find(
-        (app) =>
-          app.id === destination.appId &&
-          (typeof requestedDetail === "string" ||
-            (canLaunch(app) &&
-              (canGet(app) ||
-                canImportEditor(app) ||
-                opensWebsite(app) ||
-                library.installed[app.id]))),
-      ) ??
-      builtin.find(
-        (entry) =>
-          !!destination.appId && entry.catalogId === destination.appId && hasWorkspaceDetail(entry),
-      ) ??
-      null,
-  );
+  const [selection, setSelection] = useState<App | { id: string; unavailable: App } | null>(() => {
+    const id = destination.appId;
+    if (!id) return null;
+    const editor = editors.find((app) => app.id === id);
+    if (
+      editor &&
+      (typeof requestedDetail === "string" ||
+        (canLaunch(editor) &&
+          (canGet(editor) ||
+            canImportEditor(editor) ||
+            opensWebsite(editor) ||
+            library.installed[id])))
+    ) {
+      return editor;
+    }
+    const entry = builtin.find((app) => app.catalogId === id && hasWorkspaceDetail(app));
+    if (entry) return entry;
+    if (!inStore || destination.tab !== "apps") return null;
+
+    // A published app can be missing on this device or in the current workspace.
+    // Use its public artwork and name only, never an action from the offline catalog.
+    if (editor) return { id, unavailable: editor };
+    if (!firstPartyStoreApps.has(id)) return null;
+    const catalog = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST);
+    const app = catalog.entries.find((item) => item.catalogId === id);
+    return app ? { id, unavailable: app } : null;
+  });
   // A link from elsewhere (the New chat Store preview) opens this app's page first.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the request is consumed once the page that honors it has mounted
   useEffect(() => {
@@ -842,7 +854,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const [collection, setCollection] = useState<string | null>(
     destination.collection ?? back?.collection ?? null,
   );
-  const detailLink = detail && appLink("appId" in detail ? detail.catalogId : detail.id);
+  const detailLink = detail ? appLink("appId" in detail ? detail.catalogId : detail.id) : undefined;
   const copy = useStoreCopy(
     scroller,
     inStore && !active ? tab : null,
@@ -1173,7 +1185,10 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   }
   const groups = inStore ? storeCollections(available, workspace) : [];
   const otherWorkspace = builtin.filter((app) => !isWorkspaceApp(app));
-  const category = detail ? groups.find(({ items }) => items.includes(detail))?.title : undefined;
+  const category =
+    detail && !("unavailable" in detail)
+      ? groups.find(({ items }) => items.includes(detail))?.title
+      : undefined;
   const selected = groups.find(({ id }) => id === collection);
   const featuredIds: readonly string[] =
     tab === "apps" ? ["calendar-2", "excalidraw"] : emptyDiscoverIds;
@@ -1551,7 +1566,20 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               <GetProgressText app={working} name={preparing?.name ?? working} timer={!busyTile} />
             </div>
           ) : null}
-          {detail && "appId" in detail ? (
+          {detail && "unavailable" in detail ? (
+            <>
+              <StoreDetailHeader back={() => setDetail(null)} link={detailLink} />
+              <div className="flex flex-col items-center gap-2 px-4 py-16 text-center">
+                <AppTile app={detail.unavailable} />
+                <h1 className="mt-2 max-w-full text-2xl font-bold tracking-tight">
+                  <StoreTitle>{label(detail.unavailable)}</StoreTitle>
+                </h1>
+                <p className="text-sm text-muted-foreground">
+                  {gt("This app isn’t available on this device.")}
+                </p>
+              </div>
+            </>
+          ) : detail && "appId" in detail ? (
             <WorkspaceAppDetail
               detail={detail}
               category={category}
