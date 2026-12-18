@@ -15643,5 +15643,13 @@
   "a40ff7fb6e4e6ef0": "Press ⌘I in Ghostty to open the floating command overlay.",
   "2cc8e9dba7a0899c": "Select an error and press ⇧⌘I in Ghostty to open the floating fix overlay.",
   "32883b445cdfd1e2": "Select an error and press ⇧⌘I to open a floating fix overlay powered by your connected AI.",
-  "1394fe0ba3d7e9eb": "Press ⌘I to describe what you want in a floating overlay and insert a shell command."
+  "1394fe0ba3d7e9eb": "Press ⌘I to describe what you want in a floating overlay and insert a shell command.",
+  "ecc2788b46939418": "Проверить стол",
+  "de5080d216bb1101": "Проверьте тело во всех шести осевых ориентациях относительно объема принтера и отступа от краев.",
+  "1e8cffb36e455a70": "Сравнить заготовки",
+  "cffdc58e82f54cda": "Сравните прямоугольную и круглую заготовки, припуск, снимаемый объем и выход годного для каждого тела.",
+  "df9a7c34264d2bef": "Проверить швы",
+  "a4483e7fa15938aa": "Сравните противоположные края канала с соседними градиентами и отметьте самые заметные стыки.",
+  "ecc9c9c365b04f83": "Бюджет карт",
+  "1813c7363a81f9a6": "Оцените объем памяти по наборам и каналам с мип-уровнями, сравнив форматы полного и половинного разрешения."
 }

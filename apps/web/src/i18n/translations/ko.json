@@ -15587,5 +15587,13 @@
   "a40ff7fb6e4e6ef0": "Press ⌘I in Ghostty to open the floating command overlay.",
   "2cc8e9dba7a0899c": "Select an error and press ⇧⌘I in Ghostty to open the floating fix overlay.",
   "32883b445cdfd1e2": "Select an error and press ⇧⌘I to open a floating fix overlay powered by your connected AI.",
-  "1394fe0ba3d7e9eb": "Press ⌘I to describe what you want in a floating overlay and insert a shell command."
+  "1394fe0ba3d7e9eb": "Press ⌘I to describe what you want in a floating overlay and insert a shell command.",
+  "ecc2788b46939418": "베드 크기 확인",
+  "de5080d216bb1101": "솔리드를 6가지 축 방향으로 프린터 출력 공간 및 가장자리 여유와 비교합니다.",
+  "1e8cffb36e455a70": "소재 블랭크 비교",
+  "cffdc58e82f54cda": "솔리드별 사각 빌릿과 환봉 소재의 가공 여유, 제거 부피, 재료 수율을 비교합니다.",
+  "df9a7c34264d2bef": "이음새 확인",
+  "a4483e7fa15938aa": "합성 채널의 반대쪽 가장자리를 인접 기울기와 비교해 가장 심한 타일 이음새를 표시합니다.",
+  "ecc9c9c365b04f83": "맵 메모리 예산",
+  "1813c7363a81f9a6": "밉 레벨을 포함해 세트 및 채널별 전송 메모리를 전체 해상도와 절반 해상도 형식으로 비교합니다."
 }

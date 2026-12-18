@@ -15642,5 +15642,13 @@
   "a40ff7fb6e4e6ef0": "Press ⌘I in Ghostty to open the floating command overlay.",
   "2cc8e9dba7a0899c": "Select an error and press ⇧⌘I in Ghostty to open the floating fix overlay.",
   "32883b445cdfd1e2": "Select an error and press ⇧⌘I to open a floating fix overlay powered by your connected AI.",
-  "1394fe0ba3d7e9eb": "Press ⌘I to describe what you want in a floating overlay and insert a shell command."
+  "1394fe0ba3d7e9eb": "Press ⌘I to describe what you want in a floating overlay and insert a shell command.",
+  "ecc2788b46939418": "Verificar mesa",
+  "de5080d216bb1101": "Teste um sólido nas seis orientações de eixos em relação ao volume da impressora e à folga nas bordas.",
+  "1e8cffb36e455a70": "Comparar blocos",
+  "cffdc58e82f54cda": "Compare tarugo retangular e barra redonda, sobremetal, volume removido e aproveitamento por sólido.",
+  "df9a7c34264d2bef": "Verificar emendas",
+  "a4483e7fa15938aa": "Compare bordas opostas de um canal composto com gradientes próximos e marque as piores emendas.",
+  "ecc9c9c365b04f83": "Orçamento de mapas",
+  "1813c7363a81f9a6": "Estime a memória de entrega por conjunto e canal com níveis mip, comparando formatos em resolução total e reduzida."
 }
