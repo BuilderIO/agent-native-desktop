@@ -7,6 +7,7 @@ import type {
   ScopedThreadRef,
 } from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
+import { readPrimaryEnvironmentId } from "~/state/environments";
 import { useAdaptationHost } from "./useAdaptationHost";
 import { diagnoseReviewedGet } from "./reviewedGet";
 import {
@@ -25,6 +26,7 @@ import {
 
 export type ReviewedMod = {
   adaptationChat?: ScopedThreadRef;
+  diagnosisThread?: ScopedThreadRef;
   connectAI?: boolean;
   applying?: boolean;
   id: string;
@@ -73,7 +75,7 @@ export type ReviewedMods = {
   retry(id?: string): Promise<void>;
 };
 
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { msg, useMessages } from "gt-react";
 import { m as message } from "~/i18n/messages";
 import { didReloadT3, noteModChanges, useLibrary } from "./library";
@@ -87,7 +89,12 @@ import { classifyErrorCategory, trackDesktopEvent } from "../../lib/analytics";
 export type ReviewedStatus = Pick<
   ReviewedMods,
   "items" | "busy" | "canRetry" | "error" | "loading"
-> & { t3Current?: boolean; hostRecovery?: boolean; snapshot?: ReviewedSnapshot };
+> & {
+  t3Current?: boolean;
+  hostRecovery?: boolean;
+  hostUpdates?: boolean;
+  snapshot?: ReviewedSnapshot;
+};
 // Only older hosts need recovery from renderer history. A new host owns all retry decisions.
 const interrupted = new Set<string>();
 for (const job of modJobStore.list().toReversed()) {
@@ -474,6 +481,23 @@ async function updateMod(host: ReturnType<typeof useAdaptationHost>, id: string)
   const selected = state.items.find((row) => row.id === id);
   if (!selected?.installed || !selected.updateAvailable) return;
   const matches = (row: ReviewedMod) => row.id === id && row.appId === selected.appId;
+  if (state.hostUpdates) {
+    // The host can admit a new app while another builds, and orders same-app successors.
+    if (isPending(selected) || selected.disabledReason) return;
+    await request("reviewedUpdate", [id], undefined, (status) => {
+      const attempt = status.items.find(matches)?.attempt;
+      if (
+        status.hostUpdates &&
+        attempt?.operation === "update" &&
+        attempt.requestedId === id &&
+        attempt.id !== selected.attempt?.id &&
+        (attempt.phase === "pending" || attempt.phase === "failed")
+      ) {
+        updateReceipts.set(id, { appId: selected.appId, attemptId: attempt.id, handled: false });
+      }
+    });
+    return explainUpdates(host);
+  }
   let accepted: string | undefined;
   await enqueueUpdate(id, whenIdle, async () => {
     const before = state.items.find(matches);
@@ -497,18 +521,115 @@ async function updateMod(host: ReturnType<typeof useAdaptationHost>, id: string)
   // Only the host can verify that the original revision and replacement still match.
   await refresh();
   const row = failed();
-  if (!row?.canDiagnose || row === previous || state.error) return;
-  const job = modJobStore.recordFailedUpdate(row);
-  if (!job) return;
+  if (!row?.canDiagnose || row === previous || state.error || state.hostUpdates) return;
+  await explainUpdate(host, row, false);
+}
+
+function updateJob(row: ReviewedMod, jobs: readonly ModJob[]) {
+  return jobs.find(
+    (job) =>
+      job.kind === "update" &&
+      job.status === "failed" &&
+      job.items.some(
+        (item) =>
+          item.id === row.id && item.appId === row.appId && item.attemptId === row.attempt?.id,
+      ),
+  );
+}
+
+// A legacy renderer could send a plan without recording a claim. Only the renderer
+// that received a fresh Update acknowledgement may request an automatic explanation.
+const updateReceipts = new Map<string, { appId: string; attemptId: string; handled: boolean }>();
+async function explainUpdates(host: ReturnType<typeof useAdaptationHost>) {
+  if (
+    !state.hostUpdates ||
+    state.error ||
+    !host.localId ||
+    !host.local.ready ||
+    !host.config ||
+    readPrimaryEnvironmentId() !== host.localId
+  )
+    return;
+  const pending: Promise<unknown>[] = [];
+  for (const row of state.items) {
+    if (!failedUpdate(row) || !row.canDiagnose || row.diagnosisThread || !row.attempt?.id) continue;
+    const receipt = updateReceipts.get(row.id);
+    if (receipt?.appId === row.appId && receipt.attemptId === row.attempt.id) {
+      if (receipt.handled) continue;
+      receipt.handled = true;
+      pending.push(explainUpdate(host, row, true));
+    } else {
+      // Without a receipt, expose the existing Ask agent for help action in an
+      // empty job chat. Never infer permission to send from missing local history.
+      const job = modJobStore.recordFailedUpdate(row) ?? updateJob(row, modJobStore.list());
+      if (job && !job.thread && !job.asked && job.chat === "on-demand") {
+        pending.push(attachModJobChat(modJobStore, job.id, modJobGateway, "get"));
+      }
+    }
+  }
+  await Promise.all(pending);
+}
+
+async function explainUpdate(
+  host: ReturnType<typeof useAdaptationHost>,
+  row: ReviewedMod,
+  durable: boolean,
+) {
+  const attemptId = row.attempt?.id;
+  if (!attemptId) return;
+  const job =
+    modJobStore.recordFailedUpdate(row) ?? (durable && updateJob(row, modJobStore.list()));
+  if (!job || job.asked) return;
   const controller = new AbortController();
+  let claiming: ScopedThreadRef | undefined;
   const guard = () => {
-    if (!failed()?.canDiagnose || state.error) controller.abort();
+    const latest = state.items.find(
+      (item) => item.id === row.id && item.appId === row.appId && item.attempt?.id === attemptId,
+    );
+    // A catalog refresh can publish our own claim before its IPC reply arrives.
+    const owner = latest?.diagnosisThread;
+    const eligible = owner
+      ? claiming?.environmentId === owner.environmentId && claiming.threadId === owner.threadId
+      : latest?.canDiagnose;
+    if (
+      state.error ||
+      !!state.hostUpdates !== durable ||
+      !latest ||
+      !failedUpdate(latest) ||
+      !eligible
+    )
+      controller.abort();
+  };
+  const claim = async (thread: ScopedThreadRef) => {
+    claiming = thread;
+    try {
+      const reply = await source({
+        action: "reviewedClaimDiagnosis",
+        ids: [row.id],
+        attemptId,
+        diagnosisThread: thread,
+      });
+      if (reply.claimed === true) return true;
+    } catch {
+      // A lost acknowledgement may still have saved a chat on the host.
+    }
+    if (!controller.signal.aborted) await refresh();
+    return false;
   };
   const unsubscribe = subscribe(guard);
   try {
-    await diagnoseReviewedGet(host, row, state.items, job.id, controller.signal, (thread) => {
-      modJobStore.patch(job.id, (j) => ({ ...j, thread, asked: true, chat: "ready" }));
-    });
+    await diagnoseReviewedGet(
+      host,
+      row,
+      state.items,
+      job.id,
+      controller.signal,
+      (thread) => {
+        modJobStore.patch(job.id, (j) => ({ ...j, thread, asked: true, chat: "ready" }));
+      },
+      undefined,
+      durable ? claim : undefined,
+    );
   } catch {
     // Keep the original failure and any attached chat available for manual help.
   } finally {
@@ -519,12 +640,6 @@ async function updateMod(host: ReturnType<typeof useAdaptationHost>, id: string)
 const actions = {
   remove: (id: string) => request("reviewedRemove", [id]),
   undo: (id: string) => request("reviewedUndo", [id]),
-  cancel: async (id?: string) => {
-    if (id && (cancelUpdate(id) || cancelGet(id))) return;
-    await request("reviewedCancel", id ? [id] : []);
-  },
-
-  refresh,
 };
 const skip = () => () => {};
 export function useReviewedMods(enabled = true, appId?: string): ReviewedMods {
@@ -533,10 +648,16 @@ export function useReviewedMods(enabled = true, appId?: string): ReviewedMods {
   const host = useAdaptationHost(null);
   const queue = useSyncExternalStore(subscribeToGets, getQueueSnapshot);
   const current = useSyncExternalStore(enabled ? subscribe : skip, () => state);
+  const hasFailedUpdate = enabled && current.items.some(failedUpdate);
   const jobs = useSyncExternalStore(
-    enabled && current.items.some(failedUpdate) ? modJobStore.subscribe : skip,
+    hasFailedUpdate ? modJobStore.subscribe : skip,
     modJobStore.list,
   );
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Reconcile desktop diagnosis claims after a restart or a polled Update failure.
+  useEffect(() => {
+    if (hasFailedUpdate && current.hostUpdates) void explainUpdates(host);
+  }, [current, hasFailedUpdate, host]);
 
   const m = useMessages();
   const items = (enabled ? current.items : []).map((row) => {
@@ -548,19 +669,7 @@ export function useReviewedMods(enabled = true, appId?: string): ReviewedMods {
           (tab.app.id === saved.appId || (saved.appId === "photocraft" && tab.photo)) &&
           tab.pendingMods?.has(saved.id),
       );
-    const thread =
-      failedUpdate(saved) &&
-      jobs.find(
-        (job) =>
-          job.kind === "update" &&
-          job.status === "failed" &&
-          job.items.some(
-            (item) =>
-              item.id === saved.id &&
-              item.appId === saved.appId &&
-              item.attemptId === saved.attempt?.id,
-          ),
-      )?.thread;
+    const thread = failedUpdate(saved) && (saved.diagnosisThread ?? updateJob(saved, jobs)?.thread);
     const item =
       stale || thread
         ? {
@@ -622,6 +731,26 @@ export function useReviewedMods(enabled = true, appId?: string): ReviewedMods {
       ),
     items,
     install,
+    cancel: async (id?: string) => {
+      if (id && current.hostUpdates) {
+        const shown = current.items.find((row) => row.id === id);
+        if (shown?.operation === "update") {
+          const live = state.items.find((row) => row.id === id);
+          if (
+            shown.attempt?.phase !== "pending" ||
+            live?.attempt?.id !== shown.attempt.id ||
+            live.attempt.phase !== "pending"
+          )
+            return;
+        }
+      }
+      if (id && (cancelUpdate(id) || cancelGet(id))) return;
+      await request("reviewedCancel", id ? [id] : []);
+    },
+    refresh: async () => {
+      await refresh();
+      if (enabled) await explainUpdates(host);
+    },
     update: (id: string) => updateMod(host, id),
     retry: (id?: string) => {
       const row = id && state.items.find((item) => item.id === id);
