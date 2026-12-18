@@ -217,6 +217,7 @@ const focus = new Map<string, Focus>([
   ["figcraft-classic", [1.6, 50, 96]],
   ["figcraft-swatch-pinning", [1.65, 86, 86]],
   ["figcraft-export-presets", [1.85, 100, 92]],
+  ["figcraft-merge-shades", [1.55, 82, 62]],
   ["photocraft-history", [1.55, 36, 27]],
   ["excalidraw-code", [1.8, 50, 47]],
   ["excalidraw-dark", [1.12, 50, 38]],

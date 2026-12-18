@@ -13,6 +13,7 @@ import agentInbox from "../mods/t3/agent-inbox/mod.json" with { type: "json" };
 import figcraftClassic from "../mods/figcraft/figcraft-classic/mod.json" with { type: "json" };
 import figcraftSwatchPinning from "../mods/figcraft/figcraft-swatch-pinning/mod.json" with { type: "json" };
 import figcraftExportPresets from "../mods/figcraft/figcraft-export-presets/mod.json" with { type: "json" };
+import figcraftMergeShades from "../mods/figcraft/figcraft-merge-shades/mod.json" with { type: "json" };
 import photocraftHistory from "../mods/photocraft/photocraft-history/mod.json" with { type: "json" };
 import pdfcraftOcr from "../mods/pdfcraft/pdfcraft-ocr/mod.json" with { type: "json" };
 import hyperframesNarration from "../mods/hyperframes/hyperframes-narration/mod.json" with { type: "json" };
@@ -100,6 +101,10 @@ export const sourcePackages = {
   "figcraft-export-presets": {
     manifest: figcraftExportPresets,
     patchId: "686f52b2c3646d99ad0992a943d0d0aa92c121ee67009c9415972f5d3c385d98",
+  },
+  "figcraft-merge-shades": {
+    manifest: figcraftMergeShades,
+    patchId: "dc08e0246ebf39e0b8e4507e39043658282f6c670a4807fc8f070c4729d338cf",
   },
   "photocraft-history": {
     manifest: photocraftHistory,

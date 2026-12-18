@@ -87,6 +87,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "super-productivity-focus-bar": msg(
     "Keep an always-visible Pomodoro and active-task focus strip pinned below the header in Super Productivity, the free open-source alternative to Todoist and Things. Start 25m or 50m focus blocks, switch to breaks, track daily sessions and mark tasks done without leaving your current view.",
   ),
+  "figcraft-merge-shades": msg(
+    "Turn six nearly identical grays into one consistent fill across the selection.",
+  ),
   "figcraft-classic": msg(
     "Find Classic UI under View → Panels. Tools dock across the top, with Layers on the left and Design on the right.",
   ),

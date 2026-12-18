@@ -76,6 +76,7 @@ const mods = new Map([
     "excalidraw-frame-navigator",
     "figcraft-swatch-pinning",
     "figcraft-export-presets",
+    "figcraft-merge-shades",
     "squoosh-presets",
     "excalidraw-mermaid-import",
     "openpencil-agent-mentions",

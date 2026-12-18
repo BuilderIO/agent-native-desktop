@@ -115,9 +115,10 @@ it("allows hash-named earlier patches without changing the package digest and re
   expect(() => readModPackage(dir)).toThrow("previous patch digest");
 });
 
-it("validates Flagship Mod Pack 2 patches against their editor path policies", () => {
+it("validates source patches against their editor path policies", () => {
   for (const id of [
     "excalidraw-mermaid-import",
+    "figcraft-merge-shades",
     "openpencil-spacing-guides",
     "openslide-speaker-notes",
     "super-productivity-focus-bar",
