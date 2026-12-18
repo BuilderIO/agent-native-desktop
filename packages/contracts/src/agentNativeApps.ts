@@ -720,7 +720,7 @@ export const AppRecentRequest = Schema.Struct({
 export const AppManageRequest = Schema.Struct({
   operation: Schema.Literal("manageApp"),
   target: Schema.Literals(["mac_app", "t3", "t3_build", "t3_mods", "t3_upstream", "desktop"]),
-  action: Schema.Literals(["status", "check", "install", "update"]),
+  action: Schema.Literals(["status", "check", "install", "update", "open"]),
 });
 export const AppManageResult = Schema.Struct({
   status: Schema.Literals(["ok", "declined", "busy", "unavailable", "failed"]),

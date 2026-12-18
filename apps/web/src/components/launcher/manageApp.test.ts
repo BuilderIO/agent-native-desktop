@@ -109,6 +109,18 @@ describe("manageApp", () => {
       expect(stale.message).toContain("still older");
     });
 
+    it("opens only the installed custom bundle and never starts a Desktop update", async () => {
+      mocks.source.mockReset().mockResolvedValue({ enabled: true, updatePending: false });
+      expect(await manageApp({ target: "desktop", action: "open" })).toMatchObject({
+        status: "unavailable",
+      });
+      expect(await manageApp({ target: "mac_app", action: "open" })).toMatchObject({
+        status: "ok",
+        installed: true,
+      });
+      expect(mocks.source).toHaveBeenNthCalledWith(2, { action: "standaloneOpen" });
+    });
+
     it("updates through standaloneOpen and reports reopenBlocked while work is active", async () => {
       mocks.source
         .mockResolvedValueOnce({ enabled: true, updatePending: true })

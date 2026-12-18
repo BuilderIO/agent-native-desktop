@@ -1196,9 +1196,9 @@ describe("agent_native_app_open", () => {
                   action: "check",
                 });
                 expect(check.structuredContent).toMatchObject({ status: "ok" });
-                for (const action of ["install", "update"]) {
+                for (const action of ["install", "update", "open"]) {
                   const refused = yield* call("agent_native_manage_app", {
-                    target: "desktop",
+                    target: action === "open" ? "mac_app" : "desktop",
                     action,
                   });
                   expect(refused.isError).toBe(true);

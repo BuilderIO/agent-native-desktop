@@ -1442,13 +1442,10 @@ const manageApp = Effect.fn("AgentNativeApps.manageApp")(function* (
     Effect.mapError(openFailure({ name: "Updates", url: "side chat" })),
   );
   const { limits } = yield* loadCaller();
-  if (
-    (input.action === "install" || input.action === "update") &&
-    limits.interactionMode !== "default"
-  )
+  if (input.action !== "status" && input.action !== "check" && limits.interactionMode !== "default")
     return yield* new OrchestratorMcpFailure({
       code: "capability_denied",
-      message: "Installing or updating is unavailable in plan mode.",
+      message: "Opening, installing or updating is unavailable in plan mode.",
     });
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
   const result = yield* broker

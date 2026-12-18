@@ -27,7 +27,7 @@ const say = {
   unsupported: "This desktop cannot do that here.",
   noMacApp: "T3 (Custom) is not installed as a Mac app. Use action install.",
   macReady:
-    "T3 (Custom) is installed and on your latest saved edition. To open this existing installation, use target mac_app with action update.",
+    "T3 (Custom) is installed and on your latest saved edition. Use action open to launch this installed Mac app.",
   macStale: "T3 (Custom) is installed but older than your saved edition. Use action update.",
   macInstalled: "T3 (Custom) is in Applications. Sign in separately on first launch.",
   queued: "Queued: it applies when running work is idle (reopenBlocked). Do not retry.",
@@ -78,7 +78,7 @@ async function macApp({ action }: Request): Promise<Result> {
       ...snapshot,
       message: updateAvailable ? say.macStale : say.macReady,
     };
-  if (action === "update" && !installed)
+  if ((action === "update" || action === "open") && !installed)
     return { status: "ok", ...snapshot, message: say.noMacApp };
   // The menu's own calls: install, or open (which also syncs the latest edition).
   const result = await source({
@@ -385,6 +385,8 @@ async function desktop({ action }: Request): Promise<Result> {
 /** The Mac app, T3 edition and Desktop update buttons, run for the agent with their own dialogs. */
 export async function manageApp(request: Request): Promise<Result> {
   try {
+    if (request.action === "open" && request.target !== "mac_app")
+      return { status: "unavailable", message: say.unsupported };
     if (
       request.target === "t3_build" ||
       request.target === "t3_upstream" ||
