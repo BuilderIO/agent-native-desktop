@@ -1,19 +1,20 @@
-# Linked narration
+# Replace narration
 
-Listen to a new take before replacing the selected caption. The matching audio changes with the text.
+Listen to a new take and update the audio and caption together.
 
 ## Behavior and checks
 
-Add a Narration panel to Studio. Select a sentence to seek to its cue, listen to the original and audition a local audio file. Show the available time and label estimated word timings. Block takes that overlap the next cue, including after an outside edit. Apply the audio and caption together without overwriting other assets or moving neighboring clips. Test Undo and reopen on a sample project. Leave my actual project and the Studio server untouched.
+Open **Window > Narration**, select a cue, then choose an audio file. Play the original and the new take, edit the caption and select **Replace narration**. If the take runs past the next cue or the end of the composition, choose a shorter file. Undo restores the caption and audio together.
 
 ## Source and adaptation
 
 - `packages/studio/src/components/StudioRightPanels.tsx`
 - `packages/studio/src/components/dock/DockTab.tsx`
-- `packages/studio/src/components/dock/dockLayout.ts`
+- `packages/studio/src/components/dock/Dock.test.tsx`
 - `packages/studio/src/components/dock/panelRegistry.ts`
 - `packages/studio/src/components/panels/LinkedNarrationPanel.tsx`
 - `packages/studio/src/hooks/usePanelLayout.test.ts`
+- `packages/studio/src/hooks/usePanelLayout.ts`
 - `packages/studio/src/utils/linkedNarration.test.ts`
 - `packages/studio/src/utils/linkedNarration.ts`
 - `packages/studio/src/utils/studioHelpers.ts`

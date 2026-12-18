@@ -137,9 +137,9 @@ const ideas = new Map(
     ],
     hyperframes: [
       {
-        name: msg("Linked narration"),
+        name: msg("Replace narration"),
         capture: "hyperframes-narration" as const,
-        patchSummary: msg("Audition a new take and replace a caption and its audio together."),
+        patchSummary: msg("Listen to a new take and update the audio and caption together."),
         icon: AudioLinesIcon,
         instructions: editorPatchIntents.hyperframes,
       },
@@ -233,6 +233,16 @@ const ideas = new Map(
         ),
         icon: ScanTextIcon,
         instructions: editorPatchIntents.univer,
+      },
+      {
+        name: msg("Agent mentions"),
+        capture: "univer-agent-mentions" as const,
+        patchSha256: sourcePackages["univer-agent-mentions"].patchId,
+        patchSummary: msg(
+          "Tag @Claude or @ChatGPT in any cell comment to debug formulas, clean columns, or explain numbers in place.",
+        ),
+        icon: MessageCircleIcon,
+        instructions: sourcePackages["univer-agent-mentions"].manifest.metadata.intent,
       },
       {
         name: msg("Univer: Formula Auditor & Precedent Highlighter"),

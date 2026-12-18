@@ -274,6 +274,11 @@ export const univerEditorSpec: PnpmViteEditorSourceSpec & EditorSourceSpec = {
       description: sourcePackages["univer-match-names"].manifest.description,
       sha256: sourcePackages["univer-match-names"].patchId,
     },
+    {
+      name: sourcePackages["univer-agent-mentions"].manifest.title,
+      description: sourcePackages["univer-agent-mentions"].manifest.description,
+      sha256: sourcePackages["univer-agent-mentions"].patchId,
+    },
   ],
 };
 
@@ -474,6 +479,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     version: "0.10.42",
     revision: "929059f380980ee733dcf44edc1784ac25eabab1",
     reviewedPatchSha256: sourcePackages["hyperframes-narration"].patchId,
+    previousReviewedPatchSha256: sourcePackages["hyperframes-narration"].previousPatchIds,
     webDir: "packages/studio",
     nodeMajor: 22,
     bunVersion: "1.4.5",
