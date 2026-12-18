@@ -674,6 +674,35 @@ it("separates websites, downloads and source links, and does no work on a dorman
   expect(remove).not.toHaveBeenCalled();
 });
 
+it("keeps the installed receipt and skips removal during a package update", async () => {
+  const { ensure, remove, saved } = setup();
+  vi.stubGlobal("window", new EventTarget());
+  const pending = Promise.withResolvers<Awaited<ReturnType<typeof ensure>>>();
+  ensure.mockReturnValueOnce(pending.promise);
+  const status = vi.fn();
+  vi.stubGlobal("launcherPackages", { ensure, remove, status });
+  const library = await import("./library");
+  const app = library.editors.find((a) => a.id === "figcraft")!;
+  library.rememberNativeInstall(app.id, "1");
+  const before = saved();
+  const update = library.applyPackageChange(app, new AbortController().signal);
+  try {
+    expect(ensure).toHaveBeenCalledOnce();
+    expect(await library.removeEditor(app)).toBe(false);
+    expect(remove).not.toHaveBeenCalled();
+    expect(saved()).toEqual(before);
+  } finally {
+    const version = app.web!.version;
+    status.mockResolvedValue({ version });
+    pending.resolve({ url: "t3code://figcraft.artcraft.invalid/", version, checkedAt: 1000 });
+    await update;
+  }
+  expect(saved().installed[app.id].version).toBe(app.web!.version);
+  expect(await library.removeEditor(app)).toBe(true);
+  expect(remove).toHaveBeenCalledExactlyOnceWith(app.id);
+  expect(saved().installed[app.id]).toBeUndefined();
+});
+
 it("never restores an open, changed, missing or failed archive over saved state", async () => {
   const { ensure, remove, saved } = setup();
   const status = vi.fn(async () => ({

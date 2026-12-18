@@ -3808,8 +3808,10 @@ export function createSourceLauncher(
         return;
       }
       await installer.removeApp(id, async () => {
-        await styles.remove(id);
+        const spec = editorSourceById(id);
+        if (spec) await stockDownloads.remove(spec);
         await editorEditions.remove(id);
+        await styles.remove(id);
       });
     },
     async beforeEditorUpgrade(context: LauncherPackageUpgrade) {
