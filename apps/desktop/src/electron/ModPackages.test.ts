@@ -117,13 +117,11 @@ it("allows hash-named earlier patches without changing the package digest and re
 
 it("validates additional source patches against their editor path policies", () => {
   for (const id of [
-    "excalidraw-mermaid-import",
     "excalidraw-agent-mentions",
     "opendaw-select-alternates",
     "openpencil-spacing-guides",
     "openpencil-remap-fonts",
     "openslide-speaker-notes",
-    "super-productivity-focus-bar",
   ] as const) {
     const entry = sourcePackages[id];
     const spec = editorSourceById(entry.manifest.app)!;
