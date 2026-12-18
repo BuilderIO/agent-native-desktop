@@ -15,6 +15,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { editorSourceById, type EditorSourceSpec } from "@agent-native/shell/editorSources";
+import { LOCAL_WEB_IDS } from "@t3tools/shared/localWebApps";
 import lock from "./hyperframes.lock.json" with { type: "json" };
 import { intelMac } from "./MacToolReleases.ts";
 import pickerV1 from "./reviewed-t3/browser-element-picker-v1.json" with { type: "json" };
@@ -178,9 +179,38 @@ vi.mock("./EditorSourceEditions.ts", async (importOriginal) => {
     },
   };
 });
+const localWebHooks = vi.hoisted(() => ({
+  openTab: undefined as
+    | ((id: string, owner: Electron.WebContents, project?: string) => Promise<{ version: string }>)
+    | undefined,
+}));
+vi.mock("./localWeb/index.ts", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./localWeb/index.ts")>();
+  return {
+    ...real,
+    createLocalWebApps: (...args: Parameters<typeof real.createLocalWebApps>) => {
+      const apps = real.createLocalWebApps(...args);
+      const options = args[1];
+      if (!localWebHooks.openTab) return apps;
+      const openTab = localWebHooks.openTab;
+      const tabs = new Map(
+        [...apps.tabs].map(([id, tab]) => [
+          id,
+          {
+            ...tab,
+            open: async (owner: Electron.WebContents) =>
+              openTab(id, owner, await options?.[id]?.project?.()),
+          },
+        ]),
+      );
+      return { ...apps, tabs };
+    },
+  };
+});
 beforeEach(() => {
   vi.clearAllMocks();
   editorHooks.wrap = undefined;
+  localWebHooks.openTab = undefined;
 });
 async function fixture(openExternal?: (url: string) => Promise<void>) {
   const root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "launcher-test-"));
@@ -4504,6 +4534,88 @@ ${original}`,
         app.handle({ action: "localVerify", workspace: "/nonexistent/unrelated/workspace" }),
       ).rejects.toThrow("No local app matches this workspace.");
     } finally {
+      await dispose();
+    }
+  });
+
+  it("opens VS Code (OSS) and every localWeb app without forcing a folder picker, while keeping explicit Open folder working", async () => {
+    const opened: Array<{ id: string; project: string | undefined }> = [];
+    localWebHooks.openTab = async (id, _owner, project) => {
+      opened.push({ id, project });
+      return { version: "4.150.0" };
+    };
+    const { app, owner, dispose } = await launcher();
+    const projectDir = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "code-oss-explicit-folder-"),
+    );
+    try {
+      // Generic open for code-server and every macOS localWeb app must never trigger an OS folder picker.
+      const macLocalWebIds = LOCAL_WEB_IDS.filter((id) => id !== "immich");
+      for (const id of macLocalWebIds) {
+        const reply = await app.handle({ action: "open", id }, owner);
+        expect(reply).toEqual({ version: "4.150.0" });
+      }
+      expect(desktop.showOpenDialog).not.toHaveBeenCalled();
+      expect(opened.find((entry) => entry.id === "code-server")).toEqual({
+        id: "code-server",
+        project: undefined,
+      });
+      expect(await app.handle({ action: "codeServerStatus" })).toEqual({ path: undefined });
+
+      // Explicit Open folder uses the OS picker with the VS Code (OSS) label and validates the folder.
+      desktop.showOpenDialog.mockResolvedValueOnce({ canceled: true, filePaths: [] });
+      expect(await app.handle({ action: "codeServerPickProject" }, owner)).toEqual({
+        cancelled: true,
+        path: undefined,
+      });
+      expect(desktop.showOpenDialog).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          title: "Choose a project folder for VS Code (OSS)",
+          buttonLabel: "Open Folder",
+        }),
+      );
+      expect(await app.handle({ action: "codeServerStatus" })).toEqual({ path: undefined });
+
+      // Selecting the home directory is still rejected.
+      desktop.showOpenDialog.mockResolvedValueOnce({
+        canceled: false,
+        filePaths: [NodeOS.homedir()],
+      });
+      await expect(app.handle({ action: "codeServerPickProject" }, owner)).rejects.toThrow(
+        /specific project folder/i,
+      );
+      expect(await app.handle({ action: "codeServerStatus" })).toEqual({ path: undefined });
+
+      // Picking a valid project folder persists it for subsequent opens without re-prompting.
+      const realProject = await NodeFSP.realpath(projectDir.path);
+      desktop.showOpenDialog.mockResolvedValueOnce({
+        canceled: false,
+        filePaths: [projectDir.path],
+      });
+      expect(await app.handle({ action: "codeServerPickProject" }, owner)).toEqual({
+        cancelled: false,
+        path: realProject,
+      });
+      expect(await app.handle({ action: "codeServerStatus" })).toEqual({ path: realProject });
+
+      desktop.showOpenDialog.mockClear();
+      expect(await app.handle({ action: "open", id: "code-server" }, owner)).toEqual({
+        version: "4.150.0",
+      });
+      expect(desktop.showOpenDialog).not.toHaveBeenCalled();
+      expect(opened.at(-1)).toEqual({ id: "code-server", project: realProject });
+
+      // Clearing the chosen folder returns to no-folder open without forcing a picker.
+      await app.handle({ action: "codeServerClearProject" });
+      expect(await app.handle({ action: "codeServerStatus" })).toEqual({ path: undefined });
+      expect(await app.handle({ action: "open", id: "code-server" }, owner)).toEqual({
+        version: "4.150.0",
+      });
+      expect(desktop.showOpenDialog).not.toHaveBeenCalled();
+      expect(opened.at(-1)).toEqual({ id: "code-server", project: undefined });
+    } finally {
+      await projectDir.remove();
       await dispose();
     }
   });

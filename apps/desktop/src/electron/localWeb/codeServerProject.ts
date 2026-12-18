@@ -69,7 +69,6 @@ export interface CodeServerProjectPickResult {
 export interface CodeServerProjectStore<Owner = unknown> {
   current(): Promise<string | undefined>;
   pick(owner?: Owner): Promise<CodeServerProjectPickResult>;
-  ensure(owner?: Owner): Promise<string | undefined>;
   clear(): Promise<void>;
 }
 
@@ -118,16 +117,9 @@ export function createCodeServerProjectStore<Owner = unknown>(
     return { cancelled: false, project: validated };
   }
 
-  async function ensure(owner?: Owner): Promise<string | undefined> {
-    const existing = await current();
-    if (existing) return existing;
-    const picked = await pick(owner);
-    return picked.cancelled ? undefined : picked.project;
-  }
-
   async function clear() {
     await NodeFSP.rm(file, { force: true });
   }
 
-  return { current, pick, ensure, clear };
+  return { current, pick, clear };
 }

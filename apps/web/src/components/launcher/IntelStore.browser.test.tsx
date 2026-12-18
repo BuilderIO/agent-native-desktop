@@ -63,7 +63,7 @@ it("hides Apple silicon only apps on Intel Macs while keeping Intel-supported ap
       .not.toBeInTheDocument();
   }
   for (const supported of [
-    "VS Code (Open Source)",
+    "VS Code (OSS)",
     "Memos",
     "Syncthing",
     "OpenClaw",

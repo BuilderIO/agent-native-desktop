@@ -272,10 +272,12 @@ const memosApp: ArtcraftApp = {
 };
 const codeServerApp: ArtcraftApp = {
   id: "code-server",
-  name: "VS Code (Open Source)",
+  name: "VS Code (OSS)",
   get summary() {
     return m(
-      msg("Open-source VS Code editor with a built-in terminal, Git and Open VSX extensions."),
+      msg(
+        "Open-source VS Code editor powered by code-server, with a built-in terminal, Git and Open VSX extensions.",
+      ),
     );
   },
   get category() {

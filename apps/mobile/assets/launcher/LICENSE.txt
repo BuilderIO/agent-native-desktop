@@ -118,8 +118,9 @@ The unmodified Memos application icon (MIT). See "Store screenshots and app icon
 the desktop credits for the source and notice.
 
 code-server.png
-Original blue code brackets for VS Code (Open Source), powered by coder/code-server.
-Unofficial edition. No affiliation with Microsoft or Coder.
+VS Code (OSS) runs the pinned official coder/code-server release (MIT, v4.150.0).
+Rasterized from apps/web/src/components/launcher/icons/hosted/code-server.svg (unmodified ribbon mark, transparent background) for mobile display.
+Unofficial local edition powered by coder/code-server. Visual Studio Code is a trademark of Microsoft Corporation. No affiliation with or endorsement by Microsoft or Coder is implied.
 
 openclaw.png
 The unmodified OpenClaw application icon (MIT). See "Store screenshots and app icons" in

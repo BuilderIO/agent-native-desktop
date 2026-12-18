@@ -168,8 +168,9 @@ The logo identifies the listed software. No endorsement or trademark license is 
 Agent Native runs the OpenCode 2.5.1 release, source pinned at
 https://github.com/anomalyco/opencode/tree/d98c6c183c72d0f9aa66108721b2a27c04936df2
 
-Original blue code brackets for VS Code (Open Source), powered by coder/code-server.
-Unofficial edition. No affiliation with Microsoft or Coder.
+VS Code (OSS) runs the pinned official coder/code-server release (MIT, v4.150.0, https://github.com/coder/code-server).
+The application icon uses the unmodified Visual Studio Code ribbon mark from apps/web/src/components/Icons.tsx with no added background to identify the open-source VS Code editor powered by coder/code-server.
+Unofficial local edition powered by coder/code-server. Visual Studio Code is a trademark of Microsoft Corporation. No affiliation with or endorsement by Microsoft or Coder is implied.
 
 Original examples
 Agent Native workspaces and mod comparisons use synthetic documents and QA data.

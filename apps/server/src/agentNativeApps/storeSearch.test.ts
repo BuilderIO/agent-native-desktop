@@ -186,8 +186,18 @@ describe("store search", () => {
     ]) {
       expect(allIds.has(liveId), liveId).toBe(true);
     }
-    for (const alias of ["VS Code", "vscode", "Visual Studio Code", "Code OSS"]) {
-      expect(ids(alias)[0], alias).toBe("code-server");
+    for (const alias of [
+      "VS Code",
+      "vscode",
+      "VS Code OSS",
+      "VS Code (OSS)",
+      "Visual Studio Code",
+      "Code OSS",
+      "VS Code (Open Source)",
+    ]) {
+      const [first] = searchStoreApps(alias, undefined);
+      expect(first?.id, alias).toBe("code-server");
+      expect(first?.name, alias).toBe("VS Code (OSS)");
     }
     for (const alias of ["Ableton Live", "Logic Pro", "GarageBand", "openDAW"]) {
       expect(ids(alias)[0], alias).toBe("opendaw");

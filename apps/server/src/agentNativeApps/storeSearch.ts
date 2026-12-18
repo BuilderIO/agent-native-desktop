@@ -319,9 +319,9 @@ const localWebApps: readonly BaseStoreApp[] = toBaseApps([
   ],
   [
     "code-server",
-    "VS Code (Open Source)",
+    "VS Code (OSS)",
     "Developer tools",
-    "Open-source VS Code editor with a built-in terminal, Git and Open VSX extensions.",
+    "Open-source VS Code editor powered by code-server, with a built-in terminal, Git and Open VSX extensions.",
   ],
   [
     "syncthing",

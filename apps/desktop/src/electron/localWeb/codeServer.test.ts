@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Offline unit tests for the pinned VS Code (Open Source) manifest and explicit project folder store.
+// @effect-diagnostics nodeBuiltinImport:off -- Offline unit tests for the pinned VS Code (OSS) manifest and explicit project folder store.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -29,7 +29,7 @@ afterEach(async () => {
 describe("codeServer manifest", () => {
   it("pins upstream coder/code-server v4.150.0 with no Microsoft branding or Marketplace", () => {
     expect(codeServer.id).toBe("code-server");
-    expect(codeServer.name).toBe("VS Code (Open Source)");
+    expect(codeServer.name).toBe("VS Code (OSS)");
     expect(codeServer.version).toBe(CODE_SERVER_VERSION);
     expect(codeServer.repo).toBe("https://github.com/coder/code-server");
     expect(codeServer.license).toBe("MIT");
@@ -75,8 +75,19 @@ describe("codeServer manifest", () => {
     expect(args).toContain("--disable-proxy");
     expect(args).toContain("--ignore-last-opened");
     expect(args).toContain("--app-name");
-    expect(args).toContain("VS Code (Open Source)");
+    expect(args).toContain("VS Code (OSS)");
     expect(args.at(-1)).toBe(context.project);
+
+    const noFolderContext = {
+      socket: context.socket,
+      profile: context.profile,
+      runtime: context.runtime,
+      secret: context.secret,
+    };
+    const noFolderArgs = codeServer.run.args(noFolderContext);
+    expect(noFolderArgs).toContain("--ignore-last-opened");
+    expect(noFolderArgs).toContain("VS Code (OSS)");
+    expect(noFolderArgs.at(-1)).toBe("VS Code (OSS)");
 
     const env = codeServer.run.env?.(context);
     const expectedHash = codeServerSessionHash(context.secret);
@@ -362,14 +373,18 @@ describe("codeServerProject store", () => {
       .mockResolvedValueOnce(repoB);
     const store = createCodeServerProjectStore(root, pick, fakeHome);
 
-    // First open cancelled: no project saved and no error thrown.
-    expect(await store.ensure()).toBeUndefined();
+    // First open has no folder and never triggers a picker automatically.
+    expect(await store.current()).toBeUndefined();
+    expect(pick).not.toHaveBeenCalled();
+
+    // First cancelled explicit pick saves nothing and throws no error.
+    expect(await store.pick()).toEqual({ cancelled: true });
     expect(await store.current()).toBeUndefined();
 
-    // First real pick saves and reuses on subsequent ensure().
-    const chosenA = await store.ensure();
-    expect(chosenA).toBe(await NodeFSP.realpath(repoA));
-    expect(await store.ensure()).toBe(chosenA);
+    // First real explicit pick saves and persists for subsequent current() reads.
+    const chosenA = await NodeFSP.realpath(repoA);
+    expect(await store.pick()).toEqual({ cancelled: false, project: chosenA });
+    expect(await store.current()).toBe(chosenA);
     expect(pick).toHaveBeenCalledTimes(2);
 
     // Cancelled switch preserves existing folder.
@@ -381,7 +396,7 @@ describe("codeServerProject store", () => {
     expect(await store.pick()).toEqual({ cancelled: false, project: chosenB });
     expect(await store.current()).toBe(chosenB);
 
-    // Clear removes the saved choice so next open asks again.
+    // Clear removes the saved choice so subsequent opens launch without a folder.
     await store.clear();
     expect(await store.current()).toBeUndefined();
   });
