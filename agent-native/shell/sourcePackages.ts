@@ -97,7 +97,8 @@ export const sourcePackages = {
   },
   "squoosh-batch": {
     manifest: squooshBatch,
-    patchId: "0a110750a72e04677a4afab581d30d20a0f0c9c036ea046d1eaa41b0c1b3268b",
+    patchId: "298c3928420f28c9c18bd31b436f199f6ab53f9f189a5a5324773682072ed0e7",
+    previousPatchIds: ["0a110750a72e04677a4afab581d30d20a0f0c9c036ea046d1eaa41b0c1b3268b"],
   },
   "squoosh-presets": {
     manifest: squooshPresets,
