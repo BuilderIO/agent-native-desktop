@@ -953,6 +953,25 @@ describe("resolveComposerProviderSelection", () => {
 
       expect(selection.selectedProviderEntry?.instanceId).toBe("codex");
     });
+
+    it("prefers healthy authenticated Claude over unauthenticated Codex when no candidate is requested", () => {
+      const signedOutCodex = entry("codex", "codex", {
+        status: "warning",
+        auth: { status: "unauthenticated" },
+      });
+      const readyClaude = entry("claudeAgent", "claudeAgent", {
+        status: "ready",
+        auth: { status: "authenticated" },
+      });
+      const selection = resolveComposerProviderSelection({
+        entries: [signedOutCodex, readyClaude],
+        candidateInstanceIds: [],
+        lockedProvider: null,
+        lockedInstanceId: null,
+      });
+
+      expect(selection.selectedProviderEntry?.instanceId).toBe("claudeAgent");
+    });
   });
 
   it("blocks a saved model that a ready catalog no longer lists", () => {

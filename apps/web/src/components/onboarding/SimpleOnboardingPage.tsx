@@ -206,9 +206,18 @@ export function SimpleOnboardingPage({
   });
 
   const finishingRef = useRef(false);
-  const advanceAfterPlan = async (summary?: OnboardingPlanSummary) => {
-    if (finishingRef.current) return;
+  const inFlightRef = useRef(false);
+  const [inFlight, setInFlight] = useState(false);
+  const advanceAfterPlan = async (
+    summary?: OnboardingPlanSummary,
+    options?: { readonly explicit?: boolean },
+  ) => {
+    const explicit = options?.explicit === true;
+    if (inFlightRef.current || (!explicit && finishingRef.current)) return;
+    const alreadyAttempted = finishingRef.current;
     finishingRef.current = true;
+    inFlightRef.current = true;
+    setInFlight(true);
     setFinishStatus("pending");
     try {
       await onDone(
@@ -220,11 +229,18 @@ export function SimpleOnboardingPage({
             }
           : undefined,
       );
+      if (explicit && alreadyAttempted) {
+        await onExit?.();
+      }
     } catch {
       finishingRef.current = false;
+      inFlightRef.current = false;
+      setInFlight(false);
       setFinishStatus("failed");
       return;
     }
+    inFlightRef.current = false;
+    setInFlight(false);
     if (summary) {
       if (embedded) setExploringWithoutAI(false);
       trackDesktopEvent("onboarding.plan_connected", { plan: summary.id }, environmentId);
@@ -354,7 +370,10 @@ export function SimpleOnboardingPage({
                     });
                     setActivePlan(null);
                   }}
-                  onConnected={(verified) => void advanceAfterPlan(verified ?? summary)}
+                  onConnected={(verified, options) =>
+                    void advanceAfterPlan(verified ?? summary, options)
+                  }
+                  finishing={inFlight}
                   onChooseAnother={activePlan === plan ? undefined : () => setActivePlan(null)}
                 />
               </div>
@@ -480,23 +499,35 @@ function StepCardFrame({
 function ConnectedConfirmation({
   plan,
   email,
+  busy = false,
   onStart,
+  onAutoStart,
   onChooseAnother,
 }: {
   readonly plan: OnboardingPlanId;
   readonly email: string | null;
+  readonly busy?: boolean;
   readonly onStart: () => void;
+  readonly onAutoStart: () => void;
   readonly onChooseAnother?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const copy = usePlanCopy(plan);
-  const startNow = useEffectEvent(onStart);
+  const autoStartNow = useEffectEvent(onAutoStart);
+  const timerRef = useRef<number | null>(null);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- advances smoothly into chat after briefly confirming connection
   useEffect(() => {
     if (onChooseAnother) return;
-    const timer = window.setTimeout(() => startNow(), 900);
-    return () => window.clearTimeout(timer);
+    const timer = window.setTimeout(() => {
+      timerRef.current = null;
+      autoStartNow();
+    }, 900);
+    timerRef.current = timer;
+    return () => {
+      if (timerRef.current === timer) timerRef.current = null;
+      window.clearTimeout(timer);
+    };
   }, [onChooseAnother]);
 
   return (
@@ -512,7 +543,18 @@ function ConnectedConfirmation({
         {email ? gt("Signed in as {email}.", { email }) : copy.connectedText}
       </p>
       <div className="mt-6 flex w-full flex-col gap-2">
-        <Button size="lg" className="w-full" onClick={onStart}>
+        <Button
+          size="lg"
+          className="w-full"
+          disabled={busy}
+          onClick={() => {
+            if (timerRef.current !== null) {
+              window.clearTimeout(timerRef.current);
+              timerRef.current = null;
+            }
+            onStart();
+          }}
+        >
           <T>Continue</T>
         </Button>
         {onChooseAnother ? (
@@ -548,6 +590,7 @@ function CliPlanConnectStep({
   onBack,
   onCancel,
   onConnected,
+  finishing,
   onChooseAnother,
 }: {
   readonly environmentId: EnvironmentId;
@@ -556,7 +599,11 @@ function CliPlanConnectStep({
   readonly instanceConfig: ProviderInstanceConfig | undefined;
   readonly onBack: () => void;
   readonly onCancel: () => void;
-  readonly onConnected: (verified?: OnboardingPlanSummary) => void;
+  readonly onConnected: (
+    verified?: OnboardingPlanSummary,
+    options?: { readonly explicit?: boolean },
+  ) => void;
+  readonly finishing: boolean;
   readonly onChooseAnother: (() => void) | undefined;
 }) {
   const gt = useGT();
@@ -1057,7 +1104,9 @@ function CliPlanConnectStep({
         <ConnectedConfirmation
           plan={plan}
           email={summary.email}
-          onStart={() => onConnected()}
+          busy={finishing}
+          onStart={() => onConnected(undefined, { explicit: true })}
+          onAutoStart={() => onConnected()}
           onChooseAnother={onChooseAnother}
         />
       </StepCardFrame>
