@@ -109,6 +109,9 @@ const descriptions: Readonly<Record<string, string>> = {
     "Tag @Claude or @ChatGPT directly in design comments to apply layout and copy fixes on the canvas.",
   ),
   "openpencil-spacing-guides": msg("Spot the one uneven gap in a row of cards."),
+  "openpencil-stress-test-text": msg(
+    "Stretch labels by 35% to see which buttons break when the design gets translated.",
+  ),
   "openslide-speaker-notes": msg("See which slides run long before you present."),
   openpencil: msg(
     "OpenPencil is an open-source alternative to Figma for interface design, components and design systems. Open and save .fig, .pen and .sketch files locally on your Mac with no account required, complete with auto layout, CSS Grid and Tailwind code export.",

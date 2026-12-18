@@ -80,6 +80,7 @@ const mods = new Map([
     "excalidraw-mermaid-import",
     "openpencil-agent-mentions",
     "openpencil-spacing-guides",
+    "openpencil-stress-test-text",
     "univer-formula-auditor",
     "univer-unpivot-columns",
     "univer-match-names",
