@@ -233,11 +233,13 @@ export const RightPanelMaximizeControl = memo(function RightPanelMaximizeControl
   maximized,
   onToggle,
   chatToggle = false,
+  shortcutLabel = null,
 }: {
   maximized: boolean;
   onToggle: () => void;
   /** The panel is the whole app, so the control shows or hides the chat beside it. */
   chatToggle?: boolean;
+  shortcutLabel?: string | null;
 }) {
   const gt = useGT();
   const label = chatToggle
@@ -247,6 +249,12 @@ export const RightPanelMaximizeControl = memo(function RightPanelMaximizeControl
     : maximized
       ? gt("Restore panel size")
       : gt("Maximize panel");
+  const tooltipLabel =
+    !chatToggle && shortcutLabel
+      ? maximized
+        ? gt("Restore panel size ({shortcut})", { shortcut: shortcutLabel })
+        : gt("Maximize panel ({shortcut})", { shortcut: shortcutLabel })
+      : label;
   return (
     <SharedTooltipTrigger
       render={
@@ -267,7 +275,7 @@ export const RightPanelMaximizeControl = memo(function RightPanelMaximizeControl
           )}
         </Toggle>
       }
-      label={label}
+      label={tooltipLabel}
       side="bottom"
     />
   );
@@ -297,6 +305,7 @@ export function WorkspaceTitlebarControls(props: {
   readonly maximized: boolean;
   readonly onToggleMaximized: () => void;
   readonly chatToggle?: boolean;
+  readonly maximizeShortcutLabel?: string | null;
   readonly children: ReactNode;
 }) {
   const { rightPanelOpen, maximized } = props;
@@ -350,6 +359,7 @@ export function WorkspaceTitlebarControls(props: {
             maximized={props.maximized}
             onToggle={props.onToggleMaximized}
             chatToggle={props.chatToggle ?? false}
+            shortcutLabel={props.maximizeShortcutLabel ?? null}
           />
         </span>
       ) : null}
