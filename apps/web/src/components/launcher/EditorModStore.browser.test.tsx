@@ -202,6 +202,27 @@ it("queues another T3 Get while the first is building and retries only the faile
   await expect
     .element(screen.getByRole("progressbar", { name: "Queued Short titles" }))
     .toBeVisible();
+  await button("Show mods").click();
+  const queued = screen
+    .getByRole("list", { name: "Mods in this batch" })
+    .getByRole("button", { name: "Short titles" });
+  const batch = screen.getByRole("list", { name: "Mods in this batch" });
+  await expect.element(batch.getByRole("button", { name: "Cancel Short titles" })).toBeVisible();
+  await expect
+    .element(batch.getByRole("button", { name: "Manage Short titles" }))
+    .not.toBeInTheDocument();
+  await queued.click();
+  await expect.element(button("Back to mods")).toHaveFocus();
+  await expect
+    .element(
+      screen
+        .getByRole("article", { name: "Short titles" })
+        .getByRole("button", { name: "Cancel Short titles" }),
+    )
+    .toBeVisible();
+  await button("Back to mods").click();
+  await expect.element(queued).toHaveFocus();
+  await button("Hide mods").click();
   expect(source.mock.calls.filter(([request]) => request.action === "reviewedInstall")).toEqual([
     [{ action: "reviewedInstall", authorized: true, ids: [first.id] }],
   ]);
