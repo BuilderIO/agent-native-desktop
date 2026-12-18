@@ -4,10 +4,10 @@ import { workspaceAppName } from "@agent-native/shell/appNames";
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { useMessages } from "gt-react";
 import { hasLocalWebListings, localWebModListings } from "./developerToolsCatalog";
-import { canGet, canLaunch, editors, isLocalApp } from "./library";
+import { canGet, canLaunch, editors, isLocalApp, isWorkspaceApp } from "./library";
 import { nativeExternalListing, type NativeExternalAppId } from "./nativeExternalClient";
 import { repo } from "./ProjectLinks";
-import { isWorkspaceApp, useWorkspaceSubtitle } from "./WorkspaceAppDetail";
+import { useWorkspaceSubtitle } from "./WorkspaceAppDetail";
 
 export type LauncherApp = ArtcraftApp | ShellAppEntry;
 export const appKey = (app: LauncherApp) => ("appId" in app ? app.profileId : app.id);

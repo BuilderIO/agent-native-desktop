@@ -23,6 +23,8 @@ import {
   closeEditor,
   editors,
   removeEditor,
+  recordLaunch,
+  setWorkspaceInstalled,
   selectLauncherPage,
 } from "./library";
 
@@ -99,9 +101,31 @@ it("starts empty despite the bundled catalog and returns from Get with just the 
     }
   }
   const search = screen.getByRole("searchbox");
+  const suggestions = screen.getByRole("region", { name: "In the Store" });
+  for (const width of [360, 1160]) {
+    await page.viewport(width, 760);
+    for (const theme of ["light", "dark"] as const) {
+      applyThemeColorPreview(getDefaultThemeColors(theme), theme);
+      await search.fill("t3 cod");
+      await expect
+        .element(suggestions.getByRole("button", { name: "Get T3 Code", exact: true }))
+        .toBeVisible();
+      expect(main.scrollWidth).toBeLessThanOrEqual(main.clientWidth + 1);
+      await page.screenshot({ element: main, path: `test-results/search-${width}-${theme}.png` });
+    }
+  }
+  await suggestions.getByRole("button", { name: /^T3 Code / }).click();
+  await screen.getByRole("button", { name: "Back", exact: true }).click();
+  await expect.element(search).toHaveValue("t3 cod");
+  await search.fill("qzzxyqzzxy");
+  await expect.element(screen.getByText("No matches in My Apps")).toBeVisible();
+  expect(suggestions.query()).toBeNull();
+  await page.screenshot({ element: main, path: "test-results/search-no-matches.png" });
+  await button("Clear search").click();
+  await expect.element(empty).toBeVisible();
   for (const query of ["Mail", "FigCraft", "photoshop", "excalidrw", "compress png"]) {
     await search.fill(query);
-    await expect.element(screen.getByText("No apps found.")).toBeVisible();
+    await expect.element(screen.getByText("No matches in My Apps")).toBeVisible();
     expect(empty.query()).toBeNull();
     expect(button("Browse Store").query()).toBeNull();
     expect(screen.getByRole("region", { name: "Recommended apps" }).query()).toBeNull();
@@ -131,8 +155,11 @@ it("starts empty despite the bundled catalog and returns from Get with just the 
       element: screen.getByRole("main").element(),
       path: "test-results/my-apps-after-get.png",
     });
-    await search.fill("FigCraft");
+    await search.fill("craft");
     await expect.element(button("Open FigCraft")).toBeVisible();
+    await expect.element(suggestions.getByText("PhotoCraft", { exact: true })).toBeVisible();
+    expect(suggestions.getByText("FigCraft", { exact: true }).query()).toBeNull();
+    await page.screenshot({ element: main, path: "test-results/search-mixed.png" });
     await search.fill("");
     await act(() => selectLauncherPage("store"));
     await screen.getByRole("tab", { name: "Installed" }).click();
@@ -145,9 +172,11 @@ it("starts empty despite the bundled catalog and returns from Get with just the 
   await expect.element(empty).toBeVisible();
 });
 
-it("shows local projects and pins without including other discovered apps", async () => {
+it("shows local projects without treating pins or recent opens as installs", async () => {
   localList.mockResolvedValue({
     apps: [
+      { id: "agent-native-desktop", name: "Host" },
+      { id: "same-name", name: "Agent-Native" },
       { id: "project", name: "My project", draft: true },
       { id: "repo", name: "Imported repo" },
     ],
@@ -157,10 +186,15 @@ it("shows local projects and pins without including other discovered apps", asyn
   const tile = screen.getByRole("button", { name: "Agent-Native Mail", exact: true });
   await expect.element(screen.getByRole("button", { name: "My project" })).toBeVisible();
   await expect.element(screen.getByRole("button", { name: "Imported repo" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Host", exact: true }).query()).toBeNull();
+  await expect
+    .element(screen.getByRole("button", { name: "Agent-Native", exact: true }))
+    .toBeVisible();
   expect(tile.query()).toBeNull();
   await act(() => togglePinnedApp(mail));
   try {
-    await expect.element(tile).toBeVisible();
+    await act(() => recordLaunch(mail));
+    expect(tile.query()).toBeNull();
   } finally {
     await act(() => togglePinnedApp(mail));
   }
@@ -220,7 +254,7 @@ it("opens CLI copies by registry ID and refreshes their installed mods on focus"
   await act(() => selectLauncherPage("home"));
 });
 
-it("adds a workspace app only after a successful open and only for its profile", async () => {
+it("registers Get before opening, even if the first open fails, and only for that profile", async () => {
   localList.mockResolvedValue({ apps: [] });
   const open = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
   const other = {
@@ -232,17 +266,18 @@ it("adds a workspace app only after a successful open and only for its profile",
   selectLauncherPage("home");
   await using screen = await render(view(open, [...entries, other]));
   const tile = screen.getByRole("button", { name: "Agent-Native Mail", exact: true });
-  for (const success of [false, true]) {
-    await screen.getByRole("button", { name: "Browse Store" }).click();
+  onTestFinished(() => {
+    setWorkspaceInstalled(mail, false);
+  });
+  for (const action of ["Get", "Open"]) {
+    await act(() => selectLauncherPage("store"));
     await screen
-      .getByRole("button", { name: "Open Agent-Native Mail", exact: true })
+      .getByRole("button", { name: action + " Agent-Native Mail", exact: true })
       .first()
       .click();
     expect(open).toHaveBeenLastCalledWith(mail);
     await act(() => selectLauncherPage("home"));
-    if (!success)
-      await expect.element(screen.getByText("Add your first app to My Apps")).toBeVisible();
-    else await expect.element(tile).toBeVisible();
+    await expect.element(tile).toBeVisible();
     expect(screen.getByRole("button", { name: /Other Mail/ }).query()).toBeNull();
   }
 

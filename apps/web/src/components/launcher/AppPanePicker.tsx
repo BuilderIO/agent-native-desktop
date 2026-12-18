@@ -3,7 +3,6 @@ import {
   hideWorkspaceApp,
   openWorkspaceApp,
   reportWorkspaceAppError,
-  useWorkspaceAppEntries,
   type ShellAppEntry,
 } from "@agent-native/shell";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
@@ -62,7 +61,7 @@ export function AppPanePicker({
 }:
   | { readonly onDismiss: () => void; readonly installedApps?: never; readonly appsOnly?: boolean }
   | {
-      readonly installedApps: readonly ArtcraftApp[];
+      readonly installedApps: readonly App[];
       readonly onDismiss?: never;
       readonly appsOnly?: never;
     }) {
@@ -71,7 +70,6 @@ export function AppPanePicker({
   const index = useLocation({ select: isLauncherIndex });
   const thread = useThreadRouteTarget();
   const sideTools = useOfferedSideTools();
-  const entries = useWorkspaceAppEntries();
   const { library, styleWorkspace, sideChat, panel, modsBesideChat, busy, error } = useLibrary();
   const workspace = useWorkspaceApp();
   const mode = useWorkspaceAppMode();
@@ -82,8 +80,8 @@ export function AppPanePicker({
   const search = useRef<HTMLInputElement>(null);
   const opener = useRef<Element | null>(null);
 
-  // Focus lands on the first app when the pane opens; Escape hands it back to where it came from.
-  const focusFirst = (node: HTMLButtonElement | null) => {
+  // An empty picker needs focus too, so Escape can return to the opener.
+  const focusFirst = (node: HTMLElement | null) => {
     if (!node || opener.current || installedApps) return;
     opener.current = document.activeElement;
     node.focus({ preventScroll: true });
@@ -97,9 +95,7 @@ export function AppPanePicker({
     const first = "appId" in app ? FIRST_APPS.indexOf(app.appId) : -1;
     return 2000 + (first < 0 ? FIRST_APPS.length : first);
   };
-  const apps: App[] = (
-    installedApps ?? [...paneApps, ...entries.filter((entry) => entry.appId !== "browser")]
-  ).toSorted((a, b) => rank(a) - rank(b));
+  const apps: App[] = (installedApps ?? paneApps).toSorted((a, b) => rank(a) - rank(b));
   const filter = query.trim().toLocaleLowerCase();
   const matches = (name: string) => name.toLocaleLowerCase().includes(filter);
   const shown = filter
@@ -229,7 +225,10 @@ export function AppPanePicker({
             <Input
               unstyled
               nativeInput
-              ref={search}
+              ref={(node) => {
+                search.current = node;
+                if (!hasResults) focusFirst(node);
+              }}
               aria-label={appsOnly ? gt("Search apps") : gt("Search apps and tools")}
               placeholder={gt("Open an app")}
               autoComplete="off"

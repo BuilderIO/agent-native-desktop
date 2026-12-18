@@ -2,7 +2,6 @@ import { msg } from "gt-react";
 
 import { canGet, canImportEditor, canLaunch, editors } from "./library";
 
-// The host remains available by direct link, outside the Store's promotions.
 export const emptyDiscoverIds = ["excalidraw", "photocraft", "hyperframes", "figcraft"] as const;
 
 const desktopPitches = {

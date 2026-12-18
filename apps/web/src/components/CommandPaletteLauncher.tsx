@@ -20,6 +20,9 @@ import {
   canLaunch,
   editors,
   isLocalApp,
+  isWorkspaceApp,
+  isLauncherApp,
+  setWorkspaceInstalled,
   openLocalApp,
   acquire,
   recordLaunch,
@@ -41,7 +44,6 @@ import {
 } from "./launcher/storeCatalogSearch";
 import { requestStoreGet } from "./launcher/storeGet";
 import { useStoreDirectory } from "./launcher/StoreDirectory";
-import { isWorkspaceApp } from "./launcher/WorkspaceAppDetail";
 
 type Mod = { id: string; name: string; modFor: string; appName: string; text: string };
 
@@ -144,8 +146,7 @@ export function useLauncherPaletteGroups(enabled: boolean, query: string): Comma
   const available: LauncherApp[] = [
     ...entries.filter(
       (app) =>
-        app.appId !== "browser" &&
-        app.catalogId !== "dispatch" &&
+        isLauncherApp(app) &&
         (!isWorkspaceApp(app) || firstPartyStoreApps.has(app.catalogId ?? "")),
     ),
     ...editors.filter((app) => canLaunch(app) && (canGet(app) || canImportEditor(app))),
@@ -193,6 +194,7 @@ export function useLauncherPaletteGroups(enabled: boolean, query: string): Comma
           return get("apps", name, canImportEditor(app) ? repo(app) : id);
         await navigate();
         if ("appId" in app) {
+          if (!open && !setWorkspaceInstalled(app, true)) return;
           if (await openWorkspaceApp(app, "fullPage", { persist: false })) recordLaunch(app);
         } else if (isLocalApp(app)) await openLocalApp(app);
         else await acquire(app, "open");

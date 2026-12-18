@@ -18,6 +18,7 @@ import {
   removeEditor,
   setEditor,
   setTabEdition,
+  rememberNativeInstall,
   t3App,
 } from "./library";
 import { AppPreview, AppTile } from "./StoreArt";
@@ -395,10 +396,7 @@ it("places installed apps before other downloads without starting setup", async 
   // Other browser suites can leave T3 in the persisted library.
   await removeEditor(t3App);
   const app = editors.find((item) => item.id === "squoosh")!;
-  const { web: _web, ...hosted } = app;
-  source.mockResolvedValueOnce({});
-  await acquire({ ...hosted, url: "about:blank" }, "open");
-  closeEditor(app.id);
+  rememberNativeInstall(app.id, "1");
   try {
     mockLocalCatalog();
     await using screen = await render(

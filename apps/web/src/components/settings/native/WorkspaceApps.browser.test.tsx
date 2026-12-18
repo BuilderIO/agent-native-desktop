@@ -34,7 +34,8 @@ import {
 } from "@agent-native/shell";
 import { LAYOUT_PREFERENCES_KEY, layoutStorage } from "@agent-native/shell/layoutPreferences";
 import { GTProvider } from "gt-react";
-import { expect, it, vi } from "vite-plus/test";
+import { expect, it, onTestFinished, vi } from "vite-plus/test";
+import { setWorkspaceInstalled } from "../../launcher/library";
 import { userEvent } from "vite-plus/test/browser";
 
 import { resolveReopenAppChat } from "~/lib/appChat.logic";
@@ -641,6 +642,13 @@ it.each(["Clips", "Docs"])(
     installBridge();
     using _catalog = installBuilderCatalog();
     const app = entries.find((entry) => entry.displayName === name)!;
+    for (const entry of entries) {
+      if (!["clips", "design", "content-2"].includes(entry.catalogId ?? "")) continue;
+      setWorkspaceInstalled(entry, true);
+      onTestFinished(() => {
+        setWorkspaceInstalled(entry, false);
+      });
+    }
     const dismiss = vi.fn();
     const pane = (picker: boolean) => (
       <div className="relative h-96 w-full">

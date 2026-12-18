@@ -63,7 +63,7 @@ import {
   type ScopedProjectRef,
 } from "@t3tools/contracts";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import { useLauncherPreview } from "../lib/appLauncher";
+import { readLauncherPreview, useLauncherPreview } from "../lib/appLauncher";
 import { useNavigateToLauncher } from "../hooks/useNavigateToLauncher";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
@@ -421,7 +421,12 @@ function CommandPaletteDialog(props: {
         if (returnFocus === false) return false;
         const composer = composerHandleRef?.current;
         // Behind the Settings modal the composer is inert and cannot take focus.
-        if (IS_AGENT_NATIVE && returnFocus instanceof HTMLElement && returnFocus !== document.body)
+        if (
+          IS_AGENT_NATIVE &&
+          readLauncherPreview() &&
+          returnFocus instanceof HTMLElement &&
+          returnFocus !== document.body
+        )
           return returnFocus;
         if (!composer || document.querySelector("[data-app-modal]")) return returnFocus;
         composer.focusAtEnd();
@@ -2956,6 +2961,7 @@ function OpenCommandPaletteDialog(props: {
     if (
       event.key === "ArrowDown" &&
       highlightClearedRef.current &&
+      !launcherGroups.length &&
       firstItemValue &&
       !event.nativeEvent.isComposing
     ) {

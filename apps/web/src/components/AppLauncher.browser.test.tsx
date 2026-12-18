@@ -37,6 +37,8 @@ import {
   acquire,
   activeEditor,
   closeEditor,
+  isAppInstalled,
+  rememberNativeInstall,
   removeEditor,
   setEditor,
   toggleEditorChat,
@@ -207,6 +209,7 @@ it("keeps unsaved guest content and built-in mods alive across Chat, Apps and re
     const workspace = screen.getByLabelText("Workspace draft");
     await workspace.fill("Unsent reply");
     await open.click();
+    expect(isAppInstalled(app.id)).toBe(false);
     const frame = screen.container.querySelector("iframe");
     const document = frame!.contentDocument!;
     const closeTab = screen.getByRole("button", { name: "Close Sketch fixture", exact: true });
@@ -253,6 +256,8 @@ it("keeps unsaved guest content and built-in mods alive across Chat, Apps and re
     await expect.element(screen.getByText("Docked")).toBeVisible();
 
     await act(async () => {
+      // The Store menu and persistent mod preferences belong to an installed editor.
+      rememberNativeInstall(themed.id, themed.web.version);
       await acquire(themed, "open");
       setEditor(themed.id, true);
     });
