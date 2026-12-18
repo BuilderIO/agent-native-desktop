@@ -28,6 +28,7 @@ import { TooltipProvider } from "../ui/tooltip";
 import { AppGet } from "./AppGet";
 import { NativeExternalDetailMods } from "./NativeExternalMods";
 import { claimModTool } from "./modInstall";
+import { resolveModInstallThread } from "./modInstallProgress";
 import { editors, activeEditor, setEditor, useLibrary, clearError, acquireForMod } from "./library";
 
 const ensure = vi.hoisted(() => {
@@ -1022,6 +1023,7 @@ it("queues Zed Store Gets behind one connection and never launches the app or st
   expect(readSideChatKeys().has(key)).toBe(true);
   try {
     await click("Get Cursor mode");
+    const explicitOpen = resolveModInstallThread("zed");
     const picker = readConnectAi();
     expect(picker).toBeTruthy();
     await click("Get Compare syntax");
@@ -1037,6 +1039,7 @@ it("queues Zed Store Gets behind one connection and never launches the app or st
     const search = screen.getByRole("textbox", { name: "Store search" });
     (search.element() as HTMLElement).focus();
     opening.resolve(thread);
+    expect(await explicitOpen).toEqual(thread);
     for (const [index, id] of ["cursor-mode", "open-workspace"].entries()) {
       await vi.waitFor(() => expect(sendTurn.mock.calls.length).toBeGreaterThan(index));
       const [ref, , , options] = sendTurn.mock.calls[index]!;
@@ -1068,6 +1071,7 @@ it("queues Zed Store Gets behind one connection and never launches the app or st
     await screen.rerender(<div />);
     await screen.rerender(view);
     await expect.element(screen.getByRole("button", { name: "Get Compare syntax" })).toBeEnabled();
+    expect(await resolveModInstallThread("zed")).toEqual(thread);
     expect(openModChat).not.toHaveBeenCalled();
   } finally {
     opening.resolve(thread);

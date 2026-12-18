@@ -133,7 +133,7 @@ export function startModInstall(
     },
     () => null,
   );
-  if (options.fromEditor === false) trackModInstall(appId, modId, thread, signal);
+  if (options.fromEditor === false) trackModInstall(appId, modId, handle.thread, signal);
   const withdraw = () => handle.finish("cancelled");
   if (options.signal?.aborted) withdraw();
   else options.signal?.addEventListener("abort", withdraw, { once: true });
