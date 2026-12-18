@@ -5,6 +5,8 @@ export const dbeaverMermaidPatchSha256 =
   "daa1a2b489f76565591b611173532d0bc7dfb4d6afa5c781057f36d60b6dbda1";
 export const checkRecipientsPatchSha256 =
   "b39a09f5035b9de4429d48a1e3c14539aef5f1442fe69ecf7841223900b7d614";
+export const appFlowyMarkdownSha256 =
+  "f8aa82eedfb68e8724a56140454dd56f05ecde3b4b4885a428148eba147d6e66";
 
 interface EditorCapabilities {
   readonly extraExtensions?: readonly string[];
@@ -268,6 +270,7 @@ export const univerEditorSpec: PnpmViteEditorSourceSpec & EditorSourceSpec = {
       name: sourcePackages["univer-formula-auditor"].manifest.title,
       description: sourcePackages["univer-formula-auditor"].manifest.description,
       sha256: sourcePackages["univer-formula-auditor"].patchId,
+      previousPatchIds: sourcePackages["univer-formula-auditor"].previousPatchIds,
     },
     {
       name: sourcePackages["univer-unpivot-columns"].manifest.title,

@@ -278,6 +278,7 @@ type Request = {
     | "appflowyLaunch"
     | "appflowyLaunchPreview"
     | "appflowySetAssistant"
+    | "appflowySetMarkdown"
     | "appflowyAction"
     | "appflowyRemove"
     | "appflowySourceStatus"

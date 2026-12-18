@@ -148,7 +148,7 @@
   "storybook:Quick Story Jump": "find component | navigate stories | story picker",
   "storybook:Responsive Viewport Bar": "mobile layout | responsive component preview | tablet and phone widths",
   "opencode:Diff bookmarks": "pin code changes | save review location | mark reviewed files",
-  "univer:Univer: Formula Auditor & Precedent Highlighter": "trace formula inputs | dependent cells | spreadsheet calculation steps | highlight precedents",
+  "univer:Audit formulas": "formula auditor | trace formula inputs | dependent cells | spreadsheet calculation steps | highlight precedents",
   "immich": "google photos | photo albums | photo library | private photos | self hosted photos | backup photos timeline favorites",
   "immich:Library shortcuts": "keyboard shortcuts | jump to albums | favorites shortcut | photos navigation",
   "immich:Selection focus": "dim unselected | focus selected photos | highlight photo selection",

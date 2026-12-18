@@ -158,7 +158,7 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
         return gt("No GitHub account needed. Agent features are optional mods.");
       case "documents":
         return gt(
-          "AppFlowy is built on this Mac, then opens separately with its own local workspace. Check the Mods tab to ask an assistant about selected text.",
+          "AppFlowy is built on this Mac, then opens separately with its own local workspace.",
         );
       case "mailspring":
         return gt("Mailspring opens separately. Check the Mods tab for the keyboard palette.");
