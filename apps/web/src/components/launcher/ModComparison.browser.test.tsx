@@ -159,7 +159,6 @@ it("omits stock controls and never borrows screenshots for unknown mods", () => 
     "squoosh-batch",
     "excalidraw-code",
     "hyperframes-narration",
-    "super-productivity-focus3",
     "mail-unanswered-questions",
     "mail-compose-dock",
     "mail-priority-inbox",
@@ -169,6 +168,9 @@ it("omits stock controls and never borrows screenshots for unknown mods", () => 
     const frames = galleryImages(id)!;
     expect(frames).toHaveLength(2);
     expect(modScreenshots(id)).toEqual([frames[1]]);
+  }
+  for (const id of ["squoosh-presets", "super-productivity-focus3"]) {
+    expect(modScreenshots(id)).toHaveLength(2);
   }
   const plans = galleryImages("super-productivity-freshstart");
   expect(plans).toHaveLength(2);

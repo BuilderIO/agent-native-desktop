@@ -47,6 +47,18 @@ export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
       gt("Sync summary"),
       gt("Show how many folders are up to date, working or need attention."),
     ],
+    "library-shortcuts": [
+      gt("Library shortcuts"),
+      gt("Press Alt + Shift + 1, 2 or 3 to open Photos, Albums or Favorites."),
+    ],
+    "selection-focus": [
+      gt("Selection focus"),
+      gt("Dim unselected thumbnails while you choose photos."),
+    ],
+    "thumbnail-privacy": [
+      gt("Blur thumbnails"),
+      gt("Blur photos until you point at a thumbnail or focus it with the keyboard."),
+    ],
     "sync-help": [
       gt("Sync help"),
       gt(
@@ -120,7 +132,7 @@ export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
     name: copy[mod.id]?.[0] ?? mod.name,
     summary: copy[mod.id]?.[1] ?? mod.description,
     installed: mod.enabled,
-    requiresApp: installed ? undefined : appId,
+    requiresApp: installed || appId === "immich" ? undefined : appId,
     get: () => set(mod.id, true),
     remove: () => set(mod.id, false),
   }));

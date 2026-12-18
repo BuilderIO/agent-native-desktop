@@ -149,7 +149,7 @@ it("keeps excluded apps and their mods closed even on direct Store requests", as
   open.mockClear();
   await screen.getByRole("tab", { name: "Apps" }).click();
   const search = screen.getByRole("searchbox");
-  const viewMods = screen.getByRole("button", { name: "View mods" });
+  const viewMods = screen.getByRole("button", { name: /^View \d+ matching mod/ });
   await search.fill("Priority Inbox");
   await expect.element(viewMods).toBeVisible();
   await search.fill("Assistant Mentions");

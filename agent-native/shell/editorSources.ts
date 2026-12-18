@@ -417,9 +417,10 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     previousReviewedPatchSha256: sourcePackages["squoosh-batch"].previousPatchIds,
     additionalReviewedPatches: [
       {
-        name: "Quality Presets",
+        name: sourcePackages["squoosh-presets"].manifest.title,
         description: sourcePackages["squoosh-presets"].manifest.description,
         sha256: sourcePackages["squoosh-presets"].patchId,
+        previousPatchIds: sourcePackages["squoosh-presets"].previousPatchIds,
       },
     ],
     webDir: ".",
@@ -435,6 +436,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     version: "20.3.2",
     revision: "6b023e11b87c2e5087950ac203eea941e4d79ade",
     reviewedPatchSha256: sourcePackages["super-productivity-focus3"].patchId,
+    previousReviewedPatchSha256: sourcePackages["super-productivity-focus3"].previousPatchIds,
     additionalReviewedPatches: [
       {
         name: "Reschedule overdue tasks",
@@ -536,13 +538,19 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     source: "https://github.com/open-pencil/open-pencil",
     version: "0.19.0-beta.1",
     revision: "c67206c77864d0c4cf45d5852e217cc20943f676",
-    reviewedPatchSha256: sourcePackages["openpencil-comments"].patchId,
+    reviewedPatchSha256: sourcePackages["openpencil-agent-mentions"].patchId,
+    previousReviewedPatchSha256: sourcePackages["openpencil-agent-mentions"].previousPatchIds,
     additionalReviewedPatches: [
       {
         name: "Compare gaps",
         description: sourcePackages["openpencil-spacing-guides"].manifest.description,
         sha256: sourcePackages["openpencil-spacing-guides"].patchId,
         previousPatchIds: sourcePackages["openpencil-spacing-guides"].previousPatchIds,
+      },
+      {
+        name: "Stress test text",
+        description: sourcePackages["openpencil-stress-test-text"].manifest.description,
+        sha256: sourcePackages["openpencil-stress-test-text"].patchId,
       },
     ],
     webDir: ".",
@@ -607,7 +615,7 @@ export const editorPatchIntents = {
   "super-productivity": sourcePackages["super-productivity-focus3"].manifest.metadata.intent,
   posthog: sourcePackages["posthog-dense"].manifest.metadata.intent,
   openslide: sourcePackages["openslide-comments"].manifest.metadata.intent,
-  openpencil: sourcePackages["openpencil-comments"].manifest.metadata.intent,
+  openpencil: sourcePackages["openpencil-agent-mentions"].manifest.metadata.intent,
   univer:
     "Add an Ask button that shows the exact cells I selected, then asks one of my local agents about only those cells. Show what will be sent before I press Ask, send nothing until I do, and show the answer in the same window. Verify that closing the window shares nothing and that my sheet is unchanged.",
 } as const;

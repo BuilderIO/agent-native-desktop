@@ -36,7 +36,7 @@ it("gives each Excalidraw mod its own card and never borrows the Code window", (
 it("gives each FigCraft and Squoosh mod its own card with matching patch digest", () => {
   for (const [appId, expected] of [
     ["figcraft", ["Classic UI", "Pinned Swatches", "Quick Export Presets"]],
-    ["squoosh", ["Compress multiple images", "Quality Presets"]],
+    ["squoosh", ["Compress multiple images", "Compression recipes"]],
   ] as const) {
     const spec = editorSourceById(appId)!;
     const base = editorPatchIdea(appId);
@@ -53,9 +53,10 @@ it("gives each FigCraft and Squoosh mod its own card with matching patch digest"
   }
 });
 
-it("maps each Flagship Mod Pack 2 additional patch to its own distinct card", () => {
+it("maps each additional editor patch to its own distinct card", () => {
   for (const [appId, modId, expectedName] of [
     ["openpencil", "openpencil-spacing-guides", "Compare gaps"],
+    ["openpencil", "openpencil-stress-test-text", "Stress test text"],
     ["univer", "univer-formula-auditor", "Univer: Formula Auditor & Precedent Highlighter"],
     ["openslide", "openslide-speaker-notes", "Rehearse slide timing"],
   ] as const) {

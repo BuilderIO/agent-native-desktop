@@ -7,6 +7,7 @@ export const LOCAL_WEB_IDS = [
   "openclaw",
   "open-webui",
   "comfyui",
+  "immich",
 ] as const;
 
 export type LocalWebId = (typeof LOCAL_WEB_IDS)[number];
@@ -27,4 +28,8 @@ export function isLocalWebEditable(id: string) {
 
 export function isLocalWebId(id: unknown): id is LocalWebId {
   return LOCAL_WEB_IDS.includes(id as LocalWebId);
+}
+
+export function supportsImmich(platform: string, arch: string) {
+  return platform === "linux" && arch === "x64";
 }

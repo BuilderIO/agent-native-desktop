@@ -122,7 +122,7 @@ it("retries the same editor after a failed first download without installing ext
     await screen.getByRole("tab", { name: "Mods" }).click();
     await expect.element(manageTabs).toBeEnabled();
     await manageTabs.click();
-    await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
     await expect.element(getTabs).toBeEnabled();
     await expect.element(screen.getByText("Agent mentions for FigCraft")).toBeVisible();
     expect(ensure).toHaveBeenCalledTimes(2);
@@ -547,6 +547,10 @@ it("sends each Discover View all link to its full list", async () => {
   await expect
     .element(screen.getByRole("tab", { name: "Apps" }))
     .toHaveAttribute("aria-selected", "true");
+  await screen.getByRole("button", { name: "Back", exact: true }).click();
+  await expect
+    .element(screen.getByRole("tab", { name: "Discover" }))
+    .toHaveAttribute("aria-selected", "true");
 });
 
 it.each([
@@ -931,10 +935,10 @@ it("queues Gets from uninstalled Store entries and restores progress on return",
     await button("Retry Browser Element Picker").click();
     await vi.waitFor(() => expect(phases.get(second)).toBe("building"));
     await expect.element(sidebar.getByText("Installed")).toBeVisible();
-    await expect.element(button("Remove Simple Sidebar")).toBeDisabled();
+    await expect.element(button("Uninstall mod · Simple Sidebar")).toBeDisabled();
     await button("Cancel Browser Element Picker").click();
     await expect.element(button("Undo")).not.toBeInTheDocument();
-    await button("Remove Simple Sidebar").click();
+    await button("Uninstall mod · Simple Sidebar").click();
     await expect.element(button("Get Simple Sidebar")).toBeVisible();
     expect(commands.slice(2)).toEqual([
       ["reviewedCancel", photo],
@@ -950,13 +954,13 @@ it("queues Gets from uninstalled Store entries and restores progress on return",
   }
 });
 
-it("has a public GitHub star count for every catalog editor and the shared framework", () => {
+it("only counts stars for apps with a repository", () => {
   for (const app of editors) {
     expect(starCount(app), app.name).toBeGreaterThanOrEqual(0);
     expect(app.summary.trim(), app.name).not.toBe("");
     expect(app.summary, app.name).not.toBe(app.category);
   }
-  expect(starCount()).toBeGreaterThanOrEqual(0);
+  expect(starCount()).toBeUndefined();
 });
 
 it("features real workspace previews and drills into the chosen app category", async () => {
@@ -970,25 +974,20 @@ it("features real workspace previews and drills into the chosen app category", a
     ]),
   );
   for (const card of featured()) await card.querySelector("img")!.decode();
-  await screen.getByRole("button", { name: "View all Communication apps" }).click();
-  await expect
-    .element(screen.getByRole("button", { name: /^Agent-Native Mail .*GitHub stars/ }))
-    .toBeVisible();
-  await screen.getByRole("button", { name: /^Agent-Native Mail(?! View app)/ }).click();
+  expect(screen.getByRole("button", { name: "View all Communication apps" }).query()).toBeNull();
+  await screen.getByRole("tab", { name: "Apps" }).click();
+  await screen.getByRole("searchbox").fill("Gmail");
+  const mail = screen.getByRole("button", { name: /^Agent-Native Mail / });
+  await expect.element(mail).toBeVisible();
+  expect(mail.element().textContent).not.toContain("GitHub stars");
+  await mail.click();
   await expect
     .element(screen.getByRole("heading", { name: "About Agent-Native Mail" }))
     .toBeVisible();
-  await expect
-    .element(screen.getByText("Fully customizable email that syncs with Gmail.").first())
-    .toBeVisible();
+  await expect.element(screen.getByRole("link", { name: "Framework on GitHub" })).toBeVisible();
   await screen.getByRole("button", { name: "Back", exact: true }).click();
-  await expect
-    .element(screen.getByRole("button", { name: /^Agent-Native Mail(?! View app)/ }))
-    .toBeVisible();
-  await expect
-    .element(screen.getByRole("button", { name: /^Agent-Native Calendar(?! View app)/ }))
-    .not.toBeInTheDocument();
-  await screen.getByRole("button", { name: "All apps", exact: true }).click();
+  await expect.element(mail).toBeVisible();
+  await screen.getByRole("searchbox").fill("");
   expect(featured().map((card) => card.getAttribute("data-art"))).toEqual([
     "calendar-2",
     "excalidraw",
@@ -1016,13 +1015,21 @@ it("features real workspace previews and drills into the chosen app category", a
     await expect.element(row.getByText(app.summary, { exact: true })).toBeVisible();
   }
   const allApps = screen.getByRole("heading", { name: "All apps", exact: true });
-  for (const sort of ["Name", "Most popular"]) {
+  for (const sort of ["Name", "GitHub stars"]) {
     await screen.getByRole("combobox", { name: "Sort by" }).click();
     await page.getByRole("option", { name: sort, exact: true }).click();
     await expect.element(allApps).toBeVisible();
     const section = allApps.element().closest("section")!;
+    if (sort === "GitHub stars") {
+      const rows = [...section.querySelectorAll("button.group")];
+      const unranked = rows.filter((row) => !row.textContent?.includes("GitHub stars"));
+      expect(rows.slice(-unranked.length)).toEqual(unranked);
+      const names = unranked.map((row) => row.querySelector(".font-semibold")!.textContent);
+      expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)));
+    }
     for (const name of ["Agent-Native Calendar", "Agent-Native Mail", "AppFlowy"]) {
-      const row = screen.getByRole("button", { name: new RegExp("^" + name + " .*GitHub stars") });
+      const row = screen.getByRole("button", { name: new RegExp("^" + name + " (?!View app)") });
+      expect(row.element().textContent?.includes("GitHub stars")).toBe(name === "AppFlowy");
       expect(section.contains(row.element())).toBe(true);
     }
   }
@@ -1122,7 +1129,7 @@ it("lists Super Productivity with Get, its mod limits and both remaining mod car
   const app = editors.find((entry) => entry.id === "super-productivity")!;
   const reviewedItems = [
     {
-      id: "super-productivity:a2e54a0db132722bb98d3bc1703f63480a10e44d61b3bcadffb291164d85f98c",
+      id: "super-productivity:" + editorSourceById("super-productivity")!.reviewedPatchSha256,
       appId: "super-productivity",
       name: "Super Productivity",
       description: "",
@@ -1184,7 +1191,7 @@ it("lists Super Productivity with Get, its mod limits and both remaining mod car
     await expect.element(screen.getByText("Built on this device", { exact: true })).toBeVisible();
     expect(screen.container.textContent).not.toContain("Source only");
     await screen.getByRole("tab", { name: "Mods" }).click();
-    const suggestions = ["Daily Focus 3", "Reschedule overdue tasks"];
+    const suggestions = ["Today three", "Reschedule overdue tasks"];
     for (const modName of suggestions) {
       await screen.getByRole("button", { name: modName, exact: true }).click();
       await expect
@@ -1380,7 +1387,9 @@ it("manages an installed mod in the Store and returns to the same search", async
     expect(navigate).not.toHaveBeenCalled();
     await screen.getByRole("button", { name: "Manage Clear presentation mode" }).click();
     await expect.element(page.getByRole("menuitem", { name: "Update", exact: true })).toBeEnabled();
-    await expect.element(page.getByRole("menuitem", { name: "Remove", exact: true })).toBeEnabled();
+    await expect
+      .element(page.getByRole("menuitem", { name: "Uninstall mod", exact: true }))
+      .toBeEnabled();
     await userEvent.keyboard("{Escape}");
     await screen.getByRole("tab", { name: "Mods", exact: true }).click();
     await expect.element(search).toHaveValue("Board");
