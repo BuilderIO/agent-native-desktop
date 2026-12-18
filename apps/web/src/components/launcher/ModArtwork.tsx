@@ -75,6 +75,10 @@ const summaries = new Map([
   ["photocraft-darkroom", msg("Edit edge to edge in PhotoCraft.")],
   ["pdfcraft-ocr", msg("Choose which scanned words to replace.")],
   ["hyperframes-narration", msg("Replace a caption and its audio together.")],
+  [
+    "opendaw-select-alternates",
+    msg("Select every second hi-hat in one move and soften the offbeats together."),
+  ],
   ["opendaw-count-in", msg("Move the countdown just below the transport.")],
   ["squoosh-batch", msg("Compare a set of photos and save the finished JPEGs together.")],
   [

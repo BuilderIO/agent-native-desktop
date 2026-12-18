@@ -45,6 +45,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "hyperframes-narration": msg(
     "Listen to a new take before replacing the selected caption. The matching audio changes with the text.",
   ),
+  "opendaw-select-alternates": msg(
+    "Select every second hi-hat in one move and soften the offbeats together.",
+  ),
   "opendaw-count-in": msg(
     "Keep the middle of your timeline clear while you count in. A small, high-contrast dial beneath the transport shows the beats left before recording.",
   ),

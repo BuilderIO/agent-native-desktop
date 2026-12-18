@@ -42,9 +42,10 @@ it("gives each Excalidraw mod its own card and never borrows the Code window", (
   ).toBe("Paste Mermaid Diagrams");
 });
 
-it("gives each FigCraft and Squoosh mod its own card with matching patch digest", () => {
+it("gives each FigCraft, openDAW and Squoosh mod its own card with matching patch digest", () => {
   for (const [appId, expected] of [
     ["figcraft", ["Classic UI", "Pinned Swatches", "Quick Export Presets"]],
+    ["opendaw", ["Compact count-in", "Select alternates"]],
     ["squoosh", ["Compress multiple images", "Quality Presets"]],
   ] as const) {
     const spec = editorSourceById(appId)!;

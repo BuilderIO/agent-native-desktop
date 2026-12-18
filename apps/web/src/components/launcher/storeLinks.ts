@@ -92,6 +92,7 @@ const mods = new Map([
     "super-productivity-alltasks",
     "super-productivity-freshstart",
     "super-productivity-focus-bar",
+    "opendaw-select-alternates",
     "opendaw-count-in",
     "chrome-devtools:responsive-bar",
     "chrome-devtools:quick-ports",

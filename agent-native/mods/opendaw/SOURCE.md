@@ -8,6 +8,8 @@ Studio runs at a private local origin. It stores projects and imported assets in
 
 [Compact count-in](opendaw-count-in/README.md) is optional. The change applies to the existing recording countdown and leaves the engine and saved projects untouched.
 
+[Select alternates](opendaw-select-alternates/README.md) adds a submenu to the Piano Roll note and Edit menus. It uses the existing note selection and can be enabled independently of Compact count-in.
+
 ## Verification
 
 The Desktop Electron verifier accepts an active edition with its asset verifier. It opens a disposable Studio profile twice, checks that a file survives in private browser storage, chooses New Project and waits for the project's AudioWorklet to report ready at 48 kHz. It does not request microphone access or start recording.

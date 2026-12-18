@@ -1,4 +1,5 @@
 import opendawCountIn from "../mods/opendaw/opendaw-count-in/mod.json" with { type: "json" };
+import opendawSelectAlternates from "../mods/opendaw/opendaw-select-alternates/mod.json" with { type: "json" };
 import openpencilComments from "../mods/openpencil/openpencil-comments/mod.json" with { type: "json" };
 import openpencilSpacingGuides from "../mods/openpencil/openpencil-spacing-guides/mod.json" with { type: "json" };
 import openslideComments from "../mods/openslide/openslide-comments/mod.json" with { type: "json" };
@@ -36,6 +37,10 @@ export const sourcePackages = {
   "opendaw-count-in": {
     manifest: opendawCountIn,
     patchId: "9aa928faa7e0f005eb7d8e3fc136328eced45572613cfb2259e85fe5b9f807e9",
+  },
+  "opendaw-select-alternates": {
+    manifest: opendawSelectAlternates,
+    patchId: "478a21e74d1753210b2958d0beb2fea2e46895969c736dc2961037bc4d4830a5",
   },
   "openpencil-comments": {
     manifest: openpencilComments,

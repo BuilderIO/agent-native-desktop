@@ -97,6 +97,12 @@ const picks = [
     search: "brave command center",
   },
   {
+    id: "opendaw-select-alternates",
+    appId: "opendaw",
+    name: msg("Select alternates"),
+    search: "select alternates",
+  },
+  {
     id: "openpencil-spacing-guides",
     appId: "openpencil",
     name: msg("Compare gaps"),
