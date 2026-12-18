@@ -718,7 +718,6 @@ export function featuredMods(
   );
   return picks.flatMap((pick) => {
     if (unavailable.has(pick.id)) return [];
-    // An unresolved starter can already be enabled by default in the workspace.
     if ("starter" in pick && (!workspace.resolved || starterInUse(workspace, pick.id))) return [];
     const image = modImages(pick.id)[0];
     const runnable = "starter" in pick ? starter.has(pick.id) : supportsStoreMods(pick.appId);
