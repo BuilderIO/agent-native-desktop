@@ -8,8 +8,10 @@ import {
   RunId,
   EnvironmentId,
   OrchestratorMcpFailure,
+  PreviewAutomationClientDisconnectedError,
   PreviewAutomationError,
   PreviewAutomationNoAvailableHostError,
+  PreviewAutomationTimeoutError,
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -155,6 +157,10 @@ const run = <A, E>(
     readonly paneResponse?: (
       request: PreviewAutomationBroker.PreviewAutomationInvokeInput,
     ) => unknown;
+    /** Fails one pane request, as a deadline or a desktop restart does. */
+    readonly paneFailure?: (
+      request: PreviewAutomationBroker.PreviewAutomationInvokeInput,
+    ) => PreviewAutomationError | undefined;
   } = {},
 ) => {
   const connectionReads = new Map<string, number>();
@@ -254,6 +260,11 @@ const run = <A, E>(
               message: "No browser profile is named that.",
             })
           : appsOverrides.openFailure;
+      const paneFailure = failure === undefined ? appsOverrides.paneFailure?.(request) : undefined;
+      if (paneFailure !== undefined)
+        return Effect.sync(() => invocations.push(request)).pipe(
+          Effect.andThen(Effect.fail(paneFailure)),
+        );
       if (failure === undefined)
         return Effect.sync(() => {
           invocations.push(request);
@@ -1336,6 +1347,105 @@ describe("agent_native_app_open", () => {
           ),
         ),
       ),
+  );
+
+  it.effect(
+    "reports a change that outlives the deadline or a desktop restart as still running, with its live state",
+    () => {
+      const request = {
+        environmentId,
+        threadId,
+        providerSessionId: "provider-session-apps-open-test",
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        clientId: "desktop",
+        connectionId: "connection",
+        requestId: "request",
+      } as const;
+      const stall = (input: PreviewAutomationBroker.PreviewAutomationInvokeInput) => {
+        const { action } = appControlInput(input);
+        if (action === "installMod")
+          return new PreviewAutomationTimeoutError({
+            ...request,
+            operation: "workspaceApp",
+            timeoutMs: 60_000,
+          });
+        if (action === "rebuild")
+          return new PreviewAutomationClientDisconnectedError({
+            ...request,
+            operation: "workspaceApp",
+            timeoutMs: 600_000,
+          });
+        return undefined;
+      };
+      return run(
+        ["preview"],
+        (call, invocations) =>
+          Effect.gen(function* () {
+            const installing = yield* call("app_install_mod", {
+              app: "plannotator",
+              mods: ["check-anchors"],
+            });
+            expect(installing.isError, text(installing)).not.toBe(true);
+            expect(installing.structuredContent).toMatchObject({
+              status: "busy",
+              message: expect.stringContaining("still working after 60s"),
+              state: {
+                appId: "plannotator",
+                activeJobs: [{ kind: "install", title: "Check anchors" }],
+              },
+            });
+            const rebuilding = yield* call("app_rebuild_and_reload", { app: "plannotator" });
+            expect(rebuilding.structuredContent).toMatchObject({
+              status: "busy",
+              message: expect.stringContaining("restarted or disconnected"),
+            });
+            expect(invocations.map((input) => appControlInput(input).action)).toEqual([
+              "installMod",
+              "state",
+              "rebuild",
+              "state",
+            ]);
+          }),
+        [],
+        undefined,
+        {
+          paneFailure: stall,
+          paneResponse: () => ({
+            status: "ok",
+            message: "read",
+            state: liveState({
+              appId: "plannotator",
+              displayName: "Plannotator",
+              activeJobs: [
+                { kind: "install", title: "Check anchors", stage: "building", elapsedSeconds: 61 },
+              ],
+            }),
+          }),
+        },
+      ).pipe(
+        // A read that times out is a real failure: nothing was accepted to reconcile.
+        Effect.andThen(
+          run(
+            ["preview"],
+            (call) =>
+              Effect.gen(function* () {
+                const read = yield* call("app_get_state", { app: "plannotator" });
+                expect(read.isError).toBe(true);
+              }),
+            [],
+            undefined,
+            {
+              paneFailure: () =>
+                new PreviewAutomationTimeoutError({
+                  ...request,
+                  operation: "workspaceApp",
+                  timeoutMs: 15_000,
+                }),
+            },
+          ),
+        ),
+      );
+    },
   );
 
   it.effect("switches a native app to its profile workspace without the editor source path", () =>

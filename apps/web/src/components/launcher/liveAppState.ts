@@ -12,12 +12,15 @@ import { readGetStage } from "./getProgress";
 import {
   appModFlags,
   editors,
+  isAppInstalled,
   isNativeApp,
   liveTab,
   showModListing,
   toggleMod,
   visibleChatEditor,
 } from "./library";
+import { changeLocalWebMod, hasLocalWebMods } from "./LocalWebMods";
+import { localWebMods, type LocalWebModState } from "./localWebClient";
 import { modFailureMessage, modJobStore } from "./modJobs";
 import {
   isExternalNativeApp,
@@ -119,6 +122,7 @@ type Snapshot = {
   readonly mods: readonly LiveAppMod[];
   readonly reviewed: readonly ReviewedMod[];
   readonly native: NativeExternalAppStatus | null;
+  readonly localWeb: readonly LocalWebModState[] | null;
 };
 
 async function snapshot(appId: string, threadId?: string): Promise<Snapshot | null> {
@@ -126,10 +130,11 @@ async function snapshot(appId: string, threadId?: string): Promise<Snapshot | nu
   const editor = sourceEditor(appId);
   if (!app && !editor) return null;
   const native = nativeId(appId);
-  const [catalog, status, nativeStatus] = await Promise.all([
+  const [catalog, status, nativeStatus, localWeb] = await Promise.all([
     hasSource ? reviewedModsForAgent.read().catch(() => null) : null,
     readEditorStatus(appId),
     native ? nativeExternalStatus(native).catch(() => null) : null,
+    hasSource && hasLocalWebMods(appId) ? localWebMods(appId).catch(() => null) : null,
   ]);
   const now = Date.now();
   const reviewed = (catalog?.items ?? []).filter((row) => row.appId === appId);
@@ -169,6 +174,12 @@ async function snapshot(appId: string, threadId?: string): Promise<Snapshot | nu
     })),
     ...runtimeModRows(appId),
     ...(nativeStatus?.mods ?? []).map((mod) => ({
+      id: mod.id,
+      title: mod.name,
+      installed: mod.enabled,
+      enabled: mod.enabled,
+    })),
+    ...(localWeb ?? []).map((mod) => ({
       id: mod.id,
       title: mod.name,
       installed: mod.enabled,
@@ -220,6 +231,7 @@ async function snapshot(appId: string, threadId?: string): Promise<Snapshot | nu
     mods,
     reviewed,
     native: nativeStatus,
+    localWeb,
   };
 }
 
@@ -292,6 +304,14 @@ async function setMods(
       }
       await nativeExternalSetMod(current.native.id, id, install);
       done.push(id);
+      continue;
+    }
+    if (current.localWeb?.some((mod) => mod.id === id)) {
+      if (install && !isAppInstalled(appId)) refused.push(id);
+      else {
+        await changeLocalWebMod(appId, id, install);
+        done.push(id);
+      }
       continue;
     }
     const row = current.reviewed.find((item) => item.id === id)!;

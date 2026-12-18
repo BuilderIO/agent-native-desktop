@@ -7,7 +7,9 @@ import { type ReactNode, useState } from "react";
 
 import { requestConfirmDialog } from "../../confirmDialog";
 import { isElectron } from "../../env";
-import { editors, type LocalApp } from "../launcher/library";
+import { localWebModListings } from "../launcher/developerToolsCatalog";
+import { editors, useLibrary, type LocalApp } from "../launcher/library";
+import { useInstalledLocalWebMods } from "../launcher/LocalWebMods";
 import { ModBatchNotice, ModReopenNotice, type ModBatchEntry } from "../launcher/ModReopenNotice";
 import { ReviewedAction, ReviewedGroupUndo } from "../launcher/ReviewedAction";
 import { hasSource } from "../launcher/sourceClient";
@@ -177,13 +179,16 @@ function InstalledModsList({
   const m = useMessages();
   const [app, setApp] = useState(initialApp ?? "all");
   const reviewed = useReviewedMods(hasSource);
+  const { library } = useLibrary();
+  // Plannotator, developer tools and local web apps keep their mods in the host, not the Store catalog.
+  const localWeb = useInstalledLocalWebMods(Object.keys(library.installed));
   const reviewedUnavailable = hasSource && !!reviewed.error;
-  const loadFailed = reviewedUnavailable || !!retryStarterRead;
+  const loadFailed = reviewedUnavailable || localWeb.failed || !!retryStarterRead;
   const local = reviewed.items.filter((item) => item.installed || item.canUndo);
   const appName = (mod: StarterModOption) => firstPartyAppName(mod.appCatalogId, m(mod.appName));
   const installedCatalog = catalog.filter((mod) => modStatus(state, mod.id) !== "available");
   const apps = new Map(installedCatalog.map((mod) => [mod.appCatalogId, appName(mod)]));
-  for (const { appId } of local) {
+  for (const { appId } of [...local, ...localWeb.mods]) {
     apps.set(appId, editors.find((editor) => editor.id === appId)?.name ?? appId);
   }
   const cli = projects.flatMap((project) => {
@@ -201,6 +206,19 @@ function InstalledModsList({
   const filter = apps.has(app) ? app : "all";
   const installed = discoverMods(filter, installedCatalog);
   const localRows = [...local, ...cli].filter((item) => filter === "all" || item.appId === filter);
+  const localWebRows = localWeb.mods.flatMap((mod) => {
+    if (filter !== "all" && mod.appId !== filter) return [];
+    const listing = localWebModListings.find(
+      (entry) => entry.appId === mod.appId && entry.id === mod.id,
+    );
+    return [
+      {
+        ...mod,
+        title: listing ? m(listing.name) : mod.name,
+        summary: listing ? m(listing.summary) : mod.description,
+      },
+    ];
+  });
   // Built-in app mods live in the signed-in workspace. Without it their state is a local guess.
   const unverified = new Set(
     signInRequired
@@ -253,6 +271,7 @@ function InstalledModsList({
               onClick={() => {
                 retryStarterRead?.();
                 if (reviewedUnavailable) void reviewed.refresh();
+                if (localWeb.failed) localWeb.retry();
               }}
             >
               <T>Retry</T>
@@ -260,7 +279,7 @@ function InstalledModsList({
           </AlertAction>
         </Alert>
       ) : null}
-      {installed.length > 0 || localRows.length > 0 ? (
+      {installed.length > 0 || localRows.length > 0 || localWebRows.length > 0 ? (
         <ul className="divide-y rounded-xl border bg-card">
           {localRows.map((item, index) => (
             <li key={item.appId + ":" + item.id} className="space-y-2 px-4 py-3">
@@ -289,6 +308,31 @@ function InstalledModsList({
                     <ModReopenNotice appId={item.appId} items={reviewed.items} />
                   </>
                 )}
+            </li>
+          ))}
+          {localWebRows.map((mod) => (
+            <li key={mod.appId + ":" + mod.id} className="px-4">
+              <ModCard
+                name={mod.title}
+                appId={mod.appId}
+                appName={apps.get(mod.appId) ?? mod.appId}
+                summary={mod.summary}
+                promoId={mod.appId + ":" + mod.id}
+                compact
+                action={
+                  <ModManageMenu
+                    installed
+                    name={mod.title}
+                    disabled={readOnly}
+                    items={[
+                      {
+                        label: gt("Uninstall mod"),
+                        onSelect: () => void localWeb.remove(mod.appId, mod.id),
+                      },
+                    ]}
+                  />
+                }
+              />
             </li>
           ))}
           {installed.map((mod) => {
@@ -334,7 +378,7 @@ function InstalledModsList({
       ) : loadFailed ? null : (
         <div className="flex flex-col items-start gap-3 rounded-xl border p-6">
           <p className="text-sm text-muted-foreground" role="status">
-            {checking || (hasSource && reviewed.loading) ? (
+            {checking || (hasSource && (reviewed.loading || localWeb.loading)) ? (
               <T>Checking installed mods…</T>
             ) : (
               <T>No mods installed yet.</T>

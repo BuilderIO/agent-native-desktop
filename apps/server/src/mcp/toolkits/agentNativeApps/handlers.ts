@@ -1517,19 +1517,51 @@ const appControl = Effect.fn("AgentNativeApps.appControl")(function* ({
       });
   }
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
-  const result = yield* broker
-    .invoke<unknown>({
-      scope,
-      operation: "workspaceApp",
-      input,
-      timeoutMs: APP_CONTROL_TIMEOUT_MS[action],
-      updateCurrentTab: false,
-    })
-    .pipe(Effect.mapError(failure));
-  return Option.getOrElse(decodeAppControlResult(result), (): AppControlResult => ({
-    status: "unavailable",
-    message: "This desktop cannot manage apps from chat yet. Update Agent-Native Desktop.",
-  }));
+  const ask = (request: AppControlRequest) =>
+    broker
+      .invoke<unknown>({
+        scope,
+        operation: "workspaceApp",
+        input: request,
+        timeoutMs: APP_CONTROL_TIMEOUT_MS[request.action],
+        updateCurrentTab: false,
+      })
+      .pipe(
+        Effect.map((result) =>
+          Option.getOrElse(decodeAppControlResult(result), (): AppControlResult => ({
+            status: "unavailable",
+            message: "This desktop cannot manage apps from chat yet. Update Agent-Native Desktop.",
+          })),
+        ),
+      );
+  // A change the desktop accepted keeps running past this deadline or a desktop restart, so its
+  // outcome is read from the app's state rather than reported as a failure.
+  const unsettled = (cause: string) =>
+    ask({ operation: "appControl", action: "state", ...(app === undefined ? {} : { app }) }).pipe(
+      Effect.map((now): AppControlResult => ({
+        status: "busy",
+        message: `${cause} The change may still be running: check activeJobs and installedMods with app_get_state before you retry.`,
+        ...(now.state === undefined ? {} : { state: now.state }),
+      })),
+      Effect.orElseSucceed((): AppControlResult => ({
+        status: "busy",
+        message: `${cause} Check app_get_state before you retry; the desktop has not answered yet.`,
+      })),
+    );
+  const reads = action === "state" || action === "listMods";
+  return yield* ask(input).pipe(
+    Effect.catchTags({
+      PreviewAutomationTimeoutError: (error) =>
+        reads
+          ? Effect.fail(error)
+          : unsettled(
+              `The desktop is still working after ${APP_CONTROL_TIMEOUT_MS[action] / 1000}s.`,
+            ),
+      PreviewAutomationClientDisconnectedError: (error) =>
+        reads ? Effect.fail(error) : unsettled("The desktop restarted or disconnected meanwhile."),
+    }),
+    Effect.mapError(failure),
+  );
 });
 
 const switchToDevMode = Effect.fn("AgentNativeApps.switchToDevMode")(function* (input: {

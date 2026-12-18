@@ -17,6 +17,9 @@ const host = vi.hoisted(() => ({
   visible: null as string | null,
   workspace: null as string | null,
   stage: undefined as { stage: string; startedAt: number } | undefined,
+  localWeb: [] as { id: string; name: string; description: string; enabled: boolean }[],
+  changeLocalWeb: vi.fn(),
+  installed: true,
 }));
 
 vi.mock("./sourceClient", () => ({
@@ -33,14 +36,21 @@ vi.mock("./library", () => ({
   editors: [
     { id: "figcraft", name: "FigCraft" },
     { id: "ghostty", name: "Ghostty" },
+    { id: "plannotator", name: "Plannotator" },
   ],
   isNativeApp: (app: { id: string }) => app.id === "ghostty",
   liveTab: (id: string) => host.tabs.get(id),
   appModFlags: () => host.flags,
+  isAppInstalled: () => host.installed,
   toggleMod: host.toggle,
   showModListing: host.showListing,
   visibleChatEditor: () => host.visible,
 }));
+vi.mock("./LocalWebMods", () => ({
+  hasLocalWebMods: (id: string) => id === "plannotator",
+  changeLocalWebMod: host.changeLocalWeb,
+}));
+vi.mock("./localWebClient", () => ({ localWebMods: () => Promise.resolve(host.localWeb) }));
 vi.mock("./modJobs", () => ({
   modJobStore: { list: () => [] },
   modFailureMessage: (_kind: string | undefined, detail?: string) => detail ?? "failed",
@@ -106,6 +116,8 @@ beforeEach(() => {
   host.visible = null;
   host.workspace = null;
   host.stage = undefined;
+  host.localWeb = [];
+  host.installed = true;
   useLauncherThreads.setState(new Map(), true);
   editorStatus({});
   host.toggle.mockImplementation((_app: string, id: string, on: boolean) => {
@@ -232,6 +244,42 @@ it("installs, stacks and removes mods through the Store's own actions", async ()
       { id: "original-tabs", installed: true, enabled: false },
     ],
   });
+});
+
+it("lists Plannotator's enabled mods from the host, the same source as Installed and uninstall", async () => {
+  host.tabs.set("plannotator", { url: "http://127.0.0.1:19432/" });
+  host.localWeb = [
+    { id: "check-anchors", name: "Check anchors", description: "", enabled: true },
+    { id: "check-overlaps", name: "Check overlaps", description: "", enabled: true },
+  ];
+  expect(await readLiveAppState("plannotator")).toMatchObject({
+    installedMods: [
+      { id: "check-anchors", installed: true, enabled: true },
+      { id: "check-overlaps", installed: true, enabled: true },
+    ],
+    availableModsCount: 0,
+  });
+  host.changeLocalWeb.mockImplementation(async (_app: string, id: string, enabled: boolean) => {
+    host.localWeb = host.localWeb.map((mod) => (mod.id === id ? { ...mod, enabled } : mod));
+    return host.localWeb;
+  });
+  expect(
+    await appControl({ app: "plannotator", action: "removeMod", mods: ["check-anchors"] }, context),
+  ).toMatchObject({
+    status: "ok",
+    message: "Removed: check-anchors.",
+    state: { installedMods: [{ id: "check-overlaps" }], availableModsCount: 1 },
+  });
+  expect(host.changeLocalWeb).toHaveBeenCalledWith("plannotator", "check-anchors", false);
+  // Adding a mod to an app that is not installed waits for the app: Get it first.
+  host.installed = false;
+  expect(
+    await appControl(
+      { app: "plannotator", action: "installMod", mods: ["check-anchors"] },
+      context,
+    ),
+  ).toMatchObject({ status: "busy" });
+  expect(host.changeLocalWeb).toHaveBeenCalledOnce();
 });
 
 it("rebuilds and reloads an embedded app, and relaunches a native one", async () => {
