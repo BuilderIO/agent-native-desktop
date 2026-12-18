@@ -108,6 +108,7 @@ const mods = new Map([
     "openslide-speaker-notes",
     "openslide-print-handouts",
     "openslide-loop-slides",
+    "hyperframes-copy-chapters",
     "pdfcraft-find-blanks",
     "photocraft-darkroom",
     "photocraft-separate-texture",

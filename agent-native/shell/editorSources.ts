@@ -565,6 +565,14 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     revision: "929059f380980ee733dcf44edc1784ac25eabab1",
     reviewedPatchSha256: sourcePackages["hyperframes-narration"].patchId,
     previousReviewedPatchSha256: sourcePackages["hyperframes-narration"].previousPatchIds,
+    additionalReviewedPatches: [
+      {
+        name: "Copy chapters",
+        description:
+          "Paste a finished list of chapter titles and timestamps straight into a video description.",
+        sha256: sourcePackages["hyperframes-copy-chapters"].patchId,
+      },
+    ],
     webDir: "packages/studio",
     nodeMajor: 22,
     bunVersion: "1.4.5",

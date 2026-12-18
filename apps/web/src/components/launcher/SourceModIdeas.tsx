@@ -10,6 +10,7 @@ import {
   BrushIcon,
   CalendarArrowUpIcon,
   Columns2Icon,
+  CopyIcon,
   CropIcon,
   DownloadIcon,
   EyeIcon,
@@ -209,6 +210,16 @@ const ideas = new Map(
         patchSummary: msg("Listen to a new take and update the audio and caption together."),
         icon: AudioLinesIcon,
         instructions: editorPatchIntents.hyperframes,
+      },
+      {
+        name: msg("Copy chapters"),
+        capture: "hyperframes-copy-chapters" as const,
+        patchSha256: sourcePackages["hyperframes-copy-chapters"].patchId,
+        patchSummary: msg(
+          "Paste a finished list of chapter titles and timestamps straight into a video description.",
+        ),
+        icon: CopyIcon,
+        instructions: sourcePackages["hyperframes-copy-chapters"].manifest.metadata.intent,
       },
     ],
     opendaw: [
