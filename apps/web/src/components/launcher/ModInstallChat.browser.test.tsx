@@ -24,9 +24,21 @@ import {
   activeEditor,
   setEditor,
   useLibrary,
+  clearRequestedDetail,
   removeEditor,
   isAppInstalled,
 } from "./library";
+
+import { StoreGet, requestStoreGet, storeGetForVisit } from "./storeGet";
+import { modMentionContext, requestMentionedMod } from "../chat/composerMods";
+import { lookupStoreMod } from "./storeModCatalog";
+import {
+  completeConfirmDialogClose,
+  readConfirmDialogState,
+  resetConfirmDialogForTests,
+  respondToConfirmDialog,
+  subscribeConfirmDialogHost,
+} from "../../confirmDialog";
 
 const agent = vi.hoisted(() => {
   const remove = vi.fn().mockResolvedValue(undefined);
@@ -91,7 +103,16 @@ function View({ id }: { id: string }) {
   );
 }
 
-it.each(["ready", "retry", "stopped", "dismiss", "reconnect", "cancel-first"])(
+function StoreChoices({ id }: { id: string }) {
+  const { requestedDetail } = useLibrary();
+  return (
+    <StoreGet value={storeGetForVisit(requestedDetail)}>
+      <EditorModStore preparing={editors.find((a) => a.id === id)!} />
+    </StoreGet>
+  );
+}
+
+it.each(["mention", "ready", "retry", "stopped", "dismiss", "reconnect", "cancel-first"])(
   "settles early mod choices after leaving a first Store Get (%s)",
   async (outcome) => {
     vi.clearAllMocks();
@@ -162,7 +183,7 @@ it.each(["ready", "retry", "stopped", "dismiss", "reconnect", "cancel-first"])(
       <GTProvider translations={{ en: {} }} locale="en">
         <TooltipProvider>
           <View id={app.id} />
-          <EditorModStore preparing={app} />
+          <StoreChoices id={app.id} />
         </TooltipProvider>
       </GTProvider>
     );
@@ -170,7 +191,31 @@ it.each(["ready", "retry", "stopped", "dismiss", "reconnect", "cancel-first"])(
     const click = (name: string) => screen.getByRole("button", { name, exact: true }).click();
     try {
       if (!connecting) await click("Get Excalidraw");
-      await click("Get Code window");
+      if (outcome === "mention") {
+        using cleanup = new DisposableStack();
+        cleanup.defer(resetConfirmDialogForTests);
+        cleanup.defer(subscribeConfirmDialogHost(() => {}));
+        const id = app.id + ":mention0";
+        const selected = await lookupStoreMod(app.id, id);
+        const message = {
+          id: "one",
+          text: "Install Code window",
+          context: { version: 1 as const, records: [modMentionContext(selected!)] },
+        };
+        const requested = requestMentionedMod(
+          { operation: "appControl", action: "installMod", app: app.id, mods: [id] },
+          () => message,
+          () => true,
+          async (mod) => requestStoreGet("mods", mod.name, mod.id, mod.modFor),
+        );
+        await vi.waitFor(() => expect(readConfirmDialogState().status).toBe("confirming"));
+        expect(installed).toEqual([]);
+        respondToConfirmDialog(true);
+        completeConfirmDialogClose();
+        expect((await requested)?.status).toBe("busy");
+        await vi.waitFor(() => expect(hasPendingGets(app.id)).toBe(true));
+        clearRequestedDetail();
+      } else await click("Get Code window");
       if (outcome === "retry") {
         await click("Cancel Code window");
         await vi.waitFor(() => expect(hasPendingGets(app.id)).toBe(false));
@@ -233,6 +278,7 @@ it.each(["ready", "retry", "stopped", "dismiss", "reconnect", "cancel-first"])(
       );
       expect(activeEditor()).toBe("figcraft");
     } finally {
+      clearRequestedDetail();
       drafts.setPrompt(draft, "");
       closeConnectAi();
       build.resolve({ setupIssue: "cancelled" });

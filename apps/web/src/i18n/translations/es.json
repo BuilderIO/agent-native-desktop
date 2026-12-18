@@ -1415,6 +1415,7 @@
   "170c3990734c67c5": "Usa el archivo de ajustes de atajos de tu escritorio. Un --config personalizado o NIRI_CONFIG puede cambiar su ubicación.",
   "170d8586394fb04b": "Autenticado · {method}",
   "16078e94106c0204": "Publicar aplicación",
+  "a2ce56b2c7492da6": "No hay apps que coincidan.",
   "ffb44f60645d163e": "Conecta la IA para publicar tu aplicación",
   "fbf9ab0d56354491": "Copiar enlace de la tienda",
   "775b6ad48f96987d": "Abre el chat de la aplicación para publicar.",
@@ -1422,6 +1423,8 @@
   "6bd333a6a0e83d73": "Eliminar acceso directo del escritorio",
   "8a245d934e14e94b": "Publicar mod",
   "10a92e4409ddbe42": "Conecta la IA para publicar tu mod",
+  "a39093d00af350b9": "No se encontraron coincidencias.",
+  "aaa82203879d5ce1": "Describe un flujo de trabajo para encontrar mods adecuados",
   "12ad27db19268b51": "No se pudo iniciar el chat. Inténtalo de nuevo.",
   "170f18f50477fa4a": "Publicar en GitHub",
   "171a23fee732ad1c": "Relay en línea",
@@ -4891,7 +4894,6 @@
   "4daaa2288b63a801": "{count, plural, one {# vínculo entrante} other {# vínculos entrantes}}",
   "4daea52e5c94a9f2": "Omitidas",
   "4dbd90fb792f4666": "Ninguna issue ni solicitud de cambios coincide",
-  "4dbfd0ee3d87bbcb": "Todas las aplicaciones",
   "4dc0c244a2419f6c": [
     "Parte de ",
     {

@@ -1,3 +1,4 @@
+import { composerApps } from "./chat/composerApps";
 import { AppTag, appEntryForTag, useWorkspaceAppEntries } from "@agent-native/shell";
 import { useNativeFileDrag } from "../useNativeFileDrag";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
@@ -417,7 +418,7 @@ const ComposerModelExtension = Node.create({
 });
 
 function ComposerAppNodeView({ node }: NodeViewProps) {
-  const entry = appEntryForTag(useWorkspaceAppEntries(), String(node.attrs.app));
+  const entry = appEntryForTag(composerApps(useWorkspaceAppEntries()), String(node.attrs.app));
   return (
     <NodeViewWrapper as="span" className={CHIP_NODE_SELECTION_CLASS_NAME}>
       <AppTag entry={entry} name={String(node.attrs.name)} />

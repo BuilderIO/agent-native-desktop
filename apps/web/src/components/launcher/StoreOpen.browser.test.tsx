@@ -292,14 +292,16 @@ it.each([
 );
 
 it.each([
-  ["hyperframes", "HyperFrames", false],
-  ["opencode", "OpenCode", false],
-  ["plannotator", "Plannotator", false],
-  ["super-productivity", "Super Productivity", true],
-  ["excalidraw", "Excalidraw", true],
+  ["Discover", "opencode", "OpenCode", false],
+  ["Discover", "plannotator", "Plannotator", false],
+  ["Apps", "hyperframes", "HyperFrames", false],
+  ["Apps", "opencode", "OpenCode", false],
+  ["Apps", "plannotator", "Plannotator", false],
+  ["Apps", "super-productivity", "Super Productivity", true],
+  ["Apps", "excalidraw", "Excalidraw", true],
 ] as const)(
-  "keeps the scrolled Apps list through a background Get of %s",
-  async (appId, name, offersMods) => {
+  "keeps %s at the same scroll position through a background Get of %s",
+  async (storeTab, appId, name, offersMods) => {
     await page.viewport(1024, 520);
     const app = editors.find((entry) => entry.id === appId)!;
     const hold =
@@ -352,8 +354,8 @@ it.each([
           </TooltipProvider>
         </GTProvider>,
       );
-      const apps = screen.getByRole("tab", { name: "Apps", exact: true });
-      await apps.click();
+      const tab = screen.getByRole("tab", { name: storeTab, exact: true });
+      await tab.click();
       const get = screen.getByRole("button", { name: `Get ${name}`, exact: true }).last();
       await expect.element(get).toBeVisible();
       get.element().scrollIntoView({ block: "center", behavior: "instant" });
@@ -383,7 +385,7 @@ it.each([
       expect(screen.router!.state.location.pathname).toBe("/");
       expect(activeEditor()).toBeNull();
       await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
-      await expect.element(apps).toHaveAttribute("aria-selected", "true");
+      await expect.element(tab).toHaveAttribute("aria-selected", "true");
       expect(main.element().scrollTop).toBe(top);
     } finally {
       closeEditor(appId);

@@ -67,6 +67,7 @@ async function findOrCreate(
     appKey: originApp ?? editor,
     ...(matchProjectId !== undefined && { projectId: matchProjectId }),
     editor: !entry,
+    resumeWindow: { now: Date.now() },
     threads: readThreadShells(),
     drafts: store.draftThreadsByThreadKey,
     launcherThreads: useLauncherThreads.getState(),
