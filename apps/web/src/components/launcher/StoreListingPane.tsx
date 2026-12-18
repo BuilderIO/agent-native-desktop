@@ -1,6 +1,6 @@
 import { ScreenshotGallery } from "./StoreGallery";
 import { useGT } from "gt-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { IconBrandGithub } from "@tabler/icons-react";
 import {
   CheckIcon,
@@ -29,7 +29,7 @@ import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { ModPatchReview, ModPatchSummary } from "./ModPatchReview";
 import { Input } from "../ui/input";
-import { submitMod } from "./modPublication";
+import { submitPublication } from "./publication";
 import { editors, useLibrary } from "./library";
 import { sourceBaseline } from "./sourceTurn";
 import { formatLauncherError } from "./launcherError";
@@ -41,11 +41,11 @@ type Draft = {
   files?: string[] | undefined;
   destination?: { account: string; name?: string; repo?: string } | undefined;
 } & ({ kind: "app"; app: AppListing } | { kind: "mod"; entry: ProposedMod });
-type Props = { id: string; workspace?: string; close: () => void; generate?: ReactNode };
+type Props = { preparing?: boolean; id: string; workspace?: string; close: () => void };
 export function StoreListingPane(props: Props) {
   return <Listing key={JSON.stringify([props.id, props.workspace])} {...props} />;
 }
-function Listing({ id, workspace, close, generate }: Props) {
+function Listing({ id, workspace, close, preparing }: Props) {
   const gt = useGT();
   const [draft, setDraft] = useState<Draft | null>();
   const [receipt, setReceipt] = useState<ReviewReceipt>();
@@ -192,7 +192,7 @@ function Listing({ id, workspace, close, generate }: Props) {
     !unconfirmed &&
     (!receipt || receipt.status === "withdrawn" || publishMod || createRepo);
   async function submit(button: HTMLButtonElement) {
-    if (!draft || !destination || busy || !canSubmit) return;
+    if (!draft || !destination || preparing || busy || !canSubmit) return;
     setOperation("submit");
     setError("");
     try {
@@ -202,34 +202,18 @@ function Listing({ id, workspace, close, generate }: Props) {
         ...(destination.repo ? { repo: destination.repo } : {}),
         ...((publishMod || createRepo) && receipt ? { receiptId: receipt.id } : {}),
       };
-      if (workspace) {
-        const next = await submitMod(
-          {
-            action: publishMod ? "modPublish" : "modSubmit",
-            id,
-            workspace,
-            ...consent,
-          },
-          button,
-        );
-        if (next?.status === "approved" && !next.repo) load();
-        else if (next) setReceipt(next);
-      } else {
-        const result = await source({
-          action: local && !createRepo ? "communityDraft" : "communityPublish",
-          id,
-          ...consent,
-        });
-        if (result.submission) {
-          setReceipt({
-            id: result.submission.repo,
-            status: "pending",
-            repo: result.submission.repo,
-          });
-        } else if (result.receipt?.status === "approved") load();
-        else if (result.receipt) setReceipt(result.receipt);
-        else setError(gt("Could not confirm submission. Try again."));
-      }
+      const next = await submitPublication(
+        workspace
+          ? { action: publishMod ? "modPublish" : "modSubmit", id, workspace, ...consent }
+          : {
+              action: local && !createRepo ? "communityDraft" : "communityPublish",
+              id,
+              ...consent,
+            },
+        button,
+      );
+      if (next?.status === "approved" && !next.repo) load();
+      else if (next) setReceipt(next);
     } catch (e) {
       setError(formatLauncherError(e, gt("Submission failed. Try again.")));
     }
@@ -403,7 +387,6 @@ function Listing({ id, workspace, close, generate }: Props) {
                 : gt("Loading listing…")}
             </p>
           ) : null}
-          {!draft && (draft === null || error) && generate}
         </div>
       </div>
       {(draft || error || showRefresh) && (!editing || error) && (
@@ -498,7 +481,7 @@ function Listing({ id, workspace, close, generate }: Props) {
                   {canSubmit && (
                     <Button
                       size="multiline"
-                      disabled={busy}
+                      disabled={preparing || busy}
                       onClick={(event) => void submit(event.currentTarget)}
                     >
                       {operation === "submit" ? (

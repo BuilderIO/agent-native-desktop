@@ -73,15 +73,15 @@ export async function openModChat(
   const shell = readThreadShell(ref);
   if (shell && !isLiveAppChat(shell)) return;
   const key = scopedThreadKey(ref);
+  if (chatOnly && threadSelection.shortcut) return;
   // On a cold open the router would otherwise restore the saved collapsed sidebar.
   const layout = useLauncherThreads.getState().get(key) ?? readThreadLayout(key);
   const tab = layout?.active;
   const showingEditor = tab?.startsWith("editor:") && tab === `editor:${activeEditor()}`;
   if (layout && !layout.chat) visitThreadTabs(key, { ...layout, chat: true });
-  if (chatOnly) {
-    // A Store progress link opens just this conversation. Restoring a saved
-    // editor tab here can launch an external app and take focus from Desktop.
-    if (threadSelection.shortcut) return;
+  if (chatOnly && !showingEditor) {
+    // Keep a matching open guest on screen. Restoring a different saved
+    // editor here could launch an external app and take focus from Desktop.
     threadSelection.shortcut = key;
     try {
       await router.navigate({
@@ -109,7 +109,7 @@ export async function openModChat(
         params: buildThreadRouteParams(ref),
       });
   }
-  focusComposerOnceVisible(() => threadSelection.current === key);
+  if (!chatOnly) focusComposerOnceVisible(() => threadSelection.current === key);
 }
 
 /** A mention from a canvas opens its conversation beside that canvas, never behind it. */

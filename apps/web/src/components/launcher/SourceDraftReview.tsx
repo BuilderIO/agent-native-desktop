@@ -110,7 +110,9 @@ export function SavedDraft({
   return (
     <>
       <SavedAction id={id} changeId={changeId} />
-      {digest && <PublishMod id={id} workspace={workspace} digest={digest} />}
+      {digest && (
+        <PublishMod entry="mod_draft_review" id={id} workspace={workspace} digest={digest} />
+      )}
     </>
   );
 }
