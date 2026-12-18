@@ -61,7 +61,7 @@ vi.mock("~/state/threads", async (original) => {
 });
 vi.mock("./sourceAgent", async (original) => ({
   ...(await original<typeof import("./sourceAgent")>()),
-  choices: () => [{ selection: { instanceId: "local", model: "test" } }],
+  preferredAppChoice: () => ({ selection: { instanceId: "local", model: "test" } }),
 }));
 vi.mock("./modJobGateway", () => ({
   resumeModJobs: vi.fn(),

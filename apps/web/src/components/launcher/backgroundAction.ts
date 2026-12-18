@@ -28,7 +28,7 @@ import { waitForAtomValue } from "~/state/waitForAtomValue";
 import { modJobGateway } from "./modJobGateway";
 import type { useAdaptationHost } from "./useAdaptationHost";
 import { threadSelection } from "~/launcherThreadTabs";
-import { choices, startSourceAgent } from "./sourceAgent";
+import { preferredAppChoice, startSourceAgent } from "./sourceAgent";
 
 type Result = typeof AppManageResult.Type;
 type Target = {
@@ -117,7 +117,7 @@ async function revealAction(target: Target, router: AnyRouter) {
   if (exploringWithoutAI() || globalThis.navigator?.onLine === false) return false;
   const title = target.action + " " + target.appId;
   const config = appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId);
-  const modelSelection = config && selectAccount(config)?.selection;
+  const modelSelection = config && preferredAppChoice(config)?.selection;
   if (!modelSelection) return false;
   const replacement = await modJobGateway.createThread(title, null, {
     environmentId,
@@ -225,15 +225,6 @@ export async function manageInstalledApp(
   return installedAction(input.app, input.action, signal, thread);
 }
 
-function selectAccount(config: NonNullable<Parameters<typeof choices>[0]>) {
-  const available = choices(config, "app");
-  const preferred = config.settings.defaultModelSelection?.instanceId;
-  return (
-    available.find((c) => c.selection.instanceId === preferred) ??
-    (available.length === 1 ? available[0] : undefined)
-  );
-}
-
 async function dispatch(
   request: Request,
   environmentId: ScopedThreadRef["environmentId"],
@@ -246,7 +237,7 @@ async function dispatch(
     globalThis.navigator?.onLine === false
   )
     return unavailable;
-  const selected = selectAccount(config);
+  const selected = preferredAppChoice(config);
   if (!selected) return unavailable;
   const modelSelection = selected.selection;
   const controller = new AbortController();
