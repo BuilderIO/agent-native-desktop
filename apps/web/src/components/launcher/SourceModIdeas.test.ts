@@ -29,6 +29,8 @@ it("gives each Excalidraw mod its own card and never borrows the Code window", (
     "Present frames",
     "Frame Navigator",
     "Paste Mermaid Diagrams",
+    "Paste table",
+    "Insert equation",
   ]);
   expect(editorPatchIdea("excalidraw", "0".repeat(64))).toBeNull();
   expect(editorPatchIdea("excalidraw", sourcePackages["excalidraw-slides"].patchId)?.name).toBe(

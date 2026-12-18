@@ -64,6 +64,14 @@ const summaries = new Map([
     "excalidraw-frame-navigator",
     msg("Present frames with arrow keys, a jump pill, and a 1-click laser spotlight."),
   ],
+  [
+    "excalidraw-paste-table",
+    msg("Turn copied spreadsheet cells into an editable whiteboard table in one paste."),
+  ],
+  [
+    "excalidraw-insert-equation",
+    msg("Type a LaTeX fraction and get a sharp equation you can reopen and edit on the board."),
+  ],
   ["excalidraw-mermaid-import", msg("Paste Mermaid syntax into editable Excalidraw shapes.")],
   ["simple-sidebar", msg("Keep chats in order as agents finish.")],
   ["browser-element-picker", msg("Attach page elements to chat.")],

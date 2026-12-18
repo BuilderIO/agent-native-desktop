@@ -30,6 +30,8 @@ import excalidrawDark from "../mods/excalidraw/excalidraw-dark/mod.json" with { 
 import excalidrawSlides from "../mods/excalidraw/excalidraw-slides/mod.json" with { type: "json" };
 import excalidrawFrameNavigator from "../mods/excalidraw/excalidraw-frame-navigator/mod.json" with { type: "json" };
 import excalidrawMermaidImport from "../mods/excalidraw/excalidraw-mermaid-import/mod.json" with { type: "json" };
+import excalidrawPasteTable from "../mods/excalidraw/excalidraw-paste-table/mod.json" with { type: "json" };
+import excalidrawInsertEquation from "../mods/excalidraw/excalidraw-insert-equation/mod.json" with { type: "json" };
 import superProductivityFocus3 from "../mods/super-productivity/super-productivity-focus3/mod.json" with { type: "json" };
 import superProductivityAlltasks from "../mods/super-productivity/super-productivity-alltasks/mod.json" with { type: "json" };
 import superProductivityFreshstart from "../mods/super-productivity/super-productivity-freshstart/mod.json" with { type: "json" };
@@ -190,6 +192,14 @@ export const sourcePackages = {
   "excalidraw-mermaid-import": {
     manifest: excalidrawMermaidImport,
     patchId: "dad288276e11416f05b9b422abfa27f49d9a6da573ee5580f24fe1a7a2a18690",
+  },
+  "excalidraw-paste-table": {
+    manifest: excalidrawPasteTable,
+    patchId: "3f4c8e719b70d42407d9166ccffeaebd22114e6d43221c9edda4a8932624e04f",
+  },
+  "excalidraw-insert-equation": {
+    manifest: excalidrawInsertEquation,
+    patchId: "0ad59bb14189faafda700a3ef62c739b9f5f12da54ed4ae67b48df0b29b5e3e7",
   },
   "super-productivity-focus3": {
     manifest: superProductivityFocus3,

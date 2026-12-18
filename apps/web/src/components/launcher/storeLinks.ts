@@ -73,6 +73,8 @@ const mods = new Map([
     "last-project",
     "excalidraw-dark",
     "excalidraw-slides",
+    "excalidraw-paste-table",
+    "excalidraw-insert-equation",
     "excalidraw-frame-navigator",
     "figcraft-swatch-pinning",
     "figcraft-export-presets",
