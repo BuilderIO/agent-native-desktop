@@ -1516,6 +1516,7 @@ const APP_CONTROL_TIMEOUT_MS = {
   // A rebuild compiles the app's saved changes before it reloads.
   rebuild: 600_000,
   publish: 120_000,
+  publishApp: 120_000,
 } as const;
 
 /**
@@ -1646,6 +1647,9 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
   ),
   app_open_publish_mod: McpToolAccess.actsAsCaller((input) =>
     appControl({ ...input, action: "publish" }),
+  ),
+  app_open_publish_app: McpToolAccess.actsAsCaller((input) =>
+    appControl({ ...input, action: "publishApp" }),
   ),
   app_switch_to_dev_mode: McpToolAccess.actsAsCaller(switchToDevMode),
   agent_native_app_get: McpToolAccess.actsAsCaller(acquireApp),

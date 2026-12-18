@@ -1421,10 +1421,9 @@ it("shares an app from its My Apps right-click menu instead of a header button",
       .element(screen.getByRole("button", { name: "Share", exact: true }))
       .not.toBeInTheDocument();
     await screen.getByRole("button", { name: "FigCraft", exact: true }).click({ button: "right" });
-    await screen.getByRole("menuitem", { name: "Share..." }).click();
-    await expect
-      .element(page.getByRole("dialog", { name: "App sharing is coming soon" }))
-      .toBeVisible();
+    await expect.element(screen.getByRole("menuitem", { name: "Copy Store link" })).toBeVisible();
+    expect(screen.getByRole("menuitem", { name: "Publish app" }).query()).toBeNull();
+    await userEvent.keyboard("{Escape}");
   } finally {
     closeEditor(app.id);
     await removeEditor(app);

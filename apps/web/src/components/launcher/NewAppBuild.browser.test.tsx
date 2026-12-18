@@ -32,6 +32,12 @@ vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
   trackRpcRequestSent: () => {},
 }));
 vi.mock(import("~/env"), async (original) => ({ ...(await original()), isElectron: true }));
+vi.mock("./publicationChat", () => ({
+  prepareAppListing: async (id: string) => {
+    const { reviewAppListing } = await import("./library");
+    reviewAppListing(id, "digest");
+  },
+}));
 const mock = vi.hoisted(() => ({
   saved: false,
   preview: vi.fn(async () => ({ url: "data:text/html,<h1>Reading list</h1>" })),
@@ -152,7 +158,7 @@ it("starts a new app with just chat, opens the first working preview and respect
   await expect.element(page.getByText("Draft", { exact: true })).toBeVisible();
   await options.click();
   expect(item("Preview").query()).toBeNull();
-  expect(item("Submit for review").query()).toBeNull();
+  expect(item("Publish app").query()).toBeNull();
   await userEvent.keyboard("{Escape}");
   await close.click();
   await vi.waitFor(() => expect(close.query()).toBeNull());
@@ -199,7 +205,7 @@ it("starts a new app with just chat, opens the first working preview and respect
     await page.viewport(width, 800);
     await checkStrip();
     await options.click();
-    await expect.element(item("Submit for review")).toBeEnabled();
+    await expect.element(item("Publish app")).toBeEnabled();
     await expect.element(item("Hide chat")).toBeEnabled();
     await expect.element(item("Export source folder…")).toBeEnabled();
     await expect.element(item("Rename…")).toBeEnabled();
@@ -208,7 +214,7 @@ it("starts a new app with just chat, opens the first working preview and respect
     await userEvent.keyboard("{Escape}");
   }
   await options.click();
-  await item("Submit for review").click();
+  await item("Publish app").click();
   const listing = page.getByRole("region", { name: "Store listing" });
   await expect
     .element(listing.getByText(/Only reviewers receive .*public on GitHub/))

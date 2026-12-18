@@ -502,6 +502,7 @@ type Library = {
 };
 export type LocalApp = ArtcraftApp & {
   localId: string;
+  isPrivate?: boolean;
   cliMods?: readonly { id: string; name: string }[];
   saved: boolean;
   canRollback: boolean;
@@ -534,6 +535,7 @@ export async function readLocalApps() {
     .filter((app) => !isDesktopHostId(app.id))
     .map((app) => {
       const entry = localApp(app.id, app.name, !app.draft, app.canRollback);
+      if (app.isPrivate) entry.isPrivate = true;
       return app.cliMods ? { ...entry, name: app.name + " (an-mod)", cliMods: app.cliMods } : entry;
     });
 }
@@ -568,6 +570,7 @@ type NewApp =
   | { tag: "Open"; id: string };
 
 type Session = {
+  appPublication?: "prepare" | { digest: string } | undefined;
   newApp?: NewApp;
   page: LauncherPage;
   visit: number;
@@ -766,6 +769,7 @@ function patch(next: Partial<Session>, options?: { requireSave: true }) {
     next.styleWorkspace ??= null;
     next.sourceChat ??= false;
     next.composeMod = undefined;
+    if (session.active !== next.active) next.appPublication = undefined;
     next.pickerOpen ??= false;
     next.appPaneHidden ??= false;
     // A saved app keeps its placeholder until its own tab takes over.
@@ -1144,7 +1148,22 @@ async function loadLocalTab(app: LocalApp): Promise<Tab> {
   };
 }
 
-export async function openLocalApp(app: LocalApp) {
+export function canPublishApp(app: LocalApp) {
+  return app.saved && !app.cliMods && !app.isPrivate;
+}
+
+export function reviewAppListing(id: string, digest: string) {
+  if (visibleChatEditor() === id) patch({ appPublication: { digest } });
+}
+
+export function takeAppPublication(id: string) {
+  if (session.active !== id || !session.appPublication) return;
+  const intent = session.appPublication;
+  patch({ appPublication: undefined });
+  return intent;
+}
+
+export async function openLocalApp(app: LocalApp, publish = false) {
   if (session.busy) return;
   if (app.cliMods) {
     patch({ busy: app.id, error: "" });
@@ -1181,6 +1200,7 @@ export async function openLocalApp(app: LocalApp) {
   }
   recordLaunch(app.id, "local");
   setEditor(app.id);
+  if (publish && canPublishApp(app)) patch({ appPublication: "prepare" });
 }
 
 export function updateLocalApp(

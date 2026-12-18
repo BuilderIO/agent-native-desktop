@@ -1316,6 +1316,12 @@ describe("agent_native_app_open", () => {
               ["app_remove_mod", { mods: ["figcraft:aaa"] }, { action: "removeMod" }],
               ["app_rebuild_and_reload", {}, { action: "rebuild" }],
               ["app_open_publish_mod", {}, { action: "publish" }],
+              ["app_open_publish_app", {}, { action: "publishApp" }],
+              [
+                "app_open_publish_app",
+                { confirmation: "approved" },
+                { action: "publishApp", confirmation: "approved" },
+              ],
               [
                 "app_open_publish_mod",
                 { app: "figcraft", confirmation: "msg-1" },
@@ -1369,6 +1375,7 @@ describe("agent_native_app_open", () => {
                   ["app_remove_mod", { mods: ["figcraft:aaa"] }],
                   ["app_rebuild_and_reload", {}],
                   ["app_open_publish_mod", {}],
+                  ["app_open_publish_app", {}],
                   ["app_switch_to_dev_mode", {}],
                 ] as const) {
                   const refused = yield* call(tool, args);

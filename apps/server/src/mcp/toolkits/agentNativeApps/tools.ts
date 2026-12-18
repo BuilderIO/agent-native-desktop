@@ -607,7 +607,7 @@ const appTool = <const Name extends string, Parameters extends Schema.Struct.Fie
     .annotate(Tool.Title, title)
     .annotate(Tool.Readonly, readonly)
     .annotate(Tool.Destructive, !readonly)
-    .annotate(Tool.OpenWorld, name === "app_open_publish_mod")
+    .annotate(Tool.OpenWorld, name === "app_open_publish_mod" || name === "app_open_publish_app")
     .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 // Store and launcher apps (FigCraft, Excalidraw, Zed, Ghostty, DBeaver...) through the launcher's
@@ -657,6 +657,13 @@ const AppPublishModTool = appTool(
   },
   false,
 );
+const AppPublishAppTool = appTool(
+  "app_open_publish_app",
+  "Review the app listing",
+  "Prepare or check this chat's saved app for the Store. Only pass a confirmation from this turn’s Desktop button to submit or publish.",
+  { confirmation: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(128))) },
+  false,
+);
 const AppDevModeTool = Tool.make("app_switch_to_dev_mode", {
   ...shared,
   description:
@@ -682,6 +689,7 @@ export const AgentNativeAppsToolkit = Toolkit.make(
   AppRemoveModTool,
   AppRebuildTool,
   AppPublishModTool,
+  AppPublishAppTool,
   TabsTool,
   CreateContentTool,
   EditSelectionTool,

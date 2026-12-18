@@ -50,12 +50,17 @@ vi.mock("./publicationChat", () => ({
   publicationTurn: (async (id, _workspace, button, _title, instructions, register) => {
     const threadKey = "local:publisher";
     const confirmation = "clicked";
+    const { confirmPublication } = await import("./publication");
     const invoke = (app: string, key: string) =>
-      appControl(
-        { action: "publish", app, confirmation },
-        { threadKey: key, threadId: "publisher", installReviewed: vi.fn() },
-      );
-    expect(instructions(confirmation)).toContain("app_open_publish_mod");
+      id.startsWith("local:")
+        ? confirmPublication(key, app, confirmation)
+        : appControl(
+            { action: "publish", app, confirmation },
+            { threadKey: key, threadId: "publisher", installReviewed: vi.fn() },
+          );
+    expect(instructions(confirmation)).toContain(
+      id.startsWith("local:") ? "app_open_publish_app" : "app_open_publish_mod",
+    );
     const release = register!(threadKey, confirmation, () => button.isConnected);
     try {
       expect((await invoke(id, "local:other")).status).toBe("unavailable");
@@ -591,7 +596,7 @@ it("installs the reviewed revision from Community", async () => {
     closeEditor("local:studio");
   }
 });
-it("offers generation for a missing listing and distinguishes a malformed listing on refresh", async () => {
+it("uses chat for a missing listing and distinguishes a malformed listing on refresh", async () => {
   setup();
   const prefix = "Error invoking remote method 'desktop:launcher-source': LauncherPackageError: ";
   source
@@ -608,16 +613,14 @@ it("offers generation for a missing listing and distinguishes a malformed listin
     .element(screen.getByRole("status"))
     .toHaveTextContent("Ask your agent to prepare a Store listing.");
   await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
-  await generate.click();
-  await expect.element(page.getByRole("dialog", { name: "Generate Store listing" })).toBeVisible();
-  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect.element(generate).not.toBeInTheDocument();
   const refresh = screen.getByRole("button", { name: "Refresh" });
   await refresh.click();
   await expect
     .element(screen.getByRole("alert"))
     .toHaveTextContent("listing.json must be valid JSON.");
   await refresh.click();
-  await expect.element(generate).toBeEnabled();
+  await expect.element(generate).not.toBeInTheDocument();
   await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
 });
 
@@ -994,6 +997,7 @@ it("keeps local drafts private until approval and a separate explicit GitHub act
   await expect.element(page.getByRole("dialog").getByText(listing.recipe)).toBeVisible();
   await userEvent.keyboard("{Escape}");
   await screen.getByRole("button", { name: "Submit for review" }).click();
+  await expect.element(screen.getByRole("button", { name: "Check review status" })).toBeVisible();
   expect(source).toHaveBeenLastCalledWith({
     id: "studio",
     action: "communityDraft",
@@ -1016,7 +1020,11 @@ it("keeps local drafts private until approval and a separate explicit GitHub act
   expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "communityPublish" }));
   await expect.element(screen.getByText(/stay public if you withdraw/)).toBeVisible();
   await screen.getByRole("button", { name: "Publish on GitHub" }).click();
-  expect(source).toHaveBeenLastCalledWith(expect.objectContaining({ action: "communityPublish" }));
+  await vi.waitFor(() =>
+    expect(source).toHaveBeenLastCalledWith(
+      expect.objectContaining({ action: "communityPublish" }),
+    ),
+  );
   await expect
     .element(screen.getByRole("link", { name: /View source on GitHub/ }))
     .toHaveAttribute("href", "https://github.com/example/studio");

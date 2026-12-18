@@ -164,7 +164,8 @@ export async function showAppMenu(
   gt: (message: string, options?: { name: string }) => string,
   actions: {
     open: () => void;
-    share: () => void;
+    publish?: (() => void) | undefined;
+    copyLink?: (() => void) | undefined;
     uninstall?: (() => Promise<void>) | undefined;
   },
 ) {
@@ -173,7 +174,8 @@ export async function showAppMenu(
   const choice = await api.contextMenu.show(
     [
       { id: "open", label: gt("Open") },
-      { id: "share", label: gt("Share...") },
+      ...(actions.publish ? [{ id: "publish", label: gt("Publish app") }] : []),
+      ...(actions.copyLink ? [{ id: "copy", label: gt("Copy Store link") }] : []),
       ...(actions.uninstall
         ? [{ id: "uninstall", label: gt("Uninstall..."), destructive: true, separatorBefore: true }]
         : []),
@@ -182,6 +184,7 @@ export async function showAppMenu(
     contextMenuSourceOf(event),
   );
   if (choice === "open") actions.open();
-  else if (choice === "share") actions.share();
+  else if (choice === "publish") actions.publish?.();
+  else if (choice === "copy") actions.copyLink?.();
   else if (choice === "uninstall") await actions.uninstall?.();
 }

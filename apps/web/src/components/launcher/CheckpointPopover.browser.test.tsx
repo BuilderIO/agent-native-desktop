@@ -7,6 +7,8 @@ import { render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { CheckpointHistoryHost, type CheckpointHistory } from "./CheckpointPopover";
 
+const track = vi.hoisted(() => vi.fn());
+vi.mock("~/lib/publishIntent", () => ({ trackPublishIntent: track }));
 const turn = vi.hoisted(() => vi.fn());
 vi.mock("./publicationChat", () => ({ publicationTurn: turn }));
 
@@ -109,6 +111,7 @@ it("starts publication for only the current authored change, leaving older versi
     .poll(() => button.element().getBoundingClientRect().right)
     .toBeLessThanOrEqual(window.innerWidth);
   await button.click();
+  expect(track).toHaveBeenCalledExactlyOnceWith("mod", "mod_history");
   expect(turn).toHaveBeenCalledOnce();
   const [id, workspace, , , instructions] = turn.mock.calls[0]!;
   expect(id).toBe(publication.id);

@@ -794,6 +794,7 @@ export const AppControlRequest = Schema.Struct({
     "rebuild",
     "dev",
     "publish",
+    "publishApp",
   ]),
   mods: Schema.optionalKey(LiveAppModIds),
   confirmation: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(128))),
