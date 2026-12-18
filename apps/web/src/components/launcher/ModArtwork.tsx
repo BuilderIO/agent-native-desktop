@@ -124,6 +124,14 @@ const summaries = new Map([
     msg("Select likely blank backs in a duplex scan so you can review and delete them together."),
   ],
   [
+    "pdfcraft-interleave-scans",
+    msg("Combine a stack of fronts and a reversed stack of backs into one correctly ordered PDF."),
+  ],
+  [
+    "pdfcraft-split-spreads",
+    msg("Turn a scan with two book pages per image into individually readable pages in order."),
+  ],
+  [
     "posthog-pin-baseline",
     msg("Pin the numbers on a dashboard and see how much each one changes after a refresh."),
   ],

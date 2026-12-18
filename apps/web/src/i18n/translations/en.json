@@ -4844,6 +4844,7 @@
   "4e8856f68b5f3cf8": "Simulator input is unavailable",
   "4e96712d839ccbff": "{who} said {choice}",
   "4ea4f1e966e8db9e": "Agent-Native on {host} was too busy to answer.",
+  "4ea6c9e4a77b36fc": "Interleave scans",
   "4eb50e42d4002560": "For your apps",
   "4eb599c7f36c99ba": "That theme file is not valid JSON.",
   "4ebc13b08e0dc6f4": "Warning",
@@ -4898,6 +4899,7 @@
       "v": "v"
     }
   ],
+  "4fb6b71cb74e3f8a": "Combine a stack of fronts and a reversed stack of backs into one correctly ordered PDF.",
   "4fbde10ab07d40dd": [
     {
       "i": 1,
@@ -9410,6 +9412,7 @@
   "99a8c45121157edd": "Could not save scheduled task",
   "99ab4b9c352f4896": "Match case",
   "99af2d06aa2b6d12": "Reset it",
+  "99b1d9c6b91acd86": "Turn a scan with two book pages per image into individually readable pages in order.",
   "99b21e0f15a7583a": "{count}s",
   "99bb27b91bab1824": "Change account",
   "99c183d2407cd36d": "Add a project to start",
@@ -15466,6 +15469,7 @@
   "fd96685d569a9c40": "Paste the URL. Choose OAuth.",
   "fd97bb02b958b003": "Automation",
   "fd9fd1bdd6e1c4c4": "Clear access token",
+  "fda724506a035104": "Split spreads",
   "fdbd92bdf4b9ba33": "Next featured app",
   "fdc0e086438a3045": "Project settings for {project}",
   "fdc458e45d7f4aa8": "Next Friday",
