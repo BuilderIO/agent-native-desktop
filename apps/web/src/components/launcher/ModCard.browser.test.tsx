@@ -54,7 +54,7 @@ it("keeps Get, cancellation and removal separate from opening a mod", async () =
   await button("Get Compact rows").click();
   await screen.rerender(view(false, true));
   await button("Manage Compact rows").click();
-  await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
   expect(get).toHaveBeenCalledTimes(2);
   expect(remove).toHaveBeenCalledTimes(1);
 });
@@ -93,6 +93,7 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
     "figcraft:agent-mentions",
     "local-assistant-mentions",
     "opendaw-select-alternates",
+    "univer-agent-mentions",
     "univer-formula-auditor",
     "univer-unpivot-columns",
     "univer-match-names",

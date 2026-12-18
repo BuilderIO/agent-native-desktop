@@ -90,6 +90,7 @@
   "ghostty:macOS comfort & quick terminal": "option as alt | drop down terminal | copy selection opacity",
   "univer:Ask about selection": "explain selected cells | spreadsheet questions | analyze data",
   "univer:Formula Helper": "write formulas | spreadsheet functions | calculate totals",
+  "univer:Agent mentions": "tag claude chatgpt | spreadsheet cell comments | debug excel formulas | clean columns | explain numbers",
   "opendaw": "daw | ableton | ableton live | logic pro | garageband | synth | music studio | digital audio workstation | produce music compose beats mix midi multitrack sequencer",
   "opendaw:Compact count-in": "metronome countdown | transport countdown | small count in before recording",
   "excalidraw:Frame Navigator": "present frames | laser pointer | jump to frame | keyboard slideshow navigation",
@@ -143,5 +144,9 @@
   "storybook:Quick Story Jump": "find component | navigate stories | story picker",
   "storybook:Responsive Viewport Bar": "mobile layout | responsive component preview | tablet and phone widths",
   "opencode:Diff bookmarks": "pin code changes | save review location | mark reviewed files",
-  "univer:Univer: Formula Auditor & Precedent Highlighter": "trace formula inputs | dependent cells | spreadsheet calculation steps | highlight precedents"
+  "univer:Univer: Formula Auditor & Precedent Highlighter": "trace formula inputs | dependent cells | spreadsheet calculation steps | highlight precedents",
+  "immich": "google photos | photo albums | photo library | private photos | self hosted photos | backup photos timeline favorites",
+  "immich:Library shortcuts": "keyboard shortcuts | jump to albums | favorites shortcut | photos navigation",
+  "immich:Selection focus": "dim unselected | focus selected photos | highlight photo selection",
+  "immich:Blur thumbnails": "privacy blur | hide photo thumbnails | hover reveal thumbnails"
 }

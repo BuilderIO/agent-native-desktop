@@ -26,10 +26,43 @@ export function createTeamRevisions(file: string) {
       return [];
     }
   }
+  const pending = file + ".pending";
+  async function matches(update: TeamUpdate, key: string, target: string, before?: string) {
+    try {
+      const saved: Record<string, unknown> | null = JSON.parse(
+        await NodeFSP.readFile(pending, "utf8"),
+      );
+      return (
+        saved?.tag === "Staging" &&
+        saved.entry === record(update, key) &&
+        saved.target === target &&
+        (before === undefined || saved.before === before)
+      );
+    } catch {
+      return false;
+    }
+  }
   return {
-    async canReplace(update: TeamUpdate, kept: string, next: string) {
+    async begin(update: TeamUpdate, key: string, before: string, target: string) {
+      const staging = { tag: "Staging", entry: record(update, key), before, target };
+      await NodeFSP.writeFile(pending, JSON.stringify(staging), { flush: true });
+    },
+    matches,
+    async finish(update: TeamUpdate, key: string, patch: string) {
+      try {
+        await this.add(update, key);
+      } catch {
+        return { tag: "Staged", patch, recordPending: true } as const;
+      }
+      await NodeFSP.rm(pending, { force: true }).catch(() => undefined);
+      return { tag: "Recorded", patch } as const;
+    },
+    async canReplace(update: TeamUpdate, kept: string, next: string, keptTree?: string) {
       if (kept === update.supersedesKey) return true;
-      return kept !== next && (await read()).includes(record(update, kept));
+      if (kept === next) return false;
+      if ((await read()).includes(record(update, kept))) return true;
+      // A person can keep the staged patch before retrying its failed record.
+      return keptTree !== undefined && matches(update, kept, keptTree);
     },
     async add(update: TeamUpdate, key: string) {
       const entry = record(update, key);
