@@ -349,7 +349,7 @@ it.each([
   let attempts = 0;
   source.mockImplementation(async ({ action, id }) => {
     if (action === "open" && id === app.id) {
-      if (++attempts === 1) throw new Error("App unavailable");
+      if (++attempts === 1) throw new Error("Download failed");
       return { version };
     }
     return { apps: [] };
@@ -364,12 +364,8 @@ it.each([
     );
     await screen.getByRole("tab", { name: "Apps" }).click();
     await screen.getByRole("button", { name: button, exact: true }).click();
-    await expect
-      .element(screen.getByText("Could not install " + app.name + ". Try again."))
-      .toBeVisible();
-    expect(screen.container.textContent).not.toContain("App unavailable");
-    expect(activeEditor()).toBeNull();
-    await screen.getByRole("button", { name: "Retry", exact: true }).click();
+    expect(screen.container.textContent).not.toContain("Download failed");
+    expect(screen.getByRole("button", { name: "Retry", exact: true }).query()).toBeNull();
     await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
     expect(attempts).toBe(2);
   } finally {

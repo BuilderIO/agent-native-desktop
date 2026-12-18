@@ -46,15 +46,24 @@ function useMailspring() {
     };
   }, [gt]);
 
-  async function run(label: string, work: () => Promise<MailspringStatus>) {
+  async function run(
+    label: string,
+    work: () => Promise<MailspringStatus>,
+    verify?: keyof MailspringStatus,
+  ) {
     setBusy(label);
     setError("");
     try {
-      setState(await work());
+      const next = await work();
+      setState(next);
+      if (verify && (!next.installed || !next[verify]))
+        throw new Error(gt("Something went wrong. Try again."));
     } catch (cause) {
+      if (verify) throw cause;
       setError(cause instanceof Error ? cause.message : gt("Mailspring action failed."));
+    } finally {
+      setBusy(null);
     }
-    setBusy(null);
   }
 
   return { state, busy, error, run };
@@ -85,7 +94,7 @@ function MailspringCards({
           summary: gt("Type an action and apply it to the selected message."),
           installed: state.modEnabled,
           unavailable: state.installed ? undefined : gt("Mailspring is not installed."),
-          get: () => run("mod", () => mailspringSetMod(true)),
+          get: () => run("mod", () => mailspringSetMod(true), "modEnabled"),
           remove: () => run("mod", () => mailspringSetMod(false)),
         },
         {
@@ -98,7 +107,11 @@ function MailspringCards({
           installed: state.smartFollowupsEnabled === true,
           unavailable: state.installed ? undefined : gt("Mailspring is not installed."),
           get: () =>
-            run("smart-followups", () => mailspringSetMod(true, "mailspring-smart-followups")),
+            run(
+              "smart-followups",
+              () => mailspringSetMod(true, "mailspring-smart-followups"),
+              "smartFollowupsEnabled",
+            ),
           remove: () =>
             run("smart-followups", () => mailspringSetMod(false, "mailspring-smart-followups")),
         },
@@ -111,7 +124,12 @@ function MailspringCards({
           ),
           installed: state.splitInboxEnabled === true,
           unavailable: state.installed ? undefined : gt("Mailspring is not installed."),
-          get: () => run("split-inbox", () => mailspringSetMod(true, "mailspring-split-inbox")),
+          get: () =>
+            run(
+              "split-inbox",
+              () => mailspringSetMod(true, "mailspring-split-inbox"),
+              "splitInboxEnabled",
+            ),
           remove: () => run("split-inbox", () => mailspringSetMod(false, "mailspring-split-inbox")),
         },
         {
@@ -124,7 +142,11 @@ function MailspringCards({
           installed: state.checkRecipientsEnabled === true,
           unavailable: state.installed ? undefined : gt("Mailspring is not installed."),
           get: () =>
-            run("check-recipients", () => mailspringSetMod(true, "mailspring-check-recipients")),
+            run(
+              "check-recipients",
+              () => mailspringSetMod(true, "mailspring-check-recipients"),
+              "checkRecipientsEnabled",
+            ),
           remove: () =>
             run("check-recipients", () => mailspringSetMod(false, "mailspring-check-recipients")),
         },
@@ -146,7 +168,7 @@ function MailspringCards({
           consent: gt(
             "Allow assistants to read the open thread or up to 20 selected threads in Mailspring? They can’t search, send, move or delete mail.",
           ),
-          get: () => run("agents", () => mailspringSetAgents(true)),
+          get: () => run("agents", () => mailspringSetAgents(true), "agentsEnabled"),
           remove: () => run("agents", () => mailspringSetAgents(false)),
         },
       ]
