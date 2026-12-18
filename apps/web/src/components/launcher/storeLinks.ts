@@ -56,7 +56,6 @@ const apps = new Map([
 ]);
 
 const nestedMods = new Map([
-  ["photocraft-comments", "photocraft"],
   ["figcraft:original-tabs", "figcraft"],
   ["dbeaver:copy-mermaid", "dbeaver"],
   ["dbeaver:assistant", "dbeaver"],
@@ -118,6 +117,7 @@ const mods = new Map([
     "chrome-devtools:quick-ports",
     "storybook:story-jump",
     "storybook:viewport-bar",
+    "zed:compare-syntax",
     "zed:open-workspace",
   ].map((id) => [id, id.replace(":", "-")] as const),
   ["agent-inbox", "inbox"],

@@ -81,6 +81,11 @@ it.layer(NodeServices.layer)("Desktop Store catalog", (it) => {
           promo: "agent-native/mods/photocraft/photocraft-history/assets/promo.png",
         }),
       );
+      expect(catalog.mods.map(({ id }) => id)).toContain("photocraft-separate-texture");
+      for (const id of ["audacity", "musescore"]) {
+        expect(catalog.apps).toContainEqual(expect.objectContaining({ id, storeListed: true }));
+        expect(catalog.mods.filter(({ appId }) => appId === id)).toEqual([]);
+      }
       expect(catalog.mods).toContainEqual(
         expect.objectContaining({
           id: "zen-agent-split-view",

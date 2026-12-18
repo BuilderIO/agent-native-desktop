@@ -15,7 +15,6 @@ const captures = [
   "simple-sidebar",
   "inbox",
   "sidebar",
-  "photocraft-comments",
   "figcraft-classic",
   "photocraft-history",
   "photocraft-darkroom",

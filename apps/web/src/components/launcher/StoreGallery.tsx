@@ -243,7 +243,6 @@ const focus = new Map<string, Focus>([
   ["excalidraw-code", [1.8, 50, 47]],
   ["excalidraw-dark", [1.12, 50, 38]],
   ["excalidraw-agent-mentions", [2.35, 77, 84]],
-  ["photocraft-comments", [2.15, 91, 47]],
   ["figcraft:agent-mentions", [2, 60, 49]],
   ["photocraft:agent-mentions", [2.85, 44, 77]],
   ["squoosh-presets", [1.65, 100, 74]],
