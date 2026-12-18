@@ -14,7 +14,7 @@ Builder maintains Agent-Native Desktop as an unofficial fork of [T3 Code](https:
 2. In **Store → Apps**, find **Excalidraw** and choose **Get**. Open it from **My Apps** and sketch a diagram.
 3. Save your drawing. In **Store → Mods**, find **Code window** for Excalidraw and choose **Add**. When it’s ready, reopen your drawing and put an editable code snippet next to the diagram.
 
-Browsing the Store and opening apps you already installed are free. **Get** and **Add** need a connected AI: they open one agent chat for that app, and nothing downloads or builds before that chat starts. The agent handles missing tools in the chat; the first build may still take several minutes. [Learn how to remove a mod or undo an install.](./docs/user/launcher-mods.md#add-reviewed-changes)
+Browsing the Store and opening installed apps need no AI connection. If **Connect AI** appears during setup, connect to continue with your selection. The first build can take several minutes. [Learn how to remove a mod or undo an install.](./docs/user/launcher-mods.md#add-reviewed-changes)
 
 ## Make an app your own
 
