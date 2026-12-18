@@ -1,7 +1,11 @@
-import type { ModelSelection, ProviderInstanceId } from "@t3tools/contracts";
-import { DEFAULT_MODEL_BY_PROVIDER } from "@t3tools/contracts";
+import {
+  DEFAULT_MODEL_BY_PROVIDER,
+  type ModelSelection,
+  ProviderInstanceId,
+} from "@t3tools/contracts";
 import { useComposerDraftStore } from "./composerDraftStore";
-import type { ProviderInstanceEntry } from "./providerInstances";
+import { availableModelSelection } from "./lib/chatThreadActions";
+import { isProviderInstanceHealthy, type ProviderInstanceEntry } from "./providerInstances";
 
 export type ModelPreferences = {
   /** Explicit per-project override. Beats everything except a pinned account. */
@@ -13,7 +17,10 @@ export type ModelPreferences = {
   environmentDefault?: ModelSelection | null | undefined;
 };
 
-export function readStickyPreferences(): Pick<ModelPreferences, "stickyActive" | "stickyByInstance"> {
+export function readStickyPreferences(): Pick<
+  ModelPreferences,
+  "stickyActive" | "stickyByInstance"
+> {
   const { stickyActiveProvider, stickyModelSelectionByProvider } = useComposerDraftStore.getState();
   return { stickyActive: stickyActiveProvider, stickyByInstance: stickyModelSelectionByProvider };
 }
@@ -21,14 +28,19 @@ export function readStickyPreferences(): Pick<ModelPreferences, "stickyActive" |
 const offers = (entry: ProviderInstanceEntry, model: string) =>
   entry.models.some((candidate) => candidate.slug === model && !candidate.isLegacy);
 
-/** The cost-efficient default (Sonnet, Sol). Catalog order and isDefault may list premium first. */
-export function catalogDefaultModel(entry: ProviderInstanceEntry): string | undefined {
+// Claude and Codex catalogs often list or flag the premium tier first. Never upgrade to it implicitly.
+const PREMIUM_MODEL = /opus|astra/i;
+
+/** The cost-efficient default: Sonnet 5.5 or Sol, else a non-premium listed model, else none. */
+function catalogDefaultModel(entry: ProviderInstanceEntry): string | undefined {
   const usable = entry.models.filter((model) => !model.isLegacy && !model.isCustom);
+  const guarded = entry.driverKind === "claudeAgent" || entry.driverKind === "codex";
+  const allowed = guarded ? usable.filter((model) => !PREMIUM_MODEL.test(model.slug)) : usable;
   const preferred = DEFAULT_MODEL_BY_PROVIDER[entry.driverKind];
   return (
     usable.find((model) => model.slug === preferred)?.slug ??
-    usable.find((model) => model.isDefault)?.slug ??
-    usable[0]?.slug
+    allowed.find((model) => model.isDefault)?.slug ??
+    allowed[0]?.slug
   );
 }
 
@@ -59,28 +71,17 @@ export function preferredInstanceId(prefs: ModelPreferences): ProviderInstanceId
   ].filter((id): id is ProviderInstanceId => id !== undefined);
 }
 
-/**
- * Picks the selection a new chat, install or background update should send.
- * `pinned` forces one account. Without it, only the preference order is used, plus the
- * single ready account when exactly one exists.
- */
-export function resolvePreferredSelection(
-  entries: ReadonlyArray<ProviderInstanceEntry>,
-  prefs: ModelPreferences,
-  pinned?: ProviderInstanceId | null,
-): ModelSelection | null {
-  const find = (id: ProviderInstanceId) => entries.find((entry) => entry.instanceId === id);
-  const order = pinned ? [pinned] : preferredInstanceId(prefs);
-  for (const id of order) {
-    const entry = find(id);
-    const selection = entry && preferredModelForEntry(entry, prefs);
-    if (selection) return selection;
-  }
-  if (!pinned && entries.length === 1 && entries[0]) return preferredModelForEntry(entries[0], prefs);
-  return null;
-}
-
 /** One place to remember an explicit choice so it survives restart and applies everywhere. */
 export function rememberModelChoice(selection: ModelSelection | null | undefined) {
   if (selection) useComposerDraftStore.getState().setStickyModelSelection(selection);
+}
+
+/** The user's last explicit pick, if its account is healthy and still offers that model. */
+export function availableStickySelection(
+  entries: ReadonlyArray<ProviderInstanceEntry>,
+  prefs: Pick<ModelPreferences, "stickyActive" | "stickyByInstance">,
+): ModelSelection | null {
+  const picked = prefs.stickyActive ? (prefs.stickyByInstance?.[prefs.stickyActive] ?? null) : null;
+  const entry = entries.find((candidate) => candidate.instanceId === picked?.instanceId);
+  return entry && isProviderInstanceHealthy(entry) ? availableModelSelection(picked, entry) : null;
 }

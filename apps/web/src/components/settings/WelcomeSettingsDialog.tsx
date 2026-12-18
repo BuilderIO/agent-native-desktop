@@ -1,9 +1,9 @@
+import { rememberModelChoice } from "../../modelPreference";
 import { Dialog } from "@base-ui/react/dialog";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 import { useState } from "react";
-import { useComposerDraftStore } from "../../composerDraftStore";
 import { useUpdateEnvironmentSettings } from "../../hooks/useSettings";
 import { setExploringWithoutAI } from "../../lib/appLauncher";
 import type { OnboardingChoice } from "../../onboarding/simpleOnboarding.logic";
@@ -31,7 +31,7 @@ export function WelcomeSettingsDialog({ environmentId }: { environmentId: Enviro
         (fallbackModel ? { instanceId: choice.instanceId, model: fallbackModel } : null);
       if (selection) {
         updateEnvironmentSettings({ defaultModelSelection: selection });
-        useComposerDraftStore.getState().setStickyModelSelection(selection);
+        rememberModelChoice(selection);
       }
     }
     close();
