@@ -36,8 +36,10 @@ import figcraftMergeShades from "../mods/figcraft/figcraft-merge-shades/mod.json
 import figcraftCompareGaps from "../mods/figcraft/figcraft-compare-gaps/mod.json" with { type: "json" };
 import figcraftStressTestText from "../mods/figcraft/figcraft-stress-test-text/mod.json" with { type: "json" };
 import figcraftSimulateColorblindness from "../mods/figcraft/figcraft-simulate-colorblindness/mod.json" with { type: "json" };
+import figcraftCheckTapZones from "../mods/figcraft/figcraft-check-tap-zones/mod.json" with { type: "json" };
 import photocraftHistory from "../mods/photocraft/photocraft-history/mod.json" with { type: "json" };
 import photocraftSeparateTexture from "../mods/photocraft/photocraft-separate-texture/mod.json" with { type: "json" };
+import photocraftCheckFringes from "../mods/photocraft/photocraft-check-fringes/mod.json" with { type: "json" };
 import pdfcraftAgentMentions from "../mods/pdfcraft/pdfcraft-agent-mentions/mod.json" with { type: "json" };
 import pdfcraftOcr from "../mods/pdfcraft/pdfcraft-ocr/mod.json" with { type: "json" };
 import pdfcraftFindBlanks from "../mods/pdfcraft/pdfcraft-find-blanks/mod.json" with { type: "json" };
@@ -47,6 +49,10 @@ import deckcraftEstimatePacing from "../mods/deckcraft/deckcraft-estimate-pacing
 import deckcraftFlagOverflow from "../mods/deckcraft/deckcraft-flag-overflow/mod.json" with { type: "json" };
 import wordcraftFindRepeats from "../mods/wordcraft/wordcraft-find-repeats/mod.json" with { type: "json" };
 import wordcraftCheckAcronyms from "../mods/wordcraft/wordcraft-check-acronyms/mod.json" with { type: "json" };
+import designcraftSizeCover from "../mods/designcraft/designcraft-size-cover/mod.json" with { type: "json" };
+import designcraftWeighCopies from "../mods/designcraft/designcraft-weigh-copies/mod.json" with { type: "json" };
+import cadcraftTotalPaths from "../mods/cadcraft/cadcraft-total-paths/mod.json" with { type: "json" };
+import cadcraftGroupCircles from "../mods/cadcraft/cadcraft-group-circles/mod.json" with { type: "json" };
 import gridcraftUnpivotColumns from "../mods/gridcraft/gridcraft-unpivot-columns/mod.json" with { type: "json" };
 import gridcraftCompareSheets from "../mods/gridcraft/gridcraft-compare-sheets/mod.json" with { type: "json" };
 import hyperframesZoomClicks from "../mods/hyperframes/hyperframes-zoom-clicks/mod.json" with { type: "json" };
@@ -250,6 +256,10 @@ export const sourcePackages = {
     manifest: figcraftSimulateColorblindness,
     patchId: "546247d2d3e666a0dbc5ca67259dc0b2c8fce3936350af75afa311c4ca1f47e5",
   },
+  "figcraft-check-tap-zones": {
+    manifest: figcraftCheckTapZones,
+    patchId: "68d53558ca0ed61c5bcddd1b5349acb311f0b7bb93e3f9d47835ae821c327ec7",
+  },
   "photocraft-history": {
     manifest: photocraftHistory,
     patchId: "22b3ad8861012460954cb47f156b2aa493764cec0ca7acd845b0844ed2ab8a41",
@@ -257,6 +267,10 @@ export const sourcePackages = {
   "photocraft-separate-texture": {
     manifest: photocraftSeparateTexture,
     patchId: "601ffe157937547391341216ca31bb63cd2f030733b9a31478d9a0fd33e413c3",
+  },
+  "photocraft-check-fringes": {
+    manifest: photocraftCheckFringes,
+    patchId: "8ae23052d0b8cf0c868434cefa316cd102882e02135ab7cd1e1ae17baa1299e1",
   },
   "pdfcraft-agent-mentions": {
     manifest: pdfcraftAgentMentions,
@@ -294,6 +308,22 @@ export const sourcePackages = {
   "wordcraft-check-acronyms": {
     manifest: wordcraftCheckAcronyms,
     patchId: "eac5472482ed122311eb922aeeced90d728a798d1d5748dc648bdcd9fd0a16f1",
+  },
+  "designcraft-size-cover": {
+    manifest: designcraftSizeCover,
+    patchId: "255f30436801fc1fb3fc11ce539971ace36323b3bcb9a647ff4713c2d9f0f2ab",
+  },
+  "designcraft-weigh-copies": {
+    manifest: designcraftWeighCopies,
+    patchId: "c9630f137210f3203da8814409d56ab65e4b702a28dad49addcd0df4aef87aef",
+  },
+  "cadcraft-total-paths": {
+    manifest: cadcraftTotalPaths,
+    patchId: "1c2a29ebdbc2063efc17ca917821cd8dbe7d519c21afc640ab59823585ebb5d4",
+  },
+  "cadcraft-group-circles": {
+    manifest: cadcraftGroupCircles,
+    patchId: "794e9d3d018ee83fd131ac85d918052ae85d3eee288cbfa7ee36fb6eddbc2edc",
   },
   "gridcraft-unpivot-columns": {
     manifest: gridcraftUnpivotColumns,

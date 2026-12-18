@@ -636,6 +636,8 @@ it("requires the exact saved mod and a separate refresh to see approved changes"
       "pdfcraft",
       "deckcraft",
       "wordcraft",
+      "designcraft",
+      "cadcraft",
       "gridcraft",
       "excalidraw",
       "squoosh",
@@ -3446,7 +3448,7 @@ it("reserves the filtered Excalidraw setup cost for either stock mod without cha
   expect(new Set(costs("excalidraw"))).toEqual(new Set([4]));
   expect(new Set(costs("squoosh"))).toEqual(new Set([5]));
   // The 10 GiB cold Rust build start, in the decimal GB the reservation uses.
-  expect(costs("photocraft")).toEqual([11, 11, 11]);
+  expect(costs("photocraft")).toEqual([11, 11, 11, 11]);
   expect(11 * 1_000_000_000).toBeGreaterThanOrEqual(10 * 1024 ** 3);
 });
 
