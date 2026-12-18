@@ -75,6 +75,9 @@ const descriptions: Readonly<Record<string, string>> = {
     "Catch leaked secrets, debug logs, and large files in staged changes before committing.",
   ),
   "mailspring-palette": msg("Type an action and apply it to the selected message."),
+  "mailspring-check-recipients": msg(
+    "Catch a reply headed to the whole group and switch to the sender before sending.",
+  ),
   "mailspring-smart-followups": msg(
     "Flag sent threads still awaiting a reply with one-click snooze or follow-up draft.",
   ),
@@ -86,6 +89,9 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   "excalidraw-insert-equation": msg(
     "Type a LaTeX fraction and get a sharp equation you can reopen and edit on the board.",
+  ),
+  "excalidraw-agent-mentions": msg(
+    "Drop a comment pin on any diagram and tag @Claude or @ChatGPT to redraw flows or add missing steps.",
   ),
   "excalidraw-mermaid-import": msg(
     "Turn pasted Mermaid flowchart, sequence, architecture and class syntax into native editable shapes in Excalidraw, the open-source alternative to Miro and FigJam. Strips Markdown code fences automatically, previews shape counts live and inserts with one click and native Undo.",
@@ -145,6 +151,10 @@ const descriptions: Readonly<Record<string, string>> = {
     "Give the short version of a talk without deleting the technical slides from your deck.",
   ),
   "openslide-speaker-notes": msg("See which slides run long before you present."),
+  "openslide-print-handouts": msg("Put three slides beside ruled note space on each PDF page."),
+  "openslide-loop-slides": msg(
+    "Let a product demo repeat on a booth screen while the opening slides play only once.",
+  ),
   openpencil: msg(
     "OpenPencil is an open-source alternative to Figma for interface design, components and design systems. Open and save .fig, .pen and .sketch files locally on your Mac with no account required, complete with auto layout, CSS Grid and Tailwind code export.",
   ),

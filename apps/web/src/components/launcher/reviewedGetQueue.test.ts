@@ -685,6 +685,81 @@ it.each(["confirmed", "superseded", "cancelled", "disk", "ambiguous", "committed
   },
 );
 
+it("tracks per-app batch progress and outcomes while keeping item-level cancellation", async () => {
+  const { cancelGet, clearModBatch, enqueueGet, getModBatch, markGetSubmitted, observeGets } =
+    await import("./reviewedGetQueue");
+  const rows: ReviewedMod[] = ["First", "Second", "Third"].map((name, i) => ({
+    id: `figcraft:batch-${i}`,
+    appId: "figcraft",
+    name,
+    description: name,
+    installed: false,
+    canUndo: false,
+    phase: "idle",
+  }));
+  const gates = rows.map(() => Promise.withResolvers<void>());
+  const started = rows.map(() => Promise.withResolvers<void>());
+  const liveItems = rows.map((r) => ({ ...r }));
+  const jobs = rows.map((row, index) =>
+    enqueueGet({
+      item: row,
+      router,
+      host,
+      catalog: rows,
+      install: async () => {
+        started[index]!.resolve();
+        await gates[index]!.promise;
+        markGetSubmitted(row.id);
+        if (index === 0) {
+          liveItems[0] = { ...row, installed: true, phase: "installed" };
+        } else {
+          liveItems[index] = {
+            ...row,
+            phase: "failed",
+            failure: { kind: "disk-space" },
+            error: "Not enough free space",
+          };
+        }
+        observeGets({ busy: false, canRetry: false, items: liveItems });
+      },
+      refresh: async () => {},
+      latest: () => liveItems[index],
+    }),
+  );
+  try {
+    await started[0]!.promise;
+    expect(getModBatch("figcraft")?.items.map((entry) => entry.state)).toEqual([
+      "installing",
+      "pending",
+      "pending",
+    ]);
+    // Cancel the third queued item independently without stopping the first two.
+    expect(cancelGet(rows[2]!.id)).toBe(true);
+    expect(getModBatch("figcraft")?.items.map((entry) => entry.state)).toEqual([
+      "installing",
+      "pending",
+      "cancelled",
+    ]);
+    gates[0]!.resolve();
+    await started[1]!.promise;
+    expect(getModBatch("figcraft")?.items.map((entry) => entry.state)).toEqual([
+      "installed",
+      "installing",
+      "cancelled",
+    ]);
+    gates[1]!.resolve();
+    await Promise.all(jobs);
+    expect(getModBatch("figcraft")?.items.map((entry) => entry.state)).toEqual([
+      "installed",
+      "attention",
+      "cancelled",
+    ]);
+  } finally {
+    for (const gate of gates) gate.resolve();
+    clearModBatch("figcraft");
+  }
+});
+
 it("resumes after a connection without an explicit model using fresh settings, once", async () => {
   const { enqueueGet } = await import("./reviewedGetQueue");
   const { completeConnectAi, readConnectAi } = await import("~/lib/connectAi");

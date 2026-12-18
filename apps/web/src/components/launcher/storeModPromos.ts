@@ -55,6 +55,13 @@ const picks = [
     listingId: "mailspring:mailspring-smart-followups",
   },
   {
+    id: "mailspring-check-recipients",
+    appId: "mailspring",
+    name: msg("Check recipients"),
+    search: "check recipients",
+    openDetail: true,
+  },
+  {
     id: "zen-agent-split-view",
     listingId: "zen:agent-split-view",
     appId: "zen",

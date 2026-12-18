@@ -1,6 +1,9 @@
 import { sourcePackages } from "./sourcePackages.ts";
 import { skylineRelease, skylineSource } from "@agent-native/shell/skylineSource";
 
+export const checkRecipientsPatchSha256 =
+  "b39a09f5035b9de4429d48a1e3c14539aef5f1442fe69ecf7841223900b7d614";
+
 interface EditorCapabilities {
   readonly extraExtensions?: readonly string[];
   readonly baseOnlyPaths?: readonly string[];
@@ -446,6 +449,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         description: sourcePackages["excalidraw-highlight-words"].manifest.description,
         sha256: sourcePackages["excalidraw-highlight-words"].patchId,
       },
+      {
+        name: "Agent mentions",
+        description: sourcePackages["excalidraw-agent-mentions"].manifest.description,
+        sha256: sourcePackages["excalidraw-agent-mentions"].patchId,
+      },
     ],
     webDir: "excalidraw-app",
     nodeMajor: 22,
@@ -655,6 +663,16 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         name: "Rehearse slide timing",
         description: sourcePackages["openslide-speaker-notes"].manifest.description,
         sha256: sourcePackages["openslide-speaker-notes"].patchId,
+      },
+      {
+        name: sourcePackages["openslide-print-handouts"].manifest.title,
+        description: sourcePackages["openslide-print-handouts"].manifest.description,
+        sha256: sourcePackages["openslide-print-handouts"].patchId,
+      },
+      {
+        name: sourcePackages["openslide-loop-slides"].manifest.title,
+        description: sourcePackages["openslide-loop-slides"].manifest.description,
+        sha256: sourcePackages["openslide-loop-slides"].patchId,
       },
     ],
     webDir: "apps/demo",
