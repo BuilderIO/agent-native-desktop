@@ -15,7 +15,7 @@ import { useLocation } from "@tanstack/react-router";
 import { Button } from "../ui/button";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useGT } from "gt-react";
-import { isLocalWebId, isStaticEditor } from "@t3tools/shared/localWebApps";
+import { isLocalWebId } from "@t3tools/shared/localWebApps";
 import { isDeveloperToolApp } from "./developerToolsCatalog";
 import { activeWorkspaceNotes, useWorkspaceApp } from "@agent-native/shell";
 import { requestConfirmDialog } from "~/confirmDialog";
@@ -58,7 +58,6 @@ import { hasSource, source, subscribeToTabStop } from "./sourceClient";
 import { LocalAppEditor } from "./LocalAppEditor";
 import { CodeServerActions } from "./CodeServerActions";
 import { localWebMods } from "./localWebClient";
-import { LocalWebEditMenu } from "./LocalWebEditMenu";
 import { useLocalWebEditableProject } from "./useLocalWebEditableProject";
 import { EditorFrame } from "./FigcraftTabs";
 import { ReviewedActivation } from "./ReviewedActivation";
@@ -501,7 +500,9 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
         )}
         aria-label={gt("Editor")}
       >
-        {show && !workspaceApp ? <LauncherTabs localAppActions={setLocalAppActions} /> : null}
+        {show && !workspaceApp ? (
+          <LauncherTabs localAppActions={setLocalAppActions} reloadEdition={reloadEdition} />
+        ) : null}
         <div className="relative flex min-h-0 flex-1">
           {opening ? <AppLaunching id={opening.id} name={opening.name} /> : null}
           {listing && active && <ReviewMod key={proposalMessage} id={active} workspace={listing} />}
@@ -558,15 +559,6 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                     )
                   ) : isAppTab(app.id) ? (
                     <>
-                      {isLocalWebId(app.id) && !isStaticEditor(app.id) ? (
-                        <LocalWebEditMenu
-                          appId={app.id}
-                          name={app.name}
-                          actionsHost={localAppActions}
-                          visible={show && !listing && !pickerOpen && active === app.id}
-                          reload={() => reloadEdition(app.id)}
-                        />
-                      ) : null}
                       {app.id === "code-server" ? (
                         <CodeServerActions
                           key={`code-actions-${codeEdition}`}

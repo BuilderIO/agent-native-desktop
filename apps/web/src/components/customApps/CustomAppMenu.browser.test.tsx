@@ -234,7 +234,7 @@ it("reviews every file, then saves only after a name is confirmed", async () => 
   await using _screen = await render(
     <GTProvider locale="en" translations={{ en: {} }}>
       <TooltipProvider>
-        <AppPaneMoreMenu entry={entry(LABS_WORKSPACE_ID)} mode="panel" triggerClassName="" />
+        <AppPaneMoreMenu entry={entry(LABS_WORKSPACE_ID)} mode="panel" />
         <SaveAsModDialogHost />
       </TooltipProvider>
     </GTProvider>,
