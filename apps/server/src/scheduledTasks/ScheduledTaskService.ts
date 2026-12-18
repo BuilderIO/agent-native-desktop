@@ -756,7 +756,6 @@ export const layer = Layer.effect(
           model_selection_json = excluded.model_selection_json,
           runtime_mode = excluded.runtime_mode,
           interaction_mode = excluded.interaction_mode,
-          creation_source = excluded.creation_source,
           -- The thread whose agent first created the task stays its origin through later edits.
           origin_thread_id = COALESCE(scheduled_tasks.origin_thread_id, excluded.origin_thread_id),
           origin_app = excluded.origin_app,
