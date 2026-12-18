@@ -67,6 +67,14 @@ const descriptions: Readonly<Record<string, string>> = {
     "Add up path lengths by layer and copy the totals for a cutting estimate.",
   ),
   "cadcraft-group-circles": msg("Compare circle diameters and copy center coordinates by layer."),
+  "materialcraft-find-dead-ends": msg("Jump to branches that never reach a material output."),
+  "materialcraft-trace-impact": msg(
+    "See the shortest path from a selected node to each output it affects.",
+  ),
+  "effectcraft-find-gaps": msg("Jump to frames in the work area with no enabled visual layer."),
+  "effectcraft-find-busy-frames": msg(
+    "Jump to the busiest spans and see which visible layers overlap.",
+  ),
   "gridcraft-unpivot-columns": msg(
     "Turn wide monthly columns into a clean normalized table on a new sheet with your source untouched.",
   ),
