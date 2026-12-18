@@ -585,7 +585,7 @@ const DBeaverScriptTool = Tool.make("agent_native_dbeaver_script", {
 const LauncherApp = Schema.optional(
   Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9._-]{1,80}$/)),
 ).annotate({
-  description: "App id, such as `figcraft`. Omit in that app's chat.",
+  description: "App id. Omit in its chat.",
 });
 const ModIds = LiveAppModIds.annotate({
   description: "Mod ids from app_list_mods.",
@@ -615,7 +615,7 @@ const appTool = <const Name extends string, Parameters extends Schema.Struct.Fie
 const AppGetStateTool = appTool(
   "app_get_state",
   "Read app state",
-  "Read a Store or launcher app's live state: running, stock or dev mode, dev server health, in-flight installs, builds and restarts, installed mods and last error. Check it instead of assuming the app closed or failed.",
+  "Check live Store app state before assuming failure: running, mode, dev server health, installs, builds, restarts, mods and last error.",
   { app: LauncherApp },
   true,
 );
@@ -660,7 +660,7 @@ const AppPublishModTool = appTool(
 const AppPublishAppTool = appTool(
   "app_open_publish_app",
   "Review the app listing",
-  "Prepare or check this chat's saved app for the Store. Only pass a confirmation from this turn’s Desktop button to submit or publish.",
+  "Review this chat's saved app for the Store. Submit or publish only with this turn's Desktop button confirmation.",
   { confirmation: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(128))) },
   false,
 );
