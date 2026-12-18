@@ -15,6 +15,8 @@ import pdfcraftOcr from "../mods/pdfcraft/pdfcraft-ocr/mod.json" with { type: "j
 import hyperframesNarration from "../mods/hyperframes/hyperframes-narration/mod.json" with { type: "json" };
 import squooshBatch from "../mods/squoosh/squoosh-batch/mod.json" with { type: "json" };
 import squooshPresets from "../mods/squoosh/squoosh-presets/mod.json" with { type: "json" };
+import squooshCropFreely from "../mods/squoosh/squoosh-crop-freely/mod.json" with { type: "json" };
+import squooshChooseBackground from "../mods/squoosh/squoosh-choose-background/mod.json" with { type: "json" };
 import opencodeReview from "../mods/opencode/opencode-review/mod.json" with { type: "json" };
 import opencodeDiffBookmarks from "../mods/opencode/opencode-diff-bookmarks/mod.json" with { type: "json" };
 import excalidrawCode from "../mods/excalidraw/excalidraw-code/mod.json" with { type: "json" };
@@ -105,6 +107,14 @@ export const sourcePackages = {
   "squoosh-presets": {
     manifest: squooshPresets,
     patchId: "9796c6ae69c49144edb593a595d683748fce2ed2220e9608031f468f502ee62a",
+  },
+  "squoosh-crop-freely": {
+    manifest: squooshCropFreely,
+    patchId: "418ee2fe2434a0e290fa9a49f832ecd4f82a00f9fbd544507aae839a02423e17",
+  },
+  "squoosh-choose-background": {
+    manifest: squooshChooseBackground,
+    patchId: "dc25a35d688c68651c12cf1b139dca8868eb77a166c1e4fc45d28a8115b58e14",
   },
   "opencode-review": {
     manifest: opencodeReview,

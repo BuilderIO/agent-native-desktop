@@ -78,6 +78,16 @@ const summaries = new Map([
   ["opendaw-count-in", msg("Move the countdown just below the transport.")],
   ["squoosh-batch", msg("Compare a set of photos and save the finished JPEGs together.")],
   [
+    "squoosh-crop-freely",
+    msg(
+      "Drag a crop around the face you want to keep and compare both encoders on that exact image.",
+    ),
+  ],
+  [
+    "squoosh-choose-background",
+    msg("Put a transparent logo on the exact brand color before exporting a JPEG."),
+  ],
+  [
     "squoosh-presets",
     msg("1-click Web AVIF, WebP 80, Social JPG, Tiny PNG, and Retina WebP presets."),
   ],

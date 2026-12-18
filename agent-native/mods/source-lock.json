@@ -23,6 +23,8 @@
   "photocraft/photocraft-history": "bf4126225dcf939da5560ea220960162f794fb3ca4dab6cdc0689a892ff6d18e",
   "posthog/posthog-dense": "ca2c33185d33825b582d6a5f435d14ee889f8dad363100b1d2cf080ff26208e1",
   "squoosh/squoosh-batch": "26f8a5188d778d5675f1612960cd089551f59f56a9376a2bd8744c917b381106",
+  "squoosh/squoosh-choose-background": "5d177b4dbebfa6dd689642c52eb950464b87256f12af5b49cf07ee7e0518dfe2",
+  "squoosh/squoosh-crop-freely": "4bbecd1c53ae45d0c7f6d58a303d7649171c9c641df391c81a118772ad39a2a9",
   "squoosh/squoosh-presets": "a10ee2ab4a42ba034d4d84ae98b695763f713f902e10c8775037ab3e782ad42c",
   "super-productivity/super-productivity-alltasks": "9ec72e2c2b76961d91624d0b70e9e98e0aa2470725d95a7848eae71b4062e86b",
   "super-productivity/super-productivity-focus-bar": "5d18a757fdb10657900aa20777b3ac35981a21b1a4f1c806eedbb636f060d1b2",

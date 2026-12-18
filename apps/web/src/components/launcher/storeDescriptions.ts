@@ -49,6 +49,12 @@ const descriptions: Readonly<Record<string, string>> = {
     "Keep the middle of your timeline clear while you count in. A small, high-contrast dial beneath the transport shows the beats left before recording.",
   ),
   "squoosh-batch": msg("Compare a set of photos and save the finished JPEGs together."),
+  "squoosh-crop-freely": msg(
+    "Drag a crop around the face you want to keep and compare both encoders on that exact image.",
+  ),
+  "squoosh-choose-background": msg(
+    "Put a transparent logo on the exact brand color before exporting a JPEG.",
+  ),
   "squoosh-presets": msg(
     "Compress images in one click inside Squoosh, a free local open-source alternative to TinyPNG and ImageOptim. Pick Web AVIF, WebP 80, Social JPG, Tiny PNG (with 256-color palette reduction), or Retina WebP right above the encoder controls while keeping every manual slider intact.",
   ),
