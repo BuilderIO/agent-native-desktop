@@ -965,7 +965,7 @@ export function createEditorBuildTools(
       return;
     }
 
-    const needsTrunk = spec.build !== "xtask-web";
+    const needsTrunk = spec.build !== "xtask-web" && spec.id !== "effectcraft";
     const [git, rust, trunk, bindgen] = await Promise.all([
       findGit(),
       findRust(spec.minRustMinor),
@@ -1165,7 +1165,7 @@ export function createEditorBuildTools(
     if (spec.kind !== "rust-trunk") {
       throw new Error(`trunk is not used for ${spec.name}.`);
     }
-    const needsTrunk = spec.build !== "xtask-web";
+    const needsTrunk = spec.build !== "xtask-web" && spec.id !== "effectcraft";
     const [rust, trunk, bindgen] = await Promise.all([
       findRust(spec.minRustMinor),
       needsTrunk ? findTrunk() : Promise.resolve(undefined),

@@ -354,6 +354,40 @@ const ideas = new Map(
         instructions: sourcePackages["soundcraft-strum-chords"].manifest.metadata.intent,
       },
     ],
+    materialcraft: [
+      {
+        name: msg("Find dead ends"),
+        capture: "materialcraft-find-dead-ends" as const,
+        patchSummary: msg("Jump to branches that never reach a material output."),
+        icon: ScanLineIcon,
+        instructions: editorPatchIntents.materialcraft,
+      },
+      {
+        name: msg("Trace impact"),
+        capture: "materialcraft-trace-impact" as const,
+        patchSha256: sourcePackages["materialcraft-trace-impact"].patchId,
+        patchSummary: msg("See the shortest path from a selected node to each output it affects."),
+        icon: BlendIcon,
+        instructions: sourcePackages["materialcraft-trace-impact"].manifest.metadata.intent,
+      },
+    ],
+    effectcraft: [
+      {
+        name: msg("Find gaps"),
+        capture: "effectcraft-find-gaps" as const,
+        patchSummary: msg("Jump to frames in the work area with no enabled visual layer."),
+        icon: Columns2Icon,
+        instructions: editorPatchIntents.effectcraft,
+      },
+      {
+        name: msg("Find busy frames"),
+        capture: "effectcraft-find-busy-frames" as const,
+        patchSha256: sourcePackages["effectcraft-find-busy-frames"].patchId,
+        patchSummary: msg("Jump to the busiest spans and see which visible layers overlap."),
+        icon: LayersIcon,
+        instructions: sourcePackages["effectcraft-find-busy-frames"].manifest.metadata.intent,
+      },
+    ],
     gridcraft: [
       {
         name: msg("Unpivot columns"),

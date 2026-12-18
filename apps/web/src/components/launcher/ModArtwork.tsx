@@ -151,6 +151,16 @@ const summaries = new Map([
   ],
   ["wordcraft-find-repeats", msg("Jump between copies of the same paragraph in your document.")],
   ["wordcraft-check-acronyms", msg("Find acronyms used before you spell them out.")],
+  ["materialcraft-find-dead-ends", msg("Jump to branches that never reach a material output.")],
+  [
+    "materialcraft-trace-impact",
+    msg("See the shortest path from a selected node to each output it affects."),
+  ],
+  ["effectcraft-find-gaps", msg("Jump to frames in the work area with no enabled visual layer.")],
+  [
+    "effectcraft-find-busy-frames",
+    msg("Jump to the busiest spans and see which visible layers overlap."),
+  ],
   [
     "designcraft-size-cover",
     msg("Calculate the spine, folds and full cover size for a perfect-bound book."),

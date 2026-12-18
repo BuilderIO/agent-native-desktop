@@ -43,6 +43,10 @@ const captures = [
   "filmcraft-zoom-clicks",
   "soundcraft-select-alternates",
   "soundcraft-strum-chords",
+  "materialcraft-find-dead-ends",
+  "materialcraft-trace-impact",
+  "effectcraft-find-gaps",
+  "effectcraft-find-busy-frames",
   "gridcraft-unpivot-columns",
   "gridcraft-compare-sheets",
   "notecraft-show-backlinks",
@@ -124,6 +128,10 @@ export function modScreenshots(id: string): readonly string[] {
     id === "filmcraft-zoom-clicks" ||
     id === "soundcraft-select-alternates" ||
     id === "soundcraft-strum-chords" ||
+    id === "materialcraft-find-dead-ends" ||
+    id === "materialcraft-trace-impact" ||
+    id === "effectcraft-find-gaps" ||
+    id === "effectcraft-find-busy-frames" ||
     id === "gridcraft-unpivot-columns" ||
     id === "gridcraft-compare-sheets" ||
     id === "notecraft-show-backlinks" ||

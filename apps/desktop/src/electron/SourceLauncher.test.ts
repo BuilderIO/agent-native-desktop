@@ -640,6 +640,8 @@ it("requires the exact saved mod and a separate refresh to see approved changes"
       "cadcraft",
       "filmcraft",
       "soundcraft",
+      "materialcraft",
+      "effectcraft",
       "gridcraft",
       "notecraft",
       "mailcraft",

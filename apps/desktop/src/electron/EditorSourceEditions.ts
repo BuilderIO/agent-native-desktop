@@ -1921,6 +1921,14 @@ export function createEditorSourceEditions(
               ...(latest && { source: { workspace, delta: latest } }),
             });
             await NodeFSP.cp(site, outDir, { recursive: true });
+          } else if (spec.id === "effectcraft") {
+            // Upstream packages the WASM library with its own loader, worker and offline assets.
+            await run(spec, workspace, "cargo", ["run", "--locked", "-p", "xtask", "--", "web"], {
+              env: buildEnv,
+              timeout: 1_800_000,
+              ...(latest && { source: { workspace, delta: latest } }),
+            });
+            await NodeFSP.rename(NodePath.join(buildEnv.CARGO_TARGET_DIR!, "web", "dist"), outDir);
           } else if (spec.id === "filmcraft") {
             const targetDir = buildEnv.CARGO_TARGET_DIR;
             if (!targetDir) throw new Error("Missing FilmCraft build directory.");

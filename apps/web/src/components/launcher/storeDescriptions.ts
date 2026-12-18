@@ -79,6 +79,14 @@ const descriptions: Readonly<Record<string, string>> = {
   "soundcraft-strum-chords": msg(
     "Stagger MIDI chord notes from low to high or high to low in one edit.",
   ),
+  "materialcraft-find-dead-ends": msg("Jump to branches that never reach a material output."),
+  "materialcraft-trace-impact": msg(
+    "See the shortest path from a selected node to each output it affects.",
+  ),
+  "effectcraft-find-gaps": msg("Jump to frames in the work area with no enabled visual layer."),
+  "effectcraft-find-busy-frames": msg(
+    "Jump to the busiest spans and see which visible layers overlap.",
+  ),
   "gridcraft-unpivot-columns": msg(
     "Turn wide monthly columns into a clean normalized table on a new sheet with your source untouched.",
   ),

@@ -66,6 +66,14 @@ import soundcraftSelectAlternates1 from "../../../../../agent-native/mods/soundc
 import soundcraftSelectAlternates2 from "../../../../../agent-native/mods/soundcraft/soundcraft-select-alternates/assets/preview-2.webp";
 import soundcraftStrumChords1 from "../../../../../agent-native/mods/soundcraft/soundcraft-strum-chords/assets/preview-1.webp";
 import soundcraftStrumChords2 from "../../../../../agent-native/mods/soundcraft/soundcraft-strum-chords/assets/preview-2.webp";
+import materialcraftFindDeadEnds1 from "../../../../../agent-native/mods/materialcraft/materialcraft-find-dead-ends/assets/preview-1.webp";
+import materialcraftFindDeadEnds2 from "../../../../../agent-native/mods/materialcraft/materialcraft-find-dead-ends/assets/preview-2.webp";
+import materialcraftTraceImpact1 from "../../../../../agent-native/mods/materialcraft/materialcraft-trace-impact/assets/preview-1.webp";
+import materialcraftTraceImpact2 from "../../../../../agent-native/mods/materialcraft/materialcraft-trace-impact/assets/preview-2.webp";
+import effectcraftFindGaps1 from "../../../../../agent-native/mods/effectcraft/effectcraft-find-gaps/assets/preview-1.webp";
+import effectcraftFindGaps2 from "../../../../../agent-native/mods/effectcraft/effectcraft-find-gaps/assets/preview-2.webp";
+import effectcraftFindBusyFrames1 from "../../../../../agent-native/mods/effectcraft/effectcraft-find-busy-frames/assets/preview-1.webp";
+import effectcraftFindBusyFrames2 from "../../../../../agent-native/mods/effectcraft/effectcraft-find-busy-frames/assets/preview-2.webp";
 import gridcraftUnpivot1 from "../../../../../agent-native/mods/gridcraft/gridcraft-unpivot-columns/assets/preview-1.webp";
 import gridcraftUnpivot2 from "../../../../../agent-native/mods/gridcraft/gridcraft-unpivot-columns/assets/preview-2.webp";
 import gridcraftCompare1 from "../../../../../agent-native/mods/gridcraft/gridcraft-compare-sheets/assets/preview-1.webp";
@@ -119,6 +127,10 @@ const galleries = new Map<string, string[]>([
   ["filmcraft-zoom-clicks", [filmcraftZoomClicks1, filmcraftZoomClicks2]],
   ["soundcraft-select-alternates", [soundcraftSelectAlternates1, soundcraftSelectAlternates2]],
   ["soundcraft-strum-chords", [soundcraftStrumChords1, soundcraftStrumChords2]],
+  ["materialcraft-find-dead-ends", [materialcraftFindDeadEnds1, materialcraftFindDeadEnds2]],
+  ["materialcraft-trace-impact", [materialcraftTraceImpact1, materialcraftTraceImpact2]],
+  ["effectcraft-find-gaps", [effectcraftFindGaps1, effectcraftFindGaps2]],
+  ["effectcraft-find-busy-frames", [effectcraftFindBusyFrames1, effectcraftFindBusyFrames2]],
   ["gridcraft-unpivot-columns", [gridcraftUnpivot1, gridcraftUnpivot2]],
   ["gridcraft-compare-sheets", [gridcraftCompare1, gridcraftCompare2]],
   ["notecraft-show-backlinks", [notecraftBacklinks1, notecraftBacklinks2]],

@@ -234,6 +234,8 @@ it("maps VectorCraft and LightCraft source patches to their own distinct cards",
 it.each([
   ["filmcraft", "filmcraft-copy-chapters", "filmcraft-zoom-clicks"],
   ["soundcraft", "soundcraft-select-alternates", "soundcraft-strum-chords"],
+  ["materialcraft", "materialcraft-find-dead-ends", "materialcraft-trace-impact"],
+  ["effectcraft", "effectcraft-find-gaps", "effectcraft-find-busy-frames"],
   ["deckcraft", "deckcraft-estimate-pacing", "deckcraft-flag-overflow"],
   ["wordcraft", "wordcraft-find-repeats", "wordcraft-check-acronyms"],
 ] as const)("keeps the two %s review commands independently addressable", (id, first, second) => {

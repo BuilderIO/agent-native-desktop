@@ -106,6 +106,10 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
     "filmcraft-zoom-clicks",
     "soundcraft-select-alternates",
     "soundcraft-strum-chords",
+    "materialcraft-find-dead-ends",
+    "materialcraft-trace-impact",
+    "effectcraft-find-gaps",
+    "effectcraft-find-busy-frames",
     "gridcraft-unpivot-columns",
     "gridcraft-compare-sheets",
     "notecraft-show-backlinks",
@@ -169,6 +173,16 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
     galleryImages("soundcraft-select-alternates"),
   );
   expect(modImages("soundcraft-strum-chords")).toEqual(galleryImages("soundcraft-strum-chords"));
+  expect(modImages("materialcraft-find-dead-ends")).toEqual(
+    galleryImages("materialcraft-find-dead-ends"),
+  );
+  expect(modImages("materialcraft-trace-impact")).toEqual(
+    galleryImages("materialcraft-trace-impact"),
+  );
+  expect(modImages("effectcraft-find-gaps")).toEqual(galleryImages("effectcraft-find-gaps"));
+  expect(modImages("effectcraft-find-busy-frames")).toEqual(
+    galleryImages("effectcraft-find-busy-frames"),
+  );
   expect(modImages("gridcraft-unpivot-columns")).toEqual(
     galleryImages("gridcraft-unpivot-columns"),
   );
