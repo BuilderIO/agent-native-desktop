@@ -18,6 +18,10 @@ const { source, createThread, sendTurn, openModChat } = vi.hoisted(() => ({
   sendTurn: vi.fn(),
   openModChat: vi.fn(),
 }));
+vi.hoisted(() => {
+  // First-Get cases remove the previous edition through the Desktop host.
+  vi.stubGlobal("launcherPackages", { remove: vi.fn().mockResolvedValue(undefined) });
+});
 vi.mock("./sourceClient", () => ({
   source,
   hasT3: true,
@@ -26,6 +30,8 @@ vi.mock("./sourceClient", () => ({
 }));
 vi.mock("./modJobGateway", () => ({ modJobGateway: { createThread, sendTurn } }));
 vi.mock("./modAppChat", () => ({ openModChat }));
+
+vi.unstubAllGlobals();
 
 function View({ id }: { id: string }) {
   const { busy, error } = useLibrary();
