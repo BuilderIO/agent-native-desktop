@@ -220,7 +220,10 @@ const summaries = new Map([
     "univer-agent-mentions",
     msg("Ask Claude or ChatGPT about a cell and get a reply in the same thread."),
   ],
-  ["univer-formula-auditor", msg("Trace a formula’s inputs and see which totals depend on it.")],
+  [
+    "univer-formula-auditor",
+    msg("Trace a formula step by step and highlight the cells it uses and affects."),
+  ],
   [
     "univer-unpivot-columns",
     msg(
