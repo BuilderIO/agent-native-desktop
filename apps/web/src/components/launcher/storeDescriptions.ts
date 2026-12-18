@@ -106,6 +106,9 @@ const descriptions: Readonly<Record<string, string>> = {
     "Pin up to three tasks in Today and fold the rest away without hiding urgent work.",
   ),
   "super-productivity-freshstart": msg("Move missed plans together without changing deadlines."),
+  "figcraft-merge-shades": msg(
+    "Turn six nearly identical grays into one consistent fill across the selection.",
+  ),
   "figcraft-classic": msg(
     "Find Classic UI under View → Panels. Tools dock across the top, with Layers on the left and Design on the right.",
   ),

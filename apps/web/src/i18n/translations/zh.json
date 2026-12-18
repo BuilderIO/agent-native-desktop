@@ -13598,7 +13598,7 @@
   "df27c56c829d5571": "{status, select, inProgress {正在取消关注 {changeRequest} #{number}} completed {已停止关注 {changeRequest} #{number}} failed {停止关注 {changeRequest} #{number} 失败} declined {已拒绝停止关注 {changeRequest} #{number}} stopped {已停止取消关注 {changeRequest} #{number}} other {正在取消关注 {changeRequest} #{number}}}",
   "df29c8dc1c876b6a": "区域选区，轻松移动、复制、缩放与旋转画面",
   "df2a2fac8743b437": "数据库",
-  "df39f7da4f820897": "合并相近颜色",
+  "df39f7da4f820897": "合并相近色",
   "df3cd6ccd77084b4": "在 {via} 的设置 → 连接中重新关联，即可从这里读取其会话。",
   "df3ed6ae1631af26": "新模型",
   "df40538b2b895b76": "{count, plural, other {{count} 个配对链接}}",
