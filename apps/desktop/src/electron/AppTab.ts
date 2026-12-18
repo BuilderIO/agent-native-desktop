@@ -38,6 +38,14 @@ type TabApp =
       start: (signal: AbortSignal) => Promise<LocalServer>;
       remove: () => Promise<void>;
     }
+  | {
+      id: "opendaw";
+      version?: string;
+      remove?: () => Promise<void>;
+      name: string;
+      createView: (signal: AbortSignal) => ReturnType<typeof createLocalTab>;
+      url: string;
+    }
   | { id: "worldmonitor" }
   | { id: "drawdb"; profile: string };
 
@@ -88,13 +96,16 @@ export function createAppTab(app: TabApp) {
     const server = "start" in app ? await app.start(signal) : undefined;
     if (server) session.server = server;
     signal.throwIfAborted();
-    const tab = server
-      ? server.guest
-        ? createLocalTab(server.origin, undefined, server.guest)
-        : createLocalTab(server.origin)
-      : app.id === "drawdb"
-        ? createDrawDBTab(app.profile)
-        : createWorldMonitorTab();
+    const tab =
+      "createView" in app
+        ? app.createView(signal)
+        : server
+          ? server.guest
+            ? createLocalTab(server.origin, undefined, server.guest)
+            : createLocalTab(server.origin)
+          : app.id === "drawdb"
+            ? createDrawDBTab(app.profile)
+            : createWorldMonitorTab();
     session.tab = tab;
     const contents = tab.view.webContents;
     function stopped(feedback?: string) {
@@ -153,12 +164,16 @@ export function createAppTab(app: TabApp) {
     if (server) {
       await loadLocalGuest(contents, server.url, { signal, ...(recovery && { recovery }) });
     } else {
-      await contents.loadURL(app.id === "drawdb" ? drawDBUrl : worldMonitorUrl);
+      await contents.loadURL(
+        "createView" in app ? app.url : app.id === "drawdb" ? drawDBUrl : worldMonitorUrl,
+      );
     }
     signal.throwIfAborted();
     session.loaded = true;
     if (session.rect) layout(session);
-    return { version: server?.version ?? "web" };
+    return {
+      version: server?.version ?? ("createView" in app ? app.version : undefined) ?? "web",
+    };
   }
 
   return {
@@ -213,7 +228,8 @@ export function createAppTab(app: TabApp) {
     },
     close,
     remove() {
-      if (!("remove" in app)) throw new Error("This website has no runtime to remove.");
+      if (!("remove" in app) || !app.remove)
+        throw new Error("This website has no runtime to remove.");
       if (current) throw new Error("Close the app before removing it.");
       const removal = closing.then(app.remove);
       closing = removal.catch(() => {});

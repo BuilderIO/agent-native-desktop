@@ -125,6 +125,12 @@ const curatedExtraApps: readonly BaseStoreApp[] = toBaseApps([
   ],
   ["hyperframes", "HyperFrames", "Video", "Edit a video on a timeline and preview it locally."],
   [
+    "opendaw",
+    "openDAW",
+    "Music",
+    "Compose, sequence and mix music in a free open-source multitrack digital audio workstation.",
+  ],
+  [
     "plannotator",
     "Plannotator",
     "Developer tools",
@@ -264,6 +270,7 @@ const storeApps: readonly StoreApp[] = dedupedBaseApps.map((app) => ({
 
 const searchAliases: Readonly<Record<string, readonly string[]>> = {
   "code-server": ["VS Code", "vscode", "Visual Studio Code"],
+  opendaw: ["DAW", "Ableton", "Ableton Live", "Logic Pro", "GarageBand", "synth", "music studio"],
 };
 
 // Plain words people use for a job that the tagline words do not cover.
@@ -281,6 +288,9 @@ const synonyms: Readonly<Record<string, string>> = {
   figma: "design interface prototype",
   sql: "database tables query",
   gmail: "email mail inbox",
+  daw: "music audio synth studio sequence mix",
+  ableton: "daw music audio studio",
+  garageband: "daw music audio studio",
 };
 
 const STOP_WORDS: ReadonlySet<string> = new Set([

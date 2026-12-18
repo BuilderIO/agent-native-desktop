@@ -45,8 +45,14 @@ const descriptions: Readonly<Record<string, string>> = {
   "hyperframes-narration": msg(
     "Listen to a new take before replacing the selected caption. The matching audio changes with the text.",
   ),
+  "opendaw-count-in": msg(
+    "Keep the middle of your timeline clear while you count in. A small, high-contrast dial beneath the transport shows the beats left before recording.",
+  ),
   "squoosh-batch": msg(
     "Drop several images into Squoosh and compare their compressed sizes. Save each result as a separate JPEG.",
+  ),
+  "squoosh-presets": msg(
+    "Compress images in one click inside Squoosh, a free local open-source alternative to TinyPNG and ImageOptim. Pick Web AVIF, WebP 80, Social JPG, Tiny PNG (with 256-color palette reduction), or Retina WebP right above the encoder controls while keeping every manual slider intact.",
   ),
   "opencode-review": msg(
     "Mark a changed file as reviewed and move to the next diff. Use the marks to see which files still need a look.",
@@ -69,8 +75,17 @@ const descriptions: Readonly<Record<string, string>> = {
   "figcraft-classic": msg(
     "Find Classic UI under View → Panels. Tools dock across the top, with Layers on the left and Design on the right.",
   ),
+  "figcraft-swatch-pinning": msg(
+    "Add swatch pinning for Figma workflows inside FigCraft, a free open-source Figma alternative. Pin favorite brand and UI colors right inside the color picker, keep them saved across pages and files, click any pinned swatch to apply it, or right-click any page or recent color to pin it immediately.",
+  ),
+  "figcraft-export-presets": msg(
+    "Save time exporting assets in FigCraft, a free open-source Figma alternative. Click once in the Export panel to toggle @1x, @2x, and @3x PNG, SVG, 2x WebP, or a full Retina PNG bundle without rebuilding export rows by hand, while keeping custom rows and live previews intact.",
+  ),
   "excalidraw-code": msg(
     "Choose Code window, paste your code and pick a language. Double-click the block to edit it again.",
+  ),
+  "excalidraw-frame-navigator": msg(
+    "Turn Excalidraw, a free open-source alternative to Miro and FigJam, into a crisp slide deck presenter. Step between frames with arrow keys or the floating counter pill, jump to any frame from the menu, and toggle the laser spotlight in one click without leaving your board.",
   ),
   "photocraft-history": msg(
     "Pin a state in History, then drag the divider to compare it with your current image.",
@@ -228,6 +243,15 @@ const descriptions: Readonly<Record<string, string>> = {
   dbeaver: msg(
     "DBeaver is a free, open-source database client and an alternative to TablePlus and DataGrip for browsing tables, writing SQL and moving data. One window connects to PostgreSQL, MySQL, SQLite, DuckDB and over a hundred other databases without touching your existing DBeaver connections.",
   ),
+  "zen-arc-command-chrome": msg(
+    "Get the Arc Browser feel in Zen: a floating command bar over a full-bleed page and a sidebar that appears only when you reach for it. Turn it off to bring back your previous Zen layout exactly.",
+  ),
+  "zed-minimal-focus": msg(
+    "Strip Zed down to the code, with no tab bar, breadcrumbs, scrollbars, gutter icons or extra panel buttons, for a calmer editor than VS Code or Cursor. Turn it off and every setting returns to what it was.",
+  ),
+  "dbeaver-query-studio": msg(
+    "Give DBeaver a dark theme, Menlo type, line numbers and striped result grids, a calmer query editor than TablePlus or DataGrip. Turn it off to restore your previous look.",
+  ),
   zen: msg(
     "Zen is an open-source, Firefox-based browser built around vertical tabs and dedicated project workspaces. Compare pages side by side in Split View or preview links with Glance inside an isolated profile that never touches your regular setup.",
   ),
@@ -242,6 +266,9 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   hyperframes: msg(
     "HyperFrames is a video editor for building product demos, explainers and data-driven clips with HTML, CSS and JavaScript. Combine recorded footage, audio and captions with brand-accurate web graphics on a local timeline and scrub through edits in real time.",
+  ),
+  opendaw: msg(
+    "openDAW is a free, open-source desktop digital audio workstation built as an alternative to Ableton Live, Logic Pro and GarageBand. Arrange multitrack clips, edit melodies in the piano roll, and mix built-in synthesizers, samplers and mastering effects with a 48 kHz WebAssembly AudioWorklet engine.",
   ),
   syncthing: msg(
     "Syncthing is an open-source, peer-to-peer file sync tool and a private alternative to Dropbox and iCloud Drive that keeps folders updated directly between your devices. Transfers are encrypted, and nothing is shared or announced on the network until you add folders yourself.",
@@ -834,6 +861,14 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Build and test check statuses beside proposed changes"),
     msg("Thread tracking for unresolved feedback and merge readiness"),
   ],
+  opendaw: [
+    msg("Multitrack timeline arrangement, piano roll editing and clip automation"),
+    msg("Built-in synthesizers, drum machines, samplers, reverb, EQ and mastering"),
+    msg("48 kHz WebAssembly AudioWorklet engine in an isolated studio tab"),
+    msg("Private local Desktop project storage with portable .odb bundle exports"),
+    msg("Built locally from pinned AGPL-3.0-or-later source with zero telemetry"),
+    msg("Optional reversible mods like Compact count-in and direct agent edits"),
+  ],
 };
 // A caveat that must stay visible beside the listing, such as an unofficial build or a required account.
 const notes: Readonly<Record<string, string>> = {
@@ -851,6 +886,9 @@ const notes: Readonly<Record<string, string>> = {
   ),
   hyperframes: msg(
     "Opens one local Studio project at a time. The embedded editor has no export command; use the full HyperFrames toolchain to render an MP4.",
+  ),
+  opendaw: msg(
+    "Unofficial local build from openDAW's pinned AGPL-3.0-or-later source, not made or endorsed by openDAW's authors. First build requires Node.js 23+ with npm 11 and Rust nightly (rust-src and wasm32-unknown-unknown).",
   ),
   opencut: msg("This listing covers the OpenCut Classic editor."),
   openslide: msg(

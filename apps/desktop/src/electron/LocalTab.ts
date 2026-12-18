@@ -267,7 +267,7 @@ function blockDownload(event: Electron.Event) {
   event.preventDefault();
 }
 
-function isolatedView(
+export function isolatedView(
   canNavigate: (url: string) => boolean,
   allow: (url: URL, method: string) => boolean,
   preload?: string,

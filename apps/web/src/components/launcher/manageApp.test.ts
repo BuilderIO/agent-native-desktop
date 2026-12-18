@@ -65,15 +65,46 @@ describe("manageApp", () => {
     it("installs through the menu's standaloneInstall and skips an installed app", async () => {
       mocks.source
         .mockResolvedValueOnce({ enabled: false })
+        .mockResolvedValueOnce({ enabled: true })
         .mockResolvedValueOnce({ enabled: true });
       expect(await manageApp({ target: "mac_app", action: "install" })).toMatchObject({
         status: "ok",
         installed: true,
+        updateAvailable: false,
       });
-      expect(mocks.source).toHaveBeenLastCalledWith({ action: "standaloneInstall" });
+      expect(mocks.source).toHaveBeenNthCalledWith(2, { action: "standaloneInstall" });
       mocks.source.mockReset().mockResolvedValue({ enabled: true, updatePending: false });
       await manageApp({ target: "mac_app", action: "install" });
       expect(mocks.source).toHaveBeenCalledOnce();
+    });
+
+    it("does not call a stale install the latest one", async () => {
+      mocks.source.mockResolvedValue({ enabled: true, updatePending: true });
+      const result = await manageApp({ target: "mac_app", action: "install" });
+      expect(result).toMatchObject({ status: "ok", installed: true, updateAvailable: true });
+      expect(result.message).toContain("Use action update");
+      expect(result.message).not.toContain("latest");
+      expect(mocks.source).toHaveBeenCalledOnce();
+    });
+
+    it("reports the refreshed status after an update, not the pre-update one", async () => {
+      mocks.source
+        .mockResolvedValueOnce({ enabled: true, updatePending: true })
+        .mockResolvedValueOnce({ enabled: true })
+        .mockResolvedValueOnce({ enabled: true, updatePending: false });
+      expect(await manageApp({ target: "mac_app", action: "update" })).toMatchObject({
+        status: "ok",
+        updateAvailable: false,
+        message: "The Mac app is updated and open.",
+      });
+      mocks.source
+        .mockReset()
+        .mockResolvedValueOnce({ enabled: true, updatePending: true })
+        .mockResolvedValueOnce({ enabled: true })
+        .mockResolvedValueOnce({ enabled: true, updatePending: true });
+      const stale = await manageApp({ target: "mac_app", action: "update" });
+      expect(stale).toMatchObject({ status: "ok", updateAvailable: true });
+      expect(stale.message).toContain("still older");
     });
 
     it("updates through standaloneOpen and reports reopenBlocked while work is active", async () => {
@@ -129,6 +160,79 @@ describe("manageApp", () => {
         status: "ok",
         updateAvailable: false,
       });
+    });
+
+    it("reports the upgraded version and a current edition after a completed update", async () => {
+      mocks.source
+        .mockResolvedValueOnce({ available: null })
+        .mockResolvedValueOnce({ activeVersion: "1.0.0", updatePending: true });
+      mocks.runT3Update.mockResolvedValueOnce({
+        declined: false,
+        failed: false,
+        status: { activeVersion: "1.1.0", updatePending: false },
+      });
+      const result = await manageApp({ target: "t3", action: "update" });
+      expect(result).toMatchObject({
+        status: "ok",
+        version: "1.1.0",
+        updateAvailable: false,
+        updateReady: false,
+        message: "T3 is updated with your mods.",
+      });
+    });
+
+    it("says a deferred reopen is still needed after the update", async () => {
+      mocks.source
+        .mockResolvedValueOnce({ available: null })
+        .mockResolvedValueOnce({ activeVersion: "1.0.0", updatePending: true });
+      mocks.runT3Update.mockResolvedValueOnce({
+        declined: false,
+        failed: false,
+        status: { activeVersion: "1.1.0", updatePending: false, reopenRequired: true },
+      });
+      const result = await manageApp({ target: "t3", action: "update" });
+      expect(result).toMatchObject({ status: "ok", version: "1.1.0", updateReady: true });
+      expect(result.message).toContain("reopen");
+      expect(result.message).not.toBe("T3 is updated with your mods.");
+    });
+
+    it("keeps a stale edition stale when the update is declined or fails", async () => {
+      const stale = { activeVersion: "1.0.0", updatePending: true };
+      mocks.source
+        .mockResolvedValueOnce({ available: null })
+        .mockResolvedValueOnce(stale)
+        .mockResolvedValueOnce({ available: null })
+        .mockResolvedValueOnce(stale);
+      mocks.runT3Update.mockResolvedValueOnce({ declined: true });
+      expect(await manageApp({ target: "t3", action: "update" })).toMatchObject({
+        status: "declined",
+        version: "1.0.0",
+        updateAvailable: true,
+      });
+      mocks.runT3Update.mockResolvedValueOnce({
+        declined: false,
+        failed: false,
+        status: { activeVersion: "1.0.0", updatePending: true, updateError: "Build failed." },
+      });
+      expect(await manageApp({ target: "t3", action: "update" })).toMatchObject({
+        status: "failed",
+        version: "1.0.0",
+        updateAvailable: true,
+        message: "Build failed.",
+      });
+    });
+
+    it("reports a current edition without updating", async () => {
+      mocks.source
+        .mockResolvedValueOnce({ available: null })
+        .mockResolvedValueOnce({ activeVersion: "1.0.0" });
+      expect(await manageApp({ target: "t3", action: "status" })).toMatchObject({
+        status: "ok",
+        version: "1.0.0",
+        updateAvailable: false,
+        updateReady: false,
+      });
+      expect(mocks.runT3Update).not.toHaveBeenCalled();
     });
 
     it("does not start an update while T3 is busy", async () => {

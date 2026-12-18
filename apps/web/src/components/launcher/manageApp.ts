@@ -9,7 +9,7 @@ import {
   downloadLocalUpdate,
   installLocalUpdate,
 } from "../sidebar/SidebarUpdatePill";
-import { hasT3, hasT3Shortcut, source } from "./sourceClient";
+import { hasT3, hasT3Shortcut, source, type SourceStatus } from "./sourceClient";
 import { runT3Update } from "./t3Update";
 
 type Request = Pick<typeof AppManageRequest.Type, "target" | "action">;
@@ -24,11 +24,14 @@ const say = {
   macInstalled: "T3 (Custom) is in Applications. Sign in separately on first launch.",
   queued: "Queued: it applies when running work is idle (reopenBlocked). Do not retry.",
   macOpened: "The Mac app is updated and open.",
+  macStillStale: "T3 (Custom) is still older than your saved edition. Use action update to retry.",
   t3Busy: "T3 is busy or previewing changes. Try again when it is idle.",
   t3Declined: "The person did not approve the update. Do not retry unless asked.",
   t3Failed:
     "Could not update T3. Check the draft or resolve conflicting edits, then ask the person.",
   t3Done: "T3 is updated with your mods.",
+  t3DoneReopen:
+    "T3 is updated with your mods but still running the old edition while work is active. Use action update to reopen it.",
   t3Current: "T3 is up to date with the edition Agent-Native includes.",
   t3Reopen: "A rebuilt T3 is ready. Use action update to reopen it.",
   t3Reopened: "T3 reopened on the updated edition.",
@@ -62,7 +65,11 @@ async function macApp({ action }: Request): Promise<Result> {
       message: !installed ? say.noMacApp : updateAvailable ? say.macStale : say.macReady,
     };
   if (action === "install" && installed)
-    return { status: "ok", ...snapshot, message: say.macReady };
+    return {
+      status: "ok",
+      ...snapshot,
+      message: updateAvailable ? say.macStale : say.macReady,
+    };
   if (action === "update" && !installed)
     return { status: "ok", ...snapshot, message: say.noMacApp };
   // The menu's own calls: install, or open (which also syncs the latest edition).
@@ -77,13 +84,25 @@ async function macApp({ action }: Request): Promise<Result> {
       reopenBlocked: true,
       message: say.queued,
     };
+  // Report what the app is now, not what it was before the call.
+  const after = await source({ action: "standaloneStatus" });
+  const stale = after.updatePending === true;
   return {
     status: "ok",
     installed: true,
-    updateAvailable: false,
-    message: action === "install" ? say.macInstalled : say.macOpened,
+    updateAvailable: stale,
+    message: stale ? say.macStillStale : action === "install" ? say.macInstalled : say.macOpened,
   };
 }
+
+const t3Snapshot = (status: Partial<SourceStatus>, fallbackVersion?: string) => {
+  const version = status.activeVersion ?? fallbackVersion;
+  return {
+    ...(version ? { version } : {}),
+    updateAvailable: status.updatePending === true,
+    updateReady: status.reopenRequired === true,
+  };
+};
 
 async function t3Edition({ action }: Request): Promise<Result> {
   if (!hasT3) return { status: "unavailable", message: say.unsupported };
@@ -91,12 +110,7 @@ async function t3Edition({ action }: Request): Promise<Result> {
     action === "check" ? { action: "updates", frequency: "now" } : { action: "updates" },
   );
   const status = await source({ action: "status" });
-  const version = status.activeVersion;
-  const snapshot = {
-    ...(version ? { version } : {}),
-    updateAvailable: status.updatePending === true,
-    updateReady: status.reopenRequired === true,
-  };
+  const snapshot = t3Snapshot(status);
   const upstream = available
     ? ` T3 ${available} is released upstream; it can be applied once Agent-Native includes it.`
     : "";
@@ -122,6 +136,8 @@ async function t3Edition({ action }: Request): Promise<Result> {
       ),
     );
     if (outcome.declined) return { status: "declined", ...snapshot, message: say.t3Declined };
+    // The upgrade's own status is the truth: the pre-upgrade snapshot is stale by now.
+    const fresh = outcome.status ? t3Snapshot(outcome.status, snapshot.version) : snapshot;
     if (
       outcome.failed ||
       !outcome.status ||
@@ -130,10 +146,14 @@ async function t3Edition({ action }: Request): Promise<Result> {
     )
       return {
         status: "failed",
-        ...snapshot,
+        ...fresh,
         message: outcome.status?.updateError ?? say.t3Failed,
       };
-    return { status: "ok", ...snapshot, updateAvailable: false, message: say.t3Done };
+    return {
+      status: "ok",
+      ...fresh,
+      message: fresh.updateReady ? say.t3DoneReopen : say.t3Done,
+    };
   }
   if (status.reopenRequired) {
     const result = await source({ action: "reopenT3" });

@@ -11,10 +11,14 @@ interface EditorCapabilities {
   readonly finalize?: "localFonts" | "offlineAssets" | "skyline";
 }
 
-export const drawingCapabilities = {
+const localEdition = {
   isolate: true,
   allowDraft: true,
   requiresLocalEdition: true,
+} as const satisfies EditorCapabilities;
+
+export const drawingCapabilities = {
+  ...localEdition,
   repairDependencies: true,
   finalize: "localFonts",
 } as const satisfies EditorCapabilities;
@@ -160,12 +164,22 @@ export interface EditorStockPin {
   readonly sha256: string;
 }
 
+export interface NpmWasmEditorSourceSpec extends Omit<
+  NodeViteEditorSourceSpec,
+  "kind" | "id" | "nodeMajor" | "yarnVersion"
+> {
+  readonly kind: "npm-wasm";
+  readonly id: "opendaw";
+  readonly nodeMajor: 23;
+}
+
 export type EditorSourceSpec = (
   | RustTrunkEditorSourceSpec
   | NodeViteEditorSourceSpec
   | NodeRollupEditorSourceSpec
   | NodeAngularEditorSourceSpec
   | BunViteEditorSourceSpec
+  | NpmWasmEditorSourceSpec
   | PnpmEditorSourceSpec
   | NpmViteEditorSourceSpec
 ) &
@@ -249,6 +263,22 @@ export const univerEditorSpec: PnpmViteEditorSourceSpec & EditorSourceSpec = {
 
 export const editorSourceSpecs: readonly EditorSourceSpec[] = [
   {
+    ...localEdition,
+    kind: "npm-wasm",
+    id: "opendaw",
+    name: "openDAW",
+    source: "https://github.com/andremichelle/openDAW",
+    version: "0.5.2",
+    revision: "8984bf5adf302d12e2da3a00200fc24e086d946e",
+    reviewedPatchSha256: sourcePackages["opendaw-count-in"].patchId,
+    webDir: "packages/app/studio",
+    nodeMajor: 23,
+    entryMarker: "openDAW Studio",
+    editableRoots: ["packages/app/studio/src/"],
+    extraExtensions: [".sass"],
+    baseOnlyPaths: ["packages/app/studio/src/boot.ts", "packages/lib/dom/src/css-utils.ts"],
+  },
+  {
     kind: "rust-trunk",
     id: "figcraft",
     name: "FigCraft",
@@ -257,6 +287,18 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     revision: "7caa0f2a188a0ce83e7d50562dfff50d81705d20",
     reviewedPatchSha256: sourcePackages["figcraft-classic"].patchId,
     previousReviewedPatchSha256: sourcePackages["figcraft-classic"].previousPatchIds,
+    additionalReviewedPatches: [
+      {
+        name: "Pinned Swatches",
+        description: sourcePackages["figcraft-swatch-pinning"].manifest.description,
+        sha256: sourcePackages["figcraft-swatch-pinning"].patchId,
+      },
+      {
+        name: "Quick Export Presets",
+        description: sourcePackages["figcraft-export-presets"].manifest.description,
+        sha256: sourcePackages["figcraft-export-presets"].patchId,
+      },
+    ],
     webDir: "apps/figcraft-web",
     cargoBin: "figcraft-web",
     cargoProfile: "web-release",
@@ -334,6 +376,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         description: sourcePackages["excalidraw-slides"].manifest.description,
         sha256: sourcePackages["excalidraw-slides"].patchId,
       },
+      {
+        name: "Frame Navigator",
+        description: sourcePackages["excalidraw-frame-navigator"].manifest.description,
+        sha256: sourcePackages["excalidraw-frame-navigator"].patchId,
+      },
     ],
     webDir: "excalidraw-app",
     nodeMajor: 22,
@@ -350,6 +397,13 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     version: "2.0.0-e8d35e0",
     revision: "e8d35e0fb66eb16eff6fe8fc773eabcbb7128de3",
     reviewedPatchSha256: sourcePackages["squoosh-batch"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: "Quality Presets",
+        description: sourcePackages["squoosh-presets"].manifest.description,
+        sha256: sourcePackages["squoosh-presets"].patchId,
+      },
+    ],
     webDir: ".",
     nodeMajor: 22,
     entryMarker: "squoosh",
@@ -496,6 +550,9 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
   univerEditorSpec,
 ];
 
+// These curated editors run in dedicated cross-origin-isolated WebContentsView tabs.
+export const isolatedSourceTabs: ReadonlySet<string> = new Set(["opendaw"]);
+
 export function editorSourceById(id: string): EditorSourceSpec | undefined {
   return editorSourceSpecs.find((spec) => spec.id === id);
 }
@@ -506,6 +563,7 @@ export function isSourceEditableEditor(id: string): id is EditorSourceSpec["id"]
 
 // Shared by the editable idea and the matching pinned patch when adapting it.
 export const editorPatchIntents = {
+  opendaw: sourcePackages["opendaw-count-in"].manifest.metadata.intent,
   figcraft: sourcePackages["figcraft-classic"].manifest.metadata.intent,
   photocraft: sourcePackages["photocraft-history"].manifest.metadata.intent,
   pdfcraft: sourcePackages["pdfcraft-ocr"].manifest.metadata.intent,

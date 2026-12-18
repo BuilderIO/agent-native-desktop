@@ -3015,6 +3015,7 @@
   "78afe8f657a424b5": "Den här miljön kunde inte rapportera användning.",
   "78bf018d20589722": "Kunde inte konfigurera miljöns reläåtkomst.",
   "78bf470bf7712936": "Inga konflikter med {branch}",
+  "78c2610af132181b": "Compose, sequence and mix music in a free open-source multitrack digital audio workstation.",
   "78ccf685018ef797": "Länkad",
   "78ce399d5ddd8c0d": "{status, select, inProgress {Glömmer en länkad miljö} completed {Glömde en länkad miljö} failed {Kunde inte glömma en länkad miljö} declined {Avböjde att glömma en länkad miljö} stopped {Slutade glömma en länkad miljö} other {Glömmer en länkad miljö}}",
   "78d34854295169a7": "{count, plural, one {Försökte lista länkade miljöer {count} gång} other {Försökte lista länkade miljöer {count} gånger}}",

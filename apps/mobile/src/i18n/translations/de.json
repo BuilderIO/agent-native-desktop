@@ -3015,6 +3015,7 @@
   "78afe8f657a424b5": "Diese Umgebung konnte keine Nutzung melden.",
   "78bf018d20589722": "Der Relay-Zugriff der Umgebung konnte nicht konfiguriert werden.",
   "78bf470bf7712936": "Keine Konflikte mit {branch}",
+  "78c2610af132181b": "Compose, sequence and mix music in a free open-source multitrack digital audio workstation.",
   "78ccf685018ef797": "Verknüpft",
   "78ce399d5ddd8c0d": "{status, select, inProgress {Verknüpfte Umgebung wird entfernt} completed {Verknüpfte Umgebung entfernt} failed {Verknüpfte Umgebung konnte nicht entfernt werden} declined {Entfernen einer verknüpften Umgebung abgelehnt} stopped {Entfernen einer verknüpften Umgebung abgebrochen} other {Verknüpfte Umgebung wird entfernt}}",
   "78d34854295169a7": "{count, plural, one {Versucht, verknüpfte Umgebungen {count}-mal aufzulisten} other {Versucht, verknüpfte Umgebungen {count}-mal aufzulisten}}",

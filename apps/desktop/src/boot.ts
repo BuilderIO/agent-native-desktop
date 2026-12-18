@@ -161,10 +161,11 @@ if (qaLauncher) {
     process.argv.includes("--agent-native-verify")
   )
     invalidBootInput("QA launcher cannot combine with smoke, update or verify launches");
+  const keychainFlag = os.platform() === "linux" ? "--password-store=basic" : "--use-mock-keychain";
   for (const required of [
     "--agent-native-background-proof",
     "--agent-native-proof-no-shortcut",
-    "--use-mock-keychain",
+    keychainFlag,
   ])
     if (!process.argv.includes(required)) invalidBootInput("QA launcher missing required flag");
   const qaProfile = profileOption?.slice("--agent-native-proof-profile=".length);
@@ -382,7 +383,8 @@ if (isolated) {
   if (fs.realpathSync(home) !== home)
     throw new Error("Proof home must be the dedicated non-symlink path");
   const allowed = ["PATH", "HOME", "LANG", "LC_ALL", "TZ"];
-  if (desktopSmoke) allowed.push("DISPLAY", "XAUTHORITY", "AGENT_NATIVE_MOD_CATALOG_GIT_DIR");
+  if (desktopSmoke || qaLauncher) allowed.push("DISPLAY", "XAUTHORITY");
+  if (desktopSmoke) allowed.push("AGENT_NATIVE_MOD_CATALOG_GIT_DIR");
   // Two proof profiles may share synthetic listings only inside their dedicated proof root.
   const teamDir = process.env.AGENT_NATIVE_TEAM_MODS_DIR;
   const actor = process.env.AGENT_NATIVE_TEAM_MODS_AS;

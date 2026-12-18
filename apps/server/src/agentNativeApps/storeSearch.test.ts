@@ -40,12 +40,17 @@ describe("store search", () => {
       "openclaw",
       "open-webui",
       "comfyui",
+      "opendaw",
     ]) {
       expect(allIds.has(liveId), liveId).toBe(true);
     }
     for (const alias of ["VS Code", "vscode", "Visual Studio Code"]) {
       expect(ids(alias)[0], alias).toBe("code-server");
     }
+    for (const alias of ["Ableton Live", "Logic Pro", "GarageBand", "openDAW"]) {
+      expect(ids(alias)[0], alias).toBe("opendaw");
+    }
+    expect(searchStoreApps("opendaw", undefined)[0]?.mods.join()).toContain("Compact count-in");
     expect(names("vertical tabs browser")).toContain("Zen Browser");
     expect(names("block trackers browser")).toContain("Brave Browser");
     expect(searchStoreApps("zen", undefined)[0]?.mods.join()).toContain("Compact sidebar");
