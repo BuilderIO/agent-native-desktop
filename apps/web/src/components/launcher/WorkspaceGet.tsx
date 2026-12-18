@@ -4,7 +4,7 @@ import { useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { startAppInstall } from "./installChat";
 import { acquireWorkspace, useLibrary } from "./library";
-import { ReviewedProgress } from "./ReviewedProgress";
+import { AppGetProgress } from "./AppGetProgress";
 import { StoreActionButton } from "./StoreActionButton";
 
 export function WorkspaceGet({
@@ -32,6 +32,8 @@ export function WorkspaceGet({
     const location = router?.state.location;
     const install = startAppInstall(id, () => router?.state.location === location, {
       router,
+      fromEditor: false,
+      workspace: app,
       name,
     });
     void acquireWorkspace(app, install, open);
@@ -39,7 +41,9 @@ export function WorkspaceGet({
   useStoreGet("workspace:" + app.profileId, !pending && !installed ? start : undefined);
   if (pending)
     return (
-      <ReviewedProgress
+      <AppGetProgress
+        appId={id}
+        prominent={prominent}
         actionLabel={action}
         label={gt("Preparing…")}
         name={name}
