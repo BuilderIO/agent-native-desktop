@@ -18,6 +18,7 @@ The base patch and reviewed mod in this folder are licensed under the MIT Licens
     Suggestions can be applied from the same thread and undone through the editor.
     The previous Canvas comments patch is retained for existing installations.
   - `Compare gaps` (`openpencil-spacing-guides/changes.patch`): compare adjacent gaps in free-positioned rows and columns from View or with Alt+Shift+R.
+  - `Stress test text` (`openpencil-stress-test-text/changes.patch`): compare a selected frame with longer labels from Text or with Alt+Shift+T.
 
 Agent Native does not redistribute a prebuilt OpenPencil. Get fetches the pinned upstream
 revision, installs dependencies with `--ignore-scripts`, fetches the SHA-256-pinned

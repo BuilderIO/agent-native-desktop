@@ -186,6 +186,10 @@ const summaries = new Map([
   ["openslide-speaker-notes", msg("See which slides run long before you present.")],
   ["openpencil-agent-mentions", msg("Apply layout and copy fixes from design comments.")],
   ["openpencil-spacing-guides", msg("Spot the one uneven gap in a row of cards.")],
+  [
+    "openpencil-stress-test-text",
+    msg("Stretch labels by 35% to see which buttons break when the design gets translated."),
+  ],
   ["zen-agent-split-view", msg("Tile Zen beside your full Agent Native chat window.")],
   [
     "zen-command-center",
