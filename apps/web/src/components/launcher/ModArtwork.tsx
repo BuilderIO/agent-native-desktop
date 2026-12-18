@@ -62,10 +62,6 @@ const summaries = new Map([
   ["excalidraw-dark", msg("Keep ink and photo colors true.")],
   ["excalidraw-code", msg("Draw code with syntax highlighting.")],
   [
-    "excalidraw-frame-navigator",
-    msg("Present frames with arrow keys, a jump pill, and a 1-click laser spotlight."),
-  ],
-  [
     "excalidraw-paste-table",
     msg("Turn copied spreadsheet cells into an editable whiteboard table in one paste."),
   ],
@@ -110,7 +106,6 @@ const summaries = new Map([
     msg("Select likely blank backs in a duplex scan so you can review and delete them together."),
   ],
   ["hyperframes-narration", msg("Replace a caption and its audio together.")],
-  ["opendaw-count-in", msg("Move the countdown just below the transport.")],
   [
     "opendaw-strip-silence",
     msg("Cut the dead air between vocal takes while keeping every phrase on the beat."),
@@ -140,7 +135,6 @@ const summaries = new Map([
     "opencode-diff-bookmarks",
     msg("Pin diff hunks to revisit and track reviewed files across your workspace."),
   ],
-  ["posthog-dense", msg("Fit more charts on each dashboard.")],
   ["calendar-focus-blocks", msg("Block focus time")],
   ["calendar-meeting-briefs", msg("Prepare a private brief from an event.")],
   ["calendar-conflict-preview", msg("Check overlaps and try a different time.")],
@@ -167,7 +161,10 @@ const summaries = new Map([
     "mailspring-smart-followups",
     msg("Flag sent threads still awaiting a reply with one-click snooze or follow-up draft."),
   ],
-  ["mailspring-agents", msg("Let local agents read mail without sending it.")],
+  [
+    "mailspring-agents",
+    msg("Ask about selected threads only. The assistant can’t search, send, move or delete mail."),
+  ],
   [
     "zed-compare-syntax",
     msg("See the one expression that changed inside a file full of formatting edits."),
@@ -180,7 +177,7 @@ const summaries = new Map([
   ],
   [
     "zed-agent-tasks",
-    msg("Hand off selected code or files to an assistant from Zed's task runner."),
+    msg("Save selected code with its file name and line number from Zed’s task runner."),
   ],
   [
     "zed-quiet-defaults",
@@ -332,10 +329,9 @@ const nativeKeys = new Map([
   ["immich:selection-focus", "immich-selection-focus"],
   ["immich:thumbnail-privacy", "immich-thumbnail-privacy"],
   ["opencode", "opencode-review"],
-  ["posthog", "posthog-dense"],
   ["openslide", "openslide-agent-mentions"],
   ["openpencil", "openpencil-agent-mentions"],
-  ["opendaw", "opendaw-count-in"],
+  ["opendaw", "opendaw-strip-silence"],
   ["appflowy:export-markdown", appFlowyMarkdown.id],
   ["appflowy:assistant", "appflowy-assistant"],
   ["dbeaver:copy-mermaid", copyMermaid.id],
@@ -355,6 +351,8 @@ const nativeKeys = new Map([
   ["rustyfiles:adaptive-layout", "rustyfiles-adaptive-layout"],
   ["zed:agent-tasks", "zed-agent-tasks"],
   ["zed:quiet-defaults", "zed-quiet-defaults"],
+  ["code-server:ask-selection", "code-server-ask-selection"],
+  ["syncthing:sync-help", "syncthing-sync-help"],
   ["code-server:modern-workbench", "code-server-modern-workbench"],
   ["code-server:vertical-tabs", "code-server-vertical-tabs"],
   ["ghostty:toggle-tabs", "ghostty-toggle-tabs"],

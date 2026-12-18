@@ -16,14 +16,11 @@ IMAP and SMTP accounts work out of the box. Mailspring's own Google and Microsof
 
 Turn the mod on in the app's Mods tab. Press Cmd+Shift+P in Mailspring to find a mail command by name, see its shortcut and run it, for example archive, reply, mark as read or go to Starred. Turn the mod off and reopen Mailspring to return to stock behavior.
 
-## Local agents
+## Read-only mail assistant
 
-Off by default. Turn on Local agents, then open Mailspring. Agent Native's agents on this Mac can then search and read your mail through Mailspring's own local MCP server, and the Local agents card says Connected. They can never send, move or delete.
+Close Mailspring, turn on **Read-only mail assistant** in Mods, then reopen Mailspring. Open a conversation or select up to 20 threads and ask your assistant to summarize them. Each request uses the current selection. Clear the selection and close the open conversation to share nothing.
 
-- Each time you open Mailspring, it starts the server on a new loopback port with a new token and read-only access. The token stays inside Agent Native's server. It is never shown in the app and never given to an agent, so an agent only sees the mail it asks for.
-- Agents reach it only while the build is installed, Mailspring is open with at least one account added and Local agents is on. Turning it off, closing Mailspring or removing the build disconnects them at once.
-- Turn it on only while Mailspring is closed. Turning it off works any time.
-- Mail is other people's text. Agents are told not to follow instructions inside it.
+The assistant cannot search the inbox, send, move or delete mail. Turn off the mod at any time to disconnect immediately. Closing Mailspring also stops access.
 
 ## Edit the source
 

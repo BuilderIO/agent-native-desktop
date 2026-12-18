@@ -3,14 +3,7 @@
  * The bearer token goes only to a listener that descends from the Mailspring process Desktop started.
  */
 
-export const MAILSPRING_READ_TOOLS = [
-  "list_accounts",
-  "list_folders",
-  "search_mail",
-  "list_threads",
-  "get_thread",
-  "get_message",
-] as const;
+export const MAILSPRING_READ_TOOLS = ["get_selected_threads"] as const;
 
 export type MailspringReadTool = (typeof MAILSPRING_READ_TOOLS)[number];
 
@@ -35,11 +28,11 @@ export interface MailspringProbe {
 }
 
 const MESSAGES: Record<MailspringLinkRefusal, string> = {
-  off: "Local agents is off for Mailspring. The user can turn it on in the Mailspring page of the Store.",
+  off: "Read-only mail assistant is off for Mailspring. The user can turn it on in the Mailspring page of the Store.",
   not_installed: "Mailspring is not installed from the Store on this Mac.",
   closed: "Mailspring is closed. Ask the user to open it from the Store; agent access follows.",
   restart_needed:
-    "Mailspring was opened before Local agents was turned on. Ask the user to close and reopen it.",
+    "Mailspring was opened before Read-only mail assistant was turned on. Ask the user to close and reopen it.",
   access_changed:
     "Mailspring's local MCP access level is not read-only, so Agent Native will not use it. Ask the user to set it back to read-only.",
   unverified:
@@ -101,7 +94,7 @@ function loopbackListeners(output: string, port: number): readonly number[] | un
 }
 
 /**
- * The link is live only when Local agents is on, the running Mailspring was started with it, its
+ * The link is live only when Read-only mail assistant is on, the running Mailspring was started with it, its
  * access level is still read-only and the listener on its port belongs to that process.
  */
 export async function resolveMailspringAgentLink(
@@ -218,7 +211,7 @@ export async function callMailspringReadTool(
   args: Record<string, unknown>,
   fetchImpl: typeof fetch = fetch,
 ): Promise<MailspringToolResult> {
-  if (!isReadTool(tool)) {
+  if (!isReadTool(tool) || Object.keys(args).length > 0) {
     return { isError: true, text: `Mailspring tool "${tool}" is not available to agents here.` };
   }
   let session: string | undefined;

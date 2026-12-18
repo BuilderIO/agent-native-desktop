@@ -29,8 +29,9 @@ function makeStatus(
       ? [
           {
             id: "agent-tasks",
-            name: "Assistant handoff & Git tasks",
-            summary: "Adds assistant handoff and Git tasks.",
+            name: "Ask from Zed",
+            summary:
+              "Save selected code with its file name and line number from Zed’s task runner.",
             enabled: enabled.has("agent-tasks"),
           },
           {

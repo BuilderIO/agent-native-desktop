@@ -262,9 +262,9 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
       },
       {
         id: "agent-tasks",
-        name: msg("Assistant handoff & Git tasks"),
+        name: msg("Ask from Zed"),
         summary: msg(
-          "Adds selection/file assistant handoff and Git status tasks to Zed's task runner in its isolated profile.",
+          "Save selected code with its file name and line number from Zed’s task runner.",
         ),
       },
       {

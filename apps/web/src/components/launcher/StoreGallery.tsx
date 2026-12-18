@@ -242,7 +242,6 @@ const focus = new Map<string, Focus>([
   ["photocraft-history", [1.55, 36, 27]],
   ["excalidraw-code", [1.8, 50, 47]],
   ["excalidraw-dark", [1.12, 50, 38]],
-  ["excalidraw-frame-navigator", [1.22, 50, 98]],
   ["excalidraw-agent-mentions", [2.35, 77, 84]],
   ["figcraft:agent-mentions", [2, 60, 49]],
   ["photocraft:agent-mentions", [2.85, 44, 77]],

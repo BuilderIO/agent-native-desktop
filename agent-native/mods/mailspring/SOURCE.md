@@ -36,9 +36,9 @@ contact for a source request.
 - Hides the "running in dev mode" notice. The Store runs the source build in dev mode on purpose because it compiles
   from source on your Mac.
 
-## Local agents
+## Read-only mail assistant
 
 Off by default. When you turn it on, each launch starts the built-in local MCP server on a fresh loopback port with a
 new token and read-only access. Agent Native's server holds the token, sends it only to a listener owned by the Mailspring
-process it started, and allows only the read tools (accounts, folders, search, threads, messages). It never gets write
-access from the Store.
+process it started, and allows only the selected-threads tool added by the standalone patch. The tool reads the current
+selection in the main window and applies Mailspring’s account and folder restrictions.
