@@ -20,6 +20,7 @@ import {
 
 const source = vi.hoisted(() => {
   localStorage.removeItem("agent-native:launcher-library:v1");
+  vi.stubGlobal("launcherPackages", { remove: vi.fn().mockResolvedValue(undefined) });
   return vi.fn();
 });
 vi.mock("./sourceClient", () => ({
@@ -35,6 +36,7 @@ vi.mock("./modJobGateway", () => ({
 }));
 vi.mock("./modJobChat", () => ({ attachModJobChat: vi.fn(), askModJobAgent: vi.fn() }));
 
+vi.unstubAllGlobals();
 const suggestions = [
   ["878d7507a9f958ad1d98c7b4e3b11baba91004f1d6bf306e889c6f1b3c44d60e", "Simple Sidebar"],
   ["52c4b73d3565dcaef85e105329a6a46bc45c6e3c1e2cbfdfc958f9514a2eb168", "Browser Element Picker"],

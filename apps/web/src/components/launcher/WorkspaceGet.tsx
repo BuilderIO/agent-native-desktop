@@ -17,7 +17,7 @@ export function WorkspaceGet({
   installed: boolean;
   prominent: boolean;
   name: string;
-  open: () => void;
+  open: () => void | Promise<boolean | void>;
 }) {
   const gt = useGT();
   const router = useRouter();
@@ -37,7 +37,12 @@ export function WorkspaceGet({
   }
   if (pending)
     return (
-      <ReviewedProgress label={gt("Preparing…")} name={name} onCancel={cancelEditorGet.get(id)} />
+      <ReviewedProgress
+        actionLabel={action}
+        label={gt("Preparing…")}
+        name={name}
+        onCancel={cancelEditorGet.get(id)}
+      />
     );
   return (
     <StoreActionButton

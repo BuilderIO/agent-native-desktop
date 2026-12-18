@@ -53,17 +53,16 @@ function useMailspring() {
   ) {
     setBusy(label);
     setError("");
-    try {
-      const next = await work();
-      setState(next);
-      if (verify && (!next.installed || !next[verify]))
-        throw new Error(gt("Something went wrong. Try again."));
-    } catch (cause) {
-      if (verify) throw cause;
-      setError(cause instanceof Error ? cause.message : gt("Mailspring action failed."));
-    } finally {
-      setBusy(null);
-    }
+    const next = await work()
+      .catch((cause: unknown) => {
+        if (verify) throw cause;
+        setError(cause instanceof Error ? cause.message : gt("Mailspring action failed."));
+      })
+      .finally(() => setBusy(null));
+    if (!next) return;
+    setState(next);
+    if (verify && (!next.installed || !next[verify]))
+      throw new Error(gt("Something went wrong. Try again."));
   }
 
   return { state, busy, error, run };

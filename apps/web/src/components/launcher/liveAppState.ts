@@ -15,6 +15,7 @@ import {
   appModFlags,
   editors,
   isNativeApp,
+  isAppInstalled,
   liveTab,
   readLocalApps,
   showModListing,
@@ -102,14 +103,15 @@ function reviewedJobs(appId: string, rows: readonly ReviewedMod[], now: number):
 }
 
 function runtimeModRows(appId: string): LiveAppMod[] {
+  const installed = isAppInstalled(appId);
   const flags = appModFlags(appId);
   return Object.values(runtimeMods)
     .filter((mod) => mod.supports(appId))
     .map((mod) => ({
       id: mod.id,
       title: mod.id,
-      installed: true,
-      enabled: runtimeModEnabled(mod, flags),
+      installed,
+      enabled: installed && runtimeModEnabled(mod, flags),
     }));
 }
 
@@ -335,11 +337,7 @@ async function setMods(
       ? `Not changed: ${refused.join(", ")} (busy, unavailable here, or the app is not installed).`
       : "",
   ].filter(Boolean);
-  return result(
-    refused.length && !queued.length && !done.length ? "busy" : "ok",
-    parts.join(" "),
-    after ?? current,
-  );
+  return result(refused.length ? "busy" : "ok", parts.join(" "), after ?? current);
 }
 
 async function rebuild(current: Snapshot, threadId: string): Promise<AppControlResult> {

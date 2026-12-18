@@ -147,13 +147,13 @@ export function NativeModCard({
               cause instanceof Error ? cause.message : gt("Something went wrong. Try again."),
           },
         });
-      } finally {
-        const latest = snapshot(appId);
-        update(appId, { ...latest, jobs: latest.jobs.filter((item) => item.abort !== abort) });
-        completion.resolve();
       }
     }
-    void changeSelection();
+    void changeSelection().finally(() => {
+      const latest = snapshot(appId);
+      update(appId, { ...latest, jobs: latest.jobs.filter((item) => item.abort !== abort) });
+      completion.resolve();
+    });
   }
 
   const job = jobs.find((item) => item.id === mod.id && !item.abort.signal.aborted);

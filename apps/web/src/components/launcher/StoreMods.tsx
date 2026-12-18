@@ -353,8 +353,8 @@ function SourceList({
   query: string;
   active: string;
 }) {
-  const router = useRouter();
   const { catalog, busy, library, refresh, offline, syncing, loading, failed, reviewed } = state;
+  const router = useRouter();
   const gt = useGT();
   const m = useMessages();
   const stages = useGetStages();
@@ -561,7 +561,7 @@ function SourceList({
                         variant="secondary"
                         disabled={!!busy}
                         aria-label={gt("Open {app} for {patch}", { app: app.name, patch: name })}
-                        onClick={() => void openEditorMods(app)}
+                        onClick={() => void openEditorMods(app, undefined, router)}
                       >
                         {gt("Open")}
                       </Button>
