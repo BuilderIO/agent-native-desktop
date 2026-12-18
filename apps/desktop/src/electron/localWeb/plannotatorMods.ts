@@ -149,7 +149,7 @@ interface PageCore {
 
 // The gateway serves these functions in Plannotator's page, outside Electron's module scope, so
 // each carries everything it needs. They return a function that removes every handler.
-export function installOverlaps(doc: Document, win: Window, core: PageCore) {
+function installOverlaps(doc: Document, win: Window, core: PageCore) {
   if (!doc.querySelector('script[src="' + core.asset + '"]')) return () => {};
   const mark = "data-anw-overlap";
   let pairs: string[][] = [];
@@ -232,7 +232,18 @@ export function installOverlaps(doc: Document, win: Window, core: PageCore) {
   }
 
   const observer = new MutationObserver((records) => {
-    if (records.some((record) => !button || !(record.target === button || button.contains(record.target) || [...record.addedNodes, ...record.removedNodes].includes(button)))) later();
+    if (
+      records.some(
+        (record) =>
+          !button ||
+          !(
+            record.target === button ||
+            button.contains(record.target) ||
+            [...record.addedNodes, ...record.removedNodes].includes(button)
+          ),
+      )
+    )
+      later();
   });
   observer.observe(doc.body, { childList: true, subtree: true });
   doc.addEventListener("keydown", onKey, true);
@@ -247,10 +258,13 @@ export function installOverlaps(doc: Document, win: Window, core: PageCore) {
   };
 }
 
-export function installAnchors(doc: Document, win: Window, core: PageCore) {
+function installAnchors(doc: Document, win: Window, core: PageCore) {
   if (!doc.querySelector('script[src="' + core.asset + '"]')) return () => {};
-  const mark = "data-anw-anchors";
   let dead: DeadLink[] = [];
+  // Set while a jump is on screen. Opened is true when the jump had to switch to the editor, so
+  // Escape can put the reading view back.
+  let marked = false;
+  let opened = false;
   let at = -1;
   let button: HTMLButtonElement | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -338,6 +352,7 @@ export function installAnchors(doc: Document, win: Window, core: PageCore) {
         ?.click();
       for (let wait = 0; wait < 20 && !editor(); wait++)
         await new Promise((resolve) => setTimeout(resolve, 100));
+      opened = !!editor();
     }
     const view = editor();
     if (!view || gone) return;
@@ -348,11 +363,26 @@ export function installAnchors(doc: Document, win: Window, core: PageCore) {
     const link = dead[at]!;
     view.dispatch({ selection: { anchor: link.start, head: link.end }, scrollIntoView: true });
     view.focus();
-    doc.body.setAttribute(mark, "");
+    marked = true;
+  }
+
+  // The view switch has its own Done button, beside Wide and Focus. The header's Done sends the
+  // review, so it is never the one clicked.
+  function leave() {
+    if (!marked) return;
+    marked = false;
+    if (!opened) return;
+    opened = false;
+    const modes = Array.from(doc.querySelectorAll("button")).find(
+      (node) => node.textContent?.trim() === "Wide",
+    )?.parentElement;
+    Array.from(modes?.querySelectorAll("button") ?? [])
+      .find((node) => node.textContent?.trim() === "Done")
+      ?.click();
   }
 
   function onKey(event: KeyboardEvent) {
-    if (event.key === "Escape") doc.body.removeAttribute(mark);
+    if (event.key === "Escape") leave();
   }
 
   function later() {
@@ -361,7 +391,18 @@ export function installAnchors(doc: Document, win: Window, core: PageCore) {
   }
 
   const observer = new MutationObserver((records) => {
-    if (records.some((record) => !button || !(record.target === button || button.contains(record.target) || [...record.addedNodes, ...record.removedNodes].includes(button)))) later();
+    if (
+      records.some(
+        (record) =>
+          !button ||
+          !(
+            record.target === button ||
+            button.contains(record.target) ||
+            [...record.addedNodes, ...record.removedNodes].includes(button)
+          ),
+      )
+    )
+      later();
   });
   observer.observe(doc.body, { childList: true, subtree: true });
   doc.addEventListener("keydown", onKey, true);
@@ -373,7 +414,7 @@ export function installAnchors(doc: Document, win: Window, core: PageCore) {
     observer.disconnect();
     doc.removeEventListener("keydown", onKey, true);
     doc.removeEventListener("input", later, true);
-    doc.body.removeAttribute(mark);
+    marked = false;
     button?.remove();
   };
 }

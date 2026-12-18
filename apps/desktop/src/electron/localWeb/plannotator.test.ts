@@ -53,11 +53,11 @@ it("ignores comments on comments, touching spans, other blocks and global notes"
 
 it("finds link targets outside code, with offsets into the Markdown", () => {
   const source = [
-    "See [setup](#setup) and `[no](#x)` and ![pic](./a.png \"t\").",
+    'See [setup](#setup) and `[no](#x)` and ![pic](./a.png "t").',
     "```md",
     "[code](#skip)",
     "```",
-    "[ref]: <./notes.md> \"x\"",
+    '[ref]: <./notes.md> "x"',
     "[web](https://example.com/a(b))",
   ].join("\n");
   const found = markdownLinks(source);
@@ -79,7 +79,8 @@ it("slugs headings the way GitHub does, including repeats, links and punctuation
 });
 
 it("reports dead heading links and leaves external, absolute and valid links alone", () => {
-  const source = "# Setup\n[ok](#setup) [bad](#nope) [enc](#Se%74up) [web](http://x.y) [abs](/etc) [f](./a.md#top)";
+  const source =
+    "# Setup\n[ok](#setup) [bad](#nope) [enc](#Se%74up) [web](http://x.y) [abs](/etc) [f](./a.md#top)";
   const { dead, files } = localLinks(source);
   expect(dead.map((link) => source.slice(link.start, link.end))).toEqual(["#nope"]);
   expect(files.map((file) => file.path)).toEqual(["./a.md"]);
@@ -94,7 +95,8 @@ function page(draft: unknown, plan = "# Setup\n[gone](#nope)\n[file](./other.md)
     '<mark data-highlight-id="note" data-highlight-id-extra="cut">th</mark></p>' +
     '<aside data-annotation-panel="true"><div class="flex justify-between"><div><h2>Annotations</h2></div></div>' +
     '<div data-annotation-id="cut"></div><div data-annotation-id="note"></div></aside>' +
-    '<button>Edit</button>';
+    '<button id="send">Done</button><div><button>Wide</button><button>Focus</button><button id="modes-done">Done</button></div>' +
+    '<button id="edit">Edit</button>';
   const fetch = vi.fn(async (url: string, init?: { body?: string }) => {
     if (url === "/api/draft") return { ok: true, status: 200, json: async () => draft };
     if (url === "/api/plan") return { ok: true, status: 200, json: async () => ({ plan }) };
@@ -103,7 +105,9 @@ function page(draft: unknown, plan = "# Setup\n[gone](#nope)\n[file](./other.md)
       return {
         ok: true,
         status: 200,
-        json: async () => ({ results: Object.fromEntries(paths.map((p) => [p, { status: "missing" }])) }),
+        json: async () => ({
+          results: Object.fromEntries(paths.map((p) => [p, { status: "missing" }])),
+        }),
       };
     }
     throw new Error(url);
@@ -139,9 +143,7 @@ it.each([0, 1, 2, 3])("mounts only the enabled Plannotator mods (mask %i)", asyn
   for (const dispose of disposers) dispose();
   expect(doc.querySelector("[data-anw-overlap-check], [data-anw-anchor-check]")).toBeNull();
   // Turning a mod off leaves the page exactly as the app rendered it.
-  expect(doc.body.innerHTML).toBe(
-    before.replace(/<button[^>]*data-anw-[^>]*>.*?<\/button>/g, ""),
-  );
+  expect(doc.body.innerHTML).toBe(before.replace(/<button[^>]*data-anw-[^>]*>.*?<\/button>/g, ""));
 });
 
 it("cycles through each overlap, outlines both marks and clears on Escape", async () => {
@@ -204,9 +206,37 @@ it("jumps from a dead link to its Markdown in the editor and keeps the page othe
     selection: { anchor: plan.indexOf("./other.md"), head: plan.indexOf("./other.md") + 10 },
     scrollIntoView: true,
   });
-  expect(doc.body.hasAttribute("data-anw-anchors")).toBe(true);
+  // The editor was already open, so Escape leaves the view as the person had it.
+  const modesDone = vi.fn();
+  doc.querySelector("#modes-done")!.addEventListener("click", modesDone);
   doc.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
-  expect(doc.body.hasAttribute("data-anw-anchors")).toBe(false);
+  expect(modesDone).not.toHaveBeenCalled();
   dispose();
   expect(doc.querySelector("[data-anw-anchor-check]")).toBeNull();
+});
+
+it("returns to the reading view on Escape only when the jump opened the editor", async () => {
+  vi.useFakeTimers();
+  const { doc, run, view, dispatch } = page(draft);
+  const send = vi.fn();
+  const modesDone = vi.fn();
+  doc.querySelector("#send")!.addEventListener("click", send);
+  doc.querySelector("#modes-done")!.addEventListener("click", modesDone);
+  doc.querySelector("#edit")!.addEventListener("click", () => {
+    doc.body.insertAdjacentHTML("beforeend", '<div class="cm-content"></div>');
+    (doc.querySelector(".cm-content") as unknown as { cmTile: unknown }).cmTile = {
+      root: { view },
+    };
+  });
+  const dispose = run(plannotatorMods[1]!);
+  await settle();
+  doc.querySelector<HTMLButtonElement>("[data-anw-anchor-check]")!.click();
+  await vi.advanceTimersByTimeAsync(500);
+  expect(dispatch).toHaveBeenCalledOnce();
+  doc.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  expect(modesDone).toHaveBeenCalledOnce();
+  expect(send).not.toHaveBeenCalled();
+  doc.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  expect(modesDone).toHaveBeenCalledOnce();
+  dispose();
 });

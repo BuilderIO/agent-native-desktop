@@ -157,7 +157,10 @@ function AppModList({ app, reviewed }: { app: ArtcraftApp; reviewed: ReviewedMod
     );
   }
 
-  if ((isLocalWebId(app.id) || isDeveloperToolApp(app.id) || app.id === "plannotator") && canLaunch(app))
+  if (
+    (isLocalWebId(app.id) || isDeveloperToolApp(app.id) || app.id === "plannotator") &&
+    canLaunch(app)
+  )
     return <LocalWebDetailMods appId={app.id} />;
   if (isNativeApp(app) && canLaunch(app)) {
     if (isExternalNativeApp(app))
