@@ -863,9 +863,11 @@ function mockReviewedStore() {
   return { first, second, photo, phases, commands };
 }
 
-it("shows the PhotoCraft download notice without locking the Store, then opens it", async () => {
+it("shows both pending Gets and opens only the most recently selected app", async () => {
   const app = editors.find((editor) => editor.id === "photocraft")!;
+  const second = editors.find((editor) => editor.id === "figcraft")!;
   const download = Promise.withResolvers<void>();
+  const other = Promise.withResolvers<void>();
   ensure.mockImplementationOnce(async () => {
     await download.promise;
     return {
@@ -874,11 +876,19 @@ it("shows the PhotoCraft download notice without locking the Store, then opens i
       checkedAt: 1000,
     };
   });
+  ensure.mockImplementationOnce(async () => {
+    await other.promise;
+    return {
+      url: "t3code://figcraft.artcraft.invalid/",
+      version: second.web!.version,
+      checkedAt: 1001,
+    };
+  });
   const { commands } = mockReviewedStore();
   try {
     await page.viewport(1120, 800);
     await using screen = await renderStore("store");
-    await screen.getByRole("searchbox", { name: "Search" }).fill("PhotoCraft");
+    await screen.getByRole("searchbox").fill("craft");
     await screen.getByRole("button", { name: "Get PhotoCraft", exact: true }).first().click();
     const notice = screen
       .getByRole("status", { includeHidden: true })
@@ -888,19 +898,28 @@ it("shows the PhotoCraft download notice without locking the Store, then opens i
     // No extensions sheet, and nothing in the Store is hidden from the keyboard or screen readers.
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(screen.container.closest("[aria-hidden='true']")).toBeNull();
-    // A competing foreground Get must not steal the transfer.
-    const second = editors.find((editor) => editor.id === "figcraft")!;
-    const calls = ensure.mock.calls.length;
-    await acquire(second, "get");
-    expect(ensure).toHaveBeenCalledTimes(calls);
-    expect(ensure).toHaveBeenLastCalledWith(app.id, "weekly");
+    const getFig = screen.getByRole("button", { name: "Get FigCraft", exact: true }).first();
+    await expect.element(getFig).toBeEnabled();
+    await getFig.click();
+    const spinner = (name: string) =>
+      screen.getByRole("progressbar", { name: new RegExp(name) }).first();
+    await expect.element(spinner("PhotoCraft")).toBeVisible();
+    await expect.element(spinner("FigCraft")).toBeVisible();
     download.resolve();
-    await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
+    await expect
+      .element(screen.getByRole("button", { name: "Open PhotoCraft", exact: true }).first())
+      .toBeVisible();
+    expect(activeEditor()).toBeNull();
+    await expect.element(spinner("FigCraft")).toBeVisible();
+    other.resolve();
+    await vi.waitFor(() => expect(activeEditor()).toBe(second.id));
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     await expect.element(notice).not.toBeInTheDocument();
     expect(commands).toEqual([]);
   } finally {
     download.resolve();
+    other.resolve();
+    await removeEditor(second);
     await removeEditor(app);
     source.mockResolvedValue({ apps: [] });
   }

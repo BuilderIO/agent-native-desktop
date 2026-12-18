@@ -173,11 +173,12 @@ it("keeps the current download active when a mod finishes installing another app
   ensure.mockReturnValueOnce(pending.promise);
   const download = library.acquire(fig, "get");
   library.rememberNativeInstall("dbeaver", "26.4");
-  await library.acquire(photo, "open");
+  await library.acquire(fig, "open");
   expect(ensure).toHaveBeenCalledOnce();
+  await library.acquire(photo, "open");
   pending.resolve({ url: "t3code://figcraft.artcraft.invalid/", version: "1", checkedAt: 1000 });
   await download;
-  expect(library.activeEditor()).toBe("figcraft");
+  expect(library.activeEditor()).toBe("photocraft");
   expect(saved().installed.dbeaver.version).toBe("26.4");
   expect(saved().installed.figcraft.version).toBe("1");
 });
@@ -1238,6 +1239,10 @@ it("shares a first Get with early and ready mod selections before the picker clo
   const pick = () => acquireForMod(t3App, new AbortController().signal);
   expect(pendingAppSetup(t3App.id)).toBeDefined();
   const early = Promise.all([pick(), pick(), pick()]);
+  const controller = new AbortController();
+  const cancelled = acquireForMod(t3App, controller.signal);
+  controller.abort();
+  await expect(cancelled).resolves.toBe(false);
   opening.resolve({ version: "1" });
   await expect(early).resolves.toEqual([true, true, true]);
   expect(beforeOpen).toHaveBeenCalledOnce();
@@ -1770,13 +1775,35 @@ it("installs JS Paint from managed static source on desktop, falls back to websi
   webLibrary.closeEditor("jspaint");
 });
 
-// A mod Get needs its app open first. Another app's open or status check holds the launcher
-// meanwhile; the second Get must wait its turn, not fail into Retry.
+it("runs distinct Gets concurrently, keeps the newest selection and retries only the failed app", async () => {
+  const { ensure, saved, remove } = setup();
+  const first = Promise.withResolvers<Awaited<ReturnType<typeof ensure>>>();
+  const second = Promise.withResolvers<Awaited<ReturnType<typeof ensure>>>();
+  ensure.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+  const library = await import("./library");
+  const get = (id: string) => library.acquireById(id, "get");
+  const a = get("figcraft");
+  const b = get("photocraft");
+  expect(await get("figcraft")).toMatchObject({ status: "busy" });
+  const figcraft = library.editors.find((app) => app.id === "figcraft")!;
+  expect(await library.removeEditor(figcraft)).toBe(false);
+  expect(remove).not.toHaveBeenCalled();
+  expect(ensure.mock.calls.map(([id]) => id)).toEqual(["figcraft", "photocraft"]);
+  second.reject(new Error("offline"));
+  expect(await b).toMatchObject({ status: "failed" });
+  expect(await get("photocraft")).toMatchObject({ status: "opened" });
+  first.resolve({ url: "t3code://figcraft.artcraft.invalid/", version: "1", checkedAt: 1 });
+  expect(await a).toMatchObject({ status: "superseded" });
+  expect(library.activeEditor()).toBe("photocraft");
+  expect(Object.keys(saved().installed).sort()).toEqual(["figcraft", "photocraft"]);
+  expect(saved().recent).toEqual(["photocraft"]);
+});
+
 it.each([
   { held: "t3", mod: "excalidraw", hold: "open" },
   { held: "excalidraw", mod: "t3", hold: "editorStatus" },
 ])(
-  "acquireForMod waits for $held's open and then prepares $mod without failing",
+  "acquireForMod prepares $mod during $held's open without taking focus",
   async ({ held, mod, hold }) => {
     const { ensure, saved } = setup();
     const gate = Promise.withResolvers<void>();
@@ -1791,22 +1818,18 @@ it.each([
     const app = (id: string) =>
       id === "t3" ? library.t3App : library.editors.find((entry) => entry.id === id)!;
     const first = library.acquire(app(held), "open");
-    const second = vi.fn();
-    const pick = library.acquireForMod(app(mod), new AbortController().signal).then(second);
-    await Promise.resolve();
-    expect(second).not.toHaveBeenCalled();
-    const sentForMod = () => source.mock.calls.filter(([request]) => request.action !== hold);
-    expect(sentForMod()).toHaveLength(0);
+    const pick = library.acquireForMod(app(mod), new AbortController().signal);
+    expect(source.mock.calls.some(([request]) => request.action !== hold)).toBe(true);
     gate.resolve();
     await first;
-    await pick;
-    expect(second).toHaveBeenCalledWith(true);
+    expect(await pick).toBe(true);
+    expect(library.activeEditor()).toBe(held);
     expect(saved().installed[mod]).toBeDefined();
     expect(library.activeEditor()).not.toBe(mod);
   },
 );
 
-it("acquireForMod stops waiting for another app's open when cancelled", async () => {
+it("acquireForMod stops waiting for its own open when cancelled", async () => {
   const { ensure } = setup();
   const gate = Promise.withResolvers<void>();
   const source = vi.fn(async () => {
@@ -1816,7 +1839,7 @@ it("acquireForMod stops waiting for another app's open when cancelled", async ()
   vi.stubGlobal("launcherPackages", { source, ensure, t3Supported: true });
   vi.stubGlobal("window", { dispatchEvent: vi.fn() });
   const library = await import("./library");
-  const board = library.editors.find((entry) => entry.id === "excalidraw")!;
+  const board = library.t3App;
   const first = library.acquire(library.t3App, "open");
   const controller = new AbortController();
   const pick = library.acquireForMod(board, controller.signal);
