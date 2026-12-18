@@ -4,7 +4,16 @@ import { Atom } from "effect/reactivity";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentThreadDetails } from "~/state/threads";
 import { restoreThreadTab } from "./ThreadTabs";
-import { useLocation } from "@tanstack/react-router";
+import {
+  createRootRoute,
+  createRoute,
+  createRouter,
+  createMemoryHistory,
+  redirect,
+  RouterProvider,
+  useLocation,
+} from "@tanstack/react-router";
+import { startMainAppLocationTracking, useCloseAppModal } from "../sidebar/mainAppLocation";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { showThreadTab, threadSelection, useLauncherThreads } from "~/launcherThreadTabs";
 import { claimModTool } from "./modInstall";
@@ -335,6 +344,89 @@ it.each([
       await act(() => selectLauncherPage("store"));
       await expect.element(search).toHaveValue("");
     }
+  },
+);
+
+it.each(["general", "providers", "new visit"])(
+  "only restores the same Store visit after a Settings menu redirect (%s)",
+  async (route) => {
+    await page.viewport(1024, 520);
+    source.mockResolvedValue({
+      apps: [],
+      listings: [],
+      mods: [],
+      reviewedStatus: { items: [], busy: false, canRetry: false },
+    });
+    selectLauncherPage("home");
+    const opening = Promise.withResolvers<void>();
+    function Shell() {
+      const path = useLocation({ select: (location) => location.pathname });
+      const close = useCloseAppModal();
+      return (
+        <>
+          <div className="h-screen">
+            <LauncherLanding />
+          </div>
+          {path.startsWith("/settings") && (
+            <button className="fixed top-0" onClick={close}>
+              Close Settings
+            </button>
+          )}
+        </>
+      );
+    }
+    const root = createRootRoute({ component: Shell });
+    const router = createRouter({
+      routeTree: root.addChildren([
+        createRoute({ getParentRoute: () => root, path: "/" }),
+        createRoute({
+          getParentRoute: () => root,
+          path: "/settings",
+          beforeLoad: async () => {
+            // Hold the real redirect until the hash-less My Apps has mounted behind Settings.
+            await opening.promise;
+            throw redirect({ to: "/settings/general", replace: true });
+          },
+        }),
+        createRoute({ getParentRoute: () => root, path: "/settings/general" }),
+        createRoute({ getParentRoute: () => root, path: "/settings/providers" }),
+      ]),
+      history: createMemoryHistory({ initialEntries: ["/#store"] }),
+    });
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <RouterProvider router={router} />
+        </TooltipProvider>
+      </GTProvider>,
+      { router: false },
+    );
+    using _tracking = { [Symbol.dispose]: startMainAppLocationTracking(router) };
+    const apps = screen.getByRole("tab", { name: "Apps", exact: true });
+    await apps.click();
+    const row = screen.getByRole("button", { name: /^Plannotator / }).last();
+    await expect.element(row).toBeVisible();
+    row.element().scrollIntoView({ block: "center", behavior: "instant" });
+    const main = screen.getByRole("main");
+    const top = main.element().scrollTop;
+    expect(top).toBeGreaterThan(0);
+    const pending = router.navigate({ to: "/settings" });
+    try {
+      await expect.element(apps).not.toBeInTheDocument();
+    } finally {
+      opening.resolve();
+    }
+    await pending;
+    await vi.waitFor(() =>
+      expect(router.state.resolvedLocation?.pathname).toBe("/settings/general"),
+    );
+    if (route === "providers") await router.navigate({ to: "/settings/providers" });
+    if (route === "new visit") selectLauncherPage("store");
+    await screen.getByRole("button", { name: "Close Settings" }).click();
+    await expect.element(apps).toBeVisible();
+    expect.soft(apps.element()).toHaveAttribute("aria-selected", String(route !== "new visit"));
+    expect(main.element().scrollTop).toBe(route === "new visit" ? 0 : top);
+    expect(await resolveAppInstallThread("plannotator")).toBeNull();
   },
 );
 

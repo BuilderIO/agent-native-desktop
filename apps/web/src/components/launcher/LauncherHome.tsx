@@ -953,7 +953,10 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const listing = { catalog: catalogKey, tab, sort, search, collection, seed };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Modal routes unmount the launcher. Capture the visible page before leaving it.
   useLayoutEffect(() => {
-    return router?.subscribe("onBeforeLoad", ({ fromLocation, toLocation }) => {
+    // A Settings redirect still reports the original Store as its source. Never
+    // let the temporary home mounted behind the modal overwrite that snapshot.
+    if (!router || isAppModalPage(router.state.location.pathname)) return;
+    return router.subscribe("onBeforeLoad", ({ fromLocation, toLocation }) => {
       if (
         !fromLocation ||
         !isAppModalPage(toLocation.pathname) ||
