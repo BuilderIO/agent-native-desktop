@@ -22,6 +22,12 @@ const picks = [
     search: "open workspace",
   },
   {
+    id: "opendaw-strip-silence",
+    appId: "opendaw",
+    name: msg("Strip silence"),
+    search: "strip silence",
+  },
+  {
     id: "opencode-diff-bookmarks",
     appId: "opencode",
     name: msg("Diff bookmarks"),

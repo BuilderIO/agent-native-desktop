@@ -1,9 +1,17 @@
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useGT } from "gt-react";
+import { observeResize } from "~/lib/observeResize";
 import { XIcon } from "lucide-react";
 import { useQuietThreadShell } from "../../state/entities";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
+
+function revealActiveTab(tab: HTMLDivElement | null) {
+  if (!tab?.parentElement) return;
+  const reveal = () => tab.scrollIntoView({ block: "nearest", inline: "nearest" });
+  reveal();
+  return observeResize([tab.parentElement, tab], reveal);
+}
 
 function ChatSidebarTab(props: {
   threadKey: string;
@@ -19,6 +27,7 @@ function ChatSidebarTab(props: {
   const name = !title || title === "New thread" ? gt("New chat") : title;
   return (
     <div
+      ref={active ? revealActiveTab : undefined}
       className={cn(
         "group/tab flex h-7 min-w-0 shrink-0 items-center rounded-md border border-transparent pr-0.5 text-xs",
         active

@@ -10,6 +10,7 @@ import {
   CalendarArrowUpIcon,
   CropIcon,
   DownloadIcon,
+  EyeOffIcon,
   HighlighterIcon,
   InboxIcon,
   LayersIcon,
@@ -25,6 +26,7 @@ import {
   RulerIcon,
   ScanLineIcon,
   ScanTextIcon,
+  ScissorsIcon,
   SlidersHorizontalIcon,
   StarIcon,
   TableIcon,
@@ -151,6 +153,15 @@ const ideas = new Map(
         icon: AudioLinesIcon,
         instructions: editorPatchIntents.opendaw,
       },
+      {
+        name: msg("Strip silence"),
+        patchSha256: sourcePackages["opendaw-strip-silence"].patchId,
+        patchSummary: msg(
+          "Cut the dead air between vocal takes while keeping every phrase on the beat.",
+        ),
+        icon: ScissorsIcon,
+        instructions: sourcePackages["opendaw-strip-silence"].manifest.metadata.intent,
+      },
     ],
     posthog: [
       {
@@ -196,6 +207,15 @@ const ideas = new Map(
         ),
         icon: MessageCircleIcon,
         instructions: editorPatchIntents.openslide,
+      },
+      {
+        name: msg("Skip slides"),
+        patchSha256: sourcePackages["openslide-skip-slides"].patchId,
+        patchSummary: msg(
+          "Give the short version of a talk without deleting the technical slides from your deck.",
+        ),
+        icon: EyeOffIcon,
+        instructions: sourcePackages["openslide-skip-slides"].manifest.metadata.intent,
       },
       {
         name: msg("Rehearse slide timing"),
@@ -279,6 +299,24 @@ const ideas = new Map(
         ),
         icon: SlidersHorizontalIcon,
         instructions: sourcePackages["squoosh-presets"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Crop freely"),
+        patchSha256: sourcePackages["squoosh-crop-freely"].patchId,
+        patchSummary: msg(
+          "Drag a crop around the face you want to keep and compare both encoders on that exact image.",
+        ),
+        icon: CropIcon,
+        instructions: sourcePackages["squoosh-crop-freely"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Choose background"),
+        patchSha256: sourcePackages["squoosh-choose-background"].patchId,
+        patchSummary: msg(
+          "Put a transparent logo on the exact brand color before exporting a JPEG.",
+        ),
+        icon: PaletteIcon,
+        instructions: sourcePackages["squoosh-choose-background"].manifest.metadata.intent,
       },
     ],
     excalidraw: [
