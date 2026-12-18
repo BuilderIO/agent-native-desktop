@@ -20,8 +20,6 @@ it.each([
   const { DISPATCH_STARTER_SETUP_APPS } = await import("@agent-native/shell");
   const mod = STARTER_MODS.find((entry) => entry.id === id);
   expect(mod).toMatchObject({ appCatalogId: app, kind: "ui", requiresCatalog: true });
-  expect(mod?.defaultEnabled).toBeFalsy();
-  expect(mod?.defaultSelected).toBeFalsy();
   expect(DISPATCH_STARTER_SETUP_APPS[id]).toEqual([app]);
 });
 

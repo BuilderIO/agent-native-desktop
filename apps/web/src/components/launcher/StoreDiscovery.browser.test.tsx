@@ -6,7 +6,7 @@ import {
 } from "@agent-native/shell";
 import { GTProvider } from "gt-react";
 import { expect, it, onTestFinished, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { applyThemeColorPreview, getDefaultThemeColors } from "~/themePalette";
 import { refreshTheme } from "~/hooks/useTheme";
@@ -255,6 +255,49 @@ it("installs from recommendations, uninstalls from the tile and Installed, and g
   await page.getByRole("menuitem", { name: "Uninstall" }).click();
   await confirm();
   await expect.element(open).not.toBeInTheDocument();
+});
+
+it("shows only matching Discover groups and restores the search after opening a result", async () => {
+  await setup();
+  await using screen = await render(launcher("store"));
+  const search = screen.getByRole("searchbox");
+  const apps = screen.getByRole("heading", { name: "Apps", exact: true });
+  const mods = screen.getByRole("heading", { name: "Mods", exact: true });
+  const clear = screen.getByRole("button", { name: "Clear search" });
+  await search.fill("JS Paint");
+  await expect.element(apps).toBeVisible();
+  await expect.element(mods).not.toBeInTheDocument();
+  await search.fill("priority inbox");
+  await expect.element(apps).not.toBeInTheDocument();
+  await expect.element(mods).toBeVisible();
+  await expect.element(clear).not.toBeInTheDocument();
+  await expect.element(screen.getByRole("button", { name: "Get Priority Inbox" })).toBeVisible();
+  await search.fill("t3 cod");
+  const app = screen.getByRole("button", { name: /^T3 Code / });
+  const mod = screen.getByRole("button", { name: t3Mod.name, exact: true });
+  await expect.element(app).toBeVisible();
+  await expect.element(mod).toBeVisible();
+  await expect.element(screen.getByText(/also match/)).not.toBeInTheDocument();
+  await app.click();
+  await screen.getByRole("button", { name: "Back", exact: true }).click();
+  await expect.element(app).toHaveFocus();
+  await expect.element(search).toHaveValue("t3 cod");
+  (mod.element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(screen.getByRole("button", { name: "Back to mods" })).toHaveFocus();
+  await expect.element(app).not.toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(mod).toHaveFocus();
+  await expect.element(search).toHaveValue("t3 cod");
+  await search.fill("no-such-result-99999");
+  await expect.element(screen.getByRole("heading", { name: "No results found." })).toBeVisible();
+  await expect.element(apps).not.toBeInTheDocument();
+  await expect.element(mods).not.toBeInTheDocument();
+  await clear.click();
+  await expect.element(search).toHaveValue("");
+  await expect
+    .element(screen.getByRole("tab", { name: "Discover" }))
+    .toHaveAttribute("aria-selected", "true");
 });
 
 it("shares semantic matches across Apps and Mods", async () => {
