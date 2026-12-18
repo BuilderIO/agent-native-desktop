@@ -31,6 +31,8 @@ it("gives each Excalidraw mod its own card and never borrows the Code window", (
     "Paste Mermaid Diagrams",
     "Paste table",
     "Insert equation",
+    "Export grid",
+    "Highlight words",
   ]);
   expect(editorPatchIdea("excalidraw", "0".repeat(64))).toBeNull();
   expect(editorPatchIdea("excalidraw", sourcePackages["excalidraw-slides"].patchId)?.name).toBe(
@@ -46,10 +48,7 @@ it("gives each Excalidraw mod its own card and never borrows the Code window", (
 
 it("gives each FigCraft and Squoosh mod its own card with matching patch digest", () => {
   for (const [appId, expected] of [
-    [
-      "figcraft",
-      ["Classic UI", "Pinned Swatches", "Quick Export Presets", "Simulate colorblindness"],
-    ],
+    ["figcraft", ["Classic UI", "Pinned Swatches", "Export sets", "Simulate colorblindness"]],
     [
       "squoosh",
       ["Compress multiple images", "Compression recipes", "Crop freely", "Choose background"],
@@ -75,6 +74,7 @@ it("maps each additional editor patch to its own distinct card", () => {
     ["excalidraw", "excalidraw-mermaid-import", "Paste Mermaid Diagrams"],
     ["opendaw", "opendaw-strip-silence", "Strip silence"],
     ["openpencil", "openpencil-spacing-guides", "Compare gaps"],
+    ["openpencil", "openpencil-remap-fonts", "Remap fonts"],
     ["openpencil", "openpencil-stress-test-text", "Stress test text"],
     ["univer", "univer-agent-mentions", "Agent mentions"],
     ["univer", "univer-formula-auditor", "Univer: Formula Auditor & Precedent Highlighter"],

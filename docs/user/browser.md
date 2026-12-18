@@ -50,3 +50,7 @@ off the speech-bubble button is hidden. The agent does not drive the phone's tab
 tabs** only changes what it may do in the desktop browser.
 
 To use your signed-in sessions from another browser, see [Import browser sessions](./browser-import.md).
+
+## Thread preview browser
+
+You and your agents can also open a built-in preview browser in a thread's right panel (or click a running dev server in **Servers**) to inspect local dev servers, pick elements, annotate UI issues, and record flows. Configure defaults in **Settings → Browser** (profiles, viewport/zoom/appearance, links/search, recording frame rate, **Agent browser access**, and **Auto-show floating preview**). Click **Take control** before interacting with an agent's tab, and release control when done.

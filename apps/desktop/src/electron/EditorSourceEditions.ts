@@ -2275,13 +2275,16 @@ export function createEditorSourceEditions(
       // Keep the transaction's intermediate journal private. Crash recovery for a normal
       // install must never treat an identical user draft as an interrupted workspace.
       let next = state;
+      // For Get, the caller locks cancellation at the first shared write.
+      // Assigning the candidate to next still leaves the live edition untouched.
+      const { beforePublish: _beforePublish, ...privateChange } = change;
       await commitReviewed<Edition, State>(
         state,
         {
           ...isolated,
           replace: (from, to) => isolated.replace(from, to),
         },
-        change,
+        change.operation === "install" ? privateChange : change,
         {
           verify,
           publish: async (_, value) => {
@@ -2490,6 +2493,7 @@ export function createEditorSourceEditions(
         }
         change.signal.throwIfAborted();
         const pending = { ...state, pendingTree: projected, pendingDraft: latest };
+        if (change.operation === "install") change.beforePublish?.();
         await publish(state, pending);
         try {
           await repo.replace(latest, projected, pending);
@@ -3190,6 +3194,7 @@ export function createEditorSourceEditions(
         }
         install?.signal.throwIfAborted();
         checkpointTitle = install ? reviewedTitle(install) : `Updated ${spec.name}`;
+        if (install?.operation === "install") install.beforePublish?.();
         await publish(state, next);
       } catch (error) {
         if (installed) await NodeFSP.rm(paths.dir(installed), { recursive: true, force: true });

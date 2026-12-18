@@ -39,6 +39,8 @@ interface RecordedRequest {
       readonly serverAppVersion?: string;
       readonly serverMode?: string;
       readonly t3CodeVersion?: string;
+      readonly wsl?: string;
+      readonly serverWslDistro?: string;
     };
   } | null;
 }
@@ -366,6 +368,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
           T3CODE_TELEMETRY_ENABLED: true,
           AGENT_NATIVE_ANALYTICS_ENDPOINT: "http://localhost/track",
           T3CODE_TELEMETRY_FLUSH_BATCH_SIZE: 20,
+          // A name its user chose; only the family may leave the machine.
+          WSL_DISTRO_NAME: "Acme-Client-Secret-Ubuntu",
         }),
       );
       const layerBatchServer = HttpServer.serve(
@@ -439,10 +443,13 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
             request.body.properties?.serverOs === "Linux" &&
             request.body.properties.serverArch === "arm64" &&
             request.body.properties.serverAppVersion === request.body.properties.t3CodeVersion &&
-            request.body.properties.serverMode === "web",
+            request.body.properties.serverMode === "web" &&
+            request.body.properties.wsl === "other" &&
+            request.body.properties.serverWslDistro === "other",
         ),
         true,
       );
+      assert.equal(JSON.stringify(eventRequests).includes("Acme-Client-Secret-Ubuntu"), false);
     }),
   );
 
@@ -844,4 +851,11 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
       assert.deepEqual(requests, []);
     }),
   );
+});
+
+it("reports a WSL distro by its family, never by a name its user chose", () => {
+  assert.equal(AnalyticsService.wslDistroFamily("Ubuntu-24.04"), "Ubuntu");
+  assert.equal(AnalyticsService.wslDistroFamily("openSUSE-Tumbleweed"), "openSUSE");
+  assert.equal(AnalyticsService.wslDistroFamily("Acme-Client-Secret-Ubuntu"), "other");
+  assert.equal(AnalyticsService.wslDistroFamily("  "), undefined);
 });

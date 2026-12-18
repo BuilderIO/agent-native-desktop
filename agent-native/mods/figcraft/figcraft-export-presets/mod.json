@@ -2,11 +2,11 @@
   "schemaVersion": 1,
   "id": "figcraft-export-presets",
   "app": "figcraft",
-  "title": "Quick Export Presets",
-  "description": "Save time exporting assets in FigCraft, a free open-source Figma alternative. Click once in the Export panel to toggle @1x, @2x, and @3x PNG, SVG, 2x WebP, or a full Retina PNG bundle without rebuilding export rows by hand, while keeping custom rows and live previews intact.",
-  "summary": "1-click @1x, @2x, @3x PNG, SVG, WebP, and Retina export presets.",
+  "title": "Export sets",
+  "description": "Add 1x, 2x and 3x PNG exports together, or choose SVG or WebP.",
+  "summary": "Three PNG sizes in one step",
   "base": "7caa0f2a188a0ce83e7d50562dfff50d81705d20",
-  "version": 1,
+  "version": 2,
   "defaultOn": false,
   "icon": "assets/icon.svg",
   "promoTile": "assets/preview-1.webp",
@@ -14,6 +14,6 @@
   "author": "Agent Native",
   "kind": "source",
   "metadata": {
-    "intent": "Add a compact strip of 1-click export preset chips (@1x PNG, @2x PNG, @3x PNG, SVG, WebP, and 1x/2x/3x Retina PNG bundle) directly inside FigCraft's Design panel Export section so users can add or toggle common export settings in one undoable click without rebuilding rows manually, while keeping existing custom export rows, advanced options, and previews working."
+    "intent": "Use Presets in the expanded Export section to toggle PNG scales individually or together, SVG or 2x WebP. Keep custom settings and the live preview, and undo each choice in one step."
   }
 }

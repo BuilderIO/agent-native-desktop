@@ -124,12 +124,14 @@ async function refreshRemoteState(
       resolved: true,
       checking: false,
     });
-  } else {
+  } else if (result.status === "sign-in-required") {
     setRemoteState(environmentId, {
       ...EMPTY_REMOTE_STATE,
       generation: pending.generation + 1,
-      error: result.status === "sign-in-required" ? result.status : "unavailable",
+      error: result.status,
     });
+  } else {
+    setRemoteState(environmentId, { checking: false, error: "unavailable" });
   }
 }
 
@@ -205,7 +207,8 @@ export function useStarterModInstaller({ observe = false } = {}) {
     )
       return fail();
     const current = getRemoteState(environmentId);
-    if (current.saving || current.checking) return false;
+    if (current.saving) return false;
+    if (current.checking && !current.resolved) return fail();
     const generation = current.generation;
     const stillCurrent = () => {
       if (getRemoteState(environmentId).generation !== generation) return false;
@@ -239,8 +242,10 @@ export function useStarterModInstaller({ observe = false } = {}) {
       }
       return { ...update, phase: "remote-applied" };
     });
+    // A write supersedes any background read of this session's previous settings.
     setRemoteState(environmentId, {
       saving: true,
+      checking: false,
       activity: [
         ...current.activity.filter((entry) => !batch.some((update) => update.id === entry.id)),
         ...batch,
