@@ -101,6 +101,11 @@ export async function switchEdition(
   enabled: boolean,
   shown: () => boolean,
 ) {
+  // Build only on an explicit comparison, before freezing any open views.
+  if (enabled) {
+    await source({ action: "editorEnsureOriginal", id: appId });
+    if (!shown()) return null;
+  }
   if (appId !== "figcraft" && appId !== "photocraft")
     return await source({ action: "editorViewOriginal", id: appId, enabled });
   // The main process answers `unsaved` when an edit landed while the switch waited: then ask.

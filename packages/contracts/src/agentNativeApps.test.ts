@@ -193,7 +193,7 @@ const decodeManageResult = Schema.decodeUnknownSync(AppManageResult);
 
 it("accepts only the Mac app, T3 and Desktop update targets and their actions", () => {
   const decode = decodeManageRequest;
-  for (const target of ["mac_app", "t3", "desktop"])
+  for (const target of ["mac_app", "t3", "t3_build", "t3_mods", "t3_upstream", "desktop"])
     for (const action of ["status", "check", "install", "update"])
       expect(decode({ operation: "manageApp", target, action })).toEqual({
         operation: "manageApp",

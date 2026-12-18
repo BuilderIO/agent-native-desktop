@@ -17,7 +17,7 @@ import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { TooltipProvider } from "../ui/tooltip";
 import { AppPanePicker } from "./AppPanePicker";
 import { LauncherTabs } from "./LauncherTabs";
-import { editors, setPickerOpen, useLibrary } from "./library";
+import { editors, setPickerOpen, setWorkspaceInstalled, useLibrary } from "./library";
 import { tabKey } from "./useLauncherTabOrder";
 
 const bridge = vi.hoisted(() => ({
@@ -25,11 +25,13 @@ const bridge = vi.hoisted(() => ({
   guests: [] as ShellAppEntry[],
   source: vi.fn(),
   change: vi.fn(),
+  close: vi.fn(),
   resolved: true,
 }));
 vi.mock("@agent-native/shell", async (original) => ({
   ...(await original<typeof import("@agent-native/shell")>()),
   useWorkspaceApp: () => bridge.selected,
+  closeWorkspaceAppTab: bridge.close,
   useWorkspaceAppMode: () => "panel",
   useWorkspaceAppCache: () => bridge.guests.map((entry) => ({ entry, lastUsed: 1 })),
   useWorkspaceAppEntries: () => entries,
@@ -81,7 +83,7 @@ vi.mock("./library", async (original) => {
         active: editor.id,
         tabs: [{ app: editor, url: editor.url, version: "1" }],
         library: {
-          installedProfiles: [mail.profileId],
+          installedProfiles: state.library.installedProfiles,
           installed: { excalidraw: {} },
           pins: [],
           recent: [],
@@ -228,7 +230,9 @@ it("keeps both tabs in order while managing the focused app", async () => {
 });
 
 it("offers one vertical options menu for Mail even without a history slot", async () => {
+  bridge.close.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
   bridge.selected = mail;
+  setWorkspaceInstalled(mail, true);
   bridge.guests = [mail];
   bridge.source.mockReset().mockResolvedValue({ macApp: { supported: true, installed: false } });
   setPickerOpen(false);
@@ -246,8 +250,25 @@ it("offers one vertical options menu for Mail even without a history slot", asyn
       action: "macAppStatus",
       macApp: { name: mail.displayName, url: mail.url },
     });
+    const uninstall = page.getByRole("menuitem", { name: /Uninstall/ });
+    const tabs = () => useLauncherThreads.getState().get(scopedThreadKey(threadRef))?.tabs;
+    await uninstall.click();
+    await button("Cancel").click();
+    expect(bridge.close).not.toHaveBeenCalled();
+    for (const attempt of [1, 2]) {
+      await more.click();
+      await uninstall.click();
+      await button("Uninstall").click();
+      expect(bridge.close).toHaveBeenCalledTimes(attempt);
+      expect(bridge.close).toHaveBeenLastCalledWith(mail);
+      if (attempt === 1) expect(tabs()).toContain(tabKey(mail));
+    }
+    await expect.poll(tabs).not.toContain(tabKey(mail));
+    await more.click();
+    await expect.element(uninstall).not.toBeInTheDocument();
     await userEvent.keyboard("{Escape}");
   } finally {
+    setWorkspaceInstalled(mail, false);
     bridge.selected = null;
     bridge.guests = [];
   }

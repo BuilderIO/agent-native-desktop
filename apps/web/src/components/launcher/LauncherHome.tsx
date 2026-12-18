@@ -10,6 +10,7 @@ import { useStoreDirectory } from "./StoreDirectory";
 import { matchesAgentMentions } from "./AgentMentionsMod";
 import { CommunityMods } from "./CommunityMods";
 import { GitHubGet, GitHubImport, CommunityApps } from "./CommunityApps";
+import { GitHubModImport } from "./GitHubModImport";
 import {
   DESKTOP_ORIGIN_ALLOWLIST,
   DESKTOP_WORKSPACES,
@@ -696,9 +697,11 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const gt = useGT();
   const resolveMessage = useMessages();
   const pitch = (message?: string) => (message ? resolveMessage(message) : undefined);
-  const { library, busy, choosing, error, active, retry, requestedDetail, newApp } = useLibrary();
+  const { library, busy, getting, choosing, error, active, retry, requestedDetail, newApp } =
+    useLibrary();
   // Waiting on the user's choice is not work: no spinner or timer until setup actually runs.
-  const working = busy === choosing ? null : busy;
+  const working =
+    getting.filter((id) => id !== choosing).at(-1) ?? (busy === choosing ? null : busy);
   const appFlowyRequest = useAppFlowyInstall();
   const { projects, refreshLocalApps, localIssue } = useLocalApps(active);
   const localApps = projects ?? [];
@@ -734,7 +737,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       {createButton(gt("Create app"))}
     </div>
   ) : null;
-  const preparing = [...editors, ...localApps].find((app) => app.id === busy);
+  const preparing = [...editors, ...localApps].find((app) => app.id === working);
   const errorText = splitLauncherError(error ?? "");
   const { page: chosenPage } = useLibrary();
   const page = initialPage ?? chosenPage;
@@ -948,7 +951,8 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     ["mods", gt("Mods")],
     ["installed", gt("Installed")],
   ];
-  // A search on one tab points to matches on the other, so nothing looks missing.
+  const discoverSearch = inStore && tab === "discover" && !!query;
+  const filteredSearch = inStore && (tab === "apps" || tab === "mods") && !!query;
   const searchApps =
     !query || (inStore && tab === "installed")
       ? []
@@ -968,35 +972,32 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           describeApp,
         )
       : [];
-  const modCount =
-    inStore && query && tab !== "installed"
-      ? rankStarterMods(
-          storeStarterMods.filter(
-            (mod) =>
-              !mod.requiresCatalog ||
-              (starter.resolved && starter.available?.some((id) => id === mod.id)),
-          ),
-          query,
-          resolveMessage,
-        ).length +
-        rankListingMods(query, resolveMessage).length +
-        editors.filter((app) => canLaunch(app) && matchesAgentMentions(app.id, query)).length +
-        rankStore(
-          reviewed.items.filter((item) => available.some((app) => app.id === item.appId)),
-          query,
-          (item) => ({
-            modFor: item.appId,
-            name: item.name,
-            text: available.find((app) => app.id === item.appId)?.name + " " + item.description,
-          }),
-        ).length
-      : 0;
+  const modCount = filteredSearch
+    ? rankStarterMods(
+        storeStarterMods.filter(
+          (mod) =>
+            !mod.requiresCatalog ||
+            (starter.resolved && starter.available?.some((id) => id === mod.id)),
+        ),
+        query,
+        resolveMessage,
+      ).length +
+      rankListingMods(query, resolveMessage).length +
+      editors.filter((app) => canLaunch(app) && matchesAgentMentions(app.id, query)).length +
+      rankStore(
+        reviewed.items.filter((item) => available.some((app) => app.id === item.appId)),
+        query,
+        (item) => ({
+          modFor: item.appId,
+          name: item.name,
+          text: available.find((app) => app.id === item.appId)?.name + " " + item.description,
+        }),
+      ).length
+    : 0;
   const lookingForApps = tab === "mods";
   const checkOther = !!(
     hasSource &&
-    inStore &&
-    query &&
-    tab !== "installed" &&
+    filteredSearch &&
     (lookingForApps ? !modCount : !searchApps.length)
   );
   const directory = useStoreDirectory(
@@ -1019,8 +1020,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           }),
         ).length;
   const matchCount = (lookingForApps ? searchApps.length : modCount) + communityCount;
-  const elsewhere =
-    tab === "installed" ? null : !matchCount ? null : lookingForApps ? "apps" : "mods";
+  const elsewhere = !filteredSearch || !matchCount ? null : lookingForApps ? "apps" : "mods";
   function manageMods(appId: string) {
     origin.current = null;
     setDetail(null);
@@ -1180,33 +1180,70 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           <h2 className="text-lg font-semibold tracking-tight">
             {!inStore ? (
               gt("No matches in My Apps")
+            ) : discoverSearch ? (
+              gt("No results found.")
             ) : tab === "mods" ? (
               gt("No mods found matching your search")
             ) : (
               <T>No apps found matching your search</T>
             )}
           </h2>
-          {inStore && hasSource && tab !== "mods" && (
+          {inStore && hasSource && (
             <p className="mt-1 text-sm text-muted-foreground">
-              {gt("You can add an app using its GitHub URL.")}
+              {tab === "mods"
+                ? gt("You can add a mod using its GitHub URL.")
+                : gt("You can add an app using its GitHub URL.")}
             </p>
           )}
           <div className="mt-5 flex flex-wrap justify-center gap-2">
             <Button variant="outline" onClick={() => changeSearch("")}>
               {gt("Clear search")}
             </Button>
-            {inStore && hasSource && tab !== "mods" && (
-              <GitHubImport
-                label={gt("Import from GitHub")}
-                search={search}
-                showInstaller={setDetail}
-                disabled={creating || !!busy}
-              />
-            )}
+            {inStore &&
+              hasSource &&
+              (tab === "mods" ? (
+                <GitHubModImport
+                  label={gt("Import mod from GitHub")}
+                  search={search}
+                  disabled={creating || !!busy}
+                />
+              ) : (
+                <GitHubImport
+                  label={gt("Import from GitHub")}
+                  search={search}
+                  showInstaller={setDetail}
+                  disabled={creating || !!busy}
+                />
+              ))}
           </div>
         </div>
       )
     ) : null;
+  // CommunityApps supplies the fallback only once its own results settle. A sibling mod or loader hides it.
+  const fallback =
+    discoverSearch && emptySearch ? (
+      <div className="hidden only:block">{emptySearch}</div>
+    ) : (
+      emptySearch
+    );
+  const appResults = (
+    <>
+      {searchApps.length > 0 &&
+        (discoverSearch ? (
+          <section>
+            <h2 className="text-lg font-semibold tracking-tight">{gt("Apps")}</h2>
+            {list(searchApps)}
+          </section>
+        ) : (
+          list(searchApps)
+        ))}
+      {hasSource && inStore ? (
+        <CommunityApps query={query} sort={appSort} empty={fallback} actions={communityActions} />
+      ) : (
+        fallback
+      )}
+    </>
+  );
   const workspace = inStore ? builtin.filter(isWorkspaceApp) : [];
   function modTarget(id: string) {
     const target =
@@ -1443,7 +1480,9 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               </h1>
               <div className="flex min-w-0 max-w-full flex-wrap items-center gap-3">
                 {hasSource && page === "home" ? createButton(gt("Create new app")) : null}
-                {hasSource && (!inStore || (tab !== "installed" && !query)) ? (
+                {hasSource && inStore && tab === "mods" && !query ? (
+                  <GitHubModImport disabled={creating || !!busy} />
+                ) : hasSource && (!inStore || (tab !== "installed" && !query)) ? (
                   <GitHubImport showInstaller={setDetail} disabled={creating || !!busy} />
                 ) : null}
                 {tab !== "installed" || !inStore ? (
@@ -1453,7 +1492,11 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                       value={search}
                       onChange={(e) => changeSearch(e.currentTarget.value)}
                       placeholder={
-                        inStore && tab === "mods" ? gt("Search mods") : gt("Search apps")
+                        inStore && tab === "discover"
+                          ? gt("Search apps and mods")
+                          : inStore && tab === "mods"
+                            ? gt("Search mods")
+                            : gt("Search apps")
                       }
                       aria-label={gt("Search")}
                     />
@@ -1688,19 +1731,17 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               >
                 {(active) => hasSource && <CommunityMods query={query} active={active} />}
               </StoreMods>
+            ) : discoverSearch ? (
+              <ModCollection>
+                <div className="flex flex-col gap-6">
+                  {appResults}
+                  <BuiltInMods store discover={reviewed} query={query} />
+                  {hasSource && <CommunityMods query={query} />}
+                </div>
+              </ModCollection>
             ) : query ? (
               <>
-                {searchApps.length > 0 && list(searchApps)}
-                {hasSource && inStore ? (
-                  <CommunityApps
-                    query={query}
-                    sort={appSort}
-                    empty={emptySearch}
-                    actions={communityActions}
-                  />
-                ) : (
-                  emptySearch
-                )}
+                {appResults}
                 {suggestions.length > 0 && (
                   <section aria-label={gt("In the Store")}>
                     <Title>{gt("In the Store")}</Title>

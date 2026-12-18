@@ -614,6 +614,10 @@ it("keeps the editor chat pane resizable by keyboard within its limits and remem
     expect(start).toBeGreaterThanOrEqual(300);
     expect(start).toBeLessThanOrEqual(limit());
 
+    // Opening the editor focuses its frame on the next paint. Let that handoff finish
+    // before moving the keyboard to the divider.
+    const frame = screen.container.querySelector('[data-testid="frame-excalidraw"] iframe')!;
+    await expect.poll(() => document.activeElement).toBe(frame);
     handle.element().focus();
     await userEvent.keyboard("{ArrowRight}");
     await vi.waitFor(() => expect(width()).toBe(Math.min(start + 16, limit())));

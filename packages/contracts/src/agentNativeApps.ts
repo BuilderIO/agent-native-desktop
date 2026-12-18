@@ -675,7 +675,7 @@ export const EditorBackgroundRequest = Schema.Struct({
 export const AppAcquireRequest = Schema.Struct({
   operation: Schema.Literal("acquireApp"),
   app: Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9._-]{1,80}$/)),
-  action: Schema.Literals(["get", "open"]),
+  action: Schema.Literals(["get", "open", "pin_to_dock"]),
 });
 /** Imports a GitHub repository through the launcher's own import dialog. */
 export const AppImportRequest = Schema.Struct({
@@ -719,8 +719,8 @@ export const AppRecentRequest = Schema.Struct({
 /** Runs the launcher's own Mac app, T3 edition and Desktop update actions. */
 export const AppManageRequest = Schema.Struct({
   operation: Schema.Literal("manageApp"),
-  target: Schema.Literals(["mac_app", "t3", "desktop"]),
-  action: Schema.Literals(["status", "check", "install", "update"]),
+  target: Schema.Literals(["mac_app", "t3", "t3_build", "t3_mods", "t3_upstream", "desktop"]),
+  action: Schema.Literals(["status", "check", "install", "update", "open"]),
 });
 export const AppManageResult = Schema.Struct({
   status: Schema.Literals(["ok", "declined", "busy", "unavailable", "failed"]),
@@ -740,6 +740,7 @@ export const LiveAppJob = Schema.Struct({
 });
 export type LiveAppJob = typeof LiveAppJob.Type;
 export const LiveAppMod = Schema.Struct({
+  updateAvailable: Schema.optionalKey(Schema.Boolean),
   id: Schema.String,
   title: Schema.String,
   installed: Schema.Boolean,
@@ -803,6 +804,7 @@ export const DBeaverScriptRequest = Schema.Struct({
 });
 export const AppAcquireResult = Schema.Struct({
   status: Schema.Literals([
+    "pinned",
     "opened",
     "busy",
     "unavailable",

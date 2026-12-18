@@ -140,10 +140,7 @@ function currentMods(local: ModState, remote: RemoteState): ModState {
     enabledStarterMods: [
       ...local.enabledStarterMods.filter((id) => !isDispatchStarterSetupId(id)),
       ...DISPATCH_STARTER_SETUP_IDS.filter(
-        (id) =>
-          allowsRemoteActivation(local, id) &&
-          (remote.overrides[id] ??
-            (remote.resolved && STARTER_MODS.some((mod) => mod.id === id && mod.defaultEnabled))),
+        (id) => remote.overrides[id] === true && allowsRemoteActivation(local, id),
       ),
     ],
     pausedStarterMods: local.pausedStarterMods.filter(

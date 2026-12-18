@@ -1,3 +1,4 @@
+import { sourcePackages } from "@agent-native/shell/sourcePackages";
 import { loadStoreFont } from "./storeTestFont";
 import "~/index.css";
 import {
@@ -15,6 +16,9 @@ import { applyThemeColorPreview, getDefaultThemeColors } from "~/themePalette";
 import { refreshTheme } from "~/hooks/useTheme";
 import { TooltipProvider } from "../ui/tooltip";
 import { source } from "./sourceClient";
+import { appControl } from "./liveAppState";
+import { acquireFromChat } from "./installChat";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { LauncherHome } from "./LauncherHome";
 import {
   acquire,
@@ -22,29 +26,40 @@ import {
   activeEditor,
   closeEditor,
   editors,
+  rememberNativeInstall,
   removeEditor,
   recordLaunch,
   setWorkspaceInstalled,
   selectLauncherPage,
 } from "./library";
 
-const { ensure, localList, create, chat } = vi.hoisted(() => {
+const { ensure, localList, create, chat, cliAction, native, reviewed } = vi.hoisted(() => {
   const ensure = vi.fn();
   vi.stubGlobal("launcherPackages", { ensure, remove: vi.fn() });
-  return { ensure, localList: vi.fn(), create: vi.fn(), chat: vi.fn() };
+  return {
+    ensure,
+    reviewed: vi.fn().mockReturnValue([]),
+    cliAction: vi.fn(),
+    native: vi.fn(),
+    localList: vi.fn(),
+    create: vi.fn(),
+    chat: vi.fn(),
+  };
 });
 vi.mock("./sourceClient", () => ({
   subscribeToT3Update: vi.fn(),
   hasT3: true,
   hasSource: true,
-  source: vi.fn(async ({ action }) => {
+  source: vi.fn(async ({ action, enabled }) => {
     if (action === "create") return create();
     if (action === "localList") return localList();
     if (action === "localOpen") return { url: "t3code://app.localapp.invalid/" };
-    if (action === "cliOpen") return { opened: true };
+    if (action === "cliOpen" || action === "cliRemoveMod") return cliAction();
+    if (action === "nativeExternalStatus" || action === "nativeExternalSetMod")
+      return native(enabled);
     if (action === "catalog") return { mods: [], base: "test", editorPatches: [] };
     if (action === "communityList") return { listings: [] };
-    return { reviewedStatus: { items: [], busy: false, canRetry: false } };
+    return { reviewedStatus: { items: reviewed(), busy: false, canRetry: false } };
   }),
 }));
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => chat }));
@@ -212,6 +227,8 @@ it("opens a saved Desktop project from its shortcut ID only after it is saved", 
   closeEditor("local:" + id);
 });
 
+const context = { threadId: "fixture", threadKey: "local:fixture", installReviewed: vi.fn() };
+
 it("opens CLI copies by registry ID and refreshes their installed mods on focus", async () => {
   const id = "cli-" + "a".repeat(64);
   const app = { id, name: "Canvas", cliMods: [{ id: "grid", name: "Snap to grid" }] };
@@ -237,15 +254,56 @@ it("opens CLI copies by registry ID and refreshes their installed mods on focus"
     }
   }
   await capture("home");
-  expect((await acquireById(id, "open")).status).toBe("unavailable");
+  const thread = { environmentId: EnvironmentId.make("local"), threadId: ThreadId.make("fixture") };
+  const open = (key: string) => acquireFromChat(thread, key, "open", () => true);
+  expect(await open("an-mod")).toMatchObject({
+    status: "choose",
+    choices: [{ id, name: "Canvas (an-mod)" }],
+  });
+  expect((await open("cli-" + "b".repeat(64))).status).toBe("unavailable");
+  expect((await acquireById(id, "get")).status).toBe("unavailable");
+  expect((await acquireById(id, "pin_to_dock")).status).toBe("unavailable");
   expect(source).not.toHaveBeenCalledWith({ action: "cliOpen", id });
+  const visible = vi.fn().mockReturnValueOnce(true).mockReturnValue(false);
+  expect((await acquireFromChat(thread, id, "open", visible)).status).toBe("unavailable");
+  expect(cliAction).not.toHaveBeenCalled();
+  cliAction
+    .mockResolvedValue({ opened: true })
+    .mockResolvedValueOnce({})
+    .mockResolvedValueOnce({ opened: false });
+  expect((await open(id)).status).toBe("failed");
+  expect((await open(id)).status).toBe("declined");
+  expect((await open(id)).status).toBe("opened");
   await tile.click();
-  expect(source).toHaveBeenCalledWith({ action: "cliOpen", id });
+  expect(vi.mocked(source).mock.calls.filter(([request]) => request.action === "cliOpen")).toEqual(
+    Array.from({ length: 4 }, () => [{ action: "cliOpen", id }]),
+  );
   expect(activeEditor()).toBeNull();
   await act(() => selectLauncherPage("store"));
   await screen.getByRole("tab", { name: "Installed" }).click();
   await expect.element(screen.getByText("Snap to grid")).toBeVisible();
   await capture("installed");
+  const mods = () => appControl({ action: "listMods", app: id }, context);
+  expect(await mods()).toMatchObject({ status: "ok", mods: [{ id: "grid", installed: true }] });
+  const manage = screen.getByRole("button", { name: "Manage Snap to grid" });
+  await manage.click();
+  cliAction.mockResolvedValueOnce({ applied: false });
+  await page.getByRole("menuitem", { name: "Uninstall mod" }).click();
+  expect(source).toHaveBeenCalledWith({ action: "cliRemoveMod", id, ids: ["grid"] });
+  await expect.element(manage).toBeEnabled();
+  cliAction.mockImplementationOnce(() => {
+    localList.mockResolvedValue({ apps: [{ ...app, cliMods: [] }] });
+    return { applied: true };
+  });
+  expect((await appControl({ action: "removeMod", app: id, mods: ["grid"] }, context)).status).toBe(
+    "ok",
+  );
+  await expect.element(manage).not.toBeInTheDocument();
+  localList.mockResolvedValue({ apps: [app] });
+  await act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await expect.element(manage).toBeVisible();
   localList.mockResolvedValue({ apps: [{ ...app, cliMods: [] }] });
   await act(() => {
     window.dispatchEvent(new Event("focus"));
@@ -321,6 +379,78 @@ it("retries the editing chat for the same new app after the launcher remounts", 
     "/projects/app-one/workspace",
     "/projects/app-one/workspace",
   ]);
+});
+
+it("uses Ghostty's saved Toggle tabs choice in Installed and chat", async () => {
+  let enabled = true;
+  native.mockImplementation((next?: boolean) => {
+    enabled = next ?? enabled;
+    return {
+      nativeExternal: {
+        id: "ghostty",
+        installed: true,
+        mods: [{ id: "toggle-tabs", name: "Toggle tabs", summary: "Switch tabs", enabled }],
+      },
+    };
+  });
+  localList.mockResolvedValue({ apps: [] });
+  rememberNativeInstall("ghostty", "1");
+  selectLauncherPage("store");
+  await using screen = await render(view());
+  await screen.getByRole("tab", { name: "Installed" }).click();
+  const row = screen.getByRole("button", { name: "Manage Toggle tabs" });
+  await expect.element(row).toBeVisible();
+  const mods = () => appControl({ action: "listMods", app: "ghostty" }, context);
+  expect((await mods()).mods).toContainEqual(
+    expect.objectContaining({ id: "toggle-tabs", installed: true }),
+  );
+  await row.click();
+  await page.getByRole("menuitem", { name: "Uninstall mod" }).click();
+  await expect.element(row).not.toBeInTheDocument();
+  expect((await mods()).mods).toContainEqual(
+    expect.objectContaining({ id: "toggle-tabs", installed: false }),
+  );
+  enabled = true;
+  await act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await expect.element(row).toBeVisible();
+  expect(
+    (await appControl({ action: "removeMod", app: "ghostty", mods: ["toggle-tabs"] }, context))
+      .status,
+  ).toBe("ok");
+  await expect.element(row).not.toBeInTheDocument();
+  await act(() => selectLauncherPage("home"));
+});
+
+it("reports the same Store mod titles to chat and Installed", async () => {
+  const rows = [
+    { appId: "excalidraw", name: "Excalidraw", key: "excalidraw-code", title: "Code window" },
+    { appId: "figcraft", name: "FigCraft", key: "figcraft-classic", title: "Classic UI" },
+  ] as const;
+  const saved = rows.map(({ appId, name, key }) => ({
+    appId,
+    name,
+    id: appId + ":" + sourcePackages[key].patchId,
+    installed: true,
+    description: "",
+    phase: "idle",
+    canUndo: false,
+  }));
+  reviewed.mockReturnValue(saved);
+  onTestFinished(() => {
+    reviewed.mockReturnValue([]);
+  });
+  for (const { appId, title } of rows) {
+    const result = await appControl({ action: "listMods", app: appId }, context);
+    expect(result.mods).toContainEqual(expect.objectContaining({ title, installed: true }));
+  }
+  selectLauncherPage("store");
+  await using screen = await render(view());
+  await screen.getByRole("tab", { name: "Installed" }).click();
+  for (const { title } of rows)
+    await expect.element(screen.getByText(title, { exact: true })).toBeVisible();
+  await act(() => selectLauncherPage("home"));
 });
 
 it("opens Discover from Recommended apps without restoring a previous Store search", async () => {

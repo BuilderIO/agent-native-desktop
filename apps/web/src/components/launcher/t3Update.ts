@@ -6,7 +6,11 @@ import { source, type SourceStatus } from "./sourceClient";
 
 export type T3UpdateOutcome =
   | { readonly declined: true }
-  | { readonly declined: false; readonly failed: boolean; readonly status?: Partial<SourceStatus> };
+  | {
+      readonly declined: false;
+      readonly failed: boolean;
+      readonly status?: Partial<SourceStatus> & { applied?: boolean };
+    };
 
 /** The saved edition's update with mods: one confirmation, then the desktop replays the mods. */
 export async function runT3Update(

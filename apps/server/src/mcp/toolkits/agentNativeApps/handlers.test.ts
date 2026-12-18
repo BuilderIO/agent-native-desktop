@@ -1084,6 +1084,30 @@ describe("agent_native_app_open", () => {
     ),
   );
 
+  it.effect("discovers CLI copies and respects a declined open for the chosen registry id", () => {
+    const id = "cli-" + "a".repeat(64);
+    const choices = [{ id, name: "Canvas (an-mod)" }];
+    const answers = [{ status: "choose", choices }, { status: "declined" }];
+    return run(
+      ["preview"],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const list = yield* call("agent_native_app_get", { app: "an-mod", action: "open" });
+          expect(list.structuredContent).toMatchObject({ status: "choose", choices });
+          expect(text(list)).not.toContain("Recent");
+          const open = yield* call("agent_native_app_get", { app: id, action: "open" });
+          expect(open.structuredContent).toMatchObject({ status: "declined" });
+          expect(text(open)).toContain("Opening was declined");
+          expect(invocations[1]).toMatchObject({
+            input: { operation: "acquireApp", app: id, action: "open" },
+          });
+        }),
+      [],
+      undefined,
+      { paneResponse: () => answers.shift() },
+    );
+  });
+
   it.effect("reports a declined Get as declined, not failed", () =>
     run(
       ["preview"],
@@ -1099,11 +1123,33 @@ describe("agent_native_app_open", () => {
     ),
   );
 
-  it.effect("refuses Get and Open in plan mode without touching the launcher", () =>
+  it.effect("reports a confirmed Dock pin separately from opening an app", () =>
     run(
       ["preview"],
       (call, invocations) =>
         Effect.gen(function* () {
+          const result = yield* call("agent_native_app_pin_to_dock", { app: "ghostty" });
+          expect(result.structuredContent).toMatchObject({
+            status: "pinned",
+            message: "Ghostty is pinned to the Dock.",
+          });
+          expect(invocations[0]).toMatchObject({
+            input: { operation: "acquireApp", app: "ghostty", action: "pin_to_dock" },
+          });
+        }),
+      [],
+      undefined,
+      { paneResponse: () => ({ status: "pinned", detail: "Ghostty" }) },
+    ),
+  );
+
+  it.effect("refuses Get and Dock pinning in plan mode without touching the launcher", () =>
+    run(
+      ["preview"],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const pin = yield* call("agent_native_app_pin_to_dock", { app: "ghostty" });
+          expect(pin.isError).toBe(true);
           const result = yield* call("agent_native_app_get", { app: "excalidraw", action: "get" });
           expect(result.isError).toBe(true);
           expect(invocations).toHaveLength(0);
@@ -1196,9 +1242,9 @@ describe("agent_native_app_open", () => {
                   action: "check",
                 });
                 expect(check.structuredContent).toMatchObject({ status: "ok" });
-                for (const action of ["install", "update"]) {
+                for (const action of ["install", "update", "open"]) {
                   const refused = yield* call("agent_native_manage_app", {
-                    target: "desktop",
+                    target: action === "open" ? "mac_app" : "desktop",
                     action,
                   });
                   expect(refused.isError).toBe(true);
@@ -1737,6 +1783,7 @@ describe("agent_native_app_open", () => {
                   expect(invocations[index]).toMatchObject({
                     operation: "workspaceApp",
                     updateCurrentTab: false,
+                    timeoutMs: 3_600_000,
                     input: {
                       operation: "prepareSource",
                       appId,
@@ -1956,7 +2003,7 @@ describe("agent_native_app_open", () => {
             { operation: "applySource" },
             { operation: "captureVisibleApp" },
           ]);
-          expect(invocations[0]).toMatchObject({ operation: "workspaceApp", timeoutMs: 600_000 });
+          expect(invocations[0]).toMatchObject({ operation: "workspaceApp", timeoutMs: 3_600_000 });
         }),
       [],
       { ...invocation(["preview"]), runtimeModeCeiling: "auto" },

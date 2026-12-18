@@ -18,6 +18,7 @@ import { confirmDesktopAction } from "../desktopUpdate.toast";
 import { hasLocalWebMods } from "./LocalWebMods";
 import { isExternalNativeApp, nativeExternalStatus } from "./nativeExternalClient";
 import { source } from "./sourceClient";
+import { forgetAppGets } from "./reviewedGetQueue";
 import { contextMenuSourceOf } from "~/contextMenuSource";
 import { readLocalApi } from "~/localApi";
 
@@ -112,6 +113,10 @@ async function uninstallDetails(app: ArtcraftApp, gt: ReturnType<typeof useGT>) 
   };
 }
 
+async function uninstallEditor(app: ArtcraftApp) {
+  if (await removeEditor(app)) forgetAppGets(app.id);
+}
+
 export async function uninstallApp(app: ArtcraftApp | ShellAppEntry, gt: ReturnType<typeof useGT>) {
   if ("appId" in app || opensWebsite(app) || app.id === t3App.id) {
     const confirmed = await confirmDesktopAction({
@@ -120,7 +125,7 @@ export async function uninstallApp(app: ArtcraftApp | ShellAppEntry, gt: ReturnT
       confirm: gt("Uninstall"),
     });
     if (!confirmed) return;
-    if (!("appId" in app)) return removeEditor(app);
+    if (!("appId" in app)) return uninstallEditor(app);
     if (!(await closeWorkspaceAppTab(app)) || !setWorkspaceInstalled(app, false)) return;
     for (const owner of useLauncherThreads.getState().keys()) {
       forgetThreadTab(owner, `workspace:${shellAppKey(app)}`);
@@ -151,7 +156,7 @@ export async function uninstallApp(app: ArtcraftApp | ShellAppEntry, gt: ReturnT
     items: names,
     confirm: gt("Uninstall"),
   });
-  if (confirmed) await removeEditor(app);
+  if (confirmed) await uninstallEditor(app);
 }
 
 export async function showAppMenu(

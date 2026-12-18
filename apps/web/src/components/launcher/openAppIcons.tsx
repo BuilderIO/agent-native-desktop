@@ -112,12 +112,16 @@ const artwork = new Map([
   ["t3", `data:image/svg+xml,${encodeURIComponent(guestIcon())}`],
 ]);
 
+export function openAppArtwork(id: string) {
+  return artwork.get(id);
+}
+
 export function hasOpenAppIcon(id: string) {
   return artwork.has(id);
 }
 
 export function OpenAppIcon({ id, small }: { readonly id: string; readonly small: boolean }) {
-  const src = artwork.get(id);
+  const src = openAppArtwork(id);
   if (!src) return null;
 
   return (

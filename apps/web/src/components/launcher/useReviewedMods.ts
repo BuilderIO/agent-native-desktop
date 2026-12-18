@@ -1,4 +1,3 @@
-import { editorSourceById } from "@agent-native/shell/editorSources";
 import type {
   ReviewedAttempt,
   ReviewedCommand,
@@ -9,7 +8,7 @@ import type {
 import { useRouter } from "@tanstack/react-router";
 import { readPrimaryEnvironmentId } from "~/state/environments";
 import { useAdaptationHost } from "./useAdaptationHost";
-import { diagnoseReviewedGet } from "./reviewedGet";
+import { connected, diagnoseReviewedGet } from "./reviewedGet";
 import {
   cancelGet,
   cancelUpdate,
@@ -39,6 +38,8 @@ export type ReviewedMod = {
   setupGB?: number;
   canAdapt?: boolean;
   canBatch?: boolean;
+  selection?: readonly string[];
+  needsSetup?: boolean;
   canDiagnose?: boolean;
   updateAvailable?: boolean;
   installed: boolean;
@@ -82,7 +83,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { msg, useMessages } from "gt-react";
 import { m as message } from "~/i18n/messages";
 import { didReloadT3, noteModChanges, useLibrary } from "./library";
-import { editorPatchIdea } from "./SourceModIdeas";
+import { reviewedEditorIdea } from "./reviewedEditorIdea";
 import { hasSource, source } from "./sourceClient";
 import { attachModJobChat } from "./modJobChat";
 import { modJobGateway, resumeModJobs } from "./modJobGateway";
@@ -104,6 +105,7 @@ for (const job of modJobStore.list().toReversed()) {
   if (job.kind !== "install") continue;
   for (const item of job.items) {
     if (
+      !job.superseded &&
       (job.status === "running" || job.status === "failed") &&
       item.phase !== "installed" &&
       item.phase !== "cancelled"
@@ -217,7 +219,7 @@ function trackFinishedModJobs(before: readonly ModJob[], after: readonly ModJob[
 async function request(
   action: ReviewedCommand,
   ids: readonly string[] = [],
-  queuedJob?: { id: string; retry: boolean },
+  queuedJob?: { id: string; retry: boolean; agent?: boolean },
   onAccepted?: (status: ReviewedStatus) => void,
 ) {
   if (!hasSource) return;
@@ -302,6 +304,7 @@ async function request(
         : undefined;
     const reply = await source({
       action: restart ? "reviewedInstall" : action,
+      ...(queuedJob?.agent && { authorized: true }),
       ids,
       ...(cancelling?.phase === "pending" && { attemptId: cancelling.id }),
     });
@@ -705,6 +708,7 @@ const actions = {
 
 type GetContext = {
   readonly appId?: string | undefined;
+  readonly background?: boolean;
   readonly router: ReturnType<typeof useRouter>;
   readonly host: ReturnType<typeof useAdaptationHost>;
 };
@@ -713,7 +717,7 @@ type GetContext = {
 async function installMods(
   ids: readonly string[],
   items: readonly ReviewedMod[],
-  { appId, router, host }: GetContext,
+  { appId, router, host, background }: GetContext,
   retry = false,
 ) {
   await Promise.all(
@@ -725,6 +729,7 @@ async function installMods(
         item,
         catalog: items,
         appId,
+        ...(background && { background }),
         router,
         host,
         latest: () => state.items.find((row) => row.id === id),
@@ -734,7 +739,11 @@ async function installMods(
             return Promise.resolve();
           }
           attempt = modJobStore.get(jobId);
-          return request("reviewedInstall", [selected], { id: jobId, retry });
+          return request("reviewedInstall", [selected], {
+            id: jobId,
+            retry,
+            agent: connected(host, null),
+          });
         },
         refresh,
       });
@@ -746,15 +755,22 @@ async function installMods(
   );
 }
 
+function withStoreCopy(item: ReviewedMod, m: typeof message) {
+  const idea = reviewedEditorIdea(item.appId, item.id);
+  return idea
+    ? { ...item, name: m(idea.name), description: m(idea.patchSummary) ?? item.description }
+    : item;
+}
+
 /** The installer for agent tools: a fresh catalog, and the same Get queue and Remove as the Store. */
 export const reviewedModsForAgent = {
   async read(): Promise<ReviewedStatus> {
     if (!subscribers.size || contact.phase !== "live") await refresh();
-    return state;
+    return { ...state, items: state.items.map((item) => withStoreCopy(item, message)) };
   },
   /** Queues the Gets and returns at once; installs finish in the background like a Store Get. */
   install(ids: readonly string[], context: Omit<GetContext, "appId">) {
-    void installMods(ids, state.items, context);
+    void installMods(ids, state.items, { ...context, background: true });
   },
   remove: actions.remove,
 };
@@ -795,18 +811,7 @@ export function useReviewedMods(enabled = true, appId?: string): ReviewedMods {
             ...(stale && { reopenRequired: true }),
           }
         : saved;
-    const spec = editorSourceById(item.appId);
-    const pinned = spec?.reviewedPatchSha256;
-    const digest = item.id.startsWith(item.appId + ":") ? item.id.slice(item.appId.length + 1) : "";
-    const idea =
-      pinned && digest === pinned
-        ? editorPatchIdea(item.appId)
-        : spec?.additionalReviewedPatches?.some((p) => p.sha256 === digest)
-          ? editorPatchIdea(item.appId, digest)
-          : undefined;
-    return idea
-      ? { ...item, name: m(idea.name), description: m(idea.patchSummary) ?? item.description }
-      : item;
+    return withStoreCopy(item, m);
   });
   const install = (ids: readonly string[], retry = false) =>
     installMods(ids, items, { appId, router, host }, retry);

@@ -1,3 +1,6 @@
+const watchDrawMods =
+  '(0,E.useSyncExternalStore)(f=>{window.addEventListener("an-draw-mods",f);return()=>window.removeEventListener("an-draw-mods",f)},()=>Number(!!window.anJoin)+2*Number(!!window.anKeys));';
+
 export const staticEditors = [
   {
     id: "drawdb",
@@ -10,6 +13,15 @@ export const staticEditors = [
     sha256: "8eb1a425b59bc54510c217a664ee99fed6f792c1cf92e3665932c1fd2c7e81bb",
     bundle: "assets/index-CTubiCp6.js",
     hooks: [
+      // Let the diagram route load the record. Applying it on /editor first makes autosave
+      // see a populated diagram without an ID and insert another copy every time it opens.
+      [
+        "re(`local`),i(e),Ke(`/editor/diagrams/${e.diagramId}`",
+        "Ke(`/editor/diagrams/${e.diagramId}`",
+        "replace",
+      ],
+      ["let{id:u}=vT(),[d,f]=(0,E.useState)(gD.NONE)", watchDrawMods],
+      ["let{types:t}=MO(),{t:n}=JD(),{settings:i}=DO(),{enums:a}=zO()", watchDrawMods],
       [
         "copy_as_image:{function:Dt,",
         '...(window.anJoin?{"Copy join":{function:window.anJoin}}:{}),...(window.anKeys?{"Find unindexed keys":{function:window.anKeys}}:{}),',
@@ -54,12 +66,13 @@ export const staticEditors = [
 ] as const;
 export type StaticEditor = (typeof staticEditors)[number];
 
-// These insertion points belong only to the exact, digest-pinned production bundles above.
+// These hooks belong only to the exact, digest-pinned production bundles above.
 export function connectEditor(editor: StaticEditor, source: string) {
-  for (const [anchor, hook] of editor.hooks) {
+  for (const [anchor, hook, mode] of editor.hooks) {
     const at = source.indexOf(anchor);
     if (at < 0 || source.lastIndexOf(anchor) !== at) throw new Error("Unexpected editor build.");
-    source = source.slice(0, at) + hook + source.slice(at);
+    source =
+      source.slice(0, at) + hook + source.slice(mode === "replace" ? at + anchor.length : at);
   }
   return source;
 }

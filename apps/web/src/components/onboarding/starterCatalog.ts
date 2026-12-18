@@ -25,8 +25,6 @@ export interface StarterModOption {
   readonly kind: StarterModKind;
   readonly title: MsgText;
   readonly tagline: MsgText;
-  readonly defaultSelected?: boolean;
-  readonly defaultEnabled?: boolean;
 }
 
 export const STARTER_MODS: ReadonlyArray<StarterModOption> = [
@@ -155,7 +153,6 @@ export const STARTER_MODS: ReadonlyArray<StarterModOption> = [
     title: msg("Priority Inbox"),
     tagline: msg("See the conversations that need your attention first."),
     featured: true,
-    defaultEnabled: true,
     permissions: {
       data: msg("Inbox conversations and their importance"),
       actions: msg("Show the priority inbox"),
@@ -199,7 +196,6 @@ export const STARTER_MODS: ReadonlyArray<StarterModOption> = [
     title: msg("Priority Feed"),
     tagline: msg("Sort unread team activity by importance."),
     featured: true,
-    defaultEnabled: true,
     permissions: {
       data: msg("Your unread team activity and its importance"),
       actions: msg("Show the priority feed"),

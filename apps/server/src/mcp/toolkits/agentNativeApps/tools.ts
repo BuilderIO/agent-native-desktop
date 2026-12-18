@@ -466,16 +466,28 @@ const ReadElementsTool = Tool.make("agent_native_read_elements", {
 const AppGetTool = Tool.make("agent_native_app_get", {
   ...shared,
   description:
-    'Get (install) or open a catalog app in the desktop launcher, exactly like its Get or Open button: same target, progress and retry. Use for any ask to get, install, add or open an app from the catalog, however worded, such as "Get and open Excalidraw": never answer with a website preview or a browser install suggestion. Reports opened, busy (another app is installing), unavailable (not in the catalog or not launchable here) or failed with the launcher\'s own error; on failed the launcher shows Try again.',
+    "Get or open a Store app by id. For CLI apps open an-mod to list, then open its cli- id. Find mods via store_find_apps, app_list_mods and app_install_mod. Never use a website or shell.",
   parameters: Schema.Struct({
     app: AppAcquireRequest.fields.app,
-    action: AppAcquireRequest.fields.action,
+    action: Schema.Literals(["get", "open"]),
   }),
   success: AppAcquireResult,
 })
   .annotate(Tool.Title, "Get or open app")
   .annotate(Tool.Destructive, false)
   .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+const AppPinTool = Tool.make("agent_native_app_pin_to_dock", {
+  ...shared,
+  description:
+    "Only when asked, pin an installed custom app to the Mac Dock. Pass its Store id (ghostty for managed Ghostty, t3 for T3 (Custom)). Repeating keeps one pin. Never pin a stock copy.",
+  parameters: Schema.Struct({ app: AppAcquireRequest.fields.app }),
+  success: AppAcquireResult,
+})
+  .annotate(Tool.Title, "Pin app to Dock")
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.OpenWorld, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const TabsTool = Tool.make("agent_native_tabs", {
@@ -541,7 +553,7 @@ const AppOpenRecentTool = Tool.make("agent_native_app_open_recent", {
 const AppManageTool = Tool.make("agent_native_manage_app", {
   ...shared,
   description:
-    "Run the Desktop update buttons. target mac_app: the T3 (Custom) Mac app. t3: the saved T3 edition with mods; check asks upstream. desktop: Agent-Native Desktop itself. Use for any ask to install or update the Mac app, T3 or Desktop; never point to a menu. status and check change nothing. install and update ask the person first when work is running. declined or reopenBlocked means not done yet: say so, do not retry. A desktop update restarts Desktop and ends this turn.",
+    "Update T3 Custom from GitHub, replay saved changes, update installed T3 mods, rebuild or open its Mac app. Use check to inspect. Use update on t3_mods for installed mods, t3_upstream for latest verified stable GitHub source + replay, t3_build for saved rebuild + Mac sync, t3 for bundled update, desktop restarts Desktop. For mac_app use open or install (only if missing). Open syncs it. Stop on failure, decline or reopenBlocked.",
   parameters: Schema.Struct({
     target: AppManageRequest.fields.target,
     action: AppManageRequest.fields.action,
@@ -679,6 +691,7 @@ export const AgentNativeAppsToolkit = Toolkit.make(
   AppCallTool,
   AppOpenTool,
   AppGetTool,
+  AppPinTool,
   AppImportGithubTool,
   AppVerifyImportTool,
   AppOpenRecentTool,
