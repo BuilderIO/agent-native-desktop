@@ -7,10 +7,11 @@ import { type ReactNode, useState } from "react";
 
 import { requestConfirmDialog } from "../../confirmDialog";
 import { isElectron } from "../../env";
-import { editors } from "../launcher/library";
+import { editors, type LocalApp } from "../launcher/library";
 import { ModBatchNotice, ModReopenNotice, type ModBatchEntry } from "../launcher/ModReopenNotice";
 import { ReviewedAction, ReviewedGroupUndo } from "../launcher/ReviewedAction";
 import { hasSource } from "../launcher/sourceClient";
+import { useLocalApps } from "../launcher/useLocalApps";
 import { useReviewedMods } from "../launcher/useReviewedMods";
 import { StoreModArt } from "../launcher/StoreModArt";
 import { ModArtwork } from "../launcher/ModArtwork";
@@ -35,7 +36,8 @@ import { useStarterModInstaller } from "./useStarterModInstaller";
 type Status = ReturnType<typeof modStatus>;
 
 export function ModsPage() {
-  return <ModsStore {...useInstalledModsState()} />;
+  const { projects } = useLocalApps();
+  return <ModsStore {...useInstalledModsState()} projects={projects ?? []} />;
 }
 
 /** Installed mods for the Store's Installed tab, beside the installed apps. */
@@ -44,11 +46,18 @@ function focusMods(node: HTMLHeadingElement | null) {
   node?.scrollIntoView({ block: "start" });
 }
 
-export function InstalledMods({ initialApp }: { initialApp?: string | undefined }) {
+export function InstalledMods({
+  initialApp,
+  projects,
+}: {
+  initialApp?: string | undefined;
+  projects?: readonly LocalApp[];
+}) {
   return (
     <InstalledModsList
       {...useInstalledModsState()}
       initialApp={initialApp}
+      projects={projects}
       heading={
         <h2
           ref={initialApp ? focusMods : undefined}
@@ -113,6 +122,7 @@ function useInstalledModsState() {
 }
 
 type InstalledModsProps = {
+  readonly projects?: readonly LocalApp[] | undefined;
   readonly state: ModState;
   readonly activity?: StarterActivity | undefined;
   readonly readOnly?: boolean;
@@ -160,6 +170,7 @@ function InstalledModsList({
   signInRequired = false,
   retryStarterRead,
   heading,
+  projects = [],
   initialApp,
 }: InstalledModsProps & { readonly heading: ReactNode; readonly initialApp?: string | undefined }) {
   const gt = useGT();
@@ -175,6 +186,11 @@ function InstalledModsList({
   for (const { appId } of local) {
     apps.set(appId, editors.find((editor) => editor.id === appId)?.name ?? appId);
   }
+  const cli = projects.flatMap((project) => {
+    if (!project.cliMods?.length) return [];
+    apps.set(project.id, project.name);
+    return project.cliMods.map((mod) => ({ ...mod, appId: project.id, cli: true }));
+  });
   if (initialApp && initialApp !== "all" && !apps.has(initialApp)) {
     const starter = STARTER_MODS.find((mod) => mod.appCatalogId === initialApp);
     const name = starter
@@ -184,7 +200,7 @@ function InstalledModsList({
   }
   const filter = apps.has(app) ? app : "all";
   const installed = discoverMods(filter, installedCatalog);
-  const localRows = local.filter((item) => filter === "all" || item.appId === filter);
+  const localRows = [...local, ...cli].filter((item) => filter === "all" || item.appId === filter);
   // Built-in app mods live in the signed-in workspace. Without it their state is a local guess.
   const unverified = new Set(
     signInRequired
@@ -247,16 +263,16 @@ function InstalledModsList({
       {installed.length > 0 || localRows.length > 0 ? (
         <ul className="divide-y rounded-xl border bg-card">
           {localRows.map((item, index) => (
-            <li key={item.id} className="space-y-2 px-4 py-3">
+            <li key={item.appId + ":" + item.id} className="space-y-2 px-4 py-3">
               <div className="flex flex-wrap items-center gap-3">
-                <ModArtwork id={sidebarListing(item).promoId} small />
+                <ModArtwork id={"cli" in item ? item.id : sidebarListing(item).promoId} small />
                 <div className="min-w-28 flex-1">
                   <p className="text-sm font-medium">{item.name}</p>
                   <p className="text-xs text-muted-foreground">
                     <ModAppLabel app={apps.get(item.appId) ?? item.appId} />
                   </p>
                 </div>
-                {!reviewed.error && (
+                {!("cli" in item) && !reviewed.error && (
                   <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
                     {!item.installed && item.phase === "idle" && (
                       <Badge variant="outline">{gt("Not installed")}</Badge>
@@ -265,7 +281,8 @@ function InstalledModsList({
                   </div>
                 )}
               </div>
-              {!reviewed.error &&
+              {!("cli" in item) &&
+                !reviewed.error &&
                 localRows.findIndex((other) => other.appId === item.appId) === index && (
                   <>
                     <ReviewedGroupUndo appId={item.appId} controller={reviewed} management />

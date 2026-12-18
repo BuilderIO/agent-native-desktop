@@ -146,6 +146,7 @@ type Request = {
     | "reviewedApply"
     | "updates"
     | "localList"
+    | "cliOpen"
     | "localWorkspace"
     | "localPreview"
     | "localOpen"
@@ -434,7 +435,9 @@ type Reply = Partial<SourceStatus> & {
   nextPage?: boolean;
   id?: string;
   name?: string;
+  opened?: boolean;
   apps?: Array<{
+    cliMods?: readonly { id: string; name: string }[];
     id: string;
     name: string;
     updatedAt: number;
