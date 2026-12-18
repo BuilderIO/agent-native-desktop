@@ -515,6 +515,37 @@ it("rejects unsafe archives and rechecks the digest of cached bytes before mount
   }
 });
 
+it("keeps the active ZIP and index when verification cannot read the file", async () => {
+  await using cache = await tempCache();
+  const current = zip({ "index.html": "active" });
+  const older = zip({ "index.html": "previous" });
+  const app = { id: "editor", web: pin(current, "2") };
+  const previous = pin(older, "1");
+  const dir = NodePath.join(cache.path, app.id);
+  const file = NodePath.join(dir, app.web.sha256 + ".zip");
+  const index = NodePath.join(dir, "installed.json");
+  const metadata = JSON.stringify({ ...app.web, previous, checkedAt: 0 });
+  await NodeFSP.mkdir(dir);
+  await NodeFSP.writeFile(file, current);
+  await NodeFSP.writeFile(NodePath.join(dir, previous.sha256 + ".zip"), older);
+  await NodeFSP.writeFile(index, metadata);
+  let unreadable = true;
+  const packages = createLauncherPackages(cache.path, origin, [app], Date.now, {
+    verifyArchive({ version }) {
+      if (version === "2" && unreadable) throw Object.assign(new Error("read"), { code: "EIO" });
+    },
+  });
+  try {
+    await expect(packages.status(app.id)).rejects.toMatchObject({ code: "EIO" });
+    expect(await NodeFSP.readFile(index, "utf8")).toBe(metadata);
+    expect(await NodeFSP.readFile(file)).toEqual(current);
+    unreadable = false;
+    expect(await packages.status(app.id)).toMatchObject({ version: "2", previousVersion: "1" });
+  } finally {
+    packages.close();
+  }
+});
+
 it("checks a rejected cache once per release and still repairs a mismatched version offline", async () => {
   await using cache = await tempCache();
   const data = zip({ "index.html": "verified" });

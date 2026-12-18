@@ -324,7 +324,18 @@ async function fromDisk(
     readonly verifyArchive?: LauncherPackageHooks["verifyArchive"];
   },
 ) {
-  return mount(NodePath.join(directory, sha256 + ".zip"), sha256, check).catch(() => undefined);
+  return mount(NodePath.join(directory, sha256 + ".zip"), sha256, check).catch((error: unknown) => {
+    // A read failure is not evidence of corruption. Recovery may delete the active archive.
+    if (
+      error &&
+      typeof error === "object" &&
+      "code" in error &&
+      error.code !== "ENOENT" &&
+      error.code !== "ENOTDIR"
+    )
+      throw error;
+    return undefined;
+  });
 }
 
 type RollbackPins = { readonly from: PinnedRef; readonly to: PinnedRef };

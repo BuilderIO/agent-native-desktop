@@ -20,6 +20,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as AgentNativeApps from "./AgentNativeApps.ts";
+import { AgentNativeAppError, type AgentNativeAppConnection } from "./AgentNativeAppClient.ts";
 import { appActionAsksThePerson } from "./appActionApproval.ts";
 
 const REVIEW_RETRIES = 3;
@@ -33,6 +34,7 @@ const NOTIFYING_KEY = /notif|update|invit|attendee|guest|recipient|mention|messa
 export interface CreatedByWrite {
   readonly id: string | undefined;
   readonly callArgs: unknown;
+  readonly connection?: AgentNativeAppConnection;
 }
 
 const verbWords = (text: string): ReadonlyArray<string> =>
@@ -76,6 +78,7 @@ interface StoredReceipt {
   readonly id: string;
   readonly app: string;
   readonly app_url: string;
+  readonly connection_revision: string | null;
   readonly action: string;
   readonly args_json: string;
   readonly undo_state: "Ready" | "Executing" | "Unknown" | "Applied" | "Published";
@@ -111,6 +114,8 @@ const make = Effect.gen(function* () {
     sql.withTransaction(
       Effect.gen(function* () {
         const columns = yield* sql<{ name: string }>`PRAGMA table_info(app_action_receipts)`;
+        if (!columns.some(({ name }) => name === "connection_revision"))
+          yield* sql`ALTER TABLE app_action_receipts ADD COLUMN connection_revision TEXT`;
         if (columns.some(({ name }) => name === "undo_state")) return;
         yield* sql`ALTER TABLE app_action_receipts ADD COLUMN undo_state TEXT NOT NULL DEFAULT 'Ready'`;
         yield* sql`ALTER TABLE app_action_receipts ADD COLUMN operation_id TEXT`;
@@ -137,12 +142,20 @@ const make = Effect.gen(function* () {
       !removesWhatThisWriteCreated(undo.action, args, created)
     )
       return { ...base, undo: { prompt: `Undo this change in ${entry.name}: ${label}` } };
+    const binding = yield* apps
+      .currentConnectionRevision(entry)
+      .pipe(Effect.orElseSucceed(Option.none));
+    if (
+      Option.isNone(binding) ||
+      (created?.connection && !(yield* apps.isConnectionCurrent(entry, created.connection)))
+    )
+      return base;
     return yield* ensureJournal.pipe(
       Effect.andThen(encodeArgs(args)),
       Effect.flatMap(
         (json) => sql<{ readonly id: string }>`
-          INSERT INTO app_action_receipts (id, app, app_url, action, args_json)
-          VALUES (lower(hex(randomblob(16))), ${entry.app}, ${entry.url}, ${undo.action}, ${json})
+          INSERT INTO app_action_receipts (id, app, app_url, action, args_json, connection_revision)
+          VALUES (lower(hex(randomblob(16))), ${entry.app}, ${entry.url}, ${undo.action}, ${json}, ${binding.value.revision})
           RETURNING id`,
       ),
       Effect.map(([row]) => ({
@@ -166,18 +179,41 @@ const make = Effect.gen(function* () {
     const entry = apps.find(stored.app);
     if (entry === undefined || entry.url !== stored.app_url)
       return yield* refuse("The app this change was made in is no longer connected here.");
-    const connection = yield* apps
-      .storedConnection(entry)
-      .pipe(Effect.mapError((error) => refuse(error.message)));
-    if (Option.isNone(connection))
-      return yield* refuse(`Connect ${entry.name} again, then choose Undo.`);
+    const revision = stored.connection_revision;
+    if (!revision) return yield* refuse("The original app connection cannot be verified.");
     const args = yield* decodeArgs(stored.args_json).pipe(Effect.orDie);
-    const call = apps.call(entry, connection.value, stored.action, args, {
-      environmentId,
-      threadId,
-      requestNamespace: `undo:${stored.id}`,
-      providerInstanceId: undefined,
-      serverIssuedInverse: true,
+    const call = Effect.gen(function* () {
+      let dispatched = false;
+      const outcome = yield* apps
+        .withCurrentConnection(entry, { app: stored.app, revision }, (connection) => {
+          dispatched = true;
+          return Effect.result(
+            apps.call(entry, connection, stored.action, args, {
+              environmentId,
+              threadId,
+              requestNamespace: `undo:${stored.id}`,
+              providerInstanceId: undefined,
+              serverIssuedInverse: true,
+            }),
+          );
+        })
+        .pipe(
+          Effect.mapError((error) =>
+            dispatched
+              ? new AgentNativeAppError({
+                  kind: "unavailable",
+                  message: error.message,
+                  outcomeUnknown: true,
+                })
+              : error,
+          ),
+        );
+      if (Option.isSome(outcome)) return yield* Effect.fromResult(outcome.value);
+      return yield* new AgentNativeAppError({
+        kind: "unavailable",
+        outcomeUnknown: dispatched,
+        message: "The original app connection changed. Check the app before undoing.",
+      });
     });
     let result = yield* call;
     // The chat clears this review with the person's own session, so give that a moment to land.

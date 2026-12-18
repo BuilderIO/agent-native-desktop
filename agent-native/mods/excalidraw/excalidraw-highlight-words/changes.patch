@@ -44,26 +44,6 @@ index cd9120f..0c216f0 100644
        {canChangeBackgroundColor(appState, targetElements) && (
          <div>{renderAction("changeBackgroundColor")}</div>
        )}
-diff --git a/packages/excalidraw/components/App.tsx b/packages/excalidraw/components/App.tsx
-index a063d16..07ec65c 100644
---- a/packages/excalidraw/components/App.tsx
-+++ b/packages/excalidraw/components/App.tsx
-@@ -423,6 +423,7 @@ import {
-   hitElementBoundingBoxOnly,
-   hitElementItself,
- } from "../element/collision";
-+import { adjustHighlights } from "../element/wordHighlights";
- import { textWysiwyg } from "../element/textWysiwyg";
- import { isOverScrollBars } from "../scene/scrollbars";
- import { syncInvalidIndices, syncMovedIndices } from "../fractionalIndex";
-@@ -4877,6 +4878,7 @@ class App extends React.Component<AppProps, AppState> {
-         ...this.scene.getElementsIncludingDeleted().map((_element) => {
-           if (_element.id === element.id && isTextElement(_element)) {
-             return newElementWith(_element, {
-+              ...adjustHighlights(_element, nextOriginalText),
-               originalText: nextOriginalText,
-               isDeleted: isDeleted ?? _element.isDeleted,
-               // returns (wrapped) text and new dimensions
 diff --git a/packages/excalidraw/components/ColorPicker/TopPicks.tsx b/packages/excalidraw/components/ColorPicker/TopPicks.tsx
 index 5c69d1e..049715f 100644
 --- a/packages/excalidraw/components/ColorPicker/TopPicks.tsx
@@ -205,19 +185,52 @@ index 0000000..6e1b94e
 +    </fieldset>
 +  );
 +};
+diff --git a/packages/excalidraw/element/newElement.ts b/packages/excalidraw/element/newElement.ts
+index 7d1f149..f7ca70a 100644
+--- a/packages/excalidraw/element/newElement.ts
++++ b/packages/excalidraw/element/newElement.ts
+@@ -35,4 +35,5 @@ import { getElementAbsoluteCoords } from ".";
+ import { getResizedElementAbsoluteCoords } from "./bounds";
+ import { getBoundTextMaxWidth } from "./textElement";
++import { adjustHighlights } from "./wordHighlights";
+ import { wrapText } from "./textWrapping";
+ import {
+@@ -421,9 +422,10 @@ export const refreshTextDimensions = (
+   container: ExcalidrawTextContainer | null,
+   elementsMap: ElementsMap,
+-  text = textElement.text,
++  nextOriginalText?: string,
+ ) => {
+   if (textElement.isDeleted) {
+     return;
+   }
++  let text = nextOriginalText ?? textElement.text;
+   if (container || !textElement.autoResize) {
+     text = wrapText(
+@@ -436,5 +438,11 @@ export const refreshTextDimensions = (
+   }
+   const dimensions = getAdjustedDimensions(textElement, elementsMap, text);
+-  return { text, ...dimensions };
++  return {
++    text,
++    ...dimensions,
++    ...(nextOriginalText === undefined
++      ? {}
++      : adjustHighlights(textElement, nextOriginalText)),
++  };
+ };
+ 
 diff --git a/packages/excalidraw/element/textWysiwyg.tsx b/packages/excalidraw/element/textWysiwyg.tsx
-index a757086..32b9195 100644
+index a757086..2d06c45 100644
 --- a/packages/excalidraw/element/textWysiwyg.tsx
 +++ b/packages/excalidraw/element/textWysiwyg.tsx
-@@ -1,3 +1,4 @@
+@@ -1,2 +1,3 @@
 +import { highlightRects } from "./wordHighlights";
  import { CODES, KEYS } from "../keys";
  import {
-   isWritableElement,
-@@ -266,6 +267,13 @@ export const textWysiwyg = ({
-         ),
-         textAlign,
-         verticalAlign,
+@@ -257,4 +258,11 @@ export const textWysiwyg = ({
+         left: `${viewportX}px`,
+         top: `${viewportY}px`,
 +        background:
 +          highlightRects(updatedTextElement)
 +            .map(
@@ -225,18 +238,15 @@ index a757086..32b9195 100644
 +                `linear-gradient(${color}, ${color}) ${x}px ${y}px / ${width}px ${height}px no-repeat`,
 +            )
 +            .join(",") || "transparent",
-         color: updatedTextElement.strokeColor,
-         opacity: updatedTextElement.opacity / 100,
-         filter: "var(--theme-filter)",
-@@ -654,7 +662,7 @@ export const textWysiwyg = ({
-       ((event.target instanceof HTMLElement ||
+         transform: getTransform(
+           width,
+@@ -655,5 +663,5 @@ export const textWysiwyg = ({
          event.target instanceof SVGElement) &&
          event.target.closest(
 -          `.${CLASSES.SHAPE_ACTIONS_MENU}, .${CLASSES.ZOOM_ACTIONS}`,
 +          `.${CLASSES.SHAPE_ACTIONS_MENU}, .${CLASSES.ZOOM_ACTIONS}, .shape-actions-trigger, .App-mobile-menu`,
          ) &&
          !isWritableElement(event.target)) ||
-       isPropertiesTrigger
 diff --git a/packages/excalidraw/element/wordHighlights.ts b/packages/excalidraw/element/wordHighlights.ts
 new file mode 100644
 index 0000000..3a18d2e
@@ -399,11 +409,12 @@ index 0000000..3a18d2e
 +  return rects;
 +};
 diff --git a/packages/excalidraw/locales/de-DE.json b/packages/excalidraw/locales/de-DE.json
-index b2e3fb5..efd7299 100644
+index 5ce9764..eed6bb3 100644
 --- a/packages/excalidraw/locales/de-DE.json
 +++ b/packages/excalidraw/locales/de-DE.json
-@@ -1,4 +1,12 @@
- {
+@@ -234,4 +234,12 @@
+     "copyToSystemClipboardFailed": "Kopieren in die Zwischenablage fehlgeschlagen."
+   },
 +  "wordHighlight": {
 +    "label": "Markieren",
 +    "yellow": "Gelb",
@@ -412,15 +423,15 @@ index b2e3fb5..efd7299 100644
 +    "blue": "Blau",
 +    "clear": "Markierung entfernen"
 +  },
-   "labels": {
-     "paste": "Einfügen",
-     "pasteAsPlaintext": "Als reinen Text einfügen",
+   "toolBar": {
+     "selection": "Auswahl",
 diff --git a/packages/excalidraw/locales/en.json b/packages/excalidraw/locales/en.json
-index 8635bca..26b0eb6 100644
+index f14b797..5f190cc 100644
 --- a/packages/excalidraw/locales/en.json
 +++ b/packages/excalidraw/locales/en.json
-@@ -1,4 +1,12 @@
- {
+@@ -275,4 +275,12 @@
+     "copyToSystemClipboardFailed": "Couldn't copy to clipboard."
+   },
 +  "wordHighlight": {
 +    "label": "Highlight",
 +    "yellow": "Yellow",
@@ -429,15 +440,15 @@ index 8635bca..26b0eb6 100644
 +    "blue": "Blue",
 +    "clear": "Remove highlight"
 +  },
-   "labels": {
-     "paste": "Paste",
-     "pasteAsPlaintext": "Paste as plaintext",
+   "toolBar": {
+     "selection": "Selection",
 diff --git a/packages/excalidraw/locales/es-ES.json b/packages/excalidraw/locales/es-ES.json
-index f5d8cc5..ff67df4 100644
+index ab71528..9721108 100644
 --- a/packages/excalidraw/locales/es-ES.json
 +++ b/packages/excalidraw/locales/es-ES.json
-@@ -1,4 +1,12 @@
- {
+@@ -234,4 +234,12 @@
+     "copyToSystemClipboardFailed": "No se pudo copiar al portapapeles."
+   },
 +  "wordHighlight": {
 +    "label": "Resaltar",
 +    "yellow": "Amarillo",
@@ -446,15 +457,15 @@ index f5d8cc5..ff67df4 100644
 +    "blue": "Azul",
 +    "clear": "Quitar resaltado"
 +  },
-   "labels": {
-     "paste": "Pegar",
-     "pasteAsPlaintext": "Pegar como texto sin formato",
+   "toolBar": {
+     "selection": "Selección",
 diff --git a/packages/excalidraw/locales/fr-FR.json b/packages/excalidraw/locales/fr-FR.json
-index 74adb96..74be1c5 100644
+index 674204d..6a63044 100644
 --- a/packages/excalidraw/locales/fr-FR.json
 +++ b/packages/excalidraw/locales/fr-FR.json
-@@ -1,4 +1,12 @@
- {
+@@ -234,4 +234,12 @@
+     "copyToSystemClipboardFailed": "Échec de la copie dans le presse-papiers."
+   },
 +  "wordHighlight": {
 +    "label": "Surligner",
 +    "yellow": "Jaune",
@@ -463,15 +474,15 @@ index 74adb96..74be1c5 100644
 +    "blue": "Bleu",
 +    "clear": "Effacer le surlignage"
 +  },
-   "labels": {
-     "paste": "Coller",
-     "pasteAsPlaintext": "Coller comme texte brut",
+   "toolBar": {
+     "selection": "Sélection",
 diff --git a/packages/excalidraw/locales/ja-JP.json b/packages/excalidraw/locales/ja-JP.json
-index 527f153..048d071 100644
+index 611a8c6..ece4117 100644
 --- a/packages/excalidraw/locales/ja-JP.json
 +++ b/packages/excalidraw/locales/ja-JP.json
-@@ -1,4 +1,12 @@
- {
+@@ -234,4 +234,12 @@
+     "copyToSystemClipboardFailed": ""
+   },
 +  "wordHighlight": {
 +    "label": "ハイライト",
 +    "yellow": "黄",
@@ -480,15 +491,15 @@ index 527f153..048d071 100644
 +    "blue": "青",
 +    "clear": "ハイライトを解除"
 +  },
-   "labels": {
-     "paste": "貼り付け",
-     "pasteAsPlaintext": "書式なしテキストとして貼り付け",
+   "toolBar": {
+     "selection": "選択",
 diff --git a/packages/excalidraw/locales/ko-KR.json b/packages/excalidraw/locales/ko-KR.json
-index ee535d9..6119cc3 100644
+index bb518ea..02b187c 100644
 --- a/packages/excalidraw/locales/ko-KR.json
 +++ b/packages/excalidraw/locales/ko-KR.json
-@@ -1,4 +1,12 @@
- {
+@@ -234,4 +234,12 @@
+     "copyToSystemClipboardFailed": "클립보드로 복사하는데 실패했습니다."
+   },
 +  "wordHighlight": {
 +    "label": "강조 표시",
 +    "yellow": "노란색",
@@ -497,15 +508,15 @@ index ee535d9..6119cc3 100644
 +    "blue": "파란색",
 +    "clear": "강조 표시 지우기"
 +  },
-   "labels": {
-     "paste": "붙여넣기",
-     "pasteAsPlaintext": "일반 텍스트로 붙여넣기",
+   "toolBar": {
+     "selection": "선택",
 diff --git a/packages/excalidraw/locales/pt-BR.json b/packages/excalidraw/locales/pt-BR.json
-index dc82592..b6319f3 100644
+index b9701b0..b08971d 100644
 --- a/packages/excalidraw/locales/pt-BR.json
 +++ b/packages/excalidraw/locales/pt-BR.json
-@@ -1,4 +1,12 @@
- {
+@@ -234,4 +234,12 @@
+     "copyToSystemClipboardFailed": ""
+   },
 +  "wordHighlight": {
 +    "label": "Destacar",
 +    "yellow": "Amarelo",
@@ -514,15 +525,15 @@ index dc82592..b6319f3 100644
 +    "blue": "Azul",
 +    "clear": "Remover destaque"
 +  },
-   "labels": {
-     "paste": "Colar",
-     "pasteAsPlaintext": "Colar como texto sem formatação",
+   "toolBar": {
+     "selection": "Seleção",
 diff --git a/packages/excalidraw/locales/ru-RU.json b/packages/excalidraw/locales/ru-RU.json
-index bb3bf4a..51c5fbe 100644
+index 41df7d7..d6f2af4 100644
 --- a/packages/excalidraw/locales/ru-RU.json
 +++ b/packages/excalidraw/locales/ru-RU.json
-@@ -1,4 +1,12 @@
- {
+@@ -234,4 +234,12 @@
+     "copyToSystemClipboardFailed": "Не удалось скопировать в буфер обмена."
+   },
 +  "wordHighlight": {
 +    "label": "Выделение",
 +    "yellow": "Жёлтый",
@@ -531,15 +542,15 @@ index bb3bf4a..51c5fbe 100644
 +    "blue": "Синий",
 +    "clear": "Убрать выделение"
 +  },
-   "labels": {
-     "paste": "Вставить",
-     "pasteAsPlaintext": "Вставить как обычный текст",
+   "toolBar": {
+     "selection": "Выделение области",
 diff --git a/packages/excalidraw/locales/sv-SE.json b/packages/excalidraw/locales/sv-SE.json
-index 797fb2d..42a39f1 100644
+index d5a788f..413dce5 100644
 --- a/packages/excalidraw/locales/sv-SE.json
 +++ b/packages/excalidraw/locales/sv-SE.json
-@@ -1,4 +1,12 @@
- {
+@@ -234,4 +234,12 @@
+     "copyToSystemClipboardFailed": "Kunde inte kopiera till urklipp."
+   },
 +  "wordHighlight": {
 +    "label": "Markera",
 +    "yellow": "Gul",
@@ -548,15 +559,15 @@ index 797fb2d..42a39f1 100644
 +    "blue": "Blå",
 +    "clear": "Ta bort markering"
 +  },
-   "labels": {
-     "paste": "Klistra in",
-     "pasteAsPlaintext": "Klistra som oformaterad text",
+   "toolBar": {
+     "selection": "Markering",
 diff --git a/packages/excalidraw/locales/zh-CN.json b/packages/excalidraw/locales/zh-CN.json
-index 6b83f5d..299da45 100644
+index 19d7157..167535b 100644
 --- a/packages/excalidraw/locales/zh-CN.json
 +++ b/packages/excalidraw/locales/zh-CN.json
-@@ -1,4 +1,12 @@
- {
+@@ -234,4 +234,12 @@
+     "copyToSystemClipboardFailed": "无法复制到剪贴板。"
+   },
 +  "wordHighlight": {
 +    "label": "高亮",
 +    "yellow": "黄色",
@@ -565,9 +576,8 @@ index 6b83f5d..299da45 100644
 +    "blue": "蓝色",
 +    "clear": "清除高亮"
 +  },
-   "labels": {
-     "paste": "粘贴",
-     "pasteAsPlaintext": "粘贴为纯文本",
+   "toolBar": {
+     "selection": "选择",
 diff --git a/packages/excalidraw/renderer/renderElement.ts b/packages/excalidraw/renderer/renderElement.ts
 index d93469c..76f08d8 100644
 --- a/packages/excalidraw/renderer/renderElement.ts
