@@ -1,4 +1,6 @@
 import "~/index.css";
+import { createRef, useImperativeHandle } from "react";
+import { useStarterModInstaller } from "../mods/useStarterModInstaller";
 import {
   DESKTOP_ORIGIN_ALLOWLIST,
   DESKTOP_WORKSPACES,
@@ -158,7 +160,19 @@ it.each(["browse", "installed"])(
       </GTProvider>,
     );
     const button = (name: string) => screen.getByRole("button", { name, exact: true });
-    if (view === "installed") await button("Manage installed mods").click();
+    if (view === "installed") {
+      const filter = screen.getByRole("combobox", { name: "Filter by app" });
+      await filter.click();
+      await page.getByRole("option", { name: "Agent-Native Mail" }).click();
+      await expect
+        .element(screen.getByRole("region", { name: "Featured" }))
+        .not.toBeInTheDocument();
+      await button("Manage installed mods").click();
+      await expect
+        .element(screen.getByRole("heading", { name: "Mods", exact: true }))
+        .toHaveFocus();
+      await expect.element(filter).toHaveTextContent("Agent-Native Mail");
+    }
     const manage = button("Manage Split Reading Pane");
     const launch = button("Open in Mail");
     await expect.element(manage).toBeEnabled();
@@ -355,4 +369,58 @@ it("omits shared mods for excluded apps even when the workspace offers every set
   } finally {
     config.mockRestore();
   }
+});
+
+it("reconciles every starter result, retries settings only and ignores an old session's reply", async () => {
+  const installer = createRef<ReturnType<typeof useStarterModInstaller>>();
+  function Probe() {
+    const value = useStarterModInstaller({ observe: true });
+    useImperativeHandle(installer, () => value);
+    return null;
+  }
+  const first = "calendar-focus-blocks";
+  const second = "calendar-meeting-briefs";
+  const last = "calendar-conflict-preview";
+  const applied = (id: string) => ({ id, enabled: true, status: "applied" });
+  const held = Promise.withResolvers<unknown>();
+  onGuest.mockReturnValue(() => {});
+  read.mockReset().mockResolvedValue(catalog);
+  apply
+    .mockReset()
+    .mockResolvedValueOnce([applied(last), { status: "unavailable" }, applied(first)])
+    .mockReturnValueOnce(held.promise);
+  persist
+    .mockReset()
+    .mockResolvedValueOnce({ _tag: "Failure" })
+    .mockImplementation(async ({ input }) => ({ _tag: "Success", value: input.patch }));
+  using _config = vi
+    .spyOn(appAtomRegistry, "get")
+    .mockReturnValue({ settings: { enabledStarterMods: [], pausedStarterMods: [] } });
+  await using _screen = await render(<Probe />);
+  await vi.waitFor(() => expect(installer.current?.resolved).toBe(true));
+  await act(async () => {
+    expect(await installer.current!.apply([first, second, last])).toBe(false);
+  });
+  expect(persist.mock.calls[0]?.[0].input.patch.enabledStarterMods).toEqual([first, last]);
+  expect(installer.current!.activity.map(({ id, phase }) => [id, phase])).toEqual([
+    [first, "failed"],
+    [second, "failed"],
+    [last, "failed"],
+  ]);
+  await act(async () => {
+    expect(await installer.current!.apply([first, last])).toBe(true);
+  });
+  expect(apply).toHaveBeenCalledTimes(1);
+  const old = installer.current!.change(second, "installed");
+  await act(async () => {
+    onGuest.mock.calls.at(-1)![0]({ url: LABS_ORIGIN + "/dispatch" });
+  });
+  expect(installer.current!.state.enabledStarterMods).not.toContain(first);
+  await act(async () => {
+    held.resolve([applied(second)]);
+    expect(await old).toBe(false);
+  });
+  expect(installer.current!.state.enabledStarterMods).not.toContain(second);
+  expect(installer.current!.activity).toEqual([]);
+  expect(persist).toHaveBeenCalledTimes(2);
 });

@@ -172,6 +172,7 @@ import {
 } from "react";
 import { lazy, Suspense } from "react";
 import { useSideToolBridge } from "./launcher/sideTools";
+import { resolveSourceTurnMessageId } from "./launcher/sourceTurn";
 import { editors, setAppPaneHidden, toggleEditorChat, useLibrary } from "./launcher/library";
 import { ChatSidebarTabs } from "./launcher/ChatSidebarTabs";
 import { SidebarBrand } from "./launcher/SidebarBrand";
@@ -1312,6 +1313,19 @@ export default function ChatView(props: ChatViewProps) {
           .map((message) => message.id) ?? []),
       ]
     : undefined;
+  const [sourceTarget, setSourceTarget] = useState<HTMLDivElement | null>(null);
+  const sourceMessage =
+    sourceRun && sourceRunMessageIds && library.active
+      ? {
+          messageId: resolveSourceTurnMessageId(
+            sourceRunMessageIds,
+            sourceRun.userMessageId,
+            library.active,
+            library.sourceChat ? library.styleWorkspace : null,
+          ),
+          attach: setSourceTarget,
+        }
+      : null;
   const activeThreadEnvironmentId = activeThread?.environmentId;
   const activeThreadProjectId = activeThread?.projectId;
   const activeProjectRef =
@@ -4104,6 +4118,7 @@ export default function ChatView(props: ChatViewProps) {
             >
               <WorkspaceMutationIdContext value={workspaceMutationId}>
                 <ThreadTimeline
+                  sourceMessage={sourceMessage}
                   onSendAppUpdate={sendAppUpdateStable}
                   pendingApprovals={pendingApprovals}
                   heldApprovalRequestIds={heldApprovalRequestIds}
@@ -4321,7 +4336,9 @@ export default function ChatView(props: ChatViewProps) {
                           <Suspense fallback={null}>
                             <SourceTurnStatus
                               workspace={activeProjectCwd}
-                              messageId={sourceRun.userMessageId}
+                              target={sourceTarget}
+                              thread={{ environmentId, threadId: sourceRun.threadId }}
+                              messageId={sourceMessage?.messageId ?? sourceRun.userMessageId}
                               messageIds={sourceRunMessageIds}
                               turn={
                                 runtimeMode === "auto" && serverProjection

@@ -4,7 +4,7 @@ import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { isLocalWebId } from "@t3tools/shared/localWebApps";
 import { isDeveloperToolApp } from "./developerToolsCatalog";
-import { useGT } from "gt-react";
+import { msg, useGT, useMessages } from "gt-react";
 import {
   canLaunch,
   canOpenSourceEdition,
@@ -68,6 +68,7 @@ export function RequiresAccount({ app }: { app: Listing }) {
 
 export function StoreCapability({ app, importing }: { app: Listing; importing?: boolean }) {
   const gt = useGT();
+  const resolve = useMessages();
   const kind = importing ? "github" : scope(app);
   const id = "id" in app ? app.id : undefined;
   function explanation() {
@@ -126,6 +127,12 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
           "Connects only to the running local Storybook URL you enter in an isolated session. Never scans ports or runs project scripts automatically.",
         );
       case "local":
+        if (id === "immich")
+          return resolve(
+            msg(
+              "This unofficial edition requires Linux and a running local Docker Engine with Docker Compose 2.23.1 or later. Create an Immich account when you first open it.",
+            ),
+          );
         if ("id" in app && app.id === "code-server")
           return gt(
             "Opens only the project folder you choose, with a private profile and Open VSX extensions. No Microsoft account or Marketplace.",

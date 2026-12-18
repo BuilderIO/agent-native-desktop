@@ -1,5 +1,5 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import { resolveAppShortcutThread } from "./appShortcutThread";
 
@@ -44,6 +44,20 @@ const pick = (overrides: Partial<Parameters<typeof resolveAppShortcutThread>[0]>
   });
 
 describe("desktop app shortcut destination", () => {
+  it("skips the app's old scratch chats and drafts when reopening its editable project", () => {
+    const projectId = ProjectId.make("app-project");
+    const target = pick({
+      source: "launcher",
+      appKey: "local:app-qa",
+      editor: true,
+      projectId,
+      launchTab: () => "editor:local:app-qa",
+      threads: [pin, { ...recent, projectId }],
+      drafts: { draft },
+    });
+    expect(target?.key).toBe(key(recent));
+  });
+
   it("reuses the original editor pin after a restart, even when another app was focused", () => {
     const editor = {
       editor: true,

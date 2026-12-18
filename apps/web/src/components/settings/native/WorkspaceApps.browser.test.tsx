@@ -1908,6 +1908,7 @@ it("offers a header back button during external sign-in without rendering a sign
   await act(async () => {
     dispatchNavigation(guest, provider);
   });
+  expect(loadedGuest(screen.container, entry)).toBe(guest);
   expect(surface.querySelector("[data-workspace-app-foreign-signin]")).toBeNull();
   expect(surface.textContent).not.toContain("Signing in with");
   expect(surface.textContent).not.toContain("Back returns to");

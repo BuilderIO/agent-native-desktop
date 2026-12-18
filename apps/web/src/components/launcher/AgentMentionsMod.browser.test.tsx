@@ -37,7 +37,7 @@ it.each(["FigCraft", "PhotoCraft"])("offers a removable mention mod for %s", asy
   state.installed = { [id]: { mods: ["agent-mentions"] } };
   await screen.rerender(view());
   await button("Manage " + name).click();
-  await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
   expect(toggleMod).toHaveBeenLastCalledWith(id, "agent-mentions", false);
   const setup = Promise.withResolvers<void>();
   vi.mocked(acquire).mockReturnValueOnce(setup.promise);

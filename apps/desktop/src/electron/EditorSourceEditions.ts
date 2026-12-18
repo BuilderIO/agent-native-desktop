@@ -961,7 +961,7 @@ export function createEditorSourceEditions(
       opts: { readonly deferCleanup?: boolean } = {},
     ) {
       const stage = NodePath.join(paths.appDir, NodeCrypto.randomUUID());
-      await NodeFSP.writeFile(stage, JSON.stringify(next), { flag: "wx" });
+      await NodeFSP.writeFile(stage, JSON.stringify(next), { flag: "wx", flush: true });
       try {
         await unchanged(old);
         await NodeFSP.rename(stage, paths.stateFile);
@@ -1372,14 +1372,24 @@ export function createEditorSourceEditions(
         if (text) await git(["apply", "--whitespace=nowarn", "-"], text);
       }
 
-      async function stageReviewedPatch(state: State, text: string, before: string) {
+      async function planPatch(state: State, text: string, before: string) {
         // Shared revisions are complete patches against stock. Review only the change from the kept tree.
         await indexed(["read-tree", state.saved ? await baseTree() : before]);
         await indexed(["apply", "--cached", "--whitespace=nowarn", "-"], text);
         const after = await tree();
-        const review = await patch(before, after);
-        await history.staging(() => replace(before, after, state));
-        return review;
+        return { target: after, patch: await patch(before, after) };
+      }
+
+      async function stageReviewedPatch(
+        state: State,
+        text: string,
+        before: string,
+        begin?: (target: string) => Promise<void>,
+      ) {
+        const plan = await planPatch(state, text, before);
+        await begin?.(plan.target);
+        await history.staging(() => replace(before, plan.target, state));
+        return plan.patch;
       }
 
       async function assertClean(saved?: Edition, restoring = false) {
@@ -1943,6 +1953,7 @@ export function createEditorSourceEditions(
         assertClean,
         stagedFiles: () =>
           git(["diff", "--no-ext-diff", "--cached", "--name-only", "-z", ref.revision]),
+        planPatch,
         stageReviewedPatch,
         replay,
         build,
@@ -2834,24 +2845,41 @@ export function createEditorSourceEditions(
       }
       const recovered = await recoverPending(state);
       const repo = checkout(recovered.active);
-      // Fail closed before attempting patch apply so unsaved drafts keep their specific error.
-      const before = await repo.assertClean(recovered.saved);
       const revisions = createTeamRevisions(NodePath.join(paths.appDir, "team-revisions.json"));
       const next = sourceModKey({ app: spec.id, base: importBase, patch: text });
+      let before: string;
+      try {
+        before = await repo.assertClean(recovered.saved);
+      } catch (error) {
+        if (!team || !(error instanceof UnsavedEditsError) || (await repo.stagedFiles()))
+          throw error;
+        before = await repo.savedTree(recovered.saved);
+        const draft = await repo.snapshot();
+        if (!(await revisions.matches(team, next, draft, before))) throw error;
+        const plan = await repo.planPatch(recovered, text, before);
+        if (plan.target !== draft) throw error;
+        await unchanged(recovered);
+        return revisions.finish(team, next, plan.patch);
+      }
       if (recovered.saved && hasSavedMod(recovered)) {
         const patch = await NodeFSP.readFile(paths.changes(recovered.saved), "utf8");
         const kept = sourceModKey({ app: spec.id, base: importBase, patch });
-        if (!team || !(await revisions.canReplace(team, kept, next)))
+        if (!team || !(await revisions.canReplace(team, kept, next, before)))
           throw new Error(`Roll back your ${spec.name} changes before adding another mod.`);
       }
-      let review: string;
+      let patch: string;
       try {
-        review = await repo.stageReviewedPatch(recovered, text, before);
+        patch = await repo.stageReviewedPatch(
+          recovered,
+          text,
+          before,
+          team ? (target) => revisions.begin(team, next, before, target) : undefined,
+        );
       } catch (error) {
         throw new Error("This mod does not apply cleanly to your copy.", { cause: error });
       }
-      if (team) await revisions.add(team, next);
-      return review;
+      if (!team) return { tag: "Imported", patch } as const;
+      return revisions.finish(team, next, patch);
     }
 
     async function preview(reviewedPatch: string, applyWorkspace?: string) {
@@ -3368,12 +3396,16 @@ export function createEditorSourceEditions(
       readonly fromVersion: string;
       readonly toVersion: string;
     }): Promise<"completed" | "reverted"> {
-      const state = await read().catch(() => undefined);
-      if (!state) return "reverted";
-      const activeVer = checkoutVersion(state.active);
-      if (activeVer === context.toVersion) return "completed";
-      if (!state.prior && state.saved && activeVer !== context.fromVersion) return "completed";
-      return "reverted";
+      const state = await read();
+      if (state?.active && state.saved && !state.pendingDraft && !state.preview) {
+        const activeVer = checkoutVersion(state.active);
+        await verify(state.saved);
+        if (activeVer === context.toVersion) return "completed";
+        if (activeVer === context.fromVersion) return "reverted";
+      }
+      throw new Error(
+        `Could not confirm the saved ${spec.name} version. Check the saved edition and try again.`,
+      );
     }
 
     async function status(): Promise<EditorSourceStatus> {
@@ -3481,8 +3513,9 @@ export function createEditorSourceEditions(
     // first queued operation of a launch, so no stage is in use; anything published is kept.
     async function sweepLeftovers() {
       const state = await read();
+      if (!state?.active) return;
       const kept = new Set(
-        [state?.active, state?.prior, state?.stock, state?.saved, state?.previous, state?.preview]
+        [state.active, state.prior, state.stock, state.saved, state.previous, state.preview]
           .filter((item) => item !== undefined)
           .map((item) => item.id),
       );
@@ -3840,6 +3873,8 @@ export function createEditorSourceEditions(
     base: (id: string) => appManager(id).baseInfo(),
     shareDiff: (id: string) => serial(id, () => appManager(id).shareDiff()),
     stageImported: (id: string, text: string, base: string, team?: TeamUpdate) =>
+      serial(id, async () => (await appManager(id).stageImported(text, base, team)).patch),
+    stageTeam: (id: string, text: string, base: string, team: TeamUpdate) =>
       serial(id, () => appManager(id).stageImported(text, base, team)),
     preview: (id: string, reviewedPatch: string) =>
       serial(id, () => appManager(id).preview(reviewedPatch)),
@@ -3878,7 +3913,11 @@ export function createEditorSourceEditions(
     reconcilePackageRollback: (
       id: string,
       context: { readonly fromVersion: string; readonly toVersion: string },
-    ) => serial(id, () => appManager(id).reconcilePackageRollback(context)),
+    ) => {
+      // A switched editor no longer lists the old edition. Keep it until the package catches up.
+      swept.add(id);
+      return serial(id, () => appManager(id).reconcilePackageRollback(context));
+    },
     status: (id: string) => appManager(id).status(),
     viewOriginal: (
       id: string,

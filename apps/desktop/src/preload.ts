@@ -12,7 +12,7 @@ import type {
 import { exposeClerkBridge } from "@clerk/electron/preload";
 import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 
-import { isLocalWebId, type LocalWebId } from "@t3tools/shared/localWebApps";
+import { isLocalWebId, supportsImmich, type LocalWebId } from "@t3tools/shared/localWebApps";
 import * as IpcChannels from "./ipc/channels.ts";
 import { mergeLegacyLocalStorage } from "./legacyLocalStorageMerge.ts";
 
@@ -78,6 +78,8 @@ if (process.isMainFrame && process.argv.includes(`--launcher-url=${location.orig
     t3Supported: process.platform === "darwin" && process.arch === "arm64",
     // oxlint-disable-next-line t3code/no-global-process-runtime -- The sandboxed renderer needs the launcher's native tool capability.
     macToolsSupported: process.platform === "darwin" && ["arm64", "x64"].includes(process.arch),
+    // oxlint-disable-next-line t3code/no-global-process-runtime -- The sandboxed renderer needs the Immich platform capability.
+    immichSupported: supportsImmich(process.platform, process.arch),
     source: async (request: unknown, onPreparing?: () => void) => {
       if (
         typeof onPreparing !== "function" ||

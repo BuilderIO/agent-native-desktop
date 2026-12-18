@@ -50,7 +50,7 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   "squoosh-batch": msg("Compare a set of photos and save the finished JPEGs together."),
   "squoosh-presets": msg(
-    "Compress images in one click inside Squoosh, a free local open-source alternative to TinyPNG and ImageOptim. Pick Web AVIF, WebP 80, Social JPG, Tiny PNG (with 256-color palette reduction), or Retina WebP right above the encoder controls while keeping every manual slider intact.",
+    "Pick a recipe for web images, avatars or social posts, then fine-tune the quality.",
   ),
   "opencode-review": msg(
     "Mark a changed file as reviewed and move to the next diff. Use the marks to see which files still need a look.",
@@ -64,6 +64,7 @@ const descriptions: Readonly<Record<string, string>> = {
   "agent-native-git:github-desktop-pr-checklist": msg(
     "Catch leaked secrets, debug logs, and large files in staged changes before committing.",
   ),
+  "mailspring-palette": msg("Type an action and apply it to the selected message."),
   "mailspring-smart-followups": msg(
     "Flag sent threads still awaiting a reply with one-click snooze or follow-up draft.",
   ),
@@ -77,14 +78,12 @@ const descriptions: Readonly<Record<string, string>> = {
     "Show more charts on one screen with shorter rows and tighter gaps. Only this window changes.",
   ),
   "super-productivity-focus3": msg(
-    "Pin up to 3 Today tasks and fold the rest into a calm queue while keeping urgent items visible.",
+    "Pin up to three tasks in Today and fold the rest away without hiding urgent work.",
   ),
   "super-productivity-alltasks": msg(
     "See every task across Inbox, projects and backlog in one filterable master list.",
   ),
-  "super-productivity-freshstart": msg(
-    "Reschedule soft-planned overdue tasks with explicit selection and Undo, leaving deadlines and repeats untouched.",
-  ),
+  "super-productivity-freshstart": msg("Move missed plans together without changing deadlines."),
   "super-productivity-focus-bar": msg(
     "Keep an always-visible Pomodoro and active-task focus strip pinned below the header in Super Productivity, the free open-source alternative to Todoist and Things. Start 25m or 50m focus blocks, switch to breaks, track daily sessions and mark tasks done without leaving your current view.",
   ),
@@ -106,10 +105,13 @@ const descriptions: Readonly<Record<string, string>> = {
   "photocraft-history": msg(
     "Pin a state in History, then drag the divider to compare it with your current image.",
   ),
-  "openpencil-comments": msg(
-    "Post a canvas comment with @Claude to ask about a layout or color choice. The reply appears on the same thread. Ordinary comments stay local.",
+  "openpencil-agent-mentions": msg(
+    "Tag @Claude or @ChatGPT directly in design comments to apply layout and copy fixes on the canvas.",
   ),
   "openpencil-spacing-guides": msg("Spot the one uneven gap in a row of cards."),
+  "openpencil-stress-test-text": msg(
+    "Stretch labels by 35% to see which buttons break when the design gets translated.",
+  ),
   "openslide-speaker-notes": msg("See which slides run long before you present."),
   openpencil: msg(
     "OpenPencil is an open-source alternative to Figma for interface design, components and design systems. Open and save .fig, .pen and .sketch files locally on your Mac with no account required, complete with auto layout, CSS Grid and Tailwind code export.",
@@ -255,6 +257,12 @@ const descriptions: Readonly<Record<string, string>> = {
   "univer-formula-auditor": msg(
     "Check an unexpected total in Univer Sheets. Select a formula to see intermediate values, then jump to the cells it reads or the formulas that use its result. Highlights leave your formatting intact.",
   ),
+  "univer-unpivot-columns": msg(
+    "Turn twelve monthly columns into a clean list of dates and sales with each customer still attached.",
+  ),
+  "univer-match-names": msg(
+    "Pair 'Acme, Inc.' with 'ACME Incorporated' across two lists and leave ambiguous matches for review.",
+  ),
   univer: msg(
     "Univer Sheets is an open-source alternative to Excel for building formatted spreadsheets directly on your Mac. Work with formulas, filters, sorting and cell comments while every finished edit saves locally with no account required.",
   ),
@@ -266,6 +274,9 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   "zen-arc-command-chrome": msg(
     "Get the Arc Browser feel in Zen: a floating command bar over a full-bleed page and a sidebar that appears only when you reach for it. Turn it off to bring back your previous Zen layout exactly.",
+  ),
+  "zed-open-workspace": msg(
+    "Open a VS Code .code-workspace file in Zed and load every local project folder together in one multi-folder window. Press Opt+Shift+Cmd+O or run Open workspace from Zed's task runner to open the active .code-workspace file or choose one from Finder. Supports JSON and JSONC comments, relative paths and file:// links while cleanly skipping remote URIs, missing folders and VS Code-only settings. Turn it off to remove the shortcut, task and helper cleanly.",
   ),
   "zed-minimal-focus": msg(
     "Strip Zed down to the code, with no tab bar, breadcrumbs, scrollbars, gutter icons or extra panel buttons, for a calmer editor than VS Code or Cursor. Turn it off and every setting returns to what it was.",
@@ -314,6 +325,9 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   opendaw: msg(
     "openDAW is a free, open-source desktop digital audio workstation built as an alternative to Ableton Live, Logic Pro and GarageBand. Arrange multitrack clips, edit melodies in the piano roll, and mix built-in synthesizers, samplers and mastering effects with a 48 kHz WebAssembly AudioWorklet engine.",
+  ),
+  immich: msg(
+    "Immich is an open-source alternative to Google Photos. Browse a timeline, organize albums and mark favorites in a library that stays on this computer.",
   ),
   musescore: msg(
     "MuseScore Studio is a free, open-source music notation and engraving suite built as an alternative to Sibelius, Finale and Dorico. Write full orchestral scores, lead sheets and guitar tablature with live playback inside an isolated Apple silicon profile.",
@@ -755,6 +769,12 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Sync with Google Drive, Dropbox and GitHub repositories"),
     msg("Custom styling, HTML export and direct blog publishing"),
   ],
+  immich: [
+    msg("Upload photos and videos from your computer"),
+    msg("Browse your timeline, albums and favorites"),
+    msg("Sign in with a local Immich account"),
+    msg("Keep your library when you remove and reinstall the app"),
+  ],
   syncthing: [
     msg("Direct device-to-device folder synchronization with no cloud intermediary"),
     msg("End-to-end encrypted transfers across local and remote networks"),
@@ -878,7 +898,7 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Built-in Git diffs and folder-scoped project access"),
     msg("Community extensions from the Open VSX registry"),
     msg("Isolated profile with telemetry and update checks disabled"),
-    msg("Reversible mods for assistant handoff and focused layout"),
+    msg("Optional vertical tabs and a softer workbench in your current theme"),
   ],
   opencode: [
     msg("Live code reading, editing and command execution"),
@@ -1163,7 +1183,7 @@ const summaries: Readonly<Record<string, string>> = {
   stay: msg("Keep working threads in the main sidebar list."),
   corners: msg("Give buttons and inputs tighter corners."),
   scrollbar: msg("Make scrollbars ten pixels wide."),
-  "openpencil-comments": msg("Mention @Claude in OpenPencil comments."),
+  "openpencil-agent-mentions": msg("Apply layout and copy fixes from design comments."),
 };
 export function summaryFor(id: string) {
   const value = summaries[id];

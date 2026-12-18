@@ -229,9 +229,14 @@ it("offers a GitHub import for an unmatched app and keeps a pasted repository UR
   await using screen = await render(<Store />);
   const search = screen.getByRole("searchbox", { name: "Search" });
   await search.fill("ardour");
-  await expect.element(screen.getByText("No apps found.")).toBeVisible();
+  await expect.element(screen.getByText("No apps found matching your search")).toBeVisible();
   const action = screen.getByRole("button", { name: "Import from GitHub" });
   await expect.element(action).toBeVisible();
+  expect(action.element().querySelector("svg.tabler-icon-brand-github")).toBeTruthy();
+  await screen.getByRole("button", { name: "Clear search" }).click();
+  await expect.element(search).toHaveValue("");
+  await expect.element(action).not.toBeInTheDocument();
+  await search.fill("ardour");
   await action.click();
   const url = page.getByRole("textbox", { name: "GitHub repository URL" });
   await expect.element(url).toHaveValue("");
@@ -634,14 +639,8 @@ it("keeps a submitted draft visible without Submit while its status cannot be re
   await expect.element(page.getByRole("alert")).toHaveTextContent("Could not reach mod review.");
   expect(page.getByRole("button", { name: "Submit for review" }).query()).toBeNull();
   // The disclosure stays readable: what is private, and what would be shared.
-  await expect
-    .element(
-      page.getByText(
-        "Only reviewers will receive this draft. Publishing on GitHub is a separate step.",
-      ),
-    )
-    .toBeVisible();
-  await page.getByText("What will be shared").click();
+  await expect.element(page.getByText("Only reviewers can see this submission")).toBeVisible();
+  await page.getByText("Details", { exact: true }).click();
   expect(document.querySelector("details[open] pre")?.textContent).toContain(
     "+ Show selected panel",
   );
@@ -758,7 +757,12 @@ it("saves local details, then submits exactly the updated mod once for private r
     workspace,
     reviewedDigest,
   });
+  expect(screen.getByText(/review-001/).query()).toBeNull();
+  await screen.getByText("Details", { exact: true }).click();
   await expect.element(screen.getByText(/review-001/)).toBeVisible();
+  expect(screen.container.querySelector("details[open] pre")?.textContent).toContain(
+    "+ Use flat buttons",
+  );
   expect(screen.getByRole("button", { name: "Publish on GitHub" }).query()).toBeNull();
   expect(publish.query()).toBeNull();
 });
@@ -940,7 +944,11 @@ it("requires a separate public action for approved mods and links the pinned sou
   const publish = page.getByRole("button", { name: "Publish on GitHub" });
   await expect.element(publish).toBeEnabled();
   expect(source).toHaveBeenCalledTimes(1);
-  await expect.element(page.getByText(/screenshots public on GitHub/)).toBeVisible();
+  await expect.element(page.getByText("Public on GitHub and in the Store")).toBeVisible();
+  await expect.element(page.getByText(/2 screenshots/)).toBeVisible();
+  await page.getByText("Details", { exact: true }).click();
+  expect(document.querySelector("details[open] pre")?.textContent).toContain("+new");
+  expect(source).toHaveBeenCalledTimes(1);
   await publish.click();
   expect(source).toHaveBeenLastCalledWith({
     action: "modPublish",
@@ -981,7 +989,7 @@ it("keeps failed Community search retryable and shows the empty state only for n
   await page.viewport(540, 780);
   await using screen = await render(<Store />);
   const search = screen.getByRole("searchbox", { name: "Search" });
-  const empty = screen.getByText("No apps found.");
+  const empty = screen.getByText("No apps found matching your search");
   const main = screen.getByRole("main").element();
   expect(main.scrollWidth).toBeLessThanOrEqual(main.clientWidth);
   await search.fill("example/studio");
