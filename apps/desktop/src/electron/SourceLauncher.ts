@@ -2566,6 +2566,8 @@ export function createSourceLauncher(
       }
       if (action === "nativeExternalLaunch") {
         const nativeExternal = await nativeExternalApps.launch(id);
+        // Records the fingerprint of what just launched, so later edits read as changes to reload.
+        await nativeAppReload.status(id).catch(() => undefined);
         const pid = await nativeExternalApps.runningPid(id);
         if (pid) tileNativeApp(owner, pid, nativeExternalTile);
         return { nativeExternal };
