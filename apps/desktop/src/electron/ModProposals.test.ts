@@ -15,7 +15,8 @@ import { createModHistory, readModProposal } from "./ModProposals.ts";
 import { createSourceEditions } from "./SourceEditions.ts";
 
 const fixture = vi.hoisted(() => ({ origin: "" }));
-vi.mock("./T3BuildTools.ts", () => ({
+vi.mock("./T3BuildTools.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./T3BuildTools.ts")>()),
   createT3BuildTools: (_root: string, env: NodeJS.ProcessEnv) => ({
     ensure: async () => {},
     hasGit: async () => true,
