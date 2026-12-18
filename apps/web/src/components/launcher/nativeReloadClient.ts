@@ -29,7 +29,11 @@ const POLL_MS = 3000;
  * running copy is behind, reloads it on request, and reloads it by itself when the user has asked
  * for that. A reload the app refused (an unsaved document) is not retried for the same change.
  */
-export function useNativeReload(appId: string, enabled = true) {
+export function useNativeReload(
+  appId: string,
+  enabled = true,
+  mode: "preference" | "manual" = "preference",
+) {
   const [status, setStatus] = useState<NativeReloadStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [blocked, setBlocked] = useState(false);
@@ -72,6 +76,8 @@ export function useNativeReload(appId: string, enabled = true) {
       if (!next?.running) setBlocked(false);
       if (
         next?.running &&
+        mode === "preference" &&
+        appId !== "ghostty" &&
         next.autoReload &&
         next.changesPending &&
         next.changeToken !== declined.current
@@ -86,7 +92,7 @@ export function useNativeReload(appId: string, enabled = true) {
       live = false;
       window.clearInterval(timer);
     };
-  }, [appId, enabled, reload]);
+  }, [appId, enabled, mode, reload]);
 
   return { status, busy, blocked, reload, setAutoReload };
 }

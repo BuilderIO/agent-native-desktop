@@ -505,10 +505,10 @@ export function LauncherSurface({
   );
   const request = session?.items.findLast((item) => !item.modId);
   const app = session && editors.find((editor) => editor.id === session.appId);
-  const verified = request
-    ? request.state === "installed"
-    : session?.items.some((item) => item.state === "installed" || item.state === "reload");
+  const verified = request?.state === "installed";
   const owner = thread && scopedThreadKey(thread);
+  const hasLayout = useLauncherThreads((threads) => !!owner && threads.has(owner));
+  const arriving = verified && !!app && !active && !hasLayout && !!library.installed[app.id];
   const [dismissed, dismiss] = useState<AbortSignal>();
   const offer =
     app &&
@@ -519,18 +519,34 @@ export function LauncherSurface({
     !appPaneHidden &&
     (!active || active === app.id) &&
     request.signal !== dismissed &&
-    ["queued", "starting", "installing", "connecting", "storage"].includes(request.state) &&
+    (["queued", "starting", "installing", "connecting", "storage"].includes(request.state) ||
+      (arriving && isExternalNativeApp(app))) &&
     hasSource &&
-    (editorSourceById(app.id)?.reviewedPatchSha256 || hasLocalWebMods(app.id))
+    (isExternalNativeApp(app) ||
+      editorSourceById(app.id)?.reviewedPatchSha256 ||
+      hasLocalWebMods(app.id))
       ? app
       : null;
-  const preparing = !show && offer;
+  const preparing = show ? null : offer;
+  const installing = preparing && isExternalNativeApp(preparing) ? preparing : null;
+  const native =
+    show && tab && isExternalNativeApp(tab.app) && !pickerOpen && !listing ? tab : null;
+  const modsApp = installing ?? native?.app;
+  const guests = tabs.filter(({ app }) => !isExternalNativeApp(app));
   const previousOffer = useRef<AbortSignal | undefined>(undefined);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- transfer the visible picker to the editor's drawer only when its own guest arrives.
   useLayoutEffect(() => {
     const previous = previousOffer.current;
     previousOffer.current = preparing ? request?.signal : undefined;
-    if (previous && previous === request?.signal && show && app?.id === active && sideChat)
+    if (
+      previous &&
+      previous === request?.signal &&
+      show &&
+      app &&
+      !isExternalNativeApp(app) &&
+      app.id === active &&
+      sideChat
+    )
       showModsDrawer();
   }, [preparing, request?.signal, show, app, active, sideChat]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a background install has no tab until its conversation is visited. Respect an explicitly hidden or closed pane.
@@ -539,19 +555,16 @@ export function LauncherSurface({
       !owner ||
       owner !== threadSelection.current ||
       !app ||
-      !verified ||
-      active ||
+      !arriving ||
       opening ||
       pickerOpen ||
       workspaceApp ||
-      useLauncherThreads.getState().has(owner) ||
-      !library.installed[app.id] ||
-      isExternalNativeApp(app)
+      useLauncherThreads.getState().has(owner)
     )
       return;
     showThreadTab(owner, `editor:${app.id}`, true, app.name);
     restoreEditorTab(app.id, true);
-  }, [owner, app, verified, active, opening, pickerOpen, workspaceApp, library.installed]);
+  }, [owner, app, arriving, opening, pickerOpen, workspaceApp]);
   const split = opening ? opening.chat !== undefined : sideChat;
   const chatHidden = opening ? !opening.chat : !isChatShown({ panel, modsBesideChat });
   const allowControl = useStableCallback(
@@ -586,8 +599,12 @@ export function LauncherSurface({
     >
       {enabled && <ModNotifications />}
       {enabled && <LocalWebAskDialog />}
-      <LauncherChatPane right={modern} split={show && split} hidden={show && chatHidden}>
-        <LauncherSideChatContext value={enabled && (!!tab || !!opening) && split}>
+      <LauncherChatPane
+        right={modern}
+        split={!!installing || (show && split)}
+        hidden={show && chatHidden}
+      >
+        <LauncherSideChatContext value={!!installing || (enabled && (!!tab || !!opening) && split)}>
           {children}
         </LauncherSideChatContext>
       </LauncherChatPane>
@@ -596,13 +613,19 @@ export function LauncherSurface({
         className={cn(
           "relative flex min-h-0 min-w-0 flex-1 flex-col bg-background",
           drawer && show && "@container/editor",
-          preparing && "w-(--launcher-pane) max-w-1/2 flex-none",
+          preparing && !installing && "w-(--launcher-pane) max-w-1/2 flex-none",
           !show && !preparing && "hidden",
         )}
         aria-label={gt("Editor")}
       >
-        {show && !workspaceApp ? (
-          <LauncherTabs localAppActions={setLocalAppActions} reloadEdition={reloadEdition} />
+        {(show || installing) && !workspaceApp ? (
+          <LauncherTabs
+            localAppActions={setLocalAppActions}
+            reloadEdition={reloadEdition}
+            preparing={
+              installing ? { app: installing, dismiss: () => dismiss(request?.signal) } : undefined
+            }
+          />
         ) : null}
         <div className="relative flex min-h-0 flex-1 @max-[680px]/editor:flex-col">
           {opening ? <AppLaunching id={opening.id} name={opening.name} /> : null}
@@ -610,7 +633,16 @@ export function LauncherSurface({
           <div
             className={cn("relative min-h-0 min-w-0 flex-1 overflow-hidden", listing && "hidden")}
           >
-            {tabs.map(
+            {modsApp ? (
+              <div key={modsApp.id} data-style-tab={modsApp.id} className="absolute inset-0">
+                {installing ? (
+                  <EditorModStore preparing={installing} />
+                ) : native ? (
+                  <EditorModStore tab={native} />
+                ) : null}
+              </div>
+            ) : null}
+            {guests.map(
               ({
                 app,
                 url,
@@ -750,7 +782,7 @@ export function LauncherSurface({
               ),
             )}
           </div>
-          {preparing ? (
+          {preparing && !installing ? (
             <EditorModStore
               key={preparing.id}
               preparing={preparing}
