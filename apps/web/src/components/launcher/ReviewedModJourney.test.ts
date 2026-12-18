@@ -72,7 +72,7 @@ it("keeps all warm Gets through a native batch conflict and sends only the block
     ReviewedConflict: new (fields: { message: string; modId: string; cause: undefined }) => Error;
   }>("../../../../desktop/src/electron/ReviewedTransaction.ts");
   const appId = "excalidraw";
-  const items = ["Code window", "Slides sidebar", "Fixed Dark Mode"].map((name, i) => ({
+  const items = ["Code window", "Present frames", "Fixed Dark Mode"].map((name, i) => ({
     appId,
     id: appId + ":" + i,
     name,

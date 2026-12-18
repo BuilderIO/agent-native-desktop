@@ -137,7 +137,8 @@ export const sourcePackages = {
   },
   "excalidraw-slides": {
     manifest: excalidrawSlides,
-    patchId: "6c7087200fdde1922119b75de84250c3ff14eee92e3a254779a61b4839662987",
+    previousPatchIds: ["6c7087200fdde1922119b75de84250c3ff14eee92e3a254779a61b4839662987"],
+    patchId: "414b723825d112c407f0d9d011ad0b1f2f8c087a68836ac0b0ba1606ab31584a",
   },
   "excalidraw-frame-navigator": {
     manifest: excalidrawFrameNavigator,
