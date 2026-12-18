@@ -19,7 +19,8 @@ const mocks = vi.hoisted(() => ({
   toastAdd: vi.fn(),
 }));
 
-vi.mock("./backgroundAction", () => ({
+vi.mock("./backgroundAction", async (original) => ({
+  ...(await original<typeof import("./backgroundAction")>()),
   runBackgroundAction: (request: Parameters<typeof mocks.recover>[0]) =>
     request.action === "update"
       ? request.execute(new AbortController().signal)

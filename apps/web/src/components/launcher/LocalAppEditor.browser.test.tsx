@@ -23,7 +23,8 @@ const mocks = vi.hoisted(() => ({
   scratch: false,
   turn: { mode: "auto", running: false, runId: "first" },
 }));
-vi.mock("./backgroundAction", () => ({
+vi.mock("./backgroundAction", async (original) => ({
+  ...(await original<typeof import("./backgroundAction")>()),
   runBackgroundAction: mocks.recover,
   hasBackgroundAction: () => false,
   useBackgroundAction: () => null,
