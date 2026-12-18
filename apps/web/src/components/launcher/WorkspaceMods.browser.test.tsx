@@ -391,7 +391,17 @@ it("filters the Mod Store by required app and restores all features", async () =
   await expect.element(page.getByRole("button", { name: "Filter by app" })).not.toBeInTheDocument();
   await filter.click();
   await expect.element(page.getByRole("option", { name: "Agent-Native Calendar" })).toBeVisible();
-  expect(page.getByRole("option").elements()).toHaveLength(3);
+  expect(page.getByRole("option").elements()).toHaveLength(5);
+  for (const [app, first, second] of [
+    ["Clips", "Copy chapters", "Loop selection"],
+    ["Design", "Stress text", "Check tap zones"],
+  ] as const) {
+    await page.getByRole("option", { name: "Agent-Native " + app, exact: true }).click();
+    await expect.element(screen.getByRole("article", { name: first, exact: true })).toBeVisible();
+    await expect.element(screen.getByRole("article", { name: second, exact: true })).toBeVisible();
+    await expect.element(screen.getByText("Focus Blocks")).not.toBeInTheDocument();
+    await filter.click();
+  }
   await page.getByRole("option", { name: "Agent-Native Mail", exact: true }).click();
   await expect.element(filter).toHaveTextContent("Agent-Native Mail");
   expect(mailIcons()).toEqual(compactIcons);

@@ -212,12 +212,13 @@ const startLocalBackend = Effect.gen(function* () {
       platform: environment.platform,
     });
   }
+  let waitlistOrigin: URL | undefined;
   yield* electronProtocol.registerDesktopProtocol({
     ...(servePackage ? { servePackage } : {}),
     scheme: ElectronProtocol.getDesktopScheme(environment.isDevelopment),
     ...(environment.isDevelopment
       ? { targetOrigin: Option.getOrThrow(environment.devServerUrl) }
-      : { assetDirectory: environment.clientAssetsDir }),
+      : { assetDirectory: environment.clientAssetsDir, waitlistOrigin: () => waitlistOrigin }),
     clerkFrontendApiHostname: DesktopClerk.desktopClerkFrontendApiHostname,
   });
   yield* installDesktopIpcHandlers();
@@ -282,6 +283,7 @@ const startLocalBackend = Effect.gen(function* () {
   }
   const serverExposureState = yield* serverExposure.configureFromSettings({ port: backendPort });
   const backendConfig = yield* serverExposure.backendConfig;
+  waitlistOrigin = backendConfig.httpBaseUrl;
   yield* logBootstrapInfo("bootstrap resolved backend endpoint", {
     baseUrl: backendConfig.httpBaseUrl.href,
   });

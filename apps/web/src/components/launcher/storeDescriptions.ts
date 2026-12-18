@@ -52,6 +52,9 @@ const descriptions: Readonly<Record<string, string>> = {
     "Compare two sheets cell by cell and highlight changed, added, and removed values right on the grid.",
   ),
   "pdfcraft-ocr": msg("Check what changed and replace only the words you choose."),
+  "posthog-pin-baseline": msg(
+    "Pin the numbers on a dashboard and see how much each one changes after a refresh.",
+  ),
   "hyperframes-copy-chapters": msg(
     "Paste a finished list of chapter titles and timestamps straight into a video description.",
   ),
@@ -72,6 +75,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "squoosh-limit-size": msg("Fit a JPEG under 200 KB without guessing at the quality slider."),
   "squoosh-presets": msg(
     "Pick a recipe for web images, avatars or social posts, then fine-tune the quality.",
+  ),
+  "posthog-rotate-dashboards": msg(
+    "Open Fullscreen and choose Rotate dashboards. Pick dashboards from this project and show each for 30 seconds, 60 seconds or 2 minutes. Each keeps its own filters. Press Escape to stop.",
   ),
   "opencode-review": msg(
     "Mark a file as reviewed to jump to the next unreviewed file. New edits clear its mark.",
@@ -162,6 +168,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "openpencil-stress-test-text": msg(
     "Stretch labels by 35% to see which buttons break when the design gets translated.",
   ),
+  "openpencil-preview-breakpoints": msg(
+    "See the same checkout at phone, tablet and desktop widths before a button wraps offscreen.",
+  ),
   "openpencil-simulate-colorblindness": msg(
     "See which red and green chart lines become indistinguishable without changing a single fill.",
   ),
@@ -181,6 +190,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "openslide-print-handouts": msg("Put three slides beside ruled note space on each PDF page."),
   "openslide-loop-slides": msg(
     "Let a product demo repeat on a booth screen while the opening slides play only once.",
+  ),
+  "openslide-speaker-teleprompter": msg(
+    "Read scrolling speaker notes while keeping the next slide and elapsed time in view.",
   ),
   openpencil: msg(
     "OpenPencil is an open-source alternative to Figma for interface design, components and design systems. Open and save .fig, .pen and .sketch files locally on your Mac with no account required, complete with auto layout, CSS Grid and Tailwind code export.",
@@ -343,6 +355,7 @@ const descriptions: Readonly<Record<string, string>> = {
     "Turn a comma-separated guest list into one row per person with the event details copied down.",
   ),
   "univer-quick-pivot": msg("Turn a sales sheet into totals by region and month in one click."),
+  "univer-keep-latest": msg("Keep the newest row for each ID and save older rows for reference."),
   "univer-highlight-duplicates": msg(
     "Spot repeated values or rows and copy clean data to a new sheet.",
   ),
@@ -553,6 +566,12 @@ const descriptions: Readonly<Record<string, string>> = {
   "comfyui-trace-inputs": msg(
     "Right-click a node to select everything that feeds it. Press Esc to clear.",
   ),
+  "open-webui-compare-answers": msg(
+    "See which words or lines changed between two replies to the same prompt.",
+  ),
+  "open-webui-collect-code": msg(
+    "Download every code block in a reply as one Markdown file, in order.",
+  ),
   "openclaw-prompt-preflight": msg("Spot a risky action in your prompt before it runs."),
   "openclaw-session-brief-export": msg(
     "Take a clean summary of this session into another workspace.",
@@ -570,6 +589,15 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   "chrome-devtools-quick-ports": msg(
     "Speed up local web debugging with one-click localhost port presets for Vite (:5173), Next.js (:3000), Astro (:4321) and Storybook (:6006) right on the Chrome DevTools Connect screen. Clicking a chip fills the URL field without scanning ports or probing background servers.",
+  ),
+  "immich-rank-sharpness": msg(
+    "See which near-duplicate has the clearest detail before choosing what to keep.",
+  ),
+  "immich-compare-details": msg(
+    "Zoom into the same face in two photos at once and pick the better expression.",
+  ),
+  "syncthing-test-ignores": msg(
+    "Paste relative paths in Ignore Patterns to see the first matching rule before saving.",
   ),
   "storybook-story-jump": msg(
     "Add a Quick Story Jump selector directly to the connected Storybook top bar, populated from your local Storybook's /index.json or /stories.json manifest. Switch between component stories in one click while keeping all navigation strictly locked to your localhost origin.",

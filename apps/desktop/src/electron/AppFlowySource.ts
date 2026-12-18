@@ -820,6 +820,7 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
   }
 
   return {
+    remove: () => serialize(() => NodeFSP.rm(base, { recursive: true, force: true })),
     install,
     plan,
     prepare,

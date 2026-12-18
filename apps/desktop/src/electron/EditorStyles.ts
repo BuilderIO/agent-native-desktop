@@ -128,6 +128,13 @@ export function createEditorStyles(root: string) {
   }
 
   return {
+    remove(id: string) {
+      return run(id, "remove", async (dir, state) => {
+        previews.delete(id);
+        await NodeFSP.rm(dir, { recursive: true, force: true });
+        await NodeFSP.rm(state, { force: true });
+      });
+    },
     workspace(id: string, version: string) {
       return run(id, version, async (dir, state) => {
         await folder(dir);

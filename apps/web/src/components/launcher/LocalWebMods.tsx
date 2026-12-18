@@ -60,12 +60,6 @@ export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
       gt("Blur thumbnails"),
       gt("Blur photos until you point at a thumbnail or focus it with the keyboard."),
     ],
-    "sync-help": [
-      gt("Copy a sync report"),
-      gt(
-        "Open Help to check exactly what you’ll copy. Folder names, paths and device IDs stay private.",
-      ),
-    ],
     "route-comments": [
       gt("Route comments"),
       gt(
@@ -75,6 +69,14 @@ export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
     "ask-selection": [
       gt("Ask about selected code"),
       gt("Copy selected code and its file name for chat from the context menu or Command Palette."),
+    ],
+    "compare-answers": [
+      gt("Compare answers"),
+      gt("See which words or lines changed between two replies to the same prompt."),
+    ],
+    "collect-code": [
+      gt("Collect code"),
+      gt("Download every code block in a reply as one Markdown file, in order."),
     ],
     "prompt-preflight": [
       gt("Check before sending"),

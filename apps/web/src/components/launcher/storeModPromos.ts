@@ -1,5 +1,6 @@
+import { immichModListings } from "./developerToolsCatalog";
 import { msg } from "gt-react";
-import { hasMacTools } from "./library";
+import { supportsStoreMods } from "./library";
 import { modImages, modSummary } from "./ModArtwork";
 import { sidebarListing } from "./SidebarModCard";
 import { isPending, type ReviewedMod } from "./useReviewedMods";
@@ -9,11 +10,24 @@ import type { MessageResolver } from "~/i18n/messages";
 
 // Artwork uses a slug. Native and developer tool listings use app-scoped IDs.
 const picks = [
+  ...immichModListings.map((mod) => ({
+    id: mod.promoId,
+    listingId: "immich:" + mod.id,
+    appId: mod.appId,
+    name: mod.name,
+    search: mod.id.replace("-", " "),
+  })),
   {
     id: "photocraft-darkroom",
     appId: "photocraft",
     name: msg("Darkroom Layout"),
     search: "darkroom",
+  },
+  {
+    id: "posthog-pin-baseline",
+    appId: "posthog",
+    name: msg("Pin baseline"),
+    search: "pin baseline",
   },
   {
     id: "hyperframes-copy-chapters",
@@ -50,6 +64,12 @@ const picks = [
     appId: "opendaw",
     name: msg("Strip silence"),
     search: "strip silence",
+  },
+  {
+    id: "posthog-rotate-dashboards",
+    appId: "posthog",
+    name: msg("Rotate dashboards"),
+    search: "rotate dashboards",
   },
   {
     id: "opencode-diff-bookmarks",
@@ -170,6 +190,12 @@ const picks = [
     search: "stress test text",
   },
   {
+    id: "openpencil-preview-breakpoints",
+    appId: "openpencil",
+    name: msg("Preview breakpoints"),
+    search: "preview breakpoints",
+  },
+  {
     id: "appflowy-agent-mentions",
     listingId: "appflowy:agent-mentions",
     appId: "appflowy",
@@ -225,6 +251,12 @@ const picks = [
     appId: "univer",
     name: msg("Quick pivot"),
     search: "quick pivot",
+  },
+  {
+    id: "univer-keep-latest",
+    appId: "univer",
+    name: msg("Keep latest"),
+    search: "keep latest",
   },
   {
     id: "univer-highlight-duplicates",
@@ -305,6 +337,20 @@ const picks = [
     appId: "chrome-devtools",
     name: msg("Quick Dev Server Presets"),
     search: "quick dev server presets",
+  },
+  {
+    id: "open-webui-compare-answers",
+    listingId: "open-webui:compare-answers",
+    appId: "open-webui",
+    name: msg("Compare answers"),
+    search: "compare answers",
+  },
+  {
+    id: "open-webui-collect-code",
+    listingId: "open-webui:collect-code",
+    appId: "open-webui",
+    name: msg("Collect code"),
+    search: "collect code",
   },
   {
     id: "storybook-story-jump",
@@ -404,7 +450,7 @@ export function featuredMods(
     // An unresolved starter can already be enabled by default in the workspace.
     if ("starter" in pick && (!workspace.resolved || starterInUse(workspace, pick.id))) return [];
     const image = modImages(pick.id)[0];
-    const runnable = "starter" in pick ? starter.has(pick.id) : hasMacTools;
+    const runnable = "starter" in pick ? starter.has(pick.id) : supportsStoreMods(pick.appId);
     return image && runnable
       ? [
           {

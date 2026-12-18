@@ -108,12 +108,16 @@ it("checks the exact server release before opening and never treats a launch as 
     await app.setMod("library-shortcuts", true);
     for (const enabled of [true, false]) {
       await app.setMod("selection-focus", enabled);
+      await app.setMod("rank-sharpness", enabled);
+      await app.setMod("compare-details", enabled);
       const session = await app.start(signal);
       try {
         expect((await fetch(session.url)).status).toBe(403);
         const headers = { ...session.guest.headers, accept: "text/html" };
         expect((await fetch(session.origin + "/api/albums", { headers })).status).toBe(401);
         const html = await (await fetch(session.url, { headers })).text();
+        expect(html.includes("/__local-web/rank-sharpness.js")).toBe(enabled);
+        expect(html.includes("/__local-web/compare-details.js")).toBe(enabled);
         expect(html.includes("/__local-web/selection-focus.css")).toBe(enabled);
         expect(html).toContain("/__local-web/library-shortcuts.js");
         expect(html).toContain("/__local-web/immich-source.js");

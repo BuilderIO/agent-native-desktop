@@ -21,6 +21,7 @@ import {
   InboxIcon,
   LayersIcon,
   ListChecksIcon,
+  PinIcon,
   PlayIcon,
   MoonIcon,
   MessageCircleIcon,
@@ -261,6 +262,26 @@ const ideas = new Map(
         instructions: sourcePackages["hyperframes-copy-chapters"].manifest.metadata.intent,
       },
     ],
+    posthog: [
+      {
+        name: msg("Pin baseline"),
+        capture: "posthog-pin-baseline" as const,
+        patchSummary: msg(
+          "Pin the numbers on a dashboard and see how much each one changes after a refresh.",
+        ),
+        icon: PinIcon,
+        instructions: editorPatchIntents.posthog,
+      },
+      {
+        name: msg("Rotate dashboards"),
+        patchSha256: sourcePackages["posthog-rotate-dashboards"].patchId,
+        patchSummary: msg(
+          "Cycle through product, revenue and reliability dashboards on one fullscreen team display.",
+        ),
+        icon: RepeatIcon,
+        instructions: sourcePackages["posthog-rotate-dashboards"].manifest.metadata.intent,
+      },
+    ],
     opendaw: [
       {
         name: msg("Strip silence"),
@@ -314,6 +335,15 @@ const ideas = new Map(
         ),
         icon: TypeIcon,
         instructions: sourcePackages["openpencil-stress-test-text"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Preview breakpoints"),
+        patchSha256: sourcePackages["openpencil-preview-breakpoints"].patchId,
+        patchSummary: msg(
+          "See the same checkout at phone, tablet and desktop widths before a button wraps offscreen.",
+        ),
+        icon: PanelsTopLeftIcon,
+        instructions: sourcePackages["openpencil-preview-breakpoints"].manifest.metadata.intent,
       },
       {
         name: msg("Simulate colorblindness"),
@@ -383,6 +413,15 @@ const ideas = new Map(
         ),
         icon: RepeatIcon,
         instructions: sourcePackages["openslide-loop-slides"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Speaker teleprompter"),
+        patchSha256: sourcePackages["openslide-speaker-teleprompter"].patchId,
+        patchSummary: msg(
+          "Read scrolling speaker notes while keeping the next slide and elapsed time in view.",
+        ),
+        icon: ScanTextIcon,
+        instructions: sourcePackages["openslide-speaker-teleprompter"].manifest.metadata.intent,
       },
     ],
     univer: [
@@ -459,6 +498,14 @@ const ideas = new Map(
         patchSummary: msg("Turn a sales sheet into totals by region and month in one click."),
         icon: TableIcon,
         instructions: sourcePackages["univer-quick-pivot"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Keep latest"),
+        capture: "univer-keep-latest" as const,
+        patchSha256: sourcePackages["univer-keep-latest"].patchId,
+        patchSummary: msg("Keep the newest row for each ID and save older rows for reference."),
+        icon: TableIcon,
+        instructions: sourcePackages["univer-keep-latest"].manifest.metadata.intent,
       },
       {
         name: msg("Highlight duplicates"),
