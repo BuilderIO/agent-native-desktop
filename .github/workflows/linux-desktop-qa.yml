@@ -1,4 +1,7 @@
 # On-demand cloud Linux headless Electron QA lane (smoke + Store journey).
+# The journey is the disconnected one: Get asks to connect AI, dismissing it cancels with no replay,
+# and a cold reopen stays that way. Connected installs (fault injection, retry) need a real
+# ChatGPT or Claude account that CI does not have, so they are reported as skipped, never as passed.
 # Runs on standard GitHub-hosted ubuntu-24.04 runners under xvfb-run.
 #
 #   gh workflow run linux-desktop-qa.yml --ref main
@@ -14,10 +17,6 @@ on:
         default: "figcraft"
       skip_smoke:
         description: "Skip scripts/smoke-desktop-app.ts and run only the Store journey verifier."
-        type: boolean
-        default: false
-      skip_fault_injection:
-        description: "Skip forced download failure and retry verification."
         type: boolean
         default: false
       skip_cold_reopen:
@@ -99,7 +98,6 @@ jobs:
         timeout-minutes: 8
         env:
           QA_APP: ${{ inputs.app || 'figcraft' }}
-          SKIP_FAULT_INJECTION: ${{ inputs.skip_fault_injection }}
           SKIP_COLD_REOPEN: ${{ inputs.skip_cold_reopen }}
         run: |
           args=(
@@ -107,9 +105,6 @@ jobs:
             --app "$QA_APP"
             --artifacts-dir "$RUNNER_TEMP/linux-desktop-qa/store-journey"
           )
-          if [[ "$SKIP_FAULT_INJECTION" == "true" ]]; then
-            args+=(--skip-fault-injection)
-          fi
           if [[ "$SKIP_COLD_REOPEN" == "true" ]]; then
             args+=(--skip-cold-reopen)
           fi
@@ -128,6 +123,7 @@ jobs:
               echo "| Check | Status |"
               echo "| --- | --- |"
               jq -r '.checks[] | "| `\(.name)` | \(if .ok then "PASS" else "FAIL" end) |"' "$summary"
+              jq -r '.skipped[]? | "| `\(.name)` | SKIPPED: \(.reason) |"' "$summary"
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
