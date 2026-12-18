@@ -227,6 +227,12 @@ const picks = [
     search: "quick pivot",
   },
   {
+    id: "univer-keep-latest",
+    appId: "univer",
+    name: msg("Keep latest"),
+    search: "keep latest",
+  },
+  {
     id: "univer-highlight-duplicates",
     appId: "univer",
     name: msg("Highlight duplicates"),

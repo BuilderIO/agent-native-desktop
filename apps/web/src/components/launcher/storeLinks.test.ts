@@ -110,6 +110,7 @@ it("round-trips public mod aliases and nested details", () => {
     "hyperframes-copy-chapters",
     "univer-agent-mentions",
     "univer-quick-pivot",
+    "univer-keep-latest",
     "univer-highlight-duplicates",
     "simple-sidebar",
     "squoosh-crop-freely",

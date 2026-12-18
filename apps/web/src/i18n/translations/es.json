@@ -15538,5 +15538,7 @@
   "324b6da32327bc9e": "Trasladar pendientes",
   "dc6f1e5de3379806": "Crea un borrador vinculado solo con las tareas sin marcar de una nota.",
   "f82dbf0118f157a4": "Dividir por encabezados",
-  "fc198bbd36bf1d09": "Revisa y crea una nota vinculada por cada encabezado de Markdown."
+  "fc198bbd36bf1d09": "Revisa y crea una nota vinculada por cada encabezado de Markdown.",
+  "2b1fe78366a1dcf1": "Conservar la más reciente",
+  "03b4bbbf7a7ffaef": "Conserva la fila más reciente de cada ID y guarda las anteriores como referencia."
 }

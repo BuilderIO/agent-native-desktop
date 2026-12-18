@@ -15549,5 +15549,7 @@
   "324b6da32327bc9e": "Carry unfinished",
   "dc6f1e5de3379806": "Start a linked draft with only the unchecked tasks from a memo.",
   "f82dbf0118f157a4": "Split headings",
-  "fc198bbd36bf1d09": "Review and create a linked memo for each Markdown heading."
+  "fc198bbd36bf1d09": "Review and create a linked memo for each Markdown heading.",
+  "2b1fe78366a1dcf1": "Keep latest",
+  "03b4bbbf7a7ffaef": "Keep the newest row for each ID and save older rows for reference."
 }

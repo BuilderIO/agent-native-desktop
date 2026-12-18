@@ -443,6 +443,14 @@ const ideas = new Map(
         instructions: sourcePackages["univer-quick-pivot"].manifest.metadata.intent,
       },
       {
+        name: msg("Keep latest"),
+        capture: "univer-keep-latest" as const,
+        patchSha256: sourcePackages["univer-keep-latest"].patchId,
+        patchSummary: msg("Keep the newest row for each ID and save older rows for reference."),
+        icon: TableIcon,
+        instructions: sourcePackages["univer-keep-latest"].manifest.metadata.intent,
+      },
+      {
         name: msg("Highlight duplicates"),
         capture: "univer-highlight-duplicates" as const,
         patchSha256: sourcePackages["univer-highlight-duplicates"].patchId,

@@ -337,6 +337,7 @@ const descriptions: Readonly<Record<string, string>> = {
     "Turn a comma-separated guest list into one row per person with the event details copied down.",
   ),
   "univer-quick-pivot": msg("Turn a sales sheet into totals by region and month in one click."),
+  "univer-keep-latest": msg("Keep the newest row for each ID and save older rows for reference."),
   "univer-highlight-duplicates": msg(
     "Spot repeated values or rows and copy clean data to a new sheet.",
   ),
