@@ -11,6 +11,7 @@ export type ManageItem = {
 
 // Only the Store detail header supplies a target. Lists and sidebars stay compact.
 export const ModDetailOpen = createContext<ReactNode>(null);
+export const ModBatchRow = createContext<{ queued: boolean } | null>(null);
 
 export function ModManageMenu({
   name,
@@ -25,6 +26,7 @@ export function ModManageMenu({
 }) {
   const gt = useGT();
   const open = useContext(ModDetailOpen);
+  const batch = useContext(ModBatchRow);
   return (
     <>
       <Menu>
@@ -32,7 +34,7 @@ export function ModManageMenu({
           disabled={disabled}
           render={
             <Button
-              size="store-pill"
+              size={batch ? "compact" : "store-pill"}
               variant="outline"
               data-store-action="open"
               aria-label={gt("Manage {name}", { name })}

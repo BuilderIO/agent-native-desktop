@@ -150,9 +150,21 @@ if (process.isMainFrame && process.argv.includes(`--launcher-url=${location.orig
       return () =>
         ipcRenderer.removeListener(IpcChannels.LAUNCHER_LOCAL_WEB_SELECTION_CHANNEL, handler);
     },
-    onT3Update: (listener: (phase: "running" | "succeeded" | "failed") => void) => {
+    onT3Update: (
+      listener: (
+        phase: "running" | "succeeded" | "failed" | "automatic" | "confirmed" | "mac",
+      ) => void,
+    ) => {
       const handler = (_event: Electron.IpcRendererEvent, phase: unknown) => {
-        if (phase === "running" || phase === "succeeded" || phase === "failed") listener(phase);
+        if (
+          phase === "running" ||
+          phase === "succeeded" ||
+          phase === "failed" ||
+          phase === "confirmed" ||
+          phase === "automatic" ||
+          phase === "mac"
+        )
+          listener(phase);
       };
       ipcRenderer.on(IpcChannels.LAUNCHER_T3_UPDATE_CHANNEL, handler);
       return () => ipcRenderer.removeListener(IpcChannels.LAUNCHER_T3_UPDATE_CHANNEL, handler);
@@ -182,12 +194,16 @@ if (process.isMainFrame && process.argv.includes(`--launcher-url=${location.orig
       ipcRenderer.on(IpcChannels.LAUNCHER_T3_WINDOW_CHANNEL, handler);
       return () => ipcRenderer.removeListener(IpcChannels.LAUNCHER_T3_WINDOW_CHANNEL, handler);
     },
-    ensure: (id: string, frequency: "weekly" | "daily" | "manual" | "now") =>
-      invokeLauncher(IpcChannels.LAUNCHER_ENSURE_CHANNEL, { id, frequency }),
+    ensure: (
+      id: string,
+      frequency: "weekly" | "daily" | "manual" | "now",
+      closedVersion?: string,
+    ) => invokeLauncher(IpcChannels.LAUNCHER_ENSURE_CHANNEL, { id, frequency, closedVersion }),
     appOpened: (id: string) =>
       invokeLauncher(IpcChannels.LAUNCHER_SOURCE_CHANNEL, { action: "appOpened", id }),
     status: (id: string) => invokeLauncher(IpcChannels.LAUNCHER_STATUS_CHANNEL, id),
-    rollback: (id: string) => invokeLauncher(IpcChannels.LAUNCHER_ROLLBACK_CHANNEL, id),
+    rollback: (id: string, expectedVersion: string) =>
+      invokeLauncher(IpcChannels.LAUNCHER_ROLLBACK_CHANNEL, { id, expectedVersion }),
     remove: (id: string) => invokeLauncher(IpcChannels.LAUNCHER_REMOVE_CHANNEL, id),
   });
 }

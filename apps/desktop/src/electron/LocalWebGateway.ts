@@ -18,6 +18,11 @@ export interface LocalWebGatewayOptions {
   readonly port?: number;
   readonly upstreamHeaders?: Readonly<Record<string, string>>;
   readonly websockets?: boolean;
+  // Adapt one exact JSON read without intercepting writes or buffering unrelated requests.
+  readonly jsonGet?: {
+    readonly path: string;
+    readonly map: (value: unknown) => Promise<unknown>;
+  };
   // Cookies the gateway owns: the page neither sends nor receives them.
   readonly hiddenCookies?: readonly string[];
   readonly onCodeEvent?: (selection: string, action: "inline" | "theme") => boolean;
@@ -89,7 +94,7 @@ export async function startLocalWebGateway(
     return list.filter((cookie) => !hidden.has(cookie.split("=", 1)[0]!.trim()));
   }
 
-  function upstreamHeaders(headers: NodeHttp.IncomingHttpHeaders, page: boolean) {
+  function upstreamHeaders(headers: NodeHttp.IncomingHttpHeaders, plain: boolean) {
     const out: NodeHttp.OutgoingHttpHeaders = {};
     for (const [key, value] of Object.entries(headers)) {
       if (value === undefined) continue;
@@ -98,13 +103,13 @@ export async function startLocalWebGateway(
         name === LOCAL_WEB_TOKEN_HEADER ||
         name === "forwarded" ||
         name.startsWith("x-forwarded-") ||
-        (page && name === "accept-encoding")
+        (plain && name === "accept-encoding")
       )
         continue;
       out[name] = value;
     }
-    // Pages are extended in place, so ask for plain bytes. Everything else streams through untouched.
-    if (page) out["accept-encoding"] = "identity";
+    // Request uncompressed bytes for responses the gateway may rewrite.
+    if (plain) out["accept-encoding"] = "identity";
     for (const [name, value] of Object.entries(extra))
       if (name.toLowerCase() !== "cookie") out[name.toLowerCase()] = value;
     const cookie = cookieHeader(headers.cookie);
@@ -172,10 +177,12 @@ export async function startLocalWebGateway(
     const wantsPage =
       (req.method === "GET" || req.method === "HEAD") &&
       (req.headers.accept ?? "").includes("text/html");
-    const headersOut = upstreamHeaders(req.headers, wantsPage);
+    const json =
+      req.method === "GET" && req.url === options.jsonGet?.path ? options.jsonGet : undefined;
+    const headersOut = upstreamHeaders(req.headers, wantsPage || !!json);
     // A page that gets mods is rebuilt on every load. A "not modified" answer would keep the
     // browser's older copy, with or without the mods the person has since changed.
-    if (wantsPage && options.mods?.().length)
+    if (json || (wantsPage && options.mods?.().length))
       for (const name of ["if-modified-since", "if-none-match", "if-range", "range"])
         delete headersOut[name];
     const request = NodeHttp.request(
@@ -199,18 +206,32 @@ export async function startLocalWebGateway(
           mods.length > 0 &&
           response.statusCode === 200 &&
           String(headers["content-type"] ?? "").startsWith("text/html");
-        if (!page) {
+        const map =
+          response.statusCode === 200 &&
+          !headers["content-encoding"] &&
+          String(headers["content-type"] ?? "").startsWith("application/json")
+            ? json?.map
+            : undefined;
+        if (!page && !map) {
           res.writeHead(response.statusCode ?? 502, headers);
           response.pipe(res);
           return;
         }
         const chunks: Buffer[] = [];
         response.on("data", (chunk: Buffer) => chunks.push(chunk));
-        response.once("end", () => {
-          const body = Buffer.from(
-            injectMods(Buffer.concat(chunks).toString("utf8"), mods),
-            "utf8",
-          );
+        response.once("end", async () => {
+          let body = Buffer.concat(chunks);
+          if (map) {
+            try {
+              const value: unknown = JSON.parse(body.toString("utf8"));
+              const mapped = await map(value);
+              if (mapped !== value) body = Buffer.from(JSON.stringify(mapped));
+            } catch {
+              // A malformed or unverifiable response must still reach the app unchanged.
+            }
+          } else {
+            body = Buffer.from(injectMods(body.toString("utf8"), mods));
+          }
           delete headers.etag;
           delete headers["last-modified"];
           delete headers["accept-ranges"];

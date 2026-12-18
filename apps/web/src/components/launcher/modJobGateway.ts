@@ -105,6 +105,7 @@ function installOrigin(
   return { ref, editor, ceiling, shell: reusable ? shell : null };
 }
 
+/** Background jobs create and run ordinary chat turns without changing the visible route. */
 export const modJobGateway: ModJobGateway = {
   async createThread(title, origin = captureAgentChatOrigin(), install) {
     const environmentId = readPrimaryEnvironmentId();
@@ -194,10 +195,8 @@ export const modJobGateway: ModJobGateway = {
           environmentId: pending.environmentId,
           input: {
             threadId: pending.input.threadId,
-            ...(install && {
-              modelSelection: install.modelSelection,
-              dispatchMode: "queue" as const,
-            }),
+            ...(install && { modelSelection: install.modelSelection }),
+            ...(install && !install.diagnostic && { dispatchMode: "queue" as const }),
             message: {
               messageId: install?.messageId ?? newMessageId(),
               role: "user",
@@ -210,10 +209,10 @@ export const modJobGateway: ModJobGateway = {
                 environmentId: pending.environmentId,
                 threadId: pending.input.threadId,
               })?.runtimeMode ??
-              (install
+              (install && !install.diagnostic
                 ? "approval-required"
                 : appAtomRegistry.get(primaryServerSettingsAtom).defaultRuntimeMode),
-            interactionMode: "default",
+            interactionMode: install?.diagnostic ? "plan" : "default",
             createdAt: new Date().toISOString(),
           },
         },

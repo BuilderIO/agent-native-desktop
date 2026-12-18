@@ -21,9 +21,14 @@ import { getQueueSnapshot, subscribeToGets } from "./reviewedGetQueue";
 import { useReviewedMods } from "./useReviewedMods";
 import { modJobGateway } from "./modJobGateway";
 
-export function beginReplay() {
+function startReplay(mode: "automatic" | "confirmed" | "mac") {
+  return import("./t3Update").then(({ requestT3Update }) => requestT3Update(mode));
+}
+
+export function beginReplay(thread?: ScopedThreadRef) {
   const job = modJobStore.beginT3Update();
-  void attachModJobChat(modJobStore, job.id, modJobGateway);
+  if (thread) modJobStore.patch(job.id, (current) => ({ ...current, thread, chat: "ready" }));
+  else if (!job.thread) void attachModJobChat(modJobStore, job.id, modJobGateway);
 }
 
 function warrantsRecovery(job: ModJob) {
@@ -87,7 +92,9 @@ export function ModNotifications() {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Subscribe once to replay events from Electron, including standalone launches.
   useEffect(() => {
     return subscribeToT3Update((phase) => {
-      if (phase === "running") beginReplay();
+      if (phase === "automatic" || phase === "confirmed" || phase === "mac") {
+        void startReplay(phase);
+      } else if (phase === "running") beginReplay();
       else modJobStore.finishT3Update(phase);
     });
   }, []);

@@ -553,10 +553,12 @@ const AppOpenRecentTool = Tool.make("agent_native_app_open_recent", {
 const AppManageTool = Tool.make("agent_native_manage_app", {
   ...shared,
   description:
-    "Update T3 Custom from GitHub, replay saved changes, update installed T3 mods, rebuild or open its Mac app. Use check to inspect. Use update on t3_mods for installed mods, t3_upstream for latest verified stable GitHub source + replay, t3_build for saved rebuild + Mac sync, t3 for bundled update, desktop restarts Desktop. For mac_app use open or install (only if missing). Open syncs it. Stop on failure, decline or reopenBlocked.",
+    "Installed guest: target installed, app id, update (optional modId), status for history, restore with confirmation, uninstall on request. T3 check/update: t3_mods installed mods, t3_upstream verified GitHub + replay, t3_build saved rebuild + Mac sync, t3 bundled. mac_app open syncs, install if missing. desktop restarts Desktop. Respect declines.",
   parameters: Schema.Struct({
     target: AppManageRequest.fields.target,
     action: AppManageRequest.fields.action,
+    app: AppManageRequest.fields.app,
+    modId: AppManageRequest.fields.modId,
   }),
   success: AppManageResult,
 })

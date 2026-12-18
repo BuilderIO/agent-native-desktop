@@ -7,7 +7,13 @@ import { expect, it } from "vite-plus/test";
 import { LOCAL_WEB_TOKEN_HEADER, startLocalWebGateway } from "../LocalWebGateway.ts";
 import { createStaticEditor, editorFile } from "./staticRuntime.ts";
 import { connectEditor, staticEditors } from "./staticEditors.ts";
-import { diagramKeys, joinOptions, missingIndexes, mods as drawdb } from "./drawdbMods.ts";
+import {
+  diagramKeys,
+  joinOptions,
+  joinRoutes,
+  missingIndexes,
+  mods as drawdb,
+} from "./drawdbMods.ts";
 import { drawDBCopies } from "./drawdbStorage.ts";
 import { indexedEdges, mods as mermaid } from "./mermaidMods.ts";
 import { markdownTable, mods as stackedit } from "./stackeditMods.ts";
@@ -50,6 +56,18 @@ it("returns every tied shortest path, including parallel foreign keys, without w
   });
   expect(new Set(joinOptions(keys, tables[0]!, tables[2]!, "postgresql")).size).toBe(3);
   expect(joinOptions(keys, tables[1]!, tables[2]!, "postgresql")).toHaveLength(1);
+});
+it("labels tied paths by their foreign keys so the choices are distinguishable", () => {
+  const keys = diagramKeys({
+    ...diagram,
+    relationships: [
+      ...relationships,
+      { startTableId: 1, endTableId: 0, startFieldId: 1, endFieldId: 0 },
+    ],
+  });
+  const labels = joinRoutes(keys, tables[0]!, tables[1]!, "postgresql").map((route) => route.label);
+  expect(labels).toHaveLength(2);
+  expect(new Set(labels).size).toBe(2);
 });
 it("checks ordered prefixes, primary keys, single-column uniqueness and composite unique indexes", () => {
   const [multi, single] = diagramKeys(diagram);
