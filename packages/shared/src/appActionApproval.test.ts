@@ -383,6 +383,18 @@ describe("summarizeAgentNativeToolCall and splitApprovalSummaryDetail", () => {
       );
   });
 
+  it("summarizes the import verification by bare and provider-prefixed name only", () => {
+    const summary = "Verify the imported local app preview.";
+    expect(summarizeAgentNativeToolCall("agent_native_app_verify_import", {})).toBe(summary);
+    expect(
+      summarizeAgentNativeToolCall("mcp__t3-code__agent_native_app_verify_import", {
+        projectId: "p1",
+      }),
+    ).toBe(summary);
+    expect(summarizeAgentNativeToolCall("mcp__t3-code__agent_native_unknown_tool", {})).toBeNull();
+    expect(summarizeAgentNativeToolCall("mcp__t3-code__verify_import", {})).toBeNull();
+  });
+
   it("summarizes FigCraft, Excalidraw, PhotoCraft, and Docs/Mail tool approvals in plain language", () => {
     expect(
       summarizeAgentNativeToolCall("mcp__t3-code__agent_native_create_content", {

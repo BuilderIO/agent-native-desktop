@@ -99,6 +99,7 @@ describe("verifyLocalApp", () => {
     });
 
     expect(result.status).toBe("ready");
+    expect(result.previewUrl).toMatch(/^t3code-dev:\/\//);
     expect(result.crossOriginIsolated).toBe(true);
     expect(result.hasSharedArrayBuffer).toBe(true);
     expect(result.blank).toBe(false);
@@ -143,5 +144,38 @@ describe("verifyLocalApp", () => {
     );
     expect(missingAsset.status).toBe("repairable");
     expect(missingAsset.message).toContain("same-origin asset");
+    expect(missingAsset.previewUrl).toBeUndefined();
+    expect(missingAsset.failedRequests).toEqual([`HTTP 404: ${url}assets/engine.wasm`]);
+    expect(coiAlert.previewUrl).toBeUndefined();
+    expect(coiAlert.consoleErrors).toEqual(["alert(): crossOriginIsolated is required"]);
+
+    const blocked = classifyLocalAppVerification("app-0123456789abcdef01234567", url, undefined, {
+      crossOriginIsolated: false,
+      hasSharedArrayBuffer: false,
+      blank: true,
+      consoleErrors: [],
+      pageErrors: [],
+      failedRequests: [],
+      sameOriginFailedRequests: [],
+      cspViolations: [],
+      dialogs: [],
+      fatalError: "Preview renderer crashed (crashed).",
+    });
+    expect(blocked.status).toBe("blocked");
+    expect(blocked.previewUrl).toBeUndefined();
+    expect(blocked.message).toContain("crashed");
+
+    const ready = classifyLocalAppVerification("app-0123456789abcdef01234567", url, undefined, {
+      crossOriginIsolated: false,
+      hasSharedArrayBuffer: false,
+      blank: false,
+      consoleErrors: [],
+      pageErrors: [],
+      failedRequests: [],
+      sameOriginFailedRequests: [],
+      cspViolations: [],
+      dialogs: [],
+    });
+    expect(ready).toMatchObject({ status: "ready", previewUrl: url });
   });
 });
