@@ -198,7 +198,7 @@ it("keeps the unpinned rail dark when switching between Design and Team Chat", a
     });
     const darkSurface = getComputedStyle(probe).backgroundColor;
 
-    const selectApp = async (name: "Agent-Native Studio" | "Agent-Native Team Chat") => {
+    const selectApp = async (name: "Agent-Native Design" | "Agent-Native Team Chat") => {
       await rail.getByRole("combobox", { name: "Apps", exact: true }).click();
       await page.getByRole("option", { name, exact: false }).click();
       const activeApp = rail.getByRole("button", { name, exact: true });
@@ -206,7 +206,7 @@ it("keeps the unpinned rail dark when switching between Design and Team Chat", a
       expect(rail.element().querySelectorAll("button[data-app-id]")).toHaveLength(1);
     };
 
-    await selectApp("Agent-Native Studio");
+    await selectApp("Agent-Native Design");
     await vi.waitFor(() => expect(railBackground()).toBe(darkSurface));
     const designBackground = railBackground();
 
@@ -215,7 +215,7 @@ it("keeps the unpinned rail dark when switching between Design and Team Chat", a
     const teamChatBackground = railBackground();
     expect(designBackground).toBe(teamChatBackground);
 
-    await selectApp("Agent-Native Studio");
+    await selectApp("Agent-Native Design");
     await vi.waitFor(() => expect(railBackground()).toBe(teamChatBackground));
   } finally {
     hideWorkspaceApp();

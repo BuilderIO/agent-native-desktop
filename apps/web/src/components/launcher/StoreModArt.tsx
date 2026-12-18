@@ -17,6 +17,7 @@ export function StoreModArt({
   const curated = modImages(modId);
   const images = curated.length ? curated : modScreenshots(modId);
   const src = images[0];
+  if (!src && detail) return null;
   if (!src)
     return (
       <ModPreviewArt modId={modId} className="aspect-[16/10] h-auto max-w-xl rounded-xl border" />

@@ -189,9 +189,31 @@ export function FirstRunGate({
     return children;
   }
   if (decision !== "app") {
-    return decision === "pending" && stalled ? <FirstRunRecovery reason="connection" /> : null;
+    return decision === "pending" && stalled ? (
+      <FirstRunRecovery reason="connection" />
+    ) : (
+      <FirstRunLoading />
+    );
   }
   return children;
+}
+
+export function FirstRunLoading() {
+  const gt = useGT();
+  const [visible, setVisible] = useState(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- avoid flashing the status during fast startup
+  useEffect(() => {
+    const timer = window.setTimeout(() => setVisible(true), 300);
+    return () => window.clearTimeout(timer);
+  }, []);
+  return visible ? (
+    <div
+      role="status"
+      className="flex h-dvh items-center justify-center bg-background text-sm text-muted-foreground"
+    >
+      {gt("Loading…")}
+    </div>
+  ) : null;
 }
 
 function FirstRunRecovery({

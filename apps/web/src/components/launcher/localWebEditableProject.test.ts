@@ -12,6 +12,7 @@ function deps(gate: "open" | "closed" | "real" = "open") {
   return {
     localEnvironmentId: () => local,
     workspace: vi.fn(async (id: string) => ({ workspace: `/edit/${id}/workspace` })),
+    localAppWorkspace: vi.fn(async (id: string) => ({ workspace: `/projects/${id}/workspace` })),
     projectFor: vi.fn(async () => project),
     ...(gate === "real" ? {} : { editable: () => gate === "open" }),
   };
@@ -29,6 +30,16 @@ it("binds editor:memos to its change folder through the route's provider", async
   ]);
   expect(adapter.workspace).toHaveBeenCalledOnce();
   expect(adapter.projectFor).toHaveBeenCalledWith("/edit/memos/workspace");
+});
+
+it("binds a saved local app to its project without sending it through source-mod review", async () => {
+  const adapter = deps();
+  const resolve = localWebEditableProject(adapter);
+  await expect(resolve(remote, "editor:local:app-example")).resolves.toBeNull();
+  await expect(resolve(local, "editor:local:app-example")).resolves.toEqual({ project });
+  expect(adapter.localAppWorkspace).toHaveBeenCalledExactlyOnceWith("app-example");
+  expect(adapter.projectFor).toHaveBeenCalledExactlyOnceWith("/projects/app-example/workspace");
+  expect(adapter.workspace).not.toHaveBeenCalled();
 });
 
 it("leaves other apps, closed gates and other environments to the scratch project", async () => {

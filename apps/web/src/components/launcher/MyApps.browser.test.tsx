@@ -24,23 +24,24 @@ import {
   selectLauncherPage,
 } from "./library";
 
-const { ensure, localList } = vi.hoisted(() => {
+const { ensure, localList, create, chat } = vi.hoisted(() => {
   const ensure = vi.fn();
   vi.stubGlobal("launcherPackages", { ensure, remove: vi.fn() });
-  return { ensure, localList: vi.fn() };
+  return { ensure, localList: vi.fn(), create: vi.fn(), chat: vi.fn() };
 });
 vi.mock("./sourceClient", () => ({
   subscribeToT3Update: vi.fn(),
   hasT3: true,
   hasSource: true,
   source: vi.fn(async ({ action }) => {
+    if (action === "create") return create();
     if (action === "localList") return localList();
     if (action === "catalog") return { mods: [], base: "test", editorPatches: [] };
     if (action === "communityList") return { listings: [] };
     return { reviewedStatus: { items: [], busy: false, canRetry: false } };
   }),
 }));
-vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
+vi.mock("./useSourceChat", () => ({ useSourceChat: () => chat }));
 vi.unstubAllGlobals();
 
 const { entries } = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST);
@@ -63,7 +64,7 @@ it("starts empty despite the bundled catalog and returns from Get with just the 
   onTestFinished(() => refreshTheme());
   await using screen = await render(view());
   const button = (name: string) => screen.getByRole("button", { name, exact: true });
-  const empty = screen.getByRole("heading", { name: "No apps yet" });
+  const empty = screen.getByRole("heading", { name: "Add your first app to My Apps" });
   await expect.element(screen.getByRole("status", { name: "Loading apps…" })).toBeVisible();
   expect(empty.query()).toBeNull();
   await act(() => apps.resolve({ apps: [] }));
@@ -177,7 +178,8 @@ it("adds a workspace app only after a successful open and only for its profile",
       .click();
     expect(open).toHaveBeenLastCalledWith(mail);
     await act(() => selectLauncherPage("home"));
-    if (!success) await expect.element(screen.getByText("No apps yet")).toBeVisible();
+    if (!success)
+      await expect.element(screen.getByText("Add your first app to My Apps")).toBeVisible();
     else await expect.element(tile).toBeVisible();
     expect(screen.getByRole("button", { name: /Other Mail/ }).query()).toBeNull();
   }
@@ -201,4 +203,25 @@ it("adds a workspace app only after a successful open and only for its profile",
   await act(() => selectLauncherPage("home"));
   await expect.element(tile).toBeVisible();
   expect(screen.getByRole("button", { name: "FigCraft", exact: true }).query()).toBeNull();
+});
+
+it("retries the editing chat for the same new app after the launcher remounts", async () => {
+  localList.mockResolvedValue({ apps: [] });
+  create.mockResolvedValue({ id: "app-one", workspace: "/projects/app-one/workspace" });
+  chat.mockRejectedValueOnce(new Error("Disconnected")).mockResolvedValueOnce("draft-one");
+  selectLauncherPage("home");
+  {
+    await using screen = await render(view());
+    await screen.getByRole("button", { name: "Create new app" }).click();
+    await expect.element(screen.getByRole("alert")).toHaveTextContent("Could not open the chat.");
+  }
+  await using screen = await render(view());
+  await screen.getByRole("button", { name: "Retry" }).click();
+  await vi.waitFor(() => expect(activeEditor()).toBe("local:app-one"));
+  closeEditor("local:app-one");
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(chat.mock.calls.map(([workspace]) => workspace)).toEqual([
+    "/projects/app-one/workspace",
+    "/projects/app-one/workspace",
+  ]);
 });

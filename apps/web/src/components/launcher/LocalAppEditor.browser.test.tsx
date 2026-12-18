@@ -343,6 +343,36 @@ it("keeps a saved app's edits after an auto-mode turn it watched", async () => {
   expect(toast).not.toHaveBeenCalled();
 });
 
+it("resumes an Auto save after the editor remounts, in the owning chat only", async () => {
+  using fixture = setup();
+  fixture.state.saved = 1;
+  fixture.state.ready = true;
+  const owner = {
+    kind: "server" as const,
+    threadRef: { environmentId: "local", threadId: "app-chat" },
+  };
+  mocks.route = owner;
+  mocks.turn = { mode: "auto", running: true, runId: "customize" };
+  await using screen = await renderLauncher();
+  const openApp = screen.getByRole("button", { name: "Reading list", exact: true });
+  const saves = () => mocks.source.mock.calls.filter(([request]) => request.action === "localSave");
+  await openApp.click();
+  await option("Edit with agent");
+  await expect.element(screen.getByText("Compact chat")).toBeVisible();
+  await act(() => closeEditor("local:reading"));
+
+  mocks.turn = { ...mocks.turn, running: false };
+  mocks.route = { ...owner, threadRef: { ...owner.threadRef, threadId: "other-chat" } };
+  await openApp.click();
+  await act(() => setEditor("local:reading", true));
+  expect(saves()).toHaveLength(0);
+
+  mocks.route = owner;
+  await act(() => setEditor("local:reading", true));
+  await vi.waitFor(() => expect(fixture.state.saved).toBe(2));
+  expect(saves()).toHaveLength(1);
+});
+
 it("reports a failed reopen without claiming Keep succeeded", async () => {
   using fixture = setup();
   fixture.state.ready = true;

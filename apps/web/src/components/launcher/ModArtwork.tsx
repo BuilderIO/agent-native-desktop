@@ -6,6 +6,7 @@ import { packageForPatch, sourcePackages } from "@agent-native/shell/sourcePacka
 import keyboard from "../../../../../agent-native/mods/mailspring/keyboard-triage/mod.json";
 import smartFollowups from "../../../../../agent-native/mods/mailspring/mailspring-smart-followups/mod.json";
 import dbeaver from "../../../../../agent-native/mods/dbeaver/dbeaver-assistant/mod.json";
+import zedOpenWorkspace from "../../../../../agent-native/mods/zed/zed-open-workspace/mod.json" with { type: "json" };
 import { descriptionFor } from "./storeDescriptions";
 import { msg } from "gt-react";
 import { m, type MessageResolver } from "~/i18n/messages";
@@ -41,6 +42,7 @@ const packaged = new Map<
 packaged.set("mailspring-palette", keyboard);
 packaged.set(smartFollowups.id, smartFollowups);
 packaged.set(dbeaver.id, dbeaver);
+packaged.set(zedOpenWorkspace.id, zedOpenWorkspace);
 packaged.set(prChecklist.id, prChecklist);
 for (const manifest of [reviewProgress, prChecklist, askAgent, reviewSince])
   packaged.set("agent-native-git:" + manifest.id, manifest);
@@ -52,11 +54,23 @@ function asset(manifest: { app: string; id: string }, path: string) {
 }
 
 const summaries = new Map([
+  [
+    "excalidraw-slides",
+    msg("Use the arrow keys to move between frames and Esc to return to your canvas."),
+  ],
   ["excalidraw-dark", msg("Keep ink and photo colors true.")],
   ["excalidraw-code", msg("Draw code with syntax highlighting.")],
   [
     "excalidraw-frame-navigator",
     msg("Present frames with arrow keys, a jump pill, and a 1-click laser spotlight."),
+  ],
+  [
+    "excalidraw-paste-table",
+    msg("Turn copied spreadsheet cells into an editable whiteboard table in one paste."),
+  ],
+  [
+    "excalidraw-insert-equation",
+    msg("Type a LaTeX fraction and get a sharp equation you can reopen and edit on the board."),
   ],
   ["excalidraw-mermaid-import", msg("Paste Mermaid syntax into editable Excalidraw shapes.")],
   ["simple-sidebar", msg("Keep chats in order as agents finish.")],
@@ -76,12 +90,29 @@ const summaries = new Map([
   ["pdfcraft-ocr", msg("Choose which scanned words to replace.")],
   ["hyperframes-narration", msg("Replace a caption and its audio together.")],
   ["opendaw-count-in", msg("Move the countdown just below the transport.")],
+  [
+    "opendaw-strip-silence",
+    msg("Cut the dead air between vocal takes while keeping every phrase on the beat."),
+  ],
   ["squoosh-batch", msg("Compare a set of photos and save the finished JPEGs together.")],
   [
-    "squoosh-presets",
-    msg("1-click Web AVIF, WebP 80, Social JPG, Tiny PNG, and Retina WebP presets."),
+    "squoosh-crop-freely",
+    msg(
+      "Drag a crop around the face you want to keep and compare both encoders on that exact image.",
+    ),
   ],
-  ["super-productivity-focus3", msg("Pin three tasks for today and fold the rest away.")],
+  [
+    "squoosh-choose-background",
+    msg("Put a transparent logo on the exact brand color before exporting a JPEG."),
+  ],
+  [
+    "squoosh-presets",
+    msg("Pick a recipe for web images, avatars or social posts, then fine-tune the quality."),
+  ],
+  [
+    "super-productivity-focus3",
+    msg("Pin up to three tasks in Today and fold the rest away without hiding urgent work."),
+  ],
   ["super-productivity-alltasks", msg("Search tasks across all your projects.")],
   ["super-productivity-freshstart", msg("Move missed plans together without changing deadlines.")],
   [
@@ -129,6 +160,12 @@ const summaries = new Map([
   ],
   ["mailspring-agents", msg("Let local agents read mail without sending it.")],
   [
+    "zed-open-workspace",
+    msg(
+      "Open a VS Code workspace file and watch every local project folder appear together in Zed.",
+    ),
+  ],
+  [
     "zed-agent-tasks",
     msg("Hand off selected code or files to an assistant from Zed's task runner."),
   ],
@@ -150,12 +187,24 @@ const summaries = new Map([
     msg("Open photo and video folders as tiles and keep lists elsewhere."),
   ],
   [
+    "ghostty-fix-this-error",
+    msg("Select an error and press ⇧⌘I to ask Agent Native how to fix it."),
+  ],
+  [
+    "ghostty-natural-language-terminal",
+    msg("Press ⌘I to describe what you want and ask Agent Native for a shell command."),
+  ],
+  [
     "ghostty-assistant-handoff",
     msg("Capture terminal scrollback or screen output for an assistant with Cmd+Shift+A."),
   ],
   [
     "ghostty-macos-comfort",
     msg("Use Option as Alt, copy-on-select, balanced padding and the Ctrl+` quick terminal."),
+  ],
+  [
+    "univer-agent-mentions",
+    msg("Ask Claude or ChatGPT about a cell and get a reply in the same thread."),
   ],
   ["univer-formula-auditor", msg("Trace a formula’s inputs and see which totals depend on it.")],
   [
@@ -170,15 +219,28 @@ const summaries = new Map([
       "Pair 'Acme, Inc.' with 'ACME Incorporated' across two lists and leave ambiguous matches for review.",
     ),
   ],
-  ["openslide-comments", msg("Ask @Claude about a slide.")],
+  [
+    "openslide-agent-mentions",
+    msg(
+      "Tag @Claude or @ChatGPT on any slide comment to tighten copy, charts, or layout without leaving the deck.",
+    ),
+  ],
+  [
+    "openslide-skip-slides",
+    msg("Give the short version of a talk without deleting the technical slides from your deck."),
+  ],
   ["openslide-speaker-notes", msg("See which slides run long before you present.")],
   ["openslide-print-handouts", msg("Put three slides beside ruled note space on each PDF page.")],
   [
     "openslide-loop-slides",
     msg("Let a product demo repeat on a booth screen while the opening slides play only once."),
   ],
-  ["openpencil-comments", msg("Mention @Claude in an OpenPencil comment.")],
+  ["openpencil-agent-mentions", msg("Apply layout and copy fixes from design comments.")],
   ["openpencil-spacing-guides", msg("Spot the one uneven gap in a row of cards.")],
+  [
+    "openpencil-stress-test-text",
+    msg("Stretch labels by 35% to see which buttons break when the design gets translated."),
+  ],
   ["zen-agent-split-view", msg("Tile Zen beside your full Agent Native chat window.")],
   [
     "zen-command-center",
@@ -226,10 +288,13 @@ const summaries = new Map([
 
 // Scope captures of app-specific tools to the app shown in the frame.
 const nativeKeys = new Map([
+  ["immich:library-shortcuts", "immich-library-shortcuts"],
+  ["immich:selection-focus", "immich-selection-focus"],
+  ["immich:thumbnail-privacy", "immich-thumbnail-privacy"],
   ["opencode", "opencode-review"],
   ["posthog", "posthog-dense"],
-  ["openslide", "openslide-comments"],
-  ["openpencil", "openpencil-comments"],
+  ["openslide", "openslide-agent-mentions"],
+  ["openpencil", "openpencil-agent-mentions"],
   ["opendaw", "opendaw-count-in"],
   ["appflowy:assistant", "appflowy-assistant"],
   ["dbeaver:assistant", "dbeaver-assistant"],
@@ -237,6 +302,7 @@ const nativeKeys = new Map([
   ["mailspring:mailspring-smart-followups", "mailspring-smart-followups"],
   ["mailspring:local-agents", "mailspring-agents"],
   ["zen:arc-command-chrome", "zen-arc-command-chrome"],
+  ["zed:open-workspace", "zed-open-workspace"],
   ["zed:minimal-focus", "zed-minimal-focus"],
   ["dbeaver:query-studio", "dbeaver-query-studio"],
   ["lapce:modal-editing", "lapce-modal-editing"],
@@ -248,8 +314,10 @@ const nativeKeys = new Map([
   ["code-server:modern-workbench", "code-server-modern-workbench"],
   ["code-server:vertical-tabs", "code-server-vertical-tabs"],
   ["ghostty:assistant-handoff", "ghostty-assistant-handoff"],
+  ["ghostty:fix-this-error", "ghostty-fix-this-error"],
+  ["ghostty:natural-language-terminal", "ghostty-natural-language-terminal"],
   ["ghostty:macos-comfort", "ghostty-macos-comfort"],
-  ["openpencil:comments", "openpencil-comments"],
+  ["openpencil:comments", "openpencil-agent-mentions"],
   ["zen:agent-split-view", "zen-agent-split-view"],
   ["zen:command-center", "zen-command-center"],
   ["zen:ask-my-tabs", "zen-ask-my-tabs"],

@@ -42,15 +42,22 @@ const descriptions: Readonly<Record<string, string>> = {
   "pdfcraft-ocr": msg(
     "Compare a fresh scan with the text already in your PDF. Replace only the regions that read better in the new scan.",
   ),
-  "hyperframes-narration": msg(
-    "Listen to a new take before replacing the selected caption. The matching audio changes with the text.",
-  ),
+  "hyperframes-narration": msg("Listen to a new take and update the audio and caption together."),
   "opendaw-count-in": msg(
     "Keep the middle of your timeline clear while you count in. A small, high-contrast dial beneath the transport shows the beats left before recording.",
   ),
+  "opendaw-strip-silence": msg(
+    "Cut the dead air between vocal takes while keeping every phrase on the beat.",
+  ),
   "squoosh-batch": msg("Compare a set of photos and save the finished JPEGs together."),
+  "squoosh-crop-freely": msg(
+    "Drag a crop around the face you want to keep and compare both encoders on that exact image.",
+  ),
+  "squoosh-choose-background": msg(
+    "Put a transparent logo on the exact brand color before exporting a JPEG.",
+  ),
   "squoosh-presets": msg(
-    "Compress images in one click inside Squoosh, a free local open-source alternative to TinyPNG and ImageOptim. Pick Web AVIF, WebP 80, Social JPG, Tiny PNG (with 256-color palette reduction), or Retina WebP right above the encoder controls while keeping every manual slider intact.",
+    "Pick a recipe for web images, avatars or social posts, then fine-tune the quality.",
   ),
   "opencode-review": msg(
     "Mark a changed file as reviewed and move to the next diff. Use the marks to see which files still need a look.",
@@ -71,6 +78,12 @@ const descriptions: Readonly<Record<string, string>> = {
   "excalidraw-dark": msg(
     "Follow Desktop’s theme with a true black canvas, keep images true to color, and show matching hex values in the color picker.",
   ),
+  "excalidraw-paste-table": msg(
+    "Turn copied spreadsheet cells into an editable whiteboard table in one paste.",
+  ),
+  "excalidraw-insert-equation": msg(
+    "Type a LaTeX fraction and get a sharp equation you can reopen and edit on the board.",
+  ),
   "excalidraw-mermaid-import": msg(
     "Turn pasted Mermaid flowchart, sequence, architecture and class syntax into native editable shapes in Excalidraw, the open-source alternative to Miro and FigJam. Strips Markdown code fences automatically, previews shape counts live and inserts with one click and native Undo.",
   ),
@@ -78,7 +91,7 @@ const descriptions: Readonly<Record<string, string>> = {
     "Show more charts on one screen with shorter rows and tighter gaps. Only this window changes.",
   ),
   "super-productivity-focus3": msg(
-    "Pin up to 3 Today tasks and fold the rest into a calm queue while keeping urgent items visible.",
+    "Pin up to three tasks in Today and fold the rest away without hiding urgent work.",
   ),
   "super-productivity-alltasks": msg(
     "See every task across Inbox, projects and backlog in one filterable master list.",
@@ -105,10 +118,19 @@ const descriptions: Readonly<Record<string, string>> = {
   "photocraft-history": msg(
     "Pin a state in History, then drag the divider to compare it with your current image.",
   ),
-  "openpencil-comments": msg(
-    "Post a canvas comment with @Claude to ask about a layout or color choice. The reply appears on the same thread. Ordinary comments stay local.",
+  "openpencil-agent-mentions": msg(
+    "Tag @Claude or @ChatGPT directly in design comments to apply layout and copy fixes on the canvas.",
   ),
   "openpencil-spacing-guides": msg("Spot the one uneven gap in a row of cards."),
+  "openpencil-stress-test-text": msg(
+    "Stretch labels by 35% to see which buttons break when the design gets translated.",
+  ),
+  "openslide-agent-mentions": msg(
+    "Tag @Claude or @ChatGPT on any slide comment to tighten copy, charts, or layout without leaving the deck.",
+  ),
+  "openslide-skip-slides": msg(
+    "Give the short version of a talk without deleting the technical slides from your deck.",
+  ),
   "openslide-speaker-notes": msg("See which slides run long before you present."),
   "openslide-print-handouts": msg("Put three slides beside ruled note space on each PDF page."),
   "openslide-loop-slides": msg(
@@ -255,6 +277,9 @@ const descriptions: Readonly<Record<string, string>> = {
   posthog: msg(
     "PostHog is an open-source product analytics suite for exploring dashboards, funnels and session insights from your PostHog Cloud project. This local build lets you customize the interface with reversible mods and ask @Claude about any selected chart.",
   ),
+  "univer-agent-mentions": msg(
+    "Tag @Claude or @ChatGPT in any cell comment to debug formulas, clean columns, or explain numbers in place.",
+  ),
   "univer-formula-auditor": msg(
     "Check an unexpected total in Univer Sheets. Select a formula to see intermediate values, then jump to the cells it reads or the formulas that use its result. Highlights leave your formatting intact.",
   ),
@@ -275,6 +300,9 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   "zen-arc-command-chrome": msg(
     "Get the Arc Browser feel in Zen: a floating command bar over a full-bleed page and a sidebar that appears only when you reach for it. Turn it off to bring back your previous Zen layout exactly.",
+  ),
+  "zed-open-workspace": msg(
+    "Open a VS Code .code-workspace file in Zed and load every local project folder together in one multi-folder window. Press Opt+Shift+Cmd+O or run Open workspace from Zed's task runner to open the active .code-workspace file or choose one from Finder. Supports JSON and JSONC comments, relative paths and file:// links while cleanly skipping remote URIs, missing folders and VS Code-only settings. Turn it off to remove the shortcut, task and helper cleanly.",
   ),
   "zed-minimal-focus": msg(
     "Strip Zed down to the code, with no tab bar, breadcrumbs, scrollbars, gutter icons or extra panel buttons, for a calmer editor than VS Code or Cursor. Turn it off and every setting returns to what it was.",
@@ -323,6 +351,9 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   opendaw: msg(
     "openDAW is a free, open-source desktop digital audio workstation built as an alternative to Ableton Live, Logic Pro and GarageBand. Arrange multitrack clips, edit melodies in the piano roll, and mix built-in synthesizers, samplers and mastering effects with a 48 kHz WebAssembly AudioWorklet engine.",
+  ),
+  immich: msg(
+    "Immich is an open-source alternative to Google Photos. Browse a timeline, organize albums and mark favorites in a library that stays on this computer.",
   ),
   musescore: msg(
     "MuseScore Studio is a free, open-source music notation and engraving suite built as an alternative to Sibelius, Finale and Dorico. Write full orchestral scores, lead sheets and guitar tablature with live playback inside an isolated Apple silicon profile.",
@@ -379,7 +410,7 @@ const descriptions: Readonly<Record<string, string>> = {
     "Clips is a screen recorder and an alternative to Loom for sharing walkthroughs, product demos and asynchronous feedback. Capture your screen with a camera overlay, trim recordings and let teammates jump straight to any moment using searchable transcripts and chapters.",
   ),
   design: msg(
-    "Agent-Native Studio is an infinite canvas for prototyping and refining interactive web apps from a prompt, visual reference or HTML page. Compare variations side by side, edit layout and styling directly on the canvas and export working project files for development.",
+    "Agent-Native Design is an infinite canvas for prototyping and refining interactive web apps from a prompt, visual reference or HTML page. Compare variations side by side, edit layout and styling directly on the canvas and export working project files for development.",
   ),
   "local-assistant-mentions": msg(
     "Type @ in a Docs comment or Team Chat thread and choose a desktop assistant. Posting the mention opens a discussion with that assistant and prepares a reply for you to review.",
@@ -764,6 +795,12 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Sync with Google Drive, Dropbox and GitHub repositories"),
     msg("Custom styling, HTML export and direct blog publishing"),
   ],
+  immich: [
+    msg("Upload photos and videos from your computer"),
+    msg("Browse your timeline, albums and favorites"),
+    msg("Sign in with a local Immich account"),
+    msg("Keep your library when you remove and reinstall the app"),
+  ],
   syncthing: [
     msg("Direct device-to-device folder synchronization with no cloud intermediary"),
     msg("End-to-end encrypted transfers across local and remote networks"),
@@ -879,7 +916,7 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("GPU-accelerated terminal rendering in a native macOS window"),
     msg("Native tabs, splits and quick terminal support"),
     msg("Isolated configuration separate from your personal Ghostty setup"),
-    msg("Reversible starter mods for scrollback handoff and comfort"),
+    msg("Ask for a shell command or help with a selected error"),
     msg("Prompt-driven config customization with one-click rollback"),
   ],
   "code-server": [
@@ -1172,7 +1209,7 @@ const summaries: Readonly<Record<string, string>> = {
   stay: msg("Keep working threads in the main sidebar list."),
   corners: msg("Give buttons and inputs tighter corners."),
   scrollbar: msg("Make scrollbars ten pixels wide."),
-  "openpencil-comments": msg("Mention @Claude in OpenPencil comments."),
+  "openpencil-agent-mentions": msg("Apply layout and copy fixes from design comments."),
 };
 export function summaryFor(id: string) {
   const value = summaries[id];
