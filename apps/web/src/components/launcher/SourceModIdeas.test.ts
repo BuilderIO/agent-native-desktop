@@ -45,7 +45,7 @@ it("gives each Excalidraw mod its own card and never borrows the Code window", (
 it("gives each FigCraft and Squoosh mod its own card with matching patch digest", () => {
   for (const [appId, expected] of [
     ["figcraft", ["Classic UI", "Pinned Swatches", "Quick Export Presets"]],
-    ["squoosh", ["Batch compression", "Quality Presets"]],
+    ["squoosh", ["Compress multiple images", "Quality Presets"]],
   ] as const) {
     const spec = editorSourceById(appId)!;
     const base = editorPatchIdea(appId);
@@ -65,9 +65,9 @@ it("gives each FigCraft and Squoosh mod its own card with matching patch digest"
 it("maps each Flagship Mod Pack 2 additional patch to its own distinct card", () => {
   for (const [appId, modId, expectedName] of [
     ["excalidraw", "excalidraw-mermaid-import", "Paste Mermaid Diagrams"],
-    ["openpencil", "openpencil-spacing-guides", "Smart Spacing & Redline Guides"],
+    ["openpencil", "openpencil-spacing-guides", "Compare gaps"],
     ["univer", "univer-formula-auditor", "Univer: Formula Auditor & Precedent Highlighter"],
-    ["openslide", "openslide-speaker-notes", "Presenter Speaker Notes & Timer"],
+    ["openslide", "openslide-speaker-notes", "Rehearse slide timing"],
     ["super-productivity", "super-productivity-focus-bar", "Compact Focus Timer Bar"],
   ] as const) {
     const pkg = sourcePackages[modId];
@@ -76,4 +76,12 @@ it("maps each Flagship Mod Pack 2 additional patch to its own distinct card", ()
     expect(idea!.name).toBe(expectedName);
     expect(idea!.instructions).toBe(pkg.manifest.metadata.intent);
   }
+});
+
+it("maps Flagship Mod Pack 3 OpenCode bookmarks patch to its own distinct card", () => {
+  const pkg = sourcePackages["opencode-diff-bookmarks"];
+  const idea = editorPatchIdea("opencode", pkg.patchId);
+  expect(idea).not.toBeNull();
+  expect(idea!.name).toBe("Diff bookmarks");
+  expect(idea!.instructions).toBe(pkg.manifest.metadata.intent);
 });

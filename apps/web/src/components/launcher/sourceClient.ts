@@ -243,6 +243,7 @@ type Request = {
     | "studioRemove"
     | "reviewRemove"
     | "opencodeRemove"
+    | "developerToolRemove"
     | "localWebMods"
     | "localWebSetMod"
     | "localWebRemove"

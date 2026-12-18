@@ -1,8 +1,10 @@
 import reviewProgress from "../../../../../agent-native/mods/github-desktop/review-progress/mod.json" with { type: "json" };
+import prChecklist from "../../../../../agent-native/mods/github-desktop/github-desktop-pr-checklist/mod.json" with { type: "json" };
 import askAgent from "../../../../../agent-native/mods/github-desktop/ask-agent/mod.json" with { type: "json" };
 import reviewSince from "../../../../../agent-native/mods/github-desktop/review-since/mod.json" with { type: "json" };
 import { packageForPatch, sourcePackages } from "@agent-native/shell/sourcePackages";
 import keyboard from "../../../../../agent-native/mods/mailspring/keyboard-triage/mod.json";
+import smartFollowups from "../../../../../agent-native/mods/mailspring/mailspring-smart-followups/mod.json";
 import dbeaver from "../../../../../agent-native/mods/dbeaver/dbeaver-assistant/mod.json";
 import { descriptionFor } from "./storeDescriptions";
 import { msg } from "gt-react";
@@ -37,8 +39,10 @@ const packaged = new Map<
   }
 >(Object.values(sourcePackages).map(({ manifest }) => [manifest.id, manifest]));
 packaged.set("mailspring-palette", keyboard);
+packaged.set(smartFollowups.id, smartFollowups);
 packaged.set(dbeaver.id, dbeaver);
-for (const manifest of [reviewProgress, askAgent, reviewSince])
+packaged.set(prChecklist.id, prChecklist);
+for (const manifest of [reviewProgress, prChecklist, askAgent, reviewSince])
   packaged.set("agent-native-git:" + manifest.id, manifest);
 
 function asset(manifest: { app: string; id: string }, path: string) {
@@ -72,7 +76,7 @@ const summaries = new Map([
   ["pdfcraft-ocr", msg("Choose which scanned words to replace.")],
   ["hyperframes-narration", msg("Replace a caption and its audio together.")],
   ["opendaw-count-in", msg("Move the countdown just below the transport.")],
-  ["squoosh-batch", msg("Compress several images and save each JPEG.")],
+  ["squoosh-batch", msg("Compare a set of photos and save the finished JPEGs together.")],
   [
     "squoosh-presets",
     msg("1-click Web AVIF, WebP 80, Social JPG, Tiny PNG, and Retina WebP presets."),
@@ -85,6 +89,10 @@ const summaries = new Map([
     msg("Keep a compact Pomodoro and active-task strip pinned up top."),
   ],
   ["opencode-review", msg("Mark a file reviewed and jump to the next diff.")],
+  [
+    "opencode-diff-bookmarks",
+    msg("Pin diff hunks to revisit and track reviewed files across your workspace."),
+  ],
   ["posthog-dense", msg("Fit more charts on each dashboard.")],
   ["calendar-focus-blocks", msg("Block focus time")],
   ["calendar-meeting-briefs", msg("Prepare a private brief from an event.")],
@@ -104,9 +112,21 @@ const summaries = new Map([
   ["agent-native-git:ask-agent", msg("Ask about a selected line or block of changes.")],
   ["agent-native-git:review-since", msg("See what changed since your last review.")],
   ["agent-native-git:review-progress", msg("Track reviewed files and spot new edits.")],
+  [
+    "agent-native-git:github-desktop-pr-checklist",
+    msg("Catch leaked secrets, debug logs, and large files in staged changes before committing."),
+  ],
+  [
+    "github-desktop-pr-checklist",
+    msg("Catch leaked secrets, debug logs, and large files in staged changes before committing."),
+  ],
   ["appflowy-assistant", msg("Ask about selected text on a page.")],
   ["dbeaver-assistant", msg("Ask about selected SQL without running it.")],
   ["mailspring-palette", msg("Find mail commands from your keyboard.")],
+  [
+    "mailspring-smart-followups",
+    msg("Flag sent threads still awaiting a reply with one-click snooze or follow-up draft."),
+  ],
   ["mailspring-agents", msg("Let local agents read mail without sending it.")],
   [
     "zed-agent-tasks",
@@ -119,6 +139,16 @@ const summaries = new Map([
   ["zen-arc-command-chrome", msg("Float the address bar over a full-bleed page, Arc style.")],
   ["zed-minimal-focus", msg("Hide tabs, breadcrumbs, scrollbars and gutter icons.")],
   ["dbeaver-query-studio", msg("Dark theme, Menlo type and striped result grids.")],
+  ["lapce-modal-editing", msg("Edit with Vim keybindings and a visible mode indicator.")],
+  [
+    "codeedit-focused-defaults",
+    msg("Hide the minimap, dim inactive splits and show an 80-column guide."),
+  ],
+  ["compositor-navigator", msg("Show a map of the whole canvas when you zoom in past 300%.")],
+  [
+    "rustyfiles-adaptive-layout",
+    msg("Open photo and video folders as tiles and keep lists elsewhere."),
+  ],
   [
     "ghostty-assistant-handoff",
     msg("Capture terminal scrollback or screen output for an assistant with Cmd+Shift+A."),
@@ -129,12 +159,9 @@ const summaries = new Map([
   ],
   ["univer-formula-auditor", msg("Trace a formula’s inputs and see which totals depend on it.")],
   ["openslide-comments", msg("Ask @Claude about a slide.")],
-  [
-    "openslide-speaker-notes",
-    msg("Rehearse with per-slide notes, pacing targets and a live timer."),
-  ],
+  ["openslide-speaker-notes", msg("See which slides run long before you present.")],
   ["openpencil-comments", msg("Mention @Claude in an OpenPencil comment.")],
-  ["openpencil-spacing-guides", msg("Inspect live pixel spacing and Figma-style redlines.")],
+  ["openpencil-spacing-guides", msg("Spot the one uneven gap in a row of cards.")],
   ["zen-agent-split-view", msg("Tile Zen beside your full Agent Native chat window.")],
   [
     "zen-command-center",
@@ -156,6 +183,28 @@ const summaries = new Map([
     "brave-ask-my-tabs",
     msg("Compare and synthesize chosen Brave tabs with explicit pre-send review."),
   ],
+  [
+    "chrome-devtools-responsive-bar",
+    msg(
+      "Switch the inspected page between 390px mobile, 768px tablet and full width in one click.",
+    ),
+  ],
+  [
+    "chrome-devtools-quick-ports",
+    msg(
+      "Fill common localhost ports (Vite, Next.js, Astro, Storybook) in one click without scanning.",
+    ),
+  ],
+  [
+    "storybook-story-jump",
+    msg("Jump straight to any story from your local Storybook index directly from the top bar."),
+  ],
+  [
+    "storybook-viewport-bar",
+    msg(
+      "Preview stories at 390px mobile, 768px tablet or full width right from the Storybook toolbar.",
+    ),
+  ],
 ]);
 
 // Scope captures of app-specific tools to the app shown in the frame.
@@ -168,10 +217,15 @@ const nativeKeys = new Map([
   ["appflowy:assistant", "appflowy-assistant"],
   ["dbeaver:assistant", "dbeaver-assistant"],
   ["mailspring:keyboard-palette", "mailspring-palette"],
+  ["mailspring:mailspring-smart-followups", "mailspring-smart-followups"],
   ["mailspring:local-agents", "mailspring-agents"],
   ["zen:arc-command-chrome", "zen-arc-command-chrome"],
   ["zed:minimal-focus", "zed-minimal-focus"],
   ["dbeaver:query-studio", "dbeaver-query-studio"],
+  ["lapce:modal-editing", "lapce-modal-editing"],
+  ["codeedit:focused-defaults", "codeedit-focused-defaults"],
+  ["compositor:navigator", "compositor-navigator"],
+  ["rustyfiles:adaptive-layout", "rustyfiles-adaptive-layout"],
   ["zed:agent-tasks", "zed-agent-tasks"],
   ["zed:quiet-defaults", "zed-quiet-defaults"],
   ["ghostty:assistant-handoff", "ghostty-assistant-handoff"],
@@ -186,6 +240,10 @@ const nativeKeys = new Map([
   ["zen:smart-history", "zen-smart-history"],
   ["brave:command-center", "brave-command-center"],
   ["brave:ask-my-tabs", "brave-ask-my-tabs"],
+  ["chrome-devtools:responsive-bar", "chrome-devtools-responsive-bar"],
+  ["chrome-devtools:quick-ports", "chrome-devtools-quick-ports"],
+  ["storybook:story-jump", "storybook-story-jump"],
+  ["storybook:viewport-bar", "storybook-viewport-bar"],
 ]);
 
 function keyFor(id: string) {

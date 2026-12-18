@@ -1,4 +1,5 @@
 import reviewProgress from "../mods/github-desktop/review-progress/mod.json" with { type: "json" };
+import prChecklist from "../mods/github-desktop/github-desktop-pr-checklist/mod.json" with { type: "json" };
 import askAgent from "../mods/github-desktop/ask-agent/mod.json" with { type: "json" };
 import reviewSince from "../mods/github-desktop/review-since/mod.json" with { type: "json" };
 
@@ -79,6 +80,18 @@ export const githubDesktopSource: GithubDesktopSourceSpec = {
       needsBridge: true,
       sha256: "d6fe0a98c858443626a5313362e358f10dfd4d49ef147822953fae139c4c9a3c",
     },
+    {
+      id: prChecklist.id,
+      name: prChecklist.id + "/changes.patch",
+      title: prChecklist.title,
+      description: prChecklist.description,
+      sha256: "532371a3e2831c89ce37c5ff1074d26d5be33576c7389630269fa833fa728c4d",
+    },
   ],
-  editableRoots: ["app/src/ui/", "app/styles/", "app/src/lib/review-progress/"],
+  editableRoots: [
+    "app/src/ui/",
+    "app/styles/",
+    "app/src/lib/review-progress/",
+    "app/src/lib/pr-checklist/",
+  ],
 };

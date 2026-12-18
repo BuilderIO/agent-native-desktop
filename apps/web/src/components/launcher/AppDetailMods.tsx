@@ -12,6 +12,7 @@ import { AppFlowyDetailMods } from "./AppFlowySurface";
 import { GitDesktopDetailMods } from "./GitDesktopMods";
 import { MailspringDetailMods } from "./MailspringSurface";
 import { LocalWebDetailMods } from "./LocalWebMods";
+import { isDeveloperToolApp } from "./developerToolsCatalog";
 import { isLocalWebId } from "@t3tools/shared/localWebApps";
 import { DBeaverDetailMods } from "./DBeaverSurface";
 import { NativeExternalDetailMods } from "./NativeExternalMods";
@@ -232,7 +233,8 @@ function AppModList({ app, reviewed }: { app: ArtcraftApp; reviewed: ReviewedMod
     );
   }
 
-  if (isLocalWebId(app.id) && canLaunch(app)) return <LocalWebDetailMods appId={app.id} />;
+  if ((isLocalWebId(app.id) || isDeveloperToolApp(app.id)) && canLaunch(app))
+    return <LocalWebDetailMods appId={app.id} />;
   if (isNativeApp(app) && canLaunch(app)) {
     if (isExternalNativeApp(app))
       return <NativeExternalDetailMods key={app.id} appId={app.id} appName={app.name} />;

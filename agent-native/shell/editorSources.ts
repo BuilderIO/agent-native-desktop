@@ -194,6 +194,7 @@ export type EditorSourceSpec = (
       readonly name: string;
       readonly description: string;
       readonly sha256: string;
+      readonly previousPatchIds?: readonly string[];
     }[];
   };
 
@@ -407,6 +408,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     version: "2.0.0-e8d35e0",
     revision: "e8d35e0fb66eb16eff6fe8fc773eabcbb7128de3",
     reviewedPatchSha256: sourcePackages["squoosh-batch"].patchId,
+    previousReviewedPatchSha256: sourcePackages["squoosh-batch"].previousPatchIds,
     additionalReviewedPatches: [
       {
         name: "Quality Presets",
@@ -517,6 +519,13 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     version: "2.5.1",
     revision: "d98c6c183c72d0f9aa66108721b2a27c04936df2",
     reviewedPatchSha256: sourcePackages["opencode-review"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: "Diff bookmarks",
+        description: sourcePackages["opencode-diff-bookmarks"].manifest.description,
+        sha256: sourcePackages["opencode-diff-bookmarks"].patchId,
+      },
+    ],
     webDir: "packages/app",
     nodeMajor: 22,
     bunVersion: "1.4.5",
@@ -536,9 +545,10 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     reviewedPatchSha256: sourcePackages["openpencil-comments"].patchId,
     additionalReviewedPatches: [
       {
-        name: "Smart Spacing & Redline Guides",
+        name: "Compare gaps",
         description: sourcePackages["openpencil-spacing-guides"].manifest.description,
         sha256: sourcePackages["openpencil-spacing-guides"].patchId,
+        previousPatchIds: sourcePackages["openpencil-spacing-guides"].previousPatchIds,
       },
     ],
     webDir: ".",
@@ -559,7 +569,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     reviewedPatchSha256: sourcePackages["openslide-comments"].patchId,
     additionalReviewedPatches: [
       {
-        name: "Presenter Speaker Notes & Timer",
+        name: "Rehearse slide timing",
         description: sourcePackages["openslide-speaker-notes"].manifest.description,
         sha256: sourcePackages["openslide-speaker-notes"].patchId,
       },

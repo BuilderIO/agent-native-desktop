@@ -50,6 +50,24 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
     "Assistant scrollback & screen handoff: Binds Cmd+Shift+A and Cmd+Option+A to export terminal output for an assistant with an isolated handoff helper.",
     "macOS comfort & quick terminal: Sets Option as Alt, copy-on-select, balanced padding, subtle opacity and the Ctrl+` drop-down terminal in Ghostty's isolated config.",
   ],
+  lapce: [
+    "Focused editor defaults: Enables autosave, format on save, colored bracket pairs and whitespace guides in Lapce's isolated profile.",
+    "Vim controls: Switches between normal and insert modes with Vim keybindings.",
+    "Quiet workspace: Hides breadcrumbs, sticky headers and the open editors list.",
+  ],
+  codeedit: [
+    "Focused editor defaults: Hides the minimap, dims inactive splits and shows an 80-column guide.",
+    "Quiet workspace: Hides the jump bar and uses compact navigation with monochrome icons.",
+    "Option as Meta: Uses Option as Meta in the terminal and keeps autosave on.",
+  ],
+  compositor: [
+    "Match Mac appearance: Switches the editor between light and dark with macOS.",
+    "Show Navigator: Shows a map of the canvas at 300% zoom or higher.",
+  ],
+  rustyfiles: [
+    "Solid windows: Uses an opaque window background for better contrast.",
+    "Media folders as tiles: Switches to tiles in folders that mostly contain photos or videos.",
+  ],
   zen: [
     "Agent Split View: Open Zen beside your full Agent Native chat window with one click.",
     "Browser Command Center: Switch tabs, jump workspaces and run quick browser actions from one keyboard palette.",
@@ -71,6 +89,14 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
   ],
   univer: [
     "Ask about selection: Ask your agent about the cells you selected. You see exactly what is shared before it is sent.",
+  ],
+  "chrome-devtools": [
+    "Responsive Viewport Bar: Switch the inspected page between 390px mobile, 768px tablet and full width in one click.",
+    "Quick Dev Server Presets: Fill common localhost ports (Vite, Next.js, Astro, Storybook) in one click without scanning.",
+  ],
+  storybook: [
+    "Quick Story Jump: Jump straight to any story from your local Storybook index directly from the top bar.",
+    "Responsive Viewport Bar: Preview stories at 390px mobile, 768px tablet or full width right from the Storybook toolbar.",
   ],
   musescore: [
     "New score on launch: Open the new score wizard at startup. Recovering unfinished work comes first.",
@@ -105,6 +131,30 @@ const curatedExtraApps: readonly BaseStoreApp[] = toBaseApps([
     "Ghostty",
     "Developer tools",
     "Run a fast native macOS terminal with an isolated Agent-Native config.",
+  ],
+  [
+    "lapce",
+    "Lapce",
+    "Developer tools",
+    "Write code in a native editor with built-in Vim controls and an isolated profile.",
+  ],
+  [
+    "codeedit",
+    "CodeEdit",
+    "Developer tools",
+    "Edit projects in a native Swift editor with an isolated profile.",
+  ],
+  [
+    "compositor",
+    "Compositor",
+    "Design",
+    "Edit images on a zoomable canvas. Needs macOS 26 or later.",
+  ],
+  [
+    "rustyfiles",
+    "RustyFiles",
+    "Productivity",
+    "Browse and organize files in a native file manager. Needs macOS 26 or later.",
   ],
   [
     "zen",
@@ -172,6 +222,18 @@ const curatedExtraApps: readonly BaseStoreApp[] = toBaseApps([
     "Plannotator",
     "Developer tools",
     "Review a local Markdown plan and copy your notes.",
+  ],
+  [
+    "chrome-devtools",
+    "Chrome DevTools",
+    "Developer tools",
+    "Inspect local web pages with Chromium DevTools in an isolated session.",
+  ],
+  [
+    "storybook",
+    "Storybook",
+    "Developer tools",
+    "Preview and verify isolated UI components from your running local Storybook.",
   ],
   [
     "posthog",
@@ -307,7 +369,22 @@ const storeApps: readonly StoreApp[] = dedupedBaseApps.map((app) => ({
 
 const searchAliases: Readonly<Record<string, readonly string[]>> = {
   "code-server": ["VS Code", "vscode", "Visual Studio Code"],
+  "chrome-devtools": [
+    "devtools",
+    "inspector",
+    "chromium",
+    "console",
+    "network",
+    "dom",
+    "css",
+    "localhost",
+  ],
+  storybook: ["stories", "components", "design system", "ui workshop", "csf3", "localhost"],
   zen: ["Arc", "Aside", "Firefox", "browser"],
+  lapce: ["Vim", "Rust editor", "Sublime Text", "code editor"],
+  codeedit: ["Xcode", "Swift editor", "code editor"],
+  compositor: ["Pixelmator", "zoomable canvas"],
+  rustyfiles: ["Finder", "file manager", "files"],
   brave: ["Chrome", "Chromium", "browser"],
   opendaw: ["DAW", "Ableton", "Ableton Live", "Logic Pro", "GarageBand", "synth", "music studio"],
   musescore: ["Sibelius", "Finale", "Dorico", "sheet music", "music notation", "score"],

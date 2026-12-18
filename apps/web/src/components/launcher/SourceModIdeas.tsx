@@ -4,6 +4,7 @@ import { msg } from "gt-react";
 import {
   ApertureIcon,
   AudioLinesIcon,
+  BookmarkIcon,
   BracesIcon,
   BrushIcon,
   CropIcon,
@@ -28,7 +29,6 @@ import {
   TableIcon,
   TimerIcon,
   WorkflowIcon,
-  NotebookPenIcon,
 } from "lucide-react";
 
 const ideas = new Map(
@@ -168,11 +168,9 @@ const ideas = new Map(
         instructions: editorPatchIntents.openpencil,
       },
       {
-        name: msg("Smart Spacing & Redline Guides"),
+        name: msg("Compare gaps"),
         patchSha256: sourcePackages["openpencil-spacing-guides"].patchId,
-        patchSummary: msg(
-          "Hold Alt/Option or toggle Redlines to inspect live pixel distances between layers, parent frame padding and sibling gaps in OpenPencil, the free open-source Figma alternative. Draws Figma-style redlines, alignment extensions and Tailwind spacing tokens with zero cloud lock-in.",
-        ),
+        patchSummary: msg("Spot the one uneven gap in a row of cards."),
         icon: RulerIcon,
         instructions: sourcePackages["openpencil-spacing-guides"].manifest.metadata.intent,
       },
@@ -187,12 +185,10 @@ const ideas = new Map(
         instructions: editorPatchIntents.openslide,
       },
       {
-        name: msg("Presenter Speaker Notes & Timer"),
+        name: msg("Rehearse slide timing"),
         patchSha256: sourcePackages["openslide-speaker-notes"].patchId,
-        patchSummary: msg(
-          "Add a toggleable speaker notes drawer and live presentation timer bar per slide in Open Slide, the open-source alternative to PowerPoint, Keynote and Pitch. Track total talk time, per-slide elapsed time, pacing targets, speaking duration estimates and quick presenter cues locally.",
-        ),
-        icon: NotebookPenIcon,
+        patchSummary: msg("See which slides run long before you present."),
+        icon: TimerIcon,
         instructions: sourcePackages["openslide-speaker-notes"].manifest.metadata.intent,
       },
     ],
@@ -223,12 +219,21 @@ const ideas = new Map(
         icon: ListChecksIcon,
         instructions: editorPatchIntents.opencode,
       },
+      {
+        name: msg("Diff bookmarks"),
+        patchSha256: sourcePackages["opencode-diff-bookmarks"].patchId,
+        patchSummary: msg(
+          "Pin diff hunks to revisit and track reviewed files across your workspace.",
+        ),
+        icon: BookmarkIcon,
+        instructions: sourcePackages["opencode-diff-bookmarks"].manifest.metadata.intent,
+      },
     ],
     squoosh: [
       {
-        name: msg("Batch compression"),
+        name: msg("Compress multiple images"),
         capture: "squoosh-batch" as const,
-        patchSummary: msg("Compare sizes and download JPEGs from a batch of images."),
+        patchSummary: msg("Compare a set of photos and save the finished JPEGs together."),
         icon: LayersIcon,
         instructions: editorPatchIntents.squoosh,
       },

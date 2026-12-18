@@ -18,9 +18,7 @@ The base patch and reviewed mod in this folder are licensed under the MIT Licens
     mention picker. Nothing is sent until you explicitly post a comment or reply that names an
     available assistant, and each reply lands strictly in that exact comment thread and
     document.
-  - `Smart Spacing & Redline Guides` (`openpencil-spacing-guides/changes.patch`): adds
-    Alt/Option live pixel spacing measurements, parent frame padding and sibling gap redlines,
-    diagonal alignment extensions and a floating inspect HUD with Tailwind spacing hints.
+  - `Compare gaps` (`openpencil-spacing-guides/changes.patch`): compare adjacent gaps in free-positioned rows and columns from View or with Alt+Shift+R.
 
 Agent Native does not redistribute a prebuilt OpenPencil. Get fetches the pinned upstream
 revision, installs dependencies with `--ignore-scripts`, fetches the SHA-256-pinned

@@ -62,6 +62,7 @@ const collections = [
       "pixelorama",
       "svgedit",
       "jspaint",
+      "compositor",
     ],
   },
   {
@@ -86,7 +87,11 @@ const collections = [
     title: msg("Developer tools"),
     apps: [
       "code-server",
+      "chrome-devtools",
+      "storybook",
       "zed",
+      "lapce",
+      "codeedit",
       "ghostty",
       "opencode",
       "openclaw",
@@ -115,7 +120,7 @@ const collections = [
   {
     id: "utilities",
     title: msg("Browsers and utilities"),
-    apps: ["zen", "brave", "syncthing", "open-webui", "worldmonitor"],
+    apps: ["zen", "brave", "rustyfiles", "syncthing", "open-webui", "worldmonitor"],
   },
 ];
 

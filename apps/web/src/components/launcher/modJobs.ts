@@ -439,13 +439,30 @@ export function createModJobStore(
       set([job, ...jobs]);
       return job;
     },
+    /** Record an already failed Update without reporting a second install or starting another task. */
+    recordFailedUpdate(row: InstallerItem) {
+      const attempt = row.attempt;
+      if (
+        !attempt ||
+        jobs.some(
+          (job) => job.kind === "update" && job.items.some((item) => item.attemptId === attempt.id),
+        )
+      )
+        return;
+      const { error: _error, ...safe } = row;
+      const result = observe(newJob("update", [row.id], [safe]), { items: [safe], busy: false });
+      if (result.status !== "failed") return;
+      const job = { ...result, chat: "on-demand" as const };
+      set([job, ...jobs]);
+      return job;
+    },
     /** Retry only the selected items and keep the original job and chat. */
     resume(ids: readonly string[], jobId?: string): ModJob | undefined {
       const retryable = (item: ModJobItem) => item.phase === "failed" || item.phase === "cancelled";
       const previous = jobs.find(
         (job) =>
           (!jobId || job.id === jobId) &&
-          job.kind !== "t3-update" &&
+          job.kind === "install" &&
           (ids.length
             ? ids.every((id) => job.items.some((item) => item.id === id && retryable(item)))
             : job.status === "failed"),
