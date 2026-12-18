@@ -136,8 +136,17 @@ export function AppPanePicker({ onDismiss }: { readonly onDismiss: () => void })
       recordLaunch(app);
       setEditor(null);
     } else {
-      if (isLocalApp(app)) await openLocalApp(app);
-      else await acquire(app, "open", undefined, retry);
+      if (isLocalApp(app)) {
+        const launched = await openLocalApp(app);
+        if (app.cliMods) {
+          setOpening(null);
+          if (launched) {
+            setPickerOpen(false);
+            onDismiss();
+          }
+          return;
+        }
+      } else await acquire(app, "open", undefined, retry);
       if (activeEditor() !== app.id) return;
       hideWorkspaceApp();
       if (follow) {
