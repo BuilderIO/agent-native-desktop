@@ -90,6 +90,7 @@ import { AppDetailMods } from "./AppDetailMods";
 import { SourceUpdate } from "./SourceUpdate";
 import { StoreListings, StoreMods } from "./StoreMods";
 import { firstPartyStoreApps } from "@t3tools/shared/storeLink";
+import { ModCollection } from "./ModCard";
 import { InstalledMods } from "../mods/ModsPage";
 import { storeStarterMods } from "../mods/modState";
 import { STARTER_MODS } from "../onboarding/starterCatalog";
@@ -1570,10 +1571,10 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           {/* Keep the listing and sticky download notices in the same scroll boundary. */}
           <div hidden={showingDetail} className="flex flex-1 flex-col gap-6">
             {inStore && tab === "installed" ? (
-              <>
+              <ModCollection>
                 <InstalledApps apps={ownedApps} open={open} describe={describe} />
                 <InstalledMods />
-              </>
+              </ModCollection>
             ) : inStore && tab === "mods" ? (
               <StoreMods
                 onManage={() => {

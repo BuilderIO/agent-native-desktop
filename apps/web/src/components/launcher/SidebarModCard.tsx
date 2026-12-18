@@ -36,24 +36,19 @@ export function sidebarListing(item: ReviewedMod) {
 }
 
 function InstallAction({
+  action,
   item,
   mods,
   detail,
   hideReopen,
 }: {
+  action: NonNullable<ReturnType<typeof useReviewedAction>>;
   item: ReviewedMod;
   mods: ReviewedMods;
   detail: boolean;
   hideReopen: boolean;
 }) {
   const gt = useGT();
-  const action = useReviewedAction(item, mods)!;
-  const undo =
-    item.appId !== "t3" &&
-    item.canUndo &&
-    !mods.items.some(
-      (other) => other.appId === item.appId && other.id !== item.id && other.canUndo,
-    );
   const blocked = !!item.disabledReason || !!mods.error;
   const disabled = blocked || mods.busy;
   return (
@@ -68,25 +63,25 @@ function InstallAction({
       )}
       {!action.pending && !action.adapt && (
         <>
-          {detail && undo && (
+          {detail && action.rollback && (
             <Button
               size="sm-pill"
               variant="secondary"
               disabled={disabled}
-              onClick={() => void mods.undo(item.appId)}
+              onClick={action.rollback.onSelect}
             >
-              {gt("Undo")}
+              {action.rollback.label}
             </Button>
           )}
-          {detail && item.installed && (
+          {detail && action.remove && (
             <Button
               size="sm-pill"
               variant="outline"
               disabled={disabled}
               aria-label={gt("Remove {name}", { name: item.name })}
-              onClick={() => void mods.remove(item.id)}
+              onClick={action.remove.onSelect}
             >
-              {gt("Remove")}
+              {action.remove.label}
             </Button>
           )}
         </>
@@ -107,10 +102,17 @@ export function SidebarModCard({
   hideReopen?: boolean;
 }) {
   const { item, summary, promoId } = listing;
-  const error = useReviewedError(item);
+  const reviewedAction = useReviewedAction(item, mods)!;
+  const error = useReviewedError(item) ?? reviewedAction.undoError;
   const setupNote = useFirstSetupNote(item);
   const action = (
-    <InstallAction item={item} mods={mods} detail={!onSelect} hideReopen={hideReopen} />
+    <InstallAction
+      action={reviewedAction}
+      item={item}
+      mods={mods}
+      detail={!onSelect}
+      hideReopen={hideReopen}
+    />
   );
   return (
     <ModCard

@@ -14,6 +14,7 @@ import { act, render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { starCount } from "./ProjectLinks";
 import { LauncherHome } from "./LauncherHome";
+import { ModsPage } from "../mods/ModsPage";
 import {
   acquire,
   activeEditor,
@@ -1290,5 +1291,86 @@ it("offers JS Paint as a website Open that needs no AI connection or GitHub impo
   } finally {
     closeEditor(app.id);
     await removeEditor(app);
+  }
+});
+
+it("manages an installed mod in the Store and returns to the same search", async () => {
+  const navigate = vi.fn();
+  const item = {
+    id: "excalidraw:fixture",
+    appId: "excalidraw",
+    name: "Board layout",
+    description: "Keep the board layout",
+    installed: true,
+    canUndo: false,
+    phase: "installed",
+  };
+  source.mockImplementation(async ({ action }) =>
+    action === "reviewedList"
+      ? {
+          reviewedStatus: {
+            busy: false,
+            canRetry: false,
+            items: [
+              item,
+              {
+                ...item,
+                id: "excalidraw:two",
+                name: "Clear presentation mode",
+                updateAvailable: true,
+              },
+              {
+                ...item,
+                id: "excalidraw:three",
+                name: "Alignment guides",
+                phase: "failed",
+                operation: "update",
+                error: "Check your connection and try again.",
+              },
+            ],
+          },
+        }
+      : { apps: [] },
+  );
+  try {
+    await page.viewport(1024, 700);
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <LauncherHome initialPage="mods" entries={[]} onOpenApp={vi.fn()} onOpenMods={navigate} />
+        </TooltipProvider>
+      </GTProvider>,
+    );
+    const search = screen.getByRole("searchbox");
+    await search.fill("Board");
+    await screen.getByRole("button", { name: "Manage installed mods" }).click();
+    await expect.element(screen.getByRole("button", { name: "Manage Board layout" })).toBeVisible();
+    expect(navigate).not.toHaveBeenCalled();
+    await screen.getByRole("button", { name: "Manage Clear presentation mode" }).click();
+    await expect.element(page.getByRole("menuitem", { name: "Update", exact: true })).toBeEnabled();
+    await expect.element(page.getByRole("menuitem", { name: "Remove", exact: true })).toBeEnabled();
+    await userEvent.keyboard("{Escape}");
+    await screen.getByRole("tab", { name: "Mods", exact: true }).click();
+    await expect.element(search).toHaveValue("Board");
+    await screen.unmount();
+    await using installed = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <ModsPage />
+        </TooltipProvider>
+      </GTProvider>,
+    );
+    await expect
+      .element(installed.getByRole("button", { name: "Manage Board layout" }))
+      .toBeEnabled();
+    await page.viewport(390, 800);
+    const retry = installed.getByRole("button", { name: "Manage Alignment guides" });
+    await expect.element(retry).toBeEnabled();
+    expect(retry.element().getBoundingClientRect().right).toBeLessThanOrEqual(390);
+    await retry.click();
+    await expect.element(page.getByRole("menuitem", { name: "Retry", exact: true })).toBeEnabled();
+    await userEvent.keyboard("{Escape}");
+  } finally {
+    source.mockResolvedValue({ apps: [] });
   }
 });

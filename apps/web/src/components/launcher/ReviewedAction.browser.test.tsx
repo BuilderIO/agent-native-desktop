@@ -155,3 +155,41 @@ it("identifies the installer wait beside the spinner", async () => {
     .getBoundingClientRect();
   expect(label.left).toBeGreaterThanOrEqual(spinner.right);
 });
+
+it("keeps management available after a failed update but hides it for a failed Get", async () => {
+  await using screen = await render(view({ ...base, phase: "failed", canUndo: true }));
+  await expect.element(screen.getByRole("button", { name: "Retry Dark" })).toBeVisible();
+  const manage = screen.getByRole("button", { name: "Manage Dark" });
+  expect(manage.query()).toBeNull();
+  await screen.rerender(view({ ...base, phase: "failed", installed: true, operation: "update" }));
+  await expect.element(manage).toBeVisible();
+});
+
+it("keeps the failed update's chat beside Manage and retries the update from the menu", async () => {
+  const item: ReviewedMod = {
+    ...base,
+    installed: true,
+    operation: "update",
+    phase: "failed",
+    adaptationChat: chat,
+  };
+  const retry = vi.fn();
+  const install = vi.fn();
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ReviewedAction
+        item={item}
+        controller={{ ...controller, busy: false, items: [item], retry, install }}
+        management
+      />
+    </GTProvider>,
+  );
+  openModChat.mockClear();
+  await screen.getByRole("button", { name: "View chat" }).click();
+  expect(openModChat).toHaveBeenCalledExactlyOnceWith(expect.anything(), chat);
+  expect(screen.getByRole("button", { name: /Retry/ }).query()).toBeNull();
+  await screen.getByRole("button", { name: "Manage Dark" }).click();
+  await page.getByRole("menuitem", { name: "Retry", exact: true }).click();
+  expect(retry).toHaveBeenCalledExactlyOnceWith(item.id);
+  expect(install).not.toHaveBeenCalled();
+});

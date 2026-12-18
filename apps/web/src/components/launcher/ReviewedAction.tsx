@@ -65,6 +65,9 @@ export function useFirstSetupNote(item: ReviewedMod) {
 }
 
 interface ModActionState {
+  remove?: { label: string; onSelect: () => void };
+  undoError?: string;
+  rollback?: { label: string; onSelect: () => void };
   label: string;
   run?: () => void;
   pending?: boolean;
@@ -72,6 +75,7 @@ interface ModActionState {
   chat?: ReviewedMod["adaptationChat"];
   queued?: boolean;
   ready?: boolean;
+  retry?: boolean;
   reopen?: boolean;
   adapt?: boolean;
   connectAI?: boolean | undefined;
@@ -80,10 +84,54 @@ interface ModActionState {
 export function useReviewedAction(
   item?: ReviewedMod,
   controller?: ReviewedMods,
+  management = false,
 ): ModActionState | undefined {
   const gt = useGT();
   const refreshing = useLocalModRefresh((pending) => !!item && !!pending?.has(item.id));
   if (!item || !controller) return;
+  return modActionState(item, controller, gt, refreshing, management);
+}
+
+function modActionState(
+  item: ReviewedMod,
+  controller: ReviewedMods,
+  gt: ReturnType<typeof useGT>,
+  refreshing: boolean,
+  management = false,
+): ModActionState {
+  const action = primaryAction(item, controller, gt, refreshing);
+  if (
+    action.pending ||
+    action.adapt ||
+    action.connectAI ||
+    (action.retry && !item.installed) ||
+    controller.error
+  )
+    return action;
+  const singleUndo =
+    (management || item.appId !== "t3") &&
+    item.canUndo &&
+    !controller.items.some(
+      (other) => other.appId === item.appId && other.id !== item.id && other.canUndo,
+    );
+  return {
+    ...action,
+    ...(singleUndo && {
+      ...(item.undoError && { undoError: item.undoError }),
+      rollback: { label: gt("Roll back"), onSelect: () => void controller.undo(item.appId) },
+    }),
+    ...(item.installed && {
+      remove: { label: gt("Remove"), onSelect: () => void controller.remove(item.id) },
+    }),
+  };
+}
+
+function primaryAction(
+  item: ReviewedMod,
+  controller: ReviewedMods,
+  gt: ReturnType<typeof useGT>,
+  refreshing: boolean,
+): ModActionState {
   const { id, phase } = item;
   if (item.submitting) return { label: gt("Preparing…"), pending: true };
   if (phase === "preparing" || phase === "waiting" || phase === "building") {
@@ -105,7 +153,12 @@ export function useReviewedAction(
   if (item.canAdapt && !item.connectAI)
     return { label: gt("Get"), adapt: true, run: () => void controller.install([id]) };
   if (phase === "failed" || phase === "cancelled")
-    return { label: gt("Retry"), connectAI: item.connectAI, run: () => void controller.retry(id) };
+    return {
+      label: gt("Retry"),
+      retry: true,
+      connectAI: item.connectAI,
+      run: () => void controller.retry(id),
+    };
   if (item.reopenRequired && refreshing) return { label: gt("Refreshing…"), pending: true };
   if (item.reopenRequired) return { label: gt("Reopen to finish updating"), reopen: true };
   if (item.installed && item.updateAvailable)
@@ -259,41 +312,38 @@ export function ReviewedAction({
   management?: boolean;
 }) {
   const gt = useGT();
-  const action = useReviewedAction(item, controller)!;
-  const singleUndo =
-    (management || item.appId !== "t3") &&
-    item.canUndo &&
-    !controller.items.some((i) => i.appId === item.appId && i.canUndo && i.id !== item.id);
+  const action = useReviewedAction(item, controller, management)!;
   const disabled = controller.busy || !!item.disabledReason;
+  const menuAction =
+    management && item.installed && action.run && !action.connectAI
+      ? { label: action.label, onSelect: action.run }
+      : undefined;
+  const hasRepairChat = item.phase === "failed" && !!item.adaptationChat;
   const failure = useReviewedError(item);
   const error =
     action.pending || action.adapt
       ? undefined
-      : (failure ??
-        (singleUndo ? item.undoError : undefined) ??
-        (controller.error && gt("Could not load mods.")));
+      : (failure ?? action.undoError ?? (controller.error && gt("Could not load mods.")));
   return (
     <div
-      className={`flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground empty:hidden ${error ? "basis-full" : "justify-end"}`}
+      className={`flex min-w-0 items-center gap-2 text-xs text-muted-foreground empty:hidden ${menuAction && !hasRepairChat ? "" : "flex-wrap"} ${error ? "basis-full" : "justify-end"}`}
       role="status"
     >
       {error ? <span className="wrap-anywhere text-destructive">{error}</span> : null}
-      {(!management || item.installed || item.phase !== "idle") &&
+      {(!menuAction || hasRepairChat) &&
+      (!management || item.installed || item.phase !== "idle") &&
       !(item.installed && !item.updateAvailable && action.ready) ? (
         <ReviewedButton action={action} item={item} />
       ) : null}
-      {(item.installed || singleUndo) && !action.pending && !action.adapt && !action.connectAI ? (
+      {menuAction || action.remove || action.rollback ? (
         <ModManageMenu
           name={item.name}
           installed={item.installed}
           disabled={disabled}
           items={[
-            ...(singleUndo
-              ? [{ label: gt("Undo"), onSelect: () => void controller.undo(item.appId) }]
-              : []),
-            ...(item.installed
-              ? [{ label: gt("Remove"), onSelect: () => void controller.remove(item.id) }]
-              : []),
+            ...(menuAction ? [menuAction] : []),
+            ...(action.rollback ? [action.rollback] : []),
+            ...(action.remove ? [action.remove] : []),
           ]}
         />
       ) : null}
