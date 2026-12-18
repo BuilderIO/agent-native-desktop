@@ -74,7 +74,7 @@ it("maps each additional editor patch to its own distinct card", () => {
     ["openpencil", "openpencil-spacing-guides", "Compare gaps"],
     ["openpencil", "openpencil-stress-test-text", "Stress test text"],
     ["univer", "univer-agent-mentions", "Agent mentions"],
-    ["univer", "univer-formula-auditor", "Univer: Formula Auditor & Precedent Highlighter"],
+    ["univer", "univer-formula-auditor", "Audit formulas"],
     ["openslide", "openslide-skip-slides", "Skip slides"],
     ["openslide", "openslide-speaker-notes", "Rehearse slide timing"],
     ["super-productivity", "super-productivity-focus-bar", "Compact Focus Timer Bar"],

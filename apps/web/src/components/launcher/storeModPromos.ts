@@ -145,8 +145,8 @@ const picks = [
   {
     id: "univer-formula-auditor",
     appId: "univer",
-    name: msg("Univer: Formula Auditor & Precedent Highlighter"),
-    search: "formula auditor",
+    name: msg("Audit formulas"),
+    search: "audit formulas",
   },
   {
     id: "univer-unpivot-columns",
