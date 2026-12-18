@@ -1305,7 +1305,18 @@ describe("createNativeExternalApps", () => {
     expect(zen.urls[0]).toBe(
       "https://github.com/zen-browser/desktop/releases/download/1.26b/zen.macos-universal.dmg",
     );
-    expect(zen.mods.map((m) => m.id)).toEqual(["compact-sidebar", "right-sidebar", "dual-toolbar"]);
+    expect(zen.mods.map((m) => m.id)).toEqual([
+      "agent-split-view",
+      "command-center",
+      "ask-my-tabs",
+      "website-redesign",
+      "tab-cleanup",
+      "little-browser",
+      "smart-history",
+      "compact-sidebar",
+      "right-sidebar",
+      "dual-toolbar",
+    ]);
     expect(zen.editableRelativeDir).toBe("../layout");
     expect(zen.editableFiles).toEqual(["layout.json"]);
     expect(zen.editableDirs).toBeUndefined();
@@ -1319,6 +1330,8 @@ describe("createNativeExternalApps", () => {
       "https://github.com/brave/brave-browser/releases/download/v1.101.66/Brave-Browser-arm64.dmg",
     );
     expect(brave.mods.map((m) => m.id)).toEqual([
+      "command-center",
+      "ask-my-tabs",
       "vertical-tabs",
       "clean-toolbar",
       "compact-chrome",
@@ -2068,5 +2081,141 @@ describe("createNativeExternalApps", () => {
         () => false,
       ),
     ).toBe(false);
+  });
+
+  it("applies and cleanly reverts Zen browser-tools mods without disabling extension signing", async () => {
+    const root = await makeTempDir();
+    const managedZen = NodePath.join(root, "zen", "Zen.app");
+    await createFakeBundle(managedZen, "zen", "1.26b");
+    const apps = createNativeExternalApps(root, true, makeRunner("zen"));
+
+    const profileDir = apps.profileDir("zen");
+    const userJsPath = NodePath.join(profileDir, "zen-profile", "user.js");
+    const userContentPath = NodePath.join(profileDir, "zen-profile", "chrome", "userContent.css");
+    const stagedManifest = NodePath.join(
+      profileDir,
+      "extensions",
+      "browser-tools",
+      "manifest.json",
+    );
+    const stagedEnabled = NodePath.join(
+      profileDir,
+      "extensions",
+      "browser-tools",
+      "enabled-mods.js",
+    );
+
+    for (const modId of [
+      "agent-split-view",
+      "command-center",
+      "ask-my-tabs",
+      "website-redesign",
+      "tab-cleanup",
+      "little-browser",
+      "smart-history",
+    ]) {
+      await apps.setMod("zen", modId, true);
+    }
+
+    const userJs = await NodeFSP.readFile(userJsPath, "utf8");
+    expect(userJs).toContain('user_pref("zen.urlbar.behavior", "float");');
+    expect(userJs).toContain('user_pref("zen.boosts.custom-fonts", true);');
+    expect(userJs).toContain('user_pref("zen.view.show-clear-tabs-button", true);');
+    expect(userJs).toContain('user_pref("zen.little-window.float-over-fullscreen", true);');
+    expect(userJs).toContain('user_pref("browser.urlbar.suggest.history", true);');
+    expect(userJs).not.toContain("xpinstall.signatures.required");
+
+    expect(await NodeFSP.readFile(userContentPath, "utf8")).toContain(
+      "BEGIN AGENT NATIVE MANAGED SITE STYLES",
+    );
+    const ffManifest = JSON.parse(await NodeFSP.readFile(stagedManifest, "utf8"));
+    expect(ffManifest.browser_specific_settings.gecko.id).toBe("zen-tools@agent-native.com");
+    const enabledJs = await NodeFSP.readFile(stagedEnabled, "utf8");
+    expect(enabledJs).toContain('"ask":true');
+    expect(enabledJs).toContain('"cleanup":true');
+    expect(enabledJs).toContain('"history":true');
+    expect(enabledJs).toContain('"little":true');
+    expect(enabledJs).toContain('"redesign":true');
+
+    // Revert every mod and confirm complete cleanup
+    for (const modId of [
+      "agent-split-view",
+      "command-center",
+      "ask-my-tabs",
+      "website-redesign",
+      "tab-cleanup",
+      "little-browser",
+      "smart-history",
+    ]) {
+      await apps.setMod("zen", modId, false);
+    }
+    expect(
+      await NodeFSP.stat(stagedManifest).then(
+        () => true,
+        () => false,
+      ),
+    ).toBe(false);
+    expect(
+      await NodeFSP.stat(userContentPath).then(
+        () => true,
+        () => false,
+      ),
+    ).toBe(false);
+  });
+
+  it("stages and loads Chromium browser-tools automatically for Brave Command Center and Ask My Tabs, and cleans up on disable", async () => {
+    const root = await makeTempDir();
+    const managedBrave = NodePath.join(root, "brave", "Brave Browser.app");
+    await createFakeBundle(managedBrave, "brave", "159.1.101.66");
+
+    const spawned: Array<{ args: readonly string[] }> = [];
+    const apps = createNativeExternalApps(
+      root,
+      true,
+      makeRunner("brave", {
+        spawn: (_file, args) => {
+          spawned.push({ args });
+          return { pid: process.pid };
+        },
+        execFile: async (file, args) => {
+          if (file === "/usr/bin/codesign" && args[0] === "-dv") {
+            return {
+              stdout: "",
+              stderr: `Identifier=${NATIVE_EXTERNAL_APP_MANIFESTS.brave.bundleId}\nTeamIdentifier=${NATIVE_EXTERNAL_APP_MANIFESTS.brave.teamId}\n`,
+            };
+          }
+          return { stdout: "", stderr: "" };
+        },
+      }),
+    );
+
+    const profileDir = apps.profileDir("brave");
+    const stagedDir = NodePath.join(profileDir, "extensions", "browser-tools");
+    const stagedManifest = NodePath.join(stagedDir, "manifest.json");
+
+    await apps.setMod("brave", "command-center", true);
+    await apps.setMod("brave", "ask-my-tabs", true);
+
+    const crManifest = JSON.parse(await NodeFSP.readFile(stagedManifest, "utf8"));
+    expect(crManifest.manifest_version).toBe(3);
+    expect(crManifest.background).toEqual({ service_worker: "background.js" });
+    expect("sidebar_action" in crManifest).toBe(false);
+
+    await apps.launch("brave");
+    expect(spawned).toHaveLength(1);
+    expect(spawned[0]!.args).toContain(`--load-extension=${stagedDir}`);
+
+    await apps.setMod("brave", "command-center", false);
+    await apps.setMod("brave", "ask-my-tabs", false);
+    expect(
+      await NodeFSP.stat(stagedManifest).then(
+        () => true,
+        () => false,
+      ),
+    ).toBe(false);
+
+    await apps.launch("brave");
+    expect(spawned).toHaveLength(2);
+    expect(spawned[1]!.args.some((a) => a.startsWith("--load-extension="))).toBe(false);
   });
 });

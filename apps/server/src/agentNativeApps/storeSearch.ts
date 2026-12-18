@@ -61,11 +61,20 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
     "macOS comfort & quick terminal: Sets Option as Alt, copy-on-select, balanced padding, subtle opacity and the Ctrl+` drop-down terminal in Ghostty's isolated config.",
   ],
   zen: [
+    "Agent Split View: Open Zen beside your full Agent Native chat window with one click.",
+    "Browser Command Center: Switch tabs, jump workspaces and run quick browser actions from one keyboard palette.",
+    "Ask My Tabs: Choose open tabs to compare or summarize in Agent Native after reviewing what is shared.",
+    "Website Redesign: Customize fonts, contrast and per-domain CSS on any site with one-click reset.",
+    "Tab Cleanup: Review duplicate and inactive tabs, archive them safely before closing and restore anytime.",
+    "Little Browser: Preview external links in a lightweight floating window and promote keepers to a full tab.",
+    "Smart History: Search local browsing history by topic, site or date range without uploading data.",
     "Compact sidebar: Hide the sidebar until you hover over it. Keep the address bar visible.",
     "Right-hand tabs: Move the tab sidebar to the right edge of the window.",
     "Separate address bar: Give the full address its own toolbar above the page.",
   ],
   brave: [
+    "Browser Command Center: Switch tabs, run quick actions and open Agent Native workflows from one keyboard palette.",
+    "Ask My Tabs: Choose open Brave tabs to compare or summarize in Agent Native after reviewing what is shared.",
     "Vertical tabs: Move tabs to the left and show a button to switch layouts.",
     "Quiet toolbar and new tab: Hide promotional cards and the Rewards, Wallet, VPN and Leo shortcuts. Keep Shields visible.",
     "Compact tabs and bookmarks: Use smaller horizontal tabs and keep bookmarks in view.",
@@ -276,6 +285,8 @@ const storeApps: readonly StoreApp[] = dedupedBaseApps.map((app) => ({
 
 const searchAliases: Readonly<Record<string, readonly string[]>> = {
   "code-server": ["VS Code", "vscode", "Visual Studio Code"],
+  zen: ["Arc", "Aside", "Firefox", "browser"],
+  brave: ["Chrome", "Chromium", "browser"],
 };
 
 // Plain words people use for a job that the tagline words do not cover.

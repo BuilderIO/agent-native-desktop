@@ -1667,14 +1667,17 @@ export function createSourceLauncher(
   });
   const readNativeSelection = createNativeSelectedTextReader();
   // Runs beside the launch so a slow or refused placement never delays or fails it.
-  function tileNativeApp(owner: Electron.WebContents | undefined, processName: string) {
+  function tileNativeApp(owner: Electron.WebContents | undefined, target: string | number) {
     if (!owner || owner.isDestroyed()) return;
     void import("electron")
       .then(({ BrowserWindow, screen }) => {
         screenFor = (bounds) => screen.getDisplayMatching(bounds).workArea;
         const shell = BrowserWindow.fromWebContents(owner);
         if (!shell) return;
-        return nativeTiler.tile(shell as unknown as TileWindow, processName);
+        const window = shell as unknown as TileWindow;
+        return typeof target === "number"
+          ? nativeTiler.tileProcess(window, target)
+          : nativeTiler.tile(window, target);
       })
       .catch(() => {});
   }
@@ -2322,7 +2325,12 @@ export function createSourceLauncher(
         }
       }
       if (action === "nativeExternalLaunch") {
-        return { nativeExternal: await nativeExternalApps.launch(id) };
+        const nativeExternal = await nativeExternalApps.launch(id);
+        if (id === "zen" && nativeExternal.enabledMods.includes("agent-split-view")) {
+          const pid = await nativeExternalApps.runningPid(id);
+          if (pid) tileNativeApp(owner, pid);
+        }
+        return { nativeExternal };
       }
       if (action === "nativeExternalSetMod") {
         if (!slug) throw new Error("Choose a mod to update.");

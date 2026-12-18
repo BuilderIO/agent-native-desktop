@@ -50,6 +50,27 @@ it("places the native window, then the shell, using that display's work area", a
   expect(shell.setBounds).toHaveBeenCalledWith({ x: 1440, y: 0, width: 973, height: 1400 });
 });
 
+it("targets only the launched browser process when a personal window also exists", async () => {
+  const shell = shellWindow({ x: 0, y: 25, width: 1000, height: 700 });
+  const runScript = vi.fn(async () => "ok");
+  const tiler = createNativeWindowTiler({
+    platform: "darwin",
+    mode: () => "side-by-side",
+    workAreaFor: () => ({ x: 0, y: 25, width: 1440, height: 875 }),
+    runScript,
+  });
+  expect(await tiler.tileProcess(shell, 0)).toEqual({ tiled: false, reason: "invalid-pid" });
+  expect(runScript).not.toHaveBeenCalled();
+  expect(await tiler.tileProcess(shell, 4096)).toEqual({ tiled: true });
+  expect(runScript).toHaveBeenCalledWith(expect.stringContaining("unix id is targetPID"), [
+    "pid:4096",
+    "640",
+    "25",
+    "800",
+    "875",
+  ]);
+});
+
 it("keeps AppFlowy clear of the minimum-width shell on a laptop", async () => {
   const shell = shellWindow({ x: 0, y: 25, width: 1000, height: 700 });
   const runScript = vi.fn(async () => "ok");

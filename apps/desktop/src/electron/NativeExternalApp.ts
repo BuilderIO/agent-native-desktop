@@ -138,6 +138,7 @@ export interface NativeExternalManifest {
     profileDir: string,
     baseEnv: NodeJS.ProcessEnv,
     options?: ResolvedNativeExternalLaunchOptions,
+    enabledMods?: ReadonlySet<string>,
   ) => { readonly args: readonly string[]; readonly env: NodeJS.ProcessEnv };
 }
 
@@ -2682,7 +2683,12 @@ function createSingleNativeExternalApp(
       await NodeFSP.mkdir(profileDir, { recursive: true, mode: 0o700 });
       await NodeFSP.mkdir(runtimeDir, { recursive: true, mode: 0o700 });
 
-      const { args, env } = manifest.buildLaunch(profileDir, process.env, resolvedOptions);
+      const { args, env } = manifest.buildLaunch(
+        profileDir,
+        process.env,
+        resolvedOptions,
+        new Set(synced.enabledMods),
+      );
       const child = runner.spawn(detected.execPath, args, env);
       const startup = await observeStartupOutcome(child, runner.startupCheckMs ?? 250);
       if (startup.kind === "error") {
@@ -2785,6 +2791,7 @@ function createSingleNativeExternalApp(
     rollbackEdit,
     remove,
     profileDir,
+    runningPid: async () => (await readRunningLaunch())?.pid,
   };
 }
 
@@ -2822,5 +2829,6 @@ export function createNativeExternalApps(
     rollbackEdit: (id: NativeExternalAppId) => resolve(id).rollbackEdit(),
     remove: (id: NativeExternalAppId) => resolve(id).remove(),
     profileDir: (id: NativeExternalAppId) => resolve(id).profileDir,
+    runningPid: (id: NativeExternalAppId) => resolve(id).runningPid(),
   };
 }
