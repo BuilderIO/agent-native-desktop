@@ -21,6 +21,7 @@ import {
 import { changeHostMod } from "./hostMods";
 import { hasLocalWebMods } from "./LocalWebMods";
 import { localWebMods, type LocalWebModState } from "./localWebClient";
+import { manageApp } from "./manageApp";
 import { modFailureMessage, modJobStore } from "./modJobs";
 import {
   isExternalNativeApp,
@@ -156,11 +157,11 @@ async function snapshot(appId: string, threadId?: string): Promise<Snapshot | nu
       stage: "restarting",
       elapsedSeconds: seconds(appRestartStartedAt(appId), now),
     });
-  if (status?.building)
+  if (status?.building || status?.updating)
     jobs.push({
-      kind: "build",
+      kind: status.updating ? "update" : "build",
       title: name,
-      stage: status.buildAction ?? "building",
+      stage: status.updating ? "updating" : (status.buildAction ?? "building"),
       elapsedSeconds: seconds(status.buildStartedAt, now),
     });
   jobs.push(...reviewedJobs(appId, reviewed, now));
@@ -170,6 +171,7 @@ async function snapshot(appId: string, threadId?: string): Promise<Snapshot | nu
       title: row.name,
       installed: row.installed,
       enabled: row.installed,
+      ...(row.updateAvailable && { updateAvailable: true }),
     })),
     ...runtimeModRows(appId),
     ...(nativeStatus?.mods ?? []).map((mod) => ({
@@ -203,7 +205,12 @@ async function snapshot(appId: string, threadId?: string): Promise<Snapshot | nu
       ? (preparedSourceCheckout(appId, threadId) ?? null)
       : null;
   const local = tab ? loopback(tab.url) : null;
-  const healthy = !restarting && !status?.building && !lastBuildFailed && !status?.setupError;
+  const healthy =
+    !restarting &&
+    !status?.building &&
+    !status?.updating &&
+    !lastBuildFailed &&
+    !status?.setupError;
   const devServer = local
     ? { url: local.origin + "/", port: Number(local.port) || null, healthy }
     : dev && status?.editionUrl
@@ -334,6 +341,15 @@ async function setMods(
 
 async function rebuild(current: Snapshot, threadId: string): Promise<AppControlResult> {
   const { appId, displayName } = current.state;
+  if (appId === "t3") {
+    // Publication already reloads the embedded guest when idle and syncs the saved Mac app.
+    const build = await manageApp({ target: "t3_build", action: "update" });
+    return result(
+      build.status === "declined" ? "failed" : build.status,
+      build.message,
+      await snapshot(appId, threadId),
+    );
+  }
   if (current.native) {
     if (!current.native.installed)
       return result("unavailable", `${displayName} is not installed. Get it first.`, current);
@@ -429,7 +445,7 @@ async function control(
   context: AppControlContext,
 ): Promise<AppControlResult> {
   if (!hasSource) return result("unavailable", "Apps are managed only in Agent-Native Desktop.");
-  const app = input.app ?? chatApp(context.threadKey);
+  const app = input.app?.toLowerCase() === "t3" ? "t3" : (input.app ?? chatApp(context.threadKey));
   if (!app) return result("failed", "This chat belongs to no app. Pass app.");
   const current = await snapshot(app, context.threadId);
   if (!current) return result("unavailable", `No app "${app}" on this desktop.`);
@@ -437,7 +453,14 @@ async function control(
     case "state":
       return result("ok", "Live state read now.", current);
     case "listMods":
-      return result("ok", `${current.mods.length} mods.`, current, { mods: current.mods });
+      return result(
+        "ok",
+        app === "t3"
+          ? "Use agent_native_manage_app with target t3_mods to check or apply installed T3 mod updates."
+          : `${current.mods.length} mods.`,
+        current,
+        { mods: current.mods },
+      );
     case "installMod":
     case "removeMod":
       if (!input.mods?.length) return result("failed", "Name at least one mod id.", current);

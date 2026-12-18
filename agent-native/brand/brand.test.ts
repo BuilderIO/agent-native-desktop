@@ -4,9 +4,45 @@ import * as NodeAssert from "node:assert/strict";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import { build } from "vite-plus";
 import { transformStage } from "./transform.ts";
 import { scan } from "./scan.ts";
 import { adHocProductName, brand } from "./brand.ts";
+
+NodeTest.test(
+  "the packaged Store keeps the guest name separate from the desktop host",
+  async () => {
+    const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "brand-guest-"));
+    try {
+      const client = NodePath.join(dir, "apps/server/dist/client");
+      await NodeFSP.writeFile(
+        NodePath.join(dir, "package.json"),
+        JSON.stringify({ build: { appId: brand.appId } }),
+      );
+      await build({
+        configFile: false,
+        publicDir: false,
+        logLevel: "silent",
+        build: {
+          outDir: client,
+          minify: true,
+          lib: {
+            entry: NodePath.resolve("agent-native/shell/appNames.ts"),
+            formats: ["es"],
+            fileName: () => "catalog.mjs",
+          },
+        },
+      });
+      await transformStage(dir);
+      const catalog = await import(NodePath.join(client, "catalog.mjs"));
+      NodeAssert.equal(catalog.T3_APP_NAME, "T3 Code");
+      NodeAssert.equal(catalog.firstPartyAppName("dispatch", brand.name), brand.name);
+      NodeChildProcess.execFileSync(process.execPath, ["scripts/brand-url-guard.mjs", client]);
+    } finally {
+      await NodeFSP.rm(dir, { recursive: true, force: true });
+    }
+  },
+);
 
 NodeTest.test("launcher branding preserves the T3 Code catalog entry", async () => {
   const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "brand-launcher-"));

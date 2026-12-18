@@ -1863,6 +1863,35 @@ it.each([
   expect(desktop.openPath).not.toHaveBeenCalled();
 });
 
+it("waits for the requested T3 replacement and verifies the installed revision", async () => {
+  desktop.cached.mockResolvedValueOnce([validate(sidebar)]);
+  desktop.installedPatches
+    .mockResolvedValueOnce([sidebarV6.patch])
+    .mockResolvedValueOnce([sidebarV6.patch])
+    .mockResolvedValueOnce([sidebar.patch]);
+  desktop.applyReviewed.mockResolvedValueOnce("updated");
+  await using app = await fixture();
+  const owner = windowOwner();
+  const list = await app.handle({ action: "reviewedList" }, owner);
+  if (!("reviewedStatus" in list)) throw Error("Expected reviewed mods");
+  const old = list.reviewedStatus.items.find((row) => row.updateAvailable)!;
+  const completed = await app.handle(
+    Schema.decodeSync(sourceRequest)({
+      action: "reviewedUpdate",
+      ids: [old.id],
+      waitForCommit: true,
+    }),
+    owner,
+  );
+  if (!("reviewedStatus" in completed)) throw Error("Expected an update receipt");
+  expect(
+    completed.reviewedStatus.items.find((row) => row.attempt?.requestedId === old.id),
+  ).toMatchObject({
+    installed: true,
+    attempt: { operation: "update", phase: "committed" },
+  });
+});
+
 it("serves T3 progress and the last verified patches while the saved workspace is locked", async () => {
   desktop.cached.mockResolvedValueOnce([validate(sidebar)]);
   await using app = await fixture();
@@ -2805,6 +2834,68 @@ it("stages the selected Store revision for review without a file and refuses sta
     );
   } finally {
     await community.dispose();
+  }
+});
+
+it("previews a mod from a GitHub link and stages exactly the reviewed bytes", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "squoosh-github-"),
+  );
+  const { editorOpts, rev, upstreamDir, runFile, gitEnv } = await squooshTestSource(tmp);
+  const file = "src/client/lazy-app/Compress/index.tsx";
+  await NodeFSP.writeFile(NodePath.join(upstreamDir, file), 'export const LABEL = "Linked";\n');
+  const patch = (
+    await runFile("git", ["diff", "--full-index", "--", file], { cwd: upstreamDir, env: gitEnv })
+  ).stdout;
+  const hosted = {
+    version: 1,
+    app: "squoosh",
+    base: rev,
+    name: "Linked",
+    instructions: "Shorten the label.",
+    patch,
+  };
+  let body = JSON.stringify(hosted);
+  vi.stubGlobal("fetch", async (url: string) =>
+    url === "https://raw.githubusercontent.com/example/linked/HEAD/mod.t3mod.json"
+      ? new Response(body)
+      : new Response("", { status: 404 }),
+  );
+  const linked = createSourceLauncher(
+    NodePath.join(tmp.path, "linked"),
+    "t3code://app",
+    () => undefined,
+    true,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    editorOpts,
+  );
+  try {
+    const owner = { isDestroyed: () => false } as Electron.WebContents;
+    const { modUrl } = (await linked.handle(
+      { action: "modUrlPreview", modUrl: "https://github.com/example/linked" },
+      owner,
+    )) as { modUrl: { digest: string; title: string } };
+    expect(modUrl.title).toBe("Linked");
+    const request = {
+      action: "editorStageUrl" as const,
+      id: "squoosh",
+      modUrl: "https://github.com/example/linked",
+      reviewedDigest: modUrl.digest,
+    };
+    body = JSON.stringify({ ...hosted, instructions: "Something else now." });
+    await expect(linked.handle(request, owner)).rejects.toThrow("changed on GitHub");
+    await expect(linked.handle({ ...request, id: "t3" }, owner)).rejects.toThrow();
+    body = JSON.stringify(hosted);
+    await expect(
+      linked.handle(request, { isDestroyed: () => true } as Electron.WebContents),
+    ).rejects.toThrow("Review the mod");
+    await expect(linked.handle(request, owner)).resolves.toMatchObject({ patch: hosted.patch });
+  } finally {
+    vi.unstubAllGlobals();
+    await linked.dispose();
   }
 });
 
@@ -4062,6 +4153,28 @@ it("reports whether T3 has a saved edition that a rebuild could republish", asyn
   await expect(app.handle(status)).resolves.toMatchObject({ rebuildable: true });
   desktop.status.mockResolvedValueOnce({ saved: false, updatePending: false });
   await expect(app.handle(status)).resolves.toMatchObject({ rebuildable: false });
+});
+
+it("reports a T3 rebuild without waiting behind the saved checkout and clears it when done", async () => {
+  await using app = await fixture();
+  const started = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<string>();
+  desktop.status
+    .mockResolvedValueOnce({ saved: true, updatePending: false })
+    .mockResolvedValueOnce({ saved: true, updatePending: false });
+  desktop.rebuild.mockImplementationOnce(() => {
+    started.resolve();
+    return resume.promise;
+  });
+  const task = app.handle({ action: "productionBuild", id: "t3", command: "rebuild" });
+  await Promise.race([task, started.promise]);
+  try {
+    await expect(app.handle({ action: "status" })).resolves.toMatchObject({ building: true });
+  } finally {
+    resume.resolve("rebuilt");
+    await task;
+  }
+  expect(await app.handle({ action: "status" })).not.toHaveProperty("building", true);
 });
 
 it("refuses a T3 rebuild with nothing saved without failing", async () => {

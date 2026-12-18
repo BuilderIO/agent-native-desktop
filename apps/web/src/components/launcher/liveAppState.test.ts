@@ -5,6 +5,7 @@ import { trackAppRestart } from "./appRestarts";
 const host = vi.hoisted(() => ({
   source: vi.fn(),
   productionBuild: vi.fn(),
+  manage: vi.fn(),
   reviewed: { items: [] as Record<string, unknown>[] },
   remove: vi.fn(),
   native: null as Record<string, unknown> | null,
@@ -23,6 +24,7 @@ const host = vi.hoisted(() => ({
   installed: true,
 }));
 
+vi.mock("./manageApp", () => ({ manageApp: host.manage }));
 vi.mock("./sourceClient", () => ({
   hasSource: true,
   source: host.source,
@@ -30,12 +32,13 @@ vi.mock("./sourceClient", () => ({
   supportsProductionBuild: (id: string) => id === "figcraft",
 }));
 vi.mock("./editorFeatureRequest", () => ({
-  sourceEditor: (id: string) => (id === "figcraft" ? { id, name: "FigCraft" } : undefined),
+  sourceEditor: (id: string) => (id === "figcraft" || id === "t3" ? { id, name: id } : undefined),
 }));
 vi.mock("./getProgress", () => ({ readGetStage: () => host.stage }));
 vi.mock("./library", () => ({
   editors: [
     { id: "figcraft", name: "FigCraft" },
+    { id: "t3", name: "T3" },
     { id: "ghostty", name: "Ghostty" },
     { id: "plannotator", name: "Plannotator" },
   ],
@@ -190,6 +193,31 @@ it("follows a stock app into dev mode and reports a rebuild as work in progress,
     activeJobs: [],
     devServer: { healthy: true },
   });
+});
+
+it("shows T3 replay progress and preserves a deferred Mac rebuild result", async () => {
+  host.reviewed = {
+    items: [mod("sidebar", { appId: "t3", installed: true, updateAvailable: true })],
+  };
+  const listed = await appControl({ action: "listMods", app: "T3" }, context);
+  expect(listed.mods?.find((item) => item.installed)).toMatchObject({ updateAvailable: true });
+  host.source.mockResolvedValueOnce({ updating: true, buildStartedAt: NOW - 8_000 });
+  expect((await readLiveAppState("t3"))?.activeJobs).toEqual([
+    { kind: "update", stage: "updating", title: "T3", elapsedSeconds: 8 },
+  ]);
+  host.manage.mockResolvedValueOnce({
+    status: "busy",
+    message: "Waiting for active work.",
+    reopenBlocked: true,
+  });
+  host.source
+    .mockResolvedValueOnce({ saved: true })
+    .mockResolvedValueOnce({ building: true, buildStartedAt: NOW - 1_000 });
+  expect(await appControl({ app: "t3", action: "rebuild" }, context)).toMatchObject({
+    status: "busy",
+    state: { activeJobs: [{ kind: "build", elapsedSeconds: 1 }] },
+  });
+  expect(host.productionBuild).not.toHaveBeenCalled();
 });
 
 it("reports a pending mod install, a local server and the last failure", async () => {

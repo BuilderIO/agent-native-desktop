@@ -1,4 +1,7 @@
 import "~/index.css";
+import sidebarPatch from "../../../../../agent-native/mods/t3/simple-sidebar/changes.patch?raw";
+import pickerPatch from "../../../../../agent-native/mods/t3/browser-element-picker/changes.patch?raw";
+import { sourcePackages } from "@agent-native/shell/sourcePackages";
 import {
   DESKTOP_WORKSPACES,
   DESKTOP_ORIGIN_ALLOWLIST,
@@ -246,9 +249,6 @@ it("gets Excalidraw by building its local edition, then labels it by its live ed
         /Reviewed mods|Mods in Preview|Local review|Source only|Website only/,
       );
     }
-    await expect
-      .element(screen.getByRole("button", { name: "Get T3 Code" }))
-      .not.toBeInTheDocument();
     await expect.element(screen.getByRole("button", { name: /Orca/ })).not.toBeInTheDocument();
     await expect.element(screen.getByRole("link", { name: /website/i })).not.toBeInTheDocument();
     const get = screen.getByRole("button", { name: "Get Excalidraw", exact: true });
@@ -418,7 +418,7 @@ it.each(["Mailspring", "Skyline", "Telegram"])("omits %s from Store search", asy
     </GTProvider>,
   );
   await screen.getByRole("searchbox", { name: "Search" }).fill(name);
-  await expect.element(screen.getByText("No apps found matching your search")).toBeVisible();
+  await expect.element(screen.getByText("No results found.")).toBeVisible();
 });
 
 it.each(["pixelorama", "readest", "marimo"])(
@@ -543,20 +543,6 @@ it("opens the Store on Discover with its four tabs and no duplicate My Apps butt
   await expect
     .element(screen.getByRole("button", { name: "My Apps", exact: true }))
     .not.toBeInTheDocument();
-});
-
-it("keeps the host out of Discover, Apps and search on first use", async () => {
-  await using screen = await renderStore("store");
-  const host = screen.getByRole("button", { name: /^(Get|Install) (Agent[ -]Native|T3 Code)$/ });
-  await expect.element(screen.getByRole("tab", { name: "Discover" })).toBeVisible();
-  expect(host.query()).toBeNull();
-  await screen.getByRole("tab", { name: "Apps" }).click();
-  await expect.element(screen.getByRole("button", { name: "Get FigCraft" }).first()).toBeVisible();
-  expect(host.query()).toBeNull();
-  for (const query of ["T3 Code", "Agent Native"]) {
-    await screen.getByRole("searchbox").fill(query);
-    expect(host.query()).toBeNull();
-  }
 });
 
 it("sends each Discover View all link to its full list", async () => {
@@ -818,12 +804,29 @@ it("shows the reviewed T3 cards before Get without expanding or syncing the cata
 });
 
 function mockReviewedStore() {
-  const first = "t3:first";
-  const second = "t3:second";
+  const first = "t3:" + sourcePackages["simple-sidebar"].patchId;
+  const second = "t3:" + sourcePackages["browser-element-picker"].patchId;
   const photo = "photocraft:" + editorSourceById("photocraft")!.reviewedPatchSha256;
   const phases = new Map<string, string>();
   const commands: [string, string][] = [];
   source.mockImplementation(async ({ action, ids }: { action: string; ids?: string[] }) => {
+    if (action === "catalog") {
+      const mods = (
+        [
+          ["simple-sidebar", sidebarPatch],
+          ["browser-element-picker", pickerPatch],
+        ] as const
+      ).map(([slug, patch]) => {
+        const { manifest } = sourcePackages[slug];
+        return {
+          name: manifest.title,
+          base: manifest.base,
+          patch,
+          instructions: manifest.description,
+        };
+      });
+      return { base: mods[0]!.base, mods };
+    }
     if (!action.startsWith("reviewed")) return { apps: [] };
     const id = ids?.[0];
     if (id) {
@@ -925,6 +928,51 @@ it("shows both pending Gets and opens only the most recently selected app", asyn
   }
 });
 
+it("lists the T3 Code guest but keeps the host out of Discover, Apps and search", async () => {
+  const { entries } = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST);
+  await page.viewport(1100, 760);
+  const { commands } = mockReviewedStore();
+  try {
+    await using screen = await renderStore("store", entries);
+    const host = screen.getByRole("button", { name: /^(Get|Open|Install) Agent[ -]Native$/ });
+    const get = screen.getByRole("button", { name: "Get T3 Code", exact: true });
+    const search = screen.getByRole("searchbox");
+    const listing = screen.getByRole("button", { name: /^T3 Code / });
+    for (const tab of ["Discover", "Apps"]) {
+      await screen.getByRole("tab", { name: tab }).click();
+      await expect.element(listing.first()).toBeVisible();
+      expect(host.query()).toBeNull();
+      for (const query of ["t3", "t3 cod", "T3 Code"]) {
+        await search.fill(query);
+        await expect.element(get).toBeVisible();
+        const viewMods = screen.getByRole("button", { name: "View mods" });
+        if (tab === "Apps") {
+          await expect.element(viewMods).toBeVisible();
+        } else {
+          await expect
+            .element(screen.getByRole("button", { name: "Get Simple Sidebar" }))
+            .toBeVisible();
+          await expect.element(viewMods).not.toBeInTheDocument();
+          await expect
+            .element(screen.getByRole("button", { name: "Get Browser Element Picker" }))
+            .toBeVisible();
+        }
+      }
+      await search.fill("Agent Native");
+      expect(host.query()).toBeNull();
+      await search.fill("");
+    }
+    await listing.first().click();
+    await expect.element(screen.getByRole("heading", { name: "T3 Code" })).toBeVisible();
+    await expect.element(get).toBeEnabled();
+    await screen.getByRole("tab", { name: "Mods" }).click();
+    await expect.element(screen.getByRole("button", { name: "Get Simple Sidebar" })).toBeVisible();
+    expect(commands).toEqual([]);
+  } finally {
+    source.mockResolvedValue({ apps: [] });
+  }
+});
+
 it("scopes reviewed mods and their previews to the selected Store app", async () => {
   const { commands } = mockReviewedStore();
   try {
@@ -977,12 +1025,13 @@ it("queues Gets from uninstalled Store entries and restores progress on return",
     await using screen = await renderStore("store");
     const button = (name: string | RegExp) => screen.getByRole("button", { name, exact: true });
     const tab = screen.getByRole("tab", { name: "Mods" });
-    await act(() => requestStoreDetail("t3"));
-    await tab.click();
+    const search = screen.getByRole("searchbox");
+    await search.fill("t3 cod");
     expect(commands).toEqual([]);
     await button("Get Simple Sidebar").click();
     await button("Get Browser Element Picker").click();
-    await button("Back").click();
+    await expect.element(button("Cancel Browser Element Picker")).toBeVisible();
+    await search.fill("");
     await button(/PhotoCraft View app/).click();
     await tab.click();
     await button("History wipe").click();
@@ -1007,7 +1056,7 @@ it("queues Gets from uninstalled Store entries and restores progress on return",
     });
     const sidebar = screen.getByRole("article", { name: "Simple Sidebar" });
     await expect
-      .element(screen.getByText("Couldn’t verify the installation. Try again."))
+      .element(sidebar.getByText("Couldn’t verify the installation. Try again."))
       .toBeVisible();
     expect(screen.container.textContent).not.toContain("Local build failed");
     await button("Retry Simple Sidebar").click();
@@ -1017,7 +1066,8 @@ it("queues Gets from uninstalled Store entries and restores progress on return",
     await expect.element(button("Open T3 Code")).toBeVisible();
     await expect.element(button("Get T3 Code")).not.toBeInTheDocument();
     await button("Back").click();
-    await expect.element(button("Open T3 Code")).not.toBeInTheDocument();
+    await screen.getByRole("searchbox").fill("t3");
+    await expect.element(button("Open T3 Code")).toBeVisible();
     await act(() => requestStoreDetail("t3"));
     await tab.click();
     await button("Retry Browser Element Picker").click();
@@ -1125,7 +1175,9 @@ it("features real workspace previews and drills into the chosen app category", a
     }
   }
   await screen.getByRole("tab", { name: "Mods" }).click();
-  await expect.element(screen.getByRole("button", { name: "Import", exact: true })).toBeEnabled();
+  await expect
+    .element(screen.getByRole("button", { name: "Import mod", exact: true }))
+    .toBeEnabled();
 });
 
 it("ranks newly listed tools without surfacing excluded workspace apps", async () => {
@@ -1144,7 +1196,7 @@ it("ranks newly listed tools without surfacing excluded workspace apps", async (
       .toHaveAccessibleName("Get " + name);
   }
   await search.fill("Agent-Native Forms");
-  await expect.element(screen.getByText("No apps found matching your search")).toBeVisible();
+  await expect.element(screen.getByText("No results found.")).toBeVisible();
 });
 
 it("searches eligible apps by intent and clears a carried query on the Mods tab", async () => {
@@ -1189,12 +1241,10 @@ it("shows the connected service and Design pitch in narrow workspace search resu
     expect(subtitle.scrollWidth).toBeLessThanOrEqual(subtitle.clientWidth);
     expect(subtitle.scrollHeight).toBeLessThanOrEqual(subtitle.clientHeight);
   }
-  for (const name of ["Notion", "Agent-Native Merge", "T3 Code"]) {
+  for (const name of ["Notion", "Agent-Native Merge"]) {
     await screen.getByRole("searchbox").fill(name);
     await expect
-      .element(
-        screen.getByRole("button", { name: /^(Agent-Native Docs|Agent-Native Merge|T3 Code) / }),
-      )
+      .element(screen.getByRole("button", { name: /^(Agent-Native Docs|Agent-Native Merge) / }))
       .not.toBeInTheDocument();
   }
 });
@@ -1397,7 +1447,11 @@ it("opens the app menu with a right click and closes the running editor on unins
 
 it("offers JS Paint as a local static edition Get that needs no AI connection or GitHub import", async () => {
   const app = editors.find((editor) => editor.id === "jspaint")!;
-  source.mockClear();
+  source.mockImplementation(async ({ action }) =>
+    action === "editorInstall"
+      ? { editionUrl: "t3code://jspaint.artcraft.invalid/", activeVersion: "1.1.0" }
+      : { apps: [] },
+  );
   try {
     await using screen = await render(
       <GTProvider translations={{ en: {} }} locale="en">
@@ -1410,7 +1464,11 @@ it("offers JS Paint as a local static edition Get that needs no AI connection or
     const get = screen.getByRole("button", { name: "Get JS Paint", exact: true }).first();
     await expect.element(get).toBeVisible();
     await expect.element(screen.getByText(/Connect ChatGPT or Claude/)).not.toBeInTheDocument();
+    await get.click();
+    await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
+    expect(source).toHaveBeenCalledWith({ action: "editorInstall", id: app.id, authorized: true });
   } finally {
+    source.mockResolvedValue({ apps: [] });
     closeEditor(app.id);
     await removeEditor(app);
   }
