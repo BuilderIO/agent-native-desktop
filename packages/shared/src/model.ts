@@ -641,23 +641,3 @@ export function modelChatStyle(
   }
   return undefined;
 }
-
-// Filter suggestions only. A stored thread must still describe exactly what it ran.
-export function isCurrentChatModel(slug: string, label?: string): boolean {
-  const id = slug.toLowerCase();
-  if (/(?:^|[/:. (])(?:o[134]|(?:chat)?gpt-?4o|claude[- ][1-4])(?:$|[-.:@ )])/.test(id))
-    return false;
-  const match =
-    /(?:^|[/:. (])(?:(chatgpt|gpt)[- ]?|(?:claude[- ])?(opus|sonnet|haiku)[- ])(\d+)(?:[.-](\d{1,2})(?!\d))?/.exec(
-      id,
-    );
-  if (match) {
-    const major = Number(match[3]);
-    const minor = Number(match[4] ?? 0);
-    return match[1]
-      ? major > 6 || (major === 6 && minor >= 2)
-      : major > 5 || (major === 5 && minor >= 5);
-  }
-  if (label && label !== slug) return isCurrentChatModel(label);
-  return true;
-}
