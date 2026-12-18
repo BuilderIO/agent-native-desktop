@@ -98,6 +98,7 @@ import { createT3AppearanceStore } from "./T3AppearanceStore.ts";
 import { createSourceEditions, type T3SetupPlan } from "./SourceEditions.ts";
 import { reviewedT3Mods, reviewedRevisions, reviewedRevision } from "./ReviewedT3Mods.ts";
 import { createModCatalog } from "./ModCatalog.ts";
+import { previewGitHubMod } from "./ModGitHubSource.ts";
 import {
   createPreviewTeamService,
   TeamModError,
@@ -386,6 +387,7 @@ export const sourceRequest = Schema.Struct({
     "modWithdraw",
     "modDirectory",
     "modDownload",
+    "modUrlPreview",
     "githubImport",
     "githubStatus",
     "githubUpdate",
@@ -425,6 +427,7 @@ export const sourceRequest = Schema.Struct({
     "editorImport",
     "editorStageTeam",
     "editorStageCommunity",
+    "editorStageUrl",
     "upgrade",
     "create",
     "open",
@@ -562,6 +565,7 @@ export const sourceRequest = Schema.Struct({
   displayName: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
   reviewedCss: Schema.optional(text),
   reviewedDigest: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
+  modUrl: Schema.optional(Schema.String.check(Schema.isMaxLength(400))),
   listingEdit: Schema.optional(
     Schema.Struct({
       title: Schema.String.check(Schema.isMaxLength(80)),
@@ -1762,6 +1766,7 @@ export function createSourceLauncher(
       deferMacAgents,
       reviewedCss,
       reviewedDigest,
+      modUrl,
       listingEdit,
       receiptId,
       checkpointId,
@@ -2390,6 +2395,10 @@ export function createSourceLauncher(
       return {
         publicMods: (await modReview.list()).map((row) => ({ ...row, digest: proposalHash(row) })),
       };
+    if (action === "modUrlPreview") {
+      if (!modUrl) throw new Error("Paste a GitHub link to a mod.");
+      return { modUrl: await previewGitHubMod(modUrl) };
+    }
     if (action === "modDownload") {
       const entry = (await modReview.list()).find((row) => proposalHash(row) === reviewedDigest);
       if (!entry || !owner || owner.isDestroyed())
@@ -2908,6 +2917,24 @@ export function createSourceLauncher(
           if (ready.setupIssue) return ready;
           if (owner.isDestroyed()) return setupReply("cancelled");
           const item = await currentStoreMod(id);
+          const patch = await editorEditions.stageImported(id, item.patch, item.base);
+          return { item, patch };
+        }
+        case "editorStageUrl": {
+          if (!owner || owner.isDestroyed() || !reviewedDigest || !modUrl)
+            throw new Error("Review the mod before installing it.");
+          // The link can change while setup runs. Install only the bytes the person reviewed.
+          const current = async () => {
+            const preview = await previewGitHubMod(modUrl);
+            if (preview.digest !== reviewedDigest || preview.mod.app !== id)
+              throw new Error("This mod changed on GitHub. Review it again.");
+            return preview.mod;
+          };
+          await current();
+          const ready = await prepareEditorSource();
+          if (ready.setupIssue) return ready;
+          if (owner.isDestroyed()) return setupReply("cancelled");
+          const item = await current();
           const patch = await editorEditions.stageImported(id, item.patch, item.base);
           return { item, patch };
         }

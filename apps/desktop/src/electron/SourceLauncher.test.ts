@@ -2751,6 +2751,68 @@ it("stages the selected Store revision for review without a file and refuses sta
   }
 });
 
+it("previews a mod from a GitHub link and stages exactly the reviewed bytes", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "squoosh-github-"),
+  );
+  const { editorOpts, rev, upstreamDir, runFile, gitEnv } = await squooshTestSource(tmp);
+  const file = "src/client/lazy-app/Compress/index.tsx";
+  await NodeFSP.writeFile(NodePath.join(upstreamDir, file), 'export const LABEL = "Linked";\n');
+  const patch = (
+    await runFile("git", ["diff", "--full-index", "--", file], { cwd: upstreamDir, env: gitEnv })
+  ).stdout;
+  const hosted = {
+    version: 1,
+    app: "squoosh",
+    base: rev,
+    name: "Linked",
+    instructions: "Shorten the label.",
+    patch,
+  };
+  let body = JSON.stringify(hosted);
+  vi.stubGlobal("fetch", async (url: string) =>
+    url === "https://raw.githubusercontent.com/example/linked/HEAD/mod.t3mod.json"
+      ? new Response(body)
+      : new Response("", { status: 404 }),
+  );
+  const linked = createSourceLauncher(
+    NodePath.join(tmp.path, "linked"),
+    "t3code://app",
+    () => undefined,
+    true,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    editorOpts,
+  );
+  try {
+    const owner = { isDestroyed: () => false } as Electron.WebContents;
+    const { modUrl } = (await linked.handle(
+      { action: "modUrlPreview", modUrl: "https://github.com/example/linked" },
+      owner,
+    )) as { modUrl: { digest: string; title: string } };
+    expect(modUrl.title).toBe("Linked");
+    const request = {
+      action: "editorStageUrl" as const,
+      id: "squoosh",
+      modUrl: "https://github.com/example/linked",
+      reviewedDigest: modUrl.digest,
+    };
+    body = JSON.stringify({ ...hosted, instructions: "Something else now." });
+    await expect(linked.handle(request, owner)).rejects.toThrow("changed on GitHub");
+    await expect(linked.handle({ ...request, id: "t3" }, owner)).rejects.toThrow();
+    body = JSON.stringify(hosted);
+    await expect(
+      linked.handle(request, { isDestroyed: () => true } as Electron.WebContents),
+    ).rejects.toThrow("Review the mod");
+    await expect(linked.handle(request, owner)).resolves.toMatchObject({ patch: hosted.patch });
+  } finally {
+    vi.unstubAllGlobals();
+    await linked.dispose();
+  }
+});
+
 it("shares, discovers, stages, keeps, rolls back, updates, and withdraws a Squoosh team mod through real editor editions", async () => {
   const tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "squoosh-team-"));
   const { editorOpts, rev, teamDir } = await squooshTestSource(tmp);

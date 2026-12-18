@@ -10,6 +10,7 @@ import { useStoreDirectory } from "./StoreDirectory";
 import { matchesAgentMentions } from "./AgentMentionsMod";
 import { CommunityMods } from "./CommunityMods";
 import { GitHubGet, GitHubImport, CommunityApps } from "./CommunityApps";
+import { GitHubModImport, looksLikeModLink } from "./GitHubModImport";
 import {
   appPinKey,
   DESKTOP_ORIGIN_ALLOWLIST,
@@ -1236,23 +1237,34 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               <T>No apps found matching your search</T>
             )}
           </h2>
-          {hasSource && tab !== "mods" && (
+          {hasSource && (
             <p className="mt-1 text-sm text-muted-foreground">
-              {gt("You can add an app using its GitHub URL.")}
+              {tab === "mods"
+                ? gt("You can add a mod using its GitHub URL.")
+                : gt("You can add an app using its GitHub URL.")}
             </p>
           )}
           <div className="mt-5 flex flex-wrap justify-center gap-2">
             <Button variant="outline" onClick={() => changeSearch("")}>
               {gt("Clear search")}
             </Button>
-            {hasSource && tab !== "mods" && (
-              <GitHubImport
-                label={gt("Import from GitHub")}
-                search={search}
-                showInstaller={setDetail}
-                disabled={creating || !!busy}
-              />
-            )}
+            {hasSource &&
+              (tab === "mods" ? (
+                looksLikeModLink(search) && (
+                  <GitHubModImport
+                    label={gt("Import mod from GitHub")}
+                    search={search}
+                    disabled={creating || !!busy}
+                  />
+                )
+              ) : (
+                <GitHubImport
+                  label={gt("Import from GitHub")}
+                  search={search}
+                  showInstaller={setDetail}
+                  disabled={creating || !!busy}
+                />
+              ))}
           </div>
         </div>
       ) : (
@@ -1502,7 +1514,9 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               </h1>
               <div className="flex min-w-0 max-w-full flex-wrap items-center gap-3">
                 {hasSource && page === "home" ? createButton(gt("Create new app")) : null}
-                {hasSource && (!inStore || (tab !== "installed" && !query)) ? (
+                {hasSource && inStore && tab === "mods" && !query ? (
+                  <GitHubModImport disabled={creating || !!busy} />
+                ) : hasSource && (!inStore || (tab !== "installed" && !query)) ? (
                   <GitHubImport showInstaller={setDetail} disabled={creating || !!busy} />
                 ) : null}
                 {tab !== "installed" || !inStore ? (

@@ -256,6 +256,28 @@ it("offers a GitHub import for an unmatched app and keeps a pasted repository UR
   await expect.element(action).not.toBeInTheDocument();
 });
 
+it("puts Import mod in the Mods tab and keeps a pasted mod link", async () => {
+  setup("claude-opus-5-5");
+  await page.viewport(1120, 740);
+  await using screen = await render(<Store />);
+  await screen.getByRole("tab", { name: "Mods", exact: true }).click();
+  const header = screen.getByRole("button", { name: "Import mod", exact: true });
+  await expect.element(header).toBeVisible();
+  expect(screen.getByRole("button", { name: "Import", exact: true }).query()).toBeNull();
+  const search = screen.getByRole("searchbox", { name: "Search" });
+  const link = "https://github.com/example/focus-mod";
+  await search.fill(link);
+  await expect.element(screen.getByText("You can add a mod using its GitHub URL.")).toBeVisible();
+  await screen.getByRole("button", { name: "Import mod from GitHub" }).click();
+  await expect.element(page.getByRole("textbox", { name: "GitHub mod URL" })).toHaveValue(link);
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await search.fill("no such mod");
+  expect(screen.getByRole("button", { name: "Import mod from GitHub" }).query()).toBeNull();
+  await search.fill("");
+  await screen.getByRole("tab", { name: "Apps", exact: true }).click();
+  await expect.element(screen.getByRole("button", { name: "Import", exact: true })).toBeVisible();
+});
+
 it("keeps the URL and shows a missing model instead of looping after Continue", async () => {
   setup(null);
   await using screen = await render(<Store />);
@@ -984,6 +1006,9 @@ it("requires a separate public action for approved mods and links the pinned sou
   await expect.element(publish).toBeEnabled();
   expect(source).toHaveBeenCalledTimes(1);
   await expect.element(page.getByText("Public on GitHub and in the Store")).toBeVisible();
+  await expect
+    .element(page.getByText(/Once it is on GitHub, anyone can install your mod/))
+    .toBeVisible();
   await expect.element(page.getByText(/2 screenshots/)).toBeVisible();
   await page.getByText("Details", { exact: true }).click();
   expect(document.querySelector("details[open] pre")?.textContent).toContain("+new");
@@ -999,6 +1024,9 @@ it("requires a separate public action for approved mods and links the pinned sou
   const url = "https://github.com/designer/focus/tree/" + listing.revision;
   await expect.element(link).toHaveAttribute("href", url);
   await expect.element(publish).not.toBeInTheDocument();
+  await expect
+    .element(page.getByText(new RegExp("Anyone can install your mod right now.*" + url)))
+    .toBeVisible();
   source.mockResolvedValueOnce({
     publicMods: [
       { ...modDraft, digest, ...github },

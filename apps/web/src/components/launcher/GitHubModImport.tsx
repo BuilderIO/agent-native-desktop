@@ -1,0 +1,253 @@
+import { IconBrandGithub } from "@tabler/icons-react";
+import { useGT } from "gt-react";
+import { ArrowUpRightIcon } from "lucide-react";
+import { useId, useState } from "react";
+import { Button } from "../ui/button";
+import {
+  Dialog,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "../ui/dialog";
+import { Input } from "../ui/input";
+import { reviewTarget } from "./CommunityMods";
+import { InstallsAppNote, appInstalledByMod } from "./InstallsAppNote";
+import { formatLauncherError } from "./launcherError";
+import { editors, openEditorMods, selectSourceMod, useLibrary } from "./library";
+import { ModAppLabel, ModIcon } from "./ModListing";
+import { StoreTitle } from "./StoreTitle";
+import { source, type GitHubModPreview } from "./sourceClient";
+
+const modLink = /^(?:https:\/\/(?:www\.)?(?:github\.com|raw\.githubusercontent\.com)\/|github:)/i;
+export const looksLikeModLink = (text: string) => modLink.test(text.trim());
+
+function Preview({ preview }: { preview: GitHubModPreview }) {
+  const gt = useGT();
+  const { library } = useLibrary();
+  const app = editors.find((entry) => entry.id === preview.mod.app);
+  const installs = appInstalledByMod(preview.mod.app, library.installed);
+  const supported = reviewTarget(preview);
+  return (
+    <div className="space-y-3">
+      <div className="flex items-start gap-3">
+        {preview.icon ? (
+          <img alt="" src={preview.icon} className="size-11 shrink-0 rounded-xl shadow-xs" />
+        ) : (
+          <ModIcon id="custom" />
+        )}
+        <div className="min-w-0 flex-1">
+          <StoreTitle className="text-sm leading-tight font-semibold tracking-tight">
+            {preview.title}
+          </StoreTitle>
+          <div className="mt-1 text-xs leading-4 text-muted-foreground">
+            <ModAppLabel app={app?.name ?? preview.mod.app} />
+            {preview.author ? " · " + gt("by {author}", { author: preview.author }) : null}
+          </div>
+          <p className="mt-2 text-sm wrap-anywhere">{preview.summary}</p>
+          {installs && <InstallsAppNote appId={installs.id} name={installs.name} />}
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+        <a
+          className="inline-flex min-w-0 items-center gap-1 hover:text-foreground wrap-anywhere"
+          href={preview.source.url}
+          target="_blank"
+          rel="noreferrer"
+        >
+          {preview.source.repo}
+          <ArrowUpRightIcon className="size-3 shrink-0" />
+        </a>
+        <span>
+          {gt("{count, plural, one {Changes {count} file} other {Changes {count} files}}", {
+            count: preview.files.length,
+          })}
+        </span>
+      </div>
+      {supported ? (
+        <p className="text-xs text-muted-foreground">
+          {gt("This mod isn’t listed in the Store. Only install mods from people you trust.")}
+        </p>
+      ) : (
+        <p role="alert" className="text-sm text-destructive">
+          {app
+            ? gt(
+                "This mod was made for a different version of {app}, so it can’t be installed yet.",
+                {
+                  app: app.name,
+                },
+              )
+            : gt("This mod is for an app that isn’t available on this computer.")}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function ImportDialog({ initialUrl, close }: { initialUrl: string; close: () => void }) {
+  const gt = useGT();
+  const hint = useId();
+  const [url, setUrl] = useState(initialUrl);
+  const [busy, setBusy] = useState<"preview" | "install">();
+  const [error, setError] = useState("");
+  const [found, setFound] = useState<{ link: string; preview: GitHubModPreview }>();
+
+  async function resolve() {
+    const link = url.trim();
+    if (!link || busy) return;
+    setBusy("preview");
+    setError("");
+    try {
+      const { modUrl } = await source({ action: "modUrlPreview", modUrl: link });
+      if (modUrl) setFound({ link, preview: modUrl });
+      else setError(gt("Could not read this mod."));
+    } catch (e) {
+      setError(formatLauncherError(e, gt("Could not read this mod.")));
+    }
+    setBusy(undefined);
+  }
+
+  async function install() {
+    if (!found || busy) return;
+    const { link, preview } = found;
+    const app = reviewTarget(preview);
+    if (!app) return;
+    setBusy("install");
+    setError("");
+    try {
+      if (app.id === "t3") {
+        await openEditorMods(app);
+        selectSourceMod(preview.mod);
+      } else {
+        const result = await source({
+          action: "editorStageUrl",
+          id: app.id,
+          modUrl: link,
+          reviewedDigest: preview.digest,
+        });
+        if (result.setupIssue === "cancelled") {
+          setBusy(undefined);
+          return;
+        }
+        if (!result.patch) {
+          setError(gt("This change is unavailable."));
+          setBusy(undefined);
+          return;
+        }
+        await openEditorMods(app);
+      }
+      close();
+    } catch (e) {
+      setError(formatLauncherError(e, gt("Could not install this mod.")));
+      setBusy(undefined);
+    }
+  }
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !busy) close();
+      }}
+    >
+      <DialogPopup showCloseButton={!busy}>
+        <DialogHeader>
+          <DialogTitle>{gt("Import mod from GitHub")}</DialogTitle>
+          <DialogDescription>
+            {gt("Paste a link to a mod’s repository, folder or mod.json.")}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogPanel>
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Input
+                aria-label={gt("GitHub mod URL")}
+                aria-describedby={hint}
+                placeholder="https://github.com/owner/repo"
+                value={url}
+                disabled={!!busy || !!found}
+                autoFocus
+                onChange={(e) => setUrl(e.currentTarget.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    if (!found) void resolve();
+                  }
+                }}
+              />
+              {!found && (
+                <p id={hint} className="text-xs text-muted-foreground">
+                  {gt("Public repositories only. Branch and folder links work too.")}
+                </p>
+              )}
+            </div>
+            {found && <Preview preview={found.preview} />}
+            {error && (
+              <p role="alert" className="text-sm text-destructive wrap-anywhere">
+                {error}
+              </p>
+            )}
+          </div>
+        </DialogPanel>
+        <DialogFooter>
+          {found ? (
+            <>
+              <Button variant="ghost" disabled={!!busy} onClick={() => setFound(undefined)}>
+                {gt("Back")}
+              </Button>
+              <Button
+                disabled={!!busy || !reviewTarget(found.preview)}
+                onClick={() => void install()}
+              >
+                {busy === "install" ? gt("Installing…") : gt("Install")}
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button variant="ghost" disabled={!!busy} onClick={close}>
+                {gt("Cancel")}
+              </Button>
+              <Button disabled={!url.trim() || !!busy} onClick={() => void resolve()}>
+                {busy === "preview" ? gt("Checking…") : gt("Preview")}
+              </Button>
+            </>
+          )}
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
+  );
+}
+
+/** Store entry to install a mod from a public GitHub link, beside the app importer on the Mods tab. */
+export function GitHubModImport({
+  disabled,
+  search,
+  label,
+}: {
+  disabled?: boolean;
+  search?: string;
+  label?: string;
+}) {
+  const gt = useGT();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button
+        variant={search ? "default" : "outline"}
+        disabled={disabled}
+        onClick={() => setOpen(true)}
+      >
+        <IconBrandGithub aria-hidden="true" />
+        {label ?? gt("Import mod")}
+      </Button>
+      {open && (
+        <ImportDialog
+          initialUrl={search && looksLikeModLink(search) ? search.trim() : ""}
+          close={() => setOpen(false)}
+        />
+      )}
+    </>
+  );
+}
