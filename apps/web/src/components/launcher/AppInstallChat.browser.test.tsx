@@ -3,7 +3,7 @@ import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
-import { AppAtomRegistryProvider, appAtomRegistry } from "~/rpc/atomRegistry";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
 import { environmentServerConfigsAtom } from "~/state/server";
 import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
@@ -380,7 +380,7 @@ it("cancels skipped setup permanently and reconnects a failed turn without losin
   const drafts = useComposerDraftStore.getState();
   drafts.setPrompt(thread, "Keep my notes");
   await screen.rerender(<Timeline thread={thread} />);
-  await expect.element(screen.getByText("Installing Pireel")).toBeVisible();
+  expect(screen.container.querySelector("[role=status]")).toBeNull();
   end(thread.threadId, "failed");
   await screen.getByRole("button", { name: "Connect AI" }).click();
   await vi.waitFor(() => expect(readConnectAi()).toBeTruthy());
@@ -392,7 +392,7 @@ it("cancels skipped setup permanently and reconnects a failed turn without losin
   await acquireFromChat(thread, "pireel", "get", () => false);
   end(thread.threadId);
   await screen.rerender(<Timeline thread={thread} />);
-  await expect.element(screen.getByRole("button", { name: "Use app" })).toBeVisible();
+  expect(screen.container.textContent).not.toMatch(/Use app|Installed/);
   expect(source).toHaveBeenCalledOnce();
   expect(drafts.getComposerDraft(thread)?.prompt).toBe("Keep my notes");
   drafts.setPrompt(thread, "");
@@ -561,7 +561,7 @@ it.each(["Continue", "Cancel"])(
     expect((await claim()).status).toBe("unavailable");
     end(thread.threadId);
     await using screen = await render(<Timeline thread={thread} />);
-    await expect.element(screen.getByText("Local storage is unavailable or full.")).toBeVisible();
+    await expect.element(screen.getByText(/Local storage is unavailable or full\./)).toBeVisible();
     expect(resume).toHaveBeenCalledOnce();
     expect(sendTurn).toHaveBeenCalledOnce();
     await screen.getByRole("button", { name: new RegExp("^" + action) }).click();
@@ -601,8 +601,7 @@ it("reports a failed tool separately from verified and cancelled siblings, witho
   app.finish("unverified");
   cancelled.cancel();
   await using screen = await render(<Timeline thread={thread} />);
-  await expect.element(screen.getByText("Not verified · openDAW")).toBeVisible();
-  expect(screen.container.textContent).not.toMatch(/Markers|Use app|Retry/);
+  expect(screen.container.textContent).not.toMatch(/Markers|Use app|Retry|Not verified/);
   const modResult = mod.run();
   await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledTimes(2));
   expect(claimInstallMod(thread, "opendaw", "notes")).toBe(true);
@@ -610,70 +609,25 @@ it("reports a failed tool separately from verified and cancelled siblings, witho
   await modResult;
   mod.finish("installed");
   await screen.rerender(<Timeline thread={thread} />);
-  await expect.element(screen.getByText("Installed Notes")).toBeVisible();
-  expect(screen.container.textContent).not.toMatch(/Use app|Edit app/);
-  await expect.element(screen.getByText("Not verified · openDAW")).toBeVisible();
+  expect(screen.container.textContent).not.toMatch(/Installed|Use app|Edit app|Not verified/);
   expect(sendTurn).toHaveBeenCalledTimes(2);
   expect(resume).toHaveBeenCalledOnce();
 });
 
-it.each([
-  ["failed", "Could not install openDAW"],
-  ["cancelled", "Cancelled · openDAW"],
-])("reads a %s past install turn from its run after a cold return", async (status, text) => {
+it("keeps ordinary and past install turns free of install cards after a cold return", async () => {
   using _agent = setupAgent();
   const thread = nextThread();
-  const context = modContext("openDAW", "Install it.", "opendaw");
-  const turn = {
-    id: "past",
-    role: "user",
-    runId: "run",
-    context: { version: 1, records: [context] },
-  };
-  controls.set(thread.threadId, makeTurn());
-  appAtomRegistry.set(controls.get(thread.threadId)!, {
-    projection: { runs: [{ userMessageId: "past", status }] },
-  });
+  const context = { version: 1, records: [modContext("Notes", "Install it.", "opendaw")] };
   await using screen = await render(
-    <AppAtomRegistryProvider>
-      <GTProvider translations={{ en: {} }} locale="en">
-        <TooltipProvider>
-          <InstallTurnStatus thread={thread} message={turn} />
-          <InstallTurnStatus
-            thread={thread}
-            message={{ ...turn, id: "other", context: undefined }}
-          />
-        </TooltipProvider>
-      </GTProvider>
-    </AppAtomRegistryProvider>,
-  );
-  await expect.element(screen.getByText(text)).toBeVisible();
-  expect(screen.container.querySelectorAll("[role=status]")).toHaveLength(1);
-  expect(screen.container.textContent).not.toMatch(/What would you like to do next|Use app/);
-});
-
-it("shows no outcome for an old completed turn it cannot verify, even when the app is installed", async () => {
-  using _agent = setupAgent();
-  const thread = nextThread();
-  const context = modContext("Notes", "Install it.", "opendaw");
-  const turn = {
-    id: "old",
-    role: "user",
-    runId: "run",
-    context: { version: 1, records: [context] },
-  };
-  controls.set(thread.threadId, makeTurn());
-  appAtomRegistry.set(controls.get(thread.threadId)!, {
-    projection: { runs: [{ userMessageId: "old", status: "completed" }] },
-  });
-  await using screen = await render(
-    <AppAtomRegistryProvider>
-      <GTProvider translations={{ en: {} }} locale="en">
-        <TooltipProvider>
-          <InstallTurnStatus thread={thread} message={turn} />
-        </TooltipProvider>
-      </GTProvider>
-    </AppAtomRegistryProvider>,
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TooltipProvider>
+        <InstallTurnStatus
+          thread={thread}
+          message={{ id: "old", role: "user", runId: "run", context }}
+        />
+        <InstallTurnStatus thread={thread} message={{ id: "plain", role: "user", runId: "run" }} />
+      </TooltipProvider>
+    </GTProvider>,
   );
   expect(screen.container.querySelector("[role=status]")).toBeNull();
 });

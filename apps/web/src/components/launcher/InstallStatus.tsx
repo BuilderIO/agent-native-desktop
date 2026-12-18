@@ -3,23 +3,14 @@ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { flushSync } from "react-dom";
 import { useSyncExternalStore, type ReactNode } from "react";
 import { useGT } from "gt-react";
-import {
-  AlertCircleIcon,
-  CheckCircle2Icon,
-  ClockIcon,
-  LoaderCircleIcon,
-  MinusCircleIcon,
-} from "lucide-react";
+import { CheckCircle2Icon, XIcon } from "lucide-react";
 import { threadSelection } from "~/launcherThreadTabs";
 import { isStoreTurn, storeTurn, type StoreTurnMessage } from "~/lib/appViewContext";
-import { observeVisibleAnimation } from "~/lib/visibleAnimation";
-import { useQuietThreadProjection } from "~/state/entities";
 import { Button } from "../ui/button";
 import { acquireFromChat } from "./installChat";
 import { sessionForThread, subscribeInstalls } from "./installSession";
 import {
   editors,
-  openEditorMods,
   useLibrary,
   startLocalApp,
   setEditor,
@@ -31,60 +22,39 @@ export { isStoreTurn };
 type Snapshot = NonNullable<NonNullable<ReturnType<typeof sessionForThread>>["snapshot"]>;
 type SnapshotItem = Snapshot["items"][number];
 
-const ACTIVE_RUN = new Set(["preparing", "queued", "starting", "running", "waiting"]);
-const STOPPED_RUN = new Set(["interrupted", "cancelled", "rolled_back"]);
-
 function useSnapshot(thread: ScopedThreadRef) {
   return useSyncExternalStore(subscribeInstalls, () => sessionForThread(thread)?.snapshot);
 }
 
-// One compact line. Every state keeps the same height and icon size so the timeline never jumps.
 function Line({
-  icon,
   children,
   detail,
   actions,
 }: {
-  icon: ReactNode;
   children: ReactNode;
   detail?: ReactNode;
-  actions?: ReactNode;
+  actions: ReactNode;
 }) {
   return (
     <div
       className="flex min-h-9 w-full min-w-0 items-center gap-2 rounded-lg border border-border/70 bg-muted/30 px-2.5 py-1 text-sm"
       role="status"
     >
-      <span className="grid size-4 shrink-0 place-items-center text-muted-foreground">{icon}</span>
+      <CheckCircle2Icon className="size-4 shrink-0 text-muted-foreground" />
       <div className="min-w-0 flex-1">
         <div className="truncate font-medium">{children}</div>
         {detail ? <div className="truncate text-xs text-muted-foreground">{detail}</div> : null}
       </div>
-      {actions ? <div className="flex shrink-0 items-center gap-1">{actions}</div> : null}
+      <div className="flex shrink-0 items-center gap-1">{actions}</div>
     </div>
   );
 }
 
-function Spinner() {
-  return (
-    <LoaderCircleIcon
-      aria-hidden
-      ref={observeVisibleAnimation}
-      className="size-4 motion-safe:visible-animate-spin"
-    />
-  );
-}
-
-function CancelButton({ name, onCancel }: { name: string; onCancel: () => void }) {
-  const gt = useGT();
-  return (
-    <Button size="sm" variant="ghost" aria-label={gt("Cancel {name}", { name })} onClick={onCancel}>
-      {gt("Cancel")}
-    </Button>
-  );
-}
-
-/** The install's own line in its user turn. Past turns read their outcome from the run. */
+/**
+ * Running progress, Stop and the outcome belong to the native tool timeline and the agent's reply.
+ * A user turn keeps a line only where the user must act: reviewing an import, or reopening an
+ * app after saved changes.
+ */
 export function InstallTurnStatus({
   thread,
   message,
@@ -93,143 +63,78 @@ export function InstallTurnStatus({
   message: StoreTurnMessage;
 }) {
   const target = storeTurn(message);
-  return target ? (
-    <TurnLine thread={thread} messageId={message.id} appId={target.appId} label={target.label} />
-  ) : null;
+  return target ? <TurnLines thread={thread} messageId={message.id} appId={target.appId} /> : null;
 }
 
-function TurnLine({
+function TurnLines({
   thread,
   messageId,
   appId,
-  label,
 }: {
   thread: ScopedThreadRef;
   messageId: string;
   appId: string;
-  label: string | undefined;
 }) {
   const gt = useGT();
   const session = useSnapshot(thread);
-  const projection = useQuietThreadProjection(thread);
-  const { library, tabs } = useLibrary();
+  const { tabs } = useLibrary();
   const app = editors.find((candidate) => candidate.id === appId);
-  const run = projection?.projection.runs.find((entry) => entry.userMessageId === messageId);
-  const items = session?.appId === appId ? session.items : [];
-  const working = run ? ACTIVE_RUN.has(run.status) : false;
-  const owner = items.find((item) => item.messageIds?.includes(messageId));
-  // A follow-up turn for the same item carries its outcome.
-  if (owner && owner.messageIds?.at(-1) !== messageId) return null;
-  const live = owner;
-  const name = live?.name ?? label ?? app?.name ?? session?.name ?? appId;
   const visible = () => threadSelection.current === scopedThreadKey(thread);
-  const installed = !!library.installed[appId];
-  const state =
-    live && !["queued", "connecting", "storage"].includes(live.state) ? live.state : null;
-
-  // Once the agent's tool is running, the native tool timeline and Stop own the progress.
-  // This line covers only the moment before a tool exists.
-  if (state === "starting") {
-    return (
-      <Line
-        icon={<Spinner />}
-        actions={live ? <CancelButton name={name} onCancel={live.cancel} /> : null}
-      >
-        {gt("Installing {name}", { name })}
-      </Line>
-    );
-  }
-  if (state === "installing" || (!state && working)) return null;
-
-  if (state === "review" && session?.imported?.preview) {
-    const ready = session.imported;
-    return (
-      <Line
-        icon={<CheckCircle2Icon className="size-4" />}
-        actions={
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => {
-              if (!visible() || !ready.preview) return;
-              flushSync(() => {
-                if (tabs.some((tab) => tab.app.id === "local:" + ready.id))
-                  setEditor("local:" + ready.id, true);
-                else startLocalApp(ready.id, undefined, ready.name);
-              });
-              stageVerifiedLocalPreview({ id: ready.id, ...ready.preview });
-            }}
-          >
-            {gt("Review")}
-          </Button>
-        }
-      >
-        {gt("Ready to review")}
-      </Line>
-    );
-  }
-
-  const done = state === "installed" || state === "reload";
-  if (done) {
-    return (
-      <Line
-        icon={<CheckCircle2Icon className="size-4" />}
-        detail={
-          state === "reload"
-            ? gt("Changes saved. Reopen {appName} to apply them.", { appName: app?.name ?? name })
-            : undefined
-        }
-        actions={
-          // An app whose own install is not verified is not offered for use.
-          items.some((item) => !item.modId && item.state === "unverified") ? null : (
-            <>
-              {app && installed && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => {
-                    if (visible()) void openEditorMods(app, "compose");
-                  }}
-                >
-                  {gt("Edit app")}
-                </Button>
-              )}
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => void acquireFromChat(thread, appId, "open", visible)}
-              >
-                {gt("Use app")}
-              </Button>
-            </>
-          )
-        }
-      >
-        {state === "reload"
-          ? gt("Saved version") + " · " + name
-          : gt("Installed {names}", { names: name })}
-      </Line>
-    );
-  }
-
-  if (state === "cancelled" || (!state && run && STOPPED_RUN.has(run.status))) {
-    return (
-      <Line icon={<MinusCircleIcon className="size-4" />}>{gt("Cancelled") + " · " + name}</Line>
-    );
-  }
-  if (state === "unverified") {
-    return (
-      <Line icon={<AlertCircleIcon className="size-4" />}>{gt("Not verified") + " · " + name}</Line>
-    );
-  }
-  if (!state && run?.status === "failed") {
-    return (
-      <Line icon={<AlertCircleIcon className="size-4" />}>
-        {gt("Could not install {name}", { name })}
-      </Line>
-    );
-  }
-  return null;
+  // One turn can carry several items; a later turn for an item owns its outcome.
+  const owned =
+    session?.appId === appId
+      ? session.items.filter((item) => item.messageIds?.at(-1) === messageId)
+      : [];
+  return owned.map((item) => {
+    if (item.state === "review" && session?.imported?.preview) {
+      const ready = session.imported;
+      return (
+        <Line
+          key={item.modId ?? item.name}
+          actions={
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                if (!visible() || !ready.preview) return;
+                flushSync(() => {
+                  if (tabs.some((tab) => tab.app.id === "local:" + ready.id))
+                    setEditor("local:" + ready.id, true);
+                  else startLocalApp(ready.id, undefined, ready.name);
+                });
+                stageVerifiedLocalPreview({ id: ready.id, ...ready.preview });
+              }}
+            >
+              {gt("Review")}
+            </Button>
+          }
+        >
+          {gt("Ready to review")}
+        </Line>
+      );
+    }
+    if (item.state === "reload")
+      return (
+        <Line
+          key={item.modId ?? item.name}
+          detail={gt("Changes saved. Reopen {appName} to apply them.", {
+            appName: app?.name ?? item.name,
+          })}
+          actions={
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void acquireFromChat(thread, appId, "open", visible)}
+            >
+              {gt("Use app")}
+            </Button>
+          }
+        >
+          {gt("Saved version") + " · " + item.name}
+        </Line>
+      );
+    return null;
+  });
 }
 
 /** Items with no turn yet: queued behind another install, or waiting for AI or storage. */
@@ -250,37 +155,34 @@ export function PendingInstalls({ thread }: { thread: ScopedThreadRef }) {
   const rows = session?.items.filter(waiting) ?? [];
   if (!rows.length) return null;
   return (
-    <div className="chat-content-lane flex flex-col gap-1.5 py-1">
+    <div className="chat-content-lane flex flex-col gap-0.5 py-1 text-sm text-muted-foreground">
       {rows.map((item) => (
-        <Line
+        <div
           key={(item.modId ?? "app") + item.name}
-          icon={
-            item.state === "queued" ? (
-              <ClockIcon className="size-4" />
-            ) : (
-              <AlertCircleIcon className="size-4" />
-            )
-          }
-          detail={
-            item.state === "storage" ? gt("Local storage is unavailable or full.") : undefined
-          }
-          actions={
-            <>
-              {item.proceed && (
-                <Button size="sm" onClick={item.proceed}>
-                  {item.state === "storage" ? gt("Continue") : gt("Connect AI")}
-                </Button>
-              )}
-              <CancelButton name={item.name} onCancel={item.cancel} />
-            </>
-          }
+          className="flex min-h-7 min-w-0 items-center gap-2"
+          role="status"
         >
-          {item.state === "connecting"
-            ? gt("Connect AI to finish installing {name}", { name: item.name })
-            : item.state === "storage"
-              ? gt("Paused") + " · " + item.name
-              : gt("Queued") + " · " + item.name}
-        </Line>
+          <span className="min-w-0 flex-1 truncate">
+            {item.state === "connecting"
+              ? gt("Connect AI to finish installing {name}", { name: item.name })
+              : item.state === "storage"
+                ? gt("Local storage is unavailable or full.") + " · " + item.name
+                : gt("Queued") + " · " + item.name}
+          </span>
+          {item.proceed && (
+            <Button size="xs" variant="outline" onClick={item.proceed}>
+              {item.state === "storage" ? gt("Continue") : gt("Connect AI")}
+            </Button>
+          )}
+          <Button
+            size="icon-xs"
+            variant="ghost"
+            aria-label={gt("Cancel {name}", { name: item.name })}
+            onClick={item.cancel}
+          >
+            <XIcon />
+          </Button>
+        </div>
       ))}
     </div>
   );
