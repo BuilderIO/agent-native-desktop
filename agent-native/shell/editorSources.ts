@@ -426,9 +426,8 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     reviewedPatchSha256: sourcePackages["super-productivity-focus3"].patchId,
     additionalReviewedPatches: [
       {
-        name: "Overdue Fresh Start",
-        description:
-          "Reschedule soft-planned overdue tasks with explicit selection and Undo while leaving deadlines, times, reminders and repeats untouched.",
+        name: "Reschedule overdue tasks",
+        description: "Move missed plans together without changing deadlines.",
         sha256: sourcePackages["super-productivity-freshstart"].patchId,
       },
     ],

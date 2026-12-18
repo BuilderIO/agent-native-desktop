@@ -1088,11 +1088,10 @@ it("lists Super Productivity with Get, its mod limits and both remaining mod car
       phase: "idle",
     },
     {
-      id: "super-productivity:8f598d5d909fa2ae74c3b04ba59638a56f0a90639a5b585f4bcb17d7fedebaaf",
+      id: "super-productivity:be49910c972835484cdd267d7e6f100f1db703dc17d3d4de154dd704587303d4",
       appId: "super-productivity",
-      name: "Overdue Fresh Start",
-      description:
-        "Reschedule soft-planned overdue tasks with explicit selection and Undo while leaving deadlines, times, reminders and repeats untouched.",
+      name: "Reschedule overdue tasks",
+      description: "Move missed plans together without changing deadlines.",
       installed: false,
       canUndo: false,
       phase: "idle",
@@ -1142,7 +1141,7 @@ it("lists Super Productivity with Get, its mod limits and both remaining mod car
     await expect.element(screen.getByText("Built on this device", { exact: true })).toBeVisible();
     expect(screen.container.textContent).not.toContain("Source only");
     await screen.getByRole("tab", { name: "Mods" }).click();
-    const suggestions = ["Daily Focus 3", "Overdue Fresh Start"];
+    const suggestions = ["Daily Focus 3", "Reschedule overdue tasks"];
     for (const modName of suggestions) {
       await screen.getByRole("button", { name: modName, exact: true }).click();
       await expect

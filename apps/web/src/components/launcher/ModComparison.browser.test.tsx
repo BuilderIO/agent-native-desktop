@@ -160,7 +160,6 @@ it("omits stock controls and never borrows screenshots for unknown mods", () => 
     "excalidraw-code",
     "hyperframes-narration",
     "super-productivity-focus3",
-    "super-productivity-freshstart",
     "mail-unanswered-questions",
     "mail-compose-dock",
     "mail-priority-inbox",
@@ -171,6 +170,9 @@ it("omits stock controls and never borrows screenshots for unknown mods", () => 
     expect(frames).toHaveLength(2);
     expect(modScreenshots(id)).toEqual([frames[1]]);
   }
+  const plans = galleryImages("super-productivity-freshstart");
+  expect(plans).toHaveLength(2);
+  expect(modScreenshots("super-productivity-freshstart")).toEqual(plans);
   expect(modScreenshots("t3")).toEqual([]);
   const mentions = galleryImages("local-assistant-mentions");
   expect(mentions).toHaveLength(1);

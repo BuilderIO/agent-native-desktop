@@ -64,6 +64,7 @@ const descriptions: Readonly<Record<string, string>> = {
   "agent-native-git:github-desktop-pr-checklist": msg(
     "Catch leaked secrets, debug logs, and large files in staged changes before committing.",
   ),
+  "mailspring-palette": msg("Type an action and apply it to the selected message."),
   "mailspring-smart-followups": msg(
     "Flag sent threads still awaiting a reply with one-click snooze or follow-up draft.",
   ),
@@ -76,9 +77,7 @@ const descriptions: Readonly<Record<string, string>> = {
   "super-productivity-focus3": msg(
     "Pin up to 3 Today tasks and fold the rest into a calm queue while keeping urgent items visible.",
   ),
-  "super-productivity-freshstart": msg(
-    "Reschedule soft-planned overdue tasks with explicit selection and Undo, leaving deadlines and repeats untouched.",
-  ),
+  "super-productivity-freshstart": msg("Move missed plans together without changing deadlines."),
   "figcraft-classic": msg(
     "Find Classic UI under View → Panels. Tools dock across the top, with Layers on the left and Design on the right.",
   ),

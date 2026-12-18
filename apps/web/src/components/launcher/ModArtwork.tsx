@@ -81,7 +81,7 @@ const summaries = new Map([
     msg("1-click Web AVIF, WebP 80, Social JPG, Tiny PNG, and Retina WebP presets."),
   ],
   ["super-productivity-focus3", msg("Pin three tasks for today and fold the rest away.")],
-  ["super-productivity-freshstart", msg("Reschedule overdue tasks without moving deadlines.")],
+  ["super-productivity-freshstart", msg("Move missed plans together without changing deadlines.")],
   ["opencode-review", msg("Mark a file reviewed and jump to the next diff.")],
   [
     "opencode-diff-bookmarks",
@@ -116,7 +116,7 @@ const summaries = new Map([
   ],
   ["appflowy-assistant", msg("Ask about selected text on a page.")],
   ["dbeaver-assistant", msg("Ask about selected SQL without running it.")],
-  ["mailspring-palette", msg("Find mail commands from your keyboard.")],
+  ["mailspring-palette", msg("Type an action and apply it to the selected message.")],
   [
     "mailspring-smart-followups",
     msg("Flag sent threads still awaiting a reply with one-click snooze or follow-up draft."),
