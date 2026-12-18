@@ -1,21 +1,15 @@
-# Daily Focus 3
+# Today three
 
-Pin up to 3 Today tasks and fold the rest into a calm queue while keeping urgent items visible.
+Pin up to three tasks in Today and fold the rest away without hiding urgent work.
 
 ## Behavior and checks
 
-Add a Daily Focus 3 cap on the Today list. Let me pin up to 3 top tasks, show X / 3 done progress and collapse the remaining non-urgent queue without deleting anything. Keep urgent and due-today deadline tasks visible even when the queue is collapsed. Persist my picks for the day and verify completing, reopening and toggling Focus 3 off.
+Hover over a task or focus its row and select the star. Pinned tasks stay at the top of the standard Today list. Other tasks folds when you pin a third task. High priorities and deadlines due today or earlier stay visible. Select the star again to unpin, including in Done. Removing the last pin restores the usual list.
 
 ## Source and adaptation
 
-- `src/app/features/work-view/daily-focus-cap/daily-focus-cap.component.html`
-- `src/app/features/work-view/daily-focus-cap/daily-focus-cap.component.scss`
-- `src/app/features/work-view/daily-focus-cap/daily-focus-cap.component.ts`
-- `src/app/features/work-view/work-view.component.html`
-- `src/app/features/work-view/work-view.component.ts`
-
-Start with the pinned super-productivity source and read the hunks in `changes.patch` alongside these files. Reapply to a disposable copy containing the other installed mods and local edits. If a file moved, locate the corresponding symbols by the unchanged lines around each hunk. Keep unrelated changes intact. Stop for review if the target is ambiguous or another mod changes the same behavior.
+Apply the patch to the pinned Super Productivity source. The work view passes the day's pins through the existing task list to its rows. Keep grouped views, projects and subtasks unchanged.
 
 ## Verify and undo
 
-Build with the host adapter. Check “Pin three tasks for today and fold the rest away.” in the running app, reopen the document or workspace and verify neighboring controls still work. Compare the staged diff before accepting it. Discard a failed preview. Use Undo to restore the previous edition and verify its behavior and saved content.
+Check the untouched list, three pins, a high priority, a deadline, and the expanded list. Reload, complete and reopen a pinned task, then unpin it. Picks are local to this device and reset on the next day. Removing the mod leaves the underlying tasks unchanged.

@@ -422,9 +422,10 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     previousReviewedPatchSha256: sourcePackages["squoosh-batch"].previousPatchIds,
     additionalReviewedPatches: [
       {
-        name: "Quality Presets",
+        name: sourcePackages["squoosh-presets"].manifest.title,
         description: sourcePackages["squoosh-presets"].manifest.description,
         sha256: sourcePackages["squoosh-presets"].patchId,
+        previousPatchIds: sourcePackages["squoosh-presets"].previousPatchIds,
       },
     ],
     webDir: ".",
@@ -440,6 +441,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     version: "20.3.2",
     revision: "6b023e11b87c2e5087950ac203eea941e4d79ade",
     reviewedPatchSha256: sourcePackages["super-productivity-focus3"].patchId,
+    previousReviewedPatchSha256: sourcePackages["super-productivity-focus3"].previousPatchIds,
     additionalReviewedPatches: [
       {
         name: "All Tasks",
