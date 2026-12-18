@@ -9,12 +9,12 @@ import {
 import { rankStore } from "@t3tools/shared/storeSearch";
 import { StoreTitle } from "./StoreTitle";
 import { useAppFlowyInstall, cancelAppFlowyInstall } from "./appflowyClient";
-import { GetProgressText } from "./getProgress";
+import { GetProgressText, useGetStage } from "./getProgress";
 import { useEnvironmentProviders, usePrimaryEnvironmentId } from "../../state/environments";
 import { SharingWaitlist } from "./SharingWaitlist";
 import { StoreActionButton } from "./StoreActionButton";
 import { useRouter } from "@tanstack/react-router";
-import { viewAppInstall } from "./AppGetProgress";
+import { usePendingAppInstall, viewAppInstall } from "./AppGetProgress";
 import { AppGet } from "./AppGet";
 import { useStoreDirectory } from "./StoreDirectory";
 import { matchesAgentMentions } from "./AgentMentionsMod";
@@ -741,8 +741,13 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     newApp,
   } = useLibrary();
   // Waiting on the user's choice is not work: no spinner or timer until setup actually runs.
+  const latestGet = getting.filter((id) => id !== choosing).at(-1);
+  const agentGet = usePendingAppInstall(latestGet, true);
+  const stage = useGetStage(latestGet ?? "");
+  // A Get already has a progress control in its slot and a chat in Recent.
+  // Keep notices for approval prompts and work with no agent conversation.
   const working =
-    getting.filter((id) => id !== choosing && !cancelEditorGet.has(id)).at(-1) ??
+    (agentGet && stage?.stage !== "approval" ? undefined : latestGet) ??
     (busy === choosing ? null : busy);
   const appFlowyRequest = useAppFlowyInstall();
   const { projects, refreshLocalApps, localIssue } = useLocalApps(active);

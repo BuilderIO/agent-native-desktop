@@ -33,6 +33,7 @@ export function WorkspaceGet({
     const install = startAppInstall(id, () => router?.state.location === location, {
       router,
       fromEditor: false,
+      workspace: app,
       name,
     });
     void acquireWorkspace(app, install, open);

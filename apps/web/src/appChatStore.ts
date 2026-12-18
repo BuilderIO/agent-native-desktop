@@ -203,6 +203,19 @@ export function threadAppKeyForRoute(
   );
 }
 
+export function rememberWorkspaceLaunch(key: string, entry: ShellAppEntry) {
+  const { workspaceId, appId, displayName, icon, catalogId } = entry;
+  rememberAppLaunch(key, {
+    workspace: {
+      workspaceId,
+      appId,
+      displayName,
+      ...(icon && { icon }),
+      ...(catalogId && { catalogId }),
+    },
+  });
+}
+
 export function rememberAppLaunch(key: string, app: AppLaunch) {
   useAppChatStore.setState((state) =>
     state.launchByThread[key]

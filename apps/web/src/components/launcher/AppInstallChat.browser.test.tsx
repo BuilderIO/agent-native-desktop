@@ -1,3 +1,9 @@
+import {
+  DESKTOP_WORKSPACES,
+  DESKTOP_ORIGIN_ALLOWLIST,
+  resolveWorkspaceApps,
+  shellAppKey,
+} from "@agent-native/shell";
 import "~/index.css";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
@@ -14,13 +20,18 @@ import {
   useChatSidebarTabs,
 } from "~/chatSidebarTabs";
 import { threadSelection, useLauncherThreads } from "~/launcherThreadTabs";
-import { readThreadLayout, rememberThreadLayout, markChatTabClosed } from "~/appChatStore";
+import {
+  readAppLaunch,
+  readThreadLayout,
+  rememberThreadLayout,
+  markChatTabClosed,
+} from "~/appChatStore";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { closeConnectAi, completeConnectAi, readConnectAi } from "~/lib/connectAi";
 import { ProviderInstanceId } from "@t3tools/contracts";
 import { setExploringWithoutAI, exploringWithoutAI } from "~/lib/appLauncher";
 import { modContext } from "~/lib/appViewContext";
-import { matchesInstallRun } from "./installSession";
+import { matchesInstallRun, resolveAppInstallThread } from "./installSession";
 import { InstallStatus } from "./InstallStatus";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { acquireFromChat, claimInstallMod, isInstallThread, startAppInstall } from "./installChat";
@@ -436,6 +447,7 @@ it("keeps a missing foreground guest distinct from an intentional background ins
   // The install conversation stays selected, but no launcher guest slot is mounted.
   await using screen = await render(<View id="pireel" />);
   await screen.getByRole("button", { name: "Get Pireel" }).click();
+  await screen.getByRole("button", { name: "View progress" }).click();
   await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
   try {
     const result = await acquireFromChat(thread, "pireel", "get", () => true);
@@ -804,6 +816,47 @@ it.each(["current", "sibling", "app"])(
     }
   },
 );
+
+it("finds the exact pending workspace chat during setup and keeps its launch identity", async () => {
+  using _agent = setupAgent();
+  const workspace = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries.find(
+    (entry) => entry.catalogId === "calendar-2",
+  )!;
+  const ref = nextThread();
+  const create = Promise.withResolvers<typeof ref>();
+  createThread.mockReturnValueOnce(create.promise);
+  const app = startAppInstall("calendar-2", () => false, { workspace, fromEditor: false });
+  try {
+    const lookup = resolveAppInstallThread("calendar-2");
+    expect(await resolveAppInstallThread("mail-2")).toBeNull();
+    create.resolve(ref);
+    expect(await lookup).toEqual(ref);
+    app.finish("installed");
+    expect(await resolveAppInstallThread("calendar-2")).toBeNull();
+    const key = scopedThreadKey(ref);
+    expect(readThreadLayout(key)?.active).toBe("workspace:" + shellAppKey(workspace));
+    expect(readAppLaunch(key)).toMatchObject({
+      workspace: { workspaceId: workspace.workspaceId, appId: workspace.appId },
+    });
+    expect(readAppLaunch(key)).not.toHaveProperty("workspace.url");
+  } finally {
+    create.resolve(ref);
+    app.cancel();
+  }
+});
+
+it("does not follow a cancelled install while its chat is being created", async () => {
+  using _agent = setupAgent();
+  const ref = nextThread();
+  const create = Promise.withResolvers<typeof ref>();
+  createThread.mockReturnValueOnce(create.promise);
+  const app = startAppInstall("ghostty", () => false, { fromEditor: false });
+  const lookup = resolveAppInstallThread("ghostty");
+  app.cancel();
+  create.resolve(ref);
+  expect(await lookup).toBeNull();
+  expect(openModChat).not.toHaveBeenCalled();
+});
 
 it.each(["absent", "closed", "empty", "other"])(
   "records a background Ghostty install without opening a guest or restoring a closed tab (%s)",

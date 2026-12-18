@@ -7,8 +7,10 @@ import { pendingAppInstall, resolveAppInstallThread, subscribeInstalls } from ".
 import { openModChat } from "./modAppChat";
 import { ReviewedProgress } from "./ReviewedProgress";
 
-export function usePendingAppInstall(id: string | undefined) {
-  return useSyncExternalStore(subscribeInstalls, () => (id ? pendingAppInstall(id) : undefined));
+export function usePendingAppInstall(id: string | undefined, includeSetup = false) {
+  return useSyncExternalStore(subscribeInstalls, () =>
+    id ? pendingAppInstall(id, includeSetup) : undefined,
+  );
 }
 
 export async function viewAppInstall(router: AnyRouter, appId: string, signal?: AbortSignal) {
