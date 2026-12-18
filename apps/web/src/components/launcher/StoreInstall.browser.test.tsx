@@ -288,7 +288,12 @@ it("gets Excalidraw by building its local edition, then labels it by its live ed
     await expect.element(dialog).not.toBeInTheDocument();
     await get.click();
     await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
-    expect(source).toHaveBeenCalledWith({ action: "editorInstall", id: app.id, authorized: true });
+    expect(source).toHaveBeenCalledWith({
+      action: "editorInstall",
+      id: app.id,
+      authorized: true,
+      requestId: expect.any(String),
+    });
     const open = screen.getByRole("button", { name: "Open Excalidraw", exact: true });
     await expect.element(open).toHaveTextContent("Open");
     await expect.element(screen.getByRole("button", { name: /website/i })).not.toBeInTheDocument();
@@ -500,7 +505,12 @@ it.each([
       .click();
     if (error) await expect.element(screen.getByText(error)).toBeVisible();
     await vi.waitFor(() =>
-      expect(source).toHaveBeenCalledWith({ action: "editorInstall", id, authorized: true }),
+      expect(source).toHaveBeenCalledWith({
+        action: "editorInstall",
+        id,
+        authorized: true,
+        requestId: expect.any(String),
+      }),
     );
     await expect
       .element(screen.getByRole("button", { name: "Get " + app.name, exact: true }).first())
@@ -1356,6 +1366,7 @@ it("lists Super Productivity with Get, its mod limits and both remaining mod car
     expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "reviewedInstall" }));
     expect(source).toHaveBeenCalledWith({
       action: "editorInstall",
+      requestId: expect.any(String),
       id: "super-productivity",
       authorized: true,
     });
@@ -1469,7 +1480,12 @@ it("offers JS Paint as a local static edition Get that needs no AI connection or
     await expect.element(screen.getByText(/Connect ChatGPT or Claude/)).not.toBeInTheDocument();
     await get.click();
     await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
-    expect(source).toHaveBeenCalledWith({ action: "editorInstall", id: app.id, authorized: true });
+    expect(source).toHaveBeenCalledWith({
+      action: "editorInstall",
+      id: app.id,
+      authorized: true,
+      requestId: expect.any(String),
+    });
   } finally {
     source.mockResolvedValue({ apps: [] });
     closeEditor(app.id);

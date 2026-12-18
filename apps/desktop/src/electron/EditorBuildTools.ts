@@ -291,11 +291,22 @@ function compatibleBun(version: string) {
   return !!match && Number(match[1]) >= 3;
 }
 
-async function installNode22(root: string, destination: string, includeNpm = false) {
+async function installNode22(
+  root: string,
+  destination: string,
+  includeNpm = false,
+  signal?: AbortSignal,
+) {
   const stage = await NodeFSP.mkdtemp(NodePath.join(root, "tool-node-"));
   try {
     const archive = NodePath.join(stage, "archive.tar.gz");
-    await downloadVerified(node22Release.url, node22Release.bytes, node22Release.hash, archive);
+    await downloadVerified(
+      node22Release.url,
+      node22Release.bytes,
+      node22Release.hash,
+      archive,
+      signal,
+    );
     const npmDir = NodePath.join(
       NodePath.dirname(node22Release.entries[1]),
       "lib/node_modules/npm",
@@ -306,6 +317,7 @@ async function installNode22(root: string, destination: string, includeNpm = fal
       {
         env: { PATH: "/usr/bin:/bin" },
         timeout: 60_000,
+        signal,
       },
     );
     const extracted = NodePath.join(stage, node22Release.entries[0]);
@@ -325,6 +337,7 @@ async function installNode22(root: string, destination: string, includeNpm = fal
     if ((await exists(license))?.isFile()) {
       await NodeFSP.rename(license, NodePath.join(out, "LICENSE"));
     }
+    signal?.throwIfAborted();
     await NodeFSP.rm(destination, { recursive: true, force: true });
     await NodeFSP.rename(out, destination);
   } finally {
@@ -332,15 +345,15 @@ async function installNode22(root: string, destination: string, includeNpm = fal
   }
 }
 
-async function installYarn(root: string, destination: string) {
+async function installYarn(root: string, destination: string, signal?: AbortSignal) {
   const stage = await NodeFSP.mkdtemp(NodePath.join(root, "tool-yarn-"));
   try {
     const archive = NodePath.join(stage, "archive.tgz");
-    await downloadVerified(yarnRelease.url, yarnRelease.bytes, yarnRelease.hash, archive);
+    await downloadVerified(yarnRelease.url, yarnRelease.bytes, yarnRelease.hash, archive, signal);
     await execFile(
       "/usr/bin/tar",
       ["-xzf", archive, "-C", stage, ...yarnRelease.files.map((item) => item.entry)],
-      { env: { PATH: "/usr/bin:/bin" }, timeout: 60_000 },
+      { env: { PATH: "/usr/bin:/bin" }, timeout: 60_000, signal },
     );
     const out = NodePath.join(stage, "out");
     await NodeFSP.mkdir(out, { mode: 0o700, recursive: true });
@@ -351,6 +364,7 @@ async function installYarn(root: string, destination: string) {
       await NodeFSP.mkdir(NodePath.dirname(target), { mode: 0o700, recursive: true });
       await NodeFSP.rename(file, target);
     }
+    signal?.throwIfAborted();
     await NodeFSP.rm(destination, { recursive: true, force: true });
     await NodeFSP.rename(out, destination);
   } finally {
@@ -1012,7 +1026,10 @@ export function createEditorBuildTools(
 
     if (spec.kind === "node-vite" || spec.kind === "node-rollup" || spec.kind === "node-angular") {
       const withNpm = spec.kind === "node-rollup" || spec.kind === "node-angular";
-      const [git, node] = await Promise.all([findGit(), findNode(spec.nodeMajor, withNpm)]);
+      const [git, node] = await Promise.all([
+        findGit("probe", signal),
+        findNode(spec.nodeMajor, withNpm),
+      ]);
       const yarn = withNpm ? undefined : await findYarn(spec.yarnVersion, spec.nodeMajor, node);
       const missing: Array<"git" | "node" | "yarn"> = [];
       if (!git) missing.push("git");
@@ -1042,16 +1059,19 @@ export function createEditorBuildTools(
         checkout,
       });
       if (!approved) throw new Error(`${spec.name} source setup was cancelled.`);
+      const timeout = AbortSignal.timeout(300_000);
+      const download = signal ? AbortSignal.any([signal, timeout]) : timeout;
+      download.throwIfAborted();
       const tasks = missing.map((name) => {
         switch (name) {
           case "git":
-            return installGit(root, gitDir());
+            return installGit(root, gitDir(), download);
           case "node":
             return withNpm
-              ? installNode22(root, nodeNpmDir(), true)
-              : installNode22(root, node22Dir());
+              ? installNode22(root, nodeNpmDir(), true, download)
+              : installNode22(root, node22Dir(), false, download);
           case "yarn":
-            return installYarn(root, yarnDir());
+            return installYarn(root, yarnDir(), download);
         }
       });
       const results = await Promise.allSettled(tasks);
