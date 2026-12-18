@@ -63,7 +63,7 @@ const descriptions: Readonly<Record<string, string>> = {
     "Pick a recipe for web images, avatars or social posts, then fine-tune the quality.",
   ),
   "opencode-review": msg(
-    "Mark a changed file as reviewed and move to the next diff. Use the marks to see which files still need a look.",
+    "Mark a file as reviewed to jump to the next unreviewed file. New edits clear its mark.",
   ),
   "opencode-diff-bookmarks": msg(
     "Pin diff hunks to revisit and track reviewed files across your workspace.",
@@ -110,7 +110,7 @@ const descriptions: Readonly<Record<string, string>> = {
     "Find Classic UI under View → Panels. Tools dock across the top, with Layers on the left and Design on the right.",
   ),
   "figcraft-swatch-pinning": msg(
-    "Add swatch pinning for Figma workflows inside FigCraft, a free open-source Figma alternative. Pin favorite brand and UI colors right inside the color picker, keep them saved across pages and files, click any pinned swatch to apply it, or right-click any page or recent color to pin it immediately.",
+    "Right-click a swatch to pin or unpin it. Pinned colors come first in every file.",
   ),
   "figcraft-export-presets": msg("Add 1x, 2x and 3x PNG exports together, or choose SVG or WebP."),
   "excalidraw-code": msg(
@@ -126,7 +126,7 @@ const descriptions: Readonly<Record<string, string>> = {
     "Move the radius slider until skin texture separates from skin tone, then retouch either layer independently.",
   ),
   "openpencil-agent-mentions": msg(
-    "Tag @Claude or @ChatGPT directly in design comments to apply layout and copy fixes on the canvas.",
+    "Tag @Claude or @ChatGPT on a design pin. Read the reply there and choose which changes to apply.",
   ),
   "openpencil-spacing-guides": msg("Spot the one uneven gap in a row of cards."),
   "openpencil-remap-fonts": msg(
@@ -142,7 +142,7 @@ const descriptions: Readonly<Record<string, string>> = {
     "Turn six nearly identical grays into one consistent fill across the selection.",
   ),
   "openslide-agent-mentions": msg(
-    "Tag @Claude or @ChatGPT on any slide comment to tighten copy, charts, or layout without leaving the deck.",
+    "Tag @Claude or @ChatGPT in a slide comment for suggestions about the selected text or region.",
   ),
   "openslide-skip-slides": msg(
     "Give the short version of a talk without deleting the technical slides from your deck.",

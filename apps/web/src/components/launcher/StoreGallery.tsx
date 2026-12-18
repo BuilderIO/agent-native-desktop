@@ -230,7 +230,7 @@ export function ScreenshotGallery({
 type Focus = readonly [zoom: number, x: number, y: number];
 const focus = new Map<string, Focus>([
   ["figcraft-classic", [1.6, 50, 96]],
-  ["figcraft-swatch-pinning", [1.65, 86, 86]],
+  ["figcraft-swatch-pinning", [1.5, 92, 96]],
   ["figcraft-export-presets", [1.85, 100, 92]],
   ["photocraft-history", [1.55, 36, 27]],
   ["excalidraw-code", [1.8, 50, 47]],
@@ -239,7 +239,7 @@ const focus = new Map<string, Focus>([
   ["excalidraw-agent-mentions", [2.35, 77, 84]],
   ["photocraft-comments", [2.15, 91, 47]],
   ["figcraft:agent-mentions", [2, 60, 49]],
-  ["photocraft:agent-mentions", [2.85, 44, 77]],
+  ["photocraft:agent-mentions", [1.85, 100, 88]],
   ["squoosh-presets", [1.65, 100, 74]],
   ["pdfcraft-ocr", [1.95, 100, 0]],
   ["super-productivity-focus3", [1.32, 65, 5]],

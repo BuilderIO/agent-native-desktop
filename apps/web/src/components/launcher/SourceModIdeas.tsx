@@ -70,7 +70,7 @@ const ideas = new Map(
         name: msg("Pinned Swatches"),
         patchSha256: sourcePackages["figcraft-swatch-pinning"].patchId,
         patchSummary: msg(
-          "Add swatch pinning for Figma workflows inside FigCraft, a free open-source Figma alternative. Pin favorite brand and UI colors right inside the color picker, keep them saved across pages and files, click any pinned swatch to apply it, or right-click any page or recent color to pin it immediately.",
+          "Right-click a swatch to pin or unpin it. Pinned colors come first in every file.",
         ),
         icon: PaletteIcon,
         instructions: sourcePackages["figcraft-swatch-pinning"].manifest.metadata.intent,
@@ -199,7 +199,7 @@ const ideas = new Map(
       {
         name: msg("Agent mentions"),
         patchSummary: msg(
-          "Tag @Claude or @ChatGPT directly in design comments to apply layout and copy fixes on the canvas.",
+          "Tag @Claude or @ChatGPT on a design pin. Read the reply there and choose which changes to apply.",
         ),
         icon: MessageCircleIcon,
         instructions: editorPatchIntents.openpencil,
@@ -253,7 +253,7 @@ const ideas = new Map(
       {
         name: msg("Agent mentions"),
         patchSummary: msg(
-          "Tag @Claude or @ChatGPT on any slide comment to tighten copy, charts, or layout without leaving the deck.",
+          "Tag @Claude or @ChatGPT in a slide comment for suggestions about the selected text or region.",
         ),
         icon: MessageCircleIcon,
         instructions: editorPatchIntents.openslide,

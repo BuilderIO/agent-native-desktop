@@ -1,6 +1,6 @@
 # Agent mentions
 
-Press C, click a slide element or drag over a region, then type @ in the comment or a reply. Choose a connected assistant with the pointer or arrow keys and Enter. Post to send your question. The answer stays in the thread.
+Press C, click a slide element or drag over a region, then type @ in the comment or a reply. Choose a connected assistant with the pointer or arrow keys and Enter. Post to send your question. The answer stays beside the selection. Close the thread to see the comment count again.
 
 ## Source and adaptation
 

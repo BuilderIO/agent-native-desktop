@@ -1,10 +1,10 @@
 # Pinned Swatches
 
-Add swatch pinning for Figma workflows inside FigCraft, a free open-source Figma alternative. Pin favorite brand and UI colors right inside the color picker, keep them saved across pages and files, click any pinned swatch to apply it, or right-click any page or recent color to pin it immediately.
+Right-click a swatch to pin or unpin it. Pinned colors come first in every file.
 
 ## Behavior and checks
 
-Display a Pinned section inside FigCraft's color picker popover with a Pin/Pinned toggle for the active solid or gradient-stop color. Left-clicking a pinned swatch applies it immediately (undoable), right-clicking a pinned swatch unpins it, Shift+clicking moves it to the front, and right-clicking any On this page or Recent swatch pins it. Swatches deduplicate by 8-bit RGBA, cap at 24 entries, and persist in `localStorage` under `figcraft.pinnedSwatches` across reloads and files.
+Pinned colors lead the grid, followed by the current color, page colors and recent colors. Click to apply, Shift+click a pin to move it first, or right-click for Pin swatch or Unpin swatch. Swatches deduplicate by 8-bit RGBA, cap at 24 entries, and persist in `localStorage` under `figcraft.pinnedSwatches` across reloads and files.
 
 ## Source and adaptation
 

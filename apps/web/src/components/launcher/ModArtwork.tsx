@@ -239,7 +239,7 @@ const summaries = new Map([
   [
     "openslide-agent-mentions",
     msg(
-      "Tag @Claude or @ChatGPT on any slide comment to tighten copy, charts, or layout without leaving the deck.",
+      "Tag @Claude or @ChatGPT in a slide comment for suggestions about the selected text or region.",
     ),
   ],
   [
