@@ -32,12 +32,13 @@ const offers = (entry: ProviderInstanceEntry, model: string) =>
 const PREMIUM_MODEL = /opus|astra/i;
 
 /** The cost-efficient default: Sonnet 5.5 or Sol, else a non-premium listed model. An account with only premium models keeps them. */
-function catalogDefaultModel(entry: ProviderInstanceEntry): string | undefined {
+function catalogDefaultModel(entry: ProviderInstanceEntry, strict = false): string | undefined {
   const usable = entry.models.filter((model) => !model.isLegacy && !model.isCustom);
   const guarded = entry.driverKind === "claudeAgent" || entry.driverKind === "codex";
   const allowed = guarded ? usable.filter((model) => !PREMIUM_MODEL.test(model.slug)) : usable;
   const preferred = DEFAULT_MODEL_BY_PROVIDER[entry.driverKind];
-  const pool = allowed.length ? allowed : usable;
+  // Strict: the user chose a cost-efficient model that is missing right now. Never substitute premium.
+  const pool = allowed.length || strict ? allowed : usable;
   return (
     usable.find((model) => model.slug === preferred)?.slug ??
     pool.find((model) => model.isDefault)?.slug ??
@@ -55,11 +56,16 @@ export function preferredModelForEntry(
     prefs.stickyByInstance?.[entry.instanceId],
     prefs.environmentDefault,
   ];
+  let savedCostEfficient = false;
   for (const candidate of candidates) {
-    if (candidate?.instanceId === entry.instanceId && offers(entry, candidate.model))
-      return candidate;
+    if (candidate?.instanceId !== entry.instanceId) continue;
+    if (offers(entry, candidate.model)) return candidate;
+    savedCostEfficient ||= !PREMIUM_MODEL.test(candidate.model);
   }
-  const model = catalogDefaultModel(entry);
+  const model = catalogDefaultModel(
+    entry,
+    savedCostEfficient && (entry.driverKind === "claudeAgent" || entry.driverKind === "codex"),
+  );
   return model ? { instanceId: entry.instanceId, model } : null;
 }
 
