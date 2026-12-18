@@ -21,7 +21,6 @@ import {
 } from "@agent-native/shell";
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
-import { isLocalWebId } from "@t3tools/shared/localWebApps";
 import {
   isDeveloperToolApp,
   localWebModListings,
@@ -120,6 +119,7 @@ import {
   canImportEditor,
   opensWebsite,
   canLaunch,
+  usesLocalWeb,
   canOpenSourceEdition,
   clearError,
   clearRequestedDetail,
@@ -641,7 +641,7 @@ function Detail({
                     ? canLaunch(app)
                       ? gt("213 MB download")
                       : gt("Requires Agent-Native on an Apple silicon Mac")
-                    : isLocalWebId(app.id) || isDeveloperToolApp(app.id)
+                    : usesLocalWeb(app.id) || isDeveloperToolApp(app.id)
                       ? canLaunch(app)
                         ? gt("Local app")
                         : gt("Requires Agent-Native on an Apple silicon Mac")

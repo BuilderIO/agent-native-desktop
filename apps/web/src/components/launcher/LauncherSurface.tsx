@@ -196,7 +196,17 @@ function ReviewResult({ text }: { text: string }) {
   );
 }
 
-function AppTab({ id, name, visible }: { id: string; name: string; visible: boolean }) {
+function AppTab({
+  id,
+  name,
+  visible,
+  hosted,
+}: {
+  hosted: boolean;
+  id: string;
+  name: string;
+  visible: boolean;
+}) {
   const [feedback, setFeedback] = useState<string>();
   const gt = useGT();
   const stopped = useStableCallback(() =>
@@ -231,10 +241,10 @@ function AppTab({ id, name, visible }: { id: string; name: string; visible: bool
       appId: id,
       appName: name,
       kind: "app-tab",
-      routeKind: id !== "drawdb" && id !== "worldmonitor" ? "local" : "hosted",
+      routeKind: hosted ? "hosted" : "local",
       token: `${id}:open`,
     });
-  }, [visible, id, name, feedback, closedReason]);
+  }, [visible, id, name, feedback, closedReason, hosted]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A failed native process must also close a hidden tab.
   useEffect(
     () =>
@@ -559,6 +569,9 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                         />
                       ) : null}
                       <AppTab
+                        hosted={
+                          app.id === "worldmonitor" || (app.id === "drawdb" && version === "web")
+                        }
                         key={editions[app.id] ?? 0}
                         id={app.id}
                         name={app.name}

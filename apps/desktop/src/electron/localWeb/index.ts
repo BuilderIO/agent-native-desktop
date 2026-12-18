@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- The edit store sits beside the app folders, so its path is built from the launcher root.
 import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";
-import { isLocalWebId, type LocalWebId } from "@t3tools/shared/localWebApps";
+import { isLocalWebId, isStaticEditor, type LocalWebId } from "@t3tools/shared/localWebApps";
 import { createAppTab } from "../AppTab.ts";
 import { createImmichApp } from "../ImmichApp.ts";
 import { installImmich } from "../ImmichRuntime.ts";
@@ -17,6 +17,8 @@ import { comfyui } from "./comfyui.ts";
 import { memos } from "./memos.ts";
 import { openclaw } from "./openclaw.ts";
 import { openWebui } from "./openWebui.ts";
+import { staticEditors } from "./staticEditors.ts";
+import { createStaticEditor, installStaticEditor } from "./staticRuntime.ts";
 import { syncthing } from "./syncthing.ts";
 
 // One line per app. A manifest is all a new local web app needs.
@@ -44,7 +46,7 @@ const editActions = new Set([
 export type LocalWebAction = "localWebMods" | "localWebSetMod" | "localWebRemove";
 
 export const isLocalWebEditAction = (id: string | undefined, action: string) =>
-  isLocalWebId(id) && id !== "immich" && editActions.has(action);
+  isLocalWebId(id) && id !== "immich" && !isStaticEditor(id) && editActions.has(action);
 
 export function createLocalWebApps(
   root: (id: string) => string,
@@ -57,6 +59,9 @@ export function createLocalWebApps(
       createLocalWebApp(root(manifest.id), manifest, options?.[manifest.id]),
     ]),
   );
+  for (const editor of staticEditors) {
+    apps.set(editor.id, createStaticEditor(editor, root(editor.id)));
+  }
   const immich = immichOptions && createImmichApp(root("immich"), immichOptions);
   if (immich) apps.set(immich.id, { ...immich, tab: createAppTab(immich) });
   // Assistant changes sit beside the app folders, never inside one next to the app's notes.
@@ -90,6 +95,14 @@ export function createLocalWebApps(
             manifest.id,
             (base: string, signal: AbortSignal, beforePublish: () => void) =>
               installLocalWebRuntime(manifest, base, signal, beforePublish),
+          ] as const,
+      ),
+      ...staticEditors.map(
+        (editor) =>
+          [
+            editor.id,
+            (base: string, signal: AbortSignal, beforePublish: () => void) =>
+              installStaticEditor(editor, base, signal, beforePublish),
           ] as const,
       ),
       ...(immich ? [[immich.id, installImmich] as const] : []),

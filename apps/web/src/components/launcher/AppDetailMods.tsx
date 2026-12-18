@@ -10,7 +10,6 @@ import { AppFlowyDetailMods } from "./AppFlowySurface";
 import { MailspringDetailMods } from "./MailspringSurface";
 import { LocalWebDetailMods } from "./LocalWebMods";
 import { isDeveloperToolApp } from "./developerToolsCatalog";
-import { isLocalWebId } from "@t3tools/shared/localWebApps";
 import { DBeaverDetailMods } from "./DBeaverSurface";
 import { NativeExternalDetailMods } from "./NativeExternalMods";
 import { isExternalNativeApp } from "./nativeExternalClient";
@@ -26,6 +25,7 @@ import {
 } from "./ReviewedAction";
 import {
   canLaunch,
+  usesLocalWeb,
   canMatchTheme,
   isNativeApp,
   localPackage,
@@ -158,7 +158,7 @@ function AppModList({ app, reviewed }: { app: ArtcraftApp; reviewed: ReviewedMod
   }
 
   if (
-    (isLocalWebId(app.id) || isDeveloperToolApp(app.id) || app.id === "plannotator") &&
+    (usesLocalWeb(app.id) || isDeveloperToolApp(app.id) || app.id === "plannotator") &&
     canLaunch(app)
   )
     return <LocalWebDetailMods appId={app.id} />;

@@ -51,6 +51,18 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
   "code-server": [
     "Ask about selected code: Copy selected code and its file name for chat from the context menu or Command Palette.",
   ],
+  drawdb: [
+    "Copy join: Select two tables and choose Edit > Copy join to preview SQL through their foreign keys.",
+    "Find unindexed keys: Open Problems to find foreign keys missing an index that starts with the same columns in order.",
+  ],
+  stackedit: [
+    "Paste table: Paste a range of spreadsheet cells into the editor to make a Markdown table.",
+    "Check anchors: Right-click a heading link in the preview to find broken links and jump to their Markdown.",
+  ],
+  mermaid: [
+    "Rename node: Right-click a node ID in Code to rename its references without changing labels.",
+    "Number edges: Right-click the preview to see linkStyle numbers. Pick one to jump to its source, then press Escape to return.",
+  ],
   plannotator: [
     "Check overlaps: Jump between edits that touch the same words before you send feedback.",
     "Check anchors: Jump from a link that goes nowhere to its place in the Markdown.",

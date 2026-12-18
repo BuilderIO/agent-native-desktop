@@ -63,8 +63,10 @@ it("resolves every public group against Desktop listings without granting Get", 
     expect(canGet(editor("openslide"))).toBe(true);
     expect(canGet(editor("mailspring"))).toBe(false);
     expect(canGet(editor("worldmonitor"))).toBe(false);
-    expect(canGet(editor("drawdb"))).toBe(false);
-    expect(canImportEditor(editor("drawdb"))).toBe(true);
+    for (const id of ["drawdb", "stackedit", "mermaid"]) {
+      expect(canGet(editor(id))).toBe(true);
+      expect(canImportEditor(editor(id))).toBe(false);
+    }
     expect(source).not.toHaveBeenCalled();
     vi.resetModules();
     vi.stubGlobal("launcherPackages", { source, t3Supported: false, macToolsSupported: false });
@@ -270,6 +272,22 @@ it.each(["rank-sharpness", "compare-details"])("opens the Immich %s listing", (i
   expect(modLink(modId)).toBe(base + "?tab=mods&mod=immich-" + id);
   expect(storeDestination(readStoreLink(protocol + "mod/immich-" + id))).toMatchObject({
     appId: "immich",
+    modId,
+  });
+});
+
+it.each([
+  ["drawdb", "copy-join"],
+  ["drawdb", "find-unindexed-keys"],
+  ["stackedit", "paste-table"],
+  ["stackedit", "check-anchors"],
+  ["mermaid", "rename-node"],
+  ["mermaid", "number-edges"],
+])("opens %s %s on its own managed app page", (appId: string, id: string) => {
+  const modId = appId + ":" + id;
+  expect(modLink(modId)).toBe(base + "?tab=mods&mod=" + appId + "-" + id);
+  expect(storeDestination(readStoreLink(protocol + "mod/" + appId + "-" + id))).toMatchObject({
+    appId,
     modId,
   });
 });

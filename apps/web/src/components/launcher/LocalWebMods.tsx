@@ -1,7 +1,7 @@
 import { useGT, useMessages } from "gt-react";
 import { localWebModListings } from "./developerToolsCatalog";
 import { useEffect, useState } from "react";
-import { closeEditor, useLibrary } from "./library";
+import { closeEditor, editors, useLibrary } from "./library";
 import { localWebMods, setLocalWebMod, type LocalWebModState } from "./localWebClient";
 import { NativeMods, type NativeMod } from "./NativeMods";
 
@@ -37,6 +37,7 @@ export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
   const m = useMessages();
   const { library } = useLibrary();
   const installed = !!library.installed[appId];
+  const appName = editors.find((app) => app.id === appId)?.name ?? appId;
   const { state, error, set } = useLocalWebMods(appId);
   // Copy for the starter mods is translated here. Anything else shows the host's own text.
   const copy: Record<string, readonly [string, string]> = {
@@ -96,7 +97,7 @@ export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
     name: copy[mod.id]?.[0] ?? mod.name,
     summary: copy[mod.id]?.[1] ?? mod.description,
     installed: mod.enabled,
-    requiresApp: installed || appId === "immich" ? undefined : appId,
+    requiresApp: installed || appId === "immich" ? undefined : appName,
     get: () => set(mod.id, true),
     remove: () => set(mod.id, false),
   }));
