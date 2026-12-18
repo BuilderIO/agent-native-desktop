@@ -15,7 +15,9 @@ import { focusComposerOnceVisible } from "~/lib/focusComposerOnceVisible";
 import { readThreadShell } from "~/state/entities";
 import { readPrimaryEnvironmentId } from "~/state/environments";
 import { buildThreadRouteParams } from "~/threadRoutes";
-import { activeEditor, revealEditorChat } from "./library";
+import { modContext } from "~/lib/appViewContext";
+import { withRecoveryBrief } from "./sourceRecovery";
+import { activeEditor, revealEditorChat, visibleChatEditor } from "./library";
 import { restoreThreadTab } from "./ThreadTabs";
 
 function draftFor(ref: ScopedThreadRef) {
@@ -41,6 +43,25 @@ export function currentModAppChat(
   if (draftId) return { ref, draftId };
   const shell = readThreadShell(ref);
   return shell?.archivedAt || shell?.deletedAt ? null : { ref };
+}
+
+export function reviewModFix(
+  id: string,
+  ref: ScopedThreadRef,
+  prompt: string,
+  brief?: () => string,
+) {
+  const current = () =>
+    visibleChatEditor() === id && threadSelection.current === scopedThreadKey(ref);
+  if (!current()) return;
+  const store = useComposerDraftStore.getState();
+  const draft = store.getComposerDraft(ref)?.prompt ?? "";
+  if (!draft.includes(prompt)) {
+    store.setPrompt(ref, withRecoveryBrief(draft, prompt));
+    if (brief)
+      store.addAppViewContexts(ref, [modContext(prompt, brief())], { insertAtCaret: false });
+  }
+  focusComposerOnceVisible(current);
 }
 
 export async function openModChat(router: AnyRouter, ref: ScopedThreadRef): Promise<void> {

@@ -11,3 +11,4 @@ apps/server/schema/** linguist-generated
 
 # Context lines in a unified diff start with a space, including empty lines.
 agent-native/mods/*/*/changes.patch whitespace=-blank-at-eol
+agent-native/mods/*/*/previous/*.patch whitespace=-blank-at-eol

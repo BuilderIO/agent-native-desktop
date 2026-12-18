@@ -157,10 +157,10 @@ export function ReviewedCard({
           size="sm-pill"
           variant="outline"
           disabled={mods.busy || !!disabledReason}
-          aria-label={gt("Remove {name}", { name })}
+          aria-label={gt("Uninstall mod") + " · " + name}
           onClick={action.remove.onSelect}
         >
-          {action.remove.label}
+          {gt("Uninstall mod")}
         </Button>
       ) : null}
       {action.rollback && (
@@ -170,7 +170,7 @@ export function ReviewedCard({
           disabled={mods.busy || !!disabledReason}
           onClick={action.rollback.onSelect}
         >
-          {action.rollback.label}
+          {gt("Undo last change")}
         </Button>
       )}
     </div>

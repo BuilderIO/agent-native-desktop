@@ -575,6 +575,8 @@ describe("createNativeExternalApps", () => {
 
     await apps.setMod("ghostty", "assistant-handoff", true);
     await apps.setMod("ghostty", "macos-comfort", true);
+    await apps.setMod("ghostty", "natural-language-terminal", true);
+    await apps.setMod("ghostty", "fix-this-error", true);
     await apps.launch("ghostty");
 
     expect(spawned).toHaveLength(1);
@@ -593,6 +595,11 @@ describe("createNativeExternalApps", () => {
     expect(modsContent).toContain("write_scrollback_file:copy");
     expect(modsContent).toContain("macos-option-as-alt = true");
     expect(modsContent).toContain("toggle_quick_terminal");
+    expect(modsContent).toContain("keybind = super+i=");
+    expect(modsContent).toContain("keybind = super+shift+i=");
+    expect(modsContent).not.toMatch(/keybind\s*=\s*super\+(?:k|alt\+i)=/);
+    const overrides = await NodeFSP.readFile(entryConfig, "utf8");
+    expect(overrides.indexOf("?user.ghostty")).toBeGreaterThan(overrides.indexOf("?mods.ghostty"));
     const ghosttyHelper = NodePath.join(profileDir, "bin", "an-ghostty-handoff.sh");
     expect(
       await NodeFSP.stat(ghosttyHelper).then(

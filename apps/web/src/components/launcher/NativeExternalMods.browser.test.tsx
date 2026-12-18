@@ -123,7 +123,7 @@ it("installs Zed on first mod Get, toggles starter mods and runs reversible prom
   expect(rememberNativeInstall).toHaveBeenCalledWith("zed", "1.33.0");
 
   await screen.getByRole("button", { name: "Manage Focused editor defaults" }).click();
-  await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
   await expect.element(getMod).toBeEnabled();
 
   await screen.getByRole("button", { name: "Customize with a prompt" }).click();

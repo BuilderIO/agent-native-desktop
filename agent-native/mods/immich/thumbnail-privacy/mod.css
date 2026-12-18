@@ -1,0 +1,8 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+#asset-grid [data-asset]:not(:hover, :focus-within) {
+  overflow: hidden;
+}
+
+#asset-grid [data-asset]:not(:hover, :focus-within) > .group {
+  filter: blur(18px);
+}

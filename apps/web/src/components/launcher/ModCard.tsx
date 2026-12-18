@@ -39,6 +39,7 @@ type ModCardProps = {
   appId?: string;
   // Store cards say which app the mod changes. Sidebars inside that app leave it out.
   appName?: string | undefined;
+  grouped?: boolean;
   // A line under the summary, such as the app a Get installs first.
   note?: ReactNode;
   // Blocks Get and Manage only. People can still read a mod while the installer is busy.
@@ -68,7 +69,8 @@ export function ModCard(props: ModCardProps) {
   const resolve = useMessages();
   const host = useContext(DetailHost);
   const store = useContext(StoreShare);
-  const [detail, setDetail] = useState(() => !!props.promoId && props.promoId === store?.mod);
+  const [selected, setDetail] = useState(false);
+  const detail = selected || (!!props.promoId && props.promoId === store?.mod);
   const origin = useRef<{ scroller?: HTMLElement | undefined; top: number } | null>(null);
   // Restore focus when React has actually remounted the listing button.
   const restoreTrigger = useStableCallback((button: HTMLButtonElement | null) => {
@@ -82,9 +84,10 @@ export function ModCard(props: ModCardProps) {
   const images = promoId ? modImages(promoId) : [];
   const badge = images.length && props.appId ? modAppBadge(props.appId) : null;
   const pitch = promoId ? modSummary(promoId, resolve) : undefined;
-  const app = props.sidebar ? undefined : props.appName;
+  const app =
+    props.sidebar || (props.grouped && !detail && !props.detailOnly) ? undefined : props.appName;
   const icon = promoId ? (
-    <ModArtwork id={promoId} small={!detail && !props.detailOnly} />
+    <ModArtwork id={promoId} small={!images.length || (!detail && !props.detailOnly)} />
   ) : (
     props.icon
   );
@@ -149,7 +152,11 @@ export function ModCard(props: ModCardProps) {
       <article
         aria-label={name}
         data-store-mod={store ? (promoId ?? "") : undefined}
-        className="@container min-w-0 space-y-4 py-2"
+        className={
+          images.length
+            ? "@container min-w-0 space-y-4 py-2"
+            : "@container min-w-0 max-w-2xl space-y-3"
+        }
         onKeyDown={(event) => {
           if (
             detail &&

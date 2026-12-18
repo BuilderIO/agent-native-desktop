@@ -129,6 +129,7 @@ describe("store search", () => {
       "code-server",
       "memos",
       "syncthing",
+      "immich",
       "openclaw",
       "open-webui",
       "comfyui",
@@ -171,6 +172,14 @@ describe("store search", () => {
     expect(searchStoreApps("compositor", undefined)[0]?.mods.join()).toContain("Show Navigator");
     expect(searchStoreApps("rustyfiles", undefined)[0]?.mods.join()).toContain("Solid windows");
     expect(searchStoreApps("univer", undefined)[0]?.mods.join()).toContain("Formula Helper");
+    expect(searchStoreApps("Google Photos", "Photography")[0]).toMatchObject({
+      id: "immich",
+      mods: [
+        expect.stringContaining("Library shortcuts"),
+        expect.stringContaining("Selection focus"),
+        expect.stringContaining("Blur thumbnails"),
+      ],
+    });
   });
 
   it("respects hidden and off-store apps from the live Store catalog", () => {
