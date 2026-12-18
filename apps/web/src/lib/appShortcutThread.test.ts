@@ -210,6 +210,15 @@ describe("desktop app shortcut destination", () => {
       const older = live("older", hours(5));
       const newer = live("newer", hours(1));
       expect(windowed([older, newer])?.key).toBe(key(newer));
+      const pinned = live("pinned", hours(3), { pinnedAt: ago(0), lastVisitedAt: ago(0) });
+      expect(windowed([newer, pinned])?.key).toBe(key(newer));
+      expect(
+        pick({
+          resumeWindow: { now },
+          threads: [{ ...newer, originApp: other }],
+          lastApp: () => mail,
+        }),
+      ).toBeNull();
       expect(windowed([live("stale", hours(13))])).toBeNull();
       expect(windowed([live("edge", APP_THREAD_RESUME_WINDOW_MS + 1)])).toBeNull();
       expect(windowed([live("edge", APP_THREAD_RESUME_WINDOW_MS)])?.key).toBe(key(live("edge", 0)));

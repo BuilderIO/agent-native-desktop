@@ -76,10 +76,10 @@ export function resolveAppShortcutThread(
     if (original === tab) return true;
     // Only a legacy draft can identify its original editor by the first live tab.
     if (input.editor) return !original && draft && launcherThreads.get(key)?.tabs[0] === tab;
-    if (originApp === appKey) return true;
+    if (originApp === appKey && !original) return true;
     // My Apps reopens the app’s own conversation. Only a native shortcut can
     // follow a secondary tab or the last pane shown beside another chat.
-    if (input.source === "launcher") return false;
+    if (input.source === "launcher" || input.resumeWindow) return false;
     const saved = launcherThreads.get(key);
     return saved ? saved.tabs.includes(`workspace:${appKey}`) : input.lastApp(key) === appKey;
   };
@@ -92,20 +92,23 @@ export function resolveAppShortcutThread(
       thread.settledOverride === "settled"
     )
       continue;
-    const pinned = thread.pinnedAt != null;
+    const pinned = !input.resumeWindow && thread.pinnedAt != null;
     if (best?.pinned && !pinned) continue;
     const threadRef = { environmentId, threadId: thread.id };
     const key = scopedThreadKey(threadRef);
+    if (!matches(key, thread.originApp)) continue;
+    const activity = input.resumeWindow && threadMeaningfulActivityAt(thread);
     if (
       input.resumeWindow &&
-      input.resumeWindow.now - threadMeaningfulActivityAt(thread) > APP_THREAD_RESUME_WINDOW_MS
+      (!activity || input.resumeWindow.now - activity > APP_THREAD_RESUME_WINDOW_MS)
     )
       continue;
-    if (!matches(key, thread.originApp)) continue;
-    const visited = Math.max(
-      launcherThreads.get(key)?.visitedAt ?? 0,
-      Date.parse(thread.lastVisitedAt ?? thread.updatedAt),
-    );
+    const visited =
+      activity ??
+      Math.max(
+        launcherThreads.get(key)?.visitedAt ?? 0,
+        Date.parse(thread.lastVisitedAt ?? thread.updatedAt),
+      );
     if (!best || best.pinned !== pinned || visited > best.visited) {
       best = { key, target: { kind: "server", threadRef }, pinned, visited };
     }
