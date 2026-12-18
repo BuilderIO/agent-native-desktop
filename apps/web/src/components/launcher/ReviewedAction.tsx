@@ -259,7 +259,10 @@ function primaryAction(
   if (undoUnavailable(item)) return { label: "" };
   if (item.installChat && !item.installed)
     return { label: gt("Get"), run: () => void controller.install([id]) };
-  if (phase === "failed" || phase === "cancelled")
+  if (
+    phase === "failed" ||
+    (phase === "cancelled" && (!item.installed || item.operation !== "remove"))
+  )
     return {
       label: gt("Retry"),
       retry: true,
