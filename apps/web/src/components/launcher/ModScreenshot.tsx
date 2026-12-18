@@ -21,6 +21,7 @@ const captures = [
   "figcraft-classic",
   "photocraft-history",
   "photocraft-darkroom",
+  "hyperframes-zoom-clicks",
   "hyperframes-copy-chapters",
   "hyperframes-narration",
   "posthog-pin-baseline",
@@ -79,6 +80,7 @@ export function modScreenshots(id: string): readonly string[] {
     id === "univer-keep-latest" ||
     id === "univer-highlight-duplicates" ||
     id === "univer-formula-auditor" ||
+    id === "hyperframes-zoom-clicks" ||
     id === "hyperframes-copy-chapters" ||
     id === "hyperframes-narration" ||
     id === "univer-unpivot-columns" ||

@@ -55,6 +55,7 @@ const descriptions: Readonly<Record<string, string>> = {
   "posthog-pin-baseline": msg(
     "Pin the numbers on a dashboard and see how much each one changes after a refresh.",
   ),
+  "hyperframes-zoom-clicks": msg("Zoom in on clicked controls using a recording’s click log."),
   "hyperframes-copy-chapters": msg(
     "Paste a finished list of chapter titles and timestamps straight into a video description.",
   ),

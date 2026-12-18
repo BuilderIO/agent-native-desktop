@@ -137,6 +137,7 @@ const summaries = new Map([
       "Compare two sheets cell by cell and highlight changed, added, and removed values right on the grid.",
     ),
   ],
+  ["hyperframes-zoom-clicks", msg("Zoom in on clicked controls using a recording’s click log.")],
   [
     "hyperframes-copy-chapters",
     msg(
