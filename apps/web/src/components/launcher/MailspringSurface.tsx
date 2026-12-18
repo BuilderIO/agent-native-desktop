@@ -91,6 +91,20 @@ function MailspringCards({
           remove: () => run("mod", () => mailspringSetMod(false)),
         },
         {
+          id: "mailspring-smart-followups",
+          name: gt("Follow-up nudges"),
+          screenshotName: gt("Mailspring sent threads with inline follow-up nudges"),
+          summary: gt(
+            "Flag sent threads still awaiting a reply with one-click snooze or follow-up draft.",
+          ),
+          installed: state.smartFollowupsEnabled === true,
+          unavailable: state.installed ? undefined : gt("Mailspring is not installed."),
+          get: () =>
+            run("smart-followups", () => mailspringSetMod(true, "mailspring-smart-followups")),
+          remove: () =>
+            run("smart-followups", () => mailspringSetMod(false, "mailspring-smart-followups")),
+        },
+        {
           id: "local-agents",
           name: gt("Local agents"),
           status: state.agentsConnected
