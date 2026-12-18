@@ -1,11 +1,13 @@
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { sourcePackages } from "@agent-native/shell/sourcePackages";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import "~/index.css";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
+import { acquireFromChat } from "./installChat";
 import { LauncherLanding } from "./LauncherLanding";
 import { LauncherSurface } from "./LauncherSurface";
 import {
@@ -15,11 +17,14 @@ import {
   rememberNativeInstall,
   removeEditor,
   selectLauncherPage,
+  setAppPaneHidden,
   setEditor,
+  setPickerOpen,
 } from "./library";
 
 const source = vi.hoisted(() => {
   localStorage.removeItem("agent-native:launcher-library:v1");
+  vi.stubGlobal("launcherPackages", { remove: vi.fn().mockResolvedValue(undefined) });
   return vi.fn();
 });
 vi.mock("./sourceClient", async (load) => ({
@@ -35,6 +40,78 @@ vi.mock("~/lib/appLauncher", async (load) => ({
 }));
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
 vi.mock("~/hooks/useScratchProject", () => ({ useScratchProject: () => ({}) }));
+
+vi.unstubAllGlobals();
+
+const thread = { environmentId: EnvironmentId.make("local"), threadId: ThreadId.make("chat") };
+
+it("opens the guest beside the requesting chat and preserves its draft", async () => {
+  const bounds: (DOMRectReadOnly | null)[] = [];
+  source.mockImplementation(async ({ action, rect }) => {
+    if (action === "bounds") bounds.push(rect);
+    return { saved: true, version: "1" };
+  });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TooltipProvider>
+        <div className="h-screen">
+          <LauncherSurface>
+            <input aria-label="Draft" />
+          </LauncherSurface>
+        </div>
+      </TooltipProvider>
+    </GTProvider>,
+    { router: "/local/chat" },
+  );
+  try {
+    const draft = screen.getByLabelText("Draft");
+    await draft.fill("keep this");
+    for (const action of ["get", "open", "get"] as const) {
+      const result = await acquireFromChat(thread, "opendaw", action, () => true);
+      expect(result.status).toBe("opened");
+      expect(bounds.at(-1)?.width).toBeGreaterThan(0);
+      expect(bounds.at(-1)?.height).toBeGreaterThan(0);
+      await expect.element(draft).toBeVisible();
+      await expect.element(draft).toHaveValue("keep this");
+      await act(() => setAppPaneHidden(true));
+      expect(bounds.at(-1)).toBeNull();
+    }
+    const placing = Promise.withResolvers<void>();
+    const placed = Promise.withResolvers<void>();
+    source.mockImplementation(async ({ action, rect }) => {
+      if (action === "bounds" && rect) {
+        placing.resolve();
+        await placed.promise;
+      }
+      return {};
+    });
+    const opening = acquireFromChat(thread, "opendaw", "open", () => true);
+    await placing.promise;
+    await act(() => setAppPaneHidden(true));
+    placed.resolve();
+    expect((await opening).status).toBe("superseded");
+    await expect.element(draft).toHaveValue("keep this");
+  } finally {
+    closeEditor("opendaw");
+  }
+});
+
+it("leaves the app picker open when a chat install finishes after a new selection", async () => {
+  const build = Promise.withResolvers<{ saved: boolean }>();
+  source.mockImplementation(async ({ action }) =>
+    action === "editorInstall" ? build.promise : { version: "1" },
+  );
+  const installing = acquireFromChat(thread, "opendaw", "get", () => true);
+  try {
+    setPickerOpen(true);
+    build.resolve({ saved: true });
+    expect((await installing).status).toBe("superseded");
+    expect(activeEditor()).toBeNull();
+  } finally {
+    setPickerOpen(false);
+    closeEditor("opendaw");
+  }
+});
 
 it.each([
   ["hyperframes", "HyperFrames", "0.10.42"],
@@ -187,7 +264,7 @@ it.each([
         reviewedStatus: { items, busy: false, canRetry: false },
       };
     });
-    await removeEditor(app);
+    expect(await removeEditor(app)).toBe(true);
     selectLauncherPage("store");
     try {
       await using screen = await render(
@@ -241,7 +318,7 @@ it.each([
       expect(main.element().scrollTop).toBe(top);
     } finally {
       closeEditor(appId);
-      await removeEditor(app);
+      expect(await removeEditor(app)).toBe(true);
     }
   },
 );
@@ -267,7 +344,7 @@ it.each(["select", "finish", "dismiss"])(
         canUndo: false,
       }),
     );
-    await removeEditor(app);
+    expect(await removeEditor(app)).toBe(true);
     selectLauncherPage("store");
     source.mockReset().mockImplementation(async ({ action, ids }) => {
       if (action === "editorStock") {
@@ -388,7 +465,7 @@ it.each(["select", "finish", "dismiss"])(
       stock.resolve();
       build.resolve();
       closeEditor(app.id);
-      await removeEditor(app);
+      expect(await removeEditor(app)).toBe(true);
     }
   },
 );

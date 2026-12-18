@@ -10,6 +10,7 @@ import { acquire, closeEditor, editors, posthogApp, removeEditor, useLibrary } f
 
 const source = vi.hoisted(() => {
   localStorage.removeItem("agent-native:launcher-library:v1");
+  vi.stubGlobal("launcherPackages", { remove: vi.fn().mockResolvedValue(undefined) });
   return vi.fn();
 });
 vi.mock("./sourceClient", () => ({
@@ -21,6 +22,8 @@ vi.mock("./sourceClient", () => ({
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
 vi.mock("./modJobGateway", () => ({ modJobGateway: {}, resumeModJobs: vi.fn() }));
 vi.mock("./modJobChat", () => ({ attachModJobChat: vi.fn(), askModJobAgent: vi.fn() }));
+
+vi.unstubAllGlobals();
 
 const setup = ["editorPrepare", "editorInstall", "editorEnsureTools"];
 const apps = [
@@ -69,7 +72,7 @@ it.each(apps.map((app) => [app.id, app] as const))(
       expect(state.library.installed[app.id]?.version).toBe("9.9.9");
     } finally {
       closeEditor(app.id);
-      await removeEditor(app);
+      expect(await removeEditor(app)).toBe(true);
     }
   },
 );
@@ -82,7 +85,7 @@ it("keeps source setup for an app with no release build", async () => {
     expect(actions).toContain("editorInstall");
   } finally {
     closeEditor(app.id);
-    await removeEditor(app);
+    expect(await removeEditor(app)).toBe(true);
   }
 });
 
@@ -94,7 +97,7 @@ it("prepares source when Get adds a mod, even with a release build", async () =>
     expect(actions).toContain("editorPrepare");
   } finally {
     closeEditor(app.id);
-    await removeEditor(app);
+    expect(await removeEditor(app)).toBe(true);
   }
 });
 
@@ -117,7 +120,7 @@ it.each(apps.map((app) => [app.id, app] as const))(
       expect(retried.tabs).toContainEqual([app.id, `t3code://${app.id}.artcraft.invalid/`]);
     } finally {
       closeEditor(app.id);
-      await removeEditor(app);
+      expect(await removeEditor(app)).toBe(true);
     }
   },
 );
@@ -179,7 +182,7 @@ it.each([true, "fails"] as const)(
       expect(actions.filter((action) => setup.includes(action))).toEqual([]);
     } finally {
       closeEditor(app.id);
-      await removeEditor(app);
+      expect(await removeEditor(app)).toBe(true);
     }
   },
 );

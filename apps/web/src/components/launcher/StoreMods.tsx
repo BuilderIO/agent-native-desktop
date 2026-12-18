@@ -46,7 +46,7 @@ import {
 } from "./library";
 import { localWebModListings, hasLocalWebListings } from "./developerToolsCatalog";
 import { useLocalWebMods } from "./LocalWebMods";
-import { isPending, useReviewedMods, type ReviewedMod } from "./useReviewedMods";
+import { isPending, useReviewedMods, type ReviewedMod, type ReviewedMods } from "./useReviewedMods";
 import { firstSetupNote, ReviewedAction, ReviewedGroupUndo } from "./ReviewedAction";
 import { hasSource, hasT3, source } from "./sourceClient";
 import { InstalledMod, orderedT3Mods, reviewedT3Id, reviewedT3Item, T3ModCard } from "./T3ModCard";
@@ -67,13 +67,16 @@ function remember(result: LocalCatalog) {
   if (result.base) lastMods = result.mods;
   return result;
 }
-function useSourceCatalog(enabled: boolean) {
+function useSourceCatalog(enabled: boolean, shared?: ReviewedMods) {
   const { busy, library } = useLibrary();
   const [previous] = useState(() => lastMods);
   const [current, setCatalog] = useState<LocalCatalog | "error" | null>(null);
-  const installer = useReviewedMods(
-    enabled && (!hasT3 || !!(previous || (current && current !== "error" && current.base))),
+  const local = useReviewedMods(
+    enabled &&
+      !shared &&
+      (!hasT3 || !!(previous || (current && current !== "error" && current.base))),
   );
+  const installer = shared ?? local;
   const loading = hasT3 && current === null;
   const failed = current === "error";
   // An idle snapshot from a previous visit cannot authorize actions during a read.
@@ -437,11 +440,13 @@ function SourceList({
   active,
   workspace,
   embedded = false,
+  discover = false,
 }: {
   readonly morePromos?: ReactNode;
   empty?: ReactNode;
   workspace?: ReactNode;
   embedded?: boolean;
+  discover?: boolean;
   state: ReturnType<typeof useSourceCatalog>;
   query: string;
   active: string;
@@ -466,7 +471,9 @@ function SourceList({
     item: ReviewedMod | undefined;
     fallbackId?: string;
   }>((app) => {
-    if (app.id === t3App.id || !supportsStoreMods(app.id)) return [];
+    if (!supportsStoreMods(app.id)) return [];
+    // Some hosts expose the installable T3 mods before they have a local patch catalog.
+    if (app.id === t3App.id && (!discover || catalog?.mods?.length)) return [];
     if (active !== "all" && active !== app.id) return [];
     if (!canLaunch(app) || !canGet(app) || active === "t3") return [];
     const items = reviewed.items.filter((i) => i.appId === app.id);
@@ -498,30 +505,32 @@ function SourceList({
   const t3Installed = hasT3 && !!library.installed[t3App.id];
   const grouped = active === "all" && !query;
   const t3 =
-    !(empty && noMatches && !loading && !paged) &&
+    !((discover || empty) && noMatches && !loading && !paged) &&
     hasT3 &&
     (active === "all" || active === "t3") ? (
-      <section className={fallback ? "hidden space-y-4 only:block" : "space-y-4"}>
-        <div className="flex items-center gap-2">
-          <AppTile app={t3App} small />
-          <h2 className="mr-auto text-lg font-semibold tracking-tight">{t3App.name}</h2>
-          <Button
-            size="sm"
-            variant="ghost-muted"
-            disabled={loading || syncing || !!busy}
-            aria-label={gt("Refresh {appName} mods", { appName: T3_APP_NAME })}
-            onClick={() => refresh()}
-          >
-            <RefreshCwIcon className={loading || syncing ? "animate-spin" : ""} />
-            <span className="hidden @lg:inline">
-              {gt("Refresh {appName} mods", { appName: T3_APP_NAME })}
-            </span>
-          </Button>
-        </div>
+      <section className={fallback && !discover ? "hidden space-y-4 only:block" : "space-y-4"}>
+        {(!discover || offline || failed || paged) && (
+          <div className="flex items-center gap-2">
+            <AppTile app={t3App} small />
+            <h2 className="mr-auto text-lg font-semibold tracking-tight">{t3App.name}</h2>
+            <Button
+              size="sm"
+              variant="ghost-muted"
+              disabled={loading || syncing || !!busy}
+              aria-label={gt("Refresh {appName} mods", { appName: T3_APP_NAME })}
+              onClick={() => refresh()}
+            >
+              <RefreshCwIcon className={loading || syncing ? "animate-spin" : ""} />
+              <span className="hidden @lg:inline">
+                {gt("Refresh {appName} mods", { appName: T3_APP_NAME })}
+              </span>
+            </Button>
+          </div>
+        )}
         {!embedded && !offline && !failed && (
           <T3CatalogStatus loading={(loading && !catalog) || syncing} />
         )}
-        {noMatches && !loading && !syncing ? (empty ?? <NoModResults />) : null}
+        {!discover && noMatches && !loading && !syncing ? (empty ?? <NoModResults />) : null}
         {!embedded && <ModReopenNotice appId={t3App.id} items={reviewed.items} />}
         {offline ? (
           <p role="status" className="text-sm text-muted-foreground">
@@ -543,6 +552,7 @@ function SourceList({
               const key = mod.name + mod.patch;
               return (
                 <T3ModCard
+                  grouped={!discover}
                   featured={active !== "all"}
                   reviewed={reviewed}
                   kind={kind}
@@ -701,24 +711,21 @@ function SourceList({
       </>
     );
   }
-  if (!grouped)
-    return (
+  if (!grouped) {
+    if (!t3 && !patches.length && !mentions.length && !listingMods.length && !workspace) {
+      return discover ? null : <div className="hidden only:block">{empty ?? <NoModResults />}</div>;
+    }
+    const rows = (
       <>
         {workspace}
         {t3}
         {editorRows(patches, mentions)}
         {browserRows(browserMods)}
         {localRows(localMods)}
-        {!t3 &&
-        !patches.length &&
-        !mentions.length &&
-        !browserMods.length &&
-        !localMods.length &&
-        !workspace ? (
-          <div className="hidden only:block">{empty ?? <NoModResults />}</div>
-        ) : null}
       </>
     );
+    return discover ? <ModSearchResults>{rows}</ModSearchResults> : rows;
+  }
   const installedMentions = mentions.filter((app) => library.installed[app.id]);
   const moreMentions = mentions.filter((app) => !library.installed[app.id]);
   const installed = patches.filter(({ app }) => library.installed[app.id]);
@@ -833,7 +840,18 @@ export function rankStarterMods(
   }));
 }
 
+function ModSearchResults({ children }: { children: ReactNode }) {
+  const gt = useGT();
+  return (
+    <section>
+      <h2 className="text-lg font-semibold tracking-tight">{gt("Mods")}</h2>
+      {children}
+    </section>
+  );
+}
+
 export function BuiltInMods({
+  discover,
   header,
   empty,
   morePromos,
@@ -848,6 +866,7 @@ export function BuiltInMods({
   readonly children?: ((active: string) => ReactNode) | undefined;
   readonly header?: ReactNode;
   readonly empty?: ReactNode;
+  readonly discover?: ReviewedMods;
   readonly sidebar?: boolean;
   readonly store?: boolean;
   readonly catalogId?: string | undefined;
@@ -866,7 +885,7 @@ export function BuiltInMods({
   );
   const appName = (item: StarterModOption) => firstPartyAppName(item.appCatalogId, m(item.appName));
   const apps = new Map(available.map((item) => [item.appCatalogId, appName(item)]));
-  const sourceState = useSourceCatalog(store && hasSource);
+  const sourceState = useSourceCatalog(store && hasSource, discover);
   const sourceApps = new Map<string, (typeof editors)[number]>();
   if (hasSource) {
     if (hasT3) apps.set("t3", t3App.name);
@@ -896,7 +915,7 @@ export function BuiltInMods({
       }
     }
   }
-  const active = catalogId ?? (apps.has(filter) ? filter : "all");
+  const active = discover ? "all" : (catalogId ?? (apps.has(filter) ? filter : "all"));
   const catalog = rankStarterMods(discoverMods(active, available), query, m);
   function appIcon(id: string, className: string) {
     if (id === "t3") return <AppTile app={t3App} small />;
@@ -1008,6 +1027,35 @@ export function BuiltInMods({
   );
   if (!store)
     return catalog.length || catalogId ? <ModCollection>{workspace}</ModCollection> : null;
+  const results = showSource ? (
+    <SourceList
+      morePromos={active === "all" ? morePromos : null}
+      empty={empty}
+      query={query}
+      state={sourceState}
+      discover={!!discover}
+      active={active}
+      workspace={catalog.length ? workspace : null}
+    />
+  ) : catalog.length ? (
+    discover ? (
+      <ModSearchResults>{workspace}</ModSearchResults>
+    ) : (
+      workspace
+    )
+  ) : discover ? null : (
+    <div className="hidden only:block">{empty ?? <NoModResults />}</div>
+  );
+  if (discover) {
+    const pending =
+      (mods.ready && !mods.resolved && !mods.error) || (hasSource && discover.loading);
+    return (
+      <>
+        {results}
+        {pending && !sourceState.loading && <ModRowsSkeleton />}
+      </>
+    );
+  }
   return (
     <div className="space-y-6" data-store-filter={active}>
       {!catalogId && (
@@ -1058,20 +1106,7 @@ export function BuiltInMods({
       )}
       <ModCollection>
         <div className="space-y-9">
-          {showSource ? (
-            <SourceList
-              morePromos={active === "all" ? morePromos : null}
-              empty={empty}
-              query={query}
-              state={sourceState}
-              active={active}
-              workspace={catalog.length ? workspace : null}
-            />
-          ) : catalog.length ? (
-            workspace
-          ) : (
-            <div className="hidden only:block">{empty ?? <NoModResults />}</div>
-          )}
+          {results}
           {children?.(active)}
         </div>
       </ModCollection>

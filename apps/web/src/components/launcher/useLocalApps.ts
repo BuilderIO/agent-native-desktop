@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { readLocalApps, type LocalApp } from "./library";
-import { hasSource } from "./sourceClient";
+import { hasSource, source } from "./sourceClient";
 
 export function useLocalApps(active: string | null = null) {
   const [projects, setProjects] = useState<LocalApp[] | null>(hasSource ? null : []);
@@ -25,10 +25,20 @@ export function useLocalApps(active: string | null = null) {
     if (!hasSource || active) return;
     refreshLocalApps();
     window.addEventListener("focus", refreshLocalApps);
+    window.addEventListener("an-mod-changed", refreshLocalApps);
     return () => {
       window.removeEventListener("focus", refreshLocalApps);
+      window.removeEventListener("an-mod-changed", refreshLocalApps);
       localRead.current++;
     };
   }, [active, refreshLocalApps]);
   return { projects, refreshLocalApps, localIssue };
+}
+
+export async function removeCliMods(id: string, ids: readonly string[]) {
+  try {
+    return (await source({ action: "cliRemoveMod", id, ids })).applied === true;
+  } finally {
+    window.dispatchEvent(new Event("an-mod-changed"));
+  }
 }

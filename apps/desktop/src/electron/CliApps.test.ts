@@ -47,7 +47,18 @@ it("reads only published receipts from the correct branch and follows rollback w
   await NodeFSP.writeFile(join(git, "packed-refs"), result + " " + ref + "\n");
   expect(await cli.list()).toMatchObject([{ id, cliMods: [{ id: "grid", name: "Snap to grid" }] }]);
   await NodeFSP.mkdir(join(git, "refs/heads/agent-native/mods"), { recursive: true });
-  await NodeFSP.writeFile(join(git, ref), "d".repeat(40));
+  const decline = vi.fn(async () => false);
+  await expect(cli.remove(id, ["--dir"], decline)).rejects.toThrow();
+  await expect(cli.remove(id, ["other"], decline)).rejects.toThrow();
+  expect(decline).not.toHaveBeenCalled();
+  expect(await cli.remove(id, ["grid"], decline)).toBe(false);
+  expect(decline).toHaveBeenCalledWith("Canvas", app.root);
+  await expect(
+    cli.remove(id, ["grid"], async () => {
+      await NodeFSP.writeFile(join(git, ref), "d".repeat(40));
+      return true;
+    }),
+  ).rejects.toThrow("changed");
   expect(await cli.list()).toMatchObject([{ id, cliMods: [] }]);
   expect(await NodeFSP.readFile(file, "utf8")).toBe(JSON.stringify(app));
 });

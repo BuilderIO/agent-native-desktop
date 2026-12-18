@@ -40,8 +40,8 @@ export function artworkForDigest(digest: string) {
 }
 
 export function modArtwork(mod: SourceMod) {
-  // All illustrated patches fit within 64 KiB. Skip hashing large imports while browsing.
-  if (mod.patch.length > 64 * 1024) return "custom";
+  // All illustrated patches fit within 128 KiB. Skip hashing large imports while browsing.
+  if (mod.patch.length > 128 * 1024) return "custom";
   return artworkForDigest(bytesToHex(sha256(new TextEncoder().encode(mod.base + mod.patch))));
 }
 
@@ -205,6 +205,7 @@ export function T3ModCard({
   mod,
   kind = modArtwork(mod),
   featured = false,
+  grouped = true,
   reviewed,
   installed,
   onSelect,
@@ -216,6 +217,7 @@ export function T3ModCard({
   readonly mod: SourceMod;
   readonly kind?: Artwork;
   readonly featured?: boolean;
+  readonly grouped?: boolean;
   readonly reviewed?: ReviewedMods;
   readonly installed: boolean;
   readonly onSelect: () => void;
@@ -243,7 +245,7 @@ export function T3ModCard({
       onDetail={onDetail}
       appId="t3"
       appName={T3_APP_NAME}
-      grouped
+      grouped={grouped}
       actionsDisabled={actionsDisabled}
       promoId={guestCrops.has(kind) || kind === "last-project" ? kind : undefined}
       compact={

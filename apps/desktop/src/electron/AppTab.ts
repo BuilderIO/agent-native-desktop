@@ -21,6 +21,7 @@ interface LocalServer {
   version: string;
   // The guest keeps its browser storage here and presents this token on every request.
   guest?: LocalGuest;
+  onLoaded?: (contents: Electron.WebContents) => Promise<void>;
   reviewReply?: (id: string, answer: string) => boolean;
   exited: Promise<void | string>;
   stop(): Promise<void>;
@@ -34,7 +35,6 @@ type TabApp =
     }
   | {
       id: LocalWebId;
-      originalProfile?: () => Promise<string | undefined>;
       name: string;
       actions?: readonly LocalWebAssistantAction[];
       start: (
@@ -114,13 +114,7 @@ export function createAppTab(app: TabApp) {
       });
       return true;
     }
-    const original =
-      "profile" in app
-        ? app.profile
-        : "originalProfile" in app
-          ? await app.originalProfile?.()
-          : undefined;
-    const server = !original && "start" in app ? await app.start(signal, forward) : undefined;
+    const server = "start" in app ? await app.start(signal, forward) : undefined;
     if (server) session.server = server;
     signal.throwIfAborted();
     const tab =
@@ -130,8 +124,8 @@ export function createAppTab(app: TabApp) {
           ? server.guest
             ? createLocalTab(server.origin, undefined, server.guest)
             : createLocalTab(server.origin)
-          : original
-            ? createDrawDBTab(original)
+          : "profile" in app
+            ? createDrawDBTab(app.profile)
             : createWorldMonitorTab();
     session.tab = tab;
     const contents = tab.view.webContents;
@@ -190,6 +184,7 @@ export function createAppTab(app: TabApp) {
     signal.throwIfAborted();
     if (server) {
       await loadLocalGuest(contents, server.url, { signal, ...(recovery && { recovery }) });
+      await server.onLoaded?.(contents);
     } else {
       await contents.loadURL(
         "createView" in app ? app.url : app.id === "drawdb" ? drawDBUrl : worldMonitorUrl,
