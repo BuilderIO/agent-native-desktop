@@ -136,6 +136,13 @@ const picks = [
     search: "stress test text",
   },
   {
+    id: "univer-agent-mentions",
+    appId: "univer",
+    name: msg("Agent mentions"),
+    search: "agent mentions",
+    openDetail: true,
+  },
+  {
     id: "univer-formula-auditor",
     appId: "univer",
     name: msg("Univer: Formula Auditor & Precedent Highlighter"),
