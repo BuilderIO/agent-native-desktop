@@ -1,3 +1,4 @@
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { agentMentionsListing } from "./launcher/AgentMentionsMod";
 import { reviewTarget } from "./launcher/CommunityMods";
 import { openWorkspaceApp, useWorkspaceAppEntries } from "@agent-native/shell";
@@ -33,6 +34,7 @@ import { useInstalledApps } from "./launcher/useStorePreview";
 import { hasSource } from "./launcher/sourceClient";
 import { isPending, useReviewedMods } from "./launcher/useReviewedMods";
 import { useInstalledLocalWebMods } from "./launcher/LocalWebMods";
+import { nativeExternalStatus, isExternalNativeApp } from "./launcher/nativeExternalClient";
 import { AppTile } from "./launcher/StoreArt";
 import { repo } from "./launcher/ProjectLinks";
 import {
@@ -40,6 +42,7 @@ import {
   appLabel,
   type LauncherApp,
   rankListingMods,
+  STORE_BROWSER_MOD_APPS,
   useDescribeApp,
 } from "./launcher/storeCatalogSearch";
 import { requestStoreGet } from "./launcher/storeGet";
@@ -47,15 +50,36 @@ import { useStoreDirectory } from "./launcher/StoreDirectory";
 
 type Mod = { id: string; name: string; modFor: string; appName: string; text: string };
 
-function useAvailableMods(enabled: boolean, directory: boolean) {
+function useEnabledNativeMods() {
+  const { library } = useLibrary();
+  const [enabled, setEnabled] = useState<ReadonlySet<string>>();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The native host owns the enabled mod IDs for each installed editor.
+  useEffect(() => {
+    let live = true;
+    const reads = STORE_BROWSER_MOD_APPS.filter((id) => library.installed[id]).map(async (id) => {
+      const state = await nativeExternalStatus(id);
+      return state.enabledMods.map((mod) => id + ":" + mod);
+    });
+    void Promise.allSettled(reads).then((results) => {
+      if (live)
+        setEnabled(new Set(results.flatMap((r) => (r.status === "fulfilled" ? r.value : []))));
+    });
+    return () => {
+      live = false;
+    };
+  }, [library.installed]);
+  return enabled;
+}
+
+function useAvailableMods() {
   const m = useMessages();
   const { library } = useLibrary();
-  const reviewed = useReviewedMods(enabled && hasSource);
-  const starter = useStarterModInstaller({ observe: enabled });
-  const local = useInstalledLocalWebMods(enabled ? Object.keys(library.installed) : []);
-  const community = useStoreDirectory("modDirectory", directory);
+  const reviewed = useReviewedMods(hasSource);
+  const native = useEnabledNativeMods();
+  const starter = useStarterModInstaller({ observe: true });
+  const local = useInstalledLocalWebMods(Object.keys(library.installed));
+  const community = useStoreDirectory("modDirectory", hasSource);
   const mods: Mod[] = [];
-  if (!enabled) return mods;
   for (const item of reviewed.items) {
     if (
       reviewed.error ||
@@ -79,7 +103,13 @@ function useAvailableMods(enabled: boolean, directory: boolean) {
     });
   }
   for (const { app, modId, name, summary } of rankListingMods("", m)) {
-    if (local.mods.some((mod) => mod.appId === app.id && mod.id === modId)) continue;
+    if (
+      library.installed[app.id] &&
+      (isExternalNativeApp(app)
+        ? !native || native.has(app.id + ":" + modId)
+        : local.loading || local.mods.some((mod) => mod.appId === app.id && mod.id === modId))
+    )
+      continue;
     mods.push({
       id: app.id + ":" + modId,
       name,
@@ -127,21 +157,25 @@ function useAvailableMods(enabled: boolean, directory: boolean) {
       text: app.name + " " + item.listing.summary,
     });
   }
-  return mods;
+  return [...new Map(mods.map((mod) => [mod.id, mod])).values()];
 }
 
-export function useLauncherPaletteGroups(enabled: boolean, query: string): CommandPaletteGroup[] {
+const LauncherSearch = createContext<(query: string) => CommandPaletteGroup[]>(() => []);
+export function useLauncherSearch() {
+  return useContext(LauncherSearch);
+}
+export function LauncherPaletteCatalog({ children }: { children: ReactNode }) {
   const gt = useGT();
   const navigate = useNavigateToLauncher();
-  const { installedApps } = useInstalledApps(enabled);
+  const { installedApps } = useInstalledApps(true);
   const { busy } = useLibrary();
   const entries = useWorkspaceAppEntries();
   const describeApp = useDescribeApp();
-  const directory = enabled && hasSource && query.length >= 2;
-  const mods = useAvailableMods(enabled, directory);
-  const community = useStoreDirectory("communityList", directory);
-  if (!enabled || !query) return [];
-  const installed: LauncherApp[] = installedApps;
+  const mods = useAvailableMods();
+  const community = useStoreDirectory("communityList", hasSource);
+  const installed: LauncherApp[] = [
+    ...new Map(installedApps.map((app) => [appKey(app), app])).values(),
+  ];
   const owned = new Set(installed.map(appKey));
   const available: LauncherApp[] = [
     ...entries.filter(
@@ -206,37 +240,45 @@ export function useLauncherPaletteGroups(enabled: boolean, query: string): Comma
   const searchInstalled = createStoreSearch(installed, describeApp);
   const searchStore = createStoreSearch(available, describeApp);
   const searchMods = createStoreSearch(mods, (mod) => mod);
-  const mine = searchInstalled(query).map(appRow);
-  const store = searchStore(query).slice(0, 6).map(appRow);
-  const names = new Set([...installed, ...available].map((app) => appLabel(app).toLowerCase()));
-  for (const app of createStoreSearch(community.data?.listings ?? [], (app) => ({
+  const catalogNames = new Set(
+    [...installed, ...available].map((app) => appLabel(app).toLowerCase()),
+  );
+  const searchCommunity = createStoreSearch(community.data?.listings ?? [], (app) => ({
     name: app.name,
     text: app.repo + " " + app.description,
-  }))(query)) {
-    if (store.length >= 6) break;
-    if (names.has(app.name.toLowerCase())) continue;
-    names.add(app.name.toLowerCase());
-    store.push(
-      row("community:" + app.id, app.name, <BlocksIcon className={ITEM_ICON_CLASS} />, () =>
-        get("apps", app.name, "community:" + app.id),
-      ),
-    );
+  }));
+  function search(query: string) {
+    if (!query) return [];
+    const mine = searchInstalled(query).map(appRow);
+    const store = searchStore(query).slice(0, 6).map(appRow);
+    const names = new Set(catalogNames);
+    for (const app of searchCommunity(query)) {
+      if (store.length >= 6) break;
+      if (names.has(app.name.toLowerCase())) continue;
+      names.add(app.name.toLowerCase());
+      store.push(
+        row("community:" + app.id, app.name, <BlocksIcon className={ITEM_ICON_CLASS} />, () =>
+          get("apps", app.name, "community:" + app.id),
+        ),
+      );
+    }
+    const matches = searchMods(query)
+      .slice(0, 8)
+      .map((mod) =>
+        row(
+          "mod:" + mod.id,
+          mod.name,
+          <PuzzleIcon className={ITEM_ICON_CLASS} />,
+          () => get("mods", mod.name, mod.id),
+          false,
+          mod.appName,
+        ),
+      );
+    return [
+      { value: "my-apps", label: gt("My Apps"), items: mine },
+      { value: "store-apps", label: gt("Store"), items: store },
+      { value: "store-mods", label: gt("Mods"), items: matches },
+    ].filter((group) => group.items.length);
   }
-  const matches = searchMods(query)
-    .slice(0, 8)
-    .map((mod) =>
-      row(
-        "mod:" + mod.id,
-        mod.name,
-        <PuzzleIcon className={ITEM_ICON_CLASS} />,
-        () => get("mods", mod.name, mod.id),
-        false,
-        mod.appName,
-      ),
-    );
-  return [
-    { value: "my-apps", label: gt("My Apps"), items: mine },
-    { value: "store-apps", label: gt("Store"), items: store },
-    { value: "store-mods", label: gt("Mods"), items: matches },
-  ].filter((group) => group.items.length);
+  return <LauncherSearch value={search}>{children}</LauncherSearch>;
 }

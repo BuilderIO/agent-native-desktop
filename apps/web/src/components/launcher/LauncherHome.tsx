@@ -3,6 +3,7 @@ import {
   appKey as key,
   appLabel as label,
   useDescribeApp,
+  useWorkspaceSubtitle,
   rankListingMods,
 } from "./storeCatalogSearch";
 import { rankStore } from "@t3tools/shared/storeSearch";
@@ -50,7 +51,7 @@ import {
 import { requestConfirmDialog } from "~/confirmDialog";
 import { openContextMenuFromKeyboard } from "~/contextMenuSource";
 import { useLocalApps } from "./useLocalApps";
-import { hasWorkspaceDetail, useWorkspaceSubtitle, WorkspaceAppDetail } from "./WorkspaceAppDetail";
+import { hasWorkspaceDetail, WorkspaceAppDetail } from "./WorkspaceAppDetail";
 import { cn } from "~/lib/utils";
 import { Alert, AlertAction, AlertDescription } from "../ui/alert";
 import { Spinner } from "../ui/spinner";

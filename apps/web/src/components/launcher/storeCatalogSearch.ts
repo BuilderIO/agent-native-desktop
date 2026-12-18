@@ -2,12 +2,30 @@ import { rankStore } from "@t3tools/shared/storeSearch";
 import type { ShellAppEntry } from "@agent-native/shell";
 import { workspaceAppName } from "@agent-native/shell/appNames";
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
-import { useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { hasLocalWebListings, localWebModListings } from "./developerToolsCatalog";
 import { canGet, canLaunch, editors, isLocalApp, isWorkspaceApp } from "./library";
 import { nativeExternalListing, type NativeExternalAppId } from "./nativeExternalClient";
 import { repo } from "./ProjectLinks";
-import { useWorkspaceSubtitle } from "./WorkspaceAppDetail";
+import { featuredPitch } from "./storeFeatured";
+
+export function useWorkspaceSubtitle() {
+  const resolve = useMessages();
+  const gt = useGT();
+  return (app: ShellAppEntry, searchResult = false) => {
+    const id = isWorkspaceApp(app) && app.catalogId;
+    // Keep the service people searched for visible in a single line on narrow screens.
+    if (searchResult) {
+      if (id === "mail-2") return gt("Email synced with Gmail.");
+      if (id === "calendar-2") return gt("Sync with Google Calendar.");
+      if (id === "slack-2") return gt("Team chat connected to Slack.");
+      if (id === "content-2") return gt("Docs synced with Notion.");
+      if (id === "merge-2") return gt("Review GitHub pull requests.");
+    }
+    const pitch = id && featuredPitch(id);
+    return pitch ? resolve(pitch) : app.description?.trim() || app.workspaceName;
+  };
+}
 
 export type LauncherApp = ArtcraftApp | ShellAppEntry;
 export const appKey = (app: LauncherApp) => ("appId" in app ? app.profileId : app.id);
