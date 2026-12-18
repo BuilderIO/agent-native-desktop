@@ -1,6 +1,7 @@
 import { installDesktopNative } from "../native/DesktopNative.ts";
 import { prepareDisplayCaptureIntentMethod } from "./methods/displayCaptureIntent.ts";
 import { installAgentNativeRuntime } from "./methods/agentNativeRuntime.ts";
+import { exportDiagnostics } from "./methods/diagnostics.ts";
 import { installAppShortcuts } from "../shortcuts/DesktopAppShortcuts.ts";
 import { installNativeIpc } from "./methods/native.ts";
 import { startFileDrag } from "./methods/fileDrag.ts";
@@ -100,7 +101,6 @@ import {
   uninstallCliCommand,
   addCliCommandToPath,
 } from "./methods/cliCommand.ts";
-
 export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers")(function* () {
   const ipc = yield* DesktopIpc.DesktopIpc;
   yield* ipc.handle(prepareDisplayCaptureIntentMethod);
@@ -139,6 +139,7 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
 
   yield* ipc.handle(startFileDrag);
   yield* ipc.handle(restartAudioService);
+  yield* ipc.handle(exportDiagnostics);
   yield* ipc.handle(getClientSettings);
   yield* ipc.handle(setClientSettings);
   yield* ipc.handle(getConnectionCatalog);

@@ -199,6 +199,7 @@ export const COMPLETE_LEGACY_LOCAL_STORAGE_CHANNEL = "desktop:complete-legacy-lo
 export const NATIVE_MENU_BAR_GET_CHANNEL = "desktop:native-menu-bar-get";
 export const NATIVE_MENU_BAR_SET_CHANNEL = "desktop:native-menu-bar-set";
 export const RESTART_AUDIO_SERVICE_CHANNEL = "desktop:restart-audio-service";
+export const EXPORT_DIAGNOSTICS_CHANNEL = "desktop:export-diagnostics";
 
 export const START_FILE_DRAG_CHANNEL = "desktop:start-file-drag";
 export const HOSTED_WORKSPACES_PROBE_CHANNEL = "desktop:hosted-workspaces-probe";

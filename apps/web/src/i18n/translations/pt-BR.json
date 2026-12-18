@@ -2290,6 +2290,7 @@
   "2646adf365c2b504": "Switch to production app",
   "264d9bfa6806e746": "Procurar uma pasta no disco",
   "264fee88f2e4bb7f": "Padrão",
+  "265acd0cebb84665": "Diagnóstico salvo",
   "265b9bcb1e4d29de": "{label}: não está pronto. {message}",
   "2662fd5d0fec173d": "Choose open tabs to compare or summarize in Agent Native after reviewing what is shared.",
   "26684694c93ae9bd": "Ajuste a política de energia compartilhada e os intervalos em segundo plano que a alimentam.",
@@ -7137,6 +7138,7 @@
   "7841f029ad83593d": "Não foi possível adicionar ao chat",
   "7844f44f3bb73c8b": "Vermelho",
   "7853bd9e23f25bb6": "Total",
+  "785afc23ff63fc61": "Exportar diagnóstico",
   "7869f98d80c5be6e": "{provider} não está autenticado",
   "786ef8887cde4dad": [
     {
@@ -9347,6 +9349,7 @@
   "9ca929444b3489f2": "O script foi excluído, mas o atalho de teclado não pôde ser removido porque a permissão mudou.",
   "9cab5bd6475291cf": "Verifique este endereço",
   "9cad397f779cc665": "Imagens anexadas",
+  "9cae7089b354533c": "Salve um arquivo .zip com detalhes do app e do sistema e logs recentes, sem tokens nem e-mails, para enviar à equipe. Chats, arquivos e dados de login nunca são incluídos.",
   "9cb08c60b0c88155": "{count, plural, one {Tentou usar seu computador {count} vez} other {Tentou usar seu computador {count} vezes}}",
   "9cbe499992c294b6": "Aplicado",
   "9cbfd0a9836230fb": "Enviar mensagem",
@@ -11614,6 +11617,7 @@
     }
   ],
   "c1c9ebabaa960f8c": "Reverter e manter as alterações",
+  "c1d428d8499a89bf": "Exportar…",
   "c1e03a860c856245": "Parado",
   "c1e91be79d67fe14": "Esta sessão não tem permissão para criar códigos de pareamento.",
   "c1ea7882fa0a2342": "{count, plural, one {Preparou o envio de {count} anexo} other {Preparou o envio de {count} anexos}}",
@@ -13843,6 +13847,7 @@
   "e7f9e31365849b9f": "Este provedor não permite reverter o histórico da conversa. Inicie uma nova thread.",
   "e7fe51eaeb7a356a": "The approval service is unavailable.",
   "e7ffe778a7c5cc75": "Little Browser",
+  "e80028c61fbe16f3": "Compartilhar diagnóstico",
   "e8047c882dd8c8df": "Código QR para parear celular",
   "e80b0936736a6dd8": "Abra Privacidade e Segurança → Acesso Total ao Disco manualmente.",
   "e80f1a3dfabdbae1": "Adicionar paleta clara",
