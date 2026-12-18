@@ -24,6 +24,9 @@ const host = vi.hoisted(() => ({
   installed: true,
 }));
 
+vi.mock("./installSession", () => ({
+  isInstallThread: ({ threadId }: { threadId: string }) => threadId === "install",
+}));
 vi.mock("./manageApp", () => ({ manageApp: host.manage }));
 vi.mock("./sourceClient", () => ({
   hasSource: true,
@@ -420,4 +423,15 @@ it("reports a host failure as failed instead of an invalid request", async () =>
   expect(
     await appControl({ app: "figcraft", action: "removeMod", mods: ["figcraft:c"] }, context),
   ).toEqual({ status: "failed", message: "The installer is busy." });
+});
+
+it("rejects unclaimed and mixed install selections before inspecting or changing any app", async () => {
+  const scoped = { ...context, threadKey: "local:install" };
+  for (const mods of [["original-tabs"], ["figcraft:a", "original-tabs"]]) {
+    const result = await appControl({ action: "installMod", app: "figcraft", mods }, scoped);
+    expect(result.status).toBe("unavailable");
+  }
+  expect(host.source).not.toHaveBeenCalled();
+  expect(host.toggle).not.toHaveBeenCalled();
+  expect(context.installReviewed).not.toHaveBeenCalled();
 });

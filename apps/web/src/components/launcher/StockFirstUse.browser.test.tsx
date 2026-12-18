@@ -172,7 +172,9 @@ it.each([true, "fails"] as const)(
         expect(document.querySelector('[role="dialog"]')).toBeNull();
       } else {
         // The agent owns recovery. An unverified install cannot open the website.
-        await expect.element(screen.getByRole("button",{name:"Get Squoosh",exact:true}).first()).toBeEnabled();
+        await expect
+          .element(screen.getByRole("button", { name: "Get Squoosh", exact: true }).first())
+          .toBeEnabled();
         expect(screen.getByText(/Could not download Squoosh/).query()).toBeNull();
         expect(state().tabs).toEqual([]);
         expect(state().library.installed[app.id]).toBeUndefined();

@@ -1,7 +1,7 @@
 import { EnvironmentId, ThreadId, type AppControlRequest } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
 import { expect, it, vi } from "vite-plus/test";
-import { claimModTool, runModInstall } from "./modInstall";
+import { claimModTool, runModInstall, startModInstall } from "./modInstall";
 
 vi.mock("~/launcherThreadTabs", () => ({ threadSelection: { current: null } }));
 const chat = vi.hoisted(() => ({
@@ -70,4 +70,17 @@ it("does not treat a successful turn as an installation receipt", async () => {
   expect(item.finish).toHaveBeenCalledWith("unverified");
   await claimModTool(thread, request("c"));
   expect(apply).not.toHaveBeenCalled();
+});
+
+it("withdraws a queued selection on external cancellation before the tool can claim it", async () => {
+  const item = session();
+  const cancel = new AbortController();
+  const selection = startModInstall("t3", "d", "D", router, { signal: cancel.signal });
+  await selection.thread;
+  cancel.abort();
+  expect(await selection.claimed).toBeUndefined();
+  expect(await claimModTool(thread, request("d"))).toMatchObject({ status: "unavailable" });
+  selection.finish("cancelled");
+  item.turn.resolve(false);
+  expect(item.finish).toHaveBeenCalledWith("cancelled");
 });

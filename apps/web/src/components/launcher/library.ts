@@ -1768,11 +1768,20 @@ async function runStoreInstall(
   let receipt = false;
   let declined = false;
   let complete = false;
+  let running: ReturnType<ContinueInstall> | undefined;
   try {
     const claimed = await install.run(async (visible) => {
-      if (install.signal.aborted || declined || receipt || openingForMods.get(id) !== readiness)
+      if (
+        running ||
+        install.signal.aborted ||
+        declined ||
+        receipt ||
+        openingForMods.get(id) !== readiness
+      )
         return { status: "declined" as const, detail: id };
-      const result = await run(() => started === selection && install.current() && visible());
+      running = run(() => started === selection && install.current() && visible());
+      const result = await running;
+      running = undefined;
       declined = result.status === "declined" || install.signal.aborted;
       receipt =
         !declined && (result.status === "opened" || result.status === "superseded") && verified();
@@ -1783,6 +1792,8 @@ async function runStoreInstall(
   } catch {
     return false;
   } finally {
+    // A stopped turn may settle before its host IPC. Keep this app reserved until it drains.
+    if (running) await running.catch(() => undefined);
     readiness.resolve(complete);
     openingForMods.delete(id);
     const cancelEditorGet = new Map(session.cancelEditorGet);
@@ -1966,6 +1977,7 @@ export async function acquire(
     }
     // A mod owns its initial package download. Use the same cancellable Get as guest apps.
     const rustPackage = prerequisite && app.web && editorSourceById(app.id)?.kind === "rust-trunk";
+    const background = prerequisite ?? (!stillHere() ? chatRequest?.signal : undefined);
     const guest =
       !stillHere() && isolatedSourceTabs.has(app.id)
         ? {
@@ -1974,14 +1986,14 @@ export async function acquire(
             cancelled: false,
             skippedOpen: true,
           }
-        : prerequisite &&
+        : background &&
             (rustPackage ||
               app.id === "hyperframes" ||
               app.id === "opencode" ||
               usesLocalWeb(app.id) ||
               app.id === "plannotator" ||
               app.id === t3App.id)
-          ? await prepareGuest(app, prerequisite)
+          ? await prepareGuest(app, background)
           : appTab
             ? await source({ action: "open", id: app.id })
             : app.id === t3App.id
@@ -1999,9 +2011,16 @@ export async function acquire(
     ) {
       return "declined" as const;
     }
-    if (chatRequest?.signal?.aborted) return "declined" as const;
+    if (chatRequest?.signal?.aborted) {
+      if (guest && !background && !("skippedOpen" in guest))
+        await source({ action: "close", ...(app.id !== t3App.id && { id: app.id }) }).catch(
+          () => undefined,
+        );
+      return "declined" as const;
+    }
+    if (chatRequest?.signal && guest && !guest.version) throw new Error("No installed version");
     if (guest?.setupIssue && action === "get") throw new Error("Setup failed");
-    if (!prerequisite && app.id === t3App.id)
+    if (!background && app.id === t3App.id)
       window.dispatchEvent(new Event("launcher-source-updated"));
     const appFlowyVersion =
       app.id === appflowyApp.id
@@ -2020,6 +2039,8 @@ export async function acquire(
       app.id === dbeaverApp.id
         ? await source({ action: action === "get" ? "dbeaverInstall" : "dbeaverStatus" })
         : null;
+    if (action === "get" && nativeDBeaver && !nativeDBeaver.dbeaver?.installed)
+      throw new Error("No installed version");
     if (isExternalNativeApp(app)) {
       const listing = nativeExternalListing(app.id);
       if (action === "check") {
@@ -2262,7 +2283,7 @@ export async function acquire(
     if (prerequisite) return;
     if (modId) toggleMod(app.id, modId, true);
     if (!stillHere()) {
-      if (appTab && guest && !("skippedOpen" in guest))
+      if (!background && appTab && guest && !("skippedOpen" in guest))
         await source({ action: "close", id: app.id });
       return "superseded" as const;
     }

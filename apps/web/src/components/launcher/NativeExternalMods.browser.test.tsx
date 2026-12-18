@@ -1,3 +1,4 @@
+import "../../../test/storeAgent";
 import "~/index.css";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
@@ -364,7 +365,9 @@ it("explains Ghostty Accessibility access before enabling the last-tab shortcut"
   await Promise.all(images.map((image) => image.decode()));
   expect(images.some((image) => image.naturalWidth * 10 === image.naturalHeight * 16)).toBe(true);
   await get.click();
-  expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/Accessibility.*⌘B/));
+  await vi.waitFor(() =>
+    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/Accessibility.*⌘B/)),
+  );
   expect(source).not.toHaveBeenCalledWith(
     expect.objectContaining({ action: "nativeExternalSetMod" }),
   );

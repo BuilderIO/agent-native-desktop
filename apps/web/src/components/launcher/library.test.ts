@@ -1464,7 +1464,7 @@ it("keeps a failed native install out of Recent and exposes readiness before the
   const source = vi
     .fn()
     .mockRejectedValueOnce(new Error("Download interrupted"))
-    .mockResolvedValueOnce({ dbeaver: { version: "26.3.0" } });
+    .mockResolvedValueOnce({ dbeaver: { installed: true, version: "26.3.0" } });
   vi.stubGlobal("launcherPackages", { source, t3Supported: true });
   const { acquire, editors, pendingAppSetup, activeEditor } = await import("./library");
   const app = editors.find((a) => a.id === "dbeaver")!;

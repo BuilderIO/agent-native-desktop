@@ -64,7 +64,10 @@ function fixture() {
   let failed: string | undefined;
   source.mockReset().mockImplementation(async ({ action, ids, retryStartup }) => {
     actions.push(action);
-    if (action === "open") return retryStartup || actions.filter(a=>a==="open").length > 1 ? { version: "1" } : opening.promise;
+    if (action === "open")
+      return retryStartup || actions.filter((a) => a === "open").length > 1
+        ? { version: "1" }
+        : opening.promise;
     if (action === "reviewedInstall") {
       added.add(ids[0]);
       if (failed === ids[0]) failed = undefined;
@@ -166,7 +169,7 @@ it("recovers a failed download through the same tool without a second Get", asyn
   await act(() => job.opening.reject(new Error("T3 download failed (503).")));
   const alert = screen.getByRole("alert");
   expect(screen.container.textContent).not.toMatch(/T3 download failed|503/);
-  expect(screen.getByRole("button", {name:"Retry",exact:true}).query()).toBeNull();
+  expect(screen.getByRole("button", { name: "Retry", exact: true }).query()).toBeNull();
   await vi.waitFor(() => expect(activeEditor()).toBe("t3"));
   await expect.element(alert).not.toBeInTheDocument();
   await expect.element(dialog()).not.toBeInTheDocument();

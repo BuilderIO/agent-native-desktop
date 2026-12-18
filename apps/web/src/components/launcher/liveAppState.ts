@@ -18,10 +18,9 @@ import {
   liveTab,
   readLocalApps,
   showModListing,
-  toggleMod,
   visibleChatEditor,
 } from "./library";
-import { changeHostMod } from "./hostMods";
+import { changeHostMod, changeRuntimeMod } from "./hostMods";
 import { hasLocalWebMods } from "./LocalWebMods";
 import { localWebMods, type LocalWebModState } from "./localWebClient";
 import { manageApp } from "./manageApp";
@@ -45,7 +44,7 @@ export type AppControlContext = {
   readonly threadId: string;
   readonly threadKey: string;
   /** Queues Store Gets with the launcher's own router and adaptation host. */
-  readonly installReviewed: (ids: readonly string[]) => void;
+  readonly installReviewed: (ids: readonly string[]) => boolean | void;
 };
 
 const seconds = (since: number | undefined, now: number) =>
@@ -302,8 +301,7 @@ async function setMods(
   for (const id of ids) {
     const runtime = Object.values(runtimeMods).find((mod) => mod.id === id && mod.supports(appId));
     if (runtime) {
-      toggleMod(appId, id, install !== runtime.inverted);
-      (runtimeModEnabled(runtime, appModFlags(appId)) === install ? done : refused).push(id);
+      ((await changeRuntimeMod(appId, id, install)) ? done : refused).push(id);
       continue;
     }
     if (
@@ -325,7 +323,8 @@ async function setMods(
       done.push(id);
     }
   }
-  if (queued.length) context.installReviewed(queued);
+  if (queued.length && context.installReviewed(queued) === false)
+    return result("unavailable", "This installation is no longer pending.", current);
   const after = await snapshot(appId, context.threadId);
   const parts = [
     queued.length
