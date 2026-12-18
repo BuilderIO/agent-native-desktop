@@ -922,7 +922,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       };
     const id = isLocalApp(app) ? undefined : app.id;
     const mods = (
-      id && hasLocalWebListings(id)
+      id && !canImportEditor(app) && hasLocalWebListings(id)
         ? localWebModListings.filter((mod) => mod.appId === id)
         : (id && nativeExternalListing(id)?.mods) || []
     ).map((mod) => resolveMessage(mod.name));
