@@ -11,8 +11,7 @@ import {
   MinusCircleIcon,
 } from "lucide-react";
 import { threadSelection } from "~/launcherThreadTabs";
-import { isModContext } from "~/lib/appViewContext";
-import { APP_VIEW_CONTEXT_KIND } from "~/lib/composerContextRecords";
+import { isStoreTurn, storeTurn, type StoreTurnMessage } from "~/lib/appViewContext";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { useQuietThreadProjection } from "~/state/entities";
 import { Button } from "../ui/button";
@@ -29,40 +28,7 @@ import {
 } from "./library";
 import { useModJobForThread } from "./modJobs";
 
-type StoreTurnMessage = {
-  readonly id: string;
-  readonly role: string;
-  readonly runId?: string | null | undefined;
-  readonly context?: { readonly records: ReadonlyArray<unknown> } | undefined;
-};
-
-function storeTurn(message: StoreTurnMessage) {
-  if (message.role !== "user" || !message.runId) return null;
-  const record = message.context?.records[0];
-  if (
-    typeof record !== "object" ||
-    record === null ||
-    !("kind" in record) ||
-    record.kind !== APP_VIEW_CONTEXT_KIND ||
-    !("payload" in record) ||
-    !isModContext(record)
-  )
-    return null;
-  const payload = record.payload;
-  if (
-    !payload ||
-    typeof payload !== "object" ||
-    !("installAppId" in payload) ||
-    typeof payload.installAppId !== "string"
-  )
-    return null;
-  const label = "label" in record && typeof record.label === "string" ? record.label : undefined;
-  return { appId: payload.installAppId, label };
-}
-
-export function isStoreTurn(message: StoreTurnMessage) {
-  return storeTurn(message) !== null;
-}
+export { isStoreTurn };
 
 type Snapshot = NonNullable<NonNullable<ReturnType<typeof sessionForThread>>["snapshot"]>;
 type SnapshotItem = Snapshot["items"][number];
