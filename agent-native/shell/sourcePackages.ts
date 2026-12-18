@@ -4,14 +4,18 @@ import simpleSidebar from "../mods/t3/simple-sidebar/mod.json" with { type: "jso
 import browserElementPicker from "../mods/t3/browser-element-picker/mod.json" with { type: "json" };
 import agentInbox from "../mods/t3/agent-inbox/mod.json" with { type: "json" };
 import figcraftClassic from "../mods/figcraft/figcraft-classic/mod.json" with { type: "json" };
+import figcraftSwatchPinning from "../mods/figcraft/figcraft-swatch-pinning/mod.json" with { type: "json" };
+import figcraftExportPresets from "../mods/figcraft/figcraft-export-presets/mod.json" with { type: "json" };
 import photocraftHistory from "../mods/photocraft/photocraft-history/mod.json" with { type: "json" };
 import pdfcraftOcr from "../mods/pdfcraft/pdfcraft-ocr/mod.json" with { type: "json" };
 import hyperframesNarration from "../mods/hyperframes/hyperframes-narration/mod.json" with { type: "json" };
 import squooshBatch from "../mods/squoosh/squoosh-batch/mod.json" with { type: "json" };
+import squooshPresets from "../mods/squoosh/squoosh-presets/mod.json" with { type: "json" };
 import opencodeReview from "../mods/opencode/opencode-review/mod.json" with { type: "json" };
 import excalidrawCode from "../mods/excalidraw/excalidraw-code/mod.json" with { type: "json" };
 import excalidrawDark from "../mods/excalidraw/excalidraw-dark/mod.json" with { type: "json" };
 import excalidrawSlides from "../mods/excalidraw/excalidraw-slides/mod.json" with { type: "json" };
+import excalidrawFrameNavigator from "../mods/excalidraw/excalidraw-frame-navigator/mod.json" with { type: "json" };
 import superProductivityFocus3 from "../mods/super-productivity/super-productivity-focus3/mod.json" with { type: "json" };
 import superProductivityAlltasks from "../mods/super-productivity/super-productivity-alltasks/mod.json" with { type: "json" };
 import superProductivityFreshstart from "../mods/super-productivity/super-productivity-freshstart/mod.json" with { type: "json" };
@@ -49,6 +53,14 @@ export const sourcePackages = {
       "3e37ddad57134cc39c927e5864dfc0f1616a1c50db07bd6ec1c9fc77052d03ad",
     ],
   },
+  "figcraft-swatch-pinning": {
+    manifest: figcraftSwatchPinning,
+    patchId: "cd7cc093706c510f25f31f40125f137e15519b497429f0b6856ad37abadbbeb3",
+  },
+  "figcraft-export-presets": {
+    manifest: figcraftExportPresets,
+    patchId: "686f52b2c3646d99ad0992a943d0d0aa92c121ee67009c9415972f5d3c385d98",
+  },
   "photocraft-history": {
     manifest: photocraftHistory,
     patchId: "22b3ad8861012460954cb47f156b2aa493764cec0ca7acd845b0844ed2ab8a41",
@@ -64,6 +76,10 @@ export const sourcePackages = {
   "squoosh-batch": {
     manifest: squooshBatch,
     patchId: "0a110750a72e04677a4afab581d30d20a0f0c9c036ea046d1eaa41b0c1b3268b",
+  },
+  "squoosh-presets": {
+    manifest: squooshPresets,
+    patchId: "9796c6ae69c49144edb593a595d683748fce2ed2220e9608031f468f502ee62a",
   },
   "opencode-review": {
     manifest: opencodeReview,
@@ -93,6 +109,10 @@ export const sourcePackages = {
   "excalidraw-slides": {
     manifest: excalidrawSlides,
     patchId: "6c7087200fdde1922119b75de84250c3ff14eee92e3a254779a61b4839662987",
+  },
+  "excalidraw-frame-navigator": {
+    manifest: excalidrawFrameNavigator,
+    patchId: "a39926292f35eb941a9775f074407f60f45d1670861f2b4e4cc68270c6afae84",
   },
   "super-productivity-focus3": {
     manifest: superProductivityFocus3,

@@ -257,6 +257,18 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     revision: "7caa0f2a188a0ce83e7d50562dfff50d81705d20",
     reviewedPatchSha256: sourcePackages["figcraft-classic"].patchId,
     previousReviewedPatchSha256: sourcePackages["figcraft-classic"].previousPatchIds,
+    additionalReviewedPatches: [
+      {
+        name: "Pinned Swatches",
+        description: sourcePackages["figcraft-swatch-pinning"].manifest.description,
+        sha256: sourcePackages["figcraft-swatch-pinning"].patchId,
+      },
+      {
+        name: "Quick Export Presets",
+        description: sourcePackages["figcraft-export-presets"].manifest.description,
+        sha256: sourcePackages["figcraft-export-presets"].patchId,
+      },
+    ],
     webDir: "apps/figcraft-web",
     cargoBin: "figcraft-web",
     cargoProfile: "web-release",
@@ -334,6 +346,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         description: sourcePackages["excalidraw-slides"].manifest.description,
         sha256: sourcePackages["excalidraw-slides"].patchId,
       },
+      {
+        name: "Frame Navigator",
+        description: sourcePackages["excalidraw-frame-navigator"].manifest.description,
+        sha256: sourcePackages["excalidraw-frame-navigator"].patchId,
+      },
     ],
     webDir: "excalidraw-app",
     nodeMajor: 22,
@@ -350,6 +367,13 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     version: "2.0.0-e8d35e0",
     revision: "e8d35e0fb66eb16eff6fe8fc773eabcbb7128de3",
     reviewedPatchSha256: sourcePackages["squoosh-batch"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: "Quality Presets",
+        description: sourcePackages["squoosh-presets"].manifest.description,
+        sha256: sourcePackages["squoosh-presets"].patchId,
+      },
+    ],
     webDir: ".",
     nodeMajor: 22,
     entryMarker: "squoosh",

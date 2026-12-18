@@ -50,15 +50,31 @@ function asset(manifest: { app: string; id: string }, path: string) {
 const summaries = new Map([
   ["excalidraw-dark", msg("Keep ink and photo colors true.")],
   ["excalidraw-code", msg("Draw code with syntax highlighting.")],
+  [
+    "excalidraw-frame-navigator",
+    msg("Present frames with arrow keys, a jump pill, and a 1-click laser spotlight."),
+  ],
   ["simple-sidebar", msg("Keep chats in order as agents finish.")],
   ["browser-element-picker", msg("Attach page elements to chat.")],
   ["agent-inbox", msg("Find chats that need a response.")],
   ["figcraft-classic", msg("Dock the tools in a top bar, like classic Figma.")],
+  [
+    "figcraft-swatch-pinning",
+    msg("Pin favorite color swatches in the color picker and reuse them across files."),
+  ],
+  [
+    "figcraft-export-presets",
+    msg("1-click @1x, @2x, @3x PNG, SVG, WebP, and Retina export presets."),
+  ],
   ["photocraft-history", msg("Slide across your canvas to compare edits.")],
   ["photocraft-darkroom", msg("Edit edge to edge in PhotoCraft.")],
   ["pdfcraft-ocr", msg("Choose which scanned words to replace.")],
   ["hyperframes-narration", msg("Replace a caption and its audio together.")],
   ["squoosh-batch", msg("Compress several images and save each JPEG.")],
+  [
+    "squoosh-presets",
+    msg("1-click Web AVIF, WebP 80, Social JPG, Tiny PNG, and Retina WebP presets."),
+  ],
   ["super-productivity-focus3", msg("Pin three tasks for today and fold the rest away.")],
   ["super-productivity-alltasks", msg("Search tasks across all your projects.")],
   ["super-productivity-freshstart", msg("Reschedule overdue tasks without moving deadlines.")],
