@@ -28,6 +28,7 @@ import { ModPatchDisclosure, ModPatchSummary } from "./ModPatchReview";
 import { source } from "./sourceClient";
 import { scopeError, sourceRecoveryBrief } from "./sourceRecovery";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { PublishMod } from "./PublishMod";
 import { reviewModFix } from "./modAppChat";
 
 type RecordRef = { environmentId: EnvironmentId; edit: FileEdit };
@@ -95,7 +96,26 @@ export function modAppName(id: string) {
   return editors.find((app) => app.id === id)?.name ?? id;
 }
 
-export function SavedDraft({ id, changeId }: { id: string; changeId?: string | undefined }) {
+export function SavedDraft({
+  id,
+  changeId,
+  workspace,
+  digest,
+}: {
+  id: string;
+  changeId?: string | undefined;
+  workspace: string;
+  digest?: string | undefined;
+}) {
+  return (
+    <>
+      <SavedAction id={id} changeId={changeId} />
+      {digest && <PublishMod id={id} workspace={workspace} digest={digest} />}
+    </>
+  );
+}
+
+function SavedAction({ id, changeId }: { id: string; changeId?: string | undefined }) {
   const gt = useGT();
   const { tabs, appPaneHidden } = useLibrary();
   const tab = tabs.find((tab) => tab.app.id === id);
@@ -236,9 +256,17 @@ export function SourceDraftReview({
       }
     }
     let detail: unknown;
-    const saved = await applySourceDraft(id, workspace, reviewed, owner, undefined, (error) => {
-      detail = error;
-    });
+    const saved = await applySourceDraft(
+      id,
+      workspace,
+      reviewed,
+      digest,
+      owner,
+      undefined,
+      (error) => {
+        detail = error;
+      },
+    );
     if (!saved && detail !== undefined) setFailure({ workspace, digest, detail });
     setBusy(undefined);
     if (saved) onSaved?.();
@@ -254,7 +282,8 @@ export function SourceDraftReview({
     );
   if (busy === "apply" && !requested)
     return <span>{gt("Applying to {name}…", { name: appName })}</span>;
-  if (changeId) return <SavedDraft id={id} changeId={changeId} />;
+  if (changeId)
+    return <SavedDraft id={id} workspace={workspace} digest={digest} changeId={changeId} />;
   return (
     <>
       {requested && !error ? (

@@ -795,7 +795,13 @@ export function showModListing(workspace: string, messageId?: string, preparedAp
       ordinary ||
       (!messageId && session.proposalWorkspace === workspace))
   )
-    patch({ proposalMessage: messageId, proposalWorkspace: messageId ? workspace : undefined });
+    patch({
+      ...(messageId && session.panel === "mods" && session.modsBesideChat
+        ? { panel: "chat" as const }
+        : {}),
+      proposalMessage: messageId,
+      proposalWorkspace: messageId ? workspace : undefined,
+    });
 }
 export function selectSourceMod(mod: SourceMod | null, reviewedDigest?: string) {
   if (session.active === t3App.id)

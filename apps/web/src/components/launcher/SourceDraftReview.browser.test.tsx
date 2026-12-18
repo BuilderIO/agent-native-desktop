@@ -128,7 +128,7 @@ it("keeps a saved change pending until the open FigCraft tab activates it", asyn
     await page.getByRole("button", { name: "Apply", exact: true }).click();
     await expect.element(screen.getByRole("button", { name: "Open FigCraft" })).toBeVisible();
     expect(toast).not.toHaveBeenCalled();
-    expect(screen.container.querySelectorAll("button")).toHaveLength(1);
+    await expect.element(screen.getByRole("button", { name: "Publish mod" })).toBeVisible();
     expect(screen.container.textContent).not.toContain("Installed");
     expect(source).toHaveBeenCalledTimes(2);
     await act(() => {
@@ -371,11 +371,11 @@ it("records a lost same-line race as rejected without preparing a build-failure 
     throw new Error("vite build failed");
   });
   await expect(
-    applySourceDraft("figcraft", "/managed/figcraft", "patch", "turn", lost, onFailure),
+    applySourceDraft("figcraft", "/managed/figcraft", "patch", "digest", "turn", lost, onFailure),
   ).resolves.toBeUndefined();
   expect(onFailure).not.toHaveBeenCalled();
   await expect(
-    applySourceDraft("figcraft", "/managed/figcraft", "patch", "turn", broken, onFailure),
+    applySourceDraft("figcraft", "/managed/figcraft", "patch", "digest", "turn", broken, onFailure),
   ).resolves.toBeUndefined();
   expect(onFailure).toHaveBeenCalledExactlyOnceWith(new Error("vite build failed"));
 });

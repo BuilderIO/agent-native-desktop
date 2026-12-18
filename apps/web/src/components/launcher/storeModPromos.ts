@@ -8,6 +8,23 @@ import type { useStarterModInstaller } from "../mods/useStarterModInstaller";
 import { modStatus, storeStarterMods } from "../mods/modState";
 import type { MessageResolver } from "~/i18n/messages";
 
+export const inlineModIds = [
+  "figcraft-classic",
+  "excalidraw-code",
+  "squoosh-batch",
+  "zen-agent-split-view",
+  "zen-ask-my-tabs",
+  "figcraft-compare-gaps",
+  "excalidraw-dark",
+  "comfyui-trace-inputs",
+  "photocraft-darkroom",
+  "pdfcraft-find-blanks",
+  "comfyui-compare-workflows",
+  "chrome-devtools-responsive-bar",
+  "svgedit-select-matching-paint",
+  "zen-tab-cleanup",
+];
+
 // Artwork uses a slug. Native and developer tool listings use app-scoped IDs.
 const picks = [
   ...immichModListings.map((mod) => ({
@@ -636,6 +653,12 @@ const picks = [
     appId: "jsoncrack",
     name: msg("Find outliers"),
     search: "find outliers",
+  },
+  {
+    id: "squoosh-batch",
+    appId: "squoosh",
+    name: msg("Compress multiple images"),
+    search: "compress multiple images",
   },
   { id: "figcraft-classic", appId: "figcraft", name: msg("Classic UI"), search: "classic ui" },
   {

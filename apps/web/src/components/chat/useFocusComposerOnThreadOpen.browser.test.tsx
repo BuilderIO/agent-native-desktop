@@ -77,3 +77,18 @@ it("preserves the insertion point when typing starts before the entry frame", as
   editor.setRangeText(" ", editor.selectionStart, editor.selectionEnd, "end");
   expect(editor.value).toBe("my draft");
 });
+
+it("leaves keyboard focus in the launcher editor selected alongside chat", async () => {
+  using _frames = fakeTimers();
+  await using screen = await render(
+    <>
+      <ThreadProbe threadId="alpha" />
+      <iframe sandbox="" data-launcher-app-frame="" title="Excalidraw" />
+    </>,
+    { router: false },
+  );
+  const frame = screen.getByTitle("Excalidraw");
+  frame.element().focus();
+  await act(() => vi.advanceTimersToNextFrame());
+  await expect.element(frame).toHaveFocus();
+});

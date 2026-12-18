@@ -22,7 +22,7 @@ import { readProject, readThreadShell } from "~/state/entities";
 import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
 import { waitForAtomValue } from "~/state/waitForAtomValue";
 import {
-  choices,
+  preferredAppChoice,
   startBoundSourceTurn,
   startSourceAgent,
   type SourceChatTarget,
@@ -52,16 +52,7 @@ export function captureChat(ref: ScopedThreadRef): SourceChatTarget | null {
 }
 
 function storeChoice(host: Host, provider?: ProviderInstanceId) {
-  const preferred =
-    provider ??
-    useComposerDraftStore.getState().stickyActiveProvider ??
-    host.config?.settings.defaultModelSelection?.instanceId;
-  const available = choices(host.config);
-  return preferred
-    ? available.find((c) => c.selection.instanceId === preferred)
-    : available.length === 1
-      ? available[0]
-      : undefined;
+  return preferredAppChoice(host.config, { instanceId: provider, purpose: "mod" });
 }
 
 export async function installTarget(host: Host, ref: ScopedThreadRef, signal: AbortSignal) {
@@ -253,8 +244,17 @@ export async function diagnoseReviewedGet(
   signal.throwIfAborted();
   if (!ready || !idleChat(ref) || readPrimaryEnvironmentId() !== host.localId)
     throw new RepairError({ kind: "paused" });
-  const choice = storeChoice(host, provider);
-  if (!choice) throw new RepairError({ kind: "needs-account" });
+  // Keep an existing chat pinned. A new diagnostic turn is ordinary app
+  // assistance and can use the selected provider's saved project model.
+  const shell = readThreadShell(ref);
+  const modelSelection =
+    shell?.modelSelection ??
+    preferredAppChoice(host.config, {
+      instanceId: provider,
+      projectId: shell?.projectId ?? null,
+    })?.selection;
+  if (!modelSelection || (provider && modelSelection.instanceId !== provider))
+    throw new RepairError({ kind: "needs-account" });
   const preserved = catalog
     .filter((row) => row.appId === item.appId && row.installed)
     .map((row) => row.name);
@@ -280,7 +280,7 @@ export async function diagnoseReviewedGet(
   }
   await startBoundSourceTurn(
     host,
-    { ref, modelSelection: choice.selection, runtimeMode: "approval-required" },
+    { ref, modelSelection, runtimeMode: "approval-required" },
     item.name,
     formatComposerContextReference(record),
     { version: 1, records: [record] },

@@ -2,6 +2,7 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodeHttp from "node:http";
 import type * as NodeNet from "node:net";
+import { modRevision } from "./localWeb/liveMods.ts";
 import type { LocalWebMod } from "./LocalWebManifest.ts";
 
 export const LOCAL_WEB_TOKEN_HEADER = "x-agent-native-launch";
@@ -165,6 +166,7 @@ export async function startLocalWebGateway(
     const body = match?.[2] === "css" ? mod?.style : mod?.script;
     if (!body) return reply(res, 404, "not found");
     res.writeHead(200, {
+      ...(mod?.id === "custom" && { "Server-Timing": `mod;desc="${modRevision(mod)}"` }),
       "Content-Type":
         match?.[2] === "css" ? "text/css; charset=utf-8" : "text/javascript; charset=utf-8",
       "Cache-Control": "no-store",
