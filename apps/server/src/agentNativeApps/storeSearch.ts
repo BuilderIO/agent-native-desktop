@@ -1,9 +1,8 @@
 import { localWebModListings, guestModListings } from "@t3tools/shared/storeModListings";
-import { GUEST_STARTER_APPS } from "@agent-native/shell/workspaceAppStarterSetup";
 import { rankStore } from "@t3tools/shared/storeSearch";
 import * as DateTime from "effect/DateTime";
 import { firstPartyAppName, T3_APP_ID, T3_APP_NAME } from "@agent-native/shell/appNames";
-import { DESKTOP_WORKSPACES } from "@agent-native/shell/appProfile";
+import { DESKTOP_WORKSPACES, GUEST_STARTER_APPS } from "@agent-native/shell/appProfile";
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
 import { editorSourceSpecs, isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { sourcePackages } from "@agent-native/shell/sourcePackages";

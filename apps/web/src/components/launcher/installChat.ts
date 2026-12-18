@@ -17,6 +17,14 @@ import {
 import { isExternalNativeApp } from "./nativeExternalClient";
 import { localTabPlaced } from "./useLocalTab";
 
+import { claimInstallApp, isInstallThread } from "./installSession";
+export {
+  startAppInstall,
+  isInstallThread,
+  claimInstallMod,
+  type AppInstall,
+} from "./installSession";
+
 type Handoff = {
   app: string;
   claim: ContinueInstall;
@@ -80,7 +88,12 @@ export async function acquireFromChat(
   visible: () => boolean,
 ) {
   const handoff = pending.get(scopedThreadKey(thread));
-  const claim = action === "get" && handoff?.app === app ? handoff.claim : undefined;
+  const claim =
+    action === "get"
+      ? (claimInstallApp(thread, app) ?? (handoff?.app === app ? handoff.claim : undefined))
+      : undefined;
+  if (!claim && action === "get" && isInstallThread(thread))
+    return { status: "unavailable" as const };
   if (!claim && !visible()) return { status: "unavailable" as const };
   const result = claim ? await claim(visible) : await acquireById(app, action, visible);
   if (

@@ -10,14 +10,16 @@ import {
   type GetStage,
 } from "./getProgress";
 import { useLocalModRefresh } from "./localModRefresh";
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import { useRouter } from "@tanstack/react-router";
 import { openModChat } from "./modAppChat";
 import { MOD_JOB_FAILURE_TEXT, modFailureMessage, modJobStore } from "./modJobs";
 import { getQueueSnapshot } from "./reviewedGetQueue";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useMessages, useGT } from "gt-react";
-import { Button, InlineButton } from "../ui/button";
+import { MessageCircleIcon } from "lucide-react";
+import { Button } from "../ui/button";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { StoreActionButton } from "./StoreActionButton";
 import { ModManageMenu } from "./ModManageMenu";
 import type { ReviewedMod, ReviewedMods } from "./useReviewedMods";
@@ -109,19 +111,16 @@ function repairNote(item: ReviewedMod, gt: ReturnType<typeof useGT>) {
 }
 export function useFirstSetupNote(item: ReviewedMod) {
   const gt = useGT();
-  const stage = useGetStage(item.appId)?.stage;
+  const progress = useGetStage(item.appId);
+  const stage = progress?.stage;
   const timing = useBuildTiming(item.appId, item.phase === "building" || stage === "building");
-  return firstSetupNote(item, gt, stage, timing) ?? repairNote(item, gt);
-}
-
-const ACTIVE_BLOCKER_PHASES = new Set(["preparing", "building"]);
-/** The mod this one is waiting behind, so a queued row says what it waits for. */
-function blockerName(item: ReviewedMod) {
-  for (const [id, entry] of getQueueSnapshot()) {
-    if (id !== item.id && entry.item.appId === item.appId && ACTIVE_BLOCKER_PHASES.has(entry.phase))
-      return entry.item.name;
-  }
-  return undefined;
+  const note = firstSetupNote(item, gt, stage, timing);
+  if (!note) return repairNote(item, gt);
+  return (
+    <>
+      <span>{note}</span> <Elapsed startedAt={progress?.startedAt} />
+    </>
+  );
 }
 
 function stepLabel(
@@ -159,7 +158,6 @@ interface ModActionState {
   pending?: boolean;
   cancel?: (() => void) | undefined;
   chat?: ReviewedMod["adaptationChat"];
-  queued?: boolean;
   ready?: boolean;
   retry?: boolean;
   update?: boolean;
@@ -228,7 +226,7 @@ function primaryAction(
       cancel: item.applying ? undefined : () => void controller.cancel(id),
       chat: item.adaptationChat,
     };
-    if (phase === "waiting") return { label: gt("Queued"), ...progress, queued: true };
+    if (phase === "waiting") return { label: gt("Queued"), ...progress };
     if (item.operation === "update") return { label: gt("Updating…"), ...progress };
     if (item.operation === "remove") return { label: gt("Removing…"), ...progress };
     if (item.operation === "undo") return { label: gt("Undoing…"), ...progress };
@@ -292,7 +290,18 @@ function ViewChat({ chat, primary }: { chat: ScopedThreadRef; primary?: boolean 
         {gt("Continue in chat")}
       </StoreActionButton>
     );
-  return <InlineButton onClick={open}>{gt("View chat")}</InlineButton>;
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button variant="ghost" size="icon-sm" aria-label={gt("View chat")} onClick={open} />
+        }
+      >
+        <MessageCircleIcon />
+      </TooltipTrigger>
+      <TooltipPopup>{gt("View chat")}</TooltipPopup>
+    </Tooltip>
+  );
 }
 
 export function ReviewedButton({ action, item }: { action: ModActionState; item: ReviewedMod }) {
@@ -329,15 +338,42 @@ export function ReviewedButton({ action, item }: { action: ModActionState; item:
       </StoreActionButton>
     );
   return (
-    <StoreActionButton
-      installed={false}
-      className="min-w-14 shrink-0"
-      aria-label={gt("{action} {name}", { action: action.label, name: item.name })}
-      disabled={!action.adapt && !!item.disabledReason}
-      onClick={action.run}
-    >
-      {action.label}
-    </StoreActionButton>
+    <ActionSlot>
+      <StoreActionButton
+        installed={false}
+        aria-label={gt("{action} {name}", { action: action.label, name: item.name })}
+        disabled={!action.adapt && !!item.disabledReason}
+        onClick={action.run}
+      >
+        {action.label}
+      </StoreActionButton>
+    </ActionSlot>
+  );
+}
+
+// A chat appearing must not rewrap the title and move the row's vertical center.
+function ActionSlot({
+  children,
+  chat,
+}: {
+  children: ReactNode;
+  chat?: ScopedThreadRef | undefined;
+}) {
+  return (
+    <span className="inline-flex shrink-0 items-center @3xs/listing:flex-row-reverse @md/mod-detail:flex-row-reverse">
+      {children}
+      {chat ? (
+        <ViewChat chat={chat} />
+      ) : (
+        <Button
+          render={<span />}
+          aria-hidden
+          variant="ghost"
+          size="icon-sm"
+          className="invisible hidden @3xs/listing:inline-flex @md/mod-detail:inline-flex"
+        />
+      )}
+    </span>
   );
 }
 
@@ -351,30 +387,22 @@ function PendingAction({
   chat: ScopedThreadRef | undefined;
 }) {
   const gt = useGT();
-  const entry = useGetStage(item.appId);
-  const startedAt = entry?.startedAt;
+  const stage = useGetStage(item.appId)?.stage;
   const phase = useRepairPhase(chat, !!item.applying || item.phase === "building");
   const installing =
-    (item.operation === undefined || item.operation === "install") &&
     !item.stopping &&
-    !item.submitting;
-  const waiting = action.queued
-    ? (() => {
-        const blocker = blockerName(item);
-        return blocker ? gt("After {name} finishes", { name: blocker }) : gt("Next in line");
-      })()
-    : undefined;
-  const text =
-    phase ??
-    waiting ??
-    (installing ? stepLabel(gt, entry?.stage, action.label, item.phase) : action.label);
+    !item.submitting &&
+    item.phase !== "waiting" &&
+    (!item.operation || item.operation === "install");
   return (
-    <span className="inline-flex flex-wrap items-center gap-1 text-xs font-medium">
-      <ReviewedProgress label={phase ?? action.label} name={item.name} onCancel={action.cancel} />
-      <span className="min-w-0 text-pretty">{text}</span>
-      {!action.queued && <Elapsed startedAt={chat ? undefined : startedAt} />}
-      {chat && <ViewChat chat={chat} />}
-    </span>
+    <ActionSlot chat={chat}>
+      <ReviewedProgress
+        label={phase ?? action.label}
+        name={item.name}
+        detail={installing && !phase ? stepLabel(gt, stage, action.label, item.phase) : undefined}
+        onCancel={action.cancel}
+      />
+    </ActionSlot>
   );
 }
 

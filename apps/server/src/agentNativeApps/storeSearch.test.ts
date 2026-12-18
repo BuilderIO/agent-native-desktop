@@ -1,5 +1,5 @@
 import { localWebModListings, guestModListings } from "@t3tools/shared/storeModListings";
-import { GUEST_STARTER_APPS } from "@agent-native/shell/workspaceAppStarterSetup";
+import { GUEST_STARTER_APPS } from "@agent-native/shell/appProfile";
 import { describe, expect, it } from "vite-plus/test";
 
 import { searchGitHubApps, searchStoreApps, storeSearchCatalog } from "./storeSearch.ts";

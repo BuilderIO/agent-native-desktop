@@ -1,4 +1,5 @@
 import { useStoreGet } from "./storeGet";
+import { cn } from "~/lib/utils";
 import { StoreTitle } from "./StoreTitle";
 import { useGT, useMessages } from "gt-react";
 import { createContext, Fragment, useContext, useRef, useState, type ReactNode } from "react";
@@ -31,7 +32,7 @@ type ModCardProps = {
   name: string;
   summary: string;
   // Replaces the description while it runs, so the card keeps its size.
-  setupNote?: string | undefined;
+  setupNote?: ReactNode;
   screenshotName?: string | undefined;
   icon?: ReactNode;
   compact?: boolean;
@@ -81,7 +82,7 @@ export function isPromoTile(
 
 /**
  * Promo tiles first, then a rule and the compact rows. One keyed list, so a card that turns
- * compact on Get moves without remounting and keeps its open detail.
+ * compact once installed moves without remounting and keeps its open detail.
  */
 export function ModGrid({
   items,
@@ -208,11 +209,11 @@ export function ModCard(props: ModCardProps) {
       <article
         aria-label={name}
         data-store-mod={store ? (promoId ?? "") : undefined}
-        className={
-          images.length
-            ? "@container min-w-0 space-y-4 py-2"
-            : "@container min-w-0 max-w-2xl space-y-3"
-        }
+        className={cn(
+          props.sidebar ? "@container" : "@container/mod-detail",
+          "min-w-0",
+          images.length ? "space-y-4 py-2" : "max-w-2xl space-y-3",
+        )}
         onKeyDown={(event) => {
           if (
             detail &&
