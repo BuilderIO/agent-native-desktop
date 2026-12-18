@@ -11,7 +11,15 @@ import { act, render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { setGetStage } from "./getProgress";
 import { LauncherHome } from "./LauncherHome";
-import { editors, openEditorMods, recordLaunch, setAppHidden, t3App } from "./library";
+import {
+  editors,
+  openEditorMods,
+  recordLaunch,
+  rememberNativeInstall,
+  removeEditor,
+  setAppHidden,
+  t3App,
+} from "./library";
 import { StoreMods } from "./StoreMods";
 
 const { source } = vi.hoisted(() => {
@@ -172,6 +180,42 @@ it("keeps My Apps personal and recommends only Store apps below it", async () =>
   expect(empty.getBoundingClientRect().top).toBeLessThan(
     recommended.element().getBoundingClientRect().top,
   );
+});
+
+it("shows bookmarks and blank guest receipts in My Apps and hides them from Installed", async () => {
+  await setup();
+  const bookmarks = [
+    ["jspaint", "web", "JS Paint"],
+    ["worldmonitor", "web", "World Monitor"],
+    ["drawdb", "", "drawDB"],
+  ] as const;
+  const installs = [
+    ["hyperframes", "0.7.0", "HyperFrames"],
+    ["opencode", "1.4.0", "OpenCode"],
+    ["excalidraw", "0.18.0", "Excalidraw"],
+    ["zen", "1.20.0b", "Zen Browser"],
+    ["photocraft", "0.3.0", "PhotoCraft"],
+  ] as const;
+  const receipts = [...bookmarks, ...installs];
+  try {
+    for (const [id, version] of receipts) rememberNativeInstall(id, version);
+    {
+      await using home = await render(launcher("home"));
+      for (const [, , name] of receipts) {
+        await expect.element(home.getByRole("button", { name, exact: true })).toBeEnabled();
+      }
+    }
+    await using store = await render(launcher("store"));
+    await store.getByRole("tab", { name: "Installed" }).click();
+    const open = (name: string) => store.getByRole("button", { name: `Open ${name}`, exact: true });
+    for (const [, , name] of installs) await expect.element(open(name)).toBeVisible();
+    for (const [, , name] of bookmarks) expect(open(name).query()).toBeNull();
+
+    await store.getByRole("button", { name: "Manage PhotoCraft", exact: true }).click();
+    await expect.element(page.getByRole("menuitem", { name: "Check now" })).toBeEnabled();
+  } finally {
+    for (const [id] of receipts) await removeEditor(editors.find((app) => app.id === id)!);
+  }
 });
 
 // Keep this order: the library is module state, and the tests below add Mail to My Apps.

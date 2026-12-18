@@ -307,8 +307,6 @@ function PackageRestore({ app }: { app: ArtcraftApp }) {
 }
 
 type Schedule = "weekly" | "daily" | "manual";
-// Store > Installed: every app in My Apps plus the built-in apps hidden from it, each with one
-// Manage menu. Downloaded apps keep their update checks and version restore there.
 function InstalledApps({
   apps,
   open,
@@ -936,7 +934,10 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   // Store > Installed also lists apps the Store does not browse and built-in apps hidden from My Apps.
   const ownedApps: App[] = [
     ...localApps,
-    ...installed,
+    ...installed.filter((app) => {
+      const version = library.installed[app.id]?.version;
+      return !!version && version !== "web";
+    }),
     ...owned.filter(inMyApps),
     ...owned.filter(hiddenApp),
   ];
