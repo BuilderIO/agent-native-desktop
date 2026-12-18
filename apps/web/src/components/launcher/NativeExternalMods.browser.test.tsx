@@ -226,6 +226,7 @@ it.each([
             id,
             installed,
             supported: true,
+            editableWorkspace: workspace,
             canRollbackEdit,
             mods: [{ id: slug, enabled }],
           },

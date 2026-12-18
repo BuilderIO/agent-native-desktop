@@ -26,52 +26,8 @@ export const privateConfig = `<configuration version="52">
 </configuration>
 `;
 
-// Reads folder status through the gateway and shows one line above the page. It only reads.
-export const summaryScript = `(() => {
-  const line = document.createElement("div");
-  line.setAttribute("role", "status");
-  line.style.cssText = "padding:6px 12px;font-size:13px;background:#f4f4f4;border-bottom:1px solid #ddd;";
-  const attention = new Set(["error", "unknown", "stopped"]);
-  const busy = new Set(["scanning", "scan-waiting", "sync-preparing", "sync-waiting", "syncing", "cleaning", "clean-waiting"]);
-  const read = async (path) => {
-    const response = await fetch(path, { credentials: "same-origin" });
-    if (!response.ok) throw new Error(String(response.status));
-    return response.json();
-  };
-  const refresh = async () => {
-    if (document.hidden) return;
-    try {
-      const folders = await read("/rest/config/folders");
-      const states = await Promise.all(
-        folders.map((folder) =>
-          read("/rest/db/status?folder=" + encodeURIComponent(folder.id)).then(
-            (status) => status.state,
-            () => "unknown",
-          ),
-        ),
-      );
-      const count = (match) => states.filter(match).length;
-      const total = states.length;
-      line.textContent = total === 0
-        ? "No folders are shared yet."
-        : total + (total === 1 ? " folder: " : " folders: ") +
-          count((state) => state === "idle") + " up to date, " +
-          count((state) => busy.has(state)) + " working, " +
-          count((state) => attention.has(state)) + " need attention.";
-    } catch {
-      line.textContent = "Sync status is not available right now.";
-    }
-  };
-  const mount = () => {
-    if (!line.isConnected) document.body.insertBefore(line, document.body.firstChild);
-    refresh();
-  };
-  document.addEventListener("DOMContentLoaded", mount);
-  if (document.readyState !== "loading") mount();
-  setInterval(refresh, 10000);
-})();
-`;
-
+// One explicit button. It reads folder and device state from the app's own origin, writes a short
+// summary of counts and states with no names, paths, device IDs or error text, and copies it so the person can paste it to an assistant.
 export const helpScript = `(() => {
   const states = new Set(["idle", "scanning", "scan-waiting", "sync-preparing", "sync-waiting",
     "syncing", "cleaning", "clean-waiting", "error", "stopped"]);
@@ -210,12 +166,6 @@ export const syncthing: LocalWebManifest = {
     "Syncthing's page is a Bootstrap 3 and AngularJS app. The top bar is nav.navbar, folders and devices are panels in the main columns, and this device is a panel in the side column. Class names change between releases, so prefer tags, roles, aria labels and attributes. Change how the page looks with mod.css only. A script is refused, so do not write mod.js.",
   stylesOnly: true,
   mods: [
-    {
-      id: "sync-summary",
-      name: "Sync summary",
-      description: "Show how many folders are up to date, working or need attention.",
-      script: summaryScript,
-    },
     {
       id: "sync-help",
       name: "Copy a sync report",

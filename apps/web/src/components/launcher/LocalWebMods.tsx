@@ -39,14 +39,6 @@ export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
       gt("Vertical Tabs"),
       gt("Search open files by editor group in a sidebar you can toggle with Option+Shift+V."),
     ],
-    "journal-shortcut": [
-      gt("Journal shortcut"),
-      gt("Press Option J in a note to add today's journal tag."),
-    ],
-    "sync-summary": [
-      gt("Sync summary"),
-      gt("Show how many folders are up to date, working or need attention."),
-    ],
     "library-shortcuts": [
       gt("Library shortcuts"),
       gt("Press Alt + Shift + 1, 2 or 3 to open Photos, Albums or Favorites."),
@@ -65,7 +57,6 @@ export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
         "Open Help to check exactly what you’ll copy. Folder names, paths and device IDs stay private.",
       ),
     ],
-    "larger-text": [gt("Larger text"), gt("Scale notes, menus and spacing up about 12 percent.")],
     "ask-selection": [
       gt("Ask about selected code"),
       gt("Copy selected code and its file name for chat from the context menu or Command Palette."),
@@ -82,11 +73,6 @@ export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
         "Copy visible turns as a secret-redacted Markdown brief for handing off to another Agent Native workspace (Option+Shift+E).",
       ),
     ],
-    "image-starter": [
-      gt("Image starter"),
-      gt("Press Option G to add a ready-to-run image graph that needs no model."),
-    ],
-    "run-time": [gt("Run time"), gt("Show how long your last run took.")],
     "responsive-bar": [
       gt("Responsive Viewport Bar"),
       gt(

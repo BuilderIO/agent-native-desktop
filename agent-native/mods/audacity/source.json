@@ -22,17 +22,5 @@
       "checksumSource": "https://api.github.com/repos/audacity/audacity/releases/tags/Audacity-4.0.2",
       "teamSource": "https://github.com/Installomator/Installomator/blob/ccfadd2c5e4161318d99276252d6dc14917dfb03/fragments/labels/audacity4.sh"
     }
-  },
-  "storeMods": [
-    {
-      "id": "new-project",
-      "defaultEnabled": false,
-      "arguments": ["--session-type", "start-with-new"]
-    },
-    {
-      "id": "large-controls",
-      "defaultEnabled": false,
-      "environment": { "QT_SCALE_FACTOR": "1.25" }
-    }
-  ]
+  }
 }

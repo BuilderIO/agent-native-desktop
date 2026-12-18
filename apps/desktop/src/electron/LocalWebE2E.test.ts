@@ -3,7 +3,6 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import * as NodeChildProcess from "node:child_process";
 import { chromium } from "playwright-core";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { createLocalWebApp } from "./LocalWebApp.ts";
@@ -119,10 +118,10 @@ it.skipIf(!appId || !evidenceDir)(
   },
 );
 
-// Headless browser pass: LOCALWEB_E2E_BROWSER may name an executable. Each mod's visible effect is
-// checked and rolled back, with a screenshot per state; a synthetic textarea stands in for the editor.
+// Headless browser pass: LOCALWEB_E2E_BROWSER may name an executable. Custom styles are
+// checked and rolled back, with a screenshot per state.
 it.skipIf(!appId || !evidenceDir)(
-  "shows each mod's visible effect in a real browser and rolls it back",
+  "shows a custom style in a real browser and rolls it back",
   async () => {
     const module = (await import(`./localWeb/${appId}.ts`)) as Record<string, unknown>;
     const manifest = Object.values(module).find(
@@ -142,10 +141,7 @@ it.skipIf(!appId || !evidenceDir)(
     });
     const observed: Array<Record<string, unknown>> = [];
     try {
-      const look = async (
-        step: string,
-        act?: (page: import("playwright-core").Page) => Promise<unknown>,
-      ) => {
+      const look = async (step: string) => {
         const server = await (
           app.tab as unknown as { start(signal: AbortSignal): Promise<Started> }
         ).start(new AbortController().signal);
@@ -155,7 +151,6 @@ it.skipIf(!appId || !evidenceDir)(
           const page = await context.newPage();
           await page.goto(server.url, { waitUntil: "load" });
           await page.waitForTimeout(500);
-          const result = (await act?.(page)) ?? null;
           const style = await page.evaluate(() => ({
             fontSize: getComputedStyle(document.documentElement).fontSize,
             background: getComputedStyle(document.body).backgroundColor,
@@ -163,41 +158,15 @@ it.skipIf(!appId || !evidenceDir)(
           await page.screenshot({
             path: NodePath.join(evidenceDir!, `${manifest.id}-${step.replaceAll(/\W+/g, "-")}.png`),
           });
-          observed.push({ step, style, result });
-          return { style, result };
+          observed.push({ step, style });
+          return style;
         } finally {
           await context.close();
           await server.stop();
           stops.pop();
         }
       };
-      const journal = async (page: import("playwright-core").Page) => {
-        await page.evaluate(() => {
-          const area = document.createElement("textarea");
-          area.id = "e2e-editor";
-          document.body.append(area);
-          area.focus();
-        });
-        await page.keyboard.press("Alt+j");
-        return page.inputValue("#e2e-editor");
-      };
-
-      const before = await look("baseline", journal);
-      expect(before.result).toBe("");
-      for (const mod of manifest.mods ?? []) {
-        await app.setMod(mod.id, true);
-        const on = await look(`${mod.id}-on`, journal);
-        if (mod.style) {
-          expect(on.style.fontSize).not.toBe(before.style.fontSize);
-        }
-        if (mod.script) {
-          expect(on.result).toMatch(/^#journal\/\d{4}-\d{2}-\d{2} $/);
-        }
-        await app.setMod(mod.id, false);
-        const off = await look(`${mod.id}-undone`, journal);
-        expect(off.style).toEqual(before.style);
-        expect(off.result).toBe("");
-      }
+      const before = await look("baseline");
       const custom = NodePath.join(base, "custom");
       await NodeFSP.mkdir(custom, { recursive: true });
       await NodeFSP.writeFile(
@@ -205,83 +174,15 @@ it.skipIf(!appId || !evidenceDir)(
         "body{background-color:rgb(1,2,3)!important}",
       );
       await app.setMod("custom", true);
-      expect((await look("custom-on")).style.background).toBe("rgb(1, 2, 3)");
+      expect((await look("custom-on")).background).toBe("rgb(1, 2, 3)");
       await NodeFSP.rm(custom, { recursive: true, force: true });
-      expect((await look("custom-removed")).style).toEqual(before.style);
+      expect(await look("custom-removed")).toEqual(before);
     } finally {
       await browser.close();
       await NodeFSP.writeFile(
         NodePath.join(evidenceDir!, `${manifest.id}-browser.json`),
         JSON.stringify({ app: manifest.id, version: manifest.version, observed }, null, 2),
       );
-    }
-  },
-);
-
-// Real Memos editor: a note that ends in a code block keeps its code and still saves the journal tag.
-it.skipIf(appId !== "memos" || !evidenceDir)(
-  "saves Option J's journal tag outside a trailing code block in the real Memos editor",
-  async () => {
-    const { memos } = await import("./localWeb/memos.ts");
-    const temp = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "localweb-e2e-"));
-    folders.push(temp);
-    const app = createLocalWebApp(NodePath.join(temp, memos.id), memos);
-    await app.setMod("journal-shortcut", true);
-    await NodeFSP.mkdir(evidenceDir!, { recursive: true });
-    const browser = await chromium.launch({
-      headless: true,
-      ...(process.env.LOCALWEB_E2E_BROWSER
-        ? { executablePath: process.env.LOCALWEB_E2E_BROWSER }
-        : {}),
-    });
-    const server = await (
-      app.tab as unknown as { start(signal: AbortSignal): Promise<Started> }
-    ).start(new AbortController().signal);
-    stops.push(server.stop);
-    try {
-      const context = await browser.newContext({ extraHTTPHeaders: server.guest.headers });
-      const page = await context.newPage();
-      await page.goto(server.url, { waitUntil: "load" });
-      await page.locator('input[type="text"]').first().fill("e2e-user");
-      await page
-        .locator('input[type="password"]')
-        .first()
-        .fill(`e2e-${NodePath.basename(temp)}-Aa1!`);
-      await page.getByRole("button", { name: "Create admin account" }).click();
-      const skip = page.getByRole("button", { name: "Skip", exact: true });
-      await skip.click({ timeout: 5_000 }).catch(() => {});
-      const editor = page.locator('[role="textbox"][contenteditable="true"]').first();
-      await editor.click();
-      await page.keyboard.type("note with code");
-      await page.keyboard.press("Enter");
-      await page.keyboard.type("```js");
-      await page.keyboard.press("Enter");
-      await page.keyboard.type("const a = 1;");
-      await page.keyboard.press("Alt+j");
-      await expect
-        .poll(() => editor.evaluate((node) => node.lastElementChild?.textContent ?? ""))
-        .toMatch(/^#journal\/\d{4}-\d{2}-\d{2} $/);
-      await page.getByRole("button", { name: "Save", exact: true }).click();
-      const database = () =>
-        NodeChildProcess.execFileSync("find", [temp, "-name", "*.db"], { encoding: "utf8" })
-          .trim()
-          .split("\n")[0]!;
-      await expect
-        .poll(() =>
-          NodeChildProcess.execFileSync(
-            "sqlite3",
-            [database(), "select content, payload from memo"],
-            {
-              encoding: "utf8",
-            },
-          ),
-        )
-        .toMatch(
-          /```js\nconst a = 1;\n```[\s\S]*"tags":\["journal", "journal\/\d{4}-\d{2}-\d{2}"\]/,
-        );
-      await page.screenshot({ path: NodePath.join(evidenceDir!, "memos-journal-after-code.png") });
-    } finally {
-      await browser.close();
     }
   },
 );

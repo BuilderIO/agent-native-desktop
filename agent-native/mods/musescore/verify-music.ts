@@ -87,12 +87,12 @@ for (const id of ["musescore", "helio"] as const) {
       id === "musescore" ? "score.mscz" : "song.helio",
     );
     await NodeFSP.writeFile(project, "fixture", { flag: "wx" });
-    const mod = source.storeMods[0]!.id;
-    const enabled = await apps.setMod(id, mod, true);
+    const enabled =
+      id === "helio" ? await apps.setMod(id, helio.storeMods[0]!.id, true) : installed;
     const launch = manifest.buildLaunch(profile, {}, undefined, enabled.enabledMods);
     NodeAssert.equal(launch.env.HOME, profile);
     NodeAssert.equal(launch.env.CFFIXED_USER_HOME, profile);
-    NodeAssert.deepEqual(launch.args, id === "musescore" ? musescore.storeMods[0]!.arguments : []);
+    NodeAssert.deepEqual(launch.args, []);
     const scales = NodePath.join(profile, helio.storeMods[0]!.resource);
     if (id === "helio") await NodeFSP.access(scales);
     NodeAssert.equal((await apps.remove(id)).installed, false);
