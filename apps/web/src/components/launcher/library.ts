@@ -3,7 +3,8 @@ import type { AnyRouter } from "@tanstack/react-router";
 import type { AppInstall } from "./installChat";
 import { defaultMods, runtimeModEnabled, runtimeMods } from "./runtimeMods";
 import { LABS_ORIGIN, LABS_WORKSPACE_ID, type ShellAppEntry } from "@agent-native/shell/appProfile";
-import { firstPartyStoreApps, isDesktopHostId, type StoreLink } from "@t3tools/shared/storeLink";
+import { firstPartyStoreApps, isDesktopHostId } from "@t3tools/shared/storeLink";
+import type { StoreRequest } from "./storeLinks";
 import { editorShortcutHref } from "@t3tools/shared/appShortcutLink";
 import { macAppIcon } from "./macAppIcon";
 import { T3_APP_ID, T3_APP_NAME } from "@agent-native/shell/appNames";
@@ -174,6 +175,20 @@ const designApps: readonly ArtcraftApp[] = [
     source: "https://github.com/open-pencil/open-pencil",
   },
   {
+    id: "opendesign",
+    name: "OpenDesign",
+    get summary() {
+      return m(
+        msg("Explore a prototype, inspect its code and pin questions to individual elements."),
+      );
+    },
+    get category() {
+      return m(msg("Design", { $context: "application category" }));
+    },
+    url: "",
+    source: "https://github.com/nexu-io/open-design",
+  },
+  {
     id: "openslide",
     name: "Open Slide",
     get summary() {
@@ -188,6 +203,18 @@ const designApps: readonly ArtcraftApp[] = [
     },
     url: "",
     source: "https://github.com/open-slide/open-slide",
+  },
+  {
+    id: "presenton",
+    name: "Presenton",
+    get summary() {
+      return m(msg("Edit slide content and layouts, then ask for feedback on a specific slide."));
+    },
+    get category() {
+      return m(msg("Presentations", { $context: "application category" }));
+    },
+    url: "",
+    source: "https://github.com/presenton/presenton",
   },
 ];
 // These apps have no packaged build. Each is built from its pinned source on this device.
@@ -567,7 +594,7 @@ type Session = {
   modsBesideChat: boolean;
   requestedMod: SourceMod | null;
   // An app page the Store opens with, set by a link from outside the Store.
-  requestedDetail: string | StoreLink | null;
+  requestedDetail: StoreRequest;
   requestedModDigest?: string | undefined;
   // The "+" tab: an empty right pane that offers apps. Any navigation to an app or page closes it.
   pickerOpen: boolean;
@@ -935,7 +962,7 @@ export function selectLauncherPage(page: LauncherPage) {
   patch({ page, visit: session.visit + 1, error: "", pickerOpen: false, requestedDetail: null });
 }
 // The Store opens on this app's page. Navigating to the launcher index shows it.
-export function requestStoreDetail(id: string | StoreLink | null) {
+export function requestStoreDetail(id: StoreRequest) {
   patch({
     page: "store",
     visit: session.visit + 1,
@@ -1741,6 +1768,9 @@ const installHints = {
   unknown: "The automatic install did not finish. Check the app’s current state first.",
 };
 function installIssue(detail: string) {
+  // Package managers and toolchains can wrap the host's disk guard.
+  if (/not enough (?:free )?space|disk is (?:almost )?full|no space left|ENOSPC/i.test(detail))
+    return installHints.space;
   if (
     /missing .*dependencies|dependency install|yarn failed|pnpm failed|npm failed|node_modules/i.test(
       detail,
@@ -1748,7 +1778,6 @@ function installIssue(detail: string) {
   )
     return installHints.dependencies;
   if (/rust nightly|rustup|rust-src|wasm32-unknown-unknown/i.test(detail)) return installHints.rust;
-  if (/not enough (?:free )?space|no space left|ENOSPC/i.test(detail)) return installHints.space;
   if (/download|fetch failed|network|offline/i.test(detail)) return installHints.download;
   return installHints.unknown;
 }

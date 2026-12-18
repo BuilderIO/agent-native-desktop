@@ -98,6 +98,56 @@ export function reviewFeedback(output: string, target: string) {
   }
 }
 
+// Plannotator 0.29.29 includes the completed Save diff in crash recovery. Only
+// omit that bookkeeping on read when it is the entire draft and the same bytes
+// are still on disk. Keep the generation and all persisted copies intact.
+export async function reviewDraft(plan: string, value: unknown): Promise<unknown> {
+  if (!value || typeof value !== "object") return value;
+  const draft = value as Record<string, unknown>;
+  const changes = draft.savedFileChanges;
+  if (!Array.isArray(changes) || changes.length !== 1) return value;
+  const lists = ["annotations", "codeAnnotations", "globalAttachments"];
+  for (const key of lists) {
+    const items = draft[key];
+    if (!Array.isArray(items) || items.length) return value;
+  }
+  const known = [...lists, "savedFileChanges", "draftGeneration", "ts"];
+  if (Object.keys(draft).some((key) => !known.includes(key))) return value;
+  const change = changes[0] as Record<string, unknown> | undefined;
+  const source = change?.sourceSave as Record<string, unknown> | undefined;
+  if (
+    change?.path !== plan ||
+    change.key !== "file:" + plan ||
+    source?.enabled !== true ||
+    source.kind !== "local-text-file" ||
+    source.scope !== "single-file" ||
+    source.path !== plan ||
+    source.hash !== change.afterHash ||
+    typeof change.afterText !== "string"
+  )
+    return value;
+
+  // Open only the launcher's fixed path, never a path supplied by the draft.
+  const file = await NodeFSP.open(
+    plan,
+    NodeFSP.constants.O_RDONLY | NodeFSP.constants.O_NOFOLLOW | NodeFSP.constants.O_NONBLOCK,
+  );
+  try {
+    const stat = await file.stat();
+    if (!stat.isFile() || stat.size !== source.size) return value;
+    const bytes = await file.readFile();
+    const hash = "sha256:" + NodeCrypto.createHash("sha256").update(bytes).digest("hex");
+    if (
+      hash !== change.afterHash ||
+      bytes.toString("utf8").replaceAll("\r\n", "\n") !== change.afterText
+    )
+      return value;
+    return { ...draft, savedFileChanges: [] };
+  } finally {
+    await file.close();
+  }
+}
+
 async function start(
   base: string,
   signal: AbortSignal,
@@ -193,6 +243,7 @@ async function start(
           token,
           port: gatewayPort,
           mods: () => active,
+          jsonGet: { path: "/api/draft", map: (value) => reviewDraft(plan, value) },
         }),
       );
       closeGateway = gateway.close;

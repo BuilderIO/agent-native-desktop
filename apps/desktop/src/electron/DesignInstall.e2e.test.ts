@@ -19,6 +19,10 @@ it.skipIf(!id || !source)(
       NodePath.join(NodeOS.tmpdir(), "design-install-"),
     );
     const editions = createEditorSourceEditions(tmp.path, {
+      preparePresenton: async (workspace, node) => {
+        const { preparePresenton } = await import("./PresentonRuntime.ts");
+        await preparePresenton(workspace, NodePath.join(tmp.path, "backend"), node);
+      },
       resolveSpec: (app) => (app === id ? { ...spec, source } : undefined),
       basePatchesDir: () =>
         NodePath.resolve(import.meta.dirname, "../../../../agent-native/mods", id),
@@ -28,11 +32,48 @@ it.skipIf(!id || !source)(
     await editions.installBase(id);
     const first = await editions.activeDist(id);
     expect(first).toBeDefined();
-    const entryFile = "index.html";
+    if (id === "opendesign") {
+      const { createOpenDesignRuntime, openDesignRequestGate } =
+        await import("./OpenDesignRuntime.ts");
+      const runtime = createOpenDesignRuntime(NodePath.join(tmp.path, "projects"));
+      const origin = "t3code://opendesign.artcraft.invalid";
+      const context = await editions.runtimeContext(id);
+      if (!context) throw new Error("Expected an active OpenDesign workspace.");
+      const request = async (path: string, body?: object) => {
+        const url = origin + path;
+        const method = body ? "POST" : "GET";
+        const headers = openDesignRequestGate.stamp({
+          url,
+          method,
+          frame: { url: origin + "/" },
+          requestHeaders: { "Content-Type": "application/json" },
+        });
+        const response = await runtime.handle(
+          new Request(url, { method, headers, body: body ? JSON.stringify(body) : null }),
+          { ...context, origin },
+        );
+        expect(response.status, path).toBe(200);
+        return response.json();
+      };
+      try {
+        const result = await request("/api/agents");
+        const agents = result.agents ?? result;
+        expect(agents.length).toBeGreaterThan(0);
+        expect(agents.filter((agent: { available: boolean }) => agent.available)).toHaveLength(0);
+        await request("/api/projects", { name: "Local demo", id: "design-qa" });
+        await runtime.stop();
+        expect((await request("/api/projects")).projects).toContainEqual(
+          expect.objectContaining({ name: "Local demo" }),
+        );
+      } finally {
+        await runtime.stop();
+      }
+    }
+    const entryFile = id === "presenton" ? "server.js" : "index.html";
     const entryHtml = async () =>
       NodeFSP.readFile(NodePath.join((await editions.activeDist(id))!.dir, entryFile), "utf8");
     const original = await entryHtml();
-    expect(original).toMatch(/<html/i);
+    expect(original).toMatch(id === "presenton" ? /next/i : /<html/i);
     const entry = await editions.batchPatch(id, spec.reviewedPatchSha256);
     expect(entry).toBeDefined();
     const patches = [
@@ -60,6 +101,6 @@ it.skipIf(!id || !source)(
       expect((await editions.batchPatch(id, correction.sha256))?.installed).toBe(false);
     }
     expect((await editions.batchPatch(id, spec.reviewedPatchSha256))?.installed).toBe(false);
-    expect(await entryHtml()).toMatch(/<html/i);
+    expect(await entryHtml()).toMatch(id === "presenton" ? /next/i : /<html/i);
   },
 );

@@ -52,16 +52,16 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
     "Ask about selected code: Copy selected code and its file name for chat from the context menu or Command Palette.",
   ],
   drawdb: [
-    "Copy join: Select two tables and choose Edit > Copy join to preview SQL through their foreign keys.",
-    "Find unindexed keys: Open Problems to find foreign keys missing an index that starts with the same columns in order.",
+    "Copy join: Copy the shortest SQL join between two tables.",
+    "Find unindexed keys: Find foreign keys without a matching index.",
   ],
   stackedit: [
     "Paste table: Paste a range of spreadsheet cells into the editor to make a Markdown table.",
     "Check anchors: Right-click a heading link in the preview to find broken links and jump to their Markdown.",
   ],
   mermaid: [
-    "Rename node: Right-click a node ID in Code to rename its references without changing labels.",
-    "Number edges: Right-click the preview to see linkStyle numbers. Pick one to jump to its source, then press Escape to return.",
+    "Preview rename: See every affected line before renaming a node ID.",
+    "Number edges: See linkStyle numbers and jump from an edge to its code.",
   ],
   plannotator: [
     "Check overlaps: Jump between edits that touch the same words before you send feedback.",
@@ -217,10 +217,22 @@ const curatedExtraApps: readonly BaseStoreApp[] = toBaseApps([
     "Turn Figma files into editable layouts, refine components and export React code.",
   ],
   [
+    "opendesign",
+    "OpenDesign",
+    "Design",
+    "Explore a prototype, inspect its code and pin questions to individual elements.",
+  ],
+  [
     "openslide",
     "Open Slide",
     "Presentations",
     "Build interactive decks in React, refine individual slides and present from the same project.",
+  ],
+  [
+    "presenton",
+    "Presenton",
+    "Presentations",
+    "Edit slide content and layouts, then ask for feedback on a specific slide.",
   ],
   [
     "appflowy",

@@ -1,3 +1,4 @@
+import { storePalettes, type StorePalette } from "./storePalette";
 import { StoreTitle } from "./StoreTitle";
 import { useGT, T } from "gt-react";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
@@ -212,6 +213,7 @@ export function PromoCard({
   image,
   modBadge,
   cta,
+  palette: assigned,
   ctaVisible = false,
   onSelect,
   action,
@@ -222,15 +224,19 @@ export function PromoCard({
   readonly image?: string | undefined;
   readonly modBadge?: ReactNode;
   readonly cta: ReactNode;
+  readonly palette?: StorePalette | undefined;
   readonly ctaVisible?: boolean;
   readonly onSelect: (trigger: HTMLElement) => void;
   readonly action?: ReactNode;
 }) {
   const dom = useId();
+  const palette = assigned ?? storePalettes([id])[0]!;
   return (
     <article className="@container flex min-w-0 snap-start">
       <div
         className={cn(styles.cover, "w-full")}
+        data-palette={palette.family}
+        style={palette.style}
         {...(modBadge ? { "data-mod": id } : { "data-art": id })}
       >
         <button

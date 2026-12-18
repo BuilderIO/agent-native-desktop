@@ -1,4 +1,6 @@
 import { useRouter } from "@tanstack/react-router";
+import { installImportedMod } from "./ModInstallReview";
+import { storePalettes, type StorePalette } from "./storePalette";
 import { rankStore } from "@t3tools/shared/storeSearch";
 import { firstPartyAppName, T3_APP_NAME } from "@agent-native/shell/appNames";
 import { DiscoverSkeleton, ModRowsSkeleton } from "./StoreSkeleton";
@@ -34,12 +36,10 @@ import { modStatus, discoverMods, storeStarterMods } from "../mods/modState";
 import { useStarterModInstaller } from "../mods/useStarterModInstaller";
 import { editorPatchIdea } from "./SourceModIdeas";
 import {
-  activeEditor,
   canGet,
   canLaunch,
   editors,
   openEditorMods,
-  selectSourceMod,
   supportsStoreMods,
   t3App,
   useLibrary,
@@ -157,10 +157,12 @@ export function featuredT3Mods(
 // Show only recognized patches that can be reviewed on this installation.
 // Opening the Store must never trigger a network sync or install a mod.
 export function StoreListings({
+  adjacent,
   children,
   shuffle,
 }: {
   children: ReactNode;
+  adjacent: readonly StorePalette[];
   shuffle: <T>(items: readonly T[]) => readonly T[];
 }) {
   const { catalog, reviewed, failed } = useSourceCatalog(hasT3);
@@ -187,6 +189,10 @@ export function StoreListings({
     const timer = window.setTimeout(() => setAppsFirst(true), 500);
     return () => window.clearTimeout(timer);
   }, [loading]);
+  const colors = storePalettes(
+    picks.slice(0, 2).map(({ kind }) => kind),
+    adjacent,
+  );
   const cards = picks.map(({ mod, kind }, index) => (
     <div key={mod.name + mod.patch} className="@container">
       <T3ModCard
@@ -201,6 +207,7 @@ export function StoreListings({
         kind={kind}
         mod={mod}
         featured={index < 2}
+        palette={colors[index]}
         installed={false}
         onSelect={() => void reviewed.install([reviewedT3Id(mod)])}
       />
@@ -214,8 +221,8 @@ export function StoreListings({
         <AppTile app={t3App} small />
         {gt("Mods for {name}", { name: t3App.name })}
       </h2>
-      <ModReopenNotice appId={t3App.id} items={reviewed.items} />
       <ModCollection>
+        <ModReopenNotice appId={t3App.id} controller={reviewed} />
         <HighlightGrid>{cards.slice(0, 2)}</HighlightGrid>
         {cards.length > 2 && (
           <DiscoverGrid label={gt("Mods for {name}", { name: t3App.name })}>
@@ -452,7 +459,7 @@ function SourceList({
           <T3CatalogStatus loading={(loading && !catalog) || syncing} />
         )}
         {!discover && noMatches && !loading && !syncing ? (empty ?? <NoModResults />) : null}
-        {!embedded && <ModReopenNotice appId={t3App.id} items={reviewed.items} />}
+        {!embedded && <ModReopenNotice appId={t3App.id} controller={reviewed} />}
         {offline ? (
           <p role="status" className="text-sm text-muted-foreground">
             {gt("Could not refresh team mods. Check your connection and try again.")}
@@ -469,9 +476,10 @@ function SourceList({
               const props = {
                 installed: catalog?.installedPatches?.includes(mod.patch) ?? false,
                 onSelect: () =>
-                  void openEditorMods(t3App, undefined, router).then(() => {
-                    if (activeEditor() === t3App.id) selectSourceMod(mod);
-                  }),
+                  void installImportedMod(
+                    { mod, title: mod.name, digest: reviewedT3Id(mod) },
+                    router,
+                  ),
               };
               const key = mod.name + mod.patch;
               return (
@@ -542,10 +550,16 @@ function SourceList({
   }
   function editorRows(items: typeof patches, extras: typeof mentions) {
     if (!items.length && !extras.length) return null;
+    const noticeFor = new Map<string, (typeof items)[number]>();
+    for (const row of items) {
+      const current = noticeFor.get(row.app.id);
+      if (!current || (!current.item?.canUndo && row.item?.canUndo)) noticeFor.set(row.app.id, row);
+    }
     return (
       <>
         <div className="grid min-w-0 gap-x-6 gap-y-4 @2xl:grid-cols-2">
-          {items.map(({ app, name, summary, item, fallbackId }) => {
+          {items.map((row) => {
+            const { app, name, summary, item, fallbackId } = row;
             const listing = item && sidebarListing(item);
             const stage = stages.get(app.id)?.stage;
             const needsApp =
@@ -587,9 +601,25 @@ function SourceList({
                     )
                   }
                 />
-                <fieldset disabled={blocked} className="contents">
-                  <ModReopenNotice appId={app.id} items={reviewed.items} />
-                </fieldset>
+                {noticeFor.get(app.id) === row && (
+                  <fieldset disabled={blocked} className="contents">
+                    <ModReopenNotice
+                      appId={app.id}
+                      appName={app.name}
+                      controller={reviewed}
+                      undo={
+                        item?.canUndo &&
+                        !reviewed.error && (
+                          <ReviewedGroupUndo
+                            controller={reviewed}
+                            appId={app.id}
+                            appName={app.name}
+                          />
+                        )
+                      }
+                    />
+                  </fieldset>
+                )}
               </div>
             );
           })}
@@ -597,18 +627,6 @@ function SourceList({
             <AgentMentionsMod compact={active === "all"} key={app.id} appId={app.id} />
           ))}
         </div>
-        {!reviewed.error &&
-          Array.from(
-            new Set(items.filter(({ item }) => item?.canUndo).map(({ app }) => app)),
-            (app) => (
-              <ReviewedGroupUndo
-                key={app.id}
-                controller={reviewed}
-                appId={app.id}
-                appName={app.name}
-              />
-            ),
-          )}
       </>
     );
   }
@@ -681,7 +699,7 @@ function WorkspaceModAction({
       label={activity.status === "installed" ? gt("Installing…") : gt("Updating…")}
       name={name}
     />
-  ) : activity?.phase === "failed" && !mods.error ? (
+  ) : activity?.phase === "failed" && activity.status !== "installed" && !mods.error ? (
     <div className="flex flex-wrap items-center justify-end gap-2">
       <span role="status" className="text-xs text-destructive">
         {gt("Could not save")}
@@ -833,12 +851,13 @@ export function BuiltInMods({
           .entries(),
       ].sort(([a], [b]) => (a === "other" ? 1 : b === "other" ? -1 : 0))
     : [];
-  const modCard = (mod: (typeof catalog)[number]) => {
+  const modCard = (mod: (typeof catalog)[number], batchRow = false) => {
     const status = modStatus(mods.state, mod.id);
     const name = m(mod.title);
     return (
       <ModCard
         key={mod.id}
+        batchRow={batchRow}
         sidebar={sidebar}
         grouped={grouped && !!workspaceAppArtwork(mod.appCatalogId)}
         appId={mod.appCatalogId}
@@ -861,7 +880,9 @@ export function BuiltInMods({
       </ModCard>
     );
   };
-  const starterBatch = starterBatchEntries(mods.activity, mods.state, catalog, m);
+  const starterBatch = starterBatchEntries(mods.activity, mods.state, catalog, m, (mod) =>
+    modCard(mod, true),
+  );
   const workspace = (
     <section className="space-y-4">
       {!store && onManage ? (
@@ -906,11 +927,15 @@ export function BuiltInMods({
               {id === "other" ? null : appIcon(id, "size-5 rounded-md")}
               {id === "other" ? gt("Other apps") : apps.get(id)}
             </h3>
-            <div className="grid min-w-0 gap-x-6 gap-y-4 @2xl:grid-cols-2">{mods.map(modCard)}</div>
+            <div className="grid min-w-0 gap-x-6 gap-y-4 @2xl:grid-cols-2">
+              {mods.map((mod) => modCard(mod))}
+            </div>
           </div>
         ))
       ) : (
-        <div className="grid min-w-0 gap-x-6 gap-y-4 @2xl:grid-cols-2">{catalog.map(modCard)}</div>
+        <div className="grid min-w-0 gap-x-6 gap-y-4 @2xl:grid-cols-2">
+          {catalog.map((mod) => modCard(mod))}
+        </div>
       )}
     </section>
   );

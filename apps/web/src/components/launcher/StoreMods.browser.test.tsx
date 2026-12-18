@@ -1,3 +1,4 @@
+import "../../../test/storeAgent";
 import { ModsStore } from "../mods/ModsPage";
 import "~/index.css";
 import { sha256 } from "@noble/hashes/sha2";
@@ -5,6 +6,7 @@ import { bytesToHex } from "@noble/hashes/utils";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
+import { sourcePackages } from "@agent-native/shell/sourcePackages";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { act, render } from "../../../test/render";
 import { modJobStore } from "./modJobs";
@@ -87,6 +89,77 @@ it("keeps local mentions available when the reviewed catalog fails and no patche
   await expect.element(get).toBeEnabled();
   await expect.element(screen.getByText("No results found.")).not.toBeVisible();
   await expect.element(screen.getByText("Agent mentions for FigCraft")).not.toBeInTheDocument();
+});
+
+it("opens a filtered-out mod from one batch and undoes only the app’s last change", async () => {
+  const items = (
+    [
+      ["excalidraw-code", "Code window"],
+      ["excalidraw-dark", "Fixed Dark Mode"],
+      ["excalidraw-slides", "Present frames"],
+    ] as const
+  ).map(([key, name]) => ({
+    id: "excalidraw:" + sourcePackages[key].patchId,
+    appId: "excalidraw",
+    name,
+    description: "Drawing tools",
+  }));
+  let installed = true;
+  source.mockReset().mockImplementation(async ({ action }) => {
+    if (action === "catalog")
+      return { base: "0".repeat(40), mods: [], editorPatches: ["excalidraw"] };
+    if (action === "reviewedUndo") installed = false;
+    return {
+      reviewedStatus: {
+        busy: false,
+        canRetry: false,
+        items: items.map((item, index) => ({
+          ...item,
+          canUndo: installed && index !== 1,
+          installed: installed && index !== 1,
+          reopenRequired: installed && index !== 1,
+          phase: installed ? (index === 1 ? "failed" : "installed") : "idle",
+        })),
+      },
+    };
+  });
+  const view = (query: string) => (
+    <GTProvider translations={{ en: {} }} locale="en">
+      <div className="h-96 overflow-y-auto">
+        <div className="h-32" />
+        <StoreMods query={query} onManage={vi.fn()} />
+        <div className="h-96" />
+      </div>
+    </GTProvider>
+  );
+  await using screen = await render(view("excalidraw"));
+  const toggle = screen.getByRole("button", { name: "Show mods" });
+  await expect.element(toggle).toBeVisible();
+  await screen.rerender(view("present frames"));
+  await toggle.click();
+  const batch = screen.getByRole("list", { name: "Mods in this batch" });
+  const code = batch.getByRole("button", { name: "Code window" });
+  const scroller = screen.container.firstElementChild!;
+  scroller.scrollTop = 100;
+  (code.element() as HTMLElement).focus({ preventScroll: true });
+  await userEvent.keyboard("{Enter}");
+  await expect.element(screen.getByRole("heading", { name: "Code window" })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Manage Code window" })).toBeVisible();
+  await screen.getByRole("button", { name: "Back to mods" }).click();
+  await expect.element(code).toHaveFocus();
+  expect(scroller.scrollTop).toBe(100);
+  await expect
+    .element(screen.getByRole("article", { name: "Code window" }))
+    .not.toBeInTheDocument();
+  await expect.element(batch.getByRole("button", { name: "Manage Code window" })).toBeEnabled();
+  const undo = screen.getByRole("button", { name: "Undo last change" });
+  await expect.element(undo).toHaveTextContent("Undo 2 mods");
+  await expect.element(undo).toHaveAccessibleDescription("Code window, Present frames");
+  await undo.click();
+  expect(source.mock.calls.filter(([request]) => request.action === "reviewedUndo")).toEqual([
+    [{ action: "reviewedUndo", ids: ["excalidraw"] }],
+  ]);
+  await expect.element(undo).not.toBeInTheDocument();
 });
 
 it("keeps refresh available when a search misses a newly reviewed mod", async () => {

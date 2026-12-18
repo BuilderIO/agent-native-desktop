@@ -432,6 +432,8 @@ const summaries = new Map([
     "ghostty-macos-comfort",
     msg("Use Option as Alt, copy-on-select, balanced padding and the Ctrl+` quick terminal."),
   ],
+  ["presenton-comments", msg("Ask @Claude to refine a slide.")],
+  ["opendesign-comments", msg("Mention @Claude in an OpenDesign comment.")],
   [
     "univer-agent-mentions",
     msg("Ask Claude or ChatGPT about a cell and get a reply in the same thread."),
@@ -632,6 +634,8 @@ const nativeKeys = new Map([
   ["immich:selection-focus", "immich-selection-focus"],
   ["immich:thumbnail-privacy", "immich-thumbnail-privacy"],
   ["opencode", "opencode-review"],
+  ["presenton", "presenton-comments"],
+  ["opendesign", "opendesign-comments"],
   ["openslide", "openslide-agent-mentions"],
   ["pireel", "pireel-import-captions"],
   ["openpencil", "openpencil-agent-mentions"],
@@ -674,6 +678,8 @@ const nativeKeys = new Map([
   ["ghostty:fix-this-error", "ghostty-fix-this-error"],
   ["ghostty:natural-language-terminal", "ghostty-natural-language-terminal"],
   ["ghostty:macos-comfort", "ghostty-macos-comfort"],
+  ["opendesign:comments", "opendesign-comments"],
+  ["presenton:comments", "presenton-comments"],
   ["openpencil:comments", "openpencil-agent-mentions"],
   ["zen:agent-split-view", "zen-agent-split-view"],
   ["zen:ask-my-tabs", "zen-ask-my-tabs"],
@@ -785,7 +791,7 @@ export function ModArtwork({
   small = false,
 }: {
   readonly id: string;
-  readonly small?: boolean;
+  readonly small?: boolean | "mini";
 }) {
   const key = keyFor(id);
   const manifest = key && packaged.get(key);
@@ -797,7 +803,13 @@ export function ModArtwork({
       alt=""
       width={64}
       height={64}
-      className={small ? "size-11 shrink-0 rounded-xl" : "size-16 shrink-0 rounded-2xl"}
+      className={
+        small === "mini"
+          ? "size-5 shrink-0 rounded-md"
+          : small
+            ? "size-11 shrink-0 rounded-xl"
+            : "size-16 shrink-0 rounded-2xl"
+      }
       src={icon || custom}
     />
   );

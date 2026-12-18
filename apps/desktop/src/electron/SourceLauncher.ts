@@ -7,6 +7,8 @@ import {
   LAUNCHER_T3_UPDATE_CHANNEL,
 } from "../ipc/channels.ts";
 import type { LauncherPackageUpgrade, LauncherTransfer } from "./LauncherPackages.ts";
+import { createPresentonRuntime, preparePresenton } from "./PresentonRuntime.ts";
+import { createOpenDesignRuntime } from "./OpenDesignRuntime.ts";
 import { withLocalModWork } from "./LocalModActivity.ts";
 import { createStockDownloads, readBundledStock, type BundledStock } from "./EditorStock.ts";
 import { publishModRepository } from "./ModRepository.ts";
@@ -849,7 +851,10 @@ export function createSourceLauncher(
     const fetched = spec && stockDownloads.resolve(spec);
     return fetched ? { ...fetched, id: "stock" } : bundledStock(id);
   }
+  const presentonRoot = NodePath.join(root, "presenton");
+  const presenton = createPresentonRuntime(presentonRoot);
   const editorEditions = createEditorSourceEditions(NodePath.join(root, "editor-source"), {
+    preparePresenton: (workspace, node) => preparePresenton(workspace, presentonRoot, node),
     basePatchesDir: (id) => resolveBundledEditorDir("editor-mods", editorModsName(id)),
     bundledStock: (id) => {
       const stock = releaseStock(id);
@@ -861,6 +866,18 @@ export function createSourceLauncher(
     onStage: reportGetStage,
     ...editorEditionsOptions,
   });
+  const openDesign = createOpenDesignRuntime(NodePath.join(root, "opendesign"));
+  function runtimeHandler(id: string, dist: string) {
+    if (id !== "opendesign" && id !== "presenton") return undefined;
+    const guestOrigin = new URL(origin).protocol + "//" + id + ".artcraft.invalid";
+    return async (request: Request) => {
+      const context = await editorEditions.runtimeContext(id);
+      if (disposed || !context) return new Response(null, { status: 503 });
+      return id === "opendesign"
+        ? openDesign.handle(request, { ...context, origin: guestOrigin })
+        : presenton.handle(request, { ...context, origin: guestOrigin, dist });
+    };
+  }
   const studio = createHyperFrames(NodePath.join(root, "hyperframes"), {
     onFallback: () => reportFallback("HyperFrames"),
     activeFrontendDist: () => editorEditions.activeDist("hyperframes"),
@@ -1309,7 +1326,7 @@ export function createSourceLauncher(
             // Rust editors reserve their 10 GiB cold build start (8 GiB budget over the
             // 6,063 MiB measured peak, plus the 2 GiB floor) as 11 decimal GB.
             ...(!entry.prepared
-              ? { setupGB: spec.id === "excalidraw" ? 4 : spec.kind === "rust-trunk" ? 11 : 5 }
+              ? { setupGB: spec.id === "excalidraw" ? 4 : setupFreeGB(spec) }
               : {}),
             ...(entry.blocked ? { disabledReason: entry.blocked } : {}),
           });
@@ -3818,6 +3835,7 @@ export function createSourceLauncher(
             dir: active.dir,
             id: active.id,
             verifyAsset: active.verifyAsset,
+            handleRuntime: runtimeHandler(id, active.dir),
             bundledFonts:
               id === "photocraft" && photoDefault
                 ? NodePath.join(photoDefault, "fonts")
@@ -3864,6 +3882,8 @@ export function createSourceLauncher(
         draining,
         close(),
         developerTools.dispose(),
+        openDesign.stop(),
+        presenton.stop(),
         ...Array.from(tabs.values(), (tab) => tab.close()),
       ]);
     },

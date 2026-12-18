@@ -5,7 +5,13 @@ import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { ToastProvider } from "../ui/toast";
 import { page } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
-import { editors, isAppInstalled, rememberNativeInstall, removeEditor } from "./library";
+import {
+  editors,
+  isAppInstalled,
+  rememberNativeInstall,
+  removalReceipt,
+  removeEditor,
+} from "./library";
 import { uninstallApp } from "./uninstall";
 import { removeNativeMod } from "./removalRecovery";
 import type { runBackgroundAction } from "./backgroundAction";
@@ -36,11 +42,21 @@ function Control({ done }: { done: () => void }) {
   return <button onClick={() => void uninstallApp(app, gt).finally(done)}>Remove FigCraft</button>;
 }
 
-it.each(["deny", "clean", "partial", "blocked", "changed", "cancelled", "dirty"] as const)(
+it.each([
+  "deny",
+  "clean",
+  "partial",
+  "blocked",
+  "changed",
+  "cancelled",
+  "dirty",
+  "edited",
+] as const)(
   "honors the uninstall dialog and retains the right FigCraft receipt after %s",
   async (outcome) => {
     vi.clearAllMocks();
     rememberNativeInstall(app.id, "1");
+    const receipt = removalReceipt(app.id);
     let installed = true;
     const sibling = { appId: "excalidraw", id: "other", installed: true, name: "Paste Table" };
     source.mockImplementation(async ({ action }) =>
@@ -71,6 +87,7 @@ it.each(["deny", "clean", "partial", "blocked", "changed", "cancelled", "dirty"]
     await using screen = await render(
       <GTProvider translations={{ en: {} }} locale="en">
         <Control done={finished.resolve} />
+        {outcome === "edited" && <iframe title="Drawing" data-editor-id={app.id} />}
       </GTProvider>,
     );
     try {
@@ -79,17 +96,24 @@ it.each(["deny", "clean", "partial", "blocked", "changed", "cancelled", "dirty"]
       await dialog.getByText("1 installed mod").click();
       await expect.element(dialog.getByText("Align layers")).toBeVisible();
       await expect.element(dialog.getByText("Paste Table")).not.toBeInTheDocument();
+      if (outcome === "edited") {
+        const frame = screen.container.querySelector("iframe")!;
+        frame.dataset.unsavedChanges = "true";
+        frame.contentDocument!.body.textContent = "Unsaved drawing";
+      }
       await dialog
         .getByRole("button", { name: outcome === "deny" ? "Cancel" : "Uninstall" })
         .click();
       await finished.promise;
+      if (outcome === "edited") {
+        const frame = screen.container.querySelector("iframe")!;
+        expect(frame.contentDocument!.body.textContent).toBe("Unsaved drawing");
+        expect(removalReceipt(app.id)).toBe(receipt);
+      }
+      const blocked = outcome === "deny" || outcome === "dirty" || outcome === "edited";
       const removed = outcome === "clean" || outcome === "partial";
-      expect(remove).toHaveBeenCalledTimes(
-        outcome === "deny" || outcome === "dirty" ? 0 : outcome === "partial" ? 2 : 1,
-      );
-      expect(handoff).toHaveBeenCalledTimes(
-        outcome === "deny" || outcome === "dirty" || outcome === "clean" ? 0 : 1,
-      );
+      expect(remove).toHaveBeenCalledTimes(blocked ? 0 : outcome === "partial" ? 2 : 1);
+      expect(handoff).toHaveBeenCalledTimes(blocked || outcome === "clean" ? 0 : 1);
       expect(isAppInstalled(app.id)).toBe(!removed);
       expect(
         !!JSON.parse(localStorage.getItem("agent-native:launcher-library:v1")!).installed[app.id],
@@ -97,6 +121,35 @@ it.each(["deny", "clean", "partial", "blocked", "changed", "cancelled", "dirty"]
       expect(forget).toHaveBeenCalledTimes(removed ? 1 : 0);
       expect(installed).toBe(!removed);
       expect(sibling.installed).toBe(true);
+    } finally {
+      remove.mockResolvedValue(undefined);
+      await removeEditor(app);
+    }
+  },
+);
+
+it.each(["host cleanup", "mod verification"])(
+  "keeps a replacement receipt for the same version during %s",
+  async (stage) => {
+    vi.clearAllMocks();
+    rememberNativeInstall(app.id, "1");
+    const receipt = removalReceipt(app.id);
+    remove.mockImplementation(async () => {
+      if (stage === "host cleanup") rememberNativeInstall(app.id, "1");
+    });
+    const verify = vi.fn(async () => {
+      rememberNativeInstall(app.id, "1");
+      return true;
+    });
+    try {
+      expect(await removeEditor(app, verify)).toBe(false);
+      expect(remove).toHaveBeenCalledExactlyOnceWith(app.id);
+      expect(verify).toHaveBeenCalledTimes(stage === "host cleanup" ? 0 : 1);
+      expect(removalReceipt(app.id)).not.toBe(receipt);
+      expect(removalReceipt(app.id)?.version).toBe("1");
+      expect(
+        JSON.parse(localStorage.getItem("agent-native:launcher-library:v1")!).installed[app.id],
+      ).toEqual(removalReceipt(app.id));
     } finally {
       remove.mockResolvedValue(undefined);
       await removeEditor(app);
