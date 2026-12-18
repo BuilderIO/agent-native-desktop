@@ -11,6 +11,7 @@ import zedCursorMode from "../../../../../agent-native/mods/zed/zed-cursor-mode/
 import zedCompareSyntax from "../../../../../agent-native/mods/zed/zed-compare-syntax/mod.json" with { type: "json" };
 import zedOpenWorkspace from "../../../../../agent-native/mods/zed/zed-open-workspace/mod.json" with { type: "json" };
 import { descriptionFor } from "./storeDescriptions";
+import { immichModListings } from "./developerToolsCatalog";
 import { msg } from "gt-react";
 import { m, type MessageResolver } from "~/i18n/messages";
 import { galleryImages } from "./StoreGallery";
@@ -119,6 +120,10 @@ const summaries = new Map([
   [
     "pdfcraft-find-blanks",
     msg("Select likely blank backs in a duplex scan so you can review and delete them together."),
+  ],
+  [
+    "posthog-pin-baseline",
+    msg("Pin the numbers on a dashboard and see how much each one changes after a refresh."),
   ],
   [
     "gridcraft-unpivot-columns",
@@ -354,6 +359,7 @@ const summaries = new Map([
     "zen-snooze-tabs",
     msg("Send a research tab away until tomorrow morning and have it reopen in its workspace."),
   ],
+  ...immichModListings.map((mod) => [mod.promoId, mod.summary] as const),
   ["zen-link-scrolling", msg("Scroll two versions of a document together in split view.")],
   [
     "memos-carry-unfinished",
@@ -402,6 +408,7 @@ const summaries = new Map([
 // Scope captures of app-specific tools to the app shown in the frame.
 const nativeKeys = new Map([
   ["immich:library-shortcuts", "immich-library-shortcuts"],
+  ...immichModListings.map((mod) => ["immich:" + mod.id, mod.promoId] as const),
   ["immich:selection-focus", "immich-selection-focus"],
   ["immich:thumbnail-privacy", "immich-thumbnail-privacy"],
   ["opencode", "opencode-review"],

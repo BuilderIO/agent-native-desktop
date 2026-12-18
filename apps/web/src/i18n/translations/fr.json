@@ -930,6 +930,7 @@
   "0f8bee1d8602ddf7": "Se reconnecter",
   "0f959b69c5eb2499": "Ce livre numérique nécessite une liseuse compatible avec son DRM.",
   "0f9a5786e6c3fb3c": "Suivant",
+  "0fac6e60446c5e42": "Épingler les valeurs de référence",
   "0fb02ded4e3a6879": "Le clonage a démarré, mais son projet n’est pas apparu.",
   "0fb181773c3465b1": "Dimensions HEIF non valides.",
   "0fb5b8ddb668d1bd": "{kind}, {label}",
@@ -2566,6 +2567,7 @@
   "2a0148ea9068a814": "Port HTTPS",
   "2a08dc733f2fbfac": "En attente d’approbation",
   "2a0963aa16f8f743": "Réponse inattendue du flux vocal.",
+  "2a0dd66eb21715ba": "Repérez les détails les plus nets parmi les photos presque identiques avant de choisir laquelle garder.",
   "2a10afc112b6e96c": "Graphiques reliés et courbes de tendance en cellule pour vos rapports",
   "2a1419da20c2bb27": "En attente",
   "2a1758375b2701f3": "Impossible d’ajouter le backend",
@@ -2625,6 +2627,7 @@
     }
   ],
   "2ae47d2c824dc0ff": "Placez des hot cues, boucles rythmiques, verrouillage tonal et transitions EQ 3 bandes",
+  "2ae577ba5bd70dfd": "Comparer les détails",
   "2af7b3e160ea9a42": "Open the recording flow from the menu bar.",
   "2b067fba95e3312b": "Empreinte système de T3",
   "2b06a4b6f5369ae2": "L’accès à l’aperçu n’est pas disponible pour ce client.",
@@ -2971,6 +2974,7 @@
   "2fe2acc9ff127813": "Luminosité de {label}",
   "2ff0807c6ca9cb7d": "Dossier local",
   "2ffc366d6a7f88db": "Retirer {name}",
+  "3005b2f74a3ba3dd": "Classer par netteté",
   "300d4800cd6292f9": "Aucune connexion dans l’app proposée. Suivez la documentation du fournisseur pour terminer la configuration.",
   "300e757f4e399ef0": "Simuler le daltonisme",
   "301f702eb6255101": "Menu actuel : {options}",
@@ -4785,6 +4789,7 @@
       "v": "v"
     }
   ],
+  "4dc5c4790733c767": "Épinglez les chiffres d’un tableau de bord pour voir de combien chacun évolue après chaque actualisation.",
   "4dc86e84bb5ece63": "Les personnes n’ont pas pu être lues",
   "4dd09c829329a994": "Message en file d’attente",
   "4dd6a7e617cbdf85": "Accélérez le débogage web local grâce aux présélections de ports locaux en un clic pour Vite (:5173), Next.js (:3000), Astro (:4321) et Storybook (:6006) sur l’écran de connexion de Chrome DevTools. Cliquer sur une puce remplit l’URL sans scanner de ports ni sonder de serveurs.",
@@ -13408,6 +13413,7 @@
   "dc93b51af3f7d8b5": "{status, select, inProgress {Utilisation des transferts de fil} completed {Transferts de fil utilisés} failed {Impossible d’utiliser les transferts de fil} declined {Refus d’utiliser les transferts de fil} stopped {Arrêt de l’utilisation des transferts de fil} other {Utilisation des transferts de fil}}",
   "dc9525e0cf5c1df7": "Mixez des morceaux dans une bibliothèque DJ isolée avec double platine et synchronisation rythmique sur Apple Silicon.",
   "dc96c09cd7c6e3de": "{label} en jours",
+  "dc99f954c4c12db3": "Zoomez sur le même visage dans deux photos à la fois et choisissez la meilleure expression.",
   "dc9a0b68d101e904": "Déjà associé. Associer à nouveau renouvelle l’association avec l’accès que vous choisissez.",
   "dc9fef01949a098f": "Objectif",
   "dca2ca8303bfc14e": "Commiter et pousser sur la ref par défaut ?",

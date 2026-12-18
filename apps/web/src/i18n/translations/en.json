@@ -930,6 +930,7 @@
   "0f8bee1d8602ddf7": "Reconnect",
   "0f959b69c5eb2499": "This ebook requires a reader that supports its DRM.",
   "0f9a5786e6c3fb3c": "Forward",
+  "0fac6e60446c5e42": "Pin baseline",
   "0fb02ded4e3a6879": "The clone started, but its project did not appear.",
   "0fb181773c3465b1": "Invalid HEIF dimensions.",
   "0fb5b8ddb668d1bd": "{kind}, {label}",
@@ -2567,6 +2568,7 @@
   "2a0148ea9068a814": "HTTPS port",
   "2a08dc733f2fbfac": "Waiting for approval",
   "2a0963aa16f8f743": "Unexpected speech stream response.",
+  "2a0dd66eb21715ba": "See which near-duplicate has the clearest detail before choosing what to keep.",
   "2a10afc112b6e96c": "Connected charts and in-cell trend lines for reporting",
   "2a1419da20c2bb27": "Queued",
   "2a1758375b2701f3": "Could not add backend",
@@ -2626,6 +2628,7 @@
     }
   ],
   "2ae47d2c824dc0ff": "Set hot cues, beat loops, key lock and smooth three-band EQ transitions",
+  "2ae577ba5bd70dfd": "Compare details",
   "2af7b3e160ea9a42": "Open the recording flow from the menu bar.",
   "2b067fba95e3312b": "T3 system footprint",
   "2b06a4b6f5369ae2": "Preview access is unavailable for this client.",
@@ -2972,6 +2975,7 @@
   "2fe2acc9ff127813": "{label} brightness",
   "2ff0807c6ca9cb7d": "Local folder",
   "2ffc366d6a7f88db": "Remove {name}",
+  "3005b2f74a3ba3dd": "Rank sharpness",
   "300d4800cd6292f9": "No in-app sign-in advertised. Follow the provider's docs to finish setup.",
   "300e757f4e399ef0": "Simulate colorblindness",
   "301f702eb6255101": "Menu now: {options}",
@@ -4786,6 +4790,7 @@
       "v": "v"
     }
   ],
+  "4dc5c4790733c767": "Pin the numbers on a dashboard and see how much each one changes after a refresh.",
   "4dc86e84bb5ece63": "The people could not be read",
   "4dd09c829329a994": "Queued message",
   "4dd6a7e617cbdf85": "Speed up local web debugging with one-click localhost port presets for Vite (:5173), Next.js (:3000), Astro (:4321) and Storybook (:6006) right on the Chrome DevTools Connect screen. Clicking a chip fills the URL field without scanning ports or probing background servers.",
@@ -13416,6 +13421,7 @@
   "dc93b51af3f7d8b5": "{status, select, inProgress {Using thread transfers} completed {Used thread transfers} failed {Failed to use thread transfers} declined {Declined to use thread transfers} stopped {Stopped using thread transfers} other {Using thread transfers}}",
   "dc9525e0cf5c1df7": "Mix tracks in an isolated DJ library with dual decks and beat sync on Apple silicon.",
   "dc96c09cd7c6e3de": "{label} in days",
+  "dc99f954c4c12db3": "Zoom into the same face in two photos at once and pick the better expression.",
   "dc9a0b68d101e904": "Already linked. Linking again renews it with the access you pick.",
   "dc9fef01949a098f": "Goal objective",
   "dca2ca8303bfc14e": "Commit & push to default ref?",

@@ -930,6 +930,7 @@
   "0f8bee1d8602ddf7": "Återanslut",
   "0f959b69c5eb2499": "Den här e-boken kräver en läsare som stöder dess DRM.",
   "0f9a5786e6c3fb3c": "Framåt",
+  "0fac6e60446c5e42": "Fäst utgångsvärden",
   "0fb02ded4e3a6879": "Kloningen startade, men projektet dök inte upp.",
   "0fb181773c3465b1": "Ogiltiga HEIF-dimensioner.",
   "0fb5b8ddb668d1bd": "{kind}, {label}",
@@ -2568,6 +2569,7 @@
   "2a0148ea9068a814": "HTTPS-port",
   "2a08dc733f2fbfac": "Väntar på godkännande",
   "2a0963aa16f8f743": "Oväntat svar från talströmmen.",
+  "2a0dd66eb21715ba": "Se vilken av de nästan identiska bilderna som har skarpast detaljer innan du väljer vilken du vill behålla.",
   "2a10afc112b6e96c": "Kopplade diagram och trendlinjer i celler för tydlig rapportering",
   "2a1419da20c2bb27": "I kö",
   "2a1758375b2701f3": "Kunde inte lägga till backend",
@@ -2627,6 +2629,7 @@
     }
   ],
   "2ae47d2c824dc0ff": "Ställ in hot cues, taktloopar, tonartslås och mjuka 3-bands EQ-övergångar",
+  "2ae577ba5bd70dfd": "Jämför detaljer",
   "2af7b3e160ea9a42": "Open the recording flow from the menu bar.",
   "2b067fba95e3312b": "T3:s systemavtryck",
   "2b06a4b6f5369ae2": "Förhandsvisningsåtkomst är inte tillgänglig för den här klienten.",
@@ -2973,6 +2976,7 @@
   "2fe2acc9ff127813": "Ljusstyrka för {label}",
   "2ff0807c6ca9cb7d": "Lokal mapp",
   "2ffc366d6a7f88db": "Ta bort {name}",
+  "3005b2f74a3ba3dd": "Sortera efter skärpa",
   "300d4800cd6292f9": "Ingen inloggning i appen erbjuds. Följ leverantörens dokumentation för att slutföra konfigurationen.",
   "300e757f4e399ef0": "Simulera färgblindhet",
   "301f702eb6255101": "Menyn nu: {options}",
@@ -4787,6 +4791,7 @@
       "v": "v"
     }
   ],
+  "4dc5c4790733c767": "Fäst siffrorna på en instrumentpanel och se hur mycket varje värde ändras efter en uppdatering.",
   "4dc86e84bb5ece63": "Personerna kunde inte läsas",
   "4dd09c829329a994": "Köat meddelande",
   "4dd6a7e617cbdf85": "Snabba upp lokal webbfelsökning med snabbförval för localhost-portar som Vite (:5173), Next.js (:3000), Astro (:4321) och Storybook (:6006) direkt på Chrome DevTools anslutningsskärm. Ett klick fyller i adressfältet utan portskanning eller bakgrundssökning.",
@@ -13416,6 +13421,7 @@
   "dc93b51af3f7d8b5": "{status, select, inProgress {Använder trådöverföringar} completed {Använde trådöverföringar} failed {Kunde inte använda trådöverföringar} declined {Avböjde att använda trådöverföringar} stopped {Slutade använda trådöverföringar} other {Använder trådöverföringar}}",
   "dc9525e0cf5c1df7": "Mixa spår i ett isolerat DJ-bibliotek med dubbla däck och taktsynk på Apple Silicon.",
   "dc96c09cd7c6e3de": "{label} i dagar",
+  "dc99f954c4c12db3": "Zooma in på samma ansikte i två bilder samtidigt och välj det bästa ansiktsuttrycket.",
   "dc9a0b68d101e904": "Redan länkad. Om du länkar igen förnyas den med den åtkomst du väljer.",
   "dc9fef01949a098f": "Målbeskrivning",
   "dca2ca8303bfc14e": "Committa och pusha till standard-ref?",

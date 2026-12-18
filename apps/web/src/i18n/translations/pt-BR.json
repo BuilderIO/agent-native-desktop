@@ -930,6 +930,7 @@
   "0f8bee1d8602ddf7": "Reconectar",
   "0f959b69c5eb2499": "Este e-book exige um leitor compatível com seu DRM.",
   "0f9a5786e6c3fb3c": "Avançar",
+  "0fac6e60446c5e42": "Fixar valores de referência",
   "0fb02ded4e3a6879": "O clone começou, mas o projeto não apareceu.",
   "0fb181773c3465b1": "Dimensões HEIF inválidas.",
   "0fb5b8ddb668d1bd": "{kind}, {label}",
@@ -2566,6 +2567,7 @@
   "2a0148ea9068a814": "Porta HTTPS",
   "2a08dc733f2fbfac": "Aguardando aprovação",
   "2a0963aa16f8f743": "Resposta inesperada do stream de fala.",
+  "2a0dd66eb21715ba": "Veja qual das fotos quase idênticas tem os detalhes mais nítidos antes de escolher qual guardar.",
   "2a10afc112b6e96c": "Gráficos conectados e linhas de tendência na célula para relatórios",
   "2a1419da20c2bb27": "Na fila",
   "2a1758375b2701f3": "Não foi possível adicionar o backend",
@@ -2625,6 +2627,7 @@
     }
   ],
   "2ae47d2c824dc0ff": "Defina hot cues, loops de batida, trava de tom e transições com EQ de 3 bandas",
+  "2ae577ba5bd70dfd": "Comparar detalhes",
   "2af7b3e160ea9a42": "Open the recording flow from the menu bar.",
   "2b067fba95e3312b": "Consumo do sistema T3",
   "2b06a4b6f5369ae2": "O acesso à pré-visualização não está disponível para este cliente.",
@@ -2971,6 +2974,7 @@
   "2fe2acc9ff127813": "Brilho de {label}",
   "2ff0807c6ca9cb7d": "Pasta local",
   "2ffc366d6a7f88db": "Remover {name}",
+  "3005b2f74a3ba3dd": "Ordenar por nitidez",
   "300d4800cd6292f9": "Nenhum login no app foi anunciado. Siga a documentação do provedor para concluir a configuração.",
   "300e757f4e399ef0": "Simular daltonismo",
   "301f702eb6255101": "Menu atual: {options}",
@@ -4785,6 +4789,7 @@
       "v": "v"
     }
   ],
+  "4dc5c4790733c767": "Fixe os números de um painel e veja quanto cada um mudou após a atualização.",
   "4dc86e84bb5ece63": "Não foi possível ler as pessoas",
   "4dd09c829329a994": "Mensagem na fila",
   "4dd6a7e617cbdf85": "Acelere a depuração web local com atalhos de portas localhost em um clique para Vite (:5173), Next.js (:3000), Astro (:4321) e Storybook (:6006) na tela de conexão do Chrome DevTools. Clicar em um chip preenche o campo de URL sem escanear portas nem sondar servidores.",
@@ -13408,6 +13413,7 @@
   "dc93b51af3f7d8b5": "{status, select, inProgress {Usando transferências de threads} completed {Usou transferências de threads} failed {Falha ao usar transferências de threads} declined {Recusou-se a usar transferências de threads} stopped {Parou de usar transferências de threads} other {Usando transferências de threads}}",
   "dc9525e0cf5c1df7": "Misture faixas em uma biblioteca de DJ isolada com decks duplos e sincronização de batidas no Apple Silicon.",
   "dc96c09cd7c6e3de": "{label} em dias",
+  "dc99f954c4c12db3": "Amplie o mesmo rosto em duas fotos ao mesmo tempo e escolha a melhor expressão.",
   "dc9a0b68d101e904": "Já vinculado. Vincular novamente renova o vínculo com o acesso escolhido.",
   "dc9fef01949a098f": "Objetivo",
   "dca2ca8303bfc14e": "Fazer commit e push na ref padrão?",

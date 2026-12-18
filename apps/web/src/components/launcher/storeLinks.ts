@@ -56,6 +56,8 @@ const apps = new Map([
 ]);
 
 const nestedMods = new Map([
+  ["immich:compare-details", "immich"],
+  ["immich:rank-sharpness", "immich"],
   ["memos:carry-unfinished", "memos"],
   ["memos:split-headings", "memos"],
   ["code-server:route-comments", "code-server"],
@@ -132,6 +134,7 @@ const mods = new Map([
     "mailspring-smart-followups",
     "super-productivity-focus3",
     "super-productivity-freshstart",
+    "posthog-pin-baseline",
     "super-productivity-quick-capture",
     "opendaw-select-alternates",
     "opendaw-strip-silence",

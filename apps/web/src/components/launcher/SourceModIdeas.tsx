@@ -21,6 +21,7 @@ import {
   InboxIcon,
   LayersIcon,
   ListChecksIcon,
+  PinIcon,
   PlayIcon,
   MoonIcon,
   MessageCircleIcon,
@@ -241,6 +242,17 @@ const ideas = new Map(
         ),
         icon: CopyIcon,
         instructions: sourcePackages["hyperframes-copy-chapters"].manifest.metadata.intent,
+      },
+    ],
+    posthog: [
+      {
+        name: msg("Pin baseline"),
+        capture: "posthog-pin-baseline" as const,
+        patchSummary: msg(
+          "Pin the numbers on a dashboard and see how much each one changes after a refresh.",
+        ),
+        icon: PinIcon,
+        instructions: editorPatchIntents.posthog,
       },
     ],
     opendaw: [
