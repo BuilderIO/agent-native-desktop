@@ -31,6 +31,7 @@ import {
   setAppPaneHidden,
   setEditor,
   setPickerOpen,
+  visibleChatEditor,
 } from "./library";
 
 const source = vi.hoisted(() => {
@@ -480,9 +481,25 @@ it.each(["select", "finish", "dismiss"])(
       const draft = screen.getByLabelText("Chat draft");
       await draft.fill("Keep my unsent question");
       await expect.element(screen.getByRole("tab", { name: "Apps" })).not.toBeInTheDocument();
+      const tab = screen
+        .getByRole("navigation", { name: "Open apps" })
+        .getByRole("button", { name: app.name, exact: true });
+      await expect.element(tab).toBeVisible();
+      await expect.element(screen.getByText(/Preparing Excalidraw/)).toBeVisible();
       await expect.element(button("Get Code window")).toBeEnabled();
+      expect(button("Close mods").query()).toBeNull();
+      // Wide normal tab lays out promo cards two up without a third dedicated sidebar.
+      const firstCard = screen.container.querySelector('[data-mod-card="excalidraw-code"]');
+      const secondCard = screen.container.querySelector('[data-mod-card="excalidraw-dark"]');
+      expect(firstCard && secondCard).toBeTruthy();
+      expect(
+        Math.abs(firstCard!.getBoundingClientRect().top - secondCard!.getBoundingClientRect().top),
+      ).toBeLessThan(8);
+      expect(secondCard!.getBoundingClientRect().left).toBeGreaterThan(
+        firstCard!.getBoundingClientRect().right - 2,
+      );
       expect(activeEditor()).toBeNull();
-      if (choice === "dismiss") await button("Close mods").click();
+      if (choice === "dismiss") await button("Close Excalidraw").click();
       else {
         await button("Get Code window").click();
         await button("Get Fixed Dark Mode").click();
@@ -493,15 +510,18 @@ it.each(["select", "finish", "dismiss"])(
       await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
       await expect.element(draft).toBeVisible();
       await expect.element(draft).toHaveValue("Keep my unsent question");
+      // The embedded app takes over the same normal tab automatically without auto-opening Mods.
+      await expect.element(button("Close mods")).not.toBeInTheDocument();
+      const pane = screen.container.querySelector('[data-style-tab="excalidraw"]')!;
+      expect(pane).toBeVisible();
       if (choice !== "dismiss") {
         await vi.waitFor(() => expect(installed).toEqual([items[0]!.id]));
+        // Reopen Mods on demand in the normal tab while the second mod is still building.
         await button("Mods").click();
         await expect
           .element(screen.getByRole("progressbar", { name: /Fixed Dark Mode/ }))
           .toBeVisible();
         await expect.element(screen.getByText("Reopen to finish updating")).not.toBeInTheDocument();
-        const pane = screen.container.querySelector('[data-style-tab="excalidraw"]')!;
-        expect(pane).toBeVisible();
         await expect.element(button("Reopen")).not.toBeInTheDocument();
         if (choice === "finish") {
           await act(() => build.resolve());
@@ -510,8 +530,8 @@ it.each(["select", "finish", "dismiss"])(
             .element(screen.getByText("Reopen to finish updating"))
             .not.toBeInTheDocument();
         }
-        await expect.element(button("Go to app")).not.toBeInTheDocument();
-        await button("Close mods").click();
+        await expect.element(button("Go to app")).toBeVisible();
+        await button("Go to app").click();
         expect(pane.isConnected).toBe(true);
         expect(pane).toBeVisible();
         if (choice === "select") {
@@ -523,27 +543,20 @@ it.each(["select", "finish", "dismiss"])(
         expect(installed).toEqual([]);
         await expect.element(button("Close mods")).not.toBeInTheDocument();
         backgroundJobs = true;
-        await button("Mods").click();
-        await act(() => {
-          window.dispatchEvent(new Event("launcher-mods-changed"));
-        });
+        // Reopen Mods on demand via + on the tab bar.
+        await button("New tab").click();
+        await button("Excalidraw mods").click();
         const progress = (name: string) => screen.getByRole("progressbar", { name });
         await expect.element(progress("Queued Code window")).toBeVisible();
         await expect.element(progress("Installing… Fixed Dark Mode")).toBeVisible();
         await expect.element(button("Custom mods")).toBeVisible();
-        await expect.element(button("Go to app")).not.toBeInTheDocument();
-        const custom = button("Custom mods").element();
-        const drawer = custom.closest("aside")!;
-        expect(drawer.lastElementChild?.contains(custom)).toBe(true);
-        expect(
-          drawer.getBoundingClientRect().bottom - custom.getBoundingClientRect().bottom,
-        ).toBeLessThan(20);
+        await expect.element(button("Go to app")).toBeVisible();
         await button("Fixed Dark Mode").click();
         await expect.element(button("Back to mods")).toBeVisible();
-        await expect.element(button("Go to app")).not.toBeInTheDocument();
+        await expect.element(button("Go to app")).toBeVisible();
         await button("Back to mods").click();
         await button("Custom mods").click();
-        await expect.element(button("Go to app")).not.toBeInTheDocument();
+        await expect.element(button("Go to app")).toBeVisible();
         await button("Close mods").click();
         backgroundJobs = false;
         await act(() => {
@@ -611,7 +624,13 @@ it.each([true, false])(
       await expect.element(button("View progress").first()).toBeVisible();
       expect(screen.router!.state.location.pathname).toBe("/");
       await button("View progress").first().click();
+      const tab = screen
+        .getByRole("navigation", { name: "Open apps" })
+        .getByRole("button", { name: app.name, exact: true });
+      await expect.element(tab).toBeVisible();
+      await expect.element(screen.getByText(/Preparing Plannotator/)).toBeVisible();
       await expect.element(button("Get Check anchors")).toBeEnabled();
+      expect(button("Close mods").query()).toBeNull();
       expect(screen.getByRole("searchbox", { name: "Search mods" }).query()).toBeNull();
       const path = screen.router!.state.location.pathname;
       const key = threadSelection.current!;
@@ -625,7 +644,7 @@ it.each([true, false])(
           threadSelection.current = scopedThreadKey(elsewhere);
           await screen.router!.navigate({ to: "/$environmentId/$threadId", params: elsewhere });
         });
-        await expect.element(button("Close mods")).not.toBeInTheDocument();
+        await expect.element(tab).not.toBeInTheDocument();
         await screen.getByLabelText("Chat draft").fill("Unsent on the other thread");
       }
       gate.resolve();
@@ -642,12 +661,47 @@ it.each([true, false])(
       }
       await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
       await expect.element(screen.getByLabelText("Chat draft")).toBeVisible();
-      await button("Mods").click();
+      // Plannotator opens automatically in the same tab without auto-opening Mods.
+      await expect.element(button("Close mods")).not.toBeInTheDocument();
+      await vi.waitFor(() =>
+        expect(
+          source.mock.calls.some(
+            ([request]) => request.action === "bounds" && request.id === app.id && request.rect,
+          ),
+        ).toBe(true),
+      );
+      const closesBeforeMods = source.mock.calls.filter(
+        ([request]) => request.action === "close" && request.id === app.id,
+      ).length;
+      if (away) {
+        await button("New tab").click();
+        await button("Plannotator mods").click();
+      } else {
+        await button("Mods").click();
+      }
+      // Opening in-tab Mods hides the native WebContentsView without closing Plannotator or dropping chat context.
+      expect(visibleChatEditor()).toBe(app.id);
+      await vi.waitFor(() =>
+        expect(
+          source.mock.calls.some(
+            ([request]) =>
+              request.action === "bounds" && request.id === app.id && request.rect === null,
+          ),
+        ).toBe(true),
+      );
+      expect(
+        source.mock.calls.filter(([request]) => request.action === "close" && request.id === app.id)
+          .length,
+      ).toBe(closesBeforeMods);
       await expect.element(button("Manage Check anchors")).toBeVisible();
       await expect.element(button("Manage Check overlaps")).toBeVisible();
+      await expect.element(button("Go to app")).toBeVisible();
       expect(screen.getByRole("searchbox", { name: "Search mods" }).query()).toBeNull();
       expect(screen.router!.state.location.pathname).toBe(path);
-      await button("Close mods").click();
+      // Clicking the active app tab returns cleanly from Mods to Plannotator.
+      await tab.click();
+      await expect.element(button("Close mods")).not.toBeInTheDocument();
+      expect(visibleChatEditor()).toBe(app.id);
       await act(() => setAppPaneHidden(true));
       await expect.element(button("Mods")).not.toBeInTheDocument();
     } finally {
@@ -660,7 +714,7 @@ it.each([true, false])(
   },
 );
 
-it("keeps a dirty open editor and its drawer through three quick Gets and a chat restore", async () => {
+it("keeps a dirty open editor and its in-tab mods through three quick Gets, resize, and a chat restore", async () => {
   await page.viewport(1350, 800);
   const id = "excalidraw";
   const spec = editorSourceById(id)!;
@@ -714,12 +768,28 @@ it("keeps a dirty open editor and its drawer through three quick Gets and a chat
     </GTProvider>,
   );
   try {
+    const tabPane = () =>
+      screen.container.querySelector<HTMLElement>('[data-style-tab="excalidraw"]')!;
     const frame = () =>
       screen.container.querySelector<HTMLIFrameElement>('[data-style-tab="excalidraw"] iframe')!;
     const drawing = frame().contentDocument!;
     drawing.body.dataset.unsaved = "diagram";
     const picker = screen.getByRole("button", { name: "Close mods" }).element();
+    const modsAside = () =>
+      screen.getByRole("complementary", { name: "Excalidraw mods" }).element();
     expect(screen.getByRole("searchbox", { name: "Search mods" }).query()).toBeNull();
+    // In-tab Mods fills the normal app tab at wide width with 2-up promo cards (no third sidebar).
+    expect(
+      Math.abs(modsAside().getBoundingClientRect().width - tabPane().getBoundingClientRect().width),
+    ).toBeLessThan(2);
+    const wideCard0 = screen.container.querySelector('[data-mod-card="excalidraw-code"]')!;
+    const wideCard1 = screen.container.querySelector('[data-mod-card="excalidraw-dark"]')!;
+    expect(
+      Math.abs(wideCard0.getBoundingClientRect().top - wideCard1.getBoundingClientRect().top),
+    ).toBeLessThan(8);
+    expect(wideCard1.getBoundingClientRect().left).toBeGreaterThan(
+      wideCard0.getBoundingClientRect().right - 2,
+    );
     const choices = names.map((name) =>
       screen.getByRole("button", { name: "Get " + name, exact: true }),
     );
@@ -732,11 +802,23 @@ it("keeps a dirty open editor and its drawer through three quick Gets and a chat
     await choices[2]!.click();
     await act(() => restoreEditorTab(id, true));
     expect(picker.isConnected).toBe(true);
+    // At narrow width Mods stays full-pane in the single app tab and stacks cards in one column.
     await page.viewport(805, 720);
-    const rect = frame().getBoundingClientRect();
-    expect(rect.width).toBeGreaterThanOrEqual(320);
-    expect(rect.height).toBeGreaterThan(240);
-    expect(picker.getBoundingClientRect().top).toBeGreaterThanOrEqual(rect.bottom);
+    const tabRect = tabPane().getBoundingClientRect();
+    const asideRect = modsAside().getBoundingClientRect();
+    expect(tabRect.width).toBeGreaterThanOrEqual(320);
+    expect(Math.abs(asideRect.width - tabRect.width)).toBeLessThan(2);
+    expect(Math.abs(asideRect.top - tabRect.top)).toBeLessThan(2);
+    expect(wideCard1.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      wideCard0.getBoundingClientRect().bottom - 2,
+    );
+    expect(frame().contentDocument).toBe(drawing);
+    expect(drawing.body.dataset.unsaved).toBe("diagram");
+    // Return to the mounted dirty board while Mods is still busy, then let the queue finish.
+    await screen.getByRole("button", { name: "Go to app", exact: true }).click();
+    await expect
+      .element(screen.getByRole("button", { name: "Close mods" }))
+      .not.toBeInTheDocument();
     expect(frame().contentDocument).toBe(drawing);
     expect(drawing.body.dataset.unsaved).toBe("diagram");
     gate.resolve();
@@ -744,7 +826,15 @@ it("keeps a dirty open editor and its drawer through three quick Gets and a chat
     await expect.element(screen.getByLabelText("Chat draft")).toHaveValue("Unsent instructions");
     expect(frame().contentDocument).toBe(drawing);
     expect(drawing.body.dataset.unsaved).toBe("diagram");
-    expect(picker.isConnected).toBe(true);
+    // Reopen Mods via + on the tab bar and confirm the dirty guest, chat context and applied mods survive.
+    await screen.getByRole("button", { name: "New tab", exact: true }).click();
+    await screen.getByRole("button", { name: "Excalidraw mods", exact: true }).click();
+    await expect
+      .element(screen.getByRole("complementary", { name: "Excalidraw mods" }))
+      .toBeVisible();
+    expect(visibleChatEditor()).toBe(id);
+    expect(frame().contentDocument).toBe(drawing);
+    expect(drawing.body.dataset.unsaved).toBe("diagram");
   } finally {
     gate.resolve();
     closeEditor(id);
