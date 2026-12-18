@@ -716,9 +716,11 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const gt = useGT();
   const resolveMessage = useMessages();
   const pitch = (message?: string) => (message ? resolveMessage(message) : undefined);
-  const { library, busy, choosing, error, active, retry, requestedDetail, newApp } = useLibrary();
+  const { library, busy, getting, choosing, error, active, retry, requestedDetail, newApp } =
+    useLibrary();
   // Waiting on the user's choice is not work: no spinner or timer until setup actually runs.
-  const working = busy === choosing ? null : busy;
+  const working =
+    getting.filter((id) => id !== choosing).at(-1) ?? (busy === choosing ? null : busy);
   const appFlowyRequest = useAppFlowyInstall();
   const { projects, refreshLocalApps, localIssue } = useLocalApps(active);
   const localApps = projects ?? [];
@@ -759,7 +761,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       {createButton(gt("Create app"))}
     </div>
   ) : null;
-  const preparing = [...editors, ...localApps].find((app) => app.id === busy);
+  const preparing = [...editors, ...localApps].find((app) => app.id === working);
   const errorText = splitLauncherError(error ?? "");
   const { page: chosenPage } = useLibrary();
   const page = initialPage ?? chosenPage;
