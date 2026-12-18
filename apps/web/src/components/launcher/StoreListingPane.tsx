@@ -1,9 +1,33 @@
 import { ScreenshotGallery } from "./StoreGallery";
 import { useGT } from "gt-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { CircleCheckIcon, XIcon } from "lucide-react";
+import { IconBrandGithub } from "@tabler/icons-react";
+import {
+  CheckIcon,
+  CircleCheckIcon,
+  ClockIcon,
+  CodeXmlIcon,
+  CopyIcon,
+  GlobeIcon,
+  LockKeyholeIcon,
+  RefreshCwIcon,
+  XIcon,
+} from "lucide-react";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { Button } from "../ui/button";
+import { useStableCallback } from "~/hooks/useStableCallback";
+import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
+import {
+  Dialog,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+  DialogTrigger,
+} from "../ui/dialog";
+import { Spinner } from "../ui/spinner";
+import { toastManager } from "../ui/toast";
+import { ModPatchReview, ModPatchSummary } from "./ModPatchReview";
 import { Input } from "../ui/input";
 import { editors } from "./library";
 import { formatLauncherError } from "./launcherError";
@@ -16,57 +40,53 @@ type Draft = { digest: string } & (
 );
 type Props = { id: string; workspace?: string; close: () => void; generate?: ReactNode };
 export function StoreListingPane(props: Props) {
-  const [key, reload] = useState(0);
-  return (
-    <Listing
-      key={JSON.stringify([props.id, props.workspace, key])}
-      {...props}
-      refresh={() => reload((n) => n + 1)}
-    />
-  );
+  return <Listing key={JSON.stringify([props.id, props.workspace])} {...props} />;
 }
-function Listing({ id, workspace, close, generate, refresh }: Props & { refresh: () => void }) {
+function Listing({ id, workspace, close, generate }: Props) {
   const gt = useGT();
   const [draft, setDraft] = useState<Draft | null>();
   const [receipt, setReceipt] = useState<ReviewReceipt>();
   const [error, setError] = useState("");
   const [unconfirmed, setUnconfirmed] = useState(false);
-  const [linked, setLinked] = useState(false);
   const [editing, setEditing] = useState(false);
-  const [operation, setOperation] = useState<"submit" | "withdraw" | "edit">();
+  const [operation, setOperation] = useState<"submit" | "withdraw" | "edit" | "refresh">();
   const busy = !!operation;
-  const [detailsOpen, setDetailsOpen] = useState(false);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Fetch the reviewed snapshot on mount and manual refresh, ignoring closed panes.
-  useEffect(() => {
+  const load = useStableCallback(() => {
     let live = true;
     void source(
       workspace ? { action: "modProposal", id, workspace } : { action: "communityPreview", id },
     ).then(
       (result) => {
         if (!live) return;
+        setOperation(undefined);
         const digest = result.proposalDigest;
         if (digest && result.modDraft) setDraft({ kind: "mod", entry: result.modDraft, digest });
         else if (digest && result.listing) setDraft({ kind: "app", app: result.listing, digest });
         else setDraft(null);
         setReceipt(result.receipt);
         // Already submitted: offering Submit again could upload it twice.
-        if (result.receiptError) {
-          setError(result.receiptError);
-          setUnconfirmed(true);
-        }
+        setError(result.receiptError ?? "");
+        setUnconfirmed(!!result.receiptError);
       },
       (e) => {
         if (!live) return;
+        setOperation(undefined);
+        setUnconfirmed(true);
+        setReceipt(undefined);
         const message = formatLauncherError(e, gt("Could not load the listing."));
-        if (!workspace && message === "Add listing.json (at most 16 KiB).") setDraft(null);
-        else setError(message);
+        if (!workspace && message === "Add listing.json (at most 16 KiB).") {
+          setDraft(null);
+          setError("");
+        } else setError(message);
       },
     );
     return () => {
       live = false;
     };
-  }, [id, workspace, gt]);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read the local listing and review receipt when this workspace opens.
+  useEffect(load, [load]);
   const local = draft?.kind === "app" && !draft.app.repo;
   const createRepo = local && receipt?.status === "approved";
   const isMod = draft?.kind === "mod";
@@ -105,16 +125,10 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
     try {
       const confirmed = await requestConfirmDialog(
         receipt.repo
-          ? isMod
-            ? gt(
-                "Withdraw this mod from the Store? Your GitHub repository will stay public. Installed copies will keep working.",
-              )
-            : gt(
-                "Withdraw this app from the Store? Your GitHub repository will stay public. Installed copies will keep working.",
-              )
-          : isMod
-            ? gt("Withdraw this mod from review? You can submit it again later.")
-            : gt("Withdraw this app from review? You can submit it again later."),
+          ? gt(
+              "Withdraw this mod from the Store? Your GitHub repository will stay public. Installed copies will keep working.",
+            )
+          : gt("Withdraw this mod from review? You can submit it again later."),
         { variant: "destructive" },
       );
       if (confirmed && button.isConnected) {
@@ -129,16 +143,11 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
         else setError(gt("Could not confirm withdrawal. Try again."));
       }
     } catch (e) {
-      setError(
-        formatLauncherError(
-          e,
-          isMod ? gt("Could not withdraw this mod.") : gt("Could not withdraw this app."),
-        ),
-      );
+      setError(formatLauncherError(e, gt("Could not withdraw this mod.")));
     }
     setOperation(undefined);
   }
-  const checkLocal = local && receipt?.status === "pending" && !linked;
+  const checkLocal = local && receipt?.status === "pending" && !receipt.repo;
   const canSubmit =
     !editing &&
     !unconfirmed &&
@@ -159,11 +168,10 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
             },
       );
       if (result.submission) {
-        setLinked(true);
         setReceipt({
           id: result.submission.repo,
           status: "pending",
-          reason: gt("Your public repository is linked. The listing is awaiting approval."),
+          repo: result.submission.repo,
         });
       } else if (result.receipt) setReceipt(result.receipt);
       else setError(gt("Could not confirm submission. Try again."));
@@ -177,13 +185,41 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
   const state = receipt?.status;
   const editable = !!listing && !unconfirmed && (!state || state === "withdrawn");
 
+  const publishing = publishMod || createRepo;
+  const repo = receipt?.repo;
+  const showRefresh =
+    !editing && (checkLocal || (isMod && state) || draft === null || (error && !createRepo));
+  const refreshLabel = checkLocal ? gt("Check review status") : gt("Refresh");
+  const NoticeIcon = publishing || app?.repo ? GlobeIcon : LockKeyholeIcon;
+  const notice = listing
+    ? publishMod
+      ? gt("Your mod, listing and screenshots go public on GitHub and in the Store.")
+      : gt("Only reviewers receive your mod, listing and screenshots.")
+    : createRepo
+      ? gt(
+          "Your app files and listing go public on GitHub before Store review. They stay public if you withdraw.",
+        )
+      : app?.repo
+        ? gt("Only your listing and public GitHub link go to Store reviewers.")
+        : gt("Only reviewers receive your app files, listing and screenshots.");
   return (
     <section
       aria-label={gt("Store listing")}
       className="flex min-h-0 min-w-0 flex-1 flex-col bg-background"
     >
       <header className="flex items-center justify-between gap-2 border-b px-4 py-2">
-        <h2 className="text-sm font-medium">{gt("Store listing")}</h2>
+        <h2 className="me-auto text-sm font-medium">{gt("Store listing")}</h2>
+        {draft && !editing && (
+          <Dialog>
+            <DialogTrigger render={<Button variant="ghost-muted" size="xs" />}>
+              <CodeXmlIcon />
+              {gt("View files")}
+            </DialogTrigger>
+            <DialogPopup className="max-w-2xl">
+              <ListingFiles draft={draft} receipt={receipt} />
+            </DialogPopup>
+          </Dialog>
+        )}
         <Button
           size="icon-sm"
           variant="ghost"
@@ -195,14 +231,7 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
         </Button>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both">
-        <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-6 py-10">
-          {!workspace && draft !== undefined && !app?.repo && !receipt?.repo && (
-            <p className="text-sm text-muted-foreground">
-              {gt(
-                "Publishing after review creates a public GitHub repository. It stays public if you withdraw the app.",
-              )}
-            </p>
-          )}
+        <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-6 py-6">
           {draft ? (
             <>
               {editing && editable ? (
@@ -304,7 +333,7 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
               {editing && listing && (
                 <ScreenshotGallery name={listing.title} images={listing.screenshots} />
               )}
-              {editable && (
+              {editing && (
                 <p className="text-sm text-muted-foreground">
                   {gt("Use this chat to refine the name, icon or screenshots.")}
                 </p>
@@ -317,29 +346,69 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
                 : gt("Loading listing…")}
             </p>
           ) : null}
-          {state && (
-            <div role="status" className="space-y-2 rounded-xl border p-4 text-sm">
-              <div className="flex items-center gap-2 font-medium">
-                {(state === "pending" || state === "approved") && (
-                  <CircleCheckIcon className="size-4" />
+          {!draft && (draft === null || error) && generate}
+        </div>
+      </div>
+      {(draft || error || showRefresh) && (!editing || error) && (
+        <footer className="max-h-[50%] shrink-0 overflow-y-auto border-t scrollbar-gutter-both">
+          <div className="mx-auto flex max-w-3xl flex-col gap-1.5 px-4 py-3">
+            {(state || error || showRefresh) && (
+              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1.5 text-sm">
+                {state && (
+                  <span role="status" className="flex items-center gap-2 font-medium">
+                    {state === "pending" && <ClockIcon className="size-4" />}
+                    {state === "approved" && <CircleCheckIcon className="size-4" />}
+                    {state === "pending"
+                      ? gt("Submitted for review")
+                      : state === "approved"
+                        ? repo
+                          ? gt("Published")
+                          : gt("Approved")
+                        : state === "withdrawn"
+                          ? gt("Withdrawn")
+                          : state === "blocked"
+                            ? gt("Blocked by scan")
+                            : gt("Rejected")}
+                  </span>
                 )}
-                <span>
-                  {state === "pending"
-                    ? gt("Submitted for review")
-                    : state === "approved"
-                      ? receipt.repo
-                        ? gt("Published")
-                        : gt("Approved")
-                      : state === "withdrawn"
-                        ? gt("Withdrawn")
-                        : state === "blocked"
-                          ? gt("Blocked by scan")
-                          : gt("Rejected")}
-                </span>
+                {error && (
+                  <p
+                    role="alert"
+                    className={
+                      state
+                        ? "order-last w-full text-destructive wrap-anywhere"
+                        : "min-w-0 flex-1 text-destructive wrap-anywhere"
+                    }
+                  >
+                    {error}
+                  </p>
+                )}
+                {showRefresh && (
+                  <Button
+                    size="icon-xs"
+                    variant="ghost-muted"
+                    disabled={busy}
+                    aria-label={refreshLabel}
+                    title={refreshLabel}
+                    onClick={() => {
+                      if (checkLocal) void submit();
+                      else {
+                        setOperation("refresh");
+                        load();
+                      }
+                    }}
+                  >
+                    {operation === "refresh" || (checkLocal && operation === "submit") ? (
+                      <Spinner />
+                    ) : (
+                      <RefreshCwIcon />
+                    )}
+                  </Button>
+                )}
                 {isMod && (state === "pending" || state === "approved") && (
                   <Button
-                    className="ml-auto"
-                    size="sm"
+                    className="ms-auto"
+                    size="xs"
                     variant="ghost-destructive"
                     disabled={busy}
                     onClick={(event) => void withdraw(event.currentTarget)}
@@ -348,123 +417,153 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
                   </Button>
                 )}
               </div>
-              <p>
-                {receipt?.reason ??
-                  (state === "pending"
-                    ? workspace
-                      ? gt("Your mod is private. You can publish it on GitHub after approval.")
-                      : gt("Your draft is private until it passes review.")
-                    : null)}
-              </p>
-              {receipt.repo && receipt.revision && (
-                <a
-                  className="inline-block text-xs underline wrap-anywhere"
-                  href={"https://github.com/" + receipt.repo + "/tree/" + receipt.revision}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  {gt("View source on GitHub")} · {receipt.repo}
-                </a>
-              )}
-            </div>
-          )}
-          {error && (
-            <p role="alert" className="text-sm text-destructive wrap-anywhere">
-              {error}
-            </p>
-          )}
-          {!draft && (draft === null || error) && generate}
-        </div>
-      </div>
-      <footer className="flex max-h-[65%] shrink-0 flex-wrap items-center justify-between gap-3 overflow-y-auto border-t px-4 py-3">
-        <div className="min-w-0 flex-[1_1_16rem] space-y-1 text-xs leading-relaxed text-muted-foreground">
-          {listing ? (
-            <>
-              <p className="font-medium text-foreground">
-                {publishMod || receipt?.repo
-                  ? gt("Public on GitHub and in the Store")
-                  : gt("Only reviewers can see this submission")}
-              </p>
-              <p>
-                {gt(
-                  "{count, plural, one {Your mod, listing summary and {count} screenshot} other {Your mod, listing summary and {count} screenshots}}",
-                  { count: listing.screenshots.length },
-                )}
-              </p>
-              {isMod && (publishMod || (receipt?.repo && receipt.revision)) && (
-                <p className="wrap-anywhere">
-                  {receipt?.repo && receipt.revision
-                    ? gt(
-                        "Anyone can install your mod right now from its GitHub URL, using Import mod in the Store: {url}",
-                        { url: "https://github.com/" + receipt.repo },
-                      )
-                    : gt(
-                        "Once it is on GitHub, anyone can install your mod from its GitHub URL, using Import mod in the Store.",
-                      )}
-                </p>
-              )}
-            </>
-          ) : (
-            !workspace &&
-            (createRepo
-              ? gt(
-                  "This creates a public GitHub repository from the approved app and submits its link for Store review.",
-                )
-              : gt("Refine in chat. Submissions go to private review."))
-          )}
-          {draft && !editing && (
-            <details onToggle={(event) => setDetailsOpen(event.currentTarget.open)}>
-              <summary className="w-fit cursor-pointer text-foreground">{gt("Details")}</summary>
-              {detailsOpen && (
-                <>
-                  {listing && receipt && (
-                    <p className="mt-2 wrap-anywhere">{gt("Review ID {id}", { id: receipt.id })}</p>
+            )}
+            {receipt?.reason && <p className="text-sm wrap-anywhere">{receipt.reason}</p>}
+
+            {repo ? (
+              <PublishedLink repo={repo} revision={receipt.revision} isMod={isMod} />
+            ) : (
+              draft &&
+              !editing && (
+                <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
+                  <p className="flex min-w-0 flex-[1_1_15rem] items-start gap-2 text-xs leading-4.5 text-muted-foreground">
+                    <NoticeIcon className="mt-0.5 size-3.5 shrink-0" />
+                    {notice}
+                  </p>
+                  {canSubmit && !checkLocal && (
+                    <Button size="multiline" disabled={busy} onClick={() => void submit()}>
+                      {operation === "submit" ? (
+                        <Spinner />
+                      ) : publishing ? (
+                        <IconBrandGithub />
+                      ) : null}
+                      {publishing ? gt("Publish on GitHub") : gt("Submit for review")}
+                    </Button>
                   )}
-                  <pre className="mt-2 max-h-[min(11rem,18dvh)] overflow-auto rounded-md bg-muted p-2 whitespace-pre-wrap wrap-anywhere">
-                    {draft.kind === "mod"
-                      ? JSON.stringify(
-                          {
-                            ...draft.entry.mod,
-                            patch: undefined,
-                            listing: { ...listing, screenshots: undefined },
-                          },
-                          null,
-                          2,
-                        ) +
-                        "\n" +
-                        draft.entry.mod.patch
-                      : [
-                          app?.repo ?? gt("Saved app.json and public files"),
-                          app?.revision,
-                          app?.recipe,
-                        ]
-                          .filter(Boolean)
-                          .join("\n")}
-                  </pre>
-                </>
-              )}
-            </details>
-          )}
-        </div>
-        {(draft === null || error || (state && workspace)) && !createRepo && !checkLocal && (
-          <Button variant="outline" disabled={busy} onClick={refresh}>
-            {gt("Refresh")}
-          </Button>
-        )}
-        {draft && canSubmit && (
-          <Button disabled={busy} onClick={() => void submit()}>
-            {operation === "submit"
-              ? gt("Submitting…")
-              : publishMod
-                ? gt("Publish on GitHub")
-                : createRepo
-                  ? gt("Create public GitHub repo")
-                  : checkLocal
-                    ? gt("Check review status")
-                    : gt("Submit for review")}
-          </Button>
-        )}
-      </footer>
+                </div>
+              )
+            )}
+          </div>
+        </footer>
+      )}
     </section>
+  );
+}
+
+function PublishedLink({
+  repo,
+  revision,
+  isMod,
+}: {
+  repo: string;
+  revision: string | undefined;
+  isMod: boolean;
+}) {
+  const gt = useGT();
+  const { copyToClipboard, isCopied } = useCopyToClipboard({
+    onError: () => toastManager.add({ type: "error", title: gt("Could not copy") }),
+  });
+  const url = "https://github.com/" + repo;
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+      <div className="min-w-0 flex-[1_1_12rem] space-y-1 text-xs text-muted-foreground">
+        <a
+          className="flex w-fit max-w-full items-center gap-1.5 text-foreground hover:underline"
+          aria-label={gt("View source on GitHub") + " · " + repo}
+          href={revision ? url + "/tree/" + revision : url}
+          target="_blank"
+          rel="noreferrer"
+        >
+          <IconBrandGithub className="size-4 shrink-0" />
+          <span className="truncate">{repo}</span>
+        </a>
+        <p>
+          {isMod
+            ? gt("Install now with Store → Import mod.")
+            : gt("Public on GitHub. Awaiting Store approval.")}
+        </p>
+      </div>
+      <Button
+        className="ms-auto"
+        variant="outline"
+        size="sm-multiline"
+        aria-label={isCopied ? gt("Copied") : gt("Copy GitHub link")}
+        onClick={() => copyToClipboard(url, undefined)}
+      >
+        {isCopied ? <CheckIcon /> : <CopyIcon />}
+        {gt("Copy GitHub link")}
+      </Button>
+    </div>
+  );
+}
+
+function ListingFiles({ draft, receipt }: { draft: Draft; receipt: ReviewReceipt | undefined }) {
+  const gt = useGT();
+  const [raw, setRaw] = useState(false);
+  const entry = draft.kind === "mod" ? draft.entry : undefined;
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle className="me-6">
+          {draft.kind === "mod" ? draft.entry.listing.title : draft.app.name}
+        </DialogTitle>
+        {entry && (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+            <ModPatchSummary patch={entry.mod.patch} />
+            <Button size="xs" variant="outline" onClick={() => setRaw(!raw)}>
+              {raw ? gt("Changes") : gt("Patch and metadata")}
+            </Button>
+          </div>
+        )}
+      </DialogHeader>
+      <DialogPanel>
+        {draft.kind === "app" ? (
+          <>
+            <p className="text-sm wrap-anywhere select-text">
+              {draft.app.repo ?? gt("Saved app.json and public files")} {draft.app.revision}
+            </p>
+            <FileContents name="app.yaml" text={draft.app.recipe} />
+          </>
+        ) : raw ? (
+          <>
+            <FileContents name="change.patch" text={draft.entry.mod.patch} />
+            <FileContents
+              name={gt("Metadata")}
+              text={JSON.stringify(
+                {
+                  ...draft.entry.mod,
+                  patch: undefined,
+                  listing: { ...draft.entry.listing, screenshots: undefined },
+                },
+                null,
+                2,
+              )}
+            />
+          </>
+        ) : (
+          <ModPatchReview patch={draft.entry.mod.patch} />
+        )}
+        {entry && receipt && (
+          <p className="text-xs text-muted-foreground wrap-anywhere select-text">
+            {gt("Review ID {id}", { id: receipt.id })}
+          </p>
+        )}
+      </DialogPanel>
+    </>
+  );
+}
+
+function FileContents({ name, text }: { name: string; text: string }) {
+  return (
+    <div className="space-y-1.5">
+      <h3 className="text-sm font-medium">{name}</h3>
+      <pre
+        tabIndex={0}
+        aria-label={name}
+        className="max-h-72 overflow-auto rounded-lg bg-muted p-3 text-xs whitespace-pre-wrap wrap-anywhere select-text"
+      >
+        {text}
+      </pre>
+    </div>
   );
 }

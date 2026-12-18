@@ -1087,7 +1087,9 @@ it("features real workspace previews and drills into the chosen app category", a
     }
   }
   await screen.getByRole("tab", { name: "Mods" }).click();
-  await expect.element(screen.getByRole("button", { name: "Import", exact: true })).toBeEnabled();
+  await expect
+    .element(screen.getByRole("button", { name: "Import mod", exact: true }))
+    .toBeEnabled();
 });
 
 it("ranks newly listed tools without surfacing excluded workspace apps", async () => {
