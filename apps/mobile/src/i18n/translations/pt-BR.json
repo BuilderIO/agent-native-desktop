@@ -3011,6 +3011,7 @@
   "78afe8f657a424b5": "Este ambiente não conseguiu informar o uso.",
   "78bf018d20589722": "Não foi possível configurar o acesso do ambiente ao relay.",
   "78bf470bf7712936": "Sem conflitos com {branch}",
+  "78c2610af132181b": "Compose, sequence and mix music in a free open-source multitrack digital audio workstation.",
   "78ccf685018ef797": "Vinculada",
   "78ce399d5ddd8c0d": "{status, select, inProgress {Esquecendo um ambiente vinculado} completed {Esqueceu um ambiente vinculado} failed {Falha ao esquecer um ambiente vinculado} declined {Recusou-se a esquecer um ambiente vinculado} stopped {Parou de esquecer um ambiente vinculado} other {Esquecendo um ambiente vinculado}}",
   "78d34854295169a7": "{count, plural, one {Tentou listar os ambientes vinculados {count} vez} other {Tentou listar os ambientes vinculados {count} vezes}}",

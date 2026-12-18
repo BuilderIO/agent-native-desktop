@@ -128,6 +128,10 @@
   background: linear-gradient(125deg, #ffe4d9, #ff9d7a);
   color: #541a0b;
 }
+.cover[data-art="opendaw"] {
+  background: linear-gradient(130deg, #161c20, #2c3e44);
+  color: #f3f7f8;
+}
 .feature {
   display: flex;
   flex-direction: column;

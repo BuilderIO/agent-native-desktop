@@ -138,6 +138,20 @@ const desktopTools: readonly {
     source: "https://github.com/heygen-com/hyperframes",
   },
   {
+    id: "opendaw",
+    name: "openDAW",
+    category: "Music",
+    get summary() {
+      return m(
+        msg(
+          "Compose, sequence and mix music in a free open-source multitrack digital audio workstation.",
+        ),
+      );
+    },
+    source: "https://github.com/andremichelle/openDAW",
+    aliases: ["DAW", "Ableton", "Ableton Live", "Logic Pro", "GarageBand"],
+  },
+  {
     id: "plannotator",
     name: "Plannotator",
     category: "Developer tools",

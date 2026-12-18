@@ -1,3 +1,4 @@
+import opendawCountIn from "../mods/opendaw/opendaw-count-in/mod.json" with { type: "json" };
 import openpencilComments from "../mods/openpencil/openpencil-comments/mod.json" with { type: "json" };
 import openslideComments from "../mods/openslide/openslide-comments/mod.json" with { type: "json" };
 import simpleSidebar from "../mods/t3/simple-sidebar/mod.json" with { type: "json" };
@@ -20,6 +21,10 @@ import lastProject from "../mods/t3/last-project/mod.json" with { type: "json" }
 
 // The installed identity remains SHA-256(base + patch) for T3 and SHA-256(patch) for editors.
 export const sourcePackages = {
+  "opendaw-count-in": {
+    manifest: opendawCountIn,
+    patchId: "9aa928faa7e0f005eb7d8e3fc136328eced45572613cfb2259e85fe5b9f807e9",
+  },
   "openpencil-comments": {
     manifest: openpencilComments,
     patchId: "cd5f227a63bc249337cb43e19c085344d2b04455219830f3d19e66955a50462a",

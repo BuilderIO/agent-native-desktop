@@ -2995,6 +2995,7 @@
   "78afe8f657a424b5": "この環境は使用量を報告できませんでした。",
   "78bf018d20589722": "環境のリレーアクセスを構成できませんでした。",
   "78bf470bf7712936": "{branch} との競合はありません",
+  "78c2610af132181b": "Compose, sequence and mix music in a free open-source multitrack digital audio workstation.",
   "78ccf685018ef797": "リンク済み",
   "78ce399d5ddd8c0d": "{status, select, inProgress {リンク済みの環境を削除しています} completed {リンク済みの環境を削除しました} failed {リンク済みの環境を削除できませんでした} declined {リンク済みの環境の削除は拒否されました} stopped {リンク済みの環境の削除を中止しました} other {リンク済みの環境を削除しています}}",
   "78d34854295169a7": "{count, plural, other {リンク済みの環境を {count} 回一覧表示しようとしました}}",

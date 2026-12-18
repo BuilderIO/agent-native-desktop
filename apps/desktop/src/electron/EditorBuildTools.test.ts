@@ -201,6 +201,36 @@ it("skips a Yarn Classic launcher that ignores the selected Node 22", async () =
   expect((await tools.command(excalidraw, "yarn")).program).toBe(NodePath.join(compatible, "yarn"));
 });
 
+it("keeps the openDAW toolchain in the private build environment and requires the wasm target", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "daw-tools-"));
+  const bin = NodePath.join(root.path, "bin");
+  const npm = NodePath.join(root.path, "lib/node_modules/npm/bin");
+  await NodeFSP.mkdir(bin);
+  await NodeFSP.mkdir(npm, { recursive: true });
+  await NodeFSP.writeFile(NodePath.join(npm, "npm-cli.js"), "");
+  await writeExe(bin, "node", 'if [ "$1" = "-v" ]; then echo v24.1.0; else echo 11.5.0; fi');
+  await writeExe(bin, "git", 'echo "git version 2.45.0"');
+  await writeExe(bin, "cargo", 'echo "cargo 1.99.0-nightly"');
+  await writeExe(bin, "rustc", 'echo "rustc 1.99.0-nightly"');
+  await writeExe(bin, "rustup", "echo rust-src");
+  const spec = editorSourceById("opendaw")!;
+  const rustup = NodePath.join(root.path, "rustup");
+  const cargo = NodePath.join(root.path, "private");
+  const tools = createEditorBuildTools(root.path, {
+    PATH: bin,
+    RUSTUP_HOME: rustup,
+    CARGO_HOME: cargo,
+    CI: "1",
+  });
+  await expect(tools.ensure(spec, true, async () => true)).rejects.toThrow("wasm32");
+  await writeExe(bin, "rustup", "echo rust-src\necho rust-std-wasm32-unknown-unknown");
+  await tools.ensure(spec, true, async () => true);
+  const command = await tools.command(spec, "npm");
+  expect(command.prefixArgs).toEqual([NodePath.join(npm, "npm-cli.js")]);
+  expect(command.env).toMatchObject({ RUSTUP_HOME: rustup, CARGO_HOME: cargo });
+  expect(command.env.CI).toBeUndefined();
+});
+
 it("probes Node 22 and Bun 1.4.x for bun-vite editors and requires explicit consent when missing", async () => {
   await using root = await NodeFSP.mkdtempDisposable(
     NodePath.join(NodeOS.tmpdir(), "editor-tools-bun-"),
