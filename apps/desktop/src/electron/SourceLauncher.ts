@@ -2272,7 +2272,9 @@ export function createSourceLauncher(
       return {
         mailspring: await mailspring.setMod(
           enabled === true,
-          modId === "mailspring-smart-followups" ? "mailspring-smart-followups" : "keyboard-triage",
+          modId === "mailspring-smart-followups" || modId === "mailspring-check-recipients"
+            ? modId
+            : "keyboard-triage",
         ),
       };
     if (action === "mailspringSetAgents")

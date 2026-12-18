@@ -12,6 +12,7 @@ export interface MailspringStatus {
   readonly engineVerified: boolean;
   readonly modEnabled: boolean;
   readonly smartFollowupsEnabled?: boolean;
+  readonly checkRecipientsEnabled?: boolean;
   readonly modVersion: string;
   readonly agentsEnabled: boolean;
   readonly agentsPort: number | null;
@@ -19,6 +20,11 @@ export interface MailspringStatus {
   readonly restartNeeded: boolean;
   readonly sourceChanged: boolean;
 }
+
+type MailspringModId =
+  | "keyboard-triage"
+  | "mailspring-smart-followups"
+  | "mailspring-check-recipients";
 
 type MailspringAction =
   | "mailspringStatus"
@@ -31,7 +37,7 @@ type MailspringAction =
 async function call(
   action: MailspringAction,
   enabled?: boolean,
-  modId?: "keyboard-triage" | "mailspring-smart-followups",
+  modId?: MailspringModId,
 ): Promise<MailspringStatus> {
   const reply = await source({
     action,
@@ -44,10 +50,8 @@ async function call(
 
 export const mailspringStatus = () => call("mailspringStatus");
 export const mailspringLaunch = (modEnabled?: boolean) => call("mailspringLaunch", modEnabled);
-export const mailspringSetMod = (
-  enabled: boolean,
-  modId?: "keyboard-triage" | "mailspring-smart-followups",
-) => call("mailspringSetMod", enabled, modId);
+export const mailspringSetMod = (enabled: boolean, modId?: MailspringModId) =>
+  call("mailspringSetMod", enabled, modId);
 export const mailspringSetAgents = (enabled: boolean) => call("mailspringSetAgents", enabled);
 export const mailspringRevertSource = () => call("mailspringRevertSource");
 export const mailspringRevealSource = () => call("mailspringRevealSource");

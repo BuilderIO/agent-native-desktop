@@ -5,7 +5,7 @@ mail client. It is not made, endorsed or supported by its authors. "Mailspring" 
 is used here only to say which program this is.
 
 Mailspring and its sync engine are licensed under the GNU General Public License version 3 (the `LICENSE` file in
-this folder). The reviewed patch and the keyboard mod in this folder are licensed the same way, as modified
+this folder). The reviewed patch and the extensions in this folder are licensed the same way, as modified
 versions of Mailspring.
 
 - Upstream app: https://github.com/Foundry376/Mailspring
@@ -14,7 +14,7 @@ versions of Mailspring.
 - Pinned engine revision: `5396658b17cf45ec5ab14a62c51527ea894f2c5e`. The engine is the prebuilt binary the pinned
   app downloads for that revision. Agent Native checks its sha256 and its macOS code signature before opening it.
   Its source is at the revision above. The libraries it vendors keep their own licenses.
-- Changes: `001-standalone.patch` in this folder, and the `keyboard-triage` and `mailspring-smart-followups` unified mod packages (`mod.json`, `README.md`, `changes.patch`, `assets/`), whose extension trees Agent Native materializes into your Mailspring profile only while each mod is on.
+- Changes: `001-standalone.patch` in this folder, and the `keyboard-triage`, `mailspring-smart-followups` and `mailspring-check-recipients` unified mod packages (`mod.json`, `README.md`, `changes.patch`, `assets/`), whose extension trees Agent Native materializes into your Mailspring profile only while each mod is on.
 
 Agent Native does not ship a Mailspring binary. Get fetches the pinned revision, checks the patch against a
 recorded sha256, applies it, builds on your Mac and keeps the editable source on your disk. Everything needed to

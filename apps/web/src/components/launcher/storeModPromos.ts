@@ -43,6 +43,13 @@ const picks = [
     openDetail: true,
   },
   {
+    id: "mailspring-check-recipients",
+    appId: "mailspring",
+    name: msg("Check recipients"),
+    search: "check recipients",
+    openDetail: true,
+  },
+  {
     id: "zen-agent-split-view",
     appId: "zen",
     name: msg("Agent Split View"),

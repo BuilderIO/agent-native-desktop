@@ -58,6 +58,7 @@ const nestedMods = new Map([
   ["photocraft-comments", "photocraft"],
   ["figcraft:original-tabs", "figcraft"],
   ["dbeaver:assistant", "dbeaver"],
+  ["mailspring:check-recipients", "mailspring"],
   ["appflowy:assistant", "appflowy"],
 ]);
 
