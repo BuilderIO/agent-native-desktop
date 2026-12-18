@@ -6,11 +6,13 @@ import { publicationTurn } from "./publicationChat";
 
 const fixture = vi.hoisted(() => ({
   start: vi.fn(),
+  create: vi.fn(),
+  stopped: false,
   source: vi.fn(),
   remember: vi.fn(),
   connected: false,
   visible: false,
-  auth: { profileId: "one" },
+  auth: { status: "authenticated", profileId: "one" },
   runs: [] as { userMessageId: string; status: string }[],
   selection: { current: "local:chat" },
   model: { instanceId: "connected", model: "current" },
@@ -30,6 +32,7 @@ vi.mock("~/state/environments", () => ({
 vi.mock("~/state/entities", () => ({
   readThreadShell: () => ({
     projectId: "project",
+    source: { latestRunStopRequested: fixture.stopped },
     modelSelection: fixture.model,
     runtimeMode: "approval-required",
     interactionMode: "default",
@@ -38,6 +41,7 @@ vi.mock("~/state/entities", () => ({
 vi.mock("~/state/primaryEnvironment", () => ({ localEnvironmentIdAtom: "localId" }));
 vi.mock("~/state/server", () => ({ environmentServerConfigsAtom: "config" }));
 vi.mock("~/state/threads", () => ({
+  environmentThreadShells: { quietThreadShellAtom: () => "ready" },
   environmentThreadDetails: { quietThreadAtom: () => "detail" },
   threadEnvironment: { startTurn: "start" },
 }));
@@ -53,29 +57,37 @@ vi.mock("~/rpc/atomRegistry", () => ({
             : new Map([
                 [
                   "local",
-                  { providers: [{ instanceId: "connected", models: [{ slug: "current" }] }] },
+                  {
+                    settings: { defaultModelSelection: fixture.model },
+                    providers: [{ instanceId: "connected", models: [{ slug: "current" }] }],
+                  },
                 ],
               ]),
   },
 }));
 vi.mock("@t3tools/client-runtime/state/runtime", () => ({ runAtomCommand: fixture.start }));
-vi.mock("./sourceAgent", () => ({
-  choices: () => [{ selection: fixture.model, auth: fixture.auth }],
-  startBoundSourceTurn: async (
-    host: { start: (input: unknown) => Promise<unknown> },
-    target: { ref: { threadId: string } },
-    _title: string,
-    text: string,
-    context: unknown,
-    messageId: string,
-  ) =>
-    host.start({
-      input: {
-        ...target,
-        threadId: target.ref.threadId,
-        message: { messageId, text, context, attachments: [] },
-      },
-    }),
+vi.mock("~/providerInstances", () => ({
+  isProviderInstanceHealthy: () => true,
+  providerInstanceEntriesFor: () => [
+    {
+      instanceId: fixture.model.instanceId,
+      enabled: true,
+      installed: true,
+      status: "ready",
+      isAvailable: true,
+      displayName: "Fixture",
+      models: [{ slug: "current", isDefault: true }],
+      snapshot: { auth: fixture.auth },
+    },
+  ],
+}));
+vi.mock("~/composerDraftStore", () => ({ useComposerDraftStore: { getState: () => ({}) } }));
+vi.mock("./modJobGateway", () => ({ modJobGateway: { createThread: fixture.create } }));
+vi.mock("./modAppChat", () => ({
+  showEditorMention: () => {
+    fixture.selection.current = "local:fresh";
+    fixture.visible = true;
+  },
 }));
 vi.mock("./sourceClient", () => ({ source: fixture.source }));
 vi.mock("./sourceTurn", () => ({ rememberSourceDraft: fixture.remember }));
@@ -146,6 +158,12 @@ it("dismisses or resumes the selected change once and consumes consent only in i
     fixture.runs.push(run);
     const claim = () => confirmModPublication("local:chat", "figcraft", messageId);
     if (fixture.runs.length === 2) {
+      fixture.stopped = true;
+      expect((await claim()).status).toBe("unavailable");
+      fixture.stopped = false;
+      fixture.auth.profileId = "other";
+      expect((await claim()).status).toBe("unavailable");
+      fixture.auth.profileId = "one";
       run.status = "cancelled";
       expect((await claim()).status).toBe("unavailable");
     } else {
@@ -161,4 +179,45 @@ it("dismisses or resumes the selected change once and consumes consent only in i
   expect(fixture.source).not.toHaveBeenCalled();
   expect(await submitMod(publication, button)).toEqual(approved);
   expect(fixture.source).toHaveBeenCalledExactlyOnceWith(publication);
+});
+
+it("creates a local conversation before preparing a saved edit when no sidebar thread exists", async () => {
+  fixture.selection.current = "";
+  fixture.visible = false;
+  fixture.connected = true;
+  fixture.start.mockReset().mockImplementationOnce(async (_, __, { input }) => {
+    expect(input.threadId).toBe("fresh");
+    fixture.runs.push({ userMessageId: input.message.messageId, status: "completed" });
+    return { _tag: "Success" };
+  });
+  fixture.create.mockResolvedValueOnce({ environmentId: "local", threadId: "fresh" });
+  fixture.source.mockReset().mockImplementationOnce(() => {
+    expect(fixture.visible).toBe(true);
+    return { workspace: "/saved" };
+  });
+  await publicationTurn(
+    "figcraft",
+    undefined,
+    { isConnected: true } as HTMLElement,
+    "Publish mod",
+    () => "Prepare only",
+    undefined,
+    "selected",
+    {} as import("@tanstack/react-router").AnyRouter,
+  );
+  expect(fixture.create).toHaveBeenCalledOnce();
+  expect(fixture.source).toHaveBeenCalledExactlyOnceWith({
+    action: "editorPrepare",
+    id: "figcraft",
+  });
+  expect(fixture.remember).toHaveBeenLastCalledWith(
+    "/saved",
+    expect.any(String),
+    "figcraft",
+    undefined,
+    "fresh",
+    true,
+    "selected",
+  );
+  expect(fixture.start).toHaveBeenCalledOnce();
 });

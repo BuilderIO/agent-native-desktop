@@ -1,4 +1,5 @@
-import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
+import type { AnyRouter } from "@tanstack/react-router";
+import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { ModelSelection, ProviderInstanceId, ScopedThreadRef } from "@t3tools/contracts";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
@@ -16,7 +17,11 @@ import { environmentShell } from "~/state/shell";
 import { readEnvironment, readPrimaryEnvironmentId } from "~/state/environments";
 import { localEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import { environmentServerConfigsAtom } from "~/state/server";
-import { environmentThreadDetails, threadEnvironment } from "~/state/threads";
+import {
+  environmentThreadShells,
+  environmentThreadDetails,
+  threadEnvironment,
+} from "~/state/threads";
 import { waitForAtomValue } from "~/state/waitForAtomValue";
 import { activeEditor, revealEditorChat, visibleChatEditor } from "./library";
 import { choices, startBoundSourceTurn } from "./sourceAgent";
@@ -28,15 +33,19 @@ function conversation(ref: ScopedThreadRef) {
 }
 
 function selection(
-  ref: ScopedThreadRef,
+  ref: ScopedThreadRef | null,
   preferred?: ModelSelection,
   provider = preferred?.instanceId,
 ) {
-  const shell = conversation(ref);
-  const config = appAtomRegistry.get(environmentServerConfigsAtom).get(ref.environmentId);
-  if (!shell || !config) return;
-  const available = choices(config, "app", shell.projectId);
-  const choice = available.find((item) => item.selection.instanceId === provider);
+  const environmentId = ref?.environmentId ?? readPrimaryEnvironmentId();
+  const config =
+    environmentId && appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId);
+  if (!config) return;
+  const available = choices(config, "app", ref ? conversation(ref)?.projectId : null);
+  const instance = provider ?? config.settings.defaultModelSelection?.instanceId;
+  const choice =
+    available.find((item) => item.selection.instanceId === instance) ??
+    (!provider && available.length === 1 ? available[0] : undefined);
   if (!choice) return;
   return preferred &&
     config.providers.some(
@@ -48,9 +57,11 @@ function selection(
     : choice.selection;
 }
 
-async function connect(ref: ScopedThreadRef, current: () => boolean) {
-  const shell = readThreadShell(ref);
-  const draft = shell ? null : useComposerDraftStore.getState().getComposerDraft(ref);
+async function connect(ref: ScopedThreadRef | null, current: () => boolean) {
+  const environmentId = readPrimaryEnvironmentId();
+  if (!environmentId) return;
+  const shell = ref && readThreadShell(ref);
+  const draft = shell || !ref ? null : useComposerDraftStore.getState().getComposerDraft(ref);
   const preferred =
     shell?.modelSelection ??
     (draft?.activeProvider ? draft.modelSelectionByProvider[draft.activeProvider] : undefined);
@@ -72,7 +83,7 @@ async function connect(ref: ScopedThreadRef, current: () => boolean) {
     provider?: ProviderInstanceId;
   } | null>();
   requestConnectAi({
-    environmentId: ref.environmentId,
+    environmentId,
     context: m(msg("Connect AI to publish your mod")),
     onConnected: (_, selected, provider) =>
       answer.resolve(selected ? { model: selected } : provider ? { provider } : null),
@@ -107,24 +118,54 @@ export async function publicationTurn(
   instructions: (messageId: string) => string,
   register?: (key: string, messageId: string, current: () => boolean) => () => void,
   selectedChange?: string,
+  router?: AnyRouter,
 ) {
-  const key = threadSelection.current;
-  const ref = key && parseScopedThreadKey(key);
-  if (!key || !ref || ref.environmentId !== readPrimaryEnvironmentId() || !conversation(ref))
+  let key = threadSelection.current;
+  const original = key ? parseScopedThreadKey(key) : null;
+  const environmentId = readPrimaryEnvironmentId();
+  if (!environmentId || (original && original.environmentId !== environmentId))
+    throw new Error(m(msg("Open the app’s chat to publish this mod.")));
+  const existing = original && conversation(original) ? original : null;
+  if (!existing && (register || !router))
     throw new Error(m(msg("Open the app’s chat to publish this mod.")));
   const current = () =>
     (!register || trigger.isConnected) &&
     threadSelection.current === key &&
     activeEditor() === id &&
-    appAtomRegistry.get(localEnvironmentIdAtom) === ref.environmentId &&
-    readPrimaryEnvironmentId() === ref.environmentId;
-  const action = key + (register ? ":submit" : ":prepare");
+    appAtomRegistry.get(localEnvironmentIdAtom) === environmentId &&
+    readPrimaryEnvironmentId() === environmentId;
+  const action = (key ?? id) + (register ? ":submit" : ":prepare");
   if (!trigger.isConnected || !current() || starting.has(action)) return;
   starting.add(action);
   let release: (() => void) | undefined;
   try {
-    const modelSelection = await connect(ref, current);
+    const modelSelection = await connect(existing, current);
     if (!modelSelection || !current()) return;
+    let target = existing;
+    if (!target && router) {
+      const [{ modJobGateway }, { showEditorMention }] = await Promise.all([
+        import("./modJobGateway"),
+        import("./modAppChat"),
+      ]);
+      if (!current()) return;
+      target = (await modJobGateway.createThread(title, null, {
+        environmentId,
+        modelSelection,
+        signal: new AbortController().signal,
+      })) as ScopedThreadRef | null;
+      if (!current()) return;
+      if (!target) throw new Error(m(msg("The chat could not start. Try again.")));
+      key = scopedThreadKey(target);
+      await showEditorMention(router, target);
+      await waitForAtomValue({
+        registry: appAtomRegistry,
+        atom: environmentThreadShells.quietThreadShellAtom(target),
+        timeoutMs: 15000,
+        predicate: Boolean,
+      });
+    }
+    if (!target || !key || !current()) return;
+    const ref = target;
     const currentConfig = () =>
       appAtomRegistry.get(environmentServerConfigsAtom).get(ref.environmentId);
     const config = currentConfig();
@@ -167,7 +208,17 @@ export async function publicationTurn(
     const atom = environmentThreadDetails.quietThreadAtom(ref);
     const run = () =>
       appAtomRegistry.get(atom)?.projection.runs.find((item) => item.userMessageId === messageId);
-    release = register?.(key, messageId, () => inChat() && run()?.status === "running");
+    release = register?.(key, messageId, () => {
+      const active = readThreadShell(ref);
+      return (
+        !!active &&
+        !active.archivedAt &&
+        !active.deletedAt &&
+        !active.source.latestRunStopRequested &&
+        inChat() &&
+        run()?.status === "running"
+      );
+    });
     await startBoundSourceTurn(
       {
         localId: appAtomRegistry.get(localEnvironmentIdAtom),

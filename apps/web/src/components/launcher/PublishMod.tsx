@@ -1,3 +1,4 @@
+import { useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { useState } from "react";
 import { Button } from "../ui/button";
@@ -18,6 +19,7 @@ export function PublishMod({
   onStart?: () => void;
 }) {
   const gt = useGT();
+  const router = useRouter({ warn: false });
   const [busy, setBusy] = useState(false);
   async function prepare(button: HTMLButtonElement) {
     if (busy) return;
@@ -42,6 +44,7 @@ export function PublishMod({
           ].join(" "),
         undefined,
         digest,
+        router,
       );
     } catch (error) {
       toastManager.add({
