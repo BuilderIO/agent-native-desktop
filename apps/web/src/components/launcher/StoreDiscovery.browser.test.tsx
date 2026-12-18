@@ -1,3 +1,4 @@
+import "../../../test/storeAgent";
 import "~/index.css";
 import {
   DESKTOP_ORIGIN_ALLOWLIST,
