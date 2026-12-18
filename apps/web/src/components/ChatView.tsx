@@ -4028,6 +4028,7 @@ export default function ChatView(props: ChatViewProps) {
           <header
             ref={threadPanelPopoverAnchorRef}
             data-chat-header
+            data-launcher-chat={launcherHeader || undefined}
             className={cn(
               "relative bg-background [[data-panel-animations=true]_&]:motion-safe:transition-[padding-left] [[data-panel-animations=true]_&]:motion-safe:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:motion-safe:ease-out",
               isElectron
@@ -4044,9 +4045,6 @@ export default function ChatView(props: ChatViewProps) {
                     compactComposer ? "pr-2.5" : "pr-(--workspace-gutter-end)",
                   ),
               hideChatTitle && "justify-end",
-              tabbedChats &&
-                launcherHeader &&
-                "border-b border-border bg-sidebar [--toolbar-background:var(--sidebar)]",
               COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
             )}
           >

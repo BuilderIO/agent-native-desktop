@@ -27,7 +27,7 @@ export function PaneTab({
       className={cn(
         "group/tab flex h-8 items-center rounded-lg border border-transparent px-1 text-sm [-webkit-app-region:no-drag]",
         active
-          ? "border-border/70 bg-background shadow-xs"
+          ? "bg-foreground/[0.06] text-foreground dark:bg-foreground/[0.08]"
           : "text-muted-foreground hover:bg-hover hover:text-foreground",
         className,
       )}

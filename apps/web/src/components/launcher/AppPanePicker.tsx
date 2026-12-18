@@ -56,7 +56,7 @@ const nameOf = (app: App) => ("appId" in app ? workspaceAppName(app) : app.name)
 
 /** The same app grid opens installed apps below the composer and picks tabs in the app pane. */
 export function AppPanePicker({
-  onDismiss,
+  onDismiss = () => undefined,
   installedApps,
   appsOnly,
 }:
@@ -137,7 +137,7 @@ export function AppPanePicker({
       } else if (!index) void router.navigate({ to: "/", search: {} });
     }
     setPickerOpen(false);
-    onDismiss?.();
+    onDismiss();
   }
 
   function openSideTool(tool: SideToolId) {
@@ -148,7 +148,7 @@ export function AppPanePicker({
     if (activeEditor()) setAppPaneHidden(true);
     setPickerOpen(false);
     requestSideTool(tool);
-    onDismiss?.();
+    onDismiss();
   }
 
   const sideToolLabels: Record<SideToolId, string> = {
@@ -186,7 +186,7 @@ export function AppPanePicker({
           event.preventDefault();
           event.stopPropagation();
           if (opener.current instanceof HTMLElement) opener.current.focus({ preventScroll: true });
-          onDismiss?.();
+          onDismiss();
           return;
         }
         if (event.metaKey || event.ctrlKey || event.altKey) return;

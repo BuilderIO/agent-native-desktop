@@ -28,7 +28,7 @@ function ChatSidebarTab(props: {
       ref={active ? revealActiveTab : undefined}
       active={active}
       name={name}
-      className="min-w-28"
+      className={active ? "min-w-28" : "min-w-20"}
       onClose={closable ? () => onClose(threadKey) : undefined}
     >
       <button

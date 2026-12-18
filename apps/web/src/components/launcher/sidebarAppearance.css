@@ -48,7 +48,8 @@
   background: var(--background);
   color: var(--foreground);
 }
-[data-sidebar-style] > [data-chat-header]:not(:has([data-chat-sidebar-tab])) {
+[data-sidebar-style] > [data-chat-header],
+[data-chat-header][data-launcher-chat] {
   /* A themed or collapsed shell normally paints its own toolbar here. */
   --toolbar-background: var(--background);
   --app-chrome-background: var(--background);
@@ -64,6 +65,9 @@
   padding-inline-end: 12px;
   gap: 12px;
   background: var(--background);
+}
+[data-chat-header][data-launcher-chat]:has([data-chat-sidebar-tab]) {
+  gap: 4px;
 }
 [data-sidebar-style] [data-sidebar-brand]:only-child {
   flex: 1;

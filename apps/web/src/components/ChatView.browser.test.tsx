@@ -1654,6 +1654,8 @@ it("keeps the app and drafts when switching, closing and reopening chat tabs", a
     const original = router.state.location.pathname;
     await editor.click();
     await insertText("Remember the sketch");
+    const header = compose().closest("header")!;
+    const plainHeader = getComputedStyle(header).backgroundColor;
     await close.click();
     await expect.element(open).toBeVisible();
     for (const width of [1460, 760, 390]) {
@@ -1689,6 +1691,13 @@ it("keeps the app and drafts when switching, closing and reopening chat tabs", a
     await expect.element(editor).toHaveTextContent("Second draft");
     await open.click();
     await expect.element(close).toBeVisible();
+    expect(getComputedStyle(compose().closest("header")!).backgroundColor).toBe(plainHeader);
+    await page.viewport(920, 740);
+    const strip = tabs.element();
+    expect(strip.scrollWidth).toBeLessThanOrEqual(strip.clientWidth);
+    const label = strip.querySelector('[aria-current="page"] span')!;
+    expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth);
+    await page.viewport(1280, 800);
     await tabs.getByRole("button", { name: "Close New chat" }).last().click();
     await vi.waitFor(() => expect(router.state.location.pathname).toBe(original));
     await expect.element(close).toBeVisible();
@@ -1791,8 +1800,8 @@ it("keeps empty chat tabs routable through the app picker and restores a hidden 
     selectedApp.getBoundingClientRect().height,
   );
   expect(getComputedStyle(selectedChat).fontSize).toBe(getComputedStyle(selectedApp).fontSize);
-  expect(getComputedStyle(selectedChat.closest("header")!).backgroundColor).toBe(
-    getComputedStyle(selectedApp.closest("nav")!).backgroundColor,
+  expect(getComputedStyle(selectedChat.parentElement!).backgroundColor).toBe(
+    getComputedStyle(selectedApp.parentElement!).backgroundColor,
   );
   await tabs.getByRole("button", { name: "Close New chat" }).last().click();
   await expect.element(tabs).not.toBeInTheDocument();
