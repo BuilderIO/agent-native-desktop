@@ -342,6 +342,11 @@ const summaries = new Map([
   ],
   ["zen-link-scrolling", msg("Scroll two versions of a document together in split view.")],
   [
+    "memos-carry-unfinished",
+    msg("Start a linked draft with only the unchecked tasks from a memo."),
+  ],
+  ["memos-split-headings", msg("Review and create a linked memo for each Markdown heading.")],
+  [
     "comfyui-compare-workflows",
     msg("Open Workflow to compare seeds, steps, samplers and links with another JSON file."),
   ],
@@ -412,6 +417,8 @@ const nativeKeys = new Map([
   ["zed:agent-tasks", "zed-agent-tasks"],
   ["zed:quiet-defaults", "zed-quiet-defaults"],
   ["code-server:ask-selection", "code-server-ask-selection"],
+  ["memos:carry-unfinished", "memos-carry-unfinished"],
+  ["memos:split-headings", "memos-split-headings"],
   ["comfyui:compare-workflows", "comfyui-compare-workflows"],
   ["comfyui:trace-inputs", "comfyui-trace-inputs"],
   ["syncthing:sync-help", "syncthing-sync-help"],
@@ -497,7 +504,10 @@ export function modImages(id: string): readonly string[] {
   const [gallery, ...indices] = galleryFrames.get(key) ?? [];
   const frames = gallery ? galleryImages(gallery) : undefined;
   const base = "./mod-promo/" + key.replace(":", "-");
-  const shots = [artwork[base + "-1.webp"], artwork[base + "-2.webp"]];
+  const shots = [1, 2].map(
+    (index) =>
+      artwork[base + "-preview-" + index + ".webp"] ?? artwork[base + "-" + index + ".webp"],
+  );
   const images = [...indices.map((index) => frames?.[index]), ...shots].filter(
     (src): src is string => !!src,
   );
