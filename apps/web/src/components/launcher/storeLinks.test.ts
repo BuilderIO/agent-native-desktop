@@ -150,6 +150,10 @@ it("round-trips public mod aliases and nested details", () => {
     "deckcraft-flag-overflow",
     "wordcraft-find-repeats",
     "wordcraft-check-acronyms",
+    "filmcraft-copy-chapters",
+    "filmcraft-zoom-clicks",
+    "soundcraft-select-alternates",
+    "soundcraft-strum-chords",
     "gridcraft-unpivot-columns",
     "gridcraft-compare-sheets",
   ];

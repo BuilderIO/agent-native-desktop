@@ -15602,5 +15602,10 @@
   "fff9316cf5e449b4": "File an issue",
   "fff9b7f838279ee3": "No reset credit left.",
   "fffadb981a925771": "Notes and docs that stay on this Mac.",
-  "fffd51054a4240ab": "{status, select, inProgress {Reading a review guide} completed {Read a review guide} failed {Failed to read a review guide} declined {Declined to read a review guide} stopped {Stopped reading a review guide} other {Reading a review guide}}"
+  "fffd51054a4240ab": "{status, select, inProgress {Reading a review guide} completed {Read a review guide} failed {Failed to read a review guide} declined {Declined to read a review guide} stopped {Stopped reading a review guide} other {Reading a review guide}}",
+  "cae5bcf437343047": "Preview timeline markers as YouTube chapters and copy the timestamps.",
+  "ca67cc83d27e87ba": "Turn recorded clicks into editable zoom keyframes on a video clip.",
+  "9596be15920371de": "Select every other hit of each MIDI pitch to adjust its velocity.",
+  "54a79331466a0ab1": "Stagger MIDI chord notes from low to high or high to low in one edit.",
+  "b064bfa26c8e19f8": "Strum chords"
 }

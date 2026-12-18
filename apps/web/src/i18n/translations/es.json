@@ -15591,5 +15591,10 @@
   "fff9316cf5e449b4": "Abrir una issue",
   "fff9b7f838279ee3": "No quedan créditos de restablecimiento.",
   "fffadb981a925771": "Notes and docs that stay on this Mac.",
-  "fffd51054a4240ab": "{status, select, inProgress {Leyendo una guía de revisión} completed {Leyó una guía de revisión} failed {No se pudo leer una guía de revisión} declined {Se rechazó leer una guía de revisión} stopped {Se dejó de leer una guía de revisión} other {Leyendo una guía de revisión}}"
+  "fffd51054a4240ab": "{status, select, inProgress {Leyendo una guía de revisión} completed {Leyó una guía de revisión} failed {No se pudo leer una guía de revisión} declined {Se rechazó leer una guía de revisión} stopped {Se dejó de leer una guía de revisión} other {Leyendo una guía de revisión}}",
+  "cae5bcf437343047": "Previsualiza los marcadores de la línea de tiempo como capítulos de YouTube y copia las marcas de tiempo.",
+  "ca67cc83d27e87ba": "Convierte los clics grabados en fotogramas clave de zoom editables en un clip de vídeo.",
+  "9596be15920371de": "Selecciona las notas alternas de cada tono MIDI para ajustar su velocidad.",
+  "54a79331466a0ab1": "Escalona las notas de los acordes MIDI de graves a agudas o al revés en un solo paso.",
+  "b064bfa26c8e19f8": "Rasguear acordes"
 }

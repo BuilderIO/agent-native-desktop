@@ -35,6 +35,10 @@ const captures = [
   "deckcraft-flag-overflow",
   "wordcraft-find-repeats",
   "wordcraft-check-acronyms",
+  "filmcraft-copy-chapters",
+  "filmcraft-zoom-clicks",
+  "soundcraft-select-alternates",
+  "soundcraft-strum-chords",
   "gridcraft-unpivot-columns",
   "gridcraft-compare-sheets",
   "squoosh-batch",
@@ -100,6 +104,10 @@ export function modScreenshots(id: string): readonly string[] {
     id === "deckcraft-flag-overflow" ||
     id === "wordcraft-find-repeats" ||
     id === "wordcraft-check-acronyms" ||
+    id === "filmcraft-copy-chapters" ||
+    id === "filmcraft-zoom-clicks" ||
+    id === "soundcraft-select-alternates" ||
+    id === "soundcraft-strum-chords" ||
     id === "gridcraft-unpivot-columns" ||
     id === "gridcraft-compare-sheets" ||
     id === "photocraft-darkroom"

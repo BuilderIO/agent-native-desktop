@@ -50,6 +50,14 @@ import wordcraftFindRepeats1 from "../../../../../agent-native/mods/wordcraft/wo
 import wordcraftFindRepeats2 from "../../../../../agent-native/mods/wordcraft/wordcraft-find-repeats/assets/preview-2.webp";
 import wordcraftCheckAcronyms1 from "../../../../../agent-native/mods/wordcraft/wordcraft-check-acronyms/assets/preview-1.webp";
 import wordcraftCheckAcronyms2 from "../../../../../agent-native/mods/wordcraft/wordcraft-check-acronyms/assets/preview-2.webp";
+import filmcraftCopyChapters1 from "../../../../../agent-native/mods/filmcraft/filmcraft-copy-chapters/assets/preview-1.webp";
+import filmcraftCopyChapters2 from "../../../../../agent-native/mods/filmcraft/filmcraft-copy-chapters/assets/preview-2.webp";
+import filmcraftZoomClicks1 from "../../../../../agent-native/mods/filmcraft/filmcraft-zoom-clicks/assets/preview-1.webp";
+import filmcraftZoomClicks2 from "../../../../../agent-native/mods/filmcraft/filmcraft-zoom-clicks/assets/preview-2.webp";
+import soundcraftSelectAlternates1 from "../../../../../agent-native/mods/soundcraft/soundcraft-select-alternates/assets/preview-1.webp";
+import soundcraftSelectAlternates2 from "../../../../../agent-native/mods/soundcraft/soundcraft-select-alternates/assets/preview-2.webp";
+import soundcraftStrumChords1 from "../../../../../agent-native/mods/soundcraft/soundcraft-strum-chords/assets/preview-1.webp";
+import soundcraftStrumChords2 from "../../../../../agent-native/mods/soundcraft/soundcraft-strum-chords/assets/preview-2.webp";
 import gridcraftUnpivot1 from "../../../../../agent-native/mods/gridcraft/gridcraft-unpivot-columns/assets/preview-1.webp";
 import gridcraftUnpivot2 from "../../../../../agent-native/mods/gridcraft/gridcraft-unpivot-columns/assets/preview-2.webp";
 import gridcraftCompare1 from "../../../../../agent-native/mods/gridcraft/gridcraft-compare-sheets/assets/preview-1.webp";
@@ -79,6 +87,10 @@ const galleries = new Map<string, string[]>([
   ["deckcraft-flag-overflow", [deckcraftFlagOverflow1, deckcraftFlagOverflow2]],
   ["wordcraft-find-repeats", [wordcraftFindRepeats1, wordcraftFindRepeats2]],
   ["wordcraft-check-acronyms", [wordcraftCheckAcronyms1, wordcraftCheckAcronyms2]],
+  ["filmcraft-copy-chapters", [filmcraftCopyChapters1, filmcraftCopyChapters2]],
+  ["filmcraft-zoom-clicks", [filmcraftZoomClicks1, filmcraftZoomClicks2]],
+  ["soundcraft-select-alternates", [soundcraftSelectAlternates1, soundcraftSelectAlternates2]],
+  ["soundcraft-strum-chords", [soundcraftStrumChords1, soundcraftStrumChords2]],
   ["gridcraft-unpivot-columns", [gridcraftUnpivot1, gridcraftUnpivot2]],
   ["gridcraft-compare-sheets", [gridcraftCompare1, gridcraftCompare2]],
   ["univer-unpivot-columns", [unpivotDetail, unpivotSheet]],

@@ -5420,6 +5420,18 @@ it("rejects a queued prepare immediately when its AbortSignal aborts", async () 
 
 it.each([
   [
+    "filmcraft",
+    "0.21.1",
+    "b2853f13f27f3bafdaf96666f9c5f121bf98f7df",
+    "b076417b5880bd4154bd22f00695b1d28c6bea83",
+  ],
+  [
+    "soundcraft",
+    "0.21.0",
+    "8e700934fd37f74377b21d8625329ac517012e54",
+    "cc9269cd8d8258785dac603fba3122e5d2556795",
+  ],
+  [
     "deckcraft",
     "0.20.0",
     "99f845c691382f9d6e38d224cd19b617ac49096d",
@@ -5442,9 +5454,50 @@ it.each([
       fontsRevision,
       wasmBindgen: "0.2.129",
       minRustMinor: 95,
-      webDir: `apps/${id}-web`,
+      webDir: id === "filmcraft" ? "apps/filmcraft-web/web" : `apps/${id}-web`,
       cargoBin: `${id}-web`,
       canvasId: `${id}_canvas`,
     });
   },
 );
+
+it("builds the FilmCraft library with its own loader and audio worklet", async () => {
+  const { buildFilmCraft } = await import("./FilmCraftBuild.ts");
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "filmcraft-"));
+  const dist = NodePath.join(tmp.path, "dist");
+  const target = NodePath.join(tmp.path, "target");
+  const assets = ["index.html", "favicon.png", "audio-worklet.js"];
+  for (const file of assets) await NodeFSP.writeFile(NodePath.join(tmp.path, file), file);
+  const commands: string[][] = [];
+  await buildFilmCraft(tmp.path, target, dist, async (cmd, args) => {
+    commands.push([cmd, ...args]);
+    if (cmd === "wasm-bindgen") await NodeFSP.mkdir(dist);
+    return "";
+  });
+  expect(commands).toEqual([
+    [
+      "cargo",
+      "build",
+      "--locked",
+      "--target",
+      "wasm32-unknown-unknown",
+      "-p",
+      "filmcraft-web",
+      "--lib",
+    ],
+    [
+      "wasm-bindgen",
+      "--target",
+      "web",
+      "--no-typescript",
+      "--out-dir",
+      dist,
+      "--out-name",
+      "filmcraft_web",
+      NodePath.join(target, "wasm32-unknown-unknown", "debug", "filmcraft_web.wasm"),
+    ],
+  ]);
+  for (const file of assets) {
+    expect(await NodeFSP.readFile(NodePath.join(dist, file), "utf8")).toBe(file);
+  }
+});

@@ -15597,5 +15597,10 @@
   "fff9316cf5e449b4": "Ein Issue erstellen",
   "fff9b7f838279ee3": "Kein Reset-Guthaben mehr.",
   "fffadb981a925771": "Notes and docs that stay on this Mac.",
-  "fffd51054a4240ab": "{status, select, inProgress {Review-Leitfaden wird gelesen} completed {Review-Leitfaden gelesen} failed {Review-Leitfaden konnte nicht gelesen werden} declined {Lesen eines Review-Leitfadens abgelehnt} stopped {Lesen eines Review-Leitfadens abgebrochen} other {Review-Leitfaden wird gelesen}}"
+  "fffd51054a4240ab": "{status, select, inProgress {Review-Leitfaden wird gelesen} completed {Review-Leitfaden gelesen} failed {Review-Leitfaden konnte nicht gelesen werden} declined {Lesen eines Review-Leitfadens abgelehnt} stopped {Lesen eines Review-Leitfadens abgebrochen} other {Review-Leitfaden wird gelesen}}",
+  "cae5bcf437343047": "Sieh dir die Zeitachsenmarken als YouTube-Kapitel an und kopiere die Zeitstempel.",
+  "ca67cc83d27e87ba": "Erstelle aus aufgezeichneten Klicks bearbeitbare Zoom-Keyframes für einen Videoclip.",
+  "9596be15920371de": "Wähle bei jeder MIDI-Tonhöhe jeden zweiten Anschlag aus, um seine Stärke anzupassen.",
+  "54a79331466a0ab1": "Versetze die Noten von MIDI-Akkorden in einem Schritt von tief nach hoch oder umgekehrt.",
+  "b064bfa26c8e19f8": "Akkorde anschlagen"
 }

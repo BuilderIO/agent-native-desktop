@@ -220,6 +220,10 @@ it("opens Test ignores from its Store link with the saved toggle", async () => {
 });
 
 it.each([
+  ["filmcraft-copy-chapters", "Copy chapters", "FilmCraft"],
+  ["filmcraft-zoom-clicks", "Zoom clicks", "FilmCraft"],
+  ["soundcraft-select-alternates", "Select alternates", "SoundCraft"],
+  ["soundcraft-strum-chords", "Strum chords", "SoundCraft"],
   ["deckcraft-estimate-pacing", "Estimate pacing", "DeckCraft"],
   ["deckcraft-flag-overflow", "Flag overflow", "DeckCraft"],
   ["wordcraft-find-repeats", "Find repeats", "WordCraft"],

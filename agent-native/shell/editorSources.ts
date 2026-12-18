@@ -40,7 +40,15 @@ export const drawingCapabilities = {
 
 export interface RustTrunkEditorSourceSpec {
   readonly kind: "rust-trunk";
-  readonly id: "figcraft" | "photocraft" | "pdfcraft" | "gridcraft" | "deckcraft" | "wordcraft";
+  readonly id:
+    | "figcraft"
+    | "photocraft"
+    | "pdfcraft"
+    | "gridcraft"
+    | "deckcraft"
+    | "wordcraft"
+    | "filmcraft"
+    | "soundcraft";
   readonly name: string;
   readonly source: string;
   readonly version: string;
@@ -525,6 +533,56 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
   },
   {
     kind: "rust-trunk",
+    id: "filmcraft",
+    name: "FilmCraft",
+    source: "https://github.com/storytold/filmcraft",
+    version: "0.21.1",
+    revision: "b2853f13f27f3bafdaf96666f9c5f121bf98f7df",
+    reviewedPatchSha256: sourcePackages["filmcraft-copy-chapters"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["filmcraft-zoom-clicks"].manifest.title,
+        description: sourcePackages["filmcraft-zoom-clicks"].manifest.description,
+        sha256: sourcePackages["filmcraft-zoom-clicks"].patchId,
+      },
+    ],
+    webDir: "apps/filmcraft-web/web",
+    cargoBin: "filmcraft-web",
+    cargoProfile: "debug",
+    wasmBindgen: "0.2.129",
+    minRustMinor: 95,
+    fontsSource: "https://github.com/storytold/craft-fonts",
+    fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
+    canvasId: "filmcraft_canvas",
+    editableRoots: ["apps/filmcraft-web/", "crates/"],
+  },
+  {
+    kind: "rust-trunk",
+    id: "soundcraft",
+    name: "SoundCraft",
+    source: "https://github.com/storytold/soundcraft",
+    version: "0.21.0",
+    revision: "8e700934fd37f74377b21d8625329ac517012e54",
+    reviewedPatchSha256: sourcePackages["soundcraft-select-alternates"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["soundcraft-strum-chords"].manifest.title,
+        description: sourcePackages["soundcraft-strum-chords"].manifest.description,
+        sha256: sourcePackages["soundcraft-strum-chords"].patchId,
+      },
+    ],
+    webDir: "apps/soundcraft-web",
+    cargoBin: "soundcraft-web",
+    cargoProfile: "debug",
+    wasmBindgen: "0.2.129",
+    minRustMinor: 95,
+    fontsSource: "https://github.com/storytold/craft-fonts",
+    fontsRevision: "cc9269cd8d8258785dac603fba3122e5d2556795",
+    canvasId: "soundcraft_canvas",
+    editableRoots: ["apps/soundcraft-web/", "crates/"],
+  },
+  {
+    kind: "rust-trunk",
     id: "gridcraft",
     name: "GridCraft",
     source: "https://github.com/storytold/gridcraft",
@@ -912,6 +970,8 @@ export const editorPatchIntents = {
   pdfcraft: sourcePackages["pdfcraft-ocr"].manifest.metadata.intent,
   deckcraft: sourcePackages["deckcraft-estimate-pacing"].manifest.metadata.intent,
   wordcraft: sourcePackages["wordcraft-find-repeats"].manifest.metadata.intent,
+  filmcraft: sourcePackages["filmcraft-copy-chapters"].manifest.metadata.intent,
+  soundcraft: sourcePackages["soundcraft-select-alternates"].manifest.metadata.intent,
   gridcraft: sourcePackages["gridcraft-unpivot-columns"].manifest.metadata.intent,
   hyperframes: sourcePackages["hyperframes-narration"].manifest.metadata.intent,
   opencode: sourcePackages["opencode-review"].manifest.metadata.intent,

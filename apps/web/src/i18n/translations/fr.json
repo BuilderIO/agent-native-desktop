@@ -15595,5 +15595,10 @@
   "fff9316cf5e449b4": "Ouvrir un ticket",
   "fff9b7f838279ee3": "Plus aucun crédit de réinitialisation.",
   "fffadb981a925771": "Notes and docs that stay on this Mac.",
-  "fffd51054a4240ab": "{status, select, inProgress {Lecture d’un guide de revue} completed {Guide de revue lu} failed {Impossible de lire un guide de revue} declined {Refus de lire un guide de revue} stopped {Arrêt de la lecture d’un guide de revue} other {Lecture d’un guide de revue}}"
+  "fffd51054a4240ab": "{status, select, inProgress {Lecture d’un guide de revue} completed {Guide de revue lu} failed {Impossible de lire un guide de revue} declined {Refus de lire un guide de revue} stopped {Arrêt de la lecture d’un guide de revue} other {Lecture d’un guide de revue}}",
+  "cae5bcf437343047": "Affichez les marqueurs de la timeline sous forme de chapitres YouTube et copiez les horodatages.",
+  "ca67cc83d27e87ba": "Transformez les clics enregistrés en images clés de zoom modifiables sur un clip vidéo.",
+  "9596be15920371de": "Sélectionnez une note MIDI sur deux pour chaque hauteur afin de régler sa vélocité.",
+  "54a79331466a0ab1": "Décalez les notes des accords MIDI du grave vers l’aigu ou inversement en une seule opération.",
+  "b064bfa26c8e19f8": "Gratter les accords"
 }

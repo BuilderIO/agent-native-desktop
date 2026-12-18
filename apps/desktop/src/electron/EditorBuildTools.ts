@@ -1023,7 +1023,7 @@ export function createEditorBuildTools(
 
   async function command(
     spec: EditorSourceSpec,
-    program: "git" | "trunk" | "node" | "yarn" | "bun" | "npm" | "pnpm",
+    program: "git" | "cargo" | "wasm-bindgen" | "trunk" | "node" | "yarn" | "bun" | "npm" | "pnpm",
   ): Promise<{
     readonly program: string;
     readonly prefixArgs?: readonly string[];
@@ -1182,7 +1182,7 @@ export function createEditorBuildTools(
       .filter(Boolean)
       .join(NodePath.delimiter);
     return {
-      program: trunk,
+      program: program === "cargo" ? rust.cargo : program === "wasm-bindgen" ? bindgen : trunk,
       env: {
         ...env,
         PATH: path,

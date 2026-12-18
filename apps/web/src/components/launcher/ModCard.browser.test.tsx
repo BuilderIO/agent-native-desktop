@@ -80,6 +80,10 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
     "deckcraft-flag-overflow",
     "wordcraft-find-repeats",
     "wordcraft-check-acronyms",
+    "filmcraft-copy-chapters",
+    "filmcraft-zoom-clicks",
+    "soundcraft-select-alternates",
+    "soundcraft-strum-chords",
     "gridcraft-unpivot-columns",
     "gridcraft-compare-sheets",
     "calendar-focus-blocks",
@@ -119,6 +123,12 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
   expect(modImages("deckcraft-flag-overflow")).toEqual(galleryImages("deckcraft-flag-overflow"));
   expect(modImages("wordcraft-find-repeats")).toEqual(galleryImages("wordcraft-find-repeats"));
   expect(modImages("wordcraft-check-acronyms")).toEqual(galleryImages("wordcraft-check-acronyms"));
+  expect(modImages("filmcraft-copy-chapters")).toEqual(galleryImages("filmcraft-copy-chapters"));
+  expect(modImages("filmcraft-zoom-clicks")).toEqual(galleryImages("filmcraft-zoom-clicks"));
+  expect(modImages("soundcraft-select-alternates")).toEqual(
+    galleryImages("soundcraft-select-alternates"),
+  );
+  expect(modImages("soundcraft-strum-chords")).toEqual(galleryImages("soundcraft-strum-chords"));
   expect(modImages("gridcraft-unpivot-columns")).toEqual(
     galleryImages("gridcraft-unpivot-columns"),
   );

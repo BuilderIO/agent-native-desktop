@@ -38,6 +38,7 @@ import type { GetStage } from "./BackgroundGet.ts";
 import { createEditorBuildTools, type EditorSetupPlan } from "./EditorBuildTools.ts";
 import { finalizeExcalidrawDist } from "./ExcalidrawLocalAssets.ts";
 import { renderPosthogShell } from "./PosthogShell.ts";
+import { buildFilmCraft } from "./FilmCraftBuild.ts";
 import { buildOpenDaw } from "./OpenDawBuild.ts";
 import { trackLocalModWork } from "./LocalModActivity.ts";
 import {
@@ -702,7 +703,7 @@ export function createEditorSourceEditions(
   async function run(
     spec: EditorSourceSpec,
     cwd: string,
-    program: "git" | "trunk" | "node" | "yarn" | "bun" | "npm" | "pnpm",
+    program: "git" | "cargo" | "wasm-bindgen" | "trunk" | "node" | "yarn" | "bun" | "npm" | "pnpm",
     args: string[],
     opts: {
       input?: string | undefined;
@@ -806,7 +807,7 @@ export function createEditorSourceEditions(
                 );
           const detail = `${program} failed. ${message}`;
           if (
-            program === "trunk" &&
+            (program === "trunk" || program === "cargo") &&
             !failure &&
             opts.source &&
             /error(?:\[E\d+\])?:/.test(stderr)
@@ -1910,6 +1911,16 @@ export function createEditorSourceEditions(
               await NodeFSP.rm(outDir, { recursive: true, force: true });
               await NodeFSP.rename(NodePath.join(webDir, "dist"), outDir);
             }
+          } else if (spec.id === "filmcraft") {
+            const targetDir = buildEnv.CARGO_TARGET_DIR;
+            if (!targetDir) throw new Error("Missing FilmCraft build directory.");
+            await buildFilmCraft(webDir, targetDir, outDir, (program, args) =>
+              run(spec, workspace, program, args, {
+                env: buildEnv,
+                timeout: 1_800_000,
+                ...(latest && { source: { workspace, delta: latest } }),
+              }),
+            );
           } else {
             await run(
               spec,

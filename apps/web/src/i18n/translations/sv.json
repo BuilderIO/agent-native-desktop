@@ -15602,5 +15602,10 @@
   "fff9316cf5e449b4": "Skapa ett ärende",
   "fff9b7f838279ee3": "Ingen återställningskredit kvar.",
   "fffadb981a925771": "Notes and docs that stay on this Mac.",
-  "fffd51054a4240ab": "{status, select, inProgress {Läser en granskningsguide} completed {Läste en granskningsguide} failed {Kunde inte läsa en granskningsguide} declined {Avböjde att läsa en granskningsguide} stopped {Slutade läsa en granskningsguide} other {Läser en granskningsguide}}"
+  "fffd51054a4240ab": "{status, select, inProgress {Läser en granskningsguide} completed {Läste en granskningsguide} failed {Kunde inte läsa en granskningsguide} declined {Avböjde att läsa en granskningsguide} stopped {Slutade läsa en granskningsguide} other {Läser en granskningsguide}}",
+  "cae5bcf437343047": "Förhandsgranska tidslinjens markörer som YouTube-kapitel och kopiera tidsstämplarna.",
+  "ca67cc83d27e87ba": "Gör inspelade klick till redigerbara nyckelbilder för zoom i ett videoklipp.",
+  "9596be15920371de": "Markera vartannat anslag för varje MIDI-tonhöjd och justera anslagsstyrkan.",
+  "54a79331466a0ab1": "Förskjut tonerna i MIDI-ackord från lågt till högt eller tvärtom i ett steg.",
+  "b064bfa26c8e19f8": "Slå an ackord"
 }

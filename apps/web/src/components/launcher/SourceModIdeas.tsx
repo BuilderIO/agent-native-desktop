@@ -260,6 +260,40 @@ const ideas = new Map(
         instructions: sourcePackages["wordcraft-check-acronyms"].manifest.metadata.intent,
       },
     ],
+    filmcraft: [
+      {
+        name: msg("Copy chapters"),
+        capture: "filmcraft-copy-chapters" as const,
+        patchSummary: msg("Preview timeline markers as YouTube chapters and copy the timestamps."),
+        icon: BookmarkIcon,
+        instructions: editorPatchIntents.filmcraft,
+      },
+      {
+        name: msg("Zoom clicks"),
+        capture: "filmcraft-zoom-clicks" as const,
+        patchSha256: sourcePackages["filmcraft-zoom-clicks"].patchId,
+        patchSummary: msg("Turn recorded clicks into editable zoom keyframes on a video clip."),
+        icon: ScanLineIcon,
+        instructions: sourcePackages["filmcraft-zoom-clicks"].manifest.metadata.intent,
+      },
+    ],
+    soundcraft: [
+      {
+        name: msg("Select alternates"),
+        capture: "soundcraft-select-alternates" as const,
+        patchSummary: msg("Select every other hit of each MIDI pitch to adjust its velocity."),
+        icon: AudioLinesIcon,
+        instructions: editorPatchIntents.soundcraft,
+      },
+      {
+        name: msg("Strum chords"),
+        capture: "soundcraft-strum-chords" as const,
+        patchSha256: sourcePackages["soundcraft-strum-chords"].patchId,
+        patchSummary: msg("Stagger MIDI chord notes from low to high or high to low in one edit."),
+        icon: LayersIcon,
+        instructions: sourcePackages["soundcraft-strum-chords"].manifest.metadata.intent,
+      },
+    ],
     gridcraft: [
       {
         name: msg("Unpivot columns"),

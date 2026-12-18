@@ -146,6 +146,22 @@ const summaries = new Map([
   ["wordcraft-find-repeats", msg("Jump between copies of the same paragraph in your document.")],
   ["wordcraft-check-acronyms", msg("Find acronyms used before you spell them out.")],
   [
+    "filmcraft-copy-chapters",
+    msg("Preview timeline markers as YouTube chapters and copy the timestamps."),
+  ],
+  [
+    "filmcraft-zoom-clicks",
+    msg("Turn recorded clicks into editable zoom keyframes on a video clip."),
+  ],
+  [
+    "soundcraft-select-alternates",
+    msg("Select every other hit of each MIDI pitch to adjust its velocity."),
+  ],
+  [
+    "soundcraft-strum-chords",
+    msg("Stagger MIDI chord notes from low to high or high to low in one edit."),
+  ],
+  [
     "gridcraft-unpivot-columns",
     msg(
       "Turn wide monthly columns into a clean normalized table on a new sheet with your source untouched.",
