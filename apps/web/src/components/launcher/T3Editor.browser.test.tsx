@@ -559,7 +559,7 @@ it("opens T3 directly on first use and on return, and shows mods only on request
   await acquire(t3App, "get");
   try {
     await using screen = await render(<Surface />);
-    const mods = screen.getByRole("searchbox");
+    const mods = screen.getByRole("button", { name: "Close mods" });
     await expect.element(mods).not.toBeInTheDocument();
     expect(mocks.call).not.toHaveBeenCalledWith(expect.objectContaining({ action: "catalog" }));
     await act(() => openEditorMods(t3App));
@@ -604,7 +604,7 @@ it("does not offer Reopen on the first drawer frame after T3 confirmed activatio
     await vi.waitFor(() => expect(state.reopenRequired).toBe(false));
     hold = true;
     await act(() => toggleDrawer());
-    await expect.element(screen.getByRole("searchbox")).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Close mods" })).toBeVisible();
     expect(reopen.query()).toBeNull();
 
     // A later blocked activation still needs a manual action, even during the same slow read.

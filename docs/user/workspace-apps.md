@@ -46,6 +46,18 @@ and cannot supply a missing backend, OS integration or desktop login. If a build
 of those features, use the project's native installation or a dedicated launcher for that app.
 The preview and the installed app can have separate data. Save your work before switching.
 
+## Publish a saved app
+
+In **My Apps**, right-click a saved app and choose **Publish app**, or use **… → Publish app**
+inside the app. Your agent prepares a description, an icon, two screenshots and a setup recipe
+in the app’s chat. Choose **View files** to inspect the listing and check the account and
+destination before sending anything. Close the listing to keep working.
+
+**Submit for review** sends the saved app files and listing privately to Store reviewers.
+After approval, **Publish on GitHub** is a separate choice that makes those files public.
+For an existing public GitHub import, reviewers receive the listing and the public repository
+link. Private GitHub imports cannot be listed.
+
 ## Work beside an app
 
 With a workspace Mail or Calendar app, Codex and Claude chats use it instead of the model’s own

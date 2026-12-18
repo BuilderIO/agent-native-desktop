@@ -469,6 +469,7 @@ type Reply = Partial<SourceStatus> & {
   name?: string;
   opened?: boolean;
   apps?: Array<{
+    isPrivate?: boolean;
     cliMods?: readonly { id: string; name: string }[];
     id: string;
     name: string;

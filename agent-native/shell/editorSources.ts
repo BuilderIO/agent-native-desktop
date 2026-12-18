@@ -1231,6 +1231,13 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     version: "0.27.4",
     revision: "ed27ee546ea8a3a99e8842dbf118c4ecce8073e1",
     reviewedPatchSha256: sourcePackages["opendesign-comments"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["opendesign-check-tap-targets"].manifest.title,
+        description: sourcePackages["opendesign-check-tap-targets"].manifest.description,
+        sha256: sourcePackages["opendesign-check-tap-targets"].patchId,
+      },
+    ],
     webDir: "apps/web",
     nodeMajor: 24,
     pnpmVersion: "10.33.2",
@@ -1303,6 +1310,13 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     version: "0.9.13-beta",
     revision: "604acf2e385e436367ee8179f1a7d47de44394ad",
     reviewedPatchSha256: sourcePackages["presenton-comments"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["presenton-flag-overflow"].manifest.title,
+        description: sourcePackages["presenton-flag-overflow"].manifest.description,
+        sha256: sourcePackages["presenton-flag-overflow"].patchId,
+      },
+    ],
     webDir: "servers/nextjs",
     nodeMajor: 24,
     nodeMinMinor: 0,
