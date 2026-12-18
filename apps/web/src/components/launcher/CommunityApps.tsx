@@ -28,6 +28,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { canGet, editors, setEditor, startLocalApp } from "./library";
 import { source, type AppListing, type CommunityListing } from "./sourceClient";
 import { formatLauncherError } from "./launcherError";
+import { recordStarPromptFriction } from "../GitHubStarPrompt";
 import { choices, startSourceAgent } from "./sourceAgent";
 import { useAdaptationHost } from "./useAdaptationHost";
 import { requestConnectAi } from "~/lib/connectAi";
@@ -155,6 +156,7 @@ function AgentSetup({
           ? gt("Get {name}", { name: catalog.name })
           : gt("Import from GitHub");
   function fail(message: string) {
+    recordStarPromptFriction();
     setError(message);
     setBusy(false);
     onSettled?.({ status: "failed", detail: message });
@@ -175,19 +177,23 @@ function AgentSetup({
           : task,
       );
       if (signal?.aborted) return;
-      const { workspace, prompt } = result;
+      const { workspace, prompt, name: importedName } = result;
       const id = task.action === "githubImport" ? result.id : task.id;
       if (!workspace || !prompt || !id) {
         fail(gt("Could not prepare the app workspace."));
         return;
       }
+      const threadTitle =
+        task.action === "githubImport" && !catalog && importedName
+          ? gt("Import {name}", { name: importedName })
+          : title;
       const ref = await startSourceAgent(
         host,
         host.platform,
         selected,
         workspace,
         prompt,
-        title,
+        threadTitle,
         () => {},
         undefined,
         signal,
@@ -196,7 +202,7 @@ function AgentSetup({
       onSettled?.({ status: "opened" });
       await nav({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
       if (signal?.aborted) return;
-      if (task.action === "githubImport") startLocalApp(id);
+      if (task.action === "githubImport") startLocalApp(id, undefined, importedName);
       else setEditor("local:" + id, true);
       close();
     } catch (e) {
@@ -281,7 +287,9 @@ function AgentSetup({
               {gt("Connected agent")}
               <Select
                 value={selected?.selection.instanceId ?? ""}
-                onValueChange={(v) => setAccount(v ?? "")}
+                onValueChange={(v) => {
+                  if (v) setAccount(v);
+                }}
                 disabled={busy}
               >
                 <SelectTrigger size="sm" aria-label={gt("Connected agent")}>
@@ -332,8 +340,8 @@ function AgentSetup({
               onClick={() =>
                 requestConnectAi({
                   context: gt("Connect AI to continue"),
-                  onConnected: (connected) => {
-                    setAccount("");
+                  onConnected: (connected, selection, instanceIdWithoutModel) => {
+                    setAccount(selection?.instanceId ?? instanceIdWithoutModel ?? "");
                     setPlan(connected);
                   },
                 })
@@ -447,7 +455,7 @@ export function CommunityApps({
   actions,
 }: {
   query: string;
-  sort: "stars" | "name";
+  sort: "popular" | "name";
   empty?: ReactNode;
   actions?: ReactNode;
 }) {
@@ -458,7 +466,7 @@ export function CommunityApps({
     apps &&
     rankStore(
       apps.toSorted(
-        (a, b) => (sort === "stars" ? b.stars - a.stars : 0) || a.name.localeCompare(b.name),
+        (a, b) => (sort === "popular" ? b.stars - a.stars : 0) || a.name.localeCompare(b.name),
       ),
       query,
       (a) => ({ name: a.name, text: a.repo + " " + a.description }),
@@ -551,14 +559,14 @@ export function AppPublishing({
         <>
           {(status?.update || status?.pending || status?.retryUpdate) && (
             <MenuItem disabled={disabled} onClick={() => setOpen("update")}>
-              <IconBrandGithub />
+              <IconBrandGithub aria-hidden="true" />
               {status.retryUpdate ? gt("Retry update") : gt("Update from GitHub")}
             </MenuItem>
           )}
           {!status?.isPrivate && (
             <MenuItem disabled={disabled} onClick={onPublish}>
               <UploadIcon />
-              {gt("Publish to Store")}
+              {gt("Submit for review")}
             </MenuItem>
           )}
         </>,

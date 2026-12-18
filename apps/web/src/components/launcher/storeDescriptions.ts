@@ -4,7 +4,7 @@ import { msg } from "gt-react";
 
 const descriptions: Readonly<Record<string, string>> = {
   "forms-2": msg(
-    "Build a form for a survey, signup or request. Choose the questions, share the form and review the responses in one place.",
+    "Forms is a form builder and an alternative to Google Forms and Typeform for creating surveys, signups and intake requests. Arrange your questions, share a link in seconds and review every response together in one organized workspace.",
   ),
   "analytics-2": msg(
     "Explore how people use your product. Compare activity over time and look for changes after a release.",
@@ -45,14 +45,33 @@ const descriptions: Readonly<Record<string, string>> = {
   "hyperframes-narration": msg(
     "Listen to a new take before replacing the selected caption. The matching audio changes with the text.",
   ),
-  "squoosh-batch": msg(
-    "Drop several images into Squoosh and compare their compressed sizes. Save each result as a separate JPEG.",
+  "opendaw-count-in": msg(
+    "Keep the middle of your timeline clear while you count in. A small, high-contrast dial beneath the transport shows the beats left before recording.",
+  ),
+  "squoosh-batch": msg("Compare a set of photos and save the finished JPEGs together."),
+  "squoosh-presets": msg(
+    "Compress images in one click inside Squoosh, a free local open-source alternative to TinyPNG and ImageOptim. Pick Web AVIF, WebP 80, Social JPG, Tiny PNG (with 256-color palette reduction), or Retina WebP right above the encoder controls while keeping every manual slider intact.",
   ),
   "opencode-review": msg(
     "Mark a changed file as reviewed and move to the next diff. Use the marks to see which files still need a look.",
   ),
+  "opencode-diff-bookmarks": msg(
+    "Pin diff hunks to revisit and track reviewed files across your workspace.",
+  ),
+  "github-desktop-pr-checklist": msg(
+    "Catch leaked secrets, debug logs, and large files in staged changes before committing.",
+  ),
+  "agent-native-git:github-desktop-pr-checklist": msg(
+    "Catch leaked secrets, debug logs, and large files in staged changes before committing.",
+  ),
+  "mailspring-smart-followups": msg(
+    "Flag sent threads still awaiting a reply with one-click snooze or follow-up draft.",
+  ),
   "excalidraw-dark": msg(
     "Follow Desktop’s theme with a true black canvas, keep images true to color, and show matching hex values in the color picker.",
+  ),
+  "excalidraw-mermaid-import": msg(
+    "Turn pasted Mermaid flowchart, sequence, architecture and class syntax into native editable shapes in Excalidraw, the open-source alternative to Miro and FigJam. Strips Markdown code fences automatically, previews shape counts live and inserts with one click and native Undo.",
   ),
   "posthog-dense": msg(
     "Show more charts on one screen with shorter rows and tighter gaps. Only this window changes.",
@@ -66,11 +85,23 @@ const descriptions: Readonly<Record<string, string>> = {
   "super-productivity-freshstart": msg(
     "Reschedule soft-planned overdue tasks with explicit selection and Undo, leaving deadlines and repeats untouched.",
   ),
+  "super-productivity-focus-bar": msg(
+    "Keep an always-visible Pomodoro and active-task focus strip pinned below the header in Super Productivity, the free open-source alternative to Todoist and Things. Start 25m or 50m focus blocks, switch to breaks, track daily sessions and mark tasks done without leaving your current view.",
+  ),
   "figcraft-classic": msg(
     "Find Classic UI under View → Panels. Tools dock across the top, with Layers on the left and Design on the right.",
   ),
+  "figcraft-swatch-pinning": msg(
+    "Add swatch pinning for Figma workflows inside FigCraft, a free open-source Figma alternative. Pin favorite brand and UI colors right inside the color picker, keep them saved across pages and files, click any pinned swatch to apply it, or right-click any page or recent color to pin it immediately.",
+  ),
+  "figcraft-export-presets": msg(
+    "Save time exporting assets in FigCraft, a free open-source Figma alternative. Click once in the Export panel to toggle @1x, @2x, and @3x PNG, SVG, 2x WebP, or a full Retina PNG bundle without rebuilding export rows by hand, while keeping custom rows and live previews intact.",
+  ),
   "excalidraw-code": msg(
     "Choose Code window, paste your code and pick a language. Double-click the block to edit it again.",
+  ),
+  "excalidraw-frame-navigator": msg(
+    "Turn Excalidraw, a free open-source alternative to Miro and FigJam, into a crisp slide deck presenter. Step between frames with arrow keys or the floating counter pill, jump to any frame from the menu, and toggle the laser spotlight in one click without leaving your board.",
   ),
   "photocraft-history": msg(
     "Pin a state in History, then drag the divider to compare it with your current image.",
@@ -78,215 +109,268 @@ const descriptions: Readonly<Record<string, string>> = {
   "openpencil-comments": msg(
     "Post a canvas comment with @Claude to ask about a layout or color choice. The reply appears on the same thread. Ordinary comments stay local.",
   ),
+  "openpencil-spacing-guides": msg("Spot the one uneven gap in a row of cards."),
+  "openslide-speaker-notes": msg("See which slides run long before you present."),
   openpencil: msg(
-    "Open a Figma file, pull a component apart and try a different layout. OpenPencil gives you frames, reusable components and design tokens on a local canvas. Add Canvas comments to ask @Claude about a specific detail and keep the answer beside it. This unofficial build uses OpenPencil’s MIT-licensed source.",
+    "OpenPencil is an open-source alternative to Figma for interface design, components and design systems. Open and save .fig, .pen and .sketch files locally on your Mac with no account required, complete with auto layout, CSS Grid and Tailwind code export.",
   ),
   openslide: msg(
-    "Write a slide as a React component or edit it on the canvas. Rearrange the story, add speaker notes and step through your deck in presentation mode. With Slide comments installed, tag @Claude where a headline needs work. This unofficial local build uses Open Slide’s MIT-licensed source.",
+    "Open Slide is an open-source presentation editor and an alternative to Keynote and PowerPoint where every slide is a real React component you can also edit visually. Arrange layouts on the canvas, add speaker notes and present full screen from a private local workspace.",
   ),
   "super-productivity": msg(
-    "Super Productivity is an open-source to-do list, time tracker and daily planner that keeps your tasks in local browser storage with no account required. Organize tasks across projects, block out your day and install reversible mods for daily focus limits, an All Tasks view and safe overdue resets. This is an unofficial local build of the MIT-licensed app that Agent-Native builds on your computer.",
+    "Super Productivity is an open-source daily planner, to-do list and time tracker, an alternative to Todoist and Things for focused work. Organize projects, timebox your day and track estimates against actuals with all data kept locally and no account required.",
   ),
   pixelorama: msg(
-    "Build a tiny character or a whole landscape with a pixel brush. Separate the background from moving objects on layers, then test the motion in the timeline. Save a copy of your work before closing the tab.",
+    "Pixelorama is an open-source pixel art editor and sprite animation studio for characters, tilemaps and retro game assets. Paint with custom palettes and symmetry tools across layers, preview frame-by-frame motion with onion skins and export sprite sheets right in your workspace.",
   ),
   sculta: msg(
-    "Describe or script a part and watch it take shape in 3D. Sculta builds watertight solids in your browser, so you can check dimensions and views, then export .glb for the web or .stl, .3mf and .step for printing and CAD. Scripts run locally in this tab. The AI chat needs a Sculta sign-in.",
+    "Sculta is a browser-based 3D modeling app for creating watertight mechanical parts, enclosures and printable objects from scripts or prompts. Inspect exact millimeter dimensions across shaded, wireframe and blueprint views, then export directly for 3D printing, web or CAD.",
   ),
   readest: msg(
-    "Open a book from your device and adjust the reading view to suit you. Follow the table of contents, mark a passage and revisit your notes as you read.",
+    "Readest is an open-source ebook reader for EPUB and PDF books stored on your device. Customize typography, switch between scrolling and paged layouts and keep highlights, notes and bookmarks organized across your personal library.",
   ),
   marimo: msg(
-    "Write Python in a browser playground where changing one cell updates the cells that depend on it. The playground runs WebAssembly-compatible packages and starts a temporary session. Download your notebook before closing it.",
+    "marimo is an open-source reactive Python notebook, a modern alternative to Jupyter where editing one cell automatically updates every dependent cell. It runs locally in your browser via WebAssembly with interactive UI controls and exports as a standard Python file.",
   ),
   drawdb: msg(
-    "Design a database on a canvas and inspect the SQL it produces. Diagrams stay in this Desktop profile. This tab supports local editing without account sign-in or cloud sharing.",
+    "drawDB is an open-source visual database diagram editor for designing entity-relationship schemas on an interactive canvas. Build tables, map key relationships and generate PostgreSQL or MySQL definitions locally with no account required.",
   ),
   figcraft: msg(
-    "FigCraft is an open-source alternative to Figma for designing websites and apps. Lay out screens side by side, turn them into a clickable prototype and try a journey like signing up or checking out before anyone writes code.",
+    "FigCraft is an open-source alternative to Figma for designing websites, apps and interactive prototypes. Lay out responsive screens with reusable components and design tokens locally on your Mac, then test user flows and inspect specs before writing code.",
   ),
   photocraft: msg(
-    "PhotoCraft is an open-source alternative to Photoshop for editing photos, combining images and creating graphics. You can touch up a portrait, replace the sky in a landscape or turn several photos into a poster. Layers let you change one part of the image while keeping the rest intact.",
+    "PhotoCraft is an open-source alternative to Photoshop for photo editing, image compositing and graphic design. Work non-destructively with layers, masks and editable PSD files directly on your Mac with no subscription or cloud account required.",
   ),
   vectorcraft: msg(
-    "VectorCraft is a vector illustration app for logos, icons, lettering and artwork that needs to look sharp at any size. Instead of painting individual pixels, you build a drawing from editable lines and shapes. The same design can fit on a business card or fill a storefront window.",
+    "VectorCraft is an open-source alternative to Illustrator for creating logos, icons, lettering and scalable vector artwork. Build crisp illustrations from editable paths, custom typography and reusable symbols locally on your Mac, ready for anything from business cards to billboards.",
   ),
   filmcraft: msg(
-    "FilmCraft is a video editor for turning raw footage into a finished story. Arrange shots on a timeline, cut between scenes, mix sound and add titles in the same project. Its multitrack layout gives you room to combine an interview with supporting footage, music and captions.",
+    "FilmCraft is an open-source alternative to Premiere Pro for editing multitrack video, sound and titles in one workspace. Cut raw footage on a responsive local timeline, match color across shots and balance dialogue with music right on your Mac.",
   ),
   lightcraft: msg(
-    "LightCraft is a photo organizer and RAW editor for photographers who work with entire shoots. Import a collection, choose the strongest frames and develop them while preserving the originals. You can give a series a consistent look and still fine-tune individual photos.",
+    "LightCraft is an open-source alternative to Lightroom for organizing shoots and developing RAW photographs. Rate frames, apply non-destructive adjustments and sync edits across an entire session locally on your Mac while keeping every original file untouched.",
   ),
   pdfcraft: msg(
-    "PdfCraft is a PDF reader and editor for reviewing documents and assembling files to share. You can mark up a draft, collect feedback beside the relevant passages and turn several documents into one packet without going back to the apps that created them.",
+    "PdfCraft is an open-source alternative to Adobe Acrobat for reading, reviewing and assembling PDF documents. Mark up drafts with threaded comments, reorganize or merge pages and protect files with a password locally without returning to the source apps.",
   ),
   effectcraft: msg(
-    "EffectCraft is a motion graphics and visual effects editor for animated titles, explainers and shots built from multiple images. A composition brings video, artwork, type and effects together in layers. You control how each layer moves and how it blends with the others over time.",
+    "EffectCraft is an open-source alternative to After Effects for motion graphics, animated titles and visual effects compositing. Animate layered footage, typography and 3D cameras with keyframe curves and expressions locally on your Mac, then queue compositions for rendering.",
   ),
   designcraft: msg(
-    "DesignCraft is a desktop publishing app for books, magazines, reports and other publications with many pages. It brings text and images together in precise page layouts. As a story changes length, the text can flow through columns and onto the next page.",
+    "DesignCraft is an open-source alternative to InDesign for laying out books, magazines, reports and multi-page publications. Flow text cleanly across columns and pages with master layouts, precise typography and print-ready output running locally on your Mac.",
   ),
   wordcraft: msg(
-    "WordCraft is a word processor for letters, essays, reports and longer documents. Start with a draft, organize it into sections and work through revisions with tracked changes. Familiar ribbon controls and Word document support make it easy to continue an existing project.",
+    "WordCraft is an open-source alternative to Microsoft Word for drafting essays, reports and long documents. It pairs familiar ribbon controls and Word file support with tracked changes, citations and mail merge right on your Mac.",
   ),
   soundcraft: msg(
-    "SoundCraft is a recording studio for making music and editing multitrack audio. Capture a performance, arrange recorded material alongside software instruments and mix everything into a finished track. Each voice and instrument stays separate so you can revise one part without recording the rest again.",
+    "SoundCraft is an open-source alternative to Logic Pro and Audition for multitrack recording, MIDI composition and audio mixing. Capture live takes alongside software instruments, shape performances in the piano roll and export finished mixes or stems locally on your Mac.",
   ),
   deckcraft: msg(
-    "DeckCraft is a presentation app for building and delivering slide decks. Use it to pitch an idea, teach a lesson or walk a team through results. Themes and reusable layouts keep slides consistent as you combine text, images and data into a story.",
+    "DeckCraft is an open-source alternative to PowerPoint for designing and delivering slide decks. Combine themes, charts, tables and custom layouts locally, then present full screen or save PowerPoint files to share with anyone.",
   ),
   cadcraft: msg(
-    "CADCraft is a computer-aided design app for precise 2D drawings. Architects, designers and engineers can use it to draft floor plans, technical details and measured layouts. Geometry is defined by dimensions and coordinates so a drawing can communicate how something should be built.",
+    "CADCraft is an open-source alternative to AutoCAD for drafting precise 2D floor plans, technical details and measured layouts. Draw with exact coordinates, snaps and command-line input locally on your Mac, then print scaled sheets or exchange DXF files.",
   ),
   gridcraft: msg(
-    "GridCraft is a spreadsheet app for organizing data, calculating results and exploring what changes when the numbers do. Build a budget, compare sales across months or turn a table into a dashboard. Formulas and charts stay connected to the cells behind them.",
+    "GridCraft is an open-source alternative to Excel for organizing data, building budgets and modeling scenarios. Formulas, pivot tables and live charts stay connected to your cells locally, turning raw tables into clear reports.",
   ),
   texturecraft: msg(
-    "TextureCraft is a 3D painting app for artists making game props, characters and digital sets. Start with a model and paint directly on its surface. The way light catches a polished edge or a scuffed panel can tell as much of the story as the color.",
+    "TextureCraft is an open-source alternative to Substance Painter for painting 3D models, game props and digital sets. Paint directly onto meshes in layers with physically based surface controls, geometry masks and texture baking locally on your Mac.",
   ),
   materialcraft: msg(
-    "MaterialCraft is a visual editor for making digital materials such as wood, stone, fabric and metal. You build a surface from a connected set of patterns and effects. Change the recipe to create variations, from clean floor tiles to worn pavement, without repainting the texture.",
+    "MaterialCraft is an open-source alternative to Substance Designer for authoring procedural materials like wood, stone, fabric and metal. Build node graphs with live 3D lighting previews locally on your Mac, then tweak parameters to generate endless variations and texture maps.",
   ),
   solidcraft: msg(
-    "SolidCraft is a 3D design tool for mechanical parts and objects you plan to build. Start with a measured drawing, turn it into a solid and refine its shape. The model remembers the design steps, so changing a dimension can update all the features that depend on it.",
+    "SolidCraft is an open-source alternative to SolidWorks and Fusion for parametric 3D mechanical design and physical parts. Turn constrained sketches into editable solids locally on your Mac, with full feature history so changing one dimension updates every dependent feature.",
   ),
   notecraft: msg(
-    "NoteCraft is a digital notebook for keeping written notes, sketches and reference material together. A page can hold a diagram alongside meeting notes or a photo beside a handwritten idea. Your notebooks live in ordinary folders on your device, so you decide how to organize and back them up.",
+    "NoteCraft is an open-source alternative to OneNote for keeping freeform notes, sketches and reference files together. Mix typed text, drawings and PDFs on any page while storing every notebook in ordinary folders on your Mac.",
   ),
   mailcraft: msg(
-    "MailCraft is a desktop email client that brings messages, appointments, contacts and tasks into one window. A familiar folder list, message list and reading pane let you move through a busy inbox while keeping the current conversation in view.",
+    "MailCraft is an open-source alternative to Outlook that unites email, calendar, contacts and tasks in one desktop window. Triage messages with a classic three-pane layout, inbox rules and fast search while keeping appointments and follow-ups in view.",
   ),
   anicraft: msg(
-    "AniCraft is a 2D animation studio for cartoons, characters and motion graphics. Draw with vector tools, arrange artwork on a stage and bring it to life on a timeline. You can draw each frame yourself or let the app create the movement between key poses.",
+    "AniCraft is an open-source alternative to Adobe Animate for 2D cartoons, character animation and motion graphics. Draw vector artwork on a layered timeline locally on your Mac, combining frame-by-frame onion skinning with smooth keyframe tweening and motion guides.",
   ),
   fontcraft: msg(
-    "FontCraft is a font manager for designers choosing type for brands, publications and digital products. Bring your font folders into one visual library, compare how different families set the same words and save a shortlist for each project.",
+    "FontCraft is a local font manager for organizing typefaces across brands, publications and digital products. Bring your font folders into one visual library on your Mac to compare families side by side, inspect character coverage and curate project shortlists.",
   ),
   loopcraft: msg(
-    "LoopCraft is a music production app for building songs from beats, melodies and loops. Start with a short pattern, layer instruments over it and arrange the parts into a complete track. You can change the rhythm or harmony while listening to the rest of the arrangement.",
+    "LoopCraft is an open-source alternative to FL Studio for producing beats, melodies and loop-based tracks. Build drum patterns in a live channel rack, compose chords in the piano roll and arrange full songs with mixing automation locally on your Mac.",
   ),
   stencilcraft: msg(
-    "StencilCraft is a design tool for artwork you plan to cut out of a physical sheet. It helps turn lettering, logos and illustrations into stencils that hold together when cut. You can plan the design, check its structure and prepare it for a laser, vinyl or blade cutter.",
+    "StencilCraft is a vector design app for creating stencils ready for laser, vinyl and blade cutters. Plan lettering and patterns locally on your Mac with automatic bridge placement, kerf compensation and section tiling so every cut holds together cleanly.",
   ),
   markmap: msg(
-    "Markmap turns a Markdown outline into an interactive mind map. Headings become branches and the notes beneath them stay connected to the right topic. It’s a way to see how ideas fit together without drawing a diagram or positioning every label by hand.",
+    "Markmap is an open-source mind-mapping tool that transforms plain Markdown outlines into interactive visual trees. Headings and nested lists become collapsible branches with code and links intact, so you can explore complex topics without manual layout.",
   ),
   opencut: msg(
-    "OpenCut Classic is a browser-based video editor for making short videos from clips, images and audio. Work directly on a timeline to assemble a rough cut, add titles and match the picture to a soundtrack. This listing covers the classic editor.",
+    "OpenCut Classic is an open-source browser-based video editor for assembling short videos from clips, images and audio. Trim shots, adjust playback speed, layer titles over footage and export finished edits directly from a lightweight local timeline.",
   ),
   mermaid: msg(
-    "Mermaid Live Editor turns a short text description into a diagram. It’s especially useful for explaining software, processes and schedules in documentation. You describe how the parts relate, and Mermaid handles the layout as the diagram changes.",
+    "Mermaid Live Editor is an open-source diagramming tool that turns concise text definitions into flowcharts, sequence diagrams and Gantt charts. Edit syntax beside a live preview with automatic layout and export clean SVGs for documentation.",
   ),
   skyline: msg(
-    "Skyline is an unofficial Telegram client with a private Claude panel in the message box. Chat as usual, or switch the composer to a panel that sends Claude only what you type there. Nothing from your chats reaches Claude, and nothing it writes is posted for you. Telegram is not involved in or responsible for Skyline.",
+    "Skyline is an open-source Telegram client that adds a private Claude panel right beside the message composer. Chat normally with your Telegram account while asking Claude questions in isolation, with nothing from your chats shared or posted automatically.",
   ),
   squoosh: msg(
-    "Squoosh is an image compression tool for making smaller files while keeping control over how they look. Compare an original image with the compressed result in the same view. It’s especially useful when preparing photos and graphics for a website where file size affects loading time.",
+    "Squoosh is an open-source image compressor for shrinking photos and web graphics while keeping tight control over visual quality. Process images locally on your device, test formats and resize settings, and drag a live split divider to inspect compression artifacts.",
   ),
   plannotator: msg(
-    "Plannotator is a Markdown editor for reviewing a plan before work begins. Read through a proposal, revise the wording and attach questions to the passages that need a decision. The Desktop tab works with one local plan.",
+    "Plannotator is a local Markdown plan reviewer for reading proposals, revising text and attaching inline comments before work begins. Highlight specific passages to flag questions or suggest changes, then collect all review notes into one shareable summary.",
   ),
   worldmonitor: msg(
-    "World Monitor is a live map of global news and events. It brings reporting, weather and economic data into a single dashboard so you can see where events are happening and how they relate to the surrounding region.",
+    "World Monitor is a live global intelligence dashboard that maps breaking news, weather, trade routes and economic data in one interactive view. Zoom into any region, toggle contextual layers and compare multi-source headlines without switching maps.",
   ),
   jsoncrack: msg(
-    "JSON Crack is a visual explorer for structured data. It turns a long, nested file into a diagram so you can see how records fit together. Developers use it to understand responses from web services, debug configuration files and explain data structures to teammates.",
+    "JSON Crack is an open-source visual explorer that turns nested JSON, YAML, CSV and XML files into interactive node graphs. Inspect API responses, validate syntax, query fields with JSONPath and generate TypeScript types or JSON Schema in one view.",
   ),
   stackedit: msg(
-    "StackEdit is a browser-based writing app for Markdown, a plain-text format for writing documents with headings, links and lists. You can work on an article, project README or set of notes while seeing the formatted page beside your draft.",
+    "StackEdit is an open-source Markdown editor for articles, documentation and technical notes. Write with formatting controls or raw syntax beside a synchronized live preview, then export clean HTML or sync drafts with your cloud storage.",
   ),
   svgedit: msg(
-    "SVG-Edit is a browser-based drawing app for creating icons, diagrams and illustrations. It works directly with SVG, a format that keeps artwork sharp from a small toolbar icon to a large display. Open an existing graphic or draw a new one without writing code.",
+    "SVG-Edit is an open-source vector drawing editor for creating crisp icons, diagrams and web illustrations directly in SVG format. Import existing graphics or sketch new paths without writing code, then save clean SVG files that stay sharp at any size.",
   ),
   jspaint: msg(
-    "JS Paint brings the familiar feel of classic Microsoft Paint to the browser. Use it for quick sketches, pixel art and simple image edits. A small toolbox and a visible palette make it easy to start drawing with a mouse or touchscreen.",
+    "JS Paint is an open-source recreation of classic Microsoft Paint for quick sketches, pixel art and lightweight image edits. It pairs the familiar toolbox and color palette with modern conveniences like transparency support and branching undo history right in your workspace.",
   ),
   graphviz: msg(
-    "Graphviz Online turns a list of connections into a diagram. Describe what links to what in DOT, a small text language for graphs, and Graphviz positions the shapes and draws the lines. It’s useful for exploring dependencies, organizational charts and networks that would be tedious to arrange by hand.",
+    "Graphviz Online is an open-source graph visualizer that turns DOT text descriptions into structured diagrams for dependencies, networks and org charts. Write node relationships beside a live preview while the layout engine positions every shape automatically.",
   ),
   excalidraw: msg(
-    "Excalidraw is an open-source whiteboard for sketching ideas together. Its hand-drawn style keeps early plans looking like drafts, so people can focus on the idea while it’s still easy to change. Use it for a workshop, a quick wireframe or a map of how a system works.",
+    "Excalidraw is an open-source virtual whiteboard and an alternative to Miro and FigJam for sketching wireframes, architecture diagrams and workshop ideas. Its hand-drawn look keeps early plans loose, so teammates focus on the idea while it is still easy to change.",
   ),
   t3: msg(
-    "{appName} brings AI coding agents, project files and Git into a single workspace. Describe a change, follow the work as it happens and review the result beside the conversation. This is an unofficial edition of the open-source app.",
+    "{appName} is an open-source workspace that brings AI coding agents, project files and Git together in one window. Run tasks in parallel across isolated Git worktrees, follow edits live and review diffs beside the conversation.",
   ),
   appflowy: msg(
-    "AppFlowy keeps notes, documents and databases on this Mac. Get builds and opens a private edition using Xcode. Agent-Native downloads the other build tools automatically. The first build can take a while and needs several GB of free space. No account or server is required.",
+    "AppFlowy is an open-source alternative to Notion for notes, structured documents and databases. Organize pages into grids, boards and calendars inside a private local workspace on your Mac with no account or server required.",
   ),
   "agent-native-git": msg(
-    "Build GitHub Desktop from source on your Mac. This unofficial fork opens as Agent Native Git. Ask Agent, Review since last pass and Review progress are optional mods. GitHub sign-in is unavailable. Push and pull with your own Git credentials.",
+    "This local build of GitHub Desktop gives you a visual Git client for browsing repositories, inspecting diffs, committing changes and managing branches. Built from source on your Mac, it runs privately with optional mods for diff review and assistant questions.",
   ),
   posthog: msg(
-    "PostHog shows how people use your product, with dashboards, funnels and session insights. This app builds PostHog's open-source web interface on this device and connects it to your own PostHog Cloud project, so you need a PostHog account. Customizations here change only how this window looks on this device. They never change your PostHog project, and you can turn each one off.",
+    "PostHog is an open-source product analytics suite for exploring dashboards, funnels and session insights from your PostHog Cloud project. This local build lets you customize the interface with reversible mods and ask @Claude about any selected chart.",
+  ),
+  "univer-formula-auditor": msg(
+    "Check an unexpected total in Univer Sheets. Select a formula to see intermediate values, then jump to the cells it reads or the formulas that use its result. Highlights leave your formatting intact.",
   ),
   univer: msg(
-    "Univer Sheets is an open-source spreadsheet with formulas, formatting, filters, sorting and comments. This app builds Univer's open-source sheet on this device and saves each finished edit on this Mac. Excel file import and export are not included. Mods you add, such as asking an agent about selected cells, change only this window and you can turn each one off.",
+    "Univer Sheets is an open-source alternative to Excel for building formatted spreadsheets directly on your Mac. Work with formulas, filters, sorting and cell comments while every finished edit saves locally with no account required.",
   ),
   mailspring: msg(
-    "Mailspring is an open-source email app for Mac that keeps your mail on your computer. It syncs several accounts over IMAP, shows conversations as threads and works with keyboard shortcuts. This is an unofficial build of the open-source app that Agent-Native builds on your Mac, and its source stays on your disk.",
+    "Mailspring is an open-source desktop email client that syncs multiple IMAP accounts and stores your mail locally on your Mac. Read conversations as clean threads, move quickly with keyboard shortcuts and keep full control of your inbox data.",
   ),
   dbeaver: msg(
-    "DBeaver is a free, open-source database tool for browsing tables, writing SQL and moving data between systems. One window works with PostgreSQL, MySQL, SQLite and a hundred other databases. In Agent-Native it opens with its own workspace, so connections you already keep in DBeaver are not touched. Turn on the assistant command to send a selected piece of SQL, and only that, to an assistant you choose. This is an unofficial edition of the open-source app.",
+    "DBeaver is a free, open-source database client and an alternative to TablePlus and DataGrip for browsing tables, writing SQL and moving data. One window connects to PostgreSQL, MySQL, SQLite, DuckDB and over a hundred other databases without touching your existing DBeaver connections.",
+  ),
+  "zen-arc-command-chrome": msg(
+    "Get the Arc Browser feel in Zen: a floating command bar over a full-bleed page and a sidebar that appears only when you reach for it. Turn it off to bring back your previous Zen layout exactly.",
+  ),
+  "zed-minimal-focus": msg(
+    "Strip Zed down to the code, with no tab bar, breadcrumbs, scrollbars, gutter icons or extra panel buttons, for a calmer editor than VS Code or Cursor. Turn it off and every setting returns to what it was.",
+  ),
+  "lapce-modal-editing": msg(
+    "Edit with Vim keybindings in Lapce, a fast native editor, without learning a new set of shortcuts. A mode indicator shows when you are in normal or insert mode. Turn it off to return to standard editing.",
+  ),
+  "codeedit-focused-defaults": msg(
+    "Keep CodeEdit centered on the code: no minimap, dimmed inactive splits and an 80-column guide. Turn it off and every setting returns to what it was.",
+  ),
+  "compositor-navigator": msg(
+    "Keep your place when you zoom into a large image. Compositor shows a small map of the whole canvas once you pass 300% zoom, so you can jump anywhere without zooming back out.",
+  ),
+  "rustyfiles-adaptive-layout": msg(
+    "Folders full of photos and videos open as large tiles, while everything else keeps the regular list. Turn it off to use one layout everywhere.",
+  ),
+  "dbeaver-query-studio": msg(
+    "Give DBeaver a dark theme, Menlo type, line numbers and striped result grids, a calmer query editor than TablePlus or DataGrip. Turn it off to restore your previous look.",
   ),
   zen: msg(
-    "Keep a workspace for each project in a Firefox-based browser. Open a reference beside your draft in Split View, or peek at a link with Glance without losing your place.",
+    "Zen is an open-source, Firefox-based alternative to Arc and Chrome built around vertical tabs and dedicated project workspaces. Compare pages side by side in Split View, preview links in floating windows or pair browsing with Agent Native inside an isolated profile that never touches your regular setup.",
   ),
   brave: msg(
-    "Browse with ads and trackers blocked by default. Adjust Shields for an individual site, or ask Brave’s built-in assistant Leo to summarize a long article.",
+    "Brave is an open-source, privacy-focused alternative to Chrome that blocks ads and cross-site trackers out of the box. Fine-tune Shields per site, compare open tabs with Agent Native and browse inside an isolated profile separate from your everyday tabs.",
   ),
   zed: msg(
-    "Zed is a fast, native open-source code editor built in Rust with GPU-accelerated rendering, multi-buffer editing, integrated Git and terminal support. Agent-Native downloads the pinned official Apple silicon release, verifies its SHA-256 and Apple Developer ID signature, and launches Zed in its own separate window using an isolated profile so your personal Zed install and settings are never touched. Customize your isolated profile with reversible starter mods or prompt-driven edits.",
+    "Zed is a fast, native open-source code editor built in Rust, an alternative to VS Code and Cursor with GPU-accelerated rendering and built-in Git. It runs the verified official macOS release in an isolated profile, so your personal Zed settings stay untouched.",
+  ),
+  lapce: msg(
+    "Lapce is a lightning-fast, open-source code editor written in Rust, an alternative to VS Code and Sublime Text with built-in Vim controls and language server support. It runs the verified official Apple silicon release in an isolated profile, so your personal Lapce settings stay untouched.",
+  ),
+  codeedit: msg(
+    "CodeEdit is an open-source, native macOS code editor written in Swift, an alternative to Xcode and VS Code with a project navigator, tabs, splits and an integrated terminal. It runs the verified official release in an isolated profile, so your personal CodeEdit settings stay untouched.",
+  ),
+  compositor: msg(
+    "Compositor is a native macOS image editor with an infinite, zoomable canvas, an alternative to Photoshop and Pixelmator for layering and arranging images. It runs the verified official release in an isolated profile, so your personal Compositor files and settings stay untouched.",
+  ),
+  rustyfiles: msg(
+    "RustyFiles is a native macOS file manager, an alternative to Finder with tiles, a path bar and fast folder browsing. This beta runs the verified official release in an isolated profile, with nearby sharing and automatic organization left off.",
   ),
   ghostty: msg(
-    "Ghostty is a fast, native macOS terminal emulator built in Zig with GPU acceleration, splits, tabs and native macOS integration. Agent-Native downloads the pinned official macOS release, verifies its SHA-256 and Apple Developer ID signature, and launches Ghostty in its own separate window using an isolated config so your personal Ghostty install and settings are never touched. Customize your isolated config with reversible starter mods or prompt-driven edits.",
+    "Ghostty is a fast, native macOS terminal built in Zig, an alternative to iTerm2 and Terminal with GPU acceleration, tabs and splits. It runs the verified official release with its own isolated configuration, so your personal Ghostty settings stay untouched.",
   ),
   hyperframes: msg(
-    "HyperFrames is a video editor for projects built with web technology. It combines footage, sound and captions with graphics made in HTML, CSS and JavaScript. That makes it especially useful for product demos, animated explainers and videos driven by changing data.",
+    "HyperFrames is a video editor for building product demos, explainers and data-driven clips with HTML, CSS and JavaScript. Combine recorded footage, audio and captions with brand-accurate web graphics on a local timeline and scrub through edits in real time.",
+  ),
+  opendaw: msg(
+    "openDAW is a free, open-source desktop digital audio workstation built as an alternative to Ableton Live, Logic Pro and GarageBand. Arrange multitrack clips, edit melodies in the piano roll, and mix built-in synthesizers, samplers and mastering effects with a 48 kHz WebAssembly AudioWorklet engine.",
+  ),
+  musescore: msg(
+    "MuseScore Studio is a free, open-source music notation and engraving suite built as an alternative to Sibelius, Finale and Dorico. Write full orchestral scores, lead sheets and guitar tablature with live playback inside an isolated Apple silicon profile.",
+  ),
+  helio: msg(
+    "Helio is a free, open-source linear music sequencer and piano roll alternative to FL Studio and Logic Pro for sketching melodies and harmonic arrangements. Organize multi-track MIDI ideas with real-time scale highlighting and built-in versioning inside an isolated Apple silicon profile.",
+  ),
+  audacity: msg(
+    "Audacity is a free, open-source multitrack audio editor and recorder built as an alternative to Adobe Audition and GarageBand. Trim clips, shape waveforms and apply built-in effects offline inside a sandboxed Apple silicon workspace with external plug-ins and cloud sharing off.",
+  ),
+  mixxx: msg(
+    "Mixxx is a free, open-source DJ performance suite built as an alternative to Serato DJ, Rekordbox and Traktor. Beatmatch across dual decks with live waveforms, cue points, loops and BPM sync in a dedicated offline library.",
   ),
   syncthing: msg(
-    "Syncthing keeps folders in step between your own devices, with no cloud in the middle. It starts private: nothing is shared, announced or found on the network until you add a folder and a device yourself. Each Mac keeps its own copy of Syncthing's settings in an app folder. This is an unofficial edition: Agent Native runs the published Syncthing release on your Mac.",
+    "Syncthing is an open-source, peer-to-peer file sync tool and a private alternative to Dropbox and iCloud Drive that keeps folders updated directly between your devices. Transfers are encrypted, and nothing is shared or announced on the network until you add folders yourself.",
   ),
   memos: msg(
-    "Memos is an open-source notebook for quick thoughts. Write a note in a line or two, tag it with #topics, attach images and files, and find it again with search. Each Mac keeps its own private copy in a local database, so there is no server to host and no account to create elsewhere. This is an unofficial edition: Agent Native runs the published Memos release on your Mac.",
+    "Memos is an open-source quick-capture notebook, a lightweight alternative to Apple Notes and Obsidian for short thoughts, snippets and daily logs. Tag entries with hashtags, attach files and search everything instantly in a private local database with no server to host.",
   ),
   comfyui: msg(
-    "ComfyUI is an open-source editor for building image workflows by joining nodes on a canvas. Its Workflows list includes a starter that needs no model, so you can press Run right away. No models are downloaded for you. When you want to generate images from text or edit photos, add your own model files to its models folder. Your workflows and images stay in a private folder on this Mac. This is an unofficial edition: Agent Native runs the published ComfyUI source on your Mac, with a small change that lets it listen on a private connection, and keeps its name and logo unchanged.",
+    "ComfyUI is an open-source node-based studio for building custom image generation and photo editing workflows on a visual canvas. All workflows, outputs and model files stay in a private local folder on your Mac with nothing sent to the cloud.",
   ),
   "open-webui": msg(
-    "Open WebUI is an open-source workspace for chatting with AI models. It starts with nothing connected: no provider, no account elsewhere and no data leaving your Mac. Add a model you run yourself or a provider you already use in its settings, and your conversations, prompts and notes stay in a private local database. Document search is not included in this edition. This is an unofficial edition: Agent Native runs the published Open WebUI release on your Mac, with its name and logo unchanged.",
+    "Open WebUI is an open-source, self-hosted alternative to ChatGPT for chatting with local and hosted AI models. Connect your own models or API providers when you are ready, and keep every conversation, prompt and note in a private database on your Mac.",
   ),
   opencode: msg(
-    "OpenCode is an open-source coding agent. Connect your own AI provider, point it at a project and follow its work in sessions you can review. This is an unofficial edition: Agent-Native runs the published OpenCode server and web app on your Mac.",
+    "OpenCode is an open-source coding agent that reads, edits and runs code in your local projects while showing every step live. Connect your own AI provider API key and keep all keys and reviewable sessions in a private local profile.",
   ),
   "code-server": msg(
-    "Code OSS is a full open-source code editor powered by coder/code-server, running directly in an Agent-Native tab with its file tree, terminal, Git tools and Open VSX extensions. It keeps its own private profile, opens only the project folder you explicitly choose, and never connects to Microsoft's Marketplace or accounts. Optional reversible mods let you copy selections for a local assistant or focus the workbench. This is an unofficial local edition and is not affiliated with Microsoft or Coder.",
+    "Code OSS is a full open-source code editor, an alternative to Visual Studio Code powered by code-server, with file navigation, integrated terminal and Git tools. It runs locally in a private profile with Open VSX extensions and no Microsoft account or telemetry.",
   ),
   openclaw: msg(
-    "OpenClaw is an open-source AI agent gateway and Control UI. Chat with agents, inspect tool runs and manage local sessions inside a private folder on this Mac, with channels, cron jobs and discovery kept off until you opt in. This is an unofficial edition: Agent Native runs the published OpenClaw release on your Mac.",
+    "OpenClaw is an open-source AI agent gateway and control interface for chatting with agents, inspecting tool runs and managing local sessions. It runs in a private folder on your Mac with external channels, cron jobs and discovery off by default.",
   ),
   orca: msg(
-    "Orca is a desktop workspace for running several coding agents in parallel. Give each task its own branch, terminal and conversation, then move between them to check progress. It’s useful when you want to keep building a feature while another agent investigates a bug.",
+    "Orca is a desktop workspace for running multiple coding agents in parallel, each with its own Git branch, terminal and conversation. Coordinate work across isolated Git worktrees locally or on remote machines and review every branch diff before merging.",
   ),
   "mail-2": msg(
-    "Mail is an email workspace for reading conversations, replying and following up. It brings messages that need attention to the front of a busy inbox and keeps replies together with their history. You can work through a queue with the keyboard or jump straight to a particular conversation.",
+    "Mail is an email workspace for Gmail and an alternative to Superhuman that brings important conversations to the front of a busy inbox. Triage threads quickly with keyboard shortcuts, keep full reply history in view and set follow-up reminders so nothing slips through.",
   ),
   "calendar-2": msg(
-    "Calendar brings your schedule, meeting invitations and bookable hours into one place. See how your week fits together, find time with colleagues and let guests choose an available slot. Connect Google Calendar to keep changes in sync with your existing schedule.",
+    "Calendar brings your Google Calendar schedule, meeting invitations and bookable hours into one clean workspace. Compare availability across teammates, edit single or recurring events and share booking links so guests can pick a time directly.",
   ),
   "content-2": msg(
-    "Docs is a shared workspace for writing documents, building a team wiki and tracking projects. Start with a private note and turn it into a page your team can discuss. Organize related pages together or use a collection when you need to compare many items at once.",
+    "Docs is an all-in-one workspace for writing documents, organizing a team wiki and tracking projects like Notion. Start with a private note, collaborate through inline comments and manage structured tasks in collections with status and due dates.",
   ),
   "slack-2": msg(
-    "Team Chat brings Slack channels, direct messages and threads into one workspace. You can catch up on what needs attention across several conversations and reply with the original discussion in view. Read status and reactions stay connected to Slack.",
+    "Team Chat brings your Slack channels, direct messages and threads into a calmer, priority-first workspace. Catch up on important conversations first, reply with the full thread beside the channel and keep read status and reactions synced with Slack.",
   ),
   "merge-2": msg(
-    "Merge is a code review inbox for GitHub pull requests. It brings review requests, conversations, file changes and automated checks together across repositories. Start with the work that needs a decision, then follow the discussion down to the exact lines of code.",
+    "Merge is a focused code review inbox for GitHub pull requests that unifies review queues, discussions, file diffs and CI checks across repositories. Triage pull requests by priority or repository and jump straight from comments to exact lines of code.",
   ),
   clips: msg(
-    "Clips is a screen recorder for sharing walkthroughs, demos and feedback. Record what’s happening on screen as you explain it, then give teammates a link they can watch on their own time. A searchable transcript makes it easy to find a moment without replaying the entire video.",
+    "Clips is a screen recorder and an alternative to Loom for sharing walkthroughs, product demos and asynchronous feedback. Capture your screen with a camera overlay, trim recordings and let teammates jump straight to any moment using searchable transcripts and chapters.",
   ),
   design: msg(
-    "Build apps on an infinite canvas in Agent-Native Studio. Start with a prompt, a visual reference or an HTML page. Compare ideas side by side, then refine your app on the canvas or in chat.",
+    "Agent-Native Studio is an infinite canvas for prototyping and refining interactive web apps from a prompt, visual reference or HTML page. Compare variations side by side, edit layout and styling directly on the canvas and export working project files for development.",
   ),
   "local-assistant-mentions": msg(
     "Type @ in a Docs comment or Team Chat thread and choose a desktop assistant. Posting the mention opens a discussion with that assistant and prepares a reply for you to review.",
@@ -345,6 +429,733 @@ const descriptions: Readonly<Record<string, string>> = {
   scrollbar: msg(
     "Make the scrollbars in {appName} ten pixels wide. The wider handle gives you more room to grab it with a pointer in long threads and lists.",
   ),
+  "zen-agent-split-view": msg(
+    "Keep your full Agent Native chat tiled right beside Zen Browser, an open-source alternative to Arc, Chrome and Aside. Launch your isolated Zen profile and both windows snap side by side on macOS so you can research, ask questions and draft replies without switching spaces or maintaining a separate chat client.",
+  ),
+  "zen-command-center": msg(
+    "Press one keyboard shortcut in Zen Browser, an open-source alternative to Arc and Chrome, to switch tabs, jump workspaces and launch Agent Native browser workflows. A floating command palette keeps navigation fast without hunting through crowded toolbars.",
+  ),
+  "zen-ask-my-tabs": msg(
+    "Pick specific open tabs in Zen Browser to compare pricing, documentation or research threads inside Agent Native. Private tabs are excluded, query parameters are stripped and you inspect and edit the exact context before copying or pasting into chat.",
+  ),
+  "zen-website-redesign": msg(
+    "Restyle any website in Zen Browser with clean reader presets, custom fonts, contrast adjustments or per-domain CSS stored locally in your isolated profile. Hide distracting banners with a click, ask Agent Native to draft a custom stylesheet and reset any site cleanly whenever you like.",
+  ),
+  "zen-tab-cleanup": msg(
+    "Spot duplicate pages and inactive tabs across your Zen Browser window while automatically protecting pinned, active and audible tabs. Every tab is saved to a local recovery archive before closing, so you can restore individual pages or an entire sweep in one click.",
+  ),
+  "zen-little-browser": msg(
+    "Open links in a compact floating preview window inside Zen Browser, bringing a lightweight Little Arc-style workflow to an open-source Firefox browser. Skim articles or pull requests without cluttering your workspace sidebar, then dismiss the window or promote it into a full tab with one click.",
+  ),
+  "zen-smart-history": msg(
+    "Search your local Zen Browser history on demand by keyword, site domain or date range without uploading browsing records to any external server. History access stays off until you explicitly grant it and can be revoked anytime.",
+  ),
+  "brave-command-center": msg(
+    "Navigate open tabs and trigger Agent Native workflows from a fast keyboard command palette inside Brave Browser, an open-source alternative to Chrome. It loads automatically inside your isolated Brave profile while keeping Brave Shields and security settings untouched.",
+  ),
+  "brave-ask-my-tabs": msg(
+    "Select multiple open tabs in Brave Browser to compare options, extract notes or summarize research in Agent Native. Nothing is sent automatically: URL parameters are omitted and you review every line before copying it into your chat.",
+  ),
+  "chrome-devtools": msg(
+    "Chrome DevTools opens an isolated local page beside Chromium DevTools right inside Agent Native, or in a dedicated unprivileged window. Inspect DOM layout, computed styles, console logs and network requests on your localhost dev server without opening a remote debugging port or touching personal browser profiles.",
+  ),
+  storybook: msg(
+    "Storybook connects directly to your running local Storybook server inside an isolated workspace tab, keeping your component stories, interactive controls and starter CSF3 examples right beside your coding agents. It verifies only the exact localhost URL you enter and never scans ports or executes project scripts automatically.",
+  ),
+  "chrome-devtools-responsive-bar": msg(
+    "Add 390px mobile, 768px tablet and full-width viewport controls right to the Chrome DevTools top bar. Resize the inspected localhost page cleanly inside the split pane without injecting scripts into your app, and turn the mod off anytime to return to stock full-split bounds.",
+  ),
+  "chrome-devtools-quick-ports": msg(
+    "Speed up local web debugging with one-click localhost port presets for Vite (:5173), Next.js (:3000), Astro (:4321) and Storybook (:6006) right on the Chrome DevTools Connect screen. Clicking a chip fills the URL field without scanning ports or probing background servers.",
+  ),
+  "storybook-story-jump": msg(
+    "Add a Quick Story Jump selector directly to the connected Storybook top bar, populated from your local Storybook's /index.json or /stories.json manifest. Switch between component stories in one click while keeping all navigation strictly locked to your localhost origin.",
+  ),
+  "storybook-viewport-bar": msg(
+    "Check how components behave across phone, tablet and desktop widths right inside the Storybook tab. Toggle 390px, 768px and Full viewport frames from the top bar without injecting scripts into your stories, and disable the mod anytime to restore stock full-width framing.",
+  ),
+};
+// Mac App Store style key features: a few scannable lines per app, shown under its overview.
+const bullets: Readonly<Record<string, readonly string[]>> = {
+  "forms-2": [
+    msg("Custom forms for surveys, signups and intake requests"),
+    msg("Flexible question types and clean, readable layouts"),
+    msg("Instant shareable links for collecting submissions anywhere"),
+    msg("Centralized response view for reviewing and comparing answers"),
+  ],
+  figcraft: [
+    msg("Responsive frames with auto layout for mobile, tablet and desktop"),
+    msg("Reusable components, shared styles and color variables across screens"),
+    msg("Clickable prototypes with interactive transitions for testing user journeys"),
+    msg("Developer Mode for inspecting sizes, spacing and component properties"),
+    msg("Annotations and handoff notes kept alongside every screen design"),
+  ],
+  photocraft: [
+    msg("Exposure, shadow recovery and selective color correction tools"),
+    msg("Subject selection, layer masks and non-destructive image compositing"),
+    msg("Brushwork, editable typography and vector shapes on separate layers"),
+    msg("Layered PSD file support for opening, editing and saving"),
+    msg("Editable text, masks and adjustments preserved for later revisions"),
+  ],
+  vectorcraft: [
+    msg("Precision pen tool for drawing and refining Bezier curves"),
+    msg("Boolean shape tools to cut, join and combine geometry"),
+    msg("Editable gradients, blends and color meshes for rich depth"),
+    msg("Custom lettering and typography paired with vector illustrations"),
+    msg("Reusable symbols, organized layers and non-destructive clipping masks"),
+  ],
+  filmcraft: [
+    msg("Multitrack timeline for cutting, trimming and sequencing video clips"),
+    msg("Stacked video layers for B-roll, overlays and picture-in-picture edits"),
+    msg("Color matching across shots with customizable titles and subtitles"),
+    msg("Separate audio tracks for balancing dialogue, music and sound effects"),
+    msg("Timeline volume automation and full-sequence playback preview"),
+  ],
+  lightcraft: [
+    msg("Folder browsing, star ratings and curated collections for shoots"),
+    msg("Non-destructive RAW development for exposure, white balance and contrast"),
+    msg("Selective masks for brightening subjects and recovering sky detail"),
+    msg("Batch editing to apply consistent corrections across entire sessions"),
+    msg("Before-and-after version comparison with export for print and sharing"),
+  ],
+  effectcraft: [
+    msg("Keyframe animation for position, scale, opacity and layer properties"),
+    msg("Motion curves and property expressions for precise timing control"),
+    msg("Layered compositing combining video footage, graphics, type and effects"),
+    msg("Nested compositions for reusing animated titles across larger projects"),
+    msg("3D layer space with virtual cameras, lights and render queue"),
+  ],
+  designcraft: [
+    msg("Configurable margins, columns, guides and flowing multi-page text frames"),
+    msg("Image and pull-quote frames with automatic surrounding text wrap"),
+    msg("Paragraph and character styles with baseline alignment and hyphenation"),
+    msg("Reusable master layouts, running headings and automatic page numbers"),
+    msg("Full-publication layout review and preparation for print output"),
+  ],
+  soundcraft: [
+    msg("Multitrack audio recording and clip editing on a timeline"),
+    msg("MIDI piano roll for composing melodies, chords and timing"),
+    msg("Software instruments layered alongside live vocals and recorded takes"),
+    msg("Channel mixer with audio effects, shared buses and automation"),
+    msg("Export options for stereo master mixes or individual stems"),
+  ],
+  cadcraft: [
+    msg("Precision 2D drafting with drawing tools and command-line input"),
+    msg("Geometry snapping to endpoints, intersections and arc centers"),
+    msg("Toggleable layers and reusable blocks for doors and fixtures"),
+    msg("Measured dimensions and material hatching for technical documentation"),
+    msg("Print-ready sheet layouts and DXF export for CAD exchange"),
+  ],
+  texturecraft: [
+    msg("Direct 3D surface painting with synchronized flat texture view"),
+    msg("Non-destructive layer stack for markings, dirt and material finishes"),
+    msg("Physically based controls for metallic, rough and glossy surfaces"),
+    msg("Geometry-aware masks for edge wear and crevice dirt"),
+    msg("Detail baking and texture map export for game engines"),
+  ],
+  materialcraft: [
+    msg("Node-based graph connecting shapes, noise patterns and surface filters"),
+    msg("Masking tools for blending materials and placing fine surface detail"),
+    msg("Side-by-side 2D texture and 3D wrapped lighting previews"),
+    msg("Seamless tiling inspection and adjustable controls for material variations"),
+    msg("Export of color, roughness and detail maps for 3D engines"),
+  ],
+  solidcraft: [
+    msg("Dimensioned 2D sketches with geometric constraints for edges and holes"),
+    msg("Solid modeling through extrusions, revolutions, cuts and hollowing"),
+    msg("Corner rounding and repeated feature patterns for mounting hardware"),
+    msg("Parametric feature history for revising earlier steps at any time"),
+    msg("Automatic model updates whenever sketch dimensions or constraints change"),
+  ],
+  anicraft: [
+    msg("Vector drawing tools with editable points, curves and reusable symbols"),
+    msg("Layered timeline supporting frame-by-frame and keyframe animation workflows"),
+    msg("Onion skinning to align movement against neighboring frames"),
+    msg("Automated position and shape tweening between key poses"),
+    msg("Easing curves and motion path guides for natural timing"),
+  ],
+  fontcraft: [
+    msg("Unified visual library indexing font folders, weights and styles"),
+    msg("Custom text previews for testing headlines and body copy"),
+    msg("Side-by-side typeface comparison at matched point sizes"),
+    msg("Character map inspection for glyphs, language support and licenses"),
+    msg("Project collections, tags and filters by designer or writing system"),
+  ],
+  loopcraft: [
+    msg("Step-based channel rack for building looping drum patterns live"),
+    msg("Layered percussion, bass and synthesizer instruments in one project"),
+    msg("Piano roll for editing melodies, chords, timing and note velocity"),
+    msg("Playlist arranger for assembling patterns into verses and choruses"),
+    msg("Track level mixing and parameter automation across the arrangement"),
+  ],
+  stencilcraft: [
+    msg("Vector shape drawing, path combining and custom lettering layouts"),
+    msg("Mirrored artwork and repeated motifs for borders and patterns"),
+    msg("Bridge placement to keep enclosed letter islands intact when cut"),
+    msg("Full-scale cut inspection to spot fragile connections before fabrication"),
+    msg("Kerf width compensation and tiling for oversized cutting projects"),
+  ],
+  openpencil: [
+    msg("Native editing for .fig, .pen and .sketch design files"),
+    msg("Frames, auto layout and CSS Grid for responsive interfaces"),
+    msg("Reusable components, variants and themed design token variables"),
+    msg("Selection inspection with Tailwind JSX and Storybook story export"),
+    msg("Built-in linting for layer naming, layout and accessibility"),
+  ],
+  design: [
+    msg("Infinite canvas for generating and comparing app screens side by side"),
+    msg("Starting points from text prompts, visual references or existing HTML"),
+    msg("Direct visual editing for text, colors, spacing and layout"),
+    msg("Element-level feedback pins and saved design preferences for consistent revisions"),
+    msg("Export to reviewable PDF snapshots, working HTML or project ZIPs"),
+  ],
+  comfyui: [
+    msg("Visual node graph for wiring custom image processing pipelines"),
+    msg("Built-in starter workflow ready to run without downloading models"),
+    msg("Support for local text-to-image and photo editing model files"),
+    msg("Private local storage for workflows, models and generated images"),
+    msg("Reusable graphs for repeatable rendering and batch experimentation"),
+  ],
+  sculta: [
+    msg("Scripted 3D modeling for holes, beveled edges and custom materials"),
+    msg("Prompt-driven part design for enclosures, lamps and mechanical shapes"),
+    msg("Shaded, wireframe and blueprint views with millimeter dimension checks"),
+    msg("Watertight solid verification ready for physical fabrication"),
+    msg("Export to .glb, .stl, .3mf and .step for web, printing and CAD"),
+  ],
+  pixelorama: [
+    msg("Pixel brushes, custom color palettes and symmetrical mirror drawing"),
+    msg("Dedicated tilemap layers for building game environments and levels"),
+    msg("Layered frame-by-frame timeline with onion skinning and live playback"),
+    msg("Sprite sheet generation from animated frame sequences"),
+    msg("Direct export to still PNG images and animated GIF files"),
+  ],
+  svgedit: [
+    msg("Lines, geometric shapes and freehand paths for vector illustration"),
+    msg("Direct node and handle editing for refining curved paths"),
+    msg("Canvas alignment tools for arranging text and graphic elements"),
+    msg("Editable fills, strokes and colors without redrawing artwork"),
+    msg("Import and export of standard SVG files for web and design"),
+  ],
+  jspaint: [
+    msg("Classic pencil, brush, airbrush, fill bucket and geometric shape tools"),
+    msg("Region selection for moving, copying, resizing and rotating artwork"),
+    msg("Pixel-level zoom and eraser support for transparent backgrounds"),
+    msg("Branching undo history for comparing alternate drawing directions"),
+    msg("Familiar toolbox and color palette for mouse or touch"),
+  ],
+  squoosh: [
+    msg("Live split-screen divider comparing original and compressed images side by side"),
+    msg("Format conversion and quality controls with instant file-size readouts"),
+    msg("Image resizing to exact output dimensions for web performance"),
+    msg("Deep zoom inspection for checking edges, text and fine details"),
+    msg("On-device local processing with no image uploads required"),
+  ],
+  hyperframes: [
+    msg("Motion graphics and overlays styled with HTML, CSS and JavaScript"),
+    msg("Multitrack timeline for sequencing video scenes, audio and captions"),
+    msg("Real-time scrubbing and playback preview for checking edit pacing"),
+    msg("Brand-consistent layouts matching your existing web product and styles"),
+    msg("Direct editing of local Studio projects inside your workspace"),
+  ],
+  opencut: [
+    msg("Timeline sequencing for arranging and trimming video and image clips"),
+    msg("Playback speed adjustments for controlling shot pacing and rhythm"),
+    msg("Layered titles and graphic overlays timed above video footage"),
+    msg("Audio tracks for lining up background music and voice narration"),
+    msg("Full-sequence playback preview and direct video file export"),
+  ],
+  excalidraw: [
+    msg("Infinite hand-drawn canvas for freehand sketches, shapes, text and images"),
+    msg("Smart flowchart arrows that stay attached as boxes move"),
+    msg("Frames for grouping sketches and walking through proposals step by step"),
+    msg("Personal shape library for reusing common diagrams and components"),
+    msg("Real-time shared boards with editable saves and PNG or SVG export"),
+  ],
+  pdfcraft: [
+    msg("Full-text search and chapter bookmarks across long documents"),
+    msg("Text highlights and contextual comments with threaded replies"),
+    msg("File merging, page extraction and drag-to-reorder organization"),
+    msg("Page rotation for sideways scans and document cleanup"),
+    msg("Password protection for files before sharing"),
+  ],
+  wordcraft: [
+    msg("Word document editing with familiar ribbon controls"),
+    msg("Consistent heading, list and paragraph styles with tables"),
+    msg("Automatic tables of contents, citations and footnotes"),
+    msg("Tracked changes with accept and reject revision controls"),
+    msg("Built-in spell check and mail merge for personalized letters"),
+  ],
+  deckcraft: [
+    msg("PowerPoint file import and export for seamless sharing"),
+    msg("Reusable themes, slide layouts and custom canvas sizes"),
+    msg("Built-in charts, tables, shapes and image placement"),
+    msg("Slide transitions and full-screen presentation mode"),
+    msg("Consistent visual styling across multi-slide stories"),
+  ],
+  gridcraft: [
+    msg("Formulas and cell references for live calculations"),
+    msg("Fast sorting and filtering across large tables"),
+    msg("Pivot tables for summarizing data by category or date"),
+    msg("Conditional formatting rules to flag outlier values"),
+    msg("Connected charts and in-cell trend lines for reporting"),
+  ],
+  notecraft: [
+    msg("Freeform pages combining typed text, handwriting and sketches"),
+    msg("Embedded images, PDFs and file attachments alongside notes"),
+    msg("Sectioned notebooks organized by subject, client or project"),
+    msg("Plain local folder storage for easy backup and sync"),
+  ],
+  mailcraft: [
+    msg("Classic folder list, message list and reading pane layout"),
+    msg("Fast mailbox search by sender, date or attachment"),
+    msg("Categories, flags and automated rules for inbox organization"),
+    msg("Built-in calendar for checking schedules while replying"),
+    msg("Integrated contacts and follow-up tasks alongside your mail"),
+  ],
+  openslide: [
+    msg("React source editing for custom layouts and interactive charts"),
+    msg("Direct canvas editing with drag, resize and alignment guides"),
+    msg("Custom deck themes and step-by-step slide reveals"),
+    msg("Full-screen presenter view with next slide, notes and timer"),
+    msg("Optional slide comments for drafting rewrites in context"),
+  ],
+  univer: [
+    msg("Formulas, cell formatting, sorting and column filters"),
+    msg("In-sheet cell comments for notes and reviews"),
+    msg("Automatic local saving on your Mac after each edit"),
+    msg("Optional reversible mods for formula help and cell questions"),
+  ],
+  "super-productivity": [
+    msg("Task organization by project, tag and deadline"),
+    msg("Daily planning and timeboxing directly in the Planner"),
+    msg("Built-in task timers comparing estimates against actual time"),
+    msg("Pomodoro break intervals for sustained focus sessions"),
+    msg("Local storage with no account or cloud required"),
+  ],
+  appflowy: [
+    msg("Rich pages with headings, lists, tables and images"),
+    msg("Structured databases with grid, Kanban board and calendar views"),
+    msg("Sidebar workspace organization for documents and projects"),
+    msg("Notion Markdown and CSV export import into local pages"),
+    msg("Private on-device storage with no account or cloud server"),
+  ],
+  memos: [
+    msg("Fast short-form notes for ideas, links and daily logs"),
+    msg("Hashtag topic organization for quick filtering and recall"),
+    msg("Image and file attachments stored alongside each note"),
+    msg("Instant full-text search across your entire archive"),
+    msg("Self-contained local database with no remote server required"),
+  ],
+  readest: [
+    msg("EPUB and PDF library import directly from your device"),
+    msg("Adjustable type size, line spacing and reading layouts"),
+    msg("Scroll or page-turn modes with table of contents navigation"),
+    msg("Passage highlights, attached notes and page bookmarks"),
+    msg("Cross-book phrase search across your entire shelf"),
+  ],
+  stackedit: [
+    msg("Side-by-side Markdown editor with synchronized live preview"),
+    msg("Formatting toolbar alongside full plain-text Markdown support"),
+    msg("Multi-document workspaces for organizing drafts and notes"),
+    msg("Sync with Google Drive, Dropbox and GitHub repositories"),
+    msg("Custom styling, HTML export and direct blog publishing"),
+  ],
+  syncthing: [
+    msg("Direct device-to-device folder synchronization with no cloud intermediary"),
+    msg("End-to-end encrypted transfers across local and remote networks"),
+    msg("Per-folder sharing controls and device write permissions"),
+    msg("Private defaults with discovery, relays and reporting off"),
+    msg("Isolated settings folder kept separate on your Mac"),
+  ],
+  "open-webui": [
+    msg("Unified chat workspace for local and cloud AI models"),
+    msg("Saved prompt library and personal notes alongside conversations"),
+    msg("Zero-connection defaults with no data leaving your Mac"),
+    msg("Private local database for all chat history and settings"),
+  ],
+  zen: [
+    msg("Project workspaces in a clean vertical tab sidebar"),
+    msg("Split View for browsing two pages side by side"),
+    msg("Glance link previews without leaving your current page"),
+    msg("Isolated browser profile with separate bookmarks and tabs"),
+  ],
+  brave: [
+    msg("Default blocking for ads and cross-site web trackers"),
+    msg("Per-site Shields controls right from the address bar"),
+    msg("Built-in Leo sidebar for page summaries and translations"),
+    msg("Isolated browser profile separate from your regular Brave setup"),
+  ],
+  "mail-2": [
+    msg("Priority inbox triage that surfaces threads needing replies"),
+    msg("Keyboard-driven navigation for moving rapidly through unread mail"),
+    msg("Fast conversation search by sender or subject line"),
+    msg("Threaded reading and drafting with full history in view"),
+    msg("Follow-up reminders and a dedicated view for pending threads"),
+  ],
+  "calendar-2": [
+    msg("Day, week and month views with instant event search"),
+    msg("Two-way sync with your existing Google Calendar"),
+    msg("Side-by-side calendar comparison for finding mutual meeting times"),
+    msg("Single-event and recurring series editing for schedule changes"),
+    msg("Shareable booking links with custom available hours"),
+  ],
+  "content-2": [
+    msg("Block-based documents for briefs, guides and meeting notes"),
+    msg("Inline page comments for focused team discussions"),
+    msg("Nested pages and handbooks for shared team knowledge"),
+    msg("Favorites, recents and fast workspace-wide search"),
+    msg("Project collections tracking owners, status and due dates"),
+  ],
+  "slack-2": [
+    msg("Priority inbox grouping unread channels, direct messages and threads"),
+    msg("Full access to Slack channels and direct conversations"),
+    msg("Side-by-side thread panel keeping the main channel visible"),
+    msg("Emoji reactions for quick acknowledgments without clutter"),
+    msg("Live sync for read status and replies with Slack"),
+  ],
+  clips: [
+    msg("Screen recording with optional camera overlay and pause"),
+    msg("Quick start and end trimming before sharing"),
+    msg("Automatic summaries and chapters for scanning long videos"),
+    msg("Searchable transcripts that jump straight to spoken moments"),
+    msg("Permissioned share links with rich previews in Slack"),
+  ],
+  skyline: [
+    msg("Full Telegram messaging built on open-source Telegram Web A"),
+    msg("Private Claude composer panel for side-by-side drafting help"),
+    msg("Strict isolation keeping chat history invisible to Claude"),
+    msg("Manual control with nothing posted or saved as drafts"),
+  ],
+  mailspring: [
+    msg("Multi-account IMAP email synced locally on your Mac"),
+    msg("Threaded conversations for clear, focused reading"),
+    msg("Keyboard shortcuts for fast inbox triage"),
+    msg("Optional reversible command palette mod for mouse-free actions"),
+  ],
+  t3: [
+    msg("Parallel agent threads organized by project"),
+    msg("Isolated Git worktrees for independent tasks"),
+    msg("Live command output and file change tracking"),
+    msg("Side-by-side diffs beside each agent conversation"),
+    msg("Built-in commits, branch pushing and pull requests"),
+  ],
+  zed: [
+    msg("GPU-accelerated rendering in a native macOS window"),
+    msg("Multi-buffer editing across files in one view"),
+    msg("Integrated Git tools and built-in terminal"),
+    msg("Isolated profile separate from your personal Zed config"),
+    msg("Reversible starter mods and prompt-driven settings edits"),
+  ],
+  lapce: [
+    msg("Native Rust editor with GPU-accelerated rendering"),
+    msg("Built-in Vim keybindings and language server support"),
+    msg("Integrated terminal, search and source control"),
+    msg("Isolated profile separate from your personal Lapce config"),
+    msg("Reversible starter mods for focus and quiet chrome"),
+  ],
+  codeedit: [
+    msg("Native Swift editor with project navigator, tabs and splits"),
+    msg("Integrated terminal and source control panel"),
+    msg("Isolated profile separate from your personal CodeEdit setup"),
+    msg("Reversible starter mods for focus and quiet chrome"),
+  ],
+  compositor: [
+    msg("Zoomable canvas for arranging and layering images"),
+    msg("Native macOS app for Apple silicon on macOS 26 or later"),
+    msg("Isolated profile separate from your personal Compositor setup"),
+    msg("Reversible starter mods for appearance and navigation"),
+  ],
+  rustyfiles: [
+    msg("Fast folder browsing with list and tile layouts"),
+    msg("Native macOS app for Apple silicon on macOS 26 or later"),
+    msg("Isolated profile separate from your personal RustyFiles setup"),
+    msg("Reversible starter mods for contrast and media folders"),
+  ],
+  ghostty: [
+    msg("GPU-accelerated terminal rendering in a native macOS window"),
+    msg("Native tabs, splits and quick terminal support"),
+    msg("Isolated configuration separate from your personal Ghostty setup"),
+    msg("Reversible starter mods for scrollback handoff and comfort"),
+    msg("Prompt-driven config customization with one-click rollback"),
+  ],
+  "code-server": [
+    msg("Syntax highlighting, multi-file search and integrated terminal"),
+    msg("Built-in Git diffs and folder-scoped project access"),
+    msg("Community extensions from the Open VSX registry"),
+    msg("Isolated profile with telemetry and update checks disabled"),
+    msg("Reversible mods for assistant handoff and focused layout"),
+  ],
+  opencode: [
+    msg("Live code reading, editing and command execution"),
+    msg("Multiple persistent sessions per local project"),
+    msg("Bring-your-own API keys for Claude, GPT and Gemini"),
+    msg("Private local profile for credentials and session history"),
+    msg("Optional diff review progress markers via reversible mods"),
+  ],
+  openclaw: [
+    msg("Agent chat and live tool-run inspection"),
+    msg("Local session management in the Control UI"),
+    msg("Bring-your-own model provider configuration"),
+    msg("Private profile folder separate from global settings"),
+    msg("Channels, cron jobs and discovery disabled by default"),
+  ],
+  orca: [
+    msg("Parallel agent workspaces backed by isolated Git worktrees"),
+    msg("Coordinator workflows to split large changes across workers"),
+    msg("Local execution and remote machine connections"),
+    msg("Switchable chat and live terminal output views"),
+    msg("Per-branch file inspection, diffs and pull request tracking"),
+  ],
+  "agent-native-git": [
+    msg("Visual Git history, branch management and diff inspection"),
+    msg("Local push and pull using your Git credentials"),
+    msg("Optional diff-line questions for a connected coding assistant"),
+    msg("Local review badges tracking changes since your last pass"),
+    msg("Zero usage reporting or automatic update checks"),
+  ],
+  plannotator: [
+    msg("Direct Markdown editing for local project plans"),
+    msg("Inline comments anchored to specific passages"),
+    msg("Requirement flags and change suggestions in context"),
+    msg("Consolidated review notes ready to copy and share"),
+  ],
+  marimo: [
+    msg("Reactive cells that update dependents automatically"),
+    msg("Cell dependency tracking across the notebook"),
+    msg("Interactive sliders, charts and filterable tables"),
+    msg("WebAssembly-powered local Python execution with no setup"),
+    msg("Standard Python file export runnable as a script"),
+  ],
+  drawdb: [
+    msg("Visual table editor with custom columns and data types"),
+    msg("Foreign-key and primary-key relationship mapping"),
+    msg("SQL schema import for existing databases"),
+    msg("Instant SQL generation for PostgreSQL and MySQL"),
+    msg("Local diagram storage inside your desktop profile"),
+  ],
+  dbeaver: [
+    msg("Unified client for PostgreSQL, MySQL, SQLite and DuckDB"),
+    msg("Table browsing, relationship exploration and SQL querying"),
+    msg("Data transfer between connected database systems"),
+    msg("Isolated workspace separate from existing DBeaver profiles"),
+    msg("Optional assistant queries for selected SQL snippets"),
+  ],
+  posthog: [
+    msg("Product analytics dashboards, funnels and session insights"),
+    msg("Date-range and breakdown filtering across live charts"),
+    msg("Reversible local layout mods including denser dashboard views"),
+    msg("Chart-level @Claude questions for quick metric analysis"),
+  ],
+  mermaid: [
+    msg("Flowcharts, sequence diagrams and Gantt schedules from text"),
+    msg("Side-by-side code editor and live diagram preview"),
+    msg("Automatic layout and real-time syntax error feedback"),
+    msg("Built-in starter examples for common diagram types"),
+    msg("SVG export and shareable view-only or editable links"),
+  ],
+  graphviz: [
+    msg("Automatic graph layout from concise DOT definitions"),
+    msg("Side-by-side text editing and live diagram preview"),
+    msg("Dependency maps, organizational charts and network graphs"),
+    msg("Import definitions from shared links or GitHub gists"),
+    msg("Distraction-free presentation mode with hidden editor controls"),
+  ],
+  markmap: [
+    msg("Instant mind maps generated from Markdown headings and lists"),
+    msg("Inline links, notes and code blocks inside branches"),
+    msg("Collapsible nodes for overview and deep-dive exploration"),
+    msg("Smooth pan and zoom for large outlines"),
+    msg("Configurable initial depth and shareable interactive pages"),
+  ],
+  jsoncrack: [
+    msg("Interactive node graphs for JSON, YAML, CSV and XML"),
+    msg("JSONPath querying to isolate nested fields quickly"),
+    msg("Syntax validation and conversion between structured formats"),
+    msg("TypeScript type and JSON Schema generation from samples"),
+    msg("Image export for technical docs and design reviews"),
+  ],
+  worldmonitor: [
+    msg("Interactive world map with regional zoom and focus"),
+    msg("Toggleable layers for weather, trade routes and infrastructure"),
+    msg("Multi-source news headlines linked to event locations"),
+    msg("Customizable dashboard panels for regional comparison"),
+  ],
+  "merge-2": [
+    msg("Cross-repository GitHub pull request queue sorted by priority"),
+    msg("Repository grouping for focused project reviews"),
+    msg("Inline file diffs linked directly to review comments"),
+    msg("Build and test check statuses beside proposed changes"),
+    msg("Thread tracking for unresolved feedback and merge readiness"),
+  ],
+  opendaw: [
+    msg("Multitrack timeline arrangement, piano roll editing and clip automation"),
+    msg("Built-in synthesizers, drum machines, samplers, reverb, EQ and mastering"),
+    msg("48 kHz WebAssembly AudioWorklet engine in an isolated studio tab"),
+    msg("Private local Desktop project storage with portable .odb bundle exports"),
+    msg("Built locally from pinned AGPL-3.0-or-later source with zero telemetry"),
+    msg("Optional reversible mods like Compact count-in and direct agent edits"),
+  ],
+  "chrome-devtools": [
+    msg("Live DOM, CSS, Console and Network inspection via Electron's built-in Chromium DevTools"),
+    msg("Dock DevTools on the right or bottom in-tab, or open a dedicated isolated window"),
+    msg("Strict loopback-only origin lock with ephemeral sessions cleared on disconnect"),
+    msg("Zero remote debugging ports and zero access to personal browser profiles"),
+    msg("Optional reversible mods for Responsive Viewport Bar and Quick Dev Server Presets"),
+  ],
+  storybook: [
+    msg("Connect directly to your running local Storybook v5, v3 or iframe server"),
+    msg("Isolated ephemeral browser session locked strictly to your localhost origin"),
+    msg("Bundled TypeScript CSF3 starter story examples ready to copy into any project"),
+    msg("Never scans ports, follows redirects or executes package.json scripts automatically"),
+    msg("Optional reversible mods for Quick Story Jump and Responsive Viewport Bar"),
+  ],
+  musescore: [
+    msg("Engrave orchestral scores, lead sheets, chord symbols and guitar tablature"),
+    msg("Edit with palettes for clefs, key signatures, dynamics and articulations"),
+    msg("Audition parts with built-in playback, mixer controls and concert pitch"),
+    msg("Import and export MusicXML, MIDI, PDF and standalone .mscz score files"),
+    msg("Optional New score on launch mod to jump straight into instrument setup"),
+  ],
+  helio: [
+    msg("Compose melodies and chords in a clean, distraction-free piano roll"),
+    msg("Highlight in-scale notes live with customizable harmonic key signatures"),
+    msg("Keep alternate takes and arrangement revisions with built-in versioning"),
+    msg("Import and export standard MIDI files alongside lightweight .helio projects"),
+    msg("Optional Custom scale mod adds an editable Studio Blues scale to the picker"),
+  ],
+  audacity: [
+    msg("Edit multitrack waveforms with non-destructive clip trimming and snapping"),
+    msg("Import and export WAV, FLAC, MP3 and Ogg Vorbis audio locally"),
+    msg("Apply built-in EQ, compression, noise reduction and pitch effects offline"),
+    msg("Runs inside a macOS sandbox that keeps projects private and blocks network egress"),
+    msg("Optional New project on launch and Larger controls mods for comfortable editing"),
+  ],
+  mixxx: [
+    msg("Beatmatch across dual decks with scrolling waveforms, BPM detection and sync"),
+    msg("Set hot cues, beat loops, key lock and smooth three-band EQ transitions"),
+    msg("Organize offline crates and playlists separate from your personal music library"),
+    msg("Supports standard USB MIDI DJ controllers and built-in deck effects"),
+    msg("Optional Classic meters and Larger controls mods for readable booth setups"),
+  ],
+};
+// A caveat that must stay visible beside the listing, such as an unofficial build or a required account.
+const notes: Readonly<Record<string, string>> = {
+  openpencil: msg(
+    "Unofficial local build from OpenPencil’s MIT-licensed source, not endorsed by OpenPencil’s authors. Optional @Claude canvas comments can be enabled as a reversible mod.",
+  ),
+  comfyui: msg(
+    "Unofficial local edition running on Apple silicon (macOS 14+) on CPU. No models are downloaded automatically; add your own model files to the models folder.",
+  ),
+  sculta: msg(
+    "Scripts run locally in this tab. Using the built-in AI chat requires a Sculta account sign-in.",
+  ),
+  pixelorama: msg(
+    "Runs in a temporary browser session. Save a copy of your project before closing the tab.",
+  ),
+  hyperframes: msg(
+    "Opens one local Studio project at a time. The embedded editor has no export command; use the full HyperFrames toolchain to render an MP4.",
+  ),
+  opendaw: msg(
+    "Unofficial local build from openDAW's pinned AGPL-3.0-or-later source, not made or endorsed by openDAW's authors. First build requires Node.js 23+ with npm 11 and Rust nightly (rust-src and wasm32-unknown-unknown).",
+  ),
+  opencut: msg("This listing covers the OpenCut Classic editor."),
+  openslide: msg(
+    "Unofficial local build from Open Slide’s MIT-licensed source, not made or endorsed by Open Slide’s authors.",
+  ),
+  univer: msg(
+    "Excel file import and export are not included. Local build of Univer’s open-source spreadsheet.",
+  ),
+  "super-productivity": msg(
+    "Unofficial local build of the MIT-licensed app, not made or endorsed by Super Productivity’s authors.",
+  ),
+  appflowy: msg(
+    "Builds locally using Xcode; the first build takes a while and needs several GB of free space. Notion sync is not included.",
+  ),
+  memos: msg(
+    "Unofficial local edition running the published Memos release on your Mac. First sign-up creates a local-only owner account.",
+  ),
+  syncthing: msg(
+    "Unofficial edition running the published Syncthing release on your Mac. Discovery and relays stay off until you enable them.",
+  ),
+  "open-webui": msg(
+    "Unofficial edition running the published Open WebUI release. Document search is not included, and first sign-up creates a local-only owner account.",
+  ),
+  "mail-2": msg("Requires a connected Gmail account."),
+  "calendar-2": msg("Connect Google Calendar to sync changes with your existing schedule."),
+  "slack-2": msg("Requires a connected Slack workspace."),
+  skyline: msg(
+    "Requires a Telegram account. Unofficial GPL-3.0 client not made, endorsed or supported by Telegram; sponsored messages remain visible.",
+  ),
+  mailspring: msg(
+    "Unofficial local build of the GPL-3.0 source, not made or endorsed by Mailspring’s authors.",
+  ),
+  t3: msg("This is an unofficial edition of the open-source app."),
+  zed: msg(
+    "Runs the verified official Apple silicon release with no modified binary. Not endorsed by Zed Industries.",
+  ),
+  ghostty: msg(
+    "Runs the verified official macOS release with no modified binary. Not endorsed by the Ghostty project.",
+  ),
+  lapce: msg(
+    "Runs the verified official Apple silicon release with no modified binary. Not endorsed by the Lapce project.",
+  ),
+  codeedit: msg(
+    "Runs the verified official release with no modified binary. Not endorsed by the CodeEdit project.",
+  ),
+  compositor: msg(
+    "Runs the verified official release with no modified binary. Requires macOS 26 or later. Not endorsed by the Compositor author.",
+  ),
+  rustyfiles: msg(
+    "Runs the verified official beta release with no modified binary. Requires macOS 26 or later. Not endorsed by the RustyFiles author.",
+  ),
+  musescore: msg(
+    "Runs the verified official Apple silicon release (GPL-3.0) with no modified binary or MuseHub installer. Not endorsed by Muse Group.",
+  ),
+  helio: msg(
+    "Runs the verified official Apple silicon release (GPL-3.0) with no modified binary or extra sound packs. Not endorsed by Helio.",
+  ),
+  audacity: msg(
+    "Runs the verified official Apple silicon release (GPL-3.0) inside a macOS sandbox with external plug-ins and network access off. Not endorsed by Muse Group.",
+  ),
+  mixxx: msg(
+    "Runs the verified official Apple silicon release (GPL-2.0-or-later) with no modified binary. Not endorsed by the Mixxx Development Team.",
+  ),
+  "code-server": msg(
+    "Unofficial local edition powered by coder/code-server, not affiliated with Microsoft or Coder. Microsoft Marketplace and account sign-in are not included.",
+  ),
+  opencode: msg(
+    "Unofficial local edition of OpenCode. Browser-based provider sign-in is not supported, so connect an API key instead.",
+  ),
+  openclaw: msg(
+    "Unofficial local edition running the published OpenClaw release. Connect your own model provider when ready.",
+  ),
+  "agent-native-git": msg(
+    "Unofficial local fork of GitHub Desktop (opens as Agent Native Git) built on Apple silicon, requiring ~6 GB free space. GitHub sign-in is unavailable.",
+  ),
+  plannotator: msg("Works with one local plan at a time in this tab."),
+  marimo: msg(
+    "Runs WebAssembly-compatible packages in a temporary session. Download your notebook before closing the tab.",
+  ),
+  drawdb: msg("Supports local editing without account sign-in or cloud sharing."),
+  dbeaver: msg(
+    "Unofficial edition of DBeaver Community built on this Mac. Only SQL you explicitly select is sent to an assistant.",
+  ),
+  posthog: msg(
+    "Requires a PostHog Cloud account and connects to your own project. Local mods change only this window and never alter project data.",
+  ),
+  worldmonitor: msg(
+    "Opens the live public dashboard in a fresh session each time. Closing the tab clears your panel settings.",
+  ),
+  "merge-2": msg(
+    "Connects to your GitHub account to sync pull requests, reviews and status checks.",
+  ),
+  "chrome-devtools": msg(
+    "Reuses Chromium DevTools bundled with Electron in an ephemeral session. Connects only to explicit localhost HTTP URLs you enter and never opens a remote debugging port.",
+  ),
+  storybook: msg(
+    "Connects only to a local Storybook server you start yourself. Never scans ports or runs project scripts automatically.",
+  ),
 };
 // One line for rows, featured cards and detail headers. `descriptions` keeps the longer text.
 const summaries: Readonly<Record<string, string>> = {
@@ -366,5 +1177,13 @@ export function summaryFor(id: string) {
 }
 export function descriptionFor(id: string) {
   const value = descriptions[id];
+  return typeof value === "string" ? m(value, { appName: T3_APP_NAME }) : undefined;
+}
+export function bulletsFor(id: string) {
+  const values = Object.hasOwn(bullets, id) ? bullets[id] : undefined;
+  return values?.map((value) => m(value, { appName: T3_APP_NAME }));
+}
+export function noteFor(id: string) {
+  const value = Object.hasOwn(notes, id) ? notes[id] : undefined;
   return typeof value === "string" ? m(value, { appName: T3_APP_NAME }) : undefined;
 }

@@ -13,10 +13,11 @@ import { adaptSource, type AdaptationRequest } from "./ModAdaptation.ts";
 import {
   commitReviewed,
   ReviewedConflict,
+  isReviewedConflict,
   ReviewedDraftChanged,
   type ReviewedChange,
   type ReviewedState,
-  matchesReviewed,
+  patchMismatch,
 } from "./ReviewedTransaction.ts";
 import {
   editorSourceById,
@@ -35,6 +36,7 @@ import type { GetStage } from "./BackgroundGet.ts";
 import { createEditorBuildTools, type EditorSetupPlan } from "./EditorBuildTools.ts";
 import { finalizeExcalidrawDist } from "./ExcalidrawLocalAssets.ts";
 import { renderPosthogShell } from "./PosthogShell.ts";
+import { buildOpenDaw } from "./OpenDawBuild.ts";
 import { trackLocalModWork } from "./LocalModActivity.ts";
 import {
   checkpointTitleForPatch,
@@ -69,6 +71,7 @@ class UnsavedEditsError extends ReviewedError {
 }
 
 const commit = /^[a-f0-9]{40}$/;
+const unmodifiedSource = NodeCrypto.hash("sha256", "");
 const maxPatch = 2 * 1024 * 1024;
 const GiB = 1024 ** 3;
 // A build stops below this much free space so Desktop and its databases can still write.
@@ -77,12 +80,13 @@ export const BUILD_DISK_FLOOR = 2 * GiB;
 // build peaked at 6,063 MiB (Cargo target, Cargo home, toolchain), so a cold Rust build
 // budgets 8 GiB. A warm one grew about 190 MiB.
 export function buildStartBytes(spec: EditorSourceSpec, cold: boolean) {
-  return BUILD_DISK_FLOOR + (spec.kind === "rust-trunk" && cold ? 8 : 1) * GiB;
+  const rust = spec.kind === "rust-trunk" || spec.kind === "npm-wasm";
+  return BUILD_DISK_FLOOR + (rust && cold ? 8 : 1) * GiB;
 }
 
 /** Whole decimal GB, as Finder shows it, that setting up source editing asks for. */
 export function setupFreeGB(spec: EditorSourceSpec) {
-  return spec.kind === "rust-trunk" ? Math.ceil(buildStartBytes(spec, true) / 1_000_000_000) : 5;
+  return Math.max(5, Math.ceil(buildStartBytes(spec, true) / 1_000_000_000));
 }
 const gigabytes = (bytes: number) => Math.ceil(bytes / 1_000_000_000) + " GB";
 
@@ -293,7 +297,34 @@ async function checkDirectory(path: string) {
   }
 }
 
-function nodeBuildFailure(message: string, stderr: string) {
+function nodeBuildFailure(
+  message: string,
+  stderr: string,
+  source?: { workspace: string; delta: string },
+) {
+  // Only describe a compiler location in the verified source delta. Never forward
+  // compiler output, source excerpts, identifiers or absolute paths to chat.
+  if (source) {
+    const match = /^([^:\r\n]+\.[jt]sx?):(\d{1,7}):(\d{1,5}): ERROR: (.+)$/m.exec(stderr);
+    if (match) {
+      const file = NodePath.relative(source.workspace, match[1]!);
+      const reason = /has already been declared|Multiple exports/.test(match[4]!)
+        ? "duplicate declaration or export"
+        : /^(?:Expected|Unexpected|Unterminated)\b/.test(match[4]!)
+          ? "syntax error"
+          : undefined;
+      if (
+        reason &&
+        file.length <= 200 &&
+        extractPatchFiles("excalidraw", source.delta)?.includes(file)
+      )
+        return new ReviewedConflict({
+          message: `Fix the ${reason} at ${file}:${match[2]}:${match[3]}.`,
+          sourceBuild: true,
+          cause: new Error(message),
+        });
+    }
+  }
   // A loader can wrap Node's original error and push the missing path outside the display tail.
   const file = /Cannot find module '([^\r\n]+\.node)'/.exec(stderr)?.[1];
   const error = new Error(message);
@@ -436,24 +467,24 @@ async function loadReviewedPatch(
   digest = spec.reviewedPatchSha256,
 ) {
   if (!digest || !dir || !/^[a-f0-9]{64}$/.test(digest)) return;
-  const previous = !!spec.previousReviewedPatchSha256?.includes(digest);
+  const previousOwner = spec.previousReviewedPatchSha256?.includes(digest)
+    ? spec.reviewedPatchSha256
+    : spec.additionalReviewedPatches?.find((patch) => patch.previousPatchIds?.includes(digest))
+        ?.sha256;
   if (
-    !previous &&
+    !previousOwner &&
     digest !== spec.reviewedPatchSha256 &&
     !spec.additionalReviewedPatches?.some((p) => p.sha256 === digest)
   )
     return;
-  const packaged = packageForPatch(
-    spec.id,
-    previous ? (spec.reviewedPatchSha256 ?? digest) : digest,
-  );
+  const packaged = packageForPatch(spec.id, previousOwner ?? digest);
   if (packaged && packaged.manifest.base !== spec.revision) return;
   const reviewed = NodePath.join(dir, packaged?.id ?? "reviewed");
   if (!(await exists(reviewed))?.isDirectory()) return;
   const file = NodePath.join(
     reviewed,
     packaged
-      ? previous
+      ? previousOwner
         ? NodePath.join("previous", digest + ".patch")
         : "changes.patch"
       : (digest === spec.reviewedPatchSha256 ? spec.revision : digest) + ".patch",
@@ -502,7 +533,7 @@ function workspaceGuide(spec: EditorSourceSpec) {
   });
   if (spec.kind !== "rust-trunk") {
     const lockfile =
-      spec.kind === "node-rollup" || spec.kind === "npm-vite" || spec.kind === "node-angular"
+      spec.kind === "node-rollup" || spec.kind.startsWith("npm-") || spec.kind === "node-angular"
         ? "`package-lock.json`"
         : spec.kind === "bun-vite"
           ? "`bun.lock`"
@@ -520,7 +551,7 @@ function workspaceGuide(spec: EditorSourceSpec) {
           ? "You are editing real upstream TypeScript/Angular source for this app."
           : spec.id === "openpencil"
             ? "You are editing OpenPencil's TypeScript and Vue source. Desktop builds it with Vite."
-            : "You are editing real upstream TypeScript/React + Vite source for this app.",
+            : "You are editing the upstream TypeScript source for this app.",
       ...(spec.kind === "npm-vite"
         ? [
             "- Telegram's API terms require sponsored messages to stay visible. Never hide, remove, filter or restyle them, and never touch files or code that mention them.",
@@ -674,6 +705,7 @@ export function createEditorSourceEditions(
     opts: {
       input?: string | undefined;
       gitIndex?: string | undefined;
+      source?: { workspace: string; delta: string };
       env?: NodeJS.ProcessEnv | undefined;
       timeout?: number | undefined;
     } = {},
@@ -688,6 +720,7 @@ export function createEditorSourceEditions(
       delete mergedEnv.TELEGRAM_API_ID;
       delete mergedEnv.TELEGRAM_API_HASH;
     }
+    if (spec.id === "opendaw" && program !== "git") delete mergedEnv.CI;
     // Squoosh resolves tsc with which() and passes its path through a shell. A
     // relative bin directory keeps spaces in the app data path out of the command.
     if (spec.kind === "node-rollup" && program === "node") {
@@ -772,7 +805,7 @@ export function createEditorSourceEditions(
           const detail = `${program} failed. ${message}`;
           reject(
             spec.kind === "node-vite" && program === "node"
-              ? nodeBuildFailure(detail, stderr)
+              ? nodeBuildFailure(detail, stderr, !failure && code === 1 ? opts.source : undefined)
               : new Error(detail),
           );
         } else {
@@ -1327,6 +1360,11 @@ export function createEditorSourceEditions(
         const text = await patch(before, after, "base");
         if (state) {
           if ((await snapshot()) !== before) {
+            if (state.pendingDraft)
+              throw new ReviewedDraftChanged({
+                message: "The draft changed. Review it again.",
+                cause: undefined,
+              });
             throw new Error("The draft changed. Review it again.");
           }
           await unchanged(state);
@@ -1615,28 +1653,30 @@ export function createEditorSourceEditions(
                     }
                   : isPnpmEditorSource(spec)
                     ? { NODE_ENV: "production", DEBUG: "0", DO_NOT_TRACK: "1" }
-                    : {
-                        CRAFT_FONTS_DIR: fontsDir,
-                        // Cargo names a checkout's crates the same wherever it sits, so the original's
-                        // private checkout compiles into its own target, never the user's.
-                        CARGO_TARGET_DIR: ref.id.startsWith("original-")
-                          ? NodePath.join(workspace, "target")
-                          : paths.targetDir,
-                        CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS:
-                          "-Ctarget-feature=+simd128 -Zlocation-detail=none",
-                        // Local interactive builds skip fat LTO and debug symbols so edits rebuild quickly.
-                        CARGO_PROFILE_DEV_OPT_LEVEL: "1",
-                        CARGO_PROFILE_DEV_DEBUG: "0",
-                        CARGO_PROFILE_DEV_INCREMENTAL: "true",
-                        CARGO_PROFILE_WEB_RELEASE_LTO: "false",
-                        CARGO_PROFILE_WEB_RELEASE_CODEGEN_UNITS: "16",
-                        CARGO_PROFILE_WEB_RELEASE_OPT_LEVEL: "1",
-                        CARGO_PROFILE_WEB_RELEASE_INCREMENTAL: "true",
-                        CARGO_PROFILE_WASM_RELEASE_LTO: "false",
-                        CARGO_PROFILE_WASM_RELEASE_CODEGEN_UNITS: "16",
-                        CARGO_PROFILE_WASM_RELEASE_OPT_LEVEL: "1",
-                        CARGO_PROFILE_WASM_RELEASE_INCREMENTAL: "true",
-                      };
+                    : spec.kind !== "rust-trunk"
+                      ? {}
+                      : {
+                          CRAFT_FONTS_DIR: fontsDir,
+                          // Cargo names a checkout's crates the same wherever it sits, so the original's
+                          // private checkout compiles into its own target, never the user's.
+                          CARGO_TARGET_DIR: ref.id.startsWith("original-")
+                            ? NodePath.join(workspace, "target")
+                            : paths.targetDir,
+                          CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS:
+                            "-Ctarget-feature=+simd128 -Zlocation-detail=none",
+                          // Local interactive builds skip fat LTO and debug symbols so edits rebuild quickly.
+                          CARGO_PROFILE_DEV_OPT_LEVEL: "1",
+                          CARGO_PROFILE_DEV_DEBUG: "0",
+                          CARGO_PROFILE_DEV_INCREMENTAL: "true",
+                          CARGO_PROFILE_WEB_RELEASE_LTO: "false",
+                          CARGO_PROFILE_WEB_RELEASE_CODEGEN_UNITS: "16",
+                          CARGO_PROFILE_WEB_RELEASE_OPT_LEVEL: "1",
+                          CARGO_PROFILE_WEB_RELEASE_INCREMENTAL: "true",
+                          CARGO_PROFILE_WASM_RELEASE_LTO: "false",
+                          CARGO_PROFILE_WASM_RELEASE_CODEGEN_UNITS: "16",
+                          CARGO_PROFILE_WASM_RELEASE_OPT_LEVEL: "1",
+                          CARGO_PROFILE_WASM_RELEASE_INCREMENTAL: "true",
+                        };
         try {
           if (options.buildCommand) {
             await options.buildCommand({
@@ -1648,6 +1688,8 @@ export function createEditorSourceEditions(
               env: { ...baseEnv, ...buildEnv },
               signal: buildSignals.get(id),
             });
+          } else if (spec.kind === "npm-wasm") {
+            await buildOpenDaw({ workspace, webDir, outDir, spec, run });
           } else if (spec.kind === "node-rollup") {
             // Rollup generates sources and moves its output. Build only the reviewed Git
             // tree so ignored files cannot influence npm or overwrite the working draft.
@@ -1754,7 +1796,11 @@ export function createEditorSourceEditions(
                 outDir,
                 "--emptyOutDir",
               ],
-              { env: buildEnv, timeout: 300_000 },
+              {
+                env: buildEnv,
+                timeout: 300_000,
+                ...(spec.id === "excalidraw" && latest && { source: { workspace, delta: latest } }),
+              },
             );
           } else if (isPnpmEditorSource(spec)) {
             await ensurePnpmDepsAndPrereqs(workspace);
@@ -1927,7 +1973,6 @@ export function createEditorSourceEditions(
     }
 
     async function isColdBuild() {
-      if (spec.kind === "node-rollup" || spec.kind === "npm-vite") return true;
       if (spec.kind === "node-vite") {
         const state = await read();
         const activeWorkspace = state
@@ -1960,6 +2005,7 @@ export function createEditorSourceEditions(
           )
         )?.isFile();
       }
+      if (spec.kind !== "rust-trunk") return true;
       // Only a finished compile is warm. An interrupted one can leave the target with no output.
       const out = NodePath.join(paths.targetDir, "wasm32-unknown-unknown", spec.cargoProfile);
       for (const name of new Set([spec.cargoBin, spec.cargoBin.replaceAll("-", "_")])) {
@@ -2117,7 +2163,7 @@ export function createEditorSourceEditions(
     }
 
     async function reviewedPatchFor(state: State | undefined, baseDigest?: string) {
-      if (!spec.reviewedPatchSha256 || state?.saved || state?.preview) return;
+      if (!spec.reviewedPatchSha256 || hasSavedMod(state) || state?.preview) return;
       const dir = basePatchesDir(id);
       if (
         state &&
@@ -2149,6 +2195,7 @@ export function createEditorSourceEditions(
           });
         },
       };
+      let older: string | undefined;
       if (state?.saved) {
         await verify(state.saved);
         const records = await readAdapted(paths.dir(state.saved));
@@ -2157,31 +2204,34 @@ export function createEditorSourceEditions(
         );
         const actual = receipt?.patch ?? (mismatch ? undefined : text);
         if (actual) {
-          installed = (
-            await matchesReviewed(checkout(state.active, indexName), state.saved, [actual])
-          ).has(actual);
-        }
-      }
-      // An older release of this mod can be installed. Offer an Update on the current card
-      // instead of a first-time Get: the row stays installed with the older patch as its text.
-      let older: { text: string } | undefined;
-      if (
-        !installed &&
-        state?.saved &&
-        !mismatch &&
-        !state.preview &&
-        (digest ?? spec.reviewedPatchSha256) === spec.reviewedPatchSha256
-      ) {
-        for (const prior of (spec.previousReviewedPatchSha256 ?? []).toReversed()) {
-          const oldText = await loadReviewedPatch(spec, basePatchesDir(id), prior);
-          if (
-            oldText &&
-            (await matchesReviewed(checkout(state.active, indexName), state.saved, [oldText])).has(
-              oldText,
-            )
-          ) {
-            older = { text: oldText };
-            break;
+          // All checks are read-only. Reconstruct this saved tree just once, even
+          // when the current version and every previous version are absent.
+          const repo = checkout(state.active, indexName);
+          await repo.savedTree(state.saved);
+          const matches = (patch: string) =>
+            repo.indexed(["apply", "--cached", "--reverse", "--check", "-"], patch).then(
+              () => true,
+              () => false,
+            );
+          installed = await matches(actual);
+          const previousIds =
+            !digest || digest === spec.reviewedPatchSha256
+              ? spec.previousReviewedPatchSha256
+              : spec.additionalReviewedPatches?.find((patch) => patch.sha256 === digest)
+                  ?.previousPatchIds;
+          if (!installed && !mismatch && !state.preview && previousIds?.length) {
+            // Offer Update on the current card for the newest exact older match.
+            const texts = await Promise.all(
+              previousIds
+                .toReversed()
+                .map((sha) => loadReviewedPatch(spec, basePatchesDir(id), sha)),
+            );
+            for (const prior of texts) {
+              if (prior && (await matches(prior))) {
+                older = prior;
+                break;
+              }
+            }
           }
         }
       }
@@ -2189,7 +2239,7 @@ export function createEditorSourceEditions(
       // they read, so the caller retries in the queue.
       if ((await published()) !== before) throw new Error("The saved edition changed.");
       return {
-        text: older?.text ?? text,
+        text: older ?? text,
         installed: installed || !!older,
         ...(older
           ? { replacement: { id: id + ":" + NodeCrypto.hash("sha256", text), patch: text } }
@@ -2252,7 +2302,7 @@ export function createEditorSourceEditions(
         return repo.tree();
       };
       await repo.indexed(["read-tree", draft]);
-      const combined = await apply(mod).catch(() => undefined);
+      const combined = await apply(mod).catch(patchMismatch);
       if (!combined) {
         // The draft can already hold the mod, as when an agent edit lands while a Get
         // builds. Keep it only when removing the mod leaves exactly the other edits.
@@ -2324,10 +2374,9 @@ export function createEditorSourceEditions(
         if (change.operation === "install" || change.operation === "remove") {
           await repo.indexed(["read-tree", saved]);
           const flags = change.operation === "remove" ? ["--reverse"] : [];
-          expected = await repo.indexed(["apply", "--cached", ...flags, "-"], patch).then(
-            () => repo.tree(),
-            () => undefined,
-          );
+          expected = await repo
+            .indexed(["apply", "--cached", ...flags, "-"], patch)
+            .then(() => repo.tree(), patchMismatch);
         } else if (change.operation === "undo") {
           expected = await repo.savedTree(state.previous);
         }
@@ -2341,12 +2390,9 @@ export function createEditorSourceEditions(
           for (const file of files) protectedPaths.add(file);
           continue;
         }
-        if (
-          expected &&
-          change.patches.length === 1 &&
-          !files.some((file) => stagedPaths.has(file))
-        ) {
-          const tree = await combineDraft(repo, saved, draft, expected).catch(() => undefined);
+        const unstaged = !files.some((file) => stagedPaths.has(file));
+        if (expected && change.patches.length === 1 && unstaged) {
+          const tree = await combineDraft(repo, saved, draft, expected).catch(patchMismatch);
           if (tree) {
             combined = { target: expected, tree };
             for (const file of files) writable.add(file);
@@ -2354,12 +2400,15 @@ export function createEditorSourceEditions(
           }
         }
         throw new ReviewedConflict({
+          modId,
+          // Only a single patch can prove that both merge orders preserve these edits.
+          retryAlone: !!expected && unstaged && change.patches.length > 1,
           message:
             change.operation === "install"
-              ? "Your Excalidraw draft overlaps this mod. Adapt the mod to keep your changes."
+              ? `Your ${spec.name} draft overlaps this mod. Adapt the mod to keep your changes.`
               : change.operation === "update"
-                ? "Your Excalidraw draft changes this mod. Your current version was kept."
-                : "Your Excalidraw draft changes this mod. Review your changes before removing it.",
+                ? `Your ${spec.name} draft changes this mod. Your current version was kept.`
+                : `Your ${spec.name} draft changes this mod. Review your changes before removing it.`,
           cause: undefined,
         });
       }
@@ -2405,18 +2454,41 @@ export function createEditorSourceEditions(
             draftPatch,
           );
         }
-        const projected = await repo.tree();
-        if ((await repo.stagedFiles()) !== staged)
-          throw new Error("Your draft changed. Try again.");
+        let projected = await repo.tree();
+        const latest = await repo.snapshot();
+        const changedDraft = () =>
+          new ReviewedError("draft-changed", "Your draft changed during installation. Try again.");
+        if ((await repo.stagedFiles()) !== staged) throw changedDraft();
+        if (latest !== draft) {
+          // The verified build still contains only the saved edition and the stock
+          // patches. Recheck both merge orders against the newest live edits.
+          if (
+            change.operation !== "install" ||
+            expectedOriginal ||
+            draftPatch ||
+            staged ||
+            protectedPaths.size
+          )
+            throw changedDraft();
+          const merged =
+            latest === saved
+              ? target
+              : await combineDraft(repo, saved, latest, target).catch(patchMismatch);
+          if (!merged || merged === latest) throw changedDraft();
+          projected = merged;
+        }
         change.signal.throwIfAborted();
-        const pending = { ...state, pendingTree: projected, pendingDraft: draft };
+        const pending = { ...state, pendingTree: projected, pendingDraft: latest };
         await publish(state, pending);
         try {
-          await repo.replace(draft, projected, pending);
+          await repo.replace(latest, projected, pending);
           change.signal.throwIfAborted();
           await publish(pending, { ...next, draftMods: [...preserved] });
         } catch (error) {
-          await recoverPending(pending);
+          // Only this exact pre-write rejection proves no Git apply ran. Drop our
+          // journal by compare-and-swap, without touching the newer draft.
+          if (isReviewedDraftChanged(error)) await publish(pending, state);
+          else await recoverPending(pending);
           throw error;
         }
       } catch (error) {
@@ -2530,7 +2602,10 @@ export function createEditorSourceEditions(
             const kept =
               latest &&
               (await commitWithEditorDraft(latest, repo, resolved.change, resolved.mods).catch(
-                () => false,
+                (cause: unknown) => {
+                  if (isReviewedConflict(cause)) throw cause;
+                  return false;
+                },
               ));
             if (!kept) throw error;
           });
@@ -2663,6 +2738,13 @@ export function createEditorSourceEditions(
       },
     });
 
+    function hasSavedMod(state: State | undefined) {
+      return (
+        !!state?.saved &&
+        (!spec.requiresLocalEdition || state.saved.sourceDigest !== unmodifiedSource)
+      );
+    }
+
     async function stageReviewed() {
       const existing = await read();
       const text = await reviewedPatchFor(existing);
@@ -2671,7 +2753,7 @@ export function createEditorSourceEditions(
       }
       const state = await recoverPending(existing);
       const repo = checkout(state.active);
-      return repo.stageReviewedPatch(state, text, await repo.assertClean());
+      return repo.stageReviewedPatch(state, text, await repo.assertClean(state.saved));
     }
 
     async function diff(expectedWorkspace?: string) {
@@ -2747,7 +2829,7 @@ export function createEditorSourceEditions(
       ) {
         throw new Error(`Update ${spec.name} before adding this mod.`);
       }
-      if (state.preview || (state.saved && !team?.supersedesKey)) {
+      if (state.preview || (hasSavedMod(state) && !team?.supersedesKey)) {
         throw new Error(`Roll back your ${spec.name} changes before adding another mod.`);
       }
       const recovered = await recoverPending(state);
@@ -2756,7 +2838,7 @@ export function createEditorSourceEditions(
       const before = await repo.assertClean(recovered.saved);
       const revisions = createTeamRevisions(NodePath.join(paths.appDir, "team-revisions.json"));
       const next = sourceModKey({ app: spec.id, base: importBase, patch: text });
-      if (recovered.saved) {
+      if (recovered.saved && hasSavedMod(recovered)) {
         const patch = await NodeFSP.readFile(paths.changes(recovered.saved), "utf8");
         const kept = sourceModKey({ app: spec.id, base: importBase, patch });
         if (!team || !(await revisions.canReplace(team, kept, next)))
@@ -2908,7 +2990,9 @@ export function createEditorSourceEditions(
       const existing = await read();
       if (!existing?.saved) return status();
       const state = await recoverPending(existing);
-      const { saved, previous, prior } = state;
+      const { saved, prior } = state;
+      const previous = rollbackEdition(state);
+      if (!previous && !hasSavedMod(state)) return status();
       if (!saved || (failedUpgrade && (!prior || paths.dist(saved) !== failedUpgrade)))
         return status();
       const active = checkout(state.active);
@@ -3139,6 +3223,11 @@ export function createEditorSourceEditions(
       return `The saved ${toVersion} edition for ${spec.name} is missing or damaged on disk. Keep ${fromVersion} or restore the missing edition from backup; your current ${activeVersion ?? fromVersion} edits are preserved.`;
     }
 
+    function rollbackEdition(state: State) {
+      if (state.previous || state.prior || !spec.requiresLocalEdition) return state.previous;
+      return hasOriginal(state) ? state.stock : undefined;
+    }
+
     async function rollbackTargetHealth(
       state: State | undefined,
     ): Promise<{ readonly canRollback: boolean; readonly reason?: string }> {
@@ -3152,14 +3241,15 @@ export function createEditorSourceEditions(
           );
         return ok ? { canRollback: true } : { canRollback: false, reason: damagedPreviousReason };
       }
-      if (state.previous) {
-        const ok = await verify(state.previous).then(
+      const previous = rollbackEdition(state);
+      if (previous) {
+        const ok = await verify(previous).then(
           () => true,
           () => false,
         );
         return ok ? { canRollback: true } : { canRollback: false, reason: damagedPreviousReason };
       }
-      return { canRollback: true };
+      return { canRollback: hasSavedMod(state) };
     }
 
     async function inspectPackageStatus(context: {
@@ -3327,7 +3417,7 @@ export function createEditorSourceEditions(
       edition: Edition,
       fallback = false,
     ): Promise<Pick<EditorActiveDist, "verifyAsset">> {
-      if (id !== "posthog" && id !== "openpencil" && id !== "openslide") {
+      if (id !== "posthog" && id !== "openpencil" && id !== "openslide" && id !== "opendaw") {
         if (!fallback) {
           await verify(edition);
           return {};
@@ -3519,9 +3609,10 @@ export function createEditorSourceEditions(
           state.saved ? state.previous : undefined,
           state.prior ? checkoutVersion(state.prior) : activeVersion,
         ],
-        // Only the Angular stock build stands in for a missing kept edition. Other stock
-        // builds exist for comparing, and those editors fall back to their website.
-        [spec.kind === "node-angular" ? state.stock : undefined, activeVersion],
+        [
+          spec.kind === "node-angular" || spec.requiresLocalEdition ? state.stock : undefined,
+          activeVersion,
+        ],
       ];
       for (const [edition, editionVersion] of candidates) {
         if (!edition) continue;
@@ -3578,6 +3669,7 @@ export function createEditorSourceEditions(
                 ...request,
                 action: "reviewedInspect",
               });
+              if (request.action === "reviewedInspect" && patch === "") return { patch };
               if (!patch) throw new Error("No changes to review.");
               await repo.indexed(["read-tree", original]);
               await repo.indexed(["apply", "--cached", "--whitespace=nowarn", "-"], patch);

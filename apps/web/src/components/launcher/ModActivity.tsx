@@ -1,9 +1,12 @@
 import { useRouter } from "@tanstack/react-router";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { useRepairPhase } from "./ReviewedProgress";
+import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
+import { useQuietThreadShell } from "~/state/entities";
 import { threadSelection } from "~/launcherThreadTabs";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
@@ -12,6 +15,9 @@ import { activeEditor } from "./library";
 import { openModChat } from "./modAppChat";
 import { jobSummary, modJobStore, useModJobForThread, type ModJob } from "./modJobs";
 import { askModJobAgent, attachModJobChat } from "./modJobChat";
+import { Elapsed } from "./getProgress";
+import { getQueueSnapshot, subscribeToGets } from "./reviewedGetQueue";
+import { useReviewedMods } from "./useReviewedMods";
 import { modJobGateway } from "./modJobGateway";
 
 export function beginReplay() {
@@ -23,33 +29,33 @@ function warrantsRecovery(job: ModJob) {
   return (
     job.status === "failed" &&
     !job.asked &&
+    !job.thread &&
+    job.chat !== "on-demand" &&
     (job.failure === "conflict" || job.failure === "edits-conflict")
   );
 }
 
 // Toast and activity can race one another while the local workspace is starting.
 let openRequest = 0;
-function beginOpenRequest() {
+function beginOpenRequest(router: ReturnType<typeof useRouter>) {
   const id = ++openRequest;
-  return () => id === openRequest;
+  const owner = threadSelection.current;
+  const editor = activeEditor();
+  const location = router.state.location;
+  return () =>
+    id === openRequest &&
+    owner === threadSelection.current &&
+    editor === activeEditor() &&
+    location === router.state.location;
 }
 
 function useOpenJob() {
   const router = useRouter();
   const gt = useGT();
   return useStableCallback(async function open(job: ModJob) {
-    const stillCurrent = beginOpenRequest();
-    const owner = threadSelection.current;
-    const editor = activeEditor();
-    const location = router.state.location;
+    const stillCurrent = beginOpenRequest(router);
     const thread = await attachModJobChat(modJobStore, job.id, modJobGateway, "user");
-    if (
-      !stillCurrent() ||
-      owner !== threadSelection.current ||
-      editor !== activeEditor() ||
-      location !== router.state.location
-    )
-      return;
+    if (!stillCurrent()) return;
     if (!thread) {
       if (!modJobStore.get(job.id)) {
         toastManager.add({ type: "error", title: gt("This update is no longer listed.") });
@@ -74,6 +80,7 @@ export function ModNotifications() {
   const failureToasts = useRef(new Map<string, string>());
   const recovering = useRef(new Set<string>());
   const open = useOpenJob();
+  const router = useRouter();
   const gt = useGT();
   const messages = useMessages();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Subscribe once to replay events from Electron, including standalone launches.
@@ -102,6 +109,9 @@ export function ModNotifications() {
         toastManager.close(toastId);
       }
       for (const job of changed) {
+        // A connection prompt already owns this request. A scratch conversation
+        // would not have access to the blocked repair.
+        if (!job.thread && job.detail === "Connect AI to continue.") continue;
         const toastId = toastManager.add({
           type: "error",
           title: jobSummary(job, messages),
@@ -111,7 +121,10 @@ export function ModNotifications() {
                   children: gt("Refresh"),
                   onClick: () => window.dispatchEvent(new Event("launcher-source-updated")),
                 }
-              : { children: gt("Open chat"), onClick: () => void open(job) },
+              : {
+                  children: job.repairMessageId ? gt("View chat") : gt("Open chat"),
+                  onClick: () => void open(job),
+                },
           onRemove: () => {
             // An earlier toast can finish exiting after the retry has failed again.
             if (failures.get(job.id) === toastId) failures.delete(job.id);
@@ -120,19 +133,68 @@ export function ModNotifications() {
         failures.set(job.id, toastId);
         if (!warrantsRecovery(job) || recovering.current.has(job.id)) continue;
         recovering.current.add(job.id);
+        const stillCurrent = beginOpenRequest(router);
         void askModJobAgent(
           modJobStore,
           job.id,
           gt("What went wrong and how can we fix it?"),
           modJobGateway,
         ).then(
-          () => open(job),
+          () => {
+            if (stillCurrent()) return open(job);
+          },
           () => {},
         );
       }
     });
-  }, [gt, messages, open]);
+  }, [gt, messages, open, router]);
   return null;
+}
+
+function RepairProgress({ job, applying }: { job: ModJob; applying: boolean }) {
+  const label = useRepairPhase(job.thread as ScopedThreadRef, applying);
+  return (
+    <div
+      role="status"
+      className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2 text-sm"
+    >
+      {label} <Elapsed startedAt={job.createdAt} />
+    </div>
+  );
+}
+
+function RetryRepair({ job }: { job: ModJob }) {
+  const gt = useGT();
+  const item = job.items[0];
+  const mods = useReviewedMods(true, item?.appId);
+  if (!item || modJobStore.latestInstall(item)?.id !== job.id) return null;
+  const row = mods.items.find(
+    (candidate) => candidate.id === item.id && candidate.appId === item.appId,
+  );
+  if (!row || row.installed || (!row.canAdapt && row.phase !== "failed")) return null;
+  const connect = row.connectAI || job.detail === "Connect AI to continue.";
+  const retry = () => {
+    if (
+      modJobStore.latestInstall(item)?.id !== job.id ||
+      modJobStore.get(job.id)?.status !== "failed"
+    )
+      return;
+    const entry = getQueueSnapshot().get(row.id);
+    if (connect && entry?.jobId === job.id && entry.connectAI) return entry.connectAI();
+    if (connect || row.canAdapt || (job.repairMessageId && job.repairRequestId))
+      void mods.install([row.id]);
+    else void mods.retry(row.id);
+  };
+  return (
+    <Button
+      size="sm"
+      variant="outline"
+      disabled={!!row.disabledReason && !row.canAdapt}
+      onClick={retry}
+    >
+      {connect ? gt("Connect AI") : gt("Retry")}
+    </Button>
+  );
 }
 
 export function ModChatStatus({
@@ -155,8 +217,30 @@ export function ModChatStatus({
   const gt = useGT();
   const messages = useMessages();
   const [sending, setSending] = useState(false);
-  // Progress and success belong to the Store card and Updates. A chat only hears about a job
-  // that failed, never "Installing …" at the top of a conversation about something else.
+  // An app draft or an Ask conversation is not the installer's repair thread.
+  const repairPhase = useSyncExternalStore(subscribeToGets, () => {
+    const entry = getQueueSnapshot().get(job?.items[0]?.id ?? "");
+    return job &&
+      entry?.jobId === job.id &&
+      (entry.asked || (entry.chat && entry.phase === "failed"))
+      ? entry.phase
+      : undefined;
+  });
+  const repair = repairPhase || !!(job?.repairMessageId && job.repairRequestId);
+  const shell = useQuietThreadShell(
+    job?.status === "failed" && job.repairMessageId && job.repairRequestId && job.thread
+      ? (job.thread as ScopedThreadRef)
+      : null,
+  );
+  const writing =
+    shell &&
+    (shell.hasPendingApprovals ||
+      shell.hasPendingUserInput ||
+      threadRuntimeIsActive(shell.runtime));
+  if (job && ((job.status === "running" && repair) || writing))
+    return (
+      <RepairProgress job={job} applying={(repairPhase ?? job.items[0]?.phase) === "building"} />
+    );
   if (!job || job.status !== "failed") return null;
   const ask = async () => {
     setSending(true);
@@ -178,7 +262,8 @@ export function ModChatStatus({
       className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2 text-sm"
     >
       <span>{jobSummary(job, messages)}</span>
-      {job.status === "failed" && !job.asked && !draft && (
+      {(repair || job.detail === "Connect AI to continue.") && <RetryRepair job={job} />}
+      {!repair && !job.asked && !draft && job.detail !== "Connect AI to continue." && (
         <Button size="sm" variant="outline" disabled={sending} onClick={() => void ask()}>
           {gt("Ask agent for help")}
         </Button>

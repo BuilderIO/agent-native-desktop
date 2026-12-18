@@ -1,4 +1,4 @@
-import type { ReviewedFailure } from "@t3tools/contracts";
+import type { ReviewedAttempt, ReviewedFailure } from "@t3tools/contracts";
 import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { reviewedEditorIdea } from "./reviewedEditorIdea";
 import { msg } from "gt-react";
@@ -7,9 +7,8 @@ import { useSyncExternalStore } from "react";
 import { m, type MessageResolver } from "~/i18n/messages";
 
 /**
- * One job per explicit mod install batch or update. The installer lives in the desktop main
- * process and has no job id, so the web side mints one, follows the installer's status and
- * keeps this snapshot. The failure kind maps to a fixed sentence; `detail` keeps a short
+ * A chat job survives retries. Each accepted change has its own Electron attempt ID.
+ * Older hosts expose only catalog state. The failure kind maps to a fixed sentence; `detail` keeps a short
  * installer error for the agent prompt only, never the Updates list.
  */
 export type ModJobKind = "install" | "update" | "t3-update";
@@ -30,6 +29,7 @@ export type ModJobItem = {
   name: string;
   phase: ModJobPhase;
   savedForReopen?: boolean;
+  attemptId?: string | undefined;
   failure?: ModJobFailureKind | undefined;
   detail?: string | undefined;
 };
@@ -49,6 +49,9 @@ export type ModJob = {
   thread?: ModJobThread;
   /** Set once the user asked the agent; the thread has a model turn from then on. */
   asked: boolean;
+  /** Only an installer-dispatched turn owns a repair workspace. Ask and app drafts do not. */
+  repairMessageId?: string | undefined;
+  repairRequestId?: string | undefined;
   createdAt: number;
   updatedAt: number;
 };
@@ -60,6 +63,7 @@ export type InstallerItem = {
   name: string;
   installed: boolean;
   reopenRequired?: boolean;
+  attempt?: ReviewedAttempt;
   phase: "idle" | ModJobPhase;
   error?: string;
   failure?: ReviewedFailure;
@@ -79,7 +83,7 @@ export const MOD_JOB_FAILURE_TEXT: Record<ModJobFailureKind, string> = {
   "stale-revision": msg("This update is no longer available. Refresh the catalog."),
   "deletion-prevented": msg("This update would delete a file. Your current version was kept."),
   "no-change": msg("No changes found."),
-  conflict: msg("This mod conflicts with other changes you have installed."),
+  conflict: msg("This mod overlaps installed changes. Retry to resolve the conflict."),
   irreversible: msg("This change could not be made safely reversible, so it was not installed."),
   "draft-changed": msg("Your draft changed while the mod was installing."),
   "unsaved-edits": msg(
@@ -90,8 +94,37 @@ export const MOD_JOB_FAILURE_TEXT: Record<ModJobFailureKind, string> = {
     "Local storage is unavailable or full. Try again after freeing space or allowing storage.",
   ),
   network: msg("Check your connection and try again."),
-  unknown: msg("The install did not finish."),
+  unknown: msg("Couldn’t verify the installation. Try again."),
 };
+
+/** Match known outcomes only. A host or provider diagnostic can contain private data. */
+export function modFailureMessage(kind: ModJobFailureKind | undefined, detail?: string) {
+  if (kind && kind !== "unknown") return MOD_JOB_FAILURE_TEXT[kind];
+  switch (detail) {
+    case "Connect AI to continue.":
+      return msg("Connect AI to continue.");
+    case "The connected model changed. Try again.":
+      return msg("The connected model changed. Try again.");
+    case "The chat is paused. Resume it in the chat, then try again.":
+      return msg("The chat is paused. Resume it in the chat, then try again.");
+    case "The chat is still busy.":
+      return msg("The chat is still busy. Retry when it finishes.");
+    case "The install stopped before any changes were applied.":
+      return msg("The install stopped before any changes were applied.");
+    case "The requested edit did not finish.":
+      return msg("The agent stopped. Continue in chat or retry.");
+    case "No source changes found.":
+      return msg("The agent made no changes. Continue in chat or retry.");
+    case "The mod was not applied.":
+      return msg("Couldn’t apply the changes. Try again.");
+    case "Build failed":
+      return msg("Build failed");
+    case "Free space and retry.":
+      return msg("Free space and retry.");
+    default:
+      return MOD_JOB_FAILURE_TEXT[classifyFailure(detail)];
+  }
+}
 
 /** One short line of the installer's error, for the agent only. */
 export function errorDetail(error: string | undefined): string | undefined {
@@ -104,6 +137,7 @@ export function classifyFailure(error: string | undefined): ModJobFailureKind {
   const text = (error ?? "").toLowerCase();
   if (
     text.includes("conflicts with the other changes") ||
+    text.includes("conflicts with other changes you have installed") ||
     text.includes("overlaps your saved changes")
   )
     return "conflict";
@@ -168,9 +202,18 @@ function newJob(
 /** Folds the installer's status into a job; returns the same object when nothing changed. */
 export function observe(job: ModJob, status: InstallerStatus, now = Date.now()): ModJob {
   if (job.status !== "running") return job;
-  const items = job.items.map((item): ModJobItem => {
-    const live = status.items.find((candidate) => candidate.id === item.id);
-    if (!live) return item;
+  const items = job.items.map((previous): ModJobItem => {
+    const live = status.items.find(
+      (candidate) =>
+        candidate.id === previous.id ||
+        (candidate.attempt?.requestedId === previous.id &&
+          candidate.attempt.operation === "update"),
+    );
+    if (!live) return previous;
+    const attempt = live.attempt;
+    if (attempt && previous.attemptId && previous.attemptId !== attempt.id)
+      return { ...previous, phase: "cancelled" };
+    const item = attempt ? { ...previous, attemptId: attempt.id, id: live.id } : previous;
     if (live.installed && live.reopenRequired && live.phase === "installed")
       return { ...item, phase: "installed", savedForReopen: true };
     if (live.phase === "failed" || (live.phase === "idle" && status.interrupted?.has(item.id))) {
@@ -214,7 +257,7 @@ export function observe(job: ModJob, status: InstallerStatus, now = Date.now()):
 /** What the user can read in Updates: no model text, only fixed sentences and mod names. */
 export function jobSummary(job: ModJob, resolve: MessageResolver = m): string {
   const names = job.items.map((item) => item.name).join(", ");
-  const reason = resolve(MOD_JOB_FAILURE_TEXT[job.failure ?? "unknown"]);
+  const reason = resolve(modFailureMessage(job.failure, job.detail));
   if (job.kind === "t3-update") {
     if (job.status === "succeeded")
       return resolve(msg("Updated {appName} and replayed your mods", { appName: T3_APP_NAME }));
@@ -283,6 +326,7 @@ function parseJob(value: unknown): ModJob | null {
       isText(item.id) &&
       isText(item.appId) &&
       isText(item.name) &&
+      (item.attemptId === undefined || isText(item.attemptId)) &&
       PHASES.includes(item.phase),
   );
   if (!items.length && job.kind !== "t3-update") return null;
@@ -305,6 +349,15 @@ function parseJob(value: unknown): ModJob | null {
         : "pending",
     ...(thread ? { thread } : {}),
     asked: job.asked === true,
+    ...(thread &&
+      job.asked === true &&
+      isText(job.repairMessageId) &&
+      job.repairMessageId.trim() &&
+      isText(job.repairRequestId) &&
+      job.repairRequestId.trim() && {
+        repairMessageId: job.repairMessageId,
+        repairRequestId: job.repairRequestId,
+      }),
     createdAt: job.createdAt,
     updatedAt: typeof job.updatedAt === "number" ? job.updatedAt : job.createdAt,
   };
@@ -363,6 +416,13 @@ export function createModJobStore(
       // Rolling back the latest Get must not resurrect an older chat banner.
       return current?.superseded ? undefined : current;
     },
+    latestInstall({ id, appId }: Pick<ModJobItem, "id" | "appId">) {
+      return jobs.find(
+        (job) =>
+          job.kind === "install" &&
+          job.items.some((item) => item.id === id && item.appId === appId),
+      );
+    },
     get: (id: string) => jobs.find((job) => job.id === id),
     subscribe(listener: () => void) {
       listeners.add(listener);
@@ -379,13 +439,30 @@ export function createModJobStore(
       set([job, ...jobs]);
       return job;
     },
+    /** Record an already failed Update without reporting a second install or starting another task. */
+    recordFailedUpdate(row: InstallerItem) {
+      const attempt = row.attempt;
+      if (
+        !attempt ||
+        jobs.some(
+          (job) => job.kind === "update" && job.items.some((item) => item.attemptId === attempt.id),
+        )
+      )
+        return;
+      const { error: _error, ...safe } = row;
+      const result = observe(newJob("update", [row.id], [safe]), { items: [safe], busy: false });
+      if (result.status !== "failed") return;
+      const job = { ...result, chat: "on-demand" as const };
+      set([job, ...jobs]);
+      return job;
+    },
     /** Retry only the selected items and keep the original job and chat. */
     resume(ids: readonly string[], jobId?: string): ModJob | undefined {
       const retryable = (item: ModJobItem) => item.phase === "failed" || item.phase === "cancelled";
       const previous = jobs.find(
         (job) =>
           (!jobId || job.id === jobId) &&
-          job.kind !== "t3-update" &&
+          job.kind === "install" &&
           (ids.length
             ? ids.every((id) => job.items.some((item) => item.id === id && retryable(item)))
             : job.status === "failed"),
@@ -394,10 +471,17 @@ export function createModJobStore(
       patch(previous.id, (job) => ({
         ...job,
         status: "running",
+        detail: undefined,
         failure: undefined,
         items: job.items.map((item) =>
           retryable(item) && (ids.length ? ids.includes(item.id) : item.phase === "failed")
-            ? { ...item, name: displayName(item), phase: "waiting", failure: undefined }
+            ? {
+                ...item,
+                name: displayName(item),
+                phase: "waiting",
+                failure: undefined,
+                attemptId: undefined,
+              }
             : item,
         ),
         updatedAt: Date.now(),
@@ -405,9 +489,25 @@ export function createModJobStore(
       return jobs.find((job) => job.id === previous.id);
     },
     observe(status: InstallerStatus) {
+      const activated = (item: ModJobItem) =>
+        item.savedForReopen &&
+        item.attemptId &&
+        status.items.some(
+          (row) =>
+            row.id === item.id &&
+            row.attempt?.id === item.attemptId &&
+            row.attempt?.phase === "activated",
+        );
       for (const job of jobs) {
         if (job.status === "running" && job.kind !== "t3-update") {
           patch(job.id, (j) => observe(j, status));
+        } else if (job.status === "succeeded" && !job.superseded && job.items.some(activated)) {
+          patch(job.id, (j) => ({
+            ...j,
+            items: j.items.map((item) =>
+              activated(item) ? { ...item, savedForReopen: false } : item,
+            ),
+          }));
         } else if (
           !status.busy &&
           job.status === "succeeded" &&

@@ -1,9 +1,10 @@
 import { EnvironmentId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { STAR_PROMPT_FRICTION_COOLDOWN_MS } from "../lib/starPromptFriction";
 import type { toastManager } from "./ui/toast";
 
-const { add, update, openExternal, commands, starred, page } = vi.hoisted(() => ({
+const { add, update, openExternal, commands, starred, page, threads } = vi.hoisted(() => ({
   add: vi.fn<typeof toastManager.add>(),
   update: vi.fn<typeof toastManager.update>(),
   openExternal: vi.fn(async (_url: string) => {}),
@@ -11,14 +12,19 @@ const { add, update, openExternal, commands, starred, page } = vi.hoisted(() => 
   starred: { value: false, failed: false, starWorks: true, duringCheck: () => {} },
   page: {
     focused: true,
-    activeElement: null as { matches: (selector: string) => boolean } | null,
-    events: new EventTarget(),
+    alerts: [] as Array<{ textContent: string; visible?: boolean }>,
+  },
+  threads: {
+    running: false,
   },
 }));
 vi.mock("./ui/toast", () => ({ toastManager: { add, update, close: vi.fn() } }));
 vi.mock("../localApi", () => ({ readLocalApi: () => ({ shell: { openExternal } }) }));
 vi.mock("../rpc/atomRegistry", () => ({ appAtomRegistry: {} }));
 vi.mock("../state/sourceControl", () => ({ sourceControlEnvironment: commands }));
+vi.mock("../state/entities", () => ({
+  readThreadShells: () => (threads.running ? [{ runtime: { status: "running" } }] : []),
+}));
 vi.mock("@t3tools/client-runtime/state/runtime", () => ({
   runAtomCommand: async (_registry: unknown, command: unknown) => {
     if (command === commands.star) return { _tag: "Success", value: starred.starWorks };
@@ -28,9 +34,8 @@ vi.mock("@t3tools/client-runtime/state/runtime", () => ({
 }));
 
 const environmentId = EnvironmentId.make("environment-1");
-const IDLE_MS = 30_000;
 
-function setup({ sent = 0, writable = true, alreadyStarred = false } = {}) {
+function setup({ writable = true, alreadyStarred = false } = {}) {
   add.mockReset();
   update.mockReset();
   openExternal.mockClear();
@@ -39,143 +44,175 @@ function setup({ sent = 0, writable = true, alreadyStarred = false } = {}) {
   starred.starWorks = true;
   starred.duringCheck = () => {};
   page.focused = true;
-  page.activeElement = null;
-  page.events = new EventTarget();
-  const store = new Map([["t3code:github-star-prompt:sent", String(sent)]]);
+  page.alerts = [];
+  threads.running = false;
+  const store = new Map<string, string>();
   vi.stubGlobal("document", {
     hasFocus: () => page.focused,
-    get activeElement() {
-      return page.activeElement;
-    },
+    querySelectorAll: (selector: string) =>
+      selector === '[role="alert"]'
+        ? page.alerts.map((alert) => ({
+            textContent: alert.textContent,
+            getClientRects: () => (alert.visible === false ? [] : [{}]),
+          }))
+        : [],
   });
   vi.stubGlobal("window", {
-    addEventListener: page.events.addEventListener.bind(page.events),
-    removeEventListener: page.events.removeEventListener.bind(page.events),
     localStorage: {
       getItem: (key: string) => store.get(key) ?? null,
       setItem: (key: string, value: string) => {
         if (!writable) throw new Error("QuotaExceededError");
         store.set(key, value);
       },
+      removeItem: (key: string) => {
+        store.delete(key);
+      },
     },
   });
   return store;
 }
 
-// A fresh module import stands in for an app reload; storage survives it.
 async function startSession() {
   vi.resetModules();
-  const session = await import("./GitHubStarPrompt");
-  return {
-    // Sends a prompt, then leaves the page idle long enough to ask.
-    send: async () => {
-      const sent = session.recordPromptSent(environmentId);
-      await vi.advanceTimersByTimeAsync(IDLE_MS);
-      await sent;
-    },
-    sendWithoutWaiting: () => void session.recordPromptSent(environmentId),
-  };
+  return import("./GitHubStarPrompt");
 }
 
-// The toast's handlers ignore their click event.
 const click = (props: unknown) => (props as { onClick: () => unknown }).onClick();
 
-describe("recordPromptSent", () => {
+describe("GitHubStarPrompt intentional gating", () => {
   vi.useFakeTimers();
 
-  it("asks only after the focused page is idle", async () => {
-    setup({ sent: 5 });
-    (await startSession()).sendWithoutWaiting();
-    await vi.advanceTimersByTimeAsync(IDLE_MS - 1);
-    page.events.dispatchEvent(new Event("keydown"));
-    await vi.advanceTimersByTimeAsync(IDLE_MS - 1);
-    expect(add).not.toHaveBeenCalled();
-
-    page.focused = false;
-    await vi.advanceTimersByTimeAsync(IDLE_MS);
-    expect(add).not.toHaveBeenCalled();
-
-    page.focused = true;
-    page.activeElement = { matches: (selector) => selector.includes("iframe") };
-    page.events.dispatchEvent(new Event("focus"));
-    await vi.advanceTimersByTimeAsync(IDLE_MS);
-    expect(add).not.toHaveBeenCalled();
-
-    page.activeElement = null;
-    page.events.dispatchEvent(new Event("pointerdown"));
-    await vi.advanceTimersByTimeAsync(IDLE_MS);
-    expect(add).toHaveBeenCalledOnce();
-    vi.unstubAllGlobals();
-  });
-
-  it("asks after five prompts, once per session, and never again once closed", async () => {
+  it("fires only on genuine positive moments, once per session, and never again once closed", async () => {
+    vi.setSystemTime(new Date("2026-12-17T12:00:00Z"));
     setup();
     let session = await startSession();
-    for (let sent = 0; sent < 5; sent++) await session.send();
+    // Blind idle time without a positive moment must never trigger the prompt.
+    await vi.advanceTimersByTimeAsync(60_000);
     expect(add).not.toHaveBeenCalled();
 
-    await session.send();
-    await session.send();
+    await session.recordPositiveMoment(environmentId);
+    await session.recordPositiveMoment(environmentId);
     expect(add).toHaveBeenCalledOnce();
 
     session = await startSession();
-    await session.send();
+    await session.recordPositiveMoment(environmentId);
     expect(add).toHaveBeenCalledTimes(2);
 
     add.mock.lastCall?.[0].onClose?.();
     session = await startSession();
-    for (let sent = 0; sent < 10; sent++) await session.send();
+    await session.recordPositiveMoment(environmentId);
     expect(add).toHaveBeenCalledTimes(2);
     vi.unstubAllGlobals();
   });
 
+  it("suppresses the prompt for at least 15 minutes after any friction or failed preview", async () => {
+    vi.setSystemTime(new Date("2026-12-17T12:00:00Z"));
+    setup();
+    const session = await startSession();
+
+    session.recordStarPromptFriction();
+    await session.recordPositiveMoment(environmentId);
+    expect(add).not.toHaveBeenCalled();
+
+    // Still suppressed 14 minutes 59 seconds later, even across a reload.
+    await vi.advanceTimersByTimeAsync(STAR_PROMPT_FRICTION_COOLDOWN_MS - 1_000);
+    const reloaded = await startSession();
+    await reloaded.recordPositiveMoment(environmentId);
+    expect(add).not.toHaveBeenCalled();
+
+    // Allowed once cooldown elapses.
+    await vi.advanceTimersByTimeAsync(1_000);
+    await reloaded.recordPositiveMoment(environmentId);
+    expect(add).toHaveBeenCalledOnce();
+    vi.unstubAllGlobals();
+  });
+
+  it("never shows while an error alert is visible, a turn is running, or the window is unfocused", async () => {
+    vi.setSystemTime(new Date("2026-12-17T12:00:00Z"));
+    setup();
+    const session = await startSession();
+
+    page.alerts = [{ textContent: "public/.htaccess: hidden files are not served." }];
+    await session.recordPositiveMoment(environmentId);
+    expect(add).not.toHaveBeenCalled();
+
+    page.alerts = [];
+    threads.running = true;
+    await session.recordPositiveMoment(environmentId);
+    expect(add).not.toHaveBeenCalled();
+
+    threads.running = false;
+    page.focused = false;
+    await session.recordPositiveMoment(environmentId);
+    expect(add).not.toHaveBeenCalled();
+
+    // Friction arriving while alreadyStarred is in flight also blocks display.
+    page.focused = true;
+    starred.duringCheck = () => session.recordStarPromptFriction();
+    await session.recordPositiveMoment(environmentId);
+    expect(add).not.toHaveBeenCalled();
+
+    // Once clear and past cooldown, a genuine positive moment succeeds.
+    starred.duringCheck = () => {};
+    await vi.advanceTimersByTimeAsync(STAR_PROMPT_FRICTION_COOLDOWN_MS);
+    await session.recordPositiveMoment(environmentId);
+    expect(add).toHaveBeenCalledOnce();
+    vi.unstubAllGlobals();
+  });
+
   it("never asks when a dismissal could not be saved", async () => {
-    setup({ sent: 5, writable: false });
-    await (await startSession()).send();
+    setup({ writable: false });
+    const session = await startSession();
+    await session.recordPositiveMoment(environmentId);
     expect(add).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
   });
 
   it("never asks once the environment's GitHub account starred the repo", async () => {
-    setup({ sent: 5, alreadyStarred: true });
-    await (await startSession()).send();
+    setup({ alreadyStarred: true });
+    let session = await startSession();
+    await session.recordPositiveMoment(environmentId);
     starred.value = false;
-    await (await startSession()).send();
+    session = await startSession();
+    await session.recordPositiveMoment(environmentId);
     expect(add).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
   });
 
   it("skips an unavailable server check without permanently dismissing", async () => {
-    const store = setup({ sent: 5 });
+    const store = setup();
     starred.failed = true;
-    await (await startSession()).send();
+    const session = await startSession();
+    await session.recordPositiveMoment(environmentId);
     expect(add).not.toHaveBeenCalled();
     expect(store.has("t3code:github-star-prompt:dismissed")).toBe(false);
     starred.failed = false;
-    await (await startSession()).send();
+    await session.recordPositiveMoment(environmentId);
     expect(add).toHaveBeenCalledOnce();
     vi.unstubAllGlobals();
   });
 
   it("never asks when another tab dismisses it during the star check", async () => {
-    const store = setup({ sent: 5 });
+    const store = setup();
     starred.duringCheck = () => store.set("t3code:github-star-prompt:dismissed", "true");
-    await (await startSession()).send();
+    const session = await startSession();
+    await session.recordPositiveMoment(environmentId);
     expect(add).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
   });
-  it("stars on click, opens GitHub when starring fails, and asks for a click once the click expired", async () => {
-    const store = setup({ sent: 5 });
-    await (await startSession()).send();
+
+  it("stars BuilderIO/agent-native on click, opens GitHub when starring fails, and handles expired activation", async () => {
+    const store = setup();
+    await (await startSession()).recordPositiveMoment(environmentId);
     click(add.mock.lastCall?.[0].actionProps);
     await vi.advanceTimersByTimeAsync(0);
     expect(update.mock.lastCall?.[1]).toMatchObject({ title: "Thanks for the star!" });
     expect(store.get("t3code:github-star-prompt:dismissed")).toBe("true");
     expect(openExternal).not.toHaveBeenCalled();
 
-    setup({ sent: 5 });
+    setup();
     starred.starWorks = false;
-    await (await startSession()).send();
+    await (await startSession()).recordPositiveMoment(environmentId);
     click(add.mock.lastCall?.[0].actionProps);
     await vi.advanceTimersByTimeAsync(0);
     expect(openExternal).toHaveBeenCalledWith("https://github.com/BuilderIO/agent-native");
@@ -183,10 +220,10 @@ describe("recordPromptSent", () => {
       actionProps: { children: "Open GitHub" },
     });
 
-    setup({ sent: 5 });
+    setup();
     starred.starWorks = false;
     vi.stubGlobal("navigator", { userActivation: { isActive: false } });
-    await (await startSession()).send();
+    await (await startSession()).recordPositiveMoment(environmentId);
     click(add.mock.lastCall?.[0].actionProps);
     await vi.advanceTimersByTimeAsync(0);
     const fallback = update.mock.lastCall?.[1];

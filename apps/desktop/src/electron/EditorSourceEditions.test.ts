@@ -21,6 +21,7 @@ import {
   createEditorSourceEditions,
   validEditorPatch,
 } from "./EditorSourceEditions.ts";
+import { createReviewedInstaller } from "./ReviewedInstaller.ts";
 import { createLauncherPackages } from "./LauncherPackages.ts";
 import { localModWorkActive } from "./LocalModActivity.ts";
 import { shouldAutoApplyUpdate } from "../updates/autoApply.ts";
@@ -1673,7 +1674,7 @@ it("builds a Get over a draft in its private checkout from that checkout's own s
   expect(await NodeFSP.readFile(fixture.entry, "utf8")).toBe("Excalidraw draft\n");
 });
 
-it.each(["success", "persistent", "cold", "cancel", "disk", "edit", "syntax"] as const)(
+it.each(["success", "persistent", "cold", "cancel", "disk", "edit", "syntax", "source"] as const)(
   "bounds missing Rollup recovery during reviewed Excalidraw Get (%s)",
   async (scenario) => {
     await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "excal-get-"));
@@ -1728,6 +1729,12 @@ it.each(["success", "persistent", "cold", "cancel", "disk", "edit", "syntax"] as
       "node_modules/@rollup/rollup-darwin-arm64/rollup.darwin-arm64.node",
     );
     if (scenario === "syntax") await NodeFSP.writeFile(log + ".error", "SyntaxError: invalid edit");
+    else if (scenario === "source")
+      await NodeFSP.writeFile(
+        log + ".error",
+        "[vite:esbuild] Transform failed with 1 error:\n" +
+          `${workspace}/${file}:12:4: ERROR: The symbol "privateName" has already been declared`,
+      );
     else await NodeFSP.unlink(binding);
     if (scenario === "cold")
       await NodeFSP.unlink(NodePath.join(workspace, "node_modules/.yarn-integrity"));
@@ -1770,6 +1777,7 @@ it.each(["success", "persistent", "cold", "cancel", "disk", "edit", "syntax"] as
         persistent: /MODULE_NOT_FOUND/,
         cold: /MODULE_NOT_FOUND/,
         syntax: /SyntaxError/,
+        source: /^Fix the duplicate declaration or export at excalidraw-app\/reviewed\.ts:12:4\.$/,
         disk: /free space/,
         cancel: /abort/i,
       }[scenario];
@@ -1779,7 +1787,7 @@ it.each(["success", "persistent", "cold", "cancel", "disk", "edit", "syntax"] as
         code: "ENOENT",
       });
     }
-    const installs = scenario === "syntax" || scenario === "disk" ? 1 : 2;
+    const installs = ["syntax", "source", "disk"].includes(scenario) ? 1 : 2;
     expect(await NodeFSP.readFile(log, "utf8")).toBe("installed\n".repeat(installs));
     expect(await NodeFSP.readFile(index)).toEqual(staged);
     expect(await NodeFSP.readFile(entry, "utf8")).toBe(
@@ -1871,7 +1879,7 @@ it("serves the newest edition after a reviewed mod is removed and installed agai
   warn.mockRestore();
 });
 
-it.each(["before", "during", "after"] as const)(
+it.each(["before", "during", "after", "before batch", "during batch"] as const)(
   "keeps an agent edit made %s two reviewed Gets and serves all three once it is saved",
   async (timing) => {
     await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "excal-mix-"));
@@ -1948,15 +1956,57 @@ it.each(["before", "during", "after"] as const)(
         ),
       );
 
-    if (timing === "before") await toolbar();
-    if (timing === "during") midBuild = toolbar;
-    await get(dark, "Dark");
+    if (timing.startsWith("before")) await toolbar();
+    if (timing.startsWith("during")) midBuild = toolbar;
+    if (timing === "before batch") {
+      // A second edit arrives after the first has already forced a private build.
+      midBuild = async () => {
+        const text = await NodeFSP.readFile(entry, "utf8");
+        await NodeFSP.writeFile(entry, text.replace("Toolbar", "Toolbar\nBadge"));
+      };
+    }
+    if (timing.endsWith("batch")) {
+      const items = [dark, code].map((patch) => ({
+        appId: id,
+        id: id + ":" + sha(patch),
+        patch,
+        name: patch === dark ? "Dark" : "Code",
+        description: "",
+        installed: false,
+        canUndo: false,
+      }));
+      const installer = createReviewedInstaller({
+        catalog: async () => items,
+        prepare: async () => {},
+        freeBytes: async () => 10_000_000_000,
+        apply: async (app, change) => {
+          await editions.applyReviewed(app, change);
+        },
+      });
+      try {
+        await installer.handle(
+          "reviewedInstall",
+          items.map((item) => item.id),
+        );
+        await installer.idle(id);
+        expect(items.every((item) => item.installed)).toBe(true);
+      } finally {
+        await installer.close();
+      }
+    } else {
+      await get(dark, "Dark");
+      await get(code, "Code");
+    }
     expect(midBuild).toBeUndefined();
-    await get(code, "Code");
     if (timing === "after") await toolbar();
     // A Get never activates unsaved draft work, and never drops it either.
     expect(await served()).toEqual(["Dark", "Code"]);
-    expect(marked(await NodeFSP.readFile(entry, "utf8"))).toEqual(["Dark", "Toolbar", "Code"]);
+    const live = await NodeFSP.readFile(entry, "utf8");
+    expect(marked(live)).toEqual(["Dark", "Toolbar", "Code"]);
+    if (timing === "before batch") {
+      expect(live.match(/Badge/g)).toHaveLength(1);
+      expect(await editions.diff(id)).toContain("+Badge");
+    }
 
     await editions.preview(id, await editions.diff(id));
     await editions.save(id);
@@ -3379,6 +3429,34 @@ it.each(["undo", "remove"] as const)(
   },
 );
 
+it("clears only its own pending journal if a draft changes before the live write", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "ex-race-"));
+  const { profileDir, wsDir, mgr1, makeMgr, change } = await excalidrawFixture(tmp.path);
+  const stateFile = NodePath.join(profileDir, "excalidraw/editions.json");
+  const note = NodePath.join(wsDir, "excalidraw-app/local.ts");
+  await NodeFSP.writeFile(note, "// original\n");
+  const rename = NodeFSP.rename;
+  const spy = vi.spyOn(NodeFSP, "rename").mockImplementation(async (from, to) => {
+    await rename(from, to);
+    if (to === stateFile && (await NodeFSP.readFile(stateFile, "utf8")).includes('"pendingDraft"'))
+      await NodeFSP.appendFile(note, "// concurrent\n");
+  });
+  try {
+    await expect(mgr1.applyReviewed("excalidraw", change)).rejects.toMatchObject({
+      _tag: "ReviewedDraftChanged",
+    });
+  } finally {
+    spy.mockRestore();
+  }
+  const state = await NodeFSP.readFile(stateFile, "utf8");
+  expect(state).not.toMatch(/pendingTree|pendingDraft/);
+  expect(await NodeFSP.readFile(note, "utf8")).toBe("// original\n// concurrent\n");
+  const cold = makeMgr();
+  await cold.applyReviewed("excalidraw", change);
+  expect((await cold.batchPatch("excalidraw"))?.installed).toBe(true);
+  expect(await NodeFSP.readFile(note, "utf8")).toBe("// original\n// concurrent\n");
+});
+
 it("recognizes a complete reviewed Excalidraw draft on retry and leaves it intact on removal", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "ex-match-"));
   let fail = true;
@@ -3447,6 +3525,9 @@ it("adapts an overlapping reviewed Excalidraw mod on a copy of the current 24-fi
     expect(
       await NodeFSP.readFile(NodePath.join(candidate.workspace, "excalidraw-app/app.ts"), "utf8"),
     ).toBe(custom);
+    await expect(
+      mgr1.adapt("excalidraw", { action: "reviewedInspect", mods, candidate }),
+    ).resolves.toEqual({ patch: "" });
     await NodeFSP.appendFile(copy, "export const toolbar = true;\n");
     const { patch } = await mgr1.adapt("excalidraw", {
       action: "reviewedInspect",
@@ -3707,7 +3788,7 @@ it("verifies bundled Super Productivity base and reviewed patches match pinned S
   expect(spec).toBeDefined();
   expect(spec?.kind).toBe("node-angular");
   expect(spec?.reviewedPatchSha256).toMatch(/^[a-f0-9]{64}$/);
-  expect(spec?.additionalReviewedPatches?.length).toBe(2);
+  expect(spec?.additionalReviewedPatches?.length).toBe(3);
 
   const modsDir = NodePath.resolve(
     import.meta.dirname,

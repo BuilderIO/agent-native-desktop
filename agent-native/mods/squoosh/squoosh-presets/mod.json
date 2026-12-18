@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "squoosh-presets",
+  "app": "squoosh",
+  "title": "Quality Presets",
+  "description": "Compress images in one click inside Squoosh, a free local open-source alternative to TinyPNG and ImageOptim. Pick Web AVIF, WebP 80, Social JPG, Tiny PNG (with 256-color palette reduction), or Retina WebP right above the encoder controls while keeping every manual slider intact.",
+  "summary": "1-click Web AVIF, WebP 80, Social JPG, Tiny PNG, and Retina WebP presets.",
+  "base": "e8d35e0fb66eb16eff6fe8fc773eabcbb7128de3",
+  "version": 1,
+  "defaultOn": false,
+  "icon": "assets/icon.svg",
+  "promoTile": "assets/preview-1.webp",
+  "screenshots": ["assets/preview-1.webp", "assets/preview-2.webp"],
+  "author": "Agent Native",
+  "kind": "source",
+  "metadata": {
+    "intent": "Add 1-click compression preset chips (Web AVIF, WebP 80, Social JPG, Tiny PNG with 256-color palette reduction, and Retina WebP) inside Squoosh's Compress options panel so users can switch common web, social, and Retina targets without rebuilding encoder settings manually. Highlight the active preset and keep all manual sliders, resize controls, and both comparison sides working."
+  }
+}

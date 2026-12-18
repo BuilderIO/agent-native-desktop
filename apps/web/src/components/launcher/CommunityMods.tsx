@@ -87,6 +87,7 @@ export function CommunityMods({ query, active = "all" }: { query: string; active
           >
             <ModCard
               name={m.listing.title}
+              appName={editors.find((app) => app.id === m.mod.app)?.name}
               summary={m.listing.summary}
               fallbackGallery={
                 <ScreenshotGallery name={m.listing.title} images={m.listing.screenshots} />

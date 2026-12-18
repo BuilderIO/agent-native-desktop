@@ -1,4 +1,3 @@
-import type { LocalWebId } from "@t3tools/shared/localWebApps";
 import { useLayoutEffect, useRef } from "react";
 import { observeResize } from "~/lib/observeResize";
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -9,7 +8,7 @@ export function useLocalTab(
   visible: boolean,
   onFailure: () => void,
   appearance: "light" | "dark" | null,
-  id?: "hyperframes" | "worldmonitor" | "plannotator" | "drawdb" | "opencode" | LocalWebId,
+  id?: string,
 ) {
   const slot = useRef<HTMLDivElement>(null);
   const failed = useStableCallback(onFailure);

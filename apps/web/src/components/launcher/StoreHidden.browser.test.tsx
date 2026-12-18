@@ -61,6 +61,27 @@ it.each([
   await expect.element(mail).toBeVisible();
 });
 
+it("never offers fake Get for desktop-only apps when running without a desktop host", async () => {
+  await using store = await render_("store");
+  const search = store.getByRole("searchbox");
+  for (const name of [
+    "Zed",
+    "Ghostty",
+    "Code OSS",
+    "VS Code",
+    "Memos",
+    "Syncthing",
+    "OpenClaw",
+    "Open WebUI",
+    "ComfyUI",
+    "Univer Sheets",
+  ]) {
+    await search.fill(name);
+    await expect.element(store.getByText("No apps found matching your search")).toBeVisible();
+    await expect.element(store.getByRole("button", { name: /^Get / })).not.toBeInTheDocument();
+  }
+});
+
 it.each([
   ["Team Chat", "slack-2"],
   ["Tasks", "tasks-2"],

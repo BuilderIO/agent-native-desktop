@@ -19,6 +19,9 @@ const desktopPitches = {
   syncthing: msg("Sync folders directly between your devices."),
   "open-webui": msg("Chat with models you run on your Mac."),
   zed: msg("Edit several files in a single view."),
+  musescore: msg("Start a new score and pick your instruments at launch."),
+  helio: msg("Sketch melodies with Studio Blues in your scale picker."),
+  audacity: msg("Edit multitrack audio offline with 25% larger controls."),
 };
 
 export const desktopPromoIds = Object.keys(desktopPitches);

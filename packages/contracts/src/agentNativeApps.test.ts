@@ -1,6 +1,8 @@
 import { expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 import {
+  AppManageRequest,
+  AppManageResult,
   AppUpdateSuggestion,
   EditorContent,
   EditorContentRequest,
@@ -184,4 +186,32 @@ it("accepts native code windows in an unframed drawing only", () => {
       elements: [window],
     }),
   ).toThrow();
+});
+
+const decodeManageRequest = Schema.decodeUnknownSync(AppManageRequest);
+const decodeManageResult = Schema.decodeUnknownSync(AppManageResult);
+
+it("accepts only the Mac app, T3 and Desktop update targets and their actions", () => {
+  const decode = decodeManageRequest;
+  for (const target of ["mac_app", "t3", "desktop"])
+    for (const action of ["status", "check", "install", "update"])
+      expect(decode({ operation: "manageApp", target, action })).toEqual({
+        operation: "manageApp",
+        target,
+        action,
+      });
+  for (const invalid of [
+    { operation: "manageApp", target: "slides", action: "update" },
+    { operation: "manageApp", target: "desktop", action: "restart" },
+    { operation: "manageApp", target: "desktop" },
+    { operation: "openRecentApp", target: "desktop", action: "update" },
+  ])
+    expect(() => decode(invalid)).toThrow();
+  expect(
+    decodeManageResult({
+      status: "busy",
+      message: "Queued",
+      reopenBlocked: true,
+    }),
+  ).toMatchObject({ status: "busy", reopenBlocked: true });
 });

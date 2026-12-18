@@ -9,20 +9,18 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { Command, Flag } from "effect/cli";
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
-import { searchStoreApps } from "../src/agentNativeApps/storeSearch.ts";
+import { storeSearchCatalog } from "../src/agentNativeApps/storeSearch.ts";
 
 // Only bundled public copy goes to the model. Never include installed, private or community rows.
 const listings = Object.fromEntries(
-  searchStoreApps(undefined, undefined).flatMap((app) => [
+  storeSearchCatalog.flatMap((app) => [
     [app.id, app.name + ": " + app.tagline],
-    ...app.mods.map((mod) => [app.id + ":" + mod.split(": ")[0], mod]),
+    ...app.mods.map(({ title, summary }) => [app.id + ":" + title, title + ": " + summary]),
   ]),
 );
 // These listings live in the desktop Mods tab without a corresponding chat listing.
 const catalog = {
   ...listings,
-  "dispatch:Assistant Mentions": "Tag a named assistant in a comment.",
-  "meeting-notes-2:Meetings to Tasks": "Turn action items into task proposals.",
   "figcraft:Agent mentions for FigCraft": "Tag an agent in a canvas comment.",
   "photocraft:Agent mentions for PhotoCraft": "Tag an agent in a layer comment.",
   "t3:Simple Sidebar": "Single-line chats in the sidebar.",

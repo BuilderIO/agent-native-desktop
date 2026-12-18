@@ -2,6 +2,10 @@ import {
   AppAcquireRequest,
   DBeaverScriptRequest,
   AppImportRequest,
+  AppManageRequest,
+  AppManageResult,
+  AppVerifyImportRequest,
+  AppVerifyImportResult,
   AppAcquireResult,
   ChatTabsRequest,
   ChatTabsResult,
@@ -518,6 +522,20 @@ const AppImportGithubTool = Tool.make("agent_native_app_import_github", {
   .annotate(Tool.OpenWorld, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const AppVerifyImportTool = Tool.make("agent_native_app_verify_import", {
+  ...shared,
+  description:
+    "Snapshot and verify this thread's local app workspace in a disposable Electron preview matching its app.json capabilities. Returns status (ready, repairable, blocked, unavailable), snapshotError, crossOriginIsolated, consoleErrors, pageErrors, failedRequests, cspViolations, blank, and screenshotPath. Stages the preview for the user to inspect; never saves automatically.",
+  parameters: Schema.Struct({
+    waitMs: Schema.optional(AppVerifyImportRequest.fields.waitMs),
+  }),
+  success: AppVerifyImportResult,
+})
+  .annotate(Tool.Title, "Verify imported local app")
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 const AppOpenRecentTool = Tool.make("agent_native_app_open_recent", {
   ...shared,
   description:
@@ -535,6 +553,21 @@ const AppOpenRecentTool = Tool.make("agent_native_app_open_recent", {
   .annotate(Tool.Title, "Open from Recent")
   .annotate(Tool.Destructive, false)
   .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+const AppManageTool = Tool.make("agent_native_manage_app", {
+  ...shared,
+  description:
+    "Run the Desktop update buttons. target mac_app: the T3 (Custom) Mac app. t3: the saved T3 edition with mods; check asks upstream. desktop: Agent-Native Desktop itself. Use for any ask to install or update the Mac app, T3 or Desktop; never point to a menu. status and check change nothing. install and update ask the person first when work is running. declined or reopenBlocked means not done yet: say so, do not retry. A desktop update restarts Desktop and ends this turn.",
+  parameters: Schema.Struct({
+    target: AppManageRequest.fields.target,
+    action: AppManageRequest.fields.action,
+  }),
+  success: AppManageResult,
+})
+  .annotate(Tool.Title, "Manage Mac app and updates")
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.OpenWorld, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const DBeaverScriptTool = Tool.make("agent_native_dbeaver_script", {
@@ -569,7 +602,9 @@ export const AgentNativeAppsToolkit = Toolkit.make(
   AppOpenTool,
   AppGetTool,
   AppImportGithubTool,
+  AppVerifyImportTool,
   AppOpenRecentTool,
+  AppManageTool,
   DBeaverScriptTool,
 );
 

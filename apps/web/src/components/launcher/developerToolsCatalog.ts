@@ -1,0 +1,84 @@
+import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
+import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
+
+const DEVELOPER_TOOL_IDS = ["chrome-devtools", "storybook"] as const;
+type DeveloperToolId = (typeof DEVELOPER_TOOL_IDS)[number];
+
+export function isDeveloperToolApp(id: string): id is DeveloperToolId {
+  return id === "chrome-devtools" || id === "storybook";
+}
+
+export interface DeveloperToolModListing {
+  readonly id: string;
+  readonly appId: DeveloperToolId;
+  readonly promoId: string;
+  readonly name: string;
+  readonly summary: string;
+}
+
+export const developerToolApps: readonly ArtcraftApp[] = [
+  {
+    id: "chrome-devtools",
+    name: "Chrome DevTools",
+    get summary() {
+      return m(msg("Inspect local web pages with Chromium DevTools in an isolated session."));
+    },
+    get category() {
+      return m(msg("Developer tools"));
+    },
+    url: "",
+    source: "https://github.com/ChromeDevTools/devtools-frontend",
+  },
+  {
+    id: "storybook",
+    name: "Storybook",
+    get summary() {
+      return m(msg("Preview and verify isolated UI components from your running local Storybook."));
+    },
+    get category() {
+      return m(msg("Developer tools"));
+    },
+    url: "",
+    source: "https://github.com/storybookjs/storybook",
+  },
+];
+
+export const developerToolModListings: readonly DeveloperToolModListing[] = [
+  {
+    id: "responsive-bar",
+    appId: "chrome-devtools",
+    promoId: "chrome-devtools-responsive-bar",
+    name: msg("Responsive Viewport Bar"),
+    summary: msg(
+      "Switch the inspected page between 390px mobile, 768px tablet and full width in one click.",
+    ),
+  },
+  {
+    id: "quick-ports",
+    appId: "chrome-devtools",
+    promoId: "chrome-devtools-quick-ports",
+    name: msg("Quick Dev Server Presets"),
+    summary: msg(
+      "Fill common localhost ports (Vite, Next.js, Astro, Storybook) in one click without scanning.",
+    ),
+  },
+  {
+    id: "story-jump",
+    appId: "storybook",
+    promoId: "storybook-story-jump",
+    name: msg("Quick Story Jump"),
+    summary: msg(
+      "Jump straight to any story from your local Storybook index directly from the top bar.",
+    ),
+  },
+  {
+    id: "viewport-bar",
+    appId: "storybook",
+    promoId: "storybook-viewport-bar",
+    name: msg("Responsive Viewport Bar"),
+    summary: msg(
+      "Preview stories at 390px mobile, 768px tablet or full width right from the Storybook toolbar.",
+    ),
+  },
+];

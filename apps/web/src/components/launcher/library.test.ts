@@ -77,13 +77,27 @@ it("retires Craft Anything from the Store without dropping local preferences on 
   expect(ensure).not.toHaveBeenCalled();
 });
 
-it("keeps Univer out of the Store until it is enabled, and builds it on this device like PostHog", async () => {
+it("includes Univer Sheets in the Store and builds it on this device like PostHog", async () => {
   setup();
-  const { editors, isLocalBuild, posthogApp, univerApp } = await import("./library");
-  expect(editors.map((app) => app.id)).not.toContain("univer");
+  const source = vi.fn(async () => ({
+    editionUrl: "t3code://univer.artcraft.invalid/",
+    activeVersion: "1.6.3",
+  }));
+  vi.stubGlobal("launcherPackages", { source, t3Supported: true });
+  const { editors, isLocalBuild, canLaunch, canGet, posthogApp, univerApp } =
+    await import("./library");
+  expect(editors.map((app) => app.id)).toContain("univer");
   expect(isLocalBuild(univerApp)).toBe(true);
   expect(isLocalBuild(posthogApp)).toBe(true);
   expect(isLocalBuild(editors[0]!)).toBe(false);
+  expect(canLaunch(univerApp)).toBe(true);
+  expect(canGet(univerApp)).toBe(true);
+
+  vi.resetModules();
+  vi.stubGlobal("launcherPackages", { ensure: vi.fn(), remove: vi.fn() });
+  const webOnly = await import("./library");
+  expect(webOnly.canLaunch(webOnly.univerApp)).toBe(false);
+  expect(webOnly.canGet(webOnly.univerApp)).toBe(false);
 });
 
 it.each(["openpencil", "openslide"])(
@@ -435,31 +449,25 @@ it("never installs a bookmark: Get is a no-op without a package, native app or s
 });
 
 it.each(["excalidraw", "squoosh", "super-productivity"])(
-  "gets %s by preparing its editable source and opens it only once prepared",
+  "gets %s by building its editable local edition and opens only that edition",
   async (id) => {
     const { saved } = setup();
+    const editionUrl = `t3code://${id}.artcraft.invalid/`;
     const replies: Array<Record<string, unknown>> = [
       { setupIssue: "cancelled" },
       { setupIssue: "failed" },
       {},
-      { workspace: "/workspace/" + id },
+      { editionUrl, activeVersion: "1.0.0" },
     ];
-    // No release build ships here, so the local edition exists only after setup.
+    // No release build ships here, so the local edition exists only after its build.
     let ready = false;
     const source = vi.fn(async ({ action }: { action: string }) => {
-      if (action === "editorPrepare") {
+      if (action === "editorInstall") {
         const reply = replies.shift()!;
-        ready ||= "workspace" in reply;
+        ready ||= "editionUrl" in reply;
         return reply;
       }
-      return {
-        prepared: true,
-        version: "1.0.0",
-        saved: false,
-        ...(id === "super-productivity" && ready
-          ? { editionUrl: `t3code://${id}.artcraft.invalid/` }
-          : {}),
-      };
+      return { prepared: ready, version: "1.0.0", saved: ready, ...(ready && { editionUrl }) };
     });
     vi.stubGlobal("launcherPackages", { source });
     const library = await import("./library");
@@ -471,11 +479,57 @@ it.each(["excalidraw", "squoosh", "super-productivity"])(
     }
     expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "open" }));
     await library.acquire(app, "get");
-    expect(source).toHaveBeenCalledWith({ action: "editorPrepare", id, authorized: true });
+    expect(source).toHaveBeenCalledWith({ action: "editorInstall", id, authorized: true });
+    expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "editorPrepare" }));
     expect(library.activeEditor()).toBe(id);
-    expect(saved().installed[id].mods).toEqual([]);
+    expect(library.liveTab(id)?.url).toBe(editionUrl);
+    expect(saved().installed[id]).toMatchObject({ version: "1.0.0", mods: [] });
   },
 );
+
+it.each(["excalidraw", "squoosh"])(
+  "never reports a Get of %s opened on its public website",
+  async (id) => {
+    for (const status of [
+      // The edition never built: the status answers with no edition.
+      async () => ({ prepared: true, version: "1.0.0", saved: false }),
+      // The status itself fails.
+      async () => {
+        throw new Error("status unavailable");
+      },
+    ]) {
+      vi.resetModules();
+      const { saved } = setup();
+      const source = vi.fn(async ({ action }: { action: string }) =>
+        action === "editorStatus"
+          ? status()
+          : action === "editorInstall" || action === "editorPrepare"
+            ? { workspace: "/workspace/" + id }
+            : {},
+      );
+      vi.stubGlobal("launcherPackages", { source });
+      const library = await import("./library");
+      const result = await library.acquireById(id, "get");
+      expect(result.status).not.toBe("opened");
+      expect(library.activeEditor()).toBeNull();
+      expect(JSON.stringify(saved().installed ?? {})).not.toMatch(/excalidraw\.com|squoosh\.app/);
+    }
+  },
+);
+
+it("does not open a hosted editor's website when its edition status cannot be read", async () => {
+  const { saved } = setup();
+  const source = vi.fn(async ({ action }: { action: string }) => {
+    if (action === "editorStatus") throw new Error("status unavailable");
+    return {};
+  });
+  vi.stubGlobal("launcherPackages", { source });
+  const library = await import("./library");
+  const app = library.editors.find((entry) => entry.id === "excalidraw")!;
+  await library.acquire(app, "open");
+  expect(library.activeEditor()).toBeNull();
+  expect(saved().installed?.excalidraw).toBeUndefined();
+});
 
 it("keeps open documents on one release until close, including manual checks and mod installs", async () => {
   const { ensure, remove, saved } = setup();
@@ -838,9 +892,10 @@ it("opens one Studio tab, keeps it on tab switches and closes only its own runti
 });
 
 it.each(["memos", "syncthing", "openclaw"])(
-  "keeps Get hidden for local web app %s until it can be edited, and still opens and removes it",
+  "offers Get for local web app %s on supported Macs while keeping prompt editing closed",
   async (id) => {
     setup();
+    const { isLocalWebEditable } = await import("@t3tools/shared/localWebApps");
     const source = vi.fn(async () => ({ version: "1" }));
     vi.stubGlobal("launcherPackages", { source, t3Supported: false, macToolsSupported: true });
     const library = await import("./library");
@@ -848,8 +903,9 @@ it.each(["memos", "syncthing", "openclaw"])(
     expect(app).toBeDefined();
     expect(library.isAppTab(app.id)).toBe(true);
     expect(library.canLaunch(app)).toBe(true);
-    expect(library.canGet(app)).toBe(false);
-    await library.acquire(app, "open");
+    expect(library.canGet(app)).toBe(true);
+    expect(isLocalWebEditable(app.id)).toBe(false);
+    await library.acquire(app, "get");
     expect(source.mock.calls).toEqual([[{ action: "open", id }]]);
     library.closeEditor(app.id);
     expect(source).toHaveBeenLastCalledWith({ action: "close", id });
@@ -858,8 +914,9 @@ it.each(["memos", "syncthing", "openclaw"])(
   },
 );
 
-it("keeps Code OSS Get gated and cancels open cleanly when the project picker is dismissed", async () => {
+it("offers Code OSS Get on supported Macs and cancels open cleanly when the project picker is dismissed", async () => {
   setup();
+  const { isLocalWebEditable } = await import("@t3tools/shared/localWebApps");
   const source = vi.fn(async () => ({ cancelled: true }));
   vi.stubGlobal("launcherPackages", { source, t3Supported: false, macToolsSupported: true });
   const library = await import("./library");
@@ -867,29 +924,34 @@ it("keeps Code OSS Get gated and cancels open cleanly when the project picker is
   expect(code).toBeDefined();
   expect(library.isAppTab(code.id)).toBe(true);
   expect(library.canLaunch(code)).toBe(true);
-  expect(library.canGet(code)).toBe(false);
-  await library.acquire(code, "open");
+  expect(library.canGet(code)).toBe(true);
+  expect(isLocalWebEditable(code.id)).toBe(false);
+  await library.acquire(code, "get");
   expect(source.mock.calls).toEqual([[{ action: "open", id: "code-server" }]]);
   expect(library.activeEditor()).toBeNull();
 });
 
-it("lists Open WebUI as a gated local web app that opens and removes through the shared runner", async () => {
+it("lists Open WebUI as an installable local web app through the shared runner", async () => {
   setup();
+  const { isLocalWebEditable } = await import("@t3tools/shared/localWebApps");
   const source = vi.fn(async () => ({ version: "0.14.0" }));
   vi.stubGlobal("launcherPackages", { source, t3Supported: false, macToolsSupported: true });
   const library = await import("./library");
   const app = library.editors.find((entry) => entry.id === "open-webui")!;
   expect(app.name).toBe("Open WebUI");
   expect(library.isAppTab(app.id)).toBe(true);
-  expect(library.canGet(app)).toBe(false);
-  await library.acquire(app, "open");
+  expect(library.canLaunch(app)).toBe(true);
+  expect(library.canGet(app)).toBe(true);
+  expect(isLocalWebEditable(app.id)).toBe(false);
+  await library.acquire(app, "get");
   expect(source.mock.calls).toEqual([[{ action: "open", id: "open-webui" }]]);
   await library.removeEditor(app);
   expect(source).toHaveBeenLastCalledWith({ action: "localWebRemove", id: "open-webui" });
 });
 
-it("lists ComfyUI as a gated local web app that only Apple silicon Macs can open", async () => {
+it("lists ComfyUI as an Apple silicon only local web app with Get matching platform support", async () => {
   setup();
+  const { isLocalWebEditable } = await import("@t3tools/shared/localWebApps");
   const source = vi.fn(async () => ({ version: "0.49.0" }));
   vi.stubGlobal("launcherPackages", { source, t3Supported: true, macToolsSupported: true });
   const library = await import("./library");
@@ -897,15 +959,18 @@ it("lists ComfyUI as a gated local web app that only Apple silicon Macs can open
   expect(app.name).toBe("ComfyUI");
   expect(library.isAppTab(app.id)).toBe(true);
   expect(library.canLaunch(app)).toBe(true);
-  expect(library.canGet(app)).toBe(false);
-  await library.acquire(app, "open");
+  expect(library.canGet(app)).toBe(true);
+  expect(isLocalWebEditable(app.id)).toBe(false);
+  await library.acquire(app, "get");
   expect(source.mock.calls).toEqual([[{ action: "open", id: "comfyui" }]]);
   await library.removeEditor(app);
   expect(source).toHaveBeenLastCalledWith({ action: "localWebRemove", id: "comfyui" });
   vi.resetModules();
   vi.stubGlobal("launcherPackages", { source, t3Supported: false, macToolsSupported: true });
   const intel = await import("./library");
-  expect(intel.canLaunch(intel.editors.find((entry) => entry.id === "comfyui")!)).toBe(false);
+  const intelComfy = intel.editors.find((entry) => entry.id === "comfyui")!;
+  expect(intel.canLaunch(intelComfy)).toBe(false);
+  expect(intel.canGet(intelComfy)).toBe(false);
 });
 
 it("offers Intel Mac tabs independently of the ARM-only guest and native bundles", async () => {
@@ -916,9 +981,35 @@ it("offers Intel Mac tabs independently of the ARM-only guest and native bundles
     macToolsSupported: true,
   });
   const { editors, canGet, canLaunch } = await import("./library");
-  for (const id of ["hyperframes", "plannotator", "opencode", "t3", "appflowy", "dbeaver"]) {
+  for (const id of [
+    "hyperframes",
+    "plannotator",
+    "opencode",
+    "code-server",
+    "memos",
+    "syncthing",
+    "openclaw",
+    "open-webui",
+    "univer",
+    "t3",
+    "appflowy",
+    "dbeaver",
+    "zed",
+    "ghostty",
+    "comfyui",
+  ]) {
     const app = editors.find((entry) => entry.id === id)!;
-    const supported = ["hyperframes", "plannotator", "opencode"].includes(id);
+    const supported = [
+      "hyperframes",
+      "plannotator",
+      "opencode",
+      "code-server",
+      "memos",
+      "syncthing",
+      "openclaw",
+      "open-webui",
+      "univer",
+    ].includes(id);
     expect(canGet(app), id).toBe(supported);
     expect(canLaunch(app), id).toBe(supported);
   }
@@ -1409,8 +1500,15 @@ it.each([
   ["brave", "1.101.66"],
   ["zed", "1.33.0"],
   ["ghostty", "1.4.0"],
+  ["lapce", "0.4.6"],
+  ["codeedit", "0.3.6"],
+  ["compositor", "1.9.5"],
+  ["rustyfiles", "1.3.0"],
+  ["musescore", "4.7.8"],
+  ["helio", "3.18"],
+  ["audacity", "4.0.2"],
 ] as const)(
-  "honors Store eligibility and supports native open and remove for %s",
+  "enables Store Get, native open and remove for %s on Apple silicon and hides it on Intel",
   async (id, version) => {
     const { saved } = setup();
     const source = vi.fn(async (req: { action: string; id?: string }) => {
@@ -1432,22 +1530,18 @@ it.each([
     const app = library.editors.find((item) => item.id === id)!;
     expect(app).toBeDefined();
     expect(library.isNativeApp(app)).toBe(true);
+    expect(library.canGet(app)).toBe(true);
     expect(library.canLaunch(app)).toBe(true);
-    if (id === "zen" || id === "brave") {
-      expect(library.canGet(app)).toBe(true);
-      expect(await library.acquireById(id, "get")).toEqual({ status: "opened", detail: app.name });
-      expect(source.mock.calls).toEqual([
-        [{ action: "nativeExternalInstall", id }],
-        [{ action: "nativeExternalLaunch", id }],
-      ]);
-      expect(saved().installed[id].version).toBe(version);
-      source.mockClear();
-    } else {
-      expect(library.canGet(app)).toBe(false);
-      expect(await library.acquireById(id, "get")).toEqual({ status: "unavailable" });
-      await library.acquire(app, "get");
-      expect(source).not.toHaveBeenCalled();
-    }
+
+    expect(await library.acquireById(id, "get")).toEqual({ status: "opened", detail: app.name });
+    expect(source.mock.calls).toEqual([
+      [{ action: "nativeExternalInstall", id }],
+      [{ action: "nativeExternalLaunch", id }],
+    ]);
+    expect(saved().installed[id].version).toBe(version);
+    expect(saved().recent).toEqual([id]);
+    expect(library.activeEditor()).toBeNull();
+    source.mockClear();
 
     // Direct Open launches the external native window without creating a wrapper tab and reports opened.
     expect(await library.acquireById(id, "open")).toEqual({ status: "opened", detail: app.name });
@@ -1488,8 +1582,26 @@ it.each([
     library.setEditor(null);
     releaseLaunch();
     expect(await pendingOpen).toEqual({ status: "superseded", detail: app.name });
+
+    vi.resetModules();
+    vi.stubGlobal("launcherPackages", { source, t3Supported: false, macToolsSupported: true });
+    const intel = await import("./library");
+    const intelApp = intel.editors.find((item) => item.id === id)!;
+    expect(intel.canGet(intelApp)).toBe(false);
+    expect(intel.canLaunch(intelApp)).toBe(false);
+    expect(await intel.acquireById(id, "get")).toEqual({ status: "unavailable" });
   },
 );
+
+it("keeps mixxx gated off the Store until app-sandbox nesting is resolved", async () => {
+  setup();
+  vi.stubGlobal("launcherPackages", { source: vi.fn(), t3Supported: true });
+  const library = await import("./library");
+  const mixxx = library.editors.find((item) => item.id === "mixxx")!;
+  expect(mixxx).toBeDefined();
+  expect(library.canGet(mixxx)).toBe(false);
+  expect(await library.acquireById("mixxx", "get")).toEqual({ status: "unavailable" });
+});
 
 it("counts a reloaded change as loaded only after its frame paints, never in a closed tab", async () => {
   setup();

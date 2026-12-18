@@ -1,30 +1,146 @@
-import { expect, it } from "vite-plus/test";
+import {
+  DESKTOP_ORIGIN_ALLOWLIST,
+  DESKTOP_WORKSPACES,
+  resolveWorkspaceApps,
+} from "@agent-native/shell";
+import { readStoreLink } from "@t3tools/shared/storeLink";
+import { expect, it, vi } from "vite-plus/test";
+import { STARTER_MODS } from "../onboarding/starterCatalog";
+import { storeCollections } from "./storeCollections";
 import { appLink, collectionLink, modLink, storeDestination } from "./storeLinks";
 
-it("maps published aliases both ways without exposing private IDs or accepting gated apps", () => {
-  const base = "https://www.agent-native.com/apps/";
-  expect(appLink("content-2")).toBe(base + "store/docs/");
-  expect(storeDestination({ tab: "apps", app: "docs" }).appId).toBe("content-2");
-  expect(modLink("agent-inbox")).toBe(base + "?tab=mods&mod=inbox");
-  expect(storeDestination({ tab: "mods", mod: "inbox" }).modId).toBe("agent-inbox");
+vi.mock("~/shortcuts/dispatcher", () => ({ dispatchMenuAction: vi.fn() }));
+vi.mock("~/lib/utils", () => ({ randomUUID: vi.fn() }));
+
+const base = "https://www.agent-native.com/apps/";
+const protocol = "agentnative-app://store/";
+
+// Independent public fixtures from agent-native 4c9470f6b9. Group IDs come from appGroups,
+// not the freeform category label on each listing. Desktop can have additional listings.
+const publicGroups = {
+  productivity: "calendar super-productivity",
+  documents:
+    "appflowy memos wordcraft gridcraft univer deckcraft openslide pdfcraft notecraft stackedit readest",
+  communication: "mail mailspring mailcraft clips",
+  creative:
+    "figcraft design photocraft openpencil excalidraw vectorcraft lightcraft designcraft comfyui squoosh sculta cadcraft solidcraft texturecraft materialcraft fontcraft stencilcraft pixelorama svgedit jspaint",
+  media: "hyperframes filmcraft soundcraft opencut effectcraft loopcraft anicraft",
+  develop: "code-server zed ghostty opencode openclaw t3 plannotator marimo",
+  data: "dbeaver posthog drawdb mermaid graphviz markmap jsoncrack",
+  utilities: "zen brave syncthing open-webui worldmonitor",
+};
+const publicApps = Object.values(publicGroups).flatMap((group) => group.split(" "));
+const desktopId = (slug: string) => (slug === "mail" || slug === "calendar" ? slug + "-2" : slug);
+
+it.each(publicApps)("round-trips the public %s detail and mod filter", (slug) => {
+  const id = desktopId(slug);
+  expect(storeDestination(readStoreLink(protocol + "app/" + slug)).appId).toBe(id);
+  expect(appLink(id)).toBe(base + "store/" + slug + "/");
+  const filter = "?tab=mods&app=" + slug;
+  expect(storeDestination(readStoreLink(protocol + filter)).filter).toBe(id);
+  expect(collectionLink("mods", "", null, id)).toBe(base + filter);
+});
+
+it("resolves every public group against Desktop listings without granting Get", async () => {
+  const source = vi.fn();
+  vi.stubGlobal("localStorage", { getItem: () => null });
+  vi.stubGlobal("launcherPackages", { source, t3Supported: true });
+  try {
+    const { editors, canGet, canImportEditor } = await import("./library");
+    const { entries } = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST);
+    const groups = storeCollections(editors, entries);
+    expect(new Set(publicApps).size).toBe(64);
+    for (const [slug, listings] of Object.entries(publicGroups)) {
+      const category = slug === "develop" ? "development" : slug;
+      const query = "?tab=apps&category=" + slug;
+      expect(storeDestination(readStoreLink(protocol + query)).collection).toBe(category);
+      expect(collectionLink("apps", "", category)).toBe(base + query);
+      const items = groups.find((group) => group.id === category)?.items ?? [];
+      const ids = items.map((app) => ("appId" in app ? app.catalogId : app.id));
+      expect(ids, slug).toEqual(expect.arrayContaining(listings.split(" ").map(desktopId)));
+    }
+    const editor = (id: string) => editors.find((app) => app.id === id)!;
+    expect(canGet(editor("openslide"))).toBe(true);
+    expect(canGet(editor("mailspring"))).toBe(false);
+    expect(canGet(editor("worldmonitor"))).toBe(false);
+    expect(canGet(editor("drawdb"))).toBe(false);
+    expect(canImportEditor(editor("drawdb"))).toBe(true);
+    expect(source).not.toHaveBeenCalled();
+    vi.resetModules();
+    vi.stubGlobal("launcherPackages", { source, t3Supported: false, macToolsSupported: false });
+    const restricted = await import("./library");
+    for (const slug of ["zen", "brave", "zed", "ghostty"]) {
+      const { appId } = storeDestination(readStoreLink(protocol + "app/" + slug));
+      const app = restricted.editors.find((entry) => entry.id === appId)!;
+      expect(restricted.canLaunch(app), slug).toBe(false);
+      expect(restricted.canGet(app), slug).toBe(false);
+    }
+    expect(source).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  }
+});
+
+it("round-trips public mod aliases and nested details", () => {
+  const aliases = [
+    ["agent-inbox", "inbox"],
+    ["figcraft-classic", "figcraft-classic-tools"],
+    ["photocraft-history", "photocraft-history-wipe"],
+    ["pdfcraft-ocr", "pdfcraft-compare-ocr"],
+    ["hyperframes-narration", "hyperframes-linked-narration"],
+    ["squoosh-batch", "squoosh-batch-compression"],
+    ["excalidraw-code", "excalidraw-code-window"],
+    ["dbeaver:assistant", "dbeaver-assistant"],
+    ["figcraft:original-tabs", "figcraft-original-tabs"],
+    ["appflowy:assistant", "appflowy-assistant"],
+    ["figcraft:agent-mentions", "figcraft-agent-mentions"],
+    ["photocraft:agent-mentions", "photocraft-agent-mentions"],
+  ] as const;
+  const direct = [
+    "simple-sidebar",
+    "mail-priority-inbox",
+    "calendar-conflict-preview",
+    "browser-element-picker",
+    "mail-split-pane",
+    "calendar-focus-blocks",
+    "mail-compose-dock",
+    "mail-unanswered-questions",
+    "calendar-meeting-briefs",
+    "super-productivity-alltasks",
+    "super-productivity-freshstart",
+    "super-productivity-focus3",
+    "excalidraw-slides",
+    "excalidraw-dark",
+    "last-project",
+    "posthog-dense",
+    "opencode-review",
+    "photocraft-darkroom",
+    "photocraft-comments",
+  ];
+  for (const [id, slug] of [...aliases, ...direct.map((id) => [id, id] as const)]) {
+    expect(modLink(id)).toBe(base + "?tab=mods&mod=" + slug);
+    expect(storeDestination(readStoreLink(protocol + "mod/" + slug)).modId).toBe(id);
+  }
   expect(storeDestination({ tab: "mods", mod: "dbeaver-assistant" })).toMatchObject({
     appId: "dbeaver",
     modId: "dbeaver:assistant",
   });
+});
+
+it("keeps private IDs, unlisted destinations and actions out of public links", () => {
   expect(appLink("local:private")).toBeUndefined();
   expect(modLink("t3:custom")).toBeUndefined();
   expect(storeDestination({ tab: "apps", app: "skyline" }).appId).toBeUndefined();
+  expect(storeDestination(readStoreLink(protocol + "app/mail-2")).appId).toBeUndefined();
+  expect(storeDestination(readStoreLink(protocol + "mod/private")).modId).toBeUndefined();
+  expect(readStoreLink(protocol + "app/openslide?action=get")).toBeNull();
+  expect(collectionLink("apps", "", "workspace")).toBe(base + "?tab=apps");
+  expect(
+    storeDestination(readStoreLink(protocol + "?tab=apps&category=private")).collection,
+  ).toBeUndefined();
   expect(collectionLink("installed", "personal", null)).toBe(base + "?tab=apps");
-  expect(collectionLink("apps", "", "development")).toBe(base + "?tab=apps&category=develop");
-  expect(collectionLink("mods", "", null, "mail-2")).toBe(base + "?tab=mods&app=mail");
   expect(collectionLink("mods", "", null, "private")).toBe(base + "?tab=mods");
-});
-
-it.each(["media", "creative"])("round-trips the %s category separately", (category) => {
-  expect(collectionLink("apps", "", category)).toBe(
-    "https://www.agent-native.com/apps/?tab=apps&category=" + category,
-  );
-  expect(storeDestination({ tab: "apps", filter: category, query: "" }).collection).toBe(category);
 });
 
 it("copies a global search without the previously selected category", () => {
@@ -33,23 +149,39 @@ it("copies a global search without the previously selected category", () => {
   );
 });
 
-it("opens link-only mods inside their workspace app, keeping shared mentions in Mods", () => {
-  for (const [mod, appId] of [
-    ["content-promise-checklist", "content-2"],
-    ["merge-review-draft-tray", "merge-2"],
-  ] as const) {
-    expect(storeDestination({ tab: "mods", mod })).toMatchObject({ modId: mod, appId });
-  }
-  expect(storeDestination({ tab: "mods", mod: "local-assistant-mentions" }).appId).toBeUndefined();
+it.each([
+  ["content-2", "docs"],
+  ["merge-2", "merge"],
+  ["slack-2", "chat"],
+  ["tasks-2", "tasks"],
+  ["forms-2", "forms"],
+  ["meeting-notes-2", "meetings"],
+  ["decks-2", "slides"],
+  ["decks-2", "decks"],
+  ["slides", "slides"],
+  ["dispatch", "agent-native"],
+  ["future-2", "future"],
+])("drops %s from public details and filters, preserving search", (id, slug) => {
+  expect(appLink(id)).toBeUndefined();
+  expect(storeDestination({ tab: "apps", app: slug }).appId).toBeUndefined();
+  expect(collectionLink("mods", "tasks", null, id)).toBe(
+    "https://www.agent-native.com/apps/?tab=mods&q=tasks",
+  );
+  const destination = storeDestination({ tab: "mods", filter: slug, query: "tasks" });
+  expect(destination.filter).toBeUndefined();
+  expect(destination.query).toBe("tasks");
 });
 
-it("round-trips the Meetings mod filter without adding an app detail page", () => {
-  expect(collectionLink("mods", "tasks", null, "meeting-notes-2")).toBe(
-    "https://www.agent-native.com/apps/?tab=mods&app=meetings&q=tasks",
-  );
-  expect(storeDestination({ tab: "mods", filter: "meetings", query: "tasks" })).toMatchObject({
-    filter: "meeting-notes-2",
-    query: "tasks",
-  });
-  expect(appLink("meeting-notes-2")).toBeUndefined();
+it("only publishes starter mods for the Store's Mail and Calendar listings", () => {
+  for (const { id, appCatalogId } of STARTER_MODS) {
+    const destination = storeDestination({ tab: "mods", mod: id });
+    if (appCatalogId === "mail-2" || appCatalogId === "calendar-2") {
+      expect(modLink(id)).toBe("https://www.agent-native.com/apps/?tab=mods&mod=" + id);
+      expect(destination.modId).toBe(id);
+    } else {
+      expect(modLink(id)).toBeUndefined();
+      expect(destination.modId).toBeUndefined();
+      expect(destination.appId).toBeUndefined();
+    }
+  }
 });

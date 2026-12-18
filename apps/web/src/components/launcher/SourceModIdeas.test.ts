@@ -23,9 +23,65 @@ it("gives each Excalidraw mod its own card and never borrows the Code window", (
     names.push(idea!.name);
   }
   expect(new Set(names).size).toBe(names.length);
-  expect(names).toEqual(["Code window", "Fixed Dark Mode", "Slides sidebar"]);
+  expect(names).toEqual([
+    "Code window",
+    "Fixed Dark Mode",
+    "Slides sidebar",
+    "Frame Navigator",
+    "Paste Mermaid Diagrams",
+  ]);
   expect(editorPatchIdea("excalidraw", "0".repeat(64))).toBeNull();
   expect(editorPatchIdea("excalidraw", sourcePackages["excalidraw-slides"].patchId)?.name).toBe(
     "Slides sidebar",
   );
+  expect(
+    editorPatchIdea("excalidraw", sourcePackages["excalidraw-frame-navigator"].patchId)?.name,
+  ).toBe("Frame Navigator");
+  expect(
+    editorPatchIdea("excalidraw", sourcePackages["excalidraw-mermaid-import"].patchId)?.name,
+  ).toBe("Paste Mermaid Diagrams");
+});
+
+it("gives each FigCraft and Squoosh mod its own card with matching patch digest", () => {
+  for (const [appId, expected] of [
+    ["figcraft", ["Classic UI", "Pinned Swatches", "Quick Export Presets"]],
+    ["squoosh", ["Compress multiple images", "Quality Presets"]],
+  ] as const) {
+    const spec = editorSourceById(appId)!;
+    const base = editorPatchIdea(appId);
+    expect(base?.name).toBeTruthy();
+    const names = [base!.name];
+    for (const patch of spec.additionalReviewedPatches ?? []) {
+      const idea = editorPatchIdea(appId, patch.sha256);
+      expect(idea, patch.name).not.toBeNull();
+      expect(idea!.patchSummary).toBe(patch.description);
+      expect(idea!.instructions).not.toBe(base!.instructions);
+      names.push(idea!.name);
+    }
+    expect(names).toEqual([...expected]);
+  }
+});
+
+it("maps each Flagship Mod Pack 2 additional patch to its own distinct card", () => {
+  for (const [appId, modId, expectedName] of [
+    ["excalidraw", "excalidraw-mermaid-import", "Paste Mermaid Diagrams"],
+    ["openpencil", "openpencil-spacing-guides", "Compare gaps"],
+    ["univer", "univer-formula-auditor", "Univer: Formula Auditor & Precedent Highlighter"],
+    ["openslide", "openslide-speaker-notes", "Rehearse slide timing"],
+    ["super-productivity", "super-productivity-focus-bar", "Compact Focus Timer Bar"],
+  ] as const) {
+    const pkg = sourcePackages[modId];
+    const idea = editorPatchIdea(appId, pkg.patchId);
+    expect(idea, modId).not.toBeNull();
+    expect(idea!.name).toBe(expectedName);
+    expect(idea!.instructions).toBe(pkg.manifest.metadata.intent);
+  }
+});
+
+it("maps Flagship Mod Pack 3 OpenCode bookmarks patch to its own distinct card", () => {
+  const pkg = sourcePackages["opencode-diff-bookmarks"];
+  const idea = editorPatchIdea("opencode", pkg.patchId);
+  expect(idea).not.toBeNull();
+  expect(idea!.name).toBe("Diff bookmarks");
+  expect(idea!.instructions).toBe(pkg.manifest.metadata.intent);
 });

@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "github-desktop-pr-checklist",
+  "app": "github-desktop",
+  "title": "Pre-push checks",
+  "description": "Catch leaked secrets, debug logs, and large files in staged changes before committing.",
+  "summary": "Catch leaked secrets, debug logs, and large files in staged changes before committing.",
+  "base": "0f104a1856ec3006c763802ce5cc4fb24d7628a0",
+  "version": 1,
+  "defaultOn": false,
+  "icon": "assets/icon.svg",
+  "promoTile": "assets/preview-1.webp",
+  "screenshots": ["assets/preview-1.webp", "assets/preview-2.webp"],
+  "author": "Agent Native",
+  "kind": "source",
+  "metadata": {
+    "intent": "Dock a flush native pre-push check section above GitHub Desktop's Commit box that stays hidden when staged changes are clean, and lists accidental secrets (with masked previews), leftover debug logs, and large files with one-click jump to the flagged file and line."
+  }
+}

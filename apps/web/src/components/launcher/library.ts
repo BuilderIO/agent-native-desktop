@@ -14,13 +14,13 @@ import { t3Guest } from "@agent-native/shell/t3Guest";
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import {
   editorSourceById,
+  isolatedSourceTabs,
   isSourceEditableEditor,
   releaseStockApps,
-  univerStoreEnabled,
 } from "@agent-native/shell/editorSources";
 import { skylineRelease } from "@agent-native/shell/skylineSource";
 import { jspaintSource } from "@agent-native/shell/jspaintSource";
-import { isLocalWebEditable, isLocalWebId, needsAppleSilicon } from "@t3tools/shared/localWebApps";
+import { isLocalWebId, needsAppleSilicon } from "@t3tools/shared/localWebApps";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { appflowyEditionVersion, appflowyLaunch, ensureAppFlowy } from "./appflowyClient";
@@ -31,6 +31,7 @@ import {
   nativeExternalListing,
 } from "./nativeExternalClient";
 import { openApps } from "./openApps";
+import { developerToolApps, isDeveloperToolApp } from "./developerToolsCatalog";
 import { hasSource, hasT3, source, type SourceMod } from "./sourceClient";
 import { useSyncExternalStore } from "react";
 
@@ -86,10 +87,26 @@ const studioApp: ArtcraftApp = {
     return m(msg("Edit a video on a timeline and preview it locally."));
   },
   get category() {
-    return m(msg("Video · No export"));
+    return m(msg("Video"));
   },
   url: "",
   source: "https://github.com/heygen-com/hyperframes",
+};
+const opendawApp: ArtcraftApp = {
+  id: "opendaw",
+  name: "openDAW",
+  get summary() {
+    return m(
+      msg(
+        "Compose, sequence and mix music in a multitrack studio. The first build needs Node 23+ and Rust nightly with wasm32.",
+      ),
+    );
+  },
+  get category() {
+    return m(msg("Music", { $context: "application category" }));
+  },
+  url: "",
+  source: "https://github.com/andremichelle/openDAW",
 };
 export const posthogApp: ArtcraftApp = {
   id: "posthog",
@@ -197,7 +214,7 @@ const memosApp: ArtcraftApp = {
     return m(msg("Capture quick notes and thoughts in a private notebook on this Mac."));
   },
   get category() {
-    return m(msg("Productivity"));
+    return m(msg("Notes"));
   },
   url: "",
   source: "https://github.com/usememos/memos",
@@ -239,7 +256,7 @@ const syncthingApp: ArtcraftApp = {
     );
   },
   get category() {
-    return m(msg("Productivity"));
+    return m(msg("Utilities"));
   },
   url: "",
   source: "https://github.com/syncthing/syncthing",
@@ -251,7 +268,7 @@ const openWebuiApp: ArtcraftApp = {
     return m(msg("Chat with AI models you connect, in a private workspace on this Mac."));
   },
   get category() {
-    return m(msg("Productivity"));
+    return m(msg("AI chat"));
   },
   url: "",
   source: "https://github.com/open-webui/open-webui",
@@ -340,15 +357,17 @@ export const editors = [
   mailspringApp,
   dbeaverApp,
   studioApp,
+  opendawApp,
   plannotator,
   posthogApp,
   ...designApps,
-  ...(univerStoreEnabled ? [univerApp] : []),
+  univerApp,
   skylineApp,
   opencodeApp,
   openclawApp,
   memosApp,
   codeServerApp,
+  ...developerToolApps,
   syncthingApp,
   openWebuiApp,
   comfyuiApp,
@@ -360,7 +379,9 @@ export function isAppTab(id: string) {
     id === "hyperframes" ||
     id === "plannotator" ||
     id === "opencode" ||
+    isolatedSourceTabs.has(id) ||
     isLocalWebId(id) ||
+    isDeveloperToolApp(id) ||
     id === "worldmonitor" ||
     id === "drawdb"
   );
@@ -394,8 +415,7 @@ export function canGet(app: ArtcraftApp) {
     return false;
   if (localPackage(app)) return true;
   if (app.id === t3App.id || isNativeApp(app)) return hasT3;
-  if (isLocalWebId(app.id))
-    return isLocalWebEditable(app.id) && hasMacTools && (!needsAppleSilicon(app.id) || hasT3);
+  if (isLocalWebId(app.id)) return canLaunch(app);
   if (isAppTab(app.id)) return app.id !== "worldmonitor" && app.id !== "drawdb" && hasMacTools;
   return canOpenSourceEdition(app);
 }
@@ -425,6 +445,8 @@ type Library = {
   pins: string[];
   // Workspace launches don't install a package. Keep membership beyond the 16 recent slots.
   workspaceProfiles: string[];
+  // Built-in apps hidden from My Apps. Store > Installed lists them and shows them again.
+  hidden: string[];
 };
 export type LocalApp = ArtcraftApp & {
   localId: string;
@@ -464,6 +486,8 @@ type Tab = {
   app: ArtcraftApp;
   url: string;
   version: string;
+  crossOriginIsolated?: boolean | undefined;
+  downloads?: boolean | undefined;
   pendingMods?: ReadonlySet<string>;
   /** Pending changes that replaced code in place. Only a reload clears them, never a later change. */
   updatedMods?: ReadonlySet<string>;
@@ -513,7 +537,13 @@ type Session = {
 };
 const key = "agent-native:launcher-library:v1";
 function loadLibrary(): Library {
-  const empty: Library = { installed: {}, recent: [], pins: [], workspaceProfiles: [] };
+  const empty: Library = {
+    installed: {},
+    recent: [],
+    pins: [],
+    workspaceProfiles: [],
+    hidden: [],
+  };
   try {
     const data = JSON.parse(localStorage.getItem(key) ?? "null");
     if (!data || !Array.isArray(data.pins) || !Array.isArray(data.recent) || !data.installed)
@@ -539,6 +569,9 @@ function loadLibrary(): Library {
       workspaceProfiles: Array.isArray(data.workspaceProfiles)
         ? data.workspaceProfiles.filter((v: unknown) => typeof v === "string")
         : recent.filter((id) => id.startsWith("anapp-")),
+      hidden: Array.isArray(data.hidden)
+        ? data.hidden.filter((v: unknown) => typeof v === "string")
+        : [],
     };
   } catch {
     return empty;
@@ -857,7 +890,11 @@ export function tabGeneration(id: string) {
 }
 export function closeEditor(id: string, error = "") {
   closes.set(id, tabGeneration(id) + 1);
+  const closing = session.tabs.find((t) => t.app.id === id);
   if (isAppTab(id)) void source({ action: "close", id }).catch(() => {});
+  if (id.startsWith("local:") && closing?.crossOriginIsolated) {
+    void source({ action: "localViewClose", id: id.slice("local:".length) }).catch(() => {});
+  }
   if (id === t3App.id && !closingT3) {
     closingT3 = source({ action: "close" })
       .then(
@@ -875,8 +912,8 @@ export function closeEditor(id: string, error = "") {
     ...(session.active === id ? { active: null, sideChat: false, panel: null, error } : {}),
   });
 }
-export function startLocalApp(id: string, buildDraft?: DraftId) {
-  const app = localApp(id, m(msg("New app")), false);
+export function startLocalApp(id: string, buildDraft?: DraftId, name?: string) {
+  const app = localApp(id, name?.trim() || m(msg("New app")), false);
   patch({
     tabs: [...session.tabs, { app, url: "", version: "", buildDraft }],
     active: app.id,
@@ -905,21 +942,66 @@ export function revealBuiltApp(id: string, draft: DraftId) {
   return true;
 }
 
-export async function localAppUrl(action: "localOpen" | "localPreview", id: string) {
-  const { url } = await source({ action, id });
-  if (!url) throw new Error("Missing local app URL");
-  return url;
+export interface LocalAppEdition {
+  readonly url: string;
+  readonly crossOriginIsolated: boolean;
+  readonly downloads: boolean;
+}
+
+export async function localAppEdition(
+  action: "localOpen" | "localPreview",
+  id: string,
+): Promise<LocalAppEdition> {
+  const reply = await source({ action, id });
+  if (!reply.url) throw new Error("Missing local app URL");
+  return {
+    url: reply.url,
+    crossOriginIsolated: reply.crossOriginIsolated === true,
+    downloads: reply.downloads === true,
+  };
+}
+
+export type StagedLocalPreview = {
+  readonly id: string;
+  readonly url: string;
+  readonly crossOriginIsolated: boolean;
+  readonly downloads?: boolean;
+};
+
+const stagedLocalPreviewListeners = new Set<(preview: StagedLocalPreview) => void>();
+
+export function stageVerifiedLocalPreview(preview: StagedLocalPreview) {
+  for (const listener of stagedLocalPreviewListeners) listener(preview);
+}
+
+export function subscribeVerifiedLocalPreview(
+  id: string,
+  listener: (preview: StagedLocalPreview) => void,
+) {
+  const wrapped = (preview: StagedLocalPreview) => {
+    if (preview.id === id) listener(preview);
+  };
+  stagedLocalPreviewListeners.add(wrapped);
+  return () => {
+    stagedLocalPreviewListeners.delete(wrapped);
+  };
 }
 
 async function loadLocalTab(app: LocalApp): Promise<Tab> {
-  const url = app.saved
-    ? await localAppUrl("localOpen", app.localId).catch(async (error) => {
+  const edition = app.saved
+    ? await localAppEdition("localOpen", app.localId).catch(async (error) => {
         const { workspace } = await source({ action: "localWorkspace", id: app.localId });
         if (!workspace) throw error;
-        return "";
+        return { url: "", crossOriginIsolated: false, downloads: false };
       })
-    : "";
-  return { app, url, version: "" };
+    : { url: "", crossOriginIsolated: false, downloads: false };
+  return {
+    app,
+    url: edition.url,
+    version: "",
+    ...(edition.crossOriginIsolated ? { crossOriginIsolated: true } : {}),
+    ...(edition.downloads ? { downloads: true } : {}),
+  };
 }
 
 export async function openLocalApp(app: LocalApp) {
@@ -946,8 +1028,28 @@ export async function openLocalApp(app: LocalApp) {
   setEditor(app.id);
 }
 
-export function updateLocalApp(app: LocalApp, url: string) {
-  patch({ tabs: session.tabs.map((t) => (t.app.id === app.id ? { ...t, app, url } : t)) });
+export function updateLocalApp(
+  app: LocalApp,
+  url: string,
+  capabilities?: { crossOriginIsolated?: boolean; downloads?: boolean },
+) {
+  patch({
+    tabs: session.tabs.map((t) =>
+      t.app.id === app.id
+        ? {
+            ...t,
+            app,
+            url,
+            ...(capabilities
+              ? {
+                  crossOriginIsolated: capabilities.crossOriginIsolated,
+                  downloads: capabilities.downloads,
+                }
+              : {}),
+          }
+        : t,
+    ),
+  });
 }
 
 export function forgetLocalApp(app: LocalApp) {
@@ -1012,6 +1114,18 @@ export function togglePin(id: string) {
     library: {
       ...library,
       pins: pinned ? [id, ...library.pins] : library.pins.filter((v) => v !== id),
+    },
+  });
+}
+export function setAppHidden(id: string, hidden: boolean) {
+  const library = session.library;
+  patch({
+    library: {
+      ...library,
+      hidden: hidden
+        ? [...library.hidden.filter((v) => v !== id), id]
+        : library.hidden.filter((v) => v !== id),
+      pins: hidden ? library.pins.filter((v) => v !== id) : library.pins,
     },
   });
 }
@@ -1357,23 +1471,38 @@ export async function acquire(
     if (app.id === t3App.id && closingT3) await closingT3;
     const old = session.library.installed[app.id];
     const appTab = isAppTab(app.id);
+    if (isolatedSourceTabs.has(app.id) && action === "get") {
+      const built = await source({ action: "editorInstall", id: app.id, authorized: true });
+      if (built.setupIssue === "cancelled" || prerequisite?.aborted) {
+        patch({ busy: null });
+        return;
+      }
+      if (!built.saved || built.setupIssue) {
+        throw new Error(
+          built.setupError ||
+            m(msg("Could not prepare {name} source. Try again."), { name: app.name }),
+        );
+      }
+    }
     const guest =
-      prerequisite &&
-      (app.id === "hyperframes" ||
-        app.id === "opencode" ||
-        isLocalWebId(app.id) ||
-        app.id === "plannotator" ||
-        app.id === t3App.id)
-        ? await prepareGuest(app, prerequisite)
-        : appTab
-          ? await source({ action: "open", id: app.id })
-          : app.id === t3App.id
-            ? await source({
-                action: "open",
-                ...(retryStartup && { retryStartup: true }),
-                ...(exploringWithoutAI() ? { deferMacAgents: true } : {}),
-              })
-            : null;
+      prerequisite && isolatedSourceTabs.has(app.id)
+        ? { version: editorSourceById(app.id)?.version, setupIssue: undefined, cancelled: false }
+        : prerequisite &&
+            (app.id === "hyperframes" ||
+              app.id === "opencode" ||
+              isLocalWebId(app.id) ||
+              app.id === "plannotator" ||
+              app.id === t3App.id)
+          ? await prepareGuest(app, prerequisite)
+          : appTab
+            ? await source({ action: "open", id: app.id })
+            : app.id === t3App.id
+              ? await source({
+                  action: "open",
+                  ...(retryStartup && { retryStartup: true }),
+                  ...(exploringWithoutAI() ? { deferMacAgents: true } : {}),
+                })
+              : null;
     if (guest?.cancelled || (prerequisite && guest && (guest.setupIssue || !guest.version))) {
       patch({ busy: null });
       return;
@@ -1491,7 +1620,12 @@ export async function acquire(
       patch({ busy: null });
       return;
     }
-    if (!stockReady && action === "get" && isLocalBuild(app)) {
+    // A plain Get without a release build builds the editable local edition, also for an editor
+    // with a website: such a Get never ends on the website, which is no edition of the app. A Get
+    // that adds a mod only prepares source; the mod's own build makes the edition.
+    const buildsEdition = action === "get" && (isLocalBuild(app) || (sourceEditable && !modId));
+    let installedEdition: Awaited<ReturnType<typeof source>> | null = null;
+    if (!stockReady && buildsEdition) {
       // The build can reject with compiler output containing local paths.
       const installed = await source({
         action: "editorInstall",
@@ -1514,6 +1648,7 @@ export async function acquire(
             { name: app.name },
           ),
         );
+      installedEdition = installed;
     } else if (
       !stockReady &&
       sourceEditable &&
@@ -1547,13 +1682,28 @@ export async function acquire(
     const hostedEditor = sourceEditable && !!app.url;
     if (beforeOpen && hostedEditor) await waitForChoice();
     // A mod can finish while a hosted editor's picker is open, so read the status again.
+    // A status that could not be read is not "no edition": it never sends a hosted editor to its
+    // website. Only a status that answers without an edition keeps Open on the website.
+    let statusFailed = false;
+    const readStatus = async () => {
+      const status = await source({ action: "editorStatus", id: app.id }).catch(() => {
+        statusFailed = true;
+        return null;
+      });
+      return status?.editionUrl ? status : (installedEdition ?? status);
+    };
     const managedSourceEdition =
       action !== "check" && sourceEditable
         ? stockReady && !(beforeOpen && hostedEditor)
           ? stockStatus
-          : await source({ action: "editorStatus", id: app.id }).catch(() => null)
+          : await readStatus()
         : null;
-    if (action !== "check" && sourceEditable && !app.url && !managedSourceEdition?.editionUrl) {
+    if (
+      action !== "check" &&
+      sourceEditable &&
+      (!app.url || buildsEdition || statusFailed) &&
+      !managedSourceEdition?.editionUrl
+    ) {
       throw new Error(m(msg("Could not open this app. Try again.")));
     }
     const result = guest
@@ -1911,6 +2061,8 @@ export async function removeEditor(app: ArtcraftApp) {
     else if (app.id === plannotator.id) await source({ action: "reviewRemove" });
     else if (app.id === opencodeApp.id) await source({ action: "opencodeRemove" });
     else if (isLocalWebId(app.id)) await source({ action: "localWebRemove", id: app.id });
+    else if (isDeveloperToolApp(app.id))
+      await source({ action: "developerToolRemove", id: app.id });
     else if (isGitDesktopApp(app)) await source({ action: "gitRemove" });
     else if (app.id === appflowyApp.id) await source({ action: "appflowyRemove" });
     else if (app.id === mailspringApp.id) await source({ action: "mailspringRemove" });

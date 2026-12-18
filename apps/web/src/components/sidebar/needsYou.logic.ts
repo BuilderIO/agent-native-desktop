@@ -11,6 +11,7 @@ export interface NeedsYouRequest {
   readonly projectKey: string;
   readonly kind: "question" | "approval";
   readonly summary: string | null;
+  readonly projectCommand?: boolean;
   readonly createdAt: string;
 }
 
@@ -54,6 +55,7 @@ export function deriveNeedsYouRequests(
         ...base,
         key: needsYouRequestKey(thread, approval.requestId),
         kind: "approval",
+        projectCommand: approval.requestKind === "command" && !shell.worktreePath,
         summary,
         createdAt: approval.createdAt,
       });
@@ -77,6 +79,7 @@ export function sameNeedsYouRequests(
         entry.key === other.key &&
         entry.title === other.title &&
         entry.summary === other.summary &&
+        entry.projectCommand === other.projectCommand &&
         entry.projectKey === other.projectKey
       );
     })

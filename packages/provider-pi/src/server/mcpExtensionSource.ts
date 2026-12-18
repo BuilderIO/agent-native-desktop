@@ -221,9 +221,15 @@ function summarizeAgentNativeApproval(toolName: string, input: unknown): string 
         : "";
     return repo ? "Import " + repo + " from GitHub." : "Import an app from GitHub.";
   }
+  if (short === "agent_native_app_verify_import") return "Verify the imported local app preview.";
   if (short === "agent_native_app_open_recent") {
     const query = typeof record.query === "string" && record.query.trim() ? clip(record.query, 60) : "";
     return query ? 'Open recent item "' + query + '".' : "Open a recent item.";
+  }
+  if (short === "agent_native_manage_app") {
+    const target = record.target === "mac_app" ? "the Mac app" : record.target === "t3" ? "T3" : "Desktop";
+    const verb = record.action === "install" ? "Install" : record.action === "update" ? "Update" : "Check for updates to";
+    return verb + " " + target + ".";
   }
   if (short === "agent_native_dbeaver_script") return "Write a SQL script in DBeaver.";
   if (short === "agent_native_tabs") return "Manage open app tabs.";

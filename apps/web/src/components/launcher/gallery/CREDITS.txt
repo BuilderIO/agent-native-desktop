@@ -30,6 +30,14 @@ https://raw.githubusercontent.com/open-slide/open-slide/94bd950352398dff9066ef69
 Unofficial local build from upstream MIT source; not made or endorsed by Open Slide's authors.
 The MIT license text appears below under "MIT License".
 
+openDAW (AGPL-3.0-or-later), copyright Andre Michelle and openDAW contributors.
+openDAW is a trademark of its authors. No endorsement or trademark license is implied.
+The application icon uses the unmodified vector mark from packages/app/studio/public/favicon.svg at commit 8984bf5adf302d12e2da3a00200fc24e086d946e on a dark studio tile:
+https://github.com/andremichelle/openDAW/blob/8984bf5adf302d12e2da3a00200fc24e086d946e/packages/app/studio/public/favicon.svg
+Screenshots are local Electron 44 captures of our local build of openDAW Studio 0.5.2 (8984bf5adf302d12e2da3a00200fc24e086d946e).
+Unofficial local build from upstream AGPL-3.0-or-later source; not made or endorsed by openDAW's authors.
+The GNU Affero General Public License v3 text appears below under "Readest and drawDB".
+
 PostHog: the HogFlix demo dashboard from PostHog's dashboard documentation.
 https://posthog.com/docs/product-analytics/dashboards
 https://res.cloudinary.com/dmukukwp6/image/upload/dashboard_light_61b3bab3b6.png
@@ -1285,7 +1293,7 @@ these captures.
 App detail mod previews
 PhotoCraft comments are synthetic documents from local Desktop QA.
 Classic tools, History wipe, Compare OCR, Code window, Linked narration and
-Batch compression are local captures of the corresponding stock and edited applications,
+Compress multiple images are local captures of the corresponding stock and edited applications,
 converted to WebP. All artwork, example documents and project data in these
 captures are test fixtures. The frames show the change, not its release status.
 
@@ -2142,6 +2150,37 @@ agent-native/mods/openpencil/openpencil-comments/assets/preview.webp
 agent-native/mods/openslide/openslide-comments/assets/preview.webp
   Local Open Slide build with Slide comments enabled and a simulated reply.
 
+agent-native/mods/excalidraw/excalidraw-mermaid-import/assets/preview-1.webp
+agent-native/mods/excalidraw/excalidraw-mermaid-import/assets/preview-2.webp
+  Captured from the local Excalidraw build with Paste Mermaid Diagrams enabled.
+
+agent-native/mods/openpencil/openpencil-spacing-guides/assets/preview-1.webp
+agent-native/mods/openpencil/openpencil-spacing-guides/assets/preview-2.webp
+  Captured from the local OpenPencil build with Compare gaps enabled.
+
+agent-native/mods/univer/univer-formula-auditor/assets/preview-1.webp
+agent-native/mods/univer/univer-formula-auditor/assets/preview-2.webp
+  Local Univer Sheets build with Formula Auditor enabled on a synthetic Q4 budget.
+
+agent-native/mods/openslide/openslide-speaker-notes/assets/preview-1.webp
+agent-native/mods/openslide/openslide-speaker-notes/assets/preview-2.webp
+  Captured from the local Open Slide build with Rehearse slide timing enabled using a synthetic board deck.
+
+agent-native/mods/super-productivity/super-productivity-focus-bar/assets/preview-1.webp
+  Captured from the local Super Productivity build with Compact Focus Timer Bar enabled.
+
+agent-native/mods/opencode/opencode-diff-bookmarks/assets/preview-1.webp
+agent-native/mods/opencode/opencode-diff-bookmarks/assets/preview-2.webp
+  Captured from OpenCode with Diff bookmarks enabled using synthetic diff fixtures.
+
+agent-native/mods/github-desktop/github-desktop-pr-checklist/assets/preview-1.webp
+agent-native/mods/github-desktop/github-desktop-pr-checklist/assets/preview-2.webp
+  Captured from GitHub Desktop with Pre-push checks enabled using synthetic repository fixtures.
+
+agent-native/mods/mailspring/mailspring-smart-followups/assets/preview-1.webp
+agent-native/mods/mailspring/mailspring-smart-followups/assets/preview-2.webp
+  Captured from Mailspring with Follow-up nudges enabled using purely synthetic local fixtures.
+
 Zen Browser, https://zen-browser.app/
 zen-1.webp is a frame from /media/split-views/video.mp4.
 zen-2.webp and zen-3.webp are /media/glance/poster.webp and /media/compact-mode/poster.webp.
@@ -2152,3 +2191,38 @@ brave-2.webp from /home-assets/images/desktop-brave-allrecipes.png.
 brave-1.webp and brave-3.webp from /leo/images/demo.png and /leo/images/easy-to-access-desktop.png.
 Brave icon from /static-assets/images/cropped-brave_appicon_release-192x192.png.
 These upstream images identify the original browsers. Leo is Brave's own assistant.
+
+MuseScore Studio 4.7.8, https://github.com/musescore/MuseScore (GPL-3.0-only)
+musescore-1.webp: Captured from the verified official Apple silicon MuseScore 4.app
+  running with the New score on launch mod enabled (--session-type start-with-new).
+musescore-2.webp: Captured from MuseScore 4.app rendering a synthetic MusicXML/MSCZ
+  piano etude fixture inside an isolated Store profile.
+MuseScore Studio icon extracted at 256px from Contents/Resources/AppIcon.icns of
+  MuseScore-Studio-4.7.8.261202124.dmg.
+
+Helio 3.18, https://github.com/helio-fm/helio-sequencer (GPL-3.0-only)
+helio-1.webp: Captured from the verified official Apple silicon Helio.app scale picker
+  with the Custom scale mod enabled (Studio Blues scale in Documents/Helio/scales.json).
+helio-2.webp: Captured from Helio.app after applying Studio Blues to a synthetic piano
+  roll project and reopening it from the isolated Store profile.
+Helio icon extracted at 256px from Contents/Resources/Icon.icns of helio-3.18.dmg.
+
+Audacity 4.0.2, https://github.com/audacity/audacity (GPL-3.0-only)
+audacity-1.webp and audacity-2.webp: Captured from the verified official Apple silicon
+  Audacity 4.app running inside the macOS Seatbelt sandbox with Larger controls (125%)
+  enabled and a synthetic stereo WAV fixture loaded.
+Audacity icon extracted at 256px from Contents/Resources/AppIcon.icns of
+  audacity-macOS-4.0.2-arm64.dmg.
+
+Mixxx 2.5.6, https://github.com/mixxxdj/mixxx (GPL-2.0-or-later)
+Mixxx icon extracted at 256px from Contents/Resources/application.icns of
+  mixxx-2.5.6-macosarm.dmg.
+App names and marks belong to their respective owners.
+
+Chrome DevTools and Storybook (Local Web Developer Tools Pack)
+The chrome-devtools.svg and storybook.svg tile icons and mod-promo SVG icons are original artwork
+made for this project under the MIT license of this repository.
+The chrome-devtools-{1,2}.webp, storybook-{1,2}.webp, and mod-promo/{chrome-devtools,storybook}-*-{1,2}.webp
+screenshots were captured locally on macOS from isolated synthetic loopback UI servers running
+with this repository's real controller UIs and synthetic fixture pages. No personal browser
+profile, account, or private project data was used.

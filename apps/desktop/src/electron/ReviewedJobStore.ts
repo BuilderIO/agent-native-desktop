@@ -7,12 +7,30 @@ import { ReviewedFailure } from "@t3tools/contracts";
 import { directory, readJson } from "./SourceModStore.ts";
 import { withLocalModWork } from "./LocalModActivity.ts";
 
+const identifier = Schema.NonEmptyString.check(Schema.isMaxLength(128));
+export const ReviewedDiagnosisThread = Schema.Struct({
+  environmentId: identifier,
+  threadId: identifier,
+});
+export type ReviewedDiagnosisThread = typeof ReviewedDiagnosisThread.Type;
+
+// Editor cards keep the same id across older installed versions. Pin both
+// sides of the Update without putting source text in the recovery journal.
+export function updateRevision(patch: string, replacement: string) {
+  return NodeCrypto.hash("sha256", JSON.stringify([patch, replacement]));
+}
+
 const snapshot = Schema.Array(
   Schema.Struct({
     id: Schema.String,
+    attemptId: Schema.optionalKey(Schema.String),
     phase: Schema.Literals(["waiting", "preparing", "building", "failed"]),
     failure: Schema.optionalKey(ReviewedFailure),
     replacementId: Schema.optionalKey(Schema.String),
+    update: Schema.optionalKey(Schema.Struct({ appId: Schema.String, revision: Schema.String })),
+    diagnosis: Schema.optionalKey(
+      Schema.Union([Schema.Literal("pending"), ReviewedDiagnosisThread]),
+    ),
   }),
 );
 export type ReviewedJobs = typeof snapshot.Type;

@@ -32,6 +32,10 @@
       "types": "./src/modPrivacy.ts",
       "import": "./src/modPrivacy.ts"
     },
+    "./modAuthoringSkill": {
+      "types": "./src/modAuthoringSkill.ts",
+      "import": "./src/modAuthoringSkill.ts"
+    },
     "./pullRequestAnchor": {
       "types": "./src/pullRequestAnchor.ts",
       "import": "./src/pullRequestAnchor.ts"

@@ -1,9 +1,12 @@
 import {
   type AppAcquireRequest,
   type AppImportRequest,
+  type AppManageRequest,
+  AppManageResult,
   type AppRecentRequest,
   type DBeaverScriptRequest,
   type AppAcquireResult,
+  AppVerifyImportResult,
   type ChatTabsRequest,
   ChatTabsResult,
   AppActionReceipt,
@@ -1416,6 +1419,85 @@ const openRecentApp = (input: {
     ...(input.id === undefined ? {} : { id: input.id }),
   });
 
+const decodeVerifyImportResult = Schema.decodeUnknownOption(AppVerifyImportResult);
+
+const verifyImportApp = Effect.fn("AgentNativeApps.verifyImportApp")(function* (input: {
+  readonly waitMs?: number | undefined;
+}) {
+  const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
+    Effect.mapError(openFailure({ name: "Launcher", url: "local app preview" })),
+  );
+  const { caller, limits } = yield* loadCaller();
+  if (limits.interactionMode !== "default")
+    return yield* new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message: "Verifying an imported app is unavailable in plan mode.",
+    });
+  if (!caller?.projectId)
+    return {
+      status: "unavailable" as const,
+      message: "No local app workspace is bound to this thread.",
+    };
+  const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
+  const result = yield* broker
+    .invoke<unknown>({
+      scope,
+      operation: "workspaceApp",
+      input: {
+        operation: "verifyImport",
+        projectId: caller.projectId,
+        ...(input.waitMs === undefined ? {} : { waitMs: input.waitMs }),
+      },
+      timeoutMs: 120_000,
+      updateCurrentTab: false,
+    })
+    .pipe(Effect.mapError(openFailure({ name: "Launcher", url: "local app preview" })));
+  const decoded = decodeVerifyImportResult(result);
+  return Option.isSome(decoded)
+    ? decoded.value
+    : {
+        status: "unavailable" as const,
+        message: "Local app verification is unavailable on this client.",
+      };
+});
+
+const decodeManageResult = Schema.decodeUnknownOption(AppManageResult);
+
+const manageApp = Effect.fn("AgentNativeApps.manageApp")(function* (
+  input: Omit<typeof AppManageRequest.Type, "operation">,
+) {
+  const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
+    Effect.mapError(openFailure({ name: "Updates", url: "side chat" })),
+  );
+  const { limits } = yield* loadCaller();
+  if (
+    (input.action === "install" || input.action === "update") &&
+    limits.interactionMode !== "default"
+  )
+    return yield* new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message: "Installing or updating is unavailable in plan mode.",
+    });
+  const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
+  const result = yield* broker
+    .invoke<unknown>({
+      scope,
+      operation: "workspaceApp",
+      input: { ...input, operation: "manageApp" },
+      // A Desktop update downloads first, and the person may take a while to approve.
+      timeoutMs: 600000,
+      updateCurrentTab: false,
+    })
+    .pipe(Effect.mapError(openFailure({ name: "Updates", url: "side chat" })));
+  const decoded = decodeManageResult(result);
+  return Option.isSome(decoded)
+    ? decoded.value
+    : {
+        status: "unavailable" as const,
+        message: "This chat is not visible on the connected desktop.",
+      };
+});
+
 const writeDBeaverScript = (input: Omit<typeof DBeaverScriptRequest.Type, "operation">) =>
   launcherRequest({ ...input, operation: "dbeaverScript" });
 
@@ -1426,7 +1508,9 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
   agent_native_app_get: McpToolAccess.actsAsCaller(acquireApp),
   agent_native_tabs: McpToolAccess.actsAsCaller(chatTabs),
   agent_native_app_import_github: McpToolAccess.actsAsCaller(importGithubApp),
+  agent_native_app_verify_import: McpToolAccess.actsAsCaller(verifyImportApp),
   agent_native_app_open_recent: McpToolAccess.actsAsCaller(openRecentApp),
+  agent_native_manage_app: McpToolAccess.actsAsCaller(manageApp),
   agent_native_dbeaver_script: McpToolAccess.actsAsCaller(writeDBeaverScript),
   agent_native_create_content: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {

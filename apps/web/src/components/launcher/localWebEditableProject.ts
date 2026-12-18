@@ -14,8 +14,8 @@ export interface LocalWebEditableDeps {
 }
 
 /**
- * Binds an editable local web app's chats to its change folder. Other apps, apps whose Get is still
- * closed and other environments are left to the route's own scratch project.
+ * Binds an editable local web app's chats to its change folder. Non-editable apps and other
+ * environments are left to the route's own scratch project.
  */
 export function localWebEditableProject(deps: LocalWebEditableDeps): EditableAppProject {
   const editable = deps.editable ?? isLocalWebEditable;
