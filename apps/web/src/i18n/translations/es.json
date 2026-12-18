@@ -4712,7 +4712,6 @@
   "4bf700ad94c0c486": "Ya he añadido el atajo",
   "4bf930438ce74318": "{status, select, inProgress {Listando preguntas pendientes} completed {Listó preguntas pendientes} failed {No se pudo listar preguntas pendientes} declined {Se rechazó listar preguntas pendientes} stopped {Se dejó de listar preguntas pendientes} other {Listando preguntas pendientes}}",
   "4bf9327818b58241": "Detener",
-  "4bfb2fa6a0787014": "Helio se abre en su propia ventana nativa con un perfil aislado en Apple Silicon. Tus proyectos personales permanecen separados. Consulta la pestaña Mods para añadir una escala personalizable al selector de escalas.",
   "4bfd0547f8b625bf": "No se puede mover la pestaña del navegador",
   "4c059828abe94477": "Community apps",
   "4c107073c81d6ab0": "Lista para revisión inmediatamente",
@@ -15673,8 +15672,6 @@
   "722668d79d8d7ad6": "Compilando la app.",
   "c6460705117dbe1f": "Descargando archivos de la app. Solo ocurre una vez.",
   "7fc8a95d00870a89": "Superposición encontrada.",
-  "e93c6ec8bb8e71b9": "Después de que {name} termine",
-  "364f306c95700459": "Siguiente en la cola",
   "8e3718449aeeb9dd": "Configurando herramientas",
   "41ca7d7510549e30": "{count, plural, =1 {Instalando el mod} other {Instalando {count} mods}}",
   "92af08cd52fee89e": "Compilando la app",
@@ -15721,5 +15718,9 @@
   "0ada3a5c82025a12": "Enfoque con resaltado",
   "c20e83381ff5795b": "Comparación parpadeante",
   "e194bb2c03ba7f72": "Pincel espejo",
-  "108fc597032ede82": "Vista en mosaico"
+  "108fc597032ede82": "Vista en mosaico",
+  "1224d9cd901e85b5": "Helio se abre en su propia ventana con un perfil aislado para Apple silicon. Tus proyectos personales se mantienen aparte. En la pestaña Mods puedes añadir una escala personalizable o patrones de arpegio prediseñados.",
+  "000708f298d0f8e9": "Patrones de arpegio",
+  "bded9db345adeec7": "Prueba cinco patrones de arpegio con los acordes seleccionados.",
+  "cfadfe27e17779a7": "El mod opcional Patrones de arpegio añade cinco patrones listos para tocar al menú Arpegiar"
 }

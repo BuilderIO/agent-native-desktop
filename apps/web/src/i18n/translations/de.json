@@ -4712,7 +4712,6 @@
   "4bf700ad94c0c486": "Ich habe das Tastenkürzel hinzugefügt",
   "4bf930438ce74318": "{status, select, inProgress {Offene Fragen werden aufgelistet} completed {Offene Fragen aufgelistet} failed {Offene Fragen konnten nicht aufgelistet werden} declined {Auflisten offener Fragen abgelehnt} stopped {Auflisten offener Fragen abgebrochen} other {Offene Fragen werden aufgelistet}}",
   "4bf9327818b58241": "Stoppen",
-  "4bfb2fa6a0787014": "Helio öffnet sich in einem eigenen nativen Fenster mit einem isolierten Apple-Silicon-Profil. Ihre persönlichen Projekte bleiben getrennt. Im Tab „Mods“ können Sie eine anpassbare Tonleiter zur Tonleiterauswahl hinzufügen.",
   "4bfd0547f8b625bf": "Browser-Tab kann nicht verschoben werden",
   "4c059828abe94477": "Community apps",
   "4c107073c81d6ab0": "Sofort bereit für Review",
@@ -15679,8 +15678,6 @@
   "722668d79d8d7ad6": "App wird erstellt.",
   "c6460705117dbe1f": "App-Dateien werden geladen. Passiert nur einmal.",
   "7fc8a95d00870a89": "Überschneidung gefunden.",
-  "e93c6ec8bb8e71b9": "Nach Abschluss von {name}",
-  "364f306c95700459": "Als Nächstes dran",
   "8e3718449aeeb9dd": "Tools werden eingerichtet",
   "41ca7d7510549e30": "{count, plural, =1 {Mod wird installiert} other {{count} Mods werden installiert}}",
   "92af08cd52fee89e": "App wird erstellt",
@@ -15727,5 +15724,9 @@
   "0ada3a5c82025a12": "Schärfe-Peaking",
   "c20e83381ff5795b": "Blinkvergleich",
   "e194bb2c03ba7f72": "Spiegelpinsel",
-  "108fc597032ede82": "Kachelvorschau"
+  "108fc597032ede82": "Kachelvorschau",
+  "1224d9cd901e85b5": "Helio öffnet sich in einem eigenen Fenster mit einem isolierten Profil für Apple Silicon. Ihre persönlichen Projekte bleiben getrennt. Im Tab „Mods“ können Sie eine anpassbare Tonleiter oder fertige Arpeggio-Muster hinzufügen.",
+  "000708f298d0f8e9": "Arpeggio-Muster",
+  "bded9db345adeec7": "Probieren Sie fünf Arpeggio-Muster mit ausgewählten Akkorden aus.",
+  "cfadfe27e17779a7": "Der optionale Mod „Arpeggio-Muster“ ergänzt das Menü „Arpeggiate“ um fünf spielbereite Muster"
 }

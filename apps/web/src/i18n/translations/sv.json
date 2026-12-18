@@ -4715,7 +4715,6 @@
   "4bf700ad94c0c486": "Jag har lagt till kortkommandot",
   "4bf930438ce74318": "{status, select, inProgress {Listar väntande frågor} completed {Listade väntande frågor} failed {Kunde inte lista väntande frågor} declined {Avböjde att lista väntande frågor} stopped {Slutade lista väntande frågor} other {Listar väntande frågor}}",
   "4bf9327818b58241": "Stoppa",
-  "4bfb2fa6a0787014": "Helio öppnas i ett eget inbyggt fönster med en isolerad Apple Silicon-profil. Dina personliga projekt hålls åtskilda. Se fliken Mods för att lägga till en anpassningsbar skala i skalväljaren.",
   "4bfd0547f8b625bf": "Det gick inte att flytta webbläsarfliken",
   "4c059828abe94477": "Community apps",
   "4c107073c81d6ab0": "Redo för granskning direkt",
@@ -15684,8 +15683,6 @@
   "722668d79d8d7ad6": "Bygger appen.",
   "c6460705117dbe1f": "Hämtar appfiler. Sker bara en gång.",
   "7fc8a95d00870a89": "Överlappning hittad.",
-  "e93c6ec8bb8e71b9": "Efter {name}",
-  "364f306c95700459": "Näst i kön",
   "8e3718449aeeb9dd": "Ställer in verktyg",
   "41ca7d7510549e30": "{count, plural, =1 {Installerar modden} other {Installerar {count} moddar}}",
   "92af08cd52fee89e": "Bygger appen",
@@ -15732,5 +15729,9 @@
   "0ada3a5c82025a12": "Fokusmarkering",
   "c20e83381ff5795b": "Blinkjämförelse",
   "e194bb2c03ba7f72": "Spegelpensel",
-  "108fc597032ede82": "Kakelförhandsvisning"
+  "108fc597032ede82": "Kakelförhandsvisning",
+  "1224d9cd901e85b5": "Helio öppnas i ett eget fönster med en isolerad profil för Apple Silicon. Dina personliga projekt hålls åtskilda. På fliken Mods kan du lägga till en anpassningsbar skala eller färdiga arpeggiomönster.",
+  "000708f298d0f8e9": "Arpeggiomönster",
+  "bded9db345adeec7": "Prova fem arpeggiomönster på markerade ackord.",
+  "cfadfe27e17779a7": "Modden Arpeggiomönster lägger till fem spelklara mönster i menyn Arpeggiera"
 }

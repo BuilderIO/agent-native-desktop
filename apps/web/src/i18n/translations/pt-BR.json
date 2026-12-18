@@ -4713,7 +4713,6 @@
   "4bf700ad94c0c486": "Já adicionei o atalho",
   "4bf930438ce74318": "{status, select, inProgress {Listando perguntas pendentes} completed {Listou perguntas pendentes} failed {Falha ao listar perguntas pendentes} declined {Recusou-se a listar perguntas pendentes} stopped {Parou de listar perguntas pendentes} other {Listando perguntas pendentes}}",
   "4bf9327818b58241": "Parar",
-  "4bfb2fa6a0787014": "O Helio abre em sua própria janela nativa com um perfil isolado no Apple Silicon. Seus projetos pessoais ficam separados. Veja a aba Mods para adicionar uma escala personalizável ao seletor de escalas.",
   "4bfd0547f8b625bf": "Não foi possível mover a aba do navegador",
   "4c059828abe94477": "Community apps",
   "4c107073c81d6ab0": "Pronto para revisão imediatamente",
@@ -15677,8 +15676,6 @@
   "722668d79d8d7ad6": "Compilando o app.",
   "c6460705117dbe1f": "Baixando arquivos do app. Acontece só uma vez.",
   "7fc8a95d00870a89": "Sobreposição encontrada.",
-  "e93c6ec8bb8e71b9": "Depois que {name} terminar",
-  "364f306c95700459": "Próximo da fila",
   "8e3718449aeeb9dd": "Configurando ferramentas",
   "41ca7d7510549e30": "{count, plural, =1 {Instalando o mod} other {Instalando {count} mods}}",
   "92af08cd52fee89e": "Compilando o app",
@@ -15725,5 +15722,9 @@
   "0ada3a5c82025a12": "Foco com destaque",
   "c20e83381ff5795b": "Comparação intermitente",
   "e194bb2c03ba7f72": "Pincel espelhado",
-  "108fc597032ede82": "Prévia em mosaico"
+  "108fc597032ede82": "Prévia em mosaico",
+  "1224d9cd901e85b5": "O Helio abre em uma janela própria com um perfil isolado para Apple Silicon. Seus projetos pessoais ficam separados. Na aba Mods, adicione uma escala personalizável ou padrões de arpejo prontos para tocar.",
+  "000708f298d0f8e9": "Padrões de arpejo",
+  "bded9db345adeec7": "Experimente cinco padrões de arpejo nos acordes selecionados.",
+  "cfadfe27e17779a7": "O mod opcional Padrões de arpejo adiciona cinco padrões prontos para tocar ao menu Arpejar"
 }
