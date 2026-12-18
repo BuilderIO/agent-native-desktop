@@ -2,7 +2,7 @@ import { shellAppKey, type ShellAppEntry } from "@agent-native/shell";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ProjectId, ScopedThreadRef } from "@t3tools/contracts";
 import { readAppLaunch, rememberAppLaunch } from "~/appChatStore";
 import { finalizePromotedDraftThreadByRef, useComposerDraftStore } from "~/composerDraftStore";
 import { useLauncherThreads, type LauncherTabKey } from "~/launcherThreadTabs";
@@ -38,11 +38,14 @@ export function appThread(
   tab: LauncherTabKey,
   title: string,
   entry: ShellAppEntry | null,
+  matchProjectId?: ProjectId,
 ) {
   const key = JSON.stringify([project.environmentId, tab]);
   const existing = opening.get(key);
   if (existing) return existing;
-  const pending = findOrCreate(project, tab, title, entry).finally(() => opening.delete(key));
+  const pending = findOrCreate(project, tab, title, entry, matchProjectId).finally(() =>
+    opening.delete(key),
+  );
   opening.set(key, pending);
   return pending;
 }
@@ -52,6 +55,7 @@ async function findOrCreate(
   tab: LauncherTabKey,
   title: string,
   entry: ShellAppEntry | null,
+  matchProjectId: ProjectId | undefined,
 ) {
   const { environmentId } = project;
   const store = useComposerDraftStore.getState();
@@ -61,6 +65,7 @@ async function findOrCreate(
     source: "launcher",
     environmentId,
     appKey: originApp ?? editor,
+    ...(matchProjectId !== undefined && { projectId: matchProjectId }),
     editor: !entry,
     threads: readThreadShells(),
     drafts: store.draftThreadsByThreadKey,

@@ -128,7 +128,7 @@ function AppRecent({
     const project = bound?.project ?? (await scratch.openScratchProject(environment));
     if (signal.aborted || !isLauncherIndex(router.state.location)) return;
     if (!project) return null;
-    const ref = await appThread(project, tab, name, entry);
+    const ref = await appThread(project, tab, name, entry, bound?.project.id);
     if (signal.aborted || !isLauncherIndex(router.state.location)) return;
     const key = scopedThreadKey(ref);
     if (bound?.workspace && tab.startsWith("editor:") && takeFreshAppThread(ref)) {
