@@ -43,6 +43,9 @@ import { Button } from "../ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
 import { MenuItem, MenuSeparator } from "../ui/menu";
 import {
+  canPublishApp,
+  takeAppPublication,
+  reviewAppListing,
   forgetLocalApp,
   localAppEdition,
   liveTab,
@@ -60,6 +63,8 @@ import { recoveryReceipt } from "./sourceRecovery";
 import { useSourceRecovery } from "./useSourceRecovery";
 import { formatLauncherError } from "./launcherError";
 import { source } from "./sourceClient";
+import { trackPublishIntent } from "~/lib/publishIntent";
+import { prepareAppListing } from "./publicationChat";
 import { useSourceChat } from "./useSourceChat";
 
 type Change = "localSave" | "localDiscard" | "localRollback" | "localRemove";
@@ -199,7 +204,7 @@ export function LocalAppEditor({
   const chat = useSourceChat();
   const router = useRouter();
   const target = useThreadRouteTarget();
-  const { active, sideChat } = useLibrary();
+  const { active, sideChat, appPublication } = useLibrary();
   const attached = active === app.id && sideChat;
   const [draft, setDraft] = useState(
     buildDraft ?? (chatVisible && target?.kind === "draft" ? target.draftId : null),
@@ -213,7 +218,6 @@ export function LocalAppEditor({
   const thread = useQuietThreadShell(threadRef);
   const updateMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata);
   const [rename, setRename] = useState<string | null>(null);
-  const [listing, showListing] = useState(false);
   const [preview, setPreview] = useState("");
   const [previewCoi, setPreviewCoi] = useState(false);
   const [previewDownloads, setPreviewDownloads] = useState(false);
@@ -423,7 +427,7 @@ export function LocalAppEditor({
   const lastListing = useRef<{ id: string; stamp: string } | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Check listing metadata when a local source turn settles, without reading app content.
   useEffect(() => {
-    if (!visible || !app.saved || !chatVisible || writing) return;
+    if (!visible || !app.saved || !chatVisible || writing || appPublication) return;
     let live = true;
     void source({ action: "communityStamp", id }).then(
       ({ proposalStamp }) => {
@@ -431,14 +435,14 @@ export function LocalAppEditor({
         const previous = lastListing.current;
         lastListing.current = { id, stamp: proposalStamp };
         if (previous?.id === id && proposalStamp && previous.stamp !== proposalStamp)
-          showListing(true);
+          reviewAppListing(app.id, proposalStamp);
       },
       () => {},
     );
     return () => {
       live = false;
     };
-  }, [id, visible, app.saved, chatVisible, writing]);
+  }, [id, visible, app.id, app.saved, chatVisible, writing, appPublication]);
 
   async function run(work: () => Promise<void>, failure: string) {
     if (busy) return;
@@ -473,6 +477,18 @@ export function LocalAppEditor({
     }
     setEditor(app.id, true);
   }
+
+  const publish = useStableCallback((clicked: boolean) => {
+    if (!visible || !actionsHost || !canPublishApp(app) || busy || writing || preview) return;
+    if (clicked) trackPublishIntent("app", "app_chat");
+    void run(() => prepareAppListing(app.id, actionsHost), gt("Could not load the listing."));
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Consume the My Apps request after the editor joins its chat.
+  useEffect(() => {
+    if (!visible || appPublication !== "prepare" || !actionsHost || !attached) return;
+    // AppRecent owns the initial workspace and conversation. Starting a second one races project creation.
+    if (takeAppPublication(app.id)) publish(false);
+  }, [visible, appPublication, actionsHost, app.id, attached, publish]);
 
   function inspect() {
     return run(async () => {
@@ -727,7 +743,7 @@ export function LocalAppEditor({
       : crossOriginIsolated;
   const activeDownloads = staged ? staged.downloads : preview ? previewDownloads : downloads;
   const showDraft = !app.saved && !!activeUrl;
-  const viewingListing = listing && chatVisible && !writing;
+  const viewingListing = chatVisible && typeof appPublication === "object";
   const emptyReason = gt("Preview the app before capturing its screen.");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- register live local app frame or truthful empty state for active-app capture.
   useLayoutEffect(() => {
@@ -880,7 +896,17 @@ export function LocalAppEditor({
           </DialogFooter>
         </DialogPopup>
       </Dialog>
-      {viewingListing && <AppListingPane id={id} close={() => showListing(false)} />}
+      {viewingListing && (
+        <AppListingPane
+          key={appPublication.digest}
+          id={id}
+          preparing={writing || busy}
+          close={() => {
+            lastListing.current = null;
+            takeAppPublication(app.id);
+          }}
+        />
+      )}
       <div ref={bindChat} className={viewingListing ? "hidden" : "flex size-full min-w-0 flex-col"}>
         {visible &&
           !viewingListing &&
@@ -888,15 +914,10 @@ export function LocalAppEditor({
           createPortal(
             app.saved && !preview ? (
               <AppPublishing
-                onPublish={() =>
-                  void run(async () => {
-                    if (!chatVisible) await toggleChat();
-                    showListing(true);
-                  }, gt("Could not open the app workspace."))
-                }
+                onPublish={canPublishApp(app) ? () => publish(true) : undefined}
                 key={revision}
                 id={id}
-                disabled={busy || writing}
+                disabled={busy || writing || !attached}
               >
                 {options}
               </AppPublishing>
