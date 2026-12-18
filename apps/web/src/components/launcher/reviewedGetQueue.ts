@@ -1088,14 +1088,8 @@ export function enqueueGet(input: GetInput) {
     })
     .then(
       async () => {
-        if (session) {
+        if (session)
           entry.reload = (await modLoadOutcome(appId, id).catch(() => "reload")) === "reload";
-          if (session.signal.aborted && !entry.publishing) {
-            controller.abort();
-            fail(entry);
-            return;
-          }
-        }
         if (entries.get(id) !== entry) return;
         entries.delete(id);
         recordBatchItem(appId, item, "installed");
