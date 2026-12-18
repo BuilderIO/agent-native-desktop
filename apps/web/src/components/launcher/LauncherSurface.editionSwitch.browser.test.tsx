@@ -582,6 +582,7 @@ it("lends Advanced actions to the ... menu before the Mods drawer is ever opened
 });
 
 it("keeps the editor chat pane resizable by keyboard within its limits and remembers the width", async () => {
+  await page.viewport(1180, 800);
   vi.clearAllMocks();
   const key = "agent-native:launcher-chat-width:v1";
   const previous = localStorage.getItem(key);
