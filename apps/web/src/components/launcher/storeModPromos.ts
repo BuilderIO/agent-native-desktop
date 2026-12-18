@@ -441,6 +441,20 @@ const picks = [
     search: "quick dev server presets",
   },
   {
+    id: "plannotator-check-overlaps",
+    listingId: "plannotator:check-overlaps",
+    appId: "plannotator",
+    name: msg("Check overlaps"),
+    search: "check overlaps",
+  },
+  {
+    id: "plannotator-check-anchors",
+    listingId: "plannotator:check-anchors",
+    appId: "plannotator",
+    name: msg("Check anchors"),
+    search: "check anchors",
+  },
+  {
     id: "open-webui-compare-answers",
     listingId: "open-webui:compare-answers",
     appId: "open-webui",

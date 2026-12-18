@@ -92,6 +92,8 @@
   "openclaw": "personal ai assistant | private agent dashboard | open claw local automation control",
   "open-webui": "ollama | chatgpt alternative | chat with ai | local llm models private chat interface",
   "comfyui": "stable diffusion | ai image generator | node editor | diffusion workflow prompts generate images",
+  "plannotator:Check anchors": "broken links | dead heading links | markdown link checker | fix table of contents links",
+  "plannotator:Check overlaps": "conflicting edits | clashing annotations | same span deletions and comments | resolve feedback conflicts",
   "zed:Ask from Zed": "ask agent about code | send selection | task runner",
   "zed:Focused editor defaults": "distraction free editor | hide minimap | autosave format on save",
   "ghostty:Assistant scrollback & screen handoff": "share terminal output | ask about shell history | send command results",

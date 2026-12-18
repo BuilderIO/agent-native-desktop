@@ -193,6 +193,15 @@ it("keeps private IDs, unlisted destinations and actions out of public links", (
   expect(collectionLink("mods", "", null, "private")).toBe(base + "?tab=mods");
 });
 
+it.each(["check-overlaps", "check-anchors"])("opens the Plannotator %s listing", (id) => {
+  const modId = "plannotator:" + id;
+  expect(modLink(modId)).toBe(base + "?tab=mods&mod=plannotator-" + id);
+  expect(storeDestination(readStoreLink(protocol + "mod/plannotator-" + id))).toMatchObject({
+    appId: "plannotator",
+    modId,
+  });
+});
+
 it.each(["compare-answers", "collect-code"])("opens the Open WebUI %s listing", (id) => {
   const modId = "open-webui:" + id;
   expect(modLink(modId)).toBe(base + "?tab=mods&mod=open-webui-" + id);

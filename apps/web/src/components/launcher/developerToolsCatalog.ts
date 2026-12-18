@@ -11,7 +11,7 @@ export function isDeveloperToolApp(id: string): id is DeveloperToolId {
 
 export interface LocalWebModListing {
   readonly id: string;
-  readonly appId: DeveloperToolId | "comfyui" | "memos" | "syncthing" | "immich";
+  readonly appId: DeveloperToolId | "comfyui" | "memos" | "plannotator" | "syncthing" | "immich";
   readonly promoId: string;
   readonly name: string;
   readonly summary: string;
@@ -64,6 +64,20 @@ export const immichModListings = [
 export const localWebModListings: readonly LocalWebModListing[] = [
   ...immichModListings,
   {
+    id: "check-overlaps",
+    appId: "plannotator",
+    promoId: "plannotator-check-overlaps",
+    name: msg("Check overlaps"),
+    summary: msg("Jump between edits that touch the same words before you send feedback."),
+  },
+  {
+    id: "check-anchors",
+    appId: "plannotator",
+    promoId: "plannotator-check-anchors",
+    name: msg("Check anchors"),
+    summary: msg("Jump from a link that goes nowhere to its place in the Markdown."),
+  },
+  {
     id: "test-ignores",
     appId: "syncthing",
     promoId: "syncthing-test-ignores",
@@ -93,7 +107,7 @@ export const localWebModListings: readonly LocalWebModListing[] = [
     appId: "memos",
     promoId: "memos-carry-unfinished",
     name: msg("Carry unfinished"),
-    summary: msg("Start a linked draft with only the unchecked tasks from a memo."),
+    summary: msg("Copy unchecked tasks into a new memo linked to the original."),
   },
   {
     id: "compare-workflows",
@@ -109,7 +123,7 @@ export const localWebModListings: readonly LocalWebModListing[] = [
     appId: "comfyui",
     promoId: "comfyui-trace-inputs",
     name: msg("Trace inputs"),
-    summary: msg("Right-click a node to select everything that feeds it. Press Esc to clear."),
+    summary: msg("Right-click a node to select all the nodes that feed into it."),
   },
   {
     id: "responsive-bar",

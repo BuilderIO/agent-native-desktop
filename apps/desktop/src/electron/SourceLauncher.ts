@@ -668,7 +668,8 @@ export function createSourceLauncher(
   const appUpdates = setInterval(check, 12 * 60 * 60 * 1000);
   appUpdates.unref();
   check();
-  const review = createPlannotator(NodePath.join(root, "plannotator"));
+  const reviewApp = createPlannotator(NodePath.join(root, "plannotator"));
+  const review = reviewApp.tab;
   const blender = createBlenderApp(NodePath.join(root, "blender"), t3Supported);
   const appflowyRoot = NodePath.join(root, "appflowy");
   const appflowyTools = createEditorBuildTools(
@@ -2502,6 +2503,18 @@ export function createSourceLauncher(
         };
     }
     if (action === "localWebMods" || action === "localWebSetMod" || action === "localWebRemove") {
+      if (macToolsSupported && id === "plannotator") {
+        if (action === "localWebMods") return { localWebMods: await reviewApp.mods() };
+        if (action === "localWebSetMod") {
+          if (!modId || typeof enabled !== "boolean")
+            throw new Error("Choose a mod and an enabled state.");
+          await reviewApp.setMod(modId, enabled);
+          return { localWebMods: await reviewApp.mods() };
+        }
+        await review.close();
+        await review.remove();
+        return {};
+      }
       if (macToolsSupported && isDeveloperToolAppId(id)) {
         if (action === "localWebMods") return { localWebMods: await developerTools.mods(id) };
         if (action === "localWebSetMod") {
