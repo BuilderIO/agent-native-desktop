@@ -136,6 +136,8 @@ const mods = new Map([
     "opendaw-strip-silence",
     "chrome-devtools:responsive-bar",
     "chrome-devtools:quick-ports",
+    "syncthing:test-ignores",
+    "syncthing:sync-help",
     "storybook:story-jump",
     "storybook:viewport-bar",
     "zed:cursor-mode",

@@ -6,7 +6,7 @@ import { TooltipProvider } from "../ui/tooltip";
 import { page } from "vite-plus/test/browser";
 import { LocalWebDetailMods } from "./LocalWebMods";
 import { LauncherHome } from "./LauncherHome";
-import { activeEditor, closeEditor, editors, removeEditor } from "./library";
+import { activeEditor, closeEditor, editors, removeEditor, requestStoreDetail } from "./library";
 
 const { source } = vi.hoisted(() => {
   const source = vi.fn().mockResolvedValue({ apps: [] });
@@ -72,6 +72,7 @@ it.each([
   ["memos", "carry-unfinished", "Carry unfinished", "split-headings", "Split headings"],
   ["comfyui", "trace-inputs", "Trace inputs", "compare-workflows", "Compare workflows"],
   ["code-server", "modern-workbench", "Modern Workbench", "vertical-tabs", "Vertical Tabs"],
+  ["syncthing", "sync-help", "Copy a sync report", "test-ignores", "Test ignores"],
   ["code-server", "route-comments", "Route comments", "ask-selection", "Ask about selected code"],
   [
     "openclaw",
@@ -192,6 +193,26 @@ it.each([
   } finally {
     closeEditor(app.id);
     await removeEditor(app);
+    source.mockResolvedValue({ apps: [] });
+  }
+});
+
+it("opens Test ignores from its Store link with the saved toggle", async () => {
+  source.mockImplementation(async ({ action, id }) =>
+    action === "localWebMods" && id === "syncthing"
+      ? { localWebMods: [{ id: "test-ignores", enabled: true }] }
+      : { apps: [] },
+  );
+  requestStoreDetail({ tab: "mods", mod: "syncthing-test-ignores" });
+  try {
+    await using screen = await renderStore();
+    await expect.element(page.getByRole("heading", { name: "Test ignores" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Manage Test ignores" })).toBeVisible();
+    await expect
+      .element(screen.getByRole("tab", { name: "Mods" }))
+      .toHaveAttribute("aria-selected", "true");
+  } finally {
+    requestStoreDetail(null);
     source.mockResolvedValue({ apps: [] });
   }
 });
