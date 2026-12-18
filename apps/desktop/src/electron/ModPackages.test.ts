@@ -8,6 +8,7 @@ import { sourcePackages, packageForPatch, t3Artwork } from "@agent-native/shell/
 import {
   appFlowyMarkdownSha256,
   checkRecipientsPatchSha256,
+  splitInboxPatchSha256,
   editorSourceById,
 } from "@agent-native/shell/editorSources";
 import { APPFLOWY_SOURCE } from "./AppFlowySource.ts";
@@ -163,6 +164,11 @@ it("validates Flagship Mod Pack 3 patches against their app path policies", () =
     expect(additions, id).not.toMatch(/\bfetch\(|XMLHttpRequest|WebSocket|sendBeacon|https?:\/\//);
   }
   expect(opencodeEntry.manifest.screenshots).toHaveLength(2);
+});
+
+it("matches the reviewed Split inbox extension patch", () => {
+  const pkg = readModPackage(NodePath.join(root, "mailspring", "mailspring-split-inbox"));
+  expect(NodeCrypto.hash("sha256", pkg.patch)).toBe(splitInboxPatchSha256);
 });
 
 it("matches the reviewed Check recipients extension patch", () => {

@@ -59,6 +59,7 @@ const nestedMods = new Map([
   ["figcraft:original-tabs", "figcraft"],
   ["dbeaver:copy-mermaid", "dbeaver"],
   ["dbeaver:assistant", "dbeaver"],
+  ["mailspring:split-inbox", "mailspring"],
   ["mailspring:check-recipients", "mailspring"],
   ["appflowy:export-markdown", "appflowy"],
   ["appflowy:assistant", "appflowy"],

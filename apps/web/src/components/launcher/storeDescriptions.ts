@@ -71,6 +71,9 @@ const descriptions: Readonly<Record<string, string>> = {
     "Pin diff hunks to revisit and track reviewed files across your workspace.",
   ),
   "mailspring-palette": msg("Type an action and apply it to the selected message."),
+  "mailspring-split-inbox": msg(
+    "Switch from a crowded inbox to conversations with people while newsletters wait in their own view.",
+  ),
   "mailspring-check-recipients": msg(
     "Catch a reply headed to the whole group and switch to the sender before sending.",
   ),

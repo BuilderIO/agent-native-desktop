@@ -2,6 +2,7 @@ import { packageForPatch, sourcePackages } from "@agent-native/shell/sourcePacka
 import keyboard from "../../../../../agent-native/mods/mailspring/keyboard-triage/mod.json";
 import smartFollowups from "../../../../../agent-native/mods/mailspring/mailspring-smart-followups/mod.json";
 import copyMermaid from "../../../../../agent-native/mods/dbeaver/dbeaver-copy-mermaid/mod.json";
+import splitInbox from "../../../../../agent-native/mods/mailspring/mailspring-split-inbox/mod.json";
 import checkRecipients from "../../../../../agent-native/mods/mailspring/mailspring-check-recipients/mod.json";
 import appFlowyMarkdown from "../../../../../agent-native/mods/appflowy/appflowy-export-markdown/mod.json";
 import dbeaver from "../../../../../agent-native/mods/dbeaver/dbeaver-assistant/mod.json";
@@ -41,6 +42,7 @@ const packaged = new Map<
 >(Object.values(sourcePackages).map(({ manifest }) => [manifest.id, manifest]));
 packaged.set("mailspring-palette", keyboard);
 packaged.set(smartFollowups.id, smartFollowups);
+packaged.set(splitInbox.id, splitInbox);
 packaged.set(checkRecipients.id, checkRecipients);
 packaged.set(dbeaver.id, dbeaver);
 packaged.set(copyMermaid.id, copyMermaid);
@@ -159,6 +161,12 @@ const summaries = new Map([
   ["appflowy-assistant", msg("Ask about selected text on a page.")],
   ["dbeaver-assistant", msg("Ask about selected SQL without running it.")],
   ["mailspring-palette", msg("Type an action and apply it to the selected message.")],
+  [
+    "mailspring-split-inbox",
+    msg(
+      "Switch from a crowded inbox to conversations with people while newsletters wait in their own view.",
+    ),
+  ],
   [
     "mailspring-check-recipients",
     msg("Catch a reply headed to the whole group and switch to the sender before sending."),
@@ -344,6 +352,7 @@ const nativeKeys = new Map([
   ["dbeaver:assistant", "dbeaver-assistant"],
   ["mailspring:keyboard-palette", "mailspring-palette"],
   ["mailspring:mailspring-smart-followups", "mailspring-smart-followups"],
+  ["mailspring:split-inbox", "mailspring-split-inbox"],
   ["mailspring:check-recipients", "mailspring-check-recipients"],
   ["mailspring:local-agents", "mailspring-agents"],
   ["zen:arc-command-chrome", "zen-arc-command-chrome"],

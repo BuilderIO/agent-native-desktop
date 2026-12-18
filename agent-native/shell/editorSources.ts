@@ -5,6 +5,8 @@ export const dbeaverMermaidPatchSha256 =
   "daa1a2b489f76565591b611173532d0bc7dfb4d6afa5c781057f36d60b6dbda1";
 export const photoCraftCommentsSha256 =
   "3f1fba2bfe68d77c2d25791408edd5d2a6a8e60f342f7dbbfdaace22afc62c26";
+export const splitInboxPatchSha256 =
+  "3bfd6cf6e3517aeef7b46b70eb4a12705fbaa97726d8d3c6fa05d96a210198d8";
 export const checkRecipientsPatchSha256 =
   "b39a09f5035b9de4429d48a1e3c14539aef5f1442fe69ecf7841223900b7d614";
 export const appFlowyMarkdownSha256 =

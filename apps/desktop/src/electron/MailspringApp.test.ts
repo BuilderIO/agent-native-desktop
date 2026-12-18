@@ -5,6 +5,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
+import * as NodeSqlite from "node:sqlite";
 import * as NodeNet from "node:net";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import {
@@ -479,6 +480,66 @@ describe("MailspringApp", () => {
     expect(afterDisable.smartFollowupsEnabled).toBe(false);
     expect(afterDisable.modEnabled).toBe(true);
     await expect(NodeFSP.stat(installedDir)).rejects.toThrow();
+  });
+
+  it("splits only inbox conversations using the latest cached non-draft and stacks with all mods", async () => {
+    const id = "mailspring-split-inbox";
+    const { runner } = await makeRunner(NodePath.dirname(REVIEWED_PATCH));
+    const app = createMailspringApp(await tempDir("ms-root"), true, runner);
+    await app.setMod(true);
+    await app.setMod(true, "mailspring-smart-followups");
+    await app.setMod(true, "mailspring-check-recipients");
+    expect((await app.setMod(true, id)).splitInboxEnabled).toBe(true);
+    const { partition } = await import(
+      NodePath.join(app.profileDir, "packages", id, "lib", "inbox.js")
+    );
+    const db = new NodeSqlite.DatabaseSync(":memory:");
+    try {
+      db.exec(
+        "CREATE TABLE Message(id INTEGER PRIMARY KEY, threadId TEXT, date INTEGER, draft INTEGER, data TEXT)",
+      );
+      const insert = db.prepare("INSERT INTO Message VALUES(NULL, ?, ?, ?, ?)");
+      insert.run("newsletter", 1, 0, JSON.stringify({ hListUnsub: "<mailto:leave@example.org>" }));
+      insert.run("newsletter", 2, 1, "{}");
+      insert.run("reply", 1, 0, JSON.stringify({ headers: { Precedence: "list" } }));
+      insert.run("reply", 2, 0, "{}");
+      insert.run("bulk", 1, 0, JSON.stringify({ headers: { Precedence: " BULK " } }));
+      insert.run("club", 1, 0, JSON.stringify({ headers: { "List-Id": "club.example" } }));
+      insert.run(
+        "unknown",
+        1,
+        0,
+        JSON.stringify({ subject: "Newsletter", headers: { Precedence: "normal" } }),
+      );
+      insert.run("sent", 1, 0, JSON.stringify({ hListUnsub: "unsubscribe" }));
+      const query = {
+        clone: () => query,
+        offset: () => query,
+        limit: () => query,
+        idsOnly: () => query,
+        sql: () =>
+          "SELECT DISTINCT threadId AS id FROM Message WHERE threadId != 'sent' UNION SELECT 'missing'",
+      };
+      const result = await partition(
+        {
+          _query: (sql: string) => {
+            expect(sql.startsWith("SELECT")).toBe(true);
+            return db.prepare(sql).all();
+          },
+        },
+        query,
+      );
+      expect(result.total).toBe(6);
+      expect(result.lists.sort()).toEqual(["bulk", "club", "newsletter"]);
+    } finally {
+      db.close();
+    }
+    expect(await app.setMod(false, id)).toMatchObject({
+      splitInboxEnabled: false,
+      modEnabled: true,
+      smartFollowupsEnabled: true,
+      checkRecipientsEnabled: true,
+    });
   });
 
   it("checks the live Reply All audience and switches only the address fields", async () => {
