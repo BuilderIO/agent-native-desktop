@@ -71,6 +71,9 @@ const descriptions: Readonly<Record<string, string>> = {
     "Pin diff hunks to revisit and track reviewed files across your workspace.",
   ),
   "mailspring-palette": msg("Type an action and apply it to the selected message."),
+  "mailspring-split-inbox": msg(
+    "Switch from a crowded inbox to conversations with people while newsletters wait in their own view.",
+  ),
   "mailspring-check-recipients": msg(
     "Catch a reply headed to the whole group and switch to the sender before sending.",
   ),
@@ -137,6 +140,9 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   "openpencil-simulate-colorblindness": msg(
     "See which red and green chart lines become indistinguishable without changing a single fill.",
+  ),
+  "openpencil-export-sets": msg(
+    "Add 1x, 2x and 3x PNGs plus SVG in one click. Export them together as a ZIP.",
   ),
   "openpencil-merge-shades": msg(
     "Turn six nearly identical grays into one consistent fill across the selection.",
@@ -511,6 +517,12 @@ const descriptions: Readonly<Record<string, string>> = {
     "Send a research tab away until tomorrow morning and have it reopen in its workspace.",
   ),
   "zen-link-scrolling": msg("Scroll two versions of a document together in split view."),
+  "comfyui-compare-workflows": msg(
+    "Open Workflow to compare seeds, steps, samplers and links with another JSON file.",
+  ),
+  "comfyui-trace-inputs": msg(
+    "Right-click a node to select everything that feeds it. Press Esc to clear.",
+  ),
   "openclaw-prompt-preflight": msg("Spot a risky action in your prompt before it runs."),
   "openclaw-session-brief-export": msg(
     "Take a clean summary of this session into another workspace.",

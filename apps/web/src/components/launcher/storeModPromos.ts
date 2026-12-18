@@ -54,6 +54,13 @@ const picks = [
     listingId: "mailspring:mailspring-smart-followups",
   },
   {
+    id: "mailspring-split-inbox",
+    appId: "mailspring",
+    name: msg("Split inbox"),
+    search: "split inbox",
+    listingId: "mailspring:split-inbox",
+  },
+  {
     id: "mailspring-check-recipients",
     appId: "mailspring",
     name: msg("Check recipients"),
@@ -165,6 +172,12 @@ const picks = [
     search: "simulate colorblindness",
   },
   {
+    id: "openpencil-export-sets",
+    appId: "openpencil",
+    name: msg("Export sets"),
+    search: "export sets",
+  },
+  {
     id: "openpencil-merge-shades",
     appId: "openpencil",
     name: msg("Merge shades"),
@@ -212,6 +225,20 @@ const picks = [
     appId: "univer",
     name: msg("Match names"),
     search: "match names",
+  },
+  {
+    id: "comfyui-compare-workflows",
+    listingId: "comfyui:compare-workflows",
+    appId: "comfyui",
+    name: msg("Compare workflows"),
+    search: "compare workflows",
+  },
+  {
+    id: "comfyui-trace-inputs",
+    listingId: "comfyui:trace-inputs",
+    appId: "comfyui",
+    name: msg("Trace inputs"),
+    search: "trace inputs",
   },
   {
     id: "openclaw-prompt-preflight",

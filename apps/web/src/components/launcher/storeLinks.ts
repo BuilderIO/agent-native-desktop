@@ -56,9 +56,12 @@ const apps = new Map([
 ]);
 
 const nestedMods = new Map([
+  ["comfyui:compare-workflows", "comfyui"],
+  ["comfyui:trace-inputs", "comfyui"],
   ["figcraft:original-tabs", "figcraft"],
   ["dbeaver:copy-mermaid", "dbeaver"],
   ["dbeaver:assistant", "dbeaver"],
+  ["mailspring:split-inbox", "mailspring"],
   ["mailspring:check-recipients", "mailspring"],
   ["appflowy:agent-mentions", "appflowy"],
   ["appflowy:export-markdown", "appflowy"],
@@ -97,6 +100,7 @@ const mods = new Map([
     "openpencil-remap-fonts",
     "openpencil-stress-test-text",
     "openpencil-simulate-colorblindness",
+    "openpencil-export-sets",
     "openpencil-merge-shades",
     "univer-agent-mentions",
     "univer-compare-sheets",

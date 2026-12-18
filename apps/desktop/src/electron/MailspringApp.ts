@@ -47,6 +47,7 @@ export const MAILSPRING_RELEASE: MailspringRelease = {
   ],
   modPackageDigest: "532ace563395bf6a7344a2e05a58d9671c7bbf2ec2e53aede38839f8091b3e5c",
   smartFollowupsPackageDigest: "240b1e9d32cbdd66f5571694d8c7b54badcf21e74f2429110fb4b8411f1dbb1d",
+  splitInboxPackageDigest: "70a39c05d68063d74fb6cb4896bcb7263df073b3cfa193c733f71f440ad2678a",
   checkRecipientsPackageDigest: "d83a8b42f36bb1b6f5af2af21cc4cb3df542a0c30139f84f8304d7fb70185257",
 } as const;
 
@@ -68,6 +69,7 @@ export interface MailspringRelease {
   readonly modPackageDigest?: string | undefined;
   /** Canonical digest of the reviewed mailspring-smart-followups unified mod package. */
   readonly smartFollowupsPackageDigest?: string | undefined;
+  readonly splitInboxPackageDigest?: string | undefined;
   readonly checkRecipientsPackageDigest?: string | undefined;
 }
 
@@ -81,10 +83,12 @@ const NODE_RELEASE = {
 
 const MOD_PACKAGE = "keyboard-triage";
 const SMART_FOLLOWUPS_PACKAGE = "mailspring-smart-followups";
+const SPLIT_INBOX_PACKAGE = "mailspring-split-inbox";
 const CHECK_RECIPIENTS_PACKAGE = "mailspring-check-recipients";
 const modSettings = {
   [MOD_PACKAGE]: "modEnabled",
   [SMART_FOLLOWUPS_PACKAGE]: "smartFollowupsEnabled",
+  [SPLIT_INBOX_PACKAGE]: "splitInboxEnabled",
   [CHECK_RECIPIENTS_PACKAGE]: "checkRecipientsEnabled",
 } as const;
 const BASE_PATCH = "001-standalone.patch";
@@ -94,7 +98,11 @@ export function readMailspringModPackage(
   modId: MailspringModId,
   release: Pick<
     MailspringRelease,
-    "commit" | "modPackageDigest" | "smartFollowupsPackageDigest" | "checkRecipientsPackageDigest"
+    | "commit"
+    | "modPackageDigest"
+    | "smartFollowupsPackageDigest"
+    | "splitInboxPackageDigest"
+    | "checkRecipientsPackageDigest"
   > = MAILSPRING_RELEASE,
 ): ModPackage {
   const pkg = readModPackage(packageDir);
@@ -112,6 +120,7 @@ export function readMailspringModPackage(
   const expectedDigest = {
     [MOD_PACKAGE]: release.modPackageDigest,
     [SMART_FOLLOWUPS_PACKAGE]: release.smartFollowupsPackageDigest,
+    [SPLIT_INBOX_PACKAGE]: release.splitInboxPackageDigest,
     [CHECK_RECIPIENTS_PACKAGE]: release.checkRecipientsPackageDigest,
   }[modId];
   if (expectedDigest !== undefined && pkg.digest !== expectedDigest) {
@@ -139,6 +148,7 @@ export interface MailspringStatus {
   readonly engineVerified: boolean;
   readonly modEnabled: boolean;
   readonly smartFollowupsEnabled?: boolean;
+  readonly splitInboxEnabled?: boolean;
   readonly checkRecipientsEnabled?: boolean;
   readonly modVersion: string;
   /** The user's choice. Mailspring's own config can disagree after its Preferences change it. */
@@ -155,6 +165,7 @@ interface StoredState {
   installedAt?: number | undefined;
   modEnabled: boolean;
   smartFollowupsEnabled?: boolean | undefined;
+  splitInboxEnabled?: boolean | undefined;
   checkRecipientsEnabled?: boolean | undefined;
   /** Only Desktop writes this, so Mailspring rewriting its config can never switch agents back on. */
   agentsEnabled?: boolean | undefined;
@@ -163,6 +174,7 @@ interface StoredState {
     | {
         readonly mod: boolean;
         readonly smartFollowups?: boolean | undefined;
+        readonly splitInbox?: boolean | undefined;
         readonly checkRecipients?: boolean | undefined;
         readonly agents: boolean;
       }
@@ -351,6 +363,7 @@ export function createMailspringApp(
       return {
         modEnabled: parsed.modEnabled === true,
         smartFollowupsEnabled: parsed.smartFollowupsEnabled === true,
+        splitInboxEnabled: parsed.splitInboxEnabled === true,
         checkRecipientsEnabled: parsed.checkRecipientsEnabled === true,
         agentsEnabled: parsed.agentsEnabled === true,
         installedAt: parsed.installedAt,
@@ -511,11 +524,13 @@ export function createMailspringApp(
     const installed = supported && (await installedSource());
     const running = await isRunning(state);
     const agentsOn = state.agentsEnabled === true;
-    const [modPresent, smartFollowupsPresent, checkRecipientsPresent] = await Promise.all([
-      exists(targetForMod(MOD_PACKAGE)),
-      exists(targetForMod(SMART_FOLLOWUPS_PACKAGE)),
-      exists(targetForMod(CHECK_RECIPIENTS_PACKAGE)),
-    ]);
+    const [modPresent, smartFollowupsPresent, splitInboxPresent, checkRecipientsPresent] =
+      await Promise.all([
+        exists(targetForMod(MOD_PACKAGE)),
+        exists(targetForMod(SMART_FOLLOWUPS_PACKAGE)),
+        exists(targetForMod(SPLIT_INBOX_PACKAGE)),
+        exists(targetForMod(CHECK_RECIPIENTS_PACKAGE)),
+      ]);
     const launched = state.launchedWith;
     return {
       supported,
@@ -529,6 +544,7 @@ export function createMailspringApp(
       engineVerified: installed ? await engineVerified() : false,
       modEnabled: modPresent,
       smartFollowupsEnabled: smartFollowupsPresent,
+      splitInboxEnabled: splitInboxPresent,
       checkRecipientsEnabled: checkRecipientsPresent,
       modVersion: readModVersion(),
       agentsEnabled: agentsOn,
@@ -539,6 +555,7 @@ export function createMailspringApp(
         launched !== undefined &&
         (launched.mod !== modPresent ||
           (launched.smartFollowups ?? false) !== smartFollowupsPresent ||
+          (launched.splitInbox ?? false) !== splitInboxPresent ||
           (launched.checkRecipients ?? false) !== checkRecipientsPresent ||
           launched.agents !== agentsOn),
       sourceChanged: installed ? await sourceChanged() : false,
@@ -767,7 +784,9 @@ export function createMailspringApp(
       await writeMod(mod, MOD_PACKAGE);
       const smartFollowups = state.smartFollowupsEnabled === true;
       await writeMod(smartFollowups, SMART_FOLLOWUPS_PACKAGE);
+      const splitInbox = state.splitInboxEnabled === true;
       const checkRecipients = state.checkRecipientsEnabled === true;
+      await writeMod(splitInbox, SPLIT_INBOX_PACKAGE);
       await writeMod(checkRecipients, CHECK_RECIPIENTS_PACKAGE);
       const agentsOn = state.agentsEnabled === true;
       await applyAgentConfig(agentsOn);
@@ -794,9 +813,10 @@ export function createMailspringApp(
         ...state,
         modEnabled: mod,
         smartFollowupsEnabled: smartFollowups,
+        splitInboxEnabled: splitInbox,
         checkRecipientsEnabled: checkRecipients,
         pid,
-        launchedWith: { mod, smartFollowups, checkRecipients, agents: agentsOn },
+        launchedWith: { mod, smartFollowups, splitInbox, checkRecipients, agents: agentsOn },
       });
       return status();
     });

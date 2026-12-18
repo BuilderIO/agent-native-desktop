@@ -1,19 +1,19 @@
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
+import { localWebModListings } from "./developerToolsCatalog";
 import { useEffect, useState } from "react";
 import { closeEditor, useLibrary } from "./library";
 import { localWebMods, setLocalWebMod, type LocalWebModState } from "./localWebClient";
 import { NativeMods, type NativeMod } from "./NativeMods";
 
 // Mods of a local web app turn on at its next open. A copy that is open closes so the change shows.
-export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
+export function useLocalWebMods(appId: string, readSaved = true) {
   const gt = useGT();
-  const { library } = useLibrary();
   const [state, setState] = useState<readonly LocalWebModState[] | null>(null);
   const [error, setError] = useState("");
-  const installed = !!library.installed[appId];
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read the app's saved mod choices from the desktop host on mount.
   useEffect(() => {
+    if (!readSaved) return;
     let live = true;
     void localWebMods(appId).then(
       (next) => live && setState(next),
@@ -22,13 +22,22 @@ export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
     return () => {
       live = false;
     };
-  }, [appId, gt]);
+  }, [appId, gt, readSaved]);
 
   async function set(modId: string, enabled: boolean) {
     setState(await setLocalWebMod(appId, modId, enabled));
     closeEditor(appId);
   }
 
+  return { state, error, set };
+}
+
+export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
+  const gt = useGT();
+  const m = useMessages();
+  const { library } = useLibrary();
+  const installed = !!library.installed[appId];
+  const { state, error, set } = useLocalWebMods(appId);
   // Copy for the starter mods is translated here. Anything else shows the host's own text.
   const copy: Record<string, readonly [string, string]> = {
     "modern-workbench": [
@@ -69,30 +78,11 @@ export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
       gt("Copy a handoff"),
       gt("Take a clean summary of this session into another workspace."),
     ],
-    "responsive-bar": [
-      gt("Responsive Viewport Bar"),
-      gt(
-        "Switch the inspected page between 390px mobile, 768px tablet and full width in one click.",
-      ),
-    ],
-    "quick-ports": [
-      gt("Quick Dev Server Presets"),
-      gt(
-        "Fill common localhost ports (Vite, Next.js, Astro, Storybook) in one click without scanning.",
-      ),
-    ],
-    "story-jump": [
-      gt("Quick Story Jump"),
-      gt("Jump straight to any story from your local Storybook index directly from the top bar."),
-    ],
-    "viewport-bar": [
-      gt("Responsive Viewport Bar"),
-      gt(
-        "Preview stories at 390px mobile, 768px tablet or full width right from the Storybook toolbar.",
-      ),
-    ],
     custom: [gt("Your changes"), gt("The changes you asked an assistant to make.")],
   };
+  for (const listing of localWebModListings) {
+    if (listing.appId === appId) copy[listing.id] = [m(listing.name), m(listing.summary)];
+  }
   const mods: NativeMod[] = (state ?? []).map((mod) => ({
     id: mod.id,
     name: copy[mod.id]?.[0] ?? mod.name,
