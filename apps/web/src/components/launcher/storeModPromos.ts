@@ -16,6 +16,26 @@ const picks = [
     search: "darkroom",
   },
   {
+    id: "opencode-diff-bookmarks",
+    appId: "opencode",
+    name: msg("Diff bookmarks"),
+    search: "diff bookmarks",
+  },
+  {
+    id: "github-desktop-pr-checklist",
+    appId: "agent-native-git",
+    name: msg("Pre-push checks"),
+    search: "pre-push checks",
+    openDetail: true,
+  },
+  {
+    id: "mailspring-smart-followups",
+    appId: "mailspring",
+    name: msg("Follow-up nudges"),
+    search: "follow-up nudges",
+    openDetail: true,
+  },
+  {
     id: "zen-agent-split-view",
     appId: "zen",
     name: msg("Agent Split View"),
@@ -170,6 +190,7 @@ export function featuredMods(
             pitch: modSummary(pick.id, resolve),
             image,
             search: pick.search,
+            openDetail: "openDetail" in pick && pick.openDetail === true,
           },
         ]
       : [];

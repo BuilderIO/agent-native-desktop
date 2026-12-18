@@ -4,6 +4,7 @@ import { msg } from "gt-react";
 import {
   ApertureIcon,
   AudioLinesIcon,
+  BookmarkIcon,
   BracesIcon,
   BrushIcon,
   CropIcon,
@@ -219,6 +220,15 @@ const ideas = new Map(
         patchSummary: msg("Mark each changed file reviewed and jump to the next one."),
         icon: ListChecksIcon,
         instructions: editorPatchIntents.opencode,
+      },
+      {
+        name: msg("Diff bookmarks"),
+        patchSha256: sourcePackages["opencode-diff-bookmarks"].patchId,
+        patchSummary: msg(
+          "Pin diff hunks to revisit and track reviewed files across your workspace.",
+        ),
+        icon: BookmarkIcon,
+        instructions: sourcePackages["opencode-diff-bookmarks"].manifest.metadata.intent,
       },
     ],
     squoosh: [
