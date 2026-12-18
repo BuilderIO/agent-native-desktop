@@ -45,6 +45,28 @@ const descriptions: Readonly<Record<string, string>> = {
   "pdfcraft-find-blanks": msg(
     "Select likely blank backs in a duplex scan so you can review and delete them together.",
   ),
+  "pdfcraft-interleave-scans": msg(
+    "Combine a stack of fronts and a reversed stack of backs into one correctly ordered PDF.",
+  ),
+  "pdfcraft-split-spreads": msg(
+    "Turn a scan with two book pages per image into individually readable pages in order.",
+  ),
+  "deckcraft-estimate-pacing": msg(
+    "Spot slides whose speaker notes take longer to read than the time you set.",
+  ),
+  "deckcraft-flag-overflow": msg(
+    "Jump to text boxes that still spill past their edges after auto-fit.",
+  ),
+  "wordcraft-find-repeats": msg("Jump between copies of the same paragraph in your document."),
+  "wordcraft-check-acronyms": msg("Find acronyms used before you spell them out."),
+  "designcraft-size-cover": msg(
+    "Calculate the spine, folds and full cover size for a perfect-bound book.",
+  ),
+  "designcraft-weigh-copies": msg("Estimate the paper weight of one copy or a whole print run."),
+  "cadcraft-total-paths": msg(
+    "Add up path lengths by layer and copy the totals for a cutting estimate.",
+  ),
+  "cadcraft-group-circles": msg("Compare circle diameters and copy center coordinates by layer."),
   "gridcraft-unpivot-columns": msg(
     "Turn wide monthly columns into a clean normalized table on a new sheet with your source untouched.",
   ),
@@ -67,6 +89,7 @@ const descriptions: Readonly<Record<string, string>> = {
   "posthog-pin-baseline": msg(
     "Pin the numbers on a dashboard and see how much each one changes after a refresh.",
   ),
+  "hyperframes-zoom-clicks": msg("Zoom in on clicked controls using a recording’s click log."),
   "hyperframes-copy-chapters": msg(
     "Paste a finished list of chapter titles and timestamps straight into a video description.",
   ),
@@ -76,6 +99,10 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   "opendaw-strip-silence": msg(
     "Cut the dead air between vocal takes while keeping every phrase on the beat.",
+  ),
+  "pireel-import-captions": msg("Bring an SRT file onto the timeline as editable captions."),
+  "pireel-correct-all": msg(
+    "Correct a name or phrase across captions without changing their timing.",
   ),
   "squoosh-batch": msg("Compare a set of photos and save the finished JPEGs together."),
   "squoosh-crop-freely": msg(
@@ -155,6 +182,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "figcraft-stress-test-text": msg(
     "Stretch labels by 35% to see which buttons break when the design gets translated.",
   ),
+  "figcraft-check-tap-zones": msg(
+    "Highlight undersized prototype hotspots and overlapping hit areas in Dev Mode.",
+  ),
   "excalidraw-code": msg(
     "Choose Code window, paste your code and pick a language. Double-click the block to edit it again.",
   ),
@@ -163,6 +193,9 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   "photocraft-separate-texture": msg(
     "Move the radius slider until skin texture separates from skin tone, then retouch either layer independently.",
+  ),
+  "photocraft-check-fringes": msg(
+    "Inspect translucent mask edges on dark and light matte previews to spot halo fringes.",
   ),
   "openpencil-agent-mentions": msg(
     "Tag @Claude or @ChatGPT on a design pin. Read the reply there and choose which changes to apply.",
@@ -401,6 +434,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "rustyfiles-adaptive-layout": msg(
     "Folders full of photos and videos open as large tiles, while everything else keeps the regular list. Turn it off to use one layout everywhere.",
   ),
+  "dbeaver-compare-results": msg(
+    "Find added, removed and changed cells across two open SQL results.",
+  ),
   "dbeaver-copy-mermaid": msg(
     "Paste an editable database relationship diagram straight into a README.",
   ),
@@ -436,6 +472,9 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   opendaw: msg(
     "openDAW is a free, open-source desktop digital audio workstation built as an alternative to Ableton Live, Logic Pro and GarageBand. Arrange multitrack clips, edit melodies in the piano roll, and mix built-in synthesizers, samplers and mastering effects with a 48 kHz WebAssembly AudioWorklet engine.",
+  ),
+  pireel: msg(
+    "Pireel is an open-source video editor with a canvas, timeline, captions and asset library. Import clips, trim and arrange them, style captions, and export an MP4 or a timeline for Premiere and DaVinci Resolve, all on this Mac.",
   ),
   immich: msg(
     "Immich is an open-source alternative to Google Photos. Browse a timeline, organize albums and mark favorites in a library that stays on this computer.",
@@ -564,19 +603,23 @@ const descriptions: Readonly<Record<string, string>> = {
     "Send a research tab away until tomorrow morning and have it reopen in its workspace.",
   ),
   "zen-link-scrolling": msg("Scroll two versions of a document together in split view."),
-  "memos-carry-unfinished": msg("Start a linked draft with only the unchecked tasks from a memo."),
+  "memos-carry-unfinished": msg("Copy unchecked tasks into a new memo linked to the original."),
   "memos-split-headings": msg("Review and create a linked memo for each Markdown heading."),
   "comfyui-compare-workflows": msg(
     "Open Workflow to compare seeds, steps, samplers and links with another JSON file.",
   ),
-  "comfyui-trace-inputs": msg(
-    "Right-click a node to select everything that feeds it. Press Esc to clear.",
-  ),
+  "comfyui-trace-inputs": msg("Right-click a node to select all the nodes that feed into it."),
   "open-webui-compare-answers": msg(
     "See which words or lines changed between two replies to the same prompt.",
   ),
   "open-webui-collect-code": msg(
     "Download every code block in a reply as one Markdown file, in order.",
+  ),
+  "plannotator-check-overlaps": msg(
+    "Mark a deletion and a comment on the same words, then choose Check overlaps in the Annotations header to jump between the clashing marks. Press Escape to clear the outline.",
+  ),
+  "plannotator-check-anchors": msg(
+    "When a link points to a heading that does not exist, Check anchors appears beside Copy file. Choose it to open the Markdown with the broken link selected. Press Escape to clear it.",
   ),
   "openclaw-prompt-preflight": msg("Spot a risky action in your prompt before it runs."),
   "openclaw-session-brief-export": msg(
@@ -610,6 +653,12 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   "storybook-viewport-bar": msg(
     "Check how components behave across phone, tablet and desktop widths right inside the Storybook tab. Toggle 390px, 768px and Full viewport frames from the top bar without injecting scripts into your stories, and disable the mod anytime to restore stock full-width framing.",
+  ),
+  "musescore-find-parallels": msg(
+    "Analyze two selected monophonic parts at shared note attacks to spot parallel 5ths, parallel octaves and parallel unisons without writing colors or text into your score. Open Plugins > Find parallels to step through each suspect pair with Previous and Next using MuseScore's native note selection. Turn it off anytime to remove the QML plugin cleanly.",
+  ),
+  "musescore-check-page-turns": msg(
+    "Inspect laid-out page boundaries across your score or instrumental part and flag every page turn that lacks enough trailing and leading rest (or has a note tied across the break). Open Plugins > Check page turns, pick your minimum rest in beats, and jump straight to each tight page break with native selection without editing the score. Turn it off anytime to remove the QML plugin cleanly.",
   ),
 };
 // Mac App Store style key features: a few scannable lines per app, shown under its overview.
@@ -1132,6 +1181,14 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Built locally from pinned AGPL-3.0-or-later source with zero telemetry"),
     msg("Optional Strip silence mod and direct agent edits"),
   ],
+  pireel: [
+    msg("Multi-track timeline with trimming, layering and a live preview canvas"),
+    msg("Editable captions you can restyle and time against your footage"),
+    msg("Local MP4 export and a timeline export for Premiere and DaVinci Resolve"),
+    msg("Runs in its own tab with private local project storage"),
+    msg("Built locally from pinned AGPL-3.0-only source with zero telemetry"),
+    msg("Optional Import captions and Find and replace mods"),
+  ],
   "chrome-devtools": [
     msg("Live DOM, CSS, Console and Network inspection via Electron's built-in Chromium DevTools"),
     msg("Dock DevTools on the right or bottom in-tab, or open a dedicated isolated window"),
@@ -1151,6 +1208,7 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Edit with palettes for clefs, key signatures, dynamics and articulations"),
     msg("Audition parts with built-in playback, mixer controls and concert pitch"),
     msg("Import and export MusicXML, MIDI, PDF and standalone .mscz score files"),
+    msg("Optional QML mods to step through parallel 5ths/octaves and tight page turns"),
   ],
   helio: [
     msg("Compose melodies and chords in a clean, distraction-free piano roll"),
@@ -1192,6 +1250,9 @@ const notes: Readonly<Record<string, string>> = {
   ),
   opendaw: msg(
     "Unofficial local build from openDAW's pinned AGPL-3.0-or-later source, not made or endorsed by openDAW's authors. First build requires Node.js 23+ with npm 11 and Rust nightly (rust-src and wasm32-unknown-unknown).",
+  ),
+  pireel: msg(
+    "Unofficial local build from Pireel’s pinned AGPL-3.0-only source, not made or endorsed by Pireel’s authors. AI chat, transcription and generation are not included. Uploads are limited to 100 MiB each. Only a small set of Google Fonts loads offline, and sound effects, background removal and strong noise reduction are unavailable.",
   ),
   opencut: msg("This listing covers the OpenCut Classic editor."),
   openslide: msg(

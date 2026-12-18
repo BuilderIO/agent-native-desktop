@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- managed editions live inside this launcher's isolated desktop profile.
 import { consumeGhosttyDraft } from "./GhosttyAgent.ts";
+import type { GhosttyHudBackendBridge } from "./GhosttyHud.ts";
 import {
   LAUNCHER_GET_STAGE_CHANNEL,
   LAUNCHER_SOURCE_PREPARING_CHANNEL,
@@ -22,6 +23,7 @@ import { createBackgroundGets, type GetStage } from "./BackgroundGet.ts";
 import { installStudioRuntime } from "./HyperFramesRuntime.ts";
 import { installOpenCodeRuntime } from "./OpenCodeRuntime.ts";
 import { createHyperFrames } from "./HyperFrames.ts";
+import { createPireel } from "./PireelApp.ts";
 import { createOpenDaw } from "./OpenDawApp.ts";
 import { createOpenCode } from "./OpenCode.ts";
 import { createLocalWebApps, isLocalWebEditAction } from "./localWeb/index.ts";
@@ -509,6 +511,7 @@ export const sourceRequest = Schema.Struct({
     "dbeaverSetAssistant",
     "dbeaverSetStudio",
     "dbeaverSetMermaid",
+    "dbeaverSetCompare",
     "dbeaverAction",
     "dbeaverRemove",
     "dbeaverSourceStatus",
@@ -654,6 +657,7 @@ export function createSourceLauncher(
   transport?: CommunityTransport,
   teamServiceFor?: (environmentId: string | undefined) => TeamModService | undefined,
   editorEditionsOptions?: EditorSourceEditionsOptions,
+  ghosttyHudBackend?: GhosttyHudBackendBridge,
 ) {
   const builds = createProductionBuilds(root);
   const apps = createLocalApps(NodePath.join(root, "projects"), origin);
@@ -666,7 +670,8 @@ export function createSourceLauncher(
   const appUpdates = setInterval(check, 12 * 60 * 60 * 1000);
   appUpdates.unref();
   check();
-  const review = createPlannotator(NodePath.join(root, "plannotator"));
+  const reviewApp = createPlannotator(NodePath.join(root, "plannotator"));
+  const review = reviewApp.tab;
   const blender = createBlenderApp(NodePath.join(root, "blender"), t3Supported);
   const appflowyRoot = NodePath.join(root, "appflowy");
   const appflowyTools = createEditorBuildTools(
@@ -730,7 +735,7 @@ export function createSourceLauncher(
     defaultNativeExternalRunner((appId, stage) => {
       // @effect-diagnostics-next-line globalDate:off -- Store stage events carry the wall time at the start of the download.
       reportGetStage(appId, stage, Date.now());
-    }),
+    }, ghosttyHudBackend),
   );
   const styles = createEditorStyles(NodePath.join(root, "editor-styles"));
   const photoDefault = resolveBundledEditorDir("editor-defaults", "photocraft");
@@ -818,6 +823,10 @@ export function createSourceLauncher(
     tabs.set("hyperframes", studio);
     tabs.set("plannotator", review);
     tabs.set("opencode", opencode);
+    tabs.set(
+      "pireel",
+      createPireel(NodePath.join(root, "pireel"), () => editorEditions.activeDist("pireel")),
+    );
     tabs.set(
       "opendaw",
       createOpenDaw({
@@ -2275,6 +2284,8 @@ export function createSourceLauncher(
       return { dbeaver: await dbeaver.launch({ preview: true }) };
     if (action === "dbeaverSetAssistant")
       return { dbeaver: await dbeaver.setAssistant(enabled === true) };
+    if (action === "dbeaverSetCompare")
+      return { dbeaver: await dbeaver.setCompare(enabled === true) };
     if (action === "dbeaverSetMermaid")
       return { dbeaver: await dbeaver.setMermaid(enabled === true) };
     if (action === "dbeaverSetStudio")
@@ -2494,6 +2505,18 @@ export function createSourceLauncher(
         };
     }
     if (action === "localWebMods" || action === "localWebSetMod" || action === "localWebRemove") {
+      if (macToolsSupported && id === "plannotator") {
+        if (action === "localWebMods") return { localWebMods: await reviewApp.mods() };
+        if (action === "localWebSetMod") {
+          if (!modId || typeof enabled !== "boolean")
+            throw new Error("Choose a mod and an enabled state.");
+          await reviewApp.setMod(modId, enabled);
+          return { localWebMods: await reviewApp.mods() };
+        }
+        await review.close();
+        await review.remove();
+        return {};
+      }
       if (macToolsSupported && isDeveloperToolAppId(id)) {
         if (action === "localWebMods") return { localWebMods: await developerTools.mods(id) };
         if (action === "localWebSetMod") {

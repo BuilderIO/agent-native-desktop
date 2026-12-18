@@ -1,10 +1,15 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Desktop owns the pinned CLI, private review directory and foreground process.
 import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeReadline from "node:readline";
 import * as NodeUtil from "node:util";
+import { bindAppGateway } from "./AppGateway.ts";
 import { createAppTab } from "./AppTab.ts";
+import { createLocalWebModStore } from "./LocalWebApp.ts";
+import { LOCAL_WEB_TOKEN_HEADER, startLocalWebGateway } from "./LocalWebGateway.ts";
+import { plannotatorMods } from "./localWeb/plannotatorMods.ts";
 import { intelMac } from "./MacToolReleases.ts";
 import { unpackPinnedTool, verifyTool } from "./T3BuildTools.ts";
 
@@ -93,7 +98,11 @@ export function reviewFeedback(output: string, target: string) {
   }
 }
 
-async function start(base: string, signal: AbortSignal) {
+async function start(
+  base: string,
+  signal: AbortSignal,
+  mods: ReturnType<typeof createLocalWebModStore>,
+) {
   const root = await directory(base);
   const tool = await install(root, AbortSignal.any([signal, AbortSignal.timeout(180_000)]));
   const data = await directory(NodePath.join(root, "data"));
@@ -147,7 +156,11 @@ async function start(base: string, signal: AbortSignal) {
     child.once("error", () => resolve(undefined));
     child.once("close", (code) => resolve(code === 0 ? reviewFeedback(output, plan) : undefined));
   });
+  let closeGateway: (() => Promise<void>) | undefined;
   async function stop() {
+    const closing = closeGateway;
+    closeGateway = undefined;
+    await closing?.().catch(() => {});
     if (child.exitCode !== null || child.signalCode !== null) return;
     child.kill();
     // @effect-diagnostics-next-line globalTimers:off -- Only force the foreground process we spawned.
@@ -169,8 +182,32 @@ async function start(base: string, signal: AbortSignal) {
       if (stdout.replace(/^f[0-9]+\n/gm, "").trim() !== `p${child.pid}\nn127.0.0.1:${port}`)
         throw new Error("Unexpected review listener.");
       child.stderr.resume();
-      const origin = "http://127.0.0.1:" + port;
-      return { origin, url: origin + "/", version, exited, stop };
+      // The reviewer listens on loopback only. The gateway is the one origin the tab loads: it
+      // adds the mods the person turned on, and only this tab's token reaches it. A mod change
+      // closes and reopens the tab, so the choice is read once per launch.
+      const active = await mods.enabled();
+      const token = NodeCrypto.randomBytes(32).toString("base64url");
+      const gateway = await bindAppGateway(root, (gatewayPort) =>
+        startLocalWebGateway({
+          upstreamPort: Number(port),
+          token,
+          port: gatewayPort,
+          mods: () => active,
+        }),
+      );
+      closeGateway = gateway.close;
+      signal.throwIfAborted();
+      return {
+        origin: gateway.origin,
+        url: gateway.url,
+        version,
+        exited,
+        guest: {
+          storage: await directory(NodePath.join(root, "web")),
+          headers: { [LOCAL_WEB_TOKEN_HEADER]: token },
+        },
+        stop,
+      };
     }
     throw new Error("Review stopped before opening.");
   } catch (error) {
@@ -180,9 +217,14 @@ async function start(base: string, signal: AbortSignal) {
 }
 
 export function createPlannotator(root: string) {
-  return createAppTab({
+  const mods = createLocalWebModStore(root, async () => plannotatorMods);
+  const tab = createAppTab({
     id: "plannotator",
-    start: (signal) => start(root, signal),
-    remove: () => NodeFSP.rm(NodePath.join(root, "runtime"), { recursive: true, force: true }),
+    start: (signal) => start(root, signal, mods),
+    remove: async () => {
+      await NodeFSP.rm(NodePath.join(root, "runtime"), { recursive: true, force: true });
+      await NodeFSP.rm(NodePath.join(root, "mods.json"), { force: true });
+    },
   });
+  return { tab, mods: mods.mods, setMod: mods.setMod };
 }

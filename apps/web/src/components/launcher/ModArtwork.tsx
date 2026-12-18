@@ -1,3 +1,4 @@
+import compareResults from "../../../../../agent-native/mods/dbeaver/dbeaver-compare-results/mod.json";
 import { packageForPatch, sourcePackages } from "@agent-native/shell/sourcePackages";
 import keyboard from "../../../../../agent-native/mods/mailspring/keyboard-triage/mod.json";
 import smartFollowups from "../../../../../agent-native/mods/mailspring/mailspring-smart-followups/mod.json";
@@ -10,6 +11,8 @@ import dbeaver from "../../../../../agent-native/mods/dbeaver/dbeaver-assistant/
 import zedCursorMode from "../../../../../agent-native/mods/zed/zed-cursor-mode/mod.json" with { type: "json" };
 import zedCompareSyntax from "../../../../../agent-native/mods/zed/zed-compare-syntax/mod.json" with { type: "json" };
 import zedOpenWorkspace from "../../../../../agent-native/mods/zed/zed-open-workspace/mod.json" with { type: "json" };
+import musescoreFindParallels from "../../../../../agent-native/mods/musescore/musescore-find-parallels/mod.json" with { type: "json" };
+import musescoreCheckPageTurns from "../../../../../agent-native/mods/musescore/musescore-check-page-turns/mod.json" with { type: "json" };
 import { descriptionFor } from "./storeDescriptions";
 import { immichModListings } from "./developerToolsCatalog";
 import { msg } from "gt-react";
@@ -49,11 +52,14 @@ packaged.set(splitInbox.id, splitInbox);
 packaged.set(checkRecipients.id, checkRecipients);
 packaged.set(dbeaver.id, dbeaver);
 packaged.set(copyMermaid.id, copyMermaid);
+packaged.set(compareResults.id, compareResults);
 packaged.set(appFlowyMentions.id, appFlowyMentions);
 packaged.set(appFlowyMarkdown.id, appFlowyMarkdown);
 packaged.set(zedCursorMode.id, zedCursorMode);
 packaged.set(zedCompareSyntax.id, zedCompareSyntax);
 packaged.set(zedOpenWorkspace.id, zedOpenWorkspace);
+packaged.set(musescoreFindParallels.id, musescoreFindParallels);
+packaged.set(musescoreCheckPageTurns.id, musescoreCheckPageTurns);
 
 function asset(manifest: { app: string; id: string }, path: string) {
   return packageMedia[
@@ -112,8 +118,10 @@ const summaries = new Map([
     msg("Stretch labels by 35% to see which buttons break when the design gets translated."),
   ],
   ["figcraft-simulate-colorblindness", msg("Compare four color vision modes.")],
+  ["figcraft-check-tap-zones", msg("Audit tap target sizes and hit-area overlaps in Dev Mode.")],
   ["photocraft-history", msg("Slide across your canvas to compare edits.")],
   ["photocraft-separate-texture", msg("Retouch skin texture and tone separately.")],
+  ["photocraft-check-fringes", msg("Spot white and dark matte halo fringes in Select and Mask.")],
   ["photocraft-darkroom", msg("Edit edge to edge in PhotoCraft.")],
   ["pdfcraft-agent-mentions", msg("Get a second opinion on a clause in the same comment thread.")],
   ["pdfcraft-ocr", msg("Check what changed and replace only the words you choose.")],
@@ -122,9 +130,37 @@ const summaries = new Map([
     msg("Select likely blank backs in a duplex scan so you can review and delete them together."),
   ],
   [
+    "pdfcraft-interleave-scans",
+    msg("Combine a stack of fronts and a reversed stack of backs into one correctly ordered PDF."),
+  ],
+  [
+    "pdfcraft-split-spreads",
+    msg("Turn a scan with two book pages per image into individually readable pages in order."),
+  ],
+  [
     "posthog-pin-baseline",
     msg("Pin the numbers on a dashboard and see how much each one changes after a refresh."),
   ],
+  [
+    "deckcraft-estimate-pacing",
+    msg("Spot slides whose speaker notes take longer to read than the time you set."),
+  ],
+  [
+    "deckcraft-flag-overflow",
+    msg("Jump to text boxes that still spill past their edges after auto-fit."),
+  ],
+  ["wordcraft-find-repeats", msg("Jump between copies of the same paragraph in your document.")],
+  ["wordcraft-check-acronyms", msg("Find acronyms used before you spell them out.")],
+  [
+    "designcraft-size-cover",
+    msg("Calculate the spine, folds and full cover size for a perfect-bound book."),
+  ],
+  ["designcraft-weigh-copies", msg("Estimate the paper weight of one copy or a whole print run.")],
+  [
+    "cadcraft-total-paths",
+    msg("Add up path lengths by layer and copy the totals for a cutting estimate."),
+  ],
+  ["cadcraft-group-circles", msg("Compare circle diameters and copy center coordinates by layer.")],
   [
     "gridcraft-unpivot-columns",
     msg(
@@ -137,6 +173,7 @@ const summaries = new Map([
       "Compare two sheets cell by cell and highlight changed, added, and removed values right on the grid.",
     ),
   ],
+  ["hyperframes-zoom-clicks", msg("Zoom in on clicked controls using a recording’s click log.")],
   [
     "solidcraft-check-bed-fit",
     msg(
@@ -175,6 +212,11 @@ const summaries = new Map([
   [
     "opendaw-strip-silence",
     msg("Cut the dead air between vocal takes while keeping every phrase on the beat."),
+  ],
+  ["pireel-import-captions", msg("Bring an SRT file onto the timeline as editable captions.")],
+  [
+    "pireel-correct-all",
+    msg("Correct a name or phrase across captions without changing their timing."),
   ],
   ["squoosh-batch", msg("Compare a set of photos and save the finished JPEGs together.")],
   [
@@ -277,6 +319,7 @@ const summaries = new Map([
   ],
   ["zen-arc-command-chrome", msg("Float the address bar over a full-bleed page, Arc style.")],
   ["zed-minimal-focus", msg("Hide tabs, breadcrumbs, scrollbars and gutter icons.")],
+  [compareResults.id, msg("Find added, removed and changed cells across two open SQL results.")],
   [copyMermaid.id, msg("Paste an editable database relationship diagram straight into a README.")],
   ["dbeaver-query-studio", msg("Scan results with right-aligned numbers.")],
   ["lapce-modal-editing", msg("Edit with Vim keybindings and a visible mode indicator.")],
@@ -405,19 +448,13 @@ const summaries = new Map([
   ],
   ...immichModListings.map((mod) => [mod.promoId, mod.summary] as const),
   ["zen-link-scrolling", msg("Scroll two versions of a document together in split view.")],
-  [
-    "memos-carry-unfinished",
-    msg("Start a linked draft with only the unchecked tasks from a memo."),
-  ],
+  ["memos-carry-unfinished", msg("Copy unchecked tasks into a new memo linked to the original.")],
   ["memos-split-headings", msg("Review and create a linked memo for each Markdown heading.")],
   [
     "comfyui-compare-workflows",
     msg("Open Workflow to compare seeds, steps, samplers and links with another JSON file."),
   ],
-  [
-    "comfyui-trace-inputs",
-    msg("Right-click a node to select everything that feeds it. Press Esc to clear."),
-  ],
+  ["comfyui-trace-inputs", msg("Right-click a node to select all the nodes that feed into it.")],
   [
     "open-webui-compare-answers",
     msg("See which words or lines changed between two replies to the same prompt."),
@@ -425,6 +462,14 @@ const summaries = new Map([
   [
     "open-webui-collect-code",
     msg("Download every code block in a reply as one Markdown file, in order."),
+  ],
+  [
+    "plannotator-check-overlaps",
+    msg("Jump between edits that touch the same words before you send feedback."),
+  ],
+  [
+    "plannotator-check-anchors",
+    msg("Jump from a link that goes nowhere to its place in the Markdown."),
   ],
   ["openclaw-prompt-preflight", msg("Spot a risky action in your prompt before it runs.")],
   [
@@ -455,6 +500,14 @@ const summaries = new Map([
       "Preview stories at 390px mobile, 768px tablet or full width right from the Storybook toolbar.",
     ),
   ],
+  [
+    "musescore-find-parallels",
+    msg("Step through parallel 5ths and octaves between two parts using native selection."),
+  ],
+  [
+    "musescore-check-page-turns",
+    msg("Jump to part page breaks with too little rest to turn the page."),
+  ],
 ]);
 
 // Scope captures of app-specific tools to the app shown in the frame.
@@ -465,11 +518,13 @@ const nativeKeys = new Map([
   ["immich:thumbnail-privacy", "immich-thumbnail-privacy"],
   ["opencode", "opencode-review"],
   ["openslide", "openslide-agent-mentions"],
+  ["pireel", "pireel-import-captions"],
   ["openpencil", "openpencil-agent-mentions"],
   ["opendaw", "opendaw-strip-silence"],
   ["appflowy:agent-mentions", appFlowyMentions.id],
   ["appflowy:export-markdown", appFlowyMarkdown.id],
   ["appflowy:assistant", "appflowy-assistant"],
+  ["dbeaver:compare-results", compareResults.id],
   ["dbeaver:copy-mermaid", copyMermaid.id],
   ["dbeaver:assistant", "dbeaver-assistant"],
   ["mailspring:keyboard-palette", "mailspring-palette"],
@@ -512,6 +567,8 @@ const nativeKeys = new Map([
   ["zen:snooze-tabs", "zen-snooze-tabs"],
   ["zen:link-scrolling", "zen-link-scrolling"],
   ["zen:smart-history", "zen-smart-history"],
+  ["plannotator:check-overlaps", "plannotator-check-overlaps"],
+  ["plannotator:check-anchors", "plannotator-check-anchors"],
   ["open-webui:compare-answers", "open-webui-compare-answers"],
   ["open-webui:collect-code", "open-webui-collect-code"],
   ["openclaw:prompt-preflight", "openclaw-prompt-preflight"],
@@ -521,6 +578,8 @@ const nativeKeys = new Map([
   ["chrome-devtools:quick-ports", "chrome-devtools-quick-ports"],
   ["storybook:story-jump", "storybook-story-jump"],
   ["storybook:viewport-bar", "storybook-viewport-bar"],
+  ["musescore:find-parallels", "musescore-find-parallels"],
+  ["musescore:check-page-turns", "musescore-check-page-turns"],
 ]);
 
 function keyFor(id: string) {

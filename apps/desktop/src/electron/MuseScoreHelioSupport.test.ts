@@ -95,7 +95,8 @@ describe.each([museScore, helio])("$name", (app) => {
     );
     await NodeFSP.writeFile(project, "music");
     if (id === "helio") await f.setMod(true);
-    else expect(installed.mods).toEqual([]);
+    else
+      expect(installed.mods.map((mod) => mod.id)).toEqual(["find-parallels", "check-page-turns"]);
     await f.apps.launch(id);
     await f.apps.launch(id);
     expect(f.launches).toHaveLength(1);

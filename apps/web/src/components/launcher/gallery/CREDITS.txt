@@ -168,6 +168,14 @@ JS Paint https://github.com/1j01/jspaint
 JSON Crack https://github.com/AykutSarac/jsoncrack.com
 StackEdit https://github.com/benweet/stackedit
 
+Pireel 0.1.0, https://github.com/pireel/pireel (AGPL-3.0-only)
+The pireel.svg tile icon is original artwork made for this project under the license of this
+repository. It is not affiliated with or endorsed by Pireel or its authors.
+The pireel-{1,2,3}.webp screenshots show the product interface running locally. App names and
+marks belong to their respective owners.
+The demo clip uses James Wheeler’s photograph of Moraine Lake.
+https://www.pexels.com/photo/lake-and-mountain-417074/ (Pexels License)
+
 PhotoCraft shows public-domain artwork by Hokusai (The Great Wave off Kanagawa),
 Claude Monet (Impression, Sunrise), Johannes Vermeer (Girl with a Pearl Earring)
 and Albert Bierstadt (Among the Sierra Nevada, California).
@@ -2165,6 +2173,14 @@ agent-native/mods/pdfcraft/pdfcraft-find-blanks/assets/preview-1.webp
 agent-native/mods/pdfcraft/pdfcraft-find-blanks/assets/preview-2.webp
   Local PDFCraft build with Find blanks enabled on a synthetic duplex scan of purchasing records.
 
+agent-native/mods/pdfcraft/pdfcraft-interleave-scans/assets/preview-1.webp
+agent-native/mods/pdfcraft/pdfcraft-interleave-scans/assets/preview-2.webp
+  Local PDFCraft build with Interleave scans enabled on synthetic front and reversed back scan stacks.
+
+agent-native/mods/pdfcraft/pdfcraft-split-spreads/assets/preview-1.webp
+agent-native/mods/pdfcraft/pdfcraft-split-spreads/assets/preview-2.webp
+  Local PDFCraft build with Split spreads enabled on a synthetic two-page book spread scan.
+
 agent-native/mods/univer/univer-match-names/assets/preview-1.webp
 agent-native/mods/univer/univer-match-names/assets/preview-2.webp
   Local Univer Sheets build with Match names enabled on synthetic company name lists.
@@ -2215,6 +2231,11 @@ musescore-2.webp: Captured from MuseScore 4.app rendering a synthetic MusicXML/M
   piano etude fixture inside an isolated Store profile.
 MuseScore Studio icon extracted at 256px from Contents/Resources/AppIcon.icns of
   MuseScore-Studio-4.7.8.261202124.dmg.
+agent-native/mods/musescore/musescore-find-parallels/assets/{icon.svg,preview-1.webp,preview-2.webp}
+agent-native/mods/musescore/musescore-check-page-turns/assets/{icon.svg,preview-1.webp,preview-2.webp}
+  Original geometric SVG icon artwork under this repository's MIT license and real captures
+  from verified official Apple silicon MuseScore 4.app (4.7.8) running synthetic MusicXML
+  fixtures inside an isolated Store profile.
 
 Helio 3.18, https://github.com/helio-fm/helio-sequencer (GPL-3.0-only)
 helio-1.webp: Captured from the verified official Apple silicon Helio.app scale picker
@@ -2251,6 +2272,16 @@ agent-native/mods/gridcraft/gridcraft-compare-sheets/assets/preview-2.webp
 Captured locally from the compiled GridCraft 0.20.0 WebAssembly build running synthetic sales
 and quote workbooks with each source mod applied. Icon SVGs are original artwork under the MIT
 license of this repository.
+
+DeckCraft 0.20.0, https://github.com/storytold/deckcraft (MIT OR Apache-2.0)
+WordCraft 0.21.0, https://github.com/storytold/wordcraft (MIT OR Apache-2.0)
+agent-native/mods/deckcraft/deckcraft-estimate-pacing/assets/preview-{1,2}.webp
+agent-native/mods/deckcraft/deckcraft-flag-overflow/assets/preview-{1,2}.webp
+agent-native/mods/wordcraft/wordcraft-find-repeats/assets/preview-{1,2}.webp
+agent-native/mods/wordcraft/wordcraft-check-acronyms/assets/preview-{1,2}.webp
+Captured from locally compiled WebAssembly builds with the review commands enabled, using
+DeckCraft's Northern Lights sample with edited timings, notes and shapes, and a synthetic
+WordCraft launch brief. The four original icons are licensed under this repository's MIT license.
 
 SolidCraft 0.62.0, https://github.com/tangency-labs/solidcraft (MIT OR Apache-2.0)
 agent-native/mods/solidcraft/solidcraft-check-bed-fit/assets/preview-1.webp

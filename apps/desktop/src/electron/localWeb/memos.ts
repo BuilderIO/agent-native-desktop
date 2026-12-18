@@ -56,7 +56,7 @@ export const memos: LocalWebManifest = {
     memoAction(
       "carry-unfinished",
       "Carry unfinished",
-      "Start a linked draft with only the unchecked tasks from a memo.",
+      "Copy unchecked tasks into a new memo linked to the original.",
     ),
     memoAction(
       "split-headings",

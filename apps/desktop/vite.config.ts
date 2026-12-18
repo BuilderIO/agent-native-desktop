@@ -18,6 +18,7 @@ const domTests = [
   "src/electron/localWeb/codeServer.test.ts",
   "src/electron/localWeb/openclaw.test.ts",
   "src/electron/localWeb/openWebui.test.ts",
+  "src/electron/localWeb/plannotator.test.ts",
   "src/electron/T3SidebarUpdate.test.ts",
 ];
 
@@ -151,8 +152,8 @@ export default defineConfig({
         onlyBundle: false,
       },
       onSuccess: shouldLaunchElectronAfterPack
-        ? `node scripts/build-clips-ui.ts && ${devElectronCommand}`
-        : "node scripts/build-clips-ui.ts",
+        ? `node scripts/build-clips-ui.ts && node scripts/build-ghostty-hud-ui.ts && ${devElectronCommand}`
+        : "node scripts/build-clips-ui.ts && node scripts/build-ghostty-hud-ui.ts",
     },
     {
       format: "cjs",
@@ -298,6 +299,14 @@ export default defineConfig({
       sourcemap: true,
       outExtensions: () => ({ js: ".cjs" }),
       entry: ["src/native/floating-pointer-preload.ts"],
+    },
+    {
+      format: "cjs",
+      outDir: "dist-electron",
+      dts: false,
+      sourcemap: true,
+      outExtensions: () => ({ js: ".cjs" }),
+      entry: ["src/ghostty-hud-preload.ts"],
     },
     {
       format: "cjs",

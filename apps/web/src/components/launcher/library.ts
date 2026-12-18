@@ -85,7 +85,7 @@ const studioApp: ArtcraftApp = {
   id: "hyperframes",
   name: "HyperFrames",
   get summary() {
-    return m(msg("Edit a video on a timeline and preview it locally."));
+    return m(msg("Edit video on a timeline and play it back on your device."));
   },
   get category() {
     return m(msg("Video"));
@@ -108,6 +108,22 @@ const opendawApp: ArtcraftApp = {
   },
   url: "",
   source: "https://github.com/andremichelle/openDAW",
+};
+const pireelApp: ArtcraftApp = {
+  id: "pireel",
+  name: "Pireel",
+  get summary() {
+    return m(
+      msg(
+        "Edit video on a timeline with captions and export an MP4, all on your Mac. No hosted AI or transcription.",
+      ),
+    );
+  },
+  get category() {
+    return m(msg("Video"));
+  },
+  url: "",
+  source: "https://github.com/pireel/pireel",
 };
 export const posthogApp: ArtcraftApp = {
   id: "posthog",
@@ -353,6 +369,7 @@ export const editors = [
   dbeaverApp,
   studioApp,
   opendawApp,
+  pireelApp,
   plannotator,
   posthogApp,
   ...designApps,

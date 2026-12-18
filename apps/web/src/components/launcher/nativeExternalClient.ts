@@ -79,7 +79,20 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     ),
     category: msg("Audio"),
     storeEnabled: true,
-    mods: [],
+    mods: [
+      {
+        id: "find-parallels",
+        name: msg("Find parallels"),
+        summary: msg(
+          "Step through parallel 5ths and octaves between two parts using native selection.",
+        ),
+      },
+      {
+        id: "check-page-turns",
+        name: msg("Check page turns"),
+        summary: msg("Jump to part page breaks with too little rest to turn the page."),
+      },
+    ],
   },
   {
     id: "helio",
@@ -303,13 +316,15 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
       {
         id: "fix-this-error",
         name: msg("Fix errors"),
-        summary: msg("Select an error and press ⇧⌘I to ask Agent Native how to fix it."),
+        summary: msg(
+          "Select an error and press ⇧⌘I to open a floating fix overlay powered by your connected AI.",
+        ),
       },
       {
         id: "natural-language-terminal",
         name: msg("Suggest commands"),
         summary: msg(
-          "Press ⌘I to describe what you want and ask Agent Native for a shell command.",
+          "Press ⌘I to describe what you want in a floating overlay and insert a shell command.",
         ),
       },
       {

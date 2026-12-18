@@ -51,6 +51,10 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
   "code-server": [
     "Ask about selected code: Copy selected code and its file name for chat from the context menu or Command Palette.",
   ],
+  plannotator: [
+    "Check overlaps: Jump between edits that touch the same words before you send feedback.",
+    "Check anchors: Jump from a link that goes nowhere to its place in the Markdown.",
+  ],
   syncthing: [
     "Copy a sync report: Check the report in Help before copying it without folder names, paths or device IDs.",
     "Test ignores: Paste relative paths in Ignore Patterns to see the first matching rule before saving.",
@@ -121,6 +125,10 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
   storybook: [
     "Quick Story Jump: Jump straight to any story from your local Storybook index directly from the top bar.",
     "Responsive Viewport Bar: Preview stories at 390px mobile, 768px tablet or full width right from the Storybook toolbar.",
+  ],
+  musescore: [
+    "Find parallels: Step through parallel 5ths and octaves between two parts using native selection.",
+    "Check page turns: Jump to part page breaks with too little rest to turn the page.",
   ],
   helio: [
     "Custom scale: Add a blues scale you can edit. Use this if you haven’t added custom scales yet.",
@@ -209,7 +217,18 @@ const curatedExtraApps: readonly BaseStoreApp[] = toBaseApps([
     "Developer tools",
     "Browse and query databases, and ask an assistant about selected SQL.",
   ],
-  ["hyperframes", "HyperFrames", "Video", "Edit a video on a timeline and preview it locally."],
+  [
+    "hyperframes",
+    "HyperFrames",
+    "Video",
+    "Edit video on a timeline and play it back on your device.",
+  ],
+  [
+    "pireel",
+    "Pireel",
+    "Video",
+    "Edit video on a timeline with captions and export an MP4 on your Mac. No hosted AI or transcription.",
+  ],
   [
     "opendaw",
     "openDAW",

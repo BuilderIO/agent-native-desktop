@@ -54,11 +54,22 @@ it("gives each FigCraft, PDFCraft, Squoosh and openDAW mod its own card", () => 
         "Compare gaps",
         "Stress test text",
         "Simulate colorblindness",
+        "Check tap zones",
       ],
     ],
-    ["pdfcraft", ["Compare scanned text", "Agent mentions", "Find blanks"]],
+    [
+      "pdfcraft",
+      [
+        "Compare scanned text",
+        "Agent mentions",
+        "Find blanks",
+        "Interleave scans",
+        "Split spreads",
+      ],
+    ],
     ["posthog", ["Pin baseline", "Rotate dashboards"]],
     ["opendaw", ["Strip silence", "Select alternates"]],
+    ["pireel", ["Import captions", "Find and replace"]],
     [
       "squoosh",
       [
@@ -190,4 +201,24 @@ it("maps TextureCraft source patches to their own distinct cards", () => {
   expect(additional!.instructions).toBe(budget.manifest.metadata.intent);
 
   expect(editorPatchIdea("texturecraft", "unknown")).toBeNull();
+});
+
+it.each([
+  ["deckcraft", "deckcraft-estimate-pacing", "deckcraft-flag-overflow"],
+  ["wordcraft", "wordcraft-find-repeats", "wordcraft-check-acronyms"],
+] as const)("keeps the two %s review commands independently addressable", (id, first, second) => {
+  const primary = sourcePackages[first];
+  const extra = sourcePackages[second];
+  const spec = editorSourceById(id);
+  expect(spec?.reviewedPatchSha256).toBe(primary.patchId);
+  expect(spec?.additionalReviewedPatches?.map((patch) => patch.sha256)).toEqual([extra.patchId]);
+  for (const pkg of [primary, extra]) {
+    expect(editorPatchIdea(id, pkg === primary ? undefined : pkg.patchId)).toMatchObject({
+      name: pkg.manifest.title,
+      patchSummary: pkg.manifest.description,
+      instructions: pkg.manifest.metadata.intent,
+      capture: pkg.manifest.id,
+    });
+  }
+  expect(editorPatchIdea(id, "unknown")).toBeNull();
 });
