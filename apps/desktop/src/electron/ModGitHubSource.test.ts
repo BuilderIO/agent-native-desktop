@@ -184,6 +184,26 @@ describe("previewGitHubMod", () => {
     );
   });
 
+  it("stops a package whose files add up past the package limit", async () => {
+    const files = packageFiles("", "owner/repo/HEAD");
+    const manifest = JSON.parse(String(files["owner/repo/HEAD/mod.json"]));
+    const names = Array.from({ length: 12 }, (_, i) => `assets/s${i}.png`);
+    files["owner/repo/HEAD/mod.json"] = Buffer.from(
+      JSON.stringify({
+        ...manifest,
+        icon: names[0],
+        promoTile: names[1],
+        screenshots: names.slice(2),
+      }),
+    );
+    for (const name of names) files["owner/repo/HEAD/" + name] = Buffer.alloc(4 * 1024 * 1024);
+    const { fetcher, requested } = serve(files);
+    await expect(previewGitHubMod("https://github.com/owner/repo", fetcher)).rejects.toThrow(
+      "too large",
+    );
+    expect(requested.length).toBeLessThan(names.length + 3);
+  });
+
   it("stops reading an oversized download", async () => {
     const huge = (async () =>
       new Response(Buffer.alloc(5 * 1024 * 1024), { status: 200 })) as typeof fetch;

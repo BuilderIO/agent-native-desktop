@@ -44,6 +44,7 @@ const maxCandidates = 4;
 const timeoutMs = 15_000;
 const textLimit = 4 * 1024 * 1024;
 const assetLimit = 8 * 1024 * 1024;
+const totalLimit = 32 * 1024 * 1024;
 
 function segmentsOf(path: string) {
   const parts = path.split("/").filter(Boolean);
@@ -215,18 +216,17 @@ async function folderPackage(
   const write = (name: string, data: Buffer) =>
     NodeFSP.writeFile(NodePath.join(root, name), data, { flag: "wx", mode: 0o600 });
   await write("mod.json", manifestBytes);
+  // The package reader caps a package at 32 MiB. Stop downloading before that, not after.
+  let remaining = totalLimit - manifestBytes.length;
   for (const [name, limit] of [
     ["README.md", 128 * 1024],
     ["changes.patch", 2 * 1024 * 1024],
+    ...[...new Set(assets as string[])].map((asset) => [asset, assetLimit] as const),
   ] as const) {
-    const bytes = await fetchFile(fetcher, base(name), limit);
+    const bytes = await fetchFile(fetcher, base(name), Math.min(limit, remaining));
     if (!bytes) throw new Error("This mod is incomplete: " + name + " is missing.");
+    remaining -= bytes.length;
     await write(name, bytes);
-  }
-  for (const asset of new Set(assets as string[])) {
-    const bytes = await fetchFile(fetcher, base(asset), assetLimit);
-    if (!bytes) throw new Error("This mod is incomplete: " + asset + " is missing.");
-    await write(asset, bytes);
   }
   let pkg: ReturnType<typeof readModPackage>;
   try {

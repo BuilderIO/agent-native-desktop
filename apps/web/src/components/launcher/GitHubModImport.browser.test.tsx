@@ -1,4 +1,5 @@
 import { editorSourceById } from "@agent-native/shell/editorSources";
+import { t3Guest } from "@agent-native/shell/t3Guest";
 import "~/index.css";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
@@ -12,14 +13,18 @@ vi.mock("./sourceClient", async (original) => ({
   hasSource: true,
   hasT3: true,
 }));
-const openEditorMods = vi.hoisted(() => vi.fn(async () => undefined));
+const { openEditorMods, selectSourceMod } = vi.hoisted(() => ({
+  openEditorMods: vi.fn(async () => undefined),
+  selectSourceMod: vi.fn(),
+}));
 vi.mock("./library", async (original) => ({
   ...(await original<typeof import("./library")>()),
   openEditorMods,
+  selectSourceMod,
 }));
 
 const link = "https://github.com/example/compact";
-function preview(base = editorSourceById("squoosh")!.revision) {
+function preview(base = editorSourceById("squoosh")!.revision, app = "squoosh") {
   return {
     digest: "d".repeat(64),
     title: "Compact label",
@@ -29,7 +34,7 @@ function preview(base = editorSourceById("squoosh")!.revision) {
     source: { repo: "example/compact", url: link + "/tree/main" },
     mod: {
       version: 1,
-      app: "squoosh",
+      app,
       base,
       name: "Compact label",
       instructions: "x",
@@ -48,6 +53,7 @@ function mount() {
 function reset() {
   source.mockReset();
   openEditorMods.mockClear();
+  selectSourceMod.mockClear();
 }
 
 it("previews a GitHub mod, then stages exactly what was previewed", async () => {
@@ -105,4 +111,35 @@ it("refuses to install a mod written for another version of its app", async () =
   await expect.element(screen.getByRole("button", { name: "Install" })).toBeDisabled();
   await screen.getByRole("button", { name: "Back" }).click();
   await expect.element(screen.getByRole("textbox", { name: "GitHub mod URL" })).toBeEnabled();
+});
+
+it("hands a T3 mod to the T3 mods panel without staging it through an editor", async () => {
+  reset();
+  const item = preview(t3Guest.revision, "t3");
+  source.mockResolvedValue({ modUrl: item });
+  await using screen = await mount();
+  await screen.getByRole("button", { name: "Import mod" }).click();
+  await screen.getByRole("textbox", { name: "GitHub mod URL" }).fill(link);
+  await screen.getByRole("button", { name: "Preview" }).click();
+  await screen.getByRole("button", { name: "Install" }).click();
+  expect(openEditorMods).toHaveBeenCalledWith(expect.objectContaining({ id: "t3" }));
+  expect(selectSourceMod).toHaveBeenCalledWith(item.mod);
+  expect(source).toHaveBeenCalledTimes(1);
+});
+
+it("names the app by its display name and never shows a raw app id", async () => {
+  reset();
+  source.mockResolvedValue({ modUrl: preview("f".repeat(40), "madeupapp") });
+  await using screen = await mount();
+  await screen.getByRole("button", { name: "Import mod" }).click();
+  await screen.getByRole("textbox", { name: "GitHub mod URL" }).fill(link);
+  await screen.getByRole("button", { name: "Preview" }).click();
+  await expect.element(screen.getByText(/isn’t available on this computer/)).toBeVisible();
+  expect(document.body.textContent).not.toContain("madeupapp");
+  expect(document.body.textContent).toContain("by Example");
+  await screen.getByRole("button", { name: "Back" }).click();
+  source.mockResolvedValue({ modUrl: preview() });
+  await screen.getByRole("button", { name: "Preview" }).click();
+  await expect.element(screen.getByText("for Squoosh", { exact: false })).toBeVisible();
+  expect(document.body.textContent).not.toContain("squoosh");
 });

@@ -396,7 +396,7 @@ function Listing({ id, workspace, close, generate, refresh }: Props & { refresh:
                   {receipt?.repo && receipt.revision
                     ? gt(
                         "Anyone can install your mod right now from its GitHub URL, using Import mod in the Store: {url}",
-                        { url: "https://github.com/" + receipt.repo + "/tree/" + receipt.revision },
+                        { url: "https://github.com/" + receipt.repo },
                       )
                     : gt(
                         "Once it is on GitHub, anyone can install your mod from its GitHub URL, using Import mod in the Store.",

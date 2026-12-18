@@ -22,7 +22,7 @@ import { StoreTitle } from "./StoreTitle";
 import { source, type GitHubModPreview } from "./sourceClient";
 
 const modLink = /^(?:https:\/\/(?:www\.)?(?:github\.com|raw\.githubusercontent\.com)\/|github:)/i;
-export const looksLikeModLink = (text: string) => modLink.test(text.trim());
+const looksLikeModLink = (text: string) => modLink.test(text.trim());
 
 function Preview({ preview }: { preview: GitHubModPreview }) {
   const gt = useGT();
@@ -43,8 +43,10 @@ function Preview({ preview }: { preview: GitHubModPreview }) {
             {preview.title}
           </StoreTitle>
           <div className="mt-1 text-xs leading-4 text-muted-foreground">
-            <ModAppLabel app={app?.name ?? preview.mod.app} />
-            {preview.author ? " · " + gt("by {author}", { author: preview.author }) : null}
+            {app && <ModAppLabel app={app.name} />}
+            {preview.author
+              ? (app ? " · " : "") + gt("by {author}", { author: preview.author })
+              : null}
           </div>
           <p className="mt-2 text-sm wrap-anywhere">{preview.summary}</p>
           {installs && <InstallsAppNote appId={installs.id} name={installs.name} />}

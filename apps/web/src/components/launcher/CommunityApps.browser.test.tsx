@@ -272,7 +272,9 @@ it("puts Import mod in the Mods tab and keeps a pasted mod link", async () => {
   await expect.element(page.getByRole("textbox", { name: "GitHub mod URL" })).toHaveValue(link);
   await page.getByRole("button", { name: "Cancel" }).click();
   await search.fill("no such mod");
-  expect(screen.getByRole("button", { name: "Import mod from GitHub" }).query()).toBeNull();
+  await screen.getByRole("button", { name: "Import mod from GitHub" }).click();
+  await expect.element(page.getByRole("textbox", { name: "GitHub mod URL" })).toHaveValue("");
+  await page.getByRole("button", { name: "Cancel" }).click();
   await search.fill("");
   await screen.getByRole("tab", { name: "Apps", exact: true }).click();
   await expect.element(screen.getByRole("button", { name: "Import", exact: true })).toBeVisible();
@@ -1025,7 +1027,11 @@ it("requires a separate public action for approved mods and links the pinned sou
   await expect.element(link).toHaveAttribute("href", url);
   await expect.element(publish).not.toBeInTheDocument();
   await expect
-    .element(page.getByText(new RegExp("Anyone can install your mod right now.*" + url)))
+    .element(
+      page.getByText(
+        new RegExp("Anyone can install your mod right now.*https://github.com/designer/focus$"),
+      ),
+    )
     .toBeVisible();
   source.mockResolvedValueOnce({
     publicMods: [

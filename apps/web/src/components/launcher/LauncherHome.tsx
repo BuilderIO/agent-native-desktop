@@ -10,7 +10,7 @@ import { useStoreDirectory } from "./StoreDirectory";
 import { matchesAgentMentions } from "./AgentMentionsMod";
 import { CommunityMods } from "./CommunityMods";
 import { GitHubGet, GitHubImport, CommunityApps } from "./CommunityApps";
-import { GitHubModImport, looksLikeModLink } from "./GitHubModImport";
+import { GitHubModImport } from "./GitHubModImport";
 import {
   appPinKey,
   DESKTOP_ORIGIN_ALLOWLIST,
@@ -1250,13 +1250,11 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
             </Button>
             {hasSource &&
               (tab === "mods" ? (
-                looksLikeModLink(search) && (
-                  <GitHubModImport
-                    label={gt("Import mod from GitHub")}
-                    search={search}
-                    disabled={creating || !!busy}
-                  />
-                )
+                <GitHubModImport
+                  label={gt("Import mod from GitHub")}
+                  search={search}
+                  disabled={creating || !!busy}
+                />
               ) : (
                 <GitHubImport
                   label={gt("Import from GitHub")}
