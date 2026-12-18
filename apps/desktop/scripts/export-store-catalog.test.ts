@@ -85,7 +85,10 @@ it.layer(NodeServices.layer)("Desktop Store catalog", (it) => {
       expect(catalog.apps).toContainEqual(
         expect.objectContaining({ id: "audacity", storeListed: true }),
       );
-      expect(catalog.mods.filter(({ appId }) => appId === "audacity")).toEqual([]);
+      expect(catalog.mods.filter(({ appId }) => appId === "audacity").map(({ id }) => id)).toEqual([
+        "audacity-detect-plosives",
+        "audacity-tame-sibilance",
+      ]);
       expect(catalog.apps).toContainEqual(
         expect.objectContaining({ id: "musescore", storeListed: true }),
       );

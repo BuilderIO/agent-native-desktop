@@ -56,6 +56,7 @@ const apps = new Map([
     "open-webui",
     "worldmonitor",
     "musescore",
+    "audacity",
   ].map((id) => [id, id] as const),
   ...firstPartyStoreApps,
 ]);
@@ -208,6 +209,8 @@ const mods = new Map([
     "zed:open-workspace",
     "musescore:find-parallels",
     "musescore:check-page-turns",
+    "audacity:detect-plosives",
+    "audacity:tame-sibilance",
   ].map((id) => [id, id.replace(":", "-")] as const),
   ["agent-inbox", "inbox"],
   ["figcraft-classic", "figcraft-classic-tools"],

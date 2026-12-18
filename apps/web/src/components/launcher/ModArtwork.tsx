@@ -14,6 +14,8 @@ import zedCompareSyntax from "../../../../../agent-native/mods/zed/zed-compare-s
 import zedOpenWorkspace from "../../../../../agent-native/mods/zed/zed-open-workspace/mod.json" with { type: "json" };
 import musescoreFindParallels from "../../../../../agent-native/mods/musescore/musescore-find-parallels/mod.json" with { type: "json" };
 import musescoreCheckPageTurns from "../../../../../agent-native/mods/musescore/musescore-check-page-turns/mod.json" with { type: "json" };
+import audacityDetectPlosives from "../../../../../agent-native/mods/audacity/audacity-detect-plosives/mod.json" with { type: "json" };
+import audacityTameSibilance from "../../../../../agent-native/mods/audacity/audacity-tame-sibilance/mod.json" with { type: "json" };
 import { descriptionFor } from "./storeDescriptions";
 import { immichModListings } from "./developerToolsCatalog";
 import { msg } from "gt-react";
@@ -61,6 +63,8 @@ packaged.set(zedCompareSyntax.id, zedCompareSyntax);
 packaged.set(zedOpenWorkspace.id, zedOpenWorkspace);
 packaged.set(musescoreFindParallels.id, musescoreFindParallels);
 packaged.set(musescoreCheckPageTurns.id, musescoreCheckPageTurns);
+packaged.set(audacityDetectPlosives.id, audacityDetectPlosives);
+packaged.set(audacityTameSibilance.id, audacityTameSibilance);
 
 function asset(manifest: { app: string; id: string }, path: string) {
   return packageMedia[
@@ -588,6 +592,11 @@ const summaries = new Map([
     msg("Jump to part page breaks with too little rest to turn the page."),
   ],
   [
+    "audacity-detect-plosives",
+    msg("Label the pops and thumps in a voice recording so you can fix each one."),
+  ],
+  ["audacity-tame-sibilance", msg("Soften harsh S and SH sounds in a voice recording.")],
+  [
     "svgedit-select-matching-paint",
     msg(
       "Select unlocked visible shapes with the same solid fill or stroke without touching gradients or inherited styles.",
@@ -699,6 +708,8 @@ const nativeKeys = new Map([
   ["helio:arpeggio-patterns", "helio-arpeggio-patterns"],
   ["musescore:find-parallels", "musescore-find-parallels"],
   ["musescore:check-page-turns", "musescore-check-page-turns"],
+  ["audacity:detect-plosives", "audacity-detect-plosives"],
+  ["audacity:tame-sibilance", "audacity-tame-sibilance"],
   ["svgedit:select-matching-paint", "svgedit-select-matching-paint"],
   ["svgedit:merge-shades", "svgedit-merge-shades"],
   ["graphviz:trace-branch", "graphviz-trace-branch"],

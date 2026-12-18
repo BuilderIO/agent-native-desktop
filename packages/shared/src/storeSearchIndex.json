@@ -149,6 +149,8 @@
   "helio": "fl studio | piano roll | midi sequencer | sequencer | arrange melodies midi composition",
   "helio:Custom scale": "blues scale | custom musical scales",
   "helio:Arpeggio patterns": "arpeggiator presets | arpeggio chord patterns | alberti bass",
+  "audacity:Detect plosives": "detect plosives | mark p pops | label microphone thumps | podcast voice cleanup",
+  "audacity:Tame sibilance": "de esser | deesser | harsh s sounds | reduce sibilance | podcast vocal cleanup",
   "audacity": "adobe audition | waveform | audio editor | podcast editor | multitrack audio | edit sound tracks",
   "openpencil:Compare gaps": "measure pixels | inspect spacing | figma redlines | design handoff distances",
   "openslide:Print handouts": "print handouts | three slides per page | ruled notes | presentation pdf",
