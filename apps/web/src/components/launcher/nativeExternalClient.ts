@@ -277,6 +277,13 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     storeEnabled: true,
     mods: [
       {
+        id: "open-workspace",
+        name: msg("Open workspace"),
+        summary: msg(
+          "Open a VS Code workspace file and watch every local project folder appear together in Zed.",
+        ),
+      },
+      {
         id: "agent-tasks",
         name: msg("Assistant handoff & Git tasks"),
         summary: msg(
