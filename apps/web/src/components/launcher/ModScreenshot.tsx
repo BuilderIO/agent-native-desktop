@@ -44,6 +44,7 @@ export function modScreenshots(id: string): readonly string[] {
   if (!supported.has(id)) return [];
   const images = galleryImages(id) ?? [];
   if (
+    id === "super-productivity-freshstart" ||
     id === "univer-formula-auditor" ||
     id === "univer-unpivot-columns" ||
     id === "univer-match-names" ||

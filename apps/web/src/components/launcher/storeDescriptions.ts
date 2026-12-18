@@ -83,9 +83,7 @@ const descriptions: Readonly<Record<string, string>> = {
   "super-productivity-alltasks": msg(
     "See every task across Inbox, projects and backlog in one filterable master list.",
   ),
-  "super-productivity-freshstart": msg(
-    "Reschedule soft-planned overdue tasks with explicit selection and Undo, leaving deadlines and repeats untouched.",
-  ),
+  "super-productivity-freshstart": msg("Move missed plans together without changing deadlines."),
   "super-productivity-focus-bar": msg(
     "Keep an always-visible Pomodoro and active-task focus strip pinned below the header in Super Productivity, the free open-source alternative to Todoist and Things. Start 25m or 50m focus blocks, switch to breaks, track daily sessions and mark tasks done without leaving your current view.",
   ),

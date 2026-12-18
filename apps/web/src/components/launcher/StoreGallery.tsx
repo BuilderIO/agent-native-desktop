@@ -17,6 +17,9 @@ import matchNamesSheet from "../../../../../agent-native/mods/univer/univer-matc
 import markmap from "./previews/markmap.png";
 import opencut from "./previews/opencut.png";
 
+import missedPlans from "../../../../../agent-native/mods/super-productivity/super-productivity-freshstart/assets/preview-1.webp";
+import movedPlans from "../../../../../agent-native/mods/super-productivity/super-productivity-freshstart/assets/preview-2.webp";
+
 const captures = import.meta.glob<string>("./gallery/*.webp", {
   eager: true,
   query: "?url",
@@ -26,6 +29,7 @@ const galleries = new Map<string, string[]>([
   ["univer-formula-auditor", [auditorDetail, auditorSheet]],
   ["univer-unpivot-columns", [unpivotDetail, unpivotSheet]],
   ["univer-match-names", [matchNamesDetail, matchNamesSheet]],
+  ["super-productivity-freshstart", [missedPlans, movedPlans]],
   ["markmap", [markmap]],
   ["opencut", [opencut]],
 ]);
@@ -222,7 +226,6 @@ const focus = new Map<string, Focus>([
   ["pdfcraft-ocr", [1.95, 100, 0]],
   ["super-productivity-focus3", [1.32, 65, 5]],
   ["super-productivity-alltasks", [1.38, 66, 0]],
-  ["super-productivity-freshstart", [1.34, 65, 12]],
   ["mail-priority-inbox", [1.75, 0, 0]],
   ["mail-split-pane", [1.14, 0, 0]],
   ["mail-compose-dock", [2, 100, 100]],
@@ -267,7 +270,10 @@ export function StoreScreenshot({
           alt={alt}
           className={cn(
             "size-full",
-            modId && modId !== "local-assistant-mentions" && modId !== "browser-element-picker"
+            modId &&
+              modId !== "super-productivity-freshstart" &&
+              modId !== "local-assistant-mentions" &&
+              modId !== "browser-element-picker"
               ? "object-cover"
               : "object-contain",
           )}
