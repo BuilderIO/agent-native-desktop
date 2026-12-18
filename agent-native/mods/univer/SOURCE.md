@@ -33,6 +33,10 @@ The base patch and reviewed mods in this folder are licensed under the Apache Li
   `Match names` to the range context menu with Univer’s native cross-sheet range picker,
   normalizes punctuation and corporate suffixes to pair fuzzy name matches onto a new
   `Matched Names` sheet, flags ties for review, and undoes in one step.
+- [Compare sheets](univer-compare-sheets/README.md) ships as a source package. It compares
+  two sheets by a chosen column or row number and lists changes on a new sheet.
+- [Split rows](univer-split-rows/README.md) ships as a source package. It expands lists
+  separated by commas, semicolons or line breaks and copies sibling values to each new row.
 
 Agent Native does not redistribute a prebuilt Univer. Get fetches the pinned upstream
 revision, applies `001-local.patch`, builds the sheet on your computer and keeps the

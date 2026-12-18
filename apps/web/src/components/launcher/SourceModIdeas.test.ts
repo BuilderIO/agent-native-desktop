@@ -45,7 +45,7 @@ it("gives each Excalidraw mod its own card and never borrows the Code window", (
 
 it("gives each FigCraft, PDFCraft and Squoosh mod its own card with matching patch digest", () => {
   for (const [appId, expected] of [
-    ["figcraft", ["Classic UI", "Pinned Swatches", "Export sets"]],
+    ["figcraft", ["Classic UI", "Pinned Swatches", "Export sets", "Merge shades"]],
     ["pdfcraft", ["Compare OCR", "Find blanks"]],
     [
       "squoosh",
@@ -98,8 +98,10 @@ it("maps Flagship Mod Pack 3 OpenCode bookmarks patch to its own distinct card",
   expect(idea!.instructions).toBe(pkg.manifest.metadata.intent);
 });
 
-it("maps Univer Unpivot columns and Match names patches to their own distinct cards", () => {
+it("maps Univer source patches to their own distinct cards", () => {
   for (const [modId, expectedName] of [
+    ["univer-compare-sheets", "Compare sheets"],
+    ["univer-split-rows", "Split rows"],
     ["univer-unpivot-columns", "Unpivot columns"],
     ["univer-match-names", "Match names"],
   ] as const) {

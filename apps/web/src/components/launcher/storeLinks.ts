@@ -57,6 +57,7 @@ const apps = new Map([
 
 const nestedMods = new Map([
   ["figcraft:original-tabs", "figcraft"],
+  ["dbeaver:copy-mermaid", "dbeaver"],
   ["dbeaver:assistant", "dbeaver"],
   ["mailspring:check-recipients", "mailspring"],
   ["appflowy:export-markdown", "appflowy"],
@@ -79,6 +80,7 @@ const mods = new Map([
     "excalidraw-frame-navigator",
     "figcraft-swatch-pinning",
     "figcraft-export-presets",
+    "figcraft-merge-shades",
     "squoosh-presets",
     "squoosh-crop-freely",
     "squoosh-choose-background",
@@ -92,6 +94,8 @@ const mods = new Map([
     "openpencil-simulate-colorblindness",
     "openpencil-merge-shades",
     "univer-agent-mentions",
+    "univer-compare-sheets",
+    "univer-split-rows",
     "univer-formula-auditor",
     "univer-unpivot-columns",
     "univer-match-names",

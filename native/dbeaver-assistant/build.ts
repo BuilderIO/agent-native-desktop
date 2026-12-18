@@ -1,4 +1,4 @@
-// Builds the DBeaver assistant bundle from the unified mod package against an installed DBeaver and runs its Java tests.
+// Builds a DBeaver plugin from the unified mod package against an installed DBeaver and runs its Java tests.
 //   node native/dbeaver-assistant/build.ts --jdk <JDK home> --dbeaver <DBeaver.app/Contents/Eclipse> [--package <dir>] [--out <jar>] [--check] [--skip-tests]
 // --check rebuilds and fails unless the result matches the committed jar and manifest jarSha256 byte for byte.
 import * as NodeChildProcess from "node:child_process";
@@ -11,7 +11,6 @@ import { readModPackage } from "../../agent-native/modPackage.ts";
 
 const here = import.meta.dirname;
 const defaultPackage = NodePath.resolve(here, "../../agent-native/mods/dbeaver/dbeaver-assistant");
-const committed = NodePath.resolve(here, "../../agent-native/mods/dbeaver/assistant.jar");
 const { values } = NodeUtil.parseArgs({
   options: {
     jdk: { type: "string" },
@@ -26,13 +25,16 @@ if (!values.jdk || !values.dbeaver) throw new Error("Pass --jdk and --dbeaver.")
 
 const packageDir = NodePath.resolve(values.package ?? defaultPackage);
 const pkg = readModPackage(packageDir);
+const mermaid = pkg.manifest.id === "dbeaver-copy-mermaid";
+const plugin = mermaid ? "mermaid" : "assistant";
+const committed = NodePath.resolve(here, `../../agent-native/mods/dbeaver/${plugin}.jar`);
 if (
   pkg.manifest.app !== "dbeaver" ||
-  pkg.manifest.id !== "dbeaver-assistant" ||
+  (!mermaid && pkg.manifest.id !== "dbeaver-assistant") ||
   pkg.manifest.kind !== "compiled" ||
   pkg.manifest.defaultOn
 ) {
-  throw new Error("Invalid DBeaver assistant mod package identity.");
+  throw new Error("Invalid DBeaver mod package identity.");
 }
 
 const javac = NodePath.join(values.jdk, "bin/javac");
@@ -44,7 +46,7 @@ const classpath = NodeFS.readdirSync(plugins)
   .map((name) => NodePath.join(plugins, name))
   .join(":");
 
-const work = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "dbeaver-assistant-"));
+const work = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "dbeaver-" + plugin + "-"));
 try {
   const srcRoot = NodePath.join(work, "src-tree");
   const classes = NodePath.join(work, "classes");
@@ -60,7 +62,7 @@ try {
     stdio: "inherit",
   });
 
-  const javaDir = NodePath.join(srcRoot, "src/com/agentnative/dbeaver/assistant");
+  const javaDir = NodePath.join(srcRoot, "src/com/agentnative/dbeaver", plugin);
   const sources = NodeFS.readdirSync(javaDir)
     .filter((name) => name.endsWith(".java"))
     .sort()
@@ -84,7 +86,7 @@ try {
         testClasses,
         "-cp",
         `${classes}:${classpath}`,
-        NodePath.join(srcRoot, "test/BridgeTest.java"),
+        NodePath.join(srcRoot, mermaid ? "test/DiagramTest.java" : "test/BridgeTest.java"),
       ],
       { stdio: "inherit" },
     );
@@ -93,17 +95,23 @@ try {
       ? bundledJre
       : NodePath.join(values.jdk, "bin/java");
     const gsonJar = NodeFS.readdirSync(plugins).find((name) => name.startsWith("com.google.gson_"));
-    if (!gsonJar) throw new Error("Could not find com.google.gson plugin jar.");
+    if (!mermaid && !gsonJar) throw new Error("Could not find com.google.gson plugin jar.");
     NodeChildProcess.execFileSync(
       runtime,
-      ["-cp", `${testClasses}:${classes}:${NodePath.join(plugins, gsonJar)}`, "BridgeTest"],
+      [
+        "-cp",
+        [testClasses, classes, ...(gsonJar ? [NodePath.join(plugins, gsonJar)] : [])].join(
+          NodePath.delimiter,
+        ),
+        mermaid ? "com.agentnative.dbeaver.mermaid.DiagramTest" : "BridgeTest",
+      ],
       { stdio: "inherit" },
     );
   }
 
   NodeFS.cpSync(classes, stage, { recursive: true });
   NodeFS.cpSync(NodePath.join(srcRoot, "plugin.xml"), NodePath.join(stage, "plugin.xml"));
-  const built = NodePath.join(work, "assistant.jar");
+  const built = NodePath.join(work, plugin + ".jar");
   NodeChildProcess.execFileSync(
     jar,
     [
@@ -123,16 +131,16 @@ try {
   const digest = (path: string) =>
     NodeCrypto.createHash("sha256").update(NodeFS.readFileSync(path)).digest("hex");
   const builtDigest = digest(built);
-  console.log(`assistant.jar sha256 ${builtDigest}`);
+  console.log(`${plugin}.jar sha256 ${builtDigest}`);
   if (values.check) {
     if (builtDigest !== digest(committed)) {
-      throw new Error("The committed assistant.jar does not match this source.");
+      throw new Error("The committed plugin JAR does not match this source.");
     }
     if (
       typeof pkg.manifest.metadata?.jarSha256 === "string" &&
       builtDigest !== pkg.manifest.metadata.jarSha256
     ) {
-      throw new Error("The built assistant.jar does not match mod.json metadata.jarSha256.");
+      throw new Error("The built plugin JAR does not match mod.json metadata.jarSha256.");
     }
     console.log("committed jar matches");
   } else {

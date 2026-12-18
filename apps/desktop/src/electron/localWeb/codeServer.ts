@@ -155,53 +155,6 @@ const askSelectionScript = `(() => {
 })();
 `;
 
-// Starter mod 2: Compact Focus Mode hides redundant embedded title chrome and adds Option+Shift+Z
-// to toggle distractions off inside the Agent Native tab without modifying any user settings file.
-const focusWorkbenchStyle = `
-html.an-code-focus .part.activitybar,
-html.an-code-focus .part.statusbar {
-  opacity: 0.12;
-  transition: opacity 150ms ease;
-}
-html.an-code-focus .part.activitybar:hover,
-html.an-code-focus .part.statusbar:hover {
-  opacity: 1;
-}
-.gettingStartedSlideCategories .gettingStartedCategory:has(a[href*="cdr.co"]) {
-  display: none !important;
-}
-`;
-
-const focusWorkbenchScript = `(() => {
-  const key = "an.codeOss.focusWorkbench";
-  const apply = (on) => {
-    document.documentElement.classList.toggle("an-code-focus", on);
-    try {
-      window.localStorage.setItem(key, on ? "1" : "0");
-    } catch {
-      // Ignore storage failures in restricted contexts.
-    }
-  };
-  try {
-    if (window.localStorage.getItem(key) === "1") apply(true);
-  } catch {
-    // Ignore storage failures.
-  }
-  // Capture first so macOS Option+Shift+Z cannot insert a character into an active editor.
-  window.addEventListener(
-    "keydown",
-    (event) => {
-      if (event.code !== "KeyZ" || !event.altKey || !event.shiftKey || event.metaKey || event.ctrlKey)
-        return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      apply(!document.documentElement.classList.contains("an-code-focus"));
-    },
-    true,
-  );
-})();
-`;
-
 // Exact SHA-256 of upstream ci/build/code-server.sh (copied verbatim to bin/code-server by build-release.sh).
 const launcherEntrySha256 = "0f2fff5dd3ad998e0259665be361cf0ac7ffa1aa0b0b10d2b2f50e0d32785212";
 
@@ -286,14 +239,6 @@ export const codeServer: LocalWebManifest = {
         "Add a status-bar button and Option+Shift+A shortcut to copy the active file and selection for a local Agent-Native assistant.",
       style: askSelectionStyle,
       script: askSelectionScript,
-    },
-    {
-      id: "focus-workbench",
-      name: "Compact Focus Mode",
-      description:
-        "Press Option+Shift+Z to dim sidebar and status chrome inside the embedded IDE tab. Turning it off restores stock Code OSS.",
-      style: focusWorkbenchStyle,
-      script: focusWorkbenchScript,
     },
     ...codeServerDesignMods,
   ],

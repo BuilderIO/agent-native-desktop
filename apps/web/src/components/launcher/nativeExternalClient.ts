@@ -149,13 +149,6 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
         summary: msg("Open Zen beside your full Agent Native chat window with one click."),
       },
       {
-        id: "command-center",
-        name: msg("Browser Command Center"),
-        summary: msg(
-          "Switch tabs, jump workspaces and run quick browser actions from one keyboard palette.",
-        ),
-      },
-      {
         id: "ask-my-tabs",
         name: msg("Ask across tabs"),
         summary: msg("Choose pages and edit exactly what goes to your assistant."),
@@ -169,13 +162,6 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
         id: "tab-cleanup",
         name: msg("Archive idle tabs"),
         summary: msg("Close duplicate and idle tabs in one pass and restore them later."),
-      },
-      {
-        id: "little-browser",
-        name: msg("Little Browser"),
-        summary: msg(
-          "Preview external links in a lightweight floating window and promote keepers to a full tab.",
-        ),
       },
       {
         id: "smart-history",
@@ -230,13 +216,6 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     category: msg("Browser"),
     storeEnabled: true,
     mods: [
-      {
-        id: "command-center",
-        name: msg("Browser Command Center"),
-        summary: msg(
-          "Switch tabs, run quick actions and open Agent Native workflows from one keyboard palette.",
-        ),
-      },
       {
         id: "ask-my-tabs",
         name: msg("Ask My Tabs"),

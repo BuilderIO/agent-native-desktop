@@ -96,6 +96,21 @@ it.layer(NodeServices.layer)("Desktop Store catalog", (it) => {
           },
         }),
       );
+      const modIds = catalog.mods.map(({ id }) => id);
+      expect(modIds).toEqual(
+        expect.arrayContaining([
+          "zen-ask-my-tabs",
+          "zen-tab-cleanup",
+          "zen-website-redesign",
+          "zen-snooze-tabs",
+          "zen-link-scrolling",
+          "zen-smart-history",
+          "brave-ask-my-tabs",
+        ]),
+      );
+      for (const retired of ["zen-little-browser", "zen-command-center", "brave-command-center"]) {
+        expect(modIds).not.toContain(retired);
+      }
       expect(catalog.mods).toContainEqual(
         expect.objectContaining({
           id: "mail-priority-inbox",

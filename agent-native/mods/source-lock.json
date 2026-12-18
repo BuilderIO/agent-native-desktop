@@ -10,6 +10,7 @@
   "excalidraw/excalidraw-slides": "81634368cdc9cd722596c17a7ce839122e6ac16695756e749f38205bc8717e23",
   "figcraft/figcraft-classic": "a9f946763510799005855f70c28b28019d080c784a49b3e30d1d461238fb64d3",
   "figcraft/figcraft-export-presets": "1ff82c64d5de8891ba12131962299a8ea785f6d4269a39f1d3740d2ee6af9eef",
+  "figcraft/figcraft-merge-shades": "cd61dc67586c6d026bab3b1aa94b76d8906d08e0ffdddeb58f7e43ee7cfd8c97",
   "figcraft/figcraft-swatch-pinning": "30f9dba0e4f53588e6bee2c0491e27bbee6d095b68a3aa476bb3f94a80652b4f",
   "github-desktop/ask-agent": "86590b4af9aadd53768e469d915d02034b44ecb4cf4436096bb16a798ffbd41a",
   "github-desktop/github-desktop-pr-checklist": "20ad2831997a52d1f98a0ee997347030121fad848ed4808f339e295163151a9a",
@@ -47,7 +48,9 @@
   "t3/last-project": "a96112fc56328cac79258a60c198fd123c1f6ad14e445f85b91806648e567987",
   "t3/simple-sidebar": "36db22726f6666cb6ccd0f74e2a0cc82eca16e28f605d46713baeaa9392bee9a",
   "univer/univer-agent-mentions": "930ee630a5819949b27c2d41d754db2d0f2b6e414419c99efe23cb94ece1af2f",
+  "univer/univer-compare-sheets": "f9424b342cb41fffbda915992d2e99f2e4394fb1ef37b8120847a3c2b57903b3",
   "univer/univer-formula-auditor": "eecd1d7b5d30b34c304fda94ce245ecb828746970f251ad33b8828a7dcd816d6",
   "univer/univer-match-names": "30d2b14d4f29c731df2a4844f9d810c40e55da69366848fdf6d8481b62cb5bb5",
+  "univer/univer-split-rows": "cb987cdb3d3e767d855d5dffaab02345969a188e23cb0d5e40eb850335b7ca34",
   "univer/univer-unpivot-columns": "5fa324362da7b46221e82048444d36c5b638050ed8d4a06c202d6b4ff2a91ac2"
 }

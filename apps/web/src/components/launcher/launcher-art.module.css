@@ -341,13 +341,6 @@
   background: linear-gradient(125deg, #ffe5cb, #ffae9b);
   color: #581b21;
 }
-[data-mod="zen-command-center"].cover,
-[data-mod="zen:command-center"].cover,
-[data-mod="zen-little-browser"].cover,
-[data-mod="zen:little-browser"].cover {
-  background: linear-gradient(125deg, #d7e7ff, #8ea8ff);
-  color: #14275b;
-}
 [data-mod="zen-ask-my-tabs"].cover,
 [data-mod="zen:ask-my-tabs"].cover,
 [data-mod="zen-link-scrolling"].cover,
@@ -364,8 +357,6 @@
   background: linear-gradient(125deg, #e7dcff, #b394ff);
   color: #29185c;
 }
-[data-mod="brave-command-center"].cover,
-[data-mod="brave:command-center"].cover,
 [data-mod="brave-ask-my-tabs"].cover,
 [data-mod="brave:ask-my-tabs"].cover {
   background: linear-gradient(125deg, #322254, #6c3a94);

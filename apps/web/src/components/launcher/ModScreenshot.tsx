@@ -4,6 +4,8 @@ import compactRows from "./previews/compact-after.jpg";
 
 const captures = [
   "univer-agent-mentions",
+  "univer-compare-sheets",
+  "univer-split-rows",
   "univer-formula-auditor",
   "univer-unpivot-columns",
   "univer-match-names",
@@ -50,6 +52,8 @@ export function modScreenshots(id: string): readonly string[] {
   if (
     id === "super-productivity-freshstart" ||
     id === "univer-agent-mentions" ||
+    id === "univer-compare-sheets" ||
+    id === "univer-split-rows" ||
     id === "univer-formula-auditor" ||
     id === "hyperframes-narration" ||
     id === "univer-unpivot-columns" ||
