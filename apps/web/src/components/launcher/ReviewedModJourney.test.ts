@@ -137,7 +137,7 @@ async function desktopInstaller() {
   return { createReviewedInstaller, ReviewedConflict };
 }
 
-it.each(["installed", "missing"])(
+it.each(["installed", "missing", "partial", "dependencies"])(
   "dispatches all three selected mods in one turn and checks %s receipts",
   async (outcome) => {
     chat.opened.mockClear();
@@ -161,7 +161,10 @@ it.each(["installed", "missing"])(
     const native = createReviewedInstaller({
       catalog: async () => structuredClone(items),
       freeBytes: async () => 20e9,
-      prepare: () => startBuild.promise,
+      prepare: async () => {
+        await startBuild.promise;
+        if (outcome === "dependencies") throw new Error("Missing build dependency");
+      },
       async apply(_, { patches }) {
         const ids = patches.map((patch) => patch.id);
         batches.push(ids);
@@ -207,7 +210,11 @@ it.each(["installed", "missing"])(
         }
         if (req.action === "reviewedInspect") return { patch: "inspected" };
         expect(req.reviewedPatch).toBe("inspected");
-        for (const item of items) item.installed = outcome === "installed";
+        for (const item of items)
+          item.installed =
+            outcome === "installed" ||
+            outcome === "dependencies" ||
+            (outcome === "partial" && item !== blocked);
         return { applied: true };
       },
     } as unknown as ReturnType<typeof useAdaptationHost>;
@@ -251,9 +258,16 @@ it.each(["installed", "missing"])(
       await native.idle(appId);
       await refresh();
       await Promise.all(results);
-      expect(batches).toEqual([items.map((row) => row.id)]);
+      expect(batches).toEqual(outcome === "dependencies" ? [] : [items.map((row) => row.id)]);
       for (const item of items) expect(JSON.stringify(start.mock.calls[0])).toContain(item.name);
-      expect(start).toHaveBeenCalledTimes(1);
+      expect(start).toHaveBeenCalledTimes(outcome === "installed" ? 1 : 2);
+      if (outcome === "partial" || outcome === "missing") {
+        expect(start.mock.calls[1]?.[0].input).toMatchObject({
+          threadId: "install",
+          runtimeMode: "approval-required",
+        });
+        expect(JSON.stringify(start.mock.calls[1])).toContain("Do not use tools");
+      }
       expect(start.mock.calls[0]?.[0].input).toMatchObject({
         threadId: "install",
         runtimeMode: "auto",
@@ -261,7 +275,9 @@ it.each(["installed", "missing"])(
       expect(bridge.createThread).not.toHaveBeenCalled();
       expect(repairRequestId).toBeTruthy();
       expect(actions).toEqual(["reviewedAdapt", "reviewedInspect", "reviewedApply"]);
-      expect(status.items.every((row) => row.installed)).toBe(outcome === "installed");
+      expect(status.items.filter((row) => row.installed)).toHaveLength(
+        outcome === "partial" ? 2 : outcome === "missing" ? 0 : 3,
+      );
       expect(hasPendingGets(appId)).toBe(false);
       const jobs = modJobStore
         .list()
@@ -269,11 +285,15 @@ it.each(["installed", "missing"])(
       expect(jobs).toHaveLength(items.length);
       for (const job of jobs) {
         const item = job.items[0]!;
-        expect(job.status).toBe(outcome === "installed" ? "succeeded" : "failed");
+        expect(job.status).toBe(
+          items.find((row) => row.id === item.id)?.installed ? "succeeded" : "failed",
+        );
         expect(item.attemptId).toBe(attempts.get(item.id));
         expect(job.thread).toBeDefined();
         expect(job.thread?.threadId).toBe("install");
-        expect(job.repairMessageId).toBe(chat.messageId);
+        expect(job.repairMessageId).toBe(
+          start.mock.calls[outcome === "dependencies" ? 1 : 0]?.[0].input.message.messageId,
+        );
         expect(job.repairRequestId).toBe(repairRequestId);
       }
       expect(chat.opened).not.toHaveBeenCalled();

@@ -39,7 +39,13 @@ import {
   type HostAttempt,
   type ModJob,
 } from "./modJobs";
-import { applyReviewedGet, connected, waitForModAccount, installTarget } from "./reviewedGet";
+import {
+  applyReviewedGet,
+  diagnoseReviewedGet,
+  connected,
+  waitForModAccount,
+  installTarget,
+} from "./reviewedGet";
 import type { useAdaptationHost } from "./useAdaptationHost";
 import type { ReviewedMod, ReviewedStatus } from "./useReviewedMods";
 
@@ -61,6 +67,8 @@ type Entry = {
   submitted?: PromiseWithResolvers<void>;
   latest: () => ReviewedMod | undefined;
   shared?: Promise<void>;
+  verified?: boolean;
+  diagnosis?: { started: boolean };
   session?: ReturnType<typeof startModInstall>;
   bind: (
     thread: ScopedThreadRef,
@@ -761,6 +769,16 @@ export function enqueueGet(input: GetInput) {
       restoreEditorTab(appId, true);
     }
   }
+  function verified(member: Entry) {
+    const row = member.latest();
+    const attemptId = accepted(member)?.attemptId;
+    return (
+      !!row?.installed &&
+      row.id === member.item.id &&
+      row.appId === appId &&
+      (!attemptId || !row.attempt || matchesInstall(member, row))
+    );
+  }
   async function execute() {
     if (session) {
       const reply = await session.claimed;
@@ -813,7 +831,6 @@ export function enqueueGet(input: GetInput) {
       if (row.id !== id || row.appId !== appId) throw new Error("The selection changed.");
       if (row.installed) {
         await syncInstalledSourceApp(appId);
-
         attachReadyApp();
         return;
       }
@@ -954,26 +971,84 @@ export function enqueueGet(input: GetInput) {
         throw repairFailure(error);
       });
       await input.refresh();
-      if (
-        (session || diagnosis || latest.selection) &&
-        selected.some((member) => {
-          const row = member.latest();
-          return !row?.installed || row.id !== member.item.id || row.appId !== appId;
-        })
-      )
-        throw new RepairError({ kind: "unapplied" });
+      // A shared build can publish some items before another one fails.
+      // Verify each exact receipt independently, including a late catalog update.
+      const check = !input.update && (session || diagnosis || latest.selection);
+      if (check && session && selected.some((member) => !verified(member))) await input.refresh();
+      const applied = check ? selected.filter(verified) : selected;
+      for (const member of selected) member.verified = applied.includes(member);
+      if (!applied.length) return;
       if (!inApp && !input.update) {
         await syncInstalledSourceApp(appId);
         attachReadyApp();
       }
-      noteModChanges(input.update ? [{ ...item, update: true }] : selected.map((e) => e.item));
+      noteModChanges(input.update ? [{ ...item, update: true }] : applied.map((e) => e.item));
       window.dispatchEvent(new Event("launcher-source-updated"));
     };
     const shared = installSelection();
-    for (const member of selected) member.shared = shared;
+    const report = { started: false };
+    for (const member of selected) {
+      member.shared = shared;
+      member.diagnosis = report;
+    }
     return shared;
   }
   entry.done = execute()
+    .then(() => {
+      if (entry.verified === false) throw new RepairError({ kind: "unapplied" });
+    })
+    .catch(async (error: unknown) => {
+      if (!session || signal.aborted || entries.get(id) !== entry) throw error;
+      // Missing acknowledgements and stale catalog revisions never authorize a
+      // second write. Reconcile against the host before asking for a diagnosis.
+      if (
+        !entry.shared &&
+        (input.latest()?.phase !== "failed" || input.latest()?.failure?.kind === "stale-revision")
+      ) {
+        await input.refresh();
+        if (!signal.aborted && verified(entry)) {
+          await syncInstalledSourceApp(appId);
+          return;
+        }
+      }
+      const latest = input.latest();
+      if (
+        !latest ||
+        latest.appId !== appId ||
+        latest.id !== id ||
+        latest.installed ||
+        latest.phase === "cancelled" ||
+        (accepted(entry)?.attemptId && !matchesInstall(entry, latest))
+      )
+        throw error;
+      fail(entry);
+      if (!entry.chat || !(await session.turn) || signal.aborted || entries.get(id) !== entry)
+        throw error;
+      const thread = entry.chat;
+      const job = modJobStore.get(entry.jobId);
+      if (
+        job?.thread?.threadId !== thread.threadId ||
+        job.thread.environmentId !== thread.environmentId
+      )
+        throw error;
+      if (entry.diagnosis?.started) throw error;
+      if (entry.diagnosis) entry.diagnosis.started = true;
+      await diagnoseReviewedGet(
+        { ...host, config: host.currentConfig() },
+        latest,
+        input.catalog,
+        entry.jobId,
+        signal,
+        () => modJobStore.patch(entry.jobId, (value) => ({ ...value, asked: true })),
+        undefined,
+        async (ref) =>
+          entries.get(id) === entry &&
+          !input.latest()?.installed &&
+          ref.threadId === thread.threadId &&
+          ref.environmentId === thread.environmentId,
+      );
+      throw error;
+    })
     .then(
       () => {
         if (entries.get(id) !== entry) return;

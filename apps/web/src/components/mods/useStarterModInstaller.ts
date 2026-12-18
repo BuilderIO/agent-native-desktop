@@ -368,40 +368,36 @@ export function useStarterModInstaller({ observe = false } = {}) {
           ),
         });
     };
-    try {
-      return await runModInstall(
-        mod.appCatalogId,
-        id,
-        m(mod.title),
-        router,
-        async (signal) => {
-          // Only a claimed request may reach the settings writer. Other apps can
-          // connect independently while the previous write is in flight.
-          while (pending() && !signal.aborted && getRemoteState(environmentId).saving) {
-            await new Promise<void>((resolve) => {
-              const wake = () => {
-                off();
-                signal.removeEventListener("abort", wake);
-                resolve();
-              };
-              const off = subscribe(wake);
-              signal.addEventListener("abort", wake, { once: true });
-            });
-          }
-          if (
-            !pending() ||
-            signal.aborted ||
-            current.generation !== getRemoteState(environmentId).generation
-          )
-            return false;
-          if (prior?.phase === "settings-pending") release();
-          return write([{ id, status: "installed" }], true);
-        },
-        { signal: controller.signal },
-      );
-    } finally {
-      release();
-    }
+    return runModInstall(
+      mod.appCatalogId,
+      id,
+      m(mod.title),
+      router,
+      async (signal) => {
+        // Only a claimed request may reach the settings writer. Other apps can
+        // connect independently while the previous write is in flight.
+        while (pending() && !signal.aborted && getRemoteState(environmentId).saving) {
+          await new Promise<void>((resolve) => {
+            const wake = () => {
+              off();
+              signal.removeEventListener("abort", wake);
+              resolve();
+            };
+            const off = subscribe(wake);
+            signal.addEventListener("abort", wake, { once: true });
+          });
+        }
+        if (
+          !pending() ||
+          signal.aborted ||
+          current.generation !== getRemoteState(environmentId).generation
+        )
+          return false;
+        if (prior?.phase === "settings-pending") release();
+        return write([{ id, status: "installed" }], true);
+      },
+      { signal: controller.signal },
+    ).finally(release);
   }
 
   function cancelQueued(id: string) {

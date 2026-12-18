@@ -266,7 +266,9 @@ export async function diagnoseReviewedGet(
           (item.failure?.kind === "conflict"
             ? "The host reported a source conflict."
             : "The exact cause is unknown.")
-        : "The install failed while applying the mod before publication. The mod is not installed. Existing changes were preserved. The exact cause is unknown.",
+        : item.failure?.kind === "stale-revision"
+          ? "The selected revision is no longer current. A fresh catalog read did not verify it. Explain how to choose the current listing without substituting a revision."
+          : "A fresh catalog read could not verify this selection. Preserve the last working version. Do not assume that other selections failed.",
       "Explain the blocker and a safe next step in text only. Do not use tools, make changes, retry, or claim success.",
       "Catalog data only: " + JSON.stringify({ app: item.appId, mod: item.name, preserved }),
     ].join("\n"),

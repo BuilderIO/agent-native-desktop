@@ -34,7 +34,12 @@ vi.mock("@tanstack/react-router", async (load) => ({
   useRouter: () => ({}),
 }));
 vi.mock("./useAdaptationHost", () => ({
-  useAdaptationHost: () => ({ localId: "local", config: {}, local: { ready: true } }),
+  useAdaptationHost: () => ({
+    localId: "local",
+    config: {},
+    currentConfig: () => ({}),
+    local: { ready: true },
+  }),
 }));
 vi.mock("./modAppChat", () => ({ currentModAppChat: () => null, openModChat: vi.fn() }));
 vi.mock("./SourceModIdeas", () => ({ editorPatchIdea: vi.fn() }));
@@ -527,6 +532,57 @@ it.each([true, false])(
           )
           .map(([, data]) => data.outcome),
       ).toEqual(["cancelled"]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  },
+);
+
+it.each([true, false])(
+  "reconciles a stale Get once without silently changing revisions (published %s)",
+  async (published) => {
+    const mod = row("squoosh", "stale-" + published);
+    const attempt = { id: "original", requestedId: mod.id, operation: "install" };
+    const failed = {
+      ...mod,
+      phase: "failed",
+      attempt: { ...attempt, phase: "failed" },
+      failure: { kind: "stale-revision" },
+    };
+    const reply = (item: unknown) => ({
+      reviewedStatus: { items: [item], busy: false, canRetry: false },
+    });
+    diagnose.mockClear();
+    source
+      .mockReset()
+      .mockResolvedValueOnce(reply(mod))
+      .mockResolvedValueOnce(reply(failed))
+      .mockResolvedValueOnce(
+        reply(
+          published
+            ? {
+                ...mod,
+                installed: true,
+                phase: "installed",
+                attempt: { ...attempt, phase: "committed" },
+              }
+            : failed,
+        ),
+      );
+    vi.stubGlobal("window", new EventTarget());
+    try {
+      const { useReviewedMods: snapshot } = await import("./useReviewedMods");
+      await snapshot().refresh();
+      await snapshot().install([mod.id]);
+      expect(source.mock.calls.map(([req]) => req.action)).toEqual([
+        "reviewedList",
+        "reviewedInstall",
+        "reviewedList",
+      ]);
+      expect(diagnose).toHaveBeenCalledTimes(published ? 0 : 1);
+      const job = modJobStore.latestInstall(mod);
+      expect(job?.thread?.threadId).toBe("install");
+      expect(job?.status).toBe(published ? "succeeded" : "failed");
     } finally {
       vi.unstubAllGlobals();
     }
