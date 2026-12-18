@@ -1443,7 +1443,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const inlinePromo = tab === "mods" && promo && !nativePromo;
   const content = (
     <div
-      className="flex size-full min-h-0 min-w-0 bg-background text-foreground"
+      className="flex size-full min-h-0 min-w-0 bg-background text-foreground group-data-[sidebar-state=collapsed]/sidebar-wrapper:pt-(--workspace-topbar-height)"
       data-testid="launcher-home"
     >
       <main
