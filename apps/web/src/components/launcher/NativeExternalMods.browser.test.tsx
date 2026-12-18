@@ -1,3 +1,4 @@
+import "../../../test/storeAgent";
 import "~/index.css";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
@@ -364,7 +365,9 @@ it("explains Ghostty Accessibility access before enabling the last-tab shortcut"
   await Promise.all(images.map((image) => image.decode()));
   expect(images.some((image) => image.naturalWidth * 10 === image.naturalHeight * 16)).toBe(true);
   await get.click();
-  expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/Accessibility.*⌘B/));
+  await vi.waitFor(() =>
+    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/Accessibility.*⌘B/)),
+  );
   expect(source).not.toHaveBeenCalledWith(
     expect.objectContaining({ action: "nativeExternalSetMod" }),
   );
@@ -376,4 +379,24 @@ it("explains Ghostty Accessibility access before enabling the last-tab shortcut"
     slug: "toggle-tabs",
     enabled: true,
   });
+});
+
+it("does not start customization after a declined host installation", async () => {
+  source.mockReset().mockResolvedValue({ nativeExternal: makeStatus("zed", { installed: false }) });
+  openPromptChat.mockClear();
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <NativeExternalDetailMods appId="zed" appName="Zed" />
+    </GTProvider>,
+  );
+  const customize = screen.getByRole("button", { name: "Customize with a prompt" });
+  await customize.click();
+  await vi.waitFor(() =>
+    expect(source).toHaveBeenCalledWith({ action: "nativeExternalInstall", id: "zed" }),
+  );
+  await expect.element(customize).toBeEnabled();
+  expect(source).not.toHaveBeenCalledWith(
+    expect.objectContaining({ action: "nativeExternalPrepareEdit" }),
+  );
+  expect(openPromptChat).not.toHaveBeenCalled();
 });

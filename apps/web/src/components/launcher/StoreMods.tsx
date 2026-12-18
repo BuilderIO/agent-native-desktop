@@ -1,3 +1,5 @@
+import { useRouter } from "@tanstack/react-router";
+import { installImportedMod } from "./ModInstallReview";
 import { rankStore } from "@t3tools/shared/storeSearch";
 import { firstPartyAppName, T3_APP_NAME } from "@agent-native/shell/appNames";
 import { DiscoverSkeleton, ModRowsSkeleton } from "./StoreSkeleton";
@@ -33,12 +35,10 @@ import { modStatus, discoverMods, storeStarterMods } from "../mods/modState";
 import { useStarterModInstaller } from "../mods/useStarterModInstaller";
 import { editorPatchIdea } from "./SourceModIdeas";
 import {
-  acquire,
   canGet,
   canLaunch,
   editors,
   openEditorMods,
-  selectSourceMod,
   supportsStoreMods,
   t3App,
   useLibrary,
@@ -354,6 +354,7 @@ function SourceList({
   active: string;
 }) {
   const { catalog, busy, library, refresh, offline, syncing, loading, failed, reviewed } = state;
+  const router = useRouter();
   const gt = useGT();
   const m = useMessages();
   const stages = useGetStages();
@@ -449,7 +450,11 @@ function SourceList({
             {ordered.map(({ mod, kind }) => {
               const props = {
                 installed: catalog?.installedPatches?.includes(mod.patch) ?? false,
-                onSelect: () => void acquire(t3App, "open").then(() => selectSourceMod(mod)),
+                onSelect: () =>
+                  void installImportedMod(
+                    { mod, title: mod.name, digest: reviewedT3Id(mod) },
+                    router,
+                  ),
               };
               const key = mod.name + mod.patch;
               return (
@@ -556,7 +561,7 @@ function SourceList({
                         variant="secondary"
                         disabled={!!busy}
                         aria-label={gt("Open {app} for {patch}", { app: app.name, patch: name })}
-                        onClick={() => void openEditorMods(app)}
+                        onClick={() => void openEditorMods(app, undefined, router)}
                       >
                         {gt("Open")}
                       </Button>
@@ -663,7 +668,7 @@ function WorkspaceModAction({
       label={activity.status === "installed" ? gt("Installing…") : gt("Updating…")}
       name={name}
     />
-  ) : activity?.phase === "failed" && !mods.error ? (
+  ) : activity?.phase === "failed" && activity.status !== "installed" && !mods.error ? (
     <div className="flex flex-wrap items-center justify-end gap-2">
       <span role="status" className="text-xs text-destructive">
         {gt("Could not save")}

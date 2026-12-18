@@ -1,3 +1,4 @@
+import { ModInstallReview } from "./ModInstallReview";
 import { useRouter } from "@tanstack/react-router";
 import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
@@ -98,7 +99,9 @@ export function ModNotifications() {
       const next = modJobStore.list();
       const changed = next.filter(
         (job) =>
-          job.status === "failed" && prior.find((old) => old.id === job.id)?.status === "running",
+          !job.installChat &&
+          job.status === "failed" &&
+          prior.find((old) => old.id === job.id)?.status === "running",
       );
       prior = next;
       for (const job of next) {
@@ -237,33 +240,13 @@ export function ModChatStatus({
     (shell.hasPendingApprovals ||
       shell.hasPendingUserInput ||
       threadRuntimeIsActive(shell.runtime));
-  const jobs = useSyncExternalStore(modJobStore.subscribe, modJobStore.list);
-  if (job?.installChat && job.status !== "failed" && !writing) {
-    const selection = jobs.filter(
-      (other) =>
-        other.installChat &&
-        !other.superseded &&
-        other.thread?.environmentId === environmentId &&
-        other.thread.threadId === threadId &&
-        other.status === job.status,
-    );
-    const items = selection.flatMap((other) => other.items).reverse();
+  // Shared installs have one progress surface and one verified outcome per selection.
+  if (!job || job.installChat)
     return (
-      <div
-        role="status"
-        className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2 text-sm"
-      >
-        {job.asked && job.status === "running"
-          ? job.repair?.phase === "applying"
-            ? gt("Building app")
-            : gt("{count, plural, =1 {Installing mod} other {Installing {count} mods}}", {
-                count: items.length,
-              })
-          : jobSummary({ ...job, items }, messages)}
-        {job.status === "running" && <Elapsed startedAt={job.createdAt} />}
-      </div>
+      <ModInstallReview
+        thread={{ environmentId: environmentId as EnvironmentId, threadId: threadId as ThreadId }}
+      />
     );
-  }
   if (job && ((job.status === "running" && repair) || writing))
     return (
       <RepairProgress
