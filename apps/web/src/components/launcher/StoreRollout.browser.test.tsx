@@ -64,6 +64,7 @@ it("finds Code OSS via VS Code aliases and installs it from Store search", async
 });
 
 it.each([
+  ["open-webui", "compare-answers", "Compare answers", "collect-code", "Collect code"],
   ["code-server", "modern-workbench", "Modern Workbench", "vertical-tabs", "Vertical Tabs"],
   [
     "openclaw",

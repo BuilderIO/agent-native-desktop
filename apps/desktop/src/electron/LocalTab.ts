@@ -17,6 +17,7 @@ let nextPartition = 0;
 export interface LocalGuest {
   readonly storage: string;
   readonly headers: Readonly<Record<string, string>>;
+  readonly downloadFilenames?: readonly string[];
   readonly blobUrls?: boolean;
   readonly allowedReadOrigins?: readonly string[];
 }
@@ -54,7 +55,15 @@ export function createLocalTab(origin: string, preload?: string, guest?: LocalGu
     preload,
     guest && {
       session: Electron.session.fromPath(guest.storage),
-      download: blockDownload,
+      download(event, item) {
+        const url = URL.parse(item.getURL());
+        if (
+          url?.protocol !== "blob:" ||
+          url.origin !== origin ||
+          !guest.downloadFilenames?.includes(item.getFilename())
+        )
+          blockDownload(event);
+      },
       stamp: { origins: new Set([origin, socketOrigin]), headers: guest.headers },
     },
   );
@@ -352,6 +361,7 @@ export function isolatedView(
     },
   });
   const contents = view.webContents;
+  contents.once("destroyed", () => session.off("will-download", download));
   contents.on("will-navigate", (event) => {
     if (!canNavigate(event.url)) event.preventDefault();
   });

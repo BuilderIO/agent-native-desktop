@@ -229,6 +229,20 @@ const picks = [
     search: "quick dev server presets",
   },
   {
+    id: "open-webui-compare-answers",
+    listingId: "open-webui:compare-answers",
+    appId: "open-webui",
+    name: msg("Compare answers"),
+    search: "compare answers",
+  },
+  {
+    id: "open-webui-collect-code",
+    listingId: "open-webui:collect-code",
+    appId: "open-webui",
+    name: msg("Collect code"),
+    search: "collect code",
+  },
+  {
     id: "storybook-story-jump",
     listingId: "storybook:story-jump",
     appId: "storybook",

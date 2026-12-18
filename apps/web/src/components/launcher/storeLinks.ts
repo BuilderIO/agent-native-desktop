@@ -56,6 +56,8 @@ const apps = new Map([
 ]);
 
 const nestedMods = new Map([
+  ["open-webui:compare-answers", "open-webui"],
+  ["open-webui:collect-code", "open-webui"],
   ["figcraft:original-tabs", "figcraft"],
   ["dbeaver:copy-mermaid", "dbeaver"],
   ["dbeaver:assistant", "dbeaver"],

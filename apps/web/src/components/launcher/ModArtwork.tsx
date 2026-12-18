@@ -298,6 +298,14 @@ const summaries = new Map([
     msg("Send a research tab away until tomorrow morning and have it reopen in its workspace."),
   ],
   ["zen-link-scrolling", msg("Scroll two versions of a document together in split view.")],
+  [
+    "open-webui-compare-answers",
+    msg("See which words or lines changed between two replies to the same prompt."),
+  ],
+  [
+    "open-webui-collect-code",
+    msg("Download every code block in a reply as one Markdown file, in order."),
+  ],
   ["openclaw-prompt-preflight", msg("Spot a risky action in your prompt before it runs.")],
   [
     "openclaw-session-brief-export",
@@ -374,6 +382,8 @@ const nativeKeys = new Map([
   ["zen:snooze-tabs", "zen-snooze-tabs"],
   ["zen:link-scrolling", "zen-link-scrolling"],
   ["zen:smart-history", "zen-smart-history"],
+  ["open-webui:compare-answers", "open-webui-compare-answers"],
+  ["open-webui:collect-code", "open-webui-collect-code"],
   ["openclaw:prompt-preflight", "openclaw-prompt-preflight"],
   ["openclaw:session-brief-export", "openclaw-session-brief-export"],
   ["brave:ask-my-tabs", "brave-ask-my-tabs"],

@@ -153,6 +153,15 @@ it("keeps private IDs, unlisted destinations and actions out of public links", (
   expect(collectionLink("mods", "", null, "private")).toBe(base + "?tab=mods");
 });
 
+it.each(["compare-answers", "collect-code"])("opens the Open WebUI %s listing", (id) => {
+  const modId = "open-webui:" + id;
+  expect(modLink(modId)).toBe(base + "?tab=mods&mod=open-webui-" + id);
+  expect(storeDestination(readStoreLink(protocol + "mod/open-webui-" + id))).toMatchObject({
+    appId: "open-webui",
+    modId,
+  });
+});
+
 it.each([
   ["zen:little-browser", "zen-little-browser"],
   ["zen:command-center", "zen-command-center"],

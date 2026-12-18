@@ -41,6 +41,7 @@ export interface LocalWebMod {
   // Served from the gateway and added to the app's HTML pages while the mod is on.
   readonly style?: string;
   readonly script?: string;
+  readonly downloadFilename?: string;
 }
 
 export interface LocalWebAssistantAction {
