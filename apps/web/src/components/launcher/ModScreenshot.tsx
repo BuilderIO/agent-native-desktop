@@ -26,7 +26,6 @@ const captures = [
   "squoosh-batch",
   "squoosh-presets",
   "super-productivity-focus3",
-  "super-productivity-alltasks",
   "super-productivity-freshstart",
 ] as const;
 export type ModCapture = (typeof captures)[number];

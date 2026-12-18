@@ -24,6 +24,8 @@ import univerCompareSheets1 from "../../../../../agent-native/mods/univer/univer
 import univerCompareSheets2 from "../../../../../agent-native/mods/univer/univer-compare-sheets/assets/preview-2.webp";
 import univerSplitRows1 from "../../../../../agent-native/mods/univer/univer-split-rows/assets/preview-1.webp";
 import univerSplitRows2 from "../../../../../agent-native/mods/univer/univer-split-rows/assets/preview-2.webp";
+import queryGrid from "./mod-promo/dbeaver-query-studio/preview-1.webp";
+import queryWorkspace from "./mod-promo/dbeaver-query-studio/preview-2.webp";
 import blanksMenu from "../../../../../agent-native/mods/pdfcraft/pdfcraft-find-blanks/assets/preview-1.webp";
 import blanksSelection from "../../../../../agent-native/mods/pdfcraft/pdfcraft-find-blanks/assets/preview-2.webp";
 import markmap from "./previews/markmap.png";
@@ -48,6 +50,7 @@ const galleries = new Map<string, string[]>([
   ["univer-compare-sheets", [univerCompareSheets1, univerCompareSheets2]],
   ["univer-split-rows", [univerSplitRows1, univerSplitRows2]],
   ["super-productivity-freshstart", [missedPlans, movedPlans]],
+  ["dbeaver-query-studio", [queryGrid, queryWorkspace]],
   ["markmap", [markmap]],
   ["opencut", [opencut]],
 ]);
@@ -246,7 +249,6 @@ const focus = new Map<string, Focus>([
   ["squoosh-presets", [1.65, 100, 74]],
   ["pdfcraft-ocr", [1.95, 100, 0]],
   ["super-productivity-focus3", [1.32, 65, 5]],
-  ["super-productivity-alltasks", [1.38, 66, 0]],
   ["mail-priority-inbox", [1.75, 0, 0]],
   ["mail-split-pane", [1.14, 0, 0]],
   ["mail-compose-dock", [2, 100, 100]],

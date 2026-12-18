@@ -75,7 +75,6 @@ const summaries = new Map([
     msg("Type a LaTeX fraction and get a sharp equation you can reopen and edit on the board."),
   ],
   ["excalidraw-agent-mentions", msg("Tag @Claude or @ChatGPT on a diagram.")],
-  ["excalidraw-mermaid-import", msg("Paste Mermaid syntax into editable Excalidraw shapes.")],
   [
     "excalidraw-export-grid",
     msg("Keep the graph paper behind a floor plan when saving it as a PNG."),
@@ -126,12 +125,7 @@ const summaries = new Map([
     "super-productivity-focus3",
     msg("Pin up to three tasks in Today and fold the rest away without hiding urgent work."),
   ],
-  ["super-productivity-alltasks", msg("Search tasks across all your projects.")],
   ["super-productivity-freshstart", msg("Move missed plans together without changing deadlines.")],
-  [
-    "super-productivity-focus-bar",
-    msg("Keep a compact Pomodoro and active-task strip pinned up top."),
-  ],
   ["opencode-review", msg("Mark a file reviewed and jump to the next diff.")],
   [
     "opencode-diff-bookmarks",
@@ -192,7 +186,7 @@ const summaries = new Map([
   ],
   ["zen-arc-command-chrome", msg("Float the address bar over a full-bleed page, Arc style.")],
   ["zed-minimal-focus", msg("Hide tabs, breadcrumbs, scrollbars and gutter icons.")],
-  ["dbeaver-query-studio", msg("Dark theme, Menlo type and striped result grids.")],
+  ["dbeaver-query-studio", msg("Scan results with right-aligned numbers.")],
   ["lapce-modal-editing", msg("Edit with Vim keybindings and a visible mode indicator.")],
   [
     "codeedit-focused-defaults",
@@ -271,6 +265,16 @@ const summaries = new Map([
   [
     "openpencil-stress-test-text",
     msg("Stretch labels by 35% to see which buttons break when the design gets translated."),
+  ],
+  [
+    "openpencil-simulate-colorblindness",
+    msg(
+      "See which red and green chart lines become indistinguishable without changing a single fill.",
+    ),
+  ],
+  [
+    "openpencil-merge-shades",
+    msg("Turn six nearly identical grays into one consistent fill across the selection."),
   ],
   ["zen-agent-split-view", msg("Tile Zen beside your full Agent Native chat window.")],
   [
@@ -401,6 +405,7 @@ export function modSummary(id: string, resolve: MessageResolver = m) {
 // Only these specific frames in the app gallery show the feature enabled.
 // Other entries can include a stock control, an illustration or an unrelated app view.
 const galleryFrames = new Map<string, readonly [string, ...number[]]>([
+  ["dbeaver-query-studio", ["dbeaver-query-studio", 0, 1]],
   ["photocraft-comments", ["photocraft-comments", 0]],
   ["photocraft-darkroom", ["photocraft-darkroom", 0, 1]],
   ["mail-priority-inbox", ["mail-priority-inbox", 1]],
