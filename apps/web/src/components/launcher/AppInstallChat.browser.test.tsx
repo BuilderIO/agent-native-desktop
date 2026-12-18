@@ -420,7 +420,7 @@ it("cancels skipped setup permanently and reconnects a failed turn without losin
   const drafts = useComposerDraftStore.getState();
   drafts.setPrompt(thread, "Keep my notes");
   await screen.rerender(<Timeline thread={thread} />);
-  await expect.element(screen.getByText("Installing Pireel")).toBeVisible();
+  expect(screen.container.querySelector("[role=status]")).toBeNull();
   end(thread.threadId, "failed");
   await screen.getByRole("button", { name: "Connect AI" }).click();
   await vi.waitFor(() => expect(readConnectAi()).toBeTruthy());
@@ -442,7 +442,8 @@ it("cancels skipped setup permanently and reconnects a failed turn without losin
   source.mockResolvedValue({ saved: true });
   await acquireFromChat(thread, "pireel", "get", () => false);
   end(thread.threadId);
-  await expect.element(screen.getByRole("button", { name: "Use app" })).toBeVisible();
+  await screen.rerender(<Timeline thread={thread} />);
+  expect(screen.container.textContent).not.toMatch(/Use app|Installed/);
   expect(source).toHaveBeenCalledOnce();
   expect(drafts.getComposerDraft(thread)?.prompt).toBe("Keep my notes");
   drafts.setPrompt(thread, "");
@@ -804,13 +805,10 @@ it("reports a failed tool separately from verified and cancelled siblings, witho
   app.finish("unverified");
   cancelled.cancel();
   await using screen = await render(<Timeline thread={thread} />);
-  await expect.element(screen.getByText("Not verified · openDAW")).toBeVisible();
-  expect(screen.container.textContent).not.toMatch(/Markers|Use app|Retry/);
-  // A mod that never sent its own turn has no place in the timeline to report an outcome.
+  expect(screen.container.textContent).not.toMatch(/Markers|Use app|Retry|Not verified/);
   mod.finish("installed");
   await screen.rerender(<Timeline thread={thread} />);
-  expect(screen.container.textContent).not.toMatch(/Installed|Use app|Edit app/);
-  await expect.element(screen.getByText("Not verified · openDAW")).toBeVisible();
+  expect(screen.container.textContent).not.toMatch(/Installed|Use app|Edit app|Not verified/);
   expect(sendTurn).toHaveBeenCalledOnce();
   expect(resume).toHaveBeenCalledOnce();
 });
@@ -1107,3 +1105,21 @@ it.each(["app", "mod", "missed twice", "declined", "stopped"])(
     handle.finish(taken ? "installed" : "unverified");
   },
 );
+
+it("keeps ordinary and past install turns free of install cards after a cold return", async () => {
+  using _agent = setupAgent();
+  const thread = nextThread();
+  const context = { version: 1, records: [modContext("Notes", "Install it.", "opendaw")] };
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TooltipProvider>
+        <InstallTurnStatus
+          thread={thread}
+          message={{ id: "old", role: "user", runId: "run", context }}
+        />
+        <InstallTurnStatus thread={thread} message={{ id: "plain", role: "user", runId: "run" }} />
+      </TooltipProvider>
+    </GTProvider>,
+  );
+  expect(screen.container.querySelector("[role=status]")).toBeNull();
+});
