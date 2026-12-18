@@ -3,7 +3,15 @@ import { msg, useGT } from "gt-react";
 import { useEffect, useState } from "react";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { m } from "~/i18n/messages";
-import { acquireForMod, editors, isAppInstalled, appModFlags, toggleMod } from "./library";
+import {
+  acquireForMod,
+  editors,
+  isAppInstalled,
+  appModFlags,
+  toggleMod,
+  noteModChanges,
+  settleTabMods,
+} from "./library";
 import { localWebMods, setLocalWebMod, type LocalWebModState } from "./localWebClient";
 import {
   isExternalNativeApp,
@@ -81,7 +89,7 @@ export async function changeHostMod(
   enabled: boolean,
   signal = new AbortController().signal,
   saving?: () => void,
-): Promise<"cancelled" | "changed"> {
+): Promise<"cancelled" | "changed" | "reload"> {
   const app = editors.find((entry) => entry.id === appId);
   if (!app) throw new Error(m(msg("Something went wrong. Try again.")));
   if (enabled) {
@@ -102,17 +110,23 @@ export async function changeHostMod(
     !next.mods.some((mod) => mod.id === modId && mod.enabled === enabled)
   )
     throw new Error(m(msg("Something went wrong. Try again.")));
-  // A saved mod is not permission to close a guest with unsaved work. Its next launch reads the new flags.
+  // Keep a separate pending change per saved host preference. An inverse toggle
+  // can match the running edition again without reopening or closing the app.
+  const saved = next.mods.find((mod) => mod.id === modId);
+  const reload = saved && "reopenRequired" in saved && saved.reopenRequired;
+  const key = "host:" + modId;
+  if (reload) noteModChanges([{ appId, id: key, update: true }]);
+  else if (saved && "active" in saved) settleTabMods(appId, new Set([key]));
   for (const receive of listeners) receive(appId, next);
-  return "changed";
+  return reload ? "reload" : "changed";
 }
 
 export function hostModActions(appId: string, modId: string) {
   return {
     abortable: true,
     get: async (signal: AbortSignal, saving: () => void) => {
-      if ((await changeHostMod(appId, modId, true, signal, saving)) === "cancelled")
-        return "cancelled" as const;
+      const outcome = await changeHostMod(appId, modId, true, signal, saving);
+      if (outcome !== "changed") return outcome;
     },
     remove: () => removeNativeMod(appId, modId, () => changeHostMod(appId, modId, false)),
   };

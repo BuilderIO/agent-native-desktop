@@ -7,6 +7,7 @@ import { editors, useLibrary } from "./library";
 import { localWebMods, type LocalWebModState } from "./localWebClient";
 import { NativeMods, type NativeMod } from "./NativeMods";
 import { changeHostMod, hostModActions, useHostMods } from "./hostMods";
+import { ModReopenNotice } from "./ModReopenNotice";
 import { removeNativeMod } from "./removalRecovery";
 import { hasSource } from "./sourceClient";
 
@@ -161,6 +162,9 @@ export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
   return (
     <>
       {error && <p role="alert">{error}</p>}
+      {status?.mods.some((mod) => "reopenRequired" in mod && mod.reopenRequired) && (
+        <ModReopenNotice appId={appId} />
+      )}
       <NativeMods appId={appId} mods={mods} />
     </>
   );

@@ -60,6 +60,8 @@ import { CodeServerActions } from "./CodeServerActions";
 import { localWebMods } from "./localWebClient";
 import { useLocalWebEditableProject } from "./useLocalWebEditableProject";
 import { EditorFrame } from "./FigcraftTabs";
+import { editorSaved } from "./editorDirty";
+import { hasPendingGets } from "./reviewedGetQueue";
 import { ReviewedActivation } from "./ReviewedActivation";
 import { ExcalidrawEditions } from "./ExcalidrawEditions";
 import { T3Editor } from "./T3Editor";
@@ -311,7 +313,11 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
   const [pendingSwitches, setPendingSwitches] = useState<
     Record<string, EditionSwitchPending & { readonly urlAtDecision: string }>
   >({});
-  const reloadEditionNow = async (id: string) => {
+  const reloadEditionNow = async (id: string, automatic?: ReadonlySet<string>) => {
+    // Background activation may only remount the exact saved build the user
+    // left open. Never close a native tab, prompt to switch origins or replace
+    // an editor that became dirty while the status request was in flight.
+    if (automatic && isAppTab(id)) return;
     if (
       isAppTab(id) &&
       !["worldmonitor", "plannotator"].includes(id) &&
@@ -368,6 +374,14 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
         Boolean(currentTab.url) &&
         Boolean(nextUrl) &&
         originKey(currentTab.url) !== originKey(nextUrl);
+      if (
+        automatic &&
+        (originChanging ||
+          !(await editorSaved(id)) ||
+          liveTab(id)?.pendingMods !== automatic ||
+          hasPendingGets(id))
+      )
+        return;
       if (originChanging) {
         const toLocal = Boolean(reply.editionUrl);
         const host = new URL(toLocal ? currentTab.url : nextUrl).host;
@@ -416,7 +430,8 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
         return next;
       });
       setTabEdition(id, nextUrl, nextVersion);
-    } else if (currentTab?.pendingMods?.size) {
+    } else if (automatic) return;
+    else if (currentTab?.pendingMods?.size) {
       setTabEdition(id, currentTab.url);
     }
     setEditions((prev) => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }));
@@ -427,13 +442,15 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
   const reloadSlots = useRef(
     new Map<string, { running?: Promise<void> | undefined; queued?: Promise<void> | undefined }>(),
   );
-  const reloadEdition = (id: string): Promise<void> => trackAppRestart(id, () => queueReload(id));
-  const queueReload = (id: string): Promise<void> => {
+  const reloadEdition = (id: string, automatic?: ReadonlySet<string>): Promise<void> =>
+    trackAppRestart(id, () => queueReload(id, automatic));
+  const queueReload = (id: string, automatic?: ReadonlySet<string>): Promise<void> => {
     const slot = reloadSlots.current.get(id) ?? {};
     reloadSlots.current.set(id, slot);
     if (slot.queued) return slot.queued;
+    if (automatic && slot.running) return slot.running;
     const start = () => {
-      const run = reloadEditionNow(id)
+      const run = reloadEditionNow(id, automatic)
         .catch(() => {})
         .finally(() => {
           if (slot.running === run) slot.running = undefined;
@@ -534,7 +551,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                     <ReviewedActivation
                       appId={app.id}
                       pending={pendingMods}
-                      onReload={() => void reloadEdition(app.id)}
+                      onReload={() => void reloadEdition(app.id, pendingMods)}
                       notice={!drawer}
                     />
                   ) : null}
