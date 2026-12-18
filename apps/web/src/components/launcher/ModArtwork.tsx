@@ -416,6 +416,7 @@ const nativeKeys = new Map([
   ["rustyfiles:adaptive-layout", "rustyfiles-adaptive-layout"],
   ["zed:agent-tasks", "zed-agent-tasks"],
   ["zed:quiet-defaults", "zed-quiet-defaults"],
+  ["code-server:route-comments", "code-server-route-comments"],
   ["code-server:ask-selection", "code-server-ask-selection"],
   ["memos:carry-unfinished", "memos-carry-unfinished"],
   ["memos:split-headings", "memos-split-headings"],

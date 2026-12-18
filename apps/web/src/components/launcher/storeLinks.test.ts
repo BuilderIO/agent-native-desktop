@@ -93,6 +93,7 @@ it("round-trips public mod aliases and nested details", () => {
     ["hyperframes-narration", "hyperframes-linked-narration"],
     ["squoosh-batch", "squoosh-batch-compression"],
     ["excalidraw-code", "excalidraw-code-window"],
+    ["code-server:route-comments", "code-server-route-comments"],
     ["dbeaver:copy-mermaid", "dbeaver-copy-mermaid"],
     ["memos:carry-unfinished", "memos-carry-unfinished"],
     ["memos:split-headings", "memos-split-headings"],
@@ -140,6 +141,10 @@ it("round-trips public mod aliases and nested details", () => {
     expect(modLink(id)).toBe(base + "?tab=mods&mod=" + slug);
     expect(storeDestination(readStoreLink(protocol + "mod/" + slug)).modId).toBe(id);
   }
+  expect(storeDestination({ tab: "mods", mod: "code-server-route-comments" })).toMatchObject({
+    appId: "code-server",
+    modId: "code-server:route-comments",
+  });
   expect(storeDestination({ tab: "mods", mod: "dbeaver-assistant" })).toMatchObject({
     appId: "dbeaver",
     modId: "dbeaver:assistant",

@@ -207,3 +207,101 @@ it("opens a removable selection in Agents and only sends to the chosen recipient
     vi.unstubAllGlobals();
   }
 });
+
+it.each([
+  ["Claude", "claudeAgent"],
+  ["ChatGPT", "codex"],
+])(
+  "routes a %s comment without Modern Workbench and returns only an explicit proposal",
+  async (provider, driver) => {
+    const { registerWorkspaceAppAssistantMentions } = await import("@agent-native/shell");
+    const { EnvironmentId, ProviderInstanceId } = await import("@t3tools/contracts");
+    const deliver = vi.fn(
+      async (
+        _app: string,
+        _key: string,
+        mention: { response?: { send: (text: string) => void } },
+      ) => {
+        mention.response?.send("```ts\n  return 0;\n```");
+        return true;
+      },
+    );
+    const unregister = registerWorkspaceAppAssistantMentions({
+      environmentId: EnvironmentId.make("local"),
+      assistants: [],
+      editorRecipients: ["codex", "claudeAgent"].map((kind) => ({
+        name: kind === "codex" ? "Codex" : "Claude",
+        handle: "editor-" + kind.toLowerCase(),
+        editorProvider: ProviderInstanceId.make(kind),
+      })),
+      deliver,
+    });
+    let emit: ((event: { id: string; action: string; selection: string }) => void) | undefined;
+    vi.stubGlobal("launcherPackages", {
+      onLocalWebSelection: (fn: typeof emit) => {
+        emit = fn;
+        return () => {
+          emit = undefined;
+        };
+      },
+    });
+    vi.mocked(source).mockClear().mockResolvedValue({ path: "/work/atlas" });
+    let requestId = "550e8400-e29b-41d4-a716-446655440000";
+    const open = () =>
+      emit?.({
+        id: "code-server",
+        action: "route-comment",
+        selection: JSON.stringify({
+          requestId,
+          provider,
+          location: "price.ts:3-4",
+          code: "// @" + provider + " Clamp totals\nreturn price;",
+          question: "Clamp totals",
+        }),
+      });
+    try {
+      await using screen = await render(
+        <GTProvider translations={{ en: {} }} locale="en">
+          <CodeServerActions actionsHost={null} visible onReload={vi.fn()} />
+        </GTProvider>,
+      );
+      open();
+      await expect.element(screen.getByText("@price.ts:3-4")).toBeVisible();
+      expect(screen.container.querySelector("aside")?.dataset.provider).toBe(driver);
+      expect(deliver).not.toHaveBeenCalled();
+      await screen.getByRole("button", { name: "Close" }).click();
+      expect(source).toHaveBeenCalledWith({
+        action: "codeServerReview",
+        requestId,
+        reviewedPatch: "",
+      });
+      expect(deliver).not.toHaveBeenCalled();
+      requestId = "550e8400-e29b-41d4-a716-446655440001";
+      open();
+      await expect.element(screen.getByText("@price.ts:3-4")).toBeVisible();
+      await vi.waitFor(() =>
+        expect(screen.container.querySelector("aside pre span")).not.toBeNull(),
+      );
+      await screen.getByRole("button", { name: "Send" }).click();
+      expect(deliver).toHaveBeenCalledOnce();
+      await vi.waitFor(() =>
+        expect(source).toHaveBeenCalledWith({
+          action: "codeServerReview",
+          requestId,
+          reviewedPatch: "  return 0;",
+        }),
+      );
+      expect(deliver).toHaveBeenCalledExactlyOnceWith(
+        "code-server",
+        "editor:code-server",
+        expect.objectContaining({
+          editorProvider: driver,
+          prompt: expect.stringContaining("Clamp totals\n\nprice.ts:3-4"),
+        }),
+      );
+    } finally {
+      unregister();
+      vi.unstubAllGlobals();
+    }
+  },
+);

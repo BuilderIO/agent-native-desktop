@@ -58,6 +58,7 @@ const apps = new Map([
 const nestedMods = new Map([
   ["memos:carry-unfinished", "memos"],
   ["memos:split-headings", "memos"],
+  ["code-server:route-comments", "code-server"],
   ["comfyui:compare-workflows", "comfyui"],
   ["comfyui:trace-inputs", "comfyui"],
   ["figcraft:original-tabs", "figcraft"],

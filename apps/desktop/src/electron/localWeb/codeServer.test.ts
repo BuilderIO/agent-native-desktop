@@ -119,6 +119,7 @@ describe("codeServer manifest", () => {
   it("ships independent starter mods with gateway-safe ids and valid JS", () => {
     expect(codeServer.mods?.map((mod) => mod.id)).toEqual([
       "ask-selection",
+      "route-comments",
       "modern-workbench",
       "vertical-tabs",
     ]);
@@ -180,7 +181,19 @@ describe("codeServer manifest", () => {
     expect(writeText).toHaveBeenCalledExactlyOnceWith(
       "In a.ts:\n\n```\n  const x = 2;\n  return x;\n```\n",
     );
+    const route = codeServer.mods?.find((mod) => mod.id === "route-comments")?.prepare;
+    if (!route) throw new Error("Missing Route comments extension");
+    await route(profile, true);
+    await route(profile, true);
     await prepare(profile, false);
+    expect(JSON.parse(await NodeFSP.readFile(index, "utf8"))).toEqual([
+      other,
+      expect.objectContaining({ relativeLocation: "agent-native.route-comments" }),
+    ]);
+    await route(profile, false);
+    await expect(
+      NodeFSP.stat(NodePath.join(extensions, "agent-native.route-comments")),
+    ).rejects.toMatchObject({ code: "ENOENT" });
     expect(JSON.parse(await NodeFSP.readFile(index, "utf8"))).toEqual([other]);
     await expect(NodeFSP.stat(dir)).rejects.toMatchObject({ code: "ENOENT" });
   });
@@ -371,5 +384,71 @@ describe("codeServerProject store", () => {
     // Clear removes the saved choice so next open asks again.
     await store.clear();
     expect(await store.current()).toBeUndefined();
+  });
+});
+
+describe("Route comments", () => {
+  it("registers only explicit Quick Fix actions for supported comment tags", async () => {
+    const { reviewScript } = await import("./codeServerRouteComments.ts");
+    const provide = vi.fn();
+    const command = vi.fn();
+    const api = {
+      CodeActionKind: { QuickFix: "quickfix" },
+      CodeActionTriggerKind: { Automatic: 2 },
+      CodeAction: class {
+        readonly title: string;
+        readonly kind: string;
+        constructor(title: string, kind: string) {
+          this.title = title;
+          this.kind = kind;
+        }
+      },
+      languages: { registerCodeActionsProvider: provide },
+      commands: { registerCommand: command },
+      workspace: { registerTextDocumentContentProvider: vi.fn() },
+      window: { tabGroups: { onDidChangeTabs: vi.fn() } },
+    };
+    const activate = new Function(
+      "process",
+      "require",
+      "exports",
+      reviewScript + "\nreturn exports.activate;",
+    )(
+      { env: { AGENT_NATIVE_REVIEW_SOCKET: "test" } },
+      (id: string) => (id === "vscode" ? api : {}),
+      {},
+    );
+    activate({ subscriptions: [] });
+    const provider = provide.mock.calls[0]![1];
+    const actions = (text: string, triggerKind = 1) =>
+      provider.provideCodeActions(
+        { uri: "file:///test", version: 2, lineAt: () => ({ text }) },
+        { start: { line: 4 } },
+        { triggerKind },
+      );
+    for (const [note, title] of [
+      ["// @Claude explain", "Claude"],
+      ["  # @ChatGPT: simplify", "ChatGPT"],
+      ["/* @claude fix this */", "Claude"],
+      ["x++; // @chatgpt check", "ChatGPT"],
+    ] as const) {
+      expect(actions(note, 2)).toBeUndefined();
+      expect(actions(note)).toMatchObject([
+        {
+          title: "Review with " + title,
+          kind: "quickfix",
+          command: { arguments: ["file:///test", 2, 4] },
+        },
+      ]);
+    }
+    for (const text of [
+      "@Claude text",
+      "// @ClaudeCode test",
+      "// @Claude",
+      "/* @Claude */",
+      "// @Someone fix",
+    ])
+      expect(actions(text)).toBeUndefined();
+    expect(command).toHaveBeenCalledTimes(3);
   });
 });

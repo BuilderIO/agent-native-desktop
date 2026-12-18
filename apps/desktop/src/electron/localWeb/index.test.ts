@@ -93,6 +93,7 @@ it("ignores retired starter mods from older local app profiles", async () => {
   expect(await apps.handle("localWebMods", "code-server")).toEqual({
     localWebMods: [
       expect.objectContaining({ id: "ask-selection", enabled: false }),
+      expect.objectContaining({ id: "route-comments", enabled: false }),
       expect.objectContaining({ id: "modern-workbench", enabled: true }),
       expect.objectContaining({ id: "vertical-tabs", enabled: false }),
     ],
