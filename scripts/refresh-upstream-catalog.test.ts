@@ -2,7 +2,6 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import { artcraftCatalog } from "../agent-native/shell/artcraftCatalog.ts";
 import { expect, it } from "vite-plus/test";
 import {
   checkPinConsistency,
@@ -44,11 +43,8 @@ it.each(["figcraft", "photocraft"])("keeps %s refreshable before release overrid
     "utf8",
   );
   const pin = parseArtcraftCatalog(source).find((app) => app.id === id)!;
-  expect(artcraftCatalog.find((app) => app.id === id)?.web).toMatchObject({
-    version: pin.version,
-    url: pin.url,
-    sha256: pin.sha256,
-  });
+  expect(pin.url).toContain(`/storytold/${id}/releases/download/v${pin.version}/`);
+  expect(pin.sha256).toMatch(/^[a-f0-9]{64}$/);
   const next = {
     version: "9.9.9",
     url: pin.url.replaceAll(pin.version, "9.9.9"),

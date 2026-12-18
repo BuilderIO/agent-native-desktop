@@ -154,12 +154,17 @@ test("each Desktop version pins both standalone editor archives without followin
     assert.equal(second[app].url, first[app].url.replace("v0.2.100", "v0.2.101"));
   }
   const catalog = join(dir, "agent-native/shell/artcraftCatalog.ts");
-  copyFileSync(join(__dirname, "../../agent-native/shell/artcraftCatalog.ts"), catalog);
+  const publisher = join(__dirname, "../../agent-native/shell/artcraftCatalog.ts");
+  const upstream = (await import(pathToFileURL(publisher).href)).artcraftCatalog;
+  copyFileSync(publisher, catalog);
   const { artcraftCatalog } = await import(pathToFileURL(catalog).href);
   for (const id of apps) {
     const { url, sha256, version } = artcraftCatalog.find((app) => app.id === id).web;
     assert.deepEqual({ url, sha256 }, second[id]);
-    assert.equal(version, id === "figcraft" ? "0.20.0" : "0.24.6");
+    const original = upstream.find((app) => app.id === id).web;
+    assert.equal(version, original.version);
+    assert.ok(original.url.includes(`/storytold/${id}/releases/download/v${version}/`));
+    assert.notEqual(sha256, original.sha256);
   }
   assert.equal(first.figcraft.sha256, second.figcraft.sha256);
   assert.notEqual(first.photocraft.sha256, second.photocraft.sha256);
