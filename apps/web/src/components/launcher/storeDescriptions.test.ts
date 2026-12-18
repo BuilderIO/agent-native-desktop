@@ -1,6 +1,9 @@
 import { expect, it } from "vite-plus/test";
 
-import { descriptionFor, summaryFor } from "./storeDescriptions";
+import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
+
+import { bulletsFor, descriptionFor, noteFor, summaryFor } from "./storeDescriptions";
+import { categorizedAppIds } from "./storeCollections";
 
 const t3Kinds = [
   "simple-sidebar",
@@ -22,4 +25,37 @@ it.each(t3Kinds)("%s has a one-line summary", (kind) => {
   expect(summary!.match(/[.!?]/g)).toHaveLength(1);
   const detail = descriptionFor(kind);
   if (detail) expect(detail.length).toBeGreaterThan(summary!.length);
+});
+
+const listed = categorizedAppIds.filter((id) => bulletsFor(id));
+
+it("puts every app in exactly one category and describes each listing", () => {
+  expect(new Set(categorizedAppIds).size).toBe(categorizedAppIds.length);
+  for (const app of artcraftCatalog) expect(categorizedAppIds, app.id).toContain(app.id);
+  for (const id of categorizedAppIds) expect(descriptionFor(id), id).toBeDefined();
+});
+
+it("lists scannable key features for the apps in every category", () => {
+  expect(listed.length).toBeGreaterThan(55);
+  for (const id of listed) {
+    const bullets = bulletsFor(id)!;
+    expect(bullets.length, id).toBeGreaterThanOrEqual(4);
+    expect(bullets.length, id).toBeLessThanOrEqual(6);
+    for (const bullet of bullets) {
+      expect(bullet.length, `${id}: ${bullet}`).toBeLessThanOrEqual(90);
+      expect(bullet, id).not.toMatch(/[.—–]$/);
+    }
+  }
+});
+
+it("keeps each overview to two sentences without dashes", () => {
+  for (const id of listed) {
+    const about = descriptionFor(id)!;
+    expect(about.match(/[.!?](?:\s|$)/g), id).toHaveLength(2);
+    expect(`${about} ${bulletsFor(id)!.join(" ")} ${noteFor(id) ?? ""}`, id).not.toMatch(/[—–]/);
+  }
+});
+
+it("gives mods a description only, never the app feature list", () => {
+  for (const kind of t3Kinds) expect(bulletsFor(kind), kind).toBeUndefined();
 });

@@ -250,7 +250,9 @@ it("shares Drawing options with the local edition without adding a second button
     await item("Rebuild").click();
     await menuClosed();
     expect(mocks.build).toHaveBeenLastCalledWith("excalidraw", "rebuild");
-    expect(mocks.call).not.toHaveBeenCalled();
+    expect(mocks.call).not.toHaveBeenCalledWith(
+      expect.objectContaining({ action: "macAppInstall" }),
+    );
   } finally {
     publishExcalidrawEditionControls(null);
   }
@@ -333,4 +335,32 @@ it("adds no extra Drawing options separators when there is nothing to rebuild", 
   } finally {
     publishExcalidrawEditionControls(null);
   }
+});
+
+it("installs and removes a Store app as its own Mac app from the app menu", async () => {
+  await using _view = await setup("excalidraw", undefined, true);
+  const macApp = { name: "Excalidraw", url: "agentnative-app://open/excalidraw" };
+  let installed = false;
+  mocks.call.mockImplementation(async ({ action }) =>
+    action === "macAppStatus" || action === "macAppInstall" || action === "macAppRemove"
+      ? {
+          macApp: {
+            supported: true,
+            installed: action === "macAppInstall" ? (installed = true) : installed,
+          },
+        }
+      : {},
+  );
+  await page.getByRole("button", { name: "Drawing options" }).click();
+  await item("Install as Mac app").click();
+  await vi.waitFor(() =>
+    expect(mocks.call).toHaveBeenCalledWith({ action: "macAppInstall", macApp }),
+  );
+  expect(mocks.call).toHaveBeenCalledWith({ action: "macAppStatus", macApp });
+});
+
+it("offers no Mac app shortcut for T3, which has its own Mac app", async () => {
+  await using _view = await setup("t3");
+  await page.getByRole("button", { name: "Mac app options" }).click();
+  expect(mocks.call).not.toHaveBeenCalledWith(expect.objectContaining({ action: "macAppStatus" }));
 });
