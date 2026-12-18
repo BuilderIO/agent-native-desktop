@@ -484,7 +484,8 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         name: "Darkroom Layout",
         description:
           "Edge-to-edge canvas under a compact dark header, translucent info bar, floating frosted Layers and Color Adjustments cards, and a separate far-right tool rail.",
-        sha256: "ba3550b99850438fc8c00ebf0ae41ba035b07a67be2d74eff78221f603653e7b",
+        sha256: "0f623def90cec591777470524e8c3c1876a0da2f9cb6178bac42efe303e54729",
+        previousPatchIds: ["ba3550b99850438fc8c00ebf0ae41ba035b07a67be2d74eff78221f603653e7b"],
       },
       {
         name: sourcePackages["photocraft-separate-texture"].manifest.title,
@@ -1231,6 +1232,13 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     version: "0.27.4",
     revision: "ed27ee546ea8a3a99e8842dbf118c4ecce8073e1",
     reviewedPatchSha256: sourcePackages["opendesign-comments"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["opendesign-check-tap-targets"].manifest.title,
+        description: sourcePackages["opendesign-check-tap-targets"].manifest.description,
+        sha256: sourcePackages["opendesign-check-tap-targets"].patchId,
+      },
+    ],
     webDir: "apps/web",
     nodeMajor: 24,
     pnpmVersion: "10.33.2",
@@ -1303,6 +1311,13 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     version: "0.9.13-beta",
     revision: "604acf2e385e436367ee8179f1a7d47de44394ad",
     reviewedPatchSha256: sourcePackages["presenton-comments"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["presenton-flag-overflow"].manifest.title,
+        description: sourcePackages["presenton-flag-overflow"].manifest.description,
+        sha256: sourcePackages["presenton-flag-overflow"].patchId,
+      },
+    ],
     webDir: "servers/nextjs",
     nodeMajor: 24,
     nodeMinMinor: 0,

@@ -10,7 +10,7 @@ import { sourcePackages } from "@agent-native/shell/sourcePackages";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { act, render } from "../../../test/render";
 import { modJobStore } from "./modJobs";
-import { featuredT3Mods, StoreMods } from "./StoreMods";
+import { BuiltInMods, featuredT3Mods, StoreMods } from "./StoreMods";
 import { reviewedT3Id } from "./T3ModCard";
 import type { ReviewedMod } from "./useReviewedMods";
 import {
@@ -448,7 +448,11 @@ it("narrows the Store to one source app from the app dropdown without syncing", 
   await expect.element(screen.getByRole("button", { name: "Get Welcome question" })).toBeVisible();
   await filter.click();
   await expect.element(page.getByRole("option", { name: "T3 Code", exact: true })).toBeVisible();
-  await page.getByRole("option", { name: "Squoosh", exact: true }).click();
+  await userEvent.keyboard("SqU");
+  await expect
+    .element(page.getByRole("option", { name: "T3 Code", exact: true }))
+    .not.toBeInTheDocument();
+  await userEvent.keyboard("{Enter}");
   await expect.element(filter).toHaveTextContent("Squoosh");
   await expect
     .element(screen.getByRole("button", { name: "Open Squoosh for Compress multiple images" }))
@@ -797,3 +801,42 @@ it("manages installed local mods alongside workspace selections without installi
   expect(source.mock.calls.some(([req]) => req.action === "reviewedInstall")).toBe(false);
   await expect.element(filter).toHaveTextContent("All apps");
 });
+
+it.each(["opendesign-check-tap-targets", "presenton-flag-overflow"] as const)(
+  "opens the matching host listing and artwork for %s",
+  async (key) => {
+    const { app, title } = sourcePackages[key].manifest;
+    const items = [sourcePackages[key], sourcePackages["deckcraft-flag-overflow"]].map(
+      ({ manifest, patchId }) => ({
+        id: manifest.app + ":" + patchId,
+        appId: manifest.app,
+        name: manifest.title,
+        description: manifest.description,
+        phase: "idle",
+        installed: false,
+        canUndo: false,
+      }),
+    );
+    source.mockReset().mockImplementation(async ({ action }) => {
+      if (action === "catalog")
+        return { base: "0".repeat(40), mods: [], editorPatches: [app, "deckcraft"] };
+      return { reviewedStatus: { items, busy: false, canRetry: false } };
+    });
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <div className="group/store-mods bg-background text-foreground" style={{ width: 320 }}>
+          <BuiltInMods store catalogId={app} query={title} onManage={vi.fn()} />
+        </div>
+      </GTProvider>,
+    );
+    const card = screen.getByRole("article", { name: title });
+    await expect.element(card).toHaveAttribute("data-mod-card", key);
+    await card.getByRole("button", { name: title, exact: true }).click();
+    await expect.element(card.getByRole("heading", { name: title })).toBeVisible();
+    const listing = card.element();
+    expect(listing.scrollWidth).toBeLessThanOrEqual(listing.clientWidth);
+    const images = Array.from(listing.querySelectorAll("img"));
+    await Promise.all(images.map((image) => image.decode()));
+    expect(images.some((image) => image.naturalWidth >= 640)).toBe(true);
+  },
+);

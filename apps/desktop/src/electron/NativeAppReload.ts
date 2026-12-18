@@ -11,7 +11,25 @@ export interface NativeReloadAdapter {
   readonly fingerprint: () => Promise<string>;
   /** `context` is whatever the caller passes to reload, such as the window that asked. */
   readonly launch: (context?: unknown) => Promise<unknown>;
+  /**
+   * Applies the pending change inside the running isolated process, without quitting it. Resolve
+   * "applied" only after Desktop verified the pid, the managed executable, the isolated config and
+   * the live result. Anything else is "unverified". With `background` set the call must never raise
+   * a macOS Automation prompt or touch an app window.
+   */
+  readonly apply?: (
+    pid: number,
+    options: { background: boolean },
+  ) => Promise<"applied" | "unverified">;
+  /**
+   * False for an app that must never be asked to quit, such as a terminal that may hold the user's
+   * sessions. Its change is applied in place, or left pending for the user to apply.
+   */
+  readonly canQuit?: boolean;
 }
+
+/** How a change reaches the running app: by restarting it, inside it, or by the user. */
+export type NativeApplyMode = "restart" | "in-place" | "manual";
 
 export interface NativeReloadStatus {
   readonly running: boolean;
@@ -19,10 +37,21 @@ export interface NativeReloadStatus {
   readonly autoReload: boolean;
   /** Names the pending change, so a reload that the user declined is not retried for the same change. */
   readonly changeToken: string | null;
+  readonly applyMode: NativeApplyMode;
 }
 
 export interface NativeReloadResult extends NativeReloadStatus {
-  readonly reload: "reloaded" | "opened" | "blocked";
+  /**
+   * "applied" changed the running app in place. "pending" means Desktop could not verify a safe
+   * apply and left the app untouched, so the user applies the change in the app's own window.
+   * "blocked" left the app as it was, or could not start it.
+   */
+  readonly reload: "reloaded" | "opened" | "applied" | "pending" | "blocked";
+}
+
+export interface NativeReloadRequest {
+  /** True when nobody asked: an automatic apply must stay invisible and never prompt. */
+  readonly background?: boolean;
 }
 
 interface Saved {
@@ -71,6 +100,9 @@ export function createNativeAppReload(options: NativeReloadOptions) {
   const quitTimeoutMs = options.quitTimeoutMs ?? 45_000;
   const pollMs = options.pollMs ?? 250;
   const queues = new Map<string, Promise<unknown>>();
+  // Apps share one preference file. Every change re-reads it under this lock, so one app's write
+  // never replaces another app's baseline or auto-reload choice.
+  let fileLock: Promise<unknown> = Promise.resolve();
 
   function adapterFor(id: string) {
     const adapter = options.adapters.get(id);
@@ -98,20 +130,35 @@ export function createNativeAppReload(options: NativeReloadOptions) {
     await NodeFSP.rename(temp, options.filePath);
   }
 
+  function update(change: (saved: Saved) => Saved) {
+    const task = fileLock.catch(() => {}).then(async () => write(change(await read())));
+    fileLock = task;
+    return task;
+  }
+
+  function modeOf(adapter: NativeReloadAdapter): NativeApplyMode {
+    return adapter.apply ? "in-place" : adapter.canQuit === false ? "manual" : "restart";
+  }
+
   async function snapshot(id: string): Promise<NativeReloadStatus> {
     const adapter = adapterFor(id);
+    await fileLock.catch(() => {});
     const saved = await read();
     const autoReload = saved.autoReload[id] === true;
+    const applyMode = modeOf(adapter);
     const pid = await adapter.runningPid();
     if (pid === undefined) {
-      return { running: false, changesPending: false, autoReload, changeToken: null };
+      return { running: false, changesPending: false, autoReload, changeToken: null, applyMode };
     }
     const fingerprint = await adapter.fingerprint();
     const baseline = saved.baselines[id];
     // The first look at a new process counts as what it loaded, so only later changes are pending.
     if (baseline?.pid !== pid) {
-      await write({ ...saved, baselines: { ...saved.baselines, [id]: { pid, fingerprint } } });
-      return { running: true, changesPending: false, autoReload, changeToken: null };
+      await update((latest) => ({
+        ...latest,
+        baselines: { ...latest.baselines, [id]: { pid, fingerprint } },
+      }));
+      return { running: true, changesPending: false, autoReload, changeToken: null, applyMode };
     }
     const changesPending = baseline.fingerprint !== fingerprint;
     return {
@@ -119,6 +166,7 @@ export function createNativeAppReload(options: NativeReloadOptions) {
       changesPending,
       autoReload,
       changeToken: changesPending ? fingerprint : null,
+      applyMode,
     };
   }
 
@@ -141,11 +189,33 @@ export function createNativeAppReload(options: NativeReloadOptions) {
     return !isAlive(pid);
   }
 
-  async function reload(id: string, context?: unknown): Promise<NativeReloadResult> {
+  const baseline = (id: string, pid: number, fingerprint: string) =>
+    update((saved) => ({
+      ...saved,
+      baselines: { ...saved.baselines, [id]: { pid, fingerprint } },
+    }));
+
+  async function reload(
+    id: string,
+    context?: unknown,
+    request: NativeReloadRequest = {},
+  ): Promise<NativeReloadResult> {
     const adapter = adapterFor(id);
     return queued(id, async () => {
       const pid = await adapter.runningPid();
+      // What the app will load is at least this. A change made while it reloads stays pending.
+      const loaded = await adapter.fingerprint();
       if (pid !== undefined) {
+        if (adapter.apply) {
+          const outcome = await adapter.apply(pid, { background: request.background === true });
+          if (outcome === "applied" && (await adapter.runningPid()) === pid) {
+            await baseline(id, pid, loaded);
+            return { ...(await snapshot(id)), reload: "applied" as const };
+          }
+        }
+        if (adapter.canQuit === false) {
+          return { ...(await snapshot(id)), reload: "pending" as const };
+        }
         // The app's own save sheet is the guard: a refused or unsent quit leaves it running and untouched.
         if (!(await requestQuit(pid)) || !(await waitForExit(pid))) {
           return { ...(await snapshot(id)), reload: "blocked" as const };
@@ -153,16 +223,9 @@ export function createNativeAppReload(options: NativeReloadOptions) {
       }
       await adapter.launch(context);
       const nextPid = await adapter.runningPid();
-      if (nextPid !== undefined) {
-        const saved = await read();
-        await write({
-          ...saved,
-          baselines: {
-            ...saved.baselines,
-            [id]: { pid: nextPid, fingerprint: await adapter.fingerprint() },
-          },
-        });
-      }
+      // Never report an app as opened or reloaded when nothing is running.
+      if (nextPid === undefined) return { ...(await snapshot(id)), reload: "blocked" as const };
+      await baseline(id, nextPid, loaded);
       return {
         ...(await snapshot(id)),
         reload: pid === undefined ? ("opened" as const) : ("reloaded" as const),
@@ -172,8 +235,7 @@ export function createNativeAppReload(options: NativeReloadOptions) {
 
   async function setAutoReload(id: string, enabled: boolean): Promise<NativeReloadStatus> {
     adapterFor(id);
-    const saved = await read();
-    await write({ ...saved, autoReload: { ...saved.autoReload, [id]: enabled } });
+    await update((saved) => ({ ...saved, autoReload: { ...saved.autoReload, [id]: enabled } }));
     return snapshot(id);
   }
 

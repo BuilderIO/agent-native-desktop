@@ -8,6 +8,7 @@ import type {
 } from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
 import { readPrimaryEnvironmentId } from "~/state/environments";
+import { removeWithRecovery, type RemovalStatus } from "./removalRecovery";
 import { useAdaptationHost } from "./useAdaptationHost";
 import { diagnoseReviewedGet } from "./reviewedGet";
 import {
@@ -15,6 +16,7 @@ import {
   cancelUpdate,
   enqueueGet,
   enqueueUpdate,
+  forgetModGet,
   getQueueSnapshot,
   getRow,
   hasGet,
@@ -383,7 +385,8 @@ async function request(
     }
     // T3 can activate each saved edition before the rest of the queue settles.
     if (reviewedStatus.t3Current) didReloadT3();
-    if (state.busy) {
+    // An idle list can arrive before the host registers an outstanding mutation.
+    if (state.busy || submitting > 0) {
       const previous = new Map(state.items.map((item) => [item.id, item]));
       const prior = (item: ReviewedMod) => previous.get(item.attempt?.requestedId ?? item.id);
       const updated = (before: ReviewedMod | undefined, item: ReviewedMod) =>
@@ -876,8 +879,78 @@ async function explainUpdate(
   }
 }
 
+// A successful IPC reply can be only a queue acknowledgement. Observe this
+// mod until its host operation settles, even if the original card unmounts.
+async function removeReviewed(id: string, fromChat = false) {
+  const selected = state.items.find((item) => item.id === id);
+  if (!selected?.installed || isPending(selected)) return false;
+  const { appId } = selected;
+  const read = () => state.items.find((item) => item.id === id && item.appId === appId);
+  let attempt = selected.attempt?.id;
+  // Older hosts only report membership. A receipt, when present, must be ours.
+  const verified = (row: ReviewedMod) =>
+    !row.installed &&
+    row.attempt?.id === attempt &&
+    (!row.attempt ||
+      (row.attempt.operation === "remove" &&
+        row.attempt.requestedId === id &&
+        (row.attempt.phase === "committed" || row.attempt.phase === "activated")));
+  async function remove(signal?: AbortSignal): Promise<RemovalStatus> {
+    if (signal) await refresh();
+    const current = read();
+    if (
+      signal?.aborted ||
+      !current ||
+      (signal && current.phase === "cancelled") ||
+      current.disabledReason
+    )
+      return "declined";
+    if (signal && (contact.phase !== "live" || state.error)) return "unavailable";
+    if (isPending(current) || current.attempt?.id !== attempt) return "busy";
+    if (!current.installed) return verified(current) ? "ok" : "failed";
+    let accepted: ReviewedAttempt | undefined;
+    await request("reviewedRemove", [id], undefined, (reply) => {
+      accepted = reply.items.find((item) => item.id === id && item.appId === appId)?.attempt;
+    });
+    if (
+      accepted &&
+      (accepted.operation !== "remove" || accepted.requestedId !== id || accepted.id === attempt)
+    )
+      return "busy";
+    if (accepted) attempt = accepted.id;
+    const pending = () => {
+      const row = read();
+      return contact.phase === "live" && row && isPending(row) && row.attempt?.id === attempt;
+    };
+    if (pending()) {
+      const settled = Promise.withResolvers<void>();
+      const observe = () => {
+        if (!pending()) settled.resolve();
+      };
+      const off = subscribe(observe);
+      try {
+        await settled.promise;
+      } finally {
+        off();
+      }
+    }
+    const row = read();
+    if (row?.phase === "cancelled") return "declined";
+    // A different window can remove the same mod while our request is in flight.
+    if (row && row.attempt?.id !== attempt) return "busy";
+    if (!row || contact.phase !== "live" || state.error || isPending(row)) return "failed";
+    return verified(row) ? "ok" : "failed";
+  }
+  const result = fromChat ? await remove() : await removeWithRecovery({ appId, modId: id }, remove);
+  if (result !== "ok") return false;
+  forgetModGet(appId, id);
+  return true;
+}
+
 const actions = {
-  remove: (id: string) => request("reviewedRemove", [id]),
+  remove: async (id: string) => {
+    await removeReviewed(id);
+  },
   undo: (id: string) => request("reviewedUndo", [id]),
 };
 
@@ -953,7 +1026,9 @@ export const reviewedModsForAgent = {
   install(ids: readonly string[], context: Omit<GetContext, "appId">) {
     void installMods(ids, state.items, { ...context, background: true });
   },
-  remove: actions.remove,
+  async remove(id: string) {
+    if (!(await removeReviewed(id, true))) throw new Error("Mod removal could not be verified.");
+  },
 };
 const skip = () => () => {};
 export function useReviewedMods(enabled = true, appId?: string): ReviewedMods {

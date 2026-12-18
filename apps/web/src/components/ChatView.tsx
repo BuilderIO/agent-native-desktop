@@ -1,5 +1,6 @@
+import { newSideChatOptions } from "../newSideChatOptions";
 import { isInstallThread } from "./launcher/installSession";
-import { InstallStatus, isStoreTurn } from "./launcher/InstallStatus";
+import { PendingInstalls, isStoreTurn, useHasPendingInstalls } from "./launcher/InstallStatus";
 import { ModChatStatus } from "./launcher/ModActivity";
 import { IS_AGENT_NATIVE } from "../branding";
 import { trackDesktopEvent } from "../lib/analytics";
@@ -11,7 +12,7 @@ import {
   useWorkspaceAppMode,
   workspaceAppHoldsKeyboard,
 } from "@agent-native/shell";
-import { useAppLaunch, useThreadReopenApp } from "../appChatStore";
+import { markChatTabClosed, useAppLaunch, useThreadReopenApp } from "../appChatStore";
 import { resolveOriginAppLabel } from "../lib/originAppLabel";
 import { PendingAppApprovals } from "./chat/PendingAppApprovals";
 import { APP_BASE_NAME } from "~/branding";
@@ -217,7 +218,6 @@ import {
   chatTabRoute,
   chatTabsFor,
   closeChatSidebarTab,
-  newSideChatOptions,
   useChatSidebarTabs,
 } from "~/chatSidebarTabs";
 import { showThreadTab, useLauncherThreads } from "~/launcherThreadTabs";
@@ -1387,6 +1387,7 @@ export default function ChatView(props: ChatViewProps) {
     if (!next) return;
     if (key === activeThreadKey) await selectChatTab(next);
     closeChatSidebarTab(key);
+    markChatTabClosed(key);
   };
   const handleNewThreadInActiveProject = () => {
     if (launcherChat || launcherHeader) {
@@ -3385,14 +3386,12 @@ export default function ChatView(props: ChatViewProps) {
     offered: {
       browser: canOperatePreview && browserAvailable,
       terminal: activeProject !== null && canOperateTerminal,
-      "side-chat": sideChatsOffered && !sideChatDisabledReason,
       device: activeThreadRef !== null,
     },
     ready: !compactComposer,
     open: {
       browser: () => createBrowserSurface(),
       terminal: addTerminalSurfaceStable,
-      "side-chat": openSideChatStable,
       device: addDeviceSurfaceStable,
     },
   });
@@ -3785,8 +3784,12 @@ export default function ChatView(props: ChatViewProps) {
       .join(" · ") || null;
   // The end of the timeline holds the thread's present and next turns: what it is doing now,
   // its lifecycle status, guest messages awaiting you, then your queued messages.
+  const showPendingInstalls = useHasPendingInstalls(
+    launcherPreview && !embedded && canOperateThread ? routeThreadRef : null,
+  );
   const timelineFooter =
     pendingHandoff === null &&
+    !showPendingInstalls &&
     !hasThreadNow &&
     threadStatusLine === null &&
     pendingGuestMessageCount === 0 &&
@@ -3818,6 +3821,7 @@ export default function ChatView(props: ChatViewProps) {
           />
         ) : null}
         {hasQueuedTurns ? queuedRunsControl : null}
+        {showPendingInstalls ? <PendingInstalls thread={routeThreadRef} /> : null}
       </>
     );
 
@@ -4169,9 +4173,6 @@ export default function ChatView(props: ChatViewProps) {
             <ThreadFind onClose={focusComposerStable} />
             {computerUseBanners.dialog}
             {isWorkspaceFileDragActive ? <WorkspaceFileDropOverlay /> : null}
-            {launcherPreview && !embedded && canOperateThread && (
-              <InstallStatus thread={routeThreadRef} />
-            )}
             {launcherPreview && (
               <ModChatStatus
                 environmentId={activeThread.environmentId}

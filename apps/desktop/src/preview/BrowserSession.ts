@@ -1474,7 +1474,7 @@ export const make = Effect.gen(function* BrowserSessionMake() {
           // Electron adds client hints to subresources only; sites that compare them across a session reject navigations without them.
           browserSession.webRequest.onBeforeSendHeaders(
             { urls: ["http://*/*", "https://*/*"] },
-            ({ url, resourceType, requestHeaders }, callback) => {
+            ({ url, method, resourceType, requestHeaders }, callback) => {
               let next = requestHeaders;
               if (
                 (resourceType === "mainFrame" || resourceType === "subFrame") &&
@@ -1493,7 +1493,13 @@ export const make = Effect.gen(function* BrowserSessionMake() {
                 return;
               }
               if (appOrigin === "https://labs.agent-native.com" && localAppOrigin(url)) {
-                void localAppRequestHeaders(browserSession, url, next, localPreviewMode).then(
+                void localAppRequestHeaders(
+                  browserSession,
+                  url,
+                  next,
+                  localPreviewMode,
+                  method,
+                ).then(
                   (headers) => callback({ requestHeaders: headers }),
                   () => callback({ cancel: true }),
                 );

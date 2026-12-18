@@ -35,7 +35,6 @@ import {
 
 import {
   type CustomModelDefinition,
-  isCurrentChatModel,
   readCustomModelEntries,
   toCustomModelSetting,
 } from "@t3tools/shared/model";
@@ -246,9 +245,7 @@ export function deriveProviderModelsForDisplay(input: {
   const customSlugs = new Set(input.customModels.map((entry) => entry.slug));
   const rawServerModels = input.liveModels?.filter((model) => !model.isCustom) ?? [];
   const hiddenBuiltInBySlug = new Map(
-    rawServerModels
-      .filter((model) => model.isLegacy || !isCurrentChatModel(model.slug, model.name))
-      .map((model) => [model.slug, model] as const),
+    rawServerModels.filter((model) => model.isLegacy).map((model) => [model.slug, model] as const),
   );
   const serverModels = rawServerModels.filter(
     (model) => !(hiddenBuiltInBySlug.has(model.slug) && customSlugs.has(model.slug)),

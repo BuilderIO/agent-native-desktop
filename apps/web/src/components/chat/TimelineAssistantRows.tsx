@@ -53,6 +53,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
           >
             <ChatMarkdown
               text={messageText}
+              appEditingControls={row.projectedItem?.sourceThreadId === ctx.threadRef?.threadId}
               renderInsights
               previewMarkdownFences
               cwd={ctx.markdownCwd}

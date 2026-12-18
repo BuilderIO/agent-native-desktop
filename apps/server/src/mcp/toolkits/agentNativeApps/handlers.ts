@@ -302,7 +302,7 @@ const threadOriginApp = McpInvocationContext.McpInvocationContext.pipe(
  */
 const findApp = Effect.fn("AgentNativeAppsToolkit.findApp")(function* (
   app: string | undefined,
-  /** A pane open may name Dispatch, which no other call can reach. */
+  /** Only a pane open can name Dispatch or session-only apps. */
   pane = false,
 ) {
   const apps = yield* AgentNativeApps.AgentNativeApps;
@@ -1279,7 +1279,8 @@ const launcherRequest = Effect.fn("AgentNativeApps.launcherRequest")(function* (
   const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
     Effect.mapError(openFailure({ name: "Launcher", url: "side chat" })),
   );
-  const { limits } = yield* loadCaller();
+  const { caller, limits } = yield* loadCaller();
+  const installRunId = scope.thread.originatingRunId ?? caller?.activeRunId;
   if (limits.interactionMode !== "default")
     return yield* new OrchestratorMcpFailure({
       code: "capability_denied",
@@ -1290,7 +1291,12 @@ const launcherRequest = Effect.fn("AgentNativeApps.launcherRequest")(function* (
     .invoke<unknown>({
       scope,
       operation: "workspaceApp",
-      input,
+      input:
+        installRunId &&
+        (input.operation === "importGithubApp" ||
+          (input.operation === "acquireApp" && input.action === "get"))
+          ? { ...input, installRunId }
+          : input,
       // Installs download and build; the launcher reports its own progress.
       timeoutMs: SOURCE_BUILD_TIMEOUT_MS,
       updateCurrentTab: false,
@@ -1308,6 +1314,26 @@ const launcherRequest = Effect.fn("AgentNativeApps.launcherRequest")(function* (
           : [];
       })
     : [];
+  if (input.operation === "acquireApp" && input.action === "get") {
+    const next =
+      record?.morePending === true
+        ? " More selections are queued. Give a brief update without asking what’s next."
+        : "";
+    if (status === "superseded") {
+      return record?.installed === true
+        ? {
+            status: "installed" as const,
+            message:
+              (record.background === true
+                ? "Installation verified in the background. Report success without a caveat or troubleshooting. Do not claim the app opened."
+                : "Installation verified. Opening the app was not confirmed. Do not reinstall.") +
+              next,
+          }
+        : { status, message: "Installation was not confirmed. Do not retry unless asked." };
+    }
+    if (status === "opened" && record?.installed === true)
+      return { status, message: "Installation verified and the app opened." + next };
+  }
   if (input.operation === "acquireApp" && input.action === "open") {
     if (input.app === "an-mod" && (status === "choose" || status === "none"))
       return {
@@ -1518,6 +1544,7 @@ const APP_CONTROL_TIMEOUT_MS = {
   // A rebuild compiles the app's saved changes before it reloads.
   rebuild: 600_000,
   publish: 120_000,
+  publishApp: 120_000,
 } as const;
 
 /**
@@ -1535,7 +1562,7 @@ const appControl = Effect.fn("AgentNativeApps.appControl")(function* ({
   readonly action: AppControlRequest["action"];
   readonly mods?: AppControlRequest["mods"] | undefined;
 }) {
-  const input: AppControlRequest = {
+  let input: AppControlRequest = {
     operation: "appControl",
     action,
     ...(app === undefined ? {} : { app }),
@@ -1547,7 +1574,9 @@ const appControl = Effect.fn("AgentNativeApps.appControl")(function* ({
     Effect.mapError(failure),
   );
   if (input.action !== "state" && input.action !== "listMods") {
-    const { limits } = yield* loadCaller();
+    const { caller, limits } = yield* loadCaller();
+    const installRunId = scope.thread.originatingRunId ?? caller?.activeRunId;
+    if (input.action === "installMod" && installRunId) input = { ...input, installRunId };
     if (limits.interactionMode !== "default")
       return yield* new OrchestratorMcpFailure({
         code: "capability_denied",
@@ -1648,6 +1677,9 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
   ),
   app_open_publish_mod: McpToolAccess.actsAsCaller((input) =>
     appControl({ ...input, action: "publish" }),
+  ),
+  app_open_publish_app: McpToolAccess.actsAsCaller((input) =>
+    appControl({ ...input, action: "publishApp" }),
   ),
   app_switch_to_dev_mode: McpToolAccess.actsAsCaller(switchToDevMode),
   agent_native_app_get: McpToolAccess.actsAsCaller(acquireApp),
@@ -2525,6 +2557,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         composed?: boolean;
         writeId?: string | undefined;
       } =
+        entry.sessionPane ||
         navigate === undefined ||
         (manifest && path !== undefined && click === undefined && type === undefined)
           ? { navigated: false }
@@ -2582,6 +2615,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         };
       // An app whose content comes from data tools only has its view shown; any other open is a read.
       const mode =
+        !entry.sessionPane &&
         (manifest ? !!path : appGuideHasDataTools(entry.app)) &&
         paneClick === undefined &&
         paneType === undefined

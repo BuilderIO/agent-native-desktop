@@ -121,6 +121,20 @@ function PickerWithPermissions() {
   );
 }
 
+it("shows the current permission in the model picker and updates it after a selection", async () => {
+  await using screen = await render(<PickerWithPermissions />, { router: false }); // no routes involved
+  const model = screen.getByRole("button", { name: "Model" });
+  await userEvent.click(model);
+  const trigger = page.getByRole("button", { name: "Permissions: Full access" });
+  await expect.element(trigger).toBeVisible();
+  await expect.element(trigger).toHaveTextContent("Full access");
+  await userEvent.click(trigger);
+  await userEvent.click(page.getByRole("menuitemradio", { name: "Auto", exact: true }));
+  await expect
+    .element(page.getByRole("button", { name: "Permissions: Auto", exact: true }))
+    .toHaveTextContent("Auto");
+});
+
 it("on a touch tablet, tapping outside the Permissions menu leaves the editor unfocused", async () => {
   const realMatchMedia = window.matchMedia.bind(window);
   using _touch = vi

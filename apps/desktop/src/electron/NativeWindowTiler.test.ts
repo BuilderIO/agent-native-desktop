@@ -181,3 +181,79 @@ it("does nothing off macOS, when disabled, or when the shell is full screen", as
   ).toEqual({ tiled: false, reason: "shell-unavailable" });
   expect(runScript).not.toHaveBeenCalled();
 });
+
+const pickerLayout = { shellWidth: 880, nativeMinimumWidth: 480 };
+const laptop = { x: 0, y: 25, width: 1440, height: 875 };
+
+it("gives the chat and picker 880px and the app the rest on a laptop", async () => {
+  const shell = shellWindow({ x: 0, y: 25, width: 1000, height: 700 });
+  const runScript = vi.fn(async () => "ok");
+  const result = await createNativeWindowTiler({
+    platform: "darwin",
+    mode: () => "side-by-side",
+    workAreaFor: () => laptop,
+    runScript,
+    onProcessExit: () => () => {},
+  }).tileProcess(shell, 77, pickerLayout);
+  expect(result).toEqual({ tiled: true });
+  expect(runScript).toHaveBeenCalledWith(expect.any(String), ["pid:77", "880", "25", "560", "875"]);
+  expect(shell.setBounds).toHaveBeenCalledWith({ x: 0, y: 25, width: 880, height: 875 });
+});
+
+it("moves nothing when the display cannot fit the picker layout", async () => {
+  const shell = shellWindow({ x: 0, y: 0, width: 1000, height: 700 });
+  const runScript = vi.fn(async () => "ok");
+  const result = await createNativeWindowTiler({
+    platform: "darwin",
+    mode: () => "side-by-side",
+    workAreaFor: () => ({ x: 0, y: 0, width: 1280, height: 800 }),
+    runScript,
+  }).tileProcess(shell, 77, pickerLayout);
+  expect(result).toEqual({ tiled: false, reason: "insufficient-space" });
+  expect(runScript).not.toHaveBeenCalled();
+  expect(shell.setBounds).not.toHaveBeenCalled();
+});
+
+it("never rearranges for a shell the person is not using", async () => {
+  const runScript = vi.fn(async () => "ok");
+  const shell = {
+    ...shellWindow({ x: 0, y: 25, width: 1000, height: 700 }),
+    isFocused: () => false,
+  };
+  const result = await createNativeWindowTiler({
+    platform: "darwin",
+    mode: () => "side-by-side",
+    workAreaFor: () => laptop,
+    runScript,
+  }).tileProcess(shell, 77, pickerLayout);
+  expect(result).toEqual({ tiled: false, reason: "shell-not-focused" });
+  expect(runScript).not.toHaveBeenCalled();
+});
+
+it("restores the prior shell bounds when the app quits, unless the person moved the shell", async () => {
+  for (const moved of [false, true]) {
+    let bounds = { x: 10, y: 50, width: 1000, height: 700 };
+    const shell = { ...shellWindow(bounds), getBounds: () => bounds, setBounds: vi.fn() };
+    shell.setBounds.mockImplementation((next: typeof bounds) => (bounds = next));
+    let quit = () => {};
+    const tiler = createNativeWindowTiler({
+      platform: "darwin",
+      mode: () => "side-by-side",
+      workAreaFor: () => laptop,
+      runScript: async () => "ok",
+      onProcessExit: (_pid, callback) => {
+        quit = callback;
+        return () => {};
+      },
+    });
+    expect(await tiler.tileProcess(shell, 5, pickerLayout)).toEqual({ tiled: true });
+    expect(await tiler.tileProcess(shell, 5, pickerLayout)).toEqual({
+      tiled: false,
+      reason: "already-tiled",
+    });
+    if (moved) bounds = { ...bounds, x: 200 };
+    quit();
+    expect(shell.setBounds).toHaveBeenCalledTimes(moved ? 1 : 2);
+    if (!moved) expect(bounds).toEqual({ x: 10, y: 50, width: 1000, height: 700 });
+  }
+});

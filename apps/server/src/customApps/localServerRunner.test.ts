@@ -98,6 +98,14 @@ it.live("runs the app's own server in local-server mode and the labs proxy by de
         "desktop-live-build-identity",
       ]);
       expect((yield* probe(labs, "/elsewhere")).status).toBe(403);
+      const signIn = yield* Effect.promise(() =>
+        fetch(new URL("/mail-2/sign-in?c=return", labs), { redirect: "manual" }),
+      );
+      expect(signIn.status).toBe(302);
+      expect(signIn.headers.get("location")).toBe(
+        "https://labs.agent-native.com/mail-2/sign-in?c=return",
+      );
+      expect(signIn.headers.get("cache-control")).toBe("no-store");
       yield* previews.stop("mail-2");
 
       const database = `pglite:${dir}/data/pglite`;

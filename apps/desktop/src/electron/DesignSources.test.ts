@@ -54,3 +54,26 @@ it.each(["openpencil", "opendesign", "openslide", "presenton"])(
     expect(validEditorPatch(spec, change("src/App.vue"))).toBe(id === "openpencil");
   },
 );
+
+it.each([
+  ["opendesign", "opendesign-check-tap-targets"],
+  ["presenton", "presenton-flag-overflow"],
+])("keeps the optional %s layout check separate from feedback", (id, modId) => {
+  const spec = editorSourceById(id)!;
+  const check = spec.additionalReviewedPatches?.find(
+    ({ sha256 }) => packageForPatch(id, sha256)?.id === modId,
+  );
+  expect(check?.sha256).toBeDefined();
+  expect(check?.sha256).not.toBe(spec.reviewedPatchSha256);
+  const mod = packageForPatch(id, check!.sha256)!;
+  expect(mod.manifest.defaultOn).toBe(false);
+  expect(mod.manifest.base).toBe(spec.revision);
+  const path = NodePath.resolve(
+    import.meta.dirname,
+    "../../../../agent-native/mods",
+    id,
+    modId,
+    "changes.patch",
+  );
+  expect(validEditorPatch(spec, NodeFS.readFileSync(path, "utf8"))).toBe(true);
+});

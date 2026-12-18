@@ -8,7 +8,7 @@ import {
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { useLocation, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { Globe2, MessagesSquare, Smartphone, TerminalSquare, type LucideIcon } from "lucide-react";
+import { Globe2, PuzzleIcon, Smartphone, TerminalSquare, type LucideIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import { threadAppKeyForRoute } from "~/appChatStore";
 import { hideThreadTabs } from "~/launcherThreadTabs";
@@ -46,7 +46,6 @@ const tile =
 const SIDE_TOOL_ICONS: Record<SideToolId, LucideIcon> = {
   browser: Globe2,
   terminal: TerminalSquare,
-  "side-chat": MessagesSquare,
   device: Smartphone,
 };
 
@@ -58,12 +57,19 @@ export function AppPanePicker({
   onDismiss = () => undefined,
   installedApps,
   appsOnly,
+  modsAction,
 }:
-  | { readonly onDismiss: () => void; readonly installedApps?: never; readonly appsOnly?: boolean }
+  | {
+      readonly onDismiss: () => void;
+      readonly installedApps?: never;
+      readonly appsOnly?: boolean;
+      readonly modsAction?: { readonly name: string; readonly open: () => void } | undefined;
+    }
   | {
       readonly installedApps: readonly App[];
       readonly onDismiss?: never;
       readonly appsOnly?: never;
+      readonly modsAction?: never;
     }) {
   const gt = useGT();
   const router = useRouter();
@@ -159,13 +165,14 @@ export function AppPanePicker({
   const sideToolLabels: Record<SideToolId, string> = {
     browser: gt("Browser"),
     terminal: gt("Terminal"),
-    "side-chat": gt("Side chat"),
     device: gt("Device"),
   };
 
   const tools =
     installedApps || appsOnly ? [] : sideTools.filter((tool) => matches(sideToolLabels[tool]));
-  const hasResults = shown.length + tools.length > 0;
+  const modsLabel = modsAction ? gt("{name} mods", { name: modsAction.name }) : "";
+  const showModsAction = !installedApps && !appsOnly && !!modsAction && matches(modsLabel);
+  const hasResults = shown.length + tools.length + Number(showModsAction) > 0;
 
   return (
     <section
@@ -227,7 +234,7 @@ export function AppPanePicker({
               nativeInput
               ref={(node) => {
                 search.current = node;
-                if (!hasResults) focusFirst(node);
+                if (shown.length + tools.length === 0) focusFirst(node);
               }}
               aria-label={appsOnly ? gt("Search apps") : gt("Search apps and tools")}
               placeholder={gt("Open an app")}
@@ -296,12 +303,31 @@ export function AppPanePicker({
             ) : null}
           </div>
         ) : null}
-        {tools.length > 0 ? (
+        {showModsAction || tools.length > 0 ? (
           <ul
             role="list"
             aria-label={gt("Tools")}
             className="divide-y overflow-hidden rounded-(--control-radius) border"
           >
+            {showModsAction && modsAction ? (
+              <li>
+                <button
+                  type="button"
+                  data-tool-id="mods"
+                  className="flex w-full cursor-pointer items-center gap-3 px-3 py-2.5 text-left text-sm text-foreground outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                  onClick={() => {
+                    onDismiss();
+                    modsAction.open();
+                  }}
+                >
+                  <PuzzleIcon
+                    aria-hidden="true"
+                    className="size-4 shrink-0 text-muted-foreground"
+                  />
+                  <span className="min-w-0 flex-1 truncate">{modsLabel}</span>
+                </button>
+              </li>
+            ) : null}
             {tools.map((tool, position) => {
               const Icon = SIDE_TOOL_ICONS[tool];
               return (

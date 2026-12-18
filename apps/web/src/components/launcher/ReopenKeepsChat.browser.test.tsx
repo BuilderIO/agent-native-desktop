@@ -393,3 +393,54 @@ it("reopens for a reviewed change that is still pending after the confirmation",
     cleanup("photocraft");
   }
 });
+
+it.each([true, undefined])(
+  "keeps the live PhotoCraft document when Reopen gets dirty=%s",
+  async (dirty) => {
+    using _environment = installFakeEnvironment([], { providers: [], acceptCommands: true });
+    const url = URL.createObjectURL(new Blob(["<body>Unsaved work</body>"], { type: "text/html" }));
+    try {
+      const { app } = await mount();
+      await using _app = app;
+      await acquire({ ...photo, url: "about:blank" }, "open");
+      const live = liveTab("photocraft");
+      await using screen = await render(
+        <>
+          {notice(reviewed(true))}
+          <iframe
+            sandbox="allow-same-origin"
+            title="PhotoCraft"
+            data-editor-id="photocraft"
+            src={url}
+          />
+        </>,
+      );
+      const frame = screen.container.querySelector("iframe")!;
+      await vi.waitFor(() => expect(frame.contentDocument?.body.textContent).toBe("Unsaved work"));
+      const original = frame.contentDocument;
+      frame.dataset.unsavedChanges = "false";
+      const probe = vi.spyOn(frame.contentWindow!, "postMessage").mockImplementation((message) => {
+        if (dirty !== undefined)
+          window.dispatchEvent(
+            new MessageEvent("message", {
+              source: frame.contentWindow,
+              origin: location.origin,
+              data: { ...message, dirty },
+            }),
+          );
+      });
+      await screen.getByRole("button", { name: "Reopen" }).click();
+      await vi.mocked(reopenEditor).mock.results.at(-1)?.value;
+      expect(probe).toHaveBeenCalledWith(
+        { channel: "photocraft:dirty", syncId: expect.any(Number) },
+        location.origin,
+      );
+      expect(liveTab("photocraft")).toBe(live);
+      expect(frame.contentDocument).toBe(original);
+      expect(readConfirmDialogState().status).toBe("idle");
+    } finally {
+      URL.revokeObjectURL(url);
+      cleanup("photocraft");
+    }
+  },
+);

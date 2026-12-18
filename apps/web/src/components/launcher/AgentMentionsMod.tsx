@@ -4,7 +4,6 @@ import { runtimeModActions } from "./hostMods";
 import { msg, useMessages } from "gt-react";
 import { m } from "~/i18n/messages";
 import { editors, useLibrary } from "./library";
-import { InstalledMod } from "./T3ModCard";
 import { NativeModCard } from "./NativeMods";
 
 const title = msg("Agent mentions for {app}");
@@ -45,7 +44,6 @@ export function AgentMentionsMod({
       appId={appId}
       compact={compact}
       sidebar={sidebar}
-      installedStatus={sidebar && installed && <InstalledMod />}
       mod={{
         id: "agent-mentions",
         name,

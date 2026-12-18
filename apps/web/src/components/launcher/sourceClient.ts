@@ -276,6 +276,7 @@ type Request = {
     | "appflowySetMarkdown"
     | "appflowyAction"
     | "appflowyRemove"
+    | "appflowyRemoveLegacy"
     | "appflowySourceStatus"
     | "appflowySourcePrepare"
     | "appflowySourceReview"
@@ -353,6 +354,7 @@ type Request = {
   modUrl?: string;
   listingEdit?: { title: string; summary: string; icon: string };
   receiptId?: string;
+  profileEditId?: string;
   checkpointId?: string;
   blenderAction?: string;
   blenderParams?: Record<string, unknown>;
@@ -467,6 +469,7 @@ type Reply = Partial<SourceStatus> & {
   name?: string;
   opened?: boolean;
   apps?: Array<{
+    isPrivate?: boolean;
     cliMods?: readonly { id: string; name: string }[];
     id: string;
     name: string;
@@ -478,6 +481,7 @@ type Reply = Partial<SourceStatus> & {
   crossOriginIsolated?: boolean;
   downloads?: boolean;
   verification?: AppVerifyImportResult;
+  editionId?: string;
   editionUrl?: string;
   css?: string;
   draftDigest?: string;

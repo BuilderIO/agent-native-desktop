@@ -38,6 +38,8 @@ export interface NativeExternalAppStatus {
   readonly profileDir: string;
   readonly editableWorkspace: string;
   readonly canRollbackEdit: boolean;
+  readonly profileEditId?: string;
+  readonly restoredEditId?: string;
   readonly enabledMods: readonly string[];
   readonly mods: readonly NativeExternalModStatus[];
 }
@@ -495,6 +497,12 @@ export const nativeExternalCatalog: readonly ArtcraftApp[] = nativeExternalListi
   }),
 );
 
+export const nativeAccessibility = {
+  granted: async () =>
+    (await window.desktopBridge?.getComputerUsePermissions())?.accessibility === true,
+  request: async () => window.desktopBridge?.requestComputerUsePermission("accessibility"),
+};
+
 export function isExternalNativeApp(app: { readonly id: string }): app is {
   readonly id: NativeExternalAppId;
 } {
@@ -512,10 +520,10 @@ export function isExternalNativeStoreEnabled(id: string): boolean {
 async function request(
   action: "nativeExternalStatus" | "nativeExternalSetMod" | "nativeExternalRollbackEdit",
   id: NativeExternalAppId,
-  extra?: { readonly slug?: string; readonly enabled?: boolean },
+  extra?: { readonly slug?: string; readonly enabled?: boolean; readonly profileEditId?: string },
 ): Promise<NativeExternalAppStatus> {
   const reply = await source({ action, id, ...extra });
-  if (!reply.nativeExternal) throw new Error(`Missing status for ${id}.`);
+  if (reply.nativeExternal?.id !== id) throw new Error(`Missing status for ${id}.`);
   return reply.nativeExternal;
 }
 
@@ -526,12 +534,10 @@ export async function nativeExternalSetMod(
   modId: string,
   enabled: boolean,
 ) {
-  const state = await request("nativeExternalSetMod", id, { slug: modId, enabled });
-  window.dispatchEvent(new Event("native-mods-changed"));
-  return state;
+  return request("nativeExternalSetMod", id, { slug: modId, enabled });
 }
-export const nativeExternalRollbackEdit = (id: NativeExternalAppId) =>
-  request("nativeExternalRollbackEdit", id);
+export const nativeExternalRollbackEdit = (id: NativeExternalAppId, profileEditId?: string) =>
+  request("nativeExternalRollbackEdit", id, profileEditId ? { profileEditId } : {});
 
 export async function nativeExternalPrepareEdit(id: NativeExternalAppId): Promise<{
   readonly status: NativeExternalAppStatus;
@@ -539,7 +545,7 @@ export async function nativeExternalPrepareEdit(id: NativeExternalAppId): Promis
   readonly prompt: string;
 }> {
   const reply = await source({ action: "nativeExternalPrepareEdit", id });
-  if (!reply.nativeExternal || !reply.workspace || !reply.prompt) {
+  if (reply.nativeExternal?.id !== id || !reply.workspace || !reply.prompt) {
     throw new Error(`Could not open ${id} profile customization.`);
   }
   return {

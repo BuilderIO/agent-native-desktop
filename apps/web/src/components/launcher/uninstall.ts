@@ -7,6 +7,7 @@ import {
   liveTab,
   opensWebsite,
   removeEditor,
+  removalReceipt,
   setWorkspaceInstalled,
   t3App,
 } from "./library";
@@ -18,7 +19,8 @@ import { confirmDesktopAction } from "../desktopUpdate.toast";
 import { hasLocalWebMods } from "./LocalWebMods";
 import { isExternalNativeApp, nativeExternalStatus } from "./nativeExternalClient";
 import { source } from "./sourceClient";
-import { forgetAppGets } from "./reviewedGetQueue";
+import { removeWithRecovery } from "./removalRecovery";
+import { forgetAppGets, hasPendingGets } from "./reviewedGetQueue";
 import { contextMenuSourceOf } from "~/contextMenuSource";
 import { readLocalApi } from "~/localApi";
 
@@ -39,7 +41,16 @@ async function unsavedEditor(id: string) {
   return frames.some((frame) => frame.dataset.unsavedChanges === "true");
 }
 
-async function uninstallDetails(app: ArtcraftApp, gt: ReturnType<typeof useGT>) {
+type Details = {
+  names: string[] | undefined;
+  ids?: string[] | undefined;
+  unsaved?: boolean | undefined;
+};
+
+async function uninstallDetails(
+  app: ArtcraftApp,
+  gt: ReturnType<typeof useGT>,
+): Promise<Details | undefined> {
   const { id } = app;
   if (hasLocalWebMods(id)) {
     const [mods, edits] = await Promise.all([
@@ -47,13 +58,15 @@ async function uninstallDetails(app: ArtcraftApp, gt: ReturnType<typeof useGT>) 
       source({ action: "localWebEditStatus", id }).catch(() => null),
     ]);
     return {
+      ids: mods?.localWebMods?.filter((mod) => mod.enabled).map((mod) => mod.id),
       names: mods?.localWebMods?.filter((mod) => mod.enabled).map((mod) => mod.name),
       unsaved: edits?.localWebEdit?.changed,
     };
   }
   if (isExternalNativeApp(app)) {
     const status = await nativeExternalStatus(app.id);
-    return { names: status.mods.filter((mod) => mod.enabled).map((mod) => mod.name) };
+    const enabled = status.mods.filter((mod) => mod.enabled);
+    return { names: enabled.map((mod) => mod.name), ids: enabled.map((mod) => mod.id) };
   }
   if (id === "appflowy" || id === "dbeaver") {
     const [status, edits] = await Promise.all([
@@ -75,6 +88,9 @@ async function uninstallDetails(app: ArtcraftApp, gt: ReturnType<typeof useGT>) 
               ...(enabled ? [name] : []),
               ...(status?.appflowy?.mentionsEnabled ? [gt("Agent mentions")] : []),
               ...(status?.appflowy?.markdownEnabled ? [gt("Export Markdown")] : []),
+              ...(status?.dbeaver?.mermaidEnabled ? [gt("Copy Mermaid")] : []),
+              ...(status?.dbeaver?.compareEnabled ? [gt("Compare results")] : []),
+              ...(status?.dbeaver?.studioEnabled ? [gt("Query studio")] : []),
             ],
       unsaved: (edits?.appflowySource ?? edits?.dbeaverSource)?.changed,
     };
@@ -89,6 +105,9 @@ async function uninstallDetails(app: ArtcraftApp, gt: ReturnType<typeof useGT>) 
           ? [
               ...(mailspring.modEnabled ? [gt("Keyboard palette")] : []),
               ...(mailspring.smartFollowupsEnabled ? [gt("Follow-up nudges")] : []),
+              ...(mailspring.splitInboxEnabled ? [gt("Split inbox")] : []),
+              ...(mailspring.checkRecipientsEnabled ? [gt("Check recipients")] : []),
+              ...(mailspring.agentsEnabled ? [gt("Read-only mail assistant")] : []),
             ]
           : undefined,
       unsaved: mailspring?.sourceChanged,
@@ -102,6 +121,7 @@ async function uninstallDetails(app: ArtcraftApp, gt: ReturnType<typeof useGT>) 
   const status = catalog?.reviewedStatus;
   const items = status?.items?.filter((item) => item.appId === id);
   return {
+    ids: items?.filter((item) => item.installed).map((item) => item.id),
     names:
       !status?.error &&
       !status?.loading &&
@@ -113,11 +133,30 @@ async function uninstallDetails(app: ArtcraftApp, gt: ReturnType<typeof useGT>) 
   };
 }
 
-async function uninstallEditor(app: ArtcraftApp) {
-  if (await removeEditor(app)) forgetAppGets(app.id);
-}
-
 export async function uninstallApp(app: ArtcraftApp | ShellAppEntry, gt: ReturnType<typeof useGT>) {
+  const receipt = "appId" in app ? undefined : removalReceipt(app.id);
+  async function uninstallEditor(target: ArtcraftApp, approved?: Details) {
+    const appId = target.id;
+    const attached = approved?.ids ?? approved?.names;
+    await removeWithRecovery({ appId }, async (signal) => {
+      if (!receipt || removalReceipt(appId) !== receipt || signal?.aborted) return "declined";
+      if (hasPendingGets(appId)) return "busy";
+      const current = await uninstallDetails(target, gt);
+      if (current?.unsaved || (await unsavedEditor(appId))) return "declined";
+      const mods = current?.ids ?? current?.names;
+      if (mods?.some((id) => !attached?.includes(id)) || (attached?.length && !mods))
+        return "declined";
+      if (signal?.aborted || removalReceipt(appId) !== receipt || hasPendingGets(appId))
+        return "declined";
+      const verify = attached?.length
+        ? async () => (await uninstallDetails(target, gt))?.names?.length === 0
+        : undefined;
+      if (!(await removeEditor(target, verify)) || removalReceipt(appId)) return "failed";
+      forgetAppGets(appId);
+      return "ok";
+    });
+  }
+
   if ("appId" in app || opensWebsite(app) || app.id === t3App.id) {
     const confirmed = await confirmDesktopAction({
       title: gt("Uninstall {name}?", { name: "appId" in app ? workspaceAppName(app) : app.name }),
@@ -156,7 +195,7 @@ export async function uninstallApp(app: ArtcraftApp | ShellAppEntry, gt: ReturnT
     items: names,
     confirm: gt("Uninstall"),
   });
-  if (confirmed) await uninstallEditor(app);
+  if (confirmed && !unsaved) await uninstallEditor(app, details);
 }
 
 export async function showAppMenu(
@@ -164,7 +203,8 @@ export async function showAppMenu(
   gt: (message: string, options?: { name: string }) => string,
   actions: {
     open: () => void;
-    share: () => void;
+    publish?: (() => void) | undefined;
+    copyLink?: (() => void) | undefined;
     uninstall?: (() => Promise<void>) | undefined;
   },
 ) {
@@ -173,7 +213,8 @@ export async function showAppMenu(
   const choice = await api.contextMenu.show(
     [
       { id: "open", label: gt("Open") },
-      { id: "share", label: gt("Share...") },
+      ...(actions.publish ? [{ id: "publish", label: gt("Publish app") }] : []),
+      ...(actions.copyLink ? [{ id: "copy", label: gt("Copy Store link") }] : []),
       ...(actions.uninstall
         ? [{ id: "uninstall", label: gt("Uninstall..."), destructive: true, separatorBefore: true }]
         : []),
@@ -182,6 +223,7 @@ export async function showAppMenu(
     contextMenuSourceOf(event),
   );
   if (choice === "open") actions.open();
-  else if (choice === "share") actions.share();
+  else if (choice === "publish") actions.publish?.();
+  else if (choice === "copy") actions.copyLink?.();
   else if (choice === "uninstall") await actions.uninstall?.();
 }

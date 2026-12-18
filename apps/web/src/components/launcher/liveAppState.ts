@@ -1,4 +1,5 @@
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
+import { readPrimaryEnvironmentId } from "~/state/environments";
 import { isInstallThread } from "./installSession";
 import type {
   AppControlRequest,
@@ -7,17 +8,21 @@ import type {
   LiveAppMod,
   LiveAppState,
 } from "@t3tools/contracts";
-import { useLauncherThreads } from "~/launcherThreadTabs";
+import { threadSelection, useLauncherThreads } from "~/launcherThreadTabs";
 import { appRestartStartedAt, isAppRestarting, reloadApp } from "./appRestarts";
 import { sourceEditor } from "./editorFeatureRequest";
 import { readGetStage } from "./getProgress";
 import {
+  activeEditorChat,
   appModFlags,
   editors,
   isNativeApp,
   isAppInstalled,
   liveTab,
   readLocalApps,
+  reviewAppListing,
+  isLocalApp,
+  canPublishApp,
   showModListing,
   visibleChatEditor,
 } from "./library";
@@ -36,7 +41,7 @@ import {
 import { removeCliMods } from "./useLocalApps";
 import { runtimeModEnabled, runtimeMods } from "./runtimeMods";
 import { hasSource, productionBuild, source, supportsProductionBuild } from "./sourceClient";
-import { confirmModPublication } from "./modPublication";
+import { confirmPublication } from "./publication";
 import { latestSourceTurn, preparedSourceCheckout } from "./sourceTurn";
 import { isPending, reviewedModsForAgent, type ReviewedMod } from "./useReviewedMods";
 
@@ -270,6 +275,20 @@ function chatApp(threadKey: string) {
   return tab?.startsWith("editor:") ? tab.slice("editor:".length) : null;
 }
 
+export function externalChatApp(threadKey: string) {
+  const appId = chatApp(threadKey);
+  if (
+    !appId ||
+    !isExternalNativeApp({ id: appId }) ||
+    !hasSource ||
+    parseScopedThreadKey(threadKey)?.environmentId !== readPrimaryEnvironmentId() ||
+    activeEditorChat() !== appId ||
+    !isAppInstalled(appId)
+  )
+    return null;
+  return appId;
+}
+
 /** The state of the launcher app this chat belongs to: its attached editor, else its active app tab. */
 export function launcherAppStateForSend(threadKey: string, threadId: string, editorId?: string) {
   const appId = editorId ?? chatApp(threadKey);
@@ -392,6 +411,12 @@ async function rebuild(current: Snapshot, threadId: string): Promise<AppControlR
   }
   const reloaded = current.state.running && (await reloadApp(appId));
   const after = await snapshot(appId, threadId);
+  if (appId === "photocraft" && current.state.running && !reloaded)
+    return result(
+      "busy",
+      "PhotoCraft stayed open to protect your work. Save your changes before reloading.",
+      after,
+    );
   return result(
     built || reloaded ? "ok" : "unavailable",
     built
@@ -443,6 +468,24 @@ async function publish(current: Snapshot, threadId: string): Promise<AppControlR
       { workspace },
     );
   showModListing(workspace, turn?.messageId ?? `publish:${Date.now()}`, appId);
+  return (
+    listingStatus(checked, workspace, current) ??
+    result(
+      "ok",
+      visibleChatEditor() === appId
+        ? "Opened the mod listing for review. Only the person can submit it."
+        : `The listing is ready. Tell the person to open ${displayName}'s chat and choose Review mod listing; only they can submit it.`,
+      current,
+      { workspace },
+    )
+  );
+}
+
+function listingStatus(
+  checked: Awaited<ReturnType<typeof source>>,
+  workspace: string,
+  current?: Snapshot,
+) {
   if (checked.signInRequired) {
     const service = checked.signInRequired === "store" ? "Agent Native" : "GitHub CLI";
     return result(
@@ -465,13 +508,60 @@ async function publish(current: Snapshot, threadId: string): Promise<AppControlR
       "Verified https://github.com/" + checked.receipt.repo + "/tree/" + checked.receipt.revision,
       current,
     );
-  return result(
-    "ok",
-    visibleChatEditor() === appId
-      ? "Opened the mod listing for review. Only the person can submit it."
-      : `The listing is ready. Tell the person to open ${displayName}'s chat and choose Review mod listing; only they can submit it.`,
-    current,
-    { workspace },
+  if (checked.receipt?.repo)
+    return result(
+      "ok",
+      "Submitted for Store review. Do not resubmit. Repository: https://github.com/" +
+        checked.receipt.repo,
+      current,
+    );
+  if (checked.receipt && checked.receipt.status !== "withdrawn")
+    return result(
+      "ok",
+      "Review status: " +
+        checked.receipt.status +
+        ". Do not resubmit or publish. Only the person can authorize a public release.",
+      current,
+    );
+}
+
+async function publishApp(threadKey: string, confirmation?: string) {
+  const id = visibleChatEditor();
+  const app = id && liveTab(id)?.app;
+  const active = () =>
+    threadSelection.current === threadKey &&
+    visibleChatEditor() === id &&
+    (chatApp(threadKey) ?? id) === id;
+  if (!id || !app || !isLocalApp(app) || !canPublishApp(app) || !active())
+    return result("unavailable", "Open this saved app’s chat. Private imports cannot be listed.");
+  if (confirmation !== undefined) return confirmPublication(threadKey, id, confirmation);
+  const { workspace, prompt } = await source({ action: "communityGenerate", id: app.localId });
+  if (!workspace || !prompt || !active())
+    return result("unavailable", "The saved app is no longer available.");
+  const checked = await source({
+    action: "communityPreview",
+    id: app.localId,
+    includeDestination: true,
+  }).catch((error: unknown) => ({
+    problem: error instanceof Error ? error.message : "Check the listing files.",
+  }));
+  if (!active()) return result("unavailable", "The active chat changed. Stop here.");
+  if ("problem" in checked || !checked.listing || !checked.proposalDigest)
+    return result(
+      "needs_listing",
+      ("problem" in checked ? checked.problem + " " : "") + prompt,
+      null,
+      { workspace },
+    );
+  reviewAppListing(id, checked.proposalDigest);
+  return (
+    listingStatus(checked, workspace) ??
+    result(
+      "ok",
+      "Opened the app listing. Ask the person to inspect the files and destination. Only they can submit it for review. Do not upload or publish.",
+      null,
+      { workspace },
+    )
   );
 }
 
@@ -499,6 +589,7 @@ async function control(
       return result("unavailable", "This installation is no longer pending.");
   }
   if (!hasSource) return result("unavailable", "Apps are managed only in Agent-Native Desktop.");
+  if (input.action === "publishApp") return publishApp(context.threadKey, input.confirmation);
   const app = input.app?.toLowerCase() === "t3" ? "t3" : (input.app ?? chatApp(context.threadKey));
   if (!app) return result("failed", "This chat belongs to no app. Pass app.");
   if (/^cli-[a-f0-9]{64}$/.test(app)) {
@@ -524,7 +615,7 @@ async function control(
       : result("unavailable", "Removal was declined. Do not retry unless asked.");
   }
   if (input.action === "publish" && input.confirmation !== undefined)
-    return confirmModPublication(context.threadKey, app, input.confirmation);
+    return confirmPublication(context.threadKey, app, input.confirmation);
   const current = await snapshot(app, context.threadId);
   if (!current) return result("unavailable", `No app "${app}" on this desktop.`);
   switch (input.action) {

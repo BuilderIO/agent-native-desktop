@@ -49,7 +49,8 @@ export async function acquireFromChat(
 
   const id = activeEditor();
   const superseded = { ...result, status: "superseded" as const };
-  if (!visible() || !id || (id !== app && id !== `local:${app}`)) return superseded;
+  if (!visible()) return { ...superseded, background: true };
+  if (!id || (id !== app && id !== `local:${app}`)) return superseded;
   // A full-page launch is hidden on a chat route. Commit the split before checking the guest slot.
   flushSync(() => {
     hideWorkspaceApp();
@@ -57,8 +58,9 @@ export async function acquireFromChat(
   });
   const selection = currentSelection();
   const placed = isAppTab(id) || id === "t3" ? await localTabPlaced(id) : true;
-  if (!visible() || selection !== currentSelection() || visibleChatEditor() !== id)
-    return superseded;
+  if (!visible() || selection !== currentSelection()) return { ...superseded, background: true };
+  if (visibleChatEditor() !== id) return superseded;
   const pane = document.querySelector(`[data-style-tab="${CSS.escape(id)}"]`);
-  return placed && pane?.clientWidth && pane.clientHeight ? result : { status: "failed" as const };
+  if (placed && pane?.clientWidth && pane.clientHeight) return result;
+  return "installed" in result && result.installed ? superseded : { status: "failed" as const };
 }

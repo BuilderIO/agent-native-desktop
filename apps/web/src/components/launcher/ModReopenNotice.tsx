@@ -320,12 +320,12 @@ export function useModReopenNotice({
     };
   });
   const pending = !!required;
-  const needs = (tab: (typeof tabs)[number]) => pending || !!tab.pendingMods?.size;
   // Reopen only the tab this notice names. A photo copy keeps its only image in memory, so it
   // gets the reminder without a Reopen that would discard it.
   const stale =
-    tabs.find((tab) => tab.app.id === appId && needs(tab)) ??
-    (appId === "photocraft" ? tabs.find((tab) => tab.photo && needs(tab)) : undefined);
+    tabs.find((tab) => tab.app.id === appId && tab.pendingMods?.size) ??
+    (appId === "photocraft" ? tabs.find((tab) => tab.photo && tab.pendingMods?.size) : undefined) ??
+    (pending ? tabs.find((tab) => tab.app.id === appId) : undefined);
   const batchEntries = fromChat
     ? undefined
     : resolveReviewedBatch(

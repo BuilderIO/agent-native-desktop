@@ -35,7 +35,7 @@ import {
 } from "react";
 
 import { AppMark } from "./AppIcon";
-import { FLUSH_EDITORS_EVENT, protectedEditors } from "./unsavedEditors";
+import { FLUSH_EDITORS_EVENT, protectedEditors, reloadEditorFrame } from "./unsavedEditors";
 import { appUserStyleAppliesTo, useAppUserStyle } from "./appUserStyles";
 import { runAppIntentRoute, type AppRouteCall, type AppRouteRecord } from "./appIntentRoute";
 import {
@@ -1098,7 +1098,7 @@ function reloadLauncherFrame(): boolean {
       )
     )
       return;
-    frame.contentWindow?.location.replace(src);
+    reloadEditorFrame(frame);
   });
   return true;
 }
@@ -1150,6 +1150,16 @@ const VIEW_SELECTION_SCRIPT = `(() => {
   return clean(marked && (["data-mail-thread-id", "data-thread-id", "data-event-id"].map(attr => marked.hasAttribute(attr) ? attr + "=" + marked.getAttribute(attr) : "").filter(Boolean).join(" ") + " " + marked.innerText)).slice(0, ${VIEW_SELECTION_LIMIT});
 })()`;
 
+function belongsToDeployment(entry: ShellAppEntry, url: string) {
+  if (!/^https?:\/\//.test(url)) return false;
+  try {
+    resolveWorkspaceAppPath(entry.url, url);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** The open app and its page, without asking the page anything. Null when no app is open or attached. */
 export function peekWorkspaceAppView(): WorkspaceAppView | null {
   const entry = selected;
@@ -1157,8 +1167,7 @@ export function peekWorkspaceAppView(): WorkspaceAppView | null {
   if (!entry || !guest?.getURL) return null;
   try {
     const url = guest.getURL();
-    resolveWorkspaceAppPath(entry.url, url);
-    if (!url.startsWith("https://") && !url.startsWith("http://")) return null;
+    if (!belongsToDeployment(entry, url)) return null;
     const live = liveWorkspaceViews.get(guest);
     return {
       appKey: shellAppKey(entry),
@@ -1297,14 +1306,46 @@ function executeDispatchStarterSetup(
   ) as Promise<DispatchStarterSetupReply>;
 }
 
+async function readDispatchStarterSetup(
+  guest: WorkspaceAppGuest,
+): Promise<DispatchStarterSetupReply> {
+  // A sign-in redirect can destroy the document before its script (including its fetch timeout) replies.
+  let interrupt!: (reply: DispatchStarterSetupReply) => void;
+  const interrupted = new Promise<DispatchStarterSetupReply>((resolve) => {
+    interrupt = resolve;
+  });
+  const navigated = (event: Event) => {
+    const page = URL.parse((event as Event & { url: string }).url);
+    if (page?.origin === LABS_ORIGIN && page.pathname === "/dispatch/sign-in")
+      interrupt({ status: "sign-in-required" });
+    else if (event.type === "did-navigate") interrupt({ status: "unavailable" });
+  };
+  guest.addEventListener("did-navigate", navigated);
+  guest.addEventListener("did-navigate-in-page", navigated);
+  const timer = setTimeout(
+    () => interrupt({ status: "unavailable" }),
+    DISPATCH_STARTER_SETUP_LOAD_MS,
+  );
+  try {
+    return await Promise.race([
+      executeDispatchStarterSetup(guest, { operation: "read" }),
+      interrupted,
+    ]);
+  } finally {
+    clearTimeout(timer);
+    guest.removeEventListener("did-navigate", navigated);
+    guest.removeEventListener("did-navigate-in-page", navigated);
+  }
+}
+
 export async function readWorkspaceStarterSetups(
   environmentId: EnvironmentId,
 ): Promise<DispatchStarterSetupReply> {
   try {
     return (
-      (await withDispatchStarterSetupGuest(environmentId, (guest) =>
-        executeDispatchStarterSetup(guest, { operation: "read" }),
-      )) ?? { status: "unavailable" }
+      (await withDispatchStarterSetupGuest(environmentId, readDispatchStarterSetup)) ?? {
+        status: "unavailable",
+      }
     );
   } catch {
     return { status: "unavailable" };
@@ -2456,6 +2497,7 @@ export async function readWorkspaceAppPane(
     try {
       if (
         url &&
+        belongsToDeployment(entry, url) &&
         (input.path === undefined ||
           workspaceAppLocationMatches(resolveWorkspaceAppPath(entry.url, input.path), url))
       )
@@ -2636,6 +2678,7 @@ export async function readWorkspaceAppPane(
     selectedAtRead === selectionRequest &&
     navigationAtRead === appNavigationRequest &&
     selectedWorkspaceAppKey() === shellAppKey(entry) &&
+    selected?.url === entry.url &&
     guest === guestFor(entry);
   await workspaceAppCapabilitySettled(guest);
   if (!isCurrentPane()) return superseded();
@@ -2668,6 +2711,8 @@ export async function readWorkspaceAppPane(
       `(${trackWorkspaceAppRequests.toString()})(${JSON.stringify(entry.url)})`,
     );
     let current = await snapshot();
+    if (!current.signIn && !current.serverError && !belongsToDeployment(entry, current.url))
+      return fail("navigation_failed", "The pane has not loaded the selected app version yet.");
     if (input.toolDone && input.path !== undefined) {
       target = preserveViewModeOnWrite(current.url, target, entry.url);
     }
@@ -2859,7 +2904,13 @@ export async function readWorkspaceAppPane(
     const context = (await guest.executeJavaScript(
       `(${workspaceAppContext.toString()})()`,
     )) as ReturnType<typeof workspaceAppContext>;
-    if (!isCurrentPane() || wrongAccount()) return superseded();
+    if (
+      !isCurrentPane() ||
+      wrongAccount() ||
+      !belongsToDeployment(entry, current.url) ||
+      !belongsToDeployment(entry, guest.getURL?.() ?? current.url)
+    )
+      return superseded();
     return {
       app: input.app,
       url: current.url,

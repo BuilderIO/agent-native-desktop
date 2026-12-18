@@ -8,16 +8,24 @@ export interface NativeReloadStatus {
   readonly autoReload: boolean;
   /** Names the pending change, so a reload the user declined is not retried for the same change. */
   readonly changeToken: string | null;
+  /** Whether a change restarts the app, applies inside it, or waits for the user in its window. */
+  readonly applyMode?: "restart" | "in-place" | "manual";
 }
 
-export type NativeReloadOutcome = "reloaded" | "opened" | "blocked";
+export type NativeReloadOutcome = "reloaded" | "opened" | "applied" | "pending" | "blocked";
 
 async function request(
   action: "nativeReloadStatus" | "nativeReload" | "nativeReloadAuto",
   id: string,
   enabled?: boolean,
+  background?: boolean,
 ) {
-  const reply = await source({ action, id, ...(enabled === undefined ? {} : { enabled }) });
+  const reply = await source({
+    action,
+    id,
+    ...(enabled === undefined ? {} : { enabled }),
+    ...(background ? { background } : {}),
+  });
   if (!reply.nativeReload) throw new Error(`Missing reload status for ${id}.`);
   return reply.nativeReload as NativeReloadStatus & { readonly reload?: NativeReloadOutcome };
 }
@@ -29,22 +37,27 @@ const POLL_MS = 3000;
  * running copy is behind, reloads it on request, and reloads it by itself when the user has asked
  * for that. A reload the app refused (an unsaved document) is not retried for the same change.
  */
-export function useNativeReload(appId: string, enabled = true) {
+export function useNativeReload(
+  appId: string,
+  enabled = true,
+  mode: "preference" | "manual" = "preference",
+) {
   const [status, setStatus] = useState<NativeReloadStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [blocked, setBlocked] = useState(false);
   const declined = useRef<string | null>(null);
   const working = useRef(false);
 
-  const reload = useStableCallback(async () => {
+  const reload = useStableCallback(async (background: boolean = false) => {
     if (working.current) return;
     working.current = true;
     setBusy(true);
-    const result = await request("nativeReload", appId).catch(() => null);
+    const result = await request("nativeReload", appId, undefined, background).catch(() => null);
     if (result) {
       setStatus(result);
-      setBlocked(result.reload === "blocked");
-      declined.current = result.reload === "blocked" ? result.changeToken : null;
+      const left = result.reload === "blocked" || result.reload === "pending";
+      setBlocked(left);
+      declined.current = left ? result.changeToken : null;
     } else {
       setBlocked(true);
     }
@@ -72,11 +85,13 @@ export function useNativeReload(appId: string, enabled = true) {
       if (!next?.running) setBlocked(false);
       if (
         next?.running &&
+        mode === "preference" &&
+        appId !== "ghostty" &&
         next.autoReload &&
         next.changesPending &&
         next.changeToken !== declined.current
       )
-        await reload();
+        await reload(true);
     }
     void poll();
     const timer = window.setInterval(() => {
@@ -86,7 +101,7 @@ export function useNativeReload(appId: string, enabled = true) {
       live = false;
       window.clearInterval(timer);
     };
-  }, [appId, enabled, reload]);
+  }, [appId, enabled, mode, reload]);
 
   return { status, busy, blocked, reload, setAutoReload };
 }

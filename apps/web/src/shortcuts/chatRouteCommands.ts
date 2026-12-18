@@ -2,7 +2,7 @@ import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { setEditor } from "../components/launcher/library";
 import { launchTab } from "../components/launcher/appThread";
 import { editableAppProject, startFreshEditableChat } from "../lib/editableAppProject";
-import { newSideChatOptions } from "../chatSidebarTabs";
+import { newSideChatOptions } from "../newSideChatOptions";
 import { threadAppKeyForRoute } from "../appChatStore";
 import { IS_AGENT_NATIVE } from "../branding";
 import { AuthPreviewOperateScope, type EnvironmentId } from "@t3tools/contracts";

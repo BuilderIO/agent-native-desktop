@@ -65,6 +65,15 @@ describe("mod jobs", () => {
       items: [{ ...row, phase: "failed", attempt: { ...attempt, phase: "failed" } }],
     });
     expect(restored.resume([row.id])?.id).toBe(job.id);
+    // The original window can still receive the last failure before the new host acknowledgement.
+    store.observe({
+      busy: false,
+      items: [{ ...row, phase: "failed", attempt: { ...attempt, phase: "failed" } }],
+    });
+    expect(createModJobStore(storage).get(job.id)).toMatchObject({
+      status: "running",
+      items: [{ phase: "waiting" }],
+    });
     restored.observe({
       busy: false,
       items: [
@@ -681,4 +690,42 @@ it("derives failure recovery copy from whether a repair chat owns recovery", () 
   expect(
     modFailureMessage(undefined, "The requested edit did not finish.", { hasChat: true }),
   ).not.toMatch(/retry/i);
+});
+
+it("keeps the original install conversation when another window polls before reopening", () => {
+  const storage = memory();
+  const owner = createModJobStore(storage);
+  const row = item({ id: "t3:bound" });
+  const job = owner.begin([row.id], [row])!;
+  const other = createModJobStore(storage);
+  const thread = { environmentId: "local", threadId: "install" };
+  owner.patch(job.id, (current) => ({ ...current, thread, chat: "ready", installChat: true }));
+  other.observe({ busy: true, items: [{ ...row, phase: "building" }] });
+  expect(createModJobStore(storage).get(job.id)).toMatchObject({ thread, installChat: true });
+});
+
+it("does not let a late building poll resurrect a completed job after restart", () => {
+  const storage = memory();
+  const owner = createModJobStore(storage);
+  const row = item({ id: "t3:late" });
+  const job = owner.begin([row.id], [row])!;
+  const other = createModJobStore(storage);
+  owner.observe({ busy: false, items: [{ ...row, installed: true, phase: "installed" }] });
+  other.observe({ busy: true, items: [{ ...row, phase: "building" }] });
+  expect(other.get(job.id)?.status).toBe("succeeded");
+  expect(createModJobStore(storage).get(job.id)?.status).toBe("succeeded");
+});
+
+it("retains the local conversation if storage fills before the next poll", () => {
+  const storage = memory();
+  const owner = createModJobStore(storage);
+  const row = item({ id: "t3:quota" });
+  const job = owner.begin([row.id], [row])!;
+  const thread = { environmentId: "local", threadId: "quota" };
+  using _write = vi.spyOn(storage, "setItem").mockImplementationOnce(() => {
+    throw new Error("Quota");
+  });
+  owner.patch(job.id, (current) => ({ ...current, thread, chat: "ready" }));
+  owner.observe({ busy: false, items: [{ ...row, installed: true, phase: "installed" }] });
+  expect(createModJobStore(storage).get(job.id)).toMatchObject({ thread, status: "succeeded" });
 });

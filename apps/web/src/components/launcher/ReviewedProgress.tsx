@@ -3,15 +3,20 @@ import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useQuietThreadShell } from "~/state/entities";
 import { useContext } from "react";
 import { ModBatchRow } from "./ModManageMenu";
-import { Clock3Icon, XIcon } from "lucide-react";
+import { Clock3Icon, SquareIcon } from "lucide-react";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
 /** The Store and the conversation follow the same agent, including requests for input. */
-export function useRepairPhase(chat: ScopedThreadRef | undefined, applying: boolean) {
+export function useRepairPhase(
+  chat: ScopedThreadRef | undefined,
+  applying: boolean,
+  stopping = false,
+) {
   const gt = useGT();
-  const shell = useQuietThreadShell(chat ?? null);
+  const shell = useQuietThreadShell(stopping ? null : (chat ?? null));
+  if (stopping) return gt("Stopping…");
   if (!chat) return;
   if (shell?.hasPendingApprovals) return gt("Waiting for approval");
   if (shell?.hasPendingUserInput) return gt("Waiting for your answer");
@@ -54,7 +59,7 @@ export function ReviewedProgress({
           role="progressbar"
           aria-label={status}
           aria-description={detail}
-          className={`pointer-events-none relative z-10 col-start-1 row-start-1 ${onCancel ? "motion-safe:transition-opacity group-has-[button:hover]/progress:opacity-0 group-focus-within/progress:opacity-0" : ""}`}
+          className="pointer-events-none relative z-10 col-start-1 row-start-1"
         >
           {batch?.queued ? (
             <Clock3Icon aria-hidden className="size-4 text-muted-foreground" />
@@ -83,9 +88,9 @@ export function ReviewedProgress({
               if (event.detail < 2) onCancel();
             }}
           >
-            <XIcon
+            <SquareIcon
               aria-hidden
-              className="size-3.5 opacity-0 group-has-[button:hover]/progress:opacity-100 group-focus-within/progress:opacity-100 pointer-coarse:opacity-100 motion-safe:transition-opacity"
+              className="size-2 fill-current opacity-0 group-has-[button:hover]/progress:opacity-100 group-focus-within/progress:opacity-100 pointer-coarse:opacity-100 motion-safe:transition-opacity"
             />
           </Button>
         )}

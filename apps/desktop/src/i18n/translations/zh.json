@@ -7,6 +7,7 @@
   "0c753e71e2dca0d0": "设置…",
   "0cbbbd8abd25f9d4": "设置完全磁盘访问权限",
   "0e2c9b4aff11faa7": "Your installed editor stays available if setup fails.",
+  "0eb77553a680cd7d": "请检查网络连接或稍后重试。",
   "0eec8b51246f5e2c": "服务器没有输出任何内容。",
   "1126439e9a4a227a": "要设置 T3 以便编辑吗？",
   "116a21f6cc215e5f": "检查更新失败",
@@ -89,6 +90,7 @@
   "83506e64878b7b48": "文件",
   "835247f842c92bc9": "关于 {appName}",
   "83ba8980ee48938f": "本地进程通过 Claude Desktop 连接器请求了此更改。",
+  "85e42bbd248fbeda": "更新正在进行中。",
   "86fe6451f52e722a": "指纹：{fingerprint}",
   "8902c1343e282e25": "请在“系统设置 › 隐私与安全性”中允许 Agent-Native，然后重新启动 Agent-Native。",
   "895f988b9de16f88": "WSL 后端仍不可用",
@@ -131,6 +133,7 @@
   "bc4bd8320e0c9bb0": "Another Agent-Native server (for example `t3 serve`, or one started over SSH) is using this T3 home (PID {pid}, port {port}, version {version}). If an Agent-Native app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen Agent-Native. You can also set a separate T3CODE_HOME and pair with the running server.",
   "bd6818c7f005654c": "更新已就绪",
   "c0f756221736393f": "预览 · {title}",
+  "c14f06d3dd13e710": "无法下载更新。",
   "c193540d6298ce6a": "设置",
   "c1d7515ac0214ca1": "信任并记住",
   "c20a9deaed71bd1c": "缩放",
@@ -167,5 +170,6 @@
   "f703a93ad96f3449": "{appName} {version} is available.",
   "f7d42f63bb7aa549": "You're running {appName} {version}.",
   "fbb6629cbd2434da": "↑ Drag Agent-Native into the list above",
-  "fbc472dc7a767bb7": "{appName} {version} is ready to install."
+  "fbc472dc7a767bb7": "{appName} {version} is ready to install.",
+  "fe8ed6127f1d8a28": "重试"
 }

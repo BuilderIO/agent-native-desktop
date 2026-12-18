@@ -3,8 +3,7 @@ import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { randomUUID } from "~/lib/utils";
 import { toastManager } from "../ui/toast";
-import { recordPositiveMoment, recordStarPromptFriction } from "../GitHubStarPrompt";
-import { readPrimaryEnvironmentId } from "~/state/environments";
+import { recordStarPromptFriction } from "~/lib/starPromptFriction";
 import { noteModChanges } from "./library";
 import { source } from "./sourceClient";
 import { noteSourceSuccess } from "./sourceRecovery";
@@ -74,7 +73,6 @@ async function saveSourceDraft(
   noteSourceSuccess(id, workspace, changeId);
   noteModChanges([{ appId: id, id: changeId }]);
   window.dispatchEvent(new Event("launcher-source-updated"));
-  void recordPositiveMoment(readPrimaryEnvironmentId());
   return { changeId };
 }
 

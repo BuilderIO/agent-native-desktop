@@ -176,7 +176,7 @@ const ideas = new Map(
       {
         name: msg("Darkroom Layout"),
         capture: "photocraft-darkroom" as const,
-        patchSha256: "ba3550b99850438fc8c00ebf0ae41ba035b07a67be2d74eff78221f603653e7b",
+        patchSha256: "0f623def90cec591777470524e8c3c1876a0da2f9cb6178bac42efe303e54729",
         patchSummary: msg(
           "Edge-to-edge canvas under a compact dark header, translucent info bar, floating frosted Layers and Color Adjustments cards, and a separate far-right tool rail.",
         ),
@@ -687,6 +687,13 @@ const ideas = new Map(
         icon: MessageCircleIcon,
         instructions: editorPatchIntents.opendesign,
       },
+      {
+        name: msg("Check tap targets"),
+        patchSha256: sourcePackages["opendesign-check-tap-targets"].patchId,
+        patchSummary: msg("Find small buttons and links at the current preview size."),
+        icon: ScanLineIcon,
+        instructions: sourcePackages["opendesign-check-tap-targets"].manifest.metadata.intent,
+      },
     ],
     openslide: [
       {
@@ -747,6 +754,13 @@ const ideas = new Map(
         ),
         icon: MessageCircleIcon,
         instructions: editorPatchIntents.presenton,
+      },
+      {
+        name: msg("Flag overflow"),
+        patchSha256: sourcePackages["presenton-flag-overflow"].patchId,
+        patchSummary: msg("Jump to slides with clipped text."),
+        icon: ScanTextIcon,
+        instructions: sourcePackages["presenton-flag-overflow"].manifest.metadata.intent,
       },
     ],
     univer: [

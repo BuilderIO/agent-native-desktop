@@ -9,6 +9,7 @@ import { Atom } from "effect/reactivity";
 import { msg } from "gt-react";
 
 import { m } from "../i18n/messages";
+import { recordStarPromptFriction } from "../lib/starPromptFriction";
 
 type DesktopUpdateBridge = Pick<DesktopBridge, "getUpdateState" | "onUpdateState">;
 
@@ -48,6 +49,7 @@ export function createDesktopUpdateStateAtom(getBridge: () => DesktopUpdateBridg
         Effect.sync(() =>
           bridge.onUpdateState((state) => {
             receivedUpdate = true;
+            if (state.status === "error" || state.errorContext !== null) recordStarPromptFriction();
             Queue.offerUnsafe(queue, state);
           }),
         ),

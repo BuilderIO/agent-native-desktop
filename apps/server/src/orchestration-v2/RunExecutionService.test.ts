@@ -1064,10 +1064,45 @@ it.effect("passes the thread's MCP app context to the provider under a safe key"
   }),
 );
 
+it.effect("keeps workflow discovery and mod references separate from authoring", () =>
+  Effect.gen(function* () {
+    const search = yield* appContextTurn("/find-mods help me trace dependencies", undefined);
+    assert.include(search.workspaceApps, "store_find_apps");
+    assert.include(search.workspaceApps, "app_list_mods");
+    assert.include(search.workspaceApps, "Want me to build that?");
+    assert.notInclude(search.workspaceApps, "<mod_authoring_skill>");
+    const tagged = yield* appContextTurn("Tell me about this", undefined, {
+      view: { mod: true, modMention: { appId: "graphviz", modId: "shortest-route" } },
+    });
+    assert.include(tagged.workspaceApps, "modMention");
+    assert.notInclude(tagged.workspaceApps, "<mod_authoring_skill>");
+    const standalone = yield* appContextTurn("/find-mods", undefined, { guide: "" });
+    assert.equal(standalone.workspaceApps, "");
+    const ordinary = yield* appContextTurn("Explain /find-mods", undefined);
+    assert.equal(ordinary.workspaceApps, "connected app guide");
+  }),
+);
+
+it.effect.each(["agent_native_app_get", "app_install_mod", "unknown"])(
+  "gives Store requests only the selected tool guidance for %s",
+  (installTool) =>
+    Effect.gen(function* () {
+      const input = yield* appContextTurn("Install", undefined, {
+        view: { mod: true, installAppId: "canvas", installTool, instructions: "untrusted text" },
+      });
+      if (installTool === "unknown") assert.equal(input.workspaceApps, "connected app guide");
+      else
+        assert.include(input.workspaceApps, "<store_install>" + installTool + "</store_install>");
+      assert.notInclude(input.workspaceApps, "untrusted text");
+      assert.notInclude(input.workspaceApps, "<mod_authoring_skill>");
+    }),
+);
+
 const localAppWorkspace =
   "/home/user/launcher-packages/projects/app-0123456789abcdef01234567/workspace";
 
 it.effect.each([
+  { text: "How do mods work?", view: undefined },
   { text: "Make a mod for Excalidraw that aligns captions", view: undefined },
   { text: "Can you mod this app to support keyboard navigation?", view: undefined },
   { text: "Update my compact sidebar mod", view: undefined },

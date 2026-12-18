@@ -6,12 +6,12 @@ import { source, type ReviewReceipt } from "./sourceClient";
 
 type Submission = {
   id: string;
-  workspace: string;
+  workspace?: string;
   reviewedDigest: string;
   account: string;
   repo?: string;
   receiptId?: string;
-  action: "modPublish" | "modSubmit";
+  action: "modPublish" | "modSubmit" | "communityDraft" | "communityPublish";
 };
 
 function toolError(status: "failed" | "unavailable", message: string): AppControlResult {
@@ -29,7 +29,7 @@ const pending = new Map<
 >();
 
 // The model can echo a click, never choose a destination, workspace or patch.
-export async function confirmModPublication(
+export async function confirmPublication(
   key: string,
   id: string,
   confirmation: string,
@@ -44,30 +44,48 @@ export async function confirmModPublication(
   return request.apply();
 }
 
-export async function submitMod(request: Submission, trigger: HTMLElement) {
-  const publishing = request.action === "modPublish";
+export async function submitPublication(request: Submission, trigger: HTMLElement) {
+  const app = request.action === "communityDraft" || request.action === "communityPublish";
+  const id = app ? "local:" + request.id : request.id;
+  const publishing = request.action === "modPublish" || (app && !!request.receiptId);
   const title = publishing ? m(msg("Publish on GitHub")) : m(msg("Submit for review"));
   let receipt: ReviewReceipt | undefined;
   let applying: Promise<AppControlResult> | undefined;
   const status = await publicationTurn(
-    request.id,
+    id,
     request.workspace,
     trigger,
     title,
     (confirmation) =>
       [
-        "First call app_open_publish_mod with " +
-          JSON.stringify({ app: request.id, confirmation }) +
-          ".",
+        app
+          ? "First call app_open_publish_app with " + JSON.stringify({ confirmation }) + "."
+          : "First call app_open_publish_mod with " +
+            JSON.stringify({ app: request.id, confirmation }) +
+            ".",
         publishing
           ? "Only publish the approved version on GitHub and in the Store."
-          : "Private review only. Do not publish.",
+          : request.action === "communityPublish"
+            ? "Submit only the listing for the existing public repository for review. Do not push."
+            : "Private review only. Do not publish.",
         "Use only this tool. Never send files yourself. Report the verified result and next step briefly. On failure stop, without retrying the submission.",
       ].join(" "),
     (key, messageId, current) => {
       async function apply(): Promise<AppControlResult> {
         const result = await source(request);
-        const verified = result.receipt;
+        if (
+          request.action === "communityPublish" &&
+          result.submission?.repo &&
+          result.submission.repo === request.repo &&
+          result.submission.status === "pending"
+        ) {
+          receipt = { id: result.submission.repo, status: "pending", repo: result.submission.repo };
+          return {
+            status: "ok",
+            message: "Submitted for Store review. Repository: https://github.com/" + receipt.repo,
+          };
+        }
+        const verified = request.action === "communityPublish" ? undefined : result.receipt;
         if (
           !verified ||
           (publishing &&
@@ -97,7 +115,7 @@ export async function submitMod(request: Submission, trigger: HTMLElement) {
                 ". Public release requires a separate click on Publish on GitHub.",
         };
       }
-      pending.set(messageId, { key, id: request.id, current, apply: () => (applying = apply()) });
+      pending.set(messageId, { key, id, current, apply: () => (applying = apply()) });
       return () => pending.delete(messageId);
     },
   );

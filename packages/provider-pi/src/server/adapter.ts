@@ -478,7 +478,10 @@ function piApprovalRequestKind(title: string): "command" | "file-change" | "perm
   ) {
     return "file-change";
   }
-  if (toolName !== undefined && /^mcp__t3[-_]code__agent_native_/.test(toolName)) {
+  if (
+    toolName !== undefined &&
+    /^mcp__t3[-_]code__(?:agent_native_|app_install_mod$)/.test(toolName)
+  ) {
     return "permission";
   }
   return "command";

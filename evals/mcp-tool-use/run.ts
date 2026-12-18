@@ -56,6 +56,7 @@ import { buildCodexAdditionalContext } from "../../apps/server/src/provider/Code
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
 import { makeSideChatContext } from "../../apps/server/src/orchestration-v2/ContextHandoffService.ts";
 import { withInlineContext } from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
+import { withModAuthoringSkill } from "../../apps/server/src/agentNativeApps/modAuthoringSkill.ts";
 import { buildAppGuideContext } from "../../apps/server/src/agentNativeApps/appGuides.ts";
 import { appDateContext } from "../../apps/server/src/agentNativeApps/appDateContext.ts";
 import { workspaceApps, workspaceAppResult, providerGmailTool } from "./apps.ts";
@@ -1125,7 +1126,16 @@ const SHELL_TOOLS = new Set(["Bash", "Read", "Edit", "Write", "WebFetch"]);
 export const makeSample = (testCase: McpToolUseCase, base: Base): Sample => {
   if (testCase.setup.workspaceApps) {
     const date = testCase.setup.workspaceDate ?? "2026-11-12T20:00:00-08:00";
-    const guide = `${appDateContext(Date.parse(date), "America/Los_Angeles")}\n${buildAppGuideContext(workspaceApps, [], "", testCase.setup.workspaceAppEditing).text}`;
+    const guide = withModAuthoringSkill(
+      `${appDateContext(Date.parse(date), "America/Los_Angeles")}\n${
+        buildAppGuideContext(workspaceApps, [], "", {
+          runtimeMode: testCase.setup.workspaceAppEditing ? "full-access" : "auto",
+          interactionMode: "default",
+          localAppEditingEnabled: true,
+        }).text
+      }`,
+      { text: testCase.prompt, createdBy: "user" },
+    );
     base = {
       ...base,
       system: base.codex ? base.system : [...base.system, text(guide)],

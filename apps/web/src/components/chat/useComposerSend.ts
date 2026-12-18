@@ -1,10 +1,12 @@
+import { findingMods } from "./composerMods";
+import { composerApps, explicitAppOpen, openTaggedApp } from "./composerApps";
 import * as Equal from "effect/Equal";
 import {
   latestSourceTurn,
   preparedSourceCheckout,
   rememberSourceDraft,
 } from "../launcher/sourceTurn";
-import { useLauncherThreads } from "../../launcherThreadTabs";
+import { threadSelection, useLauncherThreads } from "../../launcherThreadTabs";
 import { localEnvironmentIdAtom } from "../../state/primaryEnvironment";
 import {
   activeEditorChat,
@@ -23,11 +25,16 @@ import {
   sourceEditor,
   startEditorFeature,
 } from "../launcher/editorFeatureRequest";
+import { closePendingModBatch } from "../launcher/installSession";
 import { editorForSend } from "../launcher/editorBridge";
-import { launcherAppStateForSend } from "../launcher/liveAppState";
+import { nativeExternalListing } from "../launcher/nativeExternalClient";
+import { externalChatApp, launcherAppStateForSend } from "../launcher/liveAppState";
 import { selectedItemForSend } from "../../lib/selectedItem";
 import {
+  appTagsToPlainText,
   beginWorkspaceAppRouting,
+  selectedWorkspaceAppKey,
+  publishHighlightedText,
   previousTurnText,
   routeResultFromTransportError,
   shellAppKey,
@@ -511,6 +518,7 @@ export function useComposerSend(input: ComposerSendInput) {
     appRequest?: { readonly routeThreadKey: string; readonly prompt: string },
   ) => {
     e?.preventDefault();
+    closePendingModBatch(routeThreadKey);
     // Workspace defaults and provider discovery may have finished on a different draft.
     const appDraft = appRequest
       ? useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)
@@ -530,6 +538,10 @@ export function useComposerSend(input: ComposerSendInput) {
       return false;
     const sendingSelection =
       !appRequest && !detachedOverride ? selectedItemForSend(routeThreadKey) : null;
+    const native =
+      !appRequest && !detachedOverride && input.launcherChat && !selectedWorkspaceAppKey()
+        ? externalChatApp(routeThreadKey)
+        : null;
     const visibleEditor = activeEditorChat();
     const selectionInVisibleEditor =
       visibleEditor !== null &&
@@ -537,11 +549,11 @@ export function useComposerSend(input: ComposerSendInput) {
       useLauncherThreads.getState().get(routeThreadKey)?.active === "editor:" + visibleEditor;
     const inEditorChat =
       (input.launcherChat || selectionInVisibleEditor) && !appRequest && !detachedOverride;
-    const editor = inEditorChat ? editorForSend(activeThread?.id, environmentId) : null;
+    const editor = inEditorChat && !native ? editorForSend(activeThread?.id, environmentId) : null;
     const activeWorkspace = editor?.modWorkspace && styleWorkspace ? styleWorkspace : undefined;
     const chatEditor = () =>
       activeWorkspace ? activeSourceChat(activeWorkspace) : activeEditorChat();
-    const editorId = inEditorChat && hasSource ? chatEditor() : null;
+    const editorId = inEditorChat && !native && hasSource ? chatEditor() : null;
     const editorTab = editorId ? useLauncherThreads.getState().get(routeThreadKey) : null;
     const sendStartedAt = performance.now();
     // What the user pressed send on; uploads below can take a while, and a redirect must not
@@ -1104,6 +1116,15 @@ export function useComposerSend(input: ComposerSendInput) {
     // A reusable tool belongs in the editor checkout. Decide before collecting
     // canvas state, creating a board target or uploading any attachments.
     const listingWorkspace = panel === "chat" && proposalMessage ? proposalWorkspace : undefined;
+    const modDiscovery =
+      readLauncherPreview() &&
+      (findingMods(draftPrompt) ||
+        composerAppViewContexts.some(
+          (record) =>
+            !!record.payload &&
+            typeof record.payload === "object" &&
+            "modMention" in record.payload,
+        ));
     const canUseLocalEditorSource =
       hasSource &&
       !appRequest &&
@@ -1127,10 +1148,12 @@ export function useComposerSend(input: ComposerSendInput) {
         ? lastUserMessage.text
         : undefined;
     const feature =
+      !modDiscovery &&
       attached &&
       editorFeatureTarget(attached.id, draftPrompt, !!listingWorkspace, previousPreparedPrompt);
     if (
       canUseLocalEditorSource &&
+      !modDiscovery &&
       runtimeMode === "auto" &&
       readLauncherPreview() &&
       composerHoldsOnlyText &&
@@ -1305,8 +1328,22 @@ export function useComposerSend(input: ComposerSendInput) {
     // The hosted route runs beside the turn below and is never awaited by it.
     const timeline = readTimelineMessages();
     beginTurnTrace(routeThreadKey, sendStartedAt, assistantTextLength(timeline));
+    const requestedApp =
+      !appRequest &&
+      !detachedOverride &&
+      submissionIntent === "foreground" &&
+      !directAnnotation &&
+      appAtomRegistry.get(localEnvironmentIdAtom) === environmentId
+        ? explicitAppOpen(draftPrompt)
+        : undefined;
     const routing =
-      !viewEditor && !appRequest && submissionIntent === "foreground" && !directAnnotation
+      !requestedApp &&
+      !modDiscovery &&
+      !viewEditor &&
+      !native &&
+      !appRequest &&
+      submissionIntent === "foreground" &&
+      !directAnnotation
         ? beginWorkspaceAppRouting(promptForSend, environmentId, {
             call: (request) =>
               runAtomCommand(
@@ -1324,18 +1361,27 @@ export function useComposerSend(input: ComposerSendInput) {
         : null;
     void routing?.settled.then((record) => markTurnRoute(routeThreadKey, record));
     const routedView = routing?.view ?? null;
-    const appView = await appViewContextForSend(
-      promptForSend,
-      routedView,
-      routeThreadKey,
-      // A live-pane record restored by a failed send is the pane itself; dragged-in items are not.
-      new Set(
-        composerAppViewContexts
-          .filter((record) => !isDroppedAppView(record))
-          .map((record) => record.contextId),
-      ),
-      { selectedItem: sendingSelection, editor: viewEditor, appState: await appState },
-    );
+    const openingAnotherApp =
+      native && requestedApp && ("profileId" in requestedApp || requestedApp.appId !== native);
+    const appView = openingAnotherApp
+      ? null
+      : await appViewContextForSend(
+          promptForSend,
+          routedView,
+          routeThreadKey,
+          // A live-pane record restored by a failed send is the pane itself; dragged-in items are not.
+          new Set(
+            composerAppViewContexts
+              .filter((record) => !isDroppedAppView(record))
+              .map((record) => record.contextId),
+          ),
+          {
+            selectedItem: sendingSelection,
+            editor: viewEditor,
+            native: native ? nativeExternalListing(native) : null,
+            appState: await appState,
+          },
+        );
     const browserSettings = readAiBrowserSettings();
     const browserView = browserViewContextForSend({
       threadRef: scopeThreadRef(environmentId, threadIdForSend),
@@ -1811,6 +1857,13 @@ export function useComposerSend(input: ComposerSendInput) {
     }
     // Every check that can abort the send is behind us, so the pane state is now on its way.
     const undoPaneDelivery = appView?.markDelivered();
+    if (
+      appView &&
+      native &&
+      sendingSelection?.key === `native:${native}:${routeThreadKey}` &&
+      selectedItemForSend(routeThreadKey) === sendingSelection
+    )
+      publishHighlightedText(sendingSelection.key, native, sendingSelection.appName, "");
     if (sendQueuesBehindSetup) {
       setSetupQueueSendThreadKey(activeThreadKey);
     } else if (isCurrentRouteThread()) {
@@ -1913,10 +1966,14 @@ export function useComposerSend(input: ComposerSendInput) {
       composerRef.current?.resetCursorState();
     }
 
-    // A chat started with @-tags leaves them out of its title, naming them only when the message
-    // is nothing else. The first tag sets only its list icon: originApp would change tool defaults.
-    const taggedApps = taggedAppEntries(messageTextForSend, workspaceAppEntries());
-    if (isLocalDraftThread && !draftThread?.originApp && taggedApps[0]) {
+    // The first workspace tag sets only the list icon. originApp would change tool defaults.
+    const taggedApps = taggedAppEntries(messageTextForSend, composerApps(workspaceAppEntries()));
+    if (
+      isLocalDraftThread &&
+      !draftThread?.originApp &&
+      taggedApps[0] &&
+      "profileId" in taggedApps[0]
+    ) {
       rememberThreadIconApp(
         scopedThreadKey(scopeThreadRef(activeThread.environmentId, threadIdForSend)),
         shellAppKey(taggedApps[0]),
@@ -1927,7 +1984,12 @@ export function useComposerSend(input: ComposerSendInput) {
     const title =
       appTitle ??
       deriveComposerSendTitle(
-        { ...sendSnapshot, messageText: stripAppTags(messageTextForSend) },
+        {
+          ...sendSnapshot,
+          messageText: requestedApp
+            ? appTagsToPlainText(messageTextForSend)
+            : stripAppTags(messageTextForSend),
+        },
         m,
         [taggedApps.map((entry) => entry.displayName).join(", ")],
       );
@@ -2106,6 +2168,18 @@ export function useComposerSend(input: ComposerSendInput) {
         failure = startResult;
       } else {
         turnStartSucceeded = true;
+        if (requestedApp && isCurrentRouteThread()) {
+          const owner = scopeThreadRef(environmentId, threadIdForSend);
+          const current = () =>
+            isCurrentRouteThread() && threadSelection.current === scopedThreadKey(owner);
+          void openTaggedApp(requestedApp, owner, current).catch(() => {
+            if (current())
+              setThreadError(
+                threadIdForSend,
+                m(msg("Could not open {name}."), { name: requestedApp.displayName }),
+              );
+          });
+        }
         if (isSkillReloadCommand(trimmed)) {
           void refreshProviders({
             environmentId,

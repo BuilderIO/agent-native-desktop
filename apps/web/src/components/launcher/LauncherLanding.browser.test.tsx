@@ -6,6 +6,7 @@ import { scopedThreadKey, scopeProjectRef } from "@t3tools/client-runtime/enviro
 import { ORCHESTRATION_V2_WS_METHODS, WS_METHODS } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
@@ -16,9 +17,13 @@ import {
   closeEditor,
   editors,
   pendingAppSetup,
+  rememberNativeInstall,
   setEditor,
   visibleChatEditor,
 } from "./library";
+import { applyThemeColorPreview, getDefaultThemeColors } from "~/themePalette";
+import { refreshTheme } from "~/hooks/useTheme";
+import { nativeAccessibility, nativeExternalListing } from "./nativeExternalClient";
 import { modJobStore } from "./modJobs";
 import { showThreadTab, useLauncherThreads } from "~/launcherThreadTabs";
 import {
@@ -38,7 +43,7 @@ import "~/components/ChatView";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { getRouter } from "~/router";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { waitForProject } from "~/state/entities";
+import { waitForProject, waitForThreadShell } from "~/state/entities";
 import {
   CLAUDE_PROVIDER,
   CODEX_PROVIDER,
@@ -69,6 +74,16 @@ vi.mock(
 vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
   ...(await original()),
   trackRpcRequestSent: () => {},
+}));
+
+const native = vi.hoisted(() => ({
+  source: vi.fn(async (_input: { action: string; id?: string }): Promise<object> => ({})),
+}));
+vi.mock("./sourceClient", async (load) => ({
+  ...(await load<typeof import("./sourceClient")>()),
+  hasT3: true,
+  hasSource: true,
+  source: native.source,
 }));
 
 const project = { environmentId: ENVIRONMENT_ID, id: PROJECT_ID };
@@ -162,6 +177,115 @@ async function docsLauncher(providers: readonly (typeof CODEX_PROVIDER)[]) {
     [Symbol.asyncDispose]: () => resources.disposeAsync(),
   };
 }
+
+it("opens the managed Ghostty chat once and shares only a requested selection", async () => {
+  native.source.mockClear();
+  let selection = "";
+  native.source.mockImplementation(async ({ action, id }) => {
+    if (action === "nativeSelection") return { nativeSelectedText: selection };
+    if (id === "ghostty")
+      return {
+        nativeExternal: {
+          id,
+          installed: true,
+          supported: true,
+          verified: true,
+          source: "managed",
+          running: true,
+          version: "1.4.0",
+          mods: nativeExternalListing(id)!.mods.map((mod) => ({ ...mod, enabled: false })),
+        },
+      };
+    return {};
+  });
+  try {
+    await using launcher = await docsLauncher([CLAUDE_PROVIDER]);
+    const { router, created, sent, editor } = launcher;
+    rememberNativeInstall("ghostty", "1.4.0");
+    const open = async () => {
+      await expect.element(page.getByRole("region", { name: "Apps", exact: true })).toBeVisible();
+      await page
+        .getByRole("region", { name: "Apps", exact: true })
+        .getByRole("button", { name: "Ghostty", exact: true })
+        .click();
+      expect(native.source).toHaveBeenCalledWith({ action: "nativeExternalLaunch", id: "ghostty" });
+      await expect.element(editor).toBeVisible();
+    };
+    await open();
+    expect(created()).toHaveLength(1);
+    await expect.element(page.getByRole("button", { name: "Show Ghostty" })).toBeVisible();
+    const path = router.state.location.pathname;
+    await userEvent.click(editor);
+    await insertText("Explain this error");
+    await page.getByRole("button", { name: "My Apps", exact: true }).first().click();
+    await open();
+    expect(router.state.location.pathname).toBe(path);
+    expect(created()).toHaveLength(1);
+    await expect.element(editor).toHaveTextContent("Explain this error");
+    await expect.element(page.getByRole("button", { name: "Get Fix errors" })).toBeVisible();
+    const attach = page.getByRole("button", { name: "Attach Ghostty selection" });
+    expect(native.source).not.toHaveBeenCalledWith(
+      expect.objectContaining({ action: "nativeSelection" }),
+    );
+    await page.screenshot({ path: "test-results/ghostty-chat.png" });
+    const { innerWidth, innerHeight } = window;
+    const permissions = vi.spyOn(nativeAccessibility, "granted").mockResolvedValue(false);
+    const request = vi.spyOn(nativeAccessibility, "request").mockResolvedValue(undefined);
+    try {
+      await attach.click();
+      await expect.element(page.getByRole("button", { name: "Allow Accessibility" })).toBeVisible();
+      expect(request).not.toHaveBeenCalled();
+      expect(native.source).not.toHaveBeenCalledWith(
+        expect.objectContaining({ action: "nativeSelection" }),
+      );
+      await page.getByRole("button", { name: "Allow Accessibility" }).click();
+      expect(request).toHaveBeenCalledOnce();
+      permissions.mockResolvedValue(true);
+      await attach.click();
+      await expect.element(page.getByText("No selected text available")).toBeVisible();
+      selection = "synthetic build failed";
+      await attach.click();
+      await expect.element(page.getByText(selection)).toBeVisible();
+      applyThemeColorPreview(getDefaultThemeColors("dark"), "dark");
+      await page.viewport(780, 650);
+      await page.screenshot({ path: "test-results/ghostty-selection.png" });
+      refreshTheme();
+      expect(layoutStorage.getItem("agent-native:app-chats:v1")).not.toContain(selection);
+      expect(sent()).toHaveLength(0);
+      await page.getByRole("button", { name: "Remove Selected text from context" }).click();
+      await expect.element(page.getByText(selection)).not.toBeInTheDocument();
+      await attach.click();
+      await expect.element(page.getByText(selection)).toBeVisible();
+      await userEvent.click(editor);
+      await userEvent.keyboard("{End}{Enter}");
+      await vi.waitFor(() => expect(sent()).toHaveLength(1));
+      expect(sent()[0]?.context?.records).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            payload: expect.objectContaining({
+              appId: "ghostty",
+              note: expect.stringContaining("Never run or insert"),
+              selection: expect.stringContaining(selection),
+              liveAppState: expect.stringContaining("native-external"),
+            }),
+          }),
+        ]),
+      );
+      await expect.element(attach).toBeVisible();
+      expect(native.source).not.toHaveBeenCalledWith(
+        expect.objectContaining({ action: "nativeExternalSetMod" }),
+      );
+    } finally {
+      permissions.mockRestore();
+      request.mockRestore();
+      refreshTheme();
+      await page.viewport(innerWidth, innerHeight);
+    }
+  } finally {
+    closeEditor("ghostty");
+    native.source.mockReset();
+  }
+});
 
 it("keeps a new Docs draft while connecting AI, hiding chat and restoring the app", async () => {
   await using launcher = await docsLauncher([]);
@@ -319,6 +443,46 @@ it("restores a Docs chat after its window-local tabs and app entry are lost, the
   expect(persisted.state.launchByThread[key].workspace).not.toHaveProperty("url");
   expect(created()).toHaveLength(1);
   expect(sent()).toHaveLength(1);
+});
+
+it("resumes the new chat for the original app after losing window-local tabs", async () => {
+  await using launcher = await docsLauncher([CLAUDE_PROVIDER]);
+  const { app, docs, router, scratch, created } = launcher;
+  await act(async () => {
+    await openWorkspaceApp(docs, "panel", { persist: false });
+  });
+  await vi.waitFor(() => expect(created()).toHaveLength(1));
+  await page.getByRole("button", { name: "New tab", exact: true }).click();
+  const picker = page.getByTestId("app-pane-picker");
+  await expect.element(picker).toBeVisible();
+  await expect.element(picker.getByRole("button", { name: "Side chat" })).not.toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(picker).not.toBeInTheDocument();
+  await userEvent.click(
+    app.container.querySelector<HTMLButtonElement>("[data-new-chat-beside-app]")!,
+  );
+  await expect.element(page.getByRole("navigation", { name: "Chats", exact: true })).toBeVisible();
+  const draftId = DraftId.make(router.state.location.pathname.split("/").at(-1)!);
+  const draft = useComposerDraftStore.getState().getDraftSession(draftId)!;
+  const ref = { environmentId: ENVIRONMENT_ID, threadId: draft.threadId };
+  await act(async () => {
+    hideWorkspaceApp();
+    await router.navigate({ to: "/", search: {} });
+    useLauncherThreads.setState(new Map(), true);
+    useComposerDraftStore.getState().clearDraftThread(draftId);
+    launchFakeThread({
+      id: ref.threadId,
+      title: "Review the edits",
+      createdAt: DateTime.makeUnsafe(draft.createdAt),
+      runs: [],
+      items: [],
+    });
+    await waitForThreadShell(ref);
+  });
+  expect(
+    await appThread(scratch, `workspace:${shellAppKey(docs)}`, docs.displayName, docs),
+  ).toEqual(ref);
+  expect(created()).toHaveLength(1);
 });
 
 it("joins concurrent editor opens and restores an older app draft instead of creating another", async () => {

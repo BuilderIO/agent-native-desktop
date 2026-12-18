@@ -996,10 +996,7 @@ describe("DesktopUpdates", () => {
         );
         assert.notProperty(loggedAnnotation, "error");
         assert.notInclude(Object.values(loggedAnnotation).map(String).join(" "), "secret");
-        assert.equal(
-          state.message,
-          "Electron updater failed to check for updates on channel default.",
-        );
+        assert.equal(state.message, "Check your internet connection or try again later.");
         assert.notInclude(state.message ?? "", "secret");
       }),
     ).pipe(

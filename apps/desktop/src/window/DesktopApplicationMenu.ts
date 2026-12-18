@@ -91,7 +91,27 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
   const result = yield* updates.check("menu");
   const updateState = result.state;
 
-  if (updateState.status === "up-to-date") {
+  if (updateState.status === "disabled") {
+    yield* electronDialog.showMessageBox({
+      type: "info",
+      message: m(msg("Updates unavailable")),
+      detail: updateState.message ?? m(msg("Automatic updates are not available right now.")),
+      buttons: [m(msg("OK"))],
+    });
+  } else if (
+    updateState.status === "checking" ||
+    updateState.status === "idle" ||
+    (!result.checked && updateState.status !== "downloading")
+  ) {
+    yield* electronDialog.showMessageBox({
+      type: "info",
+      message:
+        updateState.status === "checking"
+          ? m(msg("Checking for a newer version…"))
+          : m(msg("An update is already in progress.")),
+      buttons: [m(msg("OK"))],
+    });
+  } else if (updateState.status === "up-to-date") {
     yield* electronDialog.showMessageBox({
       type: "info",
       title: m(msg("You're up to date!")),
@@ -122,7 +142,23 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
       defaultId: 0,
       cancelId: 1,
     });
-    if (response === 0) yield* updates.download;
+    if (response === 0) {
+      let download = yield* updates.download;
+      while (
+        download.accepted &&
+        !download.completed &&
+        download.state.errorContext === "download"
+      ) {
+        const retry = yield* electronDialog.showMessageBox({
+          type: "warning",
+          message: m(msg("Could not download the update.")),
+          buttons: [m(msg("Try again")), m(msg("Cancel"))],
+          cancelId: 1,
+        });
+        if (retry.response !== 0) break;
+        download = yield* updates.download;
+      }
+    }
   } else if (updateState.status === "downloading") {
     yield* electronDialog.showMessageBox({
       type: "info",
@@ -162,7 +198,9 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
     });
     if (response === 0) yield* updates.install;
   } else if (updateState.status === "error") {
-    yield* electronDialog.showMessageBox({
+    const canRetry =
+      updateState.canRetry && !updateState.trackMismatch && !updateState.channelBlockedByPolicy;
+    const { response } = yield* electronDialog.showMessageBox({
       type: "warning",
       title: m(msg("Update check failed")),
       message: m(msg("Could not check for updates.")),
@@ -178,10 +216,16 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
               },
             )
           : (updateState.message ?? m(msg("An unknown error occurred. Please try again later."))),
-      buttons: [m(msg("OK"))],
+      buttons: canRetry ? [m(msg("Try again")), m(msg("Cancel"))] : [m(msg("OK"))],
+      cancelId: canRetry ? 1 : 0,
     });
+    return canRetry && response === 0;
   }
-}).pipe(Effect.withSpan("desktop.menu.checkForUpdates"));
+  return false;
+}).pipe(
+  Effect.repeat({ while: (retry) => retry }),
+  Effect.withSpan("desktop.menu.checkForUpdates"),
+);
 
 const handleCheckForUpdatesMenuClick = Effect.gen(function* () {
   const updates = yield* DesktopUpdates.DesktopUpdates;

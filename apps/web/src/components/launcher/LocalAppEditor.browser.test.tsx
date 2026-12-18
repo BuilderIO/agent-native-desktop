@@ -12,13 +12,33 @@ import { closeEditor, setEditor, stageVerifiedLocalPreview, startLocalApp } from
 import "~/index.css";
 
 const mocks = vi.hoisted(() => ({
+  recover: vi.fn<typeof import("./backgroundAction").runBackgroundAction>(),
+  open: vi.fn(async () => true),
   source: vi.fn(
     async (_request: { action: string; id?: string }) => ({}) as Record<string, unknown>,
   ),
   chat: vi.fn(async (_workspace: string, _prompt: string) => {}),
+  track: vi.fn(),
   confirm: vi.fn(async (_message: string) => true),
   route: null as null | { kind: "server"; threadRef: { environmentId: string; threadId: string } },
+  scratch: false,
   turn: { mode: "auto", running: false, runId: "first" },
+}));
+vi.mock("~/lib/publishIntent", () => ({ trackPublishIntent: mocks.track }));
+vi.mock("./publicationChat", () => ({
+  connectForAppPublication: async () => true,
+  prepareAppListing: async (id: string) => {
+    const { revealEditorChat, reviewAppListing } = await import("./library");
+    revealEditorChat();
+    reviewAppListing(id, "digest");
+  },
+}));
+vi.mock("./backgroundAction", async (original) => ({
+  ...(await original<typeof import("./backgroundAction")>()),
+  runBackgroundAction: mocks.recover,
+  hasBackgroundAction: () => false,
+  useBackgroundAction: () => null,
+  openBackgroundAction: mocks.open,
 }));
 vi.mock("./sourceClient", async (original) => ({
   ...(await original<typeof import("./sourceClient")>()),
@@ -32,14 +52,26 @@ vi.mock("~/hooks/useThreadRouteTarget", async (original) => {
   const real = await original<typeof import("~/hooks/useThreadRouteTarget")>();
   return { ...real, useThreadRouteTarget: () => mocks.route ?? real.useThreadRouteTarget() };
 });
+vi.mock("~/state/environments", async (original) => ({
+  ...(await original<typeof import("~/state/environments")>()),
+  readPrimaryEnvironmentId: () => "local",
+  usePrimaryEnvironmentId: () => "local",
+}));
 vi.mock("~/state/entities", async (original) => {
   const real = await original<typeof import("~/state/entities")>();
   return {
     ...real,
+    useProject: (ref: Parameters<typeof real.useProject>[0]) => {
+      const project = real.useProject(ref);
+      return ref?.projectId === "reading"
+        ? { workspaceRoot: "/projects/reading", isScratch: mocks.scratch }
+        : project;
+    },
     useQuietThreadShell: (ref: Parameters<typeof real.useQuietThreadShell>[0]) =>
       mocks.route
         ? ref?.threadId === mocks.route.threadRef.threadId
           ? {
+              projectId: "reading",
               runtimeMode: mocks.turn.mode,
               runtime: { status: mocks.turn.running ? "running" : "idle" },
               latestRun: {
@@ -71,6 +103,8 @@ function Content() {
 
 function setup() {
   vi.clearAllMocks();
+  mocks.scratch = false;
+  mocks.recover.mockResolvedValue({ status: "unavailable", message: "" });
   const key = "agent-native:launcher-preview";
   const previous = localStorage.getItem(key);
   enableLauncherPreview();
@@ -336,11 +370,74 @@ it("keeps a saved app's edits after an auto-mode turn it watched", async () => {
   await vi.waitFor(() => expect(saves()).toHaveLength(2));
   await expect.element(options()).toBeEnabled();
   expect(frame()).toBe(kept);
+  mocks.scratch = true;
+  await turn("repair");
+  expect(saves()).toHaveLength(2);
+  mocks.scratch = false;
+  const delayed = Promise.withResolvers<Record<string, unknown>>();
+  const original = mocks.source.getMockImplementation()!;
+  mocks.source.mockImplementation((request) =>
+    request.action === "localPreview" ? delayed.promise : original(request),
+  );
+  await turn("superseded");
+  await vi.waitFor(() =>
+    expect(mocks.source).toHaveBeenLastCalledWith({ action: "localPreview", id: "reading" }),
+  );
   mocks.turn = { ...mocks.turn, mode: "approval-required" };
+  await act(async () => {
+    await setEditor("local:reading", true);
+  });
+  await act(async () => {
+    delayed.resolve({ url: "about:blank#old" });
+    await delayed.promise;
+  });
   await turn("reviewed");
   expect(saves()).toHaveLength(2);
   expect(fixture.state.saved).toBe(2);
   expect(toast).not.toHaveBeenCalled();
+});
+
+it("leaves a recovered auto-save for review beside the original running app", async () => {
+  using fixture = setup();
+  fixture.state.ready = true;
+  fixture.state.saved = 1;
+  fixture.state.changed = true;
+  mocks.route = { kind: "server", threadRef: { environmentId: "local", threadId: "reading" } };
+  mocks.turn = { mode: "auto", running: true, runId: "edit" };
+  const original = mocks.source.getMockImplementation()!;
+  mocks.source.mockImplementation(async (request) =>
+    request.action === "localVerify"
+      ? {
+          verification: { status: "ready", appId: "reading", previewUrl: "about:blank#recovered" },
+          downloads: true,
+        }
+      : original(request),
+  );
+  mocks.recover.mockImplementationOnce(({ execute }) => execute(new AbortController().signal));
+  await using screen = await renderLauncher();
+  await screen.getByRole("button", { name: "Reading list", exact: true }).click();
+  await option("Edit with agent");
+  const frame = screen.container.querySelector("iframe");
+  expect(frame).not.toBeNull();
+  mocks.turn = { ...mocks.turn, running: false };
+  await act(() => setEditor("local:reading", true));
+  const review = screen.getByRole("button", { name: "Review changes" });
+  await expect.element(review).toBeVisible();
+  expect(review.element().getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth);
+  expect(screen.container.querySelector("iframe")).toBe(frame);
+  expect(mocks.open).not.toHaveBeenCalled();
+  expect(mocks.source.mock.calls.filter(([r]) => r.action === "localSave")).toHaveLength(1);
+  expect(mocks.source).toHaveBeenCalledWith({
+    action: "localVerify",
+    id: "reading",
+    workspace: "/projects/reading",
+    background: true,
+  });
+  await review.click();
+  const pending = screen.container.querySelector("iframe");
+  expect(pending?.getAttribute("src")).toBe("about:blank#recovered");
+  expect(pending?.sandbox.contains("allow-downloads")).toBe(true);
+  expect(fixture.state.saved).toBe(1);
 });
 
 it("resumes an Auto save after the editor remounts, in the owning chat only", async () => {
@@ -381,10 +478,60 @@ it("reports a failed reopen without claiming Keep succeeded", async () => {
   using toast = vi.spyOn(toastManager, "add");
   await act(() => startLocalApp("reading"));
   await option("Preview");
+  const original = screen.container.querySelector("iframe");
+  expect(original).not.toBeNull();
   await page.getByRole("button", { name: "Keep", exact: true }).click();
   await expect.element(screen.getByText(/Could not reopen this app/)).toBeVisible();
+  expect(screen.container.querySelector("iframe")).toBe(original);
+  await expect.element(options()).toBeEnabled();
   expect(fixture.state.saved).toBe(1);
   expect(toast).not.toHaveBeenCalled();
+});
+
+it("recovers a committed save by opening the saved app without repeating the write", async () => {
+  using fixture = setup();
+  fixture.state.ready = true;
+  fixture.state.broken = true;
+  mocks.recover.mockImplementationOnce(async ({ execute }) => {
+    fixture.state.broken = false;
+    return execute(new AbortController().signal);
+  });
+  await using screen = await renderLauncher();
+  await act(() => startLocalApp("reading"));
+  await option("Preview");
+  await page.getByRole("button", { name: "Keep", exact: true }).click();
+  await vi.waitFor(() =>
+    expect(screen.container.querySelector("iframe")?.getAttribute("src")).toBe("about:blank#saved"),
+  );
+  expect(fixture.state.saved).toBe(1);
+  expect(mocks.recover).toHaveBeenCalledOnce();
+  expect(mocks.open).not.toHaveBeenCalled();
+  expect(mocks.chat).not.toHaveBeenCalled();
+});
+
+it("verifies failed edits without saving a replacement or exposing a private error", async () => {
+  using fixture = setup();
+  const original = mocks.source.getMockImplementation()!;
+  mocks.source.mockImplementation(async (request) => {
+    if (request.action === "localVerify")
+      return {
+        verification: { status: "ready", appId: "reading", previewUrl: "about:blank#verified" },
+      };
+    return original(request);
+  });
+  mocks.recover.mockImplementationOnce(({ execute }) => execute(new AbortController().signal));
+  await using screen = await renderLauncher();
+  await act(() => startLocalApp("reading"));
+  await option("Preview");
+  await expect.element(page.getByRole("button", { name: "Keep", exact: true })).toBeEnabled();
+  expect(screen.container.querySelector("iframe")?.getAttribute("src")).toBe(
+    "about:blank#verified",
+  );
+  expect(screen.getByRole("alert").query()).toBeNull();
+  expect(fixture.state.saved).toBe(0);
+  expect(mocks.recover).toHaveBeenCalledOnce();
+  expect(JSON.stringify(mocks.recover.mock.calls)).not.toContain("/private");
+  expect(mocks.open).not.toHaveBeenCalled();
 });
 
 it("keeps an unsaved note when opening and closing a local app listing twice", async () => {
@@ -401,13 +548,13 @@ it("keeps an unsaved note when opening and closing a local app listing twice", a
   note.value = "Finish chapter three";
   frame.contentDocument!.body.append(note);
   for (let attempt = 0; attempt < 2; attempt++) {
-    await option("Submit for review");
+    await option("Publish app");
     await button("Close listing").click();
     if (attempt === 0) {
       await act(() => startLocalApp("other"));
       await options().click();
       await expect.element(item("Discard draft")).toBeVisible();
-      expect(item("Submit for review").query()).toBeNull();
+      expect(item("Publish app").query()).toBeNull();
       mocks.confirm.mockResolvedValueOnce(false);
       await item("Discard draft").click();
       expect(mocks.confirm).toHaveBeenLastCalledWith(expect.any(String), {
@@ -423,7 +570,7 @@ it("keeps an unsaved note when opening and closing a local app listing twice", a
   expect(mocks.source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "localSave" }));
 });
 
-it("opens the app sharing waitlist from My Apps", async () => {
+it("opens Publish app from My Apps once and keeps the listing beside chat", async () => {
   using fixture = setup();
   fixture.state.saved = 1;
   await using screen = await renderLauncher();
@@ -433,10 +580,19 @@ it("opens the app sharing waitlist from My Apps", async () => {
   await screen
     .getByRole("button", { name: "Reading list", exact: true })
     .click({ button: "right" });
-  await screen.getByRole("menuitem", { name: "Share..." }).click();
-  const dialog = page.getByRole("dialog", { name: "App sharing is coming soon" });
-  await expect.element(dialog).toBeVisible();
-  await expect.element(dialog.getByRole("button", { name: "Join waitlist" })).toBeVisible();
+  mocks.track.mockClear();
+  await screen.getByRole("menuitem", { name: "Publish app" }).click();
+  await expect.element(options()).toBeVisible();
+  expect(mocks.chat).not.toHaveBeenCalled();
+  await act(() => setEditor("local:reading", true));
+  await expect.element(screen.getByText("Compact chat")).toBeVisible();
+  await expect.element(screen.getByRole("region", { name: "Store listing" })).toBeVisible();
+  expect(mocks.track).toHaveBeenCalledExactlyOnceWith("app", "my_apps_menu");
+  await screen.getByRole("button", { name: "Close listing" }).click();
+  await option("Publish app");
+  await expect.element(screen.getByRole("region", { name: "Store listing" })).toBeVisible();
+  expect(mocks.track).toHaveBeenLastCalledWith("app", "app_chat");
+  expect(mocks.track).toHaveBeenCalledTimes(2);
 });
 
 it("surfaces actionable preview errors without leaking host paths and opens COI views for verified previews", async () => {

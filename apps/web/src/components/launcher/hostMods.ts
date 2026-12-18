@@ -7,6 +7,7 @@ import {
   acquireForMod,
   editors,
   isAppInstalled,
+  useLibrary,
   appModFlags,
   toggleMod,
   noteModChanges,
@@ -20,41 +21,65 @@ import {
   type NativeExternalAppStatus,
 } from "./nativeExternalClient";
 
+import { removeNativeMod } from "./removalRecovery";
+
 type Status = NativeExternalAppStatus | { mods: readonly LocalWebModState[] };
 const listeners = new Set<(id: string, next: Status) => void>();
 
+export function subscribeHostMods(receive: (id: string, next: Status) => void) {
+  listeners.add(receive);
+  return () => {
+    listeners.delete(receive);
+  };
+}
+
 // An install can outlive its sheet. A reopened card observes the write, even if
 // its initial read started while the parent was still downloading.
-export function useHostMods(appId: string, readSaved = true) {
+export function useHostMods(appId: string, readSaved: boolean | "preparing" = true) {
   const gt = useGT();
-  const [status, setStatus] = useState<Status | null>(null);
-  const [error, setError] = useState("");
+  const installed = !!useLibrary().library.installed[appId];
+  const [read, setRead] = useState<{
+    appId: string;
+    installed: boolean;
+    status: Status | null;
+    error: string;
+  }>();
+  // Keep the preparing cards mounted through installation. A removed parent
+  // invalidates its saved choices immediately, even before the next read.
+  const current =
+    readSaved && read?.appId === appId && (!read.installed || installed) ? read : null;
+  const setStatus = (status: Status) => setRead({ appId, installed, status, error: "" });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The desktop host owns the saved choices.
   useEffect(() => {
+    if (!readSaved) return;
     let live = true;
     const receive = (id: string, next: Status) => {
       if (id !== appId) return;
       live = false;
-      setStatus(next);
-      setError("");
+      setRead({ appId, installed, status: next, error: "" });
     };
-    listeners.add(receive);
-    if (readSaved) {
-      const app = { id: appId };
-      const read = isExternalNativeApp(app)
-        ? nativeExternalStatus(app.id)
-        : localWebMods(appId).then((mods) => ({ mods }));
-      void read.then(
-        (next) => live && receive(appId, next),
-        () => live && setError(gt("Could not read the mods for this app.")),
-      );
-    }
+    const unsubscribe = subscribeHostMods(receive);
+    const app = { id: appId };
+    const pending = isExternalNativeApp(app)
+      ? nativeExternalStatus(app.id)
+      : localWebMods(appId).then((mods) => ({ mods }));
+    void pending.then(
+      (next) => live && receive(appId, next),
+      () =>
+        live &&
+        setRead({
+          appId,
+          installed,
+          status: null,
+          error: gt("Could not read the mods for this app."),
+        }),
+    );
     return () => {
       live = false;
-      listeners.delete(receive);
+      unsubscribe();
     };
-  }, [appId, gt, readSaved]);
-  return { status, setStatus, error };
+  }, [appId, gt, readSaved, installed]);
+  return { status: current?.status ?? null, setStatus, error: current?.error ?? "" };
 }
 
 function ghosttyConsent(id: string) {
@@ -126,9 +151,7 @@ export function hostModActions(appId: string, modId: string) {
       const outcome = await changeHostMod(appId, modId, true, signal, saving);
       if (outcome !== "changed") return outcome;
     },
-    remove: async () => {
-      await changeHostMod(appId, modId, false);
-    },
+    remove: () => removeNativeMod(appId, modId, () => changeHostMod(appId, modId, false)),
   };
 }
 

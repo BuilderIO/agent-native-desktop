@@ -4,6 +4,8 @@ export interface ArtcraftApp {
   readonly id: string;
   readonly name: string;
   readonly summary: string;
+  /** A setting the user can change in this app, for grounded chat suggestions. */
+  readonly customizationHint?: string;
   readonly category: string;
   readonly source: string;
   /** Public editor only. A blank URL requires the packaged web build or a source link. */

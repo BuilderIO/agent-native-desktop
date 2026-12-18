@@ -4,6 +4,7 @@ import { ModCard } from "./ModCard";
 import { Button } from "../ui/button";
 import { ModScreenshot, type ModCapture } from "./ModScreenshot";
 import {
+  InstalledModChat,
   ReviewedAction,
   ReviewedButton,
   useFirstSetupNote,
@@ -93,6 +94,8 @@ function InstallAction({
   const gt = useGT();
   const blocked = !!item.disabledReason || !!mods.error;
   const disabled = blocked || mods.busy;
+  if (!detail && action.remove && (action.ready || action.reopen))
+    return <ReviewedAction item={item} controller={mods} hideReopen={hideReopen} />;
   return (
     <div
       role="status"
@@ -103,6 +106,7 @@ function InstallAction({
       ) : action.reopen && hideReopen ? null : (
         <ReviewedButton item={item} action={action} />
       )}
+      {item.installed && !action.pending && <InstalledModChat item={item} />}
       {!action.pending && !action.adapt && (
         <>
           {detail && action.rollback && (

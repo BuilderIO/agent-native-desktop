@@ -516,3 +516,40 @@ it("shares the hover tooltip between Remove and Edit and keeps it when Edit is d
   expect(page.getByText("Edit in the composer").element()).toBeVisible();
   expect(page.getByText("Remove from queue").query()).toBeNull();
 });
+
+it("keeps a queued Store selection cancellable without editing or steering its targets", async () => {
+  setup();
+  state.workflow = {
+    activeRun: { id: "run:active" },
+    canPromoteToSteer: true,
+    queuedRuns: [
+      {
+        run: { id: "run:mod", userMessageId: "message:mod" },
+        text: "Install Crop",
+        attachments: [],
+        context: {
+          version: 1,
+          records: [
+            {
+              kind: "app-view",
+              version: 1,
+              contextId: "crop",
+              label: "Crop",
+              payload: { mod: true, installAppId: "squoosh" },
+            },
+          ],
+        },
+      },
+    ],
+  };
+  const ref = createRef<QueuedRunsControlHandle>();
+  const onEditQueuedRun = vi.fn();
+  await using screen = await renderQueue({ ref, onEditQueuedRun });
+  await expect.element(screen.getByRole("button", { name: "Edit queued message" })).toBeDisabled();
+  expect(ref.current?.editLatest(false)).toBe(false);
+  ref.current?.steerNext(false);
+  expect(onEditQueuedRun).not.toHaveBeenCalled();
+  expect(state.commandCalls).toBe(0);
+  await screen.getByRole("button", { name: "Remove queued message" }).click();
+  expect(state.commandCalls).toBe(1);
+});

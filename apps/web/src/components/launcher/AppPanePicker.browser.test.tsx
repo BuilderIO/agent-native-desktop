@@ -71,12 +71,11 @@ const toolsRan = vi.hoisted(() => vi.fn());
 /** Stands in for the chat that owns the right panel. */
 function Chat({ ready }: { readonly ready: boolean }) {
   useSideToolBridge({
-    offered: { browser: true, terminal: true, "side-chat": false, device: true },
+    offered: { browser: true, terminal: true, device: true },
     ready,
     open: {
       browser: () => toolsRan("browser"),
       terminal: () => toolsRan("terminal"),
-      "side-chat": () => toolsRan("side-chat"),
       device: () => toolsRan("device"),
     },
   });

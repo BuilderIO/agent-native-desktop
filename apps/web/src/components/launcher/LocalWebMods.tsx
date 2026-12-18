@@ -1,3 +1,4 @@
+import { useNativeExternalCards } from "./useNativeExternalCards";
 import { nativeExternalListing, nativeExternalStatus } from "./nativeExternalClient";
 import { isLocalWebId } from "@t3tools/shared/localWebApps";
 import { useGT, useMessages } from "gt-react";
@@ -6,7 +7,7 @@ import { useEffect, useState } from "react";
 import { editors, useLibrary } from "./library";
 import { localWebMods, type LocalWebModState } from "./localWebClient";
 import { NativeMods, type NativeMod } from "./NativeMods";
-import { changeHostMod, hostModActions, useHostMods } from "./hostMods";
+import { hostModActions, subscribeHostMods, useHostMods } from "./hostMods";
 import { ModReopenNotice } from "./ModReopenNotice";
 import { hasSource } from "./sourceClient";
 
@@ -60,24 +61,26 @@ export function useInstalledHostMods(appIds: readonly string[]) {
     if (!hasSource || !apps) return;
     let live = true;
     const refresh = () => setVersion((value) => value + 1);
-    window.addEventListener("native-mods-changed", refresh);
+    const ids = apps.split("\n");
+    const unsubscribe = subscribeHostMods((appId) => {
+      if (ids.includes(appId)) refresh();
+    });
     window.addEventListener("focus", refresh);
-    void installedHostMods(apps.split("\n")).then(
-      (next) => live && setRead({ key: apps, ...next }),
-    );
+    void installedHostMods(ids).then((next) => live && setRead({ key: apps, ...next }));
     return () => {
       live = false;
-      window.removeEventListener("native-mods-changed", refresh);
+      unsubscribe();
       window.removeEventListener("focus", refresh);
     };
   }, [request]);
 
-  // A refused change re-reads too, so the list shows what the host kept.
   async function remove(appId: string, modId: string) {
-    // Native changes already notify the Installed list through native-mods-changed.
-    if (nativeExternalListing(appId)) return changeHostMod(appId, modId, false);
-    await changeHostMod(appId, modId, false).catch(() => undefined);
-    setVersion((value) => value + 1);
+    try {
+      await hostModActions(appId, modId).remove();
+    } catch (cause) {
+      setVersion((value) => value + 1);
+      throw cause;
+    }
   }
 
   const current = !key ? { mods: [], failed: false } : read?.key === key ? read : null;
@@ -90,12 +93,26 @@ export function useInstalledHostMods(appIds: readonly string[]) {
   };
 }
 
-export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
+export function useHostModCards(appId: string, enabled: boolean) {
   const gt = useGT();
   const m = useMessages();
   const { library } = useLibrary();
   const installed = !!library.installed[appId];
-  const { status, error } = useHostMods(appId);
+  // Keep the same cards mounted but read the host again when the install receipt arrives.
+  const { status, setStatus, error } = useHostMods(appId, enabled && (installed || "preparing"));
+  const nativeStatus =
+    enabled && status && "installed" in status && status.id === appId ? status : null;
+  const native = useNativeExternalCards(appId, nativeStatus);
+  if (!enabled) return { mods: [], error: "", loading: false, reopenRequired: false };
+  if (nativeExternalListing(appId))
+    return {
+      mods: native,
+      nativeStatus,
+      setStatus,
+      error,
+      loading: !status && !error,
+      reopenRequired: false,
+    };
   const requiresApp = installed ? undefined : editors.find((app) => app.id === appId)?.name;
   // Copy for the starter mods is translated here. Anything else shows the host's own text.
   const copy: Record<string, readonly [string, string]> = {
@@ -158,12 +175,20 @@ export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
     requiresApp,
     ...hostModActions(appId, mod.id),
   }));
+  return {
+    mods,
+    error,
+    loading: !status && !error,
+    reopenRequired: status?.mods.some((mod) => "reopenRequired" in mod && mod.reopenRequired),
+  };
+}
+
+export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
+  const { mods, error, reopenRequired } = useHostModCards(appId, true);
   return (
     <>
       {error && <p role="alert">{error}</p>}
-      {status?.mods.some((mod) => "reopenRequired" in mod && mod.reopenRequired) && (
-        <ModReopenNotice appId={appId} />
-      )}
+      {reopenRequired && <ModReopenNotice appId={appId} />}
       <NativeMods appId={appId} mods={mods} />
     </>
   );

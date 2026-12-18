@@ -1056,13 +1056,21 @@ describe("agent_native_app_open", () => {
           expect(got.structuredContent).toMatchObject({ status: "opened" });
           expect(invocations[0]).toMatchObject({
             operation: "workspaceApp",
-            input: { operation: "acquireApp", app: "excalidraw", action: "get" },
+            input: {
+              operation: "acquireApp",
+              app: "excalidraw",
+              action: "get",
+              installRunId: "run:store",
+            },
           });
           expect(invocations).toHaveLength(1);
         }),
       [],
       undefined,
-      { paneResponse: () => ({ status: "opened", message: "Excalidraw is open." }) },
+      {
+        editorTurn: { appId: "excalidraw", prompt: "Install", runId: RunId.make("run:store") },
+        paneResponse: () => ({ status: "opened", message: "Excalidraw is open." }),
+      },
     ),
   );
 
@@ -1107,6 +1115,46 @@ describe("agent_native_app_open", () => {
       { paneResponse: () => answers.shift() },
     );
   });
+
+  it.effect(
+    "separates a verified install from guest placement and never invents a user switch",
+    () => {
+      const responses = [
+        { status: "superseded", installed: true, background: true, morePending: true },
+        { status: "superseded", installed: true },
+        { status: "superseded" },
+        { status: "opened", installed: true },
+        {
+          status: "failed",
+          detail: "There is insufficient storage. Do not delete personal files.",
+        },
+      ];
+      return run(
+        ["preview"],
+        (call) =>
+          Effect.gen(function* () {
+            const get = () => call("agent_native_app_get", { app: "excalidraw", action: "get" });
+            const background = yield* get();
+            expect(background.structuredContent).toMatchObject({ status: "installed" });
+            expect(text(background)).toContain("Installation verified in the background");
+            expect(text(background)).toContain("More selections are queued");
+            expect(text(background)).not.toMatch(/not confirmed|interrupted|superseded/);
+            const installed = yield* get();
+            expect(installed.structuredContent).toMatchObject({ status: "installed" });
+            expect(text(installed)).toContain("Opening the app was not confirmed");
+            expect(text(installed)).not.toMatch(/switched|interrupted|superseded/);
+            const unknown = yield* get();
+            expect(unknown.structuredContent).toMatchObject({ status: "superseded" });
+            expect(text(unknown)).toContain("Installation was not confirmed");
+            expect(text(yield* get())).toContain("verified and the app opened");
+            expect(text(yield* get())).toContain("insufficient storage");
+          }),
+        [],
+        undefined,
+        { paneResponse: () => responses.shift() },
+      );
+    },
+  );
 
   it.effect("reports a declined Get as declined, not failed", () =>
     run(
@@ -1334,6 +1382,12 @@ describe("agent_native_app_open", () => {
               ["app_remove_mod", { mods: ["figcraft:aaa"] }, { action: "removeMod" }],
               ["app_rebuild_and_reload", {}, { action: "rebuild" }],
               ["app_open_publish_mod", {}, { action: "publish" }],
+              ["app_open_publish_app", {}, { action: "publishApp" }],
+              [
+                "app_open_publish_app",
+                { confirmation: "approved" },
+                { action: "publishApp", confirmation: "approved" },
+              ],
               [
                 "app_open_publish_mod",
                 { app: "figcraft", confirmation: "msg-1" },
@@ -1387,6 +1441,7 @@ describe("agent_native_app_open", () => {
                   ["app_remove_mod", { mods: ["figcraft:aaa"] }],
                   ["app_rebuild_and_reload", {}],
                   ["app_open_publish_mod", {}],
+                  ["app_open_publish_app", {}],
                   ["app_switch_to_dev_mode", {}],
                 ] as const) {
                   const refused = yield* call(tool, args);

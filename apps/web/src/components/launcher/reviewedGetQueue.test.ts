@@ -171,7 +171,7 @@ it("runs the deterministic installer first and escalates a conflict in its own c
 });
 
 it.each(["app", "fresh", "store", "tool", "left", "environment"])(
-  "opens the repair once only on the initiating surface (%s)",
+  "keeps a repair available without changing the initiating surface (%s)",
   async (surface) => {
     const store = surface === "store" || surface === "tool" || surface === "left";
     const { enqueueGet, getQueueSnapshot, getRow } = await import("./reviewedGetQueue");
@@ -216,14 +216,9 @@ it.each(["app", "fresh", "store", "tool", "left", "environment"])(
         refresh: vi.fn(),
         latest: () => item,
       });
-      if (surface === "tool" || surface === "left" || surface === "environment")
-        expect(mocks.openModChat).not.toHaveBeenCalled();
-      else expect(mocks.openModChat).toHaveBeenCalledExactlyOnceWith(router, ref);
+      expect(mocks.openModChat).not.toHaveBeenCalled();
       if (surface === "fresh" || surface === "store")
-        expect(useLauncherThreads.getState().get("local:repair-" + surface)).toMatchObject({
-          active: "editor:figcraft",
-          chat: true,
-        });
+        expect(useLauncherThreads.getState().has("local:repair-" + surface)).toBe(false);
       expect(getRow(item, getQueueSnapshot())).toMatchObject({
         phase: "failed",
         adaptationChat: ref,
@@ -1107,4 +1102,29 @@ it("clears a failed PDFCraft Retry when its parent is uninstalled and keeps othe
   expect(queue.getModBatch(item.appId)).toBeUndefined();
   expect(modJobStore.get(failed.id)?.superseded).toBe(true);
   expect(modJobStore.resume([item.id], failed.id)).toBeUndefined();
+});
+
+it("keeps sidebar cancellation in Stopping until a chat-directed recovery settles", async () => {
+  const { enqueueGet, getRow, getQueueSnapshot, cancelGet } = await import("./reviewedGetQueue");
+  const { rows, options } = burst("cancel-recovery");
+  const item = { ...rows[0]!, canAdapt: true };
+  rows[0] = item;
+  const started = Promise.withResolvers<void>();
+  const stopped = Promise.withResolvers<void>();
+  mocks.applyReviewedGet.mockImplementationOnce(async () => {
+    started.resolve();
+    await stopped.promise;
+  });
+  const run = enqueueGet({ ...options(item), background: true });
+  try {
+    await started.promise;
+    expect(cancelGet(item.id)).toBe(true);
+    expect(getRow(item, getQueueSnapshot())).toMatchObject({ phase: "preparing", stopping: true });
+    expect(modJobStore.latestInstall(item)?.status).toBe("running");
+  } finally {
+    stopped.resolve();
+    await run;
+  }
+  expect(getRow(item, getQueueSnapshot()).phase).toBe("cancelled");
+  expect(modJobStore.latestInstall(item)?.status).toBe("cancelled");
 });

@@ -1,3 +1,4 @@
+import { AppGetProgress, usePendingAppInstall } from "./AppGetProgress";
 import { useStoreGet } from "./storeGet";
 import { rankStore } from "@t3tools/shared/storeSearch";
 import { ScreenshotGallery } from "./StoreGallery";
@@ -29,7 +30,7 @@ import {
 } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { canGet, editors, setEditor, startLocalApp } from "./library";
+import { canGet, editors, startLocalApp } from "./library";
 import { source, type AppListing, type CommunityListing } from "./sourceClient";
 import { formatLauncherError } from "./launcherError";
 import { recordStarPromptFriction } from "../GitHubStarPrompt";
@@ -73,9 +74,7 @@ function Listing({ app }: { app: AppListing }) {
 
 type ShowInstaller = (app: (typeof editors)[number]) => void;
 type CatalogRepo = { repo: string; name: string };
-type Task =
-  | { action: "githubImport"; app?: CommunityListing; catalog?: CatalogRepo }
-  | { action: "communityGenerate"; id: string };
+type Task = { action: "githubImport"; app?: CommunityListing; catalog?: CatalogRepo };
 type ChatImportResult = { status: "opened" | "failed"; detail?: string };
 function githubRepo(url: string) {
   const repo = url
@@ -91,6 +90,10 @@ function validRepo(repo: string) {
     !repo.endsWith("/.") &&
     !repo.endsWith("/..")
   );
+}
+
+function repositoryKey(repo: string, revision?: string) {
+  return "github:" + repo.toLowerCase() + "@" + (revision ?? "HEAD");
 }
 
 function AgentSetup({
@@ -132,17 +135,17 @@ function AgentSetup({
   const [url, setUrl] = useState(initialUrl ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const app = task.action === "githubImport" ? task.app : undefined;
-  const catalog = task.action === "githubImport" ? task.catalog : undefined;
+  const app = task.app;
+  const catalog = task.catalog;
   const repo = app?.repo ?? catalog?.repo ?? githubRepo(url);
-  const valid = task.action !== "githubImport" || validRepo(repo);
+  const valid = validRepo(repo);
   const invalidUrl = !!url && !valid;
   const urlError = gt("Enter a GitHub repository URL like {example}.", {
     example: "https://github.com/owner/repo",
   });
   // Only a plain repository import can use a managed installer. Never change a pinned community revision.
   const managed =
-    showInstaller && task.action === "githubImport" && !app && !catalog && valid
+    showInstaller && !app && !catalog && valid
       ? editors.find(
           (entry) =>
             entry.source?.toLowerCase() === "https://github.com/" + repo.toLowerCase() &&
@@ -154,12 +157,7 @@ function AgentSetup({
     close();
     showInstaller(managed);
   }
-  const title =
-    task.action === "communityGenerate"
-      ? gt("Generate Store listing")
-      : catalog
-        ? gt("Get {name}", { name: catalog.name })
-        : gt("Import from GitHub");
+  const title = catalog ? gt("Get {name}", { name: catalog.name }) : gt("Import from GitHub");
   function fail(message: string) {
     recordStarPromptFriction();
     setError(message);
@@ -177,10 +175,11 @@ function AgentSetup({
       const location = router.state.location;
       const name = app?.name ?? catalog?.name ?? repo;
       const install = startAppInstall(
-        "github:" + repo.toLowerCase() + "@" + (app?.revision ?? "HEAD"),
+        repositoryKey(repo, app?.revision),
         () => router.state.location === location,
         {
           router,
+          ...(catalog && { fromEditor: false }),
           name,
           provider: selected?.selection.instanceId,
           repository: { repo, ...(app && { revision: app.revision }) },
@@ -212,22 +211,20 @@ function AgentSetup({
         fail(gt("This computer's server is not connected yet"));
         return;
       }
-      const result = await source(
-        task.action === "githubImport"
-          ? { action: task.action, repo, ...(app ? { revision: app.revision } : {}) }
-          : task,
-      );
+      const result = await source({
+        action: task.action,
+        repo,
+        ...(app ? { revision: app.revision } : {}),
+      });
       if (signal?.aborted) return;
       const { workspace, prompt, name: importedName } = result;
-      const id = task.action === "githubImport" ? result.id : task.id;
+      const id = result.id;
       if (!workspace || !prompt || !id) {
         fail(gt("Could not prepare the app workspace."));
         return;
       }
       const threadTitle =
-        task.action === "githubImport" && !catalog && importedName
-          ? gt("Import {name}", { name: importedName })
-          : title;
+        !catalog && importedName ? gt("Import {name}", { name: importedName }) : title;
       const ref = await startSourceAgent(
         host,
         host.platform,
@@ -243,8 +240,7 @@ function AgentSetup({
       onSettled?.({ status: "opened" });
       await nav({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
       if (signal?.aborted) return;
-      if (task.action === "githubImport") startLocalApp(id, undefined, importedName);
-      else setEditor("local:" + id, true);
+      startLocalApp(id, undefined, importedName);
       close();
     } catch (e) {
       if (!signal?.aborted) fail(formatLauncherError(e, gt("Could not start the agent.")));
@@ -273,13 +269,9 @@ function AgentSetup({
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
-            {task.action === "communityGenerate"
-              ? gt(
-                  "Your agent will prepare a description, icon, two images and a setup recipe for review.",
-                )
-              : gt(
-                  "Use the app’s installer when available. Other repositories open as local web builds without desktop integrations or background services.",
-                )}
+            {gt(
+              "Use the app’s installer when available. Other repositories open as local web builds without desktop integrations or background services.",
+            )}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
@@ -287,7 +279,7 @@ function AgentSetup({
             <Listing app={app} />
           ) : catalog ? (
             <p className="text-sm text-muted-foreground wrap-anywhere">{catalog.repo}</p>
-          ) : task.action === "githubImport" ? (
+          ) : (
             <div className="space-y-2">
               <Input
                 aria-label={gt("GitHub repository URL")}
@@ -316,7 +308,7 @@ function AgentSetup({
                 </p>
               )}
             </div>
-          ) : null}
+          )}
           {managed ? (
             <p className="text-sm">
               {gt("Use the dedicated {name} installer to get its supported runtime and updates.", {
@@ -368,11 +360,7 @@ function AgentSetup({
             </Button>
           ) : options.length ? (
             <Button disabled={!valid || busy || !selected} onClick={() => void run()}>
-              {busy
-                ? gt("Preparing…")
-                : task.action === "githubImport"
-                  ? gt("Import")
-                  : gt("Continue")}
+              {busy ? gt("Preparing…") : gt("Import")}
             </Button>
           ) : task.action === "githubImport" && !signal && valid ? (
             <Button disabled={busy} onClick={() => void run()}>
@@ -454,13 +442,17 @@ export function GitHubImport({
   const gt = useGT();
   const [open, setOpen] = useState(false);
   const name = app?.name ?? catalog?.name;
+  const id = catalog && repositoryKey(catalog.repo, app?.revision);
+  const pending = usePendingAppInstall(id);
   useStoreGet(
     app ? "community:" + app.id : catalog?.repo,
-    !disabled ? () => setOpen(true) : undefined,
+    !disabled && !pending ? () => setOpen(true) : undefined,
   );
   return (
     <>
-      {name ? (
+      {id && name && pending ? (
+        <AppGetProgress appId={id} name={name} label={gt("Preparing…")} onCancel={pending.cancel} />
+      ) : name ? (
         <StoreActionButton
           installed={false}
           disabled={disabled}
@@ -552,22 +544,7 @@ export function CommunityApps({
   );
 }
 
-export function AppListingPane({ id, close }: { id: string; close: () => void }) {
-  const gt = useGT();
-  const [generate, setGenerate] = useState(false);
-  return (
-    <>
-      <StoreListingPane
-        id={id}
-        close={close}
-        generate={<Button onClick={() => setGenerate(true)}>{gt("Generate Store listing")}</Button>}
-      />
-      {generate && (
-        <AgentSetup task={{ action: "communityGenerate", id }} close={() => setGenerate(false)} />
-      )}
-    </>
-  );
-}
+export { StoreListingPane as AppListingPane };
 const githubMessages = {
   changed: "The selected GitHub update changed. Do not modify the app.",
   failed: "The upstream revision was not verified. Leave the saved edition intact.",
@@ -582,7 +559,7 @@ export function AppPublishing({
 }: {
   id: string;
   disabled: boolean;
-  onPublish: () => void;
+  onPublish: (() => void) | undefined;
   children: (actions: ReactNode) => ReactNode;
 }) {
   const gt = useGT();
@@ -669,10 +646,10 @@ export function AppPublishing({
             </MenuItem>
           )}
           <BackgroundChat menu {...target} />
-          {!status?.isPrivate && (
+          {onPublish && !status?.isPrivate && (
             <MenuItem disabled={disabled} onClick={onPublish}>
               <UploadIcon />
-              {gt("Submit for review")}
+              {gt("Publish app")}
             </MenuItem>
           )}
         </>,

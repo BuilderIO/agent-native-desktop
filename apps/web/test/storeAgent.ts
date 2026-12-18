@@ -9,6 +9,8 @@ vi.mock("../src/components/launcher/installSession", () => ({
   isInstallThread: (thread: ScopedThreadRef) => thread.threadId === "install",
   claimInstallMod: () => true,
   importForInstall: vi.fn(),
+  pendingAppInstall: () => undefined,
+  resolveAppInstallThread: async () => null,
   subscribeInstalls: () => () => {},
   installVersion: () => 0,
   sessionForThread: () => undefined,
@@ -37,7 +39,8 @@ vi.mock("../src/components/launcher/installSession", () => ({
             app,
             mods: [modId],
           });
-          return result?.status === "ok";
+          // A claimed tool can release the turn for a follow-up repair.
+          return result?.status === "ok" || result?.status === "busy";
         }
         if (!resume || controller.signal.aborted) return false;
         const result = await resume(current);

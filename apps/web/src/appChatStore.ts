@@ -38,7 +38,9 @@ type AppLaunch =
       >;
     };
 
-type ThreadLayout = Pick<LauncherThread, "tabs" | "active" | "chat" | "hiddenTab">;
+type ThreadLayout = Pick<LauncherThread, "tabs" | "active" | "chat" | "hiddenTab"> & {
+  readonly closed?: boolean;
+};
 
 interface AppChatStoreState {
   readonly layoutByThread: Readonly<Record<string, ThreadLayout>>;
@@ -201,6 +203,19 @@ export function threadAppKeyForRoute(
   );
 }
 
+export function rememberWorkspaceLaunch(key: string, entry: ShellAppEntry) {
+  const { workspaceId, appId, displayName, icon, catalogId } = entry;
+  rememberAppLaunch(key, {
+    workspace: {
+      workspaceId,
+      appId,
+      displayName,
+      ...(icon && { icon }),
+      ...(catalogId && { catalogId }),
+    },
+  });
+}
+
 export function rememberAppLaunch(key: string, app: AppLaunch) {
   useAppChatStore.setState((state) =>
     state.launchByThread[key]
@@ -215,12 +230,21 @@ export function readThreadLayout(key: string) {
   return useAppChatStore.getState().layoutByThread[key];
 }
 
+export function markChatTabClosed(key: string) {
+  const layout = readThreadLayout(key);
+  if (!layout) return;
+  useAppChatStore.setState((state) => ({
+    layoutByThread: withThreadEntry(state.layoutByThread, key, { ...layout, closed: true }),
+  }));
+}
+
 export function rememberThreadLayout(key: string, layout: ThreadLayout) {
   // A photo copy is a window-local document. Its launch identity can reopen the editor.
   const stable = (tab: LauncherTabKey) =>
     tab.startsWith("editor:photo-copy-") ? "editor:photocraft" : tab;
   const previous = readThreadLayout(key);
   if (
+    !previous?.closed &&
     previous?.tabs === layout.tabs &&
     previous.chat === layout.chat &&
     previous.active === layout.active &&
@@ -236,6 +260,10 @@ export function rememberThreadLayout(key: string, layout: ThreadLayout) {
   useAppChatStore.setState((state) => ({
     layoutByThread: withThreadEntry(state.layoutByThread, key, { tabs, active, hiddenTab, chat }),
   }));
+}
+
+export function appLaunchTab(app: AppLaunch): LauncherTabKey {
+  return "editor" in app ? `editor:${app.editor}` : `workspace:${shellAppKey(app.workspace)}`;
 }
 
 export function readAppLaunch(key: string) {

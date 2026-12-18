@@ -51,6 +51,23 @@ it("restores installed apps independently of missing pins and invalid recents", 
   }
 });
 
+it("retires a cached personal Ghostty receipt without removing a fresh Store install", async () => {
+  const { saved } = setup();
+  const record = { version: "1.4.0", checkedAt: 123, schedule: "manual", mods: [] };
+  for (const replacing of [false, true]) {
+    vi.resetModules();
+    localStorage.setItem(key, JSON.stringify({ installed: { ghostty: record, zed: record } }));
+    const status = Promise.withResolvers<object>();
+    vi.stubGlobal("launcherPackages", { source: () => status.promise, t3Supported: true });
+    const library = await import("./library");
+    if (replacing) library.rememberNativeInstall("ghostty", "1.4.1");
+    status.resolve({ nativeExternal: { id: "ghostty", supported: true, installed: false } });
+    await vi.waitFor(() => expect(library.isAppInstalled("ghostty")).toBe(replacing));
+    expect(saved().installed.zed).toEqual(record);
+    if (replacing) expect(saved().installed.ghostty.version).toBe("1.4.1");
+  }
+});
+
 it("keeps only explicit workspace installs across recent eviction, editor removal and restart", async () => {
   const { saved } = setup();
   const { encodeAppProfileId } = await import("@agent-native/shell/appProfile");
@@ -655,6 +672,35 @@ it("separates websites, downloads and source links, and does no work on a dorman
   }
   expect(ensure).not.toHaveBeenCalled();
   expect(remove).not.toHaveBeenCalled();
+});
+
+it("keeps the installed receipt and skips removal during a package update", async () => {
+  const { ensure, remove, saved } = setup();
+  vi.stubGlobal("window", new EventTarget());
+  const pending = Promise.withResolvers<Awaited<ReturnType<typeof ensure>>>();
+  ensure.mockReturnValueOnce(pending.promise);
+  const status = vi.fn();
+  vi.stubGlobal("launcherPackages", { ensure, remove, status });
+  const library = await import("./library");
+  const app = library.editors.find((a) => a.id === "figcraft")!;
+  library.rememberNativeInstall(app.id, "1");
+  const before = saved();
+  const update = library.applyPackageChange(app, new AbortController().signal);
+  try {
+    expect(ensure).toHaveBeenCalledOnce();
+    expect(await library.removeEditor(app)).toBe(false);
+    expect(remove).not.toHaveBeenCalled();
+    expect(saved()).toEqual(before);
+  } finally {
+    const version = app.web!.version;
+    status.mockResolvedValue({ version });
+    pending.resolve({ url: "t3code://figcraft.artcraft.invalid/", version, checkedAt: 1000 });
+    await update;
+  }
+  expect(saved().installed[app.id].version).toBe(app.web!.version);
+  expect(await library.removeEditor(app)).toBe(true);
+  expect(remove).toHaveBeenCalledExactlyOnceWith(app.id);
+  expect(saved().installed[app.id]).toBeUndefined();
 });
 
 it("never restores an open, changed, missing or failed archive over saved state", async () => {
@@ -1661,15 +1707,17 @@ it.each([
     ]);
     expect(saved().installed[id].version).toBe(version);
     expect(saved().recent).toEqual([id]);
-    expect(library.activeEditor()).toBeNull();
+    expect(library.activeEditor()).toBe(id);
+    expect(library.visibleChatEditor()).toBe(id);
     source.mockClear();
 
-    // Direct Open launches the external native window without creating a wrapper tab and reports opened.
+    // Open still targets the native process when its Mods pane is already visible.
     expect(await library.acquireById(id, "open")).toEqual({ status: "opened", detail: app.name });
     expect(source.mock.calls).toEqual([[{ action: "nativeExternalLaunch", id }]]);
     expect(saved().installed[id].version).toBe(version);
     expect(saved().recent).toEqual([id]);
-    expect(library.activeEditor()).toBeNull();
+    expect(library.activeEditor()).toBe(id);
+    expect(library.visibleChatEditor()).toBe(id);
 
     await library.removeEditor(app);
     expect(source.mock.calls.at(-1)?.[0]).toEqual({ action: "nativeExternalRemove", id });
@@ -2004,7 +2052,7 @@ it("requires an installed Store app and explicit pin, and checks T3 separately",
   const source = vi.fn(async (request: { action: string }) =>
     request.action === "macAppPin"
       ? { enabled: true }
-      : { nativeExternal: { installed: true, version: "1.4.0" } },
+      : { nativeExternal: { id: "ghostty", installed: true, version: "1.4.0" } },
   );
   vi.stubGlobal("launcherPackages", { source, t3Supported: true, t3ShortcutSupported: true });
   const { acquireById } = await import("./library");

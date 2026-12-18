@@ -3,8 +3,10 @@ import { useSyncExternalStore, type ReactNode } from "react";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { useRouter } from "@tanstack/react-router";
 import { pendingAppSetup, waitForAppSetup } from "./library";
+import { useModInstallProgress } from "./useModInstallProgress";
 import { runModInstall } from "./modInstall";
 import { isPromoTile, ModCard, ModCollection, ModGrid } from "./ModCard";
+import { isExternalNativeApp } from "./nativeExternalClient";
 import { NativeReloadBar, canReloadNativeApp } from "./NativeReloadBar";
 
 /** Who the assistant mods talk to, in one line, from the app's bridge. */
@@ -55,6 +57,7 @@ export interface NativeMod {
 interface Request {
   id: string;
   abort: AbortController;
+  installing: boolean;
   phase: "waiting" | "running" | "saving";
   done: Promise<void>;
 }
@@ -110,7 +113,14 @@ export function NativeModCard({
     };
     const previous = current.jobs.at(-1)?.done;
     const completion = Promise.withResolvers<void>();
-    const job: Request = { id: mod.id, abort, phase: "waiting", done: completion.promise };
+    const job: Request = {
+      installing: enable,
+      id: mod.id,
+      abort,
+      phase: "waiting",
+      // A queued Get can stop before apply waits for the preceding writer.
+      done: previous ? previous.then(() => completion.promise) : completion.promise,
+    };
     update(appId, { jobs: [...current.jobs, job], errors: { ...current.errors, [mod.id]: "" } });
 
     async function apply(signal: AbortSignal) {
@@ -128,6 +138,8 @@ export function NativeModCard({
       try {
         if (enable) {
           await runModInstall(appId, mod.id, mod.name, router, apply, {
+            fromEditor: sidebar,
+            nativeMod: true,
             signal: abort.signal,
             cancel: () => abort.abort(),
           });
@@ -160,12 +172,14 @@ export function NativeModCard({
   const job = jobs.find((item) => item.id === mod.id && !item.abort.signal.aborted);
   const reason = mod.unavailable;
 
+  const viewProgress = useModInstallProgress(appId, mod.id);
+  const externalCard = !compact && isExternalNativeApp({ id: appId });
   const common = {
     name: mod.name,
     summary: mod.summary,
     screenshotName: mod.screenshotName,
     requiresApp: job?.phase === "running" ? mod.requiresApp : undefined,
-    feedback: mod.status && (
+    feedback: !externalCard && mod.status && (
       <p role="status" className="text-xs wrap-anywhere text-muted-foreground">
         {mod.status}
       </p>
@@ -181,6 +195,7 @@ export function NativeModCard({
           {reason}
         </p>
       ) : null}
+      {externalCard && mod.status && <p className="text-sm text-muted-foreground">{mod.status}</p>}
       {mod.detail}
     </>
   );
@@ -193,6 +208,7 @@ export function NativeModCard({
       installedStatus={!job && installedStatus}
       installed={mod.installed}
       pending={!!job}
+      viewProgress={(job ? job.installing : mod.installed) ? viewProgress : undefined}
       onCancel={
         job && (job.phase === "waiting" || (job.phase === "running" && mod.abortable))
           ? () => {
@@ -226,7 +242,7 @@ export function NativeMods({
 }) {
   return (
     <ModCollection>
-      {canReloadNativeApp(appId) ? (
+      {!isExternalNativeApp({ id: appId }) && canReloadNativeApp(appId) ? (
         <NativeReloadBar appId={appId} className="justify-start" />
       ) : null}
       {error ? (

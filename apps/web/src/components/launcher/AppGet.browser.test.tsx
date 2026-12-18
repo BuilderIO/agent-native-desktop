@@ -12,16 +12,18 @@ import {
   activeEditor,
   closeEditor,
   editors,
+  isAppInstalled,
   removeEditor,
   requestStoreDetail,
   t3App,
   useLibrary,
 } from "./library";
 
-const source = vi.hoisted(() => {
+const { source, remove } = vi.hoisted(() => {
   localStorage.removeItem("agent-native:launcher-library:v1");
-  vi.stubGlobal("launcherPackages", { remove: vi.fn().mockResolvedValue(undefined) });
-  return vi.fn();
+  const remove = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("launcherPackages", { remove });
+  return { source: vi.fn(), remove };
 });
 vi.mock("./sourceClient", () => ({
   source,
@@ -37,6 +39,7 @@ vi.mock("./modJobGateway", () => ({
 vi.mock("./modJobChat", () => ({ attachModJobChat: vi.fn(), askModJobAgent: vi.fn() }));
 
 vi.unstubAllGlobals();
+
 const suggestions = [
   ["878d7507a9f958ad1d98c7b4e3b11baba91004f1d6bf306e889c6f1b3c44d60e", "Simple Sidebar"],
   ["52c4b73d3565dcaef85e105329a6a46bc45c6e3c1e2cbfdfc958f9514a2eb168", "Browser Element Picker"],
@@ -196,6 +199,14 @@ it("opens an installed app from the Store without any extension step", async () 
   expect(job.actions.filter((a) => a === "open")).toHaveLength(2);
 });
 
+async function removeExcalidraw(app: (typeof editors)[number]) {
+  closeEditor(app.id);
+  remove.mockClear();
+  expect(await removeEditor(app)).toBe(true);
+  expect(remove).toHaveBeenCalledExactlyOnceWith(app.id);
+  expect(isAppInstalled(app.id)).toBe(false);
+}
+
 it("lets a new web editor open immediately without an extension sheet or a source checkout", async () => {
   const app = editors.find((editor) => editor.id === "excalidraw")!;
   const item = {
@@ -244,8 +255,7 @@ it("lets a new web editor open immediately without an extension sheet or a sourc
     expect(screen.getByTestId("open-tabs").element().textContent).toBe(app.id);
     expect(localStorage.getItem("agent-native:launcher-library:v1")).toContain(app.id);
   } finally {
-    closeEditor(app.id);
-    await removeEditor(app);
+    await removeExcalidraw(app);
   }
 });
 
@@ -293,7 +303,6 @@ it("cancels ordinary Excalidraw setup from the reopened Store and retries after 
     expect(new Set(requests).size).toBe(2);
   } finally {
     pending.resolve({ setupIssue: "cancelled" });
-    closeEditor(app.id);
-    await removeEditor(app);
+    await removeExcalidraw(app);
   }
 });

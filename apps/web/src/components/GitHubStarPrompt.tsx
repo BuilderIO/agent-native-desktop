@@ -44,32 +44,41 @@ function storageWritable(): boolean {
   }
 }
 
-function hasVisibleErrorAlert(): boolean {
+function hasVisibleBlocker(): boolean {
   if (typeof document === "undefined" || typeof document.querySelectorAll !== "function") {
     return false;
   }
-  const alerts = document.querySelectorAll('[role="alert"]');
-  for (const node of alerts) {
-    if (!node.textContent?.trim()) continue;
+  const blockers = document.querySelectorAll(
+    '[role="alert"], [role="alertdialog"], [role="dialog"], dialog[open]',
+  );
+  for (const node of blockers) {
+    if (node.getAttribute("role") === "alert" && !node.textContent?.trim()) continue;
     if (typeof node.getClientRects === "function" && node.getClientRects().length === 0) continue;
     return true;
   }
   return false;
 }
 
-function hasRunningTurn(): boolean {
+function hasUnfinishedWork(): boolean {
   try {
-    return readThreadShells().some((thread) => threadRuntimeIsActive(thread.runtime));
+    return readThreadShells().some(
+      (thread) =>
+        threadRuntimeIsActive(thread.runtime) ||
+        thread.hasPendingApprovals ||
+        thread.hasPendingUserInput ||
+        thread.pendingSubagentRequest != null ||
+        thread.blockedOnThreadWait,
+    );
   } catch {
-    return false;
+    return true;
   }
 }
 
 function canShowPromptNow(): boolean {
   if (typeof document !== "undefined" && !document.hasFocus()) return false;
   if (isStarPromptFrictionCoolingDown()) return false;
-  if (hasVisibleErrorAlert()) return false;
-  if (hasRunningTurn()) return false;
+  if (hasVisibleBlocker()) return false;
+  if (hasUnfinishedWork()) return false;
   return true;
 }
 
@@ -167,11 +176,7 @@ async function starRepository(environmentId: EnvironmentId) {
   return result._tag === "Success" && result.value;
 }
 
-/**
- * Triggers the GitHub star prompt only after a genuine positive delight moment (such as keeping a
- * verified app or applying a mod), and never during friction cooldown, while an error alert is
- * visible, or while an agent turn is running.
- */
+// Only an explicit Keep or Save qualifies. Background builds can finish mid-recovery.
 export async function recordPositiveMoment(
   environmentId: EnvironmentId | null | undefined,
 ): Promise<void> {

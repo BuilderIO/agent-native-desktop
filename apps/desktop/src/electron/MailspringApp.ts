@@ -45,10 +45,10 @@ export const MAILSPRING_RELEASE: MailspringRelease = {
     "7d378a5ec64ad3360d3259fcaf76842ccf8ddb034daa185b195cc720aa4661fc",
     "a776f35533742e7d536ad2ecc5f0b6b8236199bd6654b8c5c5cdf289064b2b00",
   ],
-  modPackageDigest: "532ace563395bf6a7344a2e05a58d9671c7bbf2ec2e53aede38839f8091b3e5c",
-  smartFollowupsPackageDigest: "240b1e9d32cbdd66f5571694d8c7b54badcf21e74f2429110fb4b8411f1dbb1d",
-  splitInboxPackageDigest: "70a39c05d68063d74fb6cb4896bcb7263df073b3cfa193c733f71f440ad2678a",
-  checkRecipientsPackageDigest: "d83a8b42f36bb1b6f5af2af21cc4cb3df542a0c30139f84f8304d7fb70185257",
+  modPackageDigest: "e2d7b502eb659978d0d739097ff0d277d95f5ce5c93e66629ef8b294df817a37",
+  smartFollowupsPackageDigest: "44a0792f80972013b9d4b98919b379af2f95c5dbfb2ec32358fdfa4444784cce",
+  splitInboxPackageDigest: "0aff895946e09687c9a6b8af0ba15320f35080f1f55cd19845b279ae92889342",
+  checkRecipientsPackageDigest: "54f67a32f333d1a9b9e6ddde2cd3d726ae28f05746138af7645c47eb3cd988a3",
 } as const;
 
 type MailspringModId = keyof typeof modSettings;

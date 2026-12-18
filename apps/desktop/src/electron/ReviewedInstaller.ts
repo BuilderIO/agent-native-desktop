@@ -388,13 +388,9 @@ export function createReviewedInstaller(driver: {
   async function run(appId: string, batch: Batch) {
     const { controller, operation } = batch;
     const agent = tasks.get(batch.ids[0]!)?.agent;
-    const deadline = agent ? AbortSignal.timeout(5_000) : undefined;
-    const slow = new AbortController();
-    const handOffSlowBuild = () => {
-      if (!batch.publishing) slow.abort();
-    };
-    deadline?.addEventListener("abort", handOffSlowBuild, { once: true });
-    const signal = deadline ? AbortSignal.any([controller.signal, slow.signal]) : controller.signal;
+    // Managed commands enforce their own liveness deadlines. A cold build can
+    // spend minutes installing dependencies or waiting for the compiler.
+    const { signal } = controller;
     const charge = (find(batch.ids[0]!)?.setupGB ?? 1) * 1_000_000_000;
     reserved += charge;
     try {
@@ -512,15 +508,14 @@ export function createReviewedInstaller(driver: {
         agent &&
         !controller.signal.aborted &&
         !batch.publishing &&
-        (deadline?.aborted ||
-          failure.kind === "conflict" ||
+        (failure.kind === "conflict" ||
           failure.kind === "draft-changed" ||
           failure.kind === "no-change" ||
           failure.kind === "edits-conflict" ||
           failure.kind === "unsaved-edits" ||
           (failure.kind === "unknown" && canExplain(error, true)));
       if (handoff) {
-        // A slow setup can fail before the compiler collects the other clicks.
+        // Setup can fail before the compiler collects the other clicks.
         for (const [id, task] of tasks) {
           if (
             task.agent &&
@@ -574,7 +569,6 @@ export function createReviewedInstaller(driver: {
         );
       }
     } finally {
-      deadline?.removeEventListener("abort", handOffSlowBuild);
       reserved -= charge;
       running.delete(appId);
       start();

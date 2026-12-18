@@ -12,12 +12,14 @@ export function PaneTab({
   active,
   name,
   onClose,
+  overlayClose,
   children,
   className,
   ...props
 }: Pick<ComponentProps<"div">, "ref" | "onContextMenu" | "children" | "className"> & {
   active: boolean;
   name: string;
+  overlayClose?: boolean;
   onClose: (() => void) | undefined;
 }) {
   const gt = useGT();
@@ -34,7 +36,12 @@ export function PaneTab({
     >
       {children}
       {onClose ? (
-        <span className="flex pointer-fine:opacity-0 group-hover/tab:opacity-100 has-[:focus-visible]:opacity-100">
+        <span
+          className={cn(
+            "flex pointer-fine:opacity-0 group-hover/tab:opacity-100 has-[:focus-visible]:opacity-100",
+            overlayClose && "pointer-fine:absolute pointer-fine:right-1",
+          )}
+        >
           <Button
             variant="ghost"
             size="icon-xs"

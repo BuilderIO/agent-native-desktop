@@ -1,16 +1,24 @@
 import type { AppControlRequest, AppControlResult, ScopedThreadRef } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
-import { isEditableFocused } from "~/lib/editableFocus";
-import { threadSelection } from "~/launcherThreadTabs";
-import { claimInstallMod, isInstallThread, startAppInstall } from "./installSession";
+import { trackModInstall } from "./modInstallProgress";
+import {
+  claimInstallMod,
+  isInstallThread,
+  sessionForThread,
+  startAppInstall,
+} from "./installSession";
 
 type Options = {
-  current?: () => boolean;
+  batchable?: boolean;
+  sourceMod?: boolean;
+  nativeMod?: boolean;
+  fromEditor?: boolean;
   cancel?: () => void;
   signal?: AbortSignal;
 };
 type Reply = (status: AppControlResult["status"], message: string) => void;
 type Request = {
+  reservation: AbortSignal;
   appId: string;
   modId: string;
   thread?: ScopedThreadRef;
@@ -24,21 +32,48 @@ const unavailable: AppControlResult = { status: "unavailable", message };
 // digest. The model can only release that request, never replace its contents.
 export function claimModTool(thread: ScopedThreadRef, input: AppControlRequest) {
   if (input.action !== "installMod" || !isInstallThread(thread)) return;
-  if (input.mods?.length !== 1) return unavailable;
-  const [id] = input.mods;
-  for (const request of requests) {
-    if (
-      request.thread?.environmentId !== thread.environmentId ||
-      request.thread.threadId !== thread.threadId ||
-      request.appId !== input.app ||
-      request.modId !== id
-    )
-      continue;
-    if (!claimInstallMod(thread, request.appId, request.modId)) return unavailable;
-    requests.delete(request);
-    return request.take();
+  const ids = input.mods;
+  if (!input.app || !ids?.length || new Set(ids).size !== ids.length) return unavailable;
+  const members = ids.length === 1 ? undefined : sessionForThread(thread)?.active?.members;
+  if (ids.length > 1 && !members) return unavailable;
+  const selected: Request[] = [];
+  for (const [index, id] of ids.entries()) {
+    const member = members?.[index];
+    if (member?.signal.aborted) continue;
+    const request = [...requests].find(
+      (entry) =>
+        entry.thread?.environmentId === thread.environmentId &&
+        entry.thread.threadId === thread.threadId &&
+        entry.appId === input.app &&
+        entry.modId === id &&
+        (!member || member.signal === entry.reservation),
+    );
+    if (!request) return unavailable;
+    selected.push(request);
   }
-  return unavailable;
+  if (!selected.length || !claimInstallMod(thread, input.app, ids.length === 1 ? ids[0]! : ids))
+    return unavailable;
+  for (const entry of selected) requests.delete(entry);
+  if (ids.length === 1) return selected[0]!.take();
+  const response = Promise.withResolvers<AppControlResult>();
+  // A repair needs this very turn to drain before the other receipts can arrive.
+  void Promise.all(
+    ids.map(async (id) => {
+      const entry = selected.find((request) => request.modId === id);
+      if (!entry) return unavailable;
+      const result = await entry.take();
+      if (result.status === "busy") response.resolve(result);
+      return result;
+    }),
+  ).then(
+    (results) =>
+      response.resolve({
+        status: results.find((result) => result.status !== "ok")?.status ?? "ok",
+        message: results.map((result, index) => ids[index] + ": " + result.message).join("\n"),
+      }),
+    response.reject,
+  );
+  return response.promise;
 }
 
 export function startModInstall(
@@ -48,16 +83,12 @@ export function startModInstall(
   router: AnyRouter,
   options: Options = {},
 ) {
-  const location = router?.state?.location;
-  const origin = threadSelection.current;
-  const current =
-    options.current ??
-    (() =>
-      router?.state?.location === location &&
-      threadSelection.current === origin &&
-      (typeof document === "undefined" || (!document.hidden && !isEditableFocused())));
-  const handle = startAppInstall(appId, current, {
+  const handle = startAppInstall(appId, () => false, {
     router,
+    fromEditor: options.fromEditor,
+    batchable: options.batchable,
+    sourceMod: options.sourceMod,
+    nativeMod: options.nativeMod,
     modId,
     name,
     ...(options.cancel && { cancel: options.cancel }),
@@ -65,12 +96,14 @@ export function startModInstall(
   const signal = options.signal ? AbortSignal.any([handle.signal, options.signal]) : handle.signal;
   const claimed = Promise.withResolvers<Reply | undefined>();
   const response = Promise.withResolvers<AppControlResult>();
+  const reply: Reply = (status, message) => response.resolve({ status, message });
   const request: Request = {
+    reservation: handle.signal,
     appId,
     modId,
     take() {
       if (signal.aborted) return Promise.resolve(unavailable);
-      claimed.resolve((status, message) => response.resolve({ status, message }));
+      claimed.resolve(reply);
       return response.promise;
     },
   };
@@ -90,6 +123,10 @@ export function startModInstall(
     },
     () => null,
   );
+  trackModInstall(appId, modId, handle.thread, signal);
+  const withdraw = () => handle.finish("cancelled");
+  if (options.signal?.aborted) withdraw();
+  else options.signal?.addEventListener("abort", withdraw, { once: true });
   const turn = handle
     .run()
     .catch(() => false)
@@ -97,11 +134,27 @@ export function startModInstall(
   return {
     thread,
     signal,
-    turn,
     claimed: claimed.promise,
+    // A repair or diagnosis needs the same conversation. Release its tool
+    // before waiting for the requesting turn to drain.
+    continueInChat() {
+      reply(
+        "busy",
+        "The install could not be verified. End this turn so Desktop can continue in this chat. Do not poll, retry, or report success.",
+      );
+      return turn;
+    },
     finish(outcome: Parameters<typeof handle.finish>[0]) {
+      options.signal?.removeEventListener("abort", withdraw);
       release();
-      response.resolve(unavailable);
+      if (signal.aborted || outcome === "cancelled") response.resolve(unavailable);
+      else if (outcome === "reload")
+        reply(
+          "ok",
+          "The mod was saved but is not active in the open app. Ask the user to save their work and choose Reopen. Do not reinstall it or close the app.",
+        );
+      else if (outcome === "installed") reply("ok", "The selected mod was installed and verified.");
+      else reply("failed", "The installation could not be verified. Do not report success.");
       handle.finish(outcome);
     },
   };
@@ -122,13 +175,6 @@ export async function runModInstall(
     if (!reply || session.signal.aborted) return false;
     const outcome = await apply(session.signal).catch(() => false);
     installed = !session.signal.aborted && outcome;
-    if (installed === "reload")
-      reply(
-        "ok",
-        "The mod was saved but is not active in the open app. Ask the user to save their work and choose Reopen. Do not reinstall it or close the app.",
-      );
-    else if (installed) reply("ok", "The selected mod was installed and verified.");
-    else reply("failed", "The installation could not be verified. Do not report success.");
     return !!installed;
   } finally {
     session.finish(
