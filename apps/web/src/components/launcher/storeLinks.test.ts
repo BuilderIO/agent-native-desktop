@@ -69,6 +69,8 @@ it("resolves every public group against Desktop listings without granting Get", 
     vi.resetModules();
     vi.stubGlobal("launcherPackages", { source, t3Supported: false, macToolsSupported: false });
     const restricted = await import("./library");
+    expect(restricted.supportsStoreMods("posthog")).toBe(true);
+    expect(restricted.supportsStoreMods("opencode")).toBe(false);
     for (const slug of ["zen", "brave", "zed", "ghostty"]) {
       const { appId } = storeDestination(readStoreLink(protocol + "app/" + slug));
       const app = restricted.editors.find((entry) => entry.id === appId)!;
@@ -123,6 +125,7 @@ it("round-trips public mod aliases and nested details", () => {
     "last-project",
     "opendaw-strip-silence",
     "openpencil-agent-mentions",
+    "posthog-rotate-dashboards",
     "opencode-review",
     "photocraft-darkroom",
     "figcraft-simulate-colorblindness",

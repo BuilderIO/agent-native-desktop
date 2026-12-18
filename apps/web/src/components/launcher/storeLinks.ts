@@ -111,6 +111,7 @@ const mods = new Map([
     "pdfcraft-find-blanks",
     "photocraft-darkroom",
     "photocraft-separate-texture",
+    "posthog-rotate-dashboards",
     "opencode-review",
     "opencode-diff-bookmarks",
     "mailspring-smart-followups",

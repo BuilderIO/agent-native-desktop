@@ -1,5 +1,5 @@
 import { msg } from "gt-react";
-import { hasMacTools } from "./library";
+import { supportsStoreMods } from "./library";
 import { modImages, modSummary } from "./ModArtwork";
 import { sidebarListing } from "./SidebarModCard";
 import { isPending, type ReviewedMod } from "./useReviewedMods";
@@ -32,6 +32,12 @@ const picks = [
     appId: "opendaw",
     name: msg("Strip silence"),
     search: "strip silence",
+  },
+  {
+    id: "posthog-rotate-dashboards",
+    appId: "posthog",
+    name: msg("Rotate dashboards"),
+    search: "rotate dashboards",
   },
   {
     id: "opencode-diff-bookmarks",
@@ -314,7 +320,7 @@ export function featuredMods(
     // An unresolved starter can already be enabled by default in the workspace.
     if ("starter" in pick && (!workspace.resolved || starterInUse(workspace, pick.id))) return [];
     const image = modImages(pick.id)[0];
-    const runnable = "starter" in pick ? starter.has(pick.id) : hasMacTools;
+    const runnable = "starter" in pick ? starter.has(pick.id) : supportsStoreMods(pick.appId);
     return image && runnable
       ? [
           {

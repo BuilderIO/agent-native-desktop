@@ -394,6 +394,16 @@ const ideas = new Map(
         instructions: sourcePackages["univer-split-rows"].manifest.metadata.intent,
       },
     ],
+    posthog: [
+      {
+        name: msg("Rotate dashboards"),
+        patchSummary: msg(
+          "Cycle through product, revenue and reliability dashboards on one fullscreen team display.",
+        ),
+        icon: RepeatIcon,
+        instructions: editorPatchIntents.posthog,
+      },
+    ],
     opencode: [
       {
         name: msg("Review progress"),

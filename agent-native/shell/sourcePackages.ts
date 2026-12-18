@@ -38,6 +38,7 @@ import squooshPresets from "../mods/squoosh/squoosh-presets/mod.json" with { typ
 import squooshCropFreely from "../mods/squoosh/squoosh-crop-freely/mod.json" with { type: "json" };
 import squooshChooseBackground from "../mods/squoosh/squoosh-choose-background/mod.json" with { type: "json" };
 import squooshLimitSize from "../mods/squoosh/squoosh-limit-size/mod.json" with { type: "json" };
+import posthogRotateDashboards from "../mods/posthog/posthog-rotate-dashboards/mod.json" with { type: "json" };
 import opencodeReview from "../mods/opencode/opencode-review/mod.json" with { type: "json" };
 import opencodeDiffBookmarks from "../mods/opencode/opencode-diff-bookmarks/mod.json" with { type: "json" };
 import excalidrawCode from "../mods/excalidraw/excalidraw-code/mod.json" with { type: "json" };
@@ -234,6 +235,10 @@ export const sourcePackages = {
   "squoosh-limit-size": {
     manifest: squooshLimitSize,
     patchId: "c98050fb1ff106efef1b5f13412b41390b1b0cdf0a002770d609b301a7bab24b",
+  },
+  "posthog-rotate-dashboards": {
+    manifest: posthogRotateDashboards,
+    patchId: "6dd46d9333cafc8974b4f324001e8328695b084cd011b0199c0b657802f2a504",
   },
   "opencode-review": {
     manifest: opencodeReview,

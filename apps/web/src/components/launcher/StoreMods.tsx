@@ -39,9 +39,9 @@ import {
   canLaunch,
   closeEditor,
   editors,
-  hasMacTools,
   openEditorMods,
   selectSourceMod,
+  supportsStoreMods,
   t3App,
   useLibrary,
 } from "./library";
@@ -49,7 +49,7 @@ import { developerToolModListings, isDeveloperToolApp } from "./developerToolsCa
 import { setLocalWebMod } from "./localWebClient";
 import { isPending, useReviewedMods, type ReviewedMod } from "./useReviewedMods";
 import { firstSetupNote, ReviewedAction, ReviewedGroupUndo } from "./ReviewedAction";
-import { hasT3, source } from "./sourceClient";
+import { hasSource, hasT3, source } from "./sourceClient";
 import { InstalledMod, orderedT3Mods, reviewedT3Id, reviewedT3Item, T3ModCard } from "./T3ModCard";
 import { AppTile } from "./StoreArt";
 import { appInstalledByMod, InstallsAppNote } from "./InstallsAppNote";
@@ -473,7 +473,7 @@ function SourceList({
     item: ReviewedMod | undefined;
     fallbackId?: string;
   }>((app) => {
-    if (app.id === t3App.id) return [];
+    if (app.id === t3App.id || !supportsStoreMods(app.id)) return [];
     if (active !== "all" && active !== app.id) return [];
     if (!canLaunch(app) || !canGet(app) || active === "t3") return [];
     const items = reviewed.items.filter((i) => i.appId === app.id);
@@ -592,6 +592,7 @@ function SourceList({
     (app) =>
       (active === "all" || active === app.id) &&
       canLaunch(app) &&
+      supportsStoreMods(app.id) &&
       matchesAgentMentions(app.id, query),
   );
   const listingMods = rankListingMods(query, m, active);
@@ -884,13 +885,13 @@ export function BuiltInMods({
   );
   const appName = (item: StarterModOption) => firstPartyAppName(item.appCatalogId, m(item.appName));
   const apps = new Map(available.map((item) => [item.appCatalogId, appName(item)]));
-  const sourceState = useSourceCatalog(store && hasMacTools);
+  const sourceState = useSourceCatalog(store && hasSource);
   const sourceApps = new Map<string, (typeof editors)[number]>();
-  if (hasMacTools) {
+  if (hasSource) {
     if (hasT3) apps.set("t3", t3App.name);
     const catalog = sourceState.catalog;
     for (const app of editors) {
-      if (app.id === t3App.id) continue;
+      if (app.id === t3App.id || !supportsStoreMods(app.id)) continue;
       if (
         (matchesAgentMentions(app.id, "") ||
           catalog?.editorPatches?.includes(app.id) ||

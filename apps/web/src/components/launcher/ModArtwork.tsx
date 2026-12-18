@@ -136,6 +136,12 @@ const summaries = new Map([
     msg("Pin up to three tasks in Today and fold the rest away without hiding urgent work."),
   ],
   ["super-productivity-freshstart", msg("Move missed plans together without changing deadlines.")],
+  [
+    "posthog-rotate-dashboards",
+    msg(
+      "Cycle through product, revenue and reliability dashboards on one fullscreen team display.",
+    ),
+  ],
   ["opencode-review", msg("Mark a file reviewed and jump to the next diff.")],
   [
     "opencode-diff-bookmarks",
