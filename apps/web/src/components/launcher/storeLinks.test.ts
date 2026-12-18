@@ -112,7 +112,6 @@ it("round-trips public mod aliases and nested details", () => {
     "mail-compose-dock",
     "mail-unanswered-questions",
     "calendar-meeting-briefs",
-    "super-productivity-alltasks",
     "super-productivity-freshstart",
     "super-productivity-focus3",
     "excalidraw-slides",

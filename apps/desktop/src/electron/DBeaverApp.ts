@@ -45,30 +45,39 @@ export const DBEAVER_MERMAID = {
 
 const DBEAVER_QUERY_STUDIO = { id: "dbeaver-query-studio" } as const;
 
+// DBeaver ignores toolbar visibility unless the matching isSet flag is present.
+const hiddenRowCommands = Object.fromEntries(
+  ["edit", "add", "copy", "delete", "first", "previous", "next", "last"].flatMap((command) => {
+    const item = `org.jkiss.dbeaver.toolBarConfiguration.toolbars.[resultsetViewer.bottom].items.[org.jkiss.dbeaver.core.resultset.row.${command}]`;
+    return [
+      [`${item}.isSet`, "true"],
+      [`${item}.visibility`, "false"],
+    ];
+  }),
+);
+
 /**
  * Workspace preferences the query studio mod owns, by Eclipse preference node. Disabling the mod
  * restores each value it replaced and deletes each key it added, so it stacks with the assistant.
  */
 const DBEAVER_QUERY_STUDIO_PREFS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
-  "org.eclipse.e4.ui.css.swt.theme": {
-    themeid: "org.eclipse.e4.ui.css.theme.e4_dark",
-    "themeIsDark.org.eclipse.e4.ui.css.theme.e4_dark": "true",
-  },
   "org.jkiss.dbeaver.core": {
+    ...hiddenRowCommands,
+    "ui.statusBar.show.statusLine": "false",
+    "resultset.show.filterPanel": "false",
+    "resultset.show.attIcons": "false",
     "resultset.show.oddRows": "true",
-    "resultset.show.colorizeDataTypes": "true",
+    "resultset.show.colorizeDataTypes": "false",
     "resultset.show.rightJustifyNumbers": "true",
     "resultset.show.cellIcons": "false",
-    "resultset.show.columnDescription": "false",
+    "resultset.show.columnHeaderExtra": "NOTHING",
     "resultset.highlight.selectedRows": "true",
-    "resultset.automatic.row.count": "true",
     "SQLEditor.Folding.enabled": "false",
     "SQLEditor.markOccurrences": "true",
   },
   "org.eclipse.ui.workbench": {
-    "org.eclipse.jface.textfont": "1|Menlo|14.0|0|COCOA|1|",
-    "org.jkiss.dbeaver.ui.fonts.monospace": "1|Menlo|13.0|0|COCOA|1|",
-    "org.jkiss.dbeaver.sql.resultset.font": "1|Menlo|13.0|0|COCOA|1|",
+    "org.eclipse.jface.textfont": "1|Menlo|13.0|0|COCOA|1|",
+    "org.jkiss.dbeaver.sql.resultset.font": "1|Menlo|12.0|0|COCOA|1|",
   },
   "org.eclipse.ui.editors": {
     lineNumberRuler: "true",
@@ -181,6 +190,7 @@ export interface DBeaverStatus {
   readonly studioEnabled: boolean;
   readonly studioId: string;
   readonly mermaidEnabled: boolean;
+  readonly studioRestartRequired: boolean;
   readonly running: boolean;
   readonly bridge: DBeaverBridgeContext | null;
 }
@@ -533,6 +543,7 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
       studioEnabled: state.studioEnabled === true,
       studioId: DBEAVER_QUERY_STUDIO.id,
       mermaidEnabled: state.mermaidEnabled === true,
+      studioRestartRequired: (state.studioEnabled === true) !== Boolean(state.managedPrefs),
       running,
       bridge: running ? (health as unknown as DBeaverBridgeContext) : null,
     };
@@ -681,6 +692,12 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
     const previous = state.managedPrefs ?? {};
     const next: ManagedPrefs = {};
     for (const node of new Set([...Object.keys(previous), ...Object.keys(wanted)])) {
+      // Older installs forced dark mode. Defer restoring their theme until removal because
+      // Eclipse caches theme colors separately and a live upgrade can leave a mixed palette.
+      if (state.studioEnabled && node === "org.eclipse.e4.ui.css.swt.theme" && previous[node]) {
+        next[node] = previous[node];
+        continue;
+      }
       const file = NodePath.join(prefsDir, `${node}.prefs`);
       let raw: string | undefined;
       try {

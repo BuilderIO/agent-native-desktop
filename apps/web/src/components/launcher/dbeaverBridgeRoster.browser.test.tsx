@@ -25,6 +25,7 @@ const live = (assistants: readonly { handle: string; name: string }[]): DBeaverS
   assistantEnabled: true,
   studioEnabled: false,
   mermaidEnabled: false,
+  studioRestartRequired: false,
   studioId: "dbeaver-query-studio",
   assistantId: "dbeaver",
   running: true,

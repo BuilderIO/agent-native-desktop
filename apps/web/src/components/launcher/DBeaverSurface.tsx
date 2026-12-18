@@ -276,15 +276,13 @@ function DBeaverCards({
         },
         {
           id: "query-studio",
-          name: gt("Dark query studio"),
+          name: gt("Query studio"),
           summary: gt(
-            "Switch DBeaver to a dark theme with Menlo type, line numbers, a current-line highlight and striped, type-colored result grids. Turn it off to restore your previous look.",
+            "See more of your SQL and results with fewer toolbar buttons and compact, striped rows.",
           ),
           installed: state.studioEnabled,
           requiresApp: !state.installed ? "DBeaver" : undefined,
-          status: state.studioEnabled
-            ? gt("Active in your isolated DBeaver profile. Reopen DBeaver to apply.")
-            : undefined,
+          status: state.studioRestartRequired ? gt("Reopen DBeaver to apply changes.") : undefined,
           get: () => set(dbeaverSetStudio, true),
           remove: () => set(dbeaverSetStudio, false),
         },

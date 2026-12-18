@@ -29,6 +29,7 @@ const status = {
   assistantId: "dbeaver",
   studioEnabled: false,
   mermaidEnabled: false,
+  studioRestartRequired: false,
   studioId: "dbeaver-query-studio",
   running: false,
   bridge: null,
@@ -74,7 +75,46 @@ it("installs DBeaver from Get, remembers it, then turns the assistant on and off
   expect(confirm).not.toHaveBeenCalled();
 });
 
-it("installs and removes Copy Mermaid independently of Dark query studio", async () => {
+it("shows a pending restart only until the Query studio change is undone", async () => {
+  source.mockReset();
+  let studio = false;
+  source.mockImplementation(async (req: { action: string; enabled?: boolean }) => {
+    if (req.action === "dbeaverSetStudio") studio = req.enabled === true;
+    return {
+      dbeaver: {
+        ...status,
+        installed: true,
+        version: "26.3.0",
+        assistantEnabled: true,
+        studioEnabled: studio,
+        studioRestartRequired: studio,
+      },
+    };
+  });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <DBeaverDetailMods />
+    </GTProvider>,
+  );
+  await screen.getByRole("button", { name: "Get Query studio" }).click();
+  await expect.element(screen.getByRole("button", { name: "Manage Query studio" })).toBeEnabled();
+  const restart = screen.getByText("Reopen DBeaver to apply changes.");
+  await expect.element(restart).toBeVisible();
+  await screen.getByRole("button", { name: "Manage Query studio" }).click();
+  await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
+  await expect.element(screen.getByRole("button", { name: "Get Query studio" })).toBeEnabled();
+  await expect.element(restart).not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("button", { name: "Manage Ask an assistant about SQL" }))
+    .toBeEnabled();
+  expect(source.mock.calls.map(([request]) => request.action)).toEqual([
+    "dbeaverStatus",
+    "dbeaverSetStudio",
+    "dbeaverSetStudio",
+  ]);
+});
+
+it("installs and removes Copy Mermaid independently of Query studio", async () => {
   source.mockReset();
   let studio = false;
   let mermaid = false;
@@ -87,6 +127,7 @@ it("installs and removes Copy Mermaid independently of Dark query studio", async
         installed: true,
         version: "26.3.0",
         studioEnabled: studio,
+        studioRestartRequired: studio,
         mermaidEnabled: mermaid,
       },
     };
@@ -96,10 +137,8 @@ it("installs and removes Copy Mermaid independently of Dark query studio", async
       <DBeaverDetailMods />
     </GTProvider>,
   );
-  await screen.getByRole("button", { name: "Get Dark query studio" }).click();
-  await expect
-    .element(screen.getByRole("button", { name: "Manage Dark query studio" }))
-    .toBeEnabled();
+  await screen.getByRole("button", { name: "Get Query studio" }).click();
+  await expect.element(screen.getByRole("button", { name: "Manage Query studio" })).toBeEnabled();
   expect(source).toHaveBeenCalledWith({ action: "dbeaverSetStudio", enabled: true });
   const get = screen.getByRole("button", { name: "Get Copy Mermaid" });
   await get.click();
@@ -107,8 +146,7 @@ it("installs and removes Copy Mermaid independently of Dark query studio", async
   await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
   await expect.element(get).toBeEnabled();
   expect(source).toHaveBeenLastCalledWith({ action: "dbeaverSetMermaid", enabled: false });
-  await screen.getByRole("button", { name: "Manage Dark query studio" }).click();
+  await screen.getByRole("button", { name: "Manage Query studio" }).click();
   await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
-  await expect.element(screen.getByRole("button", { name: "Get Dark query studio" })).toBeEnabled();
-  expect(source).toHaveBeenLastCalledWith({ action: "dbeaverSetStudio", enabled: false });
+  await expect.element(screen.getByRole("button", { name: "Get Query studio" })).toBeEnabled();
 });
