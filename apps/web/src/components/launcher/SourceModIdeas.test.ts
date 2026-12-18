@@ -74,6 +74,7 @@ it("maps each additional editor patch to its own distinct card", () => {
     ["excalidraw", "excalidraw-mermaid-import", "Paste Mermaid Diagrams"],
     ["opendaw", "opendaw-strip-silence", "Strip silence"],
     ["openpencil", "openpencil-spacing-guides", "Compare gaps"],
+    ["openpencil", "openpencil-remap-fonts", "Remap fonts"],
     ["openpencil", "openpencil-stress-test-text", "Stress test text"],
     ["univer", "univer-agent-mentions", "Agent mentions"],
     ["univer", "univer-formula-auditor", "Univer: Formula Auditor & Precedent Highlighter"],

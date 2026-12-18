@@ -130,6 +130,12 @@ const picks = [
     search: "compare gaps",
   },
   {
+    id: "openpencil-remap-fonts",
+    appId: "openpencil",
+    name: msg("Remap fonts"),
+    search: "remap fonts replace typeface family weight semibold medium",
+  },
+  {
     id: "openpencil-stress-test-text",
     appId: "openpencil",
     name: msg("Stress test text"),

@@ -608,6 +608,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         previousPatchIds: sourcePackages["openpencil-spacing-guides"].previousPatchIds,
       },
       {
+        name: "Remap fonts",
+        description: sourcePackages["openpencil-remap-fonts"].manifest.description,
+        sha256: sourcePackages["openpencil-remap-fonts"].patchId,
+      },
+      {
         name: "Stress test text",
         description: sourcePackages["openpencil-stress-test-text"].manifest.description,
         sha256: sourcePackages["openpencil-stress-test-text"].patchId,
