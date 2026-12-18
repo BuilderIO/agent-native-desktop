@@ -45,6 +45,9 @@ describe("store search", () => {
       "open-webui",
       "comfyui",
       "opendaw",
+      "musescore",
+      "helio",
+      "audacity",
     ]) {
       expect(allIds.has(liveId), liveId).toBe(true);
     }
@@ -54,6 +57,20 @@ describe("store search", () => {
     for (const alias of ["Ableton Live", "Logic Pro", "GarageBand", "openDAW"]) {
       expect(ids(alias)[0], alias).toBe("opendaw");
     }
+    for (const alias of ["Sibelius", "Finale", "Dorico", "MuseScore"]) {
+      expect(ids(alias)[0], alias).toBe("musescore");
+    }
+    for (const alias of ["FL Studio", "piano roll", "Helio"]) {
+      expect(ids(alias)[0], alias).toBe("helio");
+    }
+    for (const alias of ["Adobe Audition", "Audacity"]) {
+      expect(ids(alias)[0], alias).toBe("audacity");
+    }
+    expect(searchStoreApps("musescore", undefined)[0]?.mods.join()).toContain(
+      "New score on launch",
+    );
+    expect(searchStoreApps("helio", undefined)[0]?.mods.join()).toContain("Custom scale");
+    expect(searchStoreApps("audacity", undefined)[0]?.mods.join()).toContain("Larger controls");
     expect(searchStoreApps("opendaw", undefined)[0]?.mods.join()).toContain("Compact count-in");
     expect(names("vertical tabs browser")).toContain("Zen Browser");
     expect(names("block trackers browser")).toContain("Brave Browser");

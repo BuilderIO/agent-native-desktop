@@ -1,6 +1,7 @@
 import { guestIcon } from "@agent-native/shell/t3Guest";
 import agentNativeGit from "./icons/hosted/agent-native-git.png";
 import appflowy from "./icons/hosted/appflowy.png";
+import audacity from "./icons/hosted/audacity.png";
 import codeServer from "./icons/hosted/code-server.png";
 import dbeaver from "./icons/hosted/dbeaver.png";
 import drawdb from "./icons/hosted/drawdb.png";
@@ -13,6 +14,7 @@ import rustyfiles from "./icons/hosted/rustyfiles.svg";
 import zen from "./icons/hosted/zen.png";
 import ghostty from "./icons/hosted/ghostty.png";
 import graphviz from "./icons/hosted/graphviz.svg";
+import helio from "./icons/hosted/helio.png";
 import hyperframes from "./icons/hosted/hyperframes.svg";
 import jsoncrack from "./icons/hosted/jsoncrack.svg";
 import jspaint from "./icons/hosted/jspaint.svg";
@@ -25,6 +27,8 @@ import openclaw from "./icons/hosted/openclaw.png";
 import syncthing from "./icons/hosted/syncthing.png";
 import markmap from "./icons/hosted/markmap.png";
 import mermaid from "./icons/hosted/mermaid.svg";
+import mixxx from "./icons/hosted/mixxx.png";
+import musescore from "./icons/hosted/musescore.png";
 import notecraft from "./icons/hosted/notecraft.svg";
 import opencode from "./icons/hosted/opencode.png";
 import opencut from "./icons/hosted/opencut.png";
@@ -68,6 +72,10 @@ const artwork = new Map([
   ["codeedit", codeedit],
   ["compositor", compositor],
   ["rustyfiles", rustyfiles],
+  ["musescore", musescore],
+  ["helio", helio],
+  ["audacity", audacity],
+  ["mixxx", mixxx],
   ["excalidraw", excalidraw],
   ["graphviz", graphviz],
   ["hyperframes", hyperframes],

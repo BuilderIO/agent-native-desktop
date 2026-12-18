@@ -41,6 +41,10 @@ import artghostty from "../../../assets/launcher/ghostty.png";
 import artzen from "../../../assets/launcher/zen.png";
 import artbrave from "../../../assets/launcher/brave.png";
 import artzed from "../../../assets/launcher/zed.png";
+import artmusescore from "../../../assets/launcher/musescore.png";
+import arthelio from "../../../assets/launcher/helio.png";
+import artaudacity from "../../../assets/launcher/audacity.png";
+import artmixxx from "../../../assets/launcher/mixxx.png";
 import artanalytics from "../../../assets/launcher/analytics.png";
 import anicraft from "../../../assets/launcher/anicraft.png";
 import cadcraft from "../../../assets/launcher/cadcraft.png";
@@ -104,6 +108,10 @@ export const launcherArtwork: Readonly<Record<string, string | number>> = {
   brave: artbrave,
   zed: artzed,
   ghostty: artghostty,
+  musescore: artmusescore,
+  helio: arthelio,
+  audacity: artaudacity,
+  mixxx: artmixxx,
   decks: artdecks,
   dictation: artdictation,
   docs: artdocs,

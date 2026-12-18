@@ -70,6 +70,9 @@ const collections = [
     title: msg("Audio and video"),
     apps: [
       "opendaw",
+      "musescore",
+      "helio",
+      "audacity",
       "hyperframes",
       "filmcraft",
       "soundcraft",

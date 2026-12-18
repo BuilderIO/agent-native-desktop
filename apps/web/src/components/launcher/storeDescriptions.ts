@@ -306,6 +306,18 @@ const descriptions: Readonly<Record<string, string>> = {
   opendaw: msg(
     "openDAW is a free, open-source desktop digital audio workstation built as an alternative to Ableton Live, Logic Pro and GarageBand. Arrange multitrack clips, edit melodies in the piano roll, and mix built-in synthesizers, samplers and mastering effects with a 48 kHz WebAssembly AudioWorklet engine.",
   ),
+  musescore: msg(
+    "MuseScore Studio is a free, open-source music notation and engraving suite built as an alternative to Sibelius, Finale and Dorico. Write full orchestral scores, lead sheets and guitar tablature with live playback inside an isolated Apple silicon profile.",
+  ),
+  helio: msg(
+    "Helio is a free, open-source linear music sequencer and piano roll alternative to FL Studio and Logic Pro for sketching melodies and harmonic arrangements. Organize multi-track MIDI ideas with real-time scale highlighting and built-in versioning inside an isolated Apple silicon profile.",
+  ),
+  audacity: msg(
+    "Audacity is a free, open-source multitrack audio editor and recorder built as an alternative to Adobe Audition and GarageBand. Trim clips, shape waveforms and apply built-in effects offline inside a sandboxed Apple silicon workspace with external plug-ins and cloud sharing off.",
+  ),
+  mixxx: msg(
+    "Mixxx is a free, open-source DJ performance suite built as an alternative to Serato DJ, Rekordbox and Traktor. Beatmatch across dual decks with live waveforms, cue points, loops and BPM sync in a dedicated offline library.",
+  ),
   syncthing: msg(
     "Syncthing is an open-source, peer-to-peer file sync tool and a private alternative to Dropbox and iCloud Drive that keeps folders updated directly between your devices. Transfers are encrypted, and nothing is shared or announced on the network until you add folders yourself.",
   ),
@@ -957,6 +969,34 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Built locally from pinned AGPL-3.0-or-later source with zero telemetry"),
     msg("Optional reversible mods like Compact count-in and direct agent edits"),
   ],
+  musescore: [
+    msg("Engrave orchestral scores, lead sheets, chord symbols and guitar tablature"),
+    msg("Edit with palettes for clefs, key signatures, dynamics and articulations"),
+    msg("Audition parts with built-in playback, mixer controls and concert pitch"),
+    msg("Import and export MusicXML, MIDI, PDF and standalone .mscz score files"),
+    msg("Optional New score on launch mod to jump straight into instrument setup"),
+  ],
+  helio: [
+    msg("Compose melodies and chords in a clean, distraction-free piano roll"),
+    msg("Highlight in-scale notes live with customizable harmonic key signatures"),
+    msg("Keep alternate takes and arrangement revisions with built-in versioning"),
+    msg("Import and export standard MIDI files alongside lightweight .helio projects"),
+    msg("Optional Custom scale mod adds an editable Studio Blues scale to the picker"),
+  ],
+  audacity: [
+    msg("Edit multitrack waveforms with non-destructive clip trimming and snapping"),
+    msg("Import and export WAV, FLAC, MP3 and Ogg Vorbis audio locally"),
+    msg("Apply built-in EQ, compression, noise reduction and pitch effects offline"),
+    msg("Runs inside a macOS sandbox that keeps projects private and blocks network egress"),
+    msg("Optional New project on launch and Larger controls mods for comfortable editing"),
+  ],
+  mixxx: [
+    msg("Beatmatch across dual decks with scrolling waveforms, BPM detection and sync"),
+    msg("Set hot cues, beat loops, key lock and smooth three-band EQ transitions"),
+    msg("Organize offline crates and playlists separate from your personal music library"),
+    msg("Supports standard USB MIDI DJ controllers and built-in deck effects"),
+    msg("Optional Classic meters and Larger controls mods for readable booth setups"),
+  ],
 };
 // A caveat that must stay visible beside the listing, such as an unofficial build or a required account.
 const notes: Readonly<Record<string, string>> = {
@@ -1027,6 +1067,18 @@ const notes: Readonly<Record<string, string>> = {
   ),
   rustyfiles: msg(
     "Runs the verified official beta release with no modified binary. Requires macOS 26 or later. Not endorsed by the RustyFiles author.",
+  ),
+  musescore: msg(
+    "Runs the verified official Apple silicon release (GPL-3.0) with no modified binary or MuseHub installer. Not endorsed by Muse Group.",
+  ),
+  helio: msg(
+    "Runs the verified official Apple silicon release (GPL-3.0) with no modified binary or extra sound packs. Not endorsed by Helio.",
+  ),
+  audacity: msg(
+    "Runs the verified official Apple silicon release (GPL-3.0) inside a macOS sandbox with external plug-ins and network access off. Not endorsed by Muse Group.",
+  ),
+  mixxx: msg(
+    "Runs the verified official Apple silicon release (GPL-2.0-or-later) with no modified binary. Not endorsed by the Mixxx Development Team.",
   ),
   "code-server": msg(
     "Unofficial local edition powered by coder/code-server, not affiliated with Microsoft or Coder. Microsoft Marketplace and account sign-in are not included.",
