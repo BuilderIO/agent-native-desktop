@@ -699,6 +699,8 @@ it("keeps a dirty open editor and its drawer through three quick Gets and a chat
     );
     for (const choice of choices) await expect.element(choice).toBeEnabled();
     await choices[0]!.click();
+    await expect.element(screen.getByLabelText("Chat draft")).not.toBeInTheDocument();
+    await screen.getByRole("button", { name: "View progress" }).click();
     await screen.getByLabelText("Chat draft").fill("Unsent instructions");
     await choices[1]!.click();
     await choices[2]!.click();
