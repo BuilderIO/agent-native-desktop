@@ -638,7 +638,6 @@ it("requires the exact saved mod and a separate refresh to see approved changes"
       "squoosh",
       "super-productivity",
       "hyperframes",
-      "posthog",
       "opencode",
       "openpencil",
       "openslide",
