@@ -18,6 +18,8 @@ import unpivotDetail from "../../../../../agent-native/mods/univer/univer-unpivo
 import unpivotSheet from "../../../../../agent-native/mods/univer/univer-unpivot-columns/assets/preview-2.webp";
 import matchNamesDetail from "../../../../../agent-native/mods/univer/univer-match-names/assets/preview-1.webp";
 import matchNamesSheet from "../../../../../agent-native/mods/univer/univer-match-names/assets/preview-2.webp";
+import queryGrid from "./mod-promo/dbeaver-query-studio/preview-1.webp";
+import queryWorkspace from "./mod-promo/dbeaver-query-studio/preview-2.webp";
 import markmap from "./previews/markmap.png";
 import opencut from "./previews/opencut.png";
 
@@ -36,6 +38,7 @@ const galleries = new Map<string, string[]>([
   ["univer-unpivot-columns", [unpivotDetail, unpivotSheet]],
   ["univer-match-names", [matchNamesDetail, matchNamesSheet]],
   ["super-productivity-freshstart", [missedPlans, movedPlans]],
+  ["dbeaver-query-studio", [queryGrid, queryWorkspace]],
   ["markmap", [markmap]],
   ["opencut", [opencut]],
 ]);

@@ -175,7 +175,7 @@ const summaries = new Map([
   ],
   ["zen-arc-command-chrome", msg("Float the address bar over a full-bleed page, Arc style.")],
   ["zed-minimal-focus", msg("Hide tabs, breadcrumbs, scrollbars and gutter icons.")],
-  ["dbeaver-query-studio", msg("Dark theme, Menlo type and striped result grids.")],
+  ["dbeaver-query-studio", msg("Scan results with right-aligned numbers.")],
   ["lapce-modal-editing", msg("Edit with Vim keybindings and a visible mode indicator.")],
   [
     "codeedit-focused-defaults",
@@ -357,6 +357,7 @@ export function modSummary(id: string, resolve: MessageResolver = m) {
 // Only these specific frames in the app gallery show the feature enabled.
 // Other entries can include a stock control, an illustration or an unrelated app view.
 const galleryFrames = new Map<string, readonly [string, ...number[]]>([
+  ["dbeaver-query-studio", ["dbeaver-query-studio", 0, 1]],
   ["photocraft-comments", ["photocraft-comments", 0]],
   ["photocraft-darkroom", ["photocraft-darkroom", 0, 1]],
   ["mail-priority-inbox", ["mail-priority-inbox", 1]],

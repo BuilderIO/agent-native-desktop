@@ -35,7 +35,7 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
   appflowy: ["Ask an assistant about selected text: Ask about a selection on a page."],
   dbeaver: [
     "Ask an assistant about SQL: Ask about selected SQL in the editor.",
-    "Dark query studio: Use a dark theme with line numbers and striped result grids.",
+    "Query studio: See more of your SQL and results with fewer toolbar buttons and compact, striped rows.",
   ],
   "mail-2": [
     "Priority Inbox: See the conversations that need your attention first.",
