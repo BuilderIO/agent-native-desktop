@@ -166,8 +166,11 @@ it("keeps My Apps personal and recommends only Store apps below it", async () =>
     .element(screen.getByRole("heading", { name: "Add your first app to My Apps" }))
     .toBeVisible();
   await expect.element(screen.getByRole("button", { name: "Browse Store" }).first()).toBeVisible();
-  const recommended = screen.getByRole("region", { name: "Ready to open" });
-  await expect.element(recommended.getByRole("heading", { name: "Ready to open" })).toBeVisible();
+  expect(screen.getByRole("region", { name: "Ready to open" }).query()).toBeNull();
+  const recommended = screen.getByRole("region", { name: "Recommended apps" });
+  await expect
+    .element(recommended.getByRole("heading", { name: "Recommended apps" }))
+    .toBeVisible();
   await expect.element(recommended.getByText("Agent-Native Mail", { exact: true })).toBeVisible();
   for (const hidden of [
     "Agent-Native Docs",
@@ -191,11 +194,11 @@ it("shows short built-in names in My Apps, hides one and brings it back from Ins
     const tile = screen.getByRole("button", { name: "Agent-Native Mail", exact: true });
     await expect.element(tile.getByText("Mail", { exact: true })).toBeVisible();
     expect(screen.getByText("AN Mail").query()).toBeNull();
-    const recommended = screen.getByRole("region", { name: "Ready to open" });
+    const recommended = screen.getByRole("region", { name: "Recommended apps" });
     expect(recommended.getByText("Agent-Native Mail", { exact: true }).query()).toBeNull();
     await screen.getByRole("searchbox", { name: "Search" }).fill("figcraft");
     await expect.element(screen.getByText("No apps found.")).toBeVisible();
-    expect(screen.getByRole("region", { name: "Ready to open" }).query()).toBeNull();
+    expect(screen.getByRole("region", { name: "Recommended apps" }).query()).toBeNull();
     await screen.getByRole("searchbox", { name: "Search" }).fill("");
     await tile.click({ button: "right" });
     await screen.getByRole("menuitem", { name: "Hide", exact: true }).click();
@@ -229,7 +232,7 @@ it("leaves a hidden built-in app out of My Apps and its recommendations", async 
   await expect
     .element(screen.getByRole("heading", { name: "Add your first app to My Apps" }))
     .toBeVisible();
-  const recommended = screen.getByRole("region", { name: "Ready to open" });
+  const recommended = screen.getByRole("region", { name: "Recommended apps" });
   await expect.element(recommended).toBeVisible();
   expect(recommended.getByText("Agent-Native Mail", { exact: true }).query()).toBeNull();
 });

@@ -40,8 +40,7 @@ type ModCardProps = {
   // Store cards say which app the mod changes. Sidebars inside that app leave it out.
   appName?: string | undefined;
   grouped?: boolean;
-  // A line under the summary, such as the app a Get installs first.
-  note?: ReactNode;
+  requiresApp?: string | undefined;
   // Blocks Get and Manage only. People can still read a mod while the installer is busy.
   actionsDisabled?: boolean | undefined;
   promoId?: string | undefined;
@@ -122,6 +121,11 @@ export function ModCard(props: ModCardProps) {
     if (saved.scroller) saved.scroller.scrollTop = saved.top;
   });
   const { name, summary, children, error, onDetail, promoId } = props;
+  const setupNote =
+    props.setupNote ??
+    ("pending" in props && props.pending && !props.installed && props.requiresApp
+      ? gt("Installing {name}", { name: props.requiresApp })
+      : undefined);
   const images = promoId ? modImages(promoId) : [];
   const badge = images.length && props.appId ? modAppBadge(props.appId) : null;
   const pitch = promoId ? modSummary(promoId, resolve) : undefined;
@@ -225,7 +229,6 @@ export function ModCard(props: ModCardProps) {
                 <ModAppLabel app={app} />
               </p>
             )}
-            {props.note}
           </div>
           <div
             className={
@@ -255,17 +258,17 @@ export function ModCard(props: ModCardProps) {
         {!images.length && props.fallbackGallery}
         <div className="grid">
           <p
-            aria-hidden={!!props.setupNote}
-            className={`col-start-1 row-start-1 max-w-prose text-base leading-relaxed wrap-anywhere whitespace-pre-line text-foreground/85 ${props.setupNote ? "invisible" : ""}`}
+            aria-hidden={!!setupNote}
+            className={`col-start-1 row-start-1 max-w-prose text-base leading-relaxed wrap-anywhere whitespace-pre-line text-foreground/85 ${setupNote ? "invisible" : ""}`}
           >
             {(promoId && modDescription(promoId)) || summary}
           </p>
-          {props.setupNote && (
+          {setupNote && (
             <p
               role="status"
               className="col-start-1 row-start-1 max-w-prose text-base leading-relaxed text-muted-foreground"
             >
-              {props.setupNote}
+              {setupNote}
             </p>
           )}
         </div>
@@ -299,10 +302,16 @@ export function ModCard(props: ModCardProps) {
               </span>
             )}
             <span data-mod-summary="" className={styles.coverPitch}>
-              <StoreTitle>{props.setupNote ?? (pitch || summary)}</StoreTitle>
+              <StoreTitle>{pitch || summary}</StoreTitle>
             </span>
-            {props.note}
-            <div className={styles.modActions}>{action}</div>
+            <div className={styles.modActions}>
+              {action}
+              {setupNote && (
+                <span role="status" className="min-w-0 truncate text-xs font-medium">
+                  {setupNote}
+                </span>
+              )}
+            </div>
             <StoreScreenshot src={images[0]} modId={promoId} alt="" badge={badge} />
           </div>
         </div>
@@ -314,9 +323,9 @@ export function ModCard(props: ModCardProps) {
     <div className="min-w-0">
       <ModListing
         name={name}
-        summary={props.installedStatus ? undefined : (props.setupNote ?? summary)}
+        summary={props.installedStatus ? undefined : summary}
+        setupNote={setupNote}
         app={app}
-        note={props.note}
         icon={icon}
         action={props.installedStatus || action}
         triggerRef={restoreTrigger}

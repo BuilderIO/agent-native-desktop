@@ -69,7 +69,7 @@ it("installs DBeaver from Get, remembers it, then turns the assistant on and off
   await expect.element(get).toBeVisible();
   expect(screen.container.textContent).not.toMatch(/Installs DBeaver first/);
   await get.click();
-  await expect.element(screen.getByText("Installing DBeaver first…")).toBeVisible();
+  await expect.element(screen.getByText("Installing DBeaver")).toBeVisible();
   download.resolve();
   await expect
     .element(screen.getByRole("button", { name: "Manage Ask an assistant about SQL" }))
@@ -198,7 +198,7 @@ it("cancels while DBeaver installs first and leaves the mod off", async () => {
     </GTProvider>,
   );
   await screen.getByRole("button", { name: "Get Ask an assistant about SQL" }).click();
-  await expect.element(screen.getByText("Installing DBeaver first…")).toBeVisible();
+  await expect.element(screen.getByText("Installing DBeaver")).toBeVisible();
   await screen.getByRole("button", { name: "Cancel Ask an assistant about SQL" }).click();
   await expect
     .element(screen.getByRole("button", { name: "Get Ask an assistant about SQL" }))

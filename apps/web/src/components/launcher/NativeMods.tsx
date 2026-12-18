@@ -146,17 +146,15 @@ export function NativeMods({
         items={mods.map((mod) => {
           const job = jobs.find((item) => item.id === mod.id && !item.abort.signal.aborted);
           const reason = mod.unavailable;
-          const status =
-            job && mod.requiresApp
-              ? gt("Installing {app} first…", { app: mod.requiresApp })
-              : mod.status;
+
           const common = {
             name: mod.name,
             summary: mod.summary,
             screenshotName: mod.screenshotName,
-            feedback: status && (
+            requiresApp: job?.running ? mod.requiresApp : undefined,
+            feedback: mod.status && (
               <p role="status" className="text-xs wrap-anywhere text-muted-foreground">
-                {status}
+                {mod.status}
               </p>
             ),
             appId,
