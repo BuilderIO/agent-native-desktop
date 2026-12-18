@@ -143,10 +143,30 @@ async function run(home: string, id: string, parent: string) {
   };
   const exec = NodeUtil.promisify(NodeChildProcess.execFile);
   try {
-    const { stdout } = await exec("an-mod", args, options).catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== "ENOENT") throw error;
-      return exec("npx", ["--offline", "--yes", "an-mod", ...args], options);
-    });
+    const { stdout } = await exec("an-mod", args, options).catch(
+      async (error: NodeJS.ErrnoException) => {
+        // A non-searchable PATH directory can make a missing command report EACCES.
+        if (error.code !== "ENOENT" && error.code !== "EACCES") throw error;
+        // npm caches the three entry points separately. Only a cache miss proves
+        // that npx did not run the app, so never retry an application error.
+        for (const pkg of ["an-mod", "@agent-native/mods", "an-mods"]) {
+          try {
+            return await exec("npx", ["--offline", "--yes", pkg, ...args], options);
+          } catch (cause) {
+            if (
+              !(
+                cause instanceof Error &&
+                "stderr" in cause &&
+                typeof cause.stderr === "string" &&
+                /^npm (?:error|ERR!) code ENOTCACHED$/m.test(cause.stderr)
+              )
+            )
+              throw cause;
+          }
+        }
+        throw error;
+      },
+    );
     if (JSON.parse(stdout).state !== "started") throw new Error();
   } catch {
     throw new Error(

@@ -675,7 +675,7 @@ export const EditorBackgroundRequest = Schema.Struct({
 export const AppAcquireRequest = Schema.Struct({
   operation: Schema.Literal("acquireApp"),
   app: Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9._-]{1,80}$/)),
-  action: Schema.Literals(["get", "open"]),
+  action: Schema.Literals(["get", "open", "pin_to_dock"]),
 });
 /** Imports a GitHub repository through the launcher's own import dialog. */
 export const AppImportRequest = Schema.Struct({
@@ -804,6 +804,7 @@ export const DBeaverScriptRequest = Schema.Struct({
 });
 export const AppAcquireResult = Schema.Struct({
   status: Schema.Literals([
+    "pinned",
     "opened",
     "busy",
     "unavailable",

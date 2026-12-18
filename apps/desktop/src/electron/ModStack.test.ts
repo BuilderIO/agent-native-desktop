@@ -83,6 +83,8 @@ it.each([
   "squoosh",
   "figcraft",
   "pdfcraft",
+  "notecraft",
+  "mailcraft",
   "solidcraft",
   "texturecraft",
   "mailspring",

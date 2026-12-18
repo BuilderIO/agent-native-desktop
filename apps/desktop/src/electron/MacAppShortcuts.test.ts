@@ -8,6 +8,9 @@ import * as NodeUtil from "node:util";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
 vi.mock("node:os", { spy: true });
+vi.mock("./MacDock.ts", () => ({ pinDockTile: vi.fn() }));
+vi.mock("./T3Shortcut.ts", { spy: true });
+vi.mock("./T3Standalone.ts", { spy: true });
 vi.mock("./MacAppletCompiler.ts", { spy: true });
 
 const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
@@ -38,6 +41,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
+  vi.clearAllMocks();
 });
 
 it("names the applet from the display name and never collides with a real app", async () => {
@@ -167,4 +171,48 @@ it("reports unsupported outside the installed Mac app", async () => {
   vi.stubEnv("AGENT_NATIVE_ISOLATED", "1");
   expect(await shortcuts.macAppStatus("Mail", url)).toEqual({ supported: false, installed: false });
   await expect(shortcuts.installMacApp({ name: "Mail", url })).rejects.toThrow("installed Mac app");
+});
+
+it.runIf(NodeFS.existsSync("/usr/bin/osacompile"))(
+  "pins only the signed launcher for the right Store app",
+  async () => {
+    await using home = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mac-app-"));
+    const shortcuts = await account(home.path);
+    const dock = await import("./MacDock.ts");
+    const target = NodePath.join(home.path, "Applications/Ghostty (Agent Native).app");
+    const spec = { name: "Ghostty", url: "agentnative-app://open/ghostty" };
+    await Promise.all([shortcuts.pinMacApp("ghostty", spec), shortcuts.pinMacApp("ghostty", spec)]);
+    expect(dock.pinDockTile).toHaveBeenCalledWith(target);
+    const script = (await execFile("/usr/bin/osadecompile", [target])).stdout;
+    expect(script).toContain("--launcher-open-app=agentnative-app://open/ghostty");
+    await expect(
+      shortcuts.pinMacApp("zed", { ...spec, url: "agentnative-app://open/zed" }),
+    ).rejects.toThrow("different app");
+    await NodeFSP.writeFile(NodePath.join(target, "Contents/Resources/App.icns"), "changed");
+    await expect(shortcuts.pinMacApp("ghostty", spec)).rejects.toThrow();
+    expect(dock.pinDockTile).toHaveBeenCalledTimes(2);
+  },
+);
+
+it("pins only the verified standalone T3 at its permanent path", async () => {
+  await using home = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mac-app-"));
+  const shortcuts = await account(home.path);
+  const dock = await import("./MacDock.ts");
+  const t3 = await import("./T3Shortcut.ts");
+  const standalone = await import("./T3Standalone.ts");
+  const compiler = await import("./MacAppletCompiler.ts");
+  const target = NodePath.join(home.path, "Applications/T3 (Custom).app");
+  vi.mocked(t3.standaloneAppPath).mockReturnValue(target);
+  await expect(shortcuts.pinMacApp("t3")).rejects.toThrow("Install T3");
+  vi.mocked(standalone.isT3Standalone).mockResolvedValue(true);
+  vi.mocked(t3.standaloneAppPath).mockReturnValue(
+    NodePath.join(home.path, "preview/T3 (Custom).app"),
+  );
+  await expect(shortcuts.pinMacApp("t3")).rejects.toThrow("Install T3");
+  vi.mocked(t3.standaloneAppPath).mockReturnValue(target);
+  vi.mocked(compiler.verifyMacApplet).mockResolvedValue({ stdout: "", stderr: "" });
+  await shortcuts.pinMacApp("t3");
+  expect(dock.pinDockTile).toHaveBeenCalledExactlyOnceWith(target);
+  vi.stubEnv("AGENT_NATIVE_ISOLATED", "1");
+  await expect(shortcuts.pinMacApp("t3")).rejects.toThrow("installed Mac app");
 });

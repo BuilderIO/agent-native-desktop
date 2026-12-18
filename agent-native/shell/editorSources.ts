@@ -1,4 +1,5 @@
 import { sourcePackages } from "./sourcePackages.ts";
+import { jspaintSource } from "@agent-native/shell/jspaintSource";
 import { skylineRelease, skylineSource } from "@agent-native/shell/skylineSource";
 
 export const dbeaverComparePatchSha256 =
@@ -51,6 +52,12 @@ export interface RustTrunkEditorSourceSpec {
     | "gridcraft"
     | "deckcraft"
     | "wordcraft"
+    | "notecraft"
+    | "mailcraft"
+    | "vectorcraft"
+    | "lightcraft"
+    | "filmcraft"
+    | "soundcraft"
     | "solidcraft"
     | "texturecraft";
   readonly name: string;
@@ -61,6 +68,8 @@ export interface RustTrunkEditorSourceSpec {
   readonly cargoBin: string;
   readonly cargoProfile: string;
   readonly cargoFeatures?: readonly string[];
+  /** Defaults to `trunk build`. `xtask-web` runs the repository's own `cargo xtask web --dev` bundler. */
+  readonly build?: "xtask-web";
   readonly wasmBindgen: "0.2.129" | "0.2.130";
   readonly minRustMinor: number;
   readonly fontsSource: string;
@@ -200,6 +209,19 @@ export interface NpmWasmEditorSourceSpec extends Omit<
   readonly nodeMajor: 23;
 }
 
+export interface StaticEditorSourceSpec {
+  readonly kind: "static";
+  readonly id: "jspaint";
+  readonly name: string;
+  readonly source: string;
+  readonly version: string;
+  readonly revision: string;
+  readonly webDir: string;
+  readonly files: readonly string[];
+  readonly entryMarker: string;
+  readonly editableRoots: readonly string[];
+}
+
 export type EditorSourceSpec = (
   | RustTrunkEditorSourceSpec
   | NodeViteEditorSourceSpec
@@ -209,6 +231,7 @@ export type EditorSourceSpec = (
   | NpmWasmEditorSourceSpec
   | PnpmEditorSourceSpec
   | NpmViteEditorSourceSpec
+  | StaticEditorSourceSpec
 ) &
   EditorCapabilities & {
     // A production build of the pinned source, published by release CI and fetched on Get.
@@ -597,6 +620,56 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
   },
   {
     kind: "rust-trunk",
+    id: "filmcraft",
+    name: "FilmCraft",
+    source: "https://github.com/storytold/filmcraft",
+    version: "0.21.1",
+    revision: "b2853f13f27f3bafdaf96666f9c5f121bf98f7df",
+    reviewedPatchSha256: sourcePackages["filmcraft-copy-chapters"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["filmcraft-zoom-clicks"].manifest.title,
+        description: sourcePackages["filmcraft-zoom-clicks"].manifest.description,
+        sha256: sourcePackages["filmcraft-zoom-clicks"].patchId,
+      },
+    ],
+    webDir: "apps/filmcraft-web/web",
+    cargoBin: "filmcraft-web",
+    cargoProfile: "debug",
+    wasmBindgen: "0.2.129",
+    minRustMinor: 95,
+    fontsSource: "https://github.com/storytold/craft-fonts",
+    fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
+    canvasId: "filmcraft_canvas",
+    editableRoots: ["apps/filmcraft-web/", "crates/"],
+  },
+  {
+    kind: "rust-trunk",
+    id: "soundcraft",
+    name: "SoundCraft",
+    source: "https://github.com/storytold/soundcraft",
+    version: "0.21.0",
+    revision: "8e700934fd37f74377b21d8625329ac517012e54",
+    reviewedPatchSha256: sourcePackages["soundcraft-select-alternates"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["soundcraft-strum-chords"].manifest.title,
+        description: sourcePackages["soundcraft-strum-chords"].manifest.description,
+        sha256: sourcePackages["soundcraft-strum-chords"].patchId,
+      },
+    ],
+    webDir: "apps/soundcraft-web",
+    cargoBin: "soundcraft-web",
+    cargoProfile: "debug",
+    wasmBindgen: "0.2.129",
+    minRustMinor: 95,
+    fontsSource: "https://github.com/storytold/craft-fonts",
+    fontsRevision: "cc9269cd8d8258785dac603fba3122e5d2556795",
+    canvasId: "soundcraft_canvas",
+    editableRoots: ["apps/soundcraft-web/", "crates/"],
+  },
+  {
+    kind: "rust-trunk",
     id: "materialcraft",
     name: "MaterialCraft",
     source: "https://github.com/storytold/materialcraft",
@@ -669,6 +742,119 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
     canvasId: "gridcraft_canvas",
     editableRoots: ["apps/gridcraft-web/", "crates/"],
+  },
+  {
+    kind: "rust-trunk",
+    id: "notecraft",
+    name: "NoteCraft",
+    source: "https://github.com/AlienTechSoftware/notecraft",
+    version: "0.0.34",
+    revision: "f3b267d4c2e13ea82058001ad140839b9d851b0e",
+    reviewedPatchSha256: sourcePackages["notecraft-show-backlinks"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["notecraft-find-broken-links"].manifest.title,
+        description: sourcePackages["notecraft-find-broken-links"].manifest.description,
+        sha256: sourcePackages["notecraft-find-broken-links"].patchId,
+      },
+    ],
+    webDir: "apps/notecraft-web",
+    cargoBin: "notecraft-web",
+    cargoProfile: "release",
+    wasmBindgen: "0.2.129",
+    minRustMinor: 95,
+    fontsSource: "https://github.com/storytold/craft-fonts",
+    fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
+    canvasId: "notecraft_canvas",
+    editableRoots: ["apps/notecraft-web/", "crates/"],
+    baseOnlyPaths: [
+      "Cargo.lock",
+      "Cargo.toml",
+      "apps/notecraft-web/Cargo.toml",
+      "apps/notecraft-web/Trunk.toml",
+      "crates/model/Cargo.toml",
+      "crates/ocr/Cargo.toml",
+      "crates/ui-egui/Cargo.toml",
+      "rust-toolchain.toml",
+      "vendor/eframe/src/web/events.rs",
+      "vendor/eframe/src/web/input.rs",
+    ],
+  },
+  {
+    kind: "rust-trunk",
+    id: "mailcraft",
+    name: "MailCraft",
+    source: "https://github.com/UCSLabs/mailcraft",
+    version: "0.17.1",
+    revision: "6fb3439400eccf50ff2627dd4f4383fc1e433c46",
+    reviewedPatchSha256: sourcePackages["mailcraft-split-inbox"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["mailcraft-check-audience"].manifest.title,
+        description: sourcePackages["mailcraft-check-audience"].manifest.description,
+        sha256: sourcePackages["mailcraft-check-audience"].patchId,
+      },
+    ],
+    webDir: "apps/mailcraft-web",
+    cargoBin: "mailcraft-web",
+    cargoProfile: "release",
+    wasmBindgen: "0.2.129",
+    minRustMinor: 95,
+    fontsSource: "https://github.com/storytold/craft-fonts",
+    fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
+    canvasId: "mailcraft_canvas",
+    editableRoots: ["apps/mailcraft-web/", "crates/"],
+  },
+  {
+    kind: "rust-trunk",
+    id: "vectorcraft",
+    name: "VectorCraft",
+    source: "https://github.com/storytold/vectorcraft",
+    version: "0.25.3",
+    revision: "c390b247d77ec5ee50ac5e2bde6acb41c7fa8b9d",
+    reviewedPatchSha256: sourcePackages["vectorcraft-compare-gaps"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["vectorcraft-flag-fractional-edges"].manifest.title,
+        description: sourcePackages["vectorcraft-flag-fractional-edges"].manifest.description,
+        sha256: sourcePackages["vectorcraft-flag-fractional-edges"].patchId,
+      },
+    ],
+    webDir: "apps/vectorcraft-web",
+    cargoBin: "vectorcraft-web",
+    cargoProfile: "debug",
+    wasmBindgen: "0.2.129",
+    minRustMinor: 95,
+    fontsSource: "https://github.com/storytold/craft-fonts",
+    fontsRevision: "16bbfc3d451fad51971ca3f2a28c1e69e279b67c",
+    canvasId: "vectorcraft_canvas",
+    editableRoots: ["apps/vectorcraft-web/", "crates/"],
+  },
+  {
+    kind: "rust-trunk",
+    id: "lightcraft",
+    name: "LightCraft",
+    source: "https://github.com/storytold/lightcraft",
+    version: "0.22.0",
+    revision: "84fad67b66816941bd8b35adf86f60ec5155413c",
+    reviewedPatchSha256: sourcePackages["lightcraft-focus-peaking"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["lightcraft-blink-compare"].manifest.title,
+        description: sourcePackages["lightcraft-blink-compare"].manifest.description,
+        sha256: sourcePackages["lightcraft-blink-compare"].patchId,
+      },
+    ],
+    webDir: "apps/lightcraft-web",
+    cargoBin: "lightcraft-web",
+    cargoProfile: "debug",
+    build: "xtask-web",
+    wasmBindgen: "0.2.129",
+    minRustMinor: 95,
+    fontsSource: "https://github.com/storytold/craft-fonts",
+    fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
+    canvasId: "lightcraft_canvas",
+    editableRoots: ["apps/lightcraft-web/", "crates/"],
   },
   {
     kind: "rust-trunk",
@@ -1087,6 +1273,26 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     build: { program: "pnpm", args: ["exec", "vite", "build"] },
     distDir: "dist",
   },
+  {
+    kind: "static",
+    id: jspaintSource.id,
+    name: "JS Paint",
+    source: jspaintSource.upstream,
+    version: jspaintSource.version,
+    revision: jspaintSource.revision,
+    reviewedPatchSha256: sourcePackages["jspaint-mirror-brush"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["jspaint-tile-preview"].manifest.title,
+        description: sourcePackages["jspaint-tile-preview"].manifest.description,
+        sha256: sourcePackages["jspaint-tile-preview"].patchId,
+      },
+    ],
+    webDir: ".",
+    files: jspaintSource.files,
+    entryMarker: "JS Paint",
+    editableRoots: ["index.html", "src/", "styles/"],
+  },
   ...(skylineRelease ? [skylineEditorSpec] : []),
   univerEditorSpec,
 ];
@@ -1114,9 +1320,15 @@ export const editorPatchIntents = {
   wordcraft: sourcePackages["wordcraft-find-repeats"].manifest.metadata.intent,
   designcraft: sourcePackages["designcraft-size-cover"].manifest.metadata.intent,
   cadcraft: sourcePackages["cadcraft-total-paths"].manifest.metadata.intent,
+  filmcraft: sourcePackages["filmcraft-copy-chapters"].manifest.metadata.intent,
+  soundcraft: sourcePackages["soundcraft-select-alternates"].manifest.metadata.intent,
   materialcraft: sourcePackages["materialcraft-find-dead-ends"].manifest.metadata.intent,
   effectcraft: sourcePackages["effectcraft-find-gaps"].manifest.metadata.intent,
   gridcraft: sourcePackages["gridcraft-unpivot-columns"].manifest.metadata.intent,
+  notecraft: sourcePackages["notecraft-show-backlinks"].manifest.metadata.intent,
+  mailcraft: sourcePackages["mailcraft-split-inbox"].manifest.metadata.intent,
+  vectorcraft: sourcePackages["vectorcraft-compare-gaps"].manifest.metadata.intent,
+  lightcraft: sourcePackages["lightcraft-focus-peaking"].manifest.metadata.intent,
   solidcraft: sourcePackages["solidcraft-check-bed-fit"].manifest.metadata.intent,
   texturecraft: sourcePackages["texturecraft-check-seams"].manifest.metadata.intent,
   hyperframes: sourcePackages["hyperframes-narration"].manifest.metadata.intent,
@@ -1126,6 +1338,7 @@ export const editorPatchIntents = {
   "super-productivity": sourcePackages["super-productivity-focus3"].manifest.metadata.intent,
   openslide: sourcePackages["openslide-agent-mentions"].manifest.metadata.intent,
   openpencil: sourcePackages["openpencil-agent-mentions"].manifest.metadata.intent,
+  jspaint: sourcePackages["jspaint-mirror-brush"].manifest.metadata.intent,
   univer:
     "Add an Ask button that shows the exact cells I selected, then asks one of my local agents about only those cells. Show what will be sent before I press Ask, send nothing until I do, and show the answer in the same window. Verify that closing the window shares nothing and that my sheet is unchanged.",
 } as const;

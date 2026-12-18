@@ -53,6 +53,12 @@ const descriptions: Readonly<Record<string, string>> = {
   "pdfcraft-split-spreads": msg(
     "Turn a scan with two book pages per image into individually readable pages in order.",
   ),
+  "jspaint-mirror-brush": msg(
+    "Paint symmetrical shapes in one stroke with horizontal or vertical brush mirroring.",
+  ),
+  "jspaint-tile-preview": msg(
+    "Preview seamless patterns in a live 3x3 grid while painting the center tile.",
+  ),
   "deckcraft-estimate-pacing": msg(
     "Spot slides whose speaker notes take longer to read than the time you set.",
   ),
@@ -69,6 +75,18 @@ const descriptions: Readonly<Record<string, string>> = {
     "Add up path lengths by layer and copy the totals for a cutting estimate.",
   ),
   "cadcraft-group-circles": msg("Compare circle diameters and copy center coordinates by layer."),
+  "filmcraft-copy-chapters": msg(
+    "Preview timeline markers as YouTube chapters and copy the timestamps.",
+  ),
+  "filmcraft-zoom-clicks": msg(
+    "Turn recorded clicks into editable zoom keyframes on a video clip.",
+  ),
+  "soundcraft-select-alternates": msg(
+    "Select every other hit of each MIDI pitch to adjust its velocity.",
+  ),
+  "soundcraft-strum-chords": msg(
+    "Stagger MIDI chord notes from low to high or high to low in one edit.",
+  ),
   "materialcraft-find-dead-ends": msg("Jump to branches that never reach a material output."),
   "materialcraft-trace-impact": msg(
     "See the shortest path from a selected node to each output it affects.",
@@ -82,6 +100,30 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   "gridcraft-compare-sheets": msg(
     "Compare two sheets cell by cell and highlight changed, added, and removed values right on the grid.",
+  ),
+  "notecraft-show-backlinks": msg(
+    "Open referring paragraphs from other pages in your notebooks that link to the current page.",
+  ),
+  "notecraft-find-broken-links": msg(
+    "Scan your notebooks from search and list unresolved local link targets without creating new pages.",
+  ),
+  "mailcraft-split-inbox": msg(
+    "Separate mailing lists and automated notices from direct conversations inside your Inbox.",
+  ),
+  "mailcraft-check-audience": msg(
+    "Highlight recipients added since the previous reply alongside external and lookalike checks on Reply All.",
+  ),
+  "vectorcraft-compare-gaps": msg(
+    "Mark the one uneven gap in a row of selected shapes right on the canvas.",
+  ),
+  "vectorcraft-flag-fractional-edges": msg(
+    "List shapes whose edges land between whole pixels at your export scale before you export.",
+  ),
+  "lightcraft-focus-peaking": msg(
+    "Highlight in-focus edges directly on your photo to judge sharpness at a glance.",
+  ),
+  "lightcraft-blink-compare": msg(
+    "Flip between two shots at the exact same pan and zoom so small focus and exposure shifts stand out.",
   ),
   "solidcraft-check-bed-fit": msg(
     "Test a solid in all six axis orientations against your printer volume and edge clearance.",

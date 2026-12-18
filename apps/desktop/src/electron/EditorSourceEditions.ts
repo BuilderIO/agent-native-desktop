@@ -2,7 +2,7 @@
 import { packageForPatch } from "@agent-native/shell/sourcePackages";
 import {
   composeEditorChange,
-  mergeChange,
+  mergeIndependent,
   adaptationFor,
   adaptationId,
   carryAdapted,
@@ -38,6 +38,7 @@ import type { GetStage } from "./BackgroundGet.ts";
 import { createEditorBuildTools, type EditorSetupPlan } from "./EditorBuildTools.ts";
 import { finalizeExcalidrawDist } from "./ExcalidrawLocalAssets.ts";
 import { renderPosthogShell } from "./PosthogShell.ts";
+import { buildFilmCraft } from "./FilmCraftBuild.ts";
 import { buildOpenDaw } from "./OpenDawBuild.ts";
 import { trackLocalModWork } from "./LocalModActivity.ts";
 import {
@@ -533,6 +534,20 @@ function workspaceGuide(spec: EditorSourceSpec) {
     revision: spec.revision,
     hasBasePatches: true,
   });
+  if (spec.kind === "static") {
+    return [
+      `# ${spec.name} source mod workspace`,
+      "",
+      `Pinned upstream: ${spec.source} (${spec.version} @ ${spec.revision.slice(0, 12)})`,
+      "",
+      "You are editing plain static HTML, CSS, and JavaScript source for this app.",
+      `- Allowed paths: ${spec.editableRoots.map((r) => `\`${r}**\``).join(" and ")}.`,
+      "- Do NOT edit files outside those paths.",
+      modEditingGuide(".js, .mjs, .css, .html, .json, .svg, .txt or .md"),
+      "",
+      proposal,
+    ].join("\n");
+  }
   if (spec.kind !== "rust-trunk") {
     const lockfile =
       spec.kind === "node-rollup" || spec.kind.startsWith("npm-") || spec.kind === "node-angular"
@@ -702,7 +717,7 @@ export function createEditorSourceEditions(
   async function run(
     spec: EditorSourceSpec,
     cwd: string,
-    program: "git" | "trunk" | "cargo" | "node" | "yarn" | "bun" | "npm" | "pnpm",
+    program: "git" | "cargo" | "wasm-bindgen" | "trunk" | "node" | "yarn" | "bun" | "npm" | "pnpm",
     args: string[],
     opts: {
       input?: string | undefined;
@@ -1398,12 +1413,17 @@ export function createEditorSourceEditions(
         if (text) await git(["apply", "--whitespace=nowarn", "-"], text);
       }
 
-      async function planPatch(state: State, text: string, before: string) {
-        // Shared revisions are complete patches against stock. Review only the change from the kept tree.
-        await indexed(["read-tree", state.saved ? await baseTree() : before]);
+      async function planPatch(state: State, text: string, before: string, replaceEdition = false) {
+        const base = state.saved ? await baseTree() : before;
+        await indexed(["read-tree", base]);
         await indexed(["apply", "--cached", "--whitespace=nowarn", "-"], text);
-        const after = await tree();
-        return { target: after, patch: await patch(before, after) };
+        const incoming = await tree();
+        const target =
+          replaceEdition || base === before
+            ? incoming
+            : await mergeIndependent({ indexed, tree, patch }, base, before, incoming);
+        if (!target || target === before) throw reviewedBlock("no-change");
+        return { target, patch: await patch(before, target) };
       }
 
       async function stageReviewedPatch(
@@ -1411,8 +1431,9 @@ export function createEditorSourceEditions(
         text: string,
         before: string,
         begin?: (target: string) => Promise<void>,
+        replaceEdition = false,
       ) {
-        const plan = await planPatch(state, text, before);
+        const plan = await planPatch(state, text, before, replaceEdition);
         await begin?.(plan.target);
         await history.staging(() => replace(before, plan.target, state));
         return plan.patch;
@@ -1742,6 +1763,25 @@ export function createEditorSourceEditions(
               env: { ...baseEnv, ...buildEnv },
               signal: buildSignals.get(id),
             });
+          } else if (spec.kind === "static") {
+            // Stage only the pinned runtime files from the verified Git tree so tests, tooling,
+            // and ignored workspace files never enter the served edition.
+            const scratch = NodePath.join(stage, "source");
+            await NodeFSP.mkdir(scratch, { mode: 0o700 });
+            await indexed(["read-tree", before]);
+            await indexed(["checkout-index", "--all", "--prefix=" + scratch + NodePath.sep]);
+            await NodeFSP.mkdir(outDir, { mode: 0o700, recursive: true });
+            for (const name of spec.files) {
+              const from = NodePath.join(scratch, name);
+              if (!(await exists(from))) {
+                throw new Error(`${spec.name} build is missing required runtime entry ${name}.`);
+              }
+              await NodeFSP.cp(from, NodePath.join(outDir, name), {
+                recursive: true,
+                verbatimSymlinks: true,
+              });
+            }
+            await NodeFSP.rm(scratch, { recursive: true, force: true });
           } else if (spec.kind === "npm-wasm") {
             await buildOpenDaw({ workspace, webDir, outDir, spec, run });
           } else if (spec.kind === "node-rollup") {
@@ -1910,6 +1950,16 @@ export function createEditorSourceEditions(
               await NodeFSP.rm(outDir, { recursive: true, force: true });
               await NodeFSP.rename(NodePath.join(webDir, "dist"), outDir);
             }
+          } else if (spec.kind === "rust-trunk" && spec.build === "xtask-web") {
+            // The repository's own bundler writes its site under the Cargo target directory.
+            const site = NodePath.join(buildEnv.CARGO_TARGET_DIR ?? paths.targetDir, "web-site");
+            await NodeFSP.rm(site, { recursive: true, force: true });
+            await run(spec, webDir, "cargo", ["xtask", "web", "--dev"], {
+              env: buildEnv,
+              timeout: 1_800_000,
+              ...(latest && { source: { workspace, delta: latest } }),
+            });
+            await NodeFSP.cp(site, outDir, { recursive: true });
           } else if (spec.id === "effectcraft") {
             // Upstream packages the WASM library with its own loader, worker and offline assets.
             await run(spec, workspace, "cargo", ["run", "--locked", "-p", "xtask", "--", "web"], {
@@ -1918,6 +1968,16 @@ export function createEditorSourceEditions(
               ...(latest && { source: { workspace, delta: latest } }),
             });
             await NodeFSP.rename(NodePath.join(buildEnv.CARGO_TARGET_DIR!, "web", "dist"), outDir);
+          } else if (spec.id === "filmcraft") {
+            const targetDir = buildEnv.CARGO_TARGET_DIR;
+            if (!targetDir) throw new Error("Missing FilmCraft build directory.");
+            await buildFilmCraft(webDir, targetDir, outDir, (program, args) =>
+              run(spec, workspace, program, args, {
+                env: buildEnv,
+                timeout: 1_800_000,
+                ...(latest && { source: { workspace, delta: latest } }),
+              }),
+            );
           } else {
             await run(
               spec,
@@ -2072,6 +2132,7 @@ export function createEditorSourceEditions(
           )
         )?.isFile();
       }
+      if (spec.kind === "static") return false;
       if (spec.kind !== "rust-trunk") return true;
       // Only a finished compile is warm. An interrupted one can leave the target with no output.
       const out = NodePath.join(paths.targetDir, "wasm32-unknown-unknown", spec.cargoProfile);
@@ -2387,13 +2448,8 @@ export function createEditorSourceEditions(
       await repo.indexed(["read-tree", draft]);
       const combined = await apply(mod).catch(patchMismatch);
       if (!combined) {
-        const merged = await mergeChange(repo, saved, draft, target).catch(patchMismatch);
-        if (
-          merged &&
-          merged !== draft &&
-          (await mergeChange(repo, target, merged, saved).catch(patchMismatch)) === draft
-        )
-          return merged;
+        const merged = await mergeIndependent(repo, saved, draft, target);
+        if (merged) return merged;
         // The draft can already hold the mod, as when an agent edit lands while a Get
         // builds. Keep it only when removing the mod leaves exactly the other edits.
         await repo.indexed(["read-tree", draft]);
@@ -2444,8 +2500,10 @@ export function createEditorSourceEditions(
         const files = extractPatchFiles(spec.id, patch);
         if (!files) throw new Error("The reviewed source has changed.");
         if (draftPatch) {
-          if (reverse) preserved.delete(modId);
-          else preserved.add(modId);
+          for (const id of change.combinedIds ?? [modId]) {
+            if (reverse) preserved.delete(id);
+            else preserved.add(id);
+          }
           for (const file of files) protectedPaths.add(file);
           continue;
         }
@@ -2690,7 +2748,11 @@ export function createEditorSourceEditions(
         );
         checkpointTitle = reviewedTitle(change);
         const affected = (mod: AdaptedMod) => change.patches.some((item) => item.id === mod.id);
-        const removing = stored.find(affected)?.draftPatch;
+        const combined =
+          change.operation === "undo" && change.patches.length > 1
+            ? stored.find((mod) => affected(mod) && mod.combinedDraftPatch)?.combinedDraftPatch
+            : undefined;
+        const removing = combined ?? stored.find(affected)?.draftPatch;
         let draftPatch = addition?.draftPatch ?? removing;
         if (change.operation === "undo" && current.previous && !draftPatch) {
           await verify(current.previous);
@@ -2968,13 +3030,18 @@ export function createEditorSourceEditions(
       ) {
         throw new Error(`Update ${spec.name} before adding this mod.`);
       }
-      if (state.preview || (hasSavedMod(state) && !team?.supersedesKey)) {
-        throw new Error(`Roll back your ${spec.name} changes before adding another mod.`);
-      }
+      if (state.preview) throw reviewedBlock("blocked-preview");
       const recovered = await recoverPending(state);
       const repo = checkout(recovered.active);
       const revisions = createTeamRevisions(NodePath.join(paths.appDir, "team-revisions.json"));
       const next = sourceModKey({ app: spec.id, base: importBase, patch: text });
+      // Only a proven revision of this team mod can replace an entire kept edition.
+      const canReplace = async (before: string) => {
+        if (!team?.supersedesKey || !recovered.saved || !hasSavedMod(recovered)) return false;
+        const patch = await NodeFSP.readFile(paths.changes(recovered.saved), "utf8");
+        const kept = sourceModKey({ app: spec.id, base: importBase, patch });
+        return revisions.canReplace(team, kept, next, before);
+      };
       let before: string;
       try {
         before = await repo.assertClean(recovered.saved);
@@ -2984,16 +3051,10 @@ export function createEditorSourceEditions(
         before = await repo.savedTree(recovered.saved);
         const draft = await repo.snapshot();
         if (!(await revisions.matches(team, next, draft, before))) throw error;
-        const plan = await repo.planPatch(recovered, text, before);
+        const plan = await repo.planPatch(recovered, text, before, await canReplace(before));
         if (plan.target !== draft) throw error;
         await unchanged(recovered);
         return revisions.finish(team, next, plan.patch);
-      }
-      if (recovered.saved && hasSavedMod(recovered)) {
-        const patch = await NodeFSP.readFile(paths.changes(recovered.saved), "utf8");
-        const kept = sourceModKey({ app: spec.id, base: importBase, patch });
-        if (!team || !(await revisions.canReplace(team, kept, next, before)))
-          throw new Error(`Roll back your ${spec.name} changes before adding another mod.`);
       }
       let patch: string;
       try {
@@ -3002,6 +3063,7 @@ export function createEditorSourceEditions(
           text,
           before,
           team ? (target) => revisions.begin(team, next, before, target) : undefined,
+          await canReplace(before),
         );
       } catch (error) {
         throw new Error("This mod does not apply cleanly to your copy.", { cause: error });
@@ -3025,13 +3087,14 @@ export function createEditorSourceEditions(
         throw new Error("The workspace or preview changed. Review your changes again.");
       await verify(state.saved);
       const before = await active.snapshot();
-      const latest = await active.patch(await active.savedTree(state.saved), before);
+      const saved = await active.savedTree(state.saved);
+      const latest = await active.patch(saved, before);
       if (reviewedPatch !== latest) {
         throw new Error("The draft changed. Review it again before building.");
       }
       if (!latest) throw new Error("No source changes found to preview.");
       const adapted = state.saved
-        ? await carryAdapted(await readAdapted(paths.dir(state.saved)), active, before)
+        ? await carryAdapted(await receiptsFor(state, active, [latest]), active, before, saved)
         : [];
       const candidate = await trackJob("preview", () => active.build(before, latest, adapted));
       try {
@@ -3902,11 +3965,14 @@ export function createEditorSourceEditions(
             if (request.action !== "reviewedAdapt") {
               // The agent edits a copy of the draft. Bind the request to
               // the complete change from the last kept edition, including those edits.
-              const { patch } = await adaptSource(state, repo, state.active.revision, original, {
+              const inspection = await adaptSource(state, repo, state.active.revision, original, {
                 ...request,
+                ...(request.action === "reviewedApply" &&
+                  request.candidate && { candidate: { ...request.candidate } }),
                 action: "reviewedInspect",
               });
-              if (request.action === "reviewedInspect" && patch === "") return { patch };
+              const { patch } = inspection;
+              if (request.action === "reviewedInspect" && patch === "") return inspection;
               if (!patch) throw new Error("No changes to review.");
               await repo.indexed(["read-tree", original]);
               await repo.indexed(["apply", "--cached", "--whitespace=nowarn", "-"], patch);
@@ -3937,7 +4003,12 @@ export function createEditorSourceEditions(
         const target = request.mods[0];
         if (!result.patch || !target || target.app !== id || target.base !== spec.revision)
           throw new Error("This adaptation no longer matches the editor.");
-        const receipts = await receiptsFor(state, repo, [target.patch]);
+        const selected = request.mods.slice(0, request.requested ?? 1);
+        const receipts = await receiptsFor(
+          state,
+          repo,
+          selected.map((mod) => mod.patch),
+        );
         if (request.previousPatch) {
           const version = NodeCrypto.hash("sha256", request.previousPatch);
           if (!receipts.some((m) => m.version === version || m.id === id + ":" + version))
@@ -3950,11 +4021,14 @@ export function createEditorSourceEditions(
           original,
           await repo.savedTree(state.saved),
           receipts,
+          selected,
+          result.removals,
         );
         await unchanged(state);
         await applyReviewed(
           {
             operation: request.previousPatch ? "update" : "install",
+            ...(addition.members && { combinedIds: addition.members.map((mod) => mod.id) }),
             patches: [
               {
                 id: addition.id,

@@ -51,7 +51,9 @@ import {
   createNativeExternalApps,
   defaultNativeExternalRunner,
   isNativeExternalAppId,
+  NATIVE_EXTERNAL_APP_MANIFESTS,
 } from "./NativeExternalApp.ts";
+import { createNativeAppReload, type NativeReloadAdapter } from "./NativeAppReload.ts";
 import { createEditorBuildTools, EditorPrerequisiteError } from "./EditorBuildTools.ts";
 import { createCliApps } from "./CliApps.ts";
 import { createAppUsage } from "./AppUsage.ts";
@@ -83,7 +85,7 @@ import {
 import * as NodeFS from "node:fs";
 import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";
-import { installMacApp, macAppStatus, removeMacApp } from "./MacAppShortcuts.ts";
+import { installMacApp, macAppStatus, pinMacApp, removeMacApp } from "./MacAppShortcuts.ts";
 import {
   buildT3Standalone,
   hostElectronApp,
@@ -458,6 +460,7 @@ export const sourceRequest = Schema.Struct({
     "nativeSelection",
     "windowWidth",
     "shortcut",
+    "macAppPin",
     "macAppStatus",
     "macAppInstall",
     "macAppRemove",
@@ -535,6 +538,9 @@ export const sourceRequest = Schema.Struct({
     "nativeExternalPrepareEdit",
     "nativeExternalRollbackEdit",
     "nativeExternalRemove",
+    "nativeReloadStatus",
+    "nativeReload",
+    "nativeReloadAuto",
     "captureView",
   ]),
   captureKind: Schema.optional(
@@ -745,6 +751,58 @@ export function createSourceLauncher(
       reportGetStage(appId, stage, Date.now());
     }, ghosttyHudBackend),
   );
+  const reloadAdapters = new Map<string, NativeReloadAdapter>([
+    [
+      "appflowy",
+      {
+        runningPid: appflowy.runningPid,
+        fingerprint: appflowy.reloadFingerprint,
+        launch: async (owner) => {
+          await appflowy.launch();
+          tileNativeApp(owner as Electron.WebContents | undefined, "AppFlowy");
+        },
+      },
+    ],
+    [
+      "dbeaver",
+      {
+        runningPid: dbeaver.runningPid,
+        fingerprint: dbeaver.reloadFingerprint,
+        launch: async (owner) => {
+          await dbeaver.launch();
+          tileNativeApp(owner as Electron.WebContents | undefined, "DBeaver");
+        },
+      },
+    ],
+    [
+      "blender",
+      {
+        runningPid: blender.runningPid,
+        fingerprint: blender.reloadFingerprint,
+        launch: () => blender.launch(),
+      },
+    ],
+    ...Object.keys(NATIVE_EXTERNAL_APP_MANIFESTS)
+      .filter(isNativeExternalAppId)
+      .map((id): [string, NativeReloadAdapter] => [
+        id,
+        {
+          runningPid: () => nativeExternalApps.runningPid(id),
+          fingerprint: () => nativeExternalApps.reloadFingerprint(id),
+          launch: async (owner) => {
+            const launched = await nativeExternalApps.launch(id);
+            if (id === "zen" && launched.enabledMods.includes("agent-split-view")) {
+              const pid = await nativeExternalApps.runningPid(id);
+              if (pid) tileNativeApp(owner as Electron.WebContents | undefined, pid);
+            }
+          },
+        },
+      ]),
+  ]);
+  const nativeAppReload = createNativeAppReload({
+    filePath: NodePath.join(root, "native-reload.json"),
+    adapters: reloadAdapters,
+  });
   const styles = createEditorStyles(NodePath.join(root, "editor-styles"));
   const photoDefault = resolveBundledEditorDir("editor-defaults", "photocraft");
   const warned = new Set<string>();
@@ -1143,6 +1201,7 @@ export function createSourceLauncher(
     {
       copy: NonNullable<AdaptationRequest["candidate"]>;
       ids: string[];
+      attempts?: string[];
       inspected?: string;
       updateAttempt?: string;
       requestId?: string | undefined;
@@ -1673,6 +1732,7 @@ export function createSourceLauncher(
       case "dbeaverSourceStatus":
       case "nativeExternalConsumeGhosttyDraft":
       case "nativeExternalStatus":
+      case "nativeReloadStatus":
         return dispatch(request, owner);
       default:
         return withLocalModWork(() => dispatch(request, owner, undefined, commit));
@@ -1872,7 +1932,13 @@ export function createSourceLauncher(
         // accepting a path from storage or carrying a previous inspection across reload.
         if (action === "reviewedResume") {
           if (!previous) return {};
-          if (!requestId || previous.requestId !== requestId || previous.owner !== owner)
+          if (
+            !requestId ||
+            previous.requestId !== requestId ||
+            previous.owner !== owner ||
+            previous.ids.length !== (ids?.length ?? 1) ||
+            previous.ids.some((key, i) => key !== (ids?.[i] ?? id))
+          )
             throw new Error("This suggestion is no longer available.");
           delete previous.inspected;
           return { workspace: previous.copy.workspace, prompt: previous.prompt };
@@ -1902,10 +1968,17 @@ export function createSourceLauncher(
           if (disposed || owner.isDestroyed()) throw new Error("Open the Store and try again.");
         }
         if (action === "reviewedInspect" && previous) delete previous.inspected;
-        // Direct in-app Get requests a single trusted mod. An existing grouped Store
-        // conflict still offers all its references to the manual review flow.
         const conflict = installer.adaptationIds(id);
-        const selected = previous?.ids ?? conflict ?? [id];
+        const selected = previous?.ids ?? (ids?.length ? [...ids] : [id]);
+
+        if (
+          selected[0] !== id ||
+          (selected.length > 1 &&
+            (!conflict ||
+              new Set(selected).size !== selected.length ||
+              selected.some((key) => !conflict.includes(key))))
+        )
+          throw new Error("The mod selection changed.");
         const rows = await trustedMods(appId);
         const current = rows.find((row) => row.id === id);
         const updateAttempt = previous?.updateAttempt ?? attemptId;
@@ -1913,6 +1986,16 @@ export function createSourceLauncher(
           current?.installed &&
           updateAttempt &&
           installer.canAdaptUpdate(id, updateAttempt, current);
+        const attempts =
+          !updating && (selected.length > 1 || attemptId || previous?.attempts)
+            ? installer.installAttempts(selected)
+            : undefined;
+        if (
+          attempts &&
+          ((attemptId && attempts[0] !== attemptId) ||
+            (previous?.attempts && previous.attempts.some((value, i) => attempts[i] !== value)))
+        )
+          throw new Error("The mod selection changed.");
         const target =
           updating && current.replacement
             ? { ...current, patch: current.replacement.patch }
@@ -1940,7 +2023,7 @@ export function createSourceLauncher(
           action === "reviewedAdapt" &&
           !target.drift &&
           !updating &&
-          (!conflict || target.setupGB)
+          (!conflict || target.setupGB || authorized)
         ) {
           if ((await freeBytes()) < (target.setupGB ?? 1) * 1_000_000_000)
             throw new Error("Not enough free space. Free space and retry this install.");
@@ -1950,17 +2033,22 @@ export function createSourceLauncher(
         }
         const spec = editorSourceById(target.appId);
         const app = spec?.id ?? "t3";
+        const members = selected.slice(1).map((key) => {
+          const member = rows.find((row) => row.appId === app && row.id === key);
+          if (!member || member.installed || (member.disabledReason && !member.drift))
+            throw new Error("The mod selection changed.");
+          return member;
+        });
         const mods = [
           target,
-          ...rows.filter(
-            (row) =>
-              row.appId === app && row !== current && (selected.includes(row.id) || row.installed),
-          ),
+          ...members,
+          ...rows.filter((row) => row.appId === app && row !== current && row.installed),
         ];
         if (selected.some((key) => !mods.some((m) => m.id === key)))
           throw new Error("The mod selection changed.");
         const request: AdaptationRequest = {
           action,
+          requested: selected.length,
           ...(updating && { previousPatch: current.patch }),
           candidate: previous?.copy,
           expected: reviewedPatch,
@@ -2012,6 +2100,7 @@ export function createSourceLauncher(
             copy: result.candidate,
             ...(updating && updateAttempt && { updateAttempt }),
             ids: selected,
+            ...(attempts && { attempts }),
             owner,
             requestId,
             prompt: result.prompt,
@@ -2027,14 +2116,14 @@ export function createSourceLauncher(
           );
         }
         if (result.applied && previous) {
-          installer.clearFailure([id], target);
+          installer.clearFailure(selected, target);
           candidates.delete(id);
           await NodeFS.promises
             .rm(previous.copy.workspace, { recursive: true, force: true })
             .catch(() => undefined);
         }
         if (result.applied) return { applied: true };
-        return { patch: result.patch };
+        return { patch: result.patch, ...("repair" in result && { repair: result.repair }) };
       } catch (error) {
         if (action === "reviewedApply" && isReviewedConflict(error) && error.sourceBuild) {
           const candidate = candidates.get(id);
@@ -2084,7 +2173,7 @@ export function createSourceLauncher(
       let { reviewedStatus } =
         action === "reviewedList" && (updating || busy === "productionBuild")
           ? installer.status()
-          : await installer.handle(action, ids, attemptId);
+          : await installer.handle(action, ids, attemptId, authorized);
       if (action === "reviewedUpdate" && waitForCommit) {
         const row = reviewedStatus.items.find((item) => item.id === ids?.[0]);
         if (row) {
@@ -2154,6 +2243,15 @@ export function createSourceLauncher(
     }
     if (action === "standaloneStatus") {
       return standaloneStatus();
+    }
+    if (action === "macAppPin") {
+      if (!id) throw new Error("Choose an installed app.");
+      if (isNativeExternalAppId(id)) {
+        const current = await nativeExternalApps.status(id);
+        if (!current.installed || !current.verified)
+          throw new Error("Get the app before pinning it.");
+      }
+      return pinMacApp(id, macApp);
     }
     if (action === "macAppStatus" || action === "macAppInstall" || action === "macAppRemove") {
       if (!macApp) throw new Error("Choose an app.");
@@ -2358,6 +2456,19 @@ export function createSourceLauncher(
     if (action === "dbeaverSourceRollback") {
       await dbeaverSource.rollback();
       return { dbeaverSource: await dbeaverSource.status() };
+    }
+    if (
+      action === "nativeReloadStatus" ||
+      action === "nativeReload" ||
+      action === "nativeReloadAuto"
+    ) {
+      if (!id) throw new Error("Choose a supported native app.");
+      if (action === "nativeReloadStatus")
+        return { nativeReload: await nativeAppReload.status(id) };
+      if (action === "nativeReloadAuto") {
+        return { nativeReload: await nativeAppReload.setAutoReload(id, enabled === true) };
+      }
+      return { nativeReload: await nativeAppReload.reload(id, owner) };
     }
     if (action === "nativeExternalConsumeGhosttyDraft") {
       if (

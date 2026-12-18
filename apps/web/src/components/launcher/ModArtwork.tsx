@@ -140,6 +140,14 @@ const summaries = new Map([
     msg("Turn a scan with two book pages per image into individually readable pages in order."),
   ],
   [
+    "jspaint-mirror-brush",
+    msg("Paint symmetrical shapes in one stroke with horizontal or vertical brush mirroring."),
+  ],
+  [
+    "jspaint-tile-preview",
+    msg("Preview seamless patterns in a live 3x3 grid while painting the center tile."),
+  ],
+  [
     "posthog-pin-baseline",
     msg("Pin the numbers on a dashboard and see how much each one changes after a refresh."),
   ],
@@ -174,6 +182,22 @@ const summaries = new Map([
   ],
   ["cadcraft-group-circles", msg("Compare circle diameters and copy center coordinates by layer.")],
   [
+    "filmcraft-copy-chapters",
+    msg("Preview timeline markers as YouTube chapters and copy the timestamps."),
+  ],
+  [
+    "filmcraft-zoom-clicks",
+    msg("Turn recorded clicks into editable zoom keyframes on a video clip."),
+  ],
+  [
+    "soundcraft-select-alternates",
+    msg("Select every other hit of each MIDI pitch to adjust its velocity."),
+  ],
+  [
+    "soundcraft-strum-chords",
+    msg("Stagger MIDI chord notes from low to high or high to low in one edit."),
+  ],
+  [
     "gridcraft-unpivot-columns",
     msg(
       "Turn wide monthly columns into a clean normalized table on a new sheet with your source untouched.",
@@ -186,6 +210,50 @@ const summaries = new Map([
     ),
   ],
   ["hyperframes-zoom-clicks", msg("Zoom in on clicked controls using a recording’s click log.")],
+  [
+    "notecraft-show-backlinks",
+    msg(
+      "Open referring paragraphs from other pages in your notebooks that link to the current page.",
+    ),
+  ],
+  [
+    "notecraft-find-broken-links",
+    msg(
+      "Scan your notebooks from search and list unresolved local link targets without creating new pages.",
+    ),
+  ],
+  [
+    "mailcraft-split-inbox",
+    msg(
+      "Separate mailing lists and automated notices from direct conversations inside your Inbox.",
+    ),
+  ],
+  [
+    "mailcraft-check-audience",
+    msg(
+      "Highlight recipients added since the previous reply alongside external and lookalike checks on Reply All.",
+    ),
+  ],
+  [
+    "vectorcraft-compare-gaps",
+    msg("Mark the one uneven gap in a row of selected shapes right on the canvas."),
+  ],
+  [
+    "vectorcraft-flag-fractional-edges",
+    msg(
+      "List shapes whose edges land between whole pixels at your export scale before you export.",
+    ),
+  ],
+  [
+    "lightcraft-focus-peaking",
+    msg("Highlight in-focus edges directly on your photo to judge sharpness at a glance."),
+  ],
+  [
+    "lightcraft-blink-compare",
+    msg(
+      "Flip between two shots at the exact same pan and zoom so small focus and exposure shifts stand out.",
+    ),
+  ],
   [
     "solidcraft-check-bed-fit",
     msg(

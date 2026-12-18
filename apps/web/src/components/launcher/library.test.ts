@@ -1700,25 +1700,20 @@ it("still cancels a Get against its Remove, and a reload ends an update's hold",
   expect(pending()).toEqual([]);
 });
 
-it("opens JS Paint's website with no AI import until its package is pinned, then installs the package", async () => {
+it("installs JS Paint from managed static source on desktop, falls back to website without source, and honors a pinned package", async () => {
   const { saved, ensure } = setup();
   const source = vi.fn(async () => ({}));
   vi.stubGlobal("launcherPackages", { ensure, remove: vi.fn(), source, macToolsSupported: false });
   const library = await import("./library");
   const jspaint = library.editors.find((app) => app.id === "jspaint")!;
   expect(jspaint.web).toBeUndefined();
+  expect(jspaint.url).toBe("");
+  expect(library.canOpenSourceEdition(jspaint)).toBe(true);
   expect(library.canImportEditor(jspaint)).toBe(false);
-  expect(library.opensWebsite(jspaint)).toBe(true);
-  expect(library.canGet(jspaint)).toBe(false);
+  expect(library.opensWebsite(jspaint)).toBe(false);
+  expect(library.canGet(jspaint)).toBe(true);
   // Other GitHub listings keep the import.
   expect(library.canImportEditor(library.editors.find((app) => app.id === "mermaid")!)).toBe(true);
-
-  await library.acquire(jspaint, "storeOpen");
-  expect(library.activeEditor()).toBe("jspaint");
-  expect(saved().installed.jspaint.version).toBe("web");
-  expect(source).not.toHaveBeenCalled();
-  expect(ensure).not.toHaveBeenCalled();
-  library.closeEditor("jspaint");
 
   const pinned = {
     ...jspaint,
@@ -1730,6 +1725,20 @@ it("opens JS Paint's website with no AI import until its package is pinned, then
   await library.acquire(pinned, "get");
   expect(ensure).toHaveBeenCalledWith("jspaint", "weekly");
   expect(source).not.toHaveBeenCalled();
+
+  // Without desktop source runtime, JS Paint opens its website with no AI import.
+  vi.resetModules();
+  vi.stubGlobal("launcherPackages", { ensure, remove: vi.fn() });
+  const webLibrary = await import("./library");
+  const webJspaint = webLibrary.editors.find((app) => app.id === "jspaint")!;
+  expect(webLibrary.canOpenSourceEdition(webJspaint)).toBe(false);
+  expect(webLibrary.opensWebsite(webJspaint)).toBe(true);
+  expect(webLibrary.canGet(webJspaint)).toBe(false);
+  expect(webLibrary.canImportEditor(webJspaint)).toBe(false);
+  await webLibrary.acquire(webJspaint, "storeOpen");
+  expect(webLibrary.activeEditor()).toBe("jspaint");
+  expect(saved().installed.jspaint.version).toBe("web");
+  webLibrary.closeEditor("jspaint");
 });
 
 // A mod Get needs its app open first. Another app's open or status check holds the launcher
@@ -1831,4 +1840,37 @@ it("acquireForMod returns false and preserves the prerequisite error when editor
   await expect(library.acquireForMod(posthog, new AbortController().signal)).resolves.toBe(false);
   expect(saved()?.installed?.posthog).toBeUndefined();
   expect(library.consumePrerequisiteError("posthog")).toMatch(/Could not download PostHog/i);
+});
+
+it("requires an installed Store app and explicit pin, and checks T3 separately", async () => {
+  setup();
+  const source = vi.fn(async (request: { action: string }) =>
+    request.action === "macAppPin"
+      ? { enabled: true }
+      : { nativeExternal: { installed: true, version: "1.4.0" } },
+  );
+  vi.stubGlobal("launcherPackages", { source, t3Supported: true, t3ShortcutSupported: true });
+  const { acquireById } = await import("./library");
+  expect(await acquireById("ghostty", "pin_to_dock")).toMatchObject({ status: "unavailable" });
+  expect(source).not.toHaveBeenCalled();
+  expect(await acquireById("ghostty", "get")).toMatchObject({ status: "opened" });
+  expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "macAppPin" }));
+  expect(await acquireById("ghostty", "pin_to_dock")).toEqual({
+    status: "pinned",
+    detail: "Ghostty",
+  });
+  expect(source).toHaveBeenLastCalledWith({
+    action: "macAppPin",
+    id: "ghostty",
+    macApp: expect.objectContaining({ name: "Ghostty", url: "agentnative-app://open/ghostty" }),
+  });
+  source.mockRejectedValueOnce(new Error("Install T3 (Custom) first."));
+  expect(await acquireById("t3", "pin_to_dock")).toEqual({
+    status: "failed",
+    detail: "Install T3 (Custom) first.",
+  });
+  expect(await acquireById("t3", "pin_to_dock")).toEqual({
+    status: "pinned",
+    detail: "T3 Code",
+  });
 });

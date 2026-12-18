@@ -161,7 +161,7 @@ export function NativeExternalDetailMods({
         ? gt("Press ⌘I in Ghostty to open the floating command overlay.")
         : ghosttyFix
           ? gt("Select an error and press ⇧⌘I in Ghostty to open the floating fix overlay.")
-          : gt("Active in your isolated {name} profile. Reopen {name} to apply.", {
+          : gt("Active in your isolated {name} profile.", {
               name: appName,
             });
     return {
