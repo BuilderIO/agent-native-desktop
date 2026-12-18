@@ -216,15 +216,24 @@ const desktopTools: readonly {
   },
   {
     id: "code-server",
-    name: "VS Code (Open Source)",
+    name: "VS Code (OSS)",
     category: "Developer tools",
     get summary() {
       return m(
-        msg("Open-source VS Code editor with a built-in terminal, Git and Open VSX extensions."),
+        msg(
+          "Open-source VS Code editor powered by code-server, with a built-in terminal, Git and Open VSX extensions.",
+        ),
       );
     },
     source: "https://github.com/coder/code-server",
-    aliases: ["VS Code", "vscode", "Visual Studio Code", "Code OSS"],
+    aliases: [
+      "VS Code",
+      "vscode",
+      "VS Code OSS",
+      "Visual Studio Code",
+      "Code OSS",
+      "VS Code (Open Source)",
+    ],
   },
   {
     id: "univer",

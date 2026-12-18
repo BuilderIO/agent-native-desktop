@@ -1211,7 +1211,7 @@ it("ranks newly listed tools without surfacing excluded workspace apps", async (
   await using screen = await renderStore("store", entries);
   const search = screen.getByRole("searchbox");
   for (const [query, name] of [
-    ["vscode", "VS Code (Open Source)"],
+    ["vscode", "VS Code (OSS)"],
     ["terminal emulator", "Ghostty"],
     ["folder sync", "Syncthing"],
     ["make slides", "DeckCraft"],

@@ -32,6 +32,8 @@ import { ProviderInstanceId } from "@t3tools/contracts";
 import { setExploringWithoutAI, exploringWithoutAI } from "~/lib/appLauncher";
 import { modContext } from "~/lib/appViewContext";
 import { InstallTurnStatus, PendingInstalls } from "./InstallStatus";
+import { LauncherHome } from "./LauncherHome";
+import { LauncherPaletteCatalog, useLauncherSearch } from "../CommandPaletteLauncher";
 import { useSyncExternalStore } from "react";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { acquireFromChat, claimInstallMod, isInstallThread, startAppInstall } from "./installChat";
@@ -50,8 +52,11 @@ import { claimModTool, runModInstall } from "./modInstall";
 import { resolveModInstallThread } from "./modInstallProgress";
 import {
   editors,
+  acquireById,
   closeEditor,
   activeEditor,
+  isAppInstalled,
+  removeEditor,
   setEditor,
   useLibrary,
   clearError,
@@ -80,6 +85,7 @@ vi.mock("./modJobGateway", () => ({
   resumeModJobs: vi.fn(),
 }));
 vi.mock("./modAppChat", () => ({ openModChat }));
+vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
 
 const local = EnvironmentId.make("local");
 const model = { instanceId: ProviderInstanceId.make("codex"), model: "test" };
@@ -1550,4 +1556,194 @@ it("keeps ordinary and past install turns free of install cards after a cold ret
     </GTProvider>,
   );
   expect(screen.container.querySelector("[role=status]")).toBeNull();
+});
+
+it("routes VS Code (OSS) Get from My Apps search through Connect AI when disconnected, stays in place with View progress when connected, and opens directly without a folder picker", async () => {
+  using _agent = setupAgent();
+  const codeServer = editors.find((entry) => entry.id === "code-server")!;
+  await removeEditor(codeServer);
+  source.mockClear();
+  source.mockImplementation(async (request: { action: string; id?: string }) =>
+    request.action === "open" && request.id === "code-server"
+      ? { version: "4.150.0" }
+      : { apps: [] },
+  );
+  try {
+    // Missing AI: My Apps search -> Get opens Connect AI, starts no install, and dismissal cancels cleanly.
+    connected = false;
+    await using home = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <LauncherHome entries={[]} initialPage="home" onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
+        </TooltipProvider>
+      </GTProvider>,
+    );
+    await home.getByRole("searchbox", { name: "Search" }).fill("vs code");
+    const getButton = home.getByRole("button", { name: "Get VS Code (OSS)", exact: true }).first();
+    await expect.element(getButton).toBeVisible();
+    await getButton.click();
+    await vi.waitFor(() =>
+      expect(readConnectAi()?.context).toBe("Connect AI to finish installing VS Code (OSS)"),
+    );
+    expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ id: "code-server" }));
+    closeConnectAi();
+    await expect.element(getButton).toBeEnabled();
+    connected = true;
+    expect(createThread).not.toHaveBeenCalled();
+    expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ id: "code-server" }));
+
+    // Connected AI: My Apps search -> Get stays in place, exposes View progress, and waits for agent_native_app_get.
+    const thread = nextThread();
+    createThread.mockResolvedValueOnce(thread);
+    await getButton.click();
+    await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+    expect(createThread).toHaveBeenCalledExactlyOnceWith(
+      "Install VS Code (OSS)",
+      null,
+      expect.objectContaining({ environmentId: local, modelSelection: model }),
+    );
+    expect(openModChat).not.toHaveBeenCalled();
+    const viewProgress = home.getByRole("button", { name: "View progress", exact: true }).first();
+    await expect.element(viewProgress).toBeVisible();
+    await viewProgress.click();
+    await vi.waitFor(() =>
+      expect(openModChat).toHaveBeenCalledExactlyOnceWith(home.router, thread),
+    );
+    expect(sendTurn.mock.calls[0]![2].records[0].payload.instructions).toContain(
+      "agent_native_app_get " + JSON.stringify({ app: "code-server", action: "get" }),
+    );
+    expect(source).not.toHaveBeenCalledWith(
+      expect.objectContaining({ action: "open", id: "code-server" }),
+    );
+
+    // Agent executes agent_native_app_get: opens code-server directly without any folder picker.
+    const claimed = await acquireFromChat(thread, "code-server", "get", () => false);
+    expect(claimed).toMatchObject({ status: "superseded", detail: "VS Code (OSS)" });
+    end(thread.threadId);
+    await expect
+      .element(home.getByRole("button", { name: "Open VS Code (OSS)", exact: true }).first())
+      .toBeVisible();
+    expect(isAppInstalled("code-server")).toBe(true);
+    expect(source).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "open", id: "code-server" }),
+    );
+    expect(source).not.toHaveBeenCalledWith(
+      expect.objectContaining({ action: "codeServerPickProject" }),
+    );
+
+    // Reopen from My Apps search and from chat both open cleanly without AI or a folder picker.
+    closeEditor("code-server");
+    connected = false;
+    source.mockClear();
+    await home.getByRole("button", { name: "Open VS Code (OSS)", exact: true }).first().click();
+    await vi.waitFor(() => expect(activeEditor()).toBe("code-server"));
+    expect(source).toHaveBeenCalledWith({ action: "open", id: "code-server" });
+    expect(source).not.toHaveBeenCalledWith(
+      expect.objectContaining({ action: "codeServerPickProject" }),
+    );
+
+    closeEditor("code-server");
+    source.mockClear();
+    expect(await acquireById("code-server", "open", () => true)).toEqual({
+      status: "opened",
+      detail: "VS Code (OSS)",
+    });
+    expect(activeEditor()).toBe("code-server");
+    expect(source).toHaveBeenCalledWith({ action: "open", id: "code-server" });
+    expect(source).not.toHaveBeenCalledWith(
+      expect.objectContaining({ action: "codeServerPickProject" }),
+    );
+  } finally {
+    closeEditor("code-server");
+    await removeEditor(codeServer);
+  }
+});
+
+it("routes VS Code (OSS) Get from the Command Palette through the connected agent and reopens installed VS Code (OSS) without AI or a folder picker", async () => {
+  using _agent = setupAgent();
+  const codeServer = editors.find((entry) => entry.id === "code-server")!;
+  await removeEditor(codeServer);
+  source.mockClear();
+  source.mockImplementation(async (request: { action: string; id?: string }) =>
+    request.action === "open" && request.id === "code-server"
+      ? { version: "4.150.0" }
+      : { apps: [] },
+  );
+  function PaletteHarness() {
+    const search = useLauncherSearch();
+    return (
+      <>
+        {search("vs code").flatMap((group) =>
+          group.items.flatMap((item) =>
+            item.kind === "action" && item.value === "launcher:app:code-server"
+              ? [
+                  <button
+                    key={`${group.value}:${item.value}`}
+                    type="button"
+                    onClick={() => void item.run()}
+                  >
+                    {`${group.value}:${item.title}`}
+                  </button>,
+                ]
+              : [],
+          ),
+        )}
+      </>
+    );
+  }
+  try {
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <LauncherPaletteCatalog>
+            <PaletteHarness />
+          </LauncherPaletteCatalog>
+          <LauncherHome entries={[]} initialPage="store" onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
+        </TooltipProvider>
+      </GTProvider>,
+    );
+    const storeButton = screen.getByRole("button", {
+      name: "store-apps:VS Code (OSS)",
+      exact: true,
+    });
+    await expect.element(storeButton).toBeVisible();
+
+    const thread = nextThread();
+    createThread.mockResolvedValueOnce(thread);
+    await storeButton.click();
+    await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+    expect(createThread).toHaveBeenCalledExactlyOnceWith(
+      "Install VS Code (OSS)",
+      null,
+      expect.objectContaining({ environmentId: local, modelSelection: model }),
+    );
+    expect(openModChat).not.toHaveBeenCalled();
+    expect(source).not.toHaveBeenCalledWith(
+      expect.objectContaining({ action: "open", id: "code-server" }),
+    );
+    expect(await acquireFromChat(thread, "code-server", "get", () => false)).toMatchObject({
+      status: "superseded",
+      detail: "VS Code (OSS)",
+    });
+    end(thread.threadId);
+    await vi.waitFor(() => expect(isAppInstalled("code-server")).toBe(true));
+
+    // Once installed, Command Palette lists VS Code (OSS) under My Apps and reopens it without AI.
+    closeEditor("code-server");
+    connected = false;
+    source.mockClear();
+    createThread.mockClear();
+    const mineButton = screen.getByRole("button", { name: "my-apps:VS Code (OSS)", exact: true });
+    await expect.element(mineButton).toBeVisible();
+    await mineButton.click();
+    await vi.waitFor(() => expect(activeEditor()).toBe("code-server"));
+    expect(createThread).not.toHaveBeenCalled();
+    expect(source).toHaveBeenCalledWith({ action: "open", id: "code-server" });
+    expect(source).not.toHaveBeenCalledWith(
+      expect.objectContaining({ action: "codeServerPickProject" }),
+    );
+  } finally {
+    closeEditor("code-server");
+    await removeEditor(codeServer);
+  }
 });
