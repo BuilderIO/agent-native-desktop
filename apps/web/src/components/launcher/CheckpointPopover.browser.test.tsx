@@ -116,6 +116,7 @@ it("retains the last history and blocks writes when reopening cannot read the ap
 });
 
 it("keeps explicit undo separate and automatically diagnoses a conflict without replaying it", async () => {
+  await page.viewport(360, 640);
   const history = fakeHistory(false);
   await using _ = await open(history);
   await hoverRow(1);
@@ -130,6 +131,11 @@ it("keeps explicit undo separate and automatically diagnoses a conflict without 
     )
     .toBeVisible();
   await expect.element(page.getByRole("button", { name: "View restore chat" })).toBeVisible();
+  for (const name of ["View restore chat", "Save checkpoint"]) {
+    const bounds = page.getByRole("button", { name }).element().getBoundingClientRect();
+    expect(bounds.left).toBeGreaterThanOrEqual(0);
+    expect(bounds.right).toBeLessThanOrEqual(window.innerWidth);
+  }
   expect(history.restore).toHaveBeenCalledOnce();
   expect(history.restored).not.toHaveBeenCalled();
   expect(history.ask).toHaveBeenCalledOnce();

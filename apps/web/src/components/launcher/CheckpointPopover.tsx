@@ -243,7 +243,7 @@ export function CheckpointHistoryHost({
           padding="none"
           align="end"
           anchor={trigger}
-          className="w-100"
+          width="lg"
           aria-label={gt("History")}
         >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
