@@ -9,7 +9,6 @@ import { CommentPreview } from "./CommentPreview";
 import { Button } from "../ui/button";
 import { ModCard, ModCollection } from "./ModCard";
 import { AppFlowyDetailMods } from "./AppFlowySurface";
-import { GitDesktopDetailMods } from "./GitDesktopMods";
 import { MailspringDetailMods } from "./MailspringSurface";
 import { LocalWebDetailMods } from "./LocalWebMods";
 import { isDeveloperToolApp } from "./developerToolsCatalog";
@@ -32,7 +31,6 @@ import {
 import {
   canLaunch,
   canMatchTheme,
-  isGitDesktopApp,
   isNativeApp,
   localPackage,
   t3App,
@@ -235,7 +233,6 @@ function AppModList({ app, reviewed }: { app: ArtcraftApp; reviewed: ReviewedMod
   if (isNativeApp(app) && canLaunch(app)) {
     if (isExternalNativeApp(app))
       return <NativeExternalDetailMods key={app.id} appId={app.id} appName={app.name} />;
-    if (isGitDesktopApp(app)) return <GitDesktopDetailMods />;
     if (app.id === "mailspring") return <MailspringDetailMods />;
     return app.id === "appflowy" ? <AppFlowyDetailMods /> : <DBeaverDetailMods />;
   }

@@ -46,7 +46,6 @@ import { editorRecipients } from "@t3tools/shared/alwaysOnPolicy";
 import { m } from "~/i18n/messages";
 import { grantSelectedChartRead } from "~/components/launcher/editorBridge";
 import { watchEditorAnswer } from "~/components/launcher/editorReply";
-import { useGitDesktopHost } from "~/components/launcher/gitDesktopBridge";
 import { LauncherSurface } from "~/components/launcher/LauncherSurface";
 import { AppPanePicker } from "~/components/launcher/AppPanePicker";
 import { LauncherTabs } from "~/components/launcher/LauncherTabs";
@@ -293,7 +292,6 @@ function ChatRouteLayout() {
       !pausedStarterMods.includes(ASSISTANT_MENTIONS_MOD),
     launcher,
   );
-  useGitDesktopHost();
 
   const visibleWorkspaceApp =
     workspaceApp &&

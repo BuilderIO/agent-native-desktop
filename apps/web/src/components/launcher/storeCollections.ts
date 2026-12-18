@@ -98,7 +98,6 @@ const collections = [
       "openclaw",
       "t3",
       "orca",
-      "agent-native-git",
       "merge-2",
       "plannotator",
       "marimo",

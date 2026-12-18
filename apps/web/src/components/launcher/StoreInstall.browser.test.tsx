@@ -379,7 +379,6 @@ it("keeps unlisted apps, unsupported websites and source-only projects out of th
     "worldmonitor",
     "fontcraft",
     "mailspring",
-    "agent-native-git",
     "skyline",
     "orca",
   ]) {
@@ -394,20 +393,17 @@ it("keeps unlisted apps, unsupported websites and source-only projects out of th
   await expect.element(screen.getByRole("button", { name: /^Get / }).first()).toBeVisible();
 });
 
-it.each(["Mailspring", "GitHub Desktop", "Skyline", "Telegram"])(
-  "omits %s from Store search",
-  async (name) => {
-    await using screen = await render(
-      <GTProvider translations={{ en: {} }} locale="en">
-        <TooltipProvider>
-          <LauncherHome entries={[]} initialPage="store" onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
-        </TooltipProvider>
-      </GTProvider>,
-    );
-    await screen.getByRole("searchbox", { name: "Search" }).fill(name);
-    await expect.element(screen.getByText("No apps found matching your search")).toBeVisible();
-  },
-);
+it.each(["Mailspring", "Skyline", "Telegram"])("omits %s from Store search", async (name) => {
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TooltipProvider>
+        <LauncherHome entries={[]} initialPage="store" onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
+      </TooltipProvider>
+    </GTProvider>,
+  );
+  await screen.getByRole("searchbox", { name: "Search" }).fill(name);
+  await expect.element(screen.getByText("No apps found matching your search")).toBeVisible();
+});
 
 it.each(["pixelorama", "readest", "marimo"])(
   "keeps a saved %s out of Store browsing but openable from search with its project links",
