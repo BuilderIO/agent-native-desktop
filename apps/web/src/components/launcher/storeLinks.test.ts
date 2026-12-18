@@ -134,6 +134,7 @@ it("round-trips public mod aliases and nested details", () => {
     "excalidraw-insert-equation",
     "excalidraw-dark",
     "last-project",
+    "posthog-pin-baseline",
     "opendaw-strip-silence",
     "openpencil-agent-mentions",
     "opencode-review",

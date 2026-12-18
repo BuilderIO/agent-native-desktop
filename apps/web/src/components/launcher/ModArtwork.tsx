@@ -122,6 +122,10 @@ const summaries = new Map([
     msg("Select likely blank backs in a duplex scan so you can review and delete them together."),
   ],
   [
+    "posthog-pin-baseline",
+    msg("Pin the numbers on a dashboard and see how much each one changes after a refresh."),
+  ],
+  [
     "gridcraft-unpivot-columns",
     msg(
       "Turn wide monthly columns into a clean normalized table on a new sheet with your source untouched.",

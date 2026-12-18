@@ -930,6 +930,7 @@
   "0f8bee1d8602ddf7": "Reconnect",
   "0f959b69c5eb2499": "This ebook requires a reader that supports its DRM.",
   "0f9a5786e6c3fb3c": "Forward",
+  "0fac6e60446c5e42": "Pin baseline",
   "0fb02ded4e3a6879": "The clone started, but its project did not appear.",
   "0fb181773c3465b1": "Invalid HEIF dimensions.",
   "0fb5b8ddb668d1bd": "{kind}, {label}",
@@ -4789,6 +4790,7 @@
       "v": "v"
     }
   ],
+  "4dc5c4790733c767": "Pin the numbers on a dashboard and see how much each one changes after a refresh.",
   "4dc86e84bb5ece63": "The people could not be read",
   "4dd09c829329a994": "Queued message",
   "4dd6a7e617cbdf85": "Speed up local web debugging with one-click localhost port presets for Vite (:5173), Next.js (:3000), Astro (:4321) and Storybook (:6006) right on the Chrome DevTools Connect screen. Clicking a chip fills the URL field without scanning ports or probing background servers.",

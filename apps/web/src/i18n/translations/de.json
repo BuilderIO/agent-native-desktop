@@ -930,6 +930,7 @@
   "0f8bee1d8602ddf7": "Neu verbinden",
   "0f959b69c5eb2499": "Dieses E-Book benötigt ein Lesegerät, das sein DRM unterstützt.",
   "0f9a5786e6c3fb3c": "Vorwärts",
+  "0fac6e60446c5e42": "Ausgangswerte fixieren",
   "0fb02ded4e3a6879": "Das Klonen wurde gestartet, aber das Projekt ist nicht erschienen.",
   "0fb181773c3465b1": "Ungültige HEIF-Abmessungen.",
   "0fb5b8ddb668d1bd": "{kind}, {label}",
@@ -4787,6 +4788,7 @@
       "v": "v"
     }
   ],
+  "4dc5c4790733c767": "Halte die Zahlen auf einem Dashboard fest und sieh nach jeder Aktualisierung, wie stark sie sich verändert haben.",
   "4dc86e84bb5ece63": "Die Personen konnten nicht gelesen werden",
   "4dd09c829329a994": "Eingereihte Nachricht",
   "4dd6a7e617cbdf85": "Beschleunigen Sie das lokale Web-Debugging mit Ein-Klick-Port-Vorlagen für Vite (:5173), Next.js (:3000), Astro (:4321) und Storybook (:6006) direkt im Verbindungsbildschirm von Chrome DevTools. Ein Klick füllt das URL-Feld, ohne Ports zu scannen oder Hintergrundserver abzufragen.",

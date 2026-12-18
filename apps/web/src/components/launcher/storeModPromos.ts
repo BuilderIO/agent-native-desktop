@@ -24,6 +24,12 @@ const picks = [
     search: "darkroom",
   },
   {
+    id: "posthog-pin-baseline",
+    appId: "posthog",
+    name: msg("Pin baseline"),
+    search: "pin baseline",
+  },
+  {
     id: "hyperframes-copy-chapters",
     appId: "hyperframes",
     name: msg("Copy chapters"),

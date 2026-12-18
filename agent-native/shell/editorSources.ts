@@ -650,11 +650,17 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     source: "https://github.com/PostHog/posthog",
     version: "2026-12-15",
     revision: "91bf421c3992a75773e7b2a5194978f76b57fa22",
+    reviewedPatchSha256: sourcePackages["posthog-pin-baseline"].patchId,
     webDir: "frontend",
     nodeMajor: 26,
     pnpmVersion: "11.28.5",
     entryMarker: "root",
-    editableRoots: ["frontend/src/", "frontend/build.mjs", "products/dashboards/frontend/"],
+    editableRoots: [
+      "frontend/src/",
+      "frontend/build.mjs",
+      "products/dashboards/frontend/",
+      "products/product_analytics/frontend/insights/shared/BoldNumber/BoldNumber.tsx",
+    ],
     installFilters: ["@posthog/frontend..."],
     build: { program: "node", args: ["build.mjs"] },
     distDir: "dist",
@@ -815,6 +821,7 @@ export function isSourceEditableEditor(id: string): id is EditorSourceSpec["id"]
 
 // Shared by the editable idea and the matching pinned patch when adapting it.
 export const editorPatchIntents = {
+  posthog: sourcePackages["posthog-pin-baseline"].manifest.metadata.intent,
   opendaw: sourcePackages["opendaw-strip-silence"].manifest.metadata.intent,
   figcraft: sourcePackages["figcraft-classic"].manifest.metadata.intent,
   photocraft: sourcePackages["photocraft-history"].manifest.metadata.intent,

@@ -134,6 +134,7 @@ const mods = new Map([
     "mailspring-smart-followups",
     "super-productivity-focus3",
     "super-productivity-freshstart",
+    "posthog-pin-baseline",
     "super-productivity-quick-capture",
     "opendaw-select-alternates",
     "opendaw-strip-silence",

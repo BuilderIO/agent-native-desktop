@@ -52,6 +52,9 @@ const descriptions: Readonly<Record<string, string>> = {
     "Compare two sheets cell by cell and highlight changed, added, and removed values right on the grid.",
   ),
   "pdfcraft-ocr": msg("Check what changed and replace only the words you choose."),
+  "posthog-pin-baseline": msg(
+    "Pin the numbers on a dashboard and see how much each one changes after a refresh.",
+  ),
   "hyperframes-copy-chapters": msg(
     "Paste a finished list of chapter titles and timestamps straight into a video description.",
   ),

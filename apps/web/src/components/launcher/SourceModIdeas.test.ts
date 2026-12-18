@@ -57,6 +57,7 @@ it("gives each FigCraft, PDFCraft, Squoosh and openDAW mod its own card", () => 
       ],
     ],
     ["pdfcraft", ["Compare scanned text", "Agent mentions", "Find blanks"]],
+    ["posthog", ["Pin baseline"]],
     ["opendaw", ["Strip silence", "Select alternates"]],
     [
       "squoosh",
