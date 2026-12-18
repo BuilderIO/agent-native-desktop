@@ -284,6 +284,9 @@ const descriptions: Readonly<Record<string, string>> = {
   t3: msg(
     "{appName} is an open-source workspace that brings AI coding agents, project files and Git together in one window. Run tasks in parallel across isolated Git worktrees, follow edits live and review diffs beside the conversation.",
   ),
+  "appflowy-export-markdown": msg(
+    "Turn a folder of notes into readable Markdown files without opening each page.",
+  ),
   appflowy: msg(
     "AppFlowy is an open-source alternative to Notion for notes, structured documents and databases. Organize pages into grids, boards and calendars inside a private local workspace on your Mac with no account or server required.",
   ),
@@ -297,7 +300,7 @@ const descriptions: Readonly<Record<string, string>> = {
     "Tag @Claude or @ChatGPT in any cell comment to debug formulas, clean columns, or explain numbers in place.",
   ),
   "univer-formula-auditor": msg(
-    "Check an unexpected total in Univer Sheets. Select a formula to see intermediate values, then jump to the cells it reads or the formulas that use its result. Highlights leave your formatting intact.",
+    "Trace a formula step by step and highlight the cells it uses and affects.",
   ),
   "univer-unpivot-columns": msg(
     "Turn twelve monthly columns into a clean list of dates and sales with each customer still attached.",

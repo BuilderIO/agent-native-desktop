@@ -76,7 +76,7 @@ it("maps each additional editor patch to its own distinct card", () => {
     ["openpencil", "openpencil-simulate-colorblindness", "Simulate colorblindness"],
     ["openpencil", "openpencil-merge-shades", "Merge shades"],
     ["univer", "univer-agent-mentions", "Agent mentions"],
-    ["univer", "univer-formula-auditor", "Univer: Formula Auditor & Precedent Highlighter"],
+    ["univer", "univer-formula-auditor", "Audit formulas"],
     ["openslide", "openslide-skip-slides", "Skip slides"],
     ["openslide", "openslide-speaker-notes", "Rehearse slide timing"],
     ["openslide", "openslide-print-handouts", "Print handouts"],

@@ -2163,7 +2163,7 @@ agent-native/mods/univer/univer-agent-mentions/assets/preview-2.webp
 
 agent-native/mods/univer/univer-formula-auditor/assets/preview-1.webp
 agent-native/mods/univer/univer-formula-auditor/assets/preview-2.webp
-  Local Univer Sheets build with Formula Auditor enabled on a synthetic Q4 budget.
+  Local Univer Sheets build with Audit formulas enabled on a sample sales forecast and project budget.
 
 agent-native/mods/univer/univer-unpivot-columns/assets/preview-1.webp
 agent-native/mods/univer/univer-unpivot-columns/assets/preview-2.webp
