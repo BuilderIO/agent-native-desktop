@@ -1,3 +1,4 @@
+import "../../../test/storeAgent";
 import "~/index.css";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { GTProvider } from "gt-react";
@@ -170,8 +171,11 @@ it.each([true, "fails"] as const)(
         );
         expect(document.querySelector('[role="dialog"]')).toBeNull();
       } else {
-        // The failed download ends Get before the picker's Open, with Retry.
-        await expect.element(screen.getByText(/Could not download Squoosh/).first()).toBeVisible();
+        // The agent owns recovery. An unverified install cannot open the website.
+        await expect
+          .element(screen.getByRole("button", { name: "Get Squoosh", exact: true }).first())
+          .toBeEnabled();
+        expect(screen.getByText(/Could not download Squoosh/).query()).toBeNull();
         expect(state().tabs).toEqual([]);
         expect(state().library.installed[app.id]).toBeUndefined();
       }

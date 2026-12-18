@@ -1,3 +1,4 @@
+import { useRouter } from "@tanstack/react-router";
 import { rankStore } from "@t3tools/shared/storeSearch";
 import { firstPartyAppName, T3_APP_NAME } from "@agent-native/shell/appNames";
 import { DiscoverSkeleton, ModRowsSkeleton } from "./StoreSkeleton";
@@ -7,7 +8,6 @@ import { workspaceAppArtwork } from "@agent-native/shell";
 import brandArt from "../../../../../agent-native/brand/assets/icon-on-light.svg";
 import { useGT, useMessages, T } from "gt-react";
 import { ModInformation, starterBatchEntries, useModUninstall } from "../mods/ModsPage";
-import { starterInUse } from "./storeModPromos";
 import { FeaturedRail } from "./FeaturedRail";
 import { StoreShare } from "./StoreShare";
 import { ModCard, ModCollection } from "./ModCard";
@@ -34,7 +34,7 @@ import { modStatus, discoverMods, storeStarterMods } from "../mods/modState";
 import { useStarterModInstaller } from "../mods/useStarterModInstaller";
 import { editorPatchIdea } from "./SourceModIdeas";
 import {
-  acquire,
+  activeEditor,
   canGet,
   canLaunch,
   editors,
@@ -355,6 +355,7 @@ function SourceList({
   active: string;
 }) {
   const { catalog, busy, library, refresh, offline, syncing, loading, failed, reviewed } = state;
+  const router = useRouter();
   const gt = useGT();
   const m = useMessages();
   const stages = useGetStages();
@@ -450,7 +451,10 @@ function SourceList({
             {ordered.map(({ mod, kind }) => {
               const props = {
                 installed: catalog?.installedPatches?.includes(mod.patch) ?? false,
-                onSelect: () => void acquire(t3App, "open").then(() => selectSourceMod(mod)),
+                onSelect: () =>
+                  void openEditorMods(t3App, undefined, router).then(() => {
+                    if (activeEditor() === t3App.id) selectSourceMod(mod);
+                  }),
               };
               const key = mod.name + mod.patch;
               return (
@@ -537,8 +541,7 @@ function SourceList({
                   promoId={listing?.promoId ?? fallbackId}
                   actionsDisabled={blocked}
                   compact={
-                    active === "all" ||
-                    (!!item && (item.installed || !!item.reopenRequired || isPending(item)))
+                    active === "all" || (!!item && (item.installed || !!item.reopenRequired))
                   }
                   fallbackGallery={
                     listing?.capture && <ModScreenshot id={listing.capture} name={name} />
@@ -558,7 +561,7 @@ function SourceList({
                         variant="secondary"
                         disabled={!!busy}
                         aria-label={gt("Open {app} for {patch}", { app: app.name, patch: name })}
-                        onClick={() => void openEditorMods(app)}
+                        onClick={() => void openEditorMods(app, undefined, router)}
                       >
                         {gt("Open")}
                       </Button>
@@ -672,7 +675,6 @@ function WorkspaceModAction({
       </span>
       <StoreActionButton
         installed={false}
-        className="min-w-14 shrink-0"
         aria-label={gt("Retry {name}", { name })}
         disabled={disabled}
         onClick={() => void mods.change(mod.id, activity.status)}
@@ -823,7 +825,7 @@ export function BuiltInMods({
         grouped={grouped && !!workspaceAppArtwork(mod.appCatalogId)}
         appId={mod.appCatalogId}
         promoId={mod.id}
-        compact={active === "all" || starterInUse(mods, mod.id)}
+        compact={active === "all" || status !== "available"}
         fallbackGallery={<StoreModArt modId={mod.id} name={name} detail />}
         name={name}
         appName={m(mod.appName)}

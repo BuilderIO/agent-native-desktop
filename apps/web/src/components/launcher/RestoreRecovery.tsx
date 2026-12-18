@@ -1,9 +1,7 @@
-import { useRouter } from "@tanstack/react-router";
-import { useGT } from "gt-react";
 import { useState } from "react";
 import { readPrimaryEnvironmentId, usePrimaryEnvironmentId } from "~/state/environments";
-import { Button } from "../ui/button";
-import { hasBackgroundAction, openBackgroundAction, runBackgroundAction } from "./backgroundAction";
+import { BackgroundChat } from "./BackgroundChat";
+import { hasBackgroundAction, runBackgroundAction } from "./backgroundAction";
 
 type RestoreScope = {
   readonly appId: string;
@@ -51,32 +49,12 @@ async function recoverRestore<T>(
 }
 
 export function useRestoreRecovery({ appId, modId }: RestoreScope) {
-  const router = useRouter();
-  const gt = useGT();
   const environmentId = usePrimaryEnvironmentId();
-  const [unavailable, setUnavailable] = useState(false);
   const scope = { appId, modId, action: "restore" as const };
   const [linked, setLinked] = useState(() => hasBackgroundAction(scope));
   function recover<T>(title: string, read: () => Promise<T>, diagnose: (value: T) => Diagnosis) {
     if (environmentId !== readPrimaryEnvironmentId()) return Promise.resolve(undefined);
     return recoverRestore(scope, () => setLinked(true), title, read, diagnose);
   }
-  async function open() {
-    if (environmentId !== readPrimaryEnvironmentId()) return;
-    const opened = await openBackgroundAction(scope, router).catch(() => false);
-    setUnavailable(!opened);
-  }
-  const chat = linked && (
-    <>
-      <Button size="xs" variant="ghost" onClick={() => void open()}>
-        {gt("Open chat")}
-      </Button>
-      {unavailable && (
-        <span role="alert" className="text-xs text-muted-foreground">
-          {gt("Could not open the chat.")}
-        </span>
-      )}
-    </>
-  );
-  return { chat, recover, linked };
+  return { chat: linked && <BackgroundChat {...scope} />, recover, linked };
 }

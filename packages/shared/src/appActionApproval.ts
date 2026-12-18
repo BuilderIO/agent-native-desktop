@@ -876,15 +876,18 @@ export function summarizeAgentNativeToolCall(toolName: string, input: unknown): 
     case "agent_native_manage_app": {
       if (record.target === "installed") {
         const verb =
-          record.action === "uninstall"
-            ? "Uninstall"
-            : record.action === "restore"
-              ? "Restore"
-              : "Update";
+          record.action === "status"
+            ? "Check version history for"
+            : record.action === "uninstall"
+              ? "Uninstall"
+              : record.action === "restore"
+                ? "Restore"
+                : "Update";
         return (
           verb +
           " " +
           (typeof record.app === "string" ? shortText(record.app, 80) : "the installed app") +
+          (typeof record.modId === "string" ? " (" + shortText(record.modId, 80) + ")" : "") +
           "."
         );
       }

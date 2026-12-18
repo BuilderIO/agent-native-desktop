@@ -9,6 +9,7 @@ import { CheckpointHistoryHost, type CheckpointHistory } from "./CheckpointPopov
 
 const recovery = vi.hoisted(() => ({
   hasBackgroundAction: vi.fn(() => false),
+  useBackgroundAction: () => ({ threadId: "restore" }),
   openBackgroundAction: vi.fn(async () => true),
   runBackgroundAction: vi.fn(
     async (request: Parameters<typeof import("./backgroundAction").runBackgroundAction>[0]) => {
@@ -128,7 +129,7 @@ it("keeps explicit undo separate and automatically diagnoses a conflict without 
       page.getByText("Installed Classic UI no longer fits the current version of Excalidraw."),
     )
     .toBeVisible();
-  await expect.element(page.getByRole("button", { name: "Open chat" })).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "View restore chat" })).toBeVisible();
   expect(history.restore).toHaveBeenCalledOnce();
   expect(history.restored).not.toHaveBeenCalled();
   expect(history.ask).toHaveBeenCalledOnce();
@@ -156,7 +157,7 @@ it("recovers a failed read and reveals the same scoped conversation on remount",
   recovery.hasBackgroundAction.mockReturnValueOnce(true);
   history.load.mockRejectedValueOnce(new Error("Still reconnecting"));
   await using _ = await open(history);
-  await page.getByRole("button", { name: "Open chat" }).click();
+  await page.getByRole("button", { name: "View restore chat" }).click();
   expect(recovery.runBackgroundAction).toHaveBeenCalledOnce();
   expect(recovery.openBackgroundAction).toHaveBeenCalledWith(
     { appId: "excalidraw", action: "restore", modId: "checkpoint-history" },

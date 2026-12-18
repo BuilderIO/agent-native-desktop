@@ -246,7 +246,7 @@ export function CheckpointHistoryHost({
           className="w-100"
           aria-label={gt("History")}
         >
-          <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
             <span className="text-sm font-semibold">{gt("History")}</span>
             {chat}
             <Button

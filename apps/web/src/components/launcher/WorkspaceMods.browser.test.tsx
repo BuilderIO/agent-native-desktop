@@ -1,3 +1,4 @@
+import "../../../test/storeAgent";
 import "~/index.css";
 import {
   DESKTOP_WORKSPACES,
@@ -248,7 +249,10 @@ it("opens Calendar directly once per launch and keeps mods available on demand",
   await screen.getByRole("button", { name: "Get Agent-Native Calendar" }).click();
   expect(open).toHaveBeenCalledExactlyOnceWith(calendar);
   await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
-  await launch.click();
+  await expect.element(launch).not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("progressbar", { name: /Preparing.*Calendar/ }))
+    .toBeVisible();
   expect(open).toHaveBeenCalledTimes(1);
   pending.resolve();
   await pending.promise;

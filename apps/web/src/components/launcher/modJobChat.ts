@@ -20,7 +20,7 @@ export type ModJobGateway = {
     thread: ModJobThread,
     text: string,
     context?: OrchestrationMessageContext,
-    install?: { messageId: MessageId; modelSelection: ModelSelection },
+    install?: { messageId: MessageId; modelSelection: ModelSelection; diagnostic?: boolean },
   ): Promise<void>;
   /** Answers a question the agent asked in the job's thread. */
   answer(thread: ModJobThread, requestId: string, answers: Record<string, unknown>): Promise<void>;

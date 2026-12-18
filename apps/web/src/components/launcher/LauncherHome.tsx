@@ -45,7 +45,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
-import { requestConfirmDialog } from "~/confirmDialog";
+import { BackgroundChat } from "./BackgroundChat";
 import { openContextMenuFromKeyboard } from "~/contextMenuSource";
 import { useLocalApps } from "./useLocalApps";
 import { hasWorkspaceDetail, useWorkspaceSubtitle, WorkspaceAppDetail } from "./WorkspaceAppDetail";
@@ -124,16 +124,17 @@ import {
   localPackage,
   packageTab,
   packageHistory,
-  restorePackage,
+  requestPackageChange,
+  confirmPackageRestore,
   preferences,
   recordLaunch,
   isLocalBuild,
   t3App,
   togglePin,
-  setWorkspaceInstalled,
   useLibrary,
 } from "./library";
 
+import { WorkspaceGet } from "./WorkspaceGet";
 import { useSourceChat } from "./useSourceChat";
 import { hasSource, hasT3, source } from "./sourceClient";
 import { nativeExternalListing } from "./nativeExternalClient";
@@ -217,7 +218,7 @@ function AppAction({
 }) {
   const { library, busy } = useLibrary();
   const gt = useGT();
-  const open = !!library.installed[app.id] || hasInstalledMod(app, reviewed);
+  const open = !!library.installed[app.id] || (!canGet(app) && hasInstalledMod(app, reviewed));
   if (!hasAction(app, open, reviewed)) return null;
   if (!open && canImportEditor(app)) return <GitHubGet repo={repo(app)} name={app.name} />;
   const action = open ? gt("Open") : gt("Get");
@@ -290,21 +291,8 @@ function PackageRestore({ app }: { app: ArtcraftApp }) {
       </span>
     );
   async function confirm(version: string) {
-    if (
-      await requestConfirmDialog(
-        history?.sourceVersion
-          ? gt(
-              "Restore {name} and your saved source build to {version}? This switches to the edits saved for that version.",
-              { name: app.name, version },
-            )
-          : gt(
-              "Restore {name} to {version}? Your mod settings will stay in place. Use Check now to install this update again.",
-              { name: app.name, version },
-            ),
-        { variant: "default" },
-      )
-    ) {
-      await restorePackage(app, version, history?.sourceVersion);
+    if (await confirmPackageRestore(app, version, history?.sourceVersion)) {
+      await requestPackageChange(app, { version, sourceVersion: history?.sourceVersion });
       setHistory(undefined);
     }
   }
@@ -395,7 +383,7 @@ function InstalledApps({
           <>
             <MenuItem
               disabled={!!busy || checking || (!!running && !isT3)}
-              onClick={() => (isT3 ? void check("now") : void acquire(updatable, "check"))}
+              onClick={() => (isT3 ? void check("now") : void requestPackageChange(updatable))}
             >
               <RefreshCwIcon />
               {running && !isT3
@@ -456,7 +444,9 @@ function InstalledApps({
             </h3>
             <p className="truncate text-xs text-muted-foreground">{status}</p>
           </div>
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
+            {updatable && !isT3 && <BackgroundChat appId={updatable.id} action="update" />}
+            {updatable && !isT3 && <BackgroundChat appId={updatable.id} action="restore" />}
             {updates || removable ? (
               <Menu>
                 <MenuTrigger
@@ -1073,9 +1063,10 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     if ("appId" in app) {
       if (opening.includes(app.profileId)) return;
       setOpening((current) => [...current, app.profileId]);
-      void Promise.resolve(onOpenApp(app))
+      return Promise.resolve(onOpenApp(app))
         .then((opened) => {
           if (opened === true) recordLaunch(app);
+          return opened;
         })
         .finally(() => {
           setOpening((current) => current.filter((id) => id !== app.profileId));
@@ -1087,19 +1078,14 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     } else setDetail(app);
   }
   function workspaceAction(app: ShellAppEntry, prominent = false) {
-    const installed = inMyApps(app);
-    const action = installed ? gt("Open") : gt("Get");
     return (
-      <StoreActionButton
-        installed={installed}
+      <WorkspaceGet
+        app={app}
+        name={label(app)}
+        installed={inMyApps(app)}
         prominent={prominent}
-        aria-label={gt("{action} {name}", { action, name: label(app) })}
-        onClick={() => {
-          if (installed || setWorkspaceInstalled(app, true)) open(app);
-        }}
-      >
-        {action}
-      </StoreActionButton>
+        open={() => open(app)}
+      />
     );
   }
   const describe = (app: App) =>
@@ -1120,7 +1106,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           onClick={(event) => {
             if ("appId" in app) {
               if (workspaceDetails) setDetail(app, event.currentTarget);
-              else open(app);
+              else if (inMyApps(app)) open(app);
             } else if (isLocalApp(app)) open(app);
             else setDetail(app, event.currentTarget);
           }}
@@ -1268,6 +1254,8 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     if (!target) return null;
     const bundled = "appId" in target;
     if (bundled && !inMyApps(target)) return workspaceAction(target, true);
+    if (!bundled && !library.installed[target.id] && canGet(target))
+      return <AppAction app={target} reviewed={reviewed} prominent />;
     return (
       <StoreActionButton
         installed

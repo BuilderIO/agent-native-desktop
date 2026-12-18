@@ -1,0 +1,204 @@
+import {
+  LABS_ORIGIN,
+  LABS_WORKSPACE_ID,
+  encodeAppProfileId,
+  type ShellAppEntry,
+} from "@agent-native/shell/appProfile";
+import {
+  EnvironmentId,
+  ProviderInstanceId,
+  ThreadId,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
+import { beforeEach, expect, it, vi } from "vite-plus/test";
+import { closeConnectAi, completeConnectAi, readConnectAi } from "~/lib/connectAi";
+import { acquireFromChat, startAppInstall } from "./installChat";
+import {
+  acquire,
+  acquireWorkspace,
+  editors,
+  isAppInstalled,
+  openEditorMods,
+  setWorkspaceInstalled,
+  t3App,
+} from "./library";
+
+const transport = vi.hoisted(() => {
+  const store = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => store.set(key, value),
+  });
+  const source = vi.fn(async () => ({ version: "1" }));
+  vi.stubGlobal("launcherPackages", { source, t3Supported: true });
+  return {
+    source,
+    skipped: false,
+    connected: false,
+    createThread: vi.fn(),
+    sendTurn: vi.fn(),
+    store,
+  };
+});
+vi.mock("~/shortcuts/dispatcher", () => ({ dispatchMenuAction: vi.fn() }));
+vi.mock("./modJobGateway", () => ({ modJobGateway: transport }));
+vi.mock("./modAppChat", () => ({ openModChat: vi.fn() }));
+vi.mock("./sourceAgent", () => ({
+  choices: () =>
+    transport.connected ? [{ selection: { instanceId: "codex", model: "test" } }] : [],
+}));
+vi.mock("~/lib/appLauncher", () => ({
+  exploringWithoutAI: () => transport.skipped,
+  setExploringWithoutAI: vi.fn(),
+}));
+vi.mock("~/launcherThreadTabs", () => ({ threadSelection: { current: null } }));
+vi.mock("~/state/environments", () => ({ readPrimaryEnvironmentId: () => "local" }));
+vi.mock("~/rpc/atomRegistry", () => ({
+  appAtomRegistry: { get: () => new Map([["local", { settings: {} }]]) },
+}));
+vi.mock("~/state/server", () => ({ environmentServerConfigsAtom: "accounts" }));
+vi.mock("~/state/threads", () => ({
+  environmentThreadDetails: { quietThreadAtom: () => "detail" },
+}));
+vi.mock("~/state/waitForAtomValue", () => ({ waitForAtomValue: async () => true }));
+vi.mock("./useLocalTab", () => ({ localTabPlaced: vi.fn() }));
+
+const app: ShellAppEntry = {
+  workspaceId: LABS_WORKSPACE_ID,
+  workspaceName: "Labs",
+  appId: "calendar",
+  displayName: "Calendar",
+  source: "workspace-app",
+  capabilities: [],
+  profileId: encodeAppProfileId(LABS_WORKSPACE_ID, "calendar"),
+  catalogId: "calendar-2",
+  url: LABS_ORIGIN + "/calendar-2",
+};
+const profiles = () =>
+  JSON.parse(transport.store.get("agent-native:launcher-library:v1") ?? "{}").installedProfiles ??
+  [];
+let next = 0;
+beforeEach(() => {
+  vi.clearAllMocks();
+  setWorkspaceInstalled(app, false);
+  transport.connected = false;
+  transport.skipped = false;
+  transport.createThread.mockResolvedValue({
+    environmentId: EnvironmentId.make("local"),
+    threadId: ThreadId.make("store-" + ++next),
+  });
+});
+function reconnect() {
+  const request = readConnectAi();
+  expect(request).toBeTruthy();
+  transport.connected = true;
+  for (let i = 0; i < 2; i++)
+    completeConnectAi(
+      "chatgpt",
+      { instanceId: ProviderInstanceId.make("codex"), model: "test" },
+      request,
+    );
+}
+
+it.each(["dismiss", "no tool", "claimed"])(
+  "does not register a skipped workspace selection without a matching tool (%s)",
+  async (mode) => {
+    transport.skipped = true;
+    transport.connected = true;
+    const open = vi.fn();
+    const request = startAppInstall("calendar-2", () => true, { name: "Calendar" });
+    const statuses: string[] = [];
+    transport.sendTurn.mockImplementation(async (ref: ScopedThreadRef) => {
+      const get = async (id: string) =>
+        statuses.push((await acquireFromChat(ref, id, "get", () => false)).status);
+      await get("mail-2");
+      if (mode === "claimed") {
+        await get("calendar-2");
+        await get("calendar-2");
+      }
+    });
+    const job = acquireWorkspace(app, request, open);
+    expect(transport.createThread).not.toHaveBeenCalled();
+    expect(profiles()).toEqual([]);
+    expect(readConnectAi()).toBeTruthy();
+    if (mode === "dismiss") closeConnectAi();
+    else reconnect();
+    expect(await job).toBe(mode === "claimed");
+    expect(transport.sendTurn).toHaveBeenCalledTimes(mode === "dismiss" ? 0 : 1);
+    expect(statuses).toEqual(
+      mode === "dismiss"
+        ? []
+        : mode === "claimed"
+          ? ["unavailable", "superseded", "unavailable"]
+          : ["unavailable"],
+    );
+    expect(profiles()).toEqual(mode === "claimed" ? [app.profileId] : []);
+    expect(open).not.toHaveBeenCalled();
+  },
+);
+
+it.each(["excalidraw", "t3", "dbeaver"])(
+  "dismisses a disconnected %s request without preparing or registering the host",
+  async (id) => {
+    const target = editors.find((entry) => entry.id === id)!;
+    const current = () => true;
+    const job =
+      id === "dbeaver"
+        ? acquire(target, { current, install: startAppInstall(id, current) })
+        : openEditorMods(target, "compose");
+    await vi.waitFor(() => expect(readConnectAi()).toBeTruthy());
+    closeConnectAi();
+    await job;
+    expect(transport.createThread).not.toHaveBeenCalled();
+    expect(transport.sendTurn).not.toHaveBeenCalled();
+    expect(transport.source).not.toHaveBeenCalled();
+    expect(isAppInstalled(id)).toBe(false);
+  },
+);
+
+it("runs T3 setup exactly once after reconnect and preserves a newer selection", async () => {
+  const current = () => false;
+  const install = startAppInstall("t3", current);
+  const calls: string[] = [];
+  transport.sendTurn.mockImplementation(async (ref: ScopedThreadRef) => {
+    for (const id of ["other", "t3", "t3"])
+      calls.push((await acquireFromChat(ref, id, "get", current)).status);
+  });
+  const job = acquire(t3App, { current, install });
+  expect(transport.source).not.toHaveBeenCalled();
+  expect(isAppInstalled("t3")).toBe(false);
+  reconnect();
+  await job;
+  expect(calls).toEqual(["unavailable", "superseded", "unavailable"]);
+  expect(transport.source).toHaveBeenCalledOnce();
+  expect(isAppInstalled("t3")).toBe(true);
+});
+
+it("accepts a visible Design shell selection without requiring a local editor", async () => {
+  const design = {
+    ...app,
+    appId: "design",
+    displayName: "Design",
+    catalogId: "design",
+    url: LABS_ORIGIN + "/design",
+    profileId: encodeAppProfileId(LABS_WORKSPACE_ID, "design"),
+  };
+  transport.connected = true;
+  const open = vi.fn(async () => true);
+  const request = startAppInstall("design", () => true, { name: "Design" });
+  const results: string[] = [];
+  transport.sendTurn.mockImplementation(async (ref: ScopedThreadRef) => {
+    const { threadSelection } = await import("~/launcherThreadTabs");
+    threadSelection.current = "local:" + ref.threadId;
+    results.push((await acquireFromChat(ref, "design", "get", () => true)).status);
+    threadSelection.current = null;
+  });
+  try {
+    expect(await acquireWorkspace(design, request, open)).toBe(true);
+    expect(results).toEqual(["opened"]);
+    expect(open).toHaveBeenCalledOnce();
+    expect(profiles()).toEqual([design.profileId]);
+  } finally {
+    setWorkspaceInstalled(design, false);
+  }
+});

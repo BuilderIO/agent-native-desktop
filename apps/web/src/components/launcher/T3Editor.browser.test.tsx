@@ -1,3 +1,4 @@
+import "../../../test/storeAgent";
 import { page } from "vite-plus/test/browser";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
@@ -20,6 +21,11 @@ import { T3Editor } from "./T3Editor";
 import { hasAdvancedAction, runAdvancedAction, type AdvancedAction } from "./customModAdvanced";
 import type { SourceMod } from "./sourceClient";
 
+vi.mock("./backgroundAction", () => ({
+  useBackgroundAction: () => null,
+  runBackgroundAction: ({ execute }: { execute: (signal: AbortSignal) => Promise<unknown> }) =>
+    execute(new AbortController().signal),
+}));
 const mocks = vi.hoisted(() => ({
   onWindowChange: vi.fn<(listener: (separate: boolean) => void) => () => void>(),
   chat: vi.fn(async (_path: string, _prompt: string) => {}),
@@ -188,6 +194,8 @@ function edition() {
     if (state.setupIssue && (action === "prepare" || action === "apply" || action === "preview"))
       return { setupIssue: state.setupIssue };
     switch (action) {
+      case "open":
+        return { version: "1" };
       case "reopenT3":
         if (state.reopenBlocked) return { reopenBlocked: true };
         state.reopenRequired = false;
