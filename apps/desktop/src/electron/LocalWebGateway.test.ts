@@ -70,12 +70,23 @@ async function gateway(options: Partial<LocalWebGatewayOptions> = {}) {
   return { ...upstream, ...started };
 }
 
-function get(origin: string, path: string, headers: Record<string, string> = {}) {
+function requestGateway(
+  origin: string,
+  path: string,
+  headers: Record<string, string>,
+  body?: string,
+) {
   const url = new URL(origin);
   return new Promise<{ status: number; headers: NodeHttp.IncomingHttpHeaders; body: string }>(
     (resolve, reject) => {
       const request = NodeHttp.request(
-        { hostname: url.hostname, port: url.port, path, headers: { host: url.host, ...headers } },
+        {
+          hostname: url.hostname,
+          port: url.port,
+          path,
+          method: body === undefined ? "GET" : "POST",
+          headers: { host: url.host, ...headers },
+        },
         (response) => {
           const chunks: Buffer[] = [];
           response.on("data", (chunk: Buffer) => chunks.push(chunk));
@@ -89,9 +100,13 @@ function get(origin: string, path: string, headers: Record<string, string> = {})
         },
       );
       request.on("error", reject);
-      request.end();
+      request.end(body);
     },
   );
+}
+
+function get(origin: string, path: string, headers: Record<string, string> = {}) {
+  return requestGateway(origin, path, headers);
 }
 
 const authed = { [LOCAL_WEB_TOKEN_HEADER]: token };
@@ -306,4 +321,36 @@ it("refuses missing, ambiguous or invalid upstream targets", async () => {
   await expect(startLocalWebGateway({ upstreamPort: 0, token })).rejects.toThrow(
     "Invalid upstream loopback port.",
   );
+});
+
+it("only takes bounded, same-origin code drafts for an opted-in host", async () => {
+  const received: string[] = [];
+  const { origin, seen } = await gateway({
+    onCodeEvent: (body, action) => {
+      received.push(action + body);
+      return true;
+    },
+  });
+  const send = async (url: string, body: string, sender = url, event = "draft") => {
+    const result = await requestGateway(
+      url,
+      "/__local-web/code-" + event,
+      {
+        ...authed,
+        origin: sender,
+        "content-type": "application/json",
+      },
+      body,
+    );
+    return result.status;
+  };
+  expect(await send((await gateway()).origin, "{}")).toBe(404);
+  expect(await send(origin, "{}", "https://example.org")).toBe(403);
+  expect(await send(origin, "x".repeat(8001))).toBe(413);
+  const draft = JSON.stringify({ location: "hello.ts:1", code: "世界", question: "Explain" });
+  expect(await send(origin, draft)).toBe(204);
+  expect(await send(origin, "{}", "https://example.org", "theme")).toBe(403);
+  expect(await send(origin, "{}", origin, "theme")).toBe(204);
+  expect(received).toEqual(["inline" + draft, "theme{}"]);
+  expect(seen).toEqual([]);
 });
