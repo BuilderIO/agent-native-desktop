@@ -15630,5 +15630,13 @@
   "fff9316cf5e449b4": "File an issue",
   "fff9b7f838279ee3": "No reset credit left.",
   "fffadb981a925771": "Notes and docs that stay on this Mac.",
-  "fffd51054a4240ab": "{status, select, inProgress {Reading a review guide} completed {Read a review guide} failed {Failed to read a review guide} declined {Declined to read a review guide} stopped {Stopped reading a review guide} other {Reading a review guide}}"
+  "fffd51054a4240ab": "{status, select, inProgress {Reading a review guide} completed {Read a review guide} failed {Failed to read a review guide} declined {Declined to read a review guide} stopped {Stopped reading a review guide} other {Reading a review guide}}",
+  "4f52edd9450e0c2e": "Find dead ends",
+  "389d8a3d7bd37ef9": "Jump to branches that never reach a material output.",
+  "a4679d45165df5fd": "Trace impact",
+  "c995529fee34c50c": "See the shortest path from a selected node to each output it affects.",
+  "e8efe043f36403c6": "Find gaps",
+  "1cf18a0673d9887d": "Jump to frames in the work area with no enabled visual layer.",
+  "74e0c8ea80445c97": "Find busy frames",
+  "7cd0769935f4f052": "Jump to the busiest spans and see which visible layers overlap."
 }

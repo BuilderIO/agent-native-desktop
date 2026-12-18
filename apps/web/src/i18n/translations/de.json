@@ -15625,5 +15625,13 @@
   "fff9316cf5e449b4": "Ein Issue erstellen",
   "fff9b7f838279ee3": "Kein Reset-Guthaben mehr.",
   "fffadb981a925771": "Notes and docs that stay on this Mac.",
-  "fffd51054a4240ab": "{status, select, inProgress {Review-Leitfaden wird gelesen} completed {Review-Leitfaden gelesen} failed {Review-Leitfaden konnte nicht gelesen werden} declined {Lesen eines Review-Leitfadens abgelehnt} stopped {Lesen eines Review-Leitfadens abgebrochen} other {Review-Leitfaden wird gelesen}}"
+  "fffd51054a4240ab": "{status, select, inProgress {Review-Leitfaden wird gelesen} completed {Review-Leitfaden gelesen} failed {Review-Leitfaden konnte nicht gelesen werden} declined {Lesen eines Review-Leitfadens abgelehnt} stopped {Lesen eines Review-Leitfadens abgebrochen} other {Review-Leitfaden wird gelesen}}",
+  "4f52edd9450e0c2e": "Sackgassen finden",
+  "389d8a3d7bd37ef9": "Springe zu Zweigen, die keinen Materialausgang erreichen.",
+  "a4679d45165df5fd": "Auswirkungen verfolgen",
+  "c995529fee34c50c": "Sieh den kürzesten Pfad vom ausgewählten Knoten zu jedem betroffenen Ausgang.",
+  "e8efe043f36403c6": "Lücken finden",
+  "1cf18a0673d9887d": "Springe zu Frames im Arbeitsbereich ohne aktive visuelle Ebene.",
+  "74e0c8ea80445c97": "Spitzen finden",
+  "7cd0769935f4f052": "Springe zu den Abschnitten mit den meisten sichtbaren Ebenen und sieh, welche sich überlagern."
 }

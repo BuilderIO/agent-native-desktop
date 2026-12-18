@@ -108,6 +108,30 @@ const picks = [
     search: "group circles diameter drill hole schedule radius centers count layers",
   },
   {
+    id: "materialcraft-find-dead-ends",
+    appId: "materialcraft",
+    name: msg("Find dead ends"),
+    search: "find dead ends unused nodes disconnected graph branches outputs",
+  },
+  {
+    id: "materialcraft-trace-impact",
+    appId: "materialcraft",
+    name: msg("Trace impact"),
+    search: "trace impact connections downstream dependency paths graph outputs",
+  },
+  {
+    id: "effectcraft-find-gaps",
+    appId: "effectcraft",
+    name: msg("Find gaps"),
+    search: "find gaps uncovered frames empty timeline work area duration",
+  },
+  {
+    id: "effectcraft-find-busy-frames",
+    appId: "effectcraft",
+    name: msg("Find busy frames"),
+    search: "find busy frames concurrent layers overlap peak timeline work area",
+  },
+  {
     id: "gridcraft-unpivot-columns",
     appId: "gridcraft",
     name: msg("Unpivot columns"),

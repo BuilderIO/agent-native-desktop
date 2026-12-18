@@ -5420,6 +5420,18 @@ it("rejects a queued prepare immediately when its AbortSignal aborts", async () 
 
 it.each([
   [
+    "materialcraft",
+    "0.5.0",
+    "c913d46dd0d04061be13b885212dc366e6a89123",
+    "c1db6d1a8ed772191241c3d185e2104be84d8691",
+  ],
+  [
+    "effectcraft",
+    "0.26.0",
+    "c9339144c4ed1c5fc58292273b1c2c81c6116b58",
+    "b076417b5880bd4154bd22f00695b1d28c6bea83",
+  ],
+  [
     "deckcraft",
     "0.20.0",
     "99f845c691382f9d6e38d224cd19b617ac49096d",
@@ -5440,11 +5452,56 @@ it.each([
       version,
       revision,
       fontsRevision,
-      wasmBindgen: "0.2.129",
+      wasmBindgen: id === "materialcraft" ? "0.2.130" : "0.2.129",
       minRustMinor: 95,
-      webDir: `apps/${id}-web`,
+      webDir: id === "effectcraft" ? "apps/effectcraft-web/web" : `apps/${id}-web`,
       cargoBin: `${id}-web`,
       canvasId: `${id}_canvas`,
     });
   },
 );
+
+it("packages the EffectCraft web loader and worker through its pinned Cargo task without Trunk", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "effectcraft-"));
+  const { editorSourceById } = await import("@agent-native/shell/editorSources");
+  const spec = editorSourceById("effectcraft");
+  if (spec?.kind !== "rust-trunk") throw new Error("Missing EffectCraft spec");
+  const bin = NodePath.join(tmp.path, "bin");
+  await makeFakeTools(bin, NodePath.join(tmp.path, "sysroot"));
+  await NodeFSP.unlink(NodePath.join(bin, "trunk"));
+  await NodeFSP.writeFile(
+    NodePath.join(bin, "cargo"),
+    `#!/bin/sh
+set -eu
+if [ "$1" = "--version" ]; then echo "cargo 1.100.0 (test)"; exit 0; fi
+test "$*" = "run --locked -p xtask -- web"
+dist="$CARGO_TARGET_DIR/web/dist"
+/bin/mkdir -p "$dist"
+/bin/cp apps/effectcraft-web/web/index.html "$dist"
+echo "worker" > "$dist/worker.js"
+`,
+  );
+  const source = NodePath.join(tmp.path, "upstream");
+  const revision = await makeFixtureRepo(source, {
+    "Cargo.toml": "[workspace]\n",
+    "apps/effectcraft-web/web/index.html": '<canvas id="effectcraft_canvas"></canvas>\n',
+    "crates/ui-egui/src/lib.rs": 'pub const TITLE: &str = "Original";\n',
+  });
+  const fontsSource = NodePath.join(tmp.path, "fonts");
+  const fontsRevision = await makeFixtureRepo(fontsSource, { "README.md": "fonts\n" });
+  const mgr = createEditorSourceEditions(NodePath.join(tmp.path, "store"), {
+    resolveSpec: () => ({ ...spec, source, revision, fontsSource, fontsRevision }),
+    env: { PATH: bin },
+    freeBytes: async () => 64 * 1024 ** 3,
+  });
+  await mgr.ensureTools(spec.id, async (request) => request.tools.length === 0);
+  const workspace = await mgr.prepare(spec.id);
+  await NodeFSP.writeFile(
+    NodePath.join(workspace, "crates/ui-egui/src/lib.rs"),
+    'pub const TITLE: &str = "Modified";\n',
+  );
+  const preview = await mgr.preview(spec.id, await mgr.diff(spec.id));
+  expect(await NodeFSP.readFile(NodePath.join(preview.distDir, "worker.js"), "utf8")).toBe(
+    "worker\n",
+  );
+});

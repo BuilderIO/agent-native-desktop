@@ -39,6 +39,10 @@ const captures = [
   "designcraft-weigh-copies",
   "cadcraft-total-paths",
   "cadcraft-group-circles",
+  "materialcraft-find-dead-ends",
+  "materialcraft-trace-impact",
+  "effectcraft-find-gaps",
+  "effectcraft-find-busy-frames",
   "gridcraft-unpivot-columns",
   "gridcraft-compare-sheets",
   "squoosh-batch",
@@ -108,6 +112,10 @@ export function modScreenshots(id: string): readonly string[] {
     id === "designcraft-weigh-copies" ||
     id === "cadcraft-total-paths" ||
     id === "cadcraft-group-circles" ||
+    id === "materialcraft-find-dead-ends" ||
+    id === "materialcraft-trace-impact" ||
+    id === "effectcraft-find-gaps" ||
+    id === "effectcraft-find-busy-frames" ||
     id === "gridcraft-unpivot-columns" ||
     id === "gridcraft-compare-sheets" ||
     id === "photocraft-darkroom"

@@ -15623,5 +15623,13 @@
   "fff9316cf5e449b4": "Ouvrir un ticket",
   "fff9b7f838279ee3": "Plus aucun crédit de réinitialisation.",
   "fffadb981a925771": "Notes and docs that stay on this Mac.",
-  "fffd51054a4240ab": "{status, select, inProgress {Lecture d’un guide de revue} completed {Guide de revue lu} failed {Impossible de lire un guide de revue} declined {Refus de lire un guide de revue} stopped {Arrêt de la lecture d’un guide de revue} other {Lecture d’un guide de revue}}"
+  "fffd51054a4240ab": "{status, select, inProgress {Lecture d’un guide de revue} completed {Guide de revue lu} failed {Impossible de lire un guide de revue} declined {Refus de lire un guide de revue} stopped {Arrêt de la lecture d’un guide de revue} other {Lecture d’un guide de revue}}",
+  "4f52edd9450e0c2e": "Repérer les impasses",
+  "389d8a3d7bd37ef9": "Accédez aux branches qui ne mènent à aucune sortie du matériau.",
+  "a4679d45165df5fd": "Suivre les effets",
+  "c995529fee34c50c": "Affichez le chemin le plus court du nœud sélectionné à chaque sortie concernée.",
+  "e8efe043f36403c6": "Repérer les vides",
+  "1cf18a0673d9887d": "Accédez aux images de la zone de travail sans calque visuel actif.",
+  "74e0c8ea80445c97": "Repérer les pics",
+  "7cd0769935f4f052": "Accédez aux séquences les plus chargées et voyez quels calques visibles se superposent."
 }

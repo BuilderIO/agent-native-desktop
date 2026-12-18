@@ -15619,5 +15619,13 @@
   "fff9316cf5e449b4": "Abrir una issue",
   "fff9b7f838279ee3": "No quedan créditos de restablecimiento.",
   "fffadb981a925771": "Notes and docs that stay on this Mac.",
-  "fffd51054a4240ab": "{status, select, inProgress {Leyendo una guía de revisión} completed {Leyó una guía de revisión} failed {No se pudo leer una guía de revisión} declined {Se rechazó leer una guía de revisión} stopped {Se dejó de leer una guía de revisión} other {Leyendo una guía de revisión}}"
+  "fffd51054a4240ab": "{status, select, inProgress {Leyendo una guía de revisión} completed {Leyó una guía de revisión} failed {No se pudo leer una guía de revisión} declined {Se rechazó leer una guía de revisión} stopped {Se dejó de leer una guía de revisión} other {Leyendo una guía de revisión}}",
+  "4f52edd9450e0c2e": "Buscar ramas sin salida",
+  "389d8a3d7bd37ef9": "Ve a las ramas que no llegan a ninguna salida del material.",
+  "a4679d45165df5fd": "Rastrear impacto",
+  "c995529fee34c50c": "Consulta la ruta más corta desde el nodo seleccionado hasta cada salida afectada.",
+  "e8efe043f36403c6": "Buscar huecos",
+  "1cf18a0673d9887d": "Ve a los fotogramas del área de trabajo sin capas visuales activas.",
+  "74e0c8ea80445c97": "Buscar picos",
+  "7cd0769935f4f052": "Ve a los tramos con más capas visibles y comprueba cuáles se superponen."
 }

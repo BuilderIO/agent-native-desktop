@@ -15630,5 +15630,13 @@
   "fff9316cf5e449b4": "Skapa ett ärende",
   "fff9b7f838279ee3": "Ingen återställningskredit kvar.",
   "fffadb981a925771": "Notes and docs that stay on this Mac.",
-  "fffd51054a4240ab": "{status, select, inProgress {Läser en granskningsguide} completed {Läste en granskningsguide} failed {Kunde inte läsa en granskningsguide} declined {Avböjde att läsa en granskningsguide} stopped {Slutade läsa en granskningsguide} other {Läser en granskningsguide}}"
+  "fffd51054a4240ab": "{status, select, inProgress {Läser en granskningsguide} completed {Läste en granskningsguide} failed {Kunde inte läsa en granskningsguide} declined {Avböjde att läsa en granskningsguide} stopped {Slutade läsa en granskningsguide} other {Läser en granskningsguide}}",
+  "4f52edd9450e0c2e": "Hitta återvändsgränder",
+  "389d8a3d7bd37ef9": "Gå till grenar som inte når någon materialutgång.",
+  "a4679d45165df5fd": "Spåra påverkan",
+  "c995529fee34c50c": "Se den kortaste vägen från den markerade noden till varje utgång den påverkar.",
+  "e8efe043f36403c6": "Hitta luckor",
+  "1cf18a0673d9887d": "Gå till bildrutor i arbetsområdet utan aktiva visuella lager.",
+  "74e0c8ea80445c97": "Hitta toppar",
+  "7cd0769935f4f052": "Gå till avsnitten med flest synliga lager och se vilka som överlappar."
 }

@@ -15623,5 +15623,13 @@
   "fff9316cf5e449b4": "Abrir uma issue",
   "fff9b7f838279ee3": "Nenhum crédito de redefinição restante.",
   "fffadb981a925771": "Notes and docs that stay on this Mac.",
-  "fffd51054a4240ab": "{status, select, inProgress {Lendo um guia de revisão} completed {Leu um guia de revisão} failed {Falha ao ler um guia de revisão} declined {Recusou-se a ler um guia de revisão} stopped {Parou de ler um guia de revisão} other {Lendo um guia de revisão}}"
+  "fffd51054a4240ab": "{status, select, inProgress {Lendo um guia de revisão} completed {Leu um guia de revisão} failed {Falha ao ler um guia de revisão} declined {Recusou-se a ler um guia de revisão} stopped {Parou de ler um guia de revisão} other {Lendo um guia de revisão}}",
+  "4f52edd9450e0c2e": "Encontrar ramificações sem saída",
+  "389d8a3d7bd37ef9": "Vá até as ramificações que não chegam a nenhuma saída do material.",
+  "a4679d45165df5fd": "Rastrear impacto",
+  "c995529fee34c50c": "Veja o caminho mais curto do nó selecionado até cada saída afetada.",
+  "e8efe043f36403c6": "Encontrar lacunas",
+  "1cf18a0673d9887d": "Vá até os quadros da área de trabalho sem nenhuma camada visual ativa.",
+  "74e0c8ea80445c97": "Encontrar picos",
+  "7cd0769935f4f052": "Vá até os trechos com mais camadas visíveis e veja quais se sobrepõem."
 }

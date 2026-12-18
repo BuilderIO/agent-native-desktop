@@ -15637,5 +15637,13 @@
   "fff9316cf5e449b4": "提交 issue",
   "fff9b7f838279ee3": "没有可用的重置额度。",
   "fffadb981a925771": "Notes and docs that stay on this Mac.",
-  "fffd51054a4240ab": "{status, select, inProgress {正在读取审查导览} completed {已读取审查导览} failed {读取审查导览失败} declined {已拒绝读取审查导览} stopped {已停止读取审查导览} other {正在读取审查导览}}"
+  "fffd51054a4240ab": "{status, select, inProgress {正在读取审查导览} completed {已读取审查导览} failed {读取审查导览失败} declined {已拒绝读取审查导览} stopped {已停止读取审查导览} other {正在读取审查导览}}",
+  "4f52edd9450e0c2e": "查找断路",
+  "389d8a3d7bd37ef9": "跳转到未连接任何材质输出的分支。",
+  "a4679d45165df5fd": "追踪影响",
+  "c995529fee34c50c": "查看从所选节点到受其影响的各个输出的最短路径。",
+  "e8efe043f36403c6": "查找空缺",
+  "1cf18a0673d9887d": "跳转到工作区内没有启用任何视觉图层的帧。",
+  "74e0c8ea80445c97": "查找重叠高峰",
+  "7cd0769935f4f052": "跳转到可见图层最多的区间，查看哪些图层相互重叠。"
 }
