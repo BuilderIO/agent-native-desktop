@@ -1,4 +1,5 @@
 import * as Electron from "electron";
+import { attachAppView } from "../window/WorkspaceAppShortcuts.ts";
 import { localAppOrigin } from "../preview/customAppOrigin.ts";
 import type { LocalAppCapabilities, LocalAppPermission } from "./LocalApps.ts";
 
@@ -413,7 +414,7 @@ export function isolatedView(
       if (!(rect.width > 0 && rect.height > 0)) return detach();
       if (attached !== window) {
         detach();
-        window.contentView.addChildView(view);
+        attachAppView(window, view);
         attached = window;
       }
       view.setBounds(rect);

@@ -1,3 +1,11 @@
+import { StoreGet, storeGetForVisit } from "./storeGet";
+import {
+  appKey as key,
+  appLabel as label,
+  useDescribeApp,
+  useWorkspaceSubtitle,
+  rankListingMods,
+} from "./storeCatalogSearch";
 import { rankStore } from "@t3tools/shared/storeSearch";
 import { StoreTitle } from "./StoreTitle";
 import { useAppFlowyInstall, cancelAppFlowyInstall } from "./appflowyClient";
@@ -17,13 +25,9 @@ import {
   resolveWorkspaceApps,
   type ShellAppEntry,
 } from "@agent-native/shell";
-import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
+import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
-import {
-  isDeveloperToolApp,
-  localWebModListings,
-  hasLocalWebListings,
-} from "./developerToolsCatalog";
+import { isDeveloperToolApp } from "./developerToolsCatalog";
 import { T, useGT, useMessages } from "gt-react";
 import {
   ChevronLeftIcon,
@@ -45,10 +49,10 @@ import {
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
-import { requestConfirmDialog } from "~/confirmDialog";
+import { BackgroundChat } from "./BackgroundChat";
 import { openContextMenuFromKeyboard } from "~/contextMenuSource";
 import { useLocalApps } from "./useLocalApps";
-import { hasWorkspaceDetail, useWorkspaceSubtitle, WorkspaceAppDetail } from "./WorkspaceAppDetail";
+import { hasWorkspaceDetail, WorkspaceAppDetail } from "./WorkspaceAppDetail";
 import { cn } from "~/lib/utils";
 import { Alert, AlertAction, AlertDescription } from "../ui/alert";
 import { Spinner } from "../ui/spinner";
@@ -88,7 +92,7 @@ import { ModListing } from "./ModListing";
 import { ModArtwork } from "./ModArtwork";
 import { mixCraft, splitHighlights } from "./storeMix";
 import { storeCollections, storeId } from "./storeCollections";
-import { compactAppName, workspaceAppName } from "@agent-native/shell/appNames";
+import { compactAppName } from "@agent-native/shell/appNames";
 import { storePalettes, type StorePalette } from "./storePalette";
 import { desktopPromoIds, emptyDiscoverIds, featuredPitch } from "./storeFeatured";
 import { appLink, collectionLink, storeDestination } from "./storeLinks";
@@ -97,13 +101,7 @@ import { AppDetailTabs } from "./AppDetailTabs";
 import { useReviewedMods, type ReviewedMods } from "./useReviewedMods";
 import { AppDetailMods } from "./AppDetailMods";
 import { SourceUpdate } from "./SourceUpdate";
-import {
-  BuiltInMods,
-  rankListingMods,
-  rankStarterMods,
-  StoreListings,
-  StoreMods,
-} from "./StoreMods";
+import { BuiltInMods, rankStarterMods, StoreListings, StoreMods } from "./StoreMods";
 import { firstPartyStoreApps } from "@t3tools/shared/storeLink";
 import { ModCollection } from "./ModCard";
 import { InstalledMods } from "../mods/ModsPage";
@@ -131,7 +129,8 @@ import {
   localPackage,
   packageTab,
   packageHistory,
-  restorePackage,
+  requestPackageChange,
+  confirmPackageRestore,
   preferences,
   recordLaunch,
   isLocalBuild,
@@ -144,7 +143,6 @@ import { WorkspaceGet } from "./WorkspaceGet";
 import { useSourceChat } from "./useSourceChat";
 import { hasSource, hasT3, source } from "./sourceClient";
 import { nativeExternalListing } from "./nativeExternalClient";
-const publisher = "ArtCraft";
 
 type Props = {
   readonly initialPage?: import("./library").LauncherPage;
@@ -177,8 +175,6 @@ function storeCatalog(environment: string | null, entries: Props["entries"]) {
       .sort(),
   ]);
 }
-const key = (app: App) => ("appId" in app ? app.profileId : app.id);
-const label = (app: App) => ("appId" in app ? workspaceAppName(app) : app.name);
 const stars = (app: App) => starCount("appId" in app ? undefined : app) ?? -1;
 const promoted: ReadonlySet<string> = new Set(emptyDiscoverIds);
 const rank = (app: ShellAppEntry) => ["clips", "design", "mail", "calendar"].indexOf(app.appId);
@@ -298,21 +294,8 @@ function PackageRestore({ app }: { app: ArtcraftApp }) {
       </span>
     );
   async function confirm(version: string) {
-    if (
-      await requestConfirmDialog(
-        history?.sourceVersion
-          ? gt(
-              "Restore {name} and your saved source build to {version}? This switches to the edits saved for that version.",
-              { name: app.name, version },
-            )
-          : gt(
-              "Restore {name} to {version}? Your mod settings will stay in place. Use Check now to install this update again.",
-              { name: app.name, version },
-            ),
-        { variant: "default" },
-      )
-    ) {
-      await restorePackage(app, version, history?.sourceVersion);
+    if (await confirmPackageRestore(app, version, history?.sourceVersion)) {
+      await requestPackageChange(app, { version, sourceVersion: history?.sourceVersion });
       setHistory(undefined);
     }
   }
@@ -403,7 +386,7 @@ function InstalledApps({
           <>
             <MenuItem
               disabled={!!busy || checking || (!!running && !isT3)}
-              onClick={() => (isT3 ? void check("now") : void acquire(updatable, "check"))}
+              onClick={() => (isT3 ? void check("now") : void requestPackageChange(updatable))}
             >
               <RefreshCwIcon />
               {running && !isT3
@@ -464,7 +447,9 @@ function InstalledApps({
             </h3>
             <p className="truncate text-xs text-muted-foreground">{status}</p>
           </div>
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
+            {updatable && !isT3 && <BackgroundChat appId={updatable.id} action="update" />}
+            {updatable && !isT3 && <BackgroundChat appId={updatable.id} action="restore" />}
             {updates || removable ? (
               <Menu>
                 <MenuTrigger
@@ -804,6 +789,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     .filter(isLauncherApp)
     .sort((a, b) => (rank(a) < 0 ? 10 : rank(a)) - (rank(b) < 0 ? 10 : rank(b)));
   const builtin = owned.filter(storeListed);
+  const [get] = useState(() => storeGetForVisit(requestedDetail));
   const [destination] = useState(() => storeDestination(requestedDetail));
   const [mod, setMod] = useState(destination.modId);
   const [promo, setPromo] = useState<ReturnType<typeof featuredMods>[number]>();
@@ -947,40 +933,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     .trim()
     .toLowerCase()
     .replace(/^agent native /, "agent-native ");
-  function describeApp(app: App) {
-    const name = label(app);
-    if ("appId" in app)
-      return {
-        name,
-        id: isWorkspaceApp(app) ? app.catalogId : undefined,
-        text: [
-          app.displayName,
-          app.catalogId === "design" ? "design" : "",
-          app.workspaceName,
-          app.description,
-          subtitle(app),
-        ].join(" "),
-      };
-    const id = isLocalApp(app) ? undefined : app.id;
-    const mods = (
-      id && !canImportEditor(app) && hasLocalWebListings(id)
-        ? localWebModListings.filter((mod) => mod.appId === id)
-        : (id && nativeExternalListing(id)?.mods) || []
-    ).map((mod) => resolveMessage(mod.name));
-    return {
-      id,
-      name,
-      mods,
-      text: [
-        app.summary,
-        app.category,
-        repo(app),
-        artcraftCatalog.includes(app) ? publisher : "",
-        ...mods,
-      ].join(" "),
-    };
-  }
-
+  const describeApp = useDescribeApp();
   const installed = editors.filter((a) => library.installed[a.id]);
   const inMyApps = (app: ShellAppEntry) => library.installedProfiles.includes(app.profileId);
   const mine: App[] = [...localApps, ...installed, ...owned.filter(inMyApps)];
@@ -2013,7 +1966,15 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           : null
       }
     >
-      {content}
+      <StoreGet
+        value={
+          inStore && search === destination.query && tab === destination.tab && !showingDetail
+            ? get
+            : undefined
+        }
+      >
+        {content}
+      </StoreGet>
     </StoreShare>
   );
 }

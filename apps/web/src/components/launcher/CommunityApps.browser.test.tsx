@@ -22,7 +22,8 @@ import { LauncherNavigation } from "./LauncherNavigation";
 import { LauncherHome } from "./LauncherHome";
 import { completeConnectAi, readConnectAi, closeConnectAi } from "~/lib/connectAi";
 import { useAdaptationHost } from "./useAdaptationHost";
-import { activeEditor, selectLauncherPage, closeEditor } from "./library";
+import { activeEditor, selectLauncherPage, closeEditor, requestStoreDetail } from "./library";
+import { requestStoreGet } from "./storeGet";
 import icon from "./icons/figcraft.png";
 import first from "./gallery/figcraft-1.webp";
 import second from "./gallery/figcraft-2.webp";
@@ -31,6 +32,12 @@ import second from "./gallery/figcraft-2.webp";
 vi.hoisted(() => {
   vi.stubGlobal("launcherPackages", { macToolsSupported: false });
 });
+const background = vi.hoisted(() => vi.fn());
+vi.mock("./backgroundAction", async (original) => ({
+  ...(await original<typeof import("./backgroundAction")>()),
+  useBackgroundAction: () => null,
+  runBackgroundAction: background,
+}));
 const { source, nav } = vi.hoisted(() => ({
   source: vi.fn(),
   nav: vi.fn(),
@@ -476,9 +483,22 @@ it.each(["My Apps", "Store"])(
     }
   },
 );
-it("retries an unavailable GitHub update after reopening the saved app", async () => {
-  const start = setup();
-  let available = false;
+it("keeps an upstream update in its background conversation while staging the exact revision", async () => {
+  setup();
+  nav.mockClear();
+  let staged = false;
+  const target = "b".repeat(40);
+  const receipt = Promise.withResolvers<{
+    message: string;
+    status: string;
+    updateAvailable: boolean;
+  }>();
+  background.mockImplementationOnce(async ({ execute }) => {
+    expect(staged).toBe(false);
+    const result = await execute(new AbortController().signal);
+    receipt.resolve(result);
+    return result;
+  });
   source.mockImplementation(async ({ action }) => {
     if (action === "githubStatus")
       return {
@@ -486,11 +506,12 @@ it("retries an unavailable GitHub update after reopening the saved app", async (
           repo: listing.repo,
           revision: listing.revision,
           isPrivate: false,
-          retryUpdate: true,
+          ...(staged ? { pending: target } : { update: target }),
         },
       };
+    if (action === "localWorkspace") return { workspace: "/local/studio" };
     if (action === "githubUpdate") {
-      if (!available) throw new Error("Repository unavailable");
+      staged = true;
       return { workspace: "/local/studio", prompt: "Review the restored revision." };
     }
     return {};
@@ -509,20 +530,14 @@ it("retries an unavailable GitHub update after reopening the saved app", async (
   );
   try {
     await screen.getByRole("button", { name: "App options" }).click();
-    await page.getByRole("menuitem", { name: "Retry update" }).click();
-    await page.getByRole("button", { name: "Continue" }).click();
-    await expect.element(page.getByRole("alert")).toHaveTextContent("Repository unavailable");
-    expect(start).not.toHaveBeenCalled();
-    available = true;
-    await page.getByRole("button", { name: "Retry", exact: true }).click();
-    await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
-    expect(start).toHaveBeenCalledWith(
-      expect.objectContaining({
-        input: expect.objectContaining({
-          message: expect.objectContaining({ text: "Review the restored revision." }),
-        }),
-      }),
-    );
+    await page.getByRole("menuitem", { name: "Update from GitHub" }).click();
+    expect(await receipt.promise).toMatchObject({
+      status: "ok",
+      updateAvailable: true,
+      message: expect.stringContaining("Review the restored revision."),
+    });
+    expect(nav).not.toHaveBeenCalled();
+    expect(page.getByRole("dialog").query()).toBeNull();
   } finally {
     closeEditor("local:studio");
   }
@@ -1239,6 +1254,34 @@ it("retries an offline Community mod directory without losing the search or show
   await expect
     .element(screen.getByRole("heading", { name: "Community mods" }))
     .not.toBeInTheDocument();
+});
+
+it("sends only the selected community mod to the install chat when titles match", async () => {
+  setup();
+  const title = "Compact inbox";
+  const publicMods = ["first", "second"].map((digest) => ({
+    digest,
+    repo: "example/" + digest,
+    revision: listing.revision,
+    listing: { title, summary: "Shorten labels", screenshots: [], extras: {} },
+    mod: { app: "t3", base: t3Guest.revision, name: title, patch: digest },
+  }));
+  source
+    .mockReset()
+    .mockImplementation(async ({ action }) =>
+      action === "modDirectory" ? { publicMods } : { apps: [] },
+    );
+  using cleanup = new DisposableStack();
+  cleanup.defer(() => requestStoreDetail(null));
+  requestStoreGet("mods", title, "community:second");
+  await using screen = await render(<Store />);
+  const applications = () =>
+    source.mock.calls.map(([request]) => request).filter((request) => request.action === "apply");
+  await vi.waitFor(() =>
+    expect(applications()).toEqual([{ action: "apply", reviewedDigest: "second" }]),
+  );
+  await expect.element(screen.getByRole("button", { name: "Get Compact inbox" })).toHaveLength(2);
+  expect(applications()).toHaveLength(1);
 });
 
 it("rechecks the displayed T3 listing and opens only a current revision for review", async () => {

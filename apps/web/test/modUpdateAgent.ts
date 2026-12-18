@@ -4,12 +4,15 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
 
 const run = vi.hoisted(() =>
-  vi.fn<typeof import("../src/components/launcher/backgroundAction").runBackgroundAction>(),
+  vi.fn<typeof import("../src/components/launcher/backgroundAction").runBackgroundAction>(
+    ({ execute }) => execute(new AbortController().signal),
+  ),
 );
 
 vi.mock("../src/components/launcher/backgroundAction", () => ({
   registerReviewedModUpdate: vi.fn(),
   hasBackgroundAction: () => false,
+  useBackgroundAction: () => null,
   runBackgroundAction: run,
 }));
 

@@ -90,6 +90,15 @@ export function sourcePathAllowed(
     );
     if (protectedPath) return scope === "base" && protectedPath === path;
   }
+  // The stock checkout has the tests directory, but only the comments mod adds this test.
+  if (policy.id === "opendesign" && path.startsWith("apps/web/tests/"))
+    return path === "apps/web/tests/ask-claude-bridge.test.ts";
+  if (
+    policy.id === "presenton" &&
+    (path.toLowerCase().startsWith("servers/nextjs/app/api/") ||
+      /^route\.[tj]sx?$/.test(name.toLowerCase()))
+  )
+    return false;
   if (policy.kind === "rust-trunk") {
     return (
       !rustBlockedBasenames.has(name) &&

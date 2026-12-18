@@ -29,6 +29,7 @@ vi.mock("./backgroundAction", () => background);
 const chat = vi.hoisted(() => ({ messageId: "", opened: vi.fn(async () => {}) }));
 vi.mock("./library", () => ({
   useLibrary: () => ({ tabs: [] }),
+  editionTabs: () => [],
   activeEditor: () => "excalidraw",
   pendingAppSetup: () => undefined,
   syncInstalledSourceApp: async () => {},

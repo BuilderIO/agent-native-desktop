@@ -450,7 +450,7 @@ it("shows two fixed picks and complete wrapping categories in Apps", async () =>
   }
 });
 
-it.each(["openpencil", "openslide", "zen", "brave"])(
+it.each(["openpencil", "opendesign", "openslide", "presenton", "zen", "brave"])(
   "opens %s from Discover with a three-image gallery",
   async (id) => {
     await page.viewport(1280, 800);

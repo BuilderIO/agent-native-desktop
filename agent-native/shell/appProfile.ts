@@ -21,6 +21,14 @@ export interface AppDescriptor {
   readonly description?: string;
 }
 
+// Delivered to the app guest from Desktop settings, without a Dispatch account override.
+export const GUEST_STARTER_APPS = {
+  "clips-copy-chapters": "clips",
+  "clips-loop-selection": "clips",
+  "design-stress-text": "design",
+  "design-check-tap-zones": "design",
+} as const;
+
 export interface WorkspaceDescriptor {
   readonly workspaceId: string;
   readonly displayName: string;

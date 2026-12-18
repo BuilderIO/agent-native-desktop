@@ -1,3 +1,6 @@
+import { BackgroundChat } from "./BackgroundChat";
+import { runBackgroundAction } from "./backgroundAction";
+import { applyEditorUpdate } from "./installedAction";
 import { markStoreStep } from "~/lib/storeMilestones";
 import { LendAdvancedActions } from "./customModAdvanced";
 import { trackDesktopEvent } from "../../lib/analytics";
@@ -347,6 +350,39 @@ function SourceSession({
       action === "editorUpgrade" ? "upgrade" : "other",
       async () => {
         const snapshot = readSession(appId);
+        if (action === "editorUpgrade") {
+          const result = await runBackgroundAction({
+            appId,
+            modId: "source-edition",
+            action: "update",
+            title: gt("Update {name}", { name }),
+            execute: (signal) => applyEditorUpdate(appId, signal),
+          });
+          if (result.status === "declined") return;
+          if (result.status !== "ok") {
+            if (result.status === "unavailable")
+              updateSession(appId, { error: gt("Connect AI to continue.") });
+            else throw new Error(result.message);
+            return;
+          }
+          const fresh = await source({ action: "editorStatus", id: appId });
+          if (
+            fresh.preview ||
+            fresh.previewing ||
+            fresh.updatePending ||
+            readSession(appId).reviewPatch
+          )
+            return;
+          updateSession(appId, { status: fresh });
+          if (
+            !document.querySelector(
+              'iframe[data-editor-id="' + CSS.escape(appId) + '"][data-unsaved-changes="true"]',
+            )
+          )
+            editionCallbacks.get(appId)?.();
+          window.dispatchEvent(new Event("launcher-mods-changed"));
+          return;
+        }
         let reviewedPatch = snapshot.reviewPatch ?? snapshot.previewPatch;
         if (action === "editorDiscard") {
           if (
@@ -574,6 +610,7 @@ function SourceSession({
             </div>
           ) : null}
 
+          <BackgroundChat appId={appId} modId="source-edition" action="update" />
           {error ? (
             <p role="alert" className="wrap-anywhere text-xs text-destructive">
               {error}
