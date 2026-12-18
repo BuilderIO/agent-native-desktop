@@ -42,6 +42,16 @@ import {
   zedCompareSyntaxTasks,
 } from "./ZedCompareSyntaxSupport.ts";
 import {
+  buildZedCursorThemeJson,
+  ZED_CURSOR_MODE_KEYMAP_SPECS,
+  ZED_CURSOR_MODE_KEYSTROKES,
+  ZED_CURSOR_MODE_MOD_ID,
+  ZED_CURSOR_MODE_SETTINGS_PATCH,
+  ZED_CURSOR_MODE_THEME_FILENAME,
+  zedCursorModeKeymapEntries,
+  zedCursorModeThemePath,
+} from "./ZedCursorModeSupport.ts";
+import {
   NATIVE_BROWSER_APP_IDS,
   NATIVE_BROWSER_MANIFESTS,
   resolveBrowserLaunchOptions,
@@ -123,6 +133,8 @@ export interface NativeExternalStoredState {
   tasksFileCreated?: boolean | undefined;
   managedKeymaps?: Record<string, unknown> | undefined;
   keymapFileCreated?: boolean | undefined;
+  managedThemes?: Record<string, string> | undefined;
+  themesDirCreated?: boolean | undefined;
   managedFileCreated?: boolean | undefined;
   canRollbackEdit?: boolean | undefined;
   installedAt?: number | undefined;
@@ -260,6 +272,7 @@ export function defaultNativeExternalRunner(
 }
 
 const ZED_MOD_PATCHES: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
+  [ZED_CURSOR_MODE_MOD_ID]: ZED_CURSOR_MODE_SETTINGS_PATCH,
   "quiet-defaults": {
     "telemetry.diagnostics": false,
     "telemetry.metrics": false,
@@ -1452,6 +1465,7 @@ async function syncZedKeymapFile(
   const keymapPath = NodePath.join(configDir, "keymap.json");
   const workspaceEnabled = enabledMods.has(ZED_OPEN_WORKSPACE_MOD_ID);
   const compareSyntaxEnabled = enabledMods.has(ZED_COMPARE_SYNTAX_MOD_ID);
+  const cursorModeEnabled = enabledMods.has(ZED_CURSOR_MODE_MOD_ID);
   const desiredList = [
     ...(workspaceEnabled
       ? zedWorkspaceKeymapEntries().map((entry) => ({
@@ -1465,10 +1479,12 @@ async function syncZedKeymapFile(
           entry,
         }))
       : []),
+    ...(cursorModeEnabled ? ZED_CURSOR_MODE_KEYMAP_SPECS : []),
   ];
   const allKnownManagedKeymaps = [
     ...zedWorkspaceKeymapEntries(),
     ...zedCompareSyntaxKeymapEntries(),
+    ...zedCursorModeKeymapEntries(),
   ];
   const desiredKeys = new Set(desiredList.map((item) => item.key));
   const prevManagedKeymaps: Record<string, unknown> = { ...state.managedKeymaps };
@@ -1492,7 +1508,8 @@ async function syncZedKeymapFile(
     (!existed ||
       (!hadTrackedKeymaps &&
         !rawContent?.includes(ZED_OPEN_WORKSPACE_KEYSTROKE) &&
-        !rawContent?.includes(ZED_COMPARE_SYNTAX_KEYSTROKE)))
+        !rawContent?.includes(ZED_COMPARE_SYNTAX_KEYSTROKE) &&
+        !ZED_CURSOR_MODE_KEYSTROKES.some((keystroke) => rawContent?.includes(keystroke))))
   ) {
     return { managedKeymaps: undefined, keymapFileCreated: undefined };
   }
@@ -1848,6 +1865,80 @@ async function syncZedSettingsFile(
   };
 }
 
+async function syncZedThemeFiles(
+  configDir: string,
+  enabledMods: ReadonlySet<string>,
+  state: StoredState,
+): Promise<{
+  readonly managedThemes?: Record<string, string> | undefined;
+  readonly themesDirCreated?: boolean | undefined;
+}> {
+  const themesDir = NodePath.join(configDir, "themes");
+  const cursorModeEnabled = enabledMods.has(ZED_CURSOR_MODE_MOD_ID);
+  const prevManagedThemes: Record<string, string> = { ...state.managedThemes };
+  const themePath = zedCursorModeThemePath(configDir);
+  const expectedContent = buildZedCursorThemeJson();
+  const expectedHash = NodeCrypto.createHash("sha256").update(expectedContent).digest("hex");
+  const prevHash = prevManagedThemes[ZED_CURSOR_MODE_THEME_FILENAME];
+
+  const existingContent = await NodeFSP.readFile(themePath, "utf8").catch((error) => {
+    if ((error as NodeJS.ErrnoException | null)?.code === "ENOENT") return undefined;
+    throw new Error("Could not read Zed's isolated Cursor theme file.", { cause: error });
+  });
+  const existingHash =
+    existingContent !== undefined
+      ? NodeCrypto.createHash("sha256").update(existingContent).digest("hex")
+      : undefined;
+
+  if (cursorModeEnabled) {
+    const dirExisted = await NodeFSP.stat(themesDir)
+      .then((stat) => stat.isDirectory())
+      .catch(() => false);
+    if (existingContent === undefined) {
+      if (prevHash === undefined) {
+        await writeFileIfChanged(themePath, expectedContent, 0o600);
+      }
+      return {
+        managedThemes: { [ZED_CURSOR_MODE_THEME_FILENAME]: prevHash ?? expectedHash },
+        themesDirCreated: state.themesDirCreated ?? !dirExisted,
+      };
+    }
+    if (existingHash === expectedHash) {
+      return {
+        managedThemes: { [ZED_CURSOR_MODE_THEME_FILENAME]: expectedHash },
+        themesDirCreated: state.themesDirCreated ?? !dirExisted,
+      };
+    }
+    if (prevHash !== undefined && existingHash === prevHash) {
+      await writeFileIfChanged(themePath, expectedContent, 0o600);
+      return {
+        managedThemes: { [ZED_CURSOR_MODE_THEME_FILENAME]: expectedHash },
+        themesDirCreated: state.themesDirCreated ?? !dirExisted,
+      };
+    }
+    // Preserve custom user edits to cursor-modern.json while keeping tracking intact.
+    return {
+      managedThemes: { [ZED_CURSOR_MODE_THEME_FILENAME]: prevHash ?? expectedHash },
+      themesDirCreated: state.themesDirCreated ?? !dirExisted,
+    };
+  }
+
+  // Mod disabled: remove cursor-modern.json only when unmodified from our managed theme.
+  if (
+    existingContent !== undefined &&
+    (existingHash === expectedHash || (prevHash !== undefined && existingHash === prevHash))
+  ) {
+    await NodeFSP.rm(themePath, { force: true }).catch(() => {});
+  }
+  if (state.themesDirCreated === true) {
+    const remaining = await NodeFSP.readdir(themesDir).catch(() => undefined);
+    if (remaining && remaining.length === 0) {
+      await NodeFSP.rmdir(themesDir).catch(() => {});
+    }
+  }
+  return { managedThemes: undefined, themesDirCreated: undefined };
+}
+
 async function syncZedProfile(
   profileDir: string,
   enabledMods: ReadonlySet<string>,
@@ -1862,6 +1953,10 @@ async function syncZedProfile(
     readonly managedKeymaps?: Record<string, unknown> | undefined;
     readonly keymapFileCreated?: boolean | undefined;
   } = { managedKeymaps: state.managedKeymaps, keymapFileCreated: state.keymapFileCreated };
+  let themeMeta: {
+    readonly managedThemes?: Record<string, string> | undefined;
+    readonly themesDirCreated?: boolean | undefined;
+  } = { managedThemes: state.managedThemes, themesDirCreated: state.themesDirCreated };
   const nextSettingsState = await syncZedSettingsFile(configDir, enabledMods, state, async () => {
     const keymapRaw = await NodeFSP.readFile(NodePath.join(configDir, "keymap.json"), "utf8").catch(
       (error) => {
@@ -1873,12 +1968,14 @@ async function syncZedProfile(
       keymapRaw !== undefined &&
       (enabledMods.has(ZED_OPEN_WORKSPACE_MOD_ID) ||
         enabledMods.has(ZED_COMPARE_SYNTAX_MOD_ID) ||
+        enabledMods.has(ZED_CURSOR_MODE_MOD_ID) ||
         state.managedKeymaps)
     ) {
       validateZedEditableFile("keymap.json", keymapRaw);
     }
     taskMeta = await syncZedTasksFile(profileDir, configDir, enabledMods, state);
     keymapMeta = await syncZedKeymapFile(configDir, enabledMods, state);
+    themeMeta = await syncZedThemeFiles(configDir, enabledMods, state);
   });
   return {
     ...nextSettingsState,
@@ -1886,6 +1983,8 @@ async function syncZedProfile(
     tasksFileCreated: taskMeta.tasksFileCreated,
     managedKeymaps: keymapMeta.managedKeymaps,
     keymapFileCreated: keymapMeta.keymapFileCreated,
+    managedThemes: themeMeta.managedThemes,
+    themesDirCreated: themeMeta.themesDirCreated,
   };
 }
 
@@ -1902,6 +2001,8 @@ async function cleanupZedProfile(
   let remainingTasksFileCreated = state.tasksFileCreated;
   let remainingManagedKeymaps = state.managedKeymaps;
   let remainingKeymapFileCreated = state.keymapFileCreated;
+  let remainingManagedThemes = state.managedThemes;
+  let remainingThemesDirCreated = state.themesDirCreated;
 
   // Clean up tasks.json, keymap.json and settings.json independently so one invalid file does not block others.
   try {
@@ -1937,13 +2038,28 @@ async function cleanupZedProfile(
     if (state.enabledMods.includes(ZED_COMPARE_SYNTAX_MOD_ID)) {
       remainingMods.add(ZED_COMPARE_SYNTAX_MOD_ID);
     }
+    if (state.enabledMods.includes(ZED_CURSOR_MODE_MOD_ID)) {
+      remainingMods.add(ZED_CURSOR_MODE_MOD_ID);
+    }
     if (
       !remainingMods.has(ZED_OPEN_WORKSPACE_MOD_ID) &&
-      !remainingMods.has(ZED_COMPARE_SYNTAX_MOD_ID)
+      !remainingMods.has(ZED_COMPARE_SYNTAX_MOD_ID) &&
+      !remainingMods.has(ZED_CURSOR_MODE_MOD_ID)
     ) {
       remainingMods.add(ZED_OPEN_WORKSPACE_MOD_ID);
     }
     errors.push(error instanceof Error ? error.message : "Could not clean up Zed keymap.json.");
+  }
+
+  try {
+    const cleanedThemes = await syncZedThemeFiles(configDir, new Set(), state);
+    remainingManagedThemes = cleanedThemes.managedThemes;
+    remainingThemesDirCreated = cleanedThemes.themesDirCreated;
+  } catch (error) {
+    if (state.enabledMods.includes(ZED_CURSOR_MODE_MOD_ID)) {
+      remainingMods.add(ZED_CURSOR_MODE_MOD_ID);
+    }
+    errors.push(error instanceof Error ? error.message : "Could not clean up Zed themes.");
   }
 
   try {
@@ -1982,6 +2098,11 @@ async function cleanupZedProfile(
           ? remainingManagedKeymaps
           : undefined,
       keymapFileCreated: remainingKeymapFileCreated,
+      managedThemes:
+        remainingManagedThemes && Object.keys(remainingManagedThemes).length > 0
+          ? remainingManagedThemes
+          : undefined,
+      themesDirCreated: remainingThemesDirCreated,
     },
     errors,
   };
@@ -2096,6 +2217,12 @@ export const NATIVE_EXTERNAL_APP_MANIFESTS: Readonly<
     editPrompt: (workspaceDir) =>
       `Zed · Isolated profile customization\n\nEdit only files inside this isolated Agent Native Zed profile (${workspaceDir}): settings.json, keymap.json, tasks.json or themes/. Never touch ~/.config/zed, ~/Library/Application Support/Zed or global system settings. Keep changes valid JSON and easy to revert.`,
     mods: [
+      {
+        id: ZED_CURSOR_MODE_MOD_ID,
+        name: "Cursor mode",
+        summary:
+          "Style Zed in matte Cursor Dark Midnight and Light with VS Code and Cursor keybindings.",
+      },
       {
         id: ZED_COMPARE_SYNTAX_MOD_ID,
         name: "Compare syntax",
@@ -2457,6 +2584,11 @@ function createSingleNativeExternalApp(
           : undefined,
         keymapFileCreated:
           typeof parsed.keymapFileCreated === "boolean" ? parsed.keymapFileCreated : undefined,
+        managedThemes: isPlainRecord(parsed.managedThemes)
+          ? (parsed.managedThemes as Record<string, string>)
+          : undefined,
+        themesDirCreated:
+          typeof parsed.themesDirCreated === "boolean" ? parsed.themesDirCreated : undefined,
         managedFileCreated:
           typeof parsed.managedFileCreated === "boolean" ? parsed.managedFileCreated : undefined,
         canRollbackEdit: parsed.canRollbackEdit === true,
@@ -2895,6 +3027,8 @@ function createSingleNativeExternalApp(
             tasksFileCreated: synced.tasksFileCreated,
             managedKeymaps: synced.managedKeymaps,
             keymapFileCreated: synced.keymapFileCreated,
+            managedThemes: synced.managedThemes,
+            themesDirCreated: synced.themesDirCreated,
           }),
         );
         const prevBackupDir = `${backupDir}.prev-${NodeCrypto.randomUUID()}`;
@@ -2951,6 +3085,8 @@ function createSingleNativeExternalApp(
         tasksFileCreated?: boolean;
         managedKeymaps?: Record<string, unknown>;
         keymapFileCreated?: boolean;
+        managedThemes?: Record<string, string>;
+        themesDirCreated?: boolean;
       };
       if (manifest.preserveLiveManagedStateOnRollback) {
         await inspectDirectoryRoot(editableWorkspace, `${manifest.name} layout`);
@@ -3077,6 +3213,8 @@ function createSingleNativeExternalApp(
                 tasksFileCreated: parsed.tasksFileCreated,
                 managedKeymaps: parsed.managedKeymaps,
                 keymapFileCreated: parsed.keymapFileCreated,
+                managedThemes: parsed.managedThemes,
+                themesDirCreated: parsed.themesDirCreated,
                 canRollbackEdit: false,
               },
         );
@@ -3237,6 +3375,7 @@ function createSingleNativeExternalApp(
         state.managedParents ||
         state.managedTasks ||
         state.managedKeymaps ||
+        state.managedThemes ||
         state.managedFileCreated
       ) {
         if (manifest.cleanupProfile) {
@@ -3255,6 +3394,8 @@ function createSingleNativeExternalApp(
               tasksFileCreated: state.tasksFileCreated,
               managedKeymaps: state.managedKeymaps,
               keymapFileCreated: state.keymapFileCreated,
+              managedThemes: state.managedThemes,
+              themesDirCreated: state.themesDirCreated,
             };
             cleanupErrors = [
               error instanceof Error
