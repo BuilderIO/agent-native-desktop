@@ -258,3 +258,19 @@ it.each(["rank-sharpness", "compare-details"])("opens the Immich %s listing", (i
     modId,
   });
 });
+
+it.each([
+  ["svgedit", "select-matching-paint"],
+  ["svgedit", "merge-shades"],
+  ["graphviz", "trace-branch"],
+  ["graphviz", "shortest-route"],
+  ["jsoncrack", "create-patch"],
+  ["jsoncrack", "find-outliers"],
+] as const)("opens the %s %s local web mod listing", (appId, id) => {
+  const modId = `${appId}:${id}`;
+  expect(modLink(modId)).toBe(`${base}?tab=mods&mod=${appId}-${id}`);
+  expect(storeDestination(readStoreLink(`${protocol}mod/${appId}-${id}`))).toMatchObject({
+    appId,
+    modId,
+  });
+});

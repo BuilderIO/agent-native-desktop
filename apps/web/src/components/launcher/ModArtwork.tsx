@@ -453,6 +453,40 @@ const summaries = new Map([
       "Preview stories at 390px mobile, 768px tablet or full width right from the Storybook toolbar.",
     ),
   ],
+  [
+    "svgedit-select-matching-paint",
+    msg(
+      "Select unlocked visible shapes with the same solid fill or stroke without touching gradients or inherited styles.",
+    ),
+  ],
+  [
+    "svgedit-merge-shades",
+    msg(
+      "Preview near-identical solid fills from the palette and consolidate them in one undo step.",
+    ),
+  ],
+  [
+    "graphviz-trace-branch",
+    msg(
+      "Right-click any rendered node to dim unreachable nodes without rewriting your DOT source. Press Escape to clear.",
+    ),
+  ],
+  [
+    "graphviz-shortest-route",
+    msg(
+      "Right-click a start node and pick a destination to highlight the fewest directed edges between them. Press Escape to clear.",
+    ),
+  ],
+  [
+    "jsoncrack-create-patch",
+    msg("Open Tools to generate and export an RFC 6902 JSON Patch edit list against pasted JSON."),
+  ],
+  [
+    "jsoncrack-find-outliers",
+    msg(
+      "Right-click an array to jump to objects with missing keys or inconsistent value types. Press Escape to clear.",
+    ),
+  ],
 ]);
 
 // Scope captures of app-specific tools to the app shown in the frame.
@@ -520,6 +554,12 @@ const nativeKeys = new Map([
   ["chrome-devtools:quick-ports", "chrome-devtools-quick-ports"],
   ["storybook:story-jump", "storybook-story-jump"],
   ["storybook:viewport-bar", "storybook-viewport-bar"],
+  ["svgedit:select-matching-paint", "svgedit-select-matching-paint"],
+  ["svgedit:merge-shades", "svgedit-merge-shades"],
+  ["graphviz:trace-branch", "graphviz-trace-branch"],
+  ["graphviz:shortest-route", "graphviz-shortest-route"],
+  ["jsoncrack:create-patch", "jsoncrack-create-patch"],
+  ["jsoncrack:find-outliers", "jsoncrack-find-outliers"],
 ]);
 
 function keyFor(id: string) {

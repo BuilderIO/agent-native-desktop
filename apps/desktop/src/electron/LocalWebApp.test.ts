@@ -634,3 +634,63 @@ it("refuses opt-in loopback apps without per-launch upstream authentication", as
     "Loopback local web apps must use a per-launch upstream secret.",
   );
 });
+
+it("serves staticSite local web apps over a private socket, injects enabled mods, and refuses path escapes", async () => {
+  const indexHtml =
+    "<!doctype html><html><head></head><body><h1>Static Local App</h1></body></html>";
+  const entrySha256 = NodeCrypto.createHash("sha256").update(indexHtml).digest("hex");
+  vi.mocked(unpackPinnedTool).mockImplementation(async (stage) => {
+    await NodeFSP.mkdir(NodePath.join(stage, "site"), { recursive: true });
+    await NodeFSP.writeFile(NodePath.join(stage, "site", "index.html"), indexHtml);
+    await NodeFSP.writeFile(NodePath.join(stage, "secret.txt"), "do-not-serve");
+  });
+  const staticRelease = {
+    url: "https://example.test/static.tar.gz",
+    bytes: 512,
+    sha256: "b".repeat(64),
+    extract: ["site"],
+    entry: "site/index.html",
+    entrySha256,
+  };
+  const staticManifest: LocalWebManifest = {
+    id: "svgedit",
+    name: "SVG-Edit",
+    version: "7.5.0",
+    repo: "https://github.com/SVG-Edit/svgedit",
+    license: "MIT",
+    release: { arm64: staticRelease, x64: staticRelease },
+    staticSite: { root: "site" },
+    run: {
+      args: () => [],
+      ready: "/index.html",
+      startPath: () => "/index.html",
+    },
+    mods: [
+      { id: "alpha", name: "Alpha", description: "", script: "window.alpha = true;" },
+      { id: "beta", name: "Beta", description: "", script: "window.beta = true;" },
+    ],
+  };
+
+  const app = createLocalWebApp(base, staticManifest);
+  const stockServer = await start(app);
+  expect(await page(stockServer)).toContain("<h1>Static Local App</h1>");
+  expect(await page(stockServer)).not.toContain("/__local-web/");
+  expect(
+    (await fetch(`${stockServer.origin}/../secret.txt`, { headers: stockServer.guest.headers }))
+      .status,
+  ).toBe(404);
+  expect((await fetch(stockServer.url)).status).toBe(403);
+  await stockServer.stop();
+
+  await app.setMod("alpha", true);
+  const moddedServer = await start(app);
+  const moddedHtml = await page(moddedServer);
+  expect(moddedHtml).toContain('<script defer src="/__local-web/alpha.js">');
+  expect(moddedHtml).not.toContain("beta.js");
+  await moddedServer.stop();
+
+  await app.setMod("alpha", false);
+  const restoredServer = await start(app);
+  expect(await page(restoredServer)).not.toContain("/__local-web/");
+  await restoredServer.stop();
+});
