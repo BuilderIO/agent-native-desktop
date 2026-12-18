@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Run the bundled installers against an isolated guest document.
 import * as NodeVM from "node:vm";
 import { expect, it, vi } from "vite-plus/test";
-import { createLiveMods, trackedAssets } from "./liveMods.ts";
+import { createLiveMods, trackedAssets, modRevision } from "./liveMods.ts";
 import { mods as draw, updateDrawMods } from "./drawdbMods.ts";
 
 const origin = "http://127.0.0.1:32418";
@@ -47,9 +47,9 @@ it("refreshes drawDB in place without replacing an unsaved diagram, and ignores 
 it("only credits the executed revision of a startup mod and never reloads an unknown document", async () => {
   const live = createLiveMods();
   const host = guest();
-  const mod = { id: "custom", name: "Custom", description: "", script: "window.marker = 1" };
+  const mod = { id: "builtin", name: "Custom", description: "", script: "window.marker = 1" };
   const script = host.context.document.createElement("script");
-  script.src = "/__local-web/custom.js";
+  script.src = "/__local-web/builtin.js";
   host.context.document.head.append(script);
   const owner = new AbortController();
   await live.open(owner.signal, origin, [mod])(host.contents);
@@ -77,10 +77,10 @@ it("rejects a cached script with the right id but a different launch revision", 
   const host = guest();
   const doc = host.context.document;
   const script = doc.createElement("script");
-  script.src = "/__local-web/custom.js";
+  script.src = "/__local-web/builtin.js";
   doc.head.append(script);
   Object.defineProperty(doc, "currentScript", { value: script });
-  const old = { id: "custom", name: "Custom", description: "", script: "window.marker = 1" };
+  const old = { id: "builtin", name: "Custom", description: "", script: "window.marker = 1" };
   const latest = { ...old, script: "window.marker = 2" };
   NodeVM.runInNewContext(trackedAssets([old])[0]!.script!, host.context);
   await live.open(new AbortController().signal, origin, [latest])(host.contents);
@@ -107,4 +107,44 @@ it("releases the mod queue after a hung guest without crediting its late reply",
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("verifies custom source against the guest's resource receipt without rewriting the file", async () => {
+  const live = createLiveMods();
+  const host = guest();
+  const mod = {
+    id: "custom",
+    name: "Custom",
+    description: "",
+    script: "window.marker = 2",
+    style: "body{color:red}",
+  };
+  expect(trackedAssets([mod])).toEqual([mod]);
+  const doc = host.context.document;
+  const script = doc.createElement("script");
+  script.src = "/__local-web/custom.js";
+  doc.head.append(script);
+  const link = doc.createElement("link");
+  link.href = "/__local-web/custom.css";
+  Object.defineProperty(link, "sheet", { value: {} });
+  doc.head.append(link);
+  let stamp = modRevision({ ...mod, script: "window.marker = 1" });
+  Object.assign(host.context, {
+    performance: {
+      getEntriesByName: (url: string) => [
+        {
+          initiatorType: url.endsWith(".css") ? "link" : "script",
+          responseStatus: 200,
+          serverTiming: [{ name: "mod", description: stamp }],
+        },
+      ],
+    },
+  });
+  const owner = new AbortController();
+  await live.open(owner.signal, origin, [mod])(host.contents);
+  expect(live.state(mod, true)).toEqual({ active: false, reopenRequired: true });
+  owner.abort();
+  stamp = modRevision(mod);
+  await live.open(new AbortController().signal, origin, [mod])(host.contents);
+  expect(live.state(mod, true)).toEqual({ active: true });
 });
