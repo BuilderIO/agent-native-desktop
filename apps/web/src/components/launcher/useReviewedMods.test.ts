@@ -7,10 +7,7 @@ import "./reviewedGetQueue";
 
 const pendingAppSetup = vi.hoisted(() => vi.fn(() => undefined));
 const diagnose = vi.hoisted(() => vi.fn());
-vi.mock("./reviewedGet", async (load) => ({
-  ...(await load<typeof import("./reviewedGet")>()),
-  diagnoseReviewedGet: diagnose,
-}));
+vi.mock("./reviewedGet", () => ({ diagnoseReviewedGet: diagnose }));
 const source = vi.hoisted(() => vi.fn());
 const trackDesktopEvent = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/analytics", () => ({ trackDesktopEvent, classifyErrorCategory: vi.fn() }));
