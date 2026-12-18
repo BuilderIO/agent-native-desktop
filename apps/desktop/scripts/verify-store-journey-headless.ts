@@ -426,8 +426,13 @@ function record(name: string, ok: boolean, detail: Record<string, unknown> = {})
 }
 
 const tempRoot = NodeFS.realpathSync(NodeOS.tmpdir());
-const proofRoot = NodePath.join(tempRoot, `t3-qa-launcher-${NodeCrypto.randomUUID()}`);
-const profile = "qa-store-journey";
+// Keep the Linux temp root short so Chromium's SingletonSocket stays well below Linux's 108-byte sun_path limit.
+const proofRootName =
+  hostPlatform === "linux"
+    ? `anq-${NodeCrypto.randomBytes(4).toString("hex")}`
+    : `t3-qa-launcher-${NodeCrypto.randomUUID()}`;
+const proofRoot = NodePath.join(tempRoot, proofRootName);
+const profile = hostPlatform === "linux" ? "qa-store" : "qa-store-journey";
 NodeFS.mkdirSync(proofRoot, { recursive: true, mode: 0o700 });
 
 const allConsoleErrors: Array<{
