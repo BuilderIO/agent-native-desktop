@@ -1057,13 +1057,16 @@ it.live("removes a task folder's clean worktrees and keeps the one with uncommit
       );
       const taskFolders = Context.get(context, TaskFolders.TaskFolders);
       const plan = yield* taskFolders.plan({ projectId: ProjectId.make("project-1") });
-      const { taskFolder } = yield* taskFolders.create({
-        plan: plan!,
-        branch: "task",
-        projectStart: { refName: "main", baseRefName: "main" },
-        startFromOrigin: false,
-        projectCommands: "permitted",
-      });
+      // Keep the index refresh in the foreground so cleanup cannot race its index.lock swap.
+      const { taskFolder } = yield* taskFolders
+        .create({
+          plan: plan!,
+          branch: "task",
+          projectStart: { refName: "main", baseRefName: "main" },
+          startFromOrigin: false,
+          projectCommands: "permitted",
+        })
+        .pipe(Effect.provide(TestClock.layer()));
       const root = taskFolder.root;
       // A nested worktree's uncommitted work must survive its thread's cleanup.
       yield* fs.writeFileString(`${root}/dist/api/tracked.txt`, "uncommitted\n");
