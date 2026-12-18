@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { storeModProfileKey } from "@t3tools/shared/storeSearch";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -15,7 +16,10 @@ import { storeSearchCatalog } from "../src/agentNativeApps/storeSearch.ts";
 const listings = Object.fromEntries(
   storeSearchCatalog.flatMap((app) => [
     [app.id, app.name + ": " + app.tagline],
-    ...app.mods.map(({ title, summary }) => [app.id + ":" + title, title + ": " + summary]),
+    ...app.mods.map(({ title, summary }) => [
+      storeModProfileKey(app.id, title),
+      title + ": " + summary,
+    ]),
   ]),
 );
 // These listings live in the desktop Mods tab without a corresponding chat listing.

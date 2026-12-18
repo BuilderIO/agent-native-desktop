@@ -28,6 +28,17 @@ function similarity(word: string, token: string) {
   return overlap >= 0.55 ? overlap * 0.7 : 0;
 }
 
+// Zen renamed these mods without changing their native IDs. Chat catalogs only carry titles.
+export function storeModProfileKey(appId: string, title: string) {
+  if (appId === "zen") {
+    if (title === "Tab Cleanup" || title === "Archive idle tabs") return "zen:tab-cleanup";
+    if (title === "Website Redesign" || title === "Site reading styles")
+      return "zen:website-redesign";
+    if (title === "Ask My Tabs" || title === "Ask across tabs") return "zen:ask-my-tabs";
+  }
+  return appId + ":" + title;
+}
+
 interface Listing {
   readonly name: string;
   readonly text: string;
@@ -51,7 +62,7 @@ export function rankStore<T>(items: readonly T[], query: string, describe: (item
     const { id, name, text, modFor, mods } = describe(item);
     const title = normalize(name);
     const fields = normalize(text);
-    const aliases = profiles.get(modFor ? modFor + ":" + name : (id ?? "")) ?? [];
+    const aliases = profiles.get(modFor ? storeModProfileKey(modFor, name) : (id ?? "")) ?? [];
     const vector = new Map<string, number>();
     function add(s: string, weight: number) {
       for (const token of tokens(s)) vector.set(token, weight);
@@ -59,7 +70,7 @@ export function rankStore<T>(items: readonly T[], query: string, describe: (item
     add(fields, 1);
     if (modFor) add(profiles.get(modFor)?.join(" ") ?? "", 1);
     for (const mod of mods ?? []) {
-      add(profiles.get(id + ":" + mod)?.join(" ") ?? "", 1);
+      add(profiles.get(storeModProfileKey(id ?? "", mod))?.join(" ") ?? "", 1);
     }
     add(aliases.join(" "), 2);
     add(title, 3);

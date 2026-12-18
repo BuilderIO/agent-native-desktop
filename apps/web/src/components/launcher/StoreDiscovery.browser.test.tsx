@@ -7,11 +7,13 @@ import {
 import { GTProvider } from "gt-react";
 import { expect, it, onTestFinished, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
+import { m } from "~/i18n/messages";
 import { act, render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { setGetStage } from "./getProgress";
 import { LauncherHome } from "./LauncherHome";
 import { editors, openEditorMods, recordLaunch, setAppHidden, t3App } from "./library";
+import { nativeExternalListing } from "./nativeExternalClient";
 import { StoreMods } from "./StoreMods";
 
 const { source } = vi.hoisted(() => {
@@ -229,7 +231,11 @@ it("shares semantic matches across Apps and Mods", async () => {
   const search = screen.getByRole("searchbox");
   await search.fill("close duplicates");
   await screen.getByRole("button", { name: "View mods" }).click();
-  await expect.element(screen.getByRole("article", { name: "Tab Cleanup" }).first()).toBeVisible();
+  const cleanup = nativeExternalListing("zen")!.mods.filter((mod) => mod.id === "tab-cleanup");
+  expect(cleanup).toHaveLength(1);
+  await expect
+    .element(screen.getByRole("article", { name: m(cleanup[0]!.name), exact: true }))
+    .toBeVisible();
   await search.fill("fotoshop");
   await screen.getByRole("button", { name: "View apps" }).click();
   await expect
