@@ -1,3 +1,4 @@
+import { newSideChatOptions } from "../newSideChatOptions";
 import { isInstallThread } from "./launcher/installSession";
 import { PendingInstalls, isStoreTurn, useHasPendingInstalls } from "./launcher/InstallStatus";
 import { ModChatStatus } from "./launcher/ModActivity";
@@ -217,7 +218,6 @@ import {
   chatTabRoute,
   chatTabsFor,
   closeChatSidebarTab,
-  newSideChatOptions,
   useChatSidebarTabs,
 } from "~/chatSidebarTabs";
 import { showThreadTab, useLauncherThreads } from "~/launcherThreadTabs";
