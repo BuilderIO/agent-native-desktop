@@ -3,7 +3,7 @@ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import type { ProjectId, ScopedThreadRef } from "@t3tools/contracts";
-import { readAppLaunch, rememberAppLaunch } from "~/appChatStore";
+import { readAppLaunch, rememberAppLaunch, rememberWorkspaceLaunch } from "~/appChatStore";
 import { finalizePromotedDraftThreadByRef, useComposerDraftStore } from "~/composerDraftStore";
 import { useLauncherThreads, type LauncherTabKey } from "~/launcherThreadTabs";
 import { resolveAppShortcutThread } from "~/lib/appShortcutThread";
@@ -100,16 +100,7 @@ async function findOrCreate(
   if (result._tag === "Failure") throw squashAtomCommandFailure(result);
   const key = scopedThreadKey(ref);
   if (entry) {
-    const { workspaceId, appId, displayName, icon, catalogId } = entry;
-    rememberAppLaunch(key, {
-      workspace: {
-        workspaceId,
-        appId,
-        displayName,
-        ...(icon && { icon }),
-        ...(catalogId && { catalogId }),
-      },
-    });
+    rememberWorkspaceLaunch(key, entry);
   } else {
     rememberAppLaunch(key, { editor });
   }

@@ -3309,7 +3309,6 @@
   "3485728e1a575af6": "Included with Agent-Native. No download needed.",
   "34901bb929deb832": "删除 {name}",
   "349cc4acb6ba8cfe": "只写请求头 JSON，例如 {example}",
-  "34a39a313b3ab3be": "Open an agent chat scoped only to Agent-Native's isolated {name} profile. Your personal {name} install and global settings are never modified.",
   "34ad1fb470ccd824": "Retry switch",
   "34ad53646f06ed80": "工作流已关闭",
   "34ad6c0a10c3f941": "使用自定义间隔。共享策略：{profile}。",
