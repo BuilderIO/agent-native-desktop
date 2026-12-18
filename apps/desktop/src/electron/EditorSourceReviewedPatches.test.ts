@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Reads the shipped reviewed patches from the repository.
 import { packageForPatch } from "@agent-native/shell/sourcePackages";
-import { editorSourceSpecs } from "@agent-native/shell/editorSources";
+import { editorSourceSpecs, photoCraftCommentsSha256 } from "@agent-native/shell/editorSources";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
@@ -22,6 +22,9 @@ it.each(editorSourceSpecs.filter((entry) => entry.reviewedPatchSha256))(
       if (!name.endsWith(".patch")) continue;
       const base = NodeFS.readFileSync(NodePath.join(root, name), "utf8");
       expect(validEditorPatch(spec, base, "base"), name).toBe(true);
+      if (spec.id === "photocraft" && name === "001-native.patch") {
+        expect(NodeCrypto.hash("sha256", base)).toBe(photoCraftCommentsSha256);
+      }
     }
 
     const primary = spec.reviewedPatchSha256!;

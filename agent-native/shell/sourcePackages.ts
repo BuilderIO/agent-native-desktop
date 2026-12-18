@@ -64,8 +64,11 @@ export const sourcePackages = {
   },
   "openpencil-agent-mentions": {
     manifest: openpencilAgentMentions,
-    patchId: "e584c569dd4eacc2b7b8a66b32a3b957510b1b120217910dd3041cdfb729b2dc",
-    previousPatchIds: ["cd5f227a63bc249337cb43e19c085344d2b04455219830f3d19e66955a50462a"],
+    patchId: "7e9fc81b2f3e8c4c9cc162203d8c1c80afa3e9eb6e84da3e4d117becd9bcff05",
+    previousPatchIds: [
+      "cd5f227a63bc249337cb43e19c085344d2b04455219830f3d19e66955a50462a",
+      "e584c569dd4eacc2b7b8a66b32a3b957510b1b120217910dd3041cdfb729b2dc",
+    ],
   },
   "openpencil-spacing-guides": {
     manifest: openpencilSpacingGuides,
@@ -90,8 +93,11 @@ export const sourcePackages = {
   },
   "openslide-agent-mentions": {
     manifest: openslideAgentMentions,
-    patchId: "a889e6b6d0b47cdbcf31289ca32eddc3c40fd9a818c4a9ecf67c1e80707d6893",
-    previousPatchIds: ["251707158152f4f4210a141dde671577d1b927749abc58044af3bdfbea2017f9"],
+    patchId: "684201770ea46979f1f409b66e67f73b7ca5b9bada1cbb2e42cad5e2b6f94cbf",
+    previousPatchIds: [
+      "251707158152f4f4210a141dde671577d1b927749abc58044af3bdfbea2017f9",
+      "a889e6b6d0b47cdbcf31289ca32eddc3c40fd9a818c4a9ecf67c1e80707d6893",
+    ],
   },
   "openslide-skip-slides": {
     manifest: openslideSkipSlides,
@@ -157,7 +163,8 @@ export const sourcePackages = {
   },
   "figcraft-swatch-pinning": {
     manifest: figcraftSwatchPinning,
-    patchId: "cd7cc093706c510f25f31f40125f137e15519b497429f0b6856ad37abadbbeb3",
+    patchId: "bd7d61af15ca7cb8c59c220fa5a9542a0f023273d6bb24b75673b49a59a1a643",
+    previousPatchIds: ["cd7cc093706c510f25f31f40125f137e15519b497429f0b6856ad37abadbbeb3"],
   },
   "figcraft-export-presets": {
     manifest: figcraftExportPresets,
@@ -229,7 +236,8 @@ export const sourcePackages = {
   },
   "opencode-review": {
     manifest: opencodeReview,
-    patchId: "d46b30584fba11790c75df60edf8f8553d63effe0c45d42b67552c61d8a1da86",
+    patchId: "411055e2ed696f252569cf2a195870c70f98a33ef62c6ff0d7ed15b5cfe94813",
+    previousPatchIds: ["d46b30584fba11790c75df60edf8f8553d63effe0c45d42b67552c61d8a1da86"],
   },
   "opencode-diff-bookmarks": {
     manifest: opencodeDiffBookmarks,

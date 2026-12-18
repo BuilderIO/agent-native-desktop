@@ -48,7 +48,7 @@ index 854e9219..9420468c 100644
        update((draft) => {
          const unique = Array.from(new Set(next))
 diff --git a/packages/gui-plugins/src/review/panel.tsx b/packages/gui-plugins/src/review/panel.tsx
-index 01bea0e0..130f9e19 100644
+index 01bea0e0..95f76ce5 100644
 --- a/packages/gui-plugins/src/review/panel.tsx
 +++ b/packages/gui-plugins/src/review/panel.tsx
 @@ -52,7 +52,8 @@ import {
@@ -112,7 +112,7 @@ index 01bea0e0..130f9e19 100644
 +            {(file) => (
 +              <ReviewedToggle
 +                done={reviewed().has(file)}
-+                reviewed={reviewed().size}
++                reviewed={navigationFiles().filter((path) => reviewed().has(path)).length}
 +                total={navigationFiles().length}
 +                onToggle={() => toggleReviewed(file)}
 +              />
@@ -125,7 +125,7 @@ index 01bea0e0..130f9e19 100644
          // Always mounted: the sidebar header hosts the changes-mode dropdown,
          // which must stay reachable when the current mode has zero diffs.
 diff --git a/packages/gui-plugins/src/review/parts.tsx b/packages/gui-plugins/src/review/parts.tsx
-index 94b7e04a..f02ce75b 100644
+index 94b7e04a..d948ac1b 100644
 --- a/packages/gui-plugins/src/review/parts.tsx
 +++ b/packages/gui-plugins/src/review/parts.tsx
 @@ -2,6 +2,7 @@ import { Match, Show, Switch } from "solid-js"
@@ -136,7 +136,7 @@ index 94b7e04a..f02ce75b 100644
  import { Select } from "@opencode/ui/select"
  import { usePlugin } from "@opencode/plugin/gui"
  import type Review from "./index"
-@@ -102,6 +103,31 @@ export function ReviewPanelEmpty(props: { review: ReviewModel }) {
+@@ -102,6 +103,37 @@ export function ReviewPanelEmpty(props: { review: ReviewModel }) {
    )
  }
  
@@ -153,14 +153,20 @@ index 94b7e04a..f02ce75b 100644
 +      variant={props.done ? "ghost" : "outline"}
 +      class="review-reviewed-toggle"
 +      aria-pressed={props.done}
-+      title={ctx.t("reviewed.progress", { reviewed: props.reviewed, total: props.total })}
++      title={
++        props.reviewed
++          ? ctx.t("reviewed.progress", { reviewed: props.reviewed, total: props.total })
++          : ctx.t("reviewed.mark")
++      }
 +      onClick={() => props.onToggle()}
 +    >
 +      <span data-slot="review-reviewed-icon">
 +        <Icon name="check" size="small" />
 +      </span>
-+      <span data-slot="review-reviewed-label">{props.done ? ctx.t("reviewed.done") : ctx.t("reviewed.mark")} ·</span>
-+      {props.reviewed}/{props.total}
++      <span data-slot="review-reviewed-label">{props.done ? ctx.t("reviewed.done") : ctx.t("reviewed.mark")}</span>
++      <Show when={props.reviewed > 0}>
++        <span>{props.reviewed}/{props.total}</span>
++      </Show>
 +    </Button>
 +  )
 +}
