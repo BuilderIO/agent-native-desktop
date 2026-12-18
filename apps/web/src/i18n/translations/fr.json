@@ -1896,6 +1896,7 @@
   "20283eb1dd6119f9": "{count, plural, one {{count} pièce jointe} other {{count} pièces jointes}}",
   "2028c02df18f2ccd": "Ramène la discussion avant ce message. Votre prompt et vos pièces jointes reviennent dans la zone de saisie. « Annuler aussi les fichiers » annule également vos propres modifications.",
   "202e13f15a3dcd30": "Copier le lien",
+  "202f23987dd368a5": "Vérifiez un total inattendu dans Univer Sheets. Sélectionnez une formule pour voir les valeurs intermédiaires, puis accédez aux cellules référencées ou aux formules qui utilisent le résultat. Le surlignage préserve la mise en forme.",
   "203125a243ff0237": "Check review status",
   "203348132d1632c1": "Enregistrez le nouvel horaire ou annulez l’aperçu pour conserver l’horaire initial.",
   "20385e00db2ba64d": "Échec du replay",
@@ -2332,6 +2333,7 @@
   "26dee15a55a75ed7": "Conversations absentes du diff chargé jusqu’ici",
   "26eaafd6014b09d3": "Sent by Agent-Native",
   "26eddcb7037d2b3f": "Le chat voit mes pages",
+  "26f1158652ca38a2": "Identifiez les données d’une formule et les totaux qui en dépendent.",
   "26f2732fd6317056": [
     "L’estimation API exclut",
     " ",
@@ -13120,6 +13122,7 @@
   "d9e7a0d7e25520af": "Activer l’accès réseau",
   "d9f6a13ca0eaf5c2": "Volet de lecture fractionné",
   "da023743d1109ceb": "Calendrier intégré pour vérifier vos disponibilités pendant que vous répondez",
+  "da0977210579dd63": "Univer : Audit de formules et surlignage des antécédents",
   "da0cfe99e8d475b7": "Rectangle",
   "da0d3dc454487a26": "Question suivante",
   "da13069e7a3a8ffd": "Agrandir la zone de saisie",

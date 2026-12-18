@@ -70,6 +70,12 @@ const picks = [
     search: "brave command center",
   },
   {
+    id: "univer-formula-auditor",
+    appId: "univer",
+    name: msg("Univer: Formula Auditor & Precedent Highlighter"),
+    search: "formula auditor",
+  },
+  {
     id: "chrome-devtools-responsive-bar",
     appId: "chrome-devtools",
     name: msg("Responsive Viewport Bar"),
