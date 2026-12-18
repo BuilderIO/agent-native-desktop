@@ -207,3 +207,62 @@ it("keeps a shared picker open for a second app when the first selection is canc
   expect(await b.thread).toEqual(scope("video"));
   b.cancel();
 });
+
+it.each(["cancelled", "unverified"] as const)(
+  "withdraws dependent mods when setup is %s, while a second app runs independently",
+  async (outcome) => {
+    api.connected = true;
+    const parent = scope("parent-" + outcome);
+    const other = scope("other-" + outcome);
+    api.createThread.mockResolvedValueOnce(parent).mockResolvedValueOnce(other);
+    const app = startAppInstall("draw", here);
+    const first = startAppInstall("draw", here, { modId: "grid" });
+    const duplicate = startAppInstall("draw", here, { modId: "grid" });
+    const second = startAppInstall("draw", here, { modId: "guide" });
+    const player = startAppInstall("music", here, { modId: "notes" });
+    const gate = Promise.withResolvers<void>();
+    const turns: ScopedThreadRef[] = [];
+    api.sendTurn.mockImplementation(async (ref: ScopedThreadRef) => {
+      turns.push(ref);
+      if (ref === parent) await gate.promise;
+      else claimInstallMod(ref, "music", "notes");
+    });
+    const started = app.run(vi.fn());
+    const pending = [first.run(), duplicate.run(), second.run()];
+    try {
+      expect(await player.run()).toBe(true);
+      expect(await first.thread).toBe(parent);
+      expect(sessionForThread(parent)?.items.map((i) => i.modId)).toEqual([
+        undefined,
+        "grid",
+        "guide",
+      ]);
+      expect(duplicate.signal.aborted).toBe(true);
+      gate.resolve();
+      await started;
+      app.finish(outcome);
+      expect(await Promise.all(pending)).toEqual([false, false, false]);
+      expect(first.signal.aborted && second.signal.aborted).toBe(true);
+      expect(turns).toEqual([parent, other]);
+    } finally {
+      gate.resolve();
+      for (const handle of [app, first, duplicate, second, player]) handle.cancel();
+      api.sendTurn.mockReset();
+    }
+  },
+);
+
+it("releases a failed thread creation and lets a new click start cleanly", async () => {
+  api.connected = true;
+  api.createThread
+    .mockRejectedValueOnce(new Error("interrupted"))
+    .mockResolvedValueOnce(scope("restart"));
+  const failed = startAppInstall("paint", here, { modId: "color" });
+  expect(await failed.thread).toBeNull();
+  expect(failed.signal.aborted).toBe(true);
+  const retry = startAppInstall("paint", here, { modId: "color" });
+  expect(await retry.thread).toEqual(scope("restart"));
+  failed.cancel();
+  expect(retry.signal.aborted).toBe(false);
+  retry.cancel();
+});

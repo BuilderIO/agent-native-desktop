@@ -135,3 +135,88 @@ it("keeps a pending mod chat beside its original app after switching to Calendar
     threadSelection.current = null;
   }
 });
+
+it.each([
+  "idle",
+  "busy",
+  "draft",
+  "unrelated",
+  "plan",
+  "other model",
+  "different project",
+  "pending approval",
+  "held queue",
+] as const)("selects a scoped mod chat without changing the source (%s)", async (state) => {
+  const { EnvironmentId, ThreadId, ProviderInstanceId } = await import("@t3tools/contracts");
+  const { rememberAppLaunch } = await import("~/appChatStore");
+  const { useComposerDraftStore } = await import("~/composerDraftStore");
+  const { scopedThreadKey } = await import("@t3tools/client-runtime/environment");
+  const ref = {
+    environmentId: EnvironmentId.make("local"),
+    threadId: ThreadId.make("origin-" + state),
+  };
+  const from = scopedThreadKey(ref);
+  const modelSelection = { instanceId: ProviderInstanceId.make("codex"), model: "configured" };
+  const origin = { from, active: "editor:figcraft" as const };
+  const draft = useComposerDraftStore.getState();
+  const source = {
+    runtimeMode: "approval-required",
+    interactionMode: state === "plan" ? "plan" : "default",
+    projectId: state === "different project" ? "customer-project" : "scratch",
+    originApp: null,
+    archivedAt: null,
+    modelSelection:
+      state === "other model" ? { ...modelSelection, model: "another" } : modelSelection,
+    runtime: state === "busy" ? { status: "running" } : null,
+    hasPendingApprovals: state === "pending approval",
+    latestRun: state === "held queue" ? { status: "queued" } : null,
+    source: {},
+    pendingBackgroundTasks: [],
+    lineage: {},
+  };
+  command.mockClear();
+  shell.mockReturnValue(source);
+  useChatSidebarTabs.setState({ groups: {}, sideChats: {} });
+  useLauncherThreads.setState(new Map(), true);
+  showThreadTab(from, "editor:calendar", true);
+  showThreadTab(from, origin.active, false);
+  threadSelection.current = from;
+  if (state !== "unrelated") rememberAppLaunch(from, { editor: "figcraft" });
+  if (state === "draft") draft.setPrompt(ref, "keep me");
+  try {
+    const session = await modJobGateway.createThread("Install", origin, {
+      environmentId: "local",
+      modelSelection,
+      signal: new AbortController().signal,
+    });
+    expect(threadSelection.current).toBe(from);
+    expect(useLauncherThreads.getState().get(from)?.chat).toBe(false);
+    if (state === "idle") {
+      expect(session).toEqual(ref);
+      expect(command.mock.calls).toHaveLength(1);
+    } else {
+      expect(session?.threadId).toBe("job");
+      expect(command).toHaveBeenLastCalledWith(
+        expect.anything(),
+        "create",
+        expect.objectContaining({
+          input: expect.objectContaining({
+            projectId: "scratch",
+            runtimeMode: "approval-required",
+          }),
+        }),
+        expect.anything(),
+      );
+      expect(chatTabsFor(useChatSidebarTabs.getState().groups, from)).toEqual([from, "local:job"]);
+      expect(useLauncherThreads.getState().get("local:job")?.tabs).toEqual([
+        "editor:calendar",
+        origin.active,
+      ]);
+      if (state === "draft") expect(draft.getComposerDraft(ref)?.prompt).toBe("keep me");
+    }
+  } finally {
+    threadSelection.current = null;
+    draft.setPrompt(ref, "");
+    shell.mockReturnValue(null);
+  }
+});

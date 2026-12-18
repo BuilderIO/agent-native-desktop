@@ -3,8 +3,14 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, RuntimeRequestId } from "@t3tools/contracts";
+import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
+import { isRuntimeModeAbove, type EnvironmentId, type RuntimeRequestId } from "@t3tools/contracts";
 
+import { readAppLaunch, rememberAppLaunch } from "~/appChatStore";
+import { composerDraftHasUserContent, useComposerDraftStore } from "~/composerDraftStore";
+import { editableAppProject } from "~/lib/editableAppProject";
+import { isLiveAppChat } from "~/lib/appChat.logic";
 import { addAgentChatTab, captureAgentChatOrigin } from "~/chatSidebarTabs";
 import { readThreadShell } from "~/state/entities";
 import { newMessageId, newThreadId } from "~/lib/utils";
@@ -27,22 +33,70 @@ const ref = (thread: { environmentId: string; threadId: string }) => ({
   input: { threadId: thread.threadId as ReturnType<typeof newThreadId> },
 });
 
-/**
- * The real chat APIs, driven without touching the router: a job's thread is created without
- * navigating and opens as a chat tab beside the active app; the visible route never changes and nothing runs on a model
- * until the user asks.
- */
+// The selected app tab can belong to a completely unrelated conversation.
+// Only the launch identity can authorize reuse, never the displayed tab alone.
+function installOrigin(
+  origin: ReturnType<typeof captureAgentChatOrigin>,
+  environmentId: EnvironmentId,
+) {
+  if (!origin?.active?.startsWith("editor:")) return;
+  const ref = parseScopedThreadKey(origin.from);
+  if (ref?.environmentId !== environmentId) return;
+  const editor = origin.active.slice("editor:".length);
+  const launch = readAppLaunch(origin.from);
+  const shell = readThreadShell(ref);
+  const drafts = useComposerDraftStore.getState();
+  const draft = drafts.getComposerDraft(ref);
+  const unsent = drafts.getDraftSessionByRef(ref);
+  const mode = shell?.runtimeMode ?? unsent?.runtimeMode ?? "approval-required";
+  const ceiling =
+    draft?.runtimeMode && isRuntimeModeAbove(mode, draft.runtimeMode) ? draft.runtimeMode : mode;
+  const reusable =
+    launch &&
+    "editor" in launch &&
+    launch.editor === editor &&
+    captureAgentChatOrigin(editor)?.from === origin.from &&
+    shell &&
+    isLiveAppChat(shell) &&
+    !shell.originApp &&
+    !shell.branch &&
+    !shell.worktreePath &&
+    !shell.lineage.parentThreadId &&
+    !shell.delegatedFrom &&
+    !shell.workflowRun &&
+    !shell.source.activeRunId &&
+    !shell.source.pendingRuntimeRequest &&
+    !threadRuntimeIsActive(shell.runtime) &&
+    (!shell.latestRun || shell.latestRun.status === "completed") &&
+    !shell.hasPendingApprovals &&
+    !shell.hasPendingUserInput &&
+    !shell.hasActionableProposedPlan &&
+    !shell.pendingBackgroundTasks.length &&
+    !shell.limitRecovery &&
+    shell.interactionMode === "default" &&
+    draft?.interactionMode !== "plan" &&
+    (!unsent || unsent.promotedTo) &&
+    !composerDraftHasUserContent(draft) &&
+    (!draft?.activeProvider || draft.activeProvider === shell.modelSelection.instanceId) &&
+    ceiling === shell.runtimeMode;
+  return { ref, editor, ceiling, shell: reusable ? shell : null };
+}
+
 export const modJobGateway: ModJobGateway = {
   async createThread(title, origin = captureAgentChatOrigin(), install) {
     const environmentId = readPrimaryEnvironmentId();
     if (!environmentId) return null;
-    // Keep job chats in the app's scratch workspace, never in the user's active repo.
-    const opened = await runAtomCommand(
-      appAtomRegistry,
-      projectEnvironment.openScratch,
-      { environmentId, input: {} },
-      options,
-    );
+    const initial = install && installOrigin(origin, environmentId);
+    const bound =
+      initial && origin?.active ? await editableAppProject(environmentId, origin.active) : null;
+    const opened = bound
+      ? { _tag: "Success" as const, value: bound.project }
+      : await runAtomCommand(
+          appAtomRegistry,
+          projectEnvironment.openScratch,
+          { environmentId, input: {} },
+          options,
+        );
     if (
       opened._tag === "Failure" ||
       (install &&
@@ -52,6 +106,24 @@ export const modJobGateway: ModJobGateway = {
     )
       return null;
     const project = opened.value;
+    const current = initial && installOrigin(origin, environmentId);
+    const shell = current?.shell;
+    if (
+      install &&
+      initial?.shell &&
+      shell &&
+      shell.projectId === project.id &&
+      shell.modelSelection.instanceId === install.modelSelection.instanceId &&
+      shell.modelSelection.model === install.modelSelection.model &&
+      shell.latestRun?.runId === initial.shell.latestRun?.runId &&
+      !isRuntimeModeAbove(shell.runtimeMode, initial.ceiling)
+    )
+      return current.ref;
+    const defaults = launcherThreadDefaults(project);
+    let runtimeMode = defaults.runtimeMode;
+    for (const ceiling of [initial?.ceiling, current?.ceiling]) {
+      if (ceiling && isRuntimeModeAbove(runtimeMode, ceiling)) runtimeMode = ceiling;
+    }
     const threadId = newThreadId();
     settle(
       await runAtomCommand(
@@ -63,7 +135,8 @@ export const modJobGateway: ModJobGateway = {
             threadId,
             projectId: project.id,
             title,
-            ...launcherThreadDefaults(project),
+            ...defaults,
+            runtimeMode,
             ...(install && { modelSelection: install.modelSelection }),
             interactionMode: "default",
             branch: null,
@@ -74,6 +147,10 @@ export const modJobGateway: ModJobGateway = {
         options,
       ),
     );
+    if (install && (install.signal.aborted || readPrimaryEnvironmentId() !== environmentId))
+      return null;
+    if (initial)
+      rememberAppLaunch(scopedThreadKey({ environmentId, threadId }), { editor: initial.editor });
     addAgentChatTab({ environmentId, threadId }, origin);
     return { environmentId, threadId };
   },
@@ -99,7 +176,10 @@ export const modJobGateway: ModJobGateway = {
               readThreadShell({
                 environmentId: pending.environmentId,
                 threadId: pending.input.threadId,
-              })?.runtimeMode ?? appAtomRegistry.get(primaryServerSettingsAtom).defaultRuntimeMode,
+              })?.runtimeMode ??
+              (install
+                ? "approval-required"
+                : appAtomRegistry.get(primaryServerSettingsAtom).defaultRuntimeMode),
             interactionMode: "default",
             createdAt: new Date().toISOString(),
           },

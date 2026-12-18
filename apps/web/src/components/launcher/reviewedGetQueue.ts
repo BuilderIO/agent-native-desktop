@@ -609,7 +609,6 @@ export function enqueueGet(input: GetInput) {
       : null;
   const focus = typeof document === "undefined" ? null : document.activeElement;
   const surface = focus?.closest("main");
-  // A Get never joins the conversation the user is in. Its recovery work gets a chat of its own.
   // The opening tab may still be resolving its thread when the user retries
   // from the Store. Keep its exact job, even after setup has been dismissed.
   // Cancelled attempts can still be draining and always need a new identity.
@@ -732,6 +731,7 @@ export function enqueueGet(input: GetInput) {
       if (entries.get(id) === entry && pending(entry) && !cancelGet(id)) input.cancelNative?.();
     };
     entry.session = startModInstall(appId, id, item.name, input.router, {
+      fromEditor: inApp,
       current: currentView,
       cancel,
       signal,
