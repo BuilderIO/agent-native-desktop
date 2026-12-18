@@ -427,11 +427,6 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         sha256: sourcePackages["excalidraw-frame-navigator"].patchId,
       },
       {
-        name: "Paste Mermaid Diagrams",
-        description: sourcePackages["excalidraw-mermaid-import"].manifest.description,
-        sha256: sourcePackages["excalidraw-mermaid-import"].patchId,
-      },
-      {
         name: sourcePackages["excalidraw-paste-table"].manifest.title,
         description: sourcePackages["excalidraw-paste-table"].manifest.description,
         sha256: sourcePackages["excalidraw-paste-table"].patchId,
@@ -507,20 +502,9 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     previousReviewedPatchSha256: sourcePackages["super-productivity-focus3"].previousPatchIds,
     additionalReviewedPatches: [
       {
-        name: "All Tasks",
-        description:
-          "See every task across Inbox, projects and backlog in one filterable master list.",
-        sha256: sourcePackages["super-productivity-alltasks"].patchId,
-      },
-      {
         name: "Reschedule overdue tasks",
         description: "Move missed plans together without changing deadlines.",
         sha256: sourcePackages["super-productivity-freshstart"].patchId,
-      },
-      {
-        name: "Compact Focus Timer Bar",
-        description: sourcePackages["super-productivity-focus-bar"].manifest.description,
-        sha256: sourcePackages["super-productivity-focus-bar"].patchId,
       },
     ],
     webDir: ".",
