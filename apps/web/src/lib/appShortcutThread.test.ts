@@ -1,7 +1,11 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
-import { resolveAppShortcutThread } from "./appShortcutThread";
+import {
+  APP_THREAD_RESUME_WINDOW_MS,
+  resolveAppShortcutThread,
+  threadMeaningfulActivityAt,
+} from "./appShortcutThread";
 
 const environmentId = EnvironmentId.make("mac");
 const mail = JSON.stringify(["beta", "mail"]);
@@ -185,5 +189,57 @@ describe("desktop app shortcut destination", () => {
         ],
       }),
     ).toBeNull();
+  });
+
+  describe("12 hour resume window", () => {
+    const now = Date.parse("2026-12-18T12:00:00Z");
+    const ago = (ms: number) => new Date(now - ms).toISOString();
+    const hours = (n: number) => n * 60 * 60 * 1000;
+    const live = (id: string, active: number, extra: object = {}) => ({
+      ...thread(id, 0),
+      createdAt: ago(hours(48)),
+      lastVisitedAt: ago(active),
+      updatedAt: ago(0),
+      latestUserMessageAt: ago(active),
+      ...extra,
+    });
+    const windowed = (threads: ReturnType<typeof live>[], more = {}) =>
+      pick({ source: "launcher", resumeWindow: { now }, threads, ...more });
+
+    it("resumes the newest chat inside the window and starts fresh past it", () => {
+      const older = live("older", hours(5));
+      const newer = live("newer", hours(1));
+      expect(windowed([older, newer])?.key).toBe(key(newer));
+      expect(windowed([live("stale", hours(13))])).toBeNull();
+      expect(windowed([live("edge", APP_THREAD_RESUME_WINDOW_MS + 1)])).toBeNull();
+      expect(windowed([live("edge", APP_THREAD_RESUME_WINDOW_MS)])?.key).toBe(key(live("edge", 0)));
+    });
+
+    it("ignores visits and background updates, but counts runs", () => {
+      const visited = live("v", hours(30), { lastVisitedAt: ago(0) });
+      expect(windowed([visited])).toBeNull();
+      const ran = live("ran", hours(30), {
+        latestRun: { requestedAt: null, startedAt: null, completedAt: ago(hours(2)) },
+      });
+      expect(windowed([ran])?.key).toBe(key(ran));
+      expect(
+        threadMeaningfulActivityAt({
+          ...visited,
+          latestUserMessageAt: null,
+          createdAt: ago(hours(1)),
+        }),
+      ).toBe(now - hours(1));
+    });
+
+    it("drops a stale pin, keeps unsent drafts and is off without a window", () => {
+      const stalePin = live("stale-pin", hours(20), { pinnedAt: at(1) });
+      const fresh = live("fresh", hours(2));
+      expect(windowed([stalePin, fresh])?.key).toBe(key(fresh));
+      expect(windowed([stalePin], { drafts: { draft } })?.target).toEqual({
+        kind: "draft",
+        draftId: "draft",
+      });
+      expect(pick({ source: "launcher", threads: [stalePin] })?.key).toBe(key(stalePin));
+    });
   });
 });

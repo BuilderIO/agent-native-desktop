@@ -16,11 +16,39 @@ type ShortcutThread = Pick<
   | "deletedAt"
   | "archivedAt"
   | "settledOverride"
-> & { readonly projectId?: ProjectId | undefined };
+  | "createdAt"
+> & {
+  readonly projectId?: ProjectId | undefined;
+  readonly latestUserMessageAt?: string | null | undefined;
+  readonly latestUserAuthoredMessageAt?: string | null | undefined;
+  readonly latestRun?:
+    | Pick<
+        NonNullable<EnvironmentThreadShell["latestRun"]>,
+        "requestedAt" | "startedAt" | "completedAt"
+      >
+    | null
+    | undefined;
+};
 type ShortcutDraft = Pick<
   DraftSessionState,
   "environmentId" | "threadId" | "promotedTo" | "originApp" | "createdAt"
 > & { readonly projectId?: ProjectId | undefined };
+
+/** A default app open resumes a conversation only while it saw real work this recently. */
+export const APP_THREAD_RESUME_WINDOW_MS = 12 * 60 * 60 * 1000;
+
+/** Messages and runs only: opening, pinning or background bookkeeping never count as activity. */
+export function threadMeaningfulActivityAt(thread: ShortcutThread) {
+  const times = [
+    thread.latestUserAuthoredMessageAt,
+    thread.latestUserMessageAt,
+    thread.latestRun?.requestedAt,
+    thread.latestRun?.startedAt,
+    thread.latestRun?.completedAt,
+    thread.createdAt,
+  ].map((value) => (value ? Date.parse(value) : Number.NaN));
+  return Math.max(0, ...times.filter(Number.isFinite));
+}
 
 export function resolveAppShortcutThread(
   input: {
@@ -28,6 +56,8 @@ export function resolveAppShortcutThread(
     appKey: string;
     projectId?: ProjectId;
     editor?: boolean;
+    /** When set, a chat with no meaningful activity in the last 12 hours is not resumed. */
+    resumeWindow?: { now: number };
     launchTab?: (key: string) => string | undefined;
     threads: readonly ShortcutThread[];
     drafts: Readonly<Record<string, ShortcutDraft>>;
@@ -66,6 +96,11 @@ export function resolveAppShortcutThread(
     if (best?.pinned && !pinned) continue;
     const threadRef = { environmentId, threadId: thread.id };
     const key = scopedThreadKey(threadRef);
+    if (
+      input.resumeWindow &&
+      input.resumeWindow.now - threadMeaningfulActivityAt(thread) > APP_THREAD_RESUME_WINDOW_MS
+    )
+      continue;
     if (!matches(key, thread.originApp)) continue;
     const visited = Math.max(
       launcherThreads.get(key)?.visitedAt ?? 0,

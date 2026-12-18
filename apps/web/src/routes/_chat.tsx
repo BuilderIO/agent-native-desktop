@@ -122,6 +122,7 @@ function shortcutDestination(
     source: "shortcut",
     appKey,
     environmentId,
+    resumeWindow: { now: Date.now() },
     threads,
     drafts: useComposerDraftStore.getState().draftThreadsByThreadKey,
     launcherThreads: useLauncherThreads.getState(),
