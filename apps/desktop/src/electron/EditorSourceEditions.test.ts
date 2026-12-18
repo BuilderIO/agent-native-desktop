@@ -6007,6 +6007,8 @@ it("stages static JS Paint runtime files, applies both reviewed mods independent
     "src/tools.js": "export const brush = 'stock';\n",
     "src/menus.js": "export const menus = ['View'];\n",
     "styles/layout.css": "body { margin: 0; }\n",
+    "lib/tracky-mouse/core/tracky-mouse.js": "runtime",
+    "lib/tracky-mouse/website/index.html": "demo",
     "tests/should-not-ship.txt": "ignored test file\n",
   });
 
@@ -6034,28 +6036,17 @@ it("stages static JS Paint runtime files, applies both reviewed mods independent
   await NodeFSP.writeFile(NodePath.join(modsDir, "reviewed", rev + ".patch"), patchMirror);
   await NodeFSP.writeFile(NodePath.join(modsDir, "reviewed", tileSha + ".patch"), patchTile);
 
+  const jspaint = editorSourceById("jspaint");
+  if (jspaint?.kind !== "static") throw new Error("Expected a static JS Paint edition");
   const spec: EditorSourceSpec = {
-    kind: "static",
-    isolate: true,
-    allowDraft: true,
-    requiresLocalEdition: true,
-    id: "jspaint",
-    name: "JS Paint",
+    ...jspaint,
     source: upstreamDir,
-    version: "1.1.0",
     revision: rev,
     reviewedPatchSha256: mirrorSha,
     additionalReviewedPatches: [
-      {
-        name: "Tile preview",
-        description: "Preview seamless patterns in a live 3x3 grid while painting the center tile.",
-        sha256: tileSha,
-      },
+      { name: "Tile preview", description: "Repeat the canvas", sha256: tileSha },
     ],
-    webDir: ".",
-    files: ["index.html", "src", "styles"],
-    entryMarker: "JS Paint",
-    editableRoots: ["index.html", "src/", "styles/"],
+    files: ["index.html", "src", "styles", "lib"],
   };
 
   const makeMgr = () =>
@@ -6104,6 +6095,11 @@ it("stages static JS Paint runtime files, applies both reviewed mods independent
       new Request("t3code-dev://jspaint.artcraft.invalid/tests/should-not-ship.txt"),
     );
     expect(testFile.status).toBe(404);
+    const tracky = "t3code-dev://jspaint.artcraft.invalid/lib/tracky-mouse/";
+    expect(await (await packages.serve(new Request(tracky + "core/tracky-mouse.js"))).text()).toBe(
+      "runtime",
+    );
+    expect((await packages.serve(new Request(tracky + "website/index.html"))).status).toBe(404);
 
     // Removing Mirror brush leaves Tile preview active and restores stock tools.js.
     await cold.applyReviewed("jspaint", {
@@ -6121,6 +6117,17 @@ it("stages static JS Paint runtime files, applies both reviewed mods independent
       await packages.serve(new Request("t3code-dev://jspaint.artcraft.invalid/src/menus.js"))
     ).text();
     expect(menusAfterRemove).toContain("Tile Preview");
+
+    // With no packaged fallback, removing the last mod must leave a runnable local edition.
+    await cold.applyReviewed("jspaint", {
+      operation: "remove",
+      patches: [{ id: "jspaint:" + tileSha, name: "Tile preview", patch: patchTile }],
+      signal: new AbortController().signal,
+    });
+    const stock = await packages.serve(
+      new Request("t3code-dev://jspaint.artcraft.invalid/src/menus.js"),
+    );
+    expect(await stock.text()).toBe("export const menus = ['View'];\n");
   } finally {
     packages.close();
   }
