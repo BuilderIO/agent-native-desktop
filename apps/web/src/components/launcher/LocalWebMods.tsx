@@ -15,7 +15,8 @@ export function hasLocalWebMods(id: string) {
 /** Turns one mod on or off for the Store, Installed and agent tools alike. */
 export async function changeLocalWebMod(appId: string, modId: string, enabled: boolean) {
   const next = await setLocalWebMod(appId, modId, enabled);
-  closeEditor(appId);
+  // drawDB updates its menus in place, including when autosave is off.
+  if (appId !== "drawdb") closeEditor(appId);
   return next;
 }
 
@@ -79,7 +80,6 @@ export function useInstalledLocalWebMods(appIds: readonly string[]) {
   };
 }
 
-// Mods of a local web app turn on at its next open. A copy that is open closes so the change shows.
 export function useLocalWebMods(appId: string, readSaved = true) {
   const gt = useGT();
   const [state, setState] = useState<readonly LocalWebModState[] | null>(null);
