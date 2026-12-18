@@ -62,8 +62,10 @@ export function joinNewestTail(newestFirst: readonly Uint8Array[], maxBytes: num
 
 const REDACTED = "[redacted]";
 
+// Anchored at the start of a key run so a long non-secret run is scanned once, not once per
+// character; the lookahead rejects runs without a secret word before any value is considered.
 const SECRET_KEY =
-  "(?:[\\w.-]*(?:token|secret|password|passwd|passphrase|api[_-]?key|apikey|private[_-]?key|credential|authorization|cookie)[\\w.-]*)";
+  "(?<![\\w.-])(?=[\\w.-]*?(?:token|secret|password|passwd|passphrase|api[_-]?key|apikey|private[_-]?key|credential|authorization|cookie))[\\w.-]+";
 
 // Flags and token counts ("inputTokens: 1200", "hasApiKey: true") are not credentials.
 const isHarmlessValue = (head: string, value: string) =>
@@ -85,11 +87,11 @@ const SCRUB_RULES: ReadonlyArray<readonly [RegExp, string | ((...match: string[]
     (_m, head, open, close) => `${head}${open}${REDACTED}${close}`,
   ],
   [
-    new RegExp(`(\\b${SECRET_KEY}\\s*[:=]\\s*)(?!\\[redacted\\])([^\\s"',;&]+)`, "gi"),
+    new RegExp(`(${SECRET_KEY}\\s*[:=]\\s*)(?!\\[redacted\\])([^\\s"',;&]+)`, "gi"),
     (match, head, value) => (isHarmlessValue(head, value) ? match : `${head}${REDACTED}`),
   ],
   [
-    /(--[\w-]*(?:token|secret|password|api-?key|credential)[\w-]*[ =])(?!\[redacted\])\S+/gi,
+    /(?<!-)(--[\w-]*(?:token|secret|password|api-?key|credential)[\w-]*[ =])(?!\[redacted\])\S+/gi,
     (_m, head) => `${head}${REDACTED}`,
   ],
   [/(\bhttps?:\/\/)[^\s/?#@:]*:[^\s/?#@]*@/g, "$1[redacted]@"],
@@ -99,7 +101,7 @@ const SCRUB_RULES: ReadonlyArray<readonly [RegExp, string | ((...match: string[]
   [/\bxox[abposr]-[A-Za-z0-9-]{10,}/g, REDACTED],
   [/\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g, REDACTED],
   [/\bAIza[\w-]{30,}/g, REDACTED],
-  [/\b[\w.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b/g, "[email]"],
+  [/(?<![\w.+-])[\w.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b/g, "[email]"],
 ];
 
 /** Redacts credentials and personal identifiers from log text before it leaves the machine. */

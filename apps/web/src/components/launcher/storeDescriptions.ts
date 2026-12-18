@@ -60,6 +60,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "excalidraw-dark": msg(
     "Follow Desktop’s theme with a true black canvas, keep images true to color, and show matching hex values in the color picker.",
   ),
+  "excalidraw-mermaid-import": msg(
+    "Turn pasted Mermaid flowchart, sequence, architecture and class syntax into native editable shapes in Excalidraw, the open-source alternative to Miro and FigJam. Strips Markdown code fences automatically, previews shape counts live and inserts with one click and native Undo.",
+  ),
   "posthog-dense": msg(
     "Show more charts on one screen with shorter rows and tighter gaps. Only this window changes.",
   ),
@@ -71,6 +74,9 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   "super-productivity-freshstart": msg(
     "Reschedule soft-planned overdue tasks with explicit selection and Undo, leaving deadlines and repeats untouched.",
+  ),
+  "super-productivity-focus-bar": msg(
+    "Keep an always-visible Pomodoro and active-task focus strip pinned below the header in Super Productivity, the free open-source alternative to Todoist and Things. Start 25m or 50m focus blocks, switch to breaks, track daily sessions and mark tasks done without leaving your current view.",
   ),
   "figcraft-classic": msg(
     "Find Classic UI under View → Panels. Tools dock across the top, with Layers on the left and Design on the right.",
@@ -92,6 +98,12 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   "openpencil-comments": msg(
     "Post a canvas comment with @Claude to ask about a layout or color choice. The reply appears on the same thread. Ordinary comments stay local.",
+  ),
+  "openpencil-spacing-guides": msg(
+    "Hold Alt/Option or toggle Redlines to inspect live pixel distances between layers, parent frame padding and sibling gaps in OpenPencil, the free open-source Figma alternative. Draws Figma-style redlines, alignment extensions and Tailwind spacing tokens with zero cloud lock-in.",
+  ),
+  "openslide-speaker-notes": msg(
+    "Add a toggleable speaker notes drawer and live presentation timer bar per slide in Open Slide, the open-source alternative to PowerPoint, Keynote and Pitch. Track total talk time, per-slide elapsed time, pacing targets, speaking duration estimates and quick presenter cues locally.",
   ),
   openpencil: msg(
     "OpenPencil is an open-source alternative to Figma for interface design, components and design systems. Open and save .fig, .pen and .sketch files locally on your Mac with no account required, complete with auto layout, CSS Grid and Tailwind code export.",

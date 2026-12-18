@@ -79,7 +79,14 @@ describe("store search", () => {
 
   it("respects hidden and off-store apps from the live Store catalog", () => {
     const allIds = new Set(ids());
+    for (const id of ["design", "clips", "mail-2", "calendar-2"]) {
+      expect(allIds.has(id)).toBe(true);
+    }
     for (const hiddenId of [
+      "forms-2",
+      "meeting-notes-2",
+      "decks-2",
+      "slides",
       "merge-2",
       "content-2",
       "slack-2",
@@ -98,6 +105,8 @@ describe("store search", () => {
     }
     expect(ids("merge")).not.toContain("merge-2");
     expect(ids("docs")).not.toContain("content-2");
+    expect(ids("forms")).not.toContain("forms-2");
+    expect(ids("slides")).toContain("openslide");
     expect(ids("Agent-Native")).not.toContain("t3");
     expect(ids("Agent-Native")).not.toContain("dispatch");
   });

@@ -3788,7 +3788,7 @@ it("verifies bundled Super Productivity base and reviewed patches match pinned S
   expect(spec).toBeDefined();
   expect(spec?.kind).toBe("node-angular");
   expect(spec?.reviewedPatchSha256).toMatch(/^[a-f0-9]{64}$/);
-  expect(spec?.additionalReviewedPatches?.length).toBe(2);
+  expect(spec?.additionalReviewedPatches?.length).toBe(3);
 
   const modsDir = NodePath.resolve(
     import.meta.dirname,

@@ -11,7 +11,6 @@ const rememberNativeInstall = vi.hoisted(() => vi.fn());
 vi.mock("./library", () => ({ rememberNativeInstall, pendingAppSetup: () => undefined }));
 vi.mock("./sourceClient", () => ({ hasT3: true, hasSource: true, source }));
 vi.mock("~/confirmDialog", () => ({ requestConfirmDialog: confirm }));
-vi.mock("@agent-native/shell", () => ({ registerAppCaptureTarget: () => () => {} }));
 
 const none: AppFlowyStatus = {
   supported: true,
