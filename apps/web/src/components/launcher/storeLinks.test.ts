@@ -71,6 +71,12 @@ it("resolves every public group against Desktop listings without granting Get", 
     vi.resetModules();
     vi.stubGlobal("launcherPackages", { source, t3Supported: false, macToolsSupported: false });
     const restricted = await import("./library");
+    for (const id of ["drawdb", "stackedit", "mermaid"]) {
+      const app = restricted.editors.find((entry) => entry.id === id)!;
+      expect(restricted.canGet(app)).toBe(false);
+      expect(restricted.canImportEditor(app)).toBe(true);
+      expect(restricted.supportsStoreMods(id)).toBe(false);
+    }
     expect(restricted.supportsStoreMods("posthog")).toBe(true);
     expect(restricted.supportsStoreMods("opencode")).toBe(false);
     for (const slug of ["zen", "brave", "zed", "ghostty"]) {

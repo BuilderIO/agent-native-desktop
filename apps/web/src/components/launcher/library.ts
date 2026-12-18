@@ -1558,7 +1558,7 @@ export async function acquire(
         : prerequisite &&
             (app.id === "hyperframes" ||
               app.id === "opencode" ||
-              isLocalWebId(app.id) ||
+              usesLocalWeb(app.id) ||
               app.id === "plannotator" ||
               app.id === t3App.id)
           ? await prepareGuest(app, prerequisite)

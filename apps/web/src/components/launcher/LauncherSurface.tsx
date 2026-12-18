@@ -15,7 +15,7 @@ import { useLocation } from "@tanstack/react-router";
 import { Button } from "../ui/button";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useGT } from "gt-react";
-import { isLocalWebId } from "@t3tools/shared/localWebApps";
+import { isLocalWebId, isStaticEditor } from "@t3tools/shared/localWebApps";
 import { isDeveloperToolApp } from "./developerToolsCatalog";
 import { activeWorkspaceNotes, useWorkspaceApp } from "@agent-native/shell";
 import { requestConfirmDialog } from "~/confirmDialog";
@@ -31,6 +31,7 @@ import {
   subscribeLauncherControl,
   canMatchTheme,
   isAppTab,
+  usesLocalWeb,
   isLocalApp,
   isNativeApp,
   setPickerOpen,
@@ -312,7 +313,11 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
     Record<string, EditionSwitchPending & { readonly urlAtDecision: string }>
   >({});
   const reloadEditionNow = async (id: string) => {
-    if (isAppTab(id) && !["drawdb", "worldmonitor", "plannotator"].includes(id)) {
+    if (
+      isAppTab(id) &&
+      !["worldmonitor", "plannotator"].includes(id) &&
+      (id !== "drawdb" || usesLocalWeb(id))
+    ) {
       try {
         await source({ action: "close", id });
         const reply = await source({ action: "open", id });
@@ -550,7 +555,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                     )
                   ) : isAppTab(app.id) ? (
                     <>
-                      {isLocalWebId(app.id) ? (
+                      {isLocalWebId(app.id) && !isStaticEditor(app.id) ? (
                         <LocalWebEditMenu
                           appId={app.id}
                           name={app.name}
