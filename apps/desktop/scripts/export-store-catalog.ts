@@ -39,7 +39,7 @@ interface StoreRegistries {
   editors: readonly ArtcraftApp[];
   desktopAppIsListed: (app: ArtcraftApp) => boolean;
   workspaces: typeof DESKTOP_WORKSPACES;
-  hiddenFromStore: (id: string) => boolean;
+  firstPartyStoreApps: ReadonlyMap<string, string>;
   storeCollections: (
     apps: readonly ArtcraftApp[],
     workspace: readonly WorkspaceApp[],
@@ -101,7 +101,7 @@ const readStoreRegistries = Effect.fn("StoreCatalog.readRegistries")(function* (
                   export { picks } from "~/components/launcher/storeModPromos.ts";
                   export { nativeExternalListing } from "~/components/launcher/nativeExternalClient.ts";
                   export { descriptionFor } from "~/components/launcher/storeDescriptions.ts";
-                  export { hiddenFromStore } from "~/components/launcher/storeHidden.ts";
+                  export { firstPartyStoreApps } from "@t3tools/shared/storeLink";
                   export { storeCollections } from "~/components/launcher/storeCollections.ts";
                   export { galleryImages } from "~/components/launcher/StoreGallery.tsx";
                   export { featureImage } from "~/components/launcher/StoreArt.tsx";
@@ -243,7 +243,7 @@ const makeStoreCatalog = Effect.fn("StoreCatalog.make")(function* () {
         summary: workspace ? app.description : app.summary,
         description,
         storeListed: workspace
-          ? !data.hiddenFromStore(id) && id !== "merge-2" && id !== "content-2"
+          ? data.firstPartyStoreApps.has(id)
           : id !== "t3" && data.desktopAppIsListed(app),
         website: workspace
           ? new URL(app.startPath, app.origin).href
