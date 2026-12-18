@@ -395,9 +395,10 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         sha256: sourcePackages["excalidraw-dark"].patchId,
       },
       {
-        name: "Slides sidebar",
+        name: sourcePackages["excalidraw-slides"].manifest.title,
         description: sourcePackages["excalidraw-slides"].manifest.description,
         sha256: sourcePackages["excalidraw-slides"].patchId,
+        previousPatchIds: sourcePackages["excalidraw-slides"].previousPatchIds,
       },
       {
         name: "Frame Navigator",

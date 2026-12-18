@@ -17,6 +17,7 @@ import ghostty from "./icons/hosted/ghostty.png";
 import graphviz from "./icons/hosted/graphviz.svg";
 import helio from "./icons/hosted/helio.png";
 import hyperframes from "./icons/hosted/hyperframes.svg";
+import immich from "./icons/hosted/immich.svg";
 import jsoncrack from "./icons/hosted/jsoncrack.svg";
 import jspaint from "./icons/hosted/jspaint.svg";
 import mailspring from "./icons/hosted/mailspring.svg";
@@ -82,6 +83,7 @@ const artwork = new Map([
   ["excalidraw", excalidraw],
   ["graphviz", graphviz],
   ["hyperframes", hyperframes],
+  ["immich", immich],
   ["jsoncrack", jsoncrack],
   ["jspaint", jspaint],
   ["mailspring", mailspring],

@@ -26,13 +26,13 @@ it("gives each Excalidraw mod its own card and never borrows the Code window", (
   expect(names).toEqual([
     "Code window",
     "Fixed Dark Mode",
-    "Slides sidebar",
+    "Present frames",
     "Frame Navigator",
     "Paste Mermaid Diagrams",
   ]);
   expect(editorPatchIdea("excalidraw", "0".repeat(64))).toBeNull();
   expect(editorPatchIdea("excalidraw", sourcePackages["excalidraw-slides"].patchId)?.name).toBe(
-    "Slides sidebar",
+    "Present frames",
   );
   expect(
     editorPatchIdea("excalidraw", sourcePackages["excalidraw-frame-navigator"].patchId)?.name,

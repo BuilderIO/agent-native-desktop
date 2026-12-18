@@ -275,6 +275,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "zen-arc-command-chrome": msg(
     "Get the Arc Browser feel in Zen: a floating command bar over a full-bleed page and a sidebar that appears only when you reach for it. Turn it off to bring back your previous Zen layout exactly.",
   ),
+  "zed-open-workspace": msg(
+    "Open a VS Code .code-workspace file in Zed and load every local project folder together in one multi-folder window. Press Opt+Shift+Cmd+O or run Open workspace from Zed's task runner to open the active .code-workspace file or choose one from Finder. Supports JSON and JSONC comments, relative paths and file:// links while cleanly skipping remote URIs, missing folders and VS Code-only settings. Turn it off to remove the shortcut, task and helper cleanly.",
+  ),
   "zed-minimal-focus": msg(
     "Strip Zed down to the code, with no tab bar, breadcrumbs, scrollbars, gutter icons or extra panel buttons, for a calmer editor than VS Code or Cursor. Turn it off and every setting returns to what it was.",
   ),
@@ -322,6 +325,9 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   opendaw: msg(
     "openDAW is a free, open-source desktop digital audio workstation built as an alternative to Ableton Live, Logic Pro and GarageBand. Arrange multitrack clips, edit melodies in the piano roll, and mix built-in synthesizers, samplers and mastering effects with a 48 kHz WebAssembly AudioWorklet engine.",
+  ),
+  immich: msg(
+    "Immich is an open-source alternative to Google Photos. Browse a timeline, organize albums and mark favorites in a library that stays on this computer.",
   ),
   musescore: msg(
     "MuseScore Studio is a free, open-source music notation and engraving suite built as an alternative to Sibelius, Finale and Dorico. Write full orchestral scores, lead sheets and guitar tablature with live playback inside an isolated Apple silicon profile.",
@@ -762,6 +768,12 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Multi-document workspaces for organizing drafts and notes"),
     msg("Sync with Google Drive, Dropbox and GitHub repositories"),
     msg("Custom styling, HTML export and direct blog publishing"),
+  ],
+  immich: [
+    msg("Upload photos and videos from your computer"),
+    msg("Browse your timeline, albums and favorites"),
+    msg("Sign in with a local Immich account"),
+    msg("Keep your library when you remove and reinstall the app"),
   ],
   syncthing: [
     msg("Direct device-to-device folder synchronization with no cloud intermediary"),

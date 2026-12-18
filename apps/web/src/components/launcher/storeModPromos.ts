@@ -16,6 +16,12 @@ const picks = [
     search: "darkroom",
   },
   {
+    id: "zed-open-workspace",
+    appId: "zed",
+    name: msg("Open workspace"),
+    search: "open workspace",
+  },
+  {
     id: "opendaw-strip-silence",
     appId: "opendaw",
     name: msg("Strip silence"),
