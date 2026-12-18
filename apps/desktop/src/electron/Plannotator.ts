@@ -165,7 +165,7 @@ async function start(
   if (file) {
     try {
       await file.writeFile(
-        "# Plan\n\nChoose Edit to replace this text with your Markdown. Save, then select a passage to comment.\n\nSend returns your feedback to this tab for copying. No agent is connected.\n",
+        "# Plan\n\nChoose Edit to replace this text with your Markdown. Save, then select a passage to comment.\n\nSend returns your feedback to this tab so you can copy it into chat.\n",
       );
     } finally {
       await file.close();

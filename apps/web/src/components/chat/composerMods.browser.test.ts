@@ -1,3 +1,4 @@
+import { RunId } from "@t3tools/contracts";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import { expect, it, vi } from "vite-plus/test";
 import {
@@ -93,6 +94,7 @@ it("blocks discovery mutations, ambiguous IDs, missing hosts and mismatched pair
   const get = vi.fn();
   const current = () => true;
   for (const request of [
+    { ...input, installRunId: RunId.make("earlier") },
     { ...input, app: "graphviz" },
     { ...input, mods: ["check-overlaps"] },
     { ...input, mods: ["check-anchors", "check-overlaps"] },
@@ -127,7 +129,7 @@ it("blocks discovery mutations, ambiguous IDs, missing hosts and mismatched pair
   expect(get).not.toHaveBeenCalled();
 });
 
-it.each(["decline", "switch", "replace", "confirm", "followup"])(
+it.each(["decline", "switch", "stop", "replace", "confirm", "followup"])(
   "only hands the confirmed pair to Store Get once (%s)",
   async (outcome) => {
     using cleanup = new DisposableStack();
@@ -137,17 +139,27 @@ it.each(["decline", "switch", "replace", "confirm", "followup"])(
     const records = mods.map(modMentionContext);
     let id = "one";
     let visible = true;
+    const runId = RunId.make("active");
+    let running = true;
     const read = () => ({
       id,
+      runId,
       text: "Install the Plannotator one",
       context: { version: 1 as const, records: outcome === "followup" ? [] : records },
     });
     const get = vi.fn(async () => {});
     const request = () =>
-      requestMentionedMod(input, read, () => visible, get, {
-        id: "prior",
-        text: "/find-mods check anchors",
-      });
+      requestMentionedMod(
+        { ...input, installRunId: runId },
+        read,
+        () => visible,
+        get,
+        {
+          id: "prior",
+          text: "/find-mods check anchors",
+        },
+        async () => running,
+      );
     const pending = request();
     await vi.waitFor(() =>
       expect(readConfirmDialogState()).toMatchObject({
@@ -157,6 +169,7 @@ it.each(["decline", "switch", "replace", "confirm", "followup"])(
     );
     expect(await request()).toMatchObject({ status: "unavailable" });
     expect(get).not.toHaveBeenCalled();
+    if (outcome === "stop") running = false;
     if (outcome === "switch") visible = false;
     if (outcome === "replace") id = "two";
     respondToConfirmDialog(outcome !== "decline");

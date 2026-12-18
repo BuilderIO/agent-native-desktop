@@ -9,6 +9,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { enableLauncherPreview } from "~/lib/appLauncher";
+import { addChatSidebarTab, useChatSidebarTabs } from "~/chatSidebarTabs";
 import { useLauncherThreads } from "~/launcherThreadTabs";
 import {
   currentWorkspaceAppMode,
@@ -40,7 +41,7 @@ import {
 } from "../../../test/fakeEnvironment";
 import { provideEditableAppProject } from "~/lib/editableAppProject";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import { acquire, closeEditor, setWorkspaceInstalled } from "./library";
+import { acquire, closeEditor, revealEditorChat, setWorkspaceInstalled } from "./library";
 import { act, render } from "../../../test/render";
 
 // Exercise the production launcher, routing and composer with a fake socket and controlled scratch creation.
@@ -554,4 +555,61 @@ it("restores each Recent's selected tabs, closed pane and chat after losing wind
   await launcher.showChat();
   await expect.element(editor).toHaveTextContent("amber");
   launcher.expectNoSends();
+});
+
+it("restores each sibling chat's selected editor and draft from the chat tabs and Recent", async () => {
+  await using launcher = await renderLauncher();
+  const { app, typePrompt, editor, expectThread, clickRecent } = launcher;
+  const key = (threadId: ThreadId) => scopedThreadKey({ environmentId: ENVIRONMENT_ID, threadId });
+  const previous = useChatSidebarTabs.getState();
+  try {
+    const photo = await openEditor(launcher, "photocraft", "PhotoCraft");
+    await clickRecent(photo);
+    await act(() => revealEditorChat());
+    await vi.waitFor(() => expect(useLauncherThreads.getState().get(key(photo))?.chat).toBe(true));
+    await expect.element(editor).toBeVisible();
+    await typePrompt(photo, "Keep my photo");
+    const draw = await openEditor(launcher, "excalidraw", "Excalidraw");
+    await clickRecent(draw);
+    await act(() => revealEditorChat());
+    await expect.element(editor).toBeVisible();
+    await typePrompt(draw, "Keep my drawing");
+    const frame = () =>
+      app.container.querySelector<HTMLIFrameElement>('[data-style-tab="excalidraw"] iframe')!;
+    const document = frame().contentDocument!;
+    document.body.dataset.unsaved = "ink";
+    await act(() => addChatSidebarTab(key(photo), key(draw)));
+    for (const [id, name, text] of [
+      [photo, "PhotoCraft", "Keep my photo"],
+      [draw, "Excalidraw", "Keep my drawing"],
+    ] as const) {
+      const other = app.container.querySelector<HTMLButtonElement>(
+        "[data-chat-sidebar-tab]:not([aria-current])",
+      )!;
+      await page.elementLocator(other).click();
+      await vi.waitFor(() => expectThread(id));
+      await expect.element(editor).toHaveTextContent(text);
+      await expect
+        .element(
+          page
+            .getByRole("navigation", { name: "Open apps" })
+            .getByRole("button", { name, exact: true }),
+        )
+        .toHaveAttribute("aria-current", "page");
+    }
+    await clickRecent(photo);
+    await expect.element(editor).toHaveTextContent("Keep my photo");
+    await clickRecent(draw);
+    await expect.element(editor).toHaveTextContent("Keep my drawing");
+    expect(frame()).toBeVisible();
+    expect(frame().contentDocument).toBe(document);
+    expect(document.body.dataset.unsaved).toBe("ink");
+    launcher.expectNoSends();
+  } finally {
+    await act(() => {
+      useChatSidebarTabs.setState(previous, true);
+      closeEditor("photocraft");
+      closeEditor("excalidraw");
+    });
+  }
 });

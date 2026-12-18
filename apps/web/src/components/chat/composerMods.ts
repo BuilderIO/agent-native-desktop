@@ -40,13 +40,17 @@ export function composerModItems(mods: readonly StoreMod[], query: string, activ
 
 export function modMentionContext(mod: StoreMod) {
   const label = mod.name.includes(mod.appName) ? mod.name : mod.name + " · " + mod.appName;
-  return modContext(label, "Store mod reference only.", undefined, {
+  return modContext(label, "Store mod reference only.", undefined, undefined, {
     appId: mod.modFor,
     modId: mod.modId,
   });
 }
 
-type Message = Pick<OrchestrationV2ConversationMessage, "context"> & { id: string; text: string };
+type Message = Pick<OrchestrationV2ConversationMessage, "context"> & {
+  id: string;
+  text: string;
+  runId?: string | null;
+};
 export function findingMods(text: string) {
   return /^\s*\/find-mods(?:\s|$)/iu.test(text);
 }
@@ -80,9 +84,12 @@ export function requestMentionedMod(
   current: () => boolean,
   get: (mod: StoreMod) => Promise<void>,
   previous?: Message,
+  recheckRun?: () => Promise<boolean>,
 ) {
   if (input.action === "state" || input.action === "listMods") return;
   const message = read();
+  if (input.action === "installMod" && input.installRunId && input.installRunId !== message?.runId)
+    return unavailable;
   if (!message) return;
   if (findingMods(message.text)) return unavailable;
   if (input.action !== "installMod") return;
@@ -110,7 +117,8 @@ export function requestMentionedMod(
       m(msg("Install {name}"), { name: mod.name + " · " + mod.appName }),
       { confirmLabel: m(msg("Get")) },
     );
-    if (!confirmed || !valid()) return unavailable;
+    if (!confirmed || (input.installRunId && !(await recheckRun?.())) || !valid())
+      return unavailable;
     await get(mod);
     return {
       status: "busy",

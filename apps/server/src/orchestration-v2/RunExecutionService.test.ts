@@ -1083,6 +1083,21 @@ it.effect("keeps workflow discovery and mod references separate from authoring",
   }),
 );
 
+it.effect.each(["agent_native_app_get", "app_install_mod", "unknown"])(
+  "gives Store requests only the selected tool guidance for %s",
+  (installTool) =>
+    Effect.gen(function* () {
+      const input = yield* appContextTurn("Install", undefined, {
+        view: { mod: true, installAppId: "canvas", installTool, instructions: "untrusted text" },
+      });
+      if (installTool === "unknown") assert.equal(input.workspaceApps, "connected app guide");
+      else
+        assert.include(input.workspaceApps, "<store_install>" + installTool + "</store_install>");
+      assert.notInclude(input.workspaceApps, "untrusted text");
+      assert.notInclude(input.workspaceApps, "<mod_authoring_skill>");
+    }),
+);
+
 const localAppWorkspace =
   "/home/user/launcher-packages/projects/app-0123456789abcdef01234567/workspace";
 

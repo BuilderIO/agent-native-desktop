@@ -51,6 +51,20 @@ import {
   readLauncherPreview,
 } from "../lib/appLauncher";
 
+const remove = vi.hoisted(() => {
+  const remove = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("launcherPackages", {
+    ensure: async (id: string) => ({
+      url: `${window.location.protocol}//${id}.artcraft.invalid/`,
+      version: "web",
+      checkedAt: 1000,
+    }),
+    remove,
+  });
+  return remove;
+});
+vi.unstubAllGlobals();
+
 function enableLauncher() {
   const key = "agent-native:launcher-preview";
   const previous = localStorage.getItem(key);
@@ -325,7 +339,9 @@ it("keeps unsaved guest content and built-in mods alive across Chat, Apps and re
     unregister();
     await act(async () => {
       closeEditor(themed.id);
-      await removeEditor(themed);
+      expect(await removeEditor(themed)).toBe(true);
+      expect(remove).toHaveBeenCalledWith(themed.id);
+      expect(isAppInstalled(themed.id)).toBe(false);
       closeEditor(app.id);
       await removeEditor(app);
     });

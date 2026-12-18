@@ -1192,6 +1192,19 @@ it("rebuilds saved production without consuming T3 rollback or including a secon
   expect(await cold.latestDiff()).toContain("Example.ts");
 });
 
+it("never reports a clean history when the private snapshot is locked", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-history-"));
+  const { engine, cwd, css, pin } = await setup(root.path);
+  await NodeFSP.writeFile(css, "body { color: blue; }\n");
+  const lock = NodePath.join(cwd, ".git", "draft.index.lock");
+  await NodeFSP.writeFile(lock, "");
+  await expect(engine.checkpoints()).rejects.toThrow();
+  await NodeFSP.unlink(lock);
+  const reopened = createSourceEditions(root.path, pin);
+  expect((await reopened.checkpoints()).dirty).toBe(true);
+  expect(await NodeFSP.readFile(css, "utf8")).toContain("blue");
+});
+
 it("records each kept version and restores forward, saving unsaved edits first", async () => {
   await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-history-"));
   const { engine, cwd, css } = await setup(root.path);
@@ -1222,6 +1235,7 @@ it("records each kept version and restores forward, saving unsaved edits first",
     "Original",
   ]);
   expect(after.checkpoints[0]?.current).toBe(true);
+  expect(after.checkpoints[0]?.restoredFrom).toBe(first!.id);
 
   // The edits a restore replaced are one restore away.
   await engine.restoreCheckpoint(after.checkpoints[1]!.id);

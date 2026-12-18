@@ -13,6 +13,7 @@ import {
   matchWorkspaceAppLink,
   type ComposerContextId,
   type LiveAppState,
+  type OrchestrationV2ConversationMessage,
   type UnknownContextRecord,
 } from "@t3tools/contracts";
 import {
@@ -167,6 +168,7 @@ export function modContext(
   label: string,
   instructions: string,
   installAppId?: string,
+  installTool?: "agent_native_app_get" | "app_install_mod",
   modMention?: { appId: string; modId: string },
 ): UnknownContextRecord {
   const record = {
@@ -177,12 +179,27 @@ export function modContext(
     payload: {
       mod: true,
       instructions,
-      ...(modMention && { modMention }),
       ...(installAppId && { installAppId }),
+      ...(installTool && { installTool }),
+      ...(modMention && { modMention }),
     },
   };
   if (JSON.stringify(record.payload).length > 64_000) throw new Error("Mod context is too large.");
   return record;
+}
+
+export function isStoreTurn(message: OrchestrationV2ConversationMessage) {
+  if (message.role !== "user" || !message.runId) return false;
+  const record = message.context?.records[0];
+  if (record?.kind !== APP_VIEW_CONTEXT_KIND || !("payload" in record) || !isModContext(record))
+    return false;
+  const payload = record.payload;
+  return (
+    !!payload &&
+    typeof payload === "object" &&
+    "installAppId" in payload &&
+    typeof payload.installAppId === "string"
+  );
 }
 
 export function isModContext(record: unknown) {
