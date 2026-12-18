@@ -1,6 +1,7 @@
 import type { StoreLink } from "@t3tools/shared/storeLink";
 import { createContext, useContext, useEffect, useEffectEvent } from "react";
 import { requestStoreDetail } from "./library";
+import type { StoreRequest } from "./storeLinks";
 
 // Only an explicit palette choice carries this in-memory intent. Store URLs, reloads and
 // restored searches can reach the same listing but can never initiate an install.
@@ -22,8 +23,10 @@ export function requestStoreGet(tab: "apps" | "mods", query: string, target: str
   requestStoreDetail(request);
 }
 
-export function storeGetForVisit(destination: StoreLink | string | null) {
-  return destination && typeof destination !== "string" ? requests.get(destination) : undefined;
+export function storeGetForVisit(destination: StoreRequest) {
+  return destination && typeof destination !== "string" && "query" in destination
+    ? requests.get(destination)
+    : undefined;
 }
 
 export function useRequestedStoreGet() {

@@ -102,6 +102,11 @@ it("selects installed Excalidraw immediately and opens it once from the launcher
   );
 });
 
+it("treats mod details from install progress and public links as navigation only", () => {
+  expect(storeGetForVisit({ tab: "mods", localModId: "t3:custom" })).toBeUndefined();
+  expect(storeGetForVisit({ tab: "mods", mod: "excalidraw-code" })).toBeUndefined();
+});
+
 it("hands a workspace Get to the Store once without registering, opening or replaying it from a copied link", async () => {
   using _runtime = launcher();
   using cleanup = new DisposableStack();
