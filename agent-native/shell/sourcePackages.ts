@@ -21,6 +21,7 @@ import agentInbox from "../mods/t3/agent-inbox/mod.json" with { type: "json" };
 import figcraftClassic from "../mods/figcraft/figcraft-classic/mod.json" with { type: "json" };
 import figcraftSwatchPinning from "../mods/figcraft/figcraft-swatch-pinning/mod.json" with { type: "json" };
 import figcraftExportPresets from "../mods/figcraft/figcraft-export-presets/mod.json" with { type: "json" };
+import figcraftMergeShades from "../mods/figcraft/figcraft-merge-shades/mod.json" with { type: "json" };
 import figcraftSimulateColorblindness from "../mods/figcraft/figcraft-simulate-colorblindness/mod.json" with { type: "json" };
 import photocraftHistory from "../mods/photocraft/photocraft-history/mod.json" with { type: "json" };
 import photocraftSeparateTexture from "../mods/photocraft/photocraft-separate-texture/mod.json" with { type: "json" };
@@ -110,7 +111,8 @@ export const sourcePackages = {
   },
   "univer-formula-auditor": {
     manifest: univerFormulaAuditor,
-    patchId: "028c40cd69b8bda17dfb230bf8df48ee0b973a71068199bbcba71d35cf6c51c8",
+    patchId: "725c2ece9ef99ed69fb663fa55c9a14c02fcea5edc83bda3081fcffc406cf605",
+    previousPatchIds: ["028c40cd69b8bda17dfb230bf8df48ee0b973a71068199bbcba71d35cf6c51c8"],
   },
   "univer-unpivot-columns": {
     manifest: univerUnpivotColumns,
@@ -149,6 +151,10 @@ export const sourcePackages = {
     manifest: figcraftExportPresets,
     patchId: "a446f1223163035ff6acd6970cb93e8473a899ca8d8637dffb5234fbce1a80d6",
     previousPatchIds: ["686f52b2c3646d99ad0992a943d0d0aa92c121ee67009c9415972f5d3c385d98"],
+  },
+  "figcraft-merge-shades": {
+    manifest: figcraftMergeShades,
+    patchId: "dc08e0246ebf39e0b8e4507e39043658282f6c670a4807fc8f070c4729d338cf",
   },
   "figcraft-simulate-colorblindness": {
     manifest: figcraftSimulateColorblindness,

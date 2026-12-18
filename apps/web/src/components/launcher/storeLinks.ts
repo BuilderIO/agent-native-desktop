@@ -60,6 +60,7 @@ const nestedMods = new Map([
   ["figcraft:original-tabs", "figcraft"],
   ["dbeaver:assistant", "dbeaver"],
   ["mailspring:check-recipients", "mailspring"],
+  ["appflowy:export-markdown", "appflowy"],
   ["appflowy:assistant", "appflowy"],
 ]);
 
@@ -79,6 +80,7 @@ const mods = new Map([
     "excalidraw-frame-navigator",
     "figcraft-swatch-pinning",
     "figcraft-export-presets",
+    "figcraft-merge-shades",
     "figcraft-simulate-colorblindness",
     "squoosh-presets",
     "squoosh-crop-freely",

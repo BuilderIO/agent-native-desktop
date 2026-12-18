@@ -119,7 +119,6 @@ describe("codeServer manifest", () => {
   it("ships independent starter mods with gateway-safe ids and valid JS", () => {
     expect(codeServer.mods?.map((mod) => mod.id)).toEqual([
       "ask-selection",
-      "focus-workbench",
       "modern-workbench",
       "vertical-tabs",
     ]);
@@ -136,8 +135,6 @@ describe("codeServer manifest", () => {
     expect(askMod?.script).toContain("stopImmediatePropagation()");
     expect(askMod?.script).toContain(".selected-text");
     expect(askMod?.script).toContain('addEventListener("mousedown"');
-    const focusMod = codeServer.mods?.find((mod) => mod.id === "focus-workbench");
-    expect(focusMod?.script).toContain("stopImmediatePropagation()");
   });
 });
 
