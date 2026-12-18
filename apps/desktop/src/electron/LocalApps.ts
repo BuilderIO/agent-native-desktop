@@ -314,6 +314,13 @@ function appName(value: unknown) {
   return value.trim();
 }
 
+async function checkPreview(dir: string, preview: Edition) {
+  for (const folder of [preview.id, "workspace"]) {
+    if ((await snapshot(join(dir, folder))).digest !== preview.digest)
+      throw new Error("App or preview changed. Preview again before saving.");
+  }
+}
+
 async function snapshot(source: string, destination?: string) {
   await directory(source);
   const hash = NodeCrypto.createHash("sha256");
@@ -798,7 +805,12 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
       return (await snapshot(join(dir, "workspace"))).digest;
     },
 
-    preview: change(async (dir, state, id) => {
+    preview: change(async (dir, state, id, options?: { preservePreview: boolean }) => {
+      // Publishing a replacement deletes the edition that a running tab may still be serving.
+      if (options?.preservePreview && state.preview) {
+        await checkPreview(dir, state.preview);
+        return url(id, state.preview.id);
+      }
       const version = "v" + token();
       const stage = join(dir, version);
       await NodeFSP.mkdir(stage);
@@ -828,10 +840,7 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
       const unchanged = saved?.digest === preview.digest;
       if (update?.pending && (unchanged || preview.digest === update.draftDigest))
         throw new Error("Build and preview the updated app before saving.");
-      for (const folder of [preview.id, "workspace"]) {
-        if ((await snapshot(join(dir, folder))).digest !== preview.digest)
-          throw new Error("App or preview changed. Preview again before saving.");
-      }
+      await checkPreview(dir, preview);
       await publish(
         dir,
         state,

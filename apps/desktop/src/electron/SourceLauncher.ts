@@ -507,6 +507,7 @@ export const sourceRequest = Schema.Struct({
     "appflowySetMarkdown",
     "appflowyAction",
     "appflowyRemove",
+    "appflowyRemoveLegacy",
     "appflowySourceStatus",
     "appflowySourcePrepare",
     "appflowySourceReview",
@@ -2402,6 +2403,8 @@ export function createSourceLauncher(
       if (!appflowyAction) throw new Error("Choose an AppFlowy action.");
       return { appflowyResult: await appflowy.action(appflowyAction, appflowyParams) };
     }
+    if (action === "appflowyRemoveLegacy")
+      return withLocalModWork(async () => ({ appflowy: await appflowy.removeLegacy() }));
     if (action === "appflowyRemove") {
       return withLocalModWork(async () => {
         await appflowy.remove();
@@ -2784,8 +2787,14 @@ export function createSourceLauncher(
     if (action === "localVerify") {
       if (!expectedWorkspace) throw new Error("Missing local app workspace.");
       const localId = await apps.findByWorkspace(expectedWorkspace);
-      if (!localId) throw new Error("No local app matches this workspace.");
-      return { verification: await verifyLocalApp({ apps, id: localId, waitMs }) };
+      if (!localId || (background && id !== localId))
+        throw new Error("No local app matches this workspace.");
+      const verification = await verifyLocalApp({ apps, id: localId, waitMs, background });
+      const caps =
+        background &&
+        verification.previewUrl &&
+        (await apps.capabilities(localId, verification.previewUrl));
+      return { verification, ...(caps && caps.downloads ? { downloads: true } : {}) };
     }
     if (action === "create") return apps.create();
     if (action === "localList") {
@@ -3040,10 +3049,12 @@ export function createSourceLauncher(
           await editorEditions.ensureTools(
             id!,
             async (plan) => {
+              if (background && (action === "editorReview" || action === "editorPreview"))
+                return false;
               approvals.set(plan.appId, setup);
               // A Get, or a chat edit in Auto mode, already authorized it, so a built-in editor's
               // pinned, profile-local setup runs without asking, as a reviewed Get does.
-              // A background request is never one the person just made, so it always asks.
+              // Background installs and preparation still require confirmation.
               if (
                 authorized &&
                 !background &&
@@ -3808,8 +3819,10 @@ export function createSourceLauncher(
         return;
       }
       await installer.removeApp(id, async () => {
-        await styles.remove(id);
+        const spec = editorSourceById(id);
+        if (spec) await stockDownloads.remove(spec);
         await editorEditions.remove(id);
+        await styles.remove(id);
       });
     },
     async beforeEditorUpgrade(context: LauncherPackageUpgrade) {

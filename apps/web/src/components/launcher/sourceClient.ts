@@ -276,6 +276,7 @@ type Request = {
     | "appflowySetMarkdown"
     | "appflowyAction"
     | "appflowyRemove"
+    | "appflowyRemoveLegacy"
     | "appflowySourceStatus"
     | "appflowySourcePrepare"
     | "appflowySourceReview"
@@ -479,6 +480,7 @@ type Reply = Partial<SourceStatus> & {
   crossOriginIsolated?: boolean;
   downloads?: boolean;
   verification?: AppVerifyImportResult;
+  editionId?: string;
   editionUrl?: string;
   css?: string;
   draftDigest?: string;
