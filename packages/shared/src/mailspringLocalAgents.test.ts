@@ -146,10 +146,10 @@ describe.skipIf(!available)("Mailspring local agents link", () => {
     const link = await resolveMailspringAgentLink(base, probe);
     expect(link.ok).toBe(true);
     if (!link.ok) return;
-    const result = await callMailspringReadTool(link, "search_mail", { query: "from:a" });
+    const result = await callMailspringReadTool(link, "get_selected_threads", {});
     expect(result).toEqual({
       isError: false,
-      text: 'search_mail:{"query":"from:a"}:search_mail',
+      text: "get_selected_threads:{}:get_selected_threads",
     });
   });
 
@@ -163,7 +163,7 @@ describe.skipIf(!available)("Mailspring local agents link", () => {
     const { base } = await fixture({ listenerUnderElectron: true, serverName: "other" });
     const link = await resolveMailspringAgentLink(base, probe);
     if (!link.ok) throw new Error("expected a link");
-    const result = await callMailspringReadTool(link, "list_accounts", {});
+    const result = await callMailspringReadTool(link, "get_selected_threads", {});
     expect(result.isError).toBe(true);
     expect(result.text).toContain("not reachable or is not the Mailspring");
   });
@@ -216,20 +216,19 @@ describe.skipIf(!available)("Mailspring local agents link", () => {
 
 describe("Mailspring read allowlist", () => {
   it("lists only read tools and refuses every write or send tool without any request", async () => {
-    expect(MAILSPRING_READ_TOOLS).toEqual([
-      "list_accounts",
-      "list_folders",
-      "search_mail",
-      "list_threads",
-      "get_thread",
-      "get_message",
-    ]);
+    expect(MAILSPRING_READ_TOOLS).toEqual(["get_selected_threads"]);
     let requests = 0;
     const fetchImpl = (async () => {
       requests += 1;
       return new Response("{}");
     }) as unknown as typeof fetch;
     for (const tool of [
+      "list_accounts",
+      "list_folders",
+      "search_mail",
+      "list_threads",
+      "get_thread",
+      "get_message",
       "send_draft",
       "create_draft",
       "reply_to_thread",
@@ -244,6 +243,13 @@ describe("Mailspring read allowlist", () => {
       const result = await callMailspringReadTool({ port: 1, token: TOKEN }, tool, {}, fetchImpl);
       expect(result.isError).toBe(true);
     }
+    const overridden = await callMailspringReadTool(
+      { port: 1, token: TOKEN },
+      "get_selected_threads",
+      { threadId: "outside" },
+      fetchImpl,
+    );
+    expect(overridden.isError).toBe(true);
     expect(requests).toBe(0);
   });
 
@@ -255,7 +261,7 @@ describe("Mailspring read allowlist", () => {
     }) as unknown as typeof fetch;
     const result = await callMailspringReadTool(
       { port: 41_000, token: TOKEN },
-      "list_accounts",
+      "get_selected_threads",
       {},
       fetchImpl,
     );

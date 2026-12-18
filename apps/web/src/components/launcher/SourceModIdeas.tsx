@@ -12,6 +12,7 @@ import {
   Columns2Icon,
   CropIcon,
   DownloadIcon,
+  EyeIcon,
   EyeOffIcon,
   FileSearchIcon,
   Grid3X3Icon,
@@ -25,7 +26,6 @@ import {
   PaletteIcon,
   PanelsTopLeftIcon,
   PictureInPicture2Icon,
-  PresentationIcon,
   PrinterIcon,
   RefreshCwIcon,
   RepeatIcon,
@@ -109,6 +109,15 @@ const ideas = new Map(
         ),
         icon: TypeIcon,
         instructions: sourcePackages["figcraft-stress-test-text"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Simulate colorblindness"),
+        patchSha256: sourcePackages["figcraft-simulate-colorblindness"].patchId,
+        patchSummary: msg(
+          "See which red and green chart lines become indistinguishable without changing a single fill.",
+        ),
+        icon: EyeIcon,
+        instructions: sourcePackages["figcraft-simulate-colorblindness"].manifest.metadata.intent,
       },
       {
         name: msg("Linked SVG refresh"),
@@ -206,31 +215,12 @@ const ideas = new Map(
     ],
     opendaw: [
       {
-        name: msg("Compact count-in"),
-        patchSummary: msg(
-          "Move the recording countdown into a compact dial beneath the transport.",
-        ),
-        icon: AudioLinesIcon,
-        instructions: editorPatchIntents.opendaw,
-      },
-      {
         name: msg("Strip silence"),
-        patchSha256: sourcePackages["opendaw-strip-silence"].patchId,
         patchSummary: msg(
           "Cut the dead air between vocal takes while keeping every phrase on the beat.",
         ),
         icon: ScissorsIcon,
-        instructions: sourcePackages["opendaw-strip-silence"].manifest.metadata.intent,
-      },
-    ],
-    posthog: [
-      {
-        name: msg("Dense dashboards"),
-        patchSummary: msg(
-          "Show more charts on one screen with shorter rows and tighter gaps. Only this window changes.",
-        ),
-        icon: LayersIcon,
-        instructions: editorPatchIntents.posthog,
+        instructions: editorPatchIntents.opendaw,
       },
     ],
     openpencil: [
@@ -478,15 +468,6 @@ const ideas = new Map(
         ),
         icon: PlayIcon,
         instructions: sourcePackages["excalidraw-slides"].manifest.metadata.intent,
-      },
-      {
-        name: msg("Frame Navigator"),
-        patchSha256: sourcePackages["excalidraw-frame-navigator"].patchId,
-        patchSummary: msg(
-          "Turn Excalidraw, a free open-source alternative to Miro and FigJam, into a crisp slide deck presenter. Step between frames with arrow keys or the floating counter pill, jump to any frame from the menu, and toggle the laser spotlight in one click without leaving your board.",
-        ),
-        icon: PresentationIcon,
-        instructions: sourcePackages["excalidraw-frame-navigator"].manifest.metadata.intent,
       },
       {
         name: msg("Paste table"),

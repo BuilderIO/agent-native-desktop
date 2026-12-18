@@ -28,7 +28,6 @@ it("gives each Excalidraw mod its own card and never borrows the Code window", (
     "Code window",
     "Fixed Dark Mode",
     "Present frames",
-    "Frame Navigator",
     "Paste table",
     "Insert equation",
     "Export grid",
@@ -39,12 +38,9 @@ it("gives each Excalidraw mod its own card and never borrows the Code window", (
   expect(editorPatchIdea("excalidraw", sourcePackages["excalidraw-slides"].patchId)?.name).toBe(
     "Present frames",
   );
-  expect(
-    editorPatchIdea("excalidraw", sourcePackages["excalidraw-frame-navigator"].patchId)?.name,
-  ).toBe("Frame Navigator");
 });
 
-it("gives each FigCraft, PDFCraft and Squoosh mod its own card with matching patch digest", () => {
+it("gives each FigCraft, PDFCraft, Squoosh and openDAW mod its own card", () => {
   for (const [appId, expected] of [
     [
       "figcraft",
@@ -55,9 +51,11 @@ it("gives each FigCraft, PDFCraft and Squoosh mod its own card with matching pat
         "Merge shades",
         "Compare gaps",
         "Stress test text",
+        "Simulate colorblindness",
       ],
     ],
     ["pdfcraft", ["Compare OCR", "Agent mentions", "Find blanks"]],
+    ["opendaw", ["Strip silence"]],
     [
       "squoosh",
       ["Compress multiple images", "Compression recipes", "Crop freely", "Choose background"],
@@ -80,7 +78,6 @@ it("gives each FigCraft, PDFCraft and Squoosh mod its own card with matching pat
 
 it("maps each additional editor patch to its own distinct card", () => {
   for (const [appId, modId, expectedName] of [
-    ["opendaw", "opendaw-strip-silence", "Strip silence"],
     ["openpencil", "openpencil-spacing-guides", "Compare gaps"],
     ["openpencil", "openpencil-remap-fonts", "Remap fonts"],
     ["openpencil", "openpencil-stress-test-text", "Stress test text"],

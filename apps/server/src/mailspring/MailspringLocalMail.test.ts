@@ -13,13 +13,15 @@ const layer = MailspringLocalMail.layer.pipe(
 );
 
 describe("MailspringLocalMail", () => {
-  it.effect("answers off without touching the network when Local agents was never turned on", () =>
-    Effect.gen(function* () {
-      const mail = yield* MailspringLocalMail.MailspringLocalMail;
-      const result = yield* mail.read("search_mail", { query: "from:a" });
-      expect(result).toMatchObject({ state: "off", isError: true });
-      expect(result.text).not.toContain("search_mail");
-    }).pipe(Effect.provide(layer)),
+  it.effect(
+    "answers off without touching the network when Read-only mail assistant was never turned on",
+    () =>
+      Effect.gen(function* () {
+        const mail = yield* MailspringLocalMail.MailspringLocalMail;
+        const result = yield* mail.read("search_mail", { query: "from:a" });
+        expect(result).toMatchObject({ state: "off", isError: true });
+        expect(result.text).not.toContain("search_mail");
+      }).pipe(Effect.provide(layer)),
   );
 
   it.effect("reads through the launcher state directory and refuses anything but read tools", () =>
@@ -27,10 +29,10 @@ describe("MailspringLocalMail", () => {
       const { stateDir } = yield* ServerConfig.ServerConfig;
       const fake = yield* startFakeMailspring(stateDir);
       const mail = yield* MailspringLocalMail.MailspringLocalMail;
-      expect(yield* mail.read("get_thread", { threadId: "t1" })).toEqual({
+      expect(yield* mail.read("get_selected_threads", {})).toEqual({
         state: "connected",
         isError: false,
-        text: 'synthetic get_thread {"threadId":"t1"}',
+        text: "synthetic get_selected_threads {}",
       });
       expect(yield* mail.read("send_draft", {})).toMatchObject({ isError: true });
       yield* fake.close;

@@ -1,3 +1,56 @@
+diff --git a/app/internal_packages/mcp-server/lib/mcp-tools.ts b/app/internal_packages/mcp-server/lib/mcp-tools.ts
+index 08c0955..e6bbb8f 100644
+--- a/app/internal_packages/mcp-server/lib/mcp-tools.ts
++++ b/app/internal_packages/mcp-server/lib/mcp-tools.ts
+@@ -6,6 +6,7 @@ import {
+   AccountStore,
+   AttachmentStore,
+   CategoryStore,
++  FocusedContentStore,
+   DatabaseStore,
+   Thread,
+   Message,
+@@ -383,6 +384,40 @@ export function registerResources(server: McpServer) {
+ export function registerTools(server: McpServer) {
+   // ── Read Tools ──
+ 
++  defineTool(
++    server,
++    'get_selected_threads',
++    'Read only the threads currently selected in Mailspring.',
++    {},
++    'read',
++    async () => {
++      const ThreadListStore = require('../../thread-list/lib/thread-list-store').default;
++      const selected = (): Thread[] => {
++        const items = ThreadListStore.dataSource()?.selection.items() || [];
++        const focused = FocusedContentStore.focused('thread');
++        return items.length ? items : focused ? [focused] : [];
++      };
++      const threads = selected();
++      if (!threads.length) return errorResult('Select a thread in Mailspring first.');
++      if (threads.length > 20) return errorResult('Select up to 20 threads at a time.');
++
++      const results = [];
++      for (const thread of threads) {
++        if (!isThreadAllowed(thread)) continue;
++        const messages = await DatabaseStore.findAll<Message>(Message, { threadId: thread.id })
++          .include(Message.attributes.body)
++          .order(Message.attributes.date.ascending());
++        const detail = serializeThreadDetail(thread, messages);
++        if (detail) results.push(detail);
++      }
++      const current = new Set(selected().map(thread => thread.id));
++      if (threads.some(thread => !current.has(thread.id))) {
++        return errorResult('The selection changed. Try again.');
++      }
++      return textResult(results);
++    }
++  );
++
+   defineTool(
+     server,
+     'list_accounts',
 diff --git a/app/internal_packages/notifications/lib/items/dev-mode-notif.tsx b/app/internal_packages/notifications/lib/items/dev-mode-notif.tsx
 index 25ce847..4eec134 100644
 --- a/app/internal_packages/notifications/lib/items/dev-mode-notif.tsx

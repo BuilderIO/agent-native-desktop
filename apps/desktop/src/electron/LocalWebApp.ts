@@ -339,6 +339,10 @@ export function createLocalWebApp(
           ...(manifest.run.folders ?? []).map((folder) => inside(profile, folder)),
         ].map(directory),
       );
+      // A mod change closes and reopens the tab, so the choice is read once per launch.
+      const catalog = await modsFor(root, manifest);
+      const enabled = await readEnabled(root, catalog);
+      for (const mod of catalog) await mod.prepare?.(profile, enabled.has(mod.id));
       const project = await options?.project?.();
       const loopback = manifest.run.transport === "loopback";
       const attempts = loopback ? 3 : 1;
@@ -392,9 +396,6 @@ export function createLocalWebApp(
             // @effect-diagnostics-next-line globalTimers:off -- Poll the starting child until it answers.
             await new Promise((resolve) => setTimeout(resolve, 150));
           }
-          // A mod change closes and reopens the tab, so the choice is read once per launch.
-          const catalog = await modsFor(root, manifest);
-          const enabled = await readEnabled(root, catalog);
           const token = NodeCrypto.randomBytes(32).toString("base64url");
           const storage = await directory(NodePath.join(root, "web"));
           const gateway = await bindAppGateway(root, (gwPort) =>

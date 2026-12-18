@@ -165,10 +165,8 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
       },
       {
         id: "smart-history",
-        name: msg("Smart History"),
-        summary: msg(
-          "Search local browsing history by topic, site or date range without uploading data.",
-        ),
+        name: msg("Find a past visit"),
+        summary: msg("Search a site within a date range from your keyboard."),
       },
       {
         id: "snooze-tabs",
@@ -218,10 +216,8 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     mods: [
       {
         id: "ask-my-tabs",
-        name: msg("Ask My Tabs"),
-        summary: msg(
-          "Choose open Brave tabs to compare or summarize in Agent Native after reviewing what is shared.",
-        ),
+        name: msg("Compare selected tabs"),
+        summary: msg("Check the sources and wording before sharing a question."),
       },
       {
         id: "vertical-tabs",
@@ -266,9 +262,9 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
       },
       {
         id: "agent-tasks",
-        name: msg("Assistant handoff & Git tasks"),
+        name: msg("Ask from Zed"),
         summary: msg(
-          "Adds selection/file assistant handoff and Git status tasks to Zed's task runner in its isolated profile.",
+          "Save selected code with its file name and line number from Zed’s task runner.",
         ),
       },
       {
@@ -307,6 +303,13 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
         name: msg("Suggest commands"),
         summary: msg(
           "Press ⌘I to describe what you want and ask Agent Native for a shell command.",
+        ),
+      },
+      {
+        id: "toggle-tabs",
+        name: msg("Toggle tabs"),
+        summary: msg(
+          "Jump straight between logs and a shell even when six other tabs sit between them.",
         ),
       },
       {

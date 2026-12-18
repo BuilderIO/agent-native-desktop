@@ -15,6 +15,7 @@ import {
   ghosttyAgentModLines,
   syncGhosttyAgentMods,
 } from "./GhosttyAgent.ts";
+import { createGhosttyToggleTabs } from "./GhosttyToggleTabs.ts";
 import { COMPOSITOR_NATIVE_MANIFEST } from "./CompositorSupport.ts";
 import { RUSTYFILES_NATIVE_MANIFEST } from "./RustyFilesSupport.ts";
 import { NATIVE_CODE_EDITOR_MANIFESTS } from "./NativeCodeEditorsSupport.ts";
@@ -202,6 +203,7 @@ export interface NativeExternalSpawnedProcess {
 }
 
 export interface NativeExternalRunner {
+  readonly ghosttyTabs?: ReturnType<typeof createGhosttyToggleTabs>;
   readonly execFile: (
     file: string,
     args: readonly string[],
@@ -254,7 +256,7 @@ const defaultRunner: NativeExternalRunner = {
 export function defaultNativeExternalRunner(
   onStage?: NativeExternalRunner["onStage"],
 ): NativeExternalRunner {
-  return { ...defaultRunner, onStage };
+  return { ...defaultRunner, onStage, ghosttyTabs: createGhosttyToggleTabs() };
 }
 
 const ZED_MOD_PATCHES: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
@@ -350,12 +352,13 @@ function buildZedHandoffScript(): string {
     "const args = process.argv.slice(1);",
     'if (args[0] === "--") args.shift();',
     "const [scriptPath, kind, worktree, file, row, selection] = args;",
+    'if (kind === "selection" && !selection?.trim()) { console.error("Select code in Zed first."); process.exit(1); }',
     "const profileDir = path.dirname(path.dirname(fs.realpathSync(scriptPath)));",
     'const out = path.join(profileDir, "assistant-requests.jsonl");',
     "fs.mkdirSync(profileDir, { recursive: true, mode: 0o700 });",
     'const rec = { app: "zed", kind: kind ?? "selection", worktree: worktree ?? "", file: file ?? "", row: row ?? "", selection: selection ?? "", createdAt: new Date().toISOString() };',
     'fs.appendFileSync(out, JSON.stringify(rec) + "\\n", { mode: 0o600 });',
-    'console.log("Saved Agent Native assistant handoff for " + (rec.file || rec.worktree || "workspace") + " -> " + out);',
+    'console.log("Selection saved for the assistant.");',
   ].join(" ");
   return [
     ...buildRuntimeResolverPrelude(),
@@ -376,24 +379,6 @@ function zedAgentTasks(profileDir: string) {
       label: `${ZED_AGENT_TASKS_PREFIX}Ask assistant about selection`,
       command: "/bin/sh",
       args: [helper, "selection"],
-      cwd: "$ZED_WORKTREE_ROOT",
-      use_new_terminal: false,
-      allow_concurrent_runs: true,
-      reveal: "always",
-    },
-    {
-      label: `${ZED_AGENT_TASKS_PREFIX}Ask assistant about file`,
-      command: "/bin/sh",
-      args: [helper, "file"],
-      cwd: "$ZED_WORKTREE_ROOT",
-      use_new_terminal: false,
-      allow_concurrent_runs: true,
-      reveal: "always",
-    },
-    {
-      label: `${ZED_AGENT_TASKS_PREFIX}Git status`,
-      command: "git",
-      args: ["status", "-sb"],
       cwd: "$ZED_WORKTREE_ROOT",
       use_new_terminal: false,
       allow_concurrent_runs: true,
@@ -2124,9 +2109,8 @@ export const NATIVE_EXTERNAL_APP_MANIFESTS: Readonly<
       },
       {
         id: "agent-tasks",
-        name: "Assistant handoff & Git tasks",
-        summary:
-          "Adds Agent Native selection/file handoff and Git status tasks to Zed's task runner inside your isolated profile.",
+        name: "Ask from Zed",
+        summary: "Save selected code with its file name and line number from Zed’s task runner.",
       },
       {
         id: "quiet-defaults",
@@ -2170,6 +2154,12 @@ export const NATIVE_EXTERNAL_APP_MANIFESTS: Readonly<
       `Ghostty · Isolated config customization\n\nEdit user.ghostty inside this isolated Agent Native Ghostty profile (${workspaceDir}). Do not edit config.ghostty or mods.ghostty (managed by Store toggles), and never touch ~/.config/ghostty or ~/Library/Application Support/com.mitchellh.ghostty. Use valid Ghostty 1.4 key=value syntax.`,
     mods: [
       ...GHOSTTY_AGENT_MOD_SPECS,
+      {
+        id: "toggle-tabs",
+        name: "Toggle tabs",
+        summary:
+          "Jump straight between logs and a shell even when six other tabs sit between them.",
+      },
       {
         id: "assistant-handoff",
         name: "Assistant scrollback & screen handoff",
@@ -2421,6 +2411,7 @@ function createSingleNativeExternalApp(
   const backupManifestPath = NodePath.join(backupDir, "manifest.json");
   const runtimeDir = NodePath.join(base, "runtime");
   const launchedFilePath = NodePath.join(runtimeDir, "launched.json");
+  const ghosttyTabs = manifest.id === "ghostty" ? runner.ghosttyTabs : undefined;
   const validModIds = new Set(manifest.mods.map((mod) => mod.id));
   const systemSearchPaths =
     runner.systemSearchPaths?.[manifest.id] ?? defaultSystemSearchPaths(manifest);
@@ -2573,6 +2564,14 @@ function createSingleNativeExternalApp(
         ) {
           return null;
         }
+      } else if (manifest.id === "ghostty") {
+        const executable = NodePath.join(parsed.appPath, "Contents/MacOS/ghostty");
+        const config = NodePath.join(profileDir, "config.ghostty");
+        if (
+          line.slice(firstSpace + 1).trimStart() !==
+          `${executable} --config-default-files=false --config-file=${config}`
+        )
+          return null;
       } else if (!line.includes(profileDir)) return null;
       return { pid: parsed.pid, source: parsed.source, appPath: parsed.appPath };
     } catch {
@@ -2780,7 +2779,20 @@ function createSingleNativeExternalApp(
         ...state,
         enabledMods: nextMods,
       });
-      await writeState({ ...synced, enabledMods: nextMods });
+      if (modId === "toggle-tabs" && enabled && ghosttyTabs) {
+        await ghosttyTabs.prepare();
+        const running = await readRunningLaunch();
+        if (running && running.appPath === (await detectInstall())?.appPath) {
+          await ghosttyTabs.start(running.pid, running.appPath);
+        }
+      }
+      try {
+        await writeState({ ...synced, enabledMods: nextMods });
+      } catch (error) {
+        if (modId === "toggle-tabs" && !state.enabledMods.includes(modId)) ghosttyTabs?.stop();
+        throw error;
+      }
+      if (modId === "toggle-tabs" && !enabled) ghosttyTabs?.stop();
       return statusImpl();
     });
   }
@@ -3132,6 +3144,9 @@ function createSingleNativeExternalApp(
         );
       }
       if (running && running.source === "managed" && running.appPath === detected.appPath) {
+        if (ghosttyTabs && (await readState()).enabledMods.includes("toggle-tabs")) {
+          await ghosttyTabs.start(running.pid, running.appPath);
+        }
         // A bare Launch Services retry can race process exit and reopen the personal profile.
         if (["zed", "ghostty", "zen", "brave"].includes(manifest.id)) {
           await runner.execFile("/usr/bin/open", ["-a", detected.appPath]).catch(() => {});
@@ -3199,6 +3214,9 @@ function createSingleNativeExternalApp(
             appPath: detected.appPath,
           }),
         );
+        if (synced.enabledMods.includes("toggle-tabs")) {
+          await ghosttyTabs?.start(child.pid, detected.appPath);
+        }
       }
       return statusImpl();
     });
@@ -3210,6 +3228,7 @@ function createSingleNativeExternalApp(
         throw new Error(`Quit the running isolated ${manifest.name} instance before removing it.`);
       }
       const state = await readState();
+      ghosttyTabs?.stop();
       let cleanupErrors: readonly string[] = [];
       let remainingState: StoredState = { enabledMods: [] };
       if (
@@ -3278,7 +3297,7 @@ function createSingleNativeExternalApp(
 export function createNativeExternalApps(
   root: string,
   supported: boolean,
-  runner: NativeExternalRunner = defaultRunner,
+  runner: NativeExternalRunner = defaultNativeExternalRunner(),
   manifests: Readonly<
     Record<NativeExternalAppId, NativeExternalManifest>
   > = NATIVE_EXTERNAL_APP_MANIFESTS,

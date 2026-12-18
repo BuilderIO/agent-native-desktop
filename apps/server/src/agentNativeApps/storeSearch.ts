@@ -48,8 +48,15 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
     "Pre-Meeting Briefs: Generate a private prep brief directly from a calendar event.",
     "Conflict Preview: See overlapping events and preview a new time before you save.",
   ],
+  "code-server": [
+    "Ask about selected code: Copy selected code and its file name for chat from the context menu or Command Palette.",
+  ],
+  syncthing: [
+    "Copy a sync report: Check the report in Help before copying it without folder names, paths or device IDs.",
+  ],
   zed: [
-    "Assistant handoff & Git tasks: Adds selection/file assistant handoff and Git status tasks to Zed's task runner in its isolated profile.",
+    "Open workspace: Open a VS Code workspace file in Zed.",
+    "Ask from Zed: Save selected code with its file name and line number from Zed’s task runner.",
     "Focused editor defaults: Turns off telemetry, hides the minimap and enables autosave, format on save and Git tab status in Zed's isolated profile.",
     "Minimal focus workspace: Hide tabs, breadcrumbs and extra panels for focused editing.",
   ],
@@ -80,7 +87,7 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
     "Ask across tabs: Choose pages and edit exactly what goes to your assistant.",
     "Site reading styles: Save a type size and contrast setting for one site.",
     "Archive idle tabs: Close duplicate and idle tabs in one pass and restore them later.",
-    "Smart History: Search local browsing history by topic, site or date range without uploading data.",
+    "Find a past visit: Search a site within a date range from your keyboard.",
     "Snooze tabs: Send a research tab away until tomorrow morning and have it reopen in its workspace.",
     "Link scrolling: Scroll two versions of a document together in split view.",
     "Compact sidebar: Hide the sidebar until you hover over it. Keep the address bar visible.",
@@ -89,13 +96,17 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
     "Arc-style command bar: Float the address bar and hide the sidebar until needed.",
   ],
   brave: [
-    "Ask My Tabs: Choose open Brave tabs to compare or summarize in Agent Native after reviewing what is shared.",
+    "Compare selected tabs: Check the sources and wording before sharing a question.",
     "Vertical tabs: Move tabs to the left and show a button to switch layouts.",
     "Quiet toolbar and new tab: Hide promotional cards and the Rewards, Wallet, VPN and Leo shortcuts. Keep Shields visible.",
     "Compact tabs and bookmarks: Use smaller horizontal tabs and keep bookmarks in view.",
   ],
   univer: [
     "Ask about selection: Ask your agent about the cells you selected. You see exactly what is shared before it is sent.",
+  ],
+  openclaw: [
+    "Check before sending: Spot a risky action in your prompt before it runs.",
+    "Copy a handoff: Take a clean summary of this session into another workspace.",
   ],
   immich: [
     "Library shortcuts: Open Photos, Albums or Favorites with Alt + Shift + 1, 2 or 3.",

@@ -62,10 +62,6 @@ const summaries = new Map([
   ["excalidraw-dark", msg("Keep ink and photo colors true.")],
   ["excalidraw-code", msg("Draw code with syntax highlighting.")],
   [
-    "excalidraw-frame-navigator",
-    msg("Present frames with arrow keys, a jump pill, and a 1-click laser spotlight."),
-  ],
-  [
     "excalidraw-paste-table",
     msg("Turn copied spreadsheet cells into an editable whiteboard table in one paste."),
   ],
@@ -100,6 +96,7 @@ const summaries = new Map([
     "figcraft-stress-test-text",
     msg("Stretch labels by 35% to see which buttons break when the design gets translated."),
   ],
+  ["figcraft-simulate-colorblindness", msg("Compare four color vision modes.")],
   ["photocraft-history", msg("Slide across your canvas to compare edits.")],
   ["photocraft-separate-texture", msg("Retouch skin texture and tone separately.")],
   ["photocraft-darkroom", msg("Edit edge to edge in PhotoCraft.")],
@@ -110,7 +107,6 @@ const summaries = new Map([
     msg("Select likely blank backs in a duplex scan so you can review and delete them together."),
   ],
   ["hyperframes-narration", msg("Replace a caption and its audio together.")],
-  ["opendaw-count-in", msg("Move the countdown just below the transport.")],
   [
     "opendaw-strip-silence",
     msg("Cut the dead air between vocal takes while keeping every phrase on the beat."),
@@ -140,7 +136,6 @@ const summaries = new Map([
     "opencode-diff-bookmarks",
     msg("Pin diff hunks to revisit and track reviewed files across your workspace."),
   ],
-  ["posthog-dense", msg("Fit more charts on each dashboard.")],
   ["calendar-focus-blocks", msg("Block focus time")],
   ["calendar-meeting-briefs", msg("Prepare a private brief from an event.")],
   ["calendar-conflict-preview", msg("Check overlaps and try a different time.")],
@@ -167,7 +162,10 @@ const summaries = new Map([
     "mailspring-smart-followups",
     msg("Flag sent threads still awaiting a reply with one-click snooze or follow-up draft."),
   ],
-  ["mailspring-agents", msg("Let local agents read mail without sending it.")],
+  [
+    "mailspring-agents",
+    msg("Ask about selected threads only. The assistant can’t search, send, move or delete mail."),
+  ],
   [
     "zed-compare-syntax",
     msg("See the one expression that changed inside a file full of formatting edits."),
@@ -180,7 +178,7 @@ const summaries = new Map([
   ],
   [
     "zed-agent-tasks",
-    msg("Hand off selected code or files to an assistant from Zed's task runner."),
+    msg("Save selected code with its file name and line number from Zed’s task runner."),
   ],
   [
     "zed-quiet-defaults",
@@ -207,6 +205,10 @@ const summaries = new Map([
   [
     "ghostty-natural-language-terminal",
     msg("Press ⌘I to describe what you want and ask Agent Native for a shell command."),
+  ],
+  [
+    "ghostty-toggle-tabs",
+    msg("Jump straight between logs and a shell even when six other tabs sit between them."),
   ],
   [
     "ghostty-assistant-handoff",
@@ -291,11 +293,13 @@ const summaries = new Map([
     msg("Send a research tab away until tomorrow morning and have it reopen in its workspace."),
   ],
   ["zen-link-scrolling", msg("Scroll two versions of a document together in split view.")],
-  ["zen-smart-history", msg("Search local browsing history by topic, domain or date on demand.")],
+  ["openclaw-prompt-preflight", msg("Spot a risky action in your prompt before it runs.")],
   [
-    "brave-ask-my-tabs",
-    msg("Compare and synthesize chosen Brave tabs with explicit pre-send review."),
+    "openclaw-session-brief-export",
+    msg("Take a clean summary of this session into another workspace."),
   ],
+  ["zen-smart-history", msg("Search a site within a date range from your keyboard.")],
+  ["brave-ask-my-tabs", msg("Check the sources and wording before sharing a question.")],
   [
     "chrome-devtools-responsive-bar",
     msg(
@@ -326,10 +330,9 @@ const nativeKeys = new Map([
   ["immich:selection-focus", "immich-selection-focus"],
   ["immich:thumbnail-privacy", "immich-thumbnail-privacy"],
   ["opencode", "opencode-review"],
-  ["posthog", "posthog-dense"],
   ["openslide", "openslide-agent-mentions"],
   ["openpencil", "openpencil-agent-mentions"],
-  ["opendaw", "opendaw-count-in"],
+  ["opendaw", "opendaw-strip-silence"],
   ["appflowy:export-markdown", appFlowyMarkdown.id],
   ["appflowy:assistant", "appflowy-assistant"],
   ["dbeaver:copy-mermaid", copyMermaid.id],
@@ -349,8 +352,11 @@ const nativeKeys = new Map([
   ["rustyfiles:adaptive-layout", "rustyfiles-adaptive-layout"],
   ["zed:agent-tasks", "zed-agent-tasks"],
   ["zed:quiet-defaults", "zed-quiet-defaults"],
+  ["code-server:ask-selection", "code-server-ask-selection"],
+  ["syncthing:sync-help", "syncthing-sync-help"],
   ["code-server:modern-workbench", "code-server-modern-workbench"],
   ["code-server:vertical-tabs", "code-server-vertical-tabs"],
+  ["ghostty:toggle-tabs", "ghostty-toggle-tabs"],
   ["ghostty:assistant-handoff", "ghostty-assistant-handoff"],
   ["ghostty:fix-this-error", "ghostty-fix-this-error"],
   ["ghostty:natural-language-terminal", "ghostty-natural-language-terminal"],
@@ -363,6 +369,8 @@ const nativeKeys = new Map([
   ["zen:snooze-tabs", "zen-snooze-tabs"],
   ["zen:link-scrolling", "zen-link-scrolling"],
   ["zen:smart-history", "zen-smart-history"],
+  ["openclaw:prompt-preflight", "openclaw-prompt-preflight"],
+  ["openclaw:session-brief-export", "openclaw-session-brief-export"],
   ["brave:ask-my-tabs", "brave-ask-my-tabs"],
   ["chrome-devtools:responsive-bar", "chrome-devtools-responsive-bar"],
   ["chrome-devtools:quick-ports", "chrome-devtools-quick-ports"],
