@@ -81,7 +81,7 @@ it("resolves every public group against Desktop listings without granting Get", 
     }
     expect(restricted.supportsStoreMods("posthog")).toBe(true);
     expect(restricted.supportsStoreMods("opencode")).toBe(false);
-    for (const slug of ["zen", "brave", "zed", "ghostty"]) {
+    for (const slug of ["t3", "zen", "brave", "zed", "ghostty"]) {
       const { appId } = storeDestination(readStoreLink(protocol + "app/" + slug));
       const app = restricted.editors.find((entry) => entry.id === appId)!;
       expect(restricted.canLaunch(app), slug).toBe(false);

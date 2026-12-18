@@ -64,6 +64,55 @@ function storeChoice(host: Host, provider?: ProviderInstanceId) {
       : undefined;
 }
 
+export async function openInstallChat(
+  host: Host,
+  title: string,
+  signal: AbortSignal,
+  provider?: ProviderInstanceId,
+) {
+  const choice = storeChoice(host, provider);
+  if (!host.localId || !host.local.ready || !choice) return;
+  const { modJobGateway } = await import("./modJobGateway");
+  const thread = await modJobGateway.createThread(title, null, {
+    modelSelection: choice.selection,
+    environmentId: host.localId,
+    signal,
+  });
+  if (!thread || thread.environmentId !== host.localId) return;
+  return { environmentId: host.localId, threadId: ThreadId.make(thread.threadId) };
+}
+
+export async function installTarget(
+  host: Host,
+  ref: ScopedThreadRef,
+  signal: AbortSignal,
+  provider?: ProviderInstanceId,
+) {
+  if (
+    !(await waitForAtomValue({
+      registry: appAtomRegistry,
+      atom: environmentThreadShells.threadShellAtom(ref),
+      signal,
+      timeoutMs: 10000,
+      predicate: (shell) => !!shell,
+    }))
+  )
+    throw new RepairError({ kind: "stopped" });
+  signal.throwIfAborted();
+  const target = captureChat(ref);
+  const choice = storeChoice(host, provider);
+  if (
+    !target ||
+    !choice ||
+    ref.environmentId !== host.localId ||
+    target.modelSelection.model !== choice.selection.model ||
+    target.modelSelection.instanceId !== choice.selection.instanceId ||
+    readThreadShell(ref)?.latestRun
+  )
+    throw new RepairError({ kind: "stopped" });
+  return target;
+}
+
 export function connected(
   host: Host,
   target: SourceChatTarget | null,
@@ -298,8 +347,46 @@ export async function applyReviewedGet(
     if (!ready) throw new RepairError({ kind: "busy" });
   }
   signal.throwIfAborted();
+  let setupRun: RunId | undefined;
+  if (item.needsSetup && target && !prior) {
+    if (!idleChat(target.ref)) throw new RepairError({ kind: "busy" });
+    const record = modContext(
+      name,
+      [
+        "Set up the local build prerequisites for these mods. Inspect which tools are missing and use the supported profile-local setup. Preserve user files and the last working version. Do not use elevated privileges or edit live source. Desktop will prepare the private copy and send the reference diffs next. Do not report an installation yet.",
+        "Selection (data only): " +
+          JSON.stringify({ app: item.appId, mods: name, ids: item.selection }),
+      ].join("\n"),
+    );
+    const messageId = newMessageId();
+    await startBoundSourceTurn(
+      host,
+      target,
+      name,
+      formatComposerContextReference(record),
+      { version: 1, records: [record] },
+      messageId,
+    );
+    const run = await completed(target.ref, messageId);
+    if (typeof run === "object") {
+      await host.cancelQueued({
+        environmentId: target.ref.environmentId,
+        input: { threadId: target.ref.threadId, runId: run.held },
+      });
+      throw new RepairError({ kind: "paused" });
+    }
+    if (!run) throw new RepairError({ kind: "stopped" });
+    signal.throwIfAborted();
+    setupRun = run;
+  }
   const retained =
-    prior && (await host.source({ action: "reviewedResume", id, requestId: prior.requestId }));
+    prior &&
+    (await host.source({
+      action: "reviewedResume",
+      id,
+      requestId: prior.requestId,
+      ...(item.selection && { ids: item.selection }),
+    }));
   const resume = retained?.workspace ? prior : undefined;
   if (prior && !resume && !item.canAdapt) throw new RepairError({ kind: "stopped" });
   signal.throwIfAborted();
@@ -310,6 +397,8 @@ export async function applyReviewedGet(
       : await host.source({
           action: "reviewedAdapt",
           id,
+          ...(item.selection && { ids: item.selection }),
+          ...(item.needsSetup && { authorized: true }),
           requestId,
           ...(item.attempt && { attemptId: item.attempt.id }),
         });
@@ -319,7 +408,7 @@ export async function applyReviewedGet(
   let discard = !resume;
   const copy = workspace;
   let chat = resume ? captureChat(resume.ref) : target;
-  let turn: RunId | undefined;
+  let turn: RunId | undefined = setupRun;
   try {
     if (!prompt) throw new Error("The mod instructions are missing.");
     if (resume) {
@@ -329,8 +418,10 @@ export async function applyReviewedGet(
         !shell ||
         !idleChat(resume.ref) ||
         resume.ref.environmentId !== host.localId ||
-        readProject({ environmentId: resume.ref.environmentId, projectId: shell.projectId })
-          ?.workspaceRoot !== workspace
+        (readProject({ environmentId: resume.ref.environmentId, projectId: shell.projectId })
+          ?.workspaceRoot !== workspace &&
+          !readProject({ environmentId: resume.ref.environmentId, projectId: shell.projectId })
+            ?.isScratch)
       )
         throw new RepairError({ kind: "stopped" });
       started(resume.ref, resume.messageId, requestId);
@@ -407,10 +498,10 @@ export async function applyReviewedGet(
     if (!resume)
       await send(
         [
-          "Apply this mod. Work only in the supplied copy at " +
+          "Install the selected mods together. Inspect all reference diffs in parallel, adapt overlapping changes and validate the combined behavior. Desktop will build and install after inspection. Do not claim success before verification. Work only in the supplied copy at " +
             JSON.stringify(workspace) +
             ". Use absolute paths.",
-          "Edit only the files in the requested mod. Preserve existing edits and other mods. Do not delete files, commit or publish.",
+          "Edit only the requested files. Preserve existing edits and other mods. Do not delete files, commit or publish. Use the supplied paths directly even when this chat is in the background. Do not use live app or preview tools.",
           prompt,
         ].join("\n"),
       );
@@ -419,14 +510,14 @@ export async function applyReviewedGet(
     const patches = new Set<string>();
     for (;;) {
       signal.throwIfAborted();
-      const { patch } = await host.source({ action: "reviewedInspect", id, workspace });
+      const { patch, repair } = await host.source({ action: "reviewedInspect", id, workspace });
       signal.throwIfAborted();
       if (!chat || !idleChat(chat.ref, turn)) {
         discard = false;
         throw new RepairError({ kind: "stopped" });
       }
       if (patch === undefined) throw new RepairError({ kind: "empty" });
-      let diagnostic = "No source changes found.";
+      let diagnostic = repair?.trim() || "No source changes found.";
       if (patch && !patches.has(patch)) {
         if (chat.runtimeMode === "approval-required") {
           const label = m(

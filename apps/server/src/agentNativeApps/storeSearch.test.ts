@@ -7,11 +7,18 @@ const ids = (query?: string) => searchStoreApps(query, undefined).map((app) => a
 
 describe("store search", () => {
   it.each([
+    ["t3", "t3"],
+    ["t3 cod", "t3"],
+    ["T3 Code", "t3"],
+    ["Simple Sidebar", "t3"],
     ["photoshop", "photocraft"],
     ["figma", "figcraft"],
     ["video editor", "filmcraft"],
     ["whiteboard", "excalidraw"],
     ["sql", "dbeaver"],
+    ["Command K chat", "ghostty"],
+    ["Ghostty Cmd+K chat", "ghostty"],
+    ["fix terminal errors", "ghostty"],
     ["compress png", "squoosh"],
     ["make slides", "deckcraft"],
     ["email client", "mail-2"],
@@ -211,7 +218,6 @@ describe("store search", () => {
       "content-2",
       "slack-2",
       "tasks-2",
-      "t3",
       "dispatch",
       "mixxx",
       "mailspring",
@@ -227,6 +233,7 @@ describe("store search", () => {
     expect(ids("docs")).not.toContain("content-2");
     expect(ids("forms")).not.toContain("forms-2");
     expect(ids("slides")).toContain("openslide");
+    expect(names("t3")[0]).toBe("T3 Code");
     expect(ids("Agent-Native")).not.toContain("t3");
     expect(ids("Agent-Native")).not.toContain("dispatch");
   });

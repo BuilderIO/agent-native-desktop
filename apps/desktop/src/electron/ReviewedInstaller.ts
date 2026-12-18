@@ -42,6 +42,8 @@ type Task = {
   update?: NonNullable<ReviewedJobs[number]["update"]>;
   conflicts?: string[];
   group?: symbol;
+  agent?: boolean;
+  needsSetup?: boolean;
   diagnosis?: "pending" | "ready" | ReviewedDiagnosisThread;
 };
 type Batch = {
@@ -66,15 +68,17 @@ function matchesUpdate(
   );
 }
 
-function canExplain(error: unknown) {
+function canExplain(error: unknown, allowSetup = false) {
   if (!(error instanceof Error)) return false;
   for (let depth = 0; depth < 5 && error instanceof Error; depth++) {
     if (
-      "code" in error ||
+      ("code" in error && (!allowSetup || error.code !== "ENOENT")) ||
       error.name === "AbortError" ||
-      /permission|not allowed|denied|cancel|abort|timeout|timed out|network|disk|free space|memory|toolchain|dependenc|module|EACCES|EPERM|ENOSPC|ENOENT|not found/i.test(
+      /permission|not allowed|denied|cancel|abort|network|disk|free space|memory|EACCES|EPERM|ENOSPC/i.test(
         error.message,
-      )
+      ) ||
+      (!allowSetup &&
+        /timeout|timed out|toolchain|dependenc|module|ENOENT|not found/i.test(error.message))
     )
       return false;
     error = error.cause;
@@ -280,7 +284,7 @@ export function createReviewedInstaller(driver: {
     if (
       task?.operation === "install" &&
       task.phase === "failed" &&
-      task.failure?.kind === "conflict"
+      (task.failure?.kind === "conflict" || (task.agent && task.conflicts))
     )
       return task.conflicts ?? [item.id];
     return !task && item.drift ? [item.id] : undefined;
@@ -327,6 +331,8 @@ export function createReviewedInstaller(driver: {
             ...(item.installed && replacement ? { updateAvailable: true } : {}),
             ...(task ? { operation: task.operation } : {}),
             canAdapt,
+            ...(task?.agent && task.conflicts && { selection: task.conflicts }),
+            ...(task?.needsSetup && { needsSetup: true }),
             ...(typeof task?.diagnosis === "object" && { diagnosisThread: task.diagnosis }),
             canDiagnose:
               task?.diagnosis === "ready" &&
@@ -350,12 +356,45 @@ export function createReviewedInstaller(driver: {
     };
   }
 
-  // Checkouts may run concurrently. Avoid two heavyweight compilers exhausting the same machine.
-  let compiler = Promise.resolve();
+  // running owns one writer per app. Only two prepared apps may compile at once.
+  let compiling = 0;
+  const waiting = new Set<() => void>();
+  async function acquireCompiler(signal: AbortSignal) {
+    signal.throwIfAborted();
+    if (compiling < 2) {
+      compiling++;
+      return;
+    }
+    const { promise, resolve, reject } = Promise.withResolvers<void>();
+    const cancel = () => {
+      if (waiting.delete(resolve)) reject(signal.reason);
+    };
+    waiting.add(resolve);
+    signal.addEventListener("abort", cancel, { once: true });
+    try {
+      await promise;
+    } finally {
+      signal.removeEventListener("abort", cancel);
+    }
+  }
+  function releaseCompiler() {
+    const next = waiting.values().next().value;
+    if (next) {
+      waiting.delete(next);
+      next();
+    } else compiling--;
+  }
   let reserved = 0;
   async function run(appId: string, batch: Batch) {
     const { controller, operation } = batch;
-    const { signal } = controller;
+    const agent = tasks.get(batch.ids[0]!)?.agent;
+    const deadline = agent ? AbortSignal.timeout(5_000) : undefined;
+    const slow = new AbortController();
+    const handOffSlowBuild = () => {
+      if (!batch.publishing) slow.abort();
+    };
+    deadline?.addEventListener("abort", handOffSlowBuild, { once: true });
+    const signal = deadline ? AbortSignal.any([controller.signal, slow.signal]) : controller.signal;
     const charge = (find(batch.ids[0]!)?.setupGB ?? 1) * 1_000_000_000;
     reserved += charge;
     try {
@@ -368,7 +407,8 @@ export function createReviewedInstaller(driver: {
       await driver.prepare(appId, signal);
       // Capture identities before applying. A late publication can outlive a cancel or retry.
       const publishing = new Map<string, string>();
-      const build = compiler.then(async () => {
+      await acquireCompiler(signal);
+      try {
         signal.throwIfAborted();
         if ((await driver.freeBytes()) < 512_000_000)
           throw new ReviewedError(
@@ -381,6 +421,7 @@ export function createReviewedInstaller(driver: {
           for (const [id, task] of tasks) {
             if (
               task.group === group &&
+              task.agent === agent &&
               task.phase === "waiting" &&
               task.operation === operation &&
               find(id)?.appId === appId
@@ -415,9 +456,9 @@ export function createReviewedInstaller(driver: {
             batch.publishing = true;
           },
         });
-      });
-      compiler = build.catch(() => undefined);
-      await build;
+      } finally {
+        releaseCompiler();
+      }
       for (const id of batch.ids) tasks.delete(id);
       // Keep progress readable while other apps build without querying their locked workspaces.
       for (const row of items) {
@@ -448,8 +489,8 @@ export function createReviewedInstaller(driver: {
         delete row.setupGB;
       }
     } catch (error) {
-      // A failed patch never reached publication. Keep every other request in the queue.
-      // Bisect ambiguous source failures. Each successful subset still shares one build.
+      // Only an explicit Get with a connected provider can hand off its exact selection.
+      // Offline installs can still isolate a failing patch and finish independent siblings.
       const uncommitted = batch.applying && !signal.aborted && !batch.publishing;
       const conflict =
         uncommitted && operation === "install" && isReviewedConflict(error) ? error : undefined;
@@ -459,8 +500,7 @@ export function createReviewedInstaller(driver: {
           : isDraftChanged(error)
             ? { kind: "draft-changed" }
             : reviewedFailure(error);
-      // The catalog must confirm the requested change is still missing. Unknown
-      // failures can get an explanation, never an automatic edit or another install.
+      // Older clients require a second catalog read to confirm an unknown failure.
       const diagnose =
         uncommitted &&
         (operation === "install" || operation === "update") &&
@@ -468,9 +508,34 @@ export function createReviewedInstaller(driver: {
           (failure.kind === "unknown" && canExplain(error)));
       const culprit =
         conflict?.modId && batch.ids.includes(conflict.modId) ? conflict.modId : undefined;
-      const split = conflict?.sourceBuild && batch.ids.length > 1;
-      const retryAlone = conflict?.retryAlone && culprit && batch.ids.length > 1;
-      if (!signal.aborted && !split && !retryAlone) {
+      const handoff =
+        agent &&
+        !controller.signal.aborted &&
+        !batch.publishing &&
+        (deadline?.aborted ||
+          failure.kind === "conflict" ||
+          failure.kind === "draft-changed" ||
+          failure.kind === "no-change" ||
+          failure.kind === "edits-conflict" ||
+          failure.kind === "unsaved-edits" ||
+          (failure.kind === "unknown" && canExplain(error, true)));
+      if (handoff) {
+        // A slow setup can fail before the compiler collects the other clicks.
+        for (const [id, task] of tasks) {
+          if (
+            task.agent &&
+            task.phase === "waiting" &&
+            task.operation === "install" &&
+            find(id)?.appId === appId
+          ) {
+            batch.ids.push(id);
+            tasks.set(id, { ...task, phase: "preparing" });
+          }
+        }
+      }
+      const split = !agent && conflict?.sourceBuild && batch.ids.length > 1;
+      const retryAlone = !agent && conflict?.retryAlone && culprit && batch.ids.length > 1;
+      if (!agent && !signal.aborted && !split && !retryAlone) {
         // @effect-diagnostics-next-line globalConsole:off - log only terminal failures, not regrouping.
         console.error(`[reviewed-installer] ${operation} failed`, error);
       }
@@ -480,7 +545,7 @@ export function createReviewedInstaller(driver: {
         // A card cancelled or asked again while this batch unwinds now belongs to the newer request.
         const phase = tasks.get(id)?.phase;
         if (phase !== "preparing" && phase !== "building") continue;
-        if (split || retryAlone || (culprit && id !== culprit)) {
+        if (split || retryAlone || (!agent && culprit && id !== culprit)) {
           tasks.set(id, {
             ...tasks.get(id)!,
             phase: "waiting",
@@ -491,19 +556,25 @@ export function createReviewedInstaller(driver: {
         }
         tasks.set(
           id,
-          signal.aborted
+          controller.signal.aborted
             ? { ...tasks.get(id)!, phase: "waiting" }
             : {
                 ...tasks.get(id)!,
                 phase: "failed",
                 failure,
                 ...(diagnose && { diagnosis: "pending" }),
-                ...(conflict ? { conflicts: culprit ? [culprit] : batch.ids } : {}),
-                error: error instanceof Error ? error.message : "Installation failed.",
+                ...(handoff && !batch.applying && { needsSetup: true }),
+                ...(handoff
+                  ? { conflicts: batch.ids }
+                  : conflict
+                    ? { conflicts: culprit ? [culprit] : batch.ids }
+                    : {}),
+                error: !agent && error instanceof Error ? error.message : "Installation failed.",
               },
         );
       }
     } finally {
+      deadline?.removeEventListener("abort", handOffSlowBuild);
       reserved -= charge;
       running.delete(appId);
       start();
@@ -532,6 +603,7 @@ export function createReviewedInstaller(driver: {
           .filter(
             ([key, t]) =>
               t.group === task.group &&
+              t.agent === task.agent &&
               t.operation === "install" &&
               t.phase === "waiting" &&
               find(key)?.appId === appId,
@@ -553,6 +625,7 @@ export function createReviewedInstaller(driver: {
     action: ReviewedCommand,
     ids: readonly string[] = [],
     expectedAttempt?: string,
+    agent = false,
   ) {
     if (closed) throw new Error("Launcher closed.");
     if (action === "reviewedList") {
@@ -651,6 +724,7 @@ export function createReviewedInstaller(driver: {
       committed.delete(row.id);
       tasks.set(row.id, {
         attemptId: SecureRandom.uuidV4Unsafe(),
+        ...(agent && operation === "install" && { agent: true }),
         operation,
         phase: "waiting",
         ...(operation === "update" && {
@@ -664,6 +738,7 @@ export function createReviewedInstaller(driver: {
     return status();
   }
   return {
+    status,
     handle,
     claimDiagnosis,
     async removeApp(appId: string, remove: () => Promise<void>) {
@@ -706,6 +781,14 @@ export function createReviewedInstaller(driver: {
         matchesUpdate(row, task.update, id)
       );
     },
+    installAttempts(ids: readonly string[]) {
+      return ids.map((id) => {
+        const task = tasks.get(id);
+        if (!task || task.operation !== "install" || task.phase !== "failed")
+          throw new Error("The mod selection changed.");
+        return task.attemptId;
+      });
+    },
     adaptationIds(id: string) {
       const row = find(id);
       if (!row || row.installed || running.has(row.appId)) return;
@@ -719,12 +802,12 @@ export function createReviewedInstaller(driver: {
         // An unrelated build can postpone the next catalog scan. Publish the
         // same per-attempt outcome as the deterministic path immediately.
         const row = find(id);
-        if (!row || applied?.id !== id) continue;
+        if (!row || !applied || row.appId !== applied.appId) continue;
         row.installed = true;
-        row.patch = applied.patch;
+        if (row.id === applied.id) row.patch = applied.patch;
         delete row.replacement;
         for (const item of items) {
-          if (item.appId === row.appId) item.canUndo = item.id === id;
+          if (item.appId === row.appId) item.canUndo = ids.includes(item.id);
         }
         committed.set(id, {
           attempt: {

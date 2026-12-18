@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Read an-mod's local registry and launch the CLI only on confirmation.
+import { isDesktopHostId } from "@t3tools/shared/storeLink";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
@@ -77,10 +78,10 @@ async function readApp(home: string, key: string) {
 
 // The working tree stays on the user's branch. Only the journal whose result is
 // the published ref describes the live stack, even after a rollback or failed apply.
-async function publishedMods(root: string) {
+async function publishedStack(root: string) {
   const git = join(root, ".git");
   const head = (await regular(join(git, "HEAD"))).trim();
-  if (!head.startsWith("ref: refs/heads/") && !commit.test(head)) return [];
+  if (!head.startsWith("ref: refs/heads/") && !commit.test(head)) return;
   const branch = head.replace(/^ref: refs\/heads\//, "");
   const ref = "refs/heads/agent-native/mods/" + hash(branch).slice(0, 16);
   const target = await regular(join(git, ref)).then(
@@ -91,9 +92,9 @@ async function publishedMods(root: string) {
         .find((line) => line.endsWith(" " + ref))
         ?.split(" ")[0],
   );
-  if (!target || !commit.test(target)) return [];
+  if (!target || !commit.test(target)) return;
   const jobs = join(git, "agent-native/operations");
-  if ((await NodeFSP.realpath(jobs)) !== jobs) return [];
+  if ((await NodeFSP.realpath(jobs)) !== jobs) return;
   for (const file of await NodeFSP.readdir(jobs)) {
     if (!/^[a-f0-9-]{36}\.json$/.test(file)) continue;
     const job = await regular(join(jobs, file), 2_097_152)
@@ -118,12 +119,16 @@ async function publishedMods(root: string) {
           : "";
       mods.push({ id: mod.id, name: name || mod.id });
     }
-    return mods;
+    return { ref, target, mods };
   }
-  return [];
 }
 
-async function run(home: string, id: string, parent: string) {
+async function run(
+  home: string,
+  app: Awaited<ReturnType<typeof readApp>>,
+  remove?: readonly string[],
+) {
+  const { id, root } = app;
   const path = [
     ...new Set([
       ...(process.env.PATH ?? "").split(NodePath.delimiter).filter(NodePath.isAbsolute),
@@ -133,7 +138,8 @@ async function run(home: string, id: string, parent: string) {
       "/bin",
     ]),
   ];
-  const args = ["open", id, "--dir", parent, "--json"];
+  const args = remove ? ["remove", ...remove, "--repo", id] : ["open", id];
+  args.push("--dir", dirname(root), "--json");
   await using temp = await NodeFSP.mkdtempDisposable(join(NodeOS.tmpdir(), "an-mod-"));
   const options = {
     cwd: temp.path,
@@ -167,8 +173,19 @@ async function run(home: string, id: string, parent: string) {
         throw error;
       },
     );
-    if (JSON.parse(stdout).state !== "started") throw new Error();
+    const result = JSON.parse(stdout);
+    if (remove) {
+      const published = await publishedStack(root);
+      if (
+        result.root !== root ||
+        !published ||
+        published.target !== result.commit ||
+        published.mods.some((mod) => remove.includes(mod.id))
+      )
+        throw new Error();
+    } else if (result.state !== "started") throw new Error();
   } catch {
+    if (remove) throw new Error("Could not confirm removal. Check the installed mods with an-mod.");
     throw new Error(
       `Could not open this app. Run an-mod open ${id} in Terminal to check its setup.`,
     );
@@ -186,16 +203,42 @@ export function createCliApps(profile = process.env.AGENT_NATIVE_PROFILE_ROOT ||
         if (!/^[a-f0-9]{64}\.json$/.test(file)) continue;
         const id = "cli-" + file.slice(0, -5);
         const app = await readApp(home, id).catch(() => undefined);
-        if (!app) continue;
+        if (!app || isDesktopHostId(app.id)) continue;
         apps.push({
           id,
           name: app.name,
-          cliMods: await publishedMods(app.root).catch(() => []),
+          cliMods: (await publishedStack(app.root).catch(() => undefined))?.mods ?? [],
           updatedAt: 0,
           canRollback: false,
         });
       }
       return apps;
+    },
+    async remove(
+      key: string,
+      ids: readonly string[],
+      confirm: (name: string, root: string) => Promise<boolean>,
+    ) {
+      const home = await NodeFSP.realpath(profile);
+      const app = await readApp(home, key).catch(() => undefined);
+      if (!app) throw new Error("This an-mod installation is no longer available.");
+      const stack = await publishedStack(app.root).catch(() => undefined);
+      if (
+        !stack ||
+        !ids.length ||
+        ids.some((id) => !slug.test(id) || !stack.mods.some((mod) => mod.id === id))
+      )
+        throw new Error("Choose a mod installed by an-mod.");
+      if (!(await confirm(app.name, app.root))) return false;
+      const current = await publishedStack(app.root).catch(() => undefined);
+      if (
+        current?.ref !== stack.ref ||
+        current.target !== stack.target ||
+        (await readApp(home, key).catch(() => undefined))?.raw !== app.raw
+      )
+        throw new Error("The an-mod installation changed. Try again.");
+      await run(home, app, ids);
+      return true;
     },
     async open(key: string, confirm: (name: string, root: string) => Promise<boolean>) {
       const home = await NodeFSP.realpath(profile);
@@ -204,12 +247,12 @@ export function createCliApps(profile = process.env.AGENT_NATIVE_PROFILE_ROOT ||
       if (!app.runnable) {
         const { shell } = await import("electron");
         shell.showItemInFolder(app.root);
-        return false;
+        return;
       }
       if (!(await confirm(app.name, app.root))) return false;
-      if ((await readApp(home, key)).raw !== app.raw)
+      if ((await readApp(home, key).catch(() => undefined))?.raw !== app.raw)
         throw new Error("The an-mod installation changed. Try again.");
-      await run(home, app.id, dirname(app.root));
+      await run(home, app);
       return true;
     },
   };

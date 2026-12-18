@@ -61,6 +61,7 @@ export function WorkspaceAppRail({
   chatsDot = null,
   extraActions,
   renderAppPicker,
+  includeApp,
   labels = DEFAULT_LABELS,
   renderTooltip,
 }: {
@@ -73,6 +74,7 @@ export function WorkspaceAppRail({
   /** Host actions after Search in the top group, styled with `RAIL_BUTTON_CLASS`. */
   extraActions?: ReactNode;
   /** Hosts with a picker keep pinned apps and the active app in the rail. */
+  includeApp?: (entry: ShellAppEntry) => boolean;
   renderAppPicker?: (
     entries: readonly ShellAppEntry[],
     onSelect: (entry: ShellAppEntry) => void,
@@ -80,7 +82,7 @@ export function WorkspaceAppRail({
   labels?: WorkspaceAppRailLabels;
   renderTooltip: (label: string, control: ReactElement) => ReactNode;
 }) {
-  const groups = useWorkspaceAppGroups();
+  const groups = useWorkspaceAppGroups(undefined, includeApp);
   const selected = useWorkspaceApp();
   const mode = useWorkspaceAppMode();
   const selectedKey = selected ? shellAppKey(selected) : null;
@@ -89,7 +91,9 @@ export function WorkspaceAppRail({
   const measure = () => setMoreBelow(hasMoreBelow(listRef.current));
   const pinnedEntries = groups.find((group) => group.id === PINNED_GROUP_ID)?.entries ?? [];
   const railEntries =
-    selected && !pinnedEntries.some((entry) => shellAppKey(entry) === selectedKey)
+    selected &&
+    (!includeApp || includeApp(selected)) &&
+    !pinnedEntries.some((entry) => shellAppKey(entry) === selectedKey)
       ? [...pinnedEntries, selected]
       : pinnedEntries;
   const railGroups = renderAppPicker

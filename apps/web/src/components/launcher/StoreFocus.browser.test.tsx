@@ -9,7 +9,8 @@ import {
   resolveWorkspaceApps,
 } from "@agent-native/shell";
 import { GTProvider } from "gt-react";
-import { expect, it, vi } from "vite-plus/test";
+import { expect, it, onTestFinished, vi } from "vite-plus/test";
+import { setWorkspaceInstalled } from "./library";
 import { page, userEvent } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
@@ -216,6 +217,10 @@ it.each(["browse", "installed"])(
     read.mockResolvedValue({ ...catalog, overrides: { "mail-split-pane": true } });
     const { entries } = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST);
     const mail = entries.find((app) => app.catalogId === "mail-2")!;
+    setWorkspaceInstalled(mail, true);
+    onTestFinished(() => {
+      setWorkspaceInstalled(mail, false);
+    });
     const other = { ...mail, workspaceId: "other", profileId: "other-mail" };
     const open = vi.fn();
     await page.viewport(1000, 680);
@@ -250,7 +255,8 @@ it.each(["browse", "installed"])(
     const manage = button("Manage Split Reading Pane");
     const launch = button("Open in Mail");
     await expect.element(manage).toBeEnabled();
-    expect(screen.container.querySelector('article [data-mod="mail-priority-inbox"]')).toBeNull();
+    if (view === "browse") await expect.element(button("Get Priority Inbox")).toBeEnabled();
+    else expect(button("Priority Inbox").query()).toBeNull();
     expect(launch.query()).toBeNull();
     await button("Split Reading Pane").click();
     await expect.element(launch).toBeEnabled();
@@ -472,9 +478,11 @@ it("reconciles every starter result, retries settings only and ignores an old se
     .mockReturnValue({ settings: { enabledStarterMods: [], pausedStarterMods: [] } });
   await using _screen = await render(<Probe />);
   await vi.waitFor(() => expect(installer.current?.resolved).toBe(true));
+  expect(installer.current!.state.enabledStarterMods).toEqual([]);
   await act(async () => {
     expect(await installer.current!.apply([first, second, last])).toBe(false);
   });
+  expect(installer.current!.state.enabledStarterMods).toEqual([first, last]);
   expect(persist.mock.calls[0]?.[0].input.patch.enabledStarterMods).toEqual([first, last]);
   expect(installer.current!.activity.map(({ id, phase }) => [id, phase])).toEqual([
     [first, "failed"],

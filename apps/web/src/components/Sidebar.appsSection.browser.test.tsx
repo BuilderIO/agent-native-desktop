@@ -9,7 +9,7 @@ import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { enableLauncherPreview } from "../lib/appLauncher";
-import { selectLauncherPage } from "./launcher/library";
+import { selectLauncherPage, setWorkspaceInstalled } from "./launcher/library";
 import { act, render } from "../../test/render";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
@@ -133,6 +133,11 @@ function sidebarTree() {
 describe("sidebar apps section", () => {
   it("stays pinned in view below a long chat list, and its collapse persists", async () => {
     using stack = new DisposableStack();
+    for (const entry of workspaceAppEntries()) {
+      if (entry.catalogId !== "content-2" && entry.catalogId !== "design") continue;
+      setWorkspaceInstalled(entry, true);
+      stack.defer(() => setWorkspaceInstalled(entry, false));
+    }
     await using screen = await renderSidebar(stack, 60, false);
     const chatsHeading = screen.getByRole("button", { name: "Chats", exact: true });
     await expect.element(chatsHeading).toHaveAttribute("aria-expanded", "true");

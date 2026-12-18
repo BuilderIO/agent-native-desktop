@@ -1274,6 +1274,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     distDir: "dist",
   },
   {
+    ...localEdition,
     kind: "static",
     id: jspaintSource.id,
     name: "JS Paint",
