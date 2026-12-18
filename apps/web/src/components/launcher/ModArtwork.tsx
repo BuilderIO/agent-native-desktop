@@ -95,6 +95,11 @@ const summaries = new Map([
     "figcraft-merge-shades",
     msg("Turn six nearly identical grays into one consistent fill across the selection."),
   ],
+  ["figcraft-compare-gaps", msg("Spot the one uneven gap in a row of cards.")],
+  [
+    "figcraft-stress-test-text",
+    msg("Stretch labels by 35% to see which buttons break when the design gets translated."),
+  ],
   ["figcraft-simulate-colorblindness", msg("Compare four color vision modes.")],
   ["photocraft-history", msg("Slide across your canvas to compare edits.")],
   ["photocraft-separate-texture", msg("Retouch skin texture and tone separately.")],

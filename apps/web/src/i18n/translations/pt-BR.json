@@ -981,6 +981,7 @@
   "10e3b1efa85ed4b3": "Branches",
   "10ee5f312e08a366": "Use o app original. Não é possível editar o código-fonte aqui.",
   "10feb68552356a08": "Este repositório está no branch {term, select, mr {do merge request} cr {da solicitação de alteração} other {do pull request}}, com uma thread aberta nele.",
+  "10ffc47706fe935a": "Comparar espaçamentos",
   "110790fd779efb2e": "Esta conexão não pode adicionar projetos.",
   "1119a2b45988a069": "Neste Mac",
   "111a44209dc6e701": "Remover",
@@ -8875,6 +8876,7 @@
     ". Esta escolha vale só para este dispositivo."
   ],
   "91547f3c1c36c209": "Nenhum ícone encontrado.",
+  "91559e9f23c14019": "Testar texto expandido",
   "9163e71da0b6362f": "{count, plural, one {Não foi possível atualizar {count} máquina} other {Não foi possível atualizar {count} máquinas}}",
   "91688a74a7e860d1": "Falha ao criar um fork desta resposta.",
   "9170b24b6e8d9975": "Cada execução inicia uma sessão nova nesta thread, sem o contexto das execuções anteriores.",

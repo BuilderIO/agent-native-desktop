@@ -351,6 +351,16 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         sha256: sourcePackages["figcraft-merge-shades"].patchId,
       },
       {
+        name: "Compare gaps",
+        description: sourcePackages["figcraft-compare-gaps"].manifest.description,
+        sha256: sourcePackages["figcraft-compare-gaps"].patchId,
+      },
+      {
+        name: "Stress test text",
+        description: sourcePackages["figcraft-stress-test-text"].manifest.description,
+        sha256: sourcePackages["figcraft-stress-test-text"].patchId,
+      },
+      {
         name: sourcePackages["figcraft-simulate-colorblindness"].manifest.title,
         description: sourcePackages["figcraft-simulate-colorblindness"].manifest.description,
         sha256: sourcePackages["figcraft-simulate-colorblindness"].patchId,

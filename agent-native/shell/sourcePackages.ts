@@ -24,6 +24,8 @@ import figcraftClassic from "../mods/figcraft/figcraft-classic/mod.json" with { 
 import figcraftSwatchPinning from "../mods/figcraft/figcraft-swatch-pinning/mod.json" with { type: "json" };
 import figcraftExportPresets from "../mods/figcraft/figcraft-export-presets/mod.json" with { type: "json" };
 import figcraftMergeShades from "../mods/figcraft/figcraft-merge-shades/mod.json" with { type: "json" };
+import figcraftCompareGaps from "../mods/figcraft/figcraft-compare-gaps/mod.json" with { type: "json" };
+import figcraftStressTestText from "../mods/figcraft/figcraft-stress-test-text/mod.json" with { type: "json" };
 import figcraftSimulateColorblindness from "../mods/figcraft/figcraft-simulate-colorblindness/mod.json" with { type: "json" };
 import photocraftHistory from "../mods/photocraft/photocraft-history/mod.json" with { type: "json" };
 import photocraftSeparateTexture from "../mods/photocraft/photocraft-separate-texture/mod.json" with { type: "json" };
@@ -166,6 +168,14 @@ export const sourcePackages = {
   "figcraft-merge-shades": {
     manifest: figcraftMergeShades,
     patchId: "dc08e0246ebf39e0b8e4507e39043658282f6c670a4807fc8f070c4729d338cf",
+  },
+  "figcraft-compare-gaps": {
+    manifest: figcraftCompareGaps,
+    patchId: "2e43dc1113c57c492106d81660ae726e34aaec031622c0ea9b1b19fce4d91821",
+  },
+  "figcraft-stress-test-text": {
+    manifest: figcraftStressTestText,
+    patchId: "f7a944af80c71593183bb3c0cb5e3da8c72835785999649c1c64bcc5e0fee5f1",
   },
   "figcraft-simulate-colorblindness": {
     manifest: figcraftSimulateColorblindness,

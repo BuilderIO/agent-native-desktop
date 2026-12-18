@@ -116,6 +116,10 @@ const descriptions: Readonly<Record<string, string>> = {
     "See which red and green chart lines become indistinguishable without changing a single fill.",
   ),
   "figcraft-export-presets": msg("Add 1x, 2x and 3x PNG exports together, or choose SVG or WebP."),
+  "figcraft-compare-gaps": msg("Spot the one uneven gap in a row of cards."),
+  "figcraft-stress-test-text": msg(
+    "Stretch labels by 35% to see which buttons break when the design gets translated.",
+  ),
   "excalidraw-code": msg(
     "Choose Code window, paste your code and pick a language. Double-click the block to edit it again.",
   ),

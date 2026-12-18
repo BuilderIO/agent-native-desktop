@@ -1,3 +1,4 @@
+import { m } from "~/i18n/messages";
 import { sourcePackages } from "@agent-native/shell/sourcePackages";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { expect, it } from "vite-plus/test";
@@ -47,7 +48,15 @@ it("gives each FigCraft, PDFCraft and Squoosh mod its own card with matching pat
   for (const [appId, expected] of [
     [
       "figcraft",
-      ["Classic UI", "Pinned Swatches", "Export sets", "Merge shades", "Simulate colorblindness"],
+      [
+        "Classic UI",
+        "Pinned Swatches",
+        "Export sets",
+        "Merge shades",
+        "Compare gaps",
+        "Stress test text",
+        "Simulate colorblindness",
+      ],
     ],
     ["pdfcraft", ["Compare OCR", "Agent mentions", "Find blanks"]],
     [
@@ -66,7 +75,7 @@ it("gives each FigCraft, PDFCraft and Squoosh mod its own card with matching pat
       expect(idea!.instructions).not.toBe(base!.instructions);
       names.push(idea!.name);
     }
-    expect(names).toEqual([...expected]);
+    expect(names.map((name) => m(name))).toEqual([...expected]);
   }
 });
 
