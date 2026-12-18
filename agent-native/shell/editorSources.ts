@@ -517,6 +517,13 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     version: "2.5.1",
     revision: "d98c6c183c72d0f9aa66108721b2a27c04936df2",
     reviewedPatchSha256: sourcePackages["opencode-review"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: "Diff bookmarks",
+        description: sourcePackages["opencode-diff-bookmarks"].manifest.description,
+        sha256: sourcePackages["opencode-diff-bookmarks"].patchId,
+      },
+    ],
     webDir: "packages/app",
     nodeMajor: 22,
     bunVersion: "1.4.5",

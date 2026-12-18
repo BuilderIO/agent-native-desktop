@@ -174,3 +174,38 @@ it("keeps Get unavailable while Mailspring is open or not installed", async () =
   await expect.element(screen.getByRole("button", { name: "Get Local agents" })).toBeDisabled();
   await expect.element(screen.getByRole("button", { name: "Get Keyboard palette" })).toBeEnabled();
 });
+
+it("installs and removes Follow-up nudges via mailspringSetMod", async () => {
+  source.mockReset();
+  let smartFollowupsEnabled = false;
+  source.mockImplementation(async (req: { action: string; enabled?: boolean; modId?: string }) => {
+    if (req.action === "mailspringSetMod" && req.modId === "mailspring-smart-followups") {
+      smartFollowupsEnabled = req.enabled === true;
+    }
+    return { mailspring: { ...status, smartFollowupsEnabled } };
+  });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <MailspringDetailMods />
+    </GTProvider>,
+  );
+
+  await screen.getByRole("button", { name: "Get Follow-up nudges" }).click();
+  expect(source).toHaveBeenCalledWith({
+    action: "mailspringSetMod",
+    enabled: true,
+    modId: "mailspring-smart-followups",
+  });
+  await expect
+    .element(screen.getByRole("button", { name: "Manage Follow-up nudges" }))
+    .toBeEnabled();
+
+  await screen.getByRole("button", { name: "Manage Follow-up nudges" }).click();
+  await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
+  expect(source).toHaveBeenCalledWith({
+    action: "mailspringSetMod",
+    enabled: false,
+    modId: "mailspring-smart-followups",
+  });
+  await expect.element(screen.getByRole("button", { name: "Get Follow-up nudges" })).toBeEnabled();
+});

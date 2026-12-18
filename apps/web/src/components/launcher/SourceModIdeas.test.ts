@@ -77,3 +77,11 @@ it("maps each Flagship Mod Pack 2 additional patch to its own distinct card", ()
     expect(idea!.instructions).toBe(pkg.manifest.metadata.intent);
   }
 });
+
+it("maps Flagship Mod Pack 3 OpenCode bookmarks patch to its own distinct card", () => {
+  const pkg = sourcePackages["opencode-diff-bookmarks"];
+  const idea = editorPatchIdea("opencode", pkg.patchId);
+  expect(idea).not.toBeNull();
+  expect(idea!.name).toBe("Diff bookmarks");
+  expect(idea!.instructions).toBe(pkg.manifest.metadata.intent);
+});

@@ -2167,6 +2167,18 @@ agent-native/mods/openslide/openslide-speaker-notes/assets/preview-1.webp
 agent-native/mods/super-productivity/super-productivity-focus-bar/assets/preview-1.webp
   Captured from the local Super Productivity build with Compact Focus Timer Bar enabled.
 
+agent-native/mods/opencode/opencode-diff-bookmarks/assets/preview-1.webp
+agent-native/mods/opencode/opencode-diff-bookmarks/assets/preview-2.webp
+  Captured from OpenCode with Diff bookmarks enabled using synthetic diff fixtures.
+
+agent-native/mods/github-desktop/github-desktop-pr-checklist/assets/preview-1.webp
+agent-native/mods/github-desktop/github-desktop-pr-checklist/assets/preview-2.webp
+  Captured from GitHub Desktop with Pre-push checks enabled using synthetic repository fixtures.
+
+agent-native/mods/mailspring/mailspring-smart-followups/assets/preview-1.webp
+agent-native/mods/mailspring/mailspring-smart-followups/assets/preview-2.webp
+  Captured from Mailspring with Follow-up nudges enabled using purely synthetic local fixtures.
+
 Zen Browser, https://zen-browser.app/
 zen-1.webp is a frame from /media/split-views/video.mp4.
 zen-2.webp and zen-3.webp are /media/glance/poster.webp and /media/compact-mode/poster.webp.

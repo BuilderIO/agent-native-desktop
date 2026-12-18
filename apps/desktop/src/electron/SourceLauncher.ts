@@ -2250,7 +2250,12 @@ export function createSourceLauncher(
         mailspring: await mailspring.launch(enabled === undefined ? {} : { modEnabled: enabled }),
       };
     if (action === "mailspringSetMod")
-      return { mailspring: await mailspring.setMod(enabled === true) };
+      return {
+        mailspring: await mailspring.setMod(
+          enabled === true,
+          modId === "mailspring-smart-followups" ? "mailspring-smart-followups" : "keyboard-triage",
+        ),
+      };
     if (action === "mailspringSetAgents")
       return { mailspring: await mailspring.setAgents(enabled === true) };
     if (action === "mailspringRevertSource") return { mailspring: await mailspring.revertSource() };

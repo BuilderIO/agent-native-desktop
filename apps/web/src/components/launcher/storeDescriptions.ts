@@ -57,6 +57,18 @@ const descriptions: Readonly<Record<string, string>> = {
   "opencode-review": msg(
     "Mark a changed file as reviewed and move to the next diff. Use the marks to see which files still need a look.",
   ),
+  "opencode-diff-bookmarks": msg(
+    "Pin diff hunks to revisit and track reviewed files across your workspace.",
+  ),
+  "github-desktop-pr-checklist": msg(
+    "Catch leaked secrets, debug logs, and large files in staged changes before committing.",
+  ),
+  "agent-native-git:github-desktop-pr-checklist": msg(
+    "Catch leaked secrets, debug logs, and large files in staged changes before committing.",
+  ),
+  "mailspring-smart-followups": msg(
+    "Flag sent threads still awaiting a reply with one-click snooze or follow-up draft.",
+  ),
   "excalidraw-dark": msg(
     "Follow Desktop’s theme with a true black canvas, keep images true to color, and show matching hex values in the color picker.",
   ),

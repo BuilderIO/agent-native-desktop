@@ -1308,7 +1308,11 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         image={mod.image}
         cta={<T>View mod</T>}
         ctaVisible
-        onSelect={() => viewMod(mod.search)}
+        onSelect={(trigger) => {
+          const app = mod.openDetail ? editors.find((entry) => entry.id === mod.appId) : undefined;
+          if (app) setDetail(app, trigger);
+          else viewMod(mod.search);
+        }}
       />
     );
   }
