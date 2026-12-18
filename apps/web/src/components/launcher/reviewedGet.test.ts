@@ -329,3 +329,28 @@ it("explains the failed step in the same chat with no source access or raw failu
   expect(JSON.stringify(args[4])).toContain("Other mod");
   expect(JSON.stringify(args[4])).not.toMatch(/private raw log|wrong app/);
 });
+
+it("explains a failed Update without suggesting the installed version was removed", async () => {
+  const { diagnoseReviewedGet } = await import("./reviewedGet");
+  const { host, source } = makeHost();
+  mocks.follow.mockClear();
+  const updated: ReviewedMod = {
+    ...item,
+    operation: "update",
+    installed: true,
+    updateAvailable: true,
+    phase: "failed",
+    failure: { kind: "conflict" },
+    error: "private update log",
+  };
+  await diagnoseReviewedGet(host, updated, [updated], "job", new AbortController().signal, vi.fn());
+  expect(source).not.toHaveBeenCalled();
+  expect(mocks.follow).toHaveBeenCalledTimes(1);
+  const args = mocks.follow.mock.calls[0]!;
+  expect(args[1]).toMatchObject({ runtimeMode: "approval-required" });
+  expect(args[6]).toBe("plan");
+  const context = JSON.stringify(args[4]);
+  expect(context).toContain("previous version remains installed");
+  expect(context).toContain("conflict");
+  expect(context).not.toMatch(/private update log|not installed/);
+});
