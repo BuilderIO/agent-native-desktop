@@ -112,6 +112,12 @@ const picks = [
     search: "brave command center",
   },
   {
+    id: "openpencil-agent-mentions",
+    appId: "openpencil",
+    name: msg("Agent mentions"),
+    search: "agent mentions",
+  },
+  {
     id: "openpencil-spacing-guides",
     appId: "openpencil",
     name: msg("Compare gaps"),

@@ -1,5 +1,5 @@
 import opendawCountIn from "../mods/opendaw/opendaw-count-in/mod.json" with { type: "json" };
-import openpencilComments from "../mods/openpencil/openpencil-comments/mod.json" with { type: "json" };
+import openpencilAgentMentions from "../mods/openpencil/openpencil-agent-mentions/mod.json" with { type: "json" };
 import openpencilSpacingGuides from "../mods/openpencil/openpencil-spacing-guides/mod.json" with { type: "json" };
 import openslideComments from "../mods/openslide/openslide-comments/mod.json" with { type: "json" };
 import openslideSpeakerNotes from "../mods/openslide/openslide-speaker-notes/mod.json" with { type: "json" };
@@ -37,9 +37,10 @@ export const sourcePackages = {
     manifest: opendawCountIn,
     patchId: "9aa928faa7e0f005eb7d8e3fc136328eced45572613cfb2259e85fe5b9f807e9",
   },
-  "openpencil-comments": {
-    manifest: openpencilComments,
-    patchId: "cd5f227a63bc249337cb43e19c085344d2b04455219830f3d19e66955a50462a",
+  "openpencil-agent-mentions": {
+    manifest: openpencilAgentMentions,
+    patchId: "e584c569dd4eacc2b7b8a66b32a3b957510b1b120217910dd3041cdfb729b2dc",
+    previousPatchIds: ["cd5f227a63bc249337cb43e19c085344d2b04455219830f3d19e66955a50462a"],
   },
   "openpencil-spacing-guides": {
     manifest: openpencilSpacingGuides,
