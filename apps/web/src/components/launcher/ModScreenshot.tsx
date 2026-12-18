@@ -7,6 +7,7 @@ const captures = [
   "univer-compare-sheets",
   "univer-split-rows",
   "univer-quick-pivot",
+  "univer-keep-latest",
   "univer-highlight-duplicates",
   "univer-formula-auditor",
   "univer-unpivot-columns",
@@ -22,6 +23,7 @@ const captures = [
   "photocraft-darkroom",
   "hyperframes-copy-chapters",
   "hyperframes-narration",
+  "posthog-pin-baseline",
   "excalidraw-code",
   "pdfcraft-agent-mentions",
   "pdfcraft-ocr",
@@ -49,8 +51,13 @@ const supported = new Set<string>([
 // Most archived sets start with a stock QA control. Only show the mod in use.
 export function modScreenshots(id: string): readonly string[] {
   if (
+    id === "clips-copy-chapters" ||
+    id === "clips-loop-selection" ||
+    id === "design-stress-text" ||
+    id === "design-check-tap-zones" ||
     id === "pdfcraft-agent-mentions" ||
     id === "pdfcraft-ocr" ||
+    id === "posthog-pin-baseline" ||
     id === "squoosh-presets" ||
     id === "super-productivity-quick-capture" ||
     id === "super-productivity-focus3"
@@ -69,6 +76,7 @@ export function modScreenshots(id: string): readonly string[] {
     id === "univer-compare-sheets" ||
     id === "univer-split-rows" ||
     id === "univer-quick-pivot" ||
+    id === "univer-keep-latest" ||
     id === "univer-highlight-duplicates" ||
     id === "univer-formula-auditor" ||
     id === "hyperframes-copy-chapters" ||

@@ -11,6 +11,7 @@ import zedCursorMode from "../../../../../agent-native/mods/zed/zed-cursor-mode/
 import zedCompareSyntax from "../../../../../agent-native/mods/zed/zed-compare-syntax/mod.json" with { type: "json" };
 import zedOpenWorkspace from "../../../../../agent-native/mods/zed/zed-open-workspace/mod.json" with { type: "json" };
 import { descriptionFor } from "./storeDescriptions";
+import { immichModListings } from "./developerToolsCatalog";
 import { msg } from "gt-react";
 import { m, type MessageResolver } from "~/i18n/messages";
 import { galleryImages } from "./StoreGallery";
@@ -121,6 +122,10 @@ const summaries = new Map([
     msg("Select likely blank backs in a duplex scan so you can review and delete them together."),
   ],
   [
+    "posthog-pin-baseline",
+    msg("Pin the numbers on a dashboard and see how much each one changes after a refresh."),
+  ],
+  [
     "gridcraft-unpivot-columns",
     msg(
       "Turn wide monthly columns into a clean normalized table on a new sheet with your source untouched.",
@@ -190,6 +195,10 @@ const summaries = new Map([
   ["mail-priority-inbox", msg("Show important conversations first.")],
   ["mail-split-pane", msg("Read mail beside your inbox.")],
   ["mail-compose-dock", msg("Write a draft while browsing your inbox.")],
+  ["clips-copy-chapters", msg("Preview and copy edited chapters as YouTube timestamps.")],
+  ["clips-loop-selection", msg("Replay a selected transcript passage until you press Escape.")],
+  ["design-stress-text", msg("Expand labels by 35% without changing the design.")],
+  ["design-check-tap-zones", msg("Highlight small or overlapping touch targets.")],
   ["mail-unanswered-questions", msg("Spot questions your draft hasn’t answered.")],
   ["content-promise-checklist", msg("Turn promises in your note into a checklist.")],
   ["local-assistant-mentions", msg("Mention an assistant in a Docs comment.")],
@@ -291,6 +300,7 @@ const summaries = new Map([
     ),
   ],
   ["univer-quick-pivot", msg("Turn a sales sheet into totals by region and month in one click.")],
+  ["univer-keep-latest", msg("Keep the newest row for each ID and save older rows for reference.")],
   [
     "univer-highlight-duplicates",
     msg("Spot repeated values or rows and copy clean data to a new sheet."),
@@ -369,6 +379,7 @@ const summaries = new Map([
     "zen-snooze-tabs",
     msg("Send a research tab away until tomorrow morning and have it reopen in its workspace."),
   ],
+  ...immichModListings.map((mod) => [mod.promoId, mod.summary] as const),
   ["zen-link-scrolling", msg("Scroll two versions of a document together in split view.")],
   [
     "memos-carry-unfinished",
@@ -425,6 +436,7 @@ const summaries = new Map([
 // Scope captures of app-specific tools to the app shown in the frame.
 const nativeKeys = new Map([
   ["immich:library-shortcuts", "immich-library-shortcuts"],
+  ...immichModListings.map((mod) => ["immich:" + mod.id, mod.promoId] as const),
   ["immich:selection-focus", "immich-selection-focus"],
   ["immich:thumbnail-privacy", "immich-thumbnail-privacy"],
   ["opencode", "opencode-review"],
@@ -453,7 +465,9 @@ const nativeKeys = new Map([
   ["rustyfiles:adaptive-layout", "rustyfiles-adaptive-layout"],
   ["zed:agent-tasks", "zed-agent-tasks"],
   ["zed:quiet-defaults", "zed-quiet-defaults"],
+  ["code-server:route-comments", "code-server-route-comments"],
   ["code-server:ask-selection", "code-server-ask-selection"],
+  ["syncthing:test-ignores", "syncthing-test-ignores"],
   ["memos:carry-unfinished", "memos-carry-unfinished"],
   ["memos:split-headings", "memos-split-headings"],
   ["comfyui:compare-workflows", "comfyui-compare-workflows"],

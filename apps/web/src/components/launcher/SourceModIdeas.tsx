@@ -21,6 +21,7 @@ import {
   InboxIcon,
   LayersIcon,
   ListChecksIcon,
+  PinIcon,
   PlayIcon,
   MoonIcon,
   MessageCircleIcon,
@@ -243,6 +244,26 @@ const ideas = new Map(
         instructions: sourcePackages["hyperframes-copy-chapters"].manifest.metadata.intent,
       },
     ],
+    posthog: [
+      {
+        name: msg("Pin baseline"),
+        capture: "posthog-pin-baseline" as const,
+        patchSummary: msg(
+          "Pin the numbers on a dashboard and see how much each one changes after a refresh.",
+        ),
+        icon: PinIcon,
+        instructions: editorPatchIntents.posthog,
+      },
+      {
+        name: msg("Rotate dashboards"),
+        patchSha256: sourcePackages["posthog-rotate-dashboards"].patchId,
+        patchSummary: msg(
+          "Cycle through product, revenue and reliability dashboards on one fullscreen team display.",
+        ),
+        icon: RepeatIcon,
+        instructions: sourcePackages["posthog-rotate-dashboards"].manifest.metadata.intent,
+      },
+    ],
     opendaw: [
       {
         name: msg("Strip silence"),
@@ -461,22 +482,20 @@ const ideas = new Map(
         instructions: sourcePackages["univer-quick-pivot"].manifest.metadata.intent,
       },
       {
+        name: msg("Keep latest"),
+        capture: "univer-keep-latest" as const,
+        patchSha256: sourcePackages["univer-keep-latest"].patchId,
+        patchSummary: msg("Keep the newest row for each ID and save older rows for reference."),
+        icon: TableIcon,
+        instructions: sourcePackages["univer-keep-latest"].manifest.metadata.intent,
+      },
+      {
         name: msg("Highlight duplicates"),
         capture: "univer-highlight-duplicates" as const,
         patchSha256: sourcePackages["univer-highlight-duplicates"].patchId,
         patchSummary: msg("Spot repeated values or rows and copy clean data to a new sheet."),
         icon: HighlighterIcon,
         instructions: sourcePackages["univer-highlight-duplicates"].manifest.metadata.intent,
-      },
-    ],
-    posthog: [
-      {
-        name: msg("Rotate dashboards"),
-        patchSummary: msg(
-          "Cycle through product, revenue and reliability dashboards on one fullscreen team display.",
-        ),
-        icon: RepeatIcon,
-        instructions: editorPatchIntents.posthog,
       },
     ],
     opencode: [

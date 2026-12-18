@@ -387,6 +387,7 @@ export function canOpenSourceEdition(app: ArtcraftApp) {
 }
 const hasMacTools = hasSource && (runtime?.macToolsSupported ?? hasT3);
 export function supportsStoreMods(appId: string) {
+  if (appId === immichApp.id) return canLaunch(immichApp);
   return hasMacTools || (appId === posthogApp.id && canLaunch(posthogApp));
 }
 
@@ -2118,6 +2119,7 @@ export async function removeEditor(app: ArtcraftApp) {
         recent: library.recent.filter((v) => v !== app.id),
       },
     });
+    window.dispatchEvent(new Event("launcher-mods-changed"));
   } catch (error) {
     patch({
       busy: null,

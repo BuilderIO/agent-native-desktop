@@ -636,7 +636,7 @@ it("shows a single Code window ring through Get, failure, retry and success", as
 it.each([
   ["openpencil", "Agent mentions"],
   ["openslide", "Agent mentions"],
-  ["posthog", "Rotate dashboards"],
+  ["posthog", "Pin baseline"],
 ] as const)(
   "lets the user install and undo the %s dashboard or comment mod from its own card",
   async (id, title) => {

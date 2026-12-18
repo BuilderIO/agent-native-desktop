@@ -21,7 +21,9 @@ import {
   CODE_SERVER_SESSION_COOKIE,
   codeServer,
   prepareAskSelection,
+  prepareRouteComments,
 } from "../src/electron/localWeb/codeServer.ts";
+import { startCodeReviews } from "../src/electron/localWeb/codeServerReviews.ts";
 import { validateProjectFolder } from "../src/electron/localWeb/codeServerProject.ts";
 
 const { values } = NodeUtil.parseArgs({
@@ -111,6 +113,7 @@ async function main() {
   const socketPath = NodePath.join(socketDir, "s");
 
   let serverProcess: ManagedLocalWebProcess | undefined;
+  let reviews: Awaited<ReturnType<typeof startCodeReviews>> | undefined;
   let gatewayClose: (() => Promise<void>) | undefined;
 
   async function record<T>(
@@ -141,7 +144,17 @@ async function main() {
     const project = await mkdirPrivate(NodePath.join(scratch, "synthetic-project"));
     const validatedProject = await validateProjectFolder(project, scratch);
     const sampleFile = NodePath.join(validatedProject, "hello.ts");
-    await NodeFSP.writeFile(sampleFile, "export const greeting = 'hello';\n", "utf8");
+    const reviewBlock = [
+      "export function total(price: number) {",
+      "  // @Claude Clamp negative totals.",
+      "  return price;",
+      "}",
+    ].join("\n");
+    await NodeFSP.writeFile(
+      sampleFile,
+      "export const greeting = 'hello';\n\n" + reviewBlock + "\n",
+      "utf8",
+    );
     await NodeFSP.writeFile(
       NodePath.join(validatedProject, "README.md"),
       "# Synthetic Code OSS Project\n",
@@ -176,6 +189,9 @@ async function main() {
     );
 
     await prepareAskSelection(profile, withBrowser);
+    await prepareRouteComments(profile, withBrowser);
+    const routes: string[] = [];
+    let onReview: ((body: string) => void) | undefined;
     const secret = NodeCrypto.randomBytes(32).toString("base64url");
     const context = {
       socket: socketPath,
@@ -199,10 +215,22 @@ async function main() {
         secret,
         project: validatedProject,
       };
+      const reviewSocket = NodePath.join(currentSocketDir, "r");
+      if (withBrowser) {
+        reviews = await startCodeReviews(reviewSocket, (body) => {
+          routes.push(body);
+          onReview?.(body);
+          return true;
+        });
+      }
       const proc = spawnLocalWebProcess(entry, [...codeServer.run.args(currentContext)], {
         cwd: profile,
         stderr: "pipe",
-        env: { ...baseEnv, ...codeServer.run.env?.(currentContext) },
+        env: {
+          ...baseEnv,
+          ...codeServer.run.env?.(currentContext),
+          AGENT_NATIVE_REVIEW_SOCKET: reviewSocket,
+        },
       });
       proc.stderr?.on("data", (chunk: Buffer) => {
         stderrTail = (stderrTail + chunk.toString("utf8")).slice(-4_000);
@@ -554,11 +582,82 @@ async function main() {
           if (!(await tabsVisible()))
             throw new Error("Shortcut did not restore the native tab strip");
 
+          if (routes.length) throw new Error("Opening or saving a note started a review");
+          const reviewLine = lines.locator(".view-line").filter({ hasText: "@Claude" });
+          const original = await NodeFSP.readFile(sampleFile, "utf8");
+          for (const [index, command] of ["Discard", "Apply", "Stale"].entries()) {
+            await reviewLine.click();
+            await page.keyboard.press("Home");
+            await page.keyboard.press("ArrowRight");
+            await page.keyboard.press("ControlOrMeta+.");
+            const action = page.getByText("Review with Claude", { exact: true }).first();
+            await action.waitFor({ state: "visible", timeout: 5000 });
+            if (routes.length !== index) throw new Error("Showing Quick Fix started a review");
+            const received = new Promise<string>((resolve) => {
+              onReview = resolve;
+            });
+            await action.click();
+            const draft = JSON.parse(
+              await Promise.race([
+                received,
+                new Promise<never>((_, reject) =>
+                  AbortSignal.timeout(5000).addEventListener("abort", () =>
+                    reject(new Error("Missing review request")),
+                  ),
+                ),
+              ]),
+            );
+            if (
+              draft.code !== reviewBlock ||
+              draft.provider !== "Claude" ||
+              draft.question !== "Clamp negative totals."
+            )
+              throw new Error("Wrong review scope or recipient");
+            const replacement = reviewBlock.replace(
+              "  // @Claude Clamp negative totals.\n  return price;",
+              "  return Math.max(price, 0);",
+            );
+            if (command === "Stale") {
+              await reviewLine.click();
+              await page.keyboard.press("End");
+              await page.keyboard.type("!");
+              await reviewLine.filter({ hasText: "totals.!" }).waitFor({ state: "visible" });
+            }
+            if (
+              !reviews?.reply(draft.requestId, replacement) ||
+              reviews.reply(draft.requestId, replacement)
+            )
+              throw new Error("Expected one response per request");
+            if (command === "Stale") {
+              await page
+                .getByText("The file changed. Run Quick Fix again.", { exact: true })
+                .first()
+                .waitFor({ state: "visible", timeout: 5000 });
+              await reviewLine.click();
+              await page.keyboard.press("ControlOrMeta+Z");
+              await page.keyboard.press("Escape");
+              continue;
+            }
+            const button = page.locator('[aria-label="' + command + ' reviewed edit"]').first();
+            await button.waitFor({ state: "visible", timeout: 10000 });
+            if ((await NodeFSP.readFile(sampleFile, "utf8")) !== original)
+              throw new Error("Diff preview wrote to the project");
+            await button.click();
+            await button.waitFor({ state: "hidden" });
+            if (command === "Apply") {
+              const changed = lines.locator(".view-line").filter({ hasText: "Math.max(price, 0)" });
+              await changed.waitFor({ state: "visible" });
+              await changed.click();
+              await page.keyboard.press("ControlOrMeta+Z");
+            }
+            await reviewLine.waitFor({ state: "visible" });
+          }
           await page.screenshot({ path: NodePath.join(evidenceDir, "02-mods-on.png") });
           await browserContext.close();
 
           // Cold reopen: shut down gateway + code-server supervisor completely, verify clean stop,
           // then start a fresh code-server + gateway + browser context on the same profile/project.
+          reviews?.close();
           await gatewayClose?.();
           gatewayClose = undefined;
           const coldStopped = serverProcess ? await serverProcess.stop() : false;
@@ -622,6 +721,13 @@ async function main() {
           await coldShortcut();
           await coldPrompt.waitFor({ state: "visible", timeout: 5000 });
           await reopenedPage.keyboard.press("Escape");
+          await reopenedLines.locator(".view-line").filter({ hasText: "@Claude" }).click();
+          await reopenedPage.keyboard.press("ControlOrMeta+.");
+          await reopenedPage
+            .getByText("Review with Claude", { exact: true })
+            .first()
+            .waitFor({ state: "visible", timeout: 5000 });
+          await reopenedPage.keyboard.press("Escape");
           await reopenedPage.screenshot({
             path: NodePath.join(evidenceDir, "02b-cold-reopen.png"),
           });
@@ -629,6 +735,7 @@ async function main() {
           // Undo all mods and check that no workbench changes survive the reload.
           activeMods = [];
           await prepareAskSelection(profile, false);
+          await prepareRouteComments(profile, false);
           await reopenedPage.reload({ waitUntil: "domcontentloaded", timeout: 45_000 });
           await reopenedPage
             .locator(".monaco-workbench")
@@ -682,6 +789,7 @@ async function main() {
       });
     }
   } finally {
+    reviews?.close();
     await gatewayClose?.().catch(() => {});
     const stopped = serverProcess ? await serverProcess.stop().catch(() => false) : true;
     if (!stopped) {

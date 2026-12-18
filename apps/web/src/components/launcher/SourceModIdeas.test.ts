@@ -57,7 +57,7 @@ it("gives each FigCraft, PDFCraft, Squoosh and openDAW mod its own card", () => 
       ],
     ],
     ["pdfcraft", ["Compare scanned text", "Agent mentions", "Find blanks"]],
-    ["posthog", ["Rotate dashboards"]],
+    ["posthog", ["Pin baseline", "Rotate dashboards"]],
     ["opendaw", ["Strip silence", "Select alternates"]],
     [
       "squoosh",
@@ -101,6 +101,7 @@ it("maps each additional editor patch to its own distinct card", () => {
     ["openslide", "openslide-print-handouts", "Print handouts"],
     ["openslide", "openslide-loop-slides", "Loop slides"],
     ["openslide", "openslide-speaker-teleprompter", "Speaker teleprompter"],
+    ["posthog", "posthog-rotate-dashboards", "Rotate dashboards"],
   ] as const) {
     const pkg = sourcePackages[modId];
     const idea = editorPatchIdea(appId, pkg.patchId);
@@ -123,6 +124,7 @@ it("maps Univer source patches to their own distinct cards", () => {
     ["univer-compare-sheets", "Compare sheets"],
     ["univer-split-rows", "Split rows"],
     ["univer-quick-pivot", "Quick pivot"],
+    ["univer-keep-latest", "Keep latest"],
     ["univer-highlight-duplicates", "Highlight duplicates"],
     ["univer-unpivot-columns", "Unpivot columns"],
     ["univer-match-names", "Match names"],

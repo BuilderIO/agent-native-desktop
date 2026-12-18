@@ -470,6 +470,7 @@ export const sourceRequest = Schema.Struct({
     "localWebEditWorkspace",
     "localWebEditStatus",
     "codeServerStatus",
+    "codeServerReview",
     "codeServerPickProject",
     "codeServerClearProject",
     "blenderStatus",
@@ -2200,7 +2201,13 @@ export function createSourceLauncher(
       if (!appflowyAction) throw new Error("Choose an AppFlowy action.");
       return { appflowyResult: await appflowy.action(appflowyAction, appflowyParams) };
     }
-    if (action === "appflowyRemove") return { appflowy: await appflowy.remove() };
+    if (action === "appflowyRemove") {
+      return withLocalModWork(async () => {
+        await appflowy.remove();
+        await appflowySource.remove();
+        return { appflowy: await appflowy.status() };
+      });
+    }
     if (action === "appflowySourceStatus") return { appflowySource: await appflowySource.status() };
     if (action === "appflowySourcePrepare")
       return localSetup(
@@ -2276,7 +2283,13 @@ export function createSourceLauncher(
       if (!dbeaverAction) throw new Error("Choose a DBeaver action.");
       return { dbeaverResult: await dbeaver.action(dbeaverAction, dbeaverParams) };
     }
-    if (action === "dbeaverRemove") return { dbeaver: await dbeaver.remove() };
+    if (action === "dbeaverRemove") {
+      return withLocalModWork(async () => {
+        await dbeaver.remove();
+        await dbeaverSource.remove();
+        return { dbeaver: await dbeaver.status() };
+      });
+    }
     if (action === "dbeaverSourceStatus") return { dbeaverSource: await dbeaverSource.status() };
     if (action === "dbeaverSourcePrepare")
       return localSetup(
@@ -2932,6 +2945,17 @@ export function createSourceLauncher(
           throw new Error("Unknown editor source action.");
       }
     }
+    if (action === "codeServerReview") {
+      if (
+        !owner ||
+        !requestId ||
+        reviewedPatch === undefined ||
+        reviewedPatch.length > 8000 ||
+        !localWeb.tabs.get("code-server")?.reviewReply(owner, requestId, reviewedPatch)
+      )
+        throw new Error("The code review has expired. Run Quick Fix again.");
+      return {};
+    }
     if (action === "codeServerStatus") {
       return { path: await codeServerProjects.current() };
     }
@@ -3480,6 +3504,16 @@ export function createSourceLauncher(
   return {
     handle,
     serve: (request: Request) => apps.serve(request),
+    async beforeEditorRemove(id: string) {
+      if (!editorEditions.supported(id)) {
+        await styles.remove(id);
+        return;
+      }
+      await installer.removeApp(id, async () => {
+        await styles.remove(id);
+        await editorEditions.remove(id);
+      });
+    },
     async beforeEditorUpgrade(context: LauncherPackageUpgrade) {
       if (installer.active(context.id)) throw new Error("A mod is being installed for this app.");
       if (!editorEditions.supported(context.id)) return;

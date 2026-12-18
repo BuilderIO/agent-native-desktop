@@ -1,3 +1,4 @@
+import { immichModListings } from "./developerToolsCatalog";
 import { msg } from "gt-react";
 import { supportsStoreMods } from "./library";
 import { modImages, modSummary } from "./ModArtwork";
@@ -9,11 +10,24 @@ import type { MessageResolver } from "~/i18n/messages";
 
 // Artwork uses a slug. Native and developer tool listings use app-scoped IDs.
 const picks = [
+  ...immichModListings.map((mod) => ({
+    id: mod.promoId,
+    listingId: "immich:" + mod.id,
+    appId: mod.appId,
+    name: mod.name,
+    search: mod.id.replace("-", " "),
+  })),
   {
     id: "photocraft-darkroom",
     appId: "photocraft",
     name: msg("Darkroom Layout"),
     search: "darkroom",
+  },
+  {
+    id: "posthog-pin-baseline",
+    appId: "posthog",
+    name: msg("Pin baseline"),
+    search: "pin baseline",
   },
   {
     id: "hyperframes-copy-chapters",
@@ -237,6 +251,12 @@ const picks = [
     appId: "univer",
     name: msg("Quick pivot"),
     search: "quick pivot",
+  },
+  {
+    id: "univer-keep-latest",
+    appId: "univer",
+    name: msg("Keep latest"),
+    search: "keep latest",
   },
   {
     id: "univer-highlight-duplicates",

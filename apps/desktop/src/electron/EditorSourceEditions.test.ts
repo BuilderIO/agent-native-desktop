@@ -1108,6 +1108,7 @@ async function createCoordinatedHarness(
         }
         return { dir: active.dir, id: active.id };
       },
+      onBeforeRemove: (id) => editions.remove(id),
       onBeforeUpgrade: async ({ id, automatic }) => {
         if (!editions.supported(id)) return;
         const st = await editions.status(id);
@@ -1240,6 +1241,57 @@ it.each([
     }
   } finally {
     fetchSpy.mockRestore();
+  }
+});
+
+it("uninstalls PhotoCraft and its saved mod across restart", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "editor-uninstall-"),
+  );
+  const id = "photocraft";
+  const h = await createCoordinatedHarness(tmp.path, {
+    id,
+    name: "PhotoCraft",
+    webDir: "apps/photocraft-web",
+    canvasId: "photocraft_canvas",
+    wasmBindgen: "0.2.130",
+    v1: "0.24.5",
+    v2: "0.24.6",
+  });
+  using _fetch = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async () => new Response(new Uint8Array(h.zip1)));
+  const { editions, packages } = h.makeStack();
+  try {
+    await packages.ensure(id, "weekly");
+    await editions.ensureTools(id, async () => true);
+    const workspace = await editions.prepare(id);
+    await NodeFSP.appendFile(
+      NodePath.join(workspace, "apps/photocraft-web/src/web.rs"),
+      "\n// Mod\n",
+    );
+    await editions.preview(id, await editions.diff(id));
+    await editions.save(id);
+    expect(await editions.activeDist(id)).toBeDefined();
+
+    await packages.remove(id);
+    expect(await editions.activeDist(id)).toBeUndefined();
+    await expect(NodeFSP.stat(NodePath.join(h.pkgRoot, id))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    await expect(NodeFSP.stat(NodePath.join(h.storeRoot, id))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+
+    const cold = h.makeStack();
+    try {
+      expect(await cold.editions.activeDist(id)).toBeUndefined();
+      expect(await cold.packages.status(id)).not.toHaveProperty("version");
+    } finally {
+      cold.packages.close();
+    }
+  } finally {
+    packages.close();
   }
 });
 
@@ -2778,6 +2830,13 @@ it("installs the exact reviewed editor patch and restores stock on removal with 
   expect(await cold.activeDist(id)).toEqual(dist);
   await NodeFSP.appendFile(fixture.reviewedFile, "changed");
   await expect(cold.applyReviewed(id, change)).rejects.toThrow("changed");
+
+  await cold.remove(id);
+  await expect(NodeFSP.stat(dist.dir)).rejects.toMatchObject({ code: "ENOENT" });
+  await NodeFSP.writeFile(fixture.reviewedFile, entry.text);
+  const relaunched = fixture.makeManager();
+  expect(await relaunched.activeDist(id)).toBeUndefined();
+  expect((await relaunched.batchPatch(id))?.installed).toBe(false);
 });
 
 it("offers an installed earlier reviewed version an Update that replaces it in place", async () => {

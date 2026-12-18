@@ -250,6 +250,7 @@ type Request = {
     | "localWebEditWorkspace"
     | "localWebEditStatus"
     | "codeServerStatus"
+    | "codeServerReview"
     | "codeServerPickProject"
     | "codeServerClearProject"
     | "blenderStatus"

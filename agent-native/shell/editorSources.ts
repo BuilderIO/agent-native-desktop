@@ -309,6 +309,11 @@ export const univerEditorSpec: PnpmViteEditorSourceSpec & EditorSourceSpec = {
       sha256: sourcePackages["univer-quick-pivot"].patchId,
     },
     {
+      name: sourcePackages["univer-keep-latest"].manifest.title,
+      description: sourcePackages["univer-keep-latest"].manifest.description,
+      sha256: sourcePackages["univer-keep-latest"].patchId,
+    },
+    {
       name: sourcePackages["univer-highlight-duplicates"].manifest.title,
       description: sourcePackages["univer-highlight-duplicates"].manifest.description,
       sha256: sourcePackages["univer-highlight-duplicates"].patchId,
@@ -645,12 +650,24 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     source: "https://github.com/PostHog/posthog",
     version: "2026-12-15",
     revision: "91bf421c3992a75773e7b2a5194978f76b57fa22",
-    reviewedPatchSha256: sourcePackages["posthog-rotate-dashboards"].patchId,
+    reviewedPatchSha256: sourcePackages["posthog-pin-baseline"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["posthog-rotate-dashboards"].manifest.title,
+        description: sourcePackages["posthog-rotate-dashboards"].manifest.summary,
+        sha256: sourcePackages["posthog-rotate-dashboards"].patchId,
+      },
+    ],
     webDir: "frontend",
     nodeMajor: 26,
     pnpmVersion: "11.28.5",
     entryMarker: "root",
-    editableRoots: ["frontend/src/", "frontend/build.mjs", "products/dashboards/frontend/"],
+    editableRoots: [
+      "frontend/src/",
+      "frontend/build.mjs",
+      "products/dashboards/frontend/",
+      "products/product_analytics/frontend/insights/shared/BoldNumber/BoldNumber.tsx",
+    ],
     installFilters: ["@posthog/frontend..."],
     build: { program: "node", args: ["build.mjs"] },
     distDir: "dist",
@@ -821,13 +838,13 @@ export function isSourceEditableEditor(id: string): id is EditorSourceSpec["id"]
 
 // Shared by the editable idea and the matching pinned patch when adapting it.
 export const editorPatchIntents = {
+  posthog: sourcePackages["posthog-pin-baseline"].manifest.metadata.intent,
   opendaw: sourcePackages["opendaw-strip-silence"].manifest.metadata.intent,
   figcraft: sourcePackages["figcraft-classic"].manifest.metadata.intent,
   photocraft: sourcePackages["photocraft-history"].manifest.metadata.intent,
   pdfcraft: sourcePackages["pdfcraft-ocr"].manifest.metadata.intent,
   gridcraft: sourcePackages["gridcraft-unpivot-columns"].manifest.metadata.intent,
   hyperframes: sourcePackages["hyperframes-narration"].manifest.metadata.intent,
-  posthog: sourcePackages["posthog-rotate-dashboards"].manifest.metadata.intent,
   opencode: sourcePackages["opencode-review"].manifest.metadata.intent,
   squoosh: sourcePackages["squoosh-batch"].manifest.metadata.intent,
   excalidraw: sourcePackages["excalidraw-code"].manifest.metadata.intent,
