@@ -293,6 +293,11 @@ const summaries = new Map([
     "opendaw-strip-silence",
     msg("Cut the dead air between vocal takes while keeping every phrase on the beat."),
   ],
+  [
+    "opendesign-check-tap-targets",
+    msg("Find small buttons and links at the current preview size."),
+  ],
+  ["presenton-flag-overflow", msg("Jump to slides with clipped text.")],
   ["pireel-import-captions", msg("Bring an SRT file onto the timeline as editable captions.")],
   [
     "pireel-correct-all",

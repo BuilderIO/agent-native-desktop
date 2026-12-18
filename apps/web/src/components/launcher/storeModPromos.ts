@@ -358,6 +358,18 @@ const picks = [
     search: "compare selected tabs",
   },
   {
+    id: "opendesign-check-tap-targets",
+    appId: "opendesign",
+    name: msg("Check tap targets"),
+    search: "check tap targets opendesign",
+  },
+  {
+    id: "presenton-flag-overflow",
+    appId: "presenton",
+    name: msg("Flag overflow"),
+    search: "flag overflow presenton",
+  },
+  {
     id: "pireel-import-captions",
     appId: "pireel",
     name: msg("Import captions"),

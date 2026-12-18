@@ -152,6 +152,12 @@ const descriptions: Readonly<Record<string, string>> = {
   "opendaw-strip-silence": msg(
     "Cut the dead air between vocal takes while keeping every phrase on the beat.",
   ),
+  "opendesign-check-tap-targets": msg(
+    "Choose 24 or 44 px, then step through the highlighted controls without changing your design.",
+  ),
+  "presenton-flag-overflow": msg(
+    "See which lines run past the edge of a slide or text box. Press Escape to return to your starting slide.",
+  ),
   "pireel-import-captions": msg("Bring an SRT file onto the timeline as editable captions."),
   "pireel-correct-all": msg(
     "Correct a name or phrase across captions without changing their timing.",

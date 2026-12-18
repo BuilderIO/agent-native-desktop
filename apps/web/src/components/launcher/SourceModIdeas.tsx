@@ -691,6 +691,13 @@ const ideas = new Map(
         icon: MessageCircleIcon,
         instructions: editorPatchIntents.opendesign,
       },
+      {
+        name: msg("Check tap targets"),
+        patchSha256: sourcePackages["opendesign-check-tap-targets"].patchId,
+        patchSummary: msg("Find small buttons and links at the current preview size."),
+        icon: ScanLineIcon,
+        instructions: sourcePackages["opendesign-check-tap-targets"].manifest.metadata.intent,
+      },
     ],
     openslide: [
       {
@@ -751,6 +758,13 @@ const ideas = new Map(
         ),
         icon: MessageCircleIcon,
         instructions: editorPatchIntents.presenton,
+      },
+      {
+        name: msg("Flag overflow"),
+        patchSha256: sourcePackages["presenton-flag-overflow"].patchId,
+        patchSummary: msg("Jump to slides with clipped text."),
+        icon: ScanTextIcon,
+        instructions: sourcePackages["presenton-flag-overflow"].manifest.metadata.intent,
       },
     ],
     univer: [
