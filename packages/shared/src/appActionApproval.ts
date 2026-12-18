@@ -745,8 +745,7 @@ export function describeAppTool(
   return { appName, title, outcome };
 }
 
-const agentNativeToolPattern =
-  /(?:^|[._/]|__)(agent_native_(?:create_content|edit_selection|update_elements|set_canvas_background|app_call|app_open|app_get|app_import_github|app_open_recent|apply_source|prepare_source|dbeaver_script|tabs|manage_app))$/;
+const agentNativeToolPattern = /(?:^|[._/]|__)(agent_native_[a-z0-9_]+)$/;
 
 const pluralize = (count: number, singular: string, plural = `${singular}s`) =>
   `${count} ${count === 1 ? singular : plural}`;
