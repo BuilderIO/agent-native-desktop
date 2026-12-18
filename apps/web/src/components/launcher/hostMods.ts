@@ -20,6 +20,8 @@ import {
   type NativeExternalAppStatus,
 } from "./nativeExternalClient";
 
+import { removeNativeMod } from "./removalRecovery";
+
 type Status = NativeExternalAppStatus | { mods: readonly LocalWebModState[] };
 const listeners = new Set<(id: string, next: Status) => void>();
 
@@ -126,9 +128,7 @@ export function hostModActions(appId: string, modId: string) {
       const outcome = await changeHostMod(appId, modId, true, signal, saving);
       if (outcome !== "changed") return outcome;
     },
-    remove: async () => {
-      await changeHostMod(appId, modId, false);
-    },
+    remove: () => removeNativeMod(appId, modId, () => changeHostMod(appId, modId, false)),
   };
 }
 

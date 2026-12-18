@@ -42,7 +42,7 @@ import {
   reviewedT3Item,
 } from "./T3ModCard";
 import { EditorModStore } from "./EditorModStore";
-import { GET_LATEST_EVENT, SourceUpdate } from "./SourceUpdate";
+import { SourceUpdateStatus, useSourceUpdate } from "./SourceUpdate";
 import { registerAdvancedActions } from "./customModAdvanced";
 import { ModListing } from "./ModListing";
 import { useModRequest } from "./useModRequest";
@@ -365,6 +365,9 @@ export function T3Editor({
     void inspect();
   });
   const restorePrevious = useStableCallback(() => void change("rollback"));
+  const updater = useSourceUpdate();
+  const latest = useStableCallback(() => void updater.update());
+  const updating = updater.busy || !!status.updating;
   const canUpdate = !!status.updatePending && !status.previewing;
   const canReview = !!status.prepared || !!status.previewing;
   const canRestore = !!status.canRollback;
@@ -372,18 +375,11 @@ export function T3Editor({
   useEffect(() => {
     if (!visible) return;
     return registerAdvancedActions("t3", [
-      ...(canUpdate
-        ? [
-            {
-              action: "latest" as const,
-              run: () => void window.dispatchEvent(new Event(GET_LATEST_EVENT)),
-            },
-          ]
-        : []),
+      ...(canUpdate ? [{ action: "latest" as const, run: latest, updating }] : []),
       ...(canReview ? [{ action: "review" as const, run: reviewChanges }] : []),
       ...(canRestore ? [{ action: "restore" as const, run: restorePrevious }] : []),
     ]);
-  }, [visible, canUpdate, canReview, canRestore, reviewChanges, restorePrevious]);
+  }, [visible, canUpdate, canReview, canRestore, updating, latest, reviewChanges, restorePrevious]);
   const savedBadge = status.reopenRequired ? (
     <span className="text-sm text-muted-foreground">{gt("Saved version")}</span>
   ) : (
@@ -466,7 +462,11 @@ export function T3Editor({
                 ) : (
                   <fieldset disabled={!!busy} className="min-w-0 space-y-4 disabled:opacity-60">
                     {status.updatePending && !status.previewing && (!review || requestedMod) ? (
-                      <SourceUpdate menuOnly />
+                      <SourceUpdateStatus
+                        status={status}
+                        busy={updater.busy}
+                        issue={updater.issue}
+                      />
                     ) : null}
                     {requestedMod ? (
                       <>

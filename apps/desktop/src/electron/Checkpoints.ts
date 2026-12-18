@@ -16,6 +16,7 @@ export type Git = (args: string[], input?: string) => Promise<string>;
 export interface Checkpoint {
   readonly id: string;
   readonly title: string;
+  readonly restoredFrom?: string | undefined;
   /** Seconds since the epoch. */
   readonly at: number;
   readonly tree: string;
@@ -26,6 +27,7 @@ export interface Checkpoint {
 export interface CheckpointEntry {
   readonly id: string;
   readonly title: string;
+  readonly restoredFrom?: string | undefined;
   readonly at?: number;
   readonly current: boolean;
 }
@@ -73,10 +75,11 @@ export function reviewedTitle(change: {
 
 export function createCheckpoints(git: Git) {
   async function tip() {
-    const value = (
-      await git(["rev-parse", "--verify", "--quiet", checkpointRef]).catch(() => "")
-    ).trim();
-    return oid.test(value) ? value : undefined;
+    // An absent ref prints nothing. A failed read must not look like a new history.
+    const value = (await git(["for-each-ref", "--format=%(objectname)", checkpointRef])).trim();
+    if (!value) return undefined;
+    if (!oid.test(value)) throw new Error("Invalid checkpoint history.");
+    return value;
   }
 
   async function list(): Promise<Checkpoint[]> {
@@ -98,6 +101,7 @@ export function createCheckpoints(git: Git) {
       entries.push({
         id,
         title: body.split("\n")[0]?.trim() || "Saved changes",
+        restoredFrom: trailer(body, "Restored-From"),
         at: Number(at),
         tree,
         baseTree: (await git(["rev-parse", `${anchor}^{tree}`])).trim(),
@@ -121,6 +125,7 @@ export function createCheckpoints(git: Git) {
     readonly baseTree: string;
     readonly baseRevision: string;
     readonly title: string;
+    readonly restoredFrom?: string | undefined;
     readonly basePatchDigest?: string | undefined;
   }) {
     const previous = await tip();
@@ -141,6 +146,7 @@ export function createCheckpoints(git: Git) {
       input.title.replace(/\s+/g, " ").trim().slice(0, 120) || "Saved changes",
       "",
       `Base-Revision: ${input.baseRevision}`,
+      ...(input.restoredFrom ? [`Restored-From: ${input.restoredFrom}`] : []),
       ...(input.basePatchDigest ? [`Base-Patch-Digest: ${input.basePatchDigest}`] : []),
     ].join("\n");
     const parents = previous ? ["-p", previous, "-p", anchor] : ["-p", anchor];
@@ -194,6 +200,7 @@ export function createCheckpoints(git: Git) {
         id: entry.id,
         title: entry.title,
         at: entry.at,
+        ...(entry.restoredFrom && { restoredFrom: entry.restoredFrom }),
         current: entry.id === currentId,
       })),
       {

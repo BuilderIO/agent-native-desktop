@@ -8,6 +8,7 @@ import { getQueueSnapshot, subscribeToGets } from "./reviewedGetQueue";
 
 const background = vi.hoisted(() => ({
   registerReviewedModUpdate: vi.fn(),
+  openBackgroundAction: vi.fn(),
   runBackgroundAction: vi.fn(
     async (req: Parameters<typeof import("./backgroundAction").runBackgroundAction>[0]) => {
       req.onThread?.({
@@ -1576,6 +1577,110 @@ it.each(["cancelled", "wrong-thread", "changed", "no-claim", "superseded"])(
         scenario === "superseded" ? 1 : 0,
       );
     } finally {
+      vi.unstubAllGlobals();
+    }
+  },
+);
+
+it.each(["recovered", "cancelled", "chat"] as const)(
+  "verifies only the requested removal against a fresh catalog (%s)",
+  async (outcome) => {
+    vi.stubGlobal("window", new EventTarget());
+    const target = { ...row("squoosh", "crop"), installed: true, phase: "installed" as const };
+    const other = { ...row("squoosh", "resize"), installed: true, phase: "installed" as const };
+    let removes = 0;
+    background.runBackgroundAction.mockClear();
+    source.mockReset().mockImplementation(async ({ action, ids }) => {
+      if (action === "reviewedRemove") {
+        expect(ids).toEqual([target.id]);
+        removes++;
+      }
+      const item =
+        removes === 0
+          ? target
+          : removes === 1
+            ? {
+                ...target,
+                operation: "remove",
+                phase: outcome === "cancelled" ? "cancelled" : "failed",
+              }
+            : { ...target, installed: false, phase: "idle" };
+      return { reviewedStatus: { items: [item, other], busy: false, canRetry: false } };
+    });
+    try {
+      const { useReviewedMods: snapshot, reviewedModsForAgent } = await import("./useReviewedMods");
+      await snapshot().refresh();
+      if (outcome === "chat") {
+        await expect(reviewedModsForAgent.remove(target.id)).rejects.toThrow(/verified/);
+      } else await snapshot().remove(target.id);
+      await snapshot().refresh();
+      expect(background.runBackgroundAction).toHaveBeenCalledTimes(outcome === "recovered" ? 1 : 0);
+      expect(removes).toBe(outcome === "recovered" ? 2 : 1);
+      expect(snapshot().items.find((item) => item.id === target.id)?.installed).toBe(
+        outcome !== "recovered",
+      );
+      expect(snapshot().items.find((item) => item.id === other.id)?.installed).toBe(true);
+      expect(
+        source.mock.calls.every(
+          ([request]) => request.action === "reviewedList" || request.action === "reviewedRemove",
+        ),
+      ).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  },
+);
+
+it.each(["legacy", "committed", "superseded"])(
+  "waits for the host to finish removing a mod after a queue acknowledgement (%s)",
+  async (scenario) => {
+    vi.stubGlobal("window", new EventTarget());
+    const target = { ...row("squoosh", "crop"), installed: true, phase: "installed" as const };
+    const seen = Promise.withResolvers<void>();
+    let busy = false;
+    let removed = false;
+    background.runBackgroundAction.mockClear();
+    source.mockReset().mockImplementation(async ({ action }) => {
+      if (action === "reviewedRemove") busy = true;
+      else if (busy) seen.resolve();
+      const attempt =
+        scenario === "legacy"
+          ? undefined
+          : {
+              id: removed && scenario === "superseded" ? "another" : "mine",
+              operation: "remove",
+              requestedId: target.id,
+              phase: removed ? "committed" : "pending",
+            };
+      const item = busy
+        ? { ...target, phase: "building", operation: "remove", attempt }
+        : removed
+          ? { ...target, installed: false, phase: "idle", attempt }
+          : target;
+      return { reviewedStatus: { items: [item], busy, canRetry: false } };
+    });
+    const { useReviewedMods: snapshot, reviewedModsForAgent } = await import("./useReviewedMods");
+    try {
+      await snapshot().refresh();
+      const done = vi.fn();
+      const removal = reviewedModsForAgent.remove(target.id).then(done);
+      await seen.promise;
+      expect(done).not.toHaveBeenCalled();
+      removed = true;
+      busy = false;
+      await snapshot().refresh();
+      if (scenario === "superseded") {
+        await expect(removal).rejects.toThrow(/verified/);
+        expect(done).not.toHaveBeenCalled();
+      } else {
+        await removal;
+        expect(done).toHaveBeenCalledOnce();
+      }
+      expect(snapshot().items[0]?.installed).toBe(false);
+      expect(background.runBackgroundAction).not.toHaveBeenCalled();
+    } finally {
+      busy = false;
+      await snapshot().refresh();
       vi.unstubAllGlobals();
     }
   },

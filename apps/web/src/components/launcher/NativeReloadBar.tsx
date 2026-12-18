@@ -5,6 +5,8 @@ import { RotateCwIcon } from "lucide-react";
 import { useId } from "react";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
+import { Spinner } from "../ui/spinner";
+import { GetProgressText } from "./getProgress";
 import { Switch } from "../ui/switch";
 import { AppTile } from "./StoreArt";
 import { nativeExternalListing, type NativeExternalAppStatus } from "./nativeExternalClient";
@@ -13,42 +15,56 @@ import { useNativeReload } from "./nativeReloadClient";
 export function NativePaneAction({
   app,
   state,
+  preparing,
 }: {
+  preparing: boolean;
   app: ArtcraftApp;
   state: NativeExternalAppStatus | null | undefined;
 }) {
   const gt = useGT();
   const { busy: opening, error } = useLibrary();
-  const { status, busy, blocked, reload } = useNativeReload(app.id, true, "manual");
-  const managed = state?.installed && state.verified && state.source === "managed";
+  const { status, busy, blocked, reload } = useNativeReload(app.id, !preparing, "manual");
+  const managed = !preparing && state?.installed && state.verified && state.source === "managed";
   const running = status?.running ?? state?.running;
   const pending = status?.running && status.changesPending;
   const terminal = app.id === "ghostty";
   const reopen = pending && !terminal && managed;
   return (
     <div className="space-y-2 border-b px-4 py-3">
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex min-h-8 items-center gap-2">
         <AppTile app={app} small />
         <h2 className="min-w-0 flex-1 truncate font-medium">
           {app.name}
           {managed && <span className="text-muted-foreground"> · {gt("Custom")}</span>}
         </h2>
-        <Button
-          size="sm"
-          variant={running && !reopen ? "outline" : "default"}
-          disabled={busy || !!opening}
-          onClick={() => (reopen ? void reload() : void acquireById(app.id, "open"))}
-        >
-          {busy
-            ? gt("Reloading…")
-            : reopen
-              ? gt("Reopen")
-              : running
-                ? gt("Show {name}", { name: app.name })
-                : gt("Open {name}", { name: app.name })}
-        </Button>
+        {preparing ? (
+          <span
+            role="status"
+            className="flex max-w-3/5 items-center gap-1.5 text-xs text-muted-foreground"
+          >
+            <Spinner size="sm" tone="muted" />
+            <span className="truncate">
+              <GetProgressText app={app.id} name={app.name} />
+            </span>
+          </span>
+        ) : (
+          <Button
+            size="sm"
+            variant={running && !reopen ? "outline" : "default"}
+            disabled={busy || !!opening}
+            onClick={() => (reopen ? void reload() : void acquireById(app.id, "open"))}
+          >
+            {busy
+              ? gt("Reloading…")
+              : reopen
+                ? gt("Reopen")
+                : running
+                  ? gt("Show {name}", { name: app.name })
+                  : gt("Open {name}", { name: app.name })}
+          </Button>
+        )}
       </div>
-      {blocked || error ? (
+      {preparing ? null : blocked || error ? (
         <p role="alert" className="text-xs text-muted-foreground">
           {blocked ? gt("Still open with the old version. Save your work, then reload.") : error}
         </p>

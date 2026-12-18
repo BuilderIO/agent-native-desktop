@@ -1,6 +1,4 @@
 import { isExternalNativeApp } from "./nativeExternalClient";
-import { Spinner } from "../ui/spinner";
-import { GetProgressText } from "./getProgress";
 import { NativePaneAction } from "./NativeReloadBar";
 import { hasLocalWebMods, useHostModCards } from "./LocalWebMods";
 import { NativeModCard } from "./NativeMods";
@@ -21,7 +19,7 @@ import { Button } from "../ui/button";
 import { t3App, editors, canMatchTheme, toggleDrawer, toggleMod, useLibrary } from "./library";
 import { modSummary } from "./ModArtwork";
 import { hasPendingGets } from "./reviewedGetQueue";
-import { ModCard, ModCollection } from "./ModCard";
+import { ModCard, ModCollection, ModGrid, isPromoTile } from "./ModCard";
 import { ModAction } from "./ModListing";
 import { useModReopenNotice } from "./ModReopenNotice";
 import { ModRowsSkeleton } from "./StoreSkeleton";
@@ -173,14 +171,9 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
           "@max-[680px]/editor:static @max-[680px]/editor:h-1/2 @max-[680px]/editor:w-full @max-[680px]/editor:border-t @max-[680px]/editor:border-l-0",
       )}
     >
-      {fullPane && preparing ? (
-        <div role="status" className="flex items-center gap-2 border-b px-4 py-3 font-medium">
-          <Spinner size="sm" tone="muted" />
-          <GetProgressText app={app.id} name={app.name} />
-        </div>
-      ) : external ? (
-        <NativePaneAction app={app} state={host.nativeStatus} />
-      ) : null}
+      {(external || (fullPane && preparing)) && (
+        <NativePaneAction app={app} state={host.nativeStatus} preparing={!!preparing} />
+      )}
       <header className={cn("space-y-3 px-4 py-3", !fullPane && "border-b")}>
         <div className="flex items-center gap-2">
           {!browsing && (
@@ -284,9 +277,29 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
                 onSelect={() => select(row.item.id)}
               />
             ))}
-            {hostResults.map((mod) => (
-              <NativeModCard key={mod.id} sidebar appId={app.id} mod={mod} />
-            ))}
+            {fullPane && hostResults.length > 0 ? (
+              <div className="col-span-full">
+                <ModGrid
+                  items={hostResults.map((mod) => {
+                    const card = {
+                      appId: app.id,
+                      sidebar: true,
+                      installed: mod.installed,
+                      promoId: app.id + ":" + mod.id,
+                    };
+                    return {
+                      key: mod.id,
+                      promo: isPromoTile(card),
+                      node: <NativeModCard sidebar appId={app.id} mod={mod} />,
+                    };
+                  })}
+                />
+              </div>
+            ) : (
+              hostResults.map((mod) => (
+                <NativeModCard key={mod.id} sidebar appId={app.id} mod={mod} />
+              ))
+            )}
             {agentMentions && <AgentMentionsMod sidebar appId={app.id} />}
             {results.some(({ item }) => item.canUndo) && (
               <ReviewedGroupUndo controller={reviewed} appId={app.id} />
