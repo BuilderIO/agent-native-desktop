@@ -120,6 +120,8 @@
             view.querySelector("input")?.focus();
           };
           return tools[key]({
+            element,
+            button,
             browser,
             root: view,
             tab,
@@ -161,6 +163,8 @@
         "Archive idle tabs",
         "Close duplicate and idle tabs in one pass and restore them later.",
       );
+      register("snooze", "Snooze tabs", "Reopen this tab later or wake a snoozed tab.");
+      register("linkScrolling", "Link scrolling", "Scroll two pages together in split view.");
       register("history", "Smart History", "Find pages by title, address or date");
     }
     if (showPalette) {
@@ -187,7 +191,10 @@
     }
     search.oninput = render;
     search.onkeydown = (e) => {
-      if (e.key === "Enter" && !e.isComposing) list.querySelector("button")?.click();
+      if (e.key === "Enter" && !e.isComposing) {
+        e.preventDefault();
+        list.querySelector("button")?.click();
+      }
       if (e.key === "ArrowDown") {
         e.preventDefault();
         list.querySelector("button")?.focus();

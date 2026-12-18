@@ -105,6 +105,8 @@
   "zen:website-redesign": "website redesign | site reading styles | custom css | change site fonts | adjust contrast | restyle website",
   "zen:tab-cleanup": "tab cleanup | archive idle tabs | close duplicates | archive inactive tabs | clean up tabs | restore tabs",
   "zen:Little Browser": "floating link preview | peek at links | mini browser",
+  "zen:Snooze tabs": "remind me later | wake tabs | schedule tab reopen",
+  "zen:Link scrolling": "sync scroll | synchronize scrolling | compare documents side by side",
   "zen:Smart History": "search browsing history | find visited websites by date or topic",
   "zen:Browser Command Center": "command palette | keyboard shortcuts | switch tabs | run browser actions",
   "zen:ask-my-tabs": "ask my tabs | ask across tabs | summarize tabs | compare open pages | ask ai about websites",

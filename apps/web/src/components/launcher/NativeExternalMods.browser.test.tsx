@@ -263,6 +263,8 @@ it("renders custom icons, 2-image 16:10 galleries and independent toggles for al
         ["website-redesign", "Site reading styles"],
         ["tab-cleanup", "Archive idle tabs"],
         ["little-browser", "Little Browser"],
+        ["snooze-tabs", "Snooze tabs"],
+        ["link-scrolling", "Link scrolling"],
         ["smart-history", "Smart History"],
       ],
     ],

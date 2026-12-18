@@ -446,6 +446,10 @@ const descriptions: Readonly<Record<string, string>> = {
   "zen-little-browser": msg(
     "Open links in a compact floating preview window inside Zen Browser, bringing a lightweight Little Arc-style workflow to an open-source Firefox browser. Skim articles or pull requests without cluttering your workspace sidebar, then dismiss the window or promote it into a full tab with one click.",
   ),
+  "zen-snooze-tabs": msg(
+    "Send a research tab away until tomorrow morning and have it reopen in its workspace.",
+  ),
+  "zen-link-scrolling": msg("Scroll two versions of a document together in split view."),
   "zen-smart-history": msg(
     "Search your local Zen Browser history on demand by keyword, site domain or date range without uploading browsing records to any external server. History access stays off until you explicitly grant it and can be revoked anytime.",
   ),

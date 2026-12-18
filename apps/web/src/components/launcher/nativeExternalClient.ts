@@ -200,6 +200,18 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
         ),
       },
       {
+        id: "snooze-tabs",
+        name: msg("Snooze tabs"),
+        summary: msg(
+          "Send a research tab away until tomorrow morning and have it reopen in its workspace.",
+        ),
+      },
+      {
+        id: "link-scrolling",
+        name: msg("Link scrolling"),
+        summary: msg("Scroll two versions of a document together in split view."),
+      },
+      {
         id: "compact-sidebar",
         name: msg("Compact sidebar"),
         summary: msg("Hide the sidebar until you hover over it. Keep the address bar visible."),

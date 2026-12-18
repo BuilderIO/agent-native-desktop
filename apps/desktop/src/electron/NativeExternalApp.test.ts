@@ -1357,6 +1357,8 @@ describe("createNativeExternalApps", () => {
       "tab-cleanup",
       "little-browser",
       "smart-history",
+      "snooze-tabs",
+      "link-scrolling",
       "compact-sidebar",
       "right-sidebar",
       "dual-toolbar",
@@ -2195,6 +2197,8 @@ describe("createNativeExternalApps", () => {
       "tab-cleanup",
       "little-browser",
       "smart-history",
+      "snooze-tabs",
+      "link-scrolling",
     ]) {
       await apps.setMod("zen", modId, true);
     }
@@ -2215,9 +2219,19 @@ describe("createNativeExternalApps", () => {
     const enabledJs = await NodeFSP.readFile(stagedEnabled, "utf8");
     expect(enabledJs).toContain('"ask":true');
     expect(enabledJs).toContain('"cleanup":true');
+    expect(enabledJs).toContain('"snooze":true');
+    expect(enabledJs).toContain('"linkScrolling":true');
     expect(enabledJs).toContain('"history":true');
     expect(enabledJs).toContain('"little":true');
     expect(enabledJs).toContain('"redesign":true');
+
+    expect(ffManifest.permissions).toContain("alarms");
+    await apps.setMod("zen", "snooze-tabs", false);
+    const remaining = await NodeFSP.readFile(stagedEnabled, "utf8");
+    expect(remaining).toContain('"snooze":false');
+    expect(remaining).toContain('"linkScrolling":true');
+    const withoutSnooze = JSON.parse(await NodeFSP.readFile(stagedManifest, "utf8"));
+    expect(withoutSnooze.permissions).not.toContain("sessions");
 
     // Revert every mod and confirm complete cleanup
     for (const modId of [
@@ -2228,6 +2242,8 @@ describe("createNativeExternalApps", () => {
       "tab-cleanup",
       "little-browser",
       "smart-history",
+      "snooze-tabs",
+      "link-scrolling",
     ]) {
       await apps.setMod("zen", modId, false);
     }
