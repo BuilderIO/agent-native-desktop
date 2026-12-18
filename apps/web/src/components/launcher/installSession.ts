@@ -35,6 +35,7 @@ import { modJobGateway } from "./modJobGateway";
 import { preferredAppChoice } from "./sourceAgent";
 
 type Options = {
+  sourceMod?: boolean;
   router?: AnyRouter | undefined;
   modId?: string | undefined;
   name?: string | undefined;
@@ -739,11 +740,13 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
   const owner = session;
   const controller = new AbortController();
   const { signal } = controller;
+  const receipt = options.sourceMod ? Promise.withResolvers<void>() : undefined;
   let done = false;
   function finish(outcome: Outcome) {
     if (done) return;
     done = true;
     item.state = outcome;
+    receipt?.resolve();
     if (outcome === "cancelled") {
       controller.abort();
       if (owner.active === item && !item.proceed) item.interrupt?.();
@@ -809,7 +812,11 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
       if (!result) {
         item.resume = resume;
         result = owner.tail.then(() => dispatch(owner, item, signal)).catch(() => false);
-        owner.tail = result;
+        // A source build can release its tool turn for a separate repair in
+        // this chat. Let its caller start that turn, but keep siblings queued.
+        owner.tail = receipt
+          ? result.then(() => (item.claimed ? receipt.promise : undefined))
+          : result;
       }
       return result;
     },
