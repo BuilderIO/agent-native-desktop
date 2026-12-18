@@ -43,6 +43,7 @@ export function modScreenshots(id: string): readonly string[] {
   const images = galleryImages(id) ?? [];
   if (
     id === "univer-formula-auditor" ||
+    id === "hyperframes-narration" ||
     id === "browser-element-picker" ||
     id === "photocraft-darkroom"
   )

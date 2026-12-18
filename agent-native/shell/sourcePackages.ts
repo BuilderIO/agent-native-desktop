@@ -95,7 +95,8 @@ export const sourcePackages = {
   },
   "hyperframes-narration": {
     manifest: hyperframesNarration,
-    patchId: "ea197b67574c85b6dd9564946b6cf2d0cee63e241ba0b30409cc005d075b109f",
+    patchId: "fb20aeb3dfda71af2a721c204f0de796150bf7b26ed7e0ed1d1b05b61384858a",
+    previousPatchIds: ["ea197b67574c85b6dd9564946b6cf2d0cee63e241ba0b30409cc005d075b109f"],
   },
   "squoosh-batch": {
     manifest: squooshBatch,

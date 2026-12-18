@@ -158,7 +158,6 @@ it("omits stock controls and never borrows screenshots for unknown mods", () => 
     "pdfcraft-ocr",
     "squoosh-batch",
     "excalidraw-code",
-    "hyperframes-narration",
     "super-productivity-focus3",
     "super-productivity-freshstart",
     "super-productivity-alltasks",
@@ -172,6 +171,7 @@ it("omits stock controls and never borrows screenshots for unknown mods", () => 
     expect(frames).toHaveLength(2);
     expect(modScreenshots(id)).toEqual([frames[1]]);
   }
+  expect(modScreenshots("hyperframes-narration")).toEqual(galleryImages("hyperframes-narration"));
   expect(modScreenshots("t3")).toEqual([]);
   const mentions = galleryImages("local-assistant-mentions");
   expect(mentions).toHaveLength(1);

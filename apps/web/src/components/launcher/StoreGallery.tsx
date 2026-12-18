@@ -10,6 +10,8 @@ import { Dialog, DialogPopup, DialogTitle, DialogTrigger } from "../ui/dialog";
 import { descriptionFor } from "./storeDescriptions";
 import auditorDetail from "../../../../../agent-native/mods/univer/univer-formula-auditor/assets/preview-1.webp";
 import auditorSheet from "../../../../../agent-native/mods/univer/univer-formula-auditor/assets/preview-2.webp";
+import narrationDetail from "../../../../../agent-native/mods/hyperframes/hyperframes-narration/assets/preview-1.webp";
+import narrationStudio from "../../../../../agent-native/mods/hyperframes/hyperframes-narration/assets/preview-2.webp";
 import markmap from "./previews/markmap.png";
 import opencut from "./previews/opencut.png";
 
@@ -20,6 +22,7 @@ const captures = import.meta.glob<string>("./gallery/*.webp", {
 });
 const galleries = new Map<string, string[]>([
   ["univer-formula-auditor", [auditorDetail, auditorSheet]],
+  ["hyperframes-narration", [narrationDetail, narrationStudio]],
   ["markmap", [markmap]],
   ["opencut", [opencut]],
 ]);
@@ -212,7 +215,6 @@ const focus = new Map<string, Focus>([
   ["figcraft:agent-mentions", [2, 60, 49]],
   ["photocraft:agent-mentions", [2.85, 44, 77]],
   ["squoosh-presets", [1.65, 100, 74]],
-  ["hyperframes-narration", [2, 100, 19]],
   ["pdfcraft-ocr", [1.95, 100, 0]],
   ["super-productivity-focus3", [1.32, 65, 5]],
   ["super-productivity-alltasks", [1.38, 66, 0]],

@@ -133,9 +133,9 @@ const ideas = new Map(
     ],
     hyperframes: [
       {
-        name: msg("Linked narration"),
+        name: msg("Replace narration"),
         capture: "hyperframes-narration" as const,
-        patchSummary: msg("Audition a new take and replace a caption and its audio together."),
+        patchSummary: msg("Listen to a new take and update the audio and caption together."),
         icon: AudioLinesIcon,
         instructions: editorPatchIntents.hyperframes,
       },
