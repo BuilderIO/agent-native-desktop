@@ -186,6 +186,7 @@ it("leaves the app picker open when a chat install finishes after a new selectio
 it.each([
   ["hyperframes", "HyperFrames", "0.10.42"],
   ["opencode", "OpenCode", "1.0.0"],
+  ["plannotator", "Plannotator", "1.0.0"],
 ] as const)(
   "shows the %s destination immediately and restores the scrolled Apps list after launch",
   async (appId, name, version) => {
@@ -230,7 +231,7 @@ it.each([
       const main = screen.getByRole("main");
       const top = main.element().scrollTop;
       expect(top).toBeGreaterThan(0);
-      if (attempt === 1) {
+      if (attempt === 1 && appId !== "plannotator") {
         await screen
           .getByRole("button", { name: new RegExp("^" + name + " ") })
           .last()
@@ -247,8 +248,25 @@ it.each([
       expect(
         screen.container.querySelector(`[data-app-launching="${appId}"] [role="status"]`),
       ).not.toBeNull();
+      const pendingTab = screen.container.querySelector(
+        '[data-launcher-tab-target][aria-current="page"]',
+      );
+      expect(pendingTab?.textContent).toBe(name);
+      expect(screen.container.querySelector("[data-app-launching]")).toBeVisible();
+      await expect
+        .element(screen.getByRole("button", { name: "Close mods" }))
+        .not.toBeInTheDocument();
       expect(opens).toBe(attempt);
       expect(activeEditor()).toBeNull();
+      if (appId === "plannotator" && attempt === 1) {
+        await screen.getByRole("button", { name: "Close Plannotator" }).click();
+        await expect.element(loader).not.toBeInTheDocument();
+        await act(() => gate.resolve({ version }));
+        await expect.element(open).toBeEnabled();
+        expect(activeEditor()).toBeNull();
+        expect(main.element().scrollTop).toBe(top);
+        continue;
+      }
       if (appId === "hyperframes" && attempt === 2) {
         await act(() => gate.reject(new Error("App unavailable")));
         await expect.element(loader).not.toBeInTheDocument();
@@ -260,6 +278,10 @@ it.each([
       }
       await act(() => gate.resolve({ version }));
       expect(activeEditor()).toBe(appId);
+      if (attempt === 1)
+        expect(
+          screen.container.querySelector('[data-launcher-tab-target][aria-current="page"]'),
+        ).toBe(pendingTab);
       await expect
         .element(screen.getByRole("button", { name: "Close mods" }))
         .not.toBeInTheDocument();

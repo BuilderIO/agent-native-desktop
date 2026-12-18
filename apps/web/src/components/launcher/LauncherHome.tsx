@@ -123,6 +123,7 @@ import {
   selectLauncherPage,
   editors,
   isLocalApp,
+  isAppTab,
   isNativeApp,
   openLocalApp,
   createNewApp,
@@ -1082,7 +1083,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     } else if (isLocalApp(app)) {
       void openLocalApp(app);
     } else if (library.installed[app.id]) {
-      void acquire(app, "open");
+      void acquire(app, isAppTab(app.id) ? "storeOpen" : "open");
     } else setDetail(app);
   }
   function workspaceAction(app: ShellAppEntry, prominent = false) {
