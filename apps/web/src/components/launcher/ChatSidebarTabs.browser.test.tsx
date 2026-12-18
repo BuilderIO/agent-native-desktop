@@ -83,6 +83,9 @@ it("overlays Close without moving the chat titles or their neighbors", async () 
   await tab.hover();
   expect(getComputedStyle(tab.element()).maskImage).toContain("linear-gradient");
   expect(bounds()).toEqual(before);
+  // Move directly from the neighboring tab to Close, without crossing the title first.
+  await view.getByText("Mods · Darkroom Layout").hover();
+  expect(getComputedStyle(close.element().parentElement!).opacity).toBe("0");
   await close.click();
   expect(onClose).toHaveBeenCalledWith(key("one"));
 });

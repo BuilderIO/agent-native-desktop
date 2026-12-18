@@ -39,8 +39,7 @@ export function PaneTab({
         <span
           className={cn(
             "flex pointer-fine:opacity-0 group-hover/tab:opacity-100 has-[:focus-visible]:opacity-100",
-            overlayClose &&
-              "pointer-fine:absolute pointer-fine:right-1 pointer-fine:pointer-events-none group-hover/tab:pointer-events-auto",
+            overlayClose && "pointer-fine:absolute pointer-fine:right-1",
           )}
         >
           <Button
