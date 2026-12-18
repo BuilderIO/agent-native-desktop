@@ -4,13 +4,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { chromium } from "playwright-core";
 import { expect, it, vi } from "vite-plus/test";
-import {
-  gatewayClient,
-  runLocalWebE2e,
-  runModScript,
-  type GatewayClient,
-  type OpenApp,
-} from "./localWebE2e.ts";
+import { gatewayClient, runLocalWebE2e, type GatewayClient, type OpenApp } from "./localWebE2e.ts";
 import { helpScript, syncthing } from "./syncthing.ts";
 
 vi.mock("../AppTab.ts", () => ({ createAppTab: (app: unknown) => app }));
@@ -58,11 +52,17 @@ async function checkInBrowser(
           .locator("nav.navbar")
           .first()
           .evaluate((element) => getComputedStyle(element).backgroundColor);
-        const help = page.getByRole("button", { name: "Copy sync status for help" });
+        const help = page.locator("#sync-report-action");
         if (mods) {
+          await page.locator("nav .action-menu .fa-question-circle").click();
           await help.click();
+          const dialog = page.getByRole("dialog", { name: "Copy a sync report" });
+          const report = dialog.getByRole("textbox");
+          await report.waitFor();
+          await dialog.getByRole("button", { name: "Copy", exact: true }).click();
           await page.getByRole("button", { name: /^Copied/ }).waitFor({ timeout: 15_000 });
           const copied = await page.evaluate(() => navigator.clipboard.readText());
+          expect(copied).toBe(await report.inputValue());
           expect(copied).toContain("Folder 1: idle");
           expect(copied).not.toContain("E2E sample");
         } else {
@@ -199,16 +199,6 @@ it.skipIf(!enabled)(
       expect((await client.get("/__local-web/sync-help.js")).text).toBe(helpScript);
       expect(JSON.parse((await client.get("/rest/config/folders")).text)).toHaveLength(1);
       log.step("Sync help appeared on the page and the folder survived reopening");
-
-      const help = await runModScript(helpScript, client);
-      expect(help.copied()).toBe("");
-      await help.click();
-      expect(help.copied()).toBe(
-        "Syncthing status for sync help:\nFolder 1: idle, 0 files to sync, 0 errors\nOther devices: 0 listed, 0 connected.\nRecent system errors: 0.",
-      );
-      for (const private_ of ["E2E sample", "e2e", sample, base])
-        expect(help.copied()).not.toContain(private_);
-      log.step("Sync help copied the status on click with private details omitted");
 
       await app.stop();
       await setMod("sync-help", false);

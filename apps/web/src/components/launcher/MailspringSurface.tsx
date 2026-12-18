@@ -118,14 +118,12 @@ function MailspringCards({
         },
         {
           id: "local-agents",
-          name: gt("Local agents"),
+          name: gt("Read-only mail assistant"),
           status: state.agentsConnected
-            ? gt(
-                "Connected. Agent Native's agents can search and read your mail while Mailspring is open. Turn it off to disconnect right away.",
-              )
+            ? gt("Connected. Clear the selection and close the thread to stop sharing.")
             : undefined,
           summary: gt(
-            "Let Agent Native's agents on this Mac read your mail through Mailspring's own local MCP server. They can search and read but never send, move or delete.",
+            "Ask about selected threads only. The assistant can’t search, send, move or delete mail.",
           ),
           installed: state.agentsEnabled,
           unavailable: !state.installed
@@ -134,7 +132,7 @@ function MailspringCards({
               ? gt("Close Mailspring to turn this on, then open it again.")
               : undefined,
           consent: gt(
-            "Let Agent Native's agents on this Mac read your mail through Mailspring? They can search and read but never send, move or delete.",
+            "Allow assistants to read the open thread or up to 20 selected threads in Mailspring? They can’t search, send, move or delete mail.",
           ),
           get: () => run("agents", () => mailspringSetAgents(true)),
           remove: () => run("agents", () => mailspringSetAgents(false)),

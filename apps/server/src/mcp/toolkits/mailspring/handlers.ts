@@ -19,11 +19,11 @@ const requireOwnThread = Effect.gen(function* () {
 });
 
 export const layer = McpToolAccess.toLayer(MailspringToolkit, {
-  mailspring_read: McpToolAccess.readsAsCaller(({ tool, arguments: args }) =>
+  mailspring_read: McpToolAccess.readsAsCaller(({ tool }) =>
     Effect.gen(function* () {
       yield* requireOwnThread;
       const mail = yield* MailspringLocalMail.MailspringLocalMail;
-      const result = yield* mail.read(tool, args ?? {});
+      const result = yield* mail.read(tool, {});
       if (result.isError) {
         return yield* new OrchestratorMcpFailure({
           code: result.state === "connected" ? "invalid_request" : "capability_denied",
