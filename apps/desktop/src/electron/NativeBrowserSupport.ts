@@ -145,20 +145,18 @@ const ZEN_MOD_SPECS: readonly NativeExternalModSpec[] = [
   },
   {
     id: "ask-my-tabs",
-    name: "Ask My Tabs",
-    summary:
-      "Pick open tabs to compare, summarize or synthesize in Agent Native after reviewing what is shared.",
+    name: "Ask across tabs",
+    summary: "Choose pages and edit exactly what goes to your assistant.",
   },
   {
     id: "website-redesign",
-    name: "Website Redesign",
-    summary: "Customize site fonts, contrast and per-domain CSS locally with one-click reset.",
+    name: "Site reading styles",
+    summary: "Save a type size and contrast setting for one site.",
   },
   {
     id: "tab-cleanup",
-    name: "Tab Cleanup",
-    summary:
-      "Review duplicate and inactive tabs, archive them safely before closing and restore any tab later.",
+    name: "Archive idle tabs",
+    summary: "Close duplicate and idle tabs in one pass and restore them later.",
   },
   {
     id: "little-browser",

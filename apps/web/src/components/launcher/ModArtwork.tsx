@@ -167,9 +167,9 @@ const summaries = new Map([
     "zen-command-center",
     msg("Switch tabs, jump workspaces and run browser actions from the keyboard."),
   ],
-  ["zen-ask-my-tabs", msg("Compare and summarize selected open tabs in Agent Native.")],
-  ["zen-website-redesign", msg("Customize typography, layout and per-site CSS with instant undo.")],
-  ["zen-tab-cleanup", msg("Archive duplicate and stale tabs safely with one-click restore.")],
+  ["zen-ask-my-tabs", msg("Choose pages and edit exactly what goes to your assistant.")],
+  ["zen-website-redesign", msg("Save a type size and contrast setting for one site.")],
+  ["zen-tab-cleanup", msg("Close duplicate and idle tabs in one pass and restore them later.")],
   [
     "zen-little-browser",
     msg("Preview links in a compact floating window before promoting to a tab."),
