@@ -27,7 +27,7 @@ body,
 
 /* Dark mode: neutral translucent obsidian glass over macOS HUD vibrancy (no muddy brown). */
 [data-hud-theme="dark"] {
-  --hud-surface: rgba(24, 24, 27, 0.76);
+  --hud-surface: rgba(24, 24, 27, 0.78);
   --hud-surface-hover: rgba(255, 255, 255, 0.08);
   --hud-pill-bg: rgba(255, 255, 255, 0.07);
   --hud-pill-hover: rgba(255, 255, 255, 0.13);
@@ -37,15 +37,15 @@ body,
   --hud-ink: #f4f4f5;
   --hud-ink-muted: rgba(244, 244, 245, 0.62);
   --hud-ink-subtle: rgba(244, 244, 245, 0.4);
-  --hud-chatgpt-action-bg: #ffffff;
-  --hud-chatgpt-action-ink: #18181b;
+  --hud-action-bg: #f4f4f5;
+  --hud-action-ink: #18181b;
   --hud-error-dot: #f87171;
   --hud-error-ink: #fca5a5;
 }
 
 /* Light mode: crisp neutral frosted glass over macOS HUD vibrancy. */
 [data-hud-theme="light"] {
-  --hud-surface: rgba(252, 252, 251, 0.82);
+  --hud-surface: rgba(252, 252, 251, 0.84);
   --hud-surface-hover: rgba(0, 0, 0, 0.055);
   --hud-pill-bg: rgba(0, 0, 0, 0.045);
   --hud-pill-hover: rgba(0, 0, 0, 0.09);
@@ -55,8 +55,8 @@ body,
   --hud-ink: #18181b;
   --hud-ink-muted: rgba(24, 24, 27, 0.6);
   --hud-ink-subtle: rgba(24, 24, 27, 0.42);
-  --hud-chatgpt-action-bg: #111113;
-  --hud-chatgpt-action-ink: #ffffff;
+  --hud-action-bg: #18181b;
+  --hud-action-ink: #ffffff;
   --hud-error-dot: #dc2626;
   --hud-error-ink: #b91c1c;
 }
@@ -71,10 +71,6 @@ body,
 }
 
 .hud-input {
-  caret-color: #d97757;
-}
-
-[data-hud-provider="chatgpt"] .hud-input {
   caret-color: var(--hud-ink);
 }
 

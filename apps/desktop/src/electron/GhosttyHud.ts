@@ -8,13 +8,15 @@ import * as NodePath from "node:path";
 
 import type { GhosttyHudProviderInfo, GhosttyHudStatePayload } from "../ghostty-hud-preload.ts";
 import {
-  buildGhosttyDraftDeepLink,
   redactSensitiveTerminalText,
-  resolveGhosttyDesktopScheme,
   sanitizeGhosttyInsertCommand,
-  writeGhosttyDraftFile,
   type GhosttyAgentModId,
 } from "./GhosttyAgent.ts";
+import {
+  detectLocalCliProviders,
+  streamLocalCliSuggestion,
+  type LocalCliDeps,
+} from "./GhosttyStandaloneCli.ts";
 import { registerAuxiliaryWindow } from "./ElectronWindow.ts";
 
 export interface GhosttyWindowBounds {
@@ -49,7 +51,6 @@ export interface GhosttyHudBackendBridge {
     onEvent: (event: GhosttyHudStreamEvent) => void,
     signal: AbortSignal,
   ) => Promise<void>;
-  readonly openGhosttyDraft: (deepLink: string) => Promise<void>;
   readonly openConnectProvider: (provider: "claude" | "chatgpt") => Promise<void>;
 }
 
@@ -178,118 +179,154 @@ function resolveHudAssets(): { readonly preloadPath: string; readonly htmlPath: 
   };
 }
 
+function mergeProviderLists(
+  desktopProviders: readonly GhosttyHudProviderInfo[] | null,
+  desktopDefault: "claude" | "chatgpt" | null,
+  localProviders: readonly GhosttyHudProviderInfo[],
+  localDefault: "claude" | "chatgpt" | null,
+): {
+  readonly providers: readonly GhosttyHudProviderInfo[];
+  readonly defaultProvider: "claude" | "chatgpt" | null;
+} {
+  const order: readonly ("claude" | "chatgpt")[] = ["claude", "chatgpt"];
+  const providers: GhosttyHudProviderInfo[] = order.map((provider) => {
+    const desktop = desktopProviders?.find((entry) => entry.provider === provider);
+    if (desktop?.connected) return desktop;
+    const local = localProviders.find((entry) => entry.provider === provider);
+    if (local?.connected) return local;
+    return (
+      desktop ?? {
+        provider,
+        displayName: provider === "claude" ? "Claude" : "ChatGPT",
+        connected: false,
+        model: null,
+      }
+    );
+  });
+  const defaultProvider =
+    (desktopDefault && providers.some((p) => p.provider === desktopDefault && p.connected)
+      ? desktopDefault
+      : null) ??
+    (localDefault && providers.some((p) => p.provider === localDefault && p.connected)
+      ? localDefault
+      : null) ??
+    providers.find((p) => p.connected)?.provider ??
+    null;
+  return { providers, defaultProvider };
+}
+
 export function createLoopbackGhosttyHudBackendBridge(options: {
   readonly getServerAuth: () => Promise<{
     readonly httpBaseUrl: string;
     readonly token: string;
   } | null>;
-  readonly openGhosttyDraft: (deepLink: string) => Promise<void>;
   readonly openConnectProvider: (provider: "claude" | "chatgpt") => Promise<void>;
+  readonly localCliDeps?: LocalCliDeps;
+  readonly fetchImpl?: typeof fetch;
 }): GhosttyHudBackendBridge {
+  const fetchFn = options.fetchImpl ?? fetch;
+
   return {
     async getProviders() {
+      let desktopProviders: readonly GhosttyHudProviderInfo[] | null = null;
+      let desktopDefault: "claude" | "chatgpt" | null = null;
       const auth = await options.getServerAuth();
-      if (!auth) {
+      if (auth) {
+        try {
+          const res = await fetchFn(new URL("/api/terminal-assist/providers", auth.httpBaseUrl), {
+            headers: { authorization: `Bearer ${auth.token}` },
+            signal: AbortSignal.timeout(5_000),
+          });
+          if (res.ok) {
+            const data = (await res.json()) as {
+              providers?: readonly GhosttyHudProviderInfo[];
+              defaultProvider?: "claude" | "chatgpt" | null;
+            };
+            if (Array.isArray(data.providers) && data.providers.length > 0) {
+              desktopProviders = data.providers;
+              desktopDefault = data.defaultProvider ?? null;
+            }
+          }
+        } catch {
+          // Desktop loopback unavailable; fall back to local CLI detection below.
+        }
+      }
+
+      if (
+        desktopProviders !== null &&
+        desktopProviders.some((p) => p.provider === "claude" && p.connected) &&
+        desktopProviders.some((p) => p.provider === "chatgpt" && p.connected)
+      ) {
         return {
-          providers: [
-            { provider: "claude", displayName: "Claude", connected: false, model: null },
-            { provider: "chatgpt", displayName: "ChatGPT", connected: false, model: null },
-          ],
-          defaultProvider: null,
+          providers: desktopProviders,
+          defaultProvider:
+            desktopDefault ?? desktopProviders.find((p) => p.connected)?.provider ?? null,
         };
       }
-      try {
-        const res = await fetch(new URL("/api/terminal-assist/providers", auth.httpBaseUrl), {
-          headers: { authorization: `Bearer ${auth.token}` },
-          signal: AbortSignal.timeout(5_000),
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = (await res.json()) as {
-          providers?: readonly GhosttyHudProviderInfo[];
-          defaultProvider?: "claude" | "chatgpt" | null;
-        };
-        return {
-          providers:
-            Array.isArray(data.providers) && data.providers.length > 0
-              ? data.providers
-              : [
-                  { provider: "claude", displayName: "Claude", connected: false, model: null },
-                  { provider: "chatgpt", displayName: "ChatGPT", connected: false, model: null },
-                ],
-          defaultProvider: data.defaultProvider ?? null,
-        };
-      } catch {
-        return {
-          providers: [
-            { provider: "claude", displayName: "Claude", connected: false, model: null },
-            { provider: "chatgpt", displayName: "ChatGPT", connected: false, model: null },
-          ],
-          defaultProvider: null,
-        };
-      }
+
+      const local = await detectLocalCliProviders(options.localCliDeps);
+      return mergeProviderLists(
+        desktopProviders,
+        desktopDefault,
+        local.providers,
+        local.defaultProvider,
+      );
     },
     async streamSuggestion(input, onEvent, signal) {
       const auth = await options.getServerAuth();
-      if (!auth) {
-        onEvent({
-          type: "error",
-          message: "Agent Native's local backend is starting. Try again in a moment.",
-        });
-        return;
-      }
-      const res = await fetch(new URL("/api/terminal-assist/stream", auth.httpBaseUrl), {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${auth.token}`,
-          "content-type": "application/json",
-          accept: "text/event-stream",
-        },
-        body: JSON.stringify({
-          mode: input.mode,
-          provider: input.provider,
-          request: input.request,
-          selectedError: input.selectedError,
-          cwd: input.cwd,
-        }),
-        signal,
-      });
-      if (!res.ok || !res.body) {
-        const detail = await res
-          .json()
-          .then((body: { error?: string }) => body?.error)
-          .catch(() => null);
-        onEvent({
-          type: "error",
-          message:
-            detail || `Could not reach ${input.provider === "claude" ? "Claude" : "ChatGPT"}.`,
-        });
-        return;
-      }
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-      try {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const parsed = parseSseEventsFromChunk(buffer);
-          buffer = parsed.remainder;
-          for (const event of parsed.events) {
-            onEvent(event);
+      if (auth) {
+        try {
+          const res = await fetchFn(new URL("/api/terminal-assist/stream", auth.httpBaseUrl), {
+            method: "POST",
+            headers: {
+              authorization: `Bearer ${auth.token}`,
+              "content-type": "application/json",
+              accept: "text/event-stream",
+            },
+            body: JSON.stringify({
+              mode: input.mode,
+              provider: input.provider,
+              request: input.request,
+              selectedError: input.selectedError,
+              cwd: input.cwd,
+            }),
+            signal,
+          });
+          if (res.ok && res.body) {
+            const reader = res.body.getReader();
+            const decoder = new TextDecoder();
+            let buffer = "";
+            try {
+              while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                buffer += decoder.decode(value, { stream: true });
+                const parsed = parseSseEventsFromChunk(buffer);
+                buffer = parsed.remainder;
+                for (const event of parsed.events) {
+                  onEvent(event);
+                }
+              }
+              if (buffer.trim()) {
+                const parsed = parseSseEventsFromChunk(`${buffer}\n\n`);
+                for (const event of parsed.events) {
+                  onEvent(event);
+                }
+              }
+            } finally {
+              reader.releaseLock();
+            }
+            return;
           }
+        } catch (error) {
+          if (signal.aborted) return;
+          // Desktop backend unreachable; try standalone local CLI fallback below.
+          void error;
         }
-        if (buffer.trim()) {
-          const parsed = parseSseEventsFromChunk(`${buffer}\n\n`);
-          for (const event of parsed.events) {
-            onEvent(event);
-          }
-        }
-      } finally {
-        reader.releaseLock();
       }
+
+      await streamLocalCliSuggestion(input, onEvent, signal, options.localCliDeps);
     },
-    openGhosttyDraft: options.openGhosttyDraft,
     openConnectProvider: options.openConnectProvider,
   };
 }
@@ -465,48 +502,6 @@ export function createGhosttyHud(
         hideHud(false);
         void backend?.openConnectProvider(provider).catch(() => {});
       });
-
-      Electron.ipcMain.on(
-        "ghostty-hud:open-in-agent-native",
-        (
-          event,
-          rawPayload: {
-            readonly prompt?: unknown;
-            readonly selectedError?: unknown;
-            readonly command?: unknown;
-          },
-        ) => {
-          if (!isFromHud(event) || !active) return;
-          const userNote = typeof rawPayload?.prompt === "string" ? rawPayload.prompt.trim() : "";
-          const selectedError =
-            typeof rawPayload?.selectedError === "string" ? rawPayload.selectedError : null;
-          const suggested =
-            typeof rawPayload?.command === "string" ? rawPayload.command.trim() : "";
-          const combinedRequest = [
-            userNote || "Help me fix this terminal error in the codebase.",
-            suggested ? `Suggested terminal command: ${suggested}` : "",
-          ]
-            .filter(Boolean)
-            .join("\n");
-          const profileDir = active.profileDir;
-          const mode = state.mode;
-          const cwd = state.cwd || "~";
-          hideHud(false);
-          void writeGhosttyDraftFile(profileDir, {
-            mode,
-            cwd,
-            request: combinedRequest,
-            selectedError,
-            reviewed: true,
-          })
-            .then((record) => {
-              const scheme = resolveGhosttyDesktopScheme();
-              const deepLink = buildGhosttyDraftDeepLink(record.draftId, scheme);
-              return backend?.openGhosttyDraft(deepLink);
-            })
-            .catch(() => {});
-        },
-      );
 
       Electron.ipcMain.on(
         "ghostty-hud:submit",

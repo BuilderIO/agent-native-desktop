@@ -1,7 +1,10 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Unit tests verify isolated Ghostty profile cleanup, HUD bounds, and single-use draft handoff.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeEvents from "node:events";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeStream from "node:stream";
 import { describe, expect, it } from "vite-plus/test";
 import {
   GHOSTTY_AGENT_MOD_IDS,
@@ -28,9 +31,18 @@ import {
 } from "./GhosttyAgent.ts";
 import {
   computeGhosttyHudBounds,
+  createLoopbackGhosttyHudBackendBridge,
   extractCwdHintFromGhosttyTitle,
   parseSseEventsFromChunk,
+  type GhosttyHudStreamEvent,
 } from "./GhosttyHud.ts";
+import {
+  detectLocalCliProviders,
+  parseLocalCliOutput,
+  streamLocalCliSuggestion,
+  type LocalCliDeps,
+  type LocalCliStreamEvent,
+} from "./GhosttyStandaloneCli.ts";
 
 describe("Ghostty 1.4 macOS floating HUD mods", () => {
   it("exposes floating overlay specs and shortcuts without requiring shell integration", () => {
@@ -284,5 +296,292 @@ describe("Ghostty 1.4 macOS floating HUD mods", () => {
 
     const swept = await sweepExpiredGhosttyDrafts(profileDir, baseNow + GHOSTTY_DRAFT_TTL_MS + 100);
     expect(swept).toBe(remainingFiles.length);
+  });
+
+  it("detects authenticated local claude and codex CLIs without Desktop", async () => {
+    await using temp = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "ghostty-local-cli-detect-"),
+    );
+    const homeDir = temp.path;
+    await NodeFSP.mkdir(NodePath.join(homeDir, ".claude"), { recursive: true });
+    await NodeFSP.mkdir(NodePath.join(homeDir, ".codex"), { recursive: true });
+    await NodeFSP.writeFile(
+      NodePath.join(homeDir, ".claude", ".credentials.json"),
+      JSON.stringify({ claudeAiOauth: { accessToken: "fake-token" } }),
+    );
+    await NodeFSP.writeFile(
+      NodePath.join(homeDir, ".codex", "auth.json"),
+      JSON.stringify({ tokens: { access_token: "fake-codex" } }),
+    );
+
+    const detected = await detectLocalCliProviders({
+      env: {},
+      homeDir,
+      platform: "darwin",
+      resolveBinary: async (name) => `/opt/homebrew/bin/${name}`,
+      checkClaudeKeychain: async () => false,
+    });
+    expect(detected.defaultProvider).toBe("claude");
+    expect(detected.providers.find((p) => p.provider === "claude")?.connected).toBe(true);
+    expect(detected.providers.find((p) => p.provider === "chatgpt")?.connected).toBe(true);
+
+    const disconnected = await detectLocalCliProviders({
+      env: {},
+      homeDir: NodePath.join(homeDir, "empty-home"),
+      platform: "linux",
+      resolveBinary: async () => null,
+      checkClaudeKeychain: async () => false,
+    });
+    expect(disconnected.defaultProvider).toBeNull();
+    expect(disconnected.providers.every((p) => !p.connected)).toBe(true);
+  });
+
+  it("streams standalone local claude and codex CLI responses and parses COMMAND/EXPLANATION", async () => {
+    const parsed = parseLocalCliOutput(
+      "COMMAND: `lsof -i :3000 -nP -sTCP:LISTEN`\nEXPLANATION: Lists listening TCP processes on port 3000.\nNEEDS_EDITOR: false\n",
+    );
+    expect(parsed.command).toBe("lsof -i :3000 -nP -sTCP:LISTEN");
+    expect(parsed.explanation).toBe("Lists listening TCP processes on port 3000.");
+
+    const makeFakeChild = (lines: readonly string[]) => {
+      const proc = new NodeEvents.EventEmitter() as NodeChildProcess.ChildProcess;
+      const stdin = new NodeStream.PassThrough();
+      const stdout = new NodeStream.PassThrough();
+      let capturedStdin = "";
+      stdin.on("data", (chunk) => {
+        capturedStdin += chunk.toString();
+      });
+      stdin.on("finish", () => {
+        for (const line of lines) {
+          stdout.write(`${line}\n`);
+        }
+        stdout.end();
+        proc.emit("close", 0);
+      });
+      (proc as unknown as { stdin: NodeStream.PassThrough; stdout: NodeStream.PassThrough }).stdin =
+        stdin;
+      (
+        proc as unknown as { stdin: NodeStream.PassThrough; stdout: NodeStream.PassThrough }
+      ).stdout = stdout;
+      (proc as unknown as { kill: () => boolean }).kill = () => true;
+      return { proc, getStdin: () => capturedStdin };
+    };
+
+    const claudeEvents: LocalCliStreamEvent[] = [];
+    let claudeSpawnedArgs: readonly string[] = [];
+    const claudeChild = makeFakeChild([
+      JSON.stringify({
+        type: "stream_event",
+        event: {
+          type: "content_block_delta",
+          delta: {
+            type: "text_delta",
+            text: "COMMAND: lsof -i :3000 -nP\n",
+          },
+        },
+      }),
+      JSON.stringify({
+        type: "stream_event",
+        event: {
+          type: "content_block_delta",
+          delta: {
+            type: "text_delta",
+            text: "EXPLANATION: Lists processes bound to port 3000.\nNEEDS_EDITOR: false",
+          },
+        },
+      }),
+    ]);
+
+    await streamLocalCliSuggestion(
+      {
+        mode: "natural-language-terminal",
+        provider: "claude",
+        request: "find what is running on port 3000",
+        selectedError: null,
+        cwd: "~/demo",
+      },
+      (event) => claudeEvents.push(event),
+      new AbortController().signal,
+      {
+        env: { ANTHROPIC_API_KEY: "test-key" },
+        homeDir: "/tmp/nonexistent-home",
+        platform: "linux",
+        resolveBinary: async (name) => (name === "claude" ? "/usr/local/bin/claude" : null),
+        checkClaudeKeychain: async () => false,
+        spawnProcess: (_cmd, args) => {
+          claudeSpawnedArgs = args;
+          return claudeChild.proc;
+        },
+      },
+    );
+
+    expect(claudeSpawnedArgs).toContain("-p");
+    expect(claudeSpawnedArgs).toContain("stream-json");
+    expect(claudeChild.getStdin()).toContain("find what is running on port 3000");
+    expect(claudeEvents.at(-1)).toEqual({
+      type: "done",
+      command: "lsof -i :3000 -nP",
+      explanation: "Lists processes bound to port 3000.",
+      needsEditor: false,
+    });
+
+    const codexEvents: LocalCliStreamEvent[] = [];
+    let codexSpawnedArgs: readonly string[] = [];
+    const codexChild = makeFakeChild([
+      JSON.stringify({
+        type: "item.completed",
+        item: {
+          type: "agent_message",
+          text: "COMMAND: kill -9 $(lsof -ti :3000 -sTCP:LISTEN)\nEXPLANATION: Stops the process listening on port 3000.\nNEEDS_EDITOR: false",
+        },
+      }),
+    ]);
+
+    await streamLocalCliSuggestion(
+      {
+        mode: "fix-this-error",
+        provider: "chatgpt",
+        request: "",
+        selectedError: "Error: listen EADDRINUSE :::3000",
+        cwd: "~/demo",
+      },
+      (event) => codexEvents.push(event),
+      new AbortController().signal,
+      {
+        env: { OPENAI_API_KEY: "test-key" },
+        homeDir: "/tmp/nonexistent-home",
+        platform: "linux",
+        resolveBinary: async (name) => (name === "codex" ? "/usr/local/bin/codex" : null),
+        checkClaudeKeychain: async () => false,
+        spawnProcess: (_cmd, args) => {
+          codexSpawnedArgs = args;
+          return codexChild.proc;
+        },
+      },
+    );
+
+    expect(codexSpawnedArgs[0]).toBe("exec");
+    expect(codexChild.getStdin()).toContain("EADDRINUSE");
+    expect(codexEvents.at(-1)).toEqual({
+      type: "done",
+      command: "kill -9 $(lsof -ti :3000 -sTCP:LISTEN)",
+      explanation: "Stops the process listening on port 3000.",
+      needsEditor: false,
+    });
+  });
+
+  it("uses Agent Native Desktop bridge when reachable and falls back to standalone local CLI when offline", async () => {
+    const makeLocalDeps = (commandOut: string): LocalCliDeps => ({
+      env: { ANTHROPIC_API_KEY: "local-key" },
+      homeDir: "/tmp/nonexistent-home",
+      platform: "linux",
+      resolveBinary: async (name) => (name === "claude" ? "/usr/local/bin/claude" : null),
+      checkClaudeKeychain: async () => false,
+      spawnProcess: () => {
+        const proc = new NodeEvents.EventEmitter() as NodeChildProcess.ChildProcess;
+        const stdin = new NodeStream.PassThrough();
+        const stdout = new NodeStream.PassThrough();
+        stdin.on("finish", () => {
+          stdout.write(
+            `${JSON.stringify({
+              type: "result",
+              subtype: "success",
+              is_error: false,
+              result: `COMMAND: ${commandOut}\nEXPLANATION: Generated locally via CLI.\nNEEDS_EDITOR: false`,
+            })}\n`,
+          );
+          stdout.end();
+          proc.emit("close", 0);
+        });
+        (
+          proc as unknown as { stdin: NodeStream.PassThrough; stdout: NodeStream.PassThrough }
+        ).stdin = stdin;
+        (
+          proc as unknown as { stdin: NodeStream.PassThrough; stdout: NodeStream.PassThrough }
+        ).stdout = stdout;
+        (proc as unknown as { kill: () => boolean }).kill = () => true;
+        return proc;
+      },
+    });
+
+    // 1) Desktop reachable: uses /api/terminal-assist/providers and /api/terminal-assist/stream seamlessly.
+    const desktopBridge = createLoopbackGhosttyHudBackendBridge({
+      getServerAuth: async () => ({ httpBaseUrl: "http://127.0.0.1:4321", token: "tok" }),
+      openConnectProvider: async () => {},
+      localCliDeps: makeLocalDeps("echo should-not-run"),
+      fetchImpl: (async (url: string | URL) => {
+        const href = String(url);
+        if (href.endsWith("/api/terminal-assist/providers")) {
+          return new Response(
+            JSON.stringify({
+              providers: [
+                {
+                  provider: "claude",
+                  displayName: "Claude",
+                  connected: true,
+                  model: "claude-sonnet-4-6",
+                },
+                { provider: "chatgpt", displayName: "ChatGPT", connected: true, model: "gpt-5.4" },
+              ],
+              defaultProvider: "claude",
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        return new Response(
+          'data: {"type":"done","command":"git status -sb","explanation":"Shows branch and compact status."}\n\n',
+          { status: 200, headers: { "content-type": "text/event-stream" } },
+        );
+      }) as typeof fetch,
+    });
+
+    const desktopProviders = await desktopBridge.getProviders();
+    expect(desktopProviders.defaultProvider).toBe("claude");
+    expect(desktopProviders.providers.find((p) => p.provider === "claude")?.model).toBe(
+      "claude-sonnet-4-6",
+    );
+    const desktopEvents: GhosttyHudStreamEvent[] = [];
+    await desktopBridge.streamSuggestion(
+      {
+        mode: "natural-language-terminal",
+        provider: "claude",
+        request: "compact git status",
+        selectedError: null,
+        cwd: "",
+      },
+      (event) => desktopEvents.push(event),
+      new AbortController().signal,
+    );
+    expect(desktopEvents.at(-1)?.command).toBe("git status -sb");
+
+    // 2) Desktop not running (getServerAuth returns null): falls back cleanly to local CLI!
+    const standaloneBridge = createLoopbackGhosttyHudBackendBridge({
+      getServerAuth: async () => null,
+      openConnectProvider: async () => {},
+      localCliDeps: makeLocalDeps("find . -size +50M"),
+    });
+
+    const localProviders = await standaloneBridge.getProviders();
+    expect(localProviders.defaultProvider).toBe("claude");
+    expect(localProviders.providers.find((p) => p.provider === "claude")?.model).toBe("local-cli");
+
+    const standaloneEvents: GhosttyHudStreamEvent[] = [];
+    await standaloneBridge.streamSuggestion(
+      {
+        mode: "natural-language-terminal",
+        provider: "claude",
+        request: "find large files",
+        selectedError: null,
+        cwd: "",
+      },
+      (event) => standaloneEvents.push(event),
+      new AbortController().signal,
+    );
+    expect(standaloneEvents.at(-1)).toEqual({
+      type: "done",
+      command: "find . -size +50M",
+      explanation: "Generated locally via CLI.",
+      needsEditor: false,
+    });
   });
 });

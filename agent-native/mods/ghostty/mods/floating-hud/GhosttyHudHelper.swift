@@ -2,47 +2,32 @@ import AppKit
 import Carbon
 import Foundation
 
-let parent = getppid()
-let args = CommandLine.arguments
-guard parent > 1, args.count >= 3, let processID = pid_t(args[1]), processID > 1,
-      let running = NSRunningApplication(processIdentifier: processID),
-      running.bundleIdentifier == "com.mitchellh.ghostty",
-      running.bundleURL?.standardizedFileURL.path == args[2],
-      AXIsProcessTrusted() else { exit(1) }
+let cliArgs = CommandLine.arguments
+let isStandaloneMode = cliArgs.contains("--standalone")
 
-let target = running
-let pid = processID
-let application = AXUIElementCreateApplication(pid)
 let transientPasteboardType = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
 
-var activeModes: Set<String> = {
-    if args.count >= 4 {
-        return Set(args[3].split(separator: ",").map { String($0) }.filter { !$0.isEmpty })
-    }
-    return ["natural-language-terminal", "fix-this-error"]
-}()
-
-@Sendable func emitJson(_ payload: [String: Any]) {
+func emitJson(_ payload: [String: Any]) {
     guard let data = try? JSONSerialization.data(withJSONObject: payload, options: []) else { return }
     var out = data
     out.append(0x0A)
     FileHandle.standardOutput.write(out)
 }
 
-@Sendable func axAttribute(_ node: AXUIElement, _ key: String) -> CFTypeRef? {
+func axAttribute(_ node: AXUIElement, _ key: String) -> CFTypeRef? {
     var value: CFTypeRef?
     let status = AXUIElementCopyAttributeValue(node, key as CFString, &value)
     return status == .success ? value : nil
 }
 
-@Sendable func axElement(_ node: AXUIElement, _ key: String) -> AXUIElement? {
+func axElement(_ node: AXUIElement, _ key: String) -> AXUIElement? {
     guard let value = axAttribute(node, key), CFGetTypeID(value) == AXUIElementGetTypeID() else {
         return nil
     }
     return (value as! AXUIElement)
 }
 
-func focusedWindowInfo() -> (bounds: [String: Double]?, title: String) {
+func focusedWindowInfo(for application: AXUIElement) -> (bounds: [String: Double]?, title: String) {
     guard let window = axElement(application, kAXFocusedWindowAttribute) ??
             axElement(application, kAXMainWindowAttribute) else {
         return (nil, "")
@@ -113,8 +98,7 @@ func postCommandKey(keyCode: CGKeyCode, to targetPid: pid_t) {
     up.postToPid(targetPid)
 }
 
-func captureGhosttySelectedText() -> String? {
-    // Prefer direct Accessibility selected text when exposed.
+func captureGhosttySelectedText(pid: pid_t, application: AXUIElement) -> String? {
     if let focused = axElement(application, kAXFocusedUIElementAttribute),
        let text = axAttribute(focused, kAXSelectedTextAttribute) as? String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -123,8 +107,6 @@ func captureGhosttySelectedText() -> String? {
         }
     }
 
-    // Ghostty renders via Metal, so fall back to a pasteboard-preserving Cmd+C
-    // scoped strictly to the isolated Ghostty PID when the user presses Shift+Cmd+I.
     let pb = NSPasteboard.general
     let saved = snapshotPasteboard(pb)
     let beforeCount = pb.changeCount
@@ -147,33 +129,24 @@ func captureGhosttySelectedText() -> String? {
     return captured
 }
 
-func handleTrigger(mode: String) {
-    guard !target.isTerminated, NSWorkspace.shared.frontmostApplication == target else { return }
-    let info = focusedWindowInfo()
-    let selectedError: String? = (mode == "fix-this-error") ? captureGhosttySelectedText() : nil
-    var payload: [String: Any] = [
-        "type": "trigger",
-        "mode": mode,
-        "title": info.title,
-    ]
-    if let bounds = info.bounds {
-        payload["bounds"] = bounds
-    }
-    if let selectedError = selectedError {
-        payload["selectedError"] = selectedError
-    }
-    emitJson(payload)
-}
-
-func handleInsert(command: String) {
-    // Strip CR/LF so pasting into Ghostty can never auto-execute a command.
-    let sanitized = command
+func sanitizeInsertCommand(_ command: String) -> String {
+    command
         .replacingOccurrences(of: "\r\n", with: " ")
         .replacingOccurrences(of: "\n", with: " ")
         .replacingOccurrences(of: "\r", with: " ")
         .trimmingCharacters(in: .whitespacesAndNewlines)
+}
+
+func pasteCommandIntoGhostty(
+    command: String,
+    target: NSRunningApplication,
+    pid: pid_t,
+    application: AXUIElement,
+    completion: ((Bool) -> Void)? = nil
+) {
+    let sanitized = sanitizeInsertCommand(command)
     guard !sanitized.isEmpty, !target.isTerminated, AXIsProcessTrusted() else {
-        emitJson(["type": "inserted", "ok": false])
+        completion?(false)
         return
     }
 
@@ -193,7 +166,7 @@ func handleInsert(command: String) {
         pb.writeObjects([item])
 
         postCommandKey(keyCode: CGKeyCode(kVK_ANSI_V), to: pid)
-        emitJson(["type": "inserted", "ok": true])
+        completion?(true)
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
             restorePasteboard(pb, saved)
@@ -201,13 +174,566 @@ func handleInsert(command: String) {
     }
 }
 
-func handleFocusGhostty() {
+func focusGhostty(target: NSRunningApplication, application: AXUIElement) {
     guard !target.isTerminated else { return }
     target.activate(options: [])
     if let window = axElement(application, kAXFocusedWindowAttribute) ??
             axElement(application, kAXMainWindowAttribute) {
         AXUIElementPerformAction(window, kAXRaiseAction as CFString)
     }
+}
+
+// MARK: - Standalone Local CLI Overlay (zero Agent Native Desktop required)
+
+enum LocalCliBackend {
+    case claude(String)
+    case codex(String)
+}
+
+func findExecutable(_ name: String) -> String? {
+    let fm = FileManager.default
+    let env = ProcessInfo.processInfo.environment
+    if let override = env[name == "claude" ? "CLAUDE_BIN" : "CODEX_BIN"], !override.isEmpty,
+       fm.isExecutableFile(atPath: override) {
+        return override
+    }
+    let home = fm.homeDirectoryForCurrentUser.path
+    var dirs = (env["PATH"] ?? "").split(separator: ":").map(String.init)
+    dirs.append(contentsOf: [
+        "/opt/homebrew/bin",
+        "/usr/local/bin",
+        "\(home)/.local/bin",
+        "\(home)/.npm-global/bin",
+    ])
+    for dir in dirs {
+        let candidate = "\(dir)/\(name)"
+        if fm.isExecutableFile(atPath: candidate) {
+            return candidate
+        }
+    }
+    return nil
+}
+
+func detectStandaloneCliBackend() -> LocalCliBackend? {
+    let fm = FileManager.default
+    let env = ProcessInfo.processInfo.environment
+    let home = fm.homeDirectoryForCurrentUser.path
+
+    if let claudeBin = findExecutable("claude") {
+        let claudeDir = env["CLAUDE_CONFIG_DIR"] ?? "\(home)/.claude"
+        let hasKey = !(env["ANTHROPIC_API_KEY"] ?? "").isEmpty
+        let hasCredFile = fm.fileExists(atPath: "\(claudeDir)/.credentials.json")
+            || fm.fileExists(atPath: "\(claudeDir)/.claude.json")
+            || fm.fileExists(atPath: "\(home)/.claude.json")
+        if hasKey || hasCredFile {
+            return .claude(claudeBin)
+        }
+        let sec = Process()
+        sec.executableURL = URL(fileURLWithPath: "/usr/bin/security")
+        sec.arguments = ["find-generic-password", "-s", "Claude Code-credentials"]
+        sec.standardOutput = FileHandle.nullDevice
+        sec.standardError = FileHandle.nullDevice
+        if (try? sec.run()) != nil {
+            sec.waitUntilExit()
+            if sec.terminationStatus == 0 {
+                return .claude(claudeBin)
+            }
+        }
+    }
+
+    if let codexBin = findExecutable("codex") {
+        let codexHome = env["CODEX_HOME"] ?? "\(home)/.codex"
+        let hasKey = !(env["OPENAI_API_KEY"] ?? "").isEmpty
+        let hasAuth = fm.fileExists(atPath: "\(codexHome)/auth.json")
+        if hasKey || hasAuth {
+            return .codex(codexBin)
+        }
+    }
+
+    return nil
+}
+
+func parseCommandOutput(_ raw: String) -> (command: String, explanation: String) {
+    var command = ""
+    var explanation = ""
+    for rawLine in raw.replacingOccurrences(of: "\r\n", with: "\n").split(separator: "\n") {
+        let line = rawLine.trimmingCharacters(in: .whitespaces)
+        if line.uppercased().hasPrefix("COMMAND:") {
+            command = String(line.dropFirst("COMMAND:".count)).trimmingCharacters(in: .whitespaces)
+        } else if line.uppercased().hasPrefix("EXPLANATION:") {
+            explanation = String(line.dropFirst("EXPLANATION:".count)).trimmingCharacters(in: .whitespaces)
+        }
+    }
+    if command.isEmpty {
+        let lines = raw.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && !$0.hasPrefix("```") }
+        command = lines.first ?? ""
+        explanation = lines.dropFirst().joined(separator: " ")
+    }
+    return (sanitizeInsertCommand(command), explanation)
+}
+
+func runStandaloneCli(
+    backend: LocalCliBackend,
+    mode: String,
+    prompt: String,
+    selectedError: String?,
+    completion: @escaping @Sendable (String, String, String?) -> Void
+) -> Process? {
+    let systemPrompt = [
+        "You are an expert macOS terminal assistant inside Ghostty.",
+        "Return ONLY two labeled lines with no markdown code fences:",
+        "COMMAND: <exact single-line macOS shell command>",
+        "EXPLANATION: <one concise sentence explaining the flags or fix>",
+    ].joined(separator: "\n")
+
+    var userLines: [String] = []
+    if mode == "fix-this-error" {
+        userLines.append("Task: Suggest the best macOS shell command to fix or diagnose this terminal error.")
+        if !prompt.isEmpty { userLines.append("User note: \(prompt)") }
+        if let err = selectedError, !err.isEmpty {
+            userLines.append("Selected terminal error:\n\(err)")
+        }
+    } else {
+        userLines.append("Task: Suggest the safest macOS shell command for this request.")
+        userLines.append("Request: \(prompt)")
+    }
+    let userPrompt = userLines.joined(separator: "\n")
+
+    let proc = Process()
+    let stdinPipe = Pipe()
+    let stdoutPipe = Pipe()
+    proc.standardInput = stdinPipe
+    proc.standardOutput = stdoutPipe
+    proc.standardError = FileHandle.nullDevice
+
+    let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("an-ghostty-cli-\(UUID().uuidString)")
+    try? FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+    proc.currentDirectoryURL = tmpDir
+
+    let payload: String
+    switch backend {
+    case .claude(let bin):
+        proc.executableURL = URL(fileURLWithPath: bin)
+        proc.arguments = [
+            "-p",
+            "--safe-mode",
+            "--tools", "",
+            "--strict-mcp-config",
+            "--mcp-config", "{\"mcpServers\":{}}",
+            "--settings", "{\"disableAllHooks\":true}",
+            "--disable-slash-commands",
+            "--no-session-persistence",
+            "--permission-mode", "dontAsk",
+            "--system-prompt", systemPrompt,
+        ]
+        payload = userPrompt
+    case .codex(let bin):
+        proc.executableURL = URL(fileURLWithPath: bin)
+        proc.arguments = [
+            "exec",
+            "--ephemeral",
+            "--skip-git-repo-check",
+            "-s", "read-only",
+            "--config", "model_reasoning_effort=\"low\"",
+            "-",
+        ]
+        payload = "\(systemPrompt)\n\n\(userPrompt)"
+    }
+
+    do {
+        try proc.run()
+    } catch {
+        try? FileManager.default.removeItem(at: tmpDir)
+        completion("", "", "Could not start local CLI.")
+        return nil
+    }
+
+    stdinPipe.fileHandleForWriting.write(Data(payload.utf8))
+    try? stdinPipe.fileHandleForWriting.close()
+
+    DispatchQueue.global(qos: .userInitiated).async {
+        let data = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
+        proc.waitUntilExit()
+        try? FileManager.default.removeItem(at: tmpDir)
+        let raw = String(data: data, encoding: .utf8) ?? ""
+        let parsed = parseCommandOutput(raw)
+        if !parsed.command.isEmpty {
+            completion(parsed.command, parsed.explanation, nil)
+        } else {
+            completion("", "", "No shell command was suggested.")
+        }
+    }
+    return proc
+}
+
+final class StandaloneHudPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+}
+
+@MainActor
+final class StandaloneHudController: NSObject, NSTextFieldDelegate, NSWindowDelegate {
+    private let target: NSRunningApplication
+    private let pid: pid_t
+    private let application: AXUIElement
+    private let panel: StandaloneHudPanel
+    private let inputField = NSTextField()
+    private let errorLabel = NSTextField(labelWithString: "")
+    private let divider = NSBox()
+    private let commandLabel = NSTextField(labelWithString: "")
+    private let explanationLabel = NSTextField(labelWithString: "")
+    private let escLabel = NSTextField(labelWithString: "Esc")
+    private let insertButton = NSButton(title: "Insert ↵", target: nil, action: nil)
+
+    private var currentMode = "natural-language-terminal"
+    private var selectedError: String? = nil
+    private var suggestedCommand = ""
+    private var runningProcess: Process? = nil
+
+    init(target: NSRunningApplication, pid: pid_t, application: AXUIElement) {
+        self.target = target
+        self.pid = pid
+        self.application = application
+        self.panel = StandaloneHudPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 540, height: 50),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        super.init()
+        setupPanel()
+    }
+
+    private func setupPanel() {
+        panel.level = .floating
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.hidesOnDeactivate = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.delegate = self
+
+        let visual = NSVisualEffectView(frame: panel.contentView!.bounds)
+        visual.autoresizingMask = [.width, .height]
+        visual.material = .hudWindow
+        visual.state = .active
+        visual.blendingMode = .behindWindow
+        visual.wantsLayer = true
+        visual.layer?.cornerRadius = 13
+        visual.layer?.borderWidth = 1
+        visual.layer?.borderColor = NSColor.white.withAlphaComponent(0.14).cgColor
+        panel.contentView = visual
+
+        errorLabel.font = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
+        errorLabel.textColor = NSColor.systemRed.withAlphaComponent(0.85)
+        errorLabel.lineBreakMode = .byTruncatingTail
+        errorLabel.isHidden = true
+
+        inputField.isBordered = false
+        inputField.drawsBackground = false
+        inputField.focusRingType = .none
+        inputField.font = NSFont.systemFont(ofSize: 14, weight: .regular)
+        inputField.placeholderString = "Describe a command..."
+        inputField.delegate = self
+
+        divider.boxType = .separator
+        divider.isHidden = true
+
+        commandLabel.font = NSFont.monospacedSystemFont(ofSize: 13.5, weight: .medium)
+        commandLabel.lineBreakMode = .byTruncatingTail
+        commandLabel.isSelectable = true
+        commandLabel.isHidden = true
+
+        explanationLabel.font = NSFont.systemFont(ofSize: 12, weight: .regular)
+        explanationLabel.textColor = .secondaryLabelColor
+        explanationLabel.maximumNumberOfLines = 2
+        explanationLabel.isHidden = true
+
+        escLabel.font = NSFont.systemFont(ofSize: 11.5, weight: .regular)
+        escLabel.textColor = .tertiaryLabelColor
+        escLabel.isHidden = true
+
+        insertButton.bezelStyle = .rounded
+        insertButton.target = self
+        insertButton.action = #selector(insertSuggestedCommand)
+        insertButton.isHidden = true
+
+        for view in [errorLabel, inputField, divider, commandLabel, explanationLabel, escLabel, insertButton] as [NSView] {
+            visual.addSubview(view)
+        }
+        layoutSubviews()
+    }
+
+    private func layoutSubviews() {
+        let width: CGFloat = 540
+        var height: CGFloat = 48
+        let hasError = !(selectedError?.isEmpty ?? true)
+        let hasResult = !commandLabel.isHidden
+        if hasError { height += 22 }
+        if hasResult { height += 88 }
+
+        var frame = panel.frame
+        let top = frame.maxY
+        frame.size = NSSize(width: width, height: height)
+        frame.origin.y = top - height
+        panel.setFrame(frame, display: true)
+
+        var y = height - 14
+        if hasError {
+            errorLabel.isHidden = false
+            errorLabel.frame = NSRect(x: 16, y: y - 16, width: width - 32, height: 16)
+            y -= 24
+        } else {
+            errorLabel.isHidden = true
+        }
+
+        inputField.frame = NSRect(x: 16, y: y - 22, width: width - 32, height: 22)
+        y -= 32
+
+        if hasResult {
+            divider.isHidden = false
+            divider.frame = NSRect(x: 0, y: y, width: width, height: 1)
+            y -= 28
+            commandLabel.frame = NSRect(x: 16, y: y, width: width - 32, height: 20)
+            y -= 24
+            explanationLabel.frame = NSRect(x: 16, y: y, width: width - 32, height: 18)
+            y -= 28
+            escLabel.isHidden = false
+            escLabel.frame = NSRect(x: 16, y: 12, width: 60, height: 18)
+            insertButton.isHidden = false
+            insertButton.frame = NSRect(x: width - 92, y: 8, width: 78, height: 26)
+        } else {
+            divider.isHidden = true
+            explanationLabel.isHidden = true
+            escLabel.isHidden = true
+            insertButton.isHidden = true
+        }
+    }
+
+    func open(mode: String, bounds: [String: Double]?, errorText: String?) {
+        runningProcess?.terminate()
+        runningProcess = nil
+        currentMode = mode
+        selectedError = errorText
+        suggestedCommand = ""
+        inputField.stringValue = ""
+        inputField.placeholderString = mode == "fix-this-error"
+            ? (errorText != nil ? "Add context or press Return to fix..." : "Describe the error to fix...")
+            : "Describe a command..."
+        errorLabel.stringValue = errorText?.split(separator: "\n").first.map(String.init) ?? ""
+        commandLabel.isHidden = true
+        explanationLabel.isHidden = true
+
+        if detectStandaloneCliBackend() == nil {
+            commandLabel.stringValue = "Run `claude login` or `codex login` to connect"
+            explanationLabel.stringValue = "Uses your existing local CLI authentication."
+            commandLabel.isHidden = false
+            explanationLabel.isHidden = false
+        }
+
+        let screenFrame = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        var x = screenFrame.midX - 270
+        var topY = screenFrame.maxY - 120
+        if let b = bounds, let bx = b["x"], let by = b["y"], let bw = b["width"] {
+            x = CGFloat(bx + (bw - 540) / 2.0)
+            topY = screenFrame.maxY - CGFloat(by) - 72
+        }
+        panel.setFrame(NSRect(x: x, y: topY - 48, width: 540, height: 48), display: false)
+        layoutSubviews()
+        panel.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        panel.makeFirstResponder(inputField)
+
+        if mode == "fix-this-error", let err = errorText, !err.isEmpty {
+            submitPrompt()
+        }
+    }
+
+    func dismiss(refocus: Bool) {
+        runningProcess?.terminate()
+        runningProcess = nil
+        panel.orderOut(nil)
+        if refocus {
+            focusGhostty(target: target, application: application)
+        }
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        dismiss(refocus: false)
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+        if commandSelector == #selector(NSResponder.cancelOperation(_:)) {
+            dismiss(refocus: true)
+            return true
+        }
+        if commandSelector == #selector(NSResponder.insertNewline(_:)) {
+            if !suggestedCommand.isEmpty && inputField.stringValue.trimmingCharacters(in: .whitespaces).isEmpty {
+                insertSuggestedCommand()
+            } else {
+                submitPrompt()
+            }
+            return true
+        }
+        return false
+    }
+
+    private func submitPrompt() {
+        guard let backend = detectStandaloneCliBackend() else { return }
+        let prompt = inputField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !prompt.isEmpty || !(selectedError?.isEmpty ?? true) else { return }
+        runningProcess?.terminate()
+        suggestedCommand = ""
+        commandLabel.stringValue = currentMode == "fix-this-error" ? "Finding fix..." : "Generating command..."
+        explanationLabel.stringValue = ""
+        commandLabel.isHidden = false
+        explanationLabel.isHidden = false
+        layoutSubviews()
+
+        runningProcess = runStandaloneCli(
+            backend: backend,
+            mode: currentMode,
+            prompt: prompt,
+            selectedError: selectedError
+        ) { [weak self] cmd, exp, err in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if let err {
+                    self.commandLabel.stringValue = err
+                    self.explanationLabel.stringValue = ""
+                } else {
+                    self.suggestedCommand = cmd
+                    self.commandLabel.stringValue = cmd
+                    self.explanationLabel.stringValue = exp
+                }
+                self.layoutSubviews()
+            }
+        }
+    }
+
+    @objc private func insertSuggestedCommand() {
+        guard !suggestedCommand.isEmpty else { return }
+        let cmd = suggestedCommand
+        dismiss(refocus: false)
+        pasteCommandIntoGhostty(command: cmd, target: target, pid: pid, application: application)
+    }
+}
+
+// MARK: - Entry Point
+
+var standaloneTapRef: CFMachPort? = nil
+var standaloneTargetRef: NSRunningApplication? = nil
+var standalonePidRef: pid_t = 0
+var standaloneAxAppRef: AXUIElement? = nil
+@MainActor var standaloneControllerRef: StandaloneHudController? = nil
+
+if isStandaloneMode {
+    guard AXIsProcessTrusted() else {
+        FileHandle.standardError.write(Data("Allow Accessibility permission for Ghostty HUD and try again.\n".utf8))
+        exit(1)
+    }
+    guard let ghostty = NSRunningApplication.runningApplications(withBundleIdentifier: "com.mitchellh.ghostty").first else {
+        FileHandle.standardError.write(Data("Ghostty is not running.\n".utf8))
+        exit(2)
+    }
+    let app = NSApplication.shared
+    app.setActivationPolicy(.accessory)
+
+    standaloneTargetRef = ghostty
+    standalonePidRef = ghostty.processIdentifier
+    let axApp = AXUIElementCreateApplication(standalonePidRef)
+    standaloneAxAppRef = axApp
+    MainActor.assumeIsolated {
+        standaloneControllerRef = StandaloneHudController(target: ghostty, pid: standalonePidRef, application: axApp)
+    }
+
+    let tap: CFMachPort? = CGEvent.tapCreateForPid(
+        pid: standalonePidRef,
+        place: .headInsertEventTap,
+        options: .defaultTap,
+        eventsOfInterest: 1 << CGEventType.keyDown.rawValue,
+        callback: { _, type, event, _ in
+            if type == .tapDisabledByTimeout {
+                if let activeTap = standaloneTapRef { CGEvent.tapEnable(tap: activeTap, enable: true) }
+                return Unmanaged.passUnretained(event)
+            }
+            guard type == .keyDown,
+                  event.getIntegerValueField(.keyboardEventKeycode) == kVK_ANSI_I else {
+                return Unmanaged.passUnretained(event)
+            }
+            let mask: CGEventFlags = [.maskControl, .maskCommand, .maskShift, .maskAlternate]
+            let flags = event.flags.intersection(mask)
+            let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
+            if flags == .maskCommand || flags == [.maskCommand, .maskShift] {
+                if !isRepeat {
+                    let mode = flags == [.maskCommand, .maskShift] ? "fix-this-error" : "natural-language-terminal"
+                    DispatchQueue.main.async {
+                        guard let targetApp = standaloneTargetRef,
+                              let ax = standaloneAxAppRef,
+                              !targetApp.isTerminated,
+                              NSWorkspace.shared.frontmostApplication == targetApp else { return }
+                        let info = focusedWindowInfo(for: ax)
+                        let errText = mode == "fix-this-error"
+                            ? captureGhosttySelectedText(pid: standalonePidRef, application: ax)
+                            : nil
+                        standaloneControllerRef?.open(mode: mode, bounds: info.bounds, errorText: errText)
+                    }
+                }
+                return nil
+            }
+            return Unmanaged.passUnretained(event)
+        },
+        userInfo: nil
+    )
+    standaloneTapRef = tap
+    guard let keyTap = tap else { exit(3) }
+    CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, keyTap, 0), .commonModes)
+
+    let exitSource = DispatchSource.makeProcessSource(identifier: standalonePidRef, eventMask: .exit, queue: .main)
+    exitSource.setEventHandler { exit(0) }
+    exitSource.resume()
+
+    FileHandle.standardOutput.write(Data("ready\n".utf8))
+    app.run()
+    exit(0)
+}
+
+// MARK: - Electron IPC Host Mode
+
+let parent = getppid()
+guard parent > 1, cliArgs.count >= 3, let processID = pid_t(cliArgs[1]), processID > 1,
+      let running = NSRunningApplication(processIdentifier: processID),
+      running.bundleIdentifier == "com.mitchellh.ghostty",
+      running.bundleURL?.standardizedFileURL.path == cliArgs[2],
+      AXIsProcessTrusted() else { exit(1) }
+
+let target = running
+let pid = processID
+let application = AXUIElementCreateApplication(pid)
+
+var activeModes: Set<String> = {
+    if cliArgs.count >= 4 {
+        return Set(cliArgs[3].split(separator: ",").map { String($0) }.filter { !$0.isEmpty })
+    }
+    return ["natural-language-terminal", "fix-this-error"]
+}()
+
+func handleTrigger(mode: String) {
+    guard !target.isTerminated, NSWorkspace.shared.frontmostApplication == target else { return }
+    let info = focusedWindowInfo(for: application)
+    let selectedError: String? = (mode == "fix-this-error") ? captureGhosttySelectedText(pid: pid, application: application) : nil
+    var payload: [String: Any] = [
+        "type": "trigger",
+        "mode": mode,
+        "title": info.title,
+    ]
+    if let bounds = info.bounds {
+        payload["bounds"] = bounds
+    }
+    if let selectedError = selectedError {
+        payload["selectedError"] = selectedError
+    }
+    emitJson(payload)
 }
 
 let modifiers: CGEventFlags = [.maskControl, .maskCommand, .maskShift, .maskAlternate]
@@ -262,10 +788,12 @@ DispatchQueue.global(qos: .userInteractive).async {
                 }
             case "insert":
                 if let command = json["command"] as? String {
-                    handleInsert(command: command)
+                    pasteCommandIntoGhostty(command: command, target: target, pid: pid, application: application) { ok in
+                        emitJson(["type": "inserted", "ok": ok])
+                    }
                 }
             case "focus-ghostty":
-                handleFocusGhostty()
+                focusGhostty(target: target, application: application)
             default:
                 break
             }

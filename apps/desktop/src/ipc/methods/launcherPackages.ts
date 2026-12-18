@@ -321,20 +321,6 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
                   return { httpBaseUrl: config.value.httpBaseUrl.href, token };
                 }).pipe(Effect.orElseSucceed(() => null)),
               ),
-            openGhosttyDraft: (deepLink) =>
-              runPromise(
-                Effect.gen(function* () {
-                  if (Option.isSome(desktopWebLinks)) {
-                    yield* desktopWebLinks.value.receive(deepLink);
-                  }
-                  if (Option.isSome(electronWindow)) {
-                    const mainWin = yield* electronWindow.value.currentMainOrFirst;
-                    if (Option.isSome(mainWin)) {
-                      yield* electronWindow.value.reveal(mainWin.value);
-                    }
-                  }
-                }).pipe(Effect.orElseSucceed(() => undefined)),
-              ),
             openConnectProvider: (provider) =>
               runPromise(
                 Effect.gen(function* () {

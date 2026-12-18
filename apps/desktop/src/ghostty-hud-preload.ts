@@ -37,11 +37,6 @@ export interface GhosttyHudBridge {
   readonly setProvider: (provider: "claude" | "chatgpt") => void;
   readonly insertCommand: (command: string) => void;
   readonly copyCommand: (command: string) => void;
-  readonly openInAgentNative: (payload: {
-    readonly prompt: string;
-    readonly selectedError: string | null;
-    readonly command: string;
-  }) => void;
   readonly connectProvider: (provider: "claude" | "chatgpt") => void;
   readonly dismiss: () => void;
   readonly resize: (height: number) => void;
@@ -63,7 +58,6 @@ const bridge: GhosttyHudBridge = {
   setProvider: (provider) => ipcRenderer.send("ghostty-hud:set-provider", provider),
   insertCommand: (command) => ipcRenderer.send("ghostty-hud:insert", command),
   copyCommand: (command) => ipcRenderer.send("ghostty-hud:copy", command),
-  openInAgentNative: (payload) => ipcRenderer.send("ghostty-hud:open-in-agent-native", payload),
   connectProvider: (provider) => ipcRenderer.send("ghostty-hud:connect-provider", provider),
   dismiss: () => ipcRenderer.send("ghostty-hud:dismiss"),
   resize: (height) => ipcRenderer.send("ghostty-hud:resize", height),

@@ -216,7 +216,6 @@ export function GhosttyHudApp() {
     connectedProviders[0] ??
     null;
   const activeProvider: "claude" | "chatgpt" = activeProviderInfo?.provider ?? state.activeProvider;
-  const isClaude = activeProvider === "claude";
   const isFixMode = state.mode === "fix-this-error";
   const hasResult = Boolean(state.command || state.explanation || state.status === "streaming");
   const isResultReady = state.status === "ready" && state.command.trim().length > 0;
@@ -257,8 +256,6 @@ export function GhosttyHudApp() {
     const otherInfo = state.providers.find((p) => p.provider === other);
     if (otherInfo?.connected) {
       window.ghosttyHud?.setProvider(other);
-    } else {
-      window.ghosttyHud?.connectProvider(other);
     }
   };
 
@@ -316,17 +313,12 @@ export function GhosttyHudApp() {
   const showTopSubmit = !isResultReady || isPromptModified;
 
   return (
-    <div
-      ref={rootRef}
-      data-hud-theme={state.theme}
-      data-hud-provider={activeProvider}
-      className="w-full"
-    >
+    <div ref={rootRef} data-hud-theme={state.theme} className="w-full">
       <div className="hud-shell rounded-[13px] overflow-hidden">
         {!hasAnyProvider ? (
           <div className="min-h-[50px] px-3.5 py-2.5 flex items-center justify-between gap-3">
             <span className="text-[13px] text-[var(--hud-ink-muted)] truncate">
-              Connect Claude or ChatGPT in Agent Native
+              Connect Claude or ChatGPT
             </span>
             <div className="flex items-center gap-1.5 shrink-0">
               <button
@@ -408,7 +400,7 @@ export function GhosttyHudApp() {
                   handleSubmit();
                 }
               }}
-              className={`px-3.5 flex items-center gap-2 ${
+              className={`px-3.5 flex items-center gap-2.5 ${
                 hasResult || attachedError ? "min-h-[42px] py-2" : "min-h-[48px] py-2"
               }`}
             >
@@ -432,30 +424,12 @@ export function GhosttyHudApp() {
                 autoFocus
               />
 
-              <button
-                type="button"
-                onClick={handleToggleProvider}
-                aria-label={`Switch AI provider (currently ${isClaude ? "Claude" : "ChatGPT"})`}
-                className="h-7 px-2 rounded-[7px] inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--hud-ink-muted)] hover:text-[var(--hud-ink)] hover:bg-[var(--hud-surface-hover)] transition-colors cursor-pointer shrink-0"
-              >
-                {isClaude ? (
-                  <ClaudeMark className="w-3 h-3 shrink-0" />
-                ) : (
-                  <OpenAiMark className="w-3 h-3 shrink-0" />
-                )}
-                <span>{isClaude ? "Claude" : "ChatGPT"}</span>
-              </button>
-
               {state.status === "streaming" ? (
                 <button
                   type="button"
                   onClick={() => window.ghosttyHud?.cancelStream()}
                   aria-label="Stop generating"
-                  className={`w-[26px] h-[26px] shrink-0 flex items-center justify-center cursor-pointer transition-opacity hover:opacity-90 ${
-                    isClaude
-                      ? "rounded-[7px] bg-[#d97757] text-white"
-                      : "rounded-full bg-[var(--hud-chatgpt-action-bg)] text-[var(--hud-chatgpt-action-ink)]"
-                  }`}
+                  className="w-[26px] h-[26px] rounded-full shrink-0 flex items-center justify-center cursor-pointer transition-opacity bg-[var(--hud-action-bg)] text-[var(--hud-action-ink)] hover:opacity-90"
                 >
                   <StopIcon />
                 </button>
@@ -464,14 +438,10 @@ export function GhosttyHudApp() {
                   type="submit"
                   disabled={!canSubmit}
                   aria-label={isFixMode ? "Suggest fix" : "Suggest command"}
-                  className={`w-[26px] h-[26px] shrink-0 flex items-center justify-center transition-all ${
-                    isClaude ? "rounded-[7px]" : "rounded-full"
-                  } ${
+                  className={`w-[26px] h-[26px] rounded-full shrink-0 flex items-center justify-center transition-all ${
                     !canSubmit
                       ? "bg-[var(--hud-pill-bg)] text-[var(--hud-ink-subtle)] cursor-default"
-                      : isClaude
-                        ? "bg-[#d97757] text-white hover:brightness-105 cursor-pointer"
-                        : "bg-[var(--hud-chatgpt-action-bg)] text-[var(--hud-chatgpt-action-ink)] hover:opacity-90 cursor-pointer"
+                      : "bg-[var(--hud-action-bg)] text-[var(--hud-action-ink)] hover:opacity-90 cursor-pointer"
                   }`}
                 >
                   <ArrowUpIcon />
@@ -506,7 +476,7 @@ export function GhosttyHudApp() {
                       <span className="inline-flex items-center gap-1.5 text-[12.5px] text-[var(--hud-ink-muted)] py-0.5">
                         <span
                           className="w-1.5 h-1.5 rounded-full hud-streaming-dot"
-                          style={{ background: isClaude ? "#d97757" : "var(--hud-ink)" }}
+                          style={{ background: "var(--hud-ink)" }}
                         />
                         <span>{isFixMode ? "Finding fix..." : "Generating command..."}</span>
                       </span>
@@ -536,46 +506,19 @@ export function GhosttyHudApp() {
                 {state.command ? (
                   <div className="flex items-center justify-between gap-3 pt-0.5">
                     <span className="text-[11.5px] text-[var(--hud-ink-subtle)]">
-                      {copiedLocal || state.status === "copied"
-                        ? "Copied · ⌘V to paste"
-                        : "Esc · ⌘C Copy"}
+                      {copiedLocal || state.status === "copied" ? "Copied · ⌘V" : "Esc"}
                     </span>
 
-                    <div className="flex items-center gap-3 shrink-0">
-                      {isFixMode ? (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            window.ghosttyHud?.openInAgentNative({
-                              prompt: draftPrompt.trim(),
-                              selectedError: attachedError,
-                              command: state.command,
-                            })
-                          }
-                          className="text-[12px] font-medium text-[var(--hud-ink-muted)] hover:text-[var(--hud-ink)] transition-colors cursor-pointer bg-transparent border-0 p-0 inline-flex items-center gap-0.5"
-                        >
-                          <span>Open in Agent Native</span>
-                          <span aria-hidden="true" className="text-[11px] opacity-75">
-                            ↗
-                          </span>
-                        </button>
-                      ) : null}
-
-                      <button
-                        type="button"
-                        onClick={handleInsert}
-                        className={`h-[26px] px-2.5 text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer transition-all ${
-                          isClaude
-                            ? "rounded-[7px] bg-[#d97757] text-white hover:brightness-105"
-                            : "rounded-full bg-[var(--hud-chatgpt-action-bg)] text-[var(--hud-chatgpt-action-ink)] hover:opacity-90"
-                        }`}
-                      >
-                        <span>{state.canPaste ? "Insert" : "Copy"}</span>
-                        <span aria-hidden="true" className="text-[11px] opacity-80">
-                          ↵
-                        </span>
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={handleInsert}
+                      className="h-[26px] px-3 rounded-full text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer transition-opacity bg-[var(--hud-action-bg)] text-[var(--hud-action-ink)] hover:opacity-90 shrink-0"
+                    >
+                      <span>{state.canPaste ? "Insert" : "Copy"}</span>
+                      <span aria-hidden="true" className="text-[11px] opacity-75">
+                        ↵
+                      </span>
+                    </button>
                   </div>
                 ) : null}
               </div>
