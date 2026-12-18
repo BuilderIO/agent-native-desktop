@@ -24,7 +24,9 @@ import {
   PanelsTopLeftIcon,
   PictureInPicture2Icon,
   PresentationIcon,
+  PrinterIcon,
   RefreshCwIcon,
+  RepeatIcon,
   RulerIcon,
   ScanLineIcon,
   ScanTextIcon,
@@ -253,6 +255,22 @@ const ideas = new Map(
         patchSummary: msg("See which slides run long before you present."),
         icon: TimerIcon,
         instructions: sourcePackages["openslide-speaker-notes"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Print handouts"),
+        patchSha256: sourcePackages["openslide-print-handouts"].patchId,
+        patchSummary: msg("Put three slides beside ruled note space on each PDF page."),
+        icon: PrinterIcon,
+        instructions: sourcePackages["openslide-print-handouts"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Loop slides"),
+        patchSha256: sourcePackages["openslide-loop-slides"].patchId,
+        patchSummary: msg(
+          "Let a product demo repeat on a booth screen while the opening slides play only once.",
+        ),
+        icon: RepeatIcon,
+        instructions: sourcePackages["openslide-loop-slides"].manifest.metadata.intent,
       },
     ],
     univer: [

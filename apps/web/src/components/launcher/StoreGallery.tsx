@@ -257,6 +257,8 @@ const focus = new Map<string, Focus>([
   ["mailspring-palette", [1, 50, 50]],
   ["mailspring-smart-followups", [1, 50, 50]],
   ["mailspring:mailspring-smart-followups", [1, 50, 50]],
+  ["mailspring-check-recipients", [1, 50, 50]],
+  ["mailspring:check-recipients", [1, 50, 50]],
   ["figcraft:original-tabs", [2, 0, 0]],
   ["inbox", [2.4, 50, 50]],
   ["sidebar", [3, 0, 0]],

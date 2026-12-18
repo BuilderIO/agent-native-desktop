@@ -61,6 +61,13 @@ const picks = [
     listingId: "mailspring:mailspring-smart-followups",
   },
   {
+    id: "mailspring-check-recipients",
+    appId: "mailspring",
+    name: msg("Check recipients"),
+    search: "check recipients",
+    openDetail: true,
+  },
+  {
     id: "zen-agent-split-view",
     listingId: "zen:agent-split-view",
     appId: "zen",
@@ -108,6 +115,18 @@ const picks = [
     appId: "zen",
     name: msg("Smart History"),
     search: "smart history",
+  },
+  {
+    id: "zen-snooze-tabs",
+    appId: "zen",
+    name: msg("Snooze tabs"),
+    search: "snooze tabs",
+  },
+  {
+    id: "zen-link-scrolling",
+    appId: "zen",
+    name: msg("Link scrolling"),
+    search: "link scrolling",
   },
   {
     id: "brave-ask-my-tabs",

@@ -5,6 +5,7 @@ import reviewSince from "../../../../../agent-native/mods/github-desktop/review-
 import { packageForPatch, sourcePackages } from "@agent-native/shell/sourcePackages";
 import keyboard from "../../../../../agent-native/mods/mailspring/keyboard-triage/mod.json";
 import smartFollowups from "../../../../../agent-native/mods/mailspring/mailspring-smart-followups/mod.json";
+import checkRecipients from "../../../../../agent-native/mods/mailspring/mailspring-check-recipients/mod.json";
 import dbeaver from "../../../../../agent-native/mods/dbeaver/dbeaver-assistant/mod.json";
 import zedOpenWorkspace from "../../../../../agent-native/mods/zed/zed-open-workspace/mod.json" with { type: "json" };
 import { descriptionFor } from "./storeDescriptions";
@@ -41,6 +42,7 @@ const packaged = new Map<
 >(Object.values(sourcePackages).map(({ manifest }) => [manifest.id, manifest]));
 packaged.set("mailspring-palette", keyboard);
 packaged.set(smartFollowups.id, smartFollowups);
+packaged.set(checkRecipients.id, checkRecipients);
 packaged.set(dbeaver.id, dbeaver);
 packaged.set(zedOpenWorkspace.id, zedOpenWorkspace);
 packaged.set(prChecklist.id, prChecklist);
@@ -165,6 +167,10 @@ const summaries = new Map([
   ["dbeaver-assistant", msg("Ask about selected SQL without running it.")],
   ["mailspring-palette", msg("Type an action and apply it to the selected message.")],
   [
+    "mailspring-check-recipients",
+    msg("Catch a reply headed to the whole group and switch to the sender before sending."),
+  ],
+  [
     "mailspring-smart-followups",
     msg("Flag sent threads still awaiting a reply with one-click snooze or follow-up draft."),
   ],
@@ -240,6 +246,11 @@ const summaries = new Map([
     msg("Give the short version of a talk without deleting the technical slides from your deck."),
   ],
   ["openslide-speaker-notes", msg("See which slides run long before you present.")],
+  ["openslide-print-handouts", msg("Put three slides beside ruled note space on each PDF page.")],
+  [
+    "openslide-loop-slides",
+    msg("Let a product demo repeat on a booth screen while the opening slides play only once."),
+  ],
   ["openpencil-agent-mentions", msg("Apply layout and copy fixes from design comments.")],
   ["openpencil-spacing-guides", msg("Spot the one uneven gap in a row of cards.")],
   [
@@ -262,6 +273,11 @@ const summaries = new Map([
     "zen-little-browser",
     msg("Preview links in a compact floating window before promoting to a tab."),
   ],
+  [
+    "zen-snooze-tabs",
+    msg("Send a research tab away until tomorrow morning and have it reopen in its workspace."),
+  ],
+  ["zen-link-scrolling", msg("Scroll two versions of a document together in split view.")],
   ["zen-smart-history", msg("Search local browsing history by topic, domain or date on demand.")],
   [
     "brave-command-center",
@@ -309,6 +325,7 @@ const nativeKeys = new Map([
   ["dbeaver:assistant", "dbeaver-assistant"],
   ["mailspring:keyboard-palette", "mailspring-palette"],
   ["mailspring:mailspring-smart-followups", "mailspring-smart-followups"],
+  ["mailspring:check-recipients", "mailspring-check-recipients"],
   ["mailspring:local-agents", "mailspring-agents"],
   ["zen:arc-command-chrome", "zen-arc-command-chrome"],
   ["zed:open-workspace", "zed-open-workspace"],
@@ -333,6 +350,8 @@ const nativeKeys = new Map([
   ["zen:website-redesign", "zen-website-redesign"],
   ["zen:tab-cleanup", "zen-tab-cleanup"],
   ["zen:little-browser", "zen-little-browser"],
+  ["zen:snooze-tabs", "zen-snooze-tabs"],
+  ["zen:link-scrolling", "zen-link-scrolling"],
   ["zen:smart-history", "zen-smart-history"],
   ["brave:command-center", "brave-command-center"],
   ["brave:ask-my-tabs", "brave-ask-my-tabs"],

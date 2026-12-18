@@ -59,6 +59,7 @@ const nestedMods = new Map([
   ["photocraft-comments", "photocraft"],
   ["figcraft:original-tabs", "figcraft"],
   ["dbeaver:assistant", "dbeaver"],
+  ["mailspring:check-recipients", "mailspring"],
   ["appflowy:assistant", "appflowy"],
 ]);
 
@@ -95,6 +96,8 @@ const mods = new Map([
     "openslide-agent-mentions",
     "openslide-skip-slides",
     "openslide-speaker-notes",
+    "openslide-print-handouts",
+    "openslide-loop-slides",
     "pdfcraft-find-blanks",
     "photocraft-darkroom",
     "photocraft-separate-texture",

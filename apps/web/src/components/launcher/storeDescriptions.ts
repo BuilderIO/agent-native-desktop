@@ -75,6 +75,9 @@ const descriptions: Readonly<Record<string, string>> = {
     "Catch leaked secrets, debug logs, and large files in staged changes before committing.",
   ),
   "mailspring-palette": msg("Type an action and apply it to the selected message."),
+  "mailspring-check-recipients": msg(
+    "Catch a reply headed to the whole group and switch to the sender before sending.",
+  ),
   "mailspring-smart-followups": msg(
     "Flag sent threads still awaiting a reply with one-click snooze or follow-up draft.",
   ),
@@ -145,6 +148,10 @@ const descriptions: Readonly<Record<string, string>> = {
     "Give the short version of a talk without deleting the technical slides from your deck.",
   ),
   "openslide-speaker-notes": msg("See which slides run long before you present."),
+  "openslide-print-handouts": msg("Put three slides beside ruled note space on each PDF page."),
+  "openslide-loop-slides": msg(
+    "Let a product demo repeat on a booth screen while the opening slides play only once.",
+  ),
   openpencil: msg(
     "OpenPencil is an open-source alternative to Figma for interface design, components and design systems. Open and save .fig, .pen and .sketch files locally on your Mac with no account required, complete with auto layout, CSS Grid and Tailwind code export.",
   ),
@@ -490,6 +497,10 @@ const descriptions: Readonly<Record<string, string>> = {
   "zen-little-browser": msg(
     "Open links in a compact floating preview window inside Zen Browser, bringing a lightweight Little Arc-style workflow to an open-source Firefox browser. Skim articles or pull requests without cluttering your workspace sidebar, then dismiss the window or promote it into a full tab with one click.",
   ),
+  "zen-snooze-tabs": msg(
+    "Send a research tab away until tomorrow morning and have it reopen in its workspace.",
+  ),
+  "zen-link-scrolling": msg("Scroll two versions of a document together in split view."),
   "zen-smart-history": msg(
     "Search your local Zen Browser history on demand by keyword, site domain or date range without uploading browsing records to any external server. History access stays off until you explicitly grant it and can be revoked anytime.",
   ),

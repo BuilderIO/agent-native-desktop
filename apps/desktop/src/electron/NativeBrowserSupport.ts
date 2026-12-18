@@ -35,6 +35,8 @@ const ZEN_EXTENSION_MOD_IDS = new Set([
   "website-redesign",
   "tab-cleanup",
   "little-browser",
+  "snooze-tabs",
+  "link-scrolling",
   "smart-history",
 ]);
 
@@ -60,7 +62,15 @@ const BROWSER_TOOLS_SHARED_FILES = [
   "redesign-content.js",
 ] as const;
 
-const BROWSER_TOOLS_ZEN_FILES = ["little.js", "organize.js", "lasso.js", "panel.html"] as const;
+const BROWSER_TOOLS_ZEN_FILES = [
+  "little.js",
+  "organize.js",
+  "tab-tools.js",
+  "snooze.js",
+  "link-scrolling.js",
+  "lasso.js",
+  "panel.html",
+] as const;
 
 export interface ZenLayoutSettings {
   readonly compactSidebar?: boolean | undefined;
@@ -169,6 +179,16 @@ const ZEN_MOD_SPECS: readonly NativeExternalModSpec[] = [
     name: "Smart History",
     summary:
       "Search local browser history on demand by topic, site or date range without uploading data.",
+  },
+  {
+    id: "snooze-tabs",
+    name: "Snooze tabs",
+    summary: "Send a research tab away until tomorrow morning and have it reopen in its workspace.",
+  },
+  {
+    id: "link-scrolling",
+    name: "Link scrolling",
+    summary: "Scroll two versions of a document together in split view.",
   },
   {
     id: "compact-sidebar",
@@ -1051,7 +1071,7 @@ async function syncBrowserToolsExtension(
       if (!NodeFS.existsSync(src)) continue;
       if (target === "chromium" && file === "popup.html") {
         const html = (await NodeFSP.readFile(src, "utf8")).replace(
-          /\s*<script src="(little|organize|lasso|handle)\.js"><\/script>\n?/g,
+          /\s*<script src="(little|organize|tab-tools|lasso|handle)\.js"><\/script>\n?/g,
           "\n",
         );
         await NodeFSP.writeFile(NodePath.join(stagedTmp, file), html, { mode: 0o600 });
@@ -1076,6 +1096,8 @@ async function syncBrowserToolsExtension(
             redesign: enabledMods.has("website-redesign"),
             little: enabledMods.has("little-browser"),
             cleanup: enabledMods.has("tab-cleanup"),
+            snooze: enabledMods.has("snooze-tabs"),
+            linkScrolling: enabledMods.has("link-scrolling"),
             history: enabledMods.has("smart-history"),
             splitView: enabledMods.has("agent-split-view"),
             lasso: false,
@@ -1095,6 +1117,11 @@ async function syncBrowserToolsExtension(
     const baseManifest = JSON.parse(
       await NodeFSP.readFile(NodePath.join(sourceDir, "manifest.json"), "utf8"),
     ) as Record<string, unknown>;
+    if (target === "chromium" || !enabledMods.has("snooze-tabs")) {
+      baseManifest.permissions = (baseManifest.permissions as string[]).filter(
+        (permission) => permission !== "alarms" && permission !== "sessions",
+      );
+    }
     const manifest =
       target === "firefox"
         ? baseManifest

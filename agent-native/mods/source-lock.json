@@ -25,6 +25,8 @@
   "openpencil/openpencil-spacing-guides": "40824867ec5d02c78d6efb013be6f96b3213ec20482e5f94770b5e74d26e85cd",
   "openpencil/openpencil-stress-test-text": "edf1573aae784af35673c84fcc18a84caecc6b1914ab5a73d54c5c49a224e531",
   "openslide/openslide-agent-mentions": "2a784c03cf22d25f11ae6edf9b780264be9da4d768e39b9247c834545f0e3746",
+  "openslide/openslide-loop-slides": "9433a5419cfac47a1830f4bdb29d6f7eecf48289919162c1de52f675339f60b0",
+  "openslide/openslide-print-handouts": "3eabf2041a2ffba302062ef86bca20a12e8b41f5943870b5267ce851cf330891",
   "openslide/openslide-skip-slides": "aa3dba6315b1e808eaf6bbadddbcc75db74416b718e5deff25b14eee98e9f93f",
   "openslide/openslide-speaker-notes": "a045d3b113b880b07112a4c7618f418195aa417843cb3437476f1b4124eb86f3",
   "pdfcraft/pdfcraft-find-blanks": "6fd4063ef927d130b091bf14568a0b7624e5dcc58081616ca913f93da58325ed",
