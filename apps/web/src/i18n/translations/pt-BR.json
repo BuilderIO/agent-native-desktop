@@ -1,4 +1,5 @@
 {
+  "9bdbc9665374cc73": "Corte os silêncios entre as tomadas de voz sem tirar nenhuma frase do ritmo.",
   "0001ae5846061bb6": "Thread em {machine}",
   "0002de2cc9cfe4a3": "Redefinir o destino dos links para o padrão",
   "000646e27e304b8b": "Abrir chat paralelo",
@@ -12824,6 +12825,7 @@
   "d3f38f161e2243c6": "Wait a moment. Agent-Native retries on its own.",
   "d3f66f03a1c8ddc8": "{count, plural, one {{count} agente} other {{count} agentes}}",
   "d3f84105b0d04d6a": "é igual a",
+  "d4008cc685d5f8fd": "Remover silêncio",
   "d401ab16aea33bfb": "Ghostty opens in its own native window with an isolated Agent-Native config. Your personal Ghostty install and settings are never touched. Check the Mods tab for optional config tweaks.",
   "d407926eb12273d6": "Limite de uso atingido",
   "d409712e53d30dad": "Vamos corrigir o acesso à captura",

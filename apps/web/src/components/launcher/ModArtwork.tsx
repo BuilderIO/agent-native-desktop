@@ -76,6 +76,10 @@ const summaries = new Map([
   ["pdfcraft-ocr", msg("Choose which scanned words to replace.")],
   ["hyperframes-narration", msg("Replace a caption and its audio together.")],
   ["opendaw-count-in", msg("Move the countdown just below the transport.")],
+  [
+    "opendaw-strip-silence",
+    msg("Cut the dead air between vocal takes while keeping every phrase on the beat."),
+  ],
   ["squoosh-batch", msg("Compare a set of photos and save the finished JPEGs together.")],
   [
     "squoosh-presets",

@@ -10,6 +10,12 @@ import type { MessageResolver } from "~/i18n/messages";
 // The Store's own mod picks. `search` narrows the Mods tab to the mod.
 const picks = [
   {
+    id: "opendaw-strip-silence",
+    appId: "opendaw",
+    name: msg("Strip silence"),
+    search: "strip silence",
+  },
+  {
     id: "photocraft-darkroom",
     appId: "photocraft",
     name: msg("Darkroom Layout"),

@@ -1,4 +1,5 @@
 import opendawCountIn from "../mods/opendaw/opendaw-count-in/mod.json" with { type: "json" };
+import opendawStripSilence from "../mods/opendaw/opendaw-strip-silence/mod.json" with { type: "json" };
 import openpencilComments from "../mods/openpencil/openpencil-comments/mod.json" with { type: "json" };
 import openpencilSpacingGuides from "../mods/openpencil/openpencil-spacing-guides/mod.json" with { type: "json" };
 import openslideComments from "../mods/openslide/openslide-comments/mod.json" with { type: "json" };
@@ -31,6 +32,10 @@ import lastProject from "../mods/t3/last-project/mod.json" with { type: "json" }
 
 // The installed identity remains SHA-256(base + patch) for T3 and SHA-256(patch) for editors.
 export const sourcePackages = {
+  "opendaw-strip-silence": {
+    manifest: opendawStripSilence,
+    patchId: "bc98be18e8e93d83930f5b2790a70903d135f2f9340b2e2fbaaf0991a2ceb5a3",
+  },
   "opendaw-count-in": {
     manifest: opendawCountIn,
     patchId: "9aa928faa7e0f005eb7d8e3fc136328eced45572613cfb2259e85fe5b9f807e9",

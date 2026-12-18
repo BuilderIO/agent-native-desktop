@@ -1,4 +1,5 @@
 {
+  "9bdbc9665374cc73": "Вырежьте тишину между вокальными дублями, сохранив каждую фразу в ритме.",
   "0001ae5846061bb6": "Тред на {machine}",
   "0002de2cc9cfe4a3": "Сбросить место открытия ссылок к значению по умолчанию",
   "000646e27e304b8b": "Открыть боковой чат",
@@ -12826,6 +12827,7 @@
   "d3f38f161e2243c6": "Wait a moment. Agent-Native retries on its own.",
   "d3f66f03a1c8ddc8": "{count, plural, one {{count} агент} few {{count} агента} many {{count} агентов} other {{count} агента}}",
   "d3f84105b0d04d6a": "равно",
+  "d4008cc685d5f8fd": "Удалить тишину",
   "d401ab16aea33bfb": "Ghostty opens in its own native window with an isolated Agent-Native config. Your personal Ghostty install and settings are never touched. Check the Mods tab for optional config tweaks.",
   "d407926eb12273d6": "Достигнут лимит использования",
   "d409712e53d30dad": "Исправим доступ к захвату",

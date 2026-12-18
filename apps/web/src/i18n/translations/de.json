@@ -1,4 +1,5 @@
 {
+  "9bdbc9665374cc73": "Entferne die Pausen zwischen Gesangsaufnahmen. Jede Phrase bleibt im Takt.",
   "0001ae5846061bb6": "Thread auf {machine}",
   "0002de2cc9cfe4a3": "Linkziel auf Standard zurücksetzen",
   "000646e27e304b8b": "Nebenchat öffnen",
@@ -12827,6 +12828,7 @@
   "d3f38f161e2243c6": "Wait a moment. Agent-Native retries on its own.",
   "d3f66f03a1c8ddc8": "{count, plural, one {{count} Agent} other {{count} Agenten}}",
   "d3f84105b0d04d6a": "ist gleich",
+  "d4008cc685d5f8fd": "Stille entfernen",
   "d401ab16aea33bfb": "Ghostty opens in its own native window with an isolated Agent-Native config. Your personal Ghostty install and settings are never touched. Check the Mods tab for optional config tweaks.",
   "d407926eb12273d6": "Nutzungslimit erreicht",
   "d409712e53d30dad": "Beheben wir den Aufnahmezugriff",
