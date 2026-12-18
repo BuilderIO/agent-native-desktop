@@ -1,6 +1,6 @@
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
-import type { StoreLink } from "@t3tools/shared/storeLink";
-import { STARTER_MODS } from "../onboarding/starterCatalog";
+import { firstPartyStoreApps, type StoreLink } from "@t3tools/shared/storeLink";
+import { storeStarterMods } from "../mods/modState";
 
 const site = "https://www.agent-native.com/apps/";
 
@@ -28,25 +28,11 @@ const apps = new Map([
     "plannotator",
     "appflowy",
     "dbeaver",
-    "clips",
-    "design",
   ].map((id) => [id, id] as const),
-  ["mail-2", "mail"],
-  ["calendar-2", "calendar"],
-  ["content-2", "docs"],
-  ["merge-2", "merge"],
-]);
-
-// Some mod filters have no standalone public app page.
-const modFilters = new Map([
-  ...apps,
-  ["dispatch", "agent-native"],
-  ["meeting-notes-2", "meetings"],
+  ...firstPartyStoreApps,
 ]);
 
 const nestedMods = new Map([
-  ["content-promise-checklist", "content-2"],
-  ["merge-review-draft-tray", "merge-2"],
   ["photocraft-comments", "photocraft"],
   ["figcraft:original-tabs", "figcraft"],
   ["dbeaver:assistant", "dbeaver"],
@@ -54,7 +40,7 @@ const nestedMods = new Map([
 ]);
 
 const mods = new Map([
-  ...STARTER_MODS.map(({ id }) => [id, id] as const),
+  ...storeStarterMods.map(({ id }) => [id, id] as const),
   ...[
     ...nestedMods.keys(),
     "figcraft:agent-mentions",
@@ -68,12 +54,16 @@ const mods = new Map([
     "figcraft-swatch-pinning",
     "figcraft-export-presets",
     "squoosh-presets",
+    "excalidraw-mermaid-import",
+    "openpencil-spacing-guides",
+    "openslide-speaker-notes",
     "photocraft-darkroom",
     "opencode-review",
     "posthog-dense",
     "super-productivity-focus3",
     "super-productivity-alltasks",
     "super-productivity-freshstart",
+    "super-productivity-focus-bar",
     "opendaw-count-in",
   ].map((id) => [id, id.replace(":", "-")] as const),
   ["agent-inbox", "inbox"],
@@ -108,7 +98,7 @@ export function storeDestination(request: string | StoreLink | null) {
     modId,
     query: "query" in request ? request.query : "",
     collection: filter && request.tab === "apps" ? desktopId(categories, filter) : undefined,
-    filter: filter && request.tab === "mods" ? desktopId(modFilters, filter) : undefined,
+    filter: filter && request.tab === "mods" ? desktopId(apps, filter) : undefined,
   };
 }
 
@@ -132,7 +122,7 @@ export function collectionLink(
   const query = search.trim();
   if (tab === "discover" && !query) return site;
   const params = new URLSearchParams({ tab: tab === "mods" ? "mods" : "apps" });
-  const app = filter && modFilters.get(filter);
+  const app = filter && apps.get(filter);
   const group = category && categories.get(category);
   if (tab === "mods" && app) params.set("app", app);
   if (tab === "apps" && group && !query) params.set("category", group);

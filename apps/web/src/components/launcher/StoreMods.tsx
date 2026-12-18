@@ -25,11 +25,10 @@ import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { ReviewedProgress } from "./ReviewedProgress";
 import { useGetStages } from "./getProgress";
-import { hiddenFromStore, modHiddenFromStore } from "./storeHidden";
-import type { StarterModOption } from "../onboarding/starterCatalog";
+import { STARTER_MODS, type StarterModOption } from "../onboarding/starterCatalog";
 import { ModAction } from "./ModListing";
 import { guestCrops, StoreModArt } from "./StoreModArt";
-import { modStatus, discoverMods } from "../mods/modState";
+import { modStatus, discoverMods, storeStarterMods } from "../mods/modState";
 import { useStarterModInstaller } from "../mods/useStarterModInstaller";
 import { editorPatchIdea } from "./SourceModIdeas";
 import {
@@ -739,17 +738,12 @@ export function BuiltInMods({
   const disabled = blocked || mods.saving;
   const sharing = useContext(StoreShare);
   const [filter, setFilter] = useState(sharing?.filter ?? "all");
-  const available = discoverMods("all").filter(
+  const available = (sidebar ? STARTER_MODS : storeStarterMods).filter(
     (item) =>
-      (!store || !modHiddenFromStore(item)) &&
-      (!item.requiresCatalog || (mods.resolved && mods.available?.some((id) => id === item.id))),
+      !item.requiresCatalog || (mods.resolved && mods.available?.some((id) => id === item.id)),
   );
   const appName = (item: StarterModOption) => firstPartyAppName(item.appCatalogId, m(item.appName));
-  const apps = new Map(
-    available
-      .filter((item) => !store || !hiddenFromStore(item.appCatalogId))
-      .map((item) => [item.appCatalogId, appName(item)]),
-  );
+  const apps = new Map(available.map((item) => [item.appCatalogId, appName(item)]));
   const sourceState = useSourceCatalog(store && hasMacTools);
   const sourceApps = new Map<string, (typeof editors)[number]>();
   if (hasMacTools) {
