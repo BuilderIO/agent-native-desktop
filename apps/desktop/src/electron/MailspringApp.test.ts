@@ -952,9 +952,9 @@ describe("MailspringApp", () => {
         expect(opened.agentsConnected).toBe(true);
         const link = await resolveMailspringAgentLink(base, probe);
         if (!link.ok) throw new Error(link.message);
-        expect(await callMailspringReadTool(link, "list_accounts", {})).toEqual({
+        expect(await callMailspringReadTool(link, "get_selected_threads", {})).toEqual({
           isError: false,
-          text: "synthetic list_accounts",
+          text: "synthetic get_selected_threads",
         });
         expect((await callMailspringReadTool(link, "send_draft", {})).isError).toBe(true);
 

@@ -458,8 +458,6 @@ describe("createNativeExternalApps", () => {
     expect(tasksWithMod.map((t) => t.label)).toEqual([
       "User task",
       "Agent Native: Ask assistant about selection",
-      "Agent Native: Ask assistant about file",
-      "Agent Native: Git status",
     ]);
     const helperPath = NodePath.join(apps.profileDir("zed"), "bin", "an-zed-handoff.sh");
     expect(
@@ -1068,7 +1066,31 @@ describe("createNativeExternalApps", () => {
     await expect(apps.prepareEdit("zed")).rejects.toThrow(/invalid JSON/i);
   });
 
-  it("retains helper for edited tasks in double-quoted profile paths and keeps deleted managed tasks deleted until re-enable", async () => {
+  it("retires the old Zed tasks on upgrade and respects deleting the selection task", async () => {
+    const root = await makeTempDir();
+    const apps = createNativeExternalApps(root, true, makeRunner("zed"));
+    await apps.setMod("zed", "agent-tasks", true);
+    const tasks = NodePath.join(apps.profileDir("zed"), "config", "tasks.json");
+    const statePath = NodePath.join(root, "zed", "state.json");
+    const state = JSON.parse(await NodeFSP.readFile(statePath, "utf8"));
+    const git = { label: "Agent Native: Git status", command: "git", args: ["status", "-sb"] };
+    const file = { label: "Agent Native: Ask assistant about file", command: "/bin/sh" };
+    const custom = { label: "Git status", command: "git" };
+    state.managedTasks[git.label] = git;
+    state.managedTasks[file.label] = file;
+    await NodeFSP.writeFile(statePath, JSON.stringify(state));
+    await NodeFSP.writeFile(tasks, JSON.stringify([git, file, custom]));
+    await apps.prepareEdit("zed");
+    expect(JSON.parse(await NodeFSP.readFile(tasks, "utf8"))).toEqual([custom]);
+    await apps.setMod("zed", "agent-tasks", false);
+    await apps.setMod("zed", "agent-tasks", true);
+    expect(JSON.parse(await NodeFSP.readFile(tasks, "utf8"))).toEqual([
+      custom,
+      expect.objectContaining({ label: "Agent Native: Ask assistant about selection" }),
+    ]);
+  });
+
+  it("retains the edited selection task and helper across toggles in double-quoted profile paths", async () => {
     const outer = await makeTempDir();
     const quotedRoot = NodePath.join(outer, 'Profile "Quoted" Dir');
     const apps = createNativeExternalApps(quotedRoot, true, makeRunner("zed"));
@@ -1080,15 +1102,12 @@ describe("createNativeExternalApps", () => {
     const initialTasks = JSON.parse(await NodeFSP.readFile(tasksPath, "utf8")) as Array<
       Record<string, unknown>
     >;
-    // Delete Git status and edit selection task.
-    const modifiedTasks = initialTasks
-      .filter((t) => !String(t.label).includes("Git status"))
-      .map((t) =>
-        String(t.label).includes("Ask assistant about selection") ? { ...t, reveal: "silent" } : t,
-      );
+    // Edit the selection task.
+    const modifiedTasks = initialTasks.map((t) =>
+      String(t.label).includes("Ask assistant about selection") ? { ...t, reveal: "silent" } : t,
+    );
     await NodeFSP.writeFile(tasksPath, `${JSON.stringify(modifiedTasks, null, 2)}\n`);
 
-    // Unrelated mod toggles and prepareEdit must NOT re-add the deleted Git status task.
     await apps.setMod("zed", "quiet-defaults", true);
     await apps.setMod("zed", "quiet-defaults", false);
     await apps.prepareEdit("zed");
@@ -1112,12 +1131,11 @@ describe("createNativeExternalApps", () => {
       ),
     ).toBe(true);
 
-    // Explicitly re-enabling agent-tasks restores deleted managed tasks while still preserving the edited selection task.
     await apps.setMod("zed", "agent-tasks", true);
     const afterReenable = JSON.parse(await NodeFSP.readFile(tasksPath, "utf8")) as Array<
       Record<string, unknown>
     >;
-    expect(afterReenable.some((t) => String(t.label).includes("Git status"))).toBe(true);
+    expect(afterReenable).toHaveLength(1);
     expect(
       afterReenable.find((t) => String(t.label).includes("Ask assistant about selection"))?.reveal,
     ).toBe("silent");
@@ -1294,13 +1312,8 @@ describe("createNativeExternalApps", () => {
       args: string[];
     }>;
     const selectionTask = tasks.find((t) => t.label.includes("selection"))!;
-    const fileTask = tasks.find((t) => t.label.includes("about file"))!;
     expect(selectionTask.command).toBe("/bin/sh");
-    expect(fileTask.command).toBe("/bin/sh");
     expect(selectionTask.args[0]).toBe(
-      NodePath.join(apps.profileDir("zed"), "bin", "an-zed-handoff.sh"),
-    );
-    expect(fileTask.args[0]).toBe(
       NodePath.join(apps.profileDir("zed"), "bin", "an-zed-handoff.sh"),
     );
 
@@ -1311,6 +1324,11 @@ describe("createNativeExternalApps", () => {
       ZED_WORKTREE_ROOT: trickyRoot,
       ZED_SELECTED_TEXT: "const x = 1;",
     };
+    await expect(
+      execFileAsync(selectionTask.command, selectionTask.args, {
+        env: { ...minimalEnv, ZED_SELECTED_TEXT: "" },
+      }),
+    ).rejects.toThrow(/Select code/);
     await execFileAsync(selectionTask.command, selectionTask.args, { env: minimalEnv });
     const zedRequestsPath = NodePath.join(apps.profileDir("zed"), "assistant-requests.jsonl");
     const zedRecord = JSON.parse(

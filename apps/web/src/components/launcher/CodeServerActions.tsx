@@ -217,9 +217,7 @@ export function CodeServerActions({
               <Textarea
                 rows={5}
                 value={question}
-                placeholder={gt(
-                  "Paste a code snippet (Option+Shift+A in Code OSS) or ask a question…",
-                )}
+                placeholder={gt("Paste selected code or ask a question…")}
                 onChange={(event) => setQuestion(event.target.value)}
               />
               {error ? (

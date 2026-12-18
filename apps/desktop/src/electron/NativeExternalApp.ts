@@ -352,12 +352,13 @@ function buildZedHandoffScript(): string {
     "const args = process.argv.slice(1);",
     'if (args[0] === "--") args.shift();',
     "const [scriptPath, kind, worktree, file, row, selection] = args;",
+    'if (kind === "selection" && !selection?.trim()) { console.error("Select code in Zed first."); process.exit(1); }',
     "const profileDir = path.dirname(path.dirname(fs.realpathSync(scriptPath)));",
     'const out = path.join(profileDir, "assistant-requests.jsonl");',
     "fs.mkdirSync(profileDir, { recursive: true, mode: 0o700 });",
     'const rec = { app: "zed", kind: kind ?? "selection", worktree: worktree ?? "", file: file ?? "", row: row ?? "", selection: selection ?? "", createdAt: new Date().toISOString() };',
     'fs.appendFileSync(out, JSON.stringify(rec) + "\\n", { mode: 0o600 });',
-    'console.log("Saved Agent Native assistant handoff for " + (rec.file || rec.worktree || "workspace") + " -> " + out);',
+    'console.log("Selection saved for the assistant.");',
   ].join(" ");
   return [
     ...buildRuntimeResolverPrelude(),
@@ -378,24 +379,6 @@ function zedAgentTasks(profileDir: string) {
       label: `${ZED_AGENT_TASKS_PREFIX}Ask assistant about selection`,
       command: "/bin/sh",
       args: [helper, "selection"],
-      cwd: "$ZED_WORKTREE_ROOT",
-      use_new_terminal: false,
-      allow_concurrent_runs: true,
-      reveal: "always",
-    },
-    {
-      label: `${ZED_AGENT_TASKS_PREFIX}Ask assistant about file`,
-      command: "/bin/sh",
-      args: [helper, "file"],
-      cwd: "$ZED_WORKTREE_ROOT",
-      use_new_terminal: false,
-      allow_concurrent_runs: true,
-      reveal: "always",
-    },
-    {
-      label: `${ZED_AGENT_TASKS_PREFIX}Git status`,
-      command: "git",
-      args: ["status", "-sb"],
       cwd: "$ZED_WORKTREE_ROOT",
       use_new_terminal: false,
       allow_concurrent_runs: true,
@@ -2126,9 +2109,8 @@ export const NATIVE_EXTERNAL_APP_MANIFESTS: Readonly<
       },
       {
         id: "agent-tasks",
-        name: "Assistant handoff & Git tasks",
-        summary:
-          "Adds Agent Native selection/file handoff and Git status tasks to Zed's task runner inside your isolated profile.",
+        name: "Ask from Zed",
+        summary: "Save selected code with its file name and line number from Zed’s task runner.",
       },
       {
         id: "quiet-defaults",

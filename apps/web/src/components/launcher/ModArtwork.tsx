@@ -167,7 +167,10 @@ const summaries = new Map([
     "mailspring-smart-followups",
     msg("Flag sent threads still awaiting a reply with one-click snooze or follow-up draft."),
   ],
-  ["mailspring-agents", msg("Let local agents read mail without sending it.")],
+  [
+    "mailspring-agents",
+    msg("Ask about selected threads only. The assistant can’t search, send, move or delete mail."),
+  ],
   [
     "zed-compare-syntax",
     msg("See the one expression that changed inside a file full of formatting edits."),
@@ -180,7 +183,7 @@ const summaries = new Map([
   ],
   [
     "zed-agent-tasks",
-    msg("Hand off selected code or files to an assistant from Zed's task runner."),
+    msg("Save selected code with its file name and line number from Zed’s task runner."),
   ],
   [
     "zed-quiet-defaults",
@@ -355,6 +358,8 @@ const nativeKeys = new Map([
   ["rustyfiles:adaptive-layout", "rustyfiles-adaptive-layout"],
   ["zed:agent-tasks", "zed-agent-tasks"],
   ["zed:quiet-defaults", "zed-quiet-defaults"],
+  ["code-server:ask-selection", "code-server-ask-selection"],
+  ["syncthing:sync-help", "syncthing-sync-help"],
   ["code-server:modern-workbench", "code-server-modern-workbench"],
   ["code-server:vertical-tabs", "code-server-vertical-tabs"],
   ["ghostty:toggle-tabs", "ghostty-toggle-tabs"],

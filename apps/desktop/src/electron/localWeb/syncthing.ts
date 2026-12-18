@@ -29,13 +29,12 @@ export const privateConfig = `<configuration version="52">
 // One explicit button. It reads folder and device state from the app's own origin, writes a short
 // summary of counts and states with no names, paths, device IDs or error text, and copies it so the person can paste it to an assistant.
 export const helpScript = `(() => {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.textContent = "Copy sync status for help";
-  button.style.cssText = "position:fixed;right:12px;bottom:12px;z-index:2147483647;padding:6px 10px;font-size:13px;";
-  const read = async (path) => {
+  const states = new Set(["idle", "scanning", "scan-waiting", "sync-preparing", "sync-waiting",
+    "syncing", "cleaning", "clean-waiting", "error", "stopped"]);
+  const count = value => Number.isSafeInteger(value) && value >= 0 ? value : "unknown";
+  const read = async path => {
     const response = await fetch(path, { credentials: "same-origin" });
-    if (!response.ok) throw new Error(String(response.status));
+    if (!response.ok) throw new Error();
     return response.json();
   };
   const report = async () => {
@@ -44,26 +43,75 @@ export const helpScript = `(() => {
       read("/rest/system/connections"),
       read("/rest/system/error"),
     ]);
-    const lines = ["Syncthing status for sync help:"];
+    const lines = ["Syncthing sync report"];
+    if (!folders.length) lines.push("No folders configured");
     for (const [index, folder] of folders.entries()) {
       const status = await read("/rest/db/status?folder=" + encodeURIComponent(folder.id)).catch(() => ({}));
-      lines.push("Folder " + (index + 1) + ": " + (status.state || "unknown") + ", " + (status.needFiles || 0) + " files to sync, " + (status.errors || 0) + " errors");
+      const state = states.has(status.state) ? status.state : "unknown";
+      lines.push("Folder " + (index + 1) + ": " + state + " | Files to sync: " +
+        count(status.needFiles) + " | Errors: " + count(status.errors));
     }
     const remote = Object.values(connections.connections || {});
-    const online = remote.filter((device) => device.connected).length;
-    lines.push("Other devices: " + remote.length + " listed, " + online + " connected.");
-    lines.push("Recent system errors: " + (errors.errors || []).length + ".");
+    lines.push("Devices connected: " + remote.filter(device => device.connected === true).length + " of " + remote.length);
+    lines.push("Recent system errors: " + (Array.isArray(errors.errors) ? errors.errors.length : 0));
     return lines.join("\\n");
   };
-  button.addEventListener("click", async () => {
-    try {
-      await navigator.clipboard.writeText(await report());
-      button.textContent = "Copied. Paste it into the assistant chat.";
-    } catch {
-      button.textContent = "Could not read sync status.";
-    }
-  });
-  const mount = () => document.body.appendChild(button);
+
+  const mount = () => {
+    const support = document.querySelector('nav .dropdown-menu a[href*="forum.syncthing.net"]');
+    if (!support || document.getElementById("sync-report-action")) return;
+    const $ = window.jQuery;
+    const action = $('<a id="sync-report-action" class="navbar-link" href="#"><span class="fa fa-fw fa-copy"></span>&nbsp;Copy a sync report</a>');
+    $(support).closest("li").after($("<li>").append(action));
+    action.on("click", async event => {
+      event.preventDefault();
+      const modal = $(
+        '<div class="modal fade" tabindex="-1" role="dialog" aria-labelledby="sync-report-title">' +
+          '<div class="modal-dialog"><div class="modal-content">' +
+            '<div class="modal-header"><h4 class="modal-title" id="sync-report-title">Copy a sync report</h4></div>' +
+            '<div class="modal-body">' +
+              '<p>Folder names, paths and device IDs are excluded.</p>' +
+              '<textarea class="form-control hidden" readonly aria-label="Sync report" rows="6"></textarea>' +
+              '<div role="status">Reading sync status…</div>' +
+            '</div>' +
+            '<div class="modal-footer">' +
+              '<button class="btn btn-default" data-dismiss="modal">Close</button>' +
+              '<button class="btn btn-primary" disabled>Copy</button>' +
+            '</div>' +
+          '</div></div>' +
+        '</div>'
+      );
+      const preview = modal.find("textarea")[0];
+      const status = modal.find('[role="status"]');
+      const copy = modal.find(".btn-primary");
+      modal.one("hidden.bs.modal", () => {
+        modal.remove();
+        $(support).closest(".dropdown").find(".dropdown-toggle").trigger("focus");
+      });
+      modal.appendTo(document.body).modal("show");
+      try {
+        preview.value = await report();
+      } catch {
+        status.text("Could not read sync status. Close this window and try again.");
+        return;
+      }
+      if (!preview.isConnected) return;
+      preview.classList.remove("hidden");
+      status.text("");
+      copy.prop("disabled", false).on("click", async () => {
+        try {
+          await navigator.clipboard.writeText(preview.value);
+        } catch {
+          preview.select();
+          if (!document.execCommand?.("copy")) {
+            status.text("Press Command+C to copy the selected report.");
+            return;
+          }
+        }
+        copy.text("Copied");
+      });
+    });
+  };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount);
   else mount();
 })();
@@ -120,9 +168,9 @@ export const syncthing: LocalWebManifest = {
   mods: [
     {
       id: "sync-help",
-      name: "Sync help",
+      name: "Copy a sync report",
       description:
-        "Add a button that copies a short sync status for an assistant, without folder names, paths or device IDs.",
+        "Open Help to check exactly what you’ll copy. Folder names, paths and device IDs stay private.",
       script: helpScript,
     },
   ],

@@ -65,25 +65,27 @@ describe("mailspring_read", () => {
               Effect.provideService(McpSchema.McpServerClient, client),
             );
 
-        const off = yield* call({ tool: "search_mail", arguments: { query: "from:a" } });
+        const off = yield* call({ tool: "get_selected_threads" });
         expect(off.isError).toBe(true);
-        expect(JSON.stringify(off.content)).toContain("Local agents is off");
+        expect(JSON.stringify(off.content)).toContain("Read-only mail assistant is off");
 
         const { stateDir } = yield* ServerConfig.ServerConfig;
         const fake = yield* startFakeMailspring(stateDir);
-        const read = yield* call({ tool: "search_mail", arguments: { query: "from:a", limit: 5 } });
+        const read = yield* call({ tool: "get_selected_threads" });
         expect(read.isError).toBe(false);
         expect(read.structuredContent).toEqual({
-          text: 'synthetic search_mail {"query":"from:a","limit":5}',
+          text: "synthetic get_selected_threads {}",
         });
 
-        // The schema itself has no write tool to name.
+        for (const tool of ["search_mail", "get_message", "get_thread"]) {
+          expect(Exit.isFailure(yield* Effect.exit(call({ tool })))).toBe(true);
+        }
         expect(Exit.isFailure(yield* Effect.exit(call({ tool: "send_draft" })))).toBe(true);
 
         // Outside clients are not even offered the tool.
         const outside = yield* Effect.exit(
           call(
-            { tool: "list_accounts" },
+            { tool: "get_selected_threads" },
             invocation({
               thread: undefined,
               client: { sessionId: "s", label: "Claude", access: "full-access" },
@@ -93,7 +95,7 @@ describe("mailspring_read", () => {
         expect(Exit.isFailure(outside)).toBe(true);
 
         const linked = yield* call(
-          { tool: "list_accounts" },
+          { tool: "get_selected_threads" },
           invocation({
             client: { sessionId: "link", label: "Peer", access: "read-only", linked: true },
           }),
@@ -102,7 +104,7 @@ describe("mailspring_read", () => {
         expect(JSON.stringify(linked.content)).not.toContain("synthetic");
 
         yield* fake.write({ ...fake.running, agentsEnabled: false });
-        const disabled = yield* call({ tool: "list_accounts" });
+        const disabled = yield* call({ tool: "get_selected_threads" });
         expect(disabled.isError).toBe(true);
         expect(JSON.stringify(disabled.content)).not.toContain("synthetic");
       }),
