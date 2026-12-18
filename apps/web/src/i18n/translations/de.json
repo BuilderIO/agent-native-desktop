@@ -1914,7 +1914,7 @@
   "1ed998acce05dd98": "Der Endpunkt der Remote-Umgebung {url} hat den nicht deklarierten Status {status} zurückgegeben.",
   "1edd08422df2b318": "Transkriptions-Hardware konnte nicht geändert werden",
   "1ee44eb65708a8aa": "Balken",
-  "1ee62dbcf150a202": "Could not read {name} status.",
+  "f772483473034c89": "AppFlowy benötigt die vollständige Version von Xcode mit dem macOS-SDK. Öffne Xcode und schließe die Einrichtung ab.",
   "1ee9ce39d7a9968d": "Installiere das Update und melde dich dann ab und wieder an.",
   "1eed3d794eed6b65": "Vollzugriff",
   "1eee306da7eb0382": "Speichern fehlgeschlagen. Versuch es erneut.",

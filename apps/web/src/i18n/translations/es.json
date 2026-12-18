@@ -1915,7 +1915,7 @@
   "1ed998acce05dd98": "El endpoint del entorno remoto {url} devolvió un estado no declarado: {status}.",
   "1edd08422df2b318": "No se pudo cambiar el hardware de transcripción",
   "1ee44eb65708a8aa": "Barras",
-  "1ee62dbcf150a202": "Could not read {name} status.",
+  "f772483473034c89": "AppFlowy necesita la versión completa de Xcode con el SDK de macOS. Abre Xcode y completa la configuración.",
   "1ee9ce39d7a9968d": "Instala la actualización y luego cierra sesión y vuelve a iniciarla.",
   "1eed3d794eed6b65": "Acceso completo",
   "1eee306da7eb0382": "No se pudo guardar. Inténtalo de nuevo.",

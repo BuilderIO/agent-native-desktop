@@ -1915,7 +1915,7 @@
   "1ed998acce05dd98": "Fjärrmiljöns slutpunkt {url} returnerade odeklarerad status {status}.",
   "1edd08422df2b318": "Kunde inte ändra maskinvara för transkribering",
   "1ee44eb65708a8aa": "Staplar",
-  "1ee62dbcf150a202": "Could not read {name} status.",
+  "f772483473034c89": "AppFlowy kräver den fullständiga versionen av Xcode med macOS SDK. Öppna Xcode och slutför konfigurationen.",
   "1ee9ce39d7a9968d": "Installera uppdateringen och logga sedan ut och in igen.",
   "1eed3d794eed6b65": "Full åtkomst",
   "1eee306da7eb0382": "Kunde inte spara. Försök igen.",
