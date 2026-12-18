@@ -1,4 +1,6 @@
 import { defaultMods, runtimeModEnabled, runtimeMods } from "./runtimeMods";
+import { editorShortcutHref } from "@t3tools/shared/appShortcutLink";
+import { macAppIcon } from "./macAppIcon";
 import type { StoreLink } from "@t3tools/shared/storeLink";
 import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { setGetStage } from "./getProgress";
@@ -32,7 +34,7 @@ import {
 } from "./nativeExternalClient";
 import { openApps } from "./openApps";
 import { developerToolApps, isDeveloperToolApp } from "./developerToolsCatalog";
-import { hasSource, hasT3, source, type SourceMod } from "./sourceClient";
+import { hasSource, hasT3, hasT3Shortcut, source, type SourceMod } from "./sourceClient";
 import { useSyncExternalStore } from "react";
 
 export type Schedule = "weekly" | "daily" | "manual";
@@ -1501,8 +1503,19 @@ function appBusy(id: string) {
   return session.busy === id || session.getting.includes(id);
 }
 
+async function dockIcon(id: string) {
+  const { openAppArtwork } = await import("./openAppIcons");
+  return macAppIcon(openAppArtwork(id) ?? (await import("./icons")).artcraftIcons[id]);
+}
+
+export type AppAcquireAction = "get" | "open" | "pin_to_dock";
+
 /** Chat entry to the same acquire the Get and Open buttons run: same target, progress and retry. */
-export async function acquireById(id: string, action: "get" | "open") {
+export async function acquireById(
+  id: string,
+  action: AppAcquireAction,
+  visible: () => boolean = () => true,
+) {
   if (action === "open" && hasSource && /^app-[a-f0-9]{24}$/.test(id)) {
     const requestedFrom = selection;
     const projects = await readLocalApps().catch(() => []);
@@ -1517,17 +1530,36 @@ export async function acquireById(id: string, action: "get" | "open") {
       : { status: "superseded" as const, detail: project.name };
   }
   const app = editors.find((entry) => entry.id === id);
-  return acquireCatalogApp(app, action);
+  return acquireCatalogApp(app, action, visible);
 }
 
-export async function acquireCatalogApp(
+async function acquireCatalogApp(
   app: ArtcraftApp | undefined,
-  action: "get" | "open",
-  visible: () => boolean = () => true,
+  action: AppAcquireAction,
+  visible: () => boolean,
   continuing = false,
 ) {
   if (!app || !canLaunch(app) || (action === "get" && !canGet(app)))
     return { status: "unavailable" as const };
+  if (action === "pin_to_dock") {
+    const id = app.id;
+    if (!hasT3Shortcut || (id !== "t3" && !session.library.installed[id]))
+      return { status: "unavailable" as const };
+    try {
+      const icon = id === "t3" ? undefined : await dockIcon(id);
+      const result = await source({
+        action: "macAppPin",
+        id,
+        ...(id === "t3"
+          ? {}
+          : { macApp: { name: app.name, url: editorShortcutHref(id), ...(icon ? { icon } : {}) } }),
+      });
+      if (result.enabled) return { status: "pinned" as const, detail: app.name };
+      return { status: "failed" as const };
+    } catch (cause) {
+      return { status: "failed" as const, detail: cause instanceof Error ? cause.message : "" };
+    }
+  }
   let issue: string | undefined;
   const outcome = await acquire(
     app,

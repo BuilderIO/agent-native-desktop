@@ -2,7 +2,7 @@ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentThreadShells } from "~/state/threads";
-import { acquireById, acquireCatalogApp, editors, type ContinueInstall } from "./library";
+import { acquireById, type AppAcquireAction, type ContinueInstall } from "./library";
 
 type Handoff = {
   app: string;
@@ -61,7 +61,7 @@ export async function dispatchInstall(
 export async function acquireFromChat(
   thread: ScopedThreadRef,
   app: string,
-  action: "get" | "open",
+  action: AppAcquireAction,
   visible: () => boolean,
 ) {
   const handoff = pending.get(scopedThreadKey(thread));
@@ -71,10 +71,5 @@ export async function acquireFromChat(
   if (!visible()) {
     return { status: "unavailable" as const };
   }
-  if (action === "open") return acquireById(app, action);
-  return acquireCatalogApp(
-    editors.find((entry) => entry.id === app),
-    action,
-    visible,
-  );
+  return acquireById(app, action, visible);
 }

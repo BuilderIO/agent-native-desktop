@@ -1280,7 +1280,7 @@ const launcherRequest = Effect.fn("AgentNativeApps.launcherRequest")(function* (
   if (limits.interactionMode !== "default")
     return yield* new OrchestratorMcpFailure({
       code: "capability_denied",
-      message: "Getting, opening or importing apps is unavailable in plan mode.",
+      message: "Getting, opening, pinning or importing apps is unavailable in plan mode.",
     });
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
   const result = yield* broker
@@ -1305,6 +1305,21 @@ const launcherRequest = Effect.fn("AgentNativeApps.launcherRequest")(function* (
           : [];
       })
     : [];
+  if (input.operation === "acquireApp" && input.action === "pin_to_dock") {
+    if (status === "pinned") {
+      const app = input.app === "t3" ? "T3 (Custom)" : detail || input.app;
+      return { status, message: app + " is pinned to the Dock." };
+    }
+    if (status === "unavailable")
+      return {
+        status,
+        message: "Pinning requires an installed app and a visible chat on this Mac.",
+      };
+    return {
+      status: "failed" as const,
+      message: detail || "Could not confirm a Dock pin on this desktop.",
+    };
+  }
   if (input.operation === "dbeaverScript") {
     return {
       status,
@@ -1613,6 +1628,9 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
   ),
   app_switch_to_dev_mode: McpToolAccess.actsAsCaller(switchToDevMode),
   agent_native_app_get: McpToolAccess.actsAsCaller(acquireApp),
+  agent_native_app_pin_to_dock: McpToolAccess.actsAsCaller(({ app }) =>
+    acquireApp({ app, action: "pin_to_dock" }),
+  ),
   agent_native_tabs: McpToolAccess.actsAsCaller(chatTabs),
   agent_native_app_import_github: McpToolAccess.actsAsCaller(importGithubApp),
   agent_native_app_verify_import: McpToolAccess.actsAsCaller(verifyImportApp),

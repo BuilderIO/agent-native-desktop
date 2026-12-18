@@ -1861,3 +1861,36 @@ it("acquireForMod returns false and preserves the prerequisite error when editor
   expect(saved()?.installed?.posthog).toBeUndefined();
   expect(library.consumePrerequisiteError("posthog")).toMatch(/Could not download PostHog/i);
 });
+
+it("requires an installed Store app and explicit pin, and checks T3 separately", async () => {
+  setup();
+  const source = vi.fn(async (request: { action: string }) =>
+    request.action === "macAppPin"
+      ? { enabled: true }
+      : { nativeExternal: { installed: true, version: "1.4.0" } },
+  );
+  vi.stubGlobal("launcherPackages", { source, t3Supported: true, t3ShortcutSupported: true });
+  const { acquireById } = await import("./library");
+  expect(await acquireById("ghostty", "pin_to_dock")).toMatchObject({ status: "unavailable" });
+  expect(source).not.toHaveBeenCalled();
+  expect(await acquireById("ghostty", "get")).toMatchObject({ status: "opened" });
+  expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "macAppPin" }));
+  expect(await acquireById("ghostty", "pin_to_dock")).toEqual({
+    status: "pinned",
+    detail: "Ghostty",
+  });
+  expect(source).toHaveBeenLastCalledWith({
+    action: "macAppPin",
+    id: "ghostty",
+    macApp: expect.objectContaining({ name: "Ghostty", url: "agentnative-app://open/ghostty" }),
+  });
+  source.mockRejectedValueOnce(new Error("Install T3 (Custom) first."));
+  expect(await acquireById("t3", "pin_to_dock")).toEqual({
+    status: "failed",
+    detail: "Install T3 (Custom) first.",
+  });
+  expect(await acquireById("t3", "pin_to_dock")).toEqual({
+    status: "pinned",
+    detail: "T3 Code",
+  });
+});
