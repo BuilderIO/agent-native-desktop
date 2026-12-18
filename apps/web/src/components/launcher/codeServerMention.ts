@@ -10,7 +10,7 @@ import { randomUUID } from "~/lib/utils";
 import { readPrimaryEnvironmentId } from "~/state/environments";
 
 export const CODE_SERVER_APP_KEY = "editor:code-server";
-const MAX_PROMPT = 7_500;
+export const MAX_PROMPT = 7_500;
 const MAX_SELECTION = 8_000;
 
 interface CodeServerSelectionEvent {
@@ -31,6 +31,11 @@ export interface CodeServerAssistantOption {
   readonly editorProvider?: ProviderInstanceId;
 }
 
+export interface CodeServerResponse {
+  readonly signal: AbortSignal;
+  readonly send: (text: string) => void;
+}
+
 interface MentionTarget {
   readonly assistants: readonly CodeServerAssistantOption[];
   readonly editorRecipients?: readonly CodeServerAssistantOption[];
@@ -39,6 +44,7 @@ interface MentionTarget {
     appKey: string,
     mention: ReturnType<typeof decodeAlwaysOnDiscussionMention> & {
       readonly prompt: string;
+      readonly response?: CodeServerResponse;
       readonly editorProvider?: ProviderInstanceId;
     },
   ) => Promise<boolean>;
@@ -130,6 +136,68 @@ export function formatCodeServerSelectionPrompt(action: string, selection: strin
   return `${lead}\n\n${fence}\n${body}\n${fence}`;
 }
 
+export function readCodeTheme(selection: string) {
+  try {
+    const theme: unknown = JSON.parse(selection);
+    if (
+      !theme ||
+      typeof theme !== "object" ||
+      !("background" in theme) ||
+      !("foreground" in theme) ||
+      !("dark" in theme)
+    )
+      return;
+    const { background, foreground, dark } = theme;
+    const color = /^#[a-f0-9]{6}([a-f0-9]{2})?$/i;
+    if (
+      typeof background !== "string" ||
+      !color.test(background) ||
+      typeof foreground !== "string" ||
+      !color.test(foreground) ||
+      typeof dark !== "boolean"
+    )
+      return;
+    return { background, foreground, dark };
+  } catch {
+    return;
+  }
+}
+
+export function readCodeDraft(selection: string) {
+  try {
+    const draft: unknown = JSON.parse(selection);
+    if (
+      !draft ||
+      typeof draft !== "object" ||
+      !("location" in draft) ||
+      !("question" in draft) ||
+      !("code" in draft)
+    )
+      return;
+    const { location, question, code } = draft;
+    if (
+      typeof location !== "string" ||
+      !/^[^/\\\r\n]+:\d+(-\d+)?$/.test(location) ||
+      typeof question !== "string" ||
+      !question.trim() ||
+      typeof code !== "string" ||
+      !code.trim()
+    )
+      return;
+    return { location, question, code };
+  } catch {
+    return;
+  }
+}
+
+export function withCodeSelection(question: string, context?: { location: string; code: string }) {
+  if (!context) return question;
+  const fence = markdownFence(context.code);
+  return (
+    question.trim() + "\n\n" + context.location + "\n" + fence + "\n" + context.code + "\n" + fence
+  );
+}
+
 export function folderBasename(projectPath: string | undefined): string {
   if (!projectPath) return "";
   const trimmed = projectPath.replace(/\/+$/, "");
@@ -151,6 +219,7 @@ export async function deliverCodeServerMention(
     readonly projectPath?: string;
     readonly environmentId?: EnvironmentId | null;
     readonly deliveryId?: string;
+    readonly response?: CodeServerResponse;
     readonly apis?: ShellMentionApis;
   },
 ): Promise<boolean> {
@@ -170,11 +239,12 @@ export async function deliverCodeServerMention(
     deliveryId,
     source: {
       conversationId: `code-server:${folder}`,
-      label: m(msg("Code OSS · {name}"), { name: assistant.name }),
+      label: m(msg("VS Code (Open Source) · {name}"), { name: assistant.name }),
     },
   });
   return target.deliver("code-server", CODE_SERVER_APP_KEY, {
     ...decoded,
+    ...(options?.response ? { response: options.response } : {}),
     ...(assistant.editorProvider ? { editorProvider: assistant.editorProvider } : {}),
     prompt,
   });

@@ -101,10 +101,19 @@ const descriptions: Readonly<Record<string, string>> = {
   "excalidraw-highlight-words": msg(
     "Mark just the deadline in yellow without breaking a paragraph into separate boxes.",
   ),
+  "excalidraw-select-branch": msg(
+    "Move an entire decision branch in one drag without disturbing the rest of the flowchart.",
+  ),
+  "excalidraw-tidy-diagram": msg(
+    "Turn a tangled flowchart into readable rows while keeping its arrows attached.",
+  ),
   "super-productivity-focus3": msg(
     "Pin up to three tasks in Today and fold the rest away without hiding urgent work.",
   ),
   "super-productivity-freshstart": msg("Move missed plans together without changing deadlines."),
+  "super-productivity-quick-capture": msg(
+    "Type a task, date, #project and duration in one line. Press Enter to save.",
+  ),
   "figcraft-merge-shades": msg(
     "Turn six nearly identical grays into one consistent fill across the selection.",
   ),
@@ -321,6 +330,7 @@ const descriptions: Readonly<Record<string, string>> = {
   "univer-split-rows": msg(
     "Turn a comma-separated guest list into one row per person with the event details copied down.",
   ),
+  "univer-quick-pivot": msg("Turn a sales sheet into totals by region and month in one click."),
   "univer-highlight-duplicates": msg(
     "Spot repeated values or rows and copy clean data to a new sheet.",
   ),
@@ -427,7 +437,7 @@ const descriptions: Readonly<Record<string, string>> = {
     "OpenCode is an open-source coding agent that reads, edits and runs code in your local projects while showing every step live. Connect your own AI provider API key and keep all keys and reviewable sessions in a private local profile.",
   ),
   "code-server": msg(
-    "Code OSS is a full open-source code editor, an alternative to Visual Studio Code powered by code-server, with file navigation, integrated terminal and Git tools. It runs locally in a private profile with Open VSX extensions and no Microsoft account or telemetry.",
+    "Open-source VS Code editor powered by code-server. Work in a local folder, run commands in the terminal and review Git changes in a private profile with Open VSX extensions.",
   ),
   openclaw: msg(
     "OpenClaw is an open-source AI agent gateway and control interface for chatting with agents, inspecting tool runs and managing local sessions. It runs in a private folder on your Mac with external channels, cron jobs and discovery off by default.",
@@ -523,6 +533,8 @@ const descriptions: Readonly<Record<string, string>> = {
     "Send a research tab away until tomorrow morning and have it reopen in its workspace.",
   ),
   "zen-link-scrolling": msg("Scroll two versions of a document together in split view."),
+  "memos-carry-unfinished": msg("Start a linked draft with only the unchecked tasks from a memo."),
+  "memos-split-headings": msg("Review and create a linked memo for each Markdown heading."),
   "comfyui-compare-workflows": msg(
     "Open Workflow to compare seeds, steps, samplers and links with another JSON file.",
   ),
@@ -975,7 +987,7 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Built-in Git diffs and folder-scoped project access"),
     msg("Community extensions from the Open VSX registry"),
     msg("Isolated profile with telemetry and update checks disabled"),
-    msg("Optional vertical tabs and a softer workbench in your current theme"),
+    msg("Optional vertical tabs and inline agent prompts for selected code"),
   ],
   opencode: [
     msg("Live code reading, editing and command execution"),

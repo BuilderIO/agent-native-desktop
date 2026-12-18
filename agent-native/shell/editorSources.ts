@@ -304,6 +304,11 @@ export const univerEditorSpec: PnpmViteEditorSourceSpec & EditorSourceSpec = {
       sha256: sourcePackages["univer-split-rows"].patchId,
     },
     {
+      name: sourcePackages["univer-quick-pivot"].manifest.title,
+      description: sourcePackages["univer-quick-pivot"].manifest.description,
+      sha256: sourcePackages["univer-quick-pivot"].patchId,
+    },
+    {
       name: sourcePackages["univer-highlight-duplicates"].manifest.title,
       description: sourcePackages["univer-highlight-duplicates"].manifest.description,
       sha256: sourcePackages["univer-highlight-duplicates"].patchId,
@@ -495,6 +500,16 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         sha256: sourcePackages["excalidraw-highlight-words"].patchId,
       },
       {
+        name: "Select branch",
+        description: sourcePackages["excalidraw-select-branch"].manifest.description,
+        sha256: sourcePackages["excalidraw-select-branch"].patchId,
+      },
+      {
+        name: "Tidy diagram",
+        description: sourcePackages["excalidraw-tidy-diagram"].manifest.description,
+        sha256: sourcePackages["excalidraw-tidy-diagram"].patchId,
+      },
+      {
         name: "Agent mentions",
         description: sourcePackages["excalidraw-agent-mentions"].manifest.description,
         sha256: sourcePackages["excalidraw-agent-mentions"].patchId,
@@ -558,6 +573,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         name: "Reschedule overdue tasks",
         description: "Move missed plans together without changing deadlines.",
         sha256: sourcePackages["super-productivity-freshstart"].patchId,
+      },
+      {
+        name: sourcePackages["super-productivity-quick-capture"].manifest.title,
+        description: sourcePackages["super-productivity-quick-capture"].manifest.description,
+        sha256: sourcePackages["super-productivity-quick-capture"].patchId,
       },
     ],
     webDir: ".",

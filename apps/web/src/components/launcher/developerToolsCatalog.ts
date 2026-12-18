@@ -11,7 +11,7 @@ export function isDeveloperToolApp(id: string): id is DeveloperToolId {
 
 export interface DeveloperToolModListing {
   readonly id: string;
-  readonly appId: DeveloperToolId | "comfyui" | "immich";
+  readonly appId: DeveloperToolId | "comfyui" | "memos" | "immich";
   readonly promoId: string;
   readonly name: string;
   readonly summary: string;
@@ -63,6 +63,20 @@ export const immichModListings = [
 
 export const localWebModListings: readonly DeveloperToolModListing[] = [
   ...immichModListings,
+  {
+    id: "split-headings",
+    appId: "memos",
+    promoId: "memos-split-headings",
+    name: msg("Split headings"),
+    summary: msg("Review and create a linked memo for each Markdown heading."),
+  },
+  {
+    id: "carry-unfinished",
+    appId: "memos",
+    promoId: "memos-carry-unfinished",
+    name: msg("Carry unfinished"),
+    summary: msg("Start a linked draft with only the unchecked tasks from a memo."),
+  },
   {
     id: "compare-workflows",
     appId: "comfyui",

@@ -32,6 +32,8 @@ it("gives each Excalidraw mod its own card and never borrows the Code window", (
     "Insert equation",
     "Export grid",
     "Highlight words",
+    "Select branch",
+    "Tidy diagram",
     "Agent mentions",
   ]);
   expect(editorPatchIdea("excalidraw", "0".repeat(64))).toBeNull();
@@ -117,6 +119,7 @@ it("maps Univer source patches to their own distinct cards", () => {
   for (const [modId, expectedName] of [
     ["univer-compare-sheets", "Compare sheets"],
     ["univer-split-rows", "Split rows"],
+    ["univer-quick-pivot", "Quick pivot"],
     ["univer-highlight-duplicates", "Highlight duplicates"],
     ["univer-unpivot-columns", "Unpivot columns"],
     ["univer-match-names", "Match names"],

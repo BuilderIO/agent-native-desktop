@@ -85,6 +85,14 @@ const summaries = new Map([
     "excalidraw-highlight-words",
     msg("Mark just the deadline in yellow without breaking a paragraph into separate boxes."),
   ],
+  [
+    "excalidraw-select-branch",
+    msg("Move an entire decision branch in one drag without disturbing the rest of the flowchart."),
+  ],
+  [
+    "excalidraw-tidy-diagram",
+    msg("Turn a tangled flowchart into readable rows while keeping its arrows attached."),
+  ],
   ["simple-sidebar", msg("Keep chats in order as agents finish.")],
   ["browser-element-picker", msg("Attach page elements to chat.")],
   ["agent-inbox", msg("Find chats that need a response.")],
@@ -149,6 +157,10 @@ const summaries = new Map([
     msg("Pin up to three tasks in Today and fold the rest away without hiding urgent work."),
   ],
   ["super-productivity-freshstart", msg("Move missed plans together without changing deadlines.")],
+  [
+    "super-productivity-quick-capture",
+    msg("Type a task, date, #project and duration in one line. Press Enter to save."),
+  ],
   ["opencode-review", msg("Mark a file reviewed and jump to the next diff.")],
   [
     "opencode-diff-bookmarks",
@@ -261,6 +273,7 @@ const summaries = new Map([
       "Turn a comma-separated guest list into one row per person with the event details copied down.",
     ),
   ],
+  ["univer-quick-pivot", msg("Turn a sales sheet into totals by region and month in one click.")],
   [
     "univer-highlight-duplicates",
     msg("Spot repeated values or rows and copy clean data to a new sheet."),
@@ -331,6 +344,11 @@ const summaries = new Map([
   ],
   ...immichModListings.map((mod) => [mod.promoId, mod.summary] as const),
   ["zen-link-scrolling", msg("Scroll two versions of a document together in split view.")],
+  [
+    "memos-carry-unfinished",
+    msg("Start a linked draft with only the unchecked tasks from a memo."),
+  ],
+  ["memos-split-headings", msg("Review and create a linked memo for each Markdown heading.")],
   [
     "comfyui-compare-workflows",
     msg("Open Workflow to compare seeds, steps, samplers and links with another JSON file."),
@@ -403,6 +421,8 @@ const nativeKeys = new Map([
   ["zed:agent-tasks", "zed-agent-tasks"],
   ["zed:quiet-defaults", "zed-quiet-defaults"],
   ["code-server:ask-selection", "code-server-ask-selection"],
+  ["memos:carry-unfinished", "memos-carry-unfinished"],
+  ["memos:split-headings", "memos-split-headings"],
   ["comfyui:compare-workflows", "comfyui-compare-workflows"],
   ["comfyui:trace-inputs", "comfyui-trace-inputs"],
   ["syncthing:sync-help", "syncthing-sync-help"],
@@ -488,7 +508,10 @@ export function modImages(id: string): readonly string[] {
   const [gallery, ...indices] = galleryFrames.get(key) ?? [];
   const frames = gallery ? galleryImages(gallery) : undefined;
   const base = "./mod-promo/" + key.replace(":", "-");
-  const shots = [artwork[base + "-1.webp"], artwork[base + "-2.webp"]];
+  const shots = [1, 2].map(
+    (index) =>
+      artwork[base + "-preview-" + index + ".webp"] ?? artwork[base + "-" + index + ".webp"],
+  );
   const images = [...indices.map((index) => frames?.[index]), ...shots].filter(
     (src): src is string => !!src,
   );

@@ -283,7 +283,8 @@ export function observe(job: ModJob, status: InstallerStatus, now = Date.now()):
       status.items.some(
         (row) =>
           row.id === item.id &&
-          (row.installed || (item.attemptId && row.attempt && row.attempt.id !== item.attemptId)),
+          ((row.installed && (job.kind !== "update" || row.phase === "installed")) ||
+            (item.attemptId && row.attempt && row.attempt.id !== item.attemptId)),
       ),
     )
   )

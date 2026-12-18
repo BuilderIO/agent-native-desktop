@@ -6,7 +6,9 @@
   "excalidraw/excalidraw-highlight-words": "8511944b3d21c0b47b6399307d0ce062c0b292d17d3eef5b8707359b22834e4c",
   "excalidraw/excalidraw-insert-equation": "897a041d67b6ec5a52855845611e9c4a238f5fa854fdc94f5cfb876fa7d1345d",
   "excalidraw/excalidraw-paste-table": "08e4e4bd177f87b5922ce19d2268f874e14c9d98a621123bb88bd76b08adabf0",
+  "excalidraw/excalidraw-select-branch": "c767858a00f98490c43b0c8cb9faaa4c40d6af5f026ddec200ca4117ff4258e4",
   "excalidraw/excalidraw-slides": "81634368cdc9cd722596c17a7ce839122e6ac16695756e749f38205bc8717e23",
+  "excalidraw/excalidraw-tidy-diagram": "dc93c6c734082f946215512a1a0f770defa2767092842666a9e4a70d867cea5b",
   "figcraft/figcraft-classic": "156cb5e80cab186409e38d011bcdb29493b015216122e3363eaab4adcdf7c42b",
   "figcraft/figcraft-compare-gaps": "7f9cbed59ff2f68b1c779299a1e1cd61e115fb2eeefea81b3c62d52f1baee634",
   "figcraft/figcraft-export-presets": "1ff82c64d5de8891ba12131962299a8ea785f6d4269a39f1d3740d2ee6af9eef",
@@ -44,6 +46,7 @@
   "squoosh/squoosh-presets": "28a2a13dc051de7eb3f125af2e62238f0aaf40bada7aff55f79326cf58718c25",
   "super-productivity/super-productivity-focus3": "898f5c678fa44e652e7890757f95d09cd04b172faf4b5b7075ae6aa27c16c511",
   "super-productivity/super-productivity-freshstart": "43b80253c218842a50140fbb0ff000c5ec8d2ba34cd32e4490a758172a9c97b9",
+  "super-productivity/super-productivity-quick-capture": "c506e4cb1e0e67669718bea024bf8ca895f3d11abbb4d5480e96cfee2f9f24e4",
   "t3/agent-inbox": "b228e88f3ccfcc8b5f76bf58aee3adab700cec44c468100591449a1945124b13",
   "t3/browser-element-picker": "6d3d75ba93542f54c58e4b4fb32d210e853af0bbcefa897468b7ce51918392fd",
   "t3/last-project": "a96112fc56328cac79258a60c198fd123c1f6ad14e445f85b91806648e567987",
@@ -54,5 +57,6 @@
   "univer/univer-highlight-duplicates": "8afc76bb5bde2014329ba618f2249231ffdc6eb88f0545d37d21833c5c2383f1",
   "univer/univer-match-names": "30d2b14d4f29c731df2a4844f9d810c40e55da69366848fdf6d8481b62cb5bb5",
   "univer/univer-split-rows": "cb987cdb3d3e767d855d5dffaab02345969a188e23cb0d5e40eb850335b7ca34",
+  "univer/univer-quick-pivot": "117839826a2eff81cc8cf396932be7ddf3a75d18ead1006d012911a27b60476a",
   "univer/univer-unpivot-columns": "5fa324362da7b46221e82048444d36c5b638050ed8d4a06c202d6b4ff2a91ac2"
 }

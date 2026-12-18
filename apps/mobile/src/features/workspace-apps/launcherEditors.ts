@@ -216,15 +216,15 @@ const desktopTools: readonly {
   },
   {
     id: "code-server",
-    name: "Code OSS",
+    name: "VS Code (Open Source)",
     category: "Developer tools",
     get summary() {
       return m(
-        msg("Edit a local project in Code OSS with Open VSX extensions and a private profile."),
+        msg("Open-source VS Code editor with a built-in terminal, Git and Open VSX extensions."),
       );
     },
     source: "https://github.com/coder/code-server",
-    aliases: ["VS Code", "vscode", "Visual Studio Code"],
+    aliases: ["VS Code", "vscode", "Visual Studio Code", "Code OSS"],
   },
   {
     id: "univer",

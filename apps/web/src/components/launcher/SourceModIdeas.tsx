@@ -414,6 +414,14 @@ const ideas = new Map(
         instructions: sourcePackages["univer-split-rows"].manifest.metadata.intent,
       },
       {
+        name: msg("Quick pivot"),
+        capture: "univer-quick-pivot" as const,
+        patchSha256: sourcePackages["univer-quick-pivot"].patchId,
+        patchSummary: msg("Turn a sales sheet into totals by region and month in one click."),
+        icon: TableIcon,
+        instructions: sourcePackages["univer-quick-pivot"].manifest.metadata.intent,
+      },
+      {
         name: msg("Highlight duplicates"),
         capture: "univer-highlight-duplicates" as const,
         patchSha256: sourcePackages["univer-highlight-duplicates"].patchId,
@@ -546,6 +554,24 @@ const ideas = new Map(
         instructions: sourcePackages["excalidraw-highlight-words"].manifest.metadata.intent,
       },
       {
+        name: msg("Select branch"),
+        patchSha256: sourcePackages["excalidraw-select-branch"].patchId,
+        patchSummary: msg(
+          "Move an entire decision branch in one drag without disturbing the rest of the flowchart.",
+        ),
+        icon: WorkflowIcon,
+        instructions: sourcePackages["excalidraw-select-branch"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Tidy diagram"),
+        patchSha256: sourcePackages["excalidraw-tidy-diagram"].patchId,
+        patchSummary: msg(
+          "Turn a tangled flowchart into readable rows while keeping its arrows attached.",
+        ),
+        icon: Rows3Icon,
+        instructions: sourcePackages["excalidraw-tidy-diagram"].manifest.metadata.intent,
+      },
+      {
         name: msg("Agent mentions"),
         patchSha256: sourcePackages["excalidraw-agent-mentions"].patchId,
         patchSummary: msg(
@@ -578,6 +604,16 @@ const ideas = new Map(
         patchSummary: msg("Move missed plans together without changing deadlines."),
         icon: CalendarArrowUpIcon,
         instructions: sourcePackages["super-productivity-freshstart"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Quick capture"),
+        capture: "super-productivity-quick-capture" as const,
+        patchSha256: sourcePackages["super-productivity-quick-capture"].patchId,
+        patchSummary: msg(
+          "Type a task, date, #project and duration in one line. Press Enter to save.",
+        ),
+        icon: InboxIcon,
+        instructions: sourcePackages["super-productivity-quick-capture"].manifest.metadata.intent,
       },
     ],
   }),
