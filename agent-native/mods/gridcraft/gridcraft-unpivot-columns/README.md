@@ -1,6 +1,6 @@
 # Unpivot columns
 
-Turn wide monthly columns into a clean normalized table on a new sheet with your source untouched.
+Turn columns into rows on a new sheet. Keep the original intact.
 
 - Select the columns to unpivot (or any cell inside a contiguous table with a header row) and choose **Data > Unpivot Columns** or right-click and choose **Unpivot Columns...**.
 - Columns to the left of your selected columns stay checked as ID columns by default, and you can toggle any column and rename the Attribute and Value headers before running.

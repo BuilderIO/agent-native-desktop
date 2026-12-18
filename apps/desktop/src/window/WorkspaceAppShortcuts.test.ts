@@ -3,7 +3,7 @@ import type { BrowserWindow, WebContents } from "electron";
 import type { PreviewForwardedShortcut } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 import { MENU_ACTION_CHANNEL } from "../ipc/channels.ts";
-import { forwardWorkspaceAppShortcuts } from "./WorkspaceAppShortcuts.ts";
+import { forwardPaletteShortcuts, forwardWorkspaceAppShortcuts } from "./WorkspaceAppShortcuts.ts";
 
 it.each([
   "thread.jump.1",
@@ -293,3 +293,32 @@ it.each([
     else expect(owner.webContents.send).not.toHaveBeenCalled();
   },
 );
+
+it.each(["k", "i", "p"])("takes Cmd+%s once from an embedded guest only", (key) => {
+  const guest = new NodeEvents.EventEmitter();
+  const host = { isDestroyed: () => false, focus: vi.fn(), send: vi.fn() };
+  let embedded = false;
+  forwardPaletteShortcuts(guest as unknown as WebContents, () =>
+    embedded ? (host as unknown as WebContents) : undefined,
+  );
+  const input = { type: "keyDown", key, meta: true };
+  const event = { preventDefault: vi.fn() };
+  guest.emit("before-input-event", event, input);
+  embedded = true;
+  for (const change of [
+    { isComposing: true },
+    { shift: true },
+    { alt: true },
+    { control: true },
+    { type: "keyUp" },
+  ]) {
+    guest.emit("before-input-event", event, { ...input, ...change });
+  }
+  expect(event.preventDefault).not.toHaveBeenCalled();
+  guest.emit("before-input-event", event, { ...input, isAutoRepeat: true });
+  expect(host.send).not.toHaveBeenCalled();
+  guest.emit("before-input-event", event, input);
+  expect(event.preventDefault).toHaveBeenCalledTimes(2);
+  expect(host.focus).toHaveBeenCalledOnce();
+  expect(host.send).toHaveBeenCalledExactlyOnceWith(MENU_ACTION_CHANNEL, "commandPalette.toggle");
+});

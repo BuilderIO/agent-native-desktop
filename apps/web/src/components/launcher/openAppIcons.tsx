@@ -33,6 +33,7 @@ import musescore from "./icons/hosted/musescore.png";
 import notecraft from "./icons/hosted/notecraft.svg";
 import opencode from "./icons/hosted/opencode.png";
 import opencut from "./icons/hosted/opencut.png";
+import opendesign from "./icons/hosted/opendesign.png";
 import opendaw from "./icons/hosted/opendaw.svg";
 import openpencil from "./icons/hosted/openpencil.svg";
 import openslide from "./icons/hosted/openslide.svg";
@@ -40,6 +41,7 @@ import pireel from "./icons/hosted/pireel.svg";
 import pixelorama from "./icons/hosted/pixelorama.png";
 import posthog from "./icons/hosted/posthog.svg";
 import plannotator from "./icons/hosted/plannotator.png";
+import presenton from "./icons/hosted/presenton.png";
 import readest from "./icons/hosted/readest.png";
 import sculta from "./icons/hosted/sculta.png";
 import solidcraft from "./icons/hosted/solidcraft.svg";
@@ -96,12 +98,14 @@ const artwork = new Map([
   ["comfyui", comfyui],
   ["opencode", opencode],
   ["opencut", opencut],
+  ["opendesign", opendesign],
   ["opendaw", opendaw],
   ["openpencil", openpencil],
   ["openslide", openslide],
   ["pireel", pireel],
   ["plannotator", plannotator],
   ["posthog", posthog],
+  ["presenton", presenton],
   ["solidcraft", solidcraft],
   ["univer", univer],
   ["skyline", skyline],

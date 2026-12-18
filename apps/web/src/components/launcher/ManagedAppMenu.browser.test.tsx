@@ -1,3 +1,4 @@
+import "../../../test/modUpdateAgent";
 import "~/index.css";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
@@ -150,7 +151,9 @@ it("distinguishes a pending Mac update from an active session waiting for idle",
   await trigger().click();
   await item("Update Mac app").click();
   await menuClosed();
-  expect(mocks.call).toHaveBeenCalledWith({ action: "standaloneOpen" });
+  await vi.waitFor(() =>
+    expect(mocks.call).toHaveBeenCalledWith({ action: "standaloneOpen", background: true }),
+  );
   expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ type: "info" }));
   blocked = true;
   mocks.build.mockResolvedValueOnce({ building: true, paused: false, rebuildable: true });

@@ -275,6 +275,49 @@ it("separates source work from canvas edits and never borrows another tab's sele
   });
 });
 
+it.each(["stackedit", "drawdb"])(
+  "routes screen questions for %s to the visible guest",
+  async (id) => {
+    const shell = await import("@agent-native/shell");
+    vi.mocked(shell.peekWorkspaceAppView).mockReturnValue(null);
+    const guest = {
+      appId: id,
+      displayName: id,
+      kind: "stock-prebuilt" as const,
+      running: true,
+      mode: "stock" as const,
+      devServer: null,
+      workspace: null,
+      activeJobs: [],
+      installedMods: [],
+      availableModsCount: 0,
+      lastError: null,
+    };
+    const project = (editorId?: string, state = true) => {
+      const { record, reference } = appViewContextForSend(
+        "What's open?",
+        null,
+        "local",
+        new Set(),
+        {
+          ...(editorId ? { editor: { id: editorId, name: editorId, source: false } } : {}),
+          ...(state ? { appState: guest } : {}),
+        },
+      )!;
+      return projectUserMessageForProvider({
+        text: "What's open? " + reference,
+        context: { version: 1, records: [record] },
+      });
+    };
+    for (const text of [project(id), project(id, false), project()]) {
+      expect(text.match(/agent_native_screenshot/g)).toHaveLength(1);
+      expect(text).toContain("visible beside this chat");
+      expect(text).toContain("If unavailable");
+    }
+    expect(project("figcraft")).not.toContain("agent_native_screenshot");
+  },
+);
+
 it("separates feature requests from live drawing tools in the provider message", () => {
   const editor = {
     id: "excalidraw",

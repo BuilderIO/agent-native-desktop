@@ -1,6 +1,7 @@
 import { hasLocalWebMods, useLocalWebModCards } from "./LocalWebMods";
 import { NativeModCard } from "./NativeMods";
 import { AgentMentionsMod, matchesAgentMentions } from "./AgentMentionsMod";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn } from "~/lib/utils";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
@@ -11,7 +12,7 @@ import { InstalledMod, artworkRank, currentT3Revision, reviewedT3Id } from "./T3
 import { SidebarModCard, sidebarListing } from "./SidebarModCard";
 import { useGT, useMessages } from "gt-react";
 import { ChevronLeftIcon, ChevronRightIcon, XIcon, SearchIcon, PencilIcon } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { Button } from "../ui/button";
 import { t3App, editors, canMatchTheme, toggleDrawer, toggleMod, useLibrary } from "./library";
 import { modSummary } from "./ModArtwork";
@@ -79,9 +80,18 @@ export function EditorModStore(props: Props) {
   if (t3)
     listings.sort((a, b) => artworkRank(a.kind ?? "custom") - artworkRank(b.kind ?? "custom"));
   const working = listings.some(({ item }) => isPending(item));
+  const batchTrigger = useRef<HTMLElement | null>(null);
+  const focusBack = useStableCallback((button: HTMLButtonElement | null) => {
+    if (batchTrigger.current) button?.focus({ preventScroll: true });
+  });
   const notice = useModReopenNotice({
     appId: app.id,
-    items: reviewed.items,
+    controller: reviewed,
+    onSelect: (id) => {
+      batchTrigger.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      select(id);
+    },
     reopenRequired: t3?.reopenRequired,
   });
   const pending = !t3 && (working || hasPendingGets(app.id));
@@ -142,6 +152,8 @@ export function EditorModStore(props: Props) {
       if (!requested) return;
     }
     select(null);
+    batchTrigger.current?.focus({ preventScroll: true });
+    batchTrigger.current = null;
   }
   return (
     <aside
@@ -160,6 +172,7 @@ export function EditorModStore(props: Props) {
               variant="ghost"
               size="icon-xs"
               disabled={custom && t3?.busy}
+              ref={focusBack}
               aria-label={gt("Back to mods")}
               onClick={back}
             >

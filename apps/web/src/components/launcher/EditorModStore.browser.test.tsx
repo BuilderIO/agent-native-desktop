@@ -1,3 +1,4 @@
+import { updateAgent } from "../../../test/modUpdateAgent";
 import "../../../test/storeAgent";
 import { sha256 } from "@noble/hashes/sha2";
 import { hasAdvancedAction } from "./customModAdvanced";
@@ -10,6 +11,7 @@ import { T3Editor } from "./T3Editor";
 import { act, render } from "../../../test/render";
 import "~/index.css";
 import { modJobStore } from "./modJobs";
+import { runBackgroundAction } from "./backgroundAction";
 import { EditorModStore } from "./EditorModStore";
 import { EditorSourceMod } from "./EditorSourceMod";
 import { editors } from "./library";
@@ -259,6 +261,27 @@ it("queues another T3 Get while the first is building and retries only the faile
   await expect
     .element(screen.getByRole("progressbar", { name: "Queued Short titles" }))
     .toBeVisible();
+  await button("Show mods").click();
+  const queued = screen
+    .getByRole("list", { name: "Mods in this batch" })
+    .getByRole("button", { name: "Short titles" });
+  const batch = screen.getByRole("list", { name: "Mods in this batch" });
+  await expect.element(batch.getByRole("button", { name: "Cancel Short titles" })).toBeVisible();
+  await expect
+    .element(batch.getByRole("button", { name: "Manage Short titles" }))
+    .not.toBeInTheDocument();
+  await queued.click();
+  await expect.element(button("Back to mods")).toHaveFocus();
+  await expect
+    .element(
+      screen
+        .getByRole("article", { name: "Short titles" })
+        .getByRole("button", { name: "Cancel Short titles" }),
+    )
+    .toBeVisible();
+  await button("Back to mods").click();
+  await expect.element(queued).toHaveFocus();
+  await button("Hide mods").click();
   expect(source.mock.calls.filter(([request]) => request.action === "reviewedInstall")).toEqual([
     [{ action: "reviewedInstall", authorized: true, ids: [first.id] }],
   ]);
@@ -436,10 +459,19 @@ it.each([
           name: "Simple Sidebar",
           id: "t3:878d7507a9f958ad1d98c7b4e3b11baba91004f1d6bf306e889c6f1b3c44d60e",
         };
+  using agent = updateAgent(item.appId, item.id);
+  const attempt = { id: "update-" + previous, requestedId: item.id, operation: "update" } as const;
   let updating = false;
   source.mockReset().mockImplementation(async ({ action }) => {
     if (action === "reviewedUpdate") updating = true;
-    const row = updating ? { ...item, phase: "building", operation: "update" } : { ...item };
+    const row = updating
+      ? {
+          ...item,
+          phase: "building",
+          operation: "update",
+          attempt: { ...attempt, phase: "pending" },
+        }
+      : { ...item };
     return { reviewedStatus: { items: [{ ...neighbor }, row], busy: updating, canRetry: false } };
   });
   await using screen = await render(
@@ -455,7 +487,9 @@ it.each([
   await button("Update " + name).click();
   const card = screen.getByRole("article", { name, exact: true });
   await expect.element(card.getByRole("progressbar", { name: "Updating… " + name })).toBeVisible();
+  expect(agent.receipts).toEqual([]);
   updating = false;
+  item.attempt = { ...attempt, phase: "committed" };
   item.id = "t3:" + current;
   item.updateAvailable = false;
   item.reopenRequired = true;
@@ -463,6 +497,7 @@ it.each([
     window.dispatchEvent(new Event("launcher-mods-changed"));
   });
   await expect.element(card.getByText("Reopen to finish updating")).toBeVisible();
+  await vi.waitFor(() => expect(agent.receipts).toEqual(["ok"]));
   await expect.element(button("Back to mods")).toBeVisible();
   expect(button("Build preview").query()).toBeNull();
   expect(button("Update " + name).query()).toBeNull();
@@ -500,6 +535,8 @@ it("updates a saved Excalidraw edition once and retains both mods and rollback",
   const status = {
     prepared: true,
     saved: true,
+    version: "2",
+    activeVersion: "1",
     updatePending: true,
     preview: false,
     previewing: false,
@@ -508,9 +545,11 @@ it("updates a saved Excalidraw edition once and retains both mods and rollback",
   const upgrade = Promise.withResolvers<void>();
   source.mockReset().mockImplementation(async ({ action }) => {
     if (action === "editorStatus") return { ...status };
+    if (action === "editorCheckpoints") return { dirty: false };
     if (action === "editorUpgrade") {
       await upgrade.promise;
       status.updatePending = false;
+      status.activeVersion = status.version;
       return { ...status };
     }
     return { reviewedStatus: { busy: false, canRetry: false, items: [code, dark] } };
@@ -524,7 +563,9 @@ it("updates a saved Excalidraw edition once and retains both mods and rollback",
   const writes = () =>
     source.mock.calls
       .map(([request]) => request)
-      .filter(({ action }) => action !== "reviewedList" && action !== "editorStatus");
+      .filter(
+        ({ action }) => !["reviewedList", "editorStatus", "editorCheckpoints"].includes(action),
+      );
   expect(writes()).toEqual([]);
   await update.click();
   await expect
@@ -561,6 +602,9 @@ it("updates a saved Excalidraw edition once and retains both mods and rollback",
   await button("Back to mods").click();
   await button("Custom mods").click();
   await lent("excalidraw", "restore");
+  expect(runBackgroundAction).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ appId: "excalidraw", action: "update", modId: "source-edition" }),
+  );
   expect(writes()).toEqual([{ action: "editorUpgrade", id: "excalidraw" }]);
 });
 
@@ -698,6 +742,8 @@ it("shows a single Code window ring through Get, failure, retry and success", as
 });
 
 it.each([
+  ["opendesign", "Design feedback"],
+  ["presenton", "Deck feedback"],
   ["openpencil", "Agent mentions"],
   ["openslide", "Agent mentions"],
   ["posthog", "Pin baseline"],

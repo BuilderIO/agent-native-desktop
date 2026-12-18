@@ -1,3 +1,5 @@
+import { useStoreGet } from "./storeGet";
+import { rankListingMods, STORE_NATIVE_MOD_APPS } from "./storeCatalogSearch";
 import { useRouter } from "@tanstack/react-router";
 import { installImportedMod } from "./ModInstallReview";
 import { storePalettes, type StorePalette } from "./storePalette";
@@ -44,7 +46,7 @@ import {
   t3App,
   useLibrary,
 } from "./library";
-import { localWebModListings, hasLocalWebListings } from "./developerToolsCatalog";
+import { hasLocalWebListings } from "./developerToolsCatalog";
 import { hostModActions, useHostMods } from "./hostMods";
 import { NativeModCard } from "./NativeMods";
 import { isPending, useReviewedMods, type ReviewedMod, type ReviewedMods } from "./useReviewedMods";
@@ -221,8 +223,8 @@ export function StoreListings({
         <AppTile app={t3App} small />
         {gt("Mods for {name}", { name: t3App.name })}
       </h2>
-      <ModReopenNotice appId={t3App.id} items={reviewed.items} />
       <ModCollection>
+        <ModReopenNotice appId={t3App.id} controller={reviewed} />
         <HighlightGrid>{cards.slice(0, 2)}</HighlightGrid>
         {cards.length > 2 && (
           <DiscoverGrid label={gt("Mods for {name}", { name: t3App.name })}>
@@ -279,17 +281,6 @@ function NoModResults() {
   );
 }
 
-const STORE_NATIVE_MOD_APPS: readonly NativeExternalAppId[] = [
-  "zen",
-  "brave",
-  "zed",
-  "ghostty",
-  "lapce",
-  "codeedit",
-  "compositor",
-  "rustyfiles",
-];
-
 function ListingModCard({
   app,
   modId,
@@ -326,33 +317,10 @@ function ListingModCard({
   );
 }
 
-export function rankListingMods(query: string, m: ReturnType<typeof useMessages>, active = "all") {
-  const candidates = STORE_NATIVE_MOD_APPS.flatMap((appId) => {
-    if (active !== "all" && active !== appId) return [];
-    const listing = nativeExternalListing(appId);
-    const app = editors.find((entry) => entry.id === appId);
-    if (!listing || !app || !canGet(app) || !canLaunch(app)) return [];
-    return listing.mods.map((mod) => ({
-      app,
-      modId: mod.id,
-      name: m(mod.name),
-      summary: m(mod.summary),
-    }));
-  });
-  for (const mod of localWebModListings) {
-    if (active !== "all" && active !== mod.appId) continue;
-    const app = editors.find((entry) => entry.id === mod.appId);
-    if (!app || !canGet(app) || !canLaunch(app)) continue;
-    candidates.push({ app, modId: mod.id, name: m(mod.name), summary: m(mod.summary) });
-  }
-  return rankStore(candidates, query, ({ app, name, summary }) => ({
-    modFor: app.id,
-    name,
-    text: [app.name, app.id, summary].join(" "),
-  }));
-}
+type Spotlights = ReadonlyMap<string, (palette: StorePalette) => ReactNode>;
 
 function SourceList({
+  spotlights,
   highlighted = [],
   empty,
   state,
@@ -362,6 +330,7 @@ function SourceList({
   embedded = false,
   discover = false,
 }: {
+  readonly spotlights?: Spotlights | undefined;
   readonly highlighted?: readonly string[];
   empty?: ReactNode;
   workspace?: ReactNode;
@@ -415,11 +384,10 @@ function SourceList({
       },
     ];
   });
+  const editorId = ({ item, fallbackId }: (typeof candidates)[number]) =>
+    item ? sidebarListing(item).promoId : (fallbackId ?? "");
   const patches = rankStore(
-    candidates.filter(
-      ({ item, fallbackId }) =>
-        !highlighted.includes(item ? sidebarListing(item).promoId : (fallbackId ?? "")),
-    ),
+    candidates.filter((row) => !highlighted.includes(editorId(row))),
     query,
     ({ app, name, summary }) => ({
       modFor: app.id,
@@ -459,7 +427,7 @@ function SourceList({
           <T3CatalogStatus loading={(loading && !catalog) || syncing} />
         )}
         {!discover && noMatches && !loading && !syncing ? (empty ?? <NoModResults />) : null}
-        {!embedded && <ModReopenNotice appId={t3App.id} items={reviewed.items} />}
+        {!embedded && <ModReopenNotice appId={t3App.id} controller={reviewed} />}
         {offline ? (
           <p role="status" className="text-sm text-muted-foreground">
             {gt("Could not refresh team mods. Check your connection and try again.")}
@@ -526,14 +494,44 @@ function SourceList({
       supportsStoreMods(app.id) &&
       matchesAgentMentions(app.id, query),
   );
+  const listingId = ({ app, modId }: { app: { id: string }; modId: string }) =>
+    app.id + ":" + modId;
   const listingMods = rankListingMods(query, m, active).filter(
-    ({ app, modId }) => !highlighted.includes(app.id + ":" + modId),
+    (row) => !highlighted.includes(listingId(row)),
   );
+  const selected = useContext(StoreShare)?.mod;
+  function withArt<T>(items: readonly T[], id: (row: T) => string, render: (row: T) => ReactNode) {
+    if (!spotlights?.size || items.length < 6) return items.map(render);
+    const available = new Set(items.map(id));
+    const picks = [...spotlights.keys()].filter((key) => available.has(key));
+    const count = Math.min(Math.floor(picks.length / 2), Math.ceil(items.length / 12));
+    if (!count) return items.map(render);
+    const chosen = picks.slice(0, count * 2);
+    // The selected listing renders detail in a portal. Keep its tile mounted for focus on Back.
+    const rows = items
+      .filter((row) => !chosen.includes(id(row)) || id(row) === selected)
+      .map(render);
+    const stride = rows.length / (count + 1);
+    for (let i = count - 1; i >= 0; i--) {
+      const pair = chosen.slice(i * 2, i * 2 + 2);
+      const colors = storePalettes(pair);
+      rows.splice(
+        2 * Math.floor(((i + 1) * stride) / 2),
+        0,
+        <div key={pair.join("/")} className="col-span-full py-2">
+          <HighlightGrid>
+            {pair.map((key, index) => spotlights.get(key)!(colors[index]!))}
+          </HighlightGrid>
+        </div>,
+      );
+    }
+    return rows;
+  }
   function listingRows(items: typeof listingMods) {
     if (!items.length) return null;
     return (
       <div className="grid min-w-0 gap-x-6 gap-y-4 @2xl:grid-cols-2">
-        {items.map(({ app, modId, name, summary }) => (
+        {withArt(items, listingId, ({ app, modId, name, summary }) => (
           <div key={`${app.id}:${modId}`} className="min-w-0">
             <ListingModCard
               app={app}
@@ -550,10 +548,16 @@ function SourceList({
   }
   function editorRows(items: typeof patches, extras: typeof mentions) {
     if (!items.length && !extras.length) return null;
+    const noticeFor = new Map<string, (typeof items)[number]>();
+    for (const row of items) {
+      const current = noticeFor.get(row.app.id);
+      if (!current || (!current.item?.canUndo && row.item?.canUndo)) noticeFor.set(row.app.id, row);
+    }
     return (
       <>
         <div className="grid min-w-0 gap-x-6 gap-y-4 @2xl:grid-cols-2">
-          {items.map(({ app, name, summary, item, fallbackId }) => {
+          {withArt(items, editorId, (row) => {
+            const { app, name, summary, item, fallbackId } = row;
             const listing = item && sidebarListing(item);
             const stage = stages.get(app.id)?.stage;
             const needsApp =
@@ -595,9 +599,25 @@ function SourceList({
                     )
                   }
                 />
-                <fieldset disabled={blocked} className="contents">
-                  <ModReopenNotice appId={app.id} items={reviewed.items} />
-                </fieldset>
+                {noticeFor.get(app.id) === row && (
+                  <fieldset disabled={blocked} className="contents">
+                    <ModReopenNotice
+                      appId={app.id}
+                      appName={app.name}
+                      controller={reviewed}
+                      undo={
+                        item?.canUndo &&
+                        !reviewed.error && (
+                          <ReviewedGroupUndo
+                            controller={reviewed}
+                            appId={app.id}
+                            appName={app.name}
+                          />
+                        )
+                      }
+                    />
+                  </fieldset>
+                )}
               </div>
             );
           })}
@@ -605,18 +625,6 @@ function SourceList({
             <AgentMentionsMod compact={active === "all"} key={app.id} appId={app.id} />
           ))}
         </div>
-        {!reviewed.error &&
-          Array.from(
-            new Set(items.filter(({ item }) => item?.canUndo).map(({ app }) => app)),
-            (app) => (
-              <ReviewedGroupUndo
-                key={app.id}
-                controller={reviewed}
-                appId={app.id}
-                appName={app.name}
-              />
-            ),
-          )}
       </>
     );
   }
@@ -682,6 +690,10 @@ function WorkspaceModAction({
   const status = modStatus(mods.state, mod.id);
   const name = m(mod.title);
   const activity = mods.activity?.find((entry) => entry.id === mod.id);
+  useStoreGet(
+    mod.id,
+    !blocked && !activity && status === "available" ? () => mods.queueInstall(mod.id) : undefined,
+  );
   return activity?.phase === "queued" ? (
     <ReviewedProgress label={gt("Queued")} name={name} onCancel={() => mods.cancelQueued(mod.id)} />
   ) : activity?.phase === "saving" ? (
@@ -746,6 +758,7 @@ export function BuiltInMods({
   discover,
   header,
   empty,
+  spotlights,
   highlighted = [],
   sidebar = false,
   children,
@@ -754,6 +767,7 @@ export function BuiltInMods({
   catalogId,
   store = false,
 }: {
+  readonly spotlights?: Spotlights | undefined;
   readonly highlighted?: readonly string[];
   readonly children?: ((active: string) => ReactNode) | undefined;
   readonly header?: ReactNode;
@@ -841,12 +855,13 @@ export function BuiltInMods({
           .entries(),
       ].sort(([a], [b]) => (a === "other" ? 1 : b === "other" ? -1 : 0))
     : [];
-  const modCard = (mod: (typeof catalog)[number]) => {
+  const modCard = (mod: (typeof catalog)[number], batchRow = false) => {
     const status = modStatus(mods.state, mod.id);
     const name = m(mod.title);
     return (
       <ModCard
         key={mod.id}
+        batchRow={batchRow}
         sidebar={sidebar}
         grouped={grouped && !!workspaceAppArtwork(mod.appCatalogId)}
         appId={mod.appCatalogId}
@@ -869,7 +884,9 @@ export function BuiltInMods({
       </ModCard>
     );
   };
-  const starterBatch = starterBatchEntries(mods.activity, mods.state, catalog, m);
+  const starterBatch = starterBatchEntries(mods.activity, mods.state, catalog, m, (mod) =>
+    modCard(mod, true),
+  );
   const workspace = (
     <section className="space-y-4">
       {!store && onManage ? (
@@ -914,11 +931,15 @@ export function BuiltInMods({
               {id === "other" ? null : appIcon(id, "size-5 rounded-md")}
               {id === "other" ? gt("Other apps") : apps.get(id)}
             </h3>
-            <div className="grid min-w-0 gap-x-6 gap-y-4 @2xl:grid-cols-2">{mods.map(modCard)}</div>
+            <div className="grid min-w-0 gap-x-6 gap-y-4 @2xl:grid-cols-2">
+              {mods.map((mod) => modCard(mod))}
+            </div>
           </div>
         ))
       ) : (
-        <div className="grid min-w-0 gap-x-6 gap-y-4 @2xl:grid-cols-2">{catalog.map(modCard)}</div>
+        <div className="grid min-w-0 gap-x-6 gap-y-4 @2xl:grid-cols-2">
+          {catalog.map((mod) => modCard(mod))}
+        </div>
       )}
     </section>
   );
@@ -926,6 +947,7 @@ export function BuiltInMods({
     return catalog.length || catalogId ? <ModCollection>{workspace}</ModCollection> : null;
   const results = showSource ? (
     <SourceList
+      spotlights={active === "all" && !query ? spotlights : undefined}
       highlighted={promoted}
       empty={empty}
       query={query}
@@ -1011,6 +1033,7 @@ export function BuiltInMods({
   );
 }
 export function StoreMods(props: {
+  readonly spotlights?: Spotlights | undefined;
   readonly highlighted?: readonly string[];
   readonly header?: ReactNode;
   readonly empty?: ReactNode;

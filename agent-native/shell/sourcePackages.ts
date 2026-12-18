@@ -1,3 +1,5 @@
+import presentonComments from "../mods/presenton/presenton-comments/mod.json" with { type: "json" };
+import opendesignComments from "../mods/opendesign/opendesign-comments/mod.json" with { type: "json" };
 import posthogPinBaseline from "../mods/posthog/posthog-pin-baseline/mod.json" with { type: "json" };
 import pireelImport from "../mods/pireel/pireel-import-captions/mod.json" with { type: "json" };
 import pireelCorrect from "../mods/pireel/pireel-correct-all/mod.json" with { type: "json" };
@@ -105,6 +107,14 @@ import lastProject from "../mods/t3/last-project/mod.json" with { type: "json" }
 
 // The installed identity remains SHA-256(base + patch) for T3 and SHA-256(patch) for editors.
 export const sourcePackages = {
+  "presenton-comments": {
+    manifest: presentonComments,
+    patchId: "e71d3b1ef4c3815797f6c328e6673715b823f939881836191b150aa16078deb0",
+  },
+  "opendesign-comments": {
+    manifest: opendesignComments,
+    patchId: "4858f0acf774145eba6f3fa052471195c1e3664993f9abdd1ec3ee669447b562",
+  },
   "posthog-pin-baseline": {
     manifest: posthogPinBaseline,
     patchId: "c0bf3b2cc66cce6614f5a8297dba2c780c9254a6375b98bd25bcb0cc32ec30bf",
@@ -413,7 +423,7 @@ export const sourcePackages = {
   },
   "lightcraft-focus-peaking": {
     manifest: lightcraftFocusPeaking,
-    patchId: "626ca74dcf678de137c876b5c301abd1c59b538c6fda2df5235e9f5749ad26d3",
+    patchId: "5490a578300b71b280a6384ccfc5a199dbd8b10ca4131952bedbe45cc6241b7e",
   },
   "lightcraft-blink-compare": {
     manifest: lightcraftBlinkCompare,
