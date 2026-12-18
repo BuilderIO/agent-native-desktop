@@ -1220,7 +1220,10 @@ describe("agent_native_app_open", () => {
               action: "status",
             });
             expect(status.structuredContent).toMatchObject({ status: "ok" });
-            expect(invocations).toHaveLength(2);
+            const guest = { target: "installed", app: "figcraft", action: "update" };
+            const receipt = yield* call("agent_native_manage_app", guest);
+            expect(receipt.structuredContent).toMatchObject({ status: "ok" });
+            expect(invocations[2]).toMatchObject({ input: { operation: "manageApp", ...guest } });
           }),
         [],
         undefined,

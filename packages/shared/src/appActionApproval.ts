@@ -874,6 +874,23 @@ export function summarizeAgentNativeToolCall(toolName: string, input: unknown): 
       return query ? `Open recent item "${query}".` : "Open a recent item.";
     }
     case "agent_native_manage_app": {
+      if (record.target === "installed") {
+        const verb =
+          record.action === "status"
+            ? "Check version history for"
+            : record.action === "uninstall"
+              ? "Uninstall"
+              : record.action === "restore"
+                ? "Restore"
+                : "Update";
+        return (
+          verb +
+          " " +
+          (typeof record.app === "string" ? shortText(record.app, 80) : "the installed app") +
+          (typeof record.modId === "string" ? " (" + shortText(record.modId, 80) + ")" : "") +
+          "."
+        );
+      }
       const target =
         record.target === "mac_app" ? "the Mac app" : record.target === "t3" ? "T3" : "Desktop";
       const verb =

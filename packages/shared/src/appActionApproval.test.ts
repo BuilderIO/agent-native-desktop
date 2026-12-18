@@ -374,6 +374,14 @@ describe("mail review notices", () => {
 describe("summarizeAgentNativeToolCall and splitApprovalSummaryDetail", () => {
   it("names the target and action of a Mac app or update request", () => {
     for (const [input, summary] of [
+      [
+        { target: "installed", app: "figcraft", action: "status" },
+        "Check version history for figcraft.",
+      ],
+      [
+        { target: "installed", app: "t3", modId: "sidebar", action: "update" },
+        "Update t3 (sidebar).",
+      ],
       [{ target: "mac_app", action: "install" }, "Install the Mac app."],
       [{ target: "t3", action: "update" }, "Update T3."],
       [{ target: "desktop", action: "check" }, "Check for updates to Desktop."],

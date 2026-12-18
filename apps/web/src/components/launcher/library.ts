@@ -1,3 +1,4 @@
+import type { AppManageResult } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
 import type { AppInstall } from "./installChat";
 import { defaultMods, runtimeModEnabled, runtimeMods } from "./runtimeMods";
@@ -47,7 +48,7 @@ type Runtime = {
   readonly macToolsSupported?: boolean;
   readonly immichSupported?: boolean;
   onControl?(listener: (command: LauncherControl) => LauncherResult): () => void;
-  ensure(id: string, frequency: Schedule | "now"): Promise<Edition>;
+  ensure(id: string, frequency: Schedule | "now", closedVersion?: string): Promise<Edition>;
   appOpened?(id: string): Promise<void>;
   status?(id: string): Promise<{
     version?: string;
@@ -57,7 +58,7 @@ type Runtime = {
     sourceVersion?: string;
     rollbackBlockedReason?: string;
   }>;
-  rollback?(id: string): Promise<Edition>;
+  rollback?(id: string, expectedVersion: string): Promise<Edition>;
   remove(id: string): Promise<void>;
 };
 import { formatLauncherError } from "./launcherError";
@@ -174,6 +175,20 @@ const designApps: readonly ArtcraftApp[] = [
     source: "https://github.com/open-pencil/open-pencil",
   },
   {
+    id: "opendesign",
+    name: "OpenDesign",
+    get summary() {
+      return m(
+        msg("Explore a prototype, inspect its code and pin questions to individual elements."),
+      );
+    },
+    get category() {
+      return m(msg("Design", { $context: "application category" }));
+    },
+    url: "",
+    source: "https://github.com/nexu-io/open-design",
+  },
+  {
     id: "openslide",
     name: "Open Slide",
     get summary() {
@@ -188,6 +203,18 @@ const designApps: readonly ArtcraftApp[] = [
     },
     url: "",
     source: "https://github.com/open-slide/open-slide",
+  },
+  {
+    id: "presenton",
+    name: "Presenton",
+    get summary() {
+      return m(msg("Edit slide content and layouts, then ask for feedback on a specific slide."));
+    },
+    get category() {
+      return m(msg("Presentations", { $context: "application category" }));
+    },
+    url: "",
+    source: "https://github.com/presenton/presenton",
   },
 ];
 // These apps have no packaged build. Each is built from its pinned source on this device.
@@ -992,6 +1019,9 @@ export function closeEditor(id: string, error = "") {
     tabs: session.tabs.filter((t) => t.app.id !== id),
     ...(session.active === id ? { active: null, sideChat: false, panel: null, error } : {}),
   });
+  const app = closing?.photo ? editors.find((entry) => entry.id === "photocraft") : closing?.app;
+  if (app?.web && !error && !packageTab(session.tabs, app.id))
+    void schedulePackageUpdate(app).catch(() => {});
 }
 export async function createNewApp(chat: (workspace: string, prompt: string) => Promise<DraftId>) {
   const current = session.newApp;
@@ -1603,8 +1633,9 @@ export function onStoreOpen(capture: (appId: string) => () => void) {
   };
 }
 
+const changingPackages = new Set<string>();
 function appBusy(id: string) {
-  return session.busy === id || session.getting.includes(id);
+  return changingPackages.has(id) || session.busy === id || session.getting.includes(id);
 }
 
 async function dockIcon(id: string) {
@@ -2257,7 +2288,7 @@ export async function acquire(
           : app.web && runtime
             ? await downloading(
                 app.id,
-                runtime.ensure(app.id, action === "check" ? "now" : (old?.schedule ?? "weekly")),
+                runtime.ensure(app.id, action === "check" ? "now" : old ? "manual" : "weekly"),
               )
             : managedSourceEdition?.editionUrl
               ? {
@@ -2575,61 +2606,168 @@ export async function packageHistory(app: ArtcraftApp) {
   };
 }
 
-export async function restorePackage(app: ArtcraftApp, version: string, sourceVersion?: string) {
-  const { id } = app;
+type PackageResult = typeof AppManageResult.Type;
+const packageMessages = {
+  busy: "An open document or another operation is using this app. Do not close it.",
+  changed: "The requested version changed. Inspect its current state before continuing.",
+  blocked: "Saved edits or an active source change prevent switching versions. Keep them intact.",
+  verified: "Verified the installed package.",
+  failed: "The package could not be verified. Check the installed version and retained copy.",
+};
+
+async function schedulePackageUpdate(app: ArtcraftApp) {
+  const saved = session.library.installed[app.id];
+  if (!saved || !app.web || !runtime?.status || saved.schedule === "manual" || appBusy(app.id))
+    return;
+  const interval = (saved.schedule === "daily" ? 1 : 7) * 86_400_000;
+  if (Date.now() - saved.checkedAt < interval) return;
+  const status = await runtime.status(app.id).catch(() => null);
   if (
-    !version ||
-    !app.web ||
-    !runtime?.rollback ||
-    session.busy ||
-    session.getting.includes(id) ||
-    !session.library.installed[id] ||
-    packageTab(session.tabs, id)
+    !status?.version ||
+    saved !== session.library.installed[app.id] ||
+    status.version !== saved.version ||
+    status.skippedSha256 === app.web.sha256 ||
+    packageTab(session.tabs, app.id)
   )
     return;
-  patch({ busy: id, error: "" });
+  if (status.version === app.web.version && !status.skippedSha256) return;
+  await requestPackageChange(app, undefined, saved);
+}
+
+export async function confirmPackageRestore(
+  app: ArtcraftApp,
+  version: string,
+  sourceVersion?: string,
+) {
+  const { requestConfirmDialog } = await import("~/confirmDialog");
+  const values = { name: app.name, version };
+  return requestConfirmDialog(
+    sourceVersion
+      ? m(
+          msg(
+            "Restore {name} and your saved source build to {version}? This switches to the edits saved for that version.",
+          ),
+          values,
+        )
+      : m(
+          msg(
+            "Restore {name} to {version}? Your mod settings will stay in place. Use Check now to install this update again.",
+          ),
+          values,
+        ),
+    { variant: "default" },
+  );
+}
+
+type Restore = { version: string; sourceVersion?: string | undefined };
+export async function requestPackageChange(
+  app: ArtcraftApp,
+  restore?: Restore,
+  automatic?: Install,
+) {
+  const before = session.library.installed[app.id];
+  if (!before || appBusy(app.id) || packageTab(session.tabs, app.id)) return;
+  const { runBackgroundAction } = await import("./backgroundAction");
+  const result = await runBackgroundAction({
+    appId: app.id,
+    action: restore ? "restore" : "update",
+    title: restore
+      ? m(msg("Restore {version}"), { version: restore.version })
+      : m(msg("Update {name}"), { name: app.name }),
+    retryable: !restore,
+    execute: (signal) => applyPackageChange(app, signal, restore, automatic, before),
+  });
+  if (!automatic && result.status === "unavailable")
+    patch({
+      error:
+        globalThis.navigator?.onLine === false
+          ? m(msg("Check your connection."))
+          : m(msg("Connect AI to continue.")),
+      retry: undefined,
+    });
+  return result;
+}
+
+export async function applyPackageChange(
+  app: ArtcraftApp,
+  signal: AbortSignal,
+  restore?: Restore,
+  automatic?: Install,
+  before = session.library.installed[app.id],
+): Promise<PackageResult> {
+  const { id } = app;
+  const blocked = () => appBusy(id) || !!packageTab(session.tabs, id);
+  const stale = () =>
+    signal.aborted ||
+    !before ||
+    before !== session.library.installed[id] ||
+    (automatic && automatic !== before);
+  if (!app.web || !runtime?.status || stale())
+    return { status: "unavailable", message: packageMessages.changed };
+  if (blocked()) return { status: "busy", message: packageMessages.busy };
+  changingPackages.add(id);
+  if (!automatic) patch({ error: "" });
   try {
-    // A check can finish while the confirmation dialog is open.
-    const history = await packageHistory(app);
-    if (history?.rollbackBlockedReason || history?.mismatch) {
-      // The confirmation closes and Updates refreshes the inline recovery instructions.
-      patch({ busy: null });
-      return;
+    if (restore) {
+      const history = await packageHistory(app);
+      if (history?.rollbackBlockedReason || history?.mismatch)
+        return { status: "busy", message: packageMessages.blocked };
+      if (
+        !runtime.rollback ||
+        history?.previousVersion !== restore.version ||
+        history.sourceVersion !== restore.sourceVersion
+      )
+        return { status: "unavailable", message: packageMessages.changed };
     }
+    if (stale() || packageTab(session.tabs, id))
+      return { status: "busy", message: packageMessages.changed };
+    const result = restore
+      ? await runtime.rollback!(id, restore.version)
+      : await runtime.ensure(id, automatic?.schedule ?? "now", before!.version);
+    const after = await runtime.status(id);
+    const expected = restore?.version ?? app.web.version;
     if (
-      history?.previousVersion !== version ||
-      history.sourceVersion !== sourceVersion ||
-      packageTab(session.tabs, id)
-    ) {
-      patch({ busy: null, error: m(msg("The available version changed. Check Updates again.")) });
-      return;
-    }
-    const result = await runtime.rollback(id);
-    const { library } = session;
-    const restored = {
-      ...library.installed[id]!,
-      version: result.version,
-      checkedAt: result.checkedAt,
+      after.version !== result.version ||
+      result.version !== expected ||
+      (after.sourceVersion && after.sourceVersion !== expected) ||
+      !session.library.installed[id]
+    )
+      return { status: "failed", message: packageMessages.failed };
+    rememberInstall(app, result);
+    if (session.library.installed[id]?.version !== expected)
+      return { status: "failed", message: packageMessages.failed };
+    return {
+      status: "ok",
+      message: packageMessages.verified,
+      version: expected,
+      installed: true,
     };
-    patch({
-      busy: null,
-      library: { ...library, installed: { ...library.installed, [id]: restored } },
-    });
   } catch (error) {
-    patch({
-      busy: null,
-      error: formatLauncherError(
-        error,
-        m(msg("Could not restore the previous version. Your installed app is unchanged.")),
-      ),
-    });
+    const detail = formatLauncherError(error, "");
+    if (!automatic)
+      patch({
+        error: /^(Keep or discard |Could not merge saved |Source editing is pinned )/.test(detail)
+          ? detail
+          : restore
+            ? m(msg("Could not restore this version."))
+            : m(msg("Couldn’t update {name}"), { name: app.name }),
+        retry: undefined,
+      });
+    return {
+      status: "failed",
+      message: /merge|preview|edits/i.test(detail)
+        ? packageMessages.blocked
+        : packageMessages.failed,
+    };
+  } finally {
+    changingPackages.delete(id);
   }
 }
 
 export async function removeEditor(app: ArtcraftApp) {
-  if (session.busy || session.getting.includes(app.id)) return false;
-  closeEditor(app.id);
+  if (session.busy || appBusy(app.id)) return false;
   patch({ busy: app.id, error: "" });
+  closeEditor(app.id);
   try {
     if (app.id === studioApp.id) await source({ action: "studioRemove" });
     else if (app.id === plannotator.id) await source({ action: "reviewRemove" });
@@ -2676,7 +2814,7 @@ export async function openPhotoCopy(file: File) {
   )
     throw Error();
   const started = selection;
-  const { url, version } = await runtime.ensure(app.id, "weekly");
+  const { url, version } = await runtime.ensure(app.id, "manual");
   if (
     session.busy ||
     started !== selection ||

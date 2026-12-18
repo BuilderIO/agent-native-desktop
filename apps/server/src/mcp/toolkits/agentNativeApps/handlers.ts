@@ -1477,6 +1477,12 @@ const manageApp = Effect.fn("AgentNativeApps.manageApp")(function* (
       code: "capability_denied",
       message: "Opening, installing or updating is unavailable in plan mode.",
     });
+  if (
+    input.target === "installed"
+      ? !input.app || !["update", "uninstall", "restore", "status"].includes(input.action)
+      : input.app || input.modId || input.action === "uninstall" || input.action === "restore"
+  )
+    return { status: "unavailable" as const, message: "Use the requested app and action only." };
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
   const result = yield* broker
     .invoke<unknown>({

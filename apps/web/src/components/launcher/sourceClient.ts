@@ -541,7 +541,11 @@ const bridge = (
       onLocalWebSelection?: (
         listener: (event: { id: LocalWebId; action: string; selection: string }) => void,
       ) => () => void;
-      onT3Update?: (listener: (phase: "running" | "succeeded" | "failed") => void) => () => void;
+      onT3Update?: (
+        listener: (
+          phase: "running" | "succeeded" | "failed" | "automatic" | "confirmed" | "mac",
+        ) => void,
+      ) => () => void;
       onT3WindowChange?: (listener: (separate: boolean) => void) => () => void;
     };
   }
@@ -557,7 +561,9 @@ export function onLocalWebSelection(
 ) {
   return bridge?.onLocalWebSelection?.(listener);
 }
-export function subscribeToT3Update(listener: (phase: "running" | "succeeded" | "failed") => void) {
+export function subscribeToT3Update(
+  listener: (phase: "running" | "succeeded" | "failed" | "automatic" | "confirmed" | "mac") => void,
+) {
   return bridge?.onT3Update?.(listener);
 }
 export function subscribeToT3Window(listener: (separate: boolean) => void) {

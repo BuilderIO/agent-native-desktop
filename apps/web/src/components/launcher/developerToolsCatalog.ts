@@ -79,9 +79,7 @@ export const staticEditorListings = [
     appId: "drawdb",
     promoId: "drawdb-copy-join",
     name: msg("Copy join"),
-    summary: msg(
-      "Select two tables and choose Edit > Copy join to preview SQL through their foreign keys.",
-    ),
+    summary: msg("Copy the shortest SQL join between two tables."),
     search: "sql join query foreign key shortest path related tables",
   },
   {
@@ -89,9 +87,7 @@ export const staticEditorListings = [
     appId: "drawdb",
     promoId: "drawdb-find-unindexed-keys",
     name: msg("Find unindexed keys"),
-    summary: msg(
-      "Open Problems to find foreign keys missing an index that starts with the same columns in order.",
-    ),
+    summary: msg("Find foreign keys without a matching index."),
     search: "missing index composite foreign key leading column database performance",
   },
   {
@@ -116,18 +112,16 @@ export const staticEditorListings = [
     id: "rename-node",
     appId: "mermaid",
     promoId: "mermaid-rename-node",
-    name: msg("Rename node"),
-    summary: msg("Right-click a node ID in Code to rename its references without changing labels."),
-    search: "refactor rename flowchart id references keep labels",
+    name: msg("Preview rename"),
+    summary: msg("See every affected line before renaming a node ID."),
+    search: "preview rename node id flowchart references keep labels",
   },
   {
     id: "number-edges",
     appId: "mermaid",
     promoId: "mermaid-number-edges",
     name: msg("Number edges"),
-    summary: msg(
-      "Right-click the preview to see linkStyle numbers. Pick one to jump to its source, then press Escape to return.",
-    ),
+    summary: msg("See linkStyle numbers and jump from an edge to its code."),
     search: "linkStyle edge numbers indices chain jump connector arrows",
   },
 ] as const;

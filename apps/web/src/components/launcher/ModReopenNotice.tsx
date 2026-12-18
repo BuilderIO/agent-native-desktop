@@ -25,9 +25,10 @@ import {
   type ModBatch,
 } from "./reviewedGetQueue";
 import { source } from "./sourceClient";
-import { ReviewedCard } from "./SidebarModCard";
+import { ReviewedCard, sidebarListing } from "./SidebarModCard";
 import { ModCard } from "./ModCard";
-import type { ReviewedMod, ReviewedMods } from "./useReviewedMods";
+import { ModBatchRow } from "./ModManageMenu";
+import { useReviewedMods, type ReviewedMod, type ReviewedMods } from "./useReviewedMods";
 
 export type ModBatchEntry = {
   readonly id: string;
@@ -36,6 +37,7 @@ export type ModBatchEntry = {
   readonly state:
     | "pending"
     | "installing"
+    | "removing"
     | "stopping"
     | "installed"
     | "attention"
@@ -55,6 +57,7 @@ function isWorkingItem(item: ReviewedMod) {
 
 function reviewedItemBatchState(item: ReviewedMod): ModBatchEntry["state"] {
   if (item.stopping) return "stopping";
+  if (item.operation === "remove" && isWorkingItem(item)) return "removing";
   if (item.phase === "waiting") return "pending";
   if (isWorkingItem(item)) return "installing";
   if (item.phase === "failed") return "attention";
@@ -132,6 +135,23 @@ function QueuedMod({ entry }: { entry: ModBatchEntry }) {
   );
 }
 
+function AppTabBatch({ appId }: { appId: string }) {
+  const controller = useReviewedMods(true, appId);
+  const navigate = useNavigateToLauncher();
+  return (
+    <ModReopenNotice
+      appId={appId}
+      controller={controller}
+      onSelect={(id) => {
+        const item = controller.items.find((row) => row.id === id);
+        if (!item) return;
+        requestStoreDetail({ tab: "mods", localModId: sidebarListing(item).promoId });
+        void navigate();
+      }}
+    />
+  );
+}
+
 export function ModBatchNotice({
   entries,
   reopenAction,
@@ -150,14 +170,18 @@ export function ModBatchNotice({
   if (active.length < 2) return null;
   const working = active.filter(
     (entry) =>
-      entry.state === "pending" || entry.state === "installing" || entry.state === "stopping",
+      entry.state === "pending" ||
+      entry.state === "installing" ||
+      entry.state === "removing" ||
+      entry.state === "stopping",
   );
   const installed = active.filter((entry) => entry.state === "installed");
   const attention = active.filter((entry) => entry.state === "attention");
   if (working.length === 0 && installed.length === 0 && attention.length === 0) return null;
 
-  const summary =
-    working.length > 0
+  const summary = working.some((entry) => entry.state === "removing")
+    ? gt("Removing…")
+    : working.length > 0
       ? gt("Installing {current} of {total}", {
           current: Math.min(active.length, active.length - working.length + 1),
           total: active.length,
@@ -183,6 +207,8 @@ export function ModBatchNotice({
         return gt("Installed");
       case "attention":
         return gt("Needs attention");
+      case "removing":
+        return gt("Removing…");
       case "stopping":
         return gt("Stopping…");
       case "installing":
@@ -220,16 +246,20 @@ export function ModBatchNotice({
           >
             {active.map((entry) => (
               <li key={entry.id} className="flex items-center justify-between gap-2">
-                {entry.link ?? <QueuedMod entry={entry} />}
-                <span
-                  className={
-                    entry.state === "attention"
-                      ? "shrink-0 text-destructive"
-                      : "shrink-0 text-muted-foreground"
-                  }
-                >
-                  {stateLabel(entry.state)}
-                </span>
+                <ModBatchRow value={{ queued: entry.state === "pending" }}>
+                  {entry.link ?? <QueuedMod entry={entry} />}
+                </ModBatchRow>
+                {!entry.link && (
+                  <span
+                    className={
+                      entry.state === "attention"
+                        ? "shrink-0 text-destructive"
+                        : "shrink-0 text-muted-foreground"
+                    }
+                  >
+                    {stateLabel(entry.state)}
+                  </span>
+                )}
               </li>
             ))}
           </ul>
@@ -315,6 +345,7 @@ export function useModReopenNotice({
       );
   const canReopen = !!stale && !(refreshing && stale.pendingMods === refreshing);
   if (batchEntries) {
+    if (!items) return <AppTabBatch appId={appId} />;
     const reopenAction = !canReopen ? undefined : isT3 ? (
       <ReopenT3Button onReopened={() => clearModBatch?.(appId)} />
     ) : stale.photo ? undefined : (
