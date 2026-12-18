@@ -127,6 +127,8 @@ export class ElectronShell extends Context.Service<
     readonly openExternal: (rawUrl: unknown) => Effect.Effect<boolean>;
     readonly openSystemSettings: (pane: SystemSettingsPane) => Effect.Effect<boolean>;
     readonly copyText: (text: string) => Effect.Effect<void>;
+    /** Selects the file in Finder, Explorer or the file manager. */
+    readonly showItemInFolder: (path: string) => Effect.Effect<void>;
     /** Moves to the Trash, so the user can put it back; false when the OS refuses. */
     readonly trashItem: (path: string) => Effect.Effect<boolean>;
   }
@@ -161,6 +163,9 @@ export const make = ElectronShell.of({
   }),
   copyText: Effect.fn("ElectronShell.copyText")(function (text) {
     return Effect.promise(() => Electron.clipboard.writeText(text).catch(() => undefined));
+  }),
+  showItemInFolder: Effect.fn("ElectronShell.showItemInFolder")(function (path) {
+    return Effect.sync(() => Electron.shell.showItemInFolder(path));
   }),
   trashItem: Effect.fn("ElectronShell.trashItem")(function (path) {
     return Effect.promise(() =>
