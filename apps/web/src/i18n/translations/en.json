@@ -15518,5 +15518,9 @@
   "fff9316cf5e449b4": "File an issue",
   "fff9b7f838279ee3": "No reset credit left.",
   "fffadb981a925771": "Notes and docs that stay on this Mac.",
-  "fffd51054a4240ab": "{status, select, inProgress {Reading a review guide} completed {Read a review guide} failed {Failed to read a review guide} declined {Declined to read a review guide} stopped {Stopped reading a review guide} other {Reading a review guide}}"
+  "fffd51054a4240ab": "{status, select, inProgress {Reading a review guide} completed {Read a review guide} failed {Failed to read a review guide} declined {Declined to read a review guide} stopped {Stopped reading a review guide} other {Reading a review guide}}",
+  "324b6da32327bc9e": "Carry unfinished",
+  "dc6f1e5de3379806": "Start a linked draft with only the unchecked tasks from a memo.",
+  "f82dbf0118f157a4": "Split headings",
+  "fc198bbd36bf1d09": "Review and create a linked memo for each Markdown heading."
 }

@@ -92,6 +92,8 @@ it("round-trips public mod aliases and nested details", () => {
     ["squoosh-batch", "squoosh-batch-compression"],
     ["excalidraw-code", "excalidraw-code-window"],
     ["dbeaver:copy-mermaid", "dbeaver-copy-mermaid"],
+    ["memos:carry-unfinished", "memos-carry-unfinished"],
+    ["memos:split-headings", "memos-split-headings"],
     ["dbeaver:assistant", "dbeaver-assistant"],
     ["mailspring:check-recipients", "mailspring-check-recipients"],
     ["figcraft:original-tabs", "figcraft-original-tabs"],

@@ -505,6 +505,8 @@ const descriptions: Readonly<Record<string, string>> = {
     "Send a research tab away until tomorrow morning and have it reopen in its workspace.",
   ),
   "zen-link-scrolling": msg("Scroll two versions of a document together in split view."),
+  "memos-carry-unfinished": msg("Start a linked draft with only the unchecked tasks from a memo."),
+  "memos-split-headings": msg("Review and create a linked memo for each Markdown heading."),
   "openclaw-prompt-preflight": msg("Spot a risky action in your prompt before it runs."),
   "openclaw-session-brief-export": msg(
     "Take a clean summary of this session into another workspace.",

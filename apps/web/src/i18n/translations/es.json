@@ -15507,5 +15507,9 @@
   "fff9316cf5e449b4": "Abrir una issue",
   "fff9b7f838279ee3": "No quedan créditos de restablecimiento.",
   "fffadb981a925771": "Notes and docs that stay on this Mac.",
-  "fffd51054a4240ab": "{status, select, inProgress {Leyendo una guía de revisión} completed {Leyó una guía de revisión} failed {No se pudo leer una guía de revisión} declined {Se rechazó leer una guía de revisión} stopped {Se dejó de leer una guía de revisión} other {Leyendo una guía de revisión}}"
+  "fffd51054a4240ab": "{status, select, inProgress {Leyendo una guía de revisión} completed {Leyó una guía de revisión} failed {No se pudo leer una guía de revisión} declined {Se rechazó leer una guía de revisión} stopped {Se dejó de leer una guía de revisión} other {Leyendo una guía de revisión}}",
+  "324b6da32327bc9e": "Trasladar pendientes",
+  "dc6f1e5de3379806": "Crea un borrador vinculado solo con las tareas sin marcar de una nota.",
+  "f82dbf0118f157a4": "Dividir por encabezados",
+  "fc198bbd36bf1d09": "Revisa y crea una nota vinculada por cada encabezado de Markdown."
 }

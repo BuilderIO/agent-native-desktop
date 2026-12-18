@@ -1,11 +1,27 @@
-import { useGT } from "gt-react";
+import { msg, useMessages, useGT } from "gt-react";
 import { useEffect, useState } from "react";
 import { closeEditor, useLibrary } from "./library";
 import { localWebMods, setLocalWebMod, type LocalWebModState } from "./localWebClient";
 import { NativeMods, type NativeMod } from "./NativeMods";
 
+export const memoModListings = [
+  {
+    appId: "memos",
+    id: "split-headings",
+    name: msg("Split headings"),
+    summary: msg("Review and create a linked memo for each Markdown heading."),
+  },
+  {
+    appId: "memos",
+    id: "carry-unfinished",
+    name: msg("Carry unfinished"),
+    summary: msg("Start a linked draft with only the unchecked tasks from a memo."),
+  },
+];
+
 // Mods of a local web app turn on at its next open. A copy that is open closes so the change shows.
 export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
+  const m = useMessages();
   const gt = useGT();
   const { library } = useLibrary();
   const [state, setState] = useState<readonly LocalWebModState[] | null>(null);
@@ -31,6 +47,9 @@ export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
 
   // Copy for the starter mods is translated here. Anything else shows the host's own text.
   const copy: Record<string, readonly [string, string]> = {
+    ...Object.fromEntries(
+      memoModListings.map((mod) => [mod.id, [m(mod.name), m(mod.summary)] as const]),
+    ),
     "modern-workbench": [
       gt("Modern Workbench"),
       gt("Give code more room with a compact toolbar above the sidebar and softer tabs."),

@@ -15513,5 +15513,9 @@
   "fff9316cf5e449b4": "Ein Issue erstellen",
   "fff9b7f838279ee3": "Kein Reset-Guthaben mehr.",
   "fffadb981a925771": "Notes and docs that stay on this Mac.",
-  "fffd51054a4240ab": "{status, select, inProgress {Review-Leitfaden wird gelesen} completed {Review-Leitfaden gelesen} failed {Review-Leitfaden konnte nicht gelesen werden} declined {Lesen eines Review-Leitfadens abgelehnt} stopped {Lesen eines Review-Leitfadens abgebrochen} other {Review-Leitfaden wird gelesen}}"
+  "fffd51054a4240ab": "{status, select, inProgress {Review-Leitfaden wird gelesen} completed {Review-Leitfaden gelesen} failed {Review-Leitfaden konnte nicht gelesen werden} declined {Lesen eines Review-Leitfadens abgelehnt} stopped {Lesen eines Review-Leitfadens abgebrochen} other {Review-Leitfaden wird gelesen}}",
+  "324b6da32327bc9e": "Unerledigtes übernehmen",
+  "dc6f1e5de3379806": "Einen verknüpften Entwurf nur mit den offenen Aufgaben einer Notiz beginnen.",
+  "f82dbf0118f157a4": "Nach Überschriften aufteilen",
+  "fc198bbd36bf1d09": "Für jede Markdown-Überschrift eine verknüpfte Notiz prüfen und erstellen."
 }

@@ -298,6 +298,11 @@ const summaries = new Map([
     msg("Send a research tab away until tomorrow morning and have it reopen in its workspace."),
   ],
   ["zen-link-scrolling", msg("Scroll two versions of a document together in split view.")],
+  [
+    "memos-carry-unfinished",
+    msg("Start a linked draft with only the unchecked tasks from a memo."),
+  ],
+  ["memos-split-headings", msg("Review and create a linked memo for each Markdown heading.")],
   ["openclaw-prompt-preflight", msg("Spot a risky action in your prompt before it runs.")],
   [
     "openclaw-session-brief-export",
@@ -358,6 +363,8 @@ const nativeKeys = new Map([
   ["zed:agent-tasks", "zed-agent-tasks"],
   ["zed:quiet-defaults", "zed-quiet-defaults"],
   ["code-server:ask-selection", "code-server-ask-selection"],
+  ["memos:carry-unfinished", "memos-carry-unfinished"],
+  ["memos:split-headings", "memos-split-headings"],
   ["syncthing:sync-help", "syncthing-sync-help"],
   ["code-server:modern-workbench", "code-server-modern-workbench"],
   ["code-server:vertical-tabs", "code-server-vertical-tabs"],
@@ -441,7 +448,10 @@ export function modImages(id: string): readonly string[] {
   const [gallery, ...indices] = galleryFrames.get(key) ?? [];
   const frames = gallery ? galleryImages(gallery) : undefined;
   const base = "./mod-promo/" + key.replace(":", "-");
-  const shots = [artwork[base + "-1.webp"], artwork[base + "-2.webp"]];
+  const shots = [1, 2].map(
+    (index) =>
+      artwork[base + "-preview-" + index + ".webp"] ?? artwork[base + "-" + index + ".webp"],
+  );
   const images = [...indices.map((index) => frames?.[index]), ...shots].filter(
     (src): src is string => !!src,
   );

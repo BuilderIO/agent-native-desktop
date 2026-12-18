@@ -56,6 +56,8 @@ const apps = new Map([
 ]);
 
 const nestedMods = new Map([
+  ["memos:carry-unfinished", "memos"],
+  ["memos:split-headings", "memos"],
   ["figcraft:original-tabs", "figcraft"],
   ["dbeaver:copy-mermaid", "dbeaver"],
   ["dbeaver:assistant", "dbeaver"],

@@ -64,6 +64,7 @@ it("finds Code OSS via VS Code aliases and installs it from Store search", async
 });
 
 it.each([
+  ["memos", "carry-unfinished", "Carry unfinished", "split-headings", "Split headings"],
   ["code-server", "modern-workbench", "Modern Workbench", "vertical-tabs", "Vertical Tabs"],
   [
     "openclaw",

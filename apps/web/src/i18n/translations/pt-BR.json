@@ -15511,5 +15511,9 @@
   "fff9316cf5e449b4": "Abrir uma issue",
   "fff9b7f838279ee3": "Nenhum crédito de redefinição restante.",
   "fffadb981a925771": "Notes and docs that stay on this Mac.",
-  "fffd51054a4240ab": "{status, select, inProgress {Lendo um guia de revisão} completed {Leu um guia de revisão} failed {Falha ao ler um guia de revisão} declined {Recusou-se a ler um guia de revisão} stopped {Parou de ler um guia de revisão} other {Lendo um guia de revisão}}"
+  "fffd51054a4240ab": "{status, select, inProgress {Lendo um guia de revisão} completed {Leu um guia de revisão} failed {Falha ao ler um guia de revisão} declined {Recusou-se a ler um guia de revisão} stopped {Parou de ler um guia de revisão} other {Lendo um guia de revisão}}",
+  "324b6da32327bc9e": "Levar tarefas pendentes",
+  "dc6f1e5de3379806": "Crie um rascunho vinculado apenas com as tarefas desmarcadas de uma nota.",
+  "f82dbf0118f157a4": "Dividir por títulos",
+  "fc198bbd36bf1d09": "Confira e crie uma nota vinculada para cada título Markdown."
 }

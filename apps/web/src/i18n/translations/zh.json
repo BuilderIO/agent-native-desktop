@@ -15525,5 +15525,9 @@
   "fff9316cf5e449b4": "提交 issue",
   "fff9b7f838279ee3": "没有可用的重置额度。",
   "fffadb981a925771": "Notes and docs that stay on this Mac.",
-  "fffd51054a4240ab": "{status, select, inProgress {正在读取审查导览} completed {已读取审查导览} failed {读取审查导览失败} declined {已拒绝读取审查导览} stopped {已停止读取审查导览} other {正在读取审查导览}}"
+  "fffd51054a4240ab": "{status, select, inProgress {正在读取审查导览} completed {已读取审查导览} failed {读取审查导览失败} declined {已拒绝读取审查导览} stopped {已停止读取审查导览} other {正在读取审查导览}}",
+  "324b6da32327bc9e": "延续未完成任务",
+  "dc6f1e5de3379806": "仅用笔记中未勾选的任务创建关联草稿。",
+  "f82dbf0118f157a4": "按标题拆分",
+  "fc198bbd36bf1d09": "检查每个 Markdown 标题下的内容并分别创建关联笔记。"
 }
