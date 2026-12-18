@@ -652,3 +652,21 @@ it.each([true, false])(
     expect(createThread).toHaveBeenCalledOnce();
   },
 );
+
+it("reveals the app for a Store mod when its last route is still selected behind Store", async () => {
+  using _agent = setupAgent();
+  await using screen = await render(<div />);
+  const thread = nextThread();
+  threadSelection.current = local + ":" + thread.threadId;
+  createThread.mockResolvedValueOnce(thread);
+  const mod = startAppInstall("squoosh", () => true, {
+    router: screen.router,
+    modId: "crop",
+  });
+  try {
+    await mod.thread;
+    expect(openModChat).toHaveBeenCalledExactlyOnceWith(screen.router, thread);
+  } finally {
+    mod.cancel();
+  }
+});

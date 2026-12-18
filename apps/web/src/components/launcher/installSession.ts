@@ -789,7 +789,7 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
           (!current() && !returned) ||
           owner.revealing ||
           (threadSelection.current === scopedThreadKey(ref) &&
-            (!options.fromEditor || visibleChatEditor() === appId))
+            (!options.modId || visibleChatEditor() === appId))
         )
           return;
         owner.revealing = true;
