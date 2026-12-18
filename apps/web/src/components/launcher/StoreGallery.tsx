@@ -36,6 +36,14 @@ import queryGrid from "./mod-promo/dbeaver-query-studio/preview-1.webp";
 import queryWorkspace from "./mod-promo/dbeaver-query-studio/preview-2.webp";
 import blanksMenu from "../../../../../agent-native/mods/pdfcraft/pdfcraft-find-blanks/assets/preview-1.webp";
 import blanksSelection from "../../../../../agent-native/mods/pdfcraft/pdfcraft-find-blanks/assets/preview-2.webp";
+import deckcraftEstimatePacing1 from "../../../../../agent-native/mods/deckcraft/deckcraft-estimate-pacing/assets/preview-1.webp";
+import deckcraftEstimatePacing2 from "../../../../../agent-native/mods/deckcraft/deckcraft-estimate-pacing/assets/preview-2.webp";
+import deckcraftFlagOverflow1 from "../../../../../agent-native/mods/deckcraft/deckcraft-flag-overflow/assets/preview-1.webp";
+import deckcraftFlagOverflow2 from "../../../../../agent-native/mods/deckcraft/deckcraft-flag-overflow/assets/preview-2.webp";
+import wordcraftFindRepeats1 from "../../../../../agent-native/mods/wordcraft/wordcraft-find-repeats/assets/preview-1.webp";
+import wordcraftFindRepeats2 from "../../../../../agent-native/mods/wordcraft/wordcraft-find-repeats/assets/preview-2.webp";
+import wordcraftCheckAcronyms1 from "../../../../../agent-native/mods/wordcraft/wordcraft-check-acronyms/assets/preview-1.webp";
+import wordcraftCheckAcronyms2 from "../../../../../agent-native/mods/wordcraft/wordcraft-check-acronyms/assets/preview-2.webp";
 import gridcraftUnpivot1 from "../../../../../agent-native/mods/gridcraft/gridcraft-unpivot-columns/assets/preview-1.webp";
 import gridcraftUnpivot2 from "../../../../../agent-native/mods/gridcraft/gridcraft-unpivot-columns/assets/preview-2.webp";
 import gridcraftCompare1 from "../../../../../agent-native/mods/gridcraft/gridcraft-compare-sheets/assets/preview-1.webp";
@@ -58,6 +66,10 @@ const galleries = new Map<string, string[]>([
   ["hyperframes-copy-chapters", [chapters1, chapters2]],
   ["hyperframes-narration", [narrationDetail, narrationStudio]],
   ["pdfcraft-find-blanks", [blanksMenu, blanksSelection]],
+  ["deckcraft-estimate-pacing", [deckcraftEstimatePacing1, deckcraftEstimatePacing2]],
+  ["deckcraft-flag-overflow", [deckcraftFlagOverflow1, deckcraftFlagOverflow2]],
+  ["wordcraft-find-repeats", [wordcraftFindRepeats1, wordcraftFindRepeats2]],
+  ["wordcraft-check-acronyms", [wordcraftCheckAcronyms1, wordcraftCheckAcronyms2]],
   ["gridcraft-unpivot-columns", [gridcraftUnpivot1, gridcraftUnpivot2]],
   ["gridcraft-compare-sheets", [gridcraftCompare1, gridcraftCompare2]],
   ["univer-unpivot-columns", [unpivotDetail, unpivotSheet]],

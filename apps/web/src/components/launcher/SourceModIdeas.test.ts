@@ -155,3 +155,23 @@ it("maps GridCraft source patches to their own distinct cards", () => {
 
   expect(editorPatchIdea("gridcraft", "unknown")).toBeNull();
 });
+
+it.each([
+  ["deckcraft", "deckcraft-estimate-pacing", "deckcraft-flag-overflow"],
+  ["wordcraft", "wordcraft-find-repeats", "wordcraft-check-acronyms"],
+] as const)("keeps the two %s review commands independently addressable", (id, first, second) => {
+  const primary = sourcePackages[first];
+  const extra = sourcePackages[second];
+  const spec = editorSourceById(id);
+  expect(spec?.reviewedPatchSha256).toBe(primary.patchId);
+  expect(spec?.additionalReviewedPatches?.map((patch) => patch.sha256)).toEqual([extra.patchId]);
+  for (const pkg of [primary, extra]) {
+    expect(editorPatchIdea(id, pkg === primary ? undefined : pkg.patchId)).toMatchObject({
+      name: pkg.manifest.title,
+      patchSummary: pkg.manifest.description,
+      instructions: pkg.manifest.metadata.intent,
+      capture: pkg.manifest.id,
+    });
+  }
+  expect(editorPatchIdea(id, "unknown")).toBeNull();
+});

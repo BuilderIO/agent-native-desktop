@@ -5417,3 +5417,34 @@ it("rejects a queued prepare immediately when its AbortSignal aborts", async () 
   releaseHold();
   await preview;
 });
+
+it.each([
+  [
+    "deckcraft",
+    "0.20.0",
+    "99f845c691382f9d6e38d224cd19b617ac49096d",
+    "37827adc41fd165f9a9234ac40f94dbad353aa69",
+  ],
+  [
+    "wordcraft",
+    "0.21.0",
+    "261c6192c03d90fe6de6ca2ccd4beae37f865159",
+    "b076417b5880bd4154bd22f00695b1d28c6bea83",
+  ],
+] as const)(
+  "builds %s against the released web, fonts and WASM pins",
+  async (id, version, revision, fontsRevision) => {
+    const { editorSourceById } = await import("@agent-native/shell/editorSources");
+    expect(editorSourceById(id)).toMatchObject({
+      kind: "rust-trunk",
+      version,
+      revision,
+      fontsRevision,
+      wasmBindgen: "0.2.129",
+      minRustMinor: 95,
+      webDir: `apps/${id}-web`,
+      cargoBin: `${id}-web`,
+      canvasId: `${id}_canvas`,
+    });
+  },
+);
