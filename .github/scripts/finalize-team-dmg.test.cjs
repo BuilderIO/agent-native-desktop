@@ -118,3 +118,33 @@ test("team feed selects the verified app for each Mac and preserves the arm64 fa
   writeFileSync(x64Manifest, readFileSync(x64Manifest, "utf8").replace(version, "0.2.1072"));
   assert.throws(() => assemble(join(root, "stale")), /0\.2\.1072/);
 });
+
+test("each Desktop version pins both standalone editor archives without following latest", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "desktop-downloads-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, "agent-native/shell"), { recursive: true });
+  const pins = join(dir, "agent-native/shell/editorDownloads.ts");
+  const pin = (version) => {
+    execFileSync(process.execPath, [join(__dirname, "pin-editor-downloads.mjs"), dir, version], {
+      cwd: dir,
+    });
+    return JSON.parse(readFileSync(pins, "utf8").split(" = ")[1].split(";")[0]);
+  };
+  const apps = ["figcraft", "photocraft"];
+  for (const app of apps) writeFileSync(join(dir, app + ".zip"), app);
+  const first = pin("0.2.100");
+  writeFileSync(join(dir, "photocraft.zip"), "new edition");
+  const second = pin("0.2.101");
+  for (const app of apps) {
+    assert.equal(first[app].sha256, createHash("sha256").update(app).digest("hex"));
+    assert.equal(
+      first[app].url,
+      "https://github.com/BuilderIO/agent-native-desktop-releases/releases/download/v0.2.100/" +
+        app +
+        ".zip",
+    );
+    assert.equal(second[app].url, first[app].url.replace("v0.2.100", "v0.2.101"));
+  }
+  assert.equal(first.figcraft.sha256, second.figcraft.sha256);
+  assert.notEqual(first.photocraft.sha256, second.photocraft.sha256);
+});

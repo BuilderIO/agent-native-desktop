@@ -1,3 +1,5 @@
+import { editorDownloads } from "./editorDownloads.ts";
+
 export interface ArtcraftApp {
   readonly id: string;
   readonly name: string;
@@ -26,8 +28,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
     url: "",
     web: {
       version: "0.20.0",
-      url: "https://github.com/storytold/figcraft/releases/download/v0.20.0/figcraft-web-0.20.0.zip",
-      sha256: "cc35a8151ceaf5ebd8651069c8d02279d88e1f6d577175eddf48afd4b77577d8",
+      ...editorDownloads.figcraft,
       matchTheme: true,
     },
   },
@@ -40,8 +41,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
     url: "",
     web: {
       version: "0.24.6",
-      url: "https://github.com/storytold/photocraft/releases/download/v0.24.6/photocraft-web-0.24.6.zip",
-      sha256: "70021a1f6c209a2aed6f408faa65baafe6c84981c2ad9200513ebeefaa9348d8",
+      ...editorDownloads.photocraft,
     },
   },
   {

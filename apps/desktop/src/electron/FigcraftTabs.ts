@@ -1,3 +1,4 @@
+import { editorDownloads } from "@agent-native/shell/editorDownloads";
 type DocumentTab = {
   id: number;
   index: number;
@@ -313,7 +314,8 @@ export function figcraftTabsScript(
     (url.pathname !== "/" && url.pathname !== "/index.html") ||
     !url.searchParams.has("control") ||
     app.version !== "0.20.0" ||
-    app.sha256 !== "cc35a8151ceaf5ebd8651069c8d02279d88e1f6d577175eddf48afd4b77577d8"
+    (app.sha256 !== "cc35a8151ceaf5ebd8651069c8d02279d88e1f6d577175eddf48afd4b77577d8" &&
+      app.sha256 !== editorDownloads.figcraft.sha256)
   )
     return;
   return `<script>(${installTabs.toString()})(${JSON.stringify(origin)});</script>`;

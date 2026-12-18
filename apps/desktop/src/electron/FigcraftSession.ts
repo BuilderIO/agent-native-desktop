@@ -1,3 +1,4 @@
+import { editorDownloads } from "@agent-native/shell/editorDownloads";
 type SessionDocTab = {
   id: number;
   index: number;
@@ -409,7 +410,12 @@ export function figcraftSessionScript(
     !url.searchParams.has("control")
   )
     return undefined;
-  if (app && (app.version !== FIGCRAFT_VERSION || app.sha256 !== FIGCRAFT_SHA256)) return undefined;
+  if (
+    app &&
+    (app.version !== FIGCRAFT_VERSION ||
+      (app.sha256 !== FIGCRAFT_SHA256 && app.sha256 !== editorDownloads.figcraft.sha256))
+  )
+    return undefined;
   const target = JSON.stringify(origin).replaceAll("<", "\\u003c");
   return `<script>(${installSession.toString()})(${target});</script>`;
 }
