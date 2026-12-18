@@ -1,5 +1,9 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Editor source builds probe local toolchains and unpack pinned archives without system-wide installs.
-import { isPnpmEditorSource, type EditorSourceSpec } from "@agent-native/shell/editorSources";
+import {
+  isPnpmEditorSource,
+  type EditorSourceSpec,
+  type RustTrunkEditorSourceSpec,
+} from "@agent-native/shell/editorSources";
 import { createT3BuildTools } from "./T3BuildTools.ts";
 import { gitRelease, intelMac } from "./MacToolReleases.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -239,7 +243,7 @@ function compatibleRust(version: string, minMinor: number) {
   );
 }
 
-function usesTrunk(spec: Extract<EditorSourceSpec, { kind: "rust-trunk" }>) {
+function requiresTrunk(spec: RustTrunkEditorSourceSpec) {
   return spec.build !== "xtask-web" && spec.id !== "effectcraft" && spec.id !== "filmcraft";
 }
 
@@ -986,7 +990,7 @@ export function createEditorBuildTools(
       return;
     }
 
-    const needsTrunk = usesTrunk(spec);
+    const needsTrunk = requiresTrunk(spec);
     const [git, rust, trunk, bindgen] = await Promise.all([
       findGit(),
       findRust(spec.minRustMinor),
@@ -1186,7 +1190,7 @@ export function createEditorBuildTools(
     if (spec.kind !== "rust-trunk") {
       throw new Error(`trunk is not used for ${spec.name}.`);
     }
-    const needsTrunk = usesTrunk(spec);
+    const needsTrunk = requiresTrunk(spec);
     const [rust, trunk, bindgen] = await Promise.all([
       findRust(spec.minRustMinor),
       needsTrunk ? findTrunk() : Promise.resolve(undefined),

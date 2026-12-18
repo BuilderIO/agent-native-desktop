@@ -3,8 +3,15 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { appShortcutArgument, readEditorShortcutHref } from "@t3tools/shared/appShortcutLink";
-import { compileMacApplet, readMacAppletScript, replaceMacApplet } from "./MacAppletCompiler.ts";
-import { launcherHome } from "./T3Shortcut.ts";
+import {
+  compileMacApplet,
+  readMacAppletScript,
+  replaceMacApplet,
+  verifyMacApplet,
+} from "./MacAppletCompiler.ts";
+import { pinDockTile } from "./MacDock.ts";
+import { isT3Standalone } from "./T3Standalone.ts";
+import { launcherHome, standaloneAppPath } from "./T3Shortcut.ts";
 
 const suffix = " (Agent Native)";
 const maxIcon = 512 * 1024;
@@ -115,36 +122,71 @@ export function macAppStatus(name: string, url: string): Promise<MacAppStatus> {
 }
 
 export function installMacApp(spec: MacAppSpec): Promise<MacAppStatus> {
+  return serially(() => installApplet(spec));
+}
+
+async function installApplet(spec: MacAppSpec) {
+  const url = webUrl(spec.url);
+  const where = place(spec.name);
+  if (!where) throw new Error("Mac app shortcuts are only available in the installed Mac app.");
+  const { state } = await inspect(where.target);
+  if (state === "other") throw new Error(`A different item already exists at ${where.target}.`);
+  await NodeFSP.mkdir(where.folder, { recursive: true });
+  const launcher = NodePath.resolve(process.execPath, "../../..");
+  await using stage = await NodeFSP.mkdtempDisposable(
+    NodePath.join(where.folder, ".agent-native-app-"),
+  );
+  const applet = NodePath.join(stage.path, NodePath.basename(where.target));
+  await compileMacApplet(applet, macAppScript(launcher, url), {
+    name: "App",
+    source: () => {
+      const { ext, data } = iconBytes({ ...spec, url });
+      return { filename: `icon.${ext}`, data };
+    },
+    size: 1024,
+    fallbackSvg: () => macAppIconSvg(spec.name, url),
+    displayName: NodePath.basename(macAppBundleName(spec.name), ".app"),
+  });
+  if (state === "ours") {
+    await replaceMacApplet(applet, where.target);
+  } else {
+    if ((await inspect(where.target)).state !== "missing")
+      throw new Error("The installation changed. Try again.");
+    await NodeFSP.rename(applet, where.target);
+  }
+  return { supported: true, installed: true };
+}
+
+// Launch via the Store id so Ghostty gets its isolated config and HUD even after a restart.
+export function pinMacApp(id: string, spec?: MacAppSpec) {
   return serially(async () => {
-    const url = webUrl(spec.url);
-    const where = place(spec.name);
-    if (!where) throw new Error("Mac app shortcuts are only available in the installed Mac app.");
-    const { state } = await inspect(where.target);
-    if (state === "other") throw new Error(`A different item already exists at ${where.target}.`);
-    await NodeFSP.mkdir(where.folder, { recursive: true });
-    const launcher = NodePath.resolve(process.execPath, "../../..");
-    await using stage = await NodeFSP.mkdtempDisposable(
-      NodePath.join(where.folder, ".agent-native-app-"),
-    );
-    const applet = NodePath.join(stage.path, NodePath.basename(where.target));
-    await compileMacApplet(applet, macAppScript(launcher, url), {
-      name: "App",
-      source: () => {
-        const { ext, data } = iconBytes({ ...spec, url });
-        return { filename: `icon.${ext}`, data };
-      },
-      size: 1024,
-      fallbackSvg: () => macAppIconSvg(spec.name, url),
-      displayName: NodePath.basename(macAppBundleName(spec.name), ".app"),
-    });
-    if (state === "ours") {
-      await replaceMacApplet(applet, where.target);
+    const home = launcherHome();
+    if (!home || process.env.AGENT_NATIVE_PROFILE_ROOT || process.env.AGENT_NATIVE_ISOLATED === "1")
+      throw new Error("Pinning requires the installed Mac app.");
+    const folder = NodePath.join(home, "Applications");
+    await NodeFSP.mkdir(folder, { recursive: true });
+    if (!(await NodeFSP.lstat(folder)).isDirectory())
+      throw new Error("Expected the account’s Applications folder.");
+
+    let target: string;
+    if (id === "t3") {
+      target = standaloneAppPath();
+      if (target !== NodePath.join(folder, "T3 (Custom).app") || !(await isT3Standalone(target)))
+        throw new Error("Install T3 (Custom) with agent_native_manage_app, target mac_app, first.");
     } else {
-      if ((await inspect(where.target)).state !== "missing")
-        throw new Error("The installation changed. Try again.");
-      await NodeFSP.rename(applet, where.target);
+      if (!spec || readEditorShortcutHref(spec.url) !== id) throw new Error("Choose a Store app.");
+      target = NodePath.join(folder, macAppBundleName(spec.name));
+      let current = await inspect(target);
+      if (current.state === "missing") {
+        await installApplet(spec);
+        current = await inspect(target);
+      }
+      if (current.script !== macAppScript(NodePath.resolve(process.execPath, "../../.."), spec.url))
+        throw new Error("A different app already uses this shortcut name.");
     }
-    return { supported: true, installed: true };
+    await verifyMacApplet(target);
+    await pinDockTile(target);
+    return { enabled: true };
   });
 }
 

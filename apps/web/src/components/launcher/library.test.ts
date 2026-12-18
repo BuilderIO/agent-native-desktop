@@ -1307,6 +1307,35 @@ it.each([
   },
 );
 
+it("does not remember PhotoCraft after Cancel during its parent download, even on a late success", async () => {
+  const { ensure, saved } = setup();
+  const pending = Promise.withResolvers<{ version: string }>();
+  const source = vi.fn(({ action }: { action: string; requestId?: string }) =>
+    action === "open" ? pending.promise : Promise.resolve({}),
+  );
+  vi.stubGlobal("launcherPackages", { source, ensure, t3Supported: true });
+  const library = await import("./library");
+  const app = library.editors.find(({ id }) => id === "photocraft")!;
+  const controller = new AbortController();
+  const acquiring = library.acquireForMod(app, controller.signal);
+  await vi.waitFor(() =>
+    expect(source).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "open", id: app.id, background: true }),
+    ),
+  );
+  controller.abort();
+  expect(source).toHaveBeenCalledWith({
+    action: "cancelOpen",
+    requestId: source.mock.calls[0]![0].requestId,
+  });
+  pending.resolve({ version: "1" });
+  await expect(acquiring).resolves.toBe(false);
+  expect(saved().installed?.photocraft).toBeUndefined();
+  expect(ensure).not.toHaveBeenCalled();
+  await expect(library.acquireForMod(app, new AbortController().signal)).resolves.toBe(true);
+  expect(saved().installed.photocraft.version).toBe("1");
+});
+
 it("acquireForMod returns false with no phantom install on cancelled, failed or versionless replies, with a fresh UUID per attempt", async () => {
   const { ensure, saved } = setup();
   const source = vi
@@ -1840,4 +1869,37 @@ it("acquireForMod returns false and preserves the prerequisite error when editor
   await expect(library.acquireForMod(posthog, new AbortController().signal)).resolves.toBe(false);
   expect(saved()?.installed?.posthog).toBeUndefined();
   expect(library.consumePrerequisiteError("posthog")).toMatch(/Could not download PostHog/i);
+});
+
+it("requires an installed Store app and explicit pin, and checks T3 separately", async () => {
+  setup();
+  const source = vi.fn(async (request: { action: string }) =>
+    request.action === "macAppPin"
+      ? { enabled: true }
+      : { nativeExternal: { installed: true, version: "1.4.0" } },
+  );
+  vi.stubGlobal("launcherPackages", { source, t3Supported: true, t3ShortcutSupported: true });
+  const { acquireById } = await import("./library");
+  expect(await acquireById("ghostty", "pin_to_dock")).toMatchObject({ status: "unavailable" });
+  expect(source).not.toHaveBeenCalled();
+  expect(await acquireById("ghostty", "get")).toMatchObject({ status: "opened" });
+  expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "macAppPin" }));
+  expect(await acquireById("ghostty", "pin_to_dock")).toEqual({
+    status: "pinned",
+    detail: "Ghostty",
+  });
+  expect(source).toHaveBeenLastCalledWith({
+    action: "macAppPin",
+    id: "ghostty",
+    macApp: expect.objectContaining({ name: "Ghostty", url: "agentnative-app://open/ghostty" }),
+  });
+  source.mockRejectedValueOnce(new Error("Install T3 (Custom) first."));
+  expect(await acquireById("t3", "pin_to_dock")).toEqual({
+    status: "failed",
+    detail: "Install T3 (Custom) first.",
+  });
+  expect(await acquireById("t3", "pin_to_dock")).toEqual({
+    status: "pinned",
+    detail: "T3 Code",
+  });
 });
