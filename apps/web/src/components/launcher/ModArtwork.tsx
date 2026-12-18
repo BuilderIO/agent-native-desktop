@@ -96,6 +96,7 @@ const summaries = new Map([
     "figcraft-stress-test-text",
     msg("Stretch labels by 35% to see which buttons break when the design gets translated."),
   ],
+  ["figcraft-simulate-colorblindness", msg("Compare four color vision modes.")],
   ["photocraft-history", msg("Slide across your canvas to compare edits.")],
   ["photocraft-separate-texture", msg("Retouch skin texture and tone separately.")],
   ["photocraft-darkroom", msg("Edit edge to edge in PhotoCraft.")],
