@@ -314,16 +314,12 @@ it("workspace Get queues distinct rows, cancels only the waiting choice and keep
   }
 });
 
-it("workspace Get exposes shared Assistant Mentions without opening or acquiring Team Chat", async () => {
+it("omits shared mods for excluded apps even when the workspace offers every setup", async () => {
   onGuest.mockReturnValue(() => {});
   read.mockResolvedValue(catalog);
   const open = vi.fn();
-  apply
-    .mockReset()
-    .mockResolvedValueOnce([{ status: "applied", id: "local-assistant-mentions", enabled: true }]);
-  persist
-    .mockReset()
-    .mockImplementation(async ({ input }) => ({ _tag: "Success", value: input.patch }));
+  apply.mockReset();
+  persist.mockReset();
   const config = vi
     .spyOn(appAtomRegistry, "get")
     .mockReturnValue({ settings: { enabledStarterMods: [], pausedStarterMods: [] } });
@@ -335,11 +331,12 @@ it("workspace Get exposes shared Assistant Mentions without opening or acquiring
         </TooltipProvider>
       </GTProvider>,
     );
-    await screen.getByRole("button", { name: "Get Assistant Mentions" }).click();
-    await vi.waitFor(() => expect(persist).toHaveBeenCalledTimes(1));
-    expect(apply).toHaveBeenCalledExactlyOnceWith("focus-test", [
-      { id: "local-assistant-mentions", enabled: true },
-    ]);
+    await expect.element(screen.getByRole("button", { name: "Get Focus Blocks" })).toBeEnabled();
+    await expect
+      .element(screen.getByRole("button", { name: "Get Assistant Mentions" }))
+      .not.toBeInTheDocument();
+    expect(persist).not.toHaveBeenCalled();
+    expect(apply).not.toHaveBeenCalled();
     expect(open).not.toHaveBeenCalled();
     await expect
       .element(screen.getByText("Priority Feed", { exact: true }))

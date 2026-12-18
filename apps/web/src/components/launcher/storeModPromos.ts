@@ -1,11 +1,10 @@
 import { msg } from "gt-react";
 import { hasMacTools } from "./library";
-import { modHiddenFromStore } from "./storeHidden";
 import { modImages, modSummary } from "./ModArtwork";
 import { sidebarListing } from "./SidebarModCard";
 import { isPending, type ReviewedMod } from "./useReviewedMods";
 import type { useStarterModInstaller } from "../mods/useStarterModInstaller";
-import { modStatus, discoverMods } from "../mods/modState";
+import { modStatus, storeStarterMods } from "../mods/modState";
 import type { MessageResolver } from "~/i18n/messages";
 
 // The Store's own mod picks. `search` narrows the Mods tab to the mod.
@@ -123,9 +122,7 @@ export function featuredMods(
       .map((item) => sidebarListing(item).promoId),
   );
   const starter = new Set(
-    discoverMods("all")
-      .filter((mod) => !modHiddenFromStore(mod) && !mod.requiresCatalog)
-      .map((mod) => mod.id),
+    storeStarterMods.filter((mod) => !mod.requiresCatalog).map((mod) => mod.id),
   );
   return picks.flatMap((pick) => {
     if (unavailable.has(pick.id)) return [];
