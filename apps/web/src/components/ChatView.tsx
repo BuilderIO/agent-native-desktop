@@ -173,7 +173,14 @@ import {
 import { lazy, Suspense } from "react";
 import { useSideToolBridge } from "./launcher/sideTools";
 import { resolveSourceTurnMessageId } from "./launcher/sourceTurn";
-import { editors, setAppPaneHidden, toggleEditorChat, useLibrary } from "./launcher/library";
+import { restoreThreadTab } from "./launcher/ThreadTabs";
+import {
+  editors,
+  setAppPaneHidden,
+  setPickerOpen,
+  toggleEditorChat,
+  useLibrary,
+} from "./launcher/library";
 import { ChatSidebarTabs } from "./launcher/ChatSidebarTabs";
 import { SidebarBrand } from "./launcher/SidebarBrand";
 import { appChatHeading, sidebarAppearance } from "./launcher/sidebarAppearance";
@@ -203,13 +210,14 @@ import {
 import { AsyncResult } from "effect/reactivity";
 import { isElectron } from "../env";
 import {
+  adjacentChatTab,
   chatTabRoute,
   chatTabsFor,
   closeChatSidebarTab,
   newSideChatOptions,
   useChatSidebarTabs,
 } from "~/chatSidebarTabs";
-import { useLauncherThreads } from "~/launcherThreadTabs";
+import { showThreadTab, useLauncherThreads } from "~/launcherThreadTabs";
 import { useActiveThreadRef } from "../hooks/useActiveThreadRef";
 import { composerRequiresModifier } from "../composer-logic";
 import {
@@ -332,6 +340,7 @@ import {
   useWorkspaceAppEntries,
 } from "@agent-native/shell";
 import { WorkspaceAppsLauncher } from "./WorkspaceAppsLauncher";
+import { AppPanePicker } from "./launcher/AppPanePicker";
 import { useStorePreview } from "./launcher/useStorePreview";
 
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -559,6 +568,8 @@ export default function ChatView(props: ChatViewProps) {
     embedded: parentPanel,
   } = props;
   const embedded = parentPanel !== undefined;
+  const launcherPreview = useLauncherPreview();
+  const launcherHeader = IS_AGENT_NATIVE && launcherPreview && !embedded;
   const launcherChat = use(LauncherSideChatContext) && !embedded;
   // A library editor whose app pane is hidden leaves this chat as the only pane.
   const library = useLibrary();
@@ -1175,7 +1186,8 @@ export default function ChatView(props: ChatViewProps) {
   const activeThreadRef = useActiveThreadRef(activeThread);
   const activeThreadKey = activeThreadRef ? scopedThreadKey(activeThreadRef) : null;
   const workspaceAppEntryList = useWorkspaceAppEntries();
-  const shellAppEntries = isElectron && isPreviewSupportedInRuntime() ? workspaceAppEntryList : [];
+  const shellAppEntries =
+    launcherHeader || (isElectron && isPreviewSupportedInRuntime()) ? workspaceAppEntryList : [];
 
   const activeEnvironmentServerBrowser = useEnvironmentSupportsServerBrowser(
     activeThreadRef?.environmentId ?? null,
@@ -1262,7 +1274,7 @@ export default function ChatView(props: ChatViewProps) {
   const previewPanelOpen = activeRightPanelKind === "preview" && browserAvailable;
   const rightPanelOpen = resolveRightPanelOpen({
     chatBesideApp: compactComposer,
-    requestedOpen: rightPanelState.isOpen,
+    requestedOpen: rightPanelState.isOpen && (!launcherHeader || !!activeRightPanelSurface),
   });
   const { active: panelAnimationsActive, durationMs: panelAnimationDurationMs } =
     usePanelAnimationSettings();
@@ -1350,28 +1362,27 @@ export default function ChatView(props: ChatViewProps) {
   const appTabs = useLauncherThreads((threads) =>
     activeThreadKey ? threads.get(activeThreadKey) : undefined,
   );
-  const hasAppTabs = !!appTabs?.active;
   const groupedChatTabs = useChatSidebarTabs((state) => chatTabsFor(state.groups, activeThreadKey));
   const chatTabs =
     groupedChatTabs.length > 0 ? groupedChatTabs : activeThreadKey ? [activeThreadKey] : [];
   const selectChatTab = (key: string) => {
     const ref = parseScopedThreadKey(key);
-    if (ref) void navigate(chatTabRoute(ref));
+    if (ref) return navigate(chatTabRoute(ref));
   };
-  const closeChatTab = (key: string) => {
-    const next = closeChatSidebarTab(key);
-    if (next && key === activeThreadKey) selectChatTab(next);
+  const closeChatTab = async (key: string) => {
+    const next = adjacentChatTab(key);
+    if (!next) return;
+    if (key === activeThreadKey) await selectChatTab(next);
+    closeChatSidebarTab(key);
   };
   const handleNewThreadInActiveProject = () => {
-    if (launcherChat) {
-      if (activeProjectRef)
-        void handleNewThread(activeProjectRef, {
-          fresh: true,
-          ...newSideChatOptions(activeThreadKey, activeProjectRef.environmentId),
-          localSource: true,
-          envMode: "local",
-          startFromOrigin: false,
-        });
+    if (launcherChat || launcherHeader) {
+      if (!activeProjectRef) return startNewChatBesideApp();
+      void handleNewThread(activeProjectRef, {
+        fresh: true,
+        ...newSideChatOptions(activeThreadKey, activeProjectRef.environmentId),
+        ...(launcherChat ? { localSource: true, envMode: "local", startFromOrigin: false } : {}),
+      });
       return;
     }
     if (IS_AGENT_NATIVE) {
@@ -1574,7 +1585,6 @@ export default function ChatView(props: ChatViewProps) {
     automaticEnvironment,
     autoUpdateEnvironments,
   });
-  const launcherPreview = useLauncherPreview();
   const launch = useAppLaunch(activeThreadKey ?? "");
   // Closing the last editor tab leaves its unsent chat with the same placeholder model.
   const initialAppChat =
@@ -3114,14 +3124,8 @@ export default function ChatView(props: ChatViewProps) {
     ];
   })() as ComposerBannerStackItem[];
   // Beside the bundled apps only: an installed app, a local app or a real workspace catalog keeps the page theirs.
-  const showStorePreview = useStorePreview(
-    IS_AGENT_NATIVE &&
-      isElectron &&
-      launcherPreview &&
-      !embedded &&
-      !launcherChat &&
-      isDraftHeroState &&
-      composerBannerItems.length === 0,
+  const { installedApps, showStorePreview } = useStorePreview(
+    launcherHeader && !launcherChat && isDraftHeroState && composerBannerItems.length === 0,
   );
 
   if (
@@ -3173,6 +3177,16 @@ export default function ChatView(props: ChatViewProps) {
     }
   });
 
+  const openAppPane = useStableCallback(() => {
+    if (editorPaneHidden) return setAppPaneHidden(false);
+    const hidden = appTabs?.hiddenTab;
+    if (activeThreadKey && hidden && appTabs.tabs.includes(hidden)) {
+      showThreadTab(activeThreadKey, hidden, true);
+      restoreThreadTab(activeThreadKey, hidden, true);
+    } else setPickerOpen(true);
+  });
+  const toggleChatPanel =
+    launcherHeader && !compactComposer && !rightPanelOpen ? openAppPane : toggleRightPanelStable;
   const rightPanelTabsRef = useRef<RightPanelTabsHandle>(null);
   const closeActiveRightPanelSurfaceStable = useStableCallback(() => {
     if (rightPanelTabsRef.current?.closeSelectedTabs()) return;
@@ -3196,6 +3210,7 @@ export default function ChatView(props: ChatViewProps) {
     commands: {
       ...terminalShortcuts,
       ...rightPanelShortcuts,
+      "rightPanel.toggle": () => toggleChatPanel(),
       ...threadLifecycleShortcuts,
       "rightPanel.close": ({ event }) => {
         if (!activeRightPanelSurface) return false;
@@ -3243,14 +3258,14 @@ export default function ChatView(props: ChatViewProps) {
   useEffect(() => {
     if (embedded || backgroundThread) return;
     return window.desktopBridge?.onMenuAction((action) => {
-      if (action === "rightPanel.toggle") toggleRightPanelStable();
+      if (action === "rightPanel.toggle") toggleChatPanel();
       else if (action === "rightPanel.toggleMaximized") toggleRightPanelMaximizedStable();
       else if (action === "rightPanel.close") closeActiveRightPanelSurfaceStable();
     });
   }, [
     embedded,
     backgroundThread,
-    toggleRightPanelStable,
+    toggleChatPanel,
     toggleRightPanelMaximizedStable,
     closeActiveRightPanelSurfaceStable,
   ]);
@@ -3906,28 +3921,43 @@ export default function ChatView(props: ChatViewProps) {
     onToggleRightPanel: toggleRightPanelStable,
   } satisfies PanelLayoutControlsProps;
   // Keep editor actions and panel toggles in one row so the title yields to both.
-  const inlineChatControls = compactComposer || (editorPaneHidden && !rightPanelPresent);
-  const tabbedChats =
-    inlineChatControls && (launcherChat || workspaceCompact) && chatTabs.length > 1;
-  const appChatActions = launcherChat
-    ? {
-        onNewChatBesideApp: handleNewThreadInActiveProjectStable,
-        onCloseChatBesideApp: editorPaneHidden || buildDraft ? undefined : toggleEditorChat,
-        onOpenAppPane: editorPaneHidden && !buildDraft ? () => setAppPaneHidden(false) : undefined,
-      }
-    : workspaceCompact
-      ? { onNewChatBesideApp: startNewChatBesideApp, onCloseChatBesideApp: toggleWorkspaceAppChat }
-      : {};
+  const inlineChatControls =
+    compactComposer || ((launcherHeader || editorPaneHidden) && !rightPanelPresent);
+  const tabbedChats = inlineChatControls && chatTabs.length > 1;
+  const hideChatTitle = tabbedChats || (launcherHeader && isDraftHeroState);
+  const appChatActions =
+    (launcherHeader || editorPaneHidden) && !compactComposer && !buildDraft
+      ? { onNewChatBesideApp: handleNewThreadInActiveProjectStable, onOpenAppPane: openAppPane }
+      : launcherChat
+        ? {
+            onNewChatBesideApp: handleNewThreadInActiveProjectStable,
+            onCloseChatBesideApp: buildDraft ? undefined : toggleEditorChat,
+          }
+        : workspaceCompact
+          ? {
+              onNewChatBesideApp: launcherHeader
+                ? handleNewThreadInActiveProjectStable
+                : startNewChatBesideApp,
+              onCloseChatBesideApp:
+                library.pickerOpen && !workspaceApp ? undefined : toggleWorkspaceAppChat,
+            }
+          : {};
   const panelToggleControls = (
     <PanelLayoutControls
       {...panelToggleControlProps}
       showThreadPanelControl={
-        !isAlwaysOnThread && !compactComposer && !browserApp && !inlineRightPanelOwnsTitleBar
+        !launcherHeader &&
+        !isAlwaysOnThread &&
+        !compactComposer &&
+        !browserApp &&
+        !inlineRightPanelOwnsTitleBar
       }
-      showTerminalControl={!isAlwaysOnThread && !compactComposer && !browserApp}
-      showRightPanelControl={!compactComposer && !browserApp}
+      showTerminalControl={!launcherHeader && !isAlwaysOnThread && !compactComposer && !browserApp}
+      showRightPanelControl={!compactComposer && !browserApp && (!launcherHeader || rightPanelOpen)}
       {...appChatActions}
-      newChatBesideAppDisabled={isLocalDraftThread && timelineEmpty && !hasAppTabs}
+      newChatBesideAppDisabled={
+        !launcherHeader && isLocalDraftThread && timelineEmpty && !appTabs?.active
+      }
     />
   );
   const threadPanelHeaderControl = <ThreadPanelHeaderControl {...panelToggleControlProps} />;
@@ -3940,7 +3970,9 @@ export default function ChatView(props: ChatViewProps) {
   );
   // Agent-Native: once the chat's app pane is closed, the header offers that app back (ENG-14731).
   const chatAppReopenControl =
-    embedded || shellAppEntries.length === 0 ? null : <ChatAppReopenButton appKey={reopenAppKey} />;
+    launcherHeader || embedded || shellAppEntries.length === 0 ? null : (
+      <ChatAppReopenButton appKey={reopenAppKey} />
+    );
   const panelLayoutControls = (
     <WorkspaceTitlebarControls
       showMaximizeControl={!shouldUsePlanSidebarSheet}
@@ -4011,6 +4043,7 @@ export default function ChatView(props: ChatViewProps) {
                     "flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center pl-(--workspace-gutter-start)",
                     compactComposer ? "pr-2.5" : "pr-(--workspace-gutter-end)",
                   ),
+              hideChatTitle && "justify-end",
               COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
             )}
           >
@@ -4023,7 +4056,9 @@ export default function ChatView(props: ChatViewProps) {
             {!inlineChatControls && !rightPanelControlsAtRoot && !rightPanelControlsInPanel
               ? panelLayoutControls
               : null}
-            {inlineRightPanelOwnsTitleBar && !browserApp ? threadPanelHeaderControl : null}
+            {inlineRightPanelOwnsTitleBar && !launcherHeader && !browserApp
+              ? threadPanelHeaderControl
+              : null}
             {browserChatBeside && !shouldUsePlanSidebarSheet ? browserChatCloseControl : null}
             {tabbedChats ? (
               <ChatSidebarTabs
@@ -4033,7 +4068,7 @@ export default function ChatView(props: ChatViewProps) {
                 onClose={closeChatTab}
               />
             ) : null}
-            {tabbedChats ? null : brandedHeader && appearance ? (
+            {hideChatTitle ? null : brandedHeader && appearance ? (
               <SidebarBrand
                 iconOnly={isServerThread}
                 appearance={appearance}
@@ -4041,7 +4076,7 @@ export default function ChatView(props: ChatViewProps) {
                 provider={override ? selectedProviderEntry?.displayName : undefined}
               />
             ) : null}
-            {tabbedChats ? null : !brandedHeader || !appearance || isServerThread ? (
+            {hideChatTitle ? null : !brandedHeader || !appearance || isServerThread ? (
               <ChatHeader
                 activeThreadEnvironmentId={activeThread.environmentId}
                 activeThreadId={activeThread.id}
@@ -4266,9 +4301,11 @@ export default function ChatView(props: ChatViewProps) {
                 "scrollbar-gutter-both",
                 buildHero
                   ? "pointer-events-none absolute inset-0 z-20 flex min-h-0 items-start overflow-auto"
-                  : isDraftHeroState
-                    ? "pointer-events-none absolute inset-0 z-20 flex min-h-0 flex-col items-start overflow-auto before:basis-[max(0px,calc(50%-5rem))] *:shrink-0 [@media(max-height:34rem)]:before:basis-[max(0px,calc(100%-12rem))]"
-                    : "pointer-events-none absolute inset-x-0 bottom-0 z-20 pt-1.5 sm:pt-2",
+                  : isDraftHeroState && launcherHeader
+                    ? "pointer-events-none absolute inset-0 z-20 flex min-h-0 flex-col items-start overflow-auto before:basis-[max(0px,calc(33%-3rem))] *:shrink-0"
+                    : isDraftHeroState
+                      ? "pointer-events-none absolute inset-0 z-20 flex min-h-0 flex-col items-start overflow-auto before:basis-[max(0px,calc(50%-5rem))] *:shrink-0 [@media(max-height:34rem)]:before:basis-[max(0px,calc(100%-12rem))]"
+                      : "pointer-events-none absolute inset-x-0 bottom-0 z-20 pt-1.5 sm:pt-2",
               )}
             >
               <div
@@ -4292,9 +4329,11 @@ export default function ChatView(props: ChatViewProps) {
                   {isDraftHeroState ? (
                     <div
                       className={
-                        IS_AGENT_NATIVE && (shellAppEntries.length > 0 || showStorePreview)
-                          ? "pt-10 pb-2 sm:pt-16"
-                          : "absolute inset-x-0 bottom-full"
+                        launcherHeader
+                          ? "pb-2"
+                          : IS_AGENT_NATIVE && shellAppEntries.length > 0
+                            ? "pt-10 pb-2 sm:pt-16"
+                            : "absolute inset-x-0 bottom-full"
                       }
                     >
                       <div
@@ -4701,12 +4740,17 @@ export default function ChatView(props: ChatViewProps) {
                         </div>
                       ) : null}
                     </div>
+                    {installedApps.length > 0 ? (
+                      <AppPanePicker installedApps={installedApps} />
+                    ) : null}
                     {isDraftHeroState && showStorePreview ? (
                       <Suspense fallback={null}>
                         <StorePreview className="pointer-events-auto mt-6" />
                       </Suspense>
                     ) : null}
-                    {isDraftHeroState && shellAppEntries.length > 0 ? (
+                    {isDraftHeroState &&
+                    installedApps.length === 0 &&
+                    shellAppEntries.length > 0 ? (
                       <WorkspaceAppsLauncher
                         className="pointer-events-auto mt-3"
                         entries={shellAppEntries}
@@ -4738,7 +4782,7 @@ export default function ChatView(props: ChatViewProps) {
               />
             ) : null}
 
-            {embedded || isElectron ? null : (
+            {embedded || isElectron || launcherHeader ? null : (
               <>
                 <BranchRestoreConfirmHost
                   threadKey={activeThreadKey}

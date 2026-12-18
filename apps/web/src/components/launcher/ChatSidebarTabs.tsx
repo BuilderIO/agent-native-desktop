@@ -29,7 +29,7 @@ function ChatSidebarTab(props: {
     <div
       ref={active ? revealActiveTab : undefined}
       className={cn(
-        "group/tab flex h-7 min-w-0 shrink-0 items-center rounded-md border border-transparent pr-0.5 text-xs",
+        "group/tab flex h-7 min-w-24 items-center rounded-md border border-transparent pr-0.5 text-xs",
         active
           ? "border-border/70 bg-background shadow-xs"
           : "text-muted-foreground hover:bg-hover hover:text-foreground",
@@ -39,7 +39,7 @@ function ChatSidebarTab(props: {
         type="button"
         data-chat-sidebar-tab=""
         aria-current={active ? "page" : undefined}
-        className="flex h-full min-w-0 items-center rounded-md px-2 font-medium"
+        className="flex h-full min-w-0 grow items-center rounded-md px-1.5 font-medium"
         onClick={() => onSelect(threadKey)}
       >
         <span className="max-w-40 truncate">{name}</span>
@@ -71,7 +71,7 @@ export function ChatSidebarTabs(props: {
   return (
     <nav
       aria-label={gt("Chats")}
-      className="flex min-w-0 grow items-center gap-1 overflow-x-auto py-1 [scrollbar-width:none]"
+      className="flex min-w-0 grow items-center gap-1 overflow-x-auto py-1 [scrollbar-width:none] [-webkit-app-region:no-drag]"
     >
       {props.tabs.map((key) => (
         <ChatSidebarTab

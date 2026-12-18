@@ -118,7 +118,7 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
     setPickerOpen(false);
     if (owner) hideThreadTabs(owner);
     if (selected) hideWorkspaceApp();
-    else {
+    else if (current) {
       if (!sideChat) toggleChat();
       setAppPaneHidden(true);
     }
@@ -147,10 +147,13 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
       unsubscribe();
     };
   }
-  const chatVisible = selected ? appMode === "panel" : isChatShown({ panel, modsBesideChat });
+  const emptyPane = pickerOpen && !selected && !current;
+  const chatVisible = selected
+    ? appMode === "panel"
+    : emptyPane || isChatShown({ panel, modsBesideChat });
   const chatLabel = chatVisible ? gt("Hide chat") : gt("Chat");
   const supportsChat = current !== undefined && !isLocalApp(current);
-  const canHidePane = !!selected || sideChat || supportsChat;
+  const canHidePane = emptyPane || !!selected || sideChat || supportsChat;
   const supportsMods =
     supportsChat &&
     activeTab &&
@@ -405,25 +408,27 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
       >
         {ordered.map(tab)}
       </div>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              variant={pickerOpen ? "secondary" : "ghost"}
-              size="icon-sm"
-              aria-label={gt("New tab")}
-              aria-expanded={pickerOpen}
-              onClick={newTab}
-            />
-          }
-        >
-          <PlusIcon />
-        </TooltipTrigger>
-        <TooltipPopup>
-          {gt("New tab")}
-          {tabShortcut ? ` · ${tabShortcut}` : null}
-        </TooltipPopup>
-      </Tooltip>
+      {!emptyPane && (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                variant={pickerOpen ? "secondary" : "ghost"}
+                size="icon-sm"
+                aria-label={gt("New tab")}
+                aria-expanded={pickerOpen}
+                onClick={newTab}
+              />
+            }
+          >
+            <PlusIcon />
+          </TooltipTrigger>
+          <TooltipPopup>
+            {gt("New tab")}
+            {tabShortcut ? ` · ${tabShortcut}` : null}
+          </TooltipPopup>
+        </Tooltip>
+      )}
       <div className="min-w-3 flex-1 [-webkit-app-region:drag]" />
       <AppHistory
         current={current}
