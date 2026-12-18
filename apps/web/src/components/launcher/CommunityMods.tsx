@@ -17,7 +17,7 @@ import { source, type PublishedMod } from "./sourceClient";
 export function ReviewMod({ id, workspace }: { id: string; workspace: string }) {
   return <StoreListingPane id={id} workspace={workspace} close={() => showModListing(workspace)} />;
 }
-function reviewTarget({ mod }: PublishedMod) {
+export function reviewTarget({ mod }: Pick<PublishedMod, "mod">) {
   const id = mod.app;
   const pin = id === "t3" ? t3Guest.revision : editorSourceById(id)?.revision;
   if (!pin || pin !== mod.base) return;

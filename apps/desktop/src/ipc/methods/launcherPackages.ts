@@ -371,7 +371,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
       packages.version,
       t3Supported,
       undefined,
-      (id) => packages.ensure(id, "manual"),
+      (id, transfer) => packages.ensure(id, "manual", transfer),
       transport,
       teamServiceFor,
       undefined,
