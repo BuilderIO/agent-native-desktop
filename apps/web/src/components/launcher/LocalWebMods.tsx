@@ -7,9 +7,8 @@ import { useEffect, useState } from "react";
 import { editors, useLibrary } from "./library";
 import { localWebMods, type LocalWebModState } from "./localWebClient";
 import { NativeMods, type NativeMod } from "./NativeMods";
-import { changeHostMod, hostModActions, useHostMods } from "./hostMods";
+import { hostModActions, subscribeHostMods, useHostMods } from "./hostMods";
 import { ModReopenNotice } from "./ModReopenNotice";
-import { removeNativeMod } from "./removalRecovery";
 import { hasSource } from "./sourceClient";
 
 /** Apps whose mods the host keeps as on/off choices: local web apps, developer tools and Plannotator. */
@@ -62,24 +61,26 @@ export function useInstalledHostMods(appIds: readonly string[]) {
     if (!hasSource || !apps) return;
     let live = true;
     const refresh = () => setVersion((value) => value + 1);
-    window.addEventListener("native-mods-changed", refresh);
+    const ids = apps.split("\n");
+    const unsubscribe = subscribeHostMods((appId) => {
+      if (ids.includes(appId)) refresh();
+    });
     window.addEventListener("focus", refresh);
-    void installedHostMods(apps.split("\n")).then(
-      (next) => live && setRead({ key: apps, ...next }),
-    );
+    void installedHostMods(ids).then((next) => live && setRead({ key: apps, ...next }));
     return () => {
       live = false;
-      window.removeEventListener("native-mods-changed", refresh);
+      unsubscribe();
       window.removeEventListener("focus", refresh);
     };
   }, [request]);
 
-  // A refused change re-reads too, so the list shows what the host kept.
   async function remove(appId: string, modId: string) {
-    // Native changes already notify the Installed list through native-mods-changed.
-    return removeNativeMod(appId, modId, () => changeHostMod(appId, modId, false)).finally(() => {
-      if (!nativeExternalListing(appId)) setVersion((value) => value + 1);
-    });
+    try {
+      await hostModActions(appId, modId).remove();
+    } catch (cause) {
+      setVersion((value) => value + 1);
+      throw cause;
+    }
   }
 
   const current = !key ? { mods: [], failed: false } : read?.key === key ? read : null;

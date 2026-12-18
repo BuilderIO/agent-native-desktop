@@ -111,9 +111,9 @@ it("opens progress in the requested chat without restoring a native app, even if
     expect(threadSelection.shortcut).toBe(key);
     throw new Error("navigation failed");
   });
-  await expect(openModChat({ navigate } as unknown as AnyRouter, ref, true)).rejects.toThrow(
-    "navigation failed",
-  );
+  await expect(
+    openModChat({ navigate } as unknown as AnyRouter, ref, { progressFor: "zed" }),
+  ).rejects.toThrow("navigation failed");
   expect(navigate).toHaveBeenCalledExactlyOnceWith(threadRoute);
   expect(threadSelection.shortcut).toBeNull();
 });
@@ -137,7 +137,7 @@ it.each([false, true])(
         expect(threadSelection.shortcut).toBeNull();
         threadSelection.current = key;
       });
-      await openModChat({ navigate } as unknown as AnyRouter, target, true);
+      await openModChat({ navigate } as unknown as AnyRouter, target, { progressFor: "figcraft" });
       expect(navigate).toHaveBeenCalledTimes(sibling ? 1 : 0);
       expect(activeEditorChat()).toBe("figcraft");
       expect(useLauncherThreads.getState().get(key)).toMatchObject({ ...pane, chat: true });
