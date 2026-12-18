@@ -1,6 +1,7 @@
 import "~/index.css";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
 import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { TooltipProvider } from "../ui/tooltip";
@@ -22,6 +23,11 @@ vi.mock("./sourceClient", () => ({
   source: vi.fn(),
 }));
 vi.unstubAllGlobals();
+
+async function checkNow(screen: Awaited<ReturnType<typeof renderLauncher>>) {
+  await screen.getByRole("button", { name: "Manage FigCraft" }).click();
+  await page.getByRole("menuitem", { name: "Check now" }).click();
+}
 
 function renderLauncher() {
   return render(
@@ -114,7 +120,7 @@ it("explains a mismatched saved build even without a previous ZIP and clears the
       previousVersion: "0.19.0",
       canRollback: true,
     });
-    await screen.getByRole("button", { name: "Check now" }).click();
+    await checkNow(screen);
     await expect.element(mismatch).not.toBeInTheDocument();
     await screen.getByRole("button", { name: "Restore 0.19.0" }).click();
     await expect
@@ -160,7 +166,7 @@ it("hides the recovered version until Check now installs a different release", a
     await act(async () => pending.resolve(history));
     const restore = screen.getByRole("button", { name: "Restore 0.19.0" });
     expect(restore.query()).toBeNull();
-    await screen.getByRole("button", { name: "Check now" }).click();
+    await checkNow(screen);
     await expect.element(screen.getByText("0.20.0", { exact: true })).toBeVisible();
     await expect.element(restore).toBeVisible();
   } finally {
@@ -228,7 +234,7 @@ it("strips launcher IPC wrappers on Updates Check now errors and keeps Retry wor
     await using screen = await renderLauncher();
     await screen.getByRole("button", { name: "Store", exact: true }).click();
     await screen.getByRole("tab", { name: "Installed", exact: true }).click();
-    await screen.getByRole("button", { name: "Check now" }).click();
+    await checkNow(screen);
     const conflictText =
       "Could not merge saved FigCraft changes with the update. Check for conflicts. Your current edition is still active; update or roll back your edits in Mods, then try again.";
     await expect.element(screen.getByText(conflictText)).toBeVisible();
