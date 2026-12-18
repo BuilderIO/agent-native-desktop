@@ -149,5 +149,7 @@
   "immich": "google photos | photo albums | photo library | private photos | self hosted photos | backup photos timeline favorites",
   "immich:Library shortcuts": "keyboard shortcuts | jump to albums | favorites shortcut | photos navigation",
   "immich:Selection focus": "dim unselected | focus selected photos | highlight photo selection",
-  "immich:Blur thumbnails": "privacy blur | hide photo thumbnails | hover reveal thumbnails"
+  "immich:Blur thumbnails": "privacy blur | hide photo thumbnails | hover reveal thumbnails",
+  "figcraft:Check tap zones": "tap targets | touch target size | 44px 48px | hit area overlap | mobile accessibility dev mode",
+  "photocraft:Check fringes": "halo fringes | matte edges | white matte dark matte | cutout halo select and mask"
 }

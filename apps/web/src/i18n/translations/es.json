@@ -15542,5 +15542,11 @@
   "324b6da32327bc9e": "Trasladar pendientes",
   "dc6f1e5de3379806": "Crea un borrador vinculado solo con las tareas sin marcar de una nota.",
   "f82dbf0118f157a4": "Dividir por encabezados",
-  "fc198bbd36bf1d09": "Revisa y crea una nota vinculada por cada encabezado de Markdown."
+  "fc198bbd36bf1d09": "Revisa y crea una nota vinculada por cada encabezado de Markdown.",
+  "9dd6260647ae17a6": "Revisar zonas táctiles",
+  "bdefb1defe017a36": "Resalta zonas interactivas demasiado pequeñas y áreas táctiles superpuestas en Dev Mode.",
+  "ba2222d7cfba9e03": "Audita tamaños de objetivos táctiles y solapamientos en Dev Mode.",
+  "90bc6435c23954e7": "Revisar halos",
+  "3e28f50999838324": "Inspecciona los bordes translúcidos de la máscara sobre fondos oscuros y claros para detectar halos.",
+  "e9612a851d67baf6": "Detecta halos claros y oscuros en Seleccionar y aplicar máscara."
 }

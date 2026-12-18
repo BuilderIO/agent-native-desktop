@@ -121,6 +121,15 @@ const ideas = new Map(
         instructions: sourcePackages["figcraft-simulate-colorblindness"].manifest.metadata.intent,
       },
       {
+        name: msg("Check tap zones", { $context: "FigCraft Dev Mode Measurements command" }),
+        patchSha256: sourcePackages["figcraft-check-tap-zones"].patchId,
+        patchSummary: msg(
+          "Highlight undersized prototype hotspots and overlapping hit areas in Dev Mode.",
+        ),
+        icon: ScanLineIcon,
+        instructions: sourcePackages["figcraft-check-tap-zones"].manifest.metadata.intent,
+      },
+      {
         name: msg("Linked SVG refresh"),
         icon: RefreshCwIcon,
         instructions:
@@ -149,6 +158,15 @@ const ideas = new Map(
         ),
         icon: LayersIcon,
         instructions: sourcePackages["photocraft-separate-texture"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Check fringes", { $context: "PhotoCraft Select and Mask View Mode command" }),
+        patchSha256: sourcePackages["photocraft-check-fringes"].patchId,
+        patchSummary: msg(
+          "Inspect translucent mask edges on dark and light matte previews to spot halo fringes.",
+        ),
+        icon: EyeIcon,
+        instructions: sourcePackages["photocraft-check-fringes"].manifest.metadata.intent,
       },
       {
         name: msg("Darkroom Layout"),

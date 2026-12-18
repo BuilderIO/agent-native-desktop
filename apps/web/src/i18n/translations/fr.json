@@ -15546,5 +15546,11 @@
   "324b6da32327bc9e": "Reporter les tâches restantes",
   "dc6f1e5de3379806": "Créez un brouillon lié contenant uniquement les tâches non cochées d’une note.",
   "f82dbf0118f157a4": "Séparer par titre",
-  "fc198bbd36bf1d09": "Vérifiez et créez une note liée pour chaque titre Markdown."
+  "fc198bbd36bf1d09": "Vérifiez et créez une note liée pour chaque titre Markdown.",
+  "9dd6260647ae17a6": "Vérifier les zones tactiles",
+  "bdefb1defe017a36": "Mettez en évidence les zones interactives trop petites et les zones de clic qui se chevauchent dans Dev Mode.",
+  "ba2222d7cfba9e03": "Vérifiez la taille des cibles tactiles et leurs chevauchements dans Dev Mode.",
+  "90bc6435c23954e7": "Vérifier les franges",
+  "3e28f50999838324": "Inspectez les bords translucides du masque sur des fonds sombres et clairs pour repérer les halos.",
+  "e9612a851d67baf6": "Repérez les franges claires et sombres dans Sélectionner et masquer."
 }

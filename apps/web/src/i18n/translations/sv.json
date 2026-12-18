@@ -15553,5 +15553,11 @@
   "324b6da32327bc9e": "Flytta med ofärdiga uppgifter",
   "dc6f1e5de3379806": "Skapa ett länkat utkast med enbart de omarkerade uppgifterna i en anteckning.",
   "f82dbf0118f157a4": "Dela upp efter rubrik",
-  "fc198bbd36bf1d09": "Granska och skapa en länkad anteckning för varje Markdown-rubrik."
+  "fc198bbd36bf1d09": "Granska och skapa en länkad anteckning för varje Markdown-rubrik.",
+  "9dd6260647ae17a6": "Kontrollera tryckzoner",
+  "bdefb1defe017a36": "Markera för små prototyphotspots och överlappande träffytor i Dev Mode.",
+  "ba2222d7cfba9e03": "Granska tryckmålens storlek och överlappningar i Dev Mode.",
+  "90bc6435c23954e7": "Kontrollera färgkanter",
+  "3e28f50999838324": "Granska halvtransparenta maskkanter på mörk och ljus bakgrund för att hitta kvarvarande glorior.",
+  "e9612a851d67baf6": "Hitta ljusa och mörka färgkanter i Markera och maskera."
 }

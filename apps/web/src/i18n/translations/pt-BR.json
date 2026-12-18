@@ -15546,5 +15546,11 @@
   "324b6da32327bc9e": "Levar tarefas pendentes",
   "dc6f1e5de3379806": "Crie um rascunho vinculado apenas com as tarefas desmarcadas de uma nota.",
   "f82dbf0118f157a4": "Dividir por títulos",
-  "fc198bbd36bf1d09": "Confira e crie uma nota vinculada para cada título Markdown."
+  "fc198bbd36bf1d09": "Confira e crie uma nota vinculada para cada título Markdown.",
+  "9dd6260647ae17a6": "Verificar áreas de toque",
+  "bdefb1defe017a36": "Destaque hotspots de protótipo pequenos demais e áreas de toque sobrepostas no Dev Mode.",
+  "ba2222d7cfba9e03": "Audite tamanhos de alvos de toque e sobreposições no Dev Mode.",
+  "90bc6435c23954e7": "Verificar halos",
+  "3e28f50999838324": "Inspecione bordas translúcidas da máscara em pré-visualizações escuras e claras para encontrar halos.",
+  "e9612a851d67baf6": "Encontre halos claros e escuros em Selecionar e Mascarar."
 }

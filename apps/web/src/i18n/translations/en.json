@@ -15553,5 +15553,11 @@
   "324b6da32327bc9e": "Carry unfinished",
   "dc6f1e5de3379806": "Start a linked draft with only the unchecked tasks from a memo.",
   "f82dbf0118f157a4": "Split headings",
-  "fc198bbd36bf1d09": "Review and create a linked memo for each Markdown heading."
+  "fc198bbd36bf1d09": "Review and create a linked memo for each Markdown heading.",
+  "9dd6260647ae17a6": "Check tap zones",
+  "bdefb1defe017a36": "Highlight undersized prototype hotspots and overlapping hit areas in Dev Mode.",
+  "ba2222d7cfba9e03": "Audit tap target sizes and hit-area overlaps in Dev Mode.",
+  "90bc6435c23954e7": "Check fringes",
+  "3e28f50999838324": "Inspect translucent mask edges on dark and light matte previews to spot halo fringes.",
+  "e9612a851d67baf6": "Spot white and dark matte halo fringes in Select and Mask."
 }
