@@ -234,7 +234,10 @@ export function getDefaultProviderInstanceModel(
 ): string | undefined {
   const entry = getProviderInstanceEntry(providers, instanceId);
   if (!entry) return undefined;
+  const preferred = DEFAULT_MODEL_BY_PROVIDER[entry.driverKind];
   return (
+    entry.models.find((model) => model.slug === preferred && !model.isLegacy && !model.isCustom)
+      ?.slug ??
     entry.models.find((model) => model.isDefault && !model.isCustom)?.slug ??
     entry.models.find((model) => !model.isCustom)?.slug ??
     entry.models[0]?.slug ??

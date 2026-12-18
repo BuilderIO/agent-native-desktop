@@ -1,7 +1,17 @@
 import { StoreTitle } from "./StoreTitle";
 import { useGT, T } from "gt-react";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
-import { Children, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import {
+  Children,
+  useEffect,
+  useLayoutEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { useStableCallback } from "~/hooks/useStableCallback";
+import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import styles from "./launcher-art.module.css";
@@ -38,7 +48,7 @@ export function shuffled<T>(items: readonly T[], seed: number): T[] {
 // A return from an app resumes the same shelves, including their order and height.
 export function usePromoShuffle(previousSeed?: number) {
   const [seed] = useState(() =>
-    import.meta.env.MODE === "test" || reducedMotion()
+    import.meta.env.MODE === "test"
       ? undefined
       : (previousSeed ?? Math.floor(Math.random() * 2 ** 32)),
   );
@@ -47,111 +57,153 @@ export function usePromoShuffle(previousSeed?: number) {
   return { seed, shuffle };
 }
 
-function scrollBySlot(track: HTMLElement, direction: number) {
-  const slot = track.children[1]?.getBoundingClientRect().left;
-  const start = track.firstElementChild?.getBoundingClientRect().left;
-  if (slot === undefined || start === undefined) return;
-  track.scrollBy({ left: (slot - start) * direction });
+function advance(track: HTMLElement, direction: number) {
+  const gap = parseFloat(getComputedStyle(track).columnGap);
+  const stride = (track.firstElementChild?.getBoundingClientRect().width ?? 0) + gap;
+  const sign = getComputedStyle(track).direction === "rtl" ? -1 : 1;
+  const page = Math.max(1, Math.round((track.clientWidth + gap) / stride));
+  track.scrollBy({ left: sign * direction * page * stride });
+}
+
+function usePaging(count: number, label?: string) {
+  const gt = useGT();
+  const rail = useRef<HTMLDivElement>(null);
+  const [edges, setEdges] = useState({ first: true, last: true });
+  const measure = useStableCallback((track: HTMLElement) => {
+    if (!track.clientWidth) return;
+    const offset = Math.abs(track.scrollLeft);
+    const first = offset < 1;
+    const last = offset + track.clientWidth >= track.scrollWidth - 1;
+    setEdges((old) => (old.first === first && old.last === last ? old : { first, last }));
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Scroll limits also change when the pane resizes or the catalog arrives.
+  useLayoutEffect(() => {
+    const track = rail.current;
+    if (!track || count < 2) return;
+    measure(track);
+    return observeResize(track, () => measure(track));
+  }, [count, measure]);
+  function control(previous: boolean) {
+    if (count < 2 || (edges.first && edges.last)) return null;
+    const blocked = previous ? edges.first : edges.last;
+    const Icon = previous ? ChevronLeftIcon : ChevronRightIcon;
+    return (
+      <Button
+        size="icon-sm"
+        variant="ghost"
+        aria-disabled={blocked}
+        aria-label={
+          previous
+            ? label
+              ? gt("Previous in {name}", { name: label })
+              : gt("Previous featured app")
+            : label
+              ? gt("Next in {name}", { name: label })
+              : gt("Next featured app")
+        }
+        onClick={() => {
+          if (!blocked && rail.current) advance(rail.current, previous ? -1 : 1);
+        }}
+      >
+        <Icon className="rtl:rotate-180" />
+      </Button>
+    );
+  }
+  return {
+    rail,
+    previous: control(true),
+    next: control(false),
+    onScroll: (event: React.UIEvent<HTMLDivElement>) => measure(event.currentTarget),
+  };
 }
 
 export function FeaturedRail({
   children,
-  label,
-  title,
-  action,
-  below,
-  hero = false,
   interval = ROTATE_MS,
 }: {
   readonly children: ReactNode;
-  readonly label?: string;
-  readonly title?: ReactNode;
-  readonly action?: ReactNode;
-  readonly below?: ReactNode;
-  readonly hero?: boolean;
   readonly interval?: number;
 }) {
   const gt = useGT();
-  const rail = useRef<HTMLDivElement>(null);
-  const [edges, setEdges] = useState({ first: true, last: false });
-  const [paused, setPaused] = useState(false);
   const count = Children.count(children);
-  function scrollCards(direction: number) {
-    if (rail.current) scrollBySlot(rail.current, direction);
-  }
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The timer is an external clock that stops on hover, focus, hidden tabs and reduced motion.
+  const { rail, previous, next, onScroll } = usePaging(count);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Rotate only while Featured is visible and idle.
   useEffect(() => {
-    if (count < 2 || paused || reducedMotion()) return;
+    const track = rail.current;
+    if (!track || count < 2 || reducedMotion()) return;
     const timer = window.setInterval(() => {
-      const track = rail.current;
-      if (!track?.clientWidth || document.hidden) return;
-      const end = Math.abs(track.scrollLeft) + track.clientWidth >= track.scrollWidth - 1;
-      if (end) track.scrollTo({ left: 0 });
-      else scrollBySlot(track, 1);
+      if (
+        document.hidden ||
+        !track.clientWidth ||
+        track.parentElement?.matches(":hover, :focus-within")
+      )
+        return;
+      const bounds = track.getBoundingClientRect();
+      if (bounds.bottom <= 0 || bounds.top >= window.innerHeight) return;
+      if (Math.abs(track.scrollLeft) + track.clientWidth >= track.scrollWidth - 1)
+        track.scrollTo({ left: 0 });
+      else advance(track, 1);
     }, interval);
     return () => window.clearInterval(timer);
-  }, [count, paused, interval]);
+  }, [count, interval, rail]);
   return (
-    <section
-      aria-label={label ?? gt("Featured")}
-      className="space-y-3"
-      onPointerEnter={() => setPaused(true)}
-      onPointerLeave={() => setPaused(false)}
-      onFocus={() => setPaused(true)}
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) setPaused(false);
-      }}
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold tracking-tight">{title ?? <T>Featured</T>}</h2>
-        <div className="flex items-center gap-1">
-          {action}
-          <div
-            className={cn("flex gap-1", hero ? count < 2 && "hidden" : count <= 2 && "@3xl:hidden")}
-          >
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              disabled={edges.first}
-              aria-label={
-                label ? gt("Previous in {name}", { name: label }) : gt("Previous featured app")
-              }
-              onClick={() => scrollCards(-1)}
-            >
-              <ChevronLeftIcon />
-            </Button>
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              disabled={edges.last}
-              aria-label={label ? gt("Next in {name}", { name: label }) : gt("Next featured app")}
-              onClick={() => scrollCards(1)}
-            >
-              <ChevronRightIcon />
-            </Button>
-          </div>
+    <section aria-label={gt("Featured")} className="space-y-3">
+      <div className="flex min-h-8 items-center justify-between gap-2 sm:min-h-7">
+        <h2 className="text-lg font-semibold tracking-tight">
+          <T>Featured</T>
+        </h2>
+        <div className="flex gap-1">
+          {previous}
+          {next}
         </div>
       </div>
       <div
         ref={rail}
-        onScroll={(event) => {
-          const { scrollLeft, scrollWidth, clientWidth } = event.currentTarget;
-          const first = Math.abs(scrollLeft) < 1;
-          const last = Math.abs(scrollLeft) + clientWidth >= scrollWidth - 1;
-          if (first !== edges.first || last !== edges.last) setEdges({ first, last });
-        }}
+        onScroll={onScroll}
         className={cn(
+          styles.hero,
           "grid grid-flow-col snap-x snap-mandatory gap-4 overflow-x-auto motion-safe:scroll-smooth [scrollbar-width:none]",
-          hero ? styles.hero : "auto-cols-[92%] @3xl:auto-cols-[calc(50%-8px)]",
         )}
       >
         {children}
       </div>
-      {below}
     </section>
   );
 }
 
+export function HighlightGrid({ children }: { children: ReactNode }) {
+  return <div className="grid min-w-0 gap-4 empty:hidden @3xl:grid-cols-2">{children}</div>;
+}
+
+export function DiscoverGrid({ children, label }: { children: ReactNode; label: string }) {
+  const count = Children.count(children);
+  const { rail, previous, next, onScroll } = usePaging(count, label);
+  return (
+    <div className="relative min-w-0">
+      <div className="absolute top-1/2 -start-4 z-10 -translate-y-1/2 @xl:-start-8 @3xl:-start-9">
+        {previous}
+      </div>
+      <div
+        ref={rail}
+        data-discover-grid=""
+        onScroll={onScroll}
+        className={cn(
+          "relative grid auto-cols-[100%] grid-flow-col snap-x snap-mandatory gap-x-7 overflow-x-auto motion-safe:scroll-smooth [scrollbar-width:none] [&>*]:snap-start",
+          "@2xl:auto-cols-[calc((100%-1.75rem)/2)] @5xl:auto-cols-[calc((100%-3.5rem)/3)]",
+          count > 3 && "@max-xl:mx-4",
+          count > 2 ? "grid-rows-3" : count === 2 ? "grid-rows-2" : "grid-rows-1",
+          count <= 2 ? "@2xl:grid-rows-1" : count <= 4 && "@2xl:grid-rows-2",
+          count <= 3 ? "@5xl:grid-rows-1" : count <= 6 && "@5xl:grid-rows-2",
+        )}
+      >
+        {children}
+      </div>
+      <div className="absolute top-1/2 -end-4 z-10 -translate-y-1/2 @xl:-end-8 @3xl:-end-9">
+        {next}
+      </div>
+    </div>
+  );
+}
 // The one promo tile for apps and mods: Discover, Apps and Mods all render this.
 export function PromoCard({
   id,
