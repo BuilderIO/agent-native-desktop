@@ -78,6 +78,8 @@ it.each([
   "univer",
   "openpencil",
   "openslide",
+  "materialcraft",
+  "effectcraft",
   "squoosh",
   "figcraft",
   "pdfcraft",

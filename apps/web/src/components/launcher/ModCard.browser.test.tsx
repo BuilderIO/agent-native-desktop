@@ -102,6 +102,10 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
     "designcraft-weigh-copies",
     "cadcraft-total-paths",
     "cadcraft-group-circles",
+    "materialcraft-find-dead-ends",
+    "materialcraft-trace-impact",
+    "effectcraft-find-gaps",
+    "effectcraft-find-busy-frames",
     "gridcraft-unpivot-columns",
     "gridcraft-compare-sheets",
     "solidcraft-check-bed-fit",
@@ -155,6 +159,16 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
   expect(modImages("designcraft-weigh-copies")).toEqual(galleryImages("designcraft-weigh-copies"));
   expect(modImages("cadcraft-total-paths")).toEqual(galleryImages("cadcraft-total-paths"));
   expect(modImages("cadcraft-group-circles")).toEqual(galleryImages("cadcraft-group-circles"));
+  expect(modImages("materialcraft-find-dead-ends")).toEqual(
+    galleryImages("materialcraft-find-dead-ends"),
+  );
+  expect(modImages("materialcraft-trace-impact")).toEqual(
+    galleryImages("materialcraft-trace-impact"),
+  );
+  expect(modImages("effectcraft-find-gaps")).toEqual(galleryImages("effectcraft-find-gaps"));
+  expect(modImages("effectcraft-find-busy-frames")).toEqual(
+    galleryImages("effectcraft-find-busy-frames"),
+  );
   expect(modImages("gridcraft-unpivot-columns")).toEqual(
     galleryImages("gridcraft-unpivot-columns"),
   );
