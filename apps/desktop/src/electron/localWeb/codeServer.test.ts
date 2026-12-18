@@ -126,15 +126,63 @@ describe("codeServer manifest", () => {
       expect(mod.id).toMatch(/^[a-z0-9-]+$/);
       expect(mod.name.length).toBeGreaterThan(0);
       expect(mod.description.length).toBeGreaterThan(0);
-      expect(mod.script || mod.style).toBeTruthy();
+      expect(mod.script || mod.style || mod.prepare).toBeTruthy();
       if (mod.script) {
         expect(() => new Function(mod.script!)).not.toThrow();
       }
     }
-    const askMod = codeServer.mods?.find((mod) => mod.id === "ask-selection");
-    expect(askMod?.script).toContain("stopImmediatePropagation()");
-    expect(askMod?.script).toContain(".selected-text");
-    expect(askMod?.script).toContain('addEventListener("mousedown"');
+  });
+
+  it("adds a selection-only extension to the existing profile and removes only its own entry", async () => {
+    const profile = await makeTempDir("code-oss-");
+    const extensions = NodePath.join(profile, "extensions");
+    const index = NodePath.join(extensions, "extensions.json");
+    const dir = NodePath.join(extensions, "agent-native.ask-selection");
+    const other = { relativeLocation: "another-extension", metadata: { installedTimestamp: 1 } };
+    await NodeFSP.mkdir(extensions);
+    await NodeFSP.writeFile(index, JSON.stringify([other]));
+    const prepare = codeServer.mods?.find((mod) => mod.id === "ask-selection")?.prepare;
+    if (!prepare) throw new Error("Missing selection extension");
+    await prepare(profile, true);
+    await prepare(profile, true);
+    expect(JSON.parse(await NodeFSP.readFile(index, "utf8"))).toEqual([
+      other,
+      expect.objectContaining({ relativeLocation: "agent-native.ask-selection" }),
+    ]);
+    const { contributes } = JSON.parse(
+      await NodeFSP.readFile(NodePath.join(dir, "package.json"), "utf8"),
+    );
+    for (const menu of ["editor/context", "commandPalette"]) {
+      expect(contributes.menus[menu]).toMatchObject([
+        { command: contributes.commands[0].command, when: "editorHasSelection" },
+      ]);
+    }
+    const writeText = vi.fn();
+    const registerTextEditorCommand = vi.fn();
+    const vscode = {
+      commands: { registerTextEditorCommand },
+      env: { clipboard: { writeText } },
+      window: { setStatusBarMessage: vi.fn() },
+    };
+    const script = await NodeFSP.readFile(NodePath.join(dir, "extension.js"), "utf8");
+    new Function("require", "exports", script + "\nexports.activate({ subscriptions: [] });")(
+      (name: string) => (name === "vscode" ? vscode : NodePath),
+      {},
+    );
+    const run = registerTextEditorCommand.mock.calls[0]![1];
+    const document = {
+      fileName: "/private/src/a.ts",
+      getText: (range: { text: string }) => range.text,
+    };
+    await run({ document, selections: [{ isEmpty: true }] });
+    expect(writeText).not.toHaveBeenCalled();
+    await run({ document, selections: [{ text: "  const x = 2;" }, { text: "  return x;" }] });
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(
+      "In a.ts:\n\n```\n  const x = 2;\n  return x;\n```\n",
+    );
+    await prepare(profile, false);
+    expect(JSON.parse(await NodeFSP.readFile(index, "utf8"))).toEqual([other]);
+    await expect(NodeFSP.stat(dir)).rejects.toMatchObject({ code: "ENOENT" });
   });
 });
 

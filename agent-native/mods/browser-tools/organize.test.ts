@@ -16,6 +16,7 @@ const ORGANIZE_SOURCE = NodeFS.readFileSync(ORGANIZE_PATH, "utf8");
 
 interface FakeEvent {
   type: string;
+  key?: string;
   defaultPrevented: boolean;
   preventDefault(): void;
 }
@@ -117,9 +118,14 @@ class FakeElement {
     this.listeners.set(eventName, list);
   }
 
-  dispatchEvent(eventName: string): FakeEvent {
+  focus() {
+    this.ownerDocument.activeElement = this;
+  }
+
+  dispatchEvent(eventName: string, key = ""): FakeEvent {
     const event: FakeEvent = {
       type: eventName,
+      key,
       defaultPrevented: false,
       preventDefault() {
         this.defaultPrevented = true;
@@ -155,6 +161,7 @@ class FakeElement {
 }
 
 class FakeDocument {
+  activeElement: FakeElement | null = null;
   createElement(tagName: string): FakeElement {
     return new FakeElement(tagName, this);
   }
@@ -954,9 +961,9 @@ NodeTest.describe("browser-tools organize.js", () => {
       NodeAssert.deepEqual(matchedUrls(), ["https://docs.github.com/zen/tab-cleanup-guide"]);
 
       const queryInput3 = findByAttr(root, "data-field", "query");
-      queryInput3.value = "";
+      queryInput3.value = "last:7d";
       queryInput3.dispatchEvent("input");
-      findByAttr(root, "data-preset", "7d").click();
+      findByAttr(root, "data-action", "search-history").click();
       await flushMicrotasks();
 
       NodeAssert.equal(searchQueries.at(-1)?.startTime, FIXED_NOW - 7 * DAY_MS);
@@ -976,14 +983,22 @@ NodeTest.describe("browser-tools organize.js", () => {
       NodeAssert.equal(searchQueries.length, countBeforeInvalid);
       NodeAssert.ok(failMessages.at(-1)?.includes("Start date must be on or before end date"));
 
-      findByAttr(root, "data-preset", "7d").click();
+      const query = findByAttr(root, "data-field", "query");
+      query.value = "site:github.com -reddit";
+      findByAttr(root, "data-field", "from-date").value = "2026-12-14";
+      findByAttr(root, "data-field", "to-date").value = "2026-12-17";
+      findByAttr(root, "data-role", "history-form").dispatchEvent("submit");
       await flushMicrotasks();
-      const firstOpenButton = findAllByAttr(root, "data-action", "open-history")[0]!;
-      const expectedUrl = firstOpenButton.getAttribute("data-url")!;
-      firstOpenButton.click();
+      const rows = findAllByAttr(root, "data-history-url");
+      NodeAssert.equal(rows.length, 2);
+      NodeAssert.equal(doc.activeElement, rows[0]);
+      rows[0]!.dispatchEvent("keydown", "ArrowDown");
+      NodeAssert.equal(doc.activeElement, rows[1]);
+      NodeAssert.equal(rows[1]!.tagName, "BUTTON");
+      rows[1]!.click();
       await flushMicrotasks();
 
-      NodeAssert.deepEqual(openedUrls, [expectedUrl]);
+      NodeAssert.deepEqual(openedUrls, [rows[1]!.getAttribute("data-history-url")]);
       NodeAssert.ok(doneMessages.at(-1)?.startsWith("Opened "));
     },
   );

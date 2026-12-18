@@ -138,15 +138,25 @@ export function NativeExternalDetailMods({
     const copy = copyById.get(mod.id);
     const name = copy ? resolveMessage(copy.name) : mod.name;
     const summary = copy ? resolveMessage(copy.summary) : mod.summary;
+    const toggleTabs = appId === "ghostty" && mod.id === "toggle-tabs";
     return {
       id: mod.id,
       name,
       summary,
       installed: mod.enabled,
       requiresApp: !state?.installed ? appName : undefined,
-      status: mod.enabled
-        ? gt("Active in your isolated {name} profile. Reopen {name} to apply.", { name: appName })
+      consent: toggleTabs
+        ? gt(
+            "Allow Agent Native to use macOS Accessibility to recognize ⌘B and switch tabs in your isolated Ghostty window? It never reads terminal contents.",
+          )
         : undefined,
+      status: !mod.enabled
+        ? undefined
+        : toggleTabs
+          ? gt("Press ⌘B in Ghostty to switch between your last two tabs.")
+          : gt("Active in your isolated {name} profile. Reopen {name} to apply.", {
+              name: appName,
+            }),
       unavailable: !state?.supported
         ? gt("Requires Agent-Native on an Apple silicon Mac.")
         : undefined,

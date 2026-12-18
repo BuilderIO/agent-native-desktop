@@ -63,42 +63,54 @@ it("finds Code OSS via VS Code aliases and installs it from Store search", async
   }
 });
 
-it("lets LocalWebMods add and remove Vertical Tabs without changing Modern Workbench", async () => {
-  const mods = ["modern-workbench", "vertical-tabs"].map((id) => ({
-    id,
-    name: id,
-    description: id,
-    enabled: id === "modern-workbench",
-  }));
-  source.mockImplementation(
-    async (request: { action: string; id?: string; modId?: string; enabled?: boolean }) => {
-      if (request.id !== "code-server") return { apps: [] };
-      if (request.action === "localWebSetMod") {
-        const mod = mods.find((entry) => entry.id === request.modId)!;
-        mod.enabled = !!request.enabled;
-      }
-      return { localWebMods: mods.map((mod) => ({ ...mod })) };
-    },
-  );
-  try {
-    await using screen = await render(
-      <GTProvider translations={{ en: {} }} locale="en">
-        <TooltipProvider>
-          <LocalWebDetailMods appId="code-server" />
-        </TooltipProvider>
-      </GTProvider>,
+it.each([
+  ["code-server", "modern-workbench", "Modern Workbench", "vertical-tabs", "Vertical Tabs"],
+  [
+    "openclaw",
+    "prompt-preflight",
+    "Check before sending",
+    "session-brief-export",
+    "Copy a handoff",
+  ],
+] as const)(
+  "lets %s add and remove one mod without changing the other",
+  async (appId, first, firstName, second, secondName) => {
+    const mods = [first, second].map((id) => ({
+      id,
+      name: id,
+      description: id,
+      enabled: id === first,
+    }));
+    source.mockImplementation(
+      async (request: { action: string; id?: string; modId?: string; enabled?: boolean }) => {
+        if (request.id !== appId) return { apps: [] };
+        if (request.action === "localWebSetMod") {
+          const mod = mods.find((entry) => entry.id === request.modId)!;
+          mod.enabled = !!request.enabled;
+        }
+        return { localWebMods: mods.map((mod) => ({ ...mod })) };
+      },
     );
-    const button = (name: string) => screen.getByRole("button", { name, exact: true });
-    await button("Get Vertical Tabs").click();
-    await button("Manage Vertical Tabs").click();
-    await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
-    await expect.element(button("Get Vertical Tabs")).toBeVisible();
-    await expect.element(button("Manage Modern Workbench")).toBeVisible();
-    expect(mods.map((mod) => mod.enabled)).toEqual([true, false]);
-  } finally {
-    source.mockResolvedValue({ apps: [] });
-  }
-});
+    try {
+      await using screen = await render(
+        <GTProvider translations={{ en: {} }} locale="en">
+          <TooltipProvider>
+            <LocalWebDetailMods appId={appId} />
+          </TooltipProvider>
+        </GTProvider>,
+      );
+      const button = (name: string) => screen.getByRole("button", { name, exact: true });
+      await button(`Get ${secondName}`).click();
+      await button(`Manage ${secondName}`).click();
+      await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
+      await expect.element(button(`Get ${secondName}`)).toBeVisible();
+      await expect.element(button(`Manage ${firstName}`)).toBeVisible();
+      expect(mods.map((mod) => mod.enabled)).toEqual([true, false]);
+    } finally {
+      source.mockResolvedValue({ apps: [] });
+    }
+  },
+);
 
 it.each([
   { id: "zed", name: "Zed", kind: "native", version: "1.33.0" },

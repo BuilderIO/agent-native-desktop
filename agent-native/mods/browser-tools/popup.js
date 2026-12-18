@@ -105,7 +105,7 @@
     const tab = tabs.find((item) => item.active);
     if (!tab || tab.incognito) return done("Open a regular browser window to use these tools.");
     const commands = [];
-    function register(key, name, hint) {
+    function register(key, name, hint, aliases = "") {
       if (!isEnabled(key) || typeof tools[key] !== "function") return;
       commands.push([
         name,
@@ -138,12 +138,16 @@
             },
           });
         },
+        aliases,
       ]);
     }
     register(
       "ask",
-      zen ? "Ask across tabs" : "Ask My Tabs",
-      "Choose pages and edit exactly what goes to your assistant.",
+      zen ? "Ask across tabs" : "Compare selected tabs",
+      zen
+        ? "Choose pages and edit exactly what goes to your assistant."
+        : "Check the sources and wording before sharing a question.",
+      "ask my tabs",
     );
     if (zen || isEnabled("redesign")) {
       register(
@@ -165,7 +169,12 @@
       );
       register("snooze", "Snooze tabs", "Reopen this tab later or wake a snoozed tab.");
       register("linkScrolling", "Link scrolling", "Scroll two pages together in split view.");
-      register("history", "Smart History", "Find pages by title, address or date");
+      register(
+        "history",
+        "Find a past visit",
+        "Search a site within a date range from your keyboard.",
+        "smart history",
+      );
     }
     if (showPalette) {
       for (const item of tabs) {
@@ -181,8 +190,11 @@
     function render() {
       list.replaceChildren();
       const words = search.value.toLowerCase().trim().split(/\s+/);
-      for (const [name, hint, run] of commands) {
-        if (!words.every((word) => (name + " " + hint).toLowerCase().includes(word))) continue;
+      for (const [name, hint, run, aliases = ""] of commands) {
+        if (
+          !words.every((word) => (name + " " + hint + " " + aliases).toLowerCase().includes(word))
+        )
+          continue;
         const row = button("", run, "command");
         row.append(element("span", name), element("small", hint));
         list.append(row);
