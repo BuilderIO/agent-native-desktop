@@ -65,7 +65,6 @@ const KNOWN_APP_TARGETS: Readonly<Record<string, AppTarget>> = {
 
 const RAW_IPC_ERROR_PATTERN = /Error invoking remote method|LauncherPackageError:/i;
 const STEP_TIMEOUT_MS = 60_000;
-const DOWNLOAD_TIMEOUT_MS = 120_000;
 
 const { values } = NodeUtil.parseArgs({
   options: {
@@ -254,6 +253,8 @@ async function launchHiddenSession(options: {
   const electronArgs = [
     desktopDir,
     "--no-sandbox",
+    // Allow Chromium's software WebGL fallback in the isolated Xvfb journey.
+    ...(hostPlatform === "linux" ? ["--enable-unsafe-swiftshader"] : []),
     options.reopen ? "--agent-native-proof-qa-reopen" : "--agent-native-proof-qa",
     "--agent-native-background-proof",
     "--agent-native-proof-no-shortcut",
@@ -402,11 +403,17 @@ function isLocalEditionUrl(url: string, appId: string): boolean {
   }
 }
 
-async function captureScreenshot(page: Page, name: string): Promise<string | null> {
-  if (!artifactsDir) return null;
+function welcomeAction(page: Page) {
+  return page.getByRole("button", { name: "Browse the Store", exact: true });
+}
+
+async function captureScreenshot(page: Page, name: string): Promise<void> {
+  if (!artifactsDir) return;
   const target = NodePath.join(artifactsDir, `${name}.png`);
-  await page.screenshot({ path: target }).catch(() => {});
-  return target;
+  // A hidden Linux window can withhold frames for the entire Playwright timeout.
+  await page.screenshot({ path: target, timeout: 2_500 }).catch(() => {
+    console.warn(`No screenshot available for ${name}`);
+  });
 }
 
 async function countBrokenImages(page: Page): Promise<readonly string[]> {
@@ -497,22 +504,20 @@ try {
     bridgeState,
   );
 
-  // Dismiss onboarding ("Explore without AI")
   activeSession.setStep("onboarding");
-  const exploreBtn = activeSession.page.getByText("Explore without AI", { exact: true });
-  const sawWelcome = await exploreBtn
-    .waitFor({ state: "visible", timeout: 15_000 })
-    .then(() => true)
-    .catch(() => false);
-  await captureScreenshot(activeSession.page, "01-welcome");
-  if (sawWelcome) {
-    await exploreBtn.click();
+  try {
+    const browse = welcomeAction(activeSession.page);
+    await browse.waitFor({ state: "visible", timeout: 15_000 });
+    await captureScreenshot(activeSession.page, "01-welcome");
+    await browse.click();
     await activeSession.page
-      .getByRole("button", { name: "My Apps", exact: true })
-      .first()
+      .getByRole("tab", { name: "Discover", exact: true, selected: true })
       .waitFor({ state: "visible", timeout: 15_000 });
+  } catch (error) {
+    record("onboarding:explore-without-ai", false, { urlAfter: activeSession.page.url() });
+    throw error;
   }
-  record("onboarding:explore-without-ai", sawWelcome, { urlAfter: activeSession.page.url() });
+  record("onboarding:explore-without-ai", true, { urlAfter: activeSession.page.url() });
 
   activeSession.setStep("my-apps-fresh");
   await activeSession.page.getByRole("button", { name: "My Apps", exact: true }).first().click();
@@ -692,7 +697,8 @@ try {
   // Wait for progress and real local edition iframe!
   let sawProgress = false;
   let openedFrame: { readonly src: string; readonly w: number; readonly h: number } | null = null;
-  const downloadDeadline = Date.now() + DOWNLOAD_TIMEOUT_MS;
+  // Excalidraw installs dependencies and builds from source on a fresh profile.
+  const downloadDeadline = Date.now() + (appTarget.id === "excalidraw" ? 300_000 : 120_000);
   while (Date.now() < downloadDeadline) {
     const snapshot = await activeSession.page.evaluate(() => {
       const text = document.body.innerText;
@@ -781,13 +787,15 @@ try {
     });
 
     activeSession.setStep("cold-reopen-state");
-    const welcomeReappeared = await activeSession.page
-      .getByText("Explore without AI", { exact: true })
-      .isVisible()
-      .catch(() => false);
+    const welcome = welcomeAction(activeSession.page);
+    const myApps = activeSession.page.getByRole("button", { name: "My Apps", exact: true }).first();
+    await welcome.or(myApps).first().waitFor({ state: "visible" });
+    const welcomeReappeared = await welcome.isVisible();
     await captureScreenshot(activeSession.page, "09-cold-reopen-landing");
-
-    await activeSession.page.getByRole("button", { name: "My Apps", exact: true }).first().click();
+    if (welcomeReappeared) {
+      throw new Error("Onboarding reappeared on cold reopen");
+    }
+    await myApps.click();
     await NodeTimersPromises.setTimeout(1_000);
     const myAppsAfterReopen = await activeSession.page.evaluate(
       () => document.querySelector("main")?.innerText ?? "",
