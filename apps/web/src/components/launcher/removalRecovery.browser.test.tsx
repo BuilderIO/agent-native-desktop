@@ -28,7 +28,11 @@ vi.mock("./sourceClient", () => ({
   subscribeToT3Update: vi.fn(),
 }));
 const open = vi.hoisted(() => vi.fn());
-vi.mock("./backgroundAction", () => ({ runBackgroundAction: handoff, openBackgroundAction: open }));
+vi.mock("./backgroundAction", async (original) => ({
+  ...(await original<typeof import("./backgroundAction")>()),
+  runBackgroundAction: handoff,
+  openBackgroundAction: open,
+}));
 vi.mock("./reviewedGetQueue", () => ({
   hasPendingGets: () => false,
   forgetAppGets: forget,
