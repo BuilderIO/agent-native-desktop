@@ -16,7 +16,9 @@ import { render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { AppGet } from "./AppGet";
 import { EditorModStore } from "./EditorModStore";
-import { getModBatch, hasPendingGets } from "./reviewedGetQueue";
+import { sourcePackages } from "@agent-native/shell/sourcePackages";
+import { StoreMods } from "./StoreMods";
+import { forgetAppGets, getModBatch, hasPendingGets } from "./reviewedGetQueue";
 import {
   editors,
   activeEditor,
@@ -288,6 +290,73 @@ it.each(["mention", "ready", "retry", "stopped", "dismiss", "reconnect", "cancel
         expect(agent.remove).not.toHaveBeenCalled();
       }
       expectMembership(false);
+    }
+  },
+);
+
+it.each(["next Get", "search"])(
+  "keeps Store focus as its background mod thread becomes ready (%s)",
+  async (target) => {
+    vi.clearAllMocks();
+    agent.connected = true;
+    const thread = {
+      environmentId: EnvironmentId.make("local"),
+      threadId: ThreadId.make("squoosh-" + target),
+    };
+    const pending = Promise.withResolvers<ScopedThreadRef>();
+    createThread.mockReturnValueOnce(pending.promise);
+    const sent = Promise.withResolvers<void>();
+    sendTurn.mockReturnValueOnce(sent.promise);
+    const items = (
+      [
+        ["squoosh-crop-freely", "Crop freely"],
+        ["squoosh-choose-background", "Choose background"],
+      ] as const
+    ).map(([key, name]) => ({
+      id: "squoosh:" + sourcePackages[key].patchId,
+      appId: "squoosh",
+      name,
+      description: name,
+      installed: false,
+      canUndo: false,
+      phase: "idle",
+    }));
+    source.mockImplementation(async ({ action }) =>
+      action === "catalog"
+        ? { base: "0".repeat(40), mods: [], editorPatches: ["squoosh"] }
+        : { reviewedStatus: { items, busy: false, canRetry: false } },
+    );
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <main>
+            <input aria-label="Search" />
+            <StoreMods query="squoosh" onManage={vi.fn()} />
+          </main>
+        </TooltipProvider>
+      </GTProvider>,
+    );
+    try {
+      const get = screen.getByRole("button", { name: "Get Crop freely" });
+      await get.click();
+      await expect.element(get).not.toBeInTheDocument();
+      const focus =
+        target === "next Get"
+          ? screen.getByRole("button", { name: "Get Choose background" })
+          : screen.getByRole("textbox", { name: "Search" });
+      (focus.element() as HTMLElement).focus();
+      await expect.element(focus).toHaveFocus();
+      pending.resolve(thread);
+      await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+      expect(openModChat).not.toHaveBeenCalled();
+      await expect.element(focus).toHaveFocus();
+      await screen.getByRole("button", { name: "View progress" }).click();
+      expect(openModChat).toHaveBeenCalledExactlyOnceWith(screen.router, thread, true);
+    } finally {
+      sent.resolve();
+      pending.resolve(thread);
+      await vi.waitFor(() => expect(hasPendingGets("squoosh")).toBe(false));
+      forgetAppGets("squoosh");
     }
   },
 );

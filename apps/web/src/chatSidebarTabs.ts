@@ -78,6 +78,15 @@ export function closeChatSidebarTab(key: string) {
   useChatSidebarTabs.setState({ groups: { ...groups, [nextId]: rest }, sideChats });
 }
 
+// A Store Get may reuse a sidebar tab. Make its conversation reachable from
+// Recent without selecting it or changing the other tabs in the group.
+export function showChatInRecents(key: string) {
+  const state = useChatSidebarTabs.getState();
+  if (!state.sideChats[key]) return;
+  const { [key]: _shown, ...sideChats } = state.sideChats;
+  useChatSidebarTabs.setState({ sideChats });
+}
+
 export function readSideChatKeys(): ReadonlySet<string> {
   return new Set(Object.keys(useChatSidebarTabs.getState().sideChats));
 }
