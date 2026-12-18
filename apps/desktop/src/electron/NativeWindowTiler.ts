@@ -13,8 +13,16 @@ export interface Rect {
 const SHELL_WIDTH_RATIO = 0.38;
 
 /** Splits a display's work area into the shell (left) and the native app (right), with no gap or overlap. */
-export function tileRects(workArea: Rect, minimumWidth = 0): { left: Rect; right: Rect } {
-  const leftWidth = Math.max(minimumWidth, Math.round(workArea.width * SHELL_WIDTH_RATIO));
+export function tileRects(
+  workArea: Rect,
+  minimumWidth = 0,
+  preferredWidth = 0,
+): { left: Rect; right: Rect } {
+  const leftWidth = Math.max(
+    minimumWidth,
+    preferredWidth,
+    Math.round(workArea.width * SHELL_WIDTH_RATIO),
+  );
   return {
     left: { ...workArea, width: leftWidth },
     right: {
@@ -69,6 +77,15 @@ export interface TileWindow {
   readonly isMinimized: () => boolean;
   readonly isFullScreen: () => boolean;
   readonly isDestroyed: () => boolean;
+  /** Only a window the person is using may be rearranged by a launch. */
+  readonly isFocused?: () => boolean;
+}
+
+export interface TileOptions {
+  /** Least shell width that still fits the chat beside its app picker. */
+  readonly shellWidth?: number;
+  /** Least width the native app needs; below it nothing moves. */
+  readonly nativeMinimumWidth?: number;
 }
 
 export interface NativeWindowTilerOptions {
@@ -79,6 +96,8 @@ export interface NativeWindowTilerOptions {
   readonly runScript?: (script: string, args: readonly string[]) => Promise<string>;
   /** Read at each launch. Defaults to side by side; AGENT_NATIVE_NATIVE_WINDOW_MODE overrides it. */
   readonly mode?: () => NativeWindowMode;
+  /** Calls back once when the process is gone. Returns a cancel function. */
+  readonly onProcessExit?: (pid: number, callback: () => void) => () => void;
 }
 
 export type TileResult =
@@ -95,6 +114,26 @@ const defaultRunScript = (script: string, args: readonly string[]) =>
     );
   });
 
+const isAlive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+};
+
+const defaultOnProcessExit = (pid: number, callback: () => void) => {
+  // @effect-diagnostics-next-line globalTimers:off -- Watches one native app process for exit.
+  const timer = setInterval(() => {
+    if (isAlive(pid)) return;
+    clearInterval(timer);
+    callback();
+  }, 2_000);
+  timer.unref();
+  return () => clearInterval(timer);
+};
+
 export const defaultNativeWindowMode = (): NativeWindowMode => {
   const value = process.env.AGENT_NATIVE_NATIVE_WINDOW_MODE;
   return nativeWindowModes.find((mode) => mode === value) ?? "side-by-side";
@@ -105,6 +144,9 @@ export function createNativeWindowTiler(options: NativeWindowTilerOptions) {
   const platform = options.platform ?? HostProcess.Platform.defaultValue();
   const runScript = options.runScript ?? defaultRunScript;
   const mode = options.mode ?? defaultNativeWindowMode;
+  const onProcessExit = options.onProcessExit ?? defaultOnProcessExit;
+  // Processes whose placement is still in effect, so a second Open never re-snapshots a tiled shell.
+  const tiledPids = new Set<number>();
 
   const rectArgs = (processName: string, rect: Rect) => [
     processName,
@@ -116,16 +158,30 @@ export function createNativeWindowTiler(options: NativeWindowTilerOptions) {
 
   function unavailable(shell: TileWindow): TileResult | undefined {
     if (mode() === "off") return { tiled: false, reason: "disabled" };
+    if (shell.isFocused && !shell.isFocused()) return { tiled: false, reason: "shell-not-focused" };
     if (shell.isDestroyed() || !shell.isVisible() || shell.isMinimized() || shell.isFullScreen())
       return { tiled: false, reason: "shell-unavailable" };
     return undefined;
   }
 
-  async function sideBySide(shell: TileWindow, processName: string): Promise<TileResult> {
+  async function sideBySide(
+    shell: TileWindow,
+    processName: string,
+    tileOptions: TileOptions,
+    pid?: number,
+  ): Promise<TileResult> {
     const initial = shell.getBounds();
     const [minimumWidth, minimumHeight] = shell.getMinimumSize();
-    const { left, right } = tileRects(options.workAreaFor(initial), minimumWidth);
-    if (right.width <= 0 || left.height < (minimumHeight ?? 0))
+    const { left, right } = tileRects(
+      options.workAreaFor(initial),
+      minimumWidth,
+      tileOptions.shellWidth,
+    );
+    if (
+      right.width <= 0 ||
+      right.width < (tileOptions.nativeMinimumWidth ?? 0) ||
+      left.height < (minimumHeight ?? 0)
+    )
       return { tiled: false, reason: "insufficient-space" };
     // Place the native window first: without Accessibility it fails at once and the shell stays put.
     const placed = await runScript(PLACE_SCRIPT, rectArgs(processName, right));
@@ -142,24 +198,50 @@ export function createNativeWindowTiler(options: NativeWindowTilerOptions) {
     )
       return { tiled: false, reason: "shell-changed" };
     shell.setBounds(left);
+    if (pid !== undefined) {
+      tiledPids.add(pid);
+      onProcessExit(pid, () => {
+        tiledPids.delete(pid);
+        if (shell.isDestroyed() || shell.isMinimized() || shell.isFullScreen()) return;
+        const now = shell.getBounds();
+        // Only undo our own layout; a shell the person moved since stays where they put it.
+        if (
+          now.x === left.x &&
+          now.y === left.y &&
+          now.width === left.width &&
+          now.height === left.height
+        )
+          shell.setBounds(initial);
+      });
+    }
     return { tiled: true };
   }
 
-  async function tile(shell: TileWindow, processName: string): Promise<TileResult> {
+  async function tile(
+    shell: TileWindow,
+    processName: string,
+    tileOptions: TileOptions = {},
+    pid?: number,
+  ): Promise<TileResult> {
     if (platform !== "darwin") return { tiled: false, reason: "unsupported-platform" };
     try {
       const stopped = unavailable(shell);
       if (stopped) return stopped;
-      return await sideBySide(shell, processName);
+      return await sideBySide(shell, processName, tileOptions, pid);
     } catch {
       return { tiled: false, reason: "accessibility-unavailable" };
     }
   }
 
-  function tileProcess(shell: TileWindow, pid: number): Promise<TileResult> {
+  function tileProcess(
+    shell: TileWindow,
+    pid: number,
+    tileOptions?: TileOptions,
+  ): Promise<TileResult> {
     if (!Number.isSafeInteger(pid) || pid <= 0)
       return Promise.resolve({ tiled: false, reason: "invalid-pid" });
-    return tile(shell, `pid:${pid}`);
+    if (tiledPids.has(pid)) return Promise.resolve({ tiled: false, reason: "already-tiled" });
+    return tile(shell, `pid:${pid}`, tileOptions, pid);
   }
 
   return { tile, tileProcess };

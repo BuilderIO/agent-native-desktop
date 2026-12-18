@@ -411,6 +411,16 @@ function zedAgentTasks(profileDir: string) {
   ] as const;
 }
 
+// Launch Services can select a personal window when the same app has several profiles.
+const activateProfileWindow = `
+ObjC.import("AppKit");
+function run([pid, executable]) {
+  const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(Number(pid));
+  if (!app || ObjC.unwrap(app.executableURL.path) !== executable ||
+      !app.activateWithOptions($.NSApplicationActivateIgnoringOtherApps))
+    throw new Error("Could not activate the custom app window.");
+}`;
+
 function ghosttyHandoffScriptPath(profileDir: string): string {
   return NodePath.join(profileDir, "bin", "an-ghostty-handoff.sh");
 }
@@ -2285,7 +2295,8 @@ export const NATIVE_EXTERNAL_APP_MANIFESTS: Readonly<
     teamId: "24VZTF6M5V",
     license: "MIT",
     sourceUrl: "https://github.com/ghostty-org/ghostty",
-    systemAppNames: ["Ghostty.app"],
+    // A personal Ghostty is not the Store edition. Get must provision a separate bundle.
+    systemAppNames: [],
     editableRelativeDir: ".",
     editableFiles: ["user.ghostty"],
     editPrompt: (workspaceDir) =>
@@ -2551,8 +2562,9 @@ function createSingleNativeExternalApp(
   const ghosttyTabs = manifest.id === "ghostty" ? runner.ghosttyTabs : undefined;
   const ghosttyHud = manifest.id === "ghostty" ? runner.ghosttyHud : undefined;
   const validModIds = new Set(manifest.mods.map((mod) => mod.id));
-  const systemSearchPaths =
-    runner.systemSearchPaths?.[manifest.id] ?? defaultSystemSearchPaths(manifest);
+  const systemSearchPaths = manifest.systemAppNames.length
+    ? (runner.systemSearchPaths?.[manifest.id] ?? defaultSystemSearchPaths(manifest))
+    : [];
   const signatureCache = new Map<
     string,
     { mtimeMs: number; verified: boolean; teamId: string | null }
@@ -2708,7 +2720,8 @@ function createSingleNativeExternalApp(
           return null;
         }
       } else if (manifest.id === "ghostty") {
-        const executable = NodePath.join(parsed.appPath, "Contents/MacOS/ghostty");
+        if (parsed.source !== "managed" || parsed.appPath !== managedAppPath) return null;
+        const executable = NodePath.join(managedAppPath, "Contents/MacOS/ghostty");
         const config = NodePath.join(profileDir, "config.ghostty");
         if (
           line.slice(firstSpace + 1).trimStart() !==
@@ -3322,7 +3335,12 @@ function createSingleNativeExternalApp(
           `Quit the running isolated ${manifest.name} instance before launching with opt-in local WebExtensions.`,
         );
       }
-      if (running && running.source === "managed" && running.appPath === detected.appPath) {
+      const isolatedProfile = ["ghostty", "zed", "zen", "brave"].includes(manifest.id);
+      if (
+        running &&
+        (running.source === "managed" || isolatedProfile) &&
+        running.appPath === detected.appPath
+      ) {
         const currentState = await readState();
         if (ghosttyTabs && currentState.enabledMods.includes("toggle-tabs")) {
           await ghosttyTabs.start(running.pid, running.appPath);
@@ -3332,8 +3350,15 @@ function createSingleNativeExternalApp(
           await ghosttyHud.sync(running.pid, running.appPath, hudModes, profileDir);
         }
         // A bare Launch Services retry can race process exit and reopen the personal profile.
-        if (["zed", "ghostty", "zen", "brave"].includes(manifest.id)) {
-          await runner.execFile("/usr/bin/open", ["-a", detected.appPath]).catch(() => {});
+        if (isolatedProfile) {
+          await runner.execFile("/usr/bin/osascript", [
+            "-l",
+            "JavaScript",
+            "-e",
+            activateProfileWindow,
+            String(running.pid),
+            detected.execPath,
+          ]);
         }
         return statusImpl();
       }
@@ -3378,7 +3403,7 @@ function createSingleNativeExternalApp(
       }
       if (startup.kind === "exited") {
         await NodeFSP.rm(launchedFilePath, { force: true }).catch(() => {});
-        if (startup.code !== 0 || startup.signal !== null) {
+        if (manifest.id === "ghostty" || startup.code !== 0 || startup.signal !== null) {
           const reason =
             startup.signal !== null
               ? `signal ${startup.signal}`

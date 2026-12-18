@@ -51,6 +51,23 @@ it("restores installed apps independently of missing pins and invalid recents", 
   }
 });
 
+it("retires a cached personal Ghostty receipt without removing a fresh Store install", async () => {
+  const { saved } = setup();
+  const record = { version: "1.4.0", checkedAt: 123, schedule: "manual", mods: [] };
+  for (const replacing of [false, true]) {
+    vi.resetModules();
+    localStorage.setItem(key, JSON.stringify({ installed: { ghostty: record, zed: record } }));
+    const status = Promise.withResolvers<object>();
+    vi.stubGlobal("launcherPackages", { source: () => status.promise, t3Supported: true });
+    const library = await import("./library");
+    if (replacing) library.rememberNativeInstall("ghostty", "1.4.1");
+    status.resolve({ nativeExternal: { id: "ghostty", supported: true, installed: false } });
+    await vi.waitFor(() => expect(library.isAppInstalled("ghostty")).toBe(replacing));
+    expect(saved().installed.zed).toEqual(record);
+    if (replacing) expect(saved().installed.ghostty.version).toBe("1.4.1");
+  }
+});
+
 it("keeps only explicit workspace installs across recent eviction, editor removal and restart", async () => {
   const { saved } = setup();
   const { encodeAppProfileId } = await import("@agent-native/shell/appProfile");

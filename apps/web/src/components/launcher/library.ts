@@ -688,6 +688,26 @@ if (typeof window !== "undefined") {
     for (const fn of subscribers) fn();
   });
 }
+// Older versions counted a personal Ghostty installation as a Store copy.
+// Only retire that cached receipt if the native check still describes this entry.
+async function reconcileGhosttyInstall() {
+  const previous = session.library.installed.ghostty;
+  if (!previous || !hasT3) return;
+  const reply = await source({ action: "nativeExternalStatus", id: "ghostty" }).catch(() => null);
+  const status = reply?.nativeExternal;
+  if (
+    status?.id !== "ghostty" ||
+    !status.supported ||
+    status.installed !== false ||
+    session.library.installed.ghostty !== previous
+  )
+    return;
+  const installed = { ...session.library.installed };
+  delete installed.ghostty;
+  patch({ library: { ...session.library, installed } });
+}
+void reconcileGhosttyInstall();
+
 function snapshot() {
   return session;
 }
