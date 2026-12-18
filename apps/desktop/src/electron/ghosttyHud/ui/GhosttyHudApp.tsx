@@ -42,17 +42,17 @@ function OpenAiMark({ className }: { readonly className?: string }) {
 function ArrowUpIcon({ className }: { readonly className?: string }) {
   return (
     <svg
-      width="14"
-      height="14"
+      width="13"
+      height="13"
       viewBox="0 0 14 14"
       fill="none"
       aria-hidden="true"
       className={className}
     >
       <path
-        d="M7 11.5V2.5M7 2.5L3 6.5M7 2.5L11 6.5"
+        d="M7 11.2V2.8M7 2.8L3.2 6.6M7 2.8L10.8 6.6"
         stroke="currentColor"
-        strokeWidth="1.8"
+        strokeWidth="1.85"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
@@ -63,8 +63,8 @@ function ArrowUpIcon({ className }: { readonly className?: string }) {
 function StopIcon({ className }: { readonly className?: string }) {
   return (
     <svg
-      width="10"
-      height="10"
+      width="9"
+      height="9"
       viewBox="0 0 10 10"
       fill="currentColor"
       aria-hidden="true"
@@ -85,11 +85,19 @@ function CopyIcon({ className }: { readonly className?: string }) {
       aria-hidden="true"
       className={className}
     >
-      <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" stroke="currentColor" strokeWidth="1.4" />
+      <rect
+        x="5.5"
+        y="5.5"
+        width="8"
+        height="8"
+        rx="1.5"
+        stroke="currentColor"
+        strokeWidth="1.35"
+      />
       <path
         d="M3.5 10.5H3a1.5 1.5 0 0 1-1.5-1.5V3A1.5 1.5 0 0 1 3 1.5h6A1.5 1.5 0 0 1 10.5 3v.5"
         stroke="currentColor"
-        strokeWidth="1.4"
+        strokeWidth="1.35"
         strokeLinecap="round"
       />
     </svg>
@@ -110,27 +118,6 @@ function CheckIcon({ className }: { readonly className?: string }) {
         d="M3.5 8.5 6.5 11.5 12.5 4.5"
         stroke="currentColor"
         strokeWidth="1.7"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function ExternalChatIcon({ className }: { readonly className?: string }) {
-  return (
-    <svg
-      width="13"
-      height="13"
-      viewBox="0 0 16 16"
-      fill="none"
-      aria-hidden="true"
-      className={className}
-    >
-      <path
-        d="M6.5 3.5H3.5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-3M9.5 2.5h4v4M13.5 2.5 7 9"
-        stroke="currentColor"
-        strokeWidth="1.4"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
@@ -232,6 +219,8 @@ export function GhosttyHudApp() {
   const isClaude = activeProvider === "claude";
   const isFixMode = state.mode === "fix-this-error";
   const hasResult = Boolean(state.command || state.explanation || state.status === "streaming");
+  const isResultReady = state.status === "ready" && state.command.trim().length > 0;
+  const isPromptModified = draftPrompt.trim() !== state.prompt.trim();
   const canSubmit =
     hasAnyProvider &&
     state.status !== "streaming" &&
@@ -263,6 +252,16 @@ export function GhosttyHudApp() {
     setCopiedLocal(true);
   };
 
+  const handleToggleProvider = () => {
+    const other: "claude" | "chatgpt" = activeProvider === "claude" ? "chatgpt" : "claude";
+    const otherInfo = state.providers.find((p) => p.provider === other);
+    if (otherInfo?.connected) {
+      window.ghosttyHud?.setProvider(other);
+    } else {
+      window.ghosttyHud?.connectProvider(other);
+    }
+  };
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -274,6 +273,14 @@ export function GhosttyHudApp() {
         }
         return;
       }
+      if (event.metaKey && event.key.toLowerCase() === "c" && isResultReady) {
+        const selection = window.getSelection()?.toString();
+        if (!selection) {
+          event.preventDefault();
+          handleCopy();
+        }
+        return;
+      }
       if (
         event.metaKey &&
         event.shiftKey &&
@@ -281,8 +288,7 @@ export function GhosttyHudApp() {
         connectedProviders.length > 1
       ) {
         event.preventDefault();
-        const next = activeProvider === "claude" ? "chatgpt" : "claude";
-        window.ghosttyHud?.setProvider(next);
+        handleToggleProvider();
         return;
       }
       if (
@@ -290,9 +296,8 @@ export function GhosttyHudApp() {
         !event.shiftKey &&
         !event.metaKey &&
         !event.ctrlKey &&
-        state.status === "ready" &&
-        state.command.trim().length > 0 &&
-        draftPrompt.trim() === state.prompt.trim()
+        isResultReady &&
+        !isPromptModified
       ) {
         event.preventDefault();
         handleInsert();
@@ -306,7 +311,9 @@ export function GhosttyHudApp() {
     ? attachedError.split("\n").filter((l) => l.trim().length > 0)
     : [];
   const firstErrorLine = errorLines[0]?.trim() ?? "";
-  const isPromptModified = draftPrompt.trim() !== state.prompt.trim();
+  // Show the top submit button only while empty, streaming, or editing the prompt.
+  // Once a command is ready, Insert is the single clear primary action.
+  const showTopSubmit = !isResultReady || isPromptModified;
 
   return (
     <div
@@ -315,237 +322,172 @@ export function GhosttyHudApp() {
       data-hud-provider={activeProvider}
       className="w-full"
     >
-      <div className="hud-shell rounded-[14px] overflow-hidden">
+      <div className="hud-shell rounded-[13px] overflow-hidden">
         {!hasAnyProvider ? (
-          <div className="p-3.5 flex flex-col gap-3">
-            <div className="flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <p className="text-[13.5px] font-medium leading-[1.35] tracking-[-0.01em] text-[var(--hud-ink)] m-0">
-                  Connect an AI provider in Agent Native
-                </p>
-                <p className="text-[12px] leading-[1.4] text-[var(--hud-ink-muted)] mt-0.5 mb-0">
-                  Use your existing Claude or ChatGPT subscription right inside Ghostty.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => window.ghosttyHud?.dismiss()}
-                className="hud-kbd cursor-pointer shrink-0 hover:opacity-80"
-                aria-label="Dismiss"
-              >
-                Esc
-              </button>
-            </div>
-            <div className="flex items-center gap-2">
+          <div className="min-h-[50px] px-3.5 py-2.5 flex items-center justify-between gap-3">
+            <span className="text-[13px] text-[var(--hud-ink-muted)] truncate">
+              Connect Claude or ChatGPT in Agent Native
+            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={() => window.ghosttyHud?.connectProvider("claude")}
-                className="flex-1 h-9 px-3 rounded-[9px] flex items-center justify-center gap-2 text-[12.5px] font-medium cursor-pointer transition-colors border border-[var(--hud-border)] bg-[var(--hud-surface-elevated)] text-[var(--hud-ink)] hover:bg-[var(--hud-surface-hover)]"
+                className="h-7 px-2.5 rounded-[7px] inline-flex items-center gap-1.5 text-[12px] font-medium cursor-pointer transition-colors border border-[var(--hud-border)] bg-[var(--hud-pill-bg)] text-[var(--hud-ink)] hover:bg-[var(--hud-pill-hover)]"
               >
-                <ClaudeMark className="w-3.5 h-3.5 shrink-0" />
-                <span>Connect Claude</span>
+                <ClaudeMark className="w-3 h-3 shrink-0" />
+                <span>Claude</span>
               </button>
               <button
                 type="button"
                 onClick={() => window.ghosttyHud?.connectProvider("chatgpt")}
-                className="flex-1 h-9 px-3 rounded-[9px] flex items-center justify-center gap-2 text-[12.5px] font-medium cursor-pointer transition-colors border border-[var(--hud-border)] bg-[var(--hud-surface-elevated)] text-[var(--hud-ink)] hover:bg-[var(--hud-surface-hover)]"
+                className="h-7 px-2.5 rounded-[7px] inline-flex items-center gap-1.5 text-[12px] font-medium cursor-pointer transition-colors border border-[var(--hud-border)] bg-[var(--hud-pill-bg)] text-[var(--hud-ink)] hover:bg-[var(--hud-pill-hover)]"
               >
-                <OpenAiMark className="w-3.5 h-3.5 shrink-0" />
-                <span>Connect ChatGPT</span>
+                <OpenAiMark className="w-3 h-3 shrink-0" />
+                <span>ChatGPT</span>
               </button>
             </div>
           </div>
         ) : (
           <>
-            <div className="px-3.5 pt-3 pb-2.5 flex flex-col gap-2">
-              {attachedError ? (
-                <div className="flex flex-col gap-1.5">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <button
-                      type="button"
-                      onClick={() => setErrorExpanded((prev) => !prev)}
-                      className="flex items-center gap-1.5 min-w-0 max-w-full px-2 py-1 rounded-[7px] text-left cursor-pointer transition-colors"
-                      style={{
-                        background: "var(--hud-error-chip-bg)",
-                        border: "1px solid var(--hud-error-chip-border)",
-                      }}
-                      aria-label="Inspect attached terminal error"
-                    >
-                      <span
-                        className="w-1.5 h-1.5 rounded-full shrink-0"
-                        style={{ background: "var(--hud-error-dot)" }}
-                      />
-                      <span
-                        className="hud-mono text-[11.5px] truncate"
-                        style={{ color: "var(--hud-error-text)" }}
-                      >
-                        {firstErrorLine}
-                      </span>
-                      {errorLines.length > 1 ? (
-                        <span className="text-[10.5px] text-[var(--hud-ink-muted)] shrink-0 pl-0.5">
-                          {errorLines.length} lines
-                        </span>
-                      ) : null}
-                    </button>
-                    {state.redactedCount > 0 ? (
-                      <span className="text-[10.5px] text-[var(--hud-ink-muted)] px-1.5 py-0.5 rounded-[6px] bg-[var(--hud-surface-chip)] shrink-0">
-                        {state.redactedCount} secret{state.redactedCount === 1 ? "" : "s"} hidden
-                      </span>
-                    ) : null}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAttachedError(null);
-                        setErrorExpanded(false);
-                      }}
-                      aria-label="Remove attached error"
-                      className="w-5 h-5 rounded-md flex items-center justify-center text-[var(--hud-ink-muted)] hover:text-[var(--hud-ink)] hover:bg-[var(--hud-surface-hover)] cursor-pointer shrink-0 text-[13px] leading-none"
-                    >
-                      ×
-                    </button>
-                  </div>
-                  {errorExpanded ? (
-                    <pre className="hud-mono text-[11px] leading-[1.45] m-0 p-2 rounded-[8px] max-h-24 overflow-y-auto whitespace-pre-wrap break-all select-text bg-[var(--hud-surface-elevated)] border border-[var(--hud-border-subtle)] text-[var(--hud-ink-muted)]">
-                      {attachedError}
-                    </pre>
-                  ) : null}
-                </div>
-              ) : null}
-
-              <form
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  if (
-                    state.status === "ready" &&
-                    state.command.trim().length > 0 &&
-                    !isPromptModified
-                  ) {
-                    handleInsert();
-                  } else {
-                    handleSubmit();
-                  }
-                }}
-                className="flex items-center gap-2"
-              >
-                <input
-                  ref={inputRef}
-                  type="text"
-                  value={draftPrompt}
-                  onChange={(event) => setDraftPrompt(event.target.value)}
-                  placeholder={
-                    isFixMode
-                      ? attachedError
-                        ? "Add context or press Enter to fix this error..."
-                        : "Describe the terminal error you want to fix..."
-                      : "Describe the shell command you need..."
-                  }
-                  className="hud-input flex-1 min-w-0 bg-transparent border-0 outline-none text-[14px] leading-[1.4] tracking-[-0.01em] py-0.5"
-                  autoFocus
-                />
-
-                {state.status === "streaming" ? (
+            {attachedError ? (
+              <div className="px-3.5 pt-2.5 pb-0 flex flex-col gap-1.5">
+                <div className="flex items-center gap-1.5 min-w-0">
                   <button
                     type="button"
-                    onClick={() => window.ghosttyHud?.cancelStream()}
-                    aria-label="Stop generating"
-                    className={`w-7 h-7 shrink-0 flex items-center justify-center cursor-pointer transition-opacity hover:opacity-90 ${
-                      isClaude
-                        ? "rounded-[8px] bg-[#d97757] text-white"
-                        : "rounded-full bg-[var(--hud-chatgpt-action-bg)] text-[var(--hud-chatgpt-action-ink)]"
-                    }`}
+                    onClick={() => setErrorExpanded((prev) => !prev)}
+                    aria-label="Inspect attached terminal error"
+                    className="flex items-center gap-1.5 min-w-0 flex-1 text-left cursor-pointer group"
                   >
-                    <StopIcon />
-                  </button>
-                ) : (
-                  <button
-                    type="submit"
-                    disabled={!canSubmit}
-                    aria-label={isFixMode ? "Suggest fix" : "Suggest command"}
-                    className={`w-7 h-7 shrink-0 flex items-center justify-center cursor-pointer transition-all disabled:opacity-35 disabled:cursor-default ${
-                      isClaude
-                        ? "rounded-[8px] bg-[#d97757] text-white hover:brightness-105"
-                        : "rounded-full bg-[var(--hud-chatgpt-action-bg)] text-[var(--hud-chatgpt-action-ink)] hover:opacity-90"
-                    }`}
-                  >
-                    <ArrowUpIcon />
-                  </button>
-                )}
-              </form>
-
-              <div className="flex items-center justify-between gap-2 pt-0.5">
-                <div
-                  className="inline-flex items-center p-0.5 rounded-[8px] gap-0.5"
-                  style={{
-                    background: "var(--hud-pill-bg)",
-                    border: "1px solid var(--hud-border-subtle)",
-                  }}
-                >
-                  {state.providers.map((item) => {
-                    const selected = item.provider === activeProvider;
-                    return (
-                      <button
-                        key={item.provider}
-                        type="button"
-                        onClick={() => {
-                          if (item.connected) {
-                            window.ghosttyHud?.setProvider(item.provider);
-                          } else {
-                            window.ghosttyHud?.connectProvider(item.provider);
-                          }
-                        }}
-                        className={`h-[22px] px-2 rounded-[6px] inline-flex items-center gap-1.5 text-[11.5px] font-medium transition-colors cursor-pointer ${
-                          selected
-                            ? "text-[var(--hud-pill-active-ink)] shadow-2xs"
-                            : item.connected
-                              ? "text-[var(--hud-ink-muted)] hover:text-[var(--hud-ink)]"
-                              : "text-[var(--hud-ink-subtle)] opacity-65 hover:opacity-95"
-                        }`}
-                        style={
-                          selected
-                            ? {
-                                background: "var(--hud-pill-active-bg)",
-                              }
-                            : undefined
-                        }
-                        aria-label={
-                          item.connected
-                            ? `Use ${item.displayName}`
-                            : `Connect ${item.displayName} in Agent Native`
-                        }
-                      >
-                        {item.provider === "claude" ? (
-                          <ClaudeMark className="w-3 h-3 shrink-0" />
-                        ) : (
-                          <OpenAiMark className="w-3 h-3 shrink-0" />
-                        )}
-                        <span>{item.displayName}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="flex items-center gap-2 text-[11px] text-[var(--hud-ink-subtle)] min-w-0">
-                  {state.cwd ? (
-                    <span className="hud-mono truncate max-w-[180px]">{state.cwd}</span>
-                  ) : null}
-                  {!hasResult ? (
-                    <span className="inline-flex items-center gap-1 shrink-0">
-                      <span className="hud-kbd">Esc</span>
+                    <span
+                      className="w-1.5 h-1.5 rounded-full shrink-0"
+                      style={{ background: "var(--hud-error-dot)" }}
+                    />
+                    <span
+                      className="hud-mono text-[11.5px] truncate group-hover:opacity-90"
+                      style={{ color: "var(--hud-error-ink)" }}
+                    >
+                      {firstErrorLine}
                     </span>
-                  ) : null}
+                    {errorLines.length > 1 ? (
+                      <span className="text-[11px] text-[var(--hud-ink-subtle)] shrink-0">
+                        {errorLines.length} lines
+                      </span>
+                    ) : null}
+                    {state.redactedCount > 0 ? (
+                      <span className="text-[10.5px] text-[var(--hud-ink-subtle)] shrink-0">
+                        · {state.redactedCount} redacted
+                      </span>
+                    ) : null}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAttachedError(null);
+                      setErrorExpanded(false);
+                    }}
+                    aria-label="Remove attached error"
+                    className="w-5 h-5 rounded-md flex items-center justify-center text-[var(--hud-ink-subtle)] hover:text-[var(--hud-ink)] hover:bg-[var(--hud-surface-hover)] cursor-pointer shrink-0 text-[13px] leading-none"
+                  >
+                    ×
+                  </button>
                 </div>
+                {errorExpanded ? (
+                  <pre className="hud-mono text-[11px] leading-[1.45] m-0 py-1.5 px-2 rounded-[7px] max-h-24 overflow-y-auto whitespace-pre-wrap break-all select-text bg-[var(--hud-pill-bg)] text-[var(--hud-ink-muted)]">
+                    {attachedError}
+                  </pre>
+                ) : null}
               </div>
-            </div>
+            ) : null}
+
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (isResultReady && !isPromptModified) {
+                  handleInsert();
+                } else {
+                  handleSubmit();
+                }
+              }}
+              className={`px-3.5 flex items-center gap-2 ${
+                hasResult || attachedError ? "min-h-[42px] py-2" : "min-h-[48px] py-2"
+              }`}
+            >
+              <input
+                ref={inputRef}
+                type="text"
+                value={draftPrompt}
+                onChange={(event) => setDraftPrompt(event.target.value)}
+                placeholder={
+                  isFixMode
+                    ? attachedError
+                      ? "Add context or press Return to fix..."
+                      : "Describe the error to fix..."
+                    : "Describe a command..."
+                }
+                className={`hud-input flex-1 min-w-0 bg-transparent border-0 outline-none leading-[1.35] tracking-[-0.01em] ${
+                  isResultReady && !isPromptModified
+                    ? "text-[13px] text-[var(--hud-ink-muted)]"
+                    : "text-[14px] text-[var(--hud-ink)]"
+                }`}
+                autoFocus
+              />
+
+              <button
+                type="button"
+                onClick={handleToggleProvider}
+                aria-label={`Switch AI provider (currently ${isClaude ? "Claude" : "ChatGPT"})`}
+                className="h-7 px-2 rounded-[7px] inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--hud-ink-muted)] hover:text-[var(--hud-ink)] hover:bg-[var(--hud-surface-hover)] transition-colors cursor-pointer shrink-0"
+              >
+                {isClaude ? (
+                  <ClaudeMark className="w-3 h-3 shrink-0" />
+                ) : (
+                  <OpenAiMark className="w-3 h-3 shrink-0" />
+                )}
+                <span>{isClaude ? "Claude" : "ChatGPT"}</span>
+              </button>
+
+              {state.status === "streaming" ? (
+                <button
+                  type="button"
+                  onClick={() => window.ghosttyHud?.cancelStream()}
+                  aria-label="Stop generating"
+                  className={`w-[26px] h-[26px] shrink-0 flex items-center justify-center cursor-pointer transition-opacity hover:opacity-90 ${
+                    isClaude
+                      ? "rounded-[7px] bg-[#d97757] text-white"
+                      : "rounded-full bg-[var(--hud-chatgpt-action-bg)] text-[var(--hud-chatgpt-action-ink)]"
+                  }`}
+                >
+                  <StopIcon />
+                </button>
+              ) : showTopSubmit ? (
+                <button
+                  type="submit"
+                  disabled={!canSubmit}
+                  aria-label={isFixMode ? "Suggest fix" : "Suggest command"}
+                  className={`w-[26px] h-[26px] shrink-0 flex items-center justify-center transition-all ${
+                    isClaude ? "rounded-[7px]" : "rounded-full"
+                  } ${
+                    !canSubmit
+                      ? "bg-[var(--hud-pill-bg)] text-[var(--hud-ink-subtle)] cursor-default"
+                      : isClaude
+                        ? "bg-[#d97757] text-white hover:brightness-105 cursor-pointer"
+                        : "bg-[var(--hud-chatgpt-action-bg)] text-[var(--hud-chatgpt-action-ink)] hover:opacity-90 cursor-pointer"
+                  }`}
+                >
+                  <ArrowUpIcon />
+                </button>
+              ) : null}
+            </form>
 
             {state.status === "error" && state.errorMessage ? (
-              <div className="px-3.5 py-2.5 border-t border-[var(--hud-border-subtle)] flex items-center justify-between gap-2">
-                <span className="text-[12px] text-[var(--hud-error-text)] leading-[1.35]">
+              <div className="px-3.5 py-2 border-t border-[var(--hud-border-subtle)] flex items-center justify-between gap-2">
+                <span className="text-[12px] text-[var(--hud-error-ink)] leading-[1.35]">
                   {state.errorMessage}
                 </span>
                 <button
                   type="button"
                   onClick={handleSubmit}
-                  className="text-[11.5px] font-medium px-2.5 py-1 rounded-[7px] bg-[var(--hud-surface-chip)] hover:bg-[var(--hud-surface-hover)] text-[var(--hud-ink)] cursor-pointer shrink-0"
+                  className="text-[12px] font-medium text-[var(--hud-ink-muted)] hover:text-[var(--hud-ink)] cursor-pointer shrink-0"
                 >
                   Retry
                 </button>
@@ -553,24 +495,29 @@ export function GhosttyHudApp() {
             ) : null}
 
             {hasResult ? (
-              <div className="px-3.5 pt-2.5 pb-3 border-t border-[var(--hud-border-subtle)] flex flex-col gap-2">
-                <div className="rounded-[9px] px-3 py-2 flex items-start justify-between gap-2 bg-[var(--hud-surface-elevated)] border border-[var(--hud-border-subtle)]">
-                  {state.command ? (
-                    <code className="hud-mono text-[13px] font-medium leading-[1.45] text-[var(--hud-ink)] break-all select-text">
-                      <span className="text-[var(--hud-ink-subtle)] select-none mr-1.5">$</span>
-                      {state.command}
-                    </code>
-                  ) : (
-                    <span className="inline-flex items-center gap-1.5 text-[12.5px] text-[var(--hud-ink-muted)] py-0.5">
-                      <span
-                        className="w-1.5 h-1.5 rounded-full hud-streaming-dot"
-                        style={{ background: isClaude ? "#d97757" : "var(--hud-ink)" }}
-                      />
-                      <span>
-                        {isFixMode ? "Finding the safest fix..." : "Drafting macOS command..."}
+              <div className="px-3.5 pt-2.5 pb-2.5 border-t border-[var(--hud-border-subtle)] flex flex-col gap-2">
+                <div className="flex items-start justify-between gap-2.5">
+                  <div className="min-w-0 flex-1 flex flex-col gap-1">
+                    {state.command ? (
+                      <code className="hud-mono text-[13.5px] font-medium leading-[1.4] tracking-[-0.01em] text-[var(--hud-ink)] break-all select-text">
+                        {state.command}
+                      </code>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 text-[12.5px] text-[var(--hud-ink-muted)] py-0.5">
+                        <span
+                          className="w-1.5 h-1.5 rounded-full hud-streaming-dot"
+                          style={{ background: isClaude ? "#d97757" : "var(--hud-ink)" }}
+                        />
+                        <span>{isFixMode ? "Finding fix..." : "Generating command..."}</span>
                       </span>
-                    </span>
-                  )}
+                    )}
+
+                    {state.explanation ? (
+                      <p className="text-[12px] leading-[1.4] text-[var(--hud-ink-muted)] m-0">
+                        {state.explanation}
+                      </p>
+                    ) : null}
+                  </div>
 
                   {state.command ? (
                     <button
@@ -579,71 +526,58 @@ export function GhosttyHudApp() {
                       aria-label={
                         copiedLocal || state.status === "copied" ? "Copied" : "Copy command"
                       }
-                      className="w-6 h-6 rounded-[6px] flex items-center justify-center text-[var(--hud-ink-muted)] hover:text-[var(--hud-ink)] hover:bg-[var(--hud-surface-hover)] cursor-pointer shrink-0 transition-colors"
+                      className="w-6 h-6 mt-0.5 rounded-[6px] flex items-center justify-center text-[var(--hud-ink-subtle)] hover:text-[var(--hud-ink)] hover:bg-[var(--hud-surface-hover)] cursor-pointer shrink-0 transition-colors"
                     >
                       {copiedLocal || state.status === "copied" ? <CheckIcon /> : <CopyIcon />}
                     </button>
                   ) : null}
                 </div>
 
-                {state.explanation ? (
-                  <p className="text-[12px] leading-[1.42] text-[var(--hud-ink-muted)] m-0 px-0.5">
-                    {state.explanation}
-                  </p>
-                ) : null}
-
-                <div className="flex items-center justify-between gap-2 pt-0.5">
-                  <div className="flex items-center gap-1.5 text-[11px] text-[var(--hud-ink-subtle)]">
-                    <span className="hud-kbd">Esc</span>
-                    <span>
+                {state.command ? (
+                  <div className="flex items-center justify-between gap-3 pt-0.5">
+                    <span className="text-[11.5px] text-[var(--hud-ink-subtle)]">
                       {copiedLocal || state.status === "copied"
-                        ? "Copied. Press ⌘V in Ghostty"
-                        : state.canPaste
-                          ? "Pastes without running"
-                          : "Copies to clipboard"}
+                        ? "Copied · ⌘V to paste"
+                        : "Esc · ⌘C Copy"}
                     </span>
-                  </div>
 
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {isFixMode ? (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          window.ghosttyHud?.openInAgentNative({
-                            prompt: draftPrompt.trim(),
-                            selectedError: attachedError,
-                            command: state.command,
-                          })
-                        }
-                        className={`h-7 px-2.5 text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors border ${
-                          isClaude ? "rounded-[8px]" : "rounded-full"
-                        } ${
-                          state.needsEditor
-                            ? "border-[#d97757]/45 bg-[#d97757]/12 text-[var(--hud-ink)] hover:bg-[#d97757]/18"
-                            : "border-[var(--hud-border)] bg-[var(--hud-surface-chip)] text-[var(--hud-ink)] hover:bg-[var(--hud-surface-hover)]"
-                        }`}
-                      >
-                        <ExternalChatIcon className="w-3 h-3 shrink-0 opacity-80" />
-                        <span>Open in Agent Native</span>
-                      </button>
-                    ) : null}
+                    <div className="flex items-center gap-3 shrink-0">
+                      {isFixMode ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            window.ghosttyHud?.openInAgentNative({
+                              prompt: draftPrompt.trim(),
+                              selectedError: attachedError,
+                              command: state.command,
+                            })
+                          }
+                          className="text-[12px] font-medium text-[var(--hud-ink-muted)] hover:text-[var(--hud-ink)] transition-colors cursor-pointer bg-transparent border-0 p-0 inline-flex items-center gap-0.5"
+                        >
+                          <span>Open in Agent Native</span>
+                          <span aria-hidden="true" className="text-[11px] opacity-75">
+                            ↗
+                          </span>
+                        </button>
+                      ) : null}
 
-                    {state.command ? (
                       <button
                         type="button"
                         onClick={handleInsert}
-                        className={`h-7 px-3 text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer transition-all ${
+                        className={`h-[26px] px-2.5 text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer transition-all ${
                           isClaude
-                            ? "rounded-[8px] bg-[#d97757] text-white hover:brightness-105"
+                            ? "rounded-[7px] bg-[#d97757] text-white hover:brightness-105"
                             : "rounded-full bg-[var(--hud-chatgpt-action-bg)] text-[var(--hud-chatgpt-action-ink)] hover:opacity-90"
                         }`}
                       >
-                        <span>{state.canPaste ? "Insert" : "Copy command"}</span>
-                        <span className="hud-action-kbd">↵</span>
+                        <span>{state.canPaste ? "Insert" : "Copy"}</span>
+                        <span aria-hidden="true" className="text-[11px] opacity-80">
+                          ↵
+                        </span>
                       </button>
-                    ) : null}
+                    </div>
                   </div>
-                </div>
+                ) : null}
               </div>
             ) : null}
           </>

@@ -63,9 +63,9 @@ describe("Ghostty 1.4 macOS floating HUD mods", () => {
     const workArea = { x: 0, y: 25, width: 1512, height: 957 };
     const ghostty = { x: 200, y: 120, width: 1000, height: 640 };
     const centered = computeGhosttyHudBounds(ghostty, workArea, 148);
-    expect(centered.width).toBe(560);
+    expect(centered.width).toBe(540);
     expect(centered.height).toBe(148);
-    expect(centered.x).toBe(420);
+    expect(centered.x).toBe(430);
     expect(centered.y).toBe(210);
 
     // Ghostty near right/bottom edge clamps safely inside the display workArea.

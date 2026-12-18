@@ -25,54 +25,40 @@ body,
   font-family: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
-/* Dark theme: neutral translucent charcoal matching Agent Native Desktop (no muddy brown). */
+/* Dark mode: neutral translucent obsidian glass over macOS HUD vibrancy (no muddy brown). */
 [data-hud-theme="dark"] {
-  --hud-surface: rgba(25, 25, 27, 0.8);
-  --hud-surface-elevated: rgba(255, 255, 255, 0.055);
-  --hud-surface-chip: rgba(255, 255, 255, 0.07);
-  --hud-surface-hover: rgba(255, 255, 255, 0.11);
-  --hud-border: rgba(255, 255, 255, 0.13);
-  --hud-border-subtle: rgba(255, 255, 255, 0.085);
-  --hud-specular: inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  --hud-surface: rgba(24, 24, 27, 0.76);
+  --hud-surface-hover: rgba(255, 255, 255, 0.08);
+  --hud-pill-bg: rgba(255, 255, 255, 0.07);
+  --hud-pill-hover: rgba(255, 255, 255, 0.13);
+  --hud-border: rgba(255, 255, 255, 0.14);
+  --hud-border-subtle: rgba(255, 255, 255, 0.08);
+  --hud-specular: inset 0 1px 0 rgba(255, 255, 255, 0.1);
   --hud-ink: #f4f4f5;
-  --hud-ink-muted: #a1a1aa;
-  --hud-ink-subtle: #71717a;
-  --hud-pill-bg: rgba(255, 255, 255, 0.06);
-  --hud-pill-active-bg: rgba(255, 255, 255, 0.14);
-  --hud-pill-active-ink: #fafafa;
+  --hud-ink-muted: rgba(244, 244, 245, 0.62);
+  --hud-ink-subtle: rgba(244, 244, 245, 0.4);
   --hud-chatgpt-action-bg: #ffffff;
   --hud-chatgpt-action-ink: #18181b;
-  --hud-kbd-bg: rgba(255, 255, 255, 0.1);
-  --hud-kbd-border: rgba(255, 255, 255, 0.12);
-  --hud-error-chip-bg: rgba(239, 68, 68, 0.12);
-  --hud-error-chip-border: rgba(248, 113, 113, 0.24);
   --hud-error-dot: #f87171;
-  --hud-error-text: #fecaca;
+  --hud-error-ink: #fca5a5;
 }
 
-/* Light theme: crisp neutral frosted ivory matching Agent Native Desktop. */
+/* Light mode: crisp neutral frosted glass over macOS HUD vibrancy. */
 [data-hud-theme="light"] {
-  --hud-surface: rgba(250, 250, 249, 0.86);
-  --hud-surface-elevated: rgba(255, 255, 255, 0.78);
-  --hud-surface-chip: rgba(0, 0, 0, 0.045);
-  --hud-surface-hover: rgba(0, 0, 0, 0.075);
-  --hud-border: rgba(0, 0, 0, 0.11);
-  --hud-border-subtle: rgba(0, 0, 0, 0.075);
-  --hud-specular: inset 0 1px 0 rgba(255, 255, 255, 0.85);
-  --hud-ink: #18181b;
-  --hud-ink-muted: #52525b;
-  --hud-ink-subtle: #71717a;
+  --hud-surface: rgba(252, 252, 251, 0.82);
+  --hud-surface-hover: rgba(0, 0, 0, 0.055);
   --hud-pill-bg: rgba(0, 0, 0, 0.045);
-  --hud-pill-active-bg: #ffffff;
-  --hud-pill-active-ink: #18181b;
-  --hud-chatgpt-action-bg: #0d0d0d;
+  --hud-pill-hover: rgba(0, 0, 0, 0.09);
+  --hud-border: rgba(0, 0, 0, 0.1);
+  --hud-border-subtle: rgba(0, 0, 0, 0.07);
+  --hud-specular: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --hud-ink: #18181b;
+  --hud-ink-muted: rgba(24, 24, 27, 0.6);
+  --hud-ink-subtle: rgba(24, 24, 27, 0.42);
+  --hud-chatgpt-action-bg: #111113;
   --hud-chatgpt-action-ink: #ffffff;
-  --hud-kbd-bg: rgba(0, 0, 0, 0.06);
-  --hud-kbd-border: rgba(0, 0, 0, 0.1);
-  --hud-error-chip-bg: rgba(220, 38, 38, 0.08);
-  --hud-error-chip-border: rgba(220, 38, 38, 0.2);
   --hud-error-dot: #dc2626;
-  --hud-error-text: #991b1b;
+  --hud-error-ink: #b91c1c;
 }
 
 .hud-shell {
@@ -80,12 +66,11 @@ body,
   border: 1px solid var(--hud-border);
   box-shadow: var(--hud-specular);
   color: var(--hud-ink);
-  backdrop-filter: blur(28px) saturate(160%);
-  -webkit-backdrop-filter: blur(28px) saturate(160%);
+  backdrop-filter: blur(32px) saturate(165%);
+  -webkit-backdrop-filter: blur(32px) saturate(165%);
 }
 
 .hud-input {
-  color: var(--hud-ink);
   caret-color: #d97757;
 }
 
@@ -95,40 +80,6 @@ body,
 
 .hud-input::placeholder {
   color: var(--hud-ink-subtle);
-}
-
-.hud-kbd {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  border-radius: 5px;
-  font-size: 10.5px;
-  font-weight: 500;
-  line-height: 1;
-  background: var(--hud-kbd-bg);
-  border: 1px solid var(--hud-kbd-border);
-  color: var(--hud-ink-muted);
-}
-
-.hud-action-kbd {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 17px;
-  height: 17px;
-  padding: 0 4px;
-  border-radius: 4px;
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 1;
-  background: rgba(255, 255, 255, 0.18);
-}
-
-[data-hud-theme="dark"][data-hud-provider="chatgpt"] .hud-action-kbd {
-  background: rgba(0, 0, 0, 0.12);
 }
 
 @keyframes hudPulse {

@@ -69,10 +69,10 @@ export interface GhosttyHudController {
   readonly stop: () => void;
 }
 
-const DEFAULT_HUD_WIDTH = 560;
+const DEFAULT_HUD_WIDTH = 540;
 const MIN_HUD_WIDTH = 420;
-const MIN_HUD_HEIGHT = 86;
-const MAX_HUD_HEIGHT = 400;
+const MIN_HUD_HEIGHT = 46;
+const MAX_HUD_HEIGHT = 360;
 
 export function computeGhosttyHudBounds(
   ghosttyBounds: GhosttyWindowBounds | null,
@@ -311,7 +311,7 @@ export function createGhosttyHud(
   let hudWindow: Electron.BrowserWindow | undefined;
   let hudReady = false;
   let lastGhosttyBounds: GhosttyWindowBounds | null = null;
-  let currentHeight = 112;
+  let currentHeight = 50;
   let streamAbort: AbortController | undefined;
   let preferredProvider: "claude" | "chatgpt" | null = null;
   let sessionCounter = 0;
@@ -720,7 +720,7 @@ export function createGhosttyHud(
 
     sessionCounter += 1;
     lastGhosttyBounds = trigger.bounds ?? null;
-    currentHeight = 112;
+    currentHeight = 50;
     state = {
       mode: trigger.mode,
       theme: Electron.nativeTheme.shouldUseDarkColors ? "dark" : "light",
