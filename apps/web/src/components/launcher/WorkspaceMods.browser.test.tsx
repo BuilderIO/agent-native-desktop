@@ -61,7 +61,7 @@ it("lists workspace apps without a badge and opens them directly from the Store"
       await expect.element(listing(entry.displayName)).not.toBeInTheDocument();
       continue;
     }
-    const name = entry.catalogId === "design" ? "Studio" : entry.displayName;
+    const name = entry.displayName;
     await expect.element(listing(name)).not.toHaveAccessibleDescription();
     expect(listing(name).element().textContent).toContain("Agent-Native " + name);
     expect(listing(name).element().textContent).not.toContain("Preview");

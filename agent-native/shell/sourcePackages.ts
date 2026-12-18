@@ -3,7 +3,7 @@ import opendawStripSilence from "../mods/opendaw/opendaw-strip-silence/mod.json"
 import openpencilAgentMentions from "../mods/openpencil/openpencil-agent-mentions/mod.json" with { type: "json" };
 import openpencilSpacingGuides from "../mods/openpencil/openpencil-spacing-guides/mod.json" with { type: "json" };
 import openpencilStressTestText from "../mods/openpencil/openpencil-stress-test-text/mod.json" with { type: "json" };
-import openslideComments from "../mods/openslide/openslide-comments/mod.json" with { type: "json" };
+import openslideAgentMentions from "../mods/openslide/openslide-agent-mentions/mod.json" with { type: "json" };
 import openslideSkipSlides from "../mods/openslide/openslide-skip-slides/mod.json" with { type: "json" };
 import openslideSpeakerNotes from "../mods/openslide/openslide-speaker-notes/mod.json" with { type: "json" };
 import univerAgentMentions from "../mods/univer/univer-agent-mentions/mod.json" with { type: "json" };
@@ -29,6 +29,8 @@ import excalidrawCode from "../mods/excalidraw/excalidraw-code/mod.json" with { 
 import excalidrawDark from "../mods/excalidraw/excalidraw-dark/mod.json" with { type: "json" };
 import excalidrawSlides from "../mods/excalidraw/excalidraw-slides/mod.json" with { type: "json" };
 import excalidrawFrameNavigator from "../mods/excalidraw/excalidraw-frame-navigator/mod.json" with { type: "json" };
+import excalidrawPasteTable from "../mods/excalidraw/excalidraw-paste-table/mod.json" with { type: "json" };
+import excalidrawInsertEquation from "../mods/excalidraw/excalidraw-insert-equation/mod.json" with { type: "json" };
 import superProductivityFocus3 from "../mods/super-productivity/super-productivity-focus3/mod.json" with { type: "json" };
 import superProductivityFreshstart from "../mods/super-productivity/super-productivity-freshstart/mod.json" with { type: "json" };
 import posthogDense from "../mods/posthog/posthog-dense/mod.json" with { type: "json" };
@@ -58,9 +60,10 @@ export const sourcePackages = {
     manifest: openpencilStressTestText,
     patchId: "0f9286a34f97a05d1eb0fafb5e5e1e921e83f0caa627d3061fb02ea8b3d7e241",
   },
-  "openslide-comments": {
-    manifest: openslideComments,
-    patchId: "251707158152f4f4210a141dde671577d1b927749abc58044af3bdfbea2017f9",
+  "openslide-agent-mentions": {
+    manifest: openslideAgentMentions,
+    patchId: "a889e6b6d0b47cdbcf31289ca32eddc3c40fd9a818c4a9ecf67c1e80707d6893",
+    previousPatchIds: ["251707158152f4f4210a141dde671577d1b927749abc58044af3bdfbea2017f9"],
   },
   "openslide-skip-slides": {
     manifest: openslideSkipSlides,
@@ -183,6 +186,14 @@ export const sourcePackages = {
   "excalidraw-frame-navigator": {
     manifest: excalidrawFrameNavigator,
     patchId: "a39926292f35eb941a9775f074407f60f45d1670861f2b4e4cc68270c6afae84",
+  },
+  "excalidraw-paste-table": {
+    manifest: excalidrawPasteTable,
+    patchId: "3f4c8e719b70d42407d9166ccffeaebd22114e6d43221c9edda4a8932624e04f",
+  },
+  "excalidraw-insert-equation": {
+    manifest: excalidrawInsertEquation,
+    patchId: "0ad59bb14189faafda700a3ef62c739b9f5f12da54ed4ae67b48df0b29b5e3e7",
   },
   "super-productivity-focus3": {
     manifest: superProductivityFocus3,

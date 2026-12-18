@@ -64,6 +64,14 @@ const summaries = new Map([
     "excalidraw-frame-navigator",
     msg("Present frames with arrow keys, a jump pill, and a 1-click laser spotlight."),
   ],
+  [
+    "excalidraw-paste-table",
+    msg("Turn copied spreadsheet cells into an editable whiteboard table in one paste."),
+  ],
+  [
+    "excalidraw-insert-equation",
+    msg("Type a LaTeX fraction and get a sharp equation you can reopen and edit on the board."),
+  ],
   ["simple-sidebar", msg("Keep chats in order as agents finish.")],
   ["browser-element-picker", msg("Attach page elements to chat.")],
   ["agent-inbox", msg("Find chats that need a response.")],
@@ -173,6 +181,14 @@ const summaries = new Map([
     msg("Open photo and video folders as tiles and keep lists elsewhere."),
   ],
   [
+    "ghostty-fix-this-error",
+    msg("Select an error and press ⇧⌘I to ask Agent Native how to fix it."),
+  ],
+  [
+    "ghostty-natural-language-terminal",
+    msg("Press ⌘I to describe what you want and ask Agent Native for a shell command."),
+  ],
+  [
     "ghostty-assistant-handoff",
     msg("Capture terminal scrollback or screen output for an assistant with Cmd+Shift+A."),
   ],
@@ -197,7 +213,12 @@ const summaries = new Map([
       "Pair 'Acme, Inc.' with 'ACME Incorporated' across two lists and leave ambiguous matches for review.",
     ),
   ],
-  ["openslide-comments", msg("Ask @Claude about a slide.")],
+  [
+    "openslide-agent-mentions",
+    msg(
+      "Tag @Claude or @ChatGPT on any slide comment to tighten copy, charts, or layout without leaving the deck.",
+    ),
+  ],
   [
     "openslide-skip-slides",
     msg("Give the short version of a talk without deleting the technical slides from your deck."),
@@ -261,7 +282,7 @@ const nativeKeys = new Map([
   ["immich:thumbnail-privacy", "immich-thumbnail-privacy"],
   ["opencode", "opencode-review"],
   ["posthog", "posthog-dense"],
-  ["openslide", "openslide-comments"],
+  ["openslide", "openslide-agent-mentions"],
   ["openpencil", "openpencil-agent-mentions"],
   ["opendaw", "opendaw-count-in"],
   ["appflowy:assistant", "appflowy-assistant"],
@@ -282,6 +303,8 @@ const nativeKeys = new Map([
   ["code-server:modern-workbench", "code-server-modern-workbench"],
   ["code-server:vertical-tabs", "code-server-vertical-tabs"],
   ["ghostty:assistant-handoff", "ghostty-assistant-handoff"],
+  ["ghostty:fix-this-error", "ghostty-fix-this-error"],
+  ["ghostty:natural-language-terminal", "ghostty-natural-language-terminal"],
   ["ghostty:macos-comfort", "ghostty-macos-comfort"],
   ["openpencil:comments", "openpencil-agent-mentions"],
   ["zen:agent-split-view", "zen-agent-split-view"],

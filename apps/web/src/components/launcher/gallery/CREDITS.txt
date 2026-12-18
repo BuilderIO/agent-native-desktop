@@ -2149,8 +2149,9 @@ agent-native/mods/openpencil/openpencil-agent-mentions/assets/preview-2.webp
   Captured in local OpenPencil with a synthetic design and assistant response.
   Sample design and simulated assistant response, no account data.
 
-agent-native/mods/openslide/openslide-comments/assets/preview.webp
-  Local Open Slide build with Slide comments enabled and a simulated reply.
+agent-native/mods/openslide/openslide-agent-mentions/assets/preview-1.webp
+agent-native/mods/openslide/openslide-agent-mentions/assets/preview-2.webp
+  Local Open Slide build with Agent mentions enabled and a simulated reply.
 
 agent-native/mods/openpencil/openpencil-spacing-guides/assets/preview-1.webp
 agent-native/mods/openpencil/openpencil-spacing-guides/assets/preview-2.webp

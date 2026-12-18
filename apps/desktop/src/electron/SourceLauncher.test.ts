@@ -3479,7 +3479,7 @@ it("reserves the filtered Excalidraw setup cost for either stock mod without cha
   if (!items) throw new Error("Missing catalog");
   const costs = (appId: string) =>
     items.filter((row) => row.appId === appId).map((row) => row.setupGB);
-  expect(costs("excalidraw")).toEqual([4, 4, 4, 4]);
+  expect(new Set(costs("excalidraw"))).toEqual(new Set([4]));
   expect(new Set(costs("squoosh"))).toEqual(new Set([5]));
   // The 10 GiB cold Rust build start, in the decimal GB the reservation uses.
   expect(costs("photocraft")).toEqual([11, 11]);
