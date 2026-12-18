@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./storeSearch": "./src/storeSearch.ts",
     "./storeLink": {
       "types": "./src/storeLink.ts",
       "import": "./src/storeLink.ts"

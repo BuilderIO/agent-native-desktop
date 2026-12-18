@@ -84,7 +84,7 @@ export function FeaturedRail({
     if (count < 2 || paused || reducedMotion()) return;
     const timer = window.setInterval(() => {
       const track = rail.current;
-      if (!track || document.hidden) return;
+      if (!track?.clientWidth || document.hidden) return;
       const end = Math.abs(track.scrollLeft) + track.clientWidth >= track.scrollWidth - 1;
       if (end) track.scrollTo({ left: 0 });
       else scrollBySlot(track, 1);

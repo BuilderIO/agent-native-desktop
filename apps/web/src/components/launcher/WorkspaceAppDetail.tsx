@@ -14,7 +14,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { Sheet, SheetHeader, SheetPopup, SheetTitle } from "../ui/sheet";
 import { descriptionFor } from "./storeDescriptions";
 import { StoreGallery, galleryImages } from "./StoreGallery";
-import { GitHubStars, ProjectLinks } from "./ProjectLinks";
+import { ProjectLinks } from "./ProjectLinks";
 import { AppTile } from "./StoreArt";
 import { StoreCapability } from "./StoreCapability";
 import { appLink } from "./storeLinks";
@@ -150,10 +150,7 @@ export function WorkspaceAppDetail({
           )
         }
       >
-        <div className="flex flex-wrap items-center justify-around gap-3 border-y py-4 text-xs text-muted-foreground">
-          <GitHubStars />
-          {category ? <span>{category}</span> : null}
-        </div>
+        {category && <p className="text-xs text-muted-foreground">{category}</p>}
         {detail.catalogId ? <StoreGallery id={detail.catalogId} name={name} /> : null}
         <ProjectLinks />
       </AppDetailTabs>

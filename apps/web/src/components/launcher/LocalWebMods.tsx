@@ -31,6 +31,14 @@ export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
 
   // Copy for the starter mods is translated here. Anything else shows the host's own text.
   const copy: Record<string, readonly [string, string]> = {
+    "modern-workbench": [
+      gt("Modern Workbench"),
+      gt("Give code more room with a compact toolbar above the sidebar and softer tabs."),
+    ],
+    "vertical-tabs": [
+      gt("Vertical Tabs"),
+      gt("Search open files by editor group in a sidebar you can toggle with Option+Shift+V."),
+    ],
     "journal-shortcut": [
       gt("Journal shortcut"),
       gt("Press Option J in a note to add today's journal tag."),
@@ -38,6 +46,18 @@ export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
     "sync-summary": [
       gt("Sync summary"),
       gt("Show how many folders are up to date, working or need attention."),
+    ],
+    "library-shortcuts": [
+      gt("Library shortcuts"),
+      gt("Press Alt + Shift + 1, 2 or 3 to open Photos, Albums or Favorites."),
+    ],
+    "selection-focus": [
+      gt("Selection focus"),
+      gt("Dim unselected thumbnails while you choose photos."),
+    ],
+    "thumbnail-privacy": [
+      gt("Blur thumbnails"),
+      gt("Blur photos until you point at a thumbnail or focus it with the keyboard."),
     ],
     "sync-help": [
       gt("Sync help"),
@@ -112,7 +132,7 @@ export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
     name: copy[mod.id]?.[0] ?? mod.name,
     summary: copy[mod.id]?.[1] ?? mod.description,
     installed: mod.enabled,
-    requiresApp: installed ? undefined : appId,
+    requiresApp: installed || appId === "immich" ? undefined : appId,
     get: () => set(mod.id, true),
     remove: () => set(mod.id, false),
   }));

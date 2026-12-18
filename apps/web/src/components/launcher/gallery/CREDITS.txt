@@ -94,6 +94,7 @@ The unmodified application icon identifies Zed and is crates/zed/resources/app-i
 https://github.com/zed-industries/zed/blob/v1.33.0/crates/zed/resources/app-icon.png
 Pinned official Apple silicon release: v1.33.0 (Zed-aarch64.dmg, SHA-256 5d80497d046a802b9b9f418a35a3ff6ff31ccb691bcbba4328a8f0168e626938, Apple Developer Team ID MQ55VZLNZQ).
 Zed is downloaded directly from upstream when the user asks for it and is not redistributed here. No endorsement is implied.
+Open workspace mod assets (agent-native/mods/zed/zed-open-workspace/assets/icon.svg, preview-1.webp, preview-2.webp) are original icon art and synthetic multi-folder workspace captures taken on verified official Zed v1.33.0 in an isolated profile under this repository's MIT license.
 
 Ghostty (MIT), copyright Mitchell Hashimoto and Ghostty contributors. Ghostty is a trademark of its respective owners.
 The unmodified application icon identifies Ghostty and is images/icons/icon_256.png at v1.4.0.
@@ -1292,7 +1293,7 @@ these captures.
 
 App detail mod previews
 PhotoCraft comments are synthetic documents from local Desktop QA.
-Classic tools, History wipe, Compare OCR, Code window, Linked narration and
+Classic tools, History wipe, Compare OCR, Code window and
 Compress multiple images are local captures of the corresponding stock and edited applications,
 converted to WebP. All artwork, example documents and project data in these
 captures are test fixtures. The frames show the change, not its release status.
@@ -2143,12 +2144,14 @@ ComfyUI (workflow tutorials)
 https://mintcdn.com/dripart/Y1vvksJIVhyGxEpl/images/tutorial/gettingstarted/result.png
 https://mintcdn.com/dripart/OltlUSVBSNcJsDMs/images/tutorial/basic/text-image-workflow.jpg
 
-agent-native/mods/openpencil/openpencil-comments/assets/preview.webp
-  Captured from the local OpenPencil build with Canvas comments enabled.
+agent-native/mods/openpencil/openpencil-agent-mentions/assets/preview-1.webp
+agent-native/mods/openpencil/openpencil-agent-mentions/assets/preview-2.webp
+  Captured in local OpenPencil with a synthetic design and assistant response.
   Sample design and simulated assistant response, no account data.
 
-agent-native/mods/openslide/openslide-comments/assets/preview.webp
-  Local Open Slide build with Slide comments enabled and a simulated reply.
+agent-native/mods/openslide/openslide-agent-mentions/assets/preview-1.webp
+agent-native/mods/openslide/openslide-agent-mentions/assets/preview-2.webp
+  Local Open Slide build with Agent mentions enabled and a simulated reply.
 
 agent-native/mods/excalidraw/excalidraw-mermaid-import/assets/preview-1.webp
 agent-native/mods/excalidraw/excalidraw-mermaid-import/assets/preview-2.webp
@@ -2158,9 +2161,21 @@ agent-native/mods/openpencil/openpencil-spacing-guides/assets/preview-1.webp
 agent-native/mods/openpencil/openpencil-spacing-guides/assets/preview-2.webp
   Captured from the local OpenPencil build with Compare gaps enabled.
 
+agent-native/mods/univer/univer-agent-mentions/assets/preview-1.webp
+agent-native/mods/univer/univer-agent-mentions/assets/preview-2.webp
+  Local Univer Sheets forecast with and without Agent mentions, with a sample reply.
+
 agent-native/mods/univer/univer-formula-auditor/assets/preview-1.webp
 agent-native/mods/univer/univer-formula-auditor/assets/preview-2.webp
   Local Univer Sheets build with Formula Auditor enabled on a synthetic Q4 budget.
+
+agent-native/mods/univer/univer-unpivot-columns/assets/preview-1.webp
+agent-native/mods/univer/univer-unpivot-columns/assets/preview-2.webp
+  Local Univer Sheets build with Unpivot columns enabled on a synthetic monthly customer sales table.
+
+agent-native/mods/univer/univer-match-names/assets/preview-1.webp
+agent-native/mods/univer/univer-match-names/assets/preview-2.webp
+  Local Univer Sheets build with Match names enabled on synthetic company name lists.
 
 agent-native/mods/openslide/openslide-speaker-notes/assets/preview-1.webp
 agent-native/mods/openslide/openslide-speaker-notes/assets/preview-2.webp
@@ -2191,6 +2206,10 @@ brave-2.webp from /home-assets/images/desktop-brave-allrecipes.png.
 brave-1.webp and brave-3.webp from /leo/images/demo.png and /leo/images/easy-to-access-desktop.png.
 Brave icon from /static-assets/images/cropped-brave_appicon_release-192x192.png.
 These upstream images identify the original browsers. Leo is Brave's own assistant.
+
+Immich, https://immich.app/
+Immich gallery and mod screenshots show the local v3.4.3 web app with generated sample images.
+The Store app and mod icons are original Agent-Native artwork.
 
 MuseScore Studio 4.7.8, https://github.com/musescore/MuseScore (GPL-3.0-only)
 musescore-1.webp: Captured from the verified official Apple silicon MuseScore 4.app

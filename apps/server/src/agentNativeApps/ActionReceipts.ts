@@ -78,7 +78,9 @@ interface StoredReceipt {
   readonly app_url: string;
   readonly action: string;
   readonly args_json: string;
-  readonly undone_at: string | null;
+  readonly undo_state: "Ready" | "Executing" | "Unknown" | "Applied" | "Published";
+  readonly operation_id: string | null;
+  readonly confirmed_at: string | null;
 }
 
 export class ActionReceipts extends Context.Service<
@@ -90,10 +92,6 @@ export class ActionReceipts extends Context.Service<
       receipt: AppActionReceipt,
       created?: CreatedByWrite,
     ) => Effect.Effect<ActionReceipt>;
-    /**
-     * Runs a recorded inverse call. It succeeds only when the app reported success.
-     * Inverse actions must be idempotent: if `undone_at` is not saved after one succeeds, a second tap runs it again.
-     */
     readonly undo: (
       input: ActionReceiptUndoInput,
       environmentId: EnvironmentId,
@@ -109,7 +107,19 @@ const make = Effect.gen(function* () {
   const store = yield* ProjectionStore.ProjectionStoreV2;
   const events = yield* EventSink.EventSinkV2;
   const ids = yield* IdAllocator.IdAllocatorV2;
-  const running = new Set<string>();
+  const ensureJournal = yield* Effect.cachedWithTTL(
+    sql.withTransaction(
+      Effect.gen(function* () {
+        const columns = yield* sql<{ name: string }>`PRAGMA table_info(app_action_receipts)`;
+        if (columns.some(({ name }) => name === "undo_state")) return;
+        yield* sql`ALTER TABLE app_action_receipts ADD COLUMN undo_state TEXT NOT NULL DEFAULT 'Ready'`;
+        yield* sql`ALTER TABLE app_action_receipts ADD COLUMN operation_id TEXT`;
+        yield* sql`ALTER TABLE app_action_receipts ADD COLUMN confirmed_at TEXT`;
+        yield* sql`UPDATE app_action_receipts SET undo_state = 'Applied' WHERE undone_at IS NOT NULL`;
+      }),
+    ),
+    (exit) => (exit._tag === "Success" ? Duration.infinity : 0),
+  );
 
   const record = Effect.fn("ActionReceipts.record")(function* (
     entry: AgentNativeApps.AgentNativeAppEntry,
@@ -127,7 +137,8 @@ const make = Effect.gen(function* () {
       !removesWhatThisWriteCreated(undo.action, args, created)
     )
       return { ...base, undo: { prompt: `Undo this change in ${entry.name}: ${label}` } };
-    return yield* encodeArgs(args).pipe(
+    return yield* ensureJournal.pipe(
+      Effect.andThen(encodeArgs(args)),
       Effect.flatMap(
         (json) => sql<{ readonly id: string }>`
           INSERT INTO app_action_receipts (id, app, app_url, action, args_json)
@@ -161,23 +172,13 @@ const make = Effect.gen(function* () {
     if (Option.isNone(connection))
       return yield* refuse(`Connect ${entry.name} again, then choose Undo.`);
     const args = yield* decodeArgs(stored.args_json).pipe(Effect.orDie);
-    const call = apps
-      .call(entry, connection.value, stored.action, args, {
-        environmentId,
-        threadId,
-        requestNamespace: `undo:${stored.id}`,
-        providerInstanceId: undefined,
-        serverIssuedInverse: true,
-      })
-      .pipe(
-        Effect.mapError((error) =>
-          refuse(
-            error.outcomeUnknown === true
-              ? `${error.message} The undo may still have completed. Check ${entry.name} before trying again.`
-              : error.message,
-          ),
-        ),
-      );
+    const call = apps.call(entry, connection.value, stored.action, args, {
+      environmentId,
+      threadId,
+      requestNamespace: `undo:${stored.id}`,
+      providerInstanceId: undefined,
+      serverIssuedInverse: true,
+    });
     let result = yield* call;
     // The chat clears this review with the person's own session, so give that a moment to land.
     for (
@@ -198,11 +199,52 @@ const make = Effect.gen(function* () {
       );
   });
 
-  /** The undo already happened, so failing to note it must not ask the person to run it again. */
-  const noted = <A, E>(effect: Effect.Effect<A, E>) =>
-    effect.pipe(
-      Effect.catch((error) => Effect.logWarning("app action undo was not saved", { error })),
-    );
+  const uncertain = "Undo may have already completed. Check the app before making another change.";
+  const refresh = "Undone in the app. Choose Undo again to update this chat.";
+
+  const apply = Effect.fn("ActionReceipts.apply")(function* (
+    stored: StoredReceipt,
+    input: ActionReceiptUndoInput,
+    environmentId: EnvironmentId,
+  ) {
+    const { id, undo_state: state } = stored;
+    if (state === "Published" || state === "Applied") return;
+    let operationId = stored.operation_id;
+    if (state === "Ready") {
+      const [claim] = yield* sql<{ operation_id: string }>`
+        UPDATE app_action_receipts SET undo_state = 'Executing', operation_id = lower(hex(randomblob(16)))
+        WHERE id = ${id} AND undo_state = 'Ready' AND undone_at IS NULL
+        RETURNING operation_id`;
+      if (!claim) return yield* refuse("This undo is already running.");
+      operationId = claim.operation_id;
+      const result = yield* Effect.result(run(stored, input, environmentId));
+      if (result._tag === "Failure") {
+        const error = result.failure;
+        const unknown = error._tag === "AgentNativeAppError" && error.outcomeUnknown === true;
+        yield* sql`UPDATE app_action_receipts SET undo_state = ${unknown ? "Unknown" : "Ready"},
+          operation_id = ${unknown ? operationId : null}
+          WHERE id = ${id} AND operation_id = ${operationId} AND undo_state = 'Executing'`;
+        return yield* refuse(unknown ? uncertain : error.message);
+      }
+    } else if (state !== "Unknown" || !stored.confirmed_at || !operationId) {
+      return yield* refuse(uncertain);
+    }
+
+    const at = stored.confirmed_at ?? DateTime.formatIso(yield* DateTime.now);
+    const saved = yield* Effect.result(sql`UPDATE app_action_receipts
+      SET undo_state = 'Applied', undone_at = ${at}, confirmed_at = NULL
+      WHERE id = ${id} AND operation_id = ${operationId} AND undo_state IN ('Executing', 'Unknown')
+      RETURNING id`);
+    if (saved._tag === "Failure") {
+      // If even this write fails, Executing still prevents another dispatch after restart.
+      yield* sql`UPDATE app_action_receipts SET undo_state = 'Unknown', confirmed_at = ${at}
+        WHERE id = ${id} AND operation_id = ${operationId} AND undo_state = 'Executing'`.pipe(
+        Effect.mapError(() => refuse(uncertain)),
+      );
+      return yield* refuse(refresh);
+    }
+    if (!saved.success.length) return yield* refuse(refresh);
+  });
 
   const undo = Effect.fn("ActionReceipts.undo")(
     function* (input: ActionReceiptUndoInput, environmentId: EnvironmentId) {
@@ -212,51 +254,45 @@ const make = Effect.gen(function* () {
       const id = receipt?.undo !== undefined && "id" in receipt.undo ? receipt.undo.id : undefined;
       if (item?.type !== "dynamic_tool" || id === undefined)
         return yield* refuse("This change can no longer be undone from here.");
-      if (running.has(id)) return yield* refuse("This undo is already running.");
-      running.add(id);
-      return yield* Effect.gen(function* () {
-        const [stored] =
-          yield* sql<StoredReceipt>`SELECT * FROM app_action_receipts WHERE id = ${id}`;
-        if (stored === undefined || stored.app !== receipt?.appId)
-          return yield* refuse("This change can no longer be undone from here.");
+      yield* ensureJournal;
+      const [stored] =
+        yield* sql<StoredReceipt>`SELECT * FROM app_action_receipts WHERE id = ${id}`;
+      if (stored === undefined || stored.app !== receipt?.appId)
+        return yield* refuse("This change can no longer be undone from here.");
+
+      if (item.receiptUndone !== true) {
+        yield* apply(stored, input, environmentId);
         const now = yield* DateTime.now;
-        if (stored.undone_at === null) {
-          yield* run(stored, input, environmentId);
-          yield* noted(
-            sql`UPDATE app_action_receipts SET undone_at = ${DateTime.formatIso(now)}
-              WHERE id = ${id}`,
-          );
-        }
-        if (item.receiptUndone !== true)
-          yield* noted(
-            ids.allocate.event({ threadId: item.threadId }).pipe(
-              Effect.flatMap((eventId) =>
-                events.write({
-                  events: [
-                    {
-                      id: eventId,
-                      type: "turn-item.updated",
-                      threadId: item.threadId,
-                      ...(item.runId === null ? {} : { runId: item.runId }),
-                      ...(item.nodeId === null ? {} : { nodeId: item.nodeId }),
-                      occurredAt: now,
-                      payload: { ...item, receiptUndone: true, updatedAt: now },
-                    },
-                  ],
-                }),
-              ),
-            ),
-          );
-        return { app: stored.app, appUrl: stored.app_url, action: stored.action };
-      }).pipe(
-        Effect.ensuring(Effect.sync(() => running.delete(id))),
-        // A closed window must not cut off the call between the app's answer and the saved state.
-        Effect.uninterruptible,
-      );
+        const eventId = yield* ids.allocate.event({ threadId: item.threadId });
+        const { committed } = yield* events
+          .writeIfTurnItemUnchanged({
+            expected: item,
+            events: [
+              {
+                id: eventId,
+                type: "turn-item.updated",
+                threadId: item.threadId,
+                ...(item.runId === null ? {} : { runId: item.runId }),
+                ...(item.nodeId === null ? {} : { nodeId: item.nodeId }),
+                occurredAt: now,
+                payload: { ...item, receiptUndone: true, updatedAt: now },
+              },
+            ],
+          })
+          .pipe(Effect.mapError(() => refuse(refresh)));
+        if (!committed) return yield* refuse(refresh);
+      }
+      // Older servers could publish the turn even when the receipt update failed.
+      if (stored.undo_state !== "Published")
+        yield* sql`UPDATE app_action_receipts SET undo_state = 'Published',
+          undone_at = coalesce(undone_at, ${DateTime.formatIso(item.updatedAt)}), confirmed_at = NULL
+          WHERE id = ${id}`.pipe(Effect.mapError(() => refuse(refresh)));
+      return { app: stored.app, appUrl: stored.app_url, action: stored.action };
     },
+    Effect.uninterruptible,
     Effect.catchIf(
       (error) => error._tag !== "ActionReceiptUndoError",
-      () => Effect.fail(refuse("Could not read this undo. Nothing was changed.")),
+      () => Effect.fail(refuse("Could not check the status of this undo. Try again.")),
     ),
   );
 

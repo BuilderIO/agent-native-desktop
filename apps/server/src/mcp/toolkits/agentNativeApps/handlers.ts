@@ -905,9 +905,7 @@ const connected = Effect.fn("AgentNativeAppsToolkit.connected")(function* (
       approval: {
         status: "needs_approval" as const,
         verificationUrl: outcome.verificationUrl,
-        message: outcome.opened
-          ? `Show the user this link and ask them to sign in to ${entry.name} and approve access, then call this again: ${outcome.verificationUrl}. This is not a temporary error - it is waiting on that approval.`
-          : `Show the user this link and ask them to sign in to ${entry.name} and approve access, then call this again: ${outcome.verificationUrl}. This is not a temporary error - it is waiting on that approval.`,
+        message: `Show the user this link and ask them to sign in to ${entry.name} and approve access, then call this again: ${outcome.verificationUrl}. This is not a temporary error - it is waiting on that approval.`,
       },
     };
   return { apps, entry, connection: outcome.connection, caller };
@@ -1945,8 +1943,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
       const call = state.apps.call(state.entry, state.connection, tool, args ?? {}, caller).pipe(
         Effect.catchTags({
           AgentNativeAppError: Effect.fn("AgentNativeAppsToolkit.callFailure")(function* (error) {
-            const uncertainWrite =
-              error.outcomeUnknown === true && definition?.annotations?.readOnlyHint !== true;
+            const uncertainWrite = isWrite && error.outcomeUnknown === true;
             if (
               uncertainWrite &&
               (yield* state.apps.isConnectionCurrent(state.entry, state.connection)) &&

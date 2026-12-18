@@ -1,3 +1,4 @@
+import { rankStore } from "@t3tools/shared/storeSearch";
 import { ScreenshotGallery } from "./StoreGallery";
 import { useStoreDirectory } from "./StoreDirectory";
 import { CommunitySkeleton } from "./StoreSkeleton";
@@ -461,9 +462,15 @@ export function CommunityApps({
   const gt = useGT();
   const { data, failure } = useStoreDirectory("communityList");
   const apps = data && (data.listings ?? []);
-  const rows = apps
-    ?.filter((a) => [a.name, a.repo, a.description].some((v) => v.toLowerCase().includes(query)))
-    .sort((a, b) => (sort === "popular" ? b.stars - a.stars : 0) || a.name.localeCompare(b.name));
+  const rows =
+    apps &&
+    rankStore(
+      apps.toSorted(
+        (a, b) => (sort === "popular" ? b.stars - a.stars : 0) || a.name.localeCompare(b.name),
+      ),
+      query,
+      (a) => ({ name: a.name, text: a.repo + " " + a.description }),
+    );
   if (query && rows?.length === 0) return empty ?? null;
   return (
     <section className="space-y-3" aria-label={gt("Community apps")}>

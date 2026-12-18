@@ -72,9 +72,9 @@ it("leads the pane header with Back and Forward, follows webview history, and dr
     const forward = screen.getByRole("button", { name: "Forward", exact: true });
     const labels = Array.from(document.querySelectorAll("nav button"))
       .map((button) => button.getAttribute("aria-label"))
-      .filter((label) => ["Back", "Forward", "Mods", "More", "Close app pane"].includes(label!));
+      .filter((label) => ["Back", "Forward", "Mods", "More", "Hide app pane"].includes(label!));
     expect(labels.slice(0, 3)).toEqual(["Back", "Forward", "Mods"]);
-    expect(labels.at(-1)).toBe("Close app pane");
+    expect(labels.at(-1)).toBe("Hide app pane");
 
     await expect.element(back).toBeDisabled();
     await expect.element(forward).toBeDisabled();

@@ -21,9 +21,18 @@ The base patch and reviewed mods in this folder are licensed under the Apache Li
     adds a searchable list of everyday formulas that fills in your selected cells and
     adds the formula below them on request. It only checks whether the one cell it
     would write to is empty and never overwrites anything.
+- [Agent mentions](univer-agent-mentions/README.md) brings local agents into cell comment threads.
 - [Formula Auditor & Precedent Highlighter](univer-formula-auditor/README.md)
   ships as a source package. It uses Univer’s local calculation engine and temporary
   selection highlights to trace a formula without editing the workbook.
+- [Unpivot columns](univer-unpivot-columns/README.md) ships as a source package. It adds
+  `Unpivot columns` to the range and column-header context menus, keeping identifier
+  columns attached while melting selected header and value columns onto a new sheet in a
+  single undoable step without modifying the source sheet.
+- [Match names](univer-match-names/README.md) ships as a source package. It adds
+  `Match names` to the range context menu with Univer’s native cross-sheet range picker,
+  normalizes punctuation and corporate suffixes to pair fuzzy name matches onto a new
+  `Matched Names` sheet, flags ties for review, and undoes in one step.
 
 Agent Native does not redistribute a prebuilt Univer. Get fetches the pinned upstream
 revision, applies `001-local.patch`, builds the sheet on your computer and keeps the
