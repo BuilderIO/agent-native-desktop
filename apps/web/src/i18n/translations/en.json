@@ -1921,7 +1921,7 @@
   "1ed998acce05dd98": "Remote environment endpoint {url} returned undeclared status {status}.",
   "1edd08422df2b318": "Could not change transcription hardware",
   "1ee44eb65708a8aa": "Bars",
-  "1ee62dbcf150a202": "Could not read {name} status.",
+  "f772483473034c89": "AppFlowy needs full Xcode with the macOS SDK. Open Xcode and finish its setup.",
   "1ee9ce39d7a9968d": "Install the update, then sign out and back in.",
   "1eed3d794eed6b65": "Full access",
   "1eee306da7eb0382": "Could not save. Try again.",

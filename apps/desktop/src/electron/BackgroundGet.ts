@@ -1,10 +1,10 @@
-// A background Get owns its transfer, never a tab, guest process or editable workspace.
+// A Get owns its transfer or editor build through the final publication boundary.
 export type GetStage = "downloading" | "installing" | "building";
-type InstallRuntime = (
+type InstallRuntime<T> = (
   signal: AbortSignal,
   beforePublish: () => void,
   report: (stage: GetStage) => void,
-) => Promise<string>;
+) => Promise<T>;
 
 export function createBackgroundGets(
   onStage: (
@@ -24,11 +24,11 @@ export function createBackgroundGets(
     }
   >();
 
-  async function start(
+  async function run<T>(
     app: string,
     requestId: string,
     owner: Electron.WebContents,
-    install: InstallRuntime,
+    install: InstallRuntime<T>,
   ) {
     if (owner.isDestroyed()) throw new Error("App window closed.");
     if (pending.has(requestId) || Array.from(pending.values()).some((job) => job.app === app))
@@ -55,11 +55,11 @@ export function createBackgroundGets(
     owner.once("did-navigate", cancel);
     try {
       onStage(app, "downloading", startedAt, owner);
-      const version = await install(signal, beforePublish, (stage) => {
+      const result = await install(signal, beforePublish, (stage) => {
         if (!signal.aborted) onStage(app, stage, startedAt, owner);
       });
       signal.throwIfAborted();
-      return { version };
+      return result;
     } catch (error) {
       if (signal.aborted) return { setupIssue: "cancelled" as const };
       throw error;
@@ -74,7 +74,17 @@ export function createBackgroundGets(
   }
 
   return {
-    start,
+    run,
+    start(
+      app: string,
+      requestId: string,
+      owner: Electron.WebContents,
+      install: InstallRuntime<string>,
+    ) {
+      return run(app, requestId, owner, async (signal, publish, report) => ({
+        version: await install(signal, publish, report),
+      }));
+    },
     has(app: string) {
       return Array.from(pending.values()).some((job) => job.app === app);
     },

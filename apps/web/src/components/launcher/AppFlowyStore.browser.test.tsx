@@ -4,7 +4,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { act, fakeTimers, render, stubGlobal } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { LauncherHome } from "./LauncherHome";
-import { activeEditor, closeEditor } from "./library";
+import { acquireById, activeEditor, closeEditor } from "./library";
 
 const { source } = vi.hoisted(() => ({ source: vi.fn() }));
 vi.mock("./sourceClient", () => ({
@@ -127,6 +127,38 @@ it("names each setup stage on the AppFlowy banner and keeps Cancel working", asy
   await expect.element(get).toBeEnabled();
   expect(actions()).toContain("cancelOpen");
   await expect.element(screen.getByText(/AppFlowy…/)).not.toBeInTheDocument();
+});
+
+it("keeps the Xcode instruction in chat and Store retry without leaking build output", async () => {
+  serve();
+  const messages = [
+    "Open Xcode and finish its setup before getting AppFlowy.",
+    "AppFlowy needs full Xcode with the macOS SDK. Open Xcode and finish its setup, then retry.",
+  ];
+  let attempts = 0;
+  source.mockImplementation(async ({ action }) => {
+    if (action !== "open") return { apps: [] };
+    const message = messages[attempts++];
+    if (!message) return { setupIssue: "cancelled" };
+    throw new Error(
+      `Error invoking remote method 'desktop:launcher-source': Error: ${message} /private/build.log`,
+    );
+  });
+  const chat = await acquireById("appflowy", "get");
+  expect(chat).toMatchObject({ status: "failed", detail: expect.stringContaining("Open Xcode") });
+  expect(JSON.stringify(chat)).not.toContain("/private");
+  await using screen = await openStore();
+  await screen.getByRole("searchbox", { name: "Search" }).fill("AppFlowy");
+  const get = screen.getByRole("button", { name: "Get AppFlowy" }).first();
+  await get.click();
+  await expect
+    .element(screen.getByText(/AppFlowy needs full Xcode.*finish its setup/))
+    .toBeVisible();
+  expect(screen.container.textContent).not.toContain("/private");
+  await screen.getByRole("button", { name: "Retry", exact: true }).first().click();
+  await expect.element(get).toBeEnabled();
+  expect(attempts).toBe(3);
+  expect(actions()).not.toContain("appflowyLaunch");
 });
 
 it("cancels a pending Get and starts the edition on one retry without enabling a mod", async () => {

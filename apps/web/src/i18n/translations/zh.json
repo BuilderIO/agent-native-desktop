@@ -1921,7 +1921,7 @@
   "1ed998acce05dd98": "远程环境端点 {url} 返回了未声明的状态 {status}。",
   "1edd08422df2b318": "无法更改转写硬件",
   "1ee44eb65708a8aa": "条形",
-  "1ee62dbcf150a202": "Could not read {name} status.",
+  "f772483473034c89": "AppFlowy 需要包含 macOS SDK 的完整版 Xcode。请打开 Xcode 并完成设置。",
   "1ee9ce39d7a9968d": "安装更新后，退出系统并重新登录。",
   "1eed3d794eed6b65": "完全访问",
   "1eee306da7eb0382": "无法保存，请重试。",
