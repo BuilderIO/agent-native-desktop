@@ -5,7 +5,12 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { expect, it } from "vite-plus/test";
 import { sourcePackages, packageForPatch, t3Artwork } from "@agent-native/shell/sourcePackages";
-import { checkRecipientsPatchSha256, editorSourceById } from "@agent-native/shell/editorSources";
+import {
+  appFlowyMarkdownSha256,
+  checkRecipientsPatchSha256,
+  editorSourceById,
+} from "@agent-native/shell/editorSources";
+import { APPFLOWY_SOURCE } from "./AppFlowySource.ts";
 import { validEditorPatch } from "./EditorSourceEditions.ts";
 import { readModPackage } from "../../../../agent-native/modPackage.ts";
 import { createEditorModFile, createSourceModStore } from "./SourceModStore.ts";
@@ -16,6 +21,15 @@ const root = NodePath.resolve(import.meta.dirname, "../../../../agent-native/mod
 const pins: Record<string, string> = JSON.parse(
   NodeFS.readFileSync(NodePath.join(root, "source-lock.json"), "utf8"),
 );
+
+it("pins the compiled AppFlowy exporter and its two gallery images", () => {
+  const pkg = readModPackage(NodePath.join(root, "appflowy/appflowy-export-markdown"));
+  expect(pkg.manifest.base).toBe(APPFLOWY_SOURCE.commit);
+  expect(pkg.manifest.kind).toBe("compiled");
+  expect(pkg.manifest.defaultOn).toBe(false);
+  expect(pkg.manifest.screenshots).toHaveLength(2);
+  expect(NodeCrypto.hash("sha256", pkg.patch)).toBe(appFlowyMarkdownSha256);
+});
 
 it("binds every offered source mod to the reviewed package, base and installed identity", () => {
   const paths = Object.values(sourcePackages).map(({ manifest: m }) => m.app + "/" + m.id);
@@ -105,14 +119,12 @@ it("allows hash-named earlier patches without changing the package digest and re
   expect(() => readModPackage(dir)).toThrow("previous patch digest");
 });
 
-it("validates Flagship Mod Pack 2 patches against their editor path policies", () => {
+it("validates spacing guide, remap fonts, and speaker notes patches against their editor path policies", () => {
   for (const id of [
-    "excalidraw-mermaid-import",
     "excalidraw-agent-mentions",
     "openpencil-spacing-guides",
     "openpencil-remap-fonts",
     "openslide-speaker-notes",
-    "super-productivity-focus-bar",
   ] as const) {
     const entry = sourcePackages[id];
     const spec = editorSourceById(entry.manifest.app)!;

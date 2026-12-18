@@ -158,7 +158,6 @@ it("omits stock controls and never borrows screenshots for unknown mods", () => 
     "pdfcraft-ocr",
     "squoosh-batch",
     "excalidraw-code",
-    "super-productivity-alltasks",
     "mail-unanswered-questions",
     "mail-compose-dock",
     "mail-priority-inbox",
