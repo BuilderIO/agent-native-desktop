@@ -123,6 +123,8 @@
   "brave:Compare selected tabs": "ask my tabs | summarize tabs | compare open pages | ask ai about websites",
   "super-productivity:Compact Focus Timer Bar": "pomodoro | pin task timer | focus bar | track work intervals",
   "musescore": "sibelius | finale | dorico | sheet music | music notation | score | arrange scores compose parts",
+  "musescore:Find parallels": "parallel fifths | parallel octaves | voice leading | counterpoint check | part writing",
+  "musescore:Check page turns": "page turn check | tight page breaks | instrumental part rests | orchestra part layout",
   "helio": "fl studio | piano roll | midi sequencer | sequencer | arrange melodies midi composition",
   "helio:Custom scale": "blues scale | custom musical scales",
   "audacity": "adobe audition | waveform | audio editor | podcast editor | multitrack audio | edit sound tracks",
@@ -158,5 +160,7 @@
   "immich:Selection focus": "dim unselected | focus selected photos | highlight photo selection",
   "immich:Blur thumbnails": "privacy blur | hide photo thumbnails | hover reveal thumbnails",
   "pdfcraft:Interleave scans": "interleave | duplex scan | fronts and backs | reverse backs | odd even pages | alternate pages | collate pdf | simplex scanner",
-  "pdfcraft:Split spreads": "split spreads | two-up | book scan | double page | gutter line | single pages | manga rtl | cut pages in half"
+  "pdfcraft:Split spreads": "split spreads | two-up | book scan | double page | gutter line | single pages | manga rtl | cut pages in half",
+  "figcraft:Check tap zones": "tap targets | touch target size | 44px 48px | hit area overlap | mobile accessibility dev mode",
+  "photocraft:Check fringes": "halo fringes | matte edges | white matte dark matte | cutout halo select and mask"
 }

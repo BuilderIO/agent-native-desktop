@@ -399,6 +399,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         description: sourcePackages["figcraft-simulate-colorblindness"].manifest.description,
         sha256: sourcePackages["figcraft-simulate-colorblindness"].patchId,
       },
+      {
+        name: sourcePackages["figcraft-check-tap-zones"].manifest.title,
+        description: sourcePackages["figcraft-check-tap-zones"].manifest.description,
+        sha256: sourcePackages["figcraft-check-tap-zones"].patchId,
+      },
     ],
     webDir: "apps/figcraft-web",
     cargoBin: "figcraft-web",
@@ -437,6 +442,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         name: sourcePackages["photocraft-separate-texture"].manifest.title,
         description: sourcePackages["photocraft-separate-texture"].manifest.description,
         sha256: sourcePackages["photocraft-separate-texture"].patchId,
+      },
+      {
+        name: sourcePackages["photocraft-check-fringes"].manifest.title,
+        description: sourcePackages["photocraft-check-fringes"].manifest.description,
+        sha256: sourcePackages["photocraft-check-fringes"].patchId,
       },
     ],
     canvasId: "photocraft_canvas",
