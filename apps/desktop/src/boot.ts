@@ -177,10 +177,11 @@ if (qaLauncher) {
   } catch {
     invalidBootInput("QA launcher cannot verify its temporary root");
   }
-  if (
-    path.dirname(proofRoot) !== tempRoot ||
-    !/^t3-qa-launcher-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(path.basename(proofRoot))
-  )
+  const qaBase = path.basename(proofRoot);
+  const validQaRootName =
+    /^t3-qa-launcher-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(qaBase) ||
+    /^anq-[0-9a-f]{8,16}$/.test(qaBase);
+  if (path.dirname(proofRoot) !== tempRoot || !validQaRootName)
     invalidBootInput("QA launcher root must be a fresh t3-qa-launcher-<uuid> temporary directory");
   const qaNamespace = path.join(proofRoot, ".agent-native-desktop-proof");
   const qaProfilePath = path.join(qaNamespace, qaProfile);
@@ -366,6 +367,12 @@ if (isolated) {
     fs.mkdirSync(tempDir, { recursive: true, mode: 0o700 });
     if (fs.realpathSync(tempDir) !== tempDir)
       invalidBootInput("Desktop smoke temporary directory must be the dedicated non-symlink path");
+  } else if (qaLauncher && os.platform() === "linux" && proofRoot !== undefined) {
+    // Keep TMPDIR short on Linux so Chromium's SingletonSocket fits inside the 108-byte sun_path limit.
+    tempDir = path.join(proofRoot, "tmp");
+    fs.mkdirSync(tempDir, { recursive: true, mode: 0o700 });
+    if (fs.realpathSync(tempDir) !== tempDir)
+      invalidBootInput("QA launcher temporary directory must be the dedicated non-symlink path");
   }
   // Guard the namespace before creating anything, so a planted namespace
   // symlink cannot redirect profile creation into foreign real userdata.

@@ -1274,18 +1274,18 @@ NodeTest.test("QA reopen refuses combining with fresh --agent-native-proof-qa", 
 });
 
 const linuxQaTmp = "/tmp";
-const linuxQaLauncherRoot = `${linuxQaTmp}/t3-qa-launcher-0f8c2d4e-1a2b-4c3d-8e9f-0123456789ab`;
+const linuxQaLauncherRoot = `${linuxQaTmp}/anq-0f8c2d4e`;
 const linuxQaLauncherArgv = [
   "--agent-native-proof-qa",
   `--agent-native-proof-root=${linuxQaLauncherRoot}`,
-  "--agent-native-proof-profile=qa-launcher",
+  "--agent-native-proof-profile=qa-store",
   "--agent-native-background-proof",
   "--agent-native-proof-no-shortcut",
   "--password-store=basic",
 ];
 
 NodeTest.test(
-  "Linux ordinary QA launch uses --password-store=basic and preserves X11 env",
+  "Linux ordinary QA launch uses --password-store=basic, short TMPDIR, and preserves X11 env",
   async () => {
     const { env, harness, activationPolicy, focusable, shortcut } = await boot(
       [...linuxQaLauncherArgv],
@@ -1299,6 +1299,12 @@ NodeTest.test(
     NodeAssert.equal(env.AGENT_NATIVE_QA_LAUNCHER, "1");
     NodeAssert.equal(env.AGENT_NATIVE_ISOLATED, "1");
     NodeAssert.equal(env.AGENT_NATIVE_BACKGROUND_PROOF, "1");
+    NodeAssert.equal(env.TMPDIR, `${linuxQaLauncherRoot}/tmp`);
+    // Chromium places SingletonSocket at $TMPDIR/scoped_dirXXXXXX/SingletonSocket; keep it well under 80 bytes.
+    NodeAssert.ok(
+      `${env.TMPDIR}/scoped_dirXXXXXX/SingletonSocket`.length < 80,
+      `Expected short SingletonSocket path, got ${env.TMPDIR}`,
+    );
     NodeAssert.equal(env.DISPLAY, ":99");
     NodeAssert.equal(env.XAUTHORITY, "/tmp/xvfb-auth");
     NodeAssert.equal(env.SECRET_TOKEN, undefined);
@@ -1323,7 +1329,7 @@ NodeTest.test("Linux ordinary QA launch fails closed without --password-store=ba
 });
 
 NodeTest.test("Linux QA reopen boots an existing isolated hidden QA profile", async () => {
-  const profile = `${linuxQaLauncherRoot}/.agent-native-desktop-proof/qa-launcher`;
+  const profile = `${linuxQaLauncherRoot}/.agent-native-desktop-proof/qa-store`;
   const linuxQaReopenArgv = linuxQaLauncherArgv.map((arg) =>
     arg === "--agent-native-proof-qa" ? "--agent-native-proof-qa-reopen" : arg,
   );
@@ -1338,6 +1344,7 @@ NodeTest.test("Linux QA reopen boots an existing isolated hidden QA profile", as
     },
   );
   NodeAssert.equal(env.AGENT_NATIVE_QA_LAUNCHER, "1");
+  NodeAssert.equal(env.TMPDIR, `${linuxQaLauncherRoot}/tmp`);
   NodeAssert.equal(env.DISPLAY, ":99");
   NodeAssert.equal(activationPolicy, undefined);
   NodeAssert.equal(focusable, false);
