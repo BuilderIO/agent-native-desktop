@@ -4,7 +4,8 @@ import { storeStarterMods } from "../mods/modState";
 
 const site = "https://www.agent-native.com/apps/";
 
-// Only published catalog IDs can become URLs. Never forward an account, local app, or patch ID.
+// A published link identifies a listing. LauncherHome still checks what this device can open.
+// Never forward an account, local app, or patch ID.
 const apps = new Map([
   ...artcraftCatalog.map(({ id }) => [id, id] as const),
   ...[
@@ -31,6 +32,24 @@ const apps = new Map([
     "storybook",
     "appflowy",
     "dbeaver",
+    "memos",
+    "openslide",
+    "mailspring",
+    "openpencil",
+    "comfyui",
+    "sculta",
+    "pixelorama",
+    "opencut",
+    "code-server",
+    "zed",
+    "ghostty",
+    "openclaw",
+    "markmap",
+    "zen",
+    "brave",
+    "syncthing",
+    "open-webui",
+    "worldmonitor",
   ].map((id) => [id, id] as const),
   ...firstPartyStoreApps,
 ]);
@@ -87,11 +106,13 @@ const mods = new Map([
 ]);
 const categories = new Map([
   ["productivity", "productivity"],
+  ["documents", "documents"],
   ["communication", "communication"],
   ["development", "develop"],
   ["data", "data"],
   ["creative", "creative"],
   ["media", "media"],
+  ["utilities", "utilities"],
 ]);
 
 function desktopId(mapping: Map<string, string>, slug: string) {
