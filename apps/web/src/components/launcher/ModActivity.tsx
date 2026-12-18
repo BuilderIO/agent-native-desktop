@@ -256,9 +256,9 @@ export function ModChatStatus({
         {job.asked && job.status === "running"
           ? job.repair?.phase === "applying"
             ? gt("Building app")
-            : items.length > 1
-              ? gt("Installing {count} mods", { count: items.length })
-              : gt("Installing mod")
+            : gt("{count, plural, =1 {Installing mod} other {Installing {count} mods}}", {
+                count: items.length,
+              })
           : jobSummary({ ...job, items }, messages)}
         {job.status === "running" && <Elapsed startedAt={job.createdAt} />}
       </div>

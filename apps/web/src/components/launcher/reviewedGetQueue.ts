@@ -269,9 +269,7 @@ export function getRow(item: ReviewedMod, queue: typeof snapshot): ReviewedMod {
       ? { connectAI: true, error: m(msg("Connect AI")) }
       : entry.phase === "failed" && {
           ...(entry.hostFailure && { failure: entry.hostFailure }),
-          error:
-            entry.repairError?.message ??
-            m(MOD_JOB_FAILURE_TEXT[entry.hostFailure?.kind ?? classifyFailure(entry.failure)]),
+          error: entry.repairError?.message ?? entry.failure ?? m(MOD_JOB_FAILURE_TEXT.unknown),
         }),
   };
 }
