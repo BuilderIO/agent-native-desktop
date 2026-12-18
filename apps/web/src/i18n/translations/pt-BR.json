@@ -5648,6 +5648,7 @@
   "5d79508ce4a8ff68": "A transcrição de voz foi cancelada.",
   "5d7ee2409e2c527c": "Abrir a atividade no host",
   "5d8212844f27c738": "Copiar o desenho do site para a tela local vazia? Este mod pode ler a cópia. O desenho do site continua separado.",
+  "5d8b4505da3a4390": "Copiar Mermaid",
   "5d8d278ff828102d": "Todos os workflows",
   "5d904c042d6d1802": "Restaurar prompt guardado: {snippet}",
   "5d92daec8fde9379": "Aguarde o término do upload dos anexos ou remova os uploads com falha.",
@@ -8011,6 +8012,7 @@
   ],
   "83a174f9e78fe2f1": "Arquivos",
   "83a70af86d06dd23": "Native macOS app for Apple silicon on macOS 26 or later",
+  "83a8ea206bbe5bde": "Cole um diagrama editável de relacionamentos do banco de dados diretamente em um README.",
   "83ac0d654846670c": "Veja se a resposta vai para todo o grupo e mude para responder só ao remetente antes de enviar.",
   "83ac3423d6dfc4a7": "Diff",
   "83adb766f1491abc": "não foi possível instalar",
@@ -13423,6 +13425,7 @@
     },
     "\"."
   ],
+  "dc7fa5b805cceb98": "Reabra o DBeaver, selecione as tabelas, clique com o botão direito e escolha Copy Mermaid.",
   "dc81fa2b1e43b197": "Média",
   "dc81fbf58295c211": "A atualização t3@{version} terminou antes de o servidor aceitar a reinicialização.",
   "dc827550691bafd1": "Conectado · {ms} ms",

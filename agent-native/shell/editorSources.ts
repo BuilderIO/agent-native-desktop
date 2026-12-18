@@ -1,6 +1,8 @@
 import { sourcePackages } from "./sourcePackages.ts";
 import { skylineRelease, skylineSource } from "@agent-native/shell/skylineSource";
 
+export const dbeaverMermaidPatchSha256 =
+  "daa1a2b489f76565591b611173532d0bc7dfb4d6afa5c781057f36d60b6dbda1";
 export const checkRecipientsPatchSha256 =
   "b39a09f5035b9de4429d48a1e3c14539aef5f1442fe69ecf7841223900b7d614";
 export const appFlowyMarkdownSha256 =

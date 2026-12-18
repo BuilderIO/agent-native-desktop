@@ -5650,6 +5650,7 @@
   "5d79508ce4a8ff68": "Rösttranskriberingen avbröts.",
   "5d7ee2409e2c527c": "Öppna aktiviteten på värden",
   "5d8212844f27c738": "Kopiera ritningen från webbplatsen till den tomma lokala ritytan? Den här modden kan läsa kopian. Originalet på webbplatsen förblir separat.",
+  "5d8b4505da3a4390": "Kopiera Mermaid",
   "5d8d278ff828102d": "Alla arbetsflöden",
   "5d904c042d6d1802": "Återställ undanlagd prompt: {snippet}",
   "5d92daec8fde9379": "Vänta tills bilagorna har laddats upp eller ta bort misslyckade uppladdningar.",
@@ -8015,6 +8016,7 @@
   ],
   "83a174f9e78fe2f1": "Filer",
   "83a70af86d06dd23": "Native macOS app for Apple silicon on macOS 26 or later",
+  "83a8ea206bbe5bde": "Klistra in ett redigerbart diagram över databasrelationer direkt i en README-fil.",
   "83ac0d654846670c": "Se när ditt svar är på väg till hela gruppen och välj att bara svara avsändaren innan du skickar.",
   "83ac3423d6dfc4a7": "Diff",
   "83adb766f1491abc": "kunde inte installeras",
@@ -13431,6 +13433,7 @@
     },
     "”."
   ],
+  "dc7fa5b805cceb98": "Öppna DBeaver igen, markera tabellerna, högerklicka och välj Copy Mermaid.",
   "dc81fa2b1e43b197": "Genomsnitt",
   "dc81fbf58295c211": "Uppdateringen till t3@{version} avslutades innan servern godkände omstarten.",
   "dc827550691bafd1": "Ansluten · {ms} ms",

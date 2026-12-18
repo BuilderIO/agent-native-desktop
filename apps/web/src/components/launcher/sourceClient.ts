@@ -302,6 +302,7 @@ type Request = {
     | "dbeaverLaunchPreview"
     | "dbeaverSetAssistant"
     | "dbeaverSetStudio"
+    | "dbeaverSetMermaid"
     | "dbeaverAction"
     | "dbeaverRemove"
     | "dbeaverSourceStatus"

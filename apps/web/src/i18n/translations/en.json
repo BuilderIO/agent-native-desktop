@@ -5649,6 +5649,7 @@
   "5d79508ce4a8ff68": "Voice transcription was cancelled.",
   "5d7ee2409e2c527c": "Open activity on host",
   "5d8212844f27c738": "Copy your website drawing into the empty local board? This mod can read the copy. Your website drawing stays separate.",
+  "5d8b4505da3a4390": "Copy Mermaid",
   "5d8d278ff828102d": "All workflows",
   "5d904c042d6d1802": "Restore stashed prompt: {snippet}",
   "5d92daec8fde9379": "Wait for attachments to finish uploading, or remove failed uploads.",
@@ -8017,6 +8018,7 @@
   ],
   "83a174f9e78fe2f1": "Files",
   "83a70af86d06dd23": "Native macOS app for Apple silicon on macOS 26 or later",
+  "83a8ea206bbe5bde": "Paste an editable database relationship diagram straight into a README.",
   "83ac0d654846670c": "Catch a reply headed to the whole group and switch to the sender before sending.",
   "83ac3423d6dfc4a7": "Diff",
   "83adb766f1491abc": "could not install",
@@ -13431,6 +13433,7 @@
     },
     "\"."
   ],
+  "dc7fa5b805cceb98": "Reopen DBeaver, select tables, then right-click and choose Copy Mermaid.",
   "dc81fa2b1e43b197": "Average",
   "dc81fbf58295c211": "The t3@{version} update ended before the server accepted the restart.",
   "dc827550691bafd1": "Connected · {ms} ms",
