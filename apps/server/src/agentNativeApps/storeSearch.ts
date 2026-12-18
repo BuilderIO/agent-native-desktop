@@ -1,6 +1,6 @@
 import { rankStore } from "@t3tools/shared/storeSearch";
 import * as DateTime from "effect/DateTime";
-import { firstPartyAppName } from "@agent-native/shell/appNames";
+import { firstPartyAppName, T3_APP_ID, T3_APP_NAME } from "@agent-native/shell/appNames";
 import { DESKTOP_WORKSPACES } from "@agent-native/shell/appProfile";
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
 import { editorSourceSpecs, isSourceEditableEditor } from "@agent-native/shell/editorSources";
@@ -159,6 +159,7 @@ const toBaseApps = (
 
 // English copy for live non-ArtCraft Store listings. Gated/retired/bookmark-only apps stay excluded.
 const curatedExtraApps: readonly BaseStoreApp[] = toBaseApps([
+  [T3_APP_ID, T3_APP_NAME, "Developer tools", "Customize the code editor and agent workspace."],
   ["excalidraw", "Excalidraw", "Drawing", "Sketch diagrams and whiteboards."],
   [
     "zed",
@@ -414,7 +415,7 @@ for (const app of [
   ...localWebApps,
   ...liveWorkspaceApps,
 ]) {
-  if (app.id === "t3" || seenIds.has(app.id)) continue;
+  if (seenIds.has(app.id)) continue;
   seenIds.add(app.id);
   dedupedBaseApps.push(app);
 }

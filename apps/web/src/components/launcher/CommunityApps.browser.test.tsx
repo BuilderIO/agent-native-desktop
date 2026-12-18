@@ -261,6 +261,30 @@ it("offers a GitHub import for an unmatched app and keeps a pasted repository UR
   await expect.element(action).not.toBeInTheDocument();
 });
 
+it("puts Import mod in the Mods tab and keeps a pasted mod link", async () => {
+  setup("claude-opus-5-5");
+  await page.viewport(1120, 740);
+  await using screen = await render(<Store />);
+  await screen.getByRole("tab", { name: "Mods", exact: true }).click();
+  const header = screen.getByRole("button", { name: "Import mod", exact: true });
+  await expect.element(header).toBeVisible();
+  expect(screen.getByRole("button", { name: "Import", exact: true }).query()).toBeNull();
+  const search = screen.getByRole("searchbox", { name: "Search" });
+  const link = "https://github.com/example/focus-mod";
+  await search.fill(link);
+  await expect.element(screen.getByText("You can add a mod using its GitHub URL.")).toBeVisible();
+  await screen.getByRole("button", { name: "Import mod from GitHub" }).click();
+  await expect.element(page.getByRole("textbox", { name: "GitHub mod URL" })).toHaveValue(link);
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await search.fill("no such mod");
+  await screen.getByRole("button", { name: "Import mod from GitHub" }).click();
+  await expect.element(page.getByRole("textbox", { name: "GitHub mod URL" })).toHaveValue("");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await search.fill("");
+  await screen.getByRole("tab", { name: "Apps", exact: true }).click();
+  await expect.element(screen.getByRole("button", { name: "Import", exact: true })).toBeVisible();
+});
+
 it("keeps the URL and shows a missing model instead of looping after Continue", async () => {
   setup(null);
   await using screen = await render(<Store />);
@@ -648,8 +672,9 @@ it("shows both public listing screenshots and explains who receives them before 
   await userEvent.keyboard("{Escape}");
   const submit = screen.getByRole("button", { name: "Submit for review" });
   await expect.element(submit).toBeEnabled();
-  await expect.element(screen.getByText("Only reviewers can see this submission")).toBeVisible();
-  await expect.element(screen.getByText(/2 screenshots/)).toBeVisible();
+  await expect
+    .element(screen.getByText("Only reviewers receive your mod, listing and screenshots."))
+    .toBeVisible();
   expect(source).toHaveBeenCalledExactlyOnceWith({
     action: "modProposal",
     id: "figcraft",
@@ -683,11 +708,14 @@ it("keeps a submitted draft visible without Submit while its status cannot be re
   await expect.element(page.getByRole("alert")).toHaveTextContent("Could not reach mod review.");
   expect(page.getByRole("button", { name: "Submit for review" }).query()).toBeNull();
   // The disclosure stays readable: what is private, and what would be shared.
-  await expect.element(page.getByText("Only reviewers can see this submission")).toBeVisible();
-  await page.getByText("Details", { exact: true }).click();
-  expect(document.querySelector("details[open] pre")?.textContent).toContain(
-    "+ Show selected panel",
-  );
+  await expect
+    .element(page.getByText("Only reviewers receive your mod, listing and screenshots."))
+    .toBeVisible();
+  const files = page.getByRole("button", { name: "View files" });
+  await files.click();
+  await expect.element(page.getByRole("dialog").getByText("+ Show selected panel")).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(files).toHaveFocus();
   await page.getByRole("button", { name: "Refresh" }).click();
   await expect.element(page.getByText("Submitted for review")).toBeVisible();
   expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "modSubmit" }));
@@ -802,11 +830,11 @@ it("saves local details, then submits exactly the updated mod once for private r
     reviewedDigest,
   });
   expect(screen.getByText(/review-001/).query()).toBeNull();
-  await screen.getByText("Details", { exact: true }).click();
-  await expect.element(screen.getByText(/review-001/)).toBeVisible();
-  expect(screen.container.querySelector("details[open] pre")?.textContent).toContain(
-    "+ Use flat buttons",
-  );
+  await screen.getByRole("button", { name: "View files" }).click();
+  const files = page.getByRole("dialog", { name: listingEdit.title });
+  await expect.element(files.getByText(/review-001/)).toBeVisible();
+  await expect.element(files.getByText("+ Use flat buttons")).toBeVisible();
+  await userEvent.keyboard("{Escape}");
   expect(screen.getByRole("button", { name: "Publish on GitHub" }).query()).toBeNull();
   expect(publish.query()).toBeNull();
 });
@@ -886,7 +914,10 @@ it("keeps local drafts private until approval and a separate explicit GitHub act
       <AppListingPane id="studio" close={vi.fn()} />
     </GTProvider>,
   );
-  await expect.element(screen.getByText(/It stays public if you withdraw the app/)).toBeVisible();
+  await expect.element(screen.getByText(/Only reviewers receive your app files/)).toBeVisible();
+  await screen.getByRole("button", { name: "View files" }).click();
+  await expect.element(page.getByRole("dialog").getByText(listing.recipe)).toBeVisible();
+  await userEvent.keyboard("{Escape}");
   await screen.getByRole("button", { name: "Submit for review" }).click();
   expect(source).toHaveBeenLastCalledWith({
     id: "studio",
@@ -895,8 +926,14 @@ it("keeps local drafts private until approval and a separate explicit GitHub act
   });
   await screen.getByRole("button", { name: "Check review status" }).click();
   expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "communityPublish" }));
-  await screen.getByRole("button", { name: "Create public GitHub repo" }).click();
+  await expect.element(screen.getByText(/stay public if you withdraw/)).toBeVisible();
+  await screen.getByRole("button", { name: "Publish on GitHub" }).click();
   expect(source).toHaveBeenLastCalledWith(expect.objectContaining({ action: "communityPublish" }));
+  await expect
+    .element(screen.getByRole("link", { name: /View source on GitHub/ }))
+    .toHaveAttribute("href", "https://github.com/example/studio");
+  expect(screen.getByRole("button", { name: "Check review status" }).query()).toBeNull();
+  expect(screen.getByRole("button", { name: "Publish on GitHub" }).query()).toBeNull();
 });
 
 it("gets a catalog repository with a connected Builder.io account without asking for a URL", async () => {
@@ -984,10 +1021,16 @@ it("requires a separate public action for approved mods and links the pinned sou
   const publish = page.getByRole("button", { name: "Publish on GitHub" });
   await expect.element(publish).toBeEnabled();
   expect(source).toHaveBeenCalledTimes(1);
-  await expect.element(page.getByText("Public on GitHub and in the Store")).toBeVisible();
-  await expect.element(page.getByText(/2 screenshots/)).toBeVisible();
-  await page.getByText("Details", { exact: true }).click();
-  expect(document.querySelector("details[open] pre")?.textContent).toContain("+new");
+  await expect.element(page.getByText(/mod, listing and screenshots go public/)).toBeVisible();
+  const files = page.getByRole("button", { name: "View files" });
+  files.element().focus();
+  await userEvent.keyboard("{Enter}");
+  const dialog = page.getByRole("dialog", { name: modDraft.listing.title });
+  await dialog.getByRole("button", { name: "Patch and metadata" }).click();
+  expect(dialog.element().querySelector("pre")?.textContent).toBe(modDraft.mod.patch);
+  expect(dialog.element().textContent).toContain(listing.revision);
+  await userEvent.keyboard("{Escape}");
+  await expect.element(files).toHaveFocus();
   expect(source).toHaveBeenCalledTimes(1);
   await publish.click();
   expect(source).toHaveBeenLastCalledWith({
@@ -1000,6 +1043,11 @@ it("requires a separate public action for approved mods and links the pinned sou
   const url = "https://github.com/designer/focus/tree/" + listing.revision;
   await expect.element(link).toHaveAttribute("href", url);
   await expect.element(publish).not.toBeInTheDocument();
+  await expect.element(page.getByText(/Store → Import mod/)).toBeVisible();
+  using write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  await page.getByRole("button", { name: "Copy GitHub link" }).click();
+  expect(write).toHaveBeenCalledExactlyOnceWith("https://github.com/designer/focus");
+  await expect.element(page.getByRole("button", { name: "Copied" })).toBeVisible();
   source.mockResolvedValueOnce({
     publicMods: [
       { ...modDraft, digest, ...github },

@@ -209,9 +209,11 @@ it("starts a new app with just chat, opens the first working preview and respect
   }
   await options.click();
   await item("Submit for review").click();
+  const listing = page.getByRole("region", { name: "Store listing" });
   await expect
-    .element(page.getByText(/Publishing after review creates a public GitHub repository/))
+    .element(listing.getByText(/Only reviewers receive .*public on GitHub/))
     .toBeVisible();
+  expect(listing.getByRole("button", { name: "Publish on GitHub" }).query()).toBeNull();
   await button("Close listing").click();
   await checkStrip();
 

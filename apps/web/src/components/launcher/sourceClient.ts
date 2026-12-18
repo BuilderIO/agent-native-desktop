@@ -167,6 +167,7 @@ type Request = {
     | "modWithdraw"
     | "modDirectory"
     | "modDownload"
+    | "modUrlPreview"
     | "githubImport"
     | "githubStatus"
     | "githubUpdate"
@@ -207,6 +208,7 @@ type Request = {
     | "editorImport"
     | "editorStageTeam"
     | "editorStageCommunity"
+    | "editorStageUrl"
     | "teamList"
     | "teamSubmit"
     | "teamInstall"
@@ -342,6 +344,7 @@ type Request = {
   macApp?: { name: string; url: string; icon?: string };
   reviewedCss?: string;
   reviewedDigest?: string;
+  modUrl?: string;
   listingEdit?: { title: string; summary: string; icon: string };
   receiptId?: string;
   checkpointId?: string;
@@ -387,6 +390,16 @@ export type ProposedMod = {
     extras: Record<string, string>;
   };
 };
+export type GitHubModPreview = {
+  digest: string;
+  mod: SourceMod;
+  title: string;
+  summary: string;
+  files: string[];
+  icon?: string;
+  author?: string;
+  source: { repo: string; url: string };
+};
 export type PublishedMod = ProposedMod & { digest: string; repo: string; revision: string };
 export type ReviewReceipt = {
   repo?: string;
@@ -411,6 +424,7 @@ type Reply = Partial<SourceStatus> & {
   /** A submitted draft whose review status could not be read. */
   receiptError?: string;
   publicMods?: PublishedMod[];
+  modUrl?: GitHubModPreview;
   downloaded?: boolean;
   macApp?: { supported: boolean; installed: boolean };
   github?: {
