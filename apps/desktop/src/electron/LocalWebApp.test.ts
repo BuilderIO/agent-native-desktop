@@ -15,6 +15,7 @@ import {
   stopLocalWebRuntime,
 } from "./LocalWebApp.ts";
 import { LOCAL_WEB_TOKEN_HEADER } from "./LocalWebGateway.ts";
+import { answerMods } from "./localWeb/openWebuiMods.ts";
 import type { LocalWebManifest } from "./LocalWebManifest.ts";
 import { unpackPinnedTool } from "./T3BuildTools.ts";
 
@@ -93,6 +94,7 @@ const start = (app = createLocalWebApp(base, manifest)) =>
           storage: string;
           headers: Record<string, string>;
           blobUrls?: boolean;
+          downloadFilenames?: readonly string[];
           allowedReadOrigins?: readonly string[];
         };
         exited: Promise<void>;
@@ -458,6 +460,26 @@ it("seeds profile files once, keeps the person's edits, and never follows a link
       );
   } finally {
     await NodeFSP.rm(profile, { recursive: true, force: true });
+  }
+});
+
+it("allows the bundle download only on launches with Collect code enabled", async () => {
+  const app = createLocalWebApp(base, { ...manifest, mods: answerMods });
+  for (const [compare, collect] of [
+    [true, false],
+    [true, true],
+    [false, true],
+    [false, false],
+  ] as const) {
+    await app.setMod("compare-answers", compare);
+    await app.setMod("collect-code", collect);
+    const server = await start(app);
+    const html = await page(server);
+    expect(html.includes("/__local-web/compare-answers.js")).toBe(compare);
+    expect(html.includes("/__local-web/collect-code.js")).toBe(collect);
+    expect(server.guest.blobUrls).toBe(collect);
+    expect(server.guest.downloadFilenames).toEqual(collect ? ["reply-code.md"] : undefined);
+    await server.stop();
   }
 });
 

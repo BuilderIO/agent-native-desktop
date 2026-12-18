@@ -658,6 +658,13 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     version: "2026-12-15",
     revision: "91bf421c3992a75773e7b2a5194978f76b57fa22",
     reviewedPatchSha256: sourcePackages["posthog-pin-baseline"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["posthog-rotate-dashboards"].manifest.title,
+        description: sourcePackages["posthog-rotate-dashboards"].manifest.summary,
+        sha256: sourcePackages["posthog-rotate-dashboards"].patchId,
+      },
+    ],
     webDir: "frontend",
     nodeMajor: 26,
     pnpmVersion: "11.28.5",
@@ -746,6 +753,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         sha256: sourcePackages["openpencil-stress-test-text"].patchId,
       },
       {
+        name: "Preview breakpoints",
+        description: sourcePackages["openpencil-preview-breakpoints"].manifest.description,
+        sha256: sourcePackages["openpencil-preview-breakpoints"].patchId,
+      },
+      {
         name: "Simulate colorblindness",
         description: sourcePackages["openpencil-simulate-colorblindness"].manifest.description,
         sha256: sourcePackages["openpencil-simulate-colorblindness"].patchId,
@@ -798,6 +810,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         name: sourcePackages["openslide-loop-slides"].manifest.title,
         description: sourcePackages["openslide-loop-slides"].manifest.description,
         sha256: sourcePackages["openslide-loop-slides"].patchId,
+      },
+      {
+        name: sourcePackages["openslide-speaker-teleprompter"].manifest.title,
+        description: sourcePackages["openslide-speaker-teleprompter"].manifest.description,
+        sha256: sourcePackages["openslide-speaker-teleprompter"].patchId,
       },
     ],
     webDir: "apps/demo",

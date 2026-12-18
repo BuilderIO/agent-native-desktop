@@ -469,7 +469,10 @@ export function EditorFrame({
             (editorId === "figcraft" &&
               url === window.location.protocol + "//figcraft.artcraft.invalid/")
               ? "clipboard-write 'src'"
-              : undefined
+              : editorId === "posthog" &&
+                  url === window.location.protocol + "//posthog.artcraft.invalid/"
+                ? "fullscreen 'src'"
+                : undefined
           }
           referrerPolicy="no-referrer"
           src={
