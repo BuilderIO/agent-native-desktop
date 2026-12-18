@@ -794,13 +794,13 @@ it("resumes after a connection without an explicit model using fresh settings, o
     await enqueueGet(input);
     expect(mocks.applyReviewedGet).toHaveBeenCalledTimes(1);
     expect(mocks.applyReviewedGet.mock.calls[0]?.at(0)).toMatchObject({ config });
-    expect(mocks.applyReviewedGet.mock.calls[0]?.at(-1)).toBe("right");
+    expect(mocks.applyReviewedGet.mock.calls[0]?.at(7)).toBe("right");
   } finally {
     vi.unstubAllGlobals();
   }
 });
 
-it("waits behind an agent even if the next warm Get already started acquiring the app", async () => {
+it("admits a sibling Get while an agent owns a private copy", async () => {
   const { enqueueGet, observeGets } = await import("./reviewedGetQueue");
   const { rows, options } = burst("late");
   const first = rows[0]!;
@@ -835,9 +835,8 @@ it("waits behind an agent even if the next warm Get already started acquiring th
     observeGets({ busy: false, canRetry: true, items: rows });
     await repairing.promise;
     acquired.resolve(true);
-    // execute() is already waiting on this exact promise, ahead of this assertion.
-    await acquired.promise;
-    expect(sent).not.toHaveBeenCalled();
+    await b;
+    expect(sent).toHaveBeenCalledTimes(1);
     finish.resolve();
     await Promise.all([a, b]);
     expect(sent).toHaveBeenCalledTimes(1);
@@ -893,7 +892,7 @@ it("keeps an explicit account that is still loading its models and ignores a sta
     completeConnectAi("chatgpt", null, readConnectAi(), ProviderInstanceId.make("chosen"));
     await enqueueGet(input);
     expect(mocks.applyReviewedGet).toHaveBeenCalledTimes(1);
-    expect(mocks.applyReviewedGet.mock.calls[0]?.at(-1)).toBe("chosen");
+    expect(mocks.applyReviewedGet.mock.calls[0]?.at(7)).toBe("chosen");
   } finally {
     vi.unstubAllGlobals();
   }
