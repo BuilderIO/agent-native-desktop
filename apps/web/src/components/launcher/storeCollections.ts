@@ -83,6 +83,8 @@ const collections = [
     title: msg("Developer tools"),
     apps: [
       "code-server",
+      "chrome-devtools",
+      "storybook",
       "zed",
       "ghostty",
       "opencode",

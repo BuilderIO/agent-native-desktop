@@ -132,6 +132,14 @@
   background: linear-gradient(130deg, #161c20, #2c3e44);
   color: #f3f7f8;
 }
+.cover[data-art="chrome-devtools"] {
+  background: linear-gradient(130deg, #172554, #1d4ed8);
+  color: #ffffff;
+}
+.cover[data-art="storybook"] {
+  background: linear-gradient(130deg, #9f1239, #ff4785);
+  color: #ffffff;
+}
 .feature {
   display: flex;
   flex-direction: column;

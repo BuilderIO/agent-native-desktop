@@ -2160,3 +2160,11 @@ brave-2.webp from /home-assets/images/desktop-brave-allrecipes.png.
 brave-1.webp and brave-3.webp from /leo/images/demo.png and /leo/images/easy-to-access-desktop.png.
 Brave icon from /static-assets/images/cropped-brave_appicon_release-192x192.png.
 These upstream images identify the original browsers. Leo is Brave's own assistant.
+
+Chrome DevTools and Storybook (Local Web Developer Tools Pack)
+The chrome-devtools.svg and storybook.svg tile icons and mod-promo SVG icons are original artwork
+made for this project under the MIT license of this repository.
+The chrome-devtools-{1,2}.webp, storybook-{1,2}.webp, and mod-promo/{chrome-devtools,storybook}-*-{1,2}.webp
+screenshots were captured locally on macOS from isolated synthetic loopback UI servers running
+with this repository's real controller UIs and synthetic fixture pages. No personal browser
+profile, account, or private project data was used.

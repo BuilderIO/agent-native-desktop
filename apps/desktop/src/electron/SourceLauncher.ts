@@ -11,6 +11,7 @@ import { publishModRepository } from "./ModRepository.ts";
 import { privateAppDrafts } from "./PrivateAppDraft.ts";
 import { readModProposal, modProposalFolder } from "./ModProposals.ts";
 import { createModReview, proposalHash } from "./CommunityModReview.ts";
+import { createDeveloperToolsApps, isDeveloperToolAppId } from "./DeveloperToolsApps.ts";
 import { createAppTab } from "./AppTab.ts";
 import { createLocalAppView } from "./LocalTab.ts";
 import { verifyLocalApp } from "./LocalAppVerify.ts";
@@ -489,6 +490,7 @@ export const sourceRequest = Schema.Struct({
     "studioRemove",
     "reviewRemove",
     "opencodeRemove",
+    "developerToolRemove",
     "localWebMods",
     "localWebSetMod",
     "localWebRemove",
@@ -859,7 +861,14 @@ export function createSourceLauncher(
   const localWeb = createLocalWebApps((id) => NodePath.join(root, id), {
     "code-server": { project: () => codeServerProjects.current() },
   });
-  const tabs = new Map([
+  let t3GuestOrigin = "";
+  const developerTools = createDeveloperToolsApps(NodePath.join(root, "developer-tools"), {
+    blockedOrigins: () => [origin, t3GuestOrigin],
+  });
+  const tabs = new Map<
+    string,
+    Pick<ReturnType<typeof createAppTab>, "open" | "close" | "remove" | "bounds" | "capture">
+  >([
     ["worldmonitor", createAppTab({ id: "worldmonitor" })],
     ["drawdb", createAppTab({ id: "drawdb", profile: NodePath.join(root, "drawdb") })],
   ]);
@@ -875,6 +884,7 @@ export function createSourceLauncher(
         activeDist: () => editorEditions.activeDist("opendaw"),
       }),
     );
+    for (const [id, tab] of developerTools.tabs) tabs.set(id, tab);
     for (const [id, tab] of localWeb.tabs) tabs.set(id, tab);
   }
   const updates = createT3Updates(NodePath.join(root, "t3-host"));
@@ -1071,6 +1081,7 @@ export function createSourceLauncher(
       await host.stop();
       throw error;
     });
+    t3GuestOrigin = URL.parse(url)?.origin ?? "";
     if (closeRequested) return;
     try {
       if (preview) await view.load(url, undefined, { preview: true });
@@ -2481,8 +2492,27 @@ export function createSourceLauncher(
             "Prepare Store assets for this app locally. Keep the description to one sentence. Refine these files in place when the user requests changes. Write listing.json last each time. Do not push, deploy or change the app. Write listing.json with name (80 characters max) and description (500 max), app.yaml with the build and verification steps (16 KiB max), icon.png, tile-1.png and tile-2.png (each under 512 KiB). Use original artwork or accurate app screenshots without private data. Verify all files and stop for review.",
         };
     }
-    if (action === "localWebMods" || action === "localWebSetMod" || action === "localWebRemove")
+    if (action === "localWebMods" || action === "localWebSetMod" || action === "localWebRemove") {
+      if (macToolsSupported && isDeveloperToolAppId(id)) {
+        if (action === "localWebMods") return { localWebMods: await developerTools.mods(id) };
+        if (action === "localWebSetMod") {
+          if (!modId || typeof enabled !== "boolean")
+            throw new Error("Choose a mod and an enabled state.");
+          return { localWebMods: await developerTools.setMod(id, modId, enabled) };
+        }
+        const tool = developerTools.tabs.get(id)!;
+        await tool.close();
+        await tool.remove();
+        return {};
+      }
       return localWeb.handle(action, id, modId, enabled);
+    }
+    if (action === "developerToolRemove" && macToolsSupported && isDeveloperToolAppId(id)) {
+      const tool = developerTools.tabs.get(id)!;
+      await tool.close();
+      await tool.remove();
+      return {};
+    }
     if (isLocalWebEditAction(id, action))
       return localWeb.edit(action, id, { workspace: expectedWorkspace, reviewedPatch });
     if (action === "localVerify") {
@@ -3568,7 +3598,12 @@ export function createSourceLauncher(
       );
       unsubscribe();
       closeRequested = true;
-      await Promise.all([draining, close(), ...Array.from(tabs.values(), (tab) => tab.close())]);
+      await Promise.all([
+        draining,
+        close(),
+        developerTools.dispose(),
+        ...Array.from(tabs.values(), (tab) => tab.close()),
+      ]);
     },
   };
 }

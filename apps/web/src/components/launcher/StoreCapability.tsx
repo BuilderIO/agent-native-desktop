@@ -3,6 +3,7 @@ import type { ShellAppEntry } from "@agent-native/shell";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { isLocalWebId } from "@t3tools/shared/localWebApps";
+import { isDeveloperToolApp } from "./developerToolsCatalog";
 import { useGT } from "gt-react";
 import {
   canLaunch,
@@ -26,6 +27,7 @@ function scope(app: Listing) {
   if (!canLaunch(app)) return "source";
   if (app.id === "plannotator") return "plan";
   if (app.id === "opencode") return "reviewed";
+  if (isDeveloperToolApp(app.id)) return app.id;
   if (isLocalWebId(app.id)) return "local";
   if (isGitDesktopApp(app)) return "git";
   if (isNativeApp(app)) {
@@ -95,6 +97,14 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
         );
       case "native":
         return gt("This app opens separately. Check the Mods tab for add-on availability.");
+      case "chrome-devtools":
+        return gt(
+          "Reuses Chromium DevTools in a fresh isolated session for the localhost URL you enter. Never opens a remote debugging port or touches personal browser profiles.",
+        );
+      case "storybook":
+        return gt(
+          "Connects only to the running local Storybook URL you enter in an isolated session. Never scans ports or runs project scripts automatically.",
+        );
       case "local":
         if ("id" in app && app.id === "code-server")
           return gt(
