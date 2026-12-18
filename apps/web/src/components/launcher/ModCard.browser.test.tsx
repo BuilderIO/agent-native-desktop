@@ -91,6 +91,7 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
     "photocraft-comments",
     "photocraft:agent-mentions",
     "figcraft:agent-mentions",
+    "excalidraw-agent-mentions",
     "local-assistant-mentions",
     "univer-agent-mentions",
     "univer-compare-sheets",
@@ -99,6 +100,7 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
     "univer-unpivot-columns",
     "univer-match-names",
     "openpencil-remap-fonts",
+    "pdfcraft-find-blanks",
     "calendar-focus-blocks",
     "code-server:modern-workbench",
     "code-server:vertical-tabs",
@@ -117,6 +119,7 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
   expect(modImages("univer-unpivot-columns")).toEqual(galleryImages("univer-unpivot-columns"));
   expect(modImages("univer-match-names")).toEqual(galleryImages("univer-match-names"));
   expect(modImages("openpencil-remap-fonts")).toEqual(galleryImages("openpencil-remap-fonts"));
+  expect(modImages("pdfcraft-find-blanks")).toEqual(galleryImages("pdfcraft-find-blanks"));
   expect(modImages("calendar-meeting-briefs")).toHaveLength(1);
   expect(modImages("photocraft:agent-mentions")).toEqual(galleryImages("photocraft-mentions"));
   expect(modImages("figcraft:agent-mentions")).toEqual(galleryImages("figcraft-mentions"));

@@ -74,6 +74,7 @@ const summaries = new Map([
     "excalidraw-insert-equation",
     msg("Type a LaTeX fraction and get a sharp equation you can reopen and edit on the board."),
   ],
+  ["excalidraw-agent-mentions", msg("Tag @Claude or @ChatGPT on a diagram.")],
   ["excalidraw-mermaid-import", msg("Paste Mermaid syntax into editable Excalidraw shapes.")],
   [
     "excalidraw-export-grid",
@@ -96,6 +97,10 @@ const summaries = new Map([
   ["photocraft-separate-texture", msg("Retouch skin texture and tone separately.")],
   ["photocraft-darkroom", msg("Edit edge to edge in PhotoCraft.")],
   ["pdfcraft-ocr", msg("Choose which scanned words to replace.")],
+  [
+    "pdfcraft-find-blanks",
+    msg("Select likely blank backs in a duplex scan so you can review and delete them together."),
+  ],
   ["hyperframes-narration", msg("Replace a caption and its audio together.")],
   ["opendaw-count-in", msg("Move the countdown just below the transport.")],
   [

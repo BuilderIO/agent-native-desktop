@@ -24,6 +24,8 @@ import univerCompareSheets1 from "../../../../../agent-native/mods/univer/univer
 import univerCompareSheets2 from "../../../../../agent-native/mods/univer/univer-compare-sheets/assets/preview-2.webp";
 import univerSplitRows1 from "../../../../../agent-native/mods/univer/univer-split-rows/assets/preview-1.webp";
 import univerSplitRows2 from "../../../../../agent-native/mods/univer/univer-split-rows/assets/preview-2.webp";
+import blanksMenu from "../../../../../agent-native/mods/pdfcraft/pdfcraft-find-blanks/assets/preview-1.webp";
+import blanksSelection from "../../../../../agent-native/mods/pdfcraft/pdfcraft-find-blanks/assets/preview-2.webp";
 import markmap from "./previews/markmap.png";
 import opencut from "./previews/opencut.png";
 
@@ -40,6 +42,7 @@ const galleries = new Map<string, string[]>([
   ["univer-agent-mentions", [mentionReply, mentionQuestion]],
   ["univer-formula-auditor", [auditorDetail, auditorSheet]],
   ["hyperframes-narration", [narrationDetail, narrationStudio]],
+  ["pdfcraft-find-blanks", [blanksMenu, blanksSelection]],
   ["univer-unpivot-columns", [unpivotDetail, unpivotSheet]],
   ["univer-match-names", [matchNamesDetail, matchNamesSheet]],
   ["univer-compare-sheets", [univerCompareSheets1, univerCompareSheets2]],
@@ -236,6 +239,7 @@ const focus = new Map<string, Focus>([
   ["excalidraw-code", [1.8, 50, 47]],
   ["excalidraw-dark", [1.12, 50, 38]],
   ["excalidraw-frame-navigator", [1.22, 50, 98]],
+  ["excalidraw-agent-mentions", [2.35, 77, 84]],
   ["photocraft-comments", [2.15, 91, 47]],
   ["figcraft:agent-mentions", [2, 60, 49]],
   ["photocraft:agent-mentions", [2.85, 44, 77]],

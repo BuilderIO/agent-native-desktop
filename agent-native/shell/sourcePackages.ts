@@ -24,6 +24,7 @@ import figcraftExportPresets from "../mods/figcraft/figcraft-export-presets/mod.
 import photocraftHistory from "../mods/photocraft/photocraft-history/mod.json" with { type: "json" };
 import photocraftSeparateTexture from "../mods/photocraft/photocraft-separate-texture/mod.json" with { type: "json" };
 import pdfcraftOcr from "../mods/pdfcraft/pdfcraft-ocr/mod.json" with { type: "json" };
+import pdfcraftFindBlanks from "../mods/pdfcraft/pdfcraft-find-blanks/mod.json" with { type: "json" };
 import hyperframesNarration from "../mods/hyperframes/hyperframes-narration/mod.json" with { type: "json" };
 import squooshBatch from "../mods/squoosh/squoosh-batch/mod.json" with { type: "json" };
 import squooshPresets from "../mods/squoosh/squoosh-presets/mod.json" with { type: "json" };
@@ -35,6 +36,7 @@ import excalidrawCode from "../mods/excalidraw/excalidraw-code/mod.json" with { 
 import excalidrawDark from "../mods/excalidraw/excalidraw-dark/mod.json" with { type: "json" };
 import excalidrawSlides from "../mods/excalidraw/excalidraw-slides/mod.json" with { type: "json" };
 import excalidrawFrameNavigator from "../mods/excalidraw/excalidraw-frame-navigator/mod.json" with { type: "json" };
+import excalidrawAgentMentions from "../mods/excalidraw/excalidraw-agent-mentions/mod.json" with { type: "json" };
 import excalidrawMermaidImport from "../mods/excalidraw/excalidraw-mermaid-import/mod.json" with { type: "json" };
 import excalidrawPasteTable from "../mods/excalidraw/excalidraw-paste-table/mod.json" with { type: "json" };
 import excalidrawInsertEquation from "../mods/excalidraw/excalidraw-insert-equation/mod.json" with { type: "json" };
@@ -162,6 +164,10 @@ export const sourcePackages = {
     manifest: pdfcraftOcr,
     patchId: "435be41446951b7f5a6001eaa02b89704c63d7a545c95d1960834016831b9a82",
   },
+  "pdfcraft-find-blanks": {
+    manifest: pdfcraftFindBlanks,
+    patchId: "eb832618d879fbe08bbfefb0589389af28b59149058cefd9608d6775ef74acd3",
+  },
   "hyperframes-narration": {
     manifest: hyperframesNarration,
     patchId: "fb20aeb3dfda71af2a721c204f0de796150bf7b26ed7e0ed1d1b05b61384858a",
@@ -222,6 +228,10 @@ export const sourcePackages = {
   "excalidraw-frame-navigator": {
     manifest: excalidrawFrameNavigator,
     patchId: "a39926292f35eb941a9775f074407f60f45d1670861f2b4e4cc68270c6afae84",
+  },
+  "excalidraw-agent-mentions": {
+    manifest: excalidrawAgentMentions,
+    patchId: "6aae98bfdeae30973bf82d9fd13f176ade698b5c1d52ddb10793b143bd7157aa",
   },
   "excalidraw-mermaid-import": {
     manifest: excalidrawMermaidImport,

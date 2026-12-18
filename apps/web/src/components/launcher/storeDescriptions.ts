@@ -39,6 +39,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "independent-theme": msg(
     "The editor follows the launcher when you switch between light and dark mode. Turn this off to choose the editor’s appearance separately.",
   ),
+  "pdfcraft-find-blanks": msg(
+    "Select likely blank backs in a duplex scan so you can review and delete them together.",
+  ),
   "pdfcraft-ocr": msg(
     "Compare a fresh scan with the text already in your PDF. Replace only the regions that read better in the new scan.",
   ),
@@ -86,6 +89,9 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   "excalidraw-insert-equation": msg(
     "Type a LaTeX fraction and get a sharp equation you can reopen and edit on the board.",
+  ),
+  "excalidraw-agent-mentions": msg(
+    "Drop a comment pin on any diagram and tag @Claude or @ChatGPT to redraw flows or add missing steps.",
   ),
   "excalidraw-mermaid-import": msg(
     "Turn pasted Mermaid flowchart, sequence, architecture and class syntax into native editable shapes in Excalidraw, the open-source alternative to Miro and FigJam. Strips Markdown code fences automatically, previews shape counts live and inserts with one click and native Undo.",
