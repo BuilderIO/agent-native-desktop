@@ -164,9 +164,7 @@ const designApps: readonly ArtcraftApp[] = [
     id: "openpencil",
     name: "OpenPencil",
     get summary() {
-      return m(
-        msg("Turn Figma files into editable layouts, refine components and export React code."),
-      );
+      return m(msg("Design screens and .fig files on a local canvas."));
     },
     get category() {
       return m(msg("Design", { $context: "application category" }));
@@ -292,7 +290,7 @@ const openclawApp: ArtcraftApp = {
   id: "openclaw",
   name: "OpenClaw",
   get summary() {
-    return m(msg("Run a private local OpenClaw agent workspace and Control UI on this Mac."));
+    return m(msg("Run an open-source AI assistant and its Control UI on this Mac."));
   },
   get category() {
     return m(msg("Developer tools"));
@@ -368,7 +366,7 @@ const mailspringApp: ArtcraftApp = {
   id: "mailspring",
   name: "Mailspring",
   get summary() {
-    return m(msg("Read mail from several accounts with a keyboard-first inbox."));
+    return m(msg("Read mail from several accounts in one fast inbox."));
   },
   get category() {
     return m(msg("Mail", { $context: "application category" }));

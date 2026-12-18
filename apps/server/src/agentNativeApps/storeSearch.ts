@@ -149,7 +149,7 @@ const curatedExtraApps: readonly BaseStoreApp[] = toBaseApps([
     "ghostty",
     "Ghostty",
     "Developer tools",
-    "Run a fast native macOS terminal with an isolated Agent-Native config.",
+    "Run a fast, GPU-accelerated macOS terminal with a native interface and an isolated Agent-Native config.",
   ],
   [
     "lapce",
@@ -179,19 +179,19 @@ const curatedExtraApps: readonly BaseStoreApp[] = toBaseApps([
     "zen",
     "Zen Browser",
     "Productivity",
-    "Browse in workspaces with vertical tabs and split views.",
+    "Browse with workspaces and split views in a Firefox-based browser.",
   ],
   [
     "brave",
     "Brave Browser",
     "Productivity",
-    "Block trackers and ask Leo about the page you’re reading.",
+    "Block ads and trackers for faster, more private browsing.",
   ],
   [
     "openpencil",
     "OpenPencil",
     "Design",
-    "Turn Figma files into editable layouts, refine components and export React code.",
+    "Design screens and .fig files on a local canvas, refine components and export React code.",
   ],
   [
     "opendesign",
