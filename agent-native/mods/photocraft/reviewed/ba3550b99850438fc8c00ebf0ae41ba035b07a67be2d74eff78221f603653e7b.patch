@@ -1,5 +1,5 @@
 diff --git a/apps/photocraft-web/src/web.rs b/apps/photocraft-web/src/web.rs
-index bb9922b..f4a8886 100644
+index d74cb0a..fabf353 100644
 --- a/apps/photocraft-web/src/web.rs
 +++ b/apps/photocraft-web/src/web.rs
 @@ -98,7 +98,7 @@ pub fn start() {
@@ -21,7 +21,7 @@ index bb9922b..f4a8886 100644
                      if let Some(rs) = cc.wgpu_render_state.clone()
                          && !force_cpu
                      {
-@@ -782,6 +783,25 @@ fn local_storage() -> Option<web_sys::Storage> {
+@@ -799,6 +800,25 @@ fn local_storage() -> Option<web_sys::Storage> {
      web_sys::window()?.local_storage().ok().flatten()
  }
  
@@ -219,15 +219,15 @@ index 5cbc3de..5b01cba 100644
  pub(crate) mod history;
 diff --git a/crates/ui-egui/src/panels/darkroom.rs b/crates/ui-egui/src/panels/darkroom.rs
 new file mode 100644
-index 0000000..3463fc3
+index 0000000..781cfde
 --- /dev/null
 +++ b/crates/ui-egui/src/panels/darkroom.rs
-@@ -0,0 +1,1546 @@
+@@ -0,0 +1,1590 @@
 +//! Darkroom floating canvas shell: edge-to-edge art underneath a compact 1-row dark header,
 +//! a thin translucent info bar, floating rounded translucent Layers and Color Adjustments cards,
 +//! and a separate narrow one-column tool rail at the far right.
 +
-+use craft::ui::contract::{ShowContainer as _, ThemeScope};
++use craft::ui::contract::{Scroll, ShowContainer as _, ThemeScope};
 +use craft::ui::layout_components::Stack;
 +use egui::{Align, Color32, CornerRadius, FontId, Frame, Id, Layout as EguiLayout, Margin, Order, Rect, RichText, Sense, Shadow, Stroke, StrokeKind, Ui, pos2, vec2};
 +use photocraft_color::{ColorMode, SampleType};
@@ -245,7 +245,7 @@ index 0000000..3463fc3
 +pub(crate) const INFO_BAR_HEIGHT: f32 = 22.0;
 +/// Outer inset around floating cards and gap between cards.
 +pub(crate) const CARD_INSET: f32 = 7.0;
-+/// Left Layers sidebar target width at reference size (1303×818).
++/// Keep the shared Layers panel wide enough for the lock buttons and Fill control.
 +pub(crate) const LAYERS_WIDTH: f32 = 234.0;
 +/// Right Color Adjustments / inspector card target width at reference size (1303×818).
 +pub(crate) const INSPECTOR_WIDTH: f32 = 236.0;
@@ -253,6 +253,9 @@ index 0000000..3463fc3
 +pub(crate) const TOOL_RAIL_WIDTH: f32 = 38.0;
 +/// Corner radius for floating panel cards.
 +const CARD_RADIUS: f32 = 14.0;
++const TWO_PANELS_WIDTH: f32 = 780.0;
++const COMMENTS_WIDTH: f32 = 306.0;
++const COMMENTS_TAB: &str = "layerCommentsTab";
 +/// Corner radius for the far-right floating tool pill.
 +const RAIL_RADIUS: f32 = 19.0;
 +
@@ -360,7 +363,7 @@ index 0000000..3463fc3
 +
 +impl Geometry {
 +    /// Computes exact rects for reference (1303×818), narrow, and wide viewports.
-+    pub(crate) fn compute(area: Rect, show_layers: bool, show_inspector: bool) -> Self {
++    pub(crate) fn compute(area: Rect, show_layers: bool, show_inspector: bool, comments: bool) -> Self {
 +        let header = Rect::from_min_max(area.min, pos2(area.max.x, (area.min.y + HEADER_HEIGHT).min(area.max.y)));
 +        let canvas = Rect::from_min_max(pos2(area.min.x, header.max.y), area.max);
 +        let info_bar = Rect::from_min_max(canvas.min, pos2(canvas.max.x, (canvas.min.y + INFO_BAR_HEIGHT).min(canvas.max.y)));
@@ -369,27 +372,24 @@ index 0000000..3463fc3
 +        let cards_bottom = (canvas.max.y - CARD_INSET).max(cards_top);
 +        let width = area.width();
 +
-+        let (layers_w, inspector_w, allow_layers) = if width >= 1040.0 {
-+            (LAYERS_WIDTH, INSPECTOR_WIDTH, show_layers)
-+        } else if width >= 780.0 {
-+            (204.0, 214.0, show_layers)
-+        } else {
-+            (190.0, (width - TOOL_RAIL_WIDTH - 3.0 * CARD_INSET).clamp(160.0, 210.0), false)
-+        };
++        let inspector_w = if width >= 1040.0 { INSPECTOR_WIDTH } else { 214.0 };
 +
 +        let rail_max_x = (area.max.x - CARD_INSET).max(area.min.x);
 +        let rail_min_x = (rail_max_x - TOOL_RAIL_WIDTH).max(area.min.x);
 +        let tool_rail = Rect::from_min_max(pos2(rail_min_x, cards_top), pos2(rail_max_x, cards_bottom));
 +
-+        let inspector = show_inspector.then(|| {
++        let compact = width < TWO_PANELS_WIDTH;
++        let inspector = (show_inspector && !(compact && comments)).then(|| {
 +            let max_x = (tool_rail.min.x - CARD_INSET).max(area.min.x);
 +            let min_x = (max_x - inspector_w).max(area.min.x);
 +            Rect::from_min_max(pos2(min_x, cards_top), pos2(max_x, cards_bottom))
 +        });
 +
-+        let layers = allow_layers.then(|| {
++        let fits_comments = width >= LAYERS_WIDTH + COMMENTS_WIDTH + TOOL_RAIL_WIDTH + 4.0 * CARD_INSET;
++        let room_for_layers = !compact || (inspector.is_none() && (!comments || fits_comments));
++        let layers = (show_layers && room_for_layers).then(|| {
 +            let min_x = area.min.x + CARD_INSET;
-+            let max_x = (min_x + layers_w).min(inspector.map_or(tool_rail.min.x, |r| r.min.x) - CARD_INSET).max(min_x);
++            let max_x = (min_x + LAYERS_WIDTH).min(inspector.map_or(tool_rail.min.x, |r| r.min.x) - CARD_INSET).max(min_x);
 +            Rect::from_min_max(pos2(min_x, cards_top), pos2(max_x, cards_bottom))
 +        });
 +
@@ -401,12 +401,13 @@ index 0000000..3463fc3
 +pub(crate) fn show(app: &mut PhotocraftApp, ui: &mut Ui, panels_hidden: bool) {
 +    let ctx = ui.ctx().clone();
 +    let mut state = load_state(&ctx);
-+    let geom = Geometry::compute(ui.max_rect(), state.show_layers && !panels_hidden, state.show_inspector && !panels_hidden);
++    let comments = crate::panel_docking::window_menu_checked(app, COMMENTS_TAB);
++    let geom = Geometry::compute(ui.max_rect(), state.show_layers && !panels_hidden, state.show_inspector && !panels_hidden, comments);
 +
 +    // 1. Compact single-row dark header at the top edge.
 +    ui.scope_builder(egui::UiBuilder::new().max_rect(geom.header), |ui| {
 +        ui.shrink_clip_rect(geom.header);
-+        show_header(app, ui, geom.header, &mut state);
++        show_header(app, ui, &geom, &mut state);
 +    });
 +
 +    // 2. Edge-to-edge canvas filling the entire area underneath the info bar and floating cards.
@@ -427,7 +428,7 @@ index 0000000..3463fc3
 +        }
 +        show_tool_rail_card(app, &ctx, geom.tool_rail);
 +        // Layer comments float beside the Layers card; the docked layout that hosts them elsewhere is not drawn here.
-+        if crate::panel_docking::window_menu_checked(app, "layerComments") {
++        if comments {
 +            show_comments_card(app, &ctx, comments_card_rect(&geom));
 +        }
 +    }
@@ -437,7 +438,8 @@ index 0000000..3463fc3
 +
 +// ----------------------------------------------------------------------------- Top Header
 +
-+fn show_header(app: &mut PhotocraftApp, ui: &mut Ui, rect: Rect, state: &mut ShellState) {
++fn show_header(app: &mut PhotocraftApp, ui: &mut Ui, geom: &Geometry, state: &mut ShellState) {
++    let rect = geom.header;
 +    let painter = ui.painter();
 +    painter.rect_filled(rect, CornerRadius::ZERO, HEADER_BG);
 +    painter.line_segment([pos2(rect.min.x, rect.max.y - 0.5), pos2(rect.max.x, rect.max.y - 0.5)], Stroke::new(1.0, HEADER_BORDER));
@@ -448,9 +450,13 @@ index 0000000..3463fc3
 +
 +        // Left pill: sidebar toggle + menu chevron.
 +        header_pill(ui, |ui| {
-+            let toggle = pill_vector_btn(ui, HeaderIcon::Sidebar, state.show_layers, "Toggle Layers Sidebar");
++            let toggle = pill_vector_btn(ui, HeaderIcon::Sidebar, geom.layers.is_some(), "Toggle Layers Sidebar");
 +            if toggle.clicked() {
-+                state.show_layers = !state.show_layers;
++                state.show_layers = geom.layers.is_none();
++                if rect.width() < TWO_PANELS_WIDTH {
++                    state.show_inspector = false;
++                    show_comments(app, false);
++                }
 +            }
 +            pill_divider(ui);
 +            let chevron = pill_vector_btn(ui, HeaderIcon::ChevronDown, false, "App Menu & Workspaces");
@@ -478,9 +484,6 @@ index 0000000..3463fc3
 +            });
 +        }
 +
-+        // Document title + subtitle.
-+        header_doc_title(app, ui);
-+
 +        // Right-aligned controls.
 +        ui.with_layout(EguiLayout::right_to_left(Align::Center), |ui| {
 +            ui.spacing_mut().item_spacing.x = 8.0;
@@ -502,19 +505,25 @@ index 0000000..3463fc3
 +                if pill_vector_btn(ui, HeaderIcon::Share, false, "Export As…").clicked() {
 +                    let _ = crate::menus::invoke(app, ui.ctx(), "file.export.exportAs", json!({}));
 +                }
-+                if pill_vector_btn(ui, HeaderIcon::History, state.show_inspector && state.right_pane == RightPane::History, "History").clicked() {
-+                    select_right_pane(state, RightPane::History);
-+                }
-+                if pill_vector_btn(ui, HeaderIcon::Properties, state.show_inspector && state.right_pane == RightPane::Properties, "Properties").clicked() {
-+                    select_right_pane(state, RightPane::Properties);
-+                }
-+                if pill_vector_btn(ui, HeaderIcon::Adjustments, state.show_inspector && state.right_pane == RightPane::Adjustments, "Color Adjustments").clicked() {
-+                    select_right_pane(state, RightPane::Adjustments);
-+                }
-+                let color_active = state.show_inspector && state.right_pane == RightPane::Color;
-+                if header_color_dot(ui, color_active).clicked() {
-+                    select_right_pane(state, RightPane::Color);
-+                }
++                let mut select = |ui: &mut Ui, pane: RightPane, icon: Option<HeaderIcon>| {
++                    let active = geom.inspector.is_some() && state.right_pane == pane;
++                    let button = match icon {
++                        Some(icon) => pill_vector_btn(ui, icon, active, pane.title()),
++                        None => header_color_dot(ui, active),
++                    };
++                    if button.clicked() {
++                        state.show_inspector = !active;
++                        state.right_pane = pane;
++                        if rect.width() < TWO_PANELS_WIDTH {
++                            state.show_layers = false;
++                            show_comments(app, false);
++                        }
++                    }
++                };
++                select(ui, RightPane::History, Some(HeaderIcon::History));
++                select(ui, RightPane::Properties, Some(HeaderIcon::Properties));
++                select(ui, RightPane::Adjustments, Some(HeaderIcon::Adjustments));
++                select(ui, RightPane::Color, None);
 +            });
 +
 +            // Small circular Fit / Fill toggle button beside the right pill.
@@ -525,17 +534,12 @@ index 0000000..3463fc3
 +            if resp.on_hover_text("Fill / Fit Screen").clicked() {
 +                let _ = crate::menus::invoke(app, ui.ctx(), "view.fillScreen", json!({}));
 +            }
++            // The two button groups own their space before either line of the title is laid out.
++            if ui.available_width() > 0.0 {
++                header_doc_title(app, ui);
++            }
 +        });
 +    });
-+}
-+
-+fn select_right_pane(state: &mut ShellState, pane: RightPane) {
-+    if state.show_inspector && state.right_pane == pane {
-+        state.show_inspector = false;
-+    } else {
-+        state.show_inspector = true;
-+        state.right_pane = pane;
-+    }
 +}
 +
 +fn header_pill(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
@@ -712,8 +716,8 @@ index 0000000..3463fc3
 +    };
 +    ui.vertical(|ui| {
 +        ui.spacing_mut().item_spacing.y = 0.0;
-+        ui.label(RichText::new(title).font(semibold(12.0)).color(TEXT_PRIMARY));
-+        ui.label(RichText::new(subtitle).font(FontId::proportional(9.5)).color(TEXT_FAINT));
++        ui.add(egui::Label::new(RichText::new(title).font(semibold(12.0)).color(TEXT_PRIMARY)).truncate());
++        ui.add(egui::Label::new(RichText::new(subtitle).font(FontId::proportional(9.5)).color(TEXT_FAINT)).truncate());
 +    });
 +}
 +
@@ -737,7 +741,14 @@ index 0000000..3463fc3
 +}
 +
 +fn app_menu_popup(app: &mut PhotocraftApp, ui: &mut Ui, state: &mut ShellState) {
-+    ui.set_min_width(196.0);
++    ui.set_width(196.0);
++    let height = (ui.ctx().content_rect().height() - HEADER_HEIGHT - 2.0 * CARD_INSET).max(0.0);
++    ui.set_max_height(height);
++    // Register with the same wheel service as the canvas so only the foreground menu scrolls.
++    Stack::new().fill_width().scroll(Scroll::vertical().overlay().at_rest()).show(ui, |ui, _| app_menu_items(app, ui, state));
++}
++
++fn app_menu_items(app: &mut PhotocraftApp, ui: &mut Ui, state: &mut ShellState) {
 +    let ctx = ui.ctx().clone();
 +    let menu_item = |app: &mut PhotocraftApp, ui: &mut Ui, label: &str, cmd: &str| {
 +        if menu_row_btn(ui, label, false).clicked() {
@@ -838,7 +849,9 @@ index 0000000..3463fc3
 +                let font = FontId::proportional(10.5);
 +                let bright = Color32::from_rgb(245, 246, 250);
 +                ui.label(RichText::new(format!("R: {r_txt}   G: {g_txt}   B: {b_txt}")).font(font.clone()).color(bright));
-+                ui.label(RichText::new(format!("Cursor Position  x: {cx_txt}   y: {cy_txt}")).font(font.clone()).color(bright));
++                if rect.width() >= 480.0 {
++                    ui.label(RichText::new(format!("Cursor Position  x: {cx_txt}   y: {cy_txt}")).font(font.clone()).color(bright));
++                }
 +                if rect.width() >= 980.0 && w > 0 {
 +                    ui.label(RichText::new(format!("Width: {}   Height: {}", fmt_int(w as i32), fmt_int(h as i32))).font(font.clone()).color(bright));
 +                }
@@ -958,12 +971,19 @@ index 0000000..3463fc3
 +    });
 +}
 +
-+/// The Comments card's place: right of the Layers card (or the canvas edge), at the registry's floating size, kept
-+/// clear of the inspector or tool rail and the canvas bottom.
++// The card mirrors the native Comments tab. Selecting Layers keeps the tab in its group.
++fn show_comments(app: &mut PhotocraftApp, show: bool) {
++    if show != crate::panel_docking::window_menu_checked(app, COMMENTS_TAB) {
++        let tab = if show { COMMENTS_TAB } else { "layers" };
++        let _ = crate::panel_docking::show_panel(app, tab, Some(true));
++    }
++}
++
++/// Place the Comments card beside Layers when space allows, clear of the inspector and tool rail.
 +fn comments_card_rect(geom: &Geometry) -> Rect {
 +    let left = geom.layers.map_or(geom.canvas.min.x + CARD_INSET, |r| r.max.x + CARD_INSET);
 +    let top = geom.info_bar.max.y + CARD_INSET;
-+    let right = (left + 306.0).min(geom.inspector.unwrap_or(geom.tool_rail).min.x - CARD_INSET).max(left);
++    let right = (left + COMMENTS_WIDTH).min(geom.inspector.unwrap_or(geom.tool_rail).min.x - CARD_INSET).max(left);
 +    let bottom = (top + 452.0).min(geom.canvas.max.y - CARD_INSET).max(top);
 +    Rect::from_min_max(pos2(left, top), pos2(right, bottom))
 +}
@@ -977,7 +997,7 @@ index 0000000..3463fc3
 +                ui.label(RichText::new("Comments").font(semibold(12.5)).color(TEXT_PRIMARY));
 +                ui.with_layout(EguiLayout::right_to_left(Align::Center), |ui| {
 +                    if card_icon_btn(ui, HeaderIcon::Close, "Close Comments").clicked() {
-+                        let _ = crate::panel_docking::show_panel(app, "layerComments", Some(false));
++                        show_comments(app, false);
 +                    }
 +                });
 +            },
@@ -988,7 +1008,7 @@ index 0000000..3463fc3
 +            ui.shrink_clip_rect(body_rect);
 +            let scope = ThemeScope::new().theme(darkroom_card_theme_def());
 +            Stack::new().fill().theme(scope).show(ui, |ui, _| {
-+                crate::panel_docking::body(app, ui, "layerComments");
++                crate::panel_docking::body(app, ui, COMMENTS_TAB);
 +            });
 +        });
 +    });
@@ -1003,9 +1023,9 @@ index 0000000..3463fc3
 +        ui.close();
 +    }
 +    if app.services.send_note.is_some() && app.session.active().and_then(|st| st.active_layer()).is_some() {
-+        let comments_open = crate::panel_docking::window_menu_checked(app, "layerComments");
++        let comments_open = crate::panel_docking::window_menu_checked(app, COMMENTS_TAB);
 +        if menu_row_btn(ui, "Layer Comments", comments_open).clicked() {
-+            let _ = crate::panel_docking::show_panel(app, "layerComments", Some(!comments_open));
++            show_comments(app, !comments_open);
 +            ui.close();
 +        }
 +    }
@@ -1116,7 +1136,7 @@ index 0000000..3463fc3
 +
 +    ui.scope_builder(egui::UiBuilder::new().max_rect(scroll_rect), |ui| {
 +        ui.shrink_clip_rect(scroll_rect);
-+        egui::ScrollArea::vertical().id_salt("darkroom-adj-scroll").auto_shrink([false, false]).show(ui, |ui| {
++        Stack::new().fill().scroll(Scroll::vertical().overlay().at_rest()).show(ui, |ui, _| {
 +            ui.spacing_mut().item_spacing.y = 8.0;
 +
 +            // Auto Enhance pill button (real image.autoTone command).
@@ -1645,7 +1665,7 @@ index 0000000..3463fc3
 +    #[test]
 +    fn reference_1303x818_geometry_matches_pixelmator_spec() {
 +        let area = Rect::from_min_size(Pos2::ZERO, vec2(1303.0, 818.0));
-+        let g = Geometry::compute(area, true, true);
++        let g = Geometry::compute(area, true, true, false);
 +        assert_eq!(g.header.height(), 40.0);
 +        assert_eq!(g.canvas.min.y, 40.0);
 +        assert_eq!(g.canvas.width(), 1303.0);
@@ -1670,11 +1690,26 @@ index 0000000..3463fc3
 +    fn narrow_and_wide_geometry_stay_non_overlapping() {
 +        for (w, h) in [(900.0, 680.0), (1180.0, 760.0), (1680.0, 1000.0)] {
 +            let area = Rect::from_min_size(Pos2::ZERO, vec2(w, h));
-+            let g = Geometry::compute(area, true, true);
++            let g = Geometry::compute(area, true, true, false);
 +            let layers = g.layers.expect("layers shown");
 +            let inspector = g.inspector.expect("inspector shown");
 +            assert!(layers.max.x < inspector.min.x, "gap between layers and inspector at {w}x{h}");
 +            assert!(inspector.max.x < g.tool_rail.min.x, "gap between inspector and tool rail at {w}x{h}");
++        }
++    }
++
++    #[test]
++    fn narrow_cards_share_the_canvas_without_covering_each_other() {
++        for width in [390.0, 640.0, 779.0] {
++            let area = Rect::from_min_size(Pos2::ZERO, vec2(width, 560.0));
++            let layers = Geometry::compute(area, true, false, false);
++            assert!(layers.layers.is_some_and(|r| r.width() == LAYERS_WIDTH && r.right() < layers.tool_rail.left()));
++            let inspector = Geometry::compute(area, true, true, false);
++            assert!(inspector.layers.is_none() && inspector.inspector.is_some());
++            let comments = Geometry::compute(area, true, false, true);
++            let card = comments_card_rect(&comments);
++            assert!(card.width() >= COMMENTS_WIDTH && card.right() < comments.tool_rail.left());
++            assert!(comments.layers.is_none_or(|r| r.right() < card.left()));
 +        }
 +    }
 +
@@ -1685,7 +1720,7 @@ index 0000000..3463fc3
 +        use egui_kittest::Harness;
 +        use egui_kittest::kittest::Queryable;
 +
-+        const EMPTY: &str = "Comments stay here. Connect a provider in Settings to mention an assistant.";
++        const EMPTY: &str = "Connect an assistant in Settings to use @mentions.";
 +        fn names() -> String {
 +            "[]".into()
 +        }
@@ -1708,14 +1743,23 @@ index 0000000..3463fc3
 +        assert!(is_active(h.state(), false), "Darkroom is the workspace");
 +        assert!(!shown(&h) && h.query_by_label(EMPTY).is_none(), "no card while Comments is closed");
 +
-+        crate::panel_docking::show_panel(h.state_mut(), "layerComments", Some(true)).unwrap();
++        show_comments(h.state_mut(), true);
 +        h.run_steps(8);
 +        assert!(shown(&h), "the Comments card shows");
 +        assert!(h.query_by_label(EMPTY).is_some(), "with the comments body");
 +
-+        crate::panel_docking::show_panel(h.state_mut(), "layerComments", Some(false)).unwrap();
++        show_comments(h.state_mut(), false);
 +        h.run_steps(8);
 +        assert!(!shown(&h) && h.query_by_label(EMPTY).is_none(), "closing Comments removes the card");
++        assert!(crate::panel_docking::is_shown(h.state(), COMMENTS_TAB), "the tab stays in its group");
++        assert!(crate::panel_docking::window_menu_checked(h.state(), "layers"));
++        show_comments(h.state_mut(), true);
++        h.run_steps(8);
++        assert!(shown(&h) && h.query_by_label(EMPTY).is_some(), "the same tab reopens");
++
++        crate::panel_docking::show_panel(h.state_mut(), "channels", Some(true)).unwrap();
++        show_comments(h.state_mut(), false);
++        assert!(crate::panel_docking::window_menu_checked(h.state(), "channels"), "other tabs keep focus");
 +    }
 +
 +    /// The floating cards are context-level areas, so a measuring run of the shell body must not paint them: a second
@@ -1784,19 +1828,6 @@ index 444aca7..1b1b920 100644
      let t = crate::theme::Tokens::get(ctx);
      let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("layer-transfer-ghost")));
      let g = painter.layout_no_wrap(label.to_string(), egui::FontId::proportional(12.0), t.text);
-diff --git a/crates/ui-egui/src/panels/layers.rs b/crates/ui-egui/src/panels/layers.rs
-index e0457e1..77ddeb8 100644
---- a/crates/ui-egui/src/panels/layers.rs
-+++ b/crates/ui-egui/src/panels/layers.rs
-@@ -30,7 +30,7 @@ pub(super) fn layers(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
-     let holds_menu = crate::crop_ui::commit_on_panel_press(app, ui);
-     // Thumbnail Contents is the clip preference alone, so the panel reads it each pass.
-     app.ui.layers_settings.options.thumbnail_contents = crate::layers_panel_ui::thumbnail_contents(app);
--    if app.services.send_note.is_some() && app.session.active().and_then(|st| st.active_layer()).is_some() {
-+    if !crate::panels::darkroom::is_active(app, false) && app.services.send_note.is_some() && app.session.active().and_then(|st| st.active_layer()).is_some() {
-         let open = crate::panel_docking::window_menu_checked(app, "layerComments");
-         if ui.selectable_label(open, "Layer comments").on_hover_text("Show comments for the selected layer").clicked() {
-             let _ = crate::panel_docking::show_panel(app, "layerComments", Some(!open));
 diff --git a/crates/ui-egui/src/panels/panel_docking/tests.rs b/crates/ui-egui/src/panels/panel_docking/tests.rs
 index 9f7113a..6d4f6d7 100644
 --- a/crates/ui-egui/src/panels/panel_docking/tests.rs
@@ -1837,7 +1868,7 @@ index 9f7113a..6d4f6d7 100644
  /// column beside the canvas.
  #[test]
 diff --git a/crates/ui-egui/src/panels/registry.rs b/crates/ui-egui/src/panels/registry.rs
-index 1d31b2d..3268a1d 100644
+index 18505c1..a93a497 100644
 --- a/crates/ui-egui/src/panels/registry.rs
 +++ b/crates/ui-egui/src/panels/registry.rs
 @@ -404,14 +404,42 @@ fn full_layout() -> Layout<String> {
