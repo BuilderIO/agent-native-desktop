@@ -211,6 +211,12 @@ const curatedExtraApps: readonly BaseStoreApp[] = toBaseApps([
   ],
   ["hyperframes", "HyperFrames", "Video", "Edit a video on a timeline and preview it locally."],
   [
+    "pireel",
+    "Pireel",
+    "Video",
+    "Edit video on a timeline with captions and export an MP4 on your Mac. No hosted AI or transcription.",
+  ],
+  [
     "opendaw",
     "openDAW",
     "Music",

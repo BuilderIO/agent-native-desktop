@@ -8,14 +8,17 @@ afterEach(() => {
   vi.resetModules();
 });
 
-async function studio(build: { saved?: boolean; setupIssue?: string; setupError?: string }) {
+async function studio(
+  build: { saved?: boolean; setupIssue?: string; setupError?: string },
+  appId = "opendaw",
+) {
   const storage = new Map<string, string>();
   vi.stubGlobal("localStorage", {
     getItem: (key: string) => storage.get(key) ?? null,
     setItem: (key: string, value: string) => storage.set(key, value),
   });
   const source = vi.fn(async ({ action, id }: { action: string; id: string }) => {
-    if (id !== "opendaw") throw new Error("Unexpected app");
+    if (id !== appId) throw new Error("Unexpected app");
     if (action === "editorInstall") return build;
     if (action === "open") return { version: "0.5.2" };
     if (action === "close") return {};
@@ -53,4 +56,21 @@ it.each([
   }
   expect(actions()).toEqual(["editorInstall"]);
   expect(library.activeEditor()).not.toBe("opendaw");
+});
+
+it("builds the curated Pireel edition before opening its own tab and reuses it", async () => {
+  const { library, actions } = await studio({ saved: true }, "pireel");
+  expect(await library.acquireById("pireel", "get")).toMatchObject({ status: "opened" });
+  expect(actions()).toEqual(["editorInstall", "open"]);
+  expect(library.activeEditor()).toBe("pireel");
+  library.closeEditor("pireel");
+  expect(await library.acquireById("pireel", "open")).toMatchObject({ status: "opened" });
+  expect(actions().slice(2)).toEqual(["close", "open"]);
+});
+
+it("keeps Pireel closed if its setup is cancelled", async () => {
+  const { library, actions } = await studio({ setupIssue: "cancelled" }, "pireel");
+  expect((await library.acquireById("pireel", "get")).status).not.toBe("opened");
+  expect(actions()).toEqual(["editorInstall"]);
+  expect(library.activeEditor()).not.toBe("pireel");
 });

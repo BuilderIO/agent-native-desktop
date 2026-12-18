@@ -202,6 +202,18 @@ const picks = [
     search: "compare selected tabs",
   },
   {
+    id: "pireel-import-captions",
+    appId: "pireel",
+    name: msg("Import captions"),
+    search: "import captions srt subtitles",
+  },
+  {
+    id: "pireel-correct-all",
+    appId: "pireel",
+    name: msg("Find and replace"),
+    search: "find and replace captions",
+  },
+  {
     id: "opendaw-select-alternates",
     appId: "opendaw",
     name: msg("Select alternates"),

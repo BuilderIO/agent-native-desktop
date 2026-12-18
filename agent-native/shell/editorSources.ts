@@ -139,7 +139,7 @@ export interface PnpmEsbuildEditorSourceSpec extends PnpmWorkspaceEditorSourceSp
 
 export interface PnpmViteEditorSourceSpec extends PnpmWorkspaceEditorSourceSpec {
   readonly kind: "pnpm-vite";
-  readonly id: "univer" | "openslide";
+  readonly id: "univer" | "openslide" | "pireel";
 }
 
 export type PnpmEditorSourceSpec = PnpmEsbuildEditorSourceSpec | PnpmViteEditorSourceSpec;
@@ -888,12 +888,39 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     build: { program: "pnpm", args: ["run", "build"] },
     distDir: "dist",
   },
+  {
+    ...localEdition,
+    kind: "pnpm-vite",
+    id: "pireel",
+    name: "Pireel",
+    source: "https://github.com/pireel/pireel",
+    version: "0.1.0",
+    revision: "f5a06e00da77573c52b324864a3742f5ca706aa5",
+    reviewedPatchSha256: sourcePackages["pireel-import-captions"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["pireel-correct-all"].manifest.title,
+        description: sourcePackages["pireel-correct-all"].manifest.description,
+        sha256: sourcePackages["pireel-correct-all"].patchId,
+      },
+    ],
+    webDir: "apps/studio-oss",
+    nodeMajor: 26,
+    pnpmVersion: "9.12.0",
+    entryMarker: "Pireel Studio",
+    editableRoots: ["packages/studio-ui/src/", "apps/studio-oss/src/"],
+    baseOnlyPaths: ["packages/studio-engine/src/caption-word-edit.ts"],
+    installFilters: [],
+    workspacePrereqs: [],
+    build: { program: "pnpm", args: ["exec", "vite", "build"] },
+    distDir: "dist",
+  },
   ...(skylineRelease ? [skylineEditorSpec] : []),
   univerEditorSpec,
 ];
 
 // These curated editors run in dedicated cross-origin-isolated WebContentsView tabs.
-export const isolatedSourceTabs: ReadonlySet<string> = new Set(["opendaw"]);
+export const isolatedSourceTabs: ReadonlySet<string> = new Set(["opendaw", "pireel"]);
 
 export function editorSourceById(id: string): EditorSourceSpec | undefined {
   return editorSourceSpecs.find((spec) => spec.id === id);
@@ -906,6 +933,7 @@ export function isSourceEditableEditor(id: string): id is EditorSourceSpec["id"]
 // Shared by the editable idea and the matching pinned patch when adapting it.
 export const editorPatchIntents = {
   posthog: sourcePackages["posthog-pin-baseline"].manifest.metadata.intent,
+  pireel: sourcePackages["pireel-import-captions"].manifest.metadata.intent,
   opendaw: sourcePackages["opendaw-strip-silence"].manifest.metadata.intent,
   figcraft: sourcePackages["figcraft-classic"].manifest.metadata.intent,
   photocraft: sourcePackages["photocraft-history"].manifest.metadata.intent,

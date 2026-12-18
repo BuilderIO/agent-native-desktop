@@ -11,6 +11,24 @@ import { ModCard } from "./ModCard";
 import { galleryImages, ScreenshotGallery } from "./StoreGallery";
 import "~/index.css";
 
+it("shows distinct, readable Pireel artwork for the editor and each caption mod", async () => {
+  const studio = galleryImages("pireel") ?? [];
+  const imported = modImages("pireel-import-captions");
+  const corrected = modImages("pireel-correct-all");
+  expect(modImages("pireel")).toEqual(imported);
+  expect(studio).toHaveLength(3);
+  expect(imported).toHaveLength(2);
+  expect(corrected).toHaveLength(2);
+  const images = new Set([...studio, ...imported, ...corrected]);
+  expect(images.size).toBe(7);
+  for (const url of images) {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    expect(image.naturalWidth).toBeGreaterThanOrEqual(640);
+  }
+});
+
 it("keeps Get, cancellation and removal separate from opening a mod", async () => {
   const get = vi.fn();
   const cancel = vi.fn();

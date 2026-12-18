@@ -162,6 +162,8 @@ it("validates additional source patches against their editor path policies", () 
     "gridcraft-unpivot-columns",
     "gridcraft-compare-sheets",
     "opendaw-select-alternates",
+    "pireel-import-captions",
+    "pireel-correct-all",
     "openpencil-spacing-guides",
     "openpencil-remap-fonts",
     "openslide-speaker-notes",
