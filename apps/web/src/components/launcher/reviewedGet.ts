@@ -261,7 +261,7 @@ export async function diagnoseReviewedGet(
     shell?.modelSelection ??
     preferredAppChoice(host.config, {
       instanceId: provider,
-      projectId: shell?.projectId,
+      projectId: shell?.projectId ?? null,
     })?.selection;
   if (!modelSelection || (provider && modelSelection.instanceId !== provider))
     throw new RepairError({ kind: "needs-account" });
