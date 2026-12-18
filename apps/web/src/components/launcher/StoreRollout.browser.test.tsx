@@ -115,7 +115,8 @@ it.each([
       );
       const button = (name: string) => screen.getByRole("button", { name, exact: true });
       const appName = editors.find((app) => app.id === appId)!.name;
-      await expect.element(screen.getByText(`Installs ${appName} first`).first()).toBeVisible();
+      await expect.element(button(`Get ${secondName}`)).toBeVisible();
+      expect(screen.container.textContent).not.toContain(`Installs ${appName} first`);
       await button(`Get ${secondName}`).click();
       await button(`Manage ${secondName}`).click();
       await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
