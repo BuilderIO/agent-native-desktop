@@ -154,7 +154,7 @@ it("offers Update, not Get, for an installed older version, and Get only when no
   await expect.element(fresh.getByRole("button", { name: "Get Code window" })).toBeVisible();
 });
 
-it("identifies the installer wait beside the spinner", async () => {
+it("identifies the installer wait beside the spinner without a ticking timer", async () => {
   await using screen = await render(view({ ...base, phase: "waiting" }));
   const spinner = screen.getByRole("progressbar").element().getBoundingClientRect();
   const label = screen
@@ -162,6 +162,7 @@ it("identifies the installer wait beside the spinner", async () => {
     .element()
     .getBoundingClientRect();
   expect(label.left).toBeGreaterThanOrEqual(spinner.right);
+  expect(screen.getByText(/\d+s/).query()).toBeNull();
 });
 
 it("keeps management available after a failed update but hides it for a failed Get", async () => {

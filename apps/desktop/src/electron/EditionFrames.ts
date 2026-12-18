@@ -229,6 +229,29 @@ export async function holdEdition(
  * confirmation also needs `clean`). A guarded switch needs `holdEdition` to hold every other
  * window's views first. One cancelled, not held, or past `expiresAt` answers `expired`.
  */
+// Flushes FigCraft's IndexedDB session snapshot before reloading its frame for an edition switch.
+const FIGCRAFT_FLUSH_SESSION = `new Promise((resolve) => {
+  const pending = [];
+  window.dispatchEvent(new CustomEvent("agent-native:figcraft-flush", { detail: { pending } }));
+  Promise.all(pending).then(() => resolve(true), () => resolve(false));
+})`;
+
+async function flushFigcraftFrames(contents: ReadonlyArray<Contents>) {
+  const frames = [...editionFrames(contents, "figcraft")];
+  if (frames.length === 0) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  // @effect-diagnostics-next-line globalTimers:off -- Bounds guest session snapshot before edition reload.
+  const late = new Promise<void>((resolve) => (timer = setTimeout(resolve, 1000)));
+  const flushed = Promise.all(
+    frames.map(({ frame }) => {
+      const exec = (frame as { executeJavaScript?: (code: string) => Promise<unknown> })
+        .executeJavaScript;
+      return exec ? exec.call(frame, FIGCRAFT_FLUSH_SESSION).catch(() => undefined) : undefined;
+    }),
+  );
+  await Promise.race([flushed, late]).finally(() => clearTimeout(timer));
+}
+
 export async function switchEdition(
   request: {
     readonly id: string;
@@ -272,6 +295,7 @@ export async function switchEdition(
         unsaved = true;
         return;
       }
+      if (id === "figcraft") await flushFigcraftFrames(contents());
       // Past its time, or with a view in another window not held, input may land: fail closed.
       if (stale()) {
         expired = true;
