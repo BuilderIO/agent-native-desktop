@@ -4886,7 +4886,6 @@
   "4daaa2288b63a801": "{count, plural, one {# powiązanie przychodzące} few {# powiązania przychodzące} many {# powiązań przychodzących} other {# powiązań przychodzących}}",
   "4daea52e5c94a9f2": "Pominięte",
   "4dbd90fb792f4666": "Brak pasujących zgłoszeń lub change requestów",
-  "4dbfd0ee3d87bbcb": "All apps",
   "4dc0c244a2419f6c": [
     "Część ",
     {
@@ -8601,6 +8600,7 @@
   "89f0df929ea6553b": "Side-by-side 2D texture and 3D wrapped lighting previews",
   "8a0084c4f8ebdb5d": "Allow assistants to read the open thread or up to 20 selected threads in Mailspring? They can’t search, send, move or delete mail.",
   "16078e94106c0204": "Opublikuj aplikację",
+  "a2ce56b2c7492da6": "Brak pasujących aplikacji.",
   "ffb44f60645d163e": "Połącz się z AI, aby opublikować aplikację",
   "fbf9ab0d56354491": "Kopiuj link do sklepu",
   "775b6ad48f96987d": "Otwórz czat aplikacji, aby opublikować.",
@@ -8897,6 +8897,8 @@
   "978ccbaa154fc447": "Uwagi do prezentacji",
   "221c79f8eef3f1e1": "Poproś @Claude w wątku komentarzy o skrócenie tekstu na slajdzie lub wyjaśnienie jego głównej myśli.",
   "25a8781336911fa3": "Wpisz @Claude w komentarzu do projektu, aby wysłać wątek i wskazany element do lokalnego agenta.",
+  "a39093d00af350b9": "Nie znaleziono wyników.",
+  "aaa82203879d5ce1": "Opisz sposób pracy, aby znaleźć odpowiednie mody",
   "b3a8ac1223183f67": "Synchronizuj zapisane zmiany z aplikacją na Maca",
   "c37bd351e515dc4d": "Pobierz najnowszą wersję ze swoimi modami",
   "e0c79bd4489e932f": "Nie udało się usunąć skrótu z biurka",

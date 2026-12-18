@@ -1415,6 +1415,7 @@
   "170c3990734c67c5": "Utilisez le fichier de paramètres des raccourcis de votre bureau. Un --config personnalisé ou NIRI_CONFIG peut changer son emplacement.",
   "170d8586394fb04b": "Authentifié · {method}",
   "16078e94106c0204": "Publier l’application",
+  "a2ce56b2c7492da6": "Aucune app correspondante.",
   "ffb44f60645d163e": "Connectez une IA pour publier votre application",
   "fbf9ab0d56354491": "Copier le lien du Store",
   "775b6ad48f96987d": "Ouvrez le chat de l’application pour publier.",
@@ -1422,6 +1423,8 @@
   "6bd333a6a0e83d73": "Supprimer le raccourci du bureau",
   "8a245d934e14e94b": "Publier le mod",
   "10a92e4409ddbe42": "Connectez une IA pour publier votre mod",
+  "a39093d00af350b9": "Aucun résultat.",
+  "aaa82203879d5ce1": "Décrivez un flux de travail pour trouver des mods adaptés",
   "12ad27db19268b51": "Impossible de démarrer le chat. Réessayez.",
   "170f18f50477fa4a": "Publier sur GitHub",
   "171a23fee732ad1c": "Relais en ligne",
@@ -4892,7 +4895,6 @@
   "4daaa2288b63a801": "{count, plural, one {# lien entrant} other {# liens entrants}}",
   "4daea52e5c94a9f2": "Ignorés",
   "4dbd90fb792f4666": "Aucun ticket ni aucune demande de modification correspondant",
-  "4dbfd0ee3d87bbcb": "Toutes les applications",
   "4dc0c244a2419f6c": [
     "Fait partie de ",
     {

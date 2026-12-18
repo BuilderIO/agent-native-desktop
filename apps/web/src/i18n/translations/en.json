@@ -1415,6 +1415,7 @@
   "170c3990734c67c5": "Use your desktop's shortcut settings file. A custom --config or NIRI_CONFIG can change its location.",
   "170d8586394fb04b": "Authenticated · {method}",
   "16078e94106c0204": "Publish app",
+  "a2ce56b2c7492da6": "No matching apps.",
   "ffb44f60645d163e": "Connect AI to publish your app",
   "fbf9ab0d56354491": "Copy Store link",
   "775b6ad48f96987d": "Open the app’s chat to publish.",
@@ -1422,6 +1423,8 @@
   "6bd333a6a0e83d73": "Remove desktop shortcut",
   "8a245d934e14e94b": "Publish mod",
   "10a92e4409ddbe42": "Connect AI to publish your mod",
+  "a39093d00af350b9": "No matches found.",
+  "aaa82203879d5ce1": "Describe a workflow to find matching mods",
   "12ad27db19268b51": "The chat could not start. Try again.",
   "170f18f50477fa4a": "Publish on GitHub",
   "171a23fee732ad1c": "Relay online",
@@ -4893,7 +4896,6 @@
   "4daaa2288b63a801": "{count, plural, one {# link in} other {# links in}}",
   "4daea52e5c94a9f2": "Skipped",
   "4dbd90fb792f4666": "No matching issues or change requests",
-  "4dbfd0ee3d87bbcb": "All apps",
   "4dc0c244a2419f6c": [
     "Part of ",
     {

@@ -1,4 +1,4 @@
-import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { appAtomRegistry, AppAtomRegistryProvider } from "~/rpc/atomRegistry";
 import { environmentThreadDetails } from "~/state/threads";
 import { modContext } from "~/lib/appViewContext";
 import { EnvironmentId } from "@t3tools/contracts";
@@ -40,7 +40,7 @@ it("answers app tools for a chat that is not on screen with the launcher's struc
   using _bridge = stubGlobal("desktopBridge", { getClientPlatform: () => "darwin" });
   const projection = {
     runs: [{ id: "run", userMessageId: "message", status: "running" }],
-    messages: [{ id: "message", runId: "run", role: "user" }],
+    messages: [{ id: "message", runId: "run", role: "user", text: "Install figcraft:a" }],
   };
   const detail = Atom.make<{ projection: typeof projection } | null>(null);
   using _detail = vi
@@ -82,7 +82,9 @@ it("answers app tools for a chat that is not on screen with the launcher's struc
     }),
   );
   await using _screen = await render(
-    <WorkspaceAppAutomation environmentId={environmentId} visibleThreadId="another-chat" />,
+    <AppAtomRegistryProvider>
+      <WorkspaceAppAutomation environmentId={environmentId} visibleThreadId="another-chat" />
+    </AppAtomRegistryProvider>,
   );
   expect(host.appControl).not.toHaveBeenCalled();
   appAtomRegistry.set(detail, { projection });
