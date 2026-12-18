@@ -56,6 +56,27 @@ describe("scrubText", () => {
     );
   });
 
+  it("scrubs long non-secret runs in linear time and still redacts secrets after them", () => {
+    const inputs = [
+      `{"old":"${"x".repeat(1000)}"}\n`.repeat(2000),
+      "x".repeat(400_000),
+      "-".repeat(50_000),
+      "_".repeat(50_000),
+      "a.".repeat(25_000),
+      "token".repeat(10_000),
+    ];
+    // Quadratic backtracking blows the test timeout here; linear scrubbing takes milliseconds.
+    for (const input of inputs) scrubText(input);
+
+    const long = "x".repeat(50_000);
+    expect(scrubText(`${long} password=hunter2hunter2 ${long}`)).toBe(
+      `${long} password=[redacted] ${long}`,
+    );
+    expect(scrubText(`${long}.token=abc123def456 {"${long}_secret":"s3cr3t"}`)).toBe(
+      `${long}.token=[redacted] {"${long}_secret":"[redacted]"}`,
+    );
+  });
+
   it("scrubs every occurrence across lines", () => {
     const scrubbed = scrubText(
       "Authorization: Bearer aaaaaaaaaaaa\nok\nAuthorization: Bearer bbbbbbbbbbbb",
