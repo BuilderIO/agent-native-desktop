@@ -125,3 +125,26 @@ it("explains uninstall and requires an explicit Uninstall click", async () => {
   await dialog.getByRole("button", { name: "Uninstall mod", exact: true }).click();
   expect(change).toHaveBeenCalledExactlyOnceWith("docs-editorial-seo", "available");
 });
+
+it("shows unified starter batch outcomes while keeping paused items outside the installed count", async () => {
+  await using screen = await render(
+    <ModsStore
+      state={{
+        enabledStarterMods: ["docs-editorial-seo"],
+        pausedStarterMods: ["mail-triage-lanes"],
+      }}
+      activity={[
+        { id: "docs-editorial-seo", status: "installed", phase: "done" },
+        { id: "mail-triage-lanes", status: "installed", phase: "done" },
+        { id: "content-undo-one-change", status: "installed", phase: "failed" },
+      ]}
+      change={() => undefined}
+    />,
+  );
+  await expect.element(screen.getByText("1 installed · 1 needs attention")).toBeVisible();
+  await screen.getByRole("button", { name: "Show mods" }).click();
+  await expect.element(screen.getByRole("list", { name: "Mods in this batch" })).toBeVisible();
+  await expect
+    .element(screen.getByRole("list", { name: "Mods in this batch" }).getByText("Paused"))
+    .toBeVisible();
+});

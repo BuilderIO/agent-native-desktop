@@ -8,7 +8,7 @@ import { type ReactNode, useState } from "react";
 import { requestConfirmDialog } from "../../confirmDialog";
 import { isElectron } from "../../env";
 import { editors } from "../launcher/library";
-import { ModReopenNotice } from "../launcher/ModReopenNotice";
+import { ModBatchNotice, ModReopenNotice, type ModBatchEntry } from "../launcher/ModReopenNotice";
 import { ReviewedAction, ReviewedGroupUndo } from "../launcher/ReviewedAction";
 import { hasSource } from "../launcher/sourceClient";
 import { useReviewedMods } from "../launcher/useReviewedMods";
@@ -62,13 +62,45 @@ export function InstalledMods({ initialApp }: { initialApp?: string | undefined 
   );
 }
 
+type StarterActivity = ReturnType<typeof useStarterModInstaller>["activity"];
+
+export function starterBatchEntries(
+  activity: StarterActivity | undefined,
+  state: ModState,
+  catalog: readonly StarterModOption[],
+  m: ReturnType<typeof useMessages>,
+): ModBatchEntry[] {
+  if (!activity?.length) return [];
+  const byId = new Map(catalog.map((mod) => [mod.id, mod]));
+  return activity.flatMap((entry): ModBatchEntry[] => {
+    if (entry.status !== "installed") return [];
+    const mod = byId.get(entry.id);
+    if (!mod) return [];
+    const liveStatus = modStatus(state, entry.id);
+    const batchState: ModBatchEntry["state"] =
+      entry.phase === "queued"
+        ? "pending"
+        : entry.phase === "saving"
+          ? "installing"
+          : entry.phase === "failed"
+            ? "attention"
+            : liveStatus === "paused"
+              ? "paused"
+              : liveStatus === "installed"
+                ? "installed"
+                : "cancelled";
+    return [{ id: entry.id, name: m(mod.title), state: batchState }];
+  });
+}
+
 function useInstalledModsState() {
-  const { state, ready, available, resolved, saving, checking, error, change, refresh } =
+  const { state, ready, available, resolved, saving, checking, error, change, activity, refresh } =
     useStarterModInstaller({
       observe: true,
     });
   return {
     state,
+    activity,
     catalog: STARTER_MODS.filter(
       (mod) => !mod.requiresCatalog || available?.some((id) => id === mod.id),
     ),
@@ -82,6 +114,7 @@ function useInstalledModsState() {
 
 type InstalledModsProps = {
   readonly state: ModState;
+  readonly activity?: StarterActivity | undefined;
   readonly readOnly?: boolean;
   readonly catalog?: readonly StarterModOption[];
   readonly checking?: boolean;
@@ -119,6 +152,7 @@ export function ModsStore(props: InstalledModsProps) {
 
 function InstalledModsList({
   state,
+  activity,
   readOnly = false,
   catalog = STARTER_MODS,
   checking = false,
@@ -159,6 +193,12 @@ function InstalledModsList({
   );
 
   const uninstall = useModUninstall(change);
+  const starterBatch = starterBatchEntries(
+    activity,
+    state,
+    filter === "all" ? catalog : discoverMods(filter, catalog),
+    m,
+  );
 
   return (
     <section className="flex flex-col gap-4">
@@ -186,6 +226,7 @@ function InstalledModsList({
           </SelectPopup>
         </Select>
       </div>
+      <ModBatchNotice entries={starterBatch} />
       {loadFailed ? (
         <Alert variant="error">
           <AlertDescription>{gt("Could not check your installed mods.")}</AlertDescription>

@@ -72,6 +72,9 @@ const descriptions: Readonly<Record<string, string>> = {
     "Catch leaked secrets, debug logs, and large files in staged changes before committing.",
   ),
   "mailspring-palette": msg("Type an action and apply it to the selected message."),
+  "mailspring-check-recipients": msg(
+    "Catch a reply headed to the whole group and switch to the sender before sending.",
+  ),
   "mailspring-smart-followups": msg(
     "Flag sent threads still awaiting a reply with one-click snooze or follow-up draft.",
   ),

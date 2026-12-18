@@ -1,6 +1,7 @@
 import { FileDiff } from "@pierre/diffs/react";
 import { useGT } from "gt-react";
 import { ChevronRightIcon } from "lucide-react";
+import type { ReactNode } from "react";
 
 import { useRenderedAppearance } from "~/hooks/useTheme";
 import {
@@ -33,6 +34,35 @@ export function ModPatchSummary({ patch }: { readonly patch: string }) {
       </span>
       <DiffStatLabel additions={stat.additions} deletions={stat.deletions} layout="inline" />
     </span>
+  );
+}
+
+export function ModPatchDisclosure({
+  patch,
+  open,
+  onOpenChange,
+  trustWarning,
+}: {
+  readonly patch: string;
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly trustWarning?: ReactNode;
+}) {
+  const gt = useGT();
+  return (
+    <Collapsible open={open} onOpenChange={onOpenChange}>
+      <CollapsibleTrigger className="group/code inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70">
+        <ChevronRightIcon className="size-3.5 shrink-0 group-data-panel-open/code:rotate-90" />
+        {gt("View code")}
+      </CollapsibleTrigger>
+      <CollapsiblePanel animate={false}>
+        <div className="mt-2 space-y-2.5 rounded-lg border border-border/60 bg-muted/20 p-3 text-xs">
+          {trustWarning && <p className="leading-relaxed text-muted-foreground">{trustWarning}</p>}
+          <ModPatchSummary patch={patch} />
+          <ModPatchReview patch={patch} />
+        </div>
+      </CollapsiblePanel>
+    </Collapsible>
   );
 }
 
