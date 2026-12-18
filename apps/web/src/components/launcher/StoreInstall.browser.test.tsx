@@ -801,7 +801,7 @@ function mockReviewedStore() {
         [second, "Browser Element Picker"],
         [photo, "History wipe"],
         ["photocraft:custom", "Existing adjustment"],
-        ["pdfcraft:" + editorSourceById("pdfcraft")!.reviewedPatchSha256, "Compare OCR"],
+        ["pdfcraft:" + editorSourceById("pdfcraft")!.reviewedPatchSha256, "Compare scanned text"],
       ] as const
     ).map(([key, name]) => {
       const phase = phases.get(key) ?? "idle";
@@ -905,7 +905,7 @@ it("scopes reviewed mods and their previews to the selected Store app", async ()
     await button("Back").click();
     await act(() => requestStoreDetail("pdfcraft"));
     await tab.click();
-    await expect.element(button("Get Compare OCR")).toBeVisible();
+    await expect.element(button("Get Compare scanned text")).toBeVisible();
     await expect.element(button("Get History wipe")).not.toBeInTheDocument();
     expect(commands).toEqual([]);
   } finally {
