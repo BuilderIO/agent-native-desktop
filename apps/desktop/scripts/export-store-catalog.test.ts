@@ -24,7 +24,7 @@ const run = Effect.fn("test.storeCatalog.run")(function* (cwd: string) {
   const path = yield* Path.Path;
   const script = path.join(import.meta.dirname, "export-store-catalog.ts");
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const child = yield* spawner.spawn(ChildProcess.make("node", [script], { cwd }));
+  const child = yield* spawner.spawn(ChildProcess.make("node", ["--no-warnings", script], { cwd }));
   return yield* Effect.all(
     {
       stdout: child.stdout.pipe(Stream.decodeText(), Stream.mkString),
