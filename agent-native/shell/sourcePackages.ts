@@ -111,7 +111,7 @@ import lastProject from "../mods/t3/last-project/mod.json" with { type: "json" }
 export const sourcePackages = {
   "presenton-flag-overflow": {
     manifest: presentonFlagOverflow,
-    patchId: "e6ddfc6e62c6474d7720085e793a1cc4fde2232edad7c4c89d192a8bb69966e2",
+    patchId: "d25021c5621aaff22dc0de286b1698bb341f28e8896ebe39facbdf298eb93ab8",
   },
   "opendesign-check-tap-targets": {
     manifest: opendesignCheckTapTargets,
