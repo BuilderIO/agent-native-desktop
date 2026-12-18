@@ -2,10 +2,11 @@ import "~/index.css";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
-import { render } from "../../../test/render";
+import { act, render } from "../../../test/render";
 import { page } from "vite-plus/test/browser";
 import { SidebarModCard, sidebarListing } from "./SidebarModCard";
-import { modJobStore } from "./modJobs";
+import { createModJobStore, modJobStore } from "./modJobs";
+import { markChatTabClosed, rememberThreadLayout } from "~/appChatStore";
 import { ReviewedAction } from "./ReviewedAction";
 import { trackModInstall } from "./modInstallProgress";
 import type { ReviewedMod, ReviewedMods } from "./useReviewedMods";
@@ -13,6 +14,18 @@ import type { ReviewedMod, ReviewedMods } from "./useReviewedMods";
 vi.mock("~/state/environments", async (original) => ({
   ...(await original<typeof import("~/state/environments")>()),
   readPrimaryEnvironmentId: () => "local",
+  usePrimaryEnvironmentId: () => "local",
+}));
+
+const shells = vi.hoisted(
+  () =>
+    new Map<string, { archivedAt: string | null; deletedAt?: string; settledOverride?: string }>(),
+);
+vi.mock("~/state/entities", async (original) => ({
+  ...(await original<typeof import("~/state/entities")>()),
+  readThreadShell: (ref: { threadId: string }) => shells.get(ref.threadId) ?? null,
+  useQuietThreadShell: (ref: { threadId: string } | null) =>
+    ref ? (shells.get(ref.threadId) ?? null) : null,
 }));
 
 const saved = vi.hoisted(() => ({
@@ -370,4 +383,116 @@ it("keeps the sidebar open and links the mod conversation during and after Get",
   await screen.getByRole("button", { name: "View chat" }).click();
   expect(openModChat).toHaveBeenCalledTimes(2);
   expect(openModChat).toHaveBeenLastCalledWith(screen.router, chat, { progressFor: item.appId });
+});
+
+it("restores an installed mod's exact chat from history after restart, including the sidebar", async () => {
+  const item = { ...base, id: "excalidraw:frames", phase: "installed" as const, installed: true };
+  const thread = { ...chat, threadId: ThreadId.make("first-install") };
+  const original = createModJobStore();
+  const job = original.begin([item.id], [{ ...item, installed: false, phase: "idle" }])!;
+  original.patch(job.id, (j) => ({
+    ...j,
+    chat: "ready",
+    installChat: true,
+    thread,
+    status: "succeeded",
+    items: j.items.map((row) => ({ ...row, phase: "installed", attemptId: "saved" })),
+  }));
+  const restored = createModJobStore();
+  using _latest = vi.spyOn(modJobStore, "latestInstall").mockImplementation(restored.latestInstall);
+  openModChat.mockClear();
+  await using screen = await render(view(item));
+  const link = screen.getByRole("button", { name: "View chat" });
+  expect(link.query()).toBeNull();
+  shells.set(thread.threadId, { archivedAt: null });
+  await screen.rerender(view({ ...item }));
+  await expect.element(link).toBeVisible();
+  expect(openModChat).not.toHaveBeenCalled();
+  await link.click();
+  expect(openModChat).toHaveBeenCalledExactlyOnceWith(screen.router, thread, {
+    progressFor: item.appId,
+  });
+  await screen.rerender(sidebar(item, 320));
+  await expect.element(link).toBeVisible();
+  await screen.rerender(view({ ...item, appId: "other" }));
+  expect(link.query()).toBeNull();
+  await screen.rerender(
+    view({
+      ...item,
+      attempt: {
+        requestedId: item.id,
+        id: "new",
+        phase: "activated",
+        operation: "install",
+      },
+    }),
+  );
+  expect(link.query()).toBeNull();
+  await screen.rerender(view({ ...item }));
+  await expect.element(link).toBeVisible();
+  shells.delete(thread.threadId);
+  await link.click();
+  expect(openModChat).toHaveBeenCalledTimes(1);
+  for (const hidden of [
+    { archivedAt: "2026-12-18" },
+    { archivedAt: null, deletedAt: "2026-12-18" },
+    { archivedAt: null, settledOverride: "settled" },
+  ]) {
+    shells.set(thread.threadId, hidden);
+    await screen.rerender(view({ ...item }));
+    expect(link.query()).toBeNull();
+  }
+  shells.set(thread.threadId, { archivedAt: null });
+  rememberThreadLayout("local:first-install", { tabs: [], active: null, chat: true });
+  markChatTabClosed("local:first-install");
+  await screen.rerender(view({ ...item }));
+  expect(link.query()).toBeNull();
+});
+
+it("never looks past a newer Get to a stale chat for an installed mod", async () => {
+  const item = { ...base, id: "excalidraw:brush" };
+  const thread = { ...chat, threadId: ThreadId.make("stale") };
+  shells.set(thread.threadId, { archivedAt: null });
+  const job = modJobStore.begin([item.id], [item])!;
+  modJobStore.patch(job.id, (j) => ({
+    ...j,
+    chat: "ready",
+    installChat: true,
+    thread,
+    createdAt: 1,
+    status: "succeeded",
+    items: j.items.map((row) => ({ ...row, phase: "installed" })),
+  }));
+  await using screen = await render(view({ ...item, installed: true, phase: "installed" }));
+  const link = screen.getByRole("button", { name: "View chat" });
+  await expect.element(link).toBeVisible();
+  modJobStore.patch(job.id, (j) => ({ ...j, thread: { ...thread, environmentId: "other" } }));
+  await expect.element(link).not.toBeInTheDocument();
+  modJobStore.patch(job.id, (j) => ({ ...j, thread }));
+  await expect.element(link).toBeVisible();
+  const newer = modJobStore.begin([item.id], [item])!;
+  await expect.element(link).not.toBeInTheDocument();
+  for (const state of [
+    { status: "cancelled" },
+    { status: "failed" },
+    { status: "succeeded", superseded: true },
+    { status: "succeeded", installChat: false },
+  ] as const) {
+    await act(async () =>
+      modJobStore.patch(newer.id, (j) => ({
+        ...j,
+        thread,
+        chat: "ready",
+        installChat: true,
+        superseded: false,
+        items: j.items.map((row) => ({ ...row, phase: "installed" })),
+        ...state,
+      })),
+    );
+    expect(link.query()).toBeNull();
+  }
+  modJobStore.patch(newer.id, (j) => ({ ...j, installChat: true }));
+  await expect.element(link).toBeVisible();
+  modJobStore.observe({ busy: false, items: [{ ...item, phase: "idle", installed: false }] });
+  await expect.element(link).not.toBeInTheDocument();
 });
