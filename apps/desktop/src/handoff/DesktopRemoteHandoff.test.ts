@@ -61,6 +61,7 @@ function makeHarness(options: {
               : options.dialogResponse;
           return { response, checkboxChecked: false };
         }),
+      showSaveDialog: () => Effect.succeedNone,
       showErrorBox: () => Effect.void,
     });
 

@@ -2288,6 +2288,7 @@
   "2646adf365c2b504": "Switch to production app",
   "264d9bfa6806e746": "Browse a folder on disk",
   "264fee88f2e4bb7f": "Default",
+  "265acd0cebb84665": "Diagnostics saved",
   "265b9bcb1e4d29de": "{label}: Not ready. {message}",
   "26684694c93ae9bd": "Tune the shared power policy and the background intervals that feed it.",
   "2678550365a59e17": "Worktree cleanup",
@@ -7130,6 +7131,7 @@
   "7841f029ad83593d": "Unable to add to chat",
   "7844f44f3bb73c8b": "Red",
   "7853bd9e23f25bb6": "Total",
+  "785afc23ff63fc61": "Export diagnostics",
   "7869f98d80c5be6e": "{provider} is unauthenticated",
   "786ef8887cde4dad": [
     {
@@ -9338,6 +9340,7 @@
   "9ca929444b3489f2": "The script was deleted, but its keyboard shortcut could not be removed because permission changed.",
   "9cab5bd6475291cf": "Check this address",
   "9cad397f779cc665": "Attached images",
+  "9cae7089b354533c": "Save one .zip with app and system details and recent logs, with tokens and emails removed, to send to the team. Chats, files and sign-in data are never included.",
   "9cb08c60b0c88155": "{count, plural, one {Tried to use your computer {count} time} other {Tried to use your computer {count} times}}",
   "9cbe499992c294b6": "Applied",
   "9cbfd0a9836230fb": "Submit message",
@@ -11602,6 +11605,7 @@
     }
   ],
   "c1c9ebabaa960f8c": "Revert and keep changes",
+  "c1d428d8499a89bf": "Export…",
   "c1e03a860c856245": "Stopped",
   "c1e91be79d67fe14": "This session does not have permission to create pairing codes.",
   "c1ea7882fa0a2342": "{count, plural, one {Prepared {count} attachment upload} other {Prepared {count} attachment uploads}}",
@@ -13823,6 +13827,7 @@
   "e7f35f60e6229cf5": "Desktop app",
   "e7f9e31365849b9f": "This provider does not support reverting conversation history. Start a new thread instead.",
   "e7fe51eaeb7a356a": "The approval service is unavailable.",
+  "e80028c61fbe16f3": "Share diagnostics",
   "e8047c882dd8c8df": "Pair mobile QR code",
   "e80b0936736a6dd8": "Open Privacy & Security → Full Disk Access manually.",
   "e80f1a3dfabdbae1": "Add light palette",

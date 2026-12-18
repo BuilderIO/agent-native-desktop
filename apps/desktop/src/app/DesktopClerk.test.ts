@@ -62,6 +62,7 @@ const layerDesktopClerk = (
     openExternal: () => Effect.succeed(true),
     openSystemSettings: () => Effect.succeed(false),
     copyText: () => Effect.void,
+    showItemInFolder: () => Effect.void,
     trashItem: () => Effect.succeed(false),
   },
   listeners = new Map<string, (...args: unknown[]) => void>(),
@@ -467,6 +468,7 @@ it.effect.each(["startup", "open-url", "early-second-instance"] as const)(
           }),
         openSystemSettings: () => Effect.succeed(false),
         copyText: () => Effect.void,
+        showItemInFolder: () => Effect.void,
         trashItem: () => Effect.succeed(false),
       });
       const listeners = new Map<string, (...args: unknown[]) => void>();
@@ -561,6 +563,7 @@ it.effect(
           }),
         openSystemSettings: () => Effect.succeed(false),
         copyText: () => Effect.void,
+        showItemInFolder: () => Effect.void,
         trashItem: () => Effect.succeed(false),
       });
       const listeners = new Map<string, (...args: unknown[]) => void>();
