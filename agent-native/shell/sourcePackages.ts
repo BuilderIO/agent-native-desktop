@@ -16,6 +16,7 @@ import hyperframesNarration from "../mods/hyperframes/hyperframes-narration/mod.
 import squooshBatch from "../mods/squoosh/squoosh-batch/mod.json" with { type: "json" };
 import squooshPresets from "../mods/squoosh/squoosh-presets/mod.json" with { type: "json" };
 import opencodeReview from "../mods/opencode/opencode-review/mod.json" with { type: "json" };
+import opencodeDiffBookmarks from "../mods/opencode/opencode-diff-bookmarks/mod.json" with { type: "json" };
 import excalidrawCode from "../mods/excalidraw/excalidraw-code/mod.json" with { type: "json" };
 import excalidrawDark from "../mods/excalidraw/excalidraw-dark/mod.json" with { type: "json" };
 import excalidrawSlides from "../mods/excalidraw/excalidraw-slides/mod.json" with { type: "json" };
@@ -97,7 +98,8 @@ export const sourcePackages = {
   },
   "squoosh-batch": {
     manifest: squooshBatch,
-    patchId: "0a110750a72e04677a4afab581d30d20a0f0c9c036ea046d1eaa41b0c1b3268b",
+    patchId: "298c3928420f28c9c18bd31b436f199f6ab53f9f189a5a5324773682072ed0e7",
+    previousPatchIds: ["0a110750a72e04677a4afab581d30d20a0f0c9c036ea046d1eaa41b0c1b3268b"],
   },
   "squoosh-presets": {
     manifest: squooshPresets,
@@ -106,6 +108,10 @@ export const sourcePackages = {
   "opencode-review": {
     manifest: opencodeReview,
     patchId: "d46b30584fba11790c75df60edf8f8553d63effe0c45d42b67552c61d8a1da86",
+  },
+  "opencode-diff-bookmarks": {
+    manifest: opencodeDiffBookmarks,
+    patchId: "11cae69a50e1e94b697275e8828d8b33edae13a7f8b6f38c13b808333a00aafe",
   },
   "excalidraw-code": {
     manifest: excalidrawCode,

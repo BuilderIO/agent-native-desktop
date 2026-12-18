@@ -48,14 +48,24 @@ const descriptions: Readonly<Record<string, string>> = {
   "opendaw-count-in": msg(
     "Keep the middle of your timeline clear while you count in. A small, high-contrast dial beneath the transport shows the beats left before recording.",
   ),
-  "squoosh-batch": msg(
-    "Drop several images into Squoosh and compare their compressed sizes. Save each result as a separate JPEG.",
-  ),
+  "squoosh-batch": msg("Compare a set of photos and save the finished JPEGs together."),
   "squoosh-presets": msg(
     "Compress images in one click inside Squoosh, a free local open-source alternative to TinyPNG and ImageOptim. Pick Web AVIF, WebP 80, Social JPG, Tiny PNG (with 256-color palette reduction), or Retina WebP right above the encoder controls while keeping every manual slider intact.",
   ),
   "opencode-review": msg(
     "Mark a changed file as reviewed and move to the next diff. Use the marks to see which files still need a look.",
+  ),
+  "opencode-diff-bookmarks": msg(
+    "Pin diff hunks to revisit and track reviewed files across your workspace.",
+  ),
+  "github-desktop-pr-checklist": msg(
+    "Catch leaked secrets, debug logs, and large files in staged changes before committing.",
+  ),
+  "agent-native-git:github-desktop-pr-checklist": msg(
+    "Catch leaked secrets, debug logs, and large files in staged changes before committing.",
+  ),
+  "mailspring-smart-followups": msg(
+    "Flag sent threads still awaiting a reply with one-click snooze or follow-up draft.",
   ),
   "excalidraw-dark": msg(
     "Follow Desktop’s theme with a true black canvas, keep images true to color, and show matching hex values in the color picker.",

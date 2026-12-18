@@ -57,12 +57,16 @@ export function GitDesktopDetailMods() {
     "ask-agent": gt("Ask Agent"),
     "review-since": gt("Review since last pass"),
     "review-progress": gt("Review progress"),
+    "github-desktop-pr-checklist": gt("Pre-push checks"),
   };
   const copy: Record<string, string> = {
     "ask-agent": gt("Enable this mod to ask a connected agent about a diff line or hunk."),
     "review-since": gt("Enable this mod to review only changes since the last pass."),
     "review-progress": gt(
       "Mark changed files reviewed, jump to the next unreviewed one, and see a file go back to unreviewed when it changes again. Marks stay in the app, never in your repository.",
+    ),
+    "github-desktop-pr-checklist": gt(
+      "Catch leaked secrets, debug logs, and large files in staged changes before committing.",
     ),
   };
 
