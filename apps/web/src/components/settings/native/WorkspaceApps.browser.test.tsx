@@ -3122,3 +3122,49 @@ it("restores the same chat instead of creating a new one when closing and reopen
     await closeSelectedWorkspaceApp();
   }
 });
+
+it("recovers an interrupted open in the original guest and waits for a usable page", async () => {
+  installBridge();
+  using _catalog = installBuilderCatalog();
+  const entry = entries.find((app) => app.catalogId === "clips")!;
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+    { router: false },
+  );
+  await act(async () => {
+    await openWorkspaceApp(entry, "panel");
+  });
+  const guest = loadedGuest(screen.container, entry);
+  const frame = document.createElement("iframe");
+  screen.container.append(frame);
+  const page = frame.contentDocument!;
+  const target = entry.url + "/recordings/recovered";
+  const loadURL = vi.fn((url: string) => {
+    guest.setAttribute("src", url);
+    dispatchNavigation(guest, url, 200);
+    page.body.innerHTML = "<main><h1>Team recording</h1><button>Open transcript</button></main>";
+    page.querySelector("button")!.onclick = () => {
+      page.querySelector("h1")!.textContent = "Transcript opened";
+    };
+  });
+  Object.assign(guest, { loadURL });
+  Object.defineProperty(guest, "executeJavaScript", {
+    configurable: true,
+    value: async (script: string) => {
+      if (script.includes("history.pushState")) throw new Error("interrupted");
+      if (!script.includes("beforeunload") && !script.includes("workspaceAppScreen")) return true;
+      const realm = frame.contentWindow as Window & typeof globalThis;
+      return new realm.Function("location", `return ${script}`)(
+        new URL(guest.getAttribute("src")!),
+      );
+    },
+  });
+  await act(async () => {
+    expect(await showWorkspaceAppBesideChat(entry, target)).toBe(true);
+  });
+  expect(loadURL).toHaveBeenCalledExactlyOnceWith(target);
+  expect(loadedGuest(screen.container, entry)).toBe(guest);
+  page.querySelector("button")!.click();
+  expect(page.querySelector("h1")?.textContent).toBe("Transcript opened");
+  expect(screen.container.querySelector('[role="alert"]')).toBeNull();
+});

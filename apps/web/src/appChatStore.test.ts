@@ -34,7 +34,10 @@ import { DraftId } from "./composerDraftStore";
 const threadShells = vi.hoisted(() => new Map<string, unknown>());
 const draftSessions = vi.hoisted(() => new Map<string, unknown>());
 
+vi.mock("./state/environments", () => ({ readPrimaryEnvironmentId: () => "local" }));
+const resolveThread = vi.hoisted(() => vi.fn());
 vi.mock("./state/entities", () => ({
+  resolveAppChatThread: resolveThread,
   readThreadShell: vi.fn(
     (ref: { environmentId: string; threadId: string }) =>
       threadShells.get(`${ref.environmentId}:${ref.threadId}`) ?? null,
@@ -281,4 +284,93 @@ it("keeps independent layouts for the same thread id on different environments w
     hiddenTab: "workspace:calendar",
     chat: true,
   });
+});
+
+it("keeps the exact app chat in each environment through promotion and a cold restart", async () => {
+  const appKey = "restart-design";
+  const local = { environmentId: EnvironmentId.make("local"), threadId: ThreadId.make("sent") };
+  const remote = {
+    environmentId: EnvironmentId.make("remote"),
+    threadId: ThreadId.make("remote-sent"),
+  };
+  const draftId = DraftId.make("restart-draft");
+  const storage = new Map<string, string>();
+  vi.stubGlobal("window", {
+    localStorage: {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
+    },
+  });
+  try {
+    vi.resetModules();
+    const before = await import("./appChatStore");
+    draftSessions.set(draftId, { ...local, originApp: appKey });
+    before.rememberAppChatForRoute(appKey, { kind: "draft", draftId });
+    draftSessions.delete(draftId);
+    before.rememberAppChatForRoute(appKey, { kind: "server", threadRef: remote });
+    for (const ref of [local, remote]) {
+      threadShells.set(`${ref.environmentId}:${ref.threadId}`, {
+        originApp: appKey,
+        archivedAt: null,
+      });
+    }
+    vi.resetModules();
+    const after = await import("./appChatStore");
+    for (const ref of [local, remote]) {
+      const navigate = vi.fn();
+      const handleNewThread = vi.fn();
+      await after.showAppChat({
+        appKey,
+        router: { navigate } as never,
+        projectRef: { environmentId: ref.environmentId, projectId: "project" } as never,
+        handleNewThread,
+      });
+      expect(navigate).toHaveBeenCalledExactlyOnceWith({
+        to: "/$environmentId/$threadId",
+        params: ref,
+      });
+      expect(handleNewThread).not.toHaveBeenCalled();
+    }
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("keeps the original binding through a disconnect and respects a newer explicit draft", async () => {
+  const appKey = "saved-clips";
+  const environmentId = EnvironmentId.make("local");
+  const threadRef = { environmentId, threadId: ThreadId.make("omitted") };
+  const navigate = vi.fn();
+  const handleNewThread = vi.fn();
+  const input = {
+    appKey,
+    currentChat: null,
+    projectRef: { environmentId, projectId: "project" } as never,
+    router: { navigate } as never,
+    handleNewThread,
+  };
+  rememberAppChatForRoute(appKey, { kind: "server", threadRef });
+  const live = { originApp: appKey, archivedAt: null };
+  resolveThread.mockResolvedValueOnce(undefined).mockResolvedValueOnce(live);
+  await reopenAppChat(input);
+  expect(navigate).not.toHaveBeenCalled();
+  expect(handleNewThread).not.toHaveBeenCalled();
+  await reopenAppChat(input);
+  expect(navigate).toHaveBeenCalledExactlyOnceWith({
+    to: "/$environmentId/$threadId",
+    params: threadRef,
+  });
+  navigate.mockClear();
+  const pending = Promise.withResolvers<typeof live>();
+  resolveThread.mockReturnValueOnce(pending.promise);
+  const reopening = reopenAppChat(input);
+  const draftId = DraftId.make("newer");
+  draftSessions.set(draftId, { environmentId, threadId: "newer", originApp: appKey });
+  rememberAppChatForRoute(appKey, { kind: "draft", draftId });
+  pending.resolve(live);
+  await reopening;
+  expect(navigate).not.toHaveBeenCalled();
+  await reopenAppChat(input);
+  expect(navigate).toHaveBeenCalledExactlyOnceWith({ to: "/draft/$draftId", params: { draftId } });
+  expect(handleNewThread).not.toHaveBeenCalled();
 });

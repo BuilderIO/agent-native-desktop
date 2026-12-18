@@ -8,23 +8,24 @@ import {
 } from "@agent-native/shell";
 import { layoutStorage } from "@agent-native/shell/layoutPreferences";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts";
+import type { EnvironmentId, ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
 import { msg } from "gt-react";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
-import type { LauncherTabKey, LauncherThread } from "./launcherThreadTabs";
+import { threadSelection, type LauncherTabKey, type LauncherThread } from "./launcherThreadTabs";
 import { m } from "~/i18n/messages";
 import { useComposerDraftStore, type DraftId } from "./composerDraftStore";
 import {
-  resolveAppChat,
+  isLiveAppChat,
   resolveReopenAppChat,
   type AppChatChoice,
   type AppChatRef,
 } from "./lib/appChat.logic";
 import type { NewThreadHandler } from "./hooks/useHandleNewThread";
-import { readThreadShell } from "./state/entities";
+import { readThreadShell, resolveAppChatThread } from "./state/entities";
+import { readPrimaryEnvironmentId } from "./state/environments";
 import { buildThreadRouteParams } from "./threadRoutes";
 
 // The launch identity and icon stay fixed as the thread changes tabs.
@@ -42,7 +43,7 @@ type ThreadLayout = Pick<LauncherThread, "tabs" | "active" | "chat" | "hiddenTab
 interface AppChatStoreState {
   readonly layoutByThread: Readonly<Record<string, ThreadLayout>>;
   readonly launchByThread: Readonly<Record<string, AppLaunch>>;
-  /** Each workspace app's current chat, keyed by its shell app key. */
+  /** Scoped by environment and shell app key. Older entries used just the app key. */
   readonly currentByApp: Readonly<Record<string, AppChatRef>>;
   readonly remember: (appKey: string, chat: AppChatRef) => void;
   /** The app each thread last showed beside it, or null when it last showed chat only. */
@@ -125,7 +126,12 @@ function withThreadEntry<T>(
 }
 
 function sameAppChat(left: AppChatRef, right: AppChatRef): boolean {
-  if (left.kind === "draft") return right.kind === "draft" && left.draftId === right.draftId;
+  if (left.kind === "draft")
+    return (
+      right.kind === "draft" &&
+      left.draftId === right.draftId &&
+      left.threadRef?.threadId === right.threadRef?.threadId
+    );
   return (
     right.kind === "thread" &&
     left.environmentId === right.environmentId &&
@@ -133,19 +139,48 @@ function sameAppChat(left: AppChatRef, right: AppChatRef): boolean {
   );
 }
 
+function appChatKey(environmentId: EnvironmentId, appKey: string) {
+  return JSON.stringify([environmentId, appKey]);
+}
+
 export function rememberAppChatForRoute(
   originApp: string | null | undefined,
   target: { kind: "server"; threadRef: ScopedThreadRef } | { kind: "draft"; draftId: DraftId },
 ): void {
   if (!originApp) return;
-  useAppChatStore
-    .getState()
-    .remember(
-      originApp,
-      target.kind === "server"
-        ? { kind: "thread", ...target.threadRef }
-        : { kind: "draft", draftId: target.draftId },
-    );
+  const remember = useAppChatStore.getState().remember;
+  if (target.kind === "server") {
+    remember(appChatKey(target.threadRef.environmentId, originApp), {
+      kind: "thread",
+      ...target.threadRef,
+    });
+    return;
+  }
+  const draft = useComposerDraftStore.getState().getDraftSession(target.draftId);
+  if (!draft) return;
+  // Promotion keeps the route key, so it can finish without another route change before quit.
+  const threadRef = draft.promotedTo ?? {
+    environmentId: draft.environmentId,
+    threadId: draft.threadId,
+  };
+  remember(appChatKey(draft.environmentId, originApp), {
+    kind: "draft",
+    draftId: target.draftId,
+    threadRef,
+  });
+}
+
+function rememberedAppChat(appKey: string, environmentId: EnvironmentId | null) {
+  if (!environmentId) return;
+  const { currentByApp } = useAppChatStore.getState();
+  const saved = currentByApp[appChatKey(environmentId, appKey)] ?? currentByApp[appKey];
+  if (!saved) return;
+  if (saved.kind === "thread") return saved.environmentId === environmentId ? saved : undefined;
+  const drafts = useComposerDraftStore.getState();
+  const draft = drafts.getDraftSession(saved.draftId);
+  const ref = drafts.getPromotedDraftRedirect(saved.draftId) ?? saved.threadRef;
+  if ((draft?.environmentId ?? ref?.environmentId) !== environmentId) return;
+  return saved;
 }
 
 /** The thread a route shows, keyed so a draft and the thread it is sent as share one key. */
@@ -262,7 +297,7 @@ interface AppChatNavigation {
 
 async function navigateToAppChatChoice(
   input: AppChatNavigation & { readonly appKey: string },
-  choice: AppChatChoice,
+  choice: Exclude<AppChatChoice, { kind: "lookup" }>,
 ): Promise<void> {
   // The app's own chat now shows that app, so selecting it must not switch to an app it showed before.
   if (choice.kind === "thread") {
@@ -283,17 +318,12 @@ async function navigateToAppChatChoice(
   await input.handleNewThread(input.projectRef, { fresh: true, originApp: input.appKey });
 }
 
+let chatRequest = 0;
+
 export async function showAppChat(
   input: AppChatNavigation & { readonly appKey: string },
 ): Promise<void> {
-  const drafts = useComposerDraftStore.getState();
-  const choice = resolveAppChat({
-    appKey: input.appKey,
-    remembered: useAppChatStore.getState().currentByApp[input.appKey],
-    readDraft: (draftId) => drafts.getDraftSession(draftId),
-    readThread: (threadRef) => readThreadShell(threadRef),
-  });
-  await navigateToAppChatChoice(input, choice);
+  await reopenAppChat({ ...input, currentChat: null });
 }
 
 export async function reopenAppChat(
@@ -301,19 +331,44 @@ export async function reopenAppChat(
     readonly appKey: string;
     readonly currentChat: AppChatRef | null;
   },
-): Promise<void> {
+) {
+  const request = ++chatRequest;
   const drafts = useComposerDraftStore.getState();
+  const environmentId = input.projectRef?.environmentId ?? readPrimaryEnvironmentId();
+  const remembered = rememberedAppChat(input.appKey, environmentId);
   const choice = resolveReopenAppChat({
     appKey: input.appKey,
     current: input.currentChat,
-    remembered: useAppChatStore.getState().currentByApp[input.appKey],
+    remembered,
     readDraft: (draftId) => drafts.getDraftSession(draftId),
     readPromotedDraftRedirect: (draftId) => drafts.getPromotedDraftRedirect(draftId),
     hasDraftForThread: (threadRef) => drafts.getDraftThreadByRef(threadRef) !== null,
-    readThread: (threadRef) => readThreadShell(threadRef),
+    readThread: (ref) =>
+      ref.environmentId === environmentId ? (readThreadShell(ref) ?? undefined) : null,
   });
-  if (choice.kind === "keep") return;
-  await navigateToAppChatChoice(input, choice);
+  if (choice.kind === "keep") return true;
+  if (choice.kind !== "lookup") {
+    await navigateToAppChatChoice(input, choice);
+    return request === chatRequest;
+  }
+  const selected = threadSelection.current;
+  const app = selectedWorkspaceAppKey();
+  const shell = await resolveAppChatThread(choice.threadRef);
+  if (
+    request !== chatRequest ||
+    selected !== threadSelection.current ||
+    app !== selectedWorkspaceAppKey() ||
+    remembered !== rememberedAppChat(input.appKey, environmentId)
+  )
+    return false;
+  if (shell === undefined) return true;
+  await navigateToAppChatChoice(
+    input,
+    isLiveAppChat(shell) && shell.originApp === input.appKey
+      ? { kind: "thread", threadRef: choice.threadRef }
+      : { kind: "create" },
+  );
+  return request === chatRequest;
 }
 
 export async function openAppWithChat(
@@ -323,7 +378,9 @@ export async function openAppWithChat(
   const mode = effectiveWorkspaceAppMode();
   try {
     // Switch the chat first so the previous chat keeps its last app.
-    if (mode === "panel") await showAppChat({ ...input, appKey });
+    if (mode === "panel") {
+      if (!(await reopenAppChat({ ...input, appKey, currentChat: null }))) return;
+    } else chatRequest++;
     if (selectedWorkspaceAppKey() !== appKey) {
       await openWorkspaceApp(input.entry, mode, { persist: false });
     }
