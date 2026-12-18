@@ -7,35 +7,10 @@ import { BackgroundChat } from "./BackgroundChat";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { requestT3Update } from "./t3Update";
 
-export const GET_LATEST_EVENT = "launcher-t3-get-latest";
-
-/** `menuOnly` hides the button; the app's `...` menu requests the update instead. */
-export function SourceUpdate({ menuOnly = false }: { readonly menuOnly?: boolean }) {
+export function useSourceUpdate() {
   const gt = useGT();
-  const [status, setStatus] = useState<Partial<SourceStatus>>({});
   const [issue, setIssue] = useState(false);
   const [busy, setBusy] = useState(false);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Refresh only while the desktop is replaying an update.
-  useEffect(() => {
-    let live = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    async function read(refresh: boolean) {
-      try {
-        const next = await source({ action: "status" });
-        if (!live) return;
-        setStatus(next);
-        if (next.updating) timer = setTimeout(() => void read(true), 2000);
-        else if (refresh) window.dispatchEvent(new Event("launcher-source-updated"));
-      } catch {
-        if (live) setIssue(true);
-      }
-    }
-    void read(false);
-    return () => {
-      live = false;
-      clearTimeout(timer);
-    };
-  }, []);
   async function update() {
     if (
       busy ||
@@ -48,20 +23,61 @@ export function SourceUpdate({ menuOnly = false }: { readonly menuOnly?: boolean
       return;
     setBusy(true);
     setIssue(false);
-    const outcome = await requestT3Update("confirmed");
-    setIssue(outcome.status !== "ok" && outcome.status !== "declined");
-    await source({ action: "status" }).then(setStatus, () => setIssue(true));
+    try {
+      const outcome = await requestT3Update("confirmed");
+      setIssue(outcome.status !== "ok" && outcome.status !== "declined");
+    } catch {
+      setIssue(true);
+    }
     setBusy(false);
   }
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The app menu lives elsewhere in the tree and asks this updater to run.
+  return { update, busy, issue };
+}
+
+export function SourceUpdate() {
+  const updater = useSourceUpdate();
+  const [unavailable, setUnavailable] = useState(false);
+  const [status, setStatus] = useState<Partial<SourceStatus>>({});
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Refresh only while the desktop is replaying an update.
   useEffect(() => {
-    if (!menuOnly) return;
-    const onRequest = () => void update();
-    window.addEventListener(GET_LATEST_EVENT, onRequest);
-    return () => window.removeEventListener(GET_LATEST_EVENT, onRequest);
-  });
+    if (updater.busy) return;
+    let live = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    async function read(refresh: boolean) {
+      try {
+        const next = await source({ action: "status" });
+        if (!live) return;
+        setStatus(next);
+        setUnavailable(false);
+        if (next.updating) timer = setTimeout(() => void read(true), 2000);
+        else if (refresh) window.dispatchEvent(new Event("launcher-source-updated"));
+      } catch {
+        if (live) setUnavailable(true);
+      }
+    }
+    void read(false);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [updater.busy]);
+  return <SourceUpdateStatus status={status} {...updater} issue={unavailable || updater.issue} />;
+}
+
+export function SourceUpdateStatus({
+  status,
+  issue,
+  busy,
+  update,
+}: {
+  status: Partial<SourceStatus>;
+  issue: boolean;
+  busy: boolean;
+  update?: () => Promise<void>;
+}) {
+  const gt = useGT();
   if (!status.updatePending && !issue)
-    return menuOnly ? null : <BackgroundChat appId="t3" action="update" />;
+    return !update ? null : <BackgroundChat appId="t3" action="update" />;
   if (busy || status.updating)
     return (
       <div className="flex w-full flex-wrap items-center gap-2">
@@ -79,7 +95,7 @@ export function SourceUpdate({ menuOnly = false }: { readonly menuOnly?: boolean
           : gt("Update available")}
       </p>
       <BackgroundChat appId="t3" action="update" />
-      {!menuOnly && (
+      {update && (
         <Button size="sm" variant="outline" onClick={() => void update()}>
           {gt("Update with mods")}
         </Button>
