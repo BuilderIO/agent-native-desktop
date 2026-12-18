@@ -495,9 +495,7 @@ export function LauncherSurface({
   );
   const request = session?.items.findLast((item) => !item.modId);
   const app = session && editors.find((editor) => editor.id === session.appId);
-  const verified = request
-    ? request.state === "installed"
-    : session?.items.some((item) => item.state === "installed" || item.state === "reload");
+  const verified = request?.state === "installed";
   const owner = thread && scopedThreadKey(thread);
   const [dismissed, dismiss] = useState<AbortSignal>();
   const offer =

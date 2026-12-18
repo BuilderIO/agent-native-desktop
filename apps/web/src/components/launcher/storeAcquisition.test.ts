@@ -20,6 +20,7 @@ import {
   isAppInstalled,
   openEditorMods,
   setWorkspaceInstalled,
+  setEditor,
   t3App,
 } from "./library";
 
@@ -74,6 +75,14 @@ const app: ShellAppEntry = {
   profileId: encodeAppProfileId(LABS_WORKSPACE_ID, "calendar"),
   catalogId: "calendar-2",
   url: LABS_ORIGIN + "/calendar-2",
+};
+const design = {
+  ...app,
+  appId: "design",
+  displayName: "Design",
+  catalogId: "design",
+  url: LABS_ORIGIN + "/design",
+  profileId: encodeAppProfileId(LABS_WORKSPACE_ID, "design"),
 };
 const profiles = () =>
   JSON.parse(transport.store.get("agent-native:launcher-library:v1") ?? "{}").installedProfiles ??
@@ -176,14 +185,6 @@ it("runs T3 setup exactly once after reconnect and preserves a newer selection",
 });
 
 it("accepts a visible Design shell selection without requiring a local editor", async () => {
-  const design = {
-    ...app,
-    appId: "design",
-    displayName: "Design",
-    catalogId: "design",
-    url: LABS_ORIGIN + "/design",
-    profileId: encodeAppProfileId(LABS_WORKSPACE_ID, "design"),
-  };
   transport.connected = true;
   const open = vi.fn(async () => true);
   const request = startAppInstall("design", () => true, { name: "Design" });
@@ -191,6 +192,8 @@ it("accepts a visible Design shell selection without requiring a local editor", 
   transport.sendTurn.mockImplementation(async (ref: ScopedThreadRef) => {
     const { threadSelection } = await import("~/launcherThreadTabs");
     threadSelection.current = "local:" + ref.threadId;
+    // Restoring this thread's empty tab is part of Get, not a switch away.
+    setEditor(null);
     results.push((await acquireFromChat(ref, "design", "get", () => true)).status);
     threadSelection.current = null;
   });
@@ -201,5 +204,62 @@ it("accepts a visible Design shell selection without requiring a local editor", 
     expect(profiles()).toEqual([design.profileId]);
   } finally {
     setWorkspaceInstalled(design, false);
+  }
+});
+
+it("completes independent workspace installs even when navigation changes during presentation", async () => {
+  transport.connected = true;
+  transport.createThread.mockImplementation(async () => ({
+    environmentId: EnvironmentId.make("local"),
+    threadId: ThreadId.make("store-" + ++next),
+  }));
+  const first = Promise.withResolvers<boolean>();
+  const waiting = vi.fn(() => first.promise);
+  const second = vi.fn(async () => true);
+  const results = new Map<string, unknown>();
+  const { threadSelection } = await import("~/launcherThreadTabs");
+  transport.sendTurn.mockImplementation(async (ref: ScopedThreadRef, _text, context) => {
+    const id = context.records[0].payload.installAppId;
+    threadSelection.current = "local:" + ref.threadId;
+    setEditor(null);
+    results.set(
+      id,
+      await acquireFromChat(
+        ref,
+        id,
+        "get",
+        () => threadSelection.current === "local:" + ref.threadId,
+      ),
+    );
+  });
+  try {
+    const a = acquireWorkspace(
+      app,
+      startAppInstall("calendar-2", () => true),
+      waiting,
+    );
+    await vi.waitFor(() => expect(waiting).toHaveBeenCalledOnce());
+    const b = acquireWorkspace(
+      design,
+      startAppInstall("design", () => true),
+      second,
+    );
+    expect(await b).toBe(true);
+    first.resolve(true);
+    expect(await a).toBe(true);
+    expect(results.get("calendar-2")).toMatchObject({
+      status: "superseded",
+      installed: true,
+      background: true,
+    });
+    expect(results.get("design")).toMatchObject({ status: "opened", installed: true });
+    expect(profiles()).toEqual(expect.arrayContaining([app.profileId, design.profileId]));
+    expect(second).toHaveBeenCalledOnce();
+    expect(transport.sendTurn).toHaveBeenCalledTimes(2);
+  } finally {
+    first.resolve(false);
+    threadSelection.current = null;
+    setWorkspaceInstalled(design, false);
+    setWorkspaceInstalled(app, false);
   }
 });
