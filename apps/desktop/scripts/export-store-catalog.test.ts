@@ -12,7 +12,7 @@ interface CatalogSnapshot {
   schemaVersion: number;
   apps: Array<{ id: string; categoryId: string }>;
   categories: Array<{ id: string; appIds: string[] }>;
-  mods: Array<{ id: string; appId: string }>;
+  mods: Array<{ id: string; appId: string; icon?: string }>;
   counts: { apps: number; categories: number; mods: number };
 }
 
@@ -51,6 +51,8 @@ it.layer(NodeServices.layer)("Desktop Store catalog", (it) => {
         categories: catalog.categories.length,
         mods: catalog.mods.length,
       });
+      expect(catalog.mods.filter((mod) => !mod.icon).map((mod) => mod.id)).toEqual([]);
+      expect(new Set(catalog.mods.map((mod) => mod.icon)).size).toBe(catalog.mods.length);
       for (const entries of [catalog.apps, catalog.categories, catalog.mods]) {
         const ids = entries.map(({ id }) => id);
         expect(ids).toEqual([...new Set(ids)].sort());

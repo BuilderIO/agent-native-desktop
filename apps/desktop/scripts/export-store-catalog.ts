@@ -133,16 +133,7 @@ const readStoreRegistries = Effect.fn("StoreCatalog.readRegistries")(function* (
                 case launcher + "/openAppIcons.tsx":
                   return code + "\nexport { artwork as openAppIcons };";
                 case launcher + "/ModArtwork.tsx":
-                  return (
-                    code +
-                    `
-                    export { packaged };
-                    export function modIcon(id) {
-                      const key = keyFor(id);
-                      return key && artwork["./mod-promo/" + key.replace(":", "-") + ".svg"];
-                    }
-                  `
-                  );
+                  return code + "\nexport { packaged };";
                 case path.join(root, "agent-native/shell/AppIcon.tsx").replaceAll("\\", "/"):
                   return code.replaceAll(
                     "import.meta.url",
