@@ -152,7 +152,7 @@ export interface NativeExternalManifest {
     profileDir: string,
     baseEnv: NodeJS.ProcessEnv,
     options?: ResolvedNativeExternalLaunchOptions,
-    enabledMods?: readonly string[],
+    enabledMods?: ReadonlySet<string> | readonly string[],
   ) => {
     readonly args: readonly string[];
     readonly env: NodeJS.ProcessEnv;
@@ -2806,7 +2806,7 @@ function createSingleNativeExternalApp(
         profileDir,
         process.env,
         resolvedOptions,
-        synced.enabledMods,
+        new Set(synced.enabledMods),
       );
       const child =
         sandboxProfile === undefined
@@ -2917,6 +2917,7 @@ function createSingleNativeExternalApp(
     rollbackEdit,
     remove,
     profileDir,
+    runningPid: async () => (await readRunningLaunch())?.pid,
   };
 }
 
@@ -2954,5 +2955,6 @@ export function createNativeExternalApps(
     rollbackEdit: (id: NativeExternalAppId) => resolve(id).rollbackEdit(),
     remove: (id: NativeExternalAppId) => resolve(id).remove(),
     profileDir: (id: NativeExternalAppId) => resolve(id).profileDir,
+    runningPid: (id: NativeExternalAppId) => resolve(id).runningPid(),
   };
 }

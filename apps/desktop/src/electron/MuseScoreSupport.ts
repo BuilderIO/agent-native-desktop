@@ -57,9 +57,10 @@ export const MUSESCORE_NATIVE_MANIFEST: NativeExternalManifest = {
   },
   cleanupProfile: async () => ({ state: { enabledMods: [] }, errors: [] }),
   buildLaunch(profile, _baseEnv, _options, enabled) {
-    const session = enabled?.includes(newScore.id)
-      ? "start-with-new"
-      : startup.read(profile).session;
+    const session =
+      enabled && new Set(enabled).has(newScore.id)
+        ? "start-with-new"
+        : startup.read(profile).session;
     return { args: session ? ["--session-type", session] : [], env: startup.env(profile) };
   },
 };

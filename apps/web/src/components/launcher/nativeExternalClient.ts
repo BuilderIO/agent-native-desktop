@@ -155,6 +155,53 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     storeEnabled: true,
     mods: [
       {
+        id: "agent-split-view",
+        name: msg("Agent Split View"),
+        summary: msg("Open Zen beside your full Agent Native chat window with one click."),
+      },
+      {
+        id: "command-center",
+        name: msg("Browser Command Center"),
+        summary: msg(
+          "Switch tabs, jump workspaces and run quick browser actions from one keyboard palette.",
+        ),
+      },
+      {
+        id: "ask-my-tabs",
+        name: msg("Ask My Tabs"),
+        summary: msg(
+          "Choose open tabs to compare or summarize in Agent Native after reviewing what is shared.",
+        ),
+      },
+      {
+        id: "website-redesign",
+        name: msg("Website Redesign"),
+        summary: msg(
+          "Customize fonts, contrast and per-domain CSS on any site with one-click reset.",
+        ),
+      },
+      {
+        id: "tab-cleanup",
+        name: msg("Tab Cleanup"),
+        summary: msg(
+          "Review duplicate and inactive tabs, archive them safely before closing and restore anytime.",
+        ),
+      },
+      {
+        id: "little-browser",
+        name: msg("Little Browser"),
+        summary: msg(
+          "Preview external links in a lightweight floating window and promote keepers to a full tab.",
+        ),
+      },
+      {
+        id: "smart-history",
+        name: msg("Smart History"),
+        summary: msg(
+          "Search local browsing history by topic, site or date range without uploading data.",
+        ),
+      },
+      {
         id: "compact-sidebar",
         name: msg("Compact sidebar"),
         summary: msg("Hide the sidebar until you hover over it. Keep the address bar visible."),
@@ -188,6 +235,20 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     category: msg("Browser"),
     storeEnabled: true,
     mods: [
+      {
+        id: "command-center",
+        name: msg("Browser Command Center"),
+        summary: msg(
+          "Switch tabs, run quick actions and open Agent Native workflows from one keyboard palette.",
+        ),
+      },
+      {
+        id: "ask-my-tabs",
+        name: msg("Ask My Tabs"),
+        summary: msg(
+          "Choose open Brave tabs to compare or summarize in Agent Native after reviewing what is shared.",
+        ),
+      },
       {
         id: "vertical-tabs",
         name: msg("Vertical tabs"),

@@ -253,10 +253,10 @@ const descriptions: Readonly<Record<string, string>> = {
     "Give DBeaver a dark theme, Menlo type, line numbers and striped result grids, a calmer query editor than TablePlus or DataGrip. Turn it off to restore your previous look.",
   ),
   zen: msg(
-    "Zen is an open-source, Firefox-based browser built around vertical tabs and dedicated project workspaces. Compare pages side by side in Split View or preview links with Glance inside an isolated profile that never touches your regular setup.",
+    "Zen is an open-source, Firefox-based alternative to Arc and Chrome built around vertical tabs and dedicated project workspaces. Compare pages side by side in Split View, preview links in floating windows or pair browsing with Agent Native inside an isolated profile that never touches your regular setup.",
   ),
   brave: msg(
-    "Brave is a privacy-focused web browser that blocks ads and cross-site trackers out of the box. Fine-tune Shields per site, summarize articles with its built-in Leo sidebar and browse inside an isolated profile separate from your everyday tabs.",
+    "Brave is an open-source, privacy-focused alternative to Chrome that blocks ads and cross-site trackers out of the box. Fine-tune Shields per site, compare open tabs with Agent Native and browse inside an isolated profile separate from your everyday tabs.",
   ),
   zed: msg(
     "Zed is a fast, native open-source code editor built in Rust, an alternative to VS Code and Cursor with GPU-accelerated rendering and built-in Git. It runs the verified official macOS release in an isolated profile, so your personal Zed settings stay untouched.",
@@ -383,6 +383,33 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   scrollbar: msg(
     "Make the scrollbars in {appName} ten pixels wide. The wider handle gives you more room to grab it with a pointer in long threads and lists.",
+  ),
+  "zen-agent-split-view": msg(
+    "Keep your full Agent Native chat tiled right beside Zen Browser, an open-source alternative to Arc, Chrome and Aside. Launch your isolated Zen profile and both windows snap side by side on macOS so you can research, ask questions and draft replies without switching spaces or maintaining a separate chat client.",
+  ),
+  "zen-command-center": msg(
+    "Press one keyboard shortcut in Zen Browser, an open-source alternative to Arc and Chrome, to switch tabs, jump workspaces and launch Agent Native browser workflows. A floating command palette keeps navigation fast without hunting through crowded toolbars.",
+  ),
+  "zen-ask-my-tabs": msg(
+    "Pick specific open tabs in Zen Browser to compare pricing, documentation or research threads inside Agent Native. Private tabs are excluded, query parameters are stripped and you inspect and edit the exact context before copying or pasting into chat.",
+  ),
+  "zen-website-redesign": msg(
+    "Restyle any website in Zen Browser with clean reader presets, custom fonts, contrast adjustments or per-domain CSS stored locally in your isolated profile. Hide distracting banners with a click, ask Agent Native to draft a custom stylesheet and reset any site cleanly whenever you like.",
+  ),
+  "zen-tab-cleanup": msg(
+    "Spot duplicate pages and inactive tabs across your Zen Browser window while automatically protecting pinned, active and audible tabs. Every tab is saved to a local recovery archive before closing, so you can restore individual pages or an entire sweep in one click.",
+  ),
+  "zen-little-browser": msg(
+    "Open links in a compact floating preview window inside Zen Browser, bringing a lightweight Little Arc-style workflow to an open-source Firefox browser. Skim articles or pull requests without cluttering your workspace sidebar, then dismiss the window or promote it into a full tab with one click.",
+  ),
+  "zen-smart-history": msg(
+    "Search your local Zen Browser history on demand by keyword, site domain or date range without uploading browsing records to any external server. History access stays off until you explicitly grant it and can be revoked anytime.",
+  ),
+  "brave-command-center": msg(
+    "Navigate open tabs and trigger Agent Native workflows from a fast keyboard command palette inside Brave Browser, an open-source alternative to Chrome. It loads automatically inside your isolated Brave profile while keeping Brave Shields and security settings untouched.",
+  ),
+  "brave-ask-my-tabs": msg(
+    "Select multiple open tabs in Brave Browser to compare options, extract notes or summarize research in Agent Native. Nothing is sent automatically: URL parameters are omitted and you review every line before copying it into your chat.",
   ),
 };
 // Mac App Store style key features: a few scannable lines per app, shown under its overview.

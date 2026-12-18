@@ -94,15 +94,16 @@ export function musicManifest(app: MusicApp): NativeExternalManifest {
       return state;
     },
     cleanupProfile: async () => ({ state: { enabledMods: [] }, errors: [] }),
-    buildLaunch(profile, _baseEnv, _options, enabled = []) {
-      const custom = launch(profile, enabled.includes(mod.id));
+    buildLaunch(profile, _baseEnv, _options, enabled) {
+      const enabledSet = enabled ? new Set(enabled) : new Set<string>();
+      const custom = launch(profile, enabledSet.has(mod.id));
       const plugins = NodePath.join(profile, "plugins");
       return {
         sandboxProfile: sandbox(profile, app.bundleName),
         args: custom.args,
         env: {
           ...preferences.env(profile),
-          ...(enabled.includes(largerControls.id)
+          ...(enabledSet.has(largerControls.id)
             ? { QT_SCALE_FACTOR: String(preferences.read(profile) / 100) }
             : {}),
           ...custom.env,
