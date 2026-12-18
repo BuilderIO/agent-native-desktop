@@ -39,6 +39,7 @@ export type Schedule = "weekly" | "daily" | "manual";
 export type Edition = { url: string; version: string; checkedAt: number };
 type Runtime = {
   readonly macToolsSupported?: boolean;
+  readonly immichSupported?: boolean;
   onControl?(listener: (command: LauncherControl) => LauncherResult): () => void;
   ensure(id: string, frequency: Schedule | "now"): Promise<Edition>;
   status?(id: string): Promise<{
@@ -261,6 +262,18 @@ const syncthingApp: ArtcraftApp = {
   url: "",
   source: "https://github.com/syncthing/syncthing",
 };
+const immichApp: ArtcraftApp = {
+  id: "immich",
+  name: "Immich",
+  get summary() {
+    return m(msg("Keep photos and videos in a private library on this computer."));
+  },
+  get category() {
+    return m(msg("Photography"));
+  },
+  url: "",
+  source: "https://github.com/immich-app/immich",
+};
 const openWebuiApp: ArtcraftApp = {
   id: "open-webui",
   name: "Open WebUI",
@@ -369,6 +382,7 @@ export const editors = [
   codeServerApp,
   ...developerToolApps,
   syncthingApp,
+  immichApp,
   openWebuiApp,
   comfyuiApp,
   ...openApps,
@@ -391,6 +405,7 @@ export function canOpenSourceEdition(app: ArtcraftApp) {
 }
 export const hasMacTools = hasSource && (runtime?.macToolsSupported ?? hasT3);
 export function canLaunch(app: ArtcraftApp) {
+  if (app.id === immichApp.id) return hasSource && runtime?.immichSupported === true;
   if (app.id === "worldmonitor" || app.id === "drawdb") return hasSource;
   if (needsAppleSilicon(app.id)) return hasMacTools && hasT3;
   if (isAppTab(app.id)) return hasMacTools;
