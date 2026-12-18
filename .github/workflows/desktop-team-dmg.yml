@@ -564,7 +564,8 @@ jobs:
           set -euo pipefail
           git init .
           git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
-          header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64)"
+          # GNU base64 wraps at 76 columns and a newline breaks the header; macOS never wraps.
+          header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
           git -c "http.extraheader=$header" fetch --no-tags --depth=2 origin "$GITHUB_SHA"
           git sparse-checkout set --no-cone '/*' '!/.repos/'
           git -c checkout.workers=0 checkout --detach FETCH_HEAD
