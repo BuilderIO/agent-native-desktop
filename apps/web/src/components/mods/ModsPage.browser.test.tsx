@@ -145,9 +145,38 @@ it("shows unified starter batch outcomes while keeping paused items outside the 
   await screen.getByRole("button", { name: "Show mods" }).click();
   const batch = screen.getByRole("list", { name: "Mods in this batch" });
   await expect.element(batch.getByText("Paused")).toBeVisible();
+  await expect
+    .element(batch.getByRole("button", { name: "Manage Editorial SEO Suite" }))
+    .toBeEnabled();
+  await expect
+    .element(batch.getByRole("button", { name: "Manage 3-Lane Triage Board" }))
+    .toBeEnabled();
+  expect(batch.getByRole("button", { name: /^Manage / }).elements()).toHaveLength(2);
   const mod = batch.getByRole("button", { name: "Editorial SEO Suite" });
   await mod.click();
   await expect.element(screen.getByText("Compatible app versions")).toBeVisible();
   await screen.getByRole("button", { name: "Back to mods" }).click();
   await expect.element(mod).toHaveFocus();
+});
+
+it("keeps a queued starter mod cancellable without offering a Manage menu", async () => {
+  const cancelQueued = vi.fn();
+  await using screen = await render(
+    <ModsStore
+      state={{ enabledStarterMods: ["docs-editorial-seo"], pausedStarterMods: [] }}
+      activity={[
+        { id: "docs-editorial-seo", status: "installed", phase: "done" },
+        { id: "mail-triage-lanes", status: "installed", phase: "queued" },
+      ]}
+      cancelQueued={cancelQueued}
+      change={vi.fn()}
+    />,
+  );
+  await screen.getByRole("button", { name: "Show mods" }).click();
+  const batch = screen.getByRole("list", { name: "Mods in this batch" });
+  await expect
+    .element(batch.getByRole("button", { name: "Manage 3-Lane Triage Board" }))
+    .not.toBeInTheDocument();
+  await batch.getByRole("button", { name: "Cancel 3-Lane Triage Board" }).click();
+  expect(cancelQueued).toHaveBeenCalledExactlyOnceWith("mail-triage-lanes");
 });
