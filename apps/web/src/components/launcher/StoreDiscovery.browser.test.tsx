@@ -1,3 +1,4 @@
+import "../../../test/storeAgent";
 import "~/index.css";
 import {
   DESKTOP_ORIGIN_ALLOWLIST,
@@ -160,7 +161,7 @@ it("starts a new mod from the Store Mods header", async () => {
   const item = page.getByRole("menuitem", { name: new RegExp(t3App.name) });
   await expect.element(item.getByText("Download required")).toBeVisible();
   await item.click();
-  expect(openEditorMods).toHaveBeenCalledWith(t3App, "compose");
+  expect(openEditorMods).toHaveBeenCalledWith(t3App, "compose", screen.router);
 });
 
 it("keeps My Apps personal and recommends only Store apps below it", async () => {

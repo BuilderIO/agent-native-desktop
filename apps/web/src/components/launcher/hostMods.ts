@@ -1,8 +1,9 @@
+import { runtimeMods, runtimeModEnabled } from "./runtimeMods";
 import { msg, useGT } from "gt-react";
 import { useEffect, useState } from "react";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { m } from "~/i18n/messages";
-import { acquireForMod, closeEditor, editors, isAppInstalled } from "./library";
+import { acquireForMod, editors, isAppInstalled, appModFlags, toggleMod } from "./library";
 import { localWebMods, setLocalWebMod, type LocalWebModState } from "./localWebClient";
 import {
   isExternalNativeApp,
@@ -84,7 +85,7 @@ export async function changeHostMod(
   if (enabled) {
     const consent = appId === "ghostty" && ghosttyConsent(modId);
     if (signal.aborted || (consent && !(await requestConfirmDialog(consent)))) return "cancelled";
-    const ready = await acquireForMod(app, signal);
+    const ready = await acquireForMod(app, signal, { authorized: true });
     if (signal.aborted) return "cancelled";
     if (!ready || !isAppInstalled(appId))
       throw new Error(m(msg("Could not install {name}. Try again."), { name: app.name }));
@@ -99,8 +100,7 @@ export async function changeHostMod(
     !next.mods.some((mod) => mod.id === modId && mod.enabled === enabled)
   )
     throw new Error(m(msg("Something went wrong. Try again.")));
-  // drawDB updates its menus in place, including when autosave is off.
-  if (!("installed" in next) && appId !== "drawdb") closeEditor(appId);
+  // A saved mod is not permission to close a guest with unsaved work. Its next launch reads the new flags.
   for (const receive of listeners) receive(appId, next);
   return "changed";
 }
@@ -109,10 +109,43 @@ export function hostModActions(appId: string, modId: string) {
   return {
     abortable: true,
     get: async (signal: AbortSignal, saving: () => void) => {
-      await changeHostMod(appId, modId, true, signal, saving);
+      if ((await changeHostMod(appId, modId, true, signal, saving)) === "cancelled")
+        return "cancelled" as const;
     },
     remove: async () => {
       await changeHostMod(appId, modId, false);
+    },
+  };
+}
+
+export async function changeRuntimeMod(
+  appId: string,
+  modId: string,
+  enabled: boolean,
+  signal = new AbortController().signal,
+) {
+  const mod = Object.values(runtimeMods).find((item) => item.id === modId && item.supports(appId));
+  const app = editors.find((item) => item.id === appId);
+  if (!app || !mod || signal.aborted) return false;
+  if (
+    enabled &&
+    !isAppInstalled(appId) &&
+    !(await acquireForMod(app, signal, { authorized: true }))
+  )
+    return false;
+  if (signal.aborted || !isAppInstalled(appId)) return false;
+  toggleMod(appId, mod.id, enabled !== mod.inverted);
+  return runtimeModEnabled(mod, appModFlags(appId)) === enabled;
+}
+
+export function runtimeModActions(appId: string, modId: string) {
+  return {
+    abortable: true,
+    get: async (signal: AbortSignal) => {
+      if (!(await changeRuntimeMod(appId, modId, true, signal))) return "cancelled" as const;
+    },
+    remove: async () => {
+      await changeRuntimeMod(appId, modId, false);
     },
   };
 }

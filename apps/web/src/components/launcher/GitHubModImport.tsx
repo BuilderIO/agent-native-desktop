@@ -17,7 +17,9 @@ import { Input } from "../ui/input";
 import { reviewTarget } from "./CommunityMods";
 import { GetProgressText, useGetStage } from "./getProgress";
 import { formatLauncherError } from "./launcherError";
-import { editors, openEditorMods, selectSourceMod } from "./library";
+import { useRouter } from "@tanstack/react-router";
+import { installImportedMod } from "./ModInstallReview";
+import { editors } from "./library";
 import { ModAppLabel, ModIcon } from "./ModListing";
 import { Spinner } from "../ui/spinner";
 import { StoreTitle } from "./StoreTitle";
@@ -107,6 +109,7 @@ function Preview({ preview }: { preview: GitHubModPreview }) {
 
 function ImportDialog({ initialUrl, close }: { initialUrl: string; close: () => void }) {
   const gt = useGT();
+  const router = useRouter();
   const hint = useId();
   const [url, setUrl] = useState(initialUrl);
   const [busy, setBusy] = useState<"preview" | "install">();
@@ -128,40 +131,11 @@ function ImportDialog({ initialUrl, close }: { initialUrl: string; close: () => 
     setBusy(undefined);
   }
 
-  async function install() {
-    if (!found || busy) return;
-    const { link, preview } = found;
-    const app = reviewTarget(preview);
-    if (!app) return;
+  function install() {
+    if (!found || busy || !reviewTarget(found.preview)) return;
     setBusy("install");
-    setError("");
-    try {
-      if (app.id === "t3") {
-        await openEditorMods(app);
-        selectSourceMod(preview.mod);
-      } else {
-        const result = await source({
-          action: "editorStageUrl",
-          id: app.id,
-          modUrl: link,
-          reviewedDigest: preview.digest,
-        });
-        if (result.setupIssue === "cancelled") {
-          setBusy(undefined);
-          return;
-        }
-        if (!result.patch) {
-          setError(gt("This change is unavailable."));
-          setBusy(undefined);
-          return;
-        }
-        await openEditorMods(app);
-      }
-      close();
-    } catch (e) {
-      setError(formatLauncherError(e, gt("Could not install this mod.")));
-      setBusy(undefined);
-    }
+    void installImportedMod(found.preview, router, found.link);
+    close();
   }
 
   return (

@@ -1,3 +1,4 @@
+import "../../../test/storeAgent";
 import "~/index.css";
 import { sourcePackages } from "@agent-native/shell/sourcePackages";
 import { GTProvider } from "gt-react";
@@ -72,7 +73,7 @@ it("finds VS Code (Open Source) via VS Code aliases and installs it from Store s
 it.each([
   ["drawdb", "copy-join", "Copy join", "find-unindexed-keys", "Find unindexed keys"],
   ["stackedit", "paste-table", "Paste table", "check-anchors", "Check anchors"],
-  ["mermaid", "rename-node", "Rename node", "number-edges", "Number edges"],
+  ["mermaid", "rename-node", "Preview rename", "number-edges", "Number edges"],
   ["memos", "carry-unfinished", "Carry unfinished", "split-headings", "Split headings"],
   ["comfyui", "trace-inputs", "Trace inputs", "compare-workflows", "Compare workflows"],
   ["open-webui", "compare-answers", "Compare answers", "collect-code", "Collect code"],

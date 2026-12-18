@@ -14,11 +14,17 @@ export function selectSessionMcpServers(
   choices: SessionMcpServerChoices,
 ): ReadonlyArray<EffectAcpSchema.McpServer> {
   const mcpCapabilities = choices.capabilities?.mcpCapabilities;
-  if (mcpCapabilities?.acp === true && choices.acp.length > 0) {
-    return choices.acp;
+  const httpAllowed = mcpCapabilities?.http === true || choices.httpUnadvertised;
+  const selected =
+    mcpCapabilities?.acp === true && choices.acp.length > 0
+      ? choices.acp
+      : httpAllowed && choices.http.length > 0
+        ? choices.http
+        : choices.stdio;
+  // Stdio is the only transport every agent must accept; an agent that
+  // does not advertise http rejects the whole session over one entry.
+  if (httpAllowed || !selected.some((server) => "type" in server && server.type === "http")) {
+    return selected;
   }
-  if ((mcpCapabilities?.http === true || choices.httpUnadvertised) && choices.http.length > 0) {
-    return choices.http;
-  }
-  return choices.stdio;
+  return selected.filter((server) => !("type" in server) || server.type !== "http");
 }
