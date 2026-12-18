@@ -218,7 +218,7 @@ it("keeps unsaved guest content and built-in mods alive across Chat, Apps and re
 
     const bar = screen.getByRole("navigation", { name: "Open apps" });
     const chat = screen.getByRole("button", { name: "Chat", exact: true });
-    const closePane = screen.getByRole("button", { name: "Close app pane", exact: true });
+    const closePane = screen.getByRole("button", { name: "Hide app pane", exact: true });
     const rightEdge = bar.element().getBoundingClientRect().right;
     const inset = Number.parseFloat(getComputedStyle(bar.element()).paddingRight);
     expect(closePane.element().getBoundingClientRect().right).toBeCloseTo(rightEdge - inset, 0);

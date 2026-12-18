@@ -1516,7 +1516,7 @@ it("keeps Open app pane clickable beside the full-width chat controls", async ()
       await acquire(app, "open");
       setEditor(app.id, true);
     });
-    const close = page.getByRole("button", { name: "Close app pane", exact: true });
+    const close = page.getByRole("button", { name: "Hide app pane", exact: true });
     await close.click();
     const open = page.getByRole("button", { name: "Open app pane", exact: true });
     await expect.element(open).toBeVisible();
