@@ -234,7 +234,7 @@ it("offers a GitHub import for an unmatched app and keeps a pasted repository UR
   await using screen = await render(<Store />);
   const search = screen.getByRole("searchbox", { name: "Search" });
   await search.fill("ardour");
-  await expect.element(screen.getByText("No apps found matching your search")).toBeVisible();
+  await expect.element(screen.getByText("No results found.")).toBeVisible();
   const action = screen.getByRole("button", { name: "Import from GitHub" });
   await expect.element(action).toBeVisible();
   expect(action.element().querySelector("svg.tabler-icon-brand-github")).toBeTruthy();
@@ -1020,8 +1020,32 @@ it("requires a separate public action for approved mods and links the pinned sou
 
 it("keeps failed Community search retryable and shows the empty state only for no matches", async () => {
   setup();
+  const directory = Promise.withResolvers<void>();
   let offline = true;
   source.mockImplementation(async ({ action }) => {
+    if (action === "modDirectory") {
+      await directory.promise;
+      return {
+        publicMods: [
+          {
+            repo: "example/compact",
+            revision: listing.revision,
+            digest: "compact",
+            listing: {
+              title: "Compact labels",
+              summary: "Shorten the label",
+              screenshots: [],
+              extras: {},
+            },
+            mod: {
+              app: "squoosh",
+              base: editorSourceById("squoosh")!.revision,
+              name: "Compact labels",
+            },
+          },
+        ],
+      };
+    }
     if (action !== "communityList") return { apps: [] };
     if (offline) throw new Error("offline");
     return { listings: [listing] };
@@ -1029,7 +1053,7 @@ it("keeps failed Community search retryable and shows the empty state only for n
   await page.viewport(540, 780);
   await using screen = await render(<Store />);
   const search = screen.getByRole("searchbox", { name: "Search" });
-  const empty = screen.getByText("No apps found matching your search");
+  const empty = screen.getByText("No results found.");
   const main = screen.getByRole("main").element();
   expect(main.scrollWidth).toBeLessThanOrEqual(main.clientWidth);
   await search.fill("example/studio");
@@ -1043,6 +1067,12 @@ it("keeps failed Community search retryable and shows the empty state only for n
     .toBeVisible();
   await expect.element(empty).not.toBeInTheDocument();
   await expect.element(search).toHaveValue("example/studio");
+  await search.fill("compact labels");
+  await expect.element(screen.getByText("Loading mods…")).toBeVisible();
+  await expect.element(empty).not.toBeVisible();
+  directory.resolve();
+  await expect.element(screen.getByRole("button", { name: "Get Compact labels" })).toBeVisible();
+  await expect.element(empty).not.toBeVisible();
   await search.fill("nonexistent-app-999");
   await expect.element(empty).toBeVisible();
   await search.fill("Excalidraw");
