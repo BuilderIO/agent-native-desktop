@@ -18,10 +18,20 @@ const mocks = vi.hoisted(() => ({
     async (_request: { action: string; id?: string }) => ({}) as Record<string, unknown>,
   ),
   chat: vi.fn(async (_workspace: string, _prompt: string) => {}),
+  track: vi.fn(),
   confirm: vi.fn(async (_message: string) => true),
   route: null as null | { kind: "server"; threadRef: { environmentId: string; threadId: string } },
   scratch: false,
   turn: { mode: "auto", running: false, runId: "first" },
+}));
+vi.mock("~/lib/publishIntent", () => ({ trackPublishIntent: mocks.track }));
+vi.mock("./publicationChat", () => ({
+  connectForAppPublication: async () => true,
+  prepareAppListing: async (id: string) => {
+    const { revealEditorChat, reviewAppListing } = await import("./library");
+    revealEditorChat();
+    reviewAppListing(id, "digest");
+  },
 }));
 vi.mock("./backgroundAction", async (original) => ({
   ...(await original<typeof import("./backgroundAction")>()),
@@ -538,13 +548,13 @@ it("keeps an unsaved note when opening and closing a local app listing twice", a
   note.value = "Finish chapter three";
   frame.contentDocument!.body.append(note);
   for (let attempt = 0; attempt < 2; attempt++) {
-    await option("Submit for review");
+    await option("Publish app");
     await button("Close listing").click();
     if (attempt === 0) {
       await act(() => startLocalApp("other"));
       await options().click();
       await expect.element(item("Discard draft")).toBeVisible();
-      expect(item("Submit for review").query()).toBeNull();
+      expect(item("Publish app").query()).toBeNull();
       mocks.confirm.mockResolvedValueOnce(false);
       await item("Discard draft").click();
       expect(mocks.confirm).toHaveBeenLastCalledWith(expect.any(String), {
@@ -560,7 +570,7 @@ it("keeps an unsaved note when opening and closing a local app listing twice", a
   expect(mocks.source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "localSave" }));
 });
 
-it("opens the app sharing waitlist from My Apps", async () => {
+it("opens Publish app from My Apps once and keeps the listing beside chat", async () => {
   using fixture = setup();
   fixture.state.saved = 1;
   await using screen = await renderLauncher();
@@ -570,10 +580,18 @@ it("opens the app sharing waitlist from My Apps", async () => {
   await screen
     .getByRole("button", { name: "Reading list", exact: true })
     .click({ button: "right" });
-  await screen.getByRole("menuitem", { name: "Share..." }).click();
-  const dialog = page.getByRole("dialog", { name: "App sharing is coming soon" });
-  await expect.element(dialog).toBeVisible();
-  await expect.element(dialog.getByRole("button", { name: "Join waitlist" })).toBeVisible();
+  mocks.track.mockClear();
+  await screen.getByRole("menuitem", { name: "Publish app" }).click();
+  await expect.element(options()).toBeVisible();
+  expect(mocks.chat).not.toHaveBeenCalled();
+  await act(() => setEditor("local:reading", true));
+  await expect.element(screen.getByText("Compact chat")).toBeVisible();
+  await expect.element(screen.getByRole("region", { name: "Store listing" })).toBeVisible();
+  expect(mocks.track).toHaveBeenCalledExactlyOnceWith("app", "my_apps_menu");
+  await screen.getByRole("button", { name: "Close listing" }).click();
+  await option("Publish app");
+  expect(mocks.track).toHaveBeenLastCalledWith("app", "app_chat");
+  expect(mocks.track).toHaveBeenCalledTimes(2);
 });
 
 it("surfaces actionable preview errors without leaking host paths and opens COI views for verified previews", async () => {

@@ -1,3 +1,5 @@
+import presentonFlagOverflow from "../mods/presenton/presenton-flag-overflow/mod.json" with { type: "json" };
+import opendesignCheckTapTargets from "../mods/opendesign/opendesign-check-tap-targets/mod.json" with { type: "json" };
 import presentonComments from "../mods/presenton/presenton-comments/mod.json" with { type: "json" };
 import opendesignComments from "../mods/opendesign/opendesign-comments/mod.json" with { type: "json" };
 import posthogPinBaseline from "../mods/posthog/posthog-pin-baseline/mod.json" with { type: "json" };
@@ -107,6 +109,14 @@ import lastProject from "../mods/t3/last-project/mod.json" with { type: "json" }
 
 // The installed identity remains SHA-256(base + patch) for T3 and SHA-256(patch) for editors.
 export const sourcePackages = {
+  "presenton-flag-overflow": {
+    manifest: presentonFlagOverflow,
+    patchId: "d25021c5621aaff22dc0de286b1698bb341f28e8896ebe39facbdf298eb93ab8",
+  },
+  "opendesign-check-tap-targets": {
+    manifest: opendesignCheckTapTargets,
+    patchId: "07bb9072b7a78825102819ab0631bfa4e57f72a88927081ce3d48f7dcab76910",
+  },
   "presenton-comments": {
     manifest: presentonComments,
     patchId: "e71d3b1ef4c3815797f6c328e6673715b823f939881836191b150aa16078deb0",
@@ -239,7 +249,7 @@ export const sourcePackages = {
   },
   "simple-sidebar": {
     manifest: simpleSidebar,
-    patchId: "623903d11baca80b1fc1acdb049c0db9ea7070af897854a8fe101dc93b21bd32",
+    patchId: "b7aff61ae760dd7f48dd74d313e4b6fafa6a615e53dbf4de93a029f6ef1b1a35",
   },
   "browser-element-picker": {
     manifest: browserElementPicker,
@@ -247,7 +257,7 @@ export const sourcePackages = {
   },
   "agent-inbox": {
     manifest: agentInbox,
-    patchId: "37a7b7b552b864251388300755d495f8671b76d1e678b359936ad3fa1272a343",
+    patchId: "e414efec6ab3ff0022750ddadf931df1277d75e6597d541c4a1ec8af1cdb804c",
   },
   "figcraft-classic": {
     manifest: figcraftClassic,
@@ -593,10 +603,12 @@ export const t3Artwork = new Map<string, string>([
   ["3dad47ac443b0444f35c45e2302421cedbfd9d9eb905e0ac316e413db911058a", "simple-sidebar"],
   ["ae2616955742685b8c1e6b2f76efc7a8b5b2cf3fdcd23899cdd4a98995da1434", "simple-sidebar"],
   ["6afcb261248ac0e5a4338a2bac37258a489d715cd6595dd61d423e4d61d600ad", "simple-sidebar"],
+  ["623903d11baca80b1fc1acdb049c0db9ea7070af897854a8fe101dc93b21bd32", "simple-sidebar"],
   ["24e1274390c094a7db7a6eb95ba3ca67735a281471f3ee89b9f4ea7cce0e3c91", "simple-sidebar"],
   ["3adcd452d74a45e6d3a9bb069ca6b8f90212ecf4aa179420bcd1d485d41e38f6", "browser-element-picker"],
   ["57a3836e85f6d1005a863a98b1a67f89d836ad830435542c656729834d70474a", "sidebar"],
   ["0477981dc5bb9634adf132433970d060f6a91578048128a6ef85ba41b8d61db4", "inbox"],
+  ["37a7b7b552b864251388300755d495f8671b76d1e678b359936ad3fa1272a343", "agent-inbox"],
   ["a4122f8d558fa30dbdc1ab822c26e81aaf8f19d029a7fdc7dd5e1943cbdfe5e0", "agent-inbox"],
   ["dc35d30fe5ef2fc18b3c6039b8ca224edc5ae21f58c09d5cc1add6c3829aba2b", "agent-inbox"],
   ["c603bf14c779b3005975557ed8e4d046879ad2dc1ca8fcb2fc4f8bf72a06eff2", "rows"],

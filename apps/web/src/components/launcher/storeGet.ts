@@ -3,14 +3,19 @@ import { createContext, useContext, useEffect, useEffectEvent } from "react";
 import { requestStoreDetail } from "./library";
 import type { StoreRequest } from "./storeLinks";
 
-// Only an explicit palette choice carries this in-memory intent. Store URLs, reloads and
+// Only an explicit Get carries this in-memory intent. Store URLs, reloads and
 // restored searches can reach the same listing but can never initiate an install.
 type Get = { id: string; take: (id: string) => boolean };
 export const StoreGet = createContext<Get | undefined>(undefined);
 const requests = new WeakMap<StoreLink, Get>();
 
-export function requestStoreGet(tab: "apps" | "mods", query: string, target: string) {
-  const request = { tab, query, filter: null };
+export function requestStoreGet(
+  tab: "apps" | "mods",
+  query: string,
+  target: string,
+  filter: string | null = null,
+) {
+  const request = { tab, query, filter };
   let taken = false;
   requests.set(request, {
     id: target,

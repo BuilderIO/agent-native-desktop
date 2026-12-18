@@ -1,4 +1,5 @@
 import { useRouter } from "@tanstack/react-router";
+import { trackPublishIntent } from "~/lib/publishIntent";
 import { useGT } from "gt-react";
 import { useState } from "react";
 import { Button } from "../ui/button";
@@ -11,11 +12,13 @@ export function PublishMod({
   id,
   workspace,
   digest,
+  entry,
   onStart,
 }: {
   id: string;
   workspace?: string;
   digest: string;
+  entry: "mod_history" | "mod_draft_review";
   onStart?: () => void;
 }) {
   const gt = useGT();
@@ -23,6 +26,7 @@ export function PublishMod({
   const [busy, setBusy] = useState(false);
   async function prepare(button: HTMLButtonElement) {
     if (busy) return;
+    trackPublishIntent("mod", entry);
     setBusy(true);
     onStart?.();
     try {

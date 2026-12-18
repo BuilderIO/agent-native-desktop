@@ -1,7 +1,7 @@
 import { ProviderInstanceId } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 import { closeConnectAi, completeConnectAi, readConnectAi } from "~/lib/connectAi";
-import { confirmModPublication, submitMod } from "./modPublication";
+import { confirmPublication, submitPublication } from "./publication";
 import { publicationTurn } from "./publicationChat";
 
 const fixture = vi.hoisted(() => ({
@@ -170,7 +170,7 @@ it("dismisses or resumes the selected change once and consumes consent only in i
     expect(context.records[0].payload.instructions).toContain(messageId);
     const run = { userMessageId: messageId, status: "running" };
     fixture.runs.push(run);
-    const claim = () => confirmModPublication("local:chat", "figcraft", messageId);
+    const claim = () => confirmPublication("local:chat", "figcraft", messageId);
     if (fixture.runs.length === 2) {
       fixture.stopped = true;
       expect((await claim()).status).toBe("unavailable");
@@ -189,9 +189,9 @@ it("dismisses or resumes the selected change once and consumes consent only in i
     }
     return { _tag: "Success" };
   });
-  expect(await submitMod(publication, button)).toBeUndefined();
+  expect(await submitPublication(publication, button)).toBeUndefined();
   expect(fixture.source).not.toHaveBeenCalled();
-  expect(await submitMod(publication, button)).toEqual(approved);
+  expect(await submitPublication(publication, button)).toEqual(approved);
   expect(fixture.source).toHaveBeenCalledExactlyOnceWith(publication);
 });
 

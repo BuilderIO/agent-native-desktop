@@ -1,12 +1,11 @@
 import { AppMark } from "./AppIcon";
-import type { ShellAppEntry } from "./appProfile";
-import type { AppTagMatch } from "./appTags";
+import type { AppTagEntry, AppTagMatch } from "./appTags";
 
 /**
  * The composer's inline `@` tag: 14px mark and name on the user-bubble grey. A tag for an app
  * this build lacks keeps its written name and no mark.
  */
-export function AppTag({ entry, name }: { entry: ShellAppEntry | undefined; name: string }) {
+export function AppTag({ entry, name }: { entry: AppTagEntry | undefined; name: string }) {
   return (
     <span
       data-app-tag={entry?.appId ?? ""}
@@ -58,9 +57,9 @@ export function MessageAppChips({
   openLabel,
   onOpen,
 }: {
-  entries: ReadonlyArray<ShellAppEntry>;
-  openLabel: (entry: ShellAppEntry) => string;
-  onOpen: (entry: ShellAppEntry) => void;
+  entries: ReadonlyArray<AppTagEntry>;
+  openLabel: (entry: AppTagEntry) => string;
+  onOpen: (entry: AppTagEntry) => void;
 }) {
   if (entries.length === 0) return null;
   return (

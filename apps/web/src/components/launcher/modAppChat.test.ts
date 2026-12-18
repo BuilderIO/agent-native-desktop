@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from "vite-plus/test";
 import { selectedWorkspaceAppKey } from "@agent-native/shell";
 import { activeEditorChat, setEditor } from "./library";
 import { rememberThreadLayout } from "~/appChatStore";
-import { chatTabsFor, useChatSidebarTabs } from "~/chatSidebarTabs";
+import { addChatSidebarTab, chatTabsFor, useChatSidebarTabs } from "~/chatSidebarTabs";
 import { threadSelection, useLauncherThreads, visitThreadTabs } from "~/launcherThreadTabs";
 import { openModChat, showAppMention, showEditorMention } from "./modAppChat";
 
@@ -117,3 +117,34 @@ it("opens progress in the requested chat without restoring a native app, even if
   expect(navigate).toHaveBeenCalledExactlyOnceWith(threadRoute);
   expect(threadSelection.shortcut).toBeNull();
 });
+
+it.each([false, true])(
+  "reveals progress beside the open editor without clearing its tab (sibling %s)",
+  async (sibling) => {
+    const target = { ...ref, threadId: "progress-" + sibling } as ScopedThreadRef;
+    const key = "local:" + target.threadId;
+    const original = sibling ? "local:progress-original" : key;
+    const tabs = useChatSidebarTabs.getState();
+    const layouts = useLauncherThreads.getState();
+    const pane = { active: "editor:figcraft", tabs: ["editor:figcraft"], chat: false } as const;
+    try {
+      threadSelection.current = original;
+      setEditor("figcraft");
+      visitThreadTabs(original, pane);
+      visitThreadTabs(key, pane);
+      if (sibling) addChatSidebarTab(original, key);
+      const navigate = vi.fn(async () => {
+        expect(threadSelection.shortcut).toBeNull();
+        threadSelection.current = key;
+      });
+      await openModChat({ navigate } as unknown as AnyRouter, target, true);
+      expect(navigate).toHaveBeenCalledTimes(sibling ? 1 : 0);
+      expect(activeEditorChat()).toBe("figcraft");
+      expect(useLauncherThreads.getState().get(key)).toMatchObject({ ...pane, chat: true });
+    } finally {
+      threadSelection.current = null;
+      useLauncherThreads.setState(layouts, true);
+      useChatSidebarTabs.setState(tabs, true);
+    }
+  },
+);
