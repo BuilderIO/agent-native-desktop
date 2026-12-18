@@ -429,36 +429,63 @@ export function LocalAppEditor({
     !buildDraft &&
     app.saved &&
     (thread?.runtimeMode === "auto" || thread?.runtimeMode === "full-access");
+  const latestRun = thread?.latestRun;
+  const runKey =
+    threadRef && latestRun
+      ? JSON.stringify([threadRef.environmentId, threadRef.threadId, latestRun.runId])
+      : null;
   const settledRun =
     !writing &&
     !thread?.hasPendingApprovals &&
     !thread?.hasPendingUserInput &&
-    thread?.latestRun?.status === "completed"
-      ? thread.latestRun.runId
-      : null;
-  const wrote = useRef(false);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Keep a saved app in step with a source turn that ran while it was open.
+    latestRun?.status === "completed";
+  const pendingSave = useRef<string | null>(null);
+  const attemptedSave = useRef<string | null>(null);
+  const reopenAfterSave = useStableCallback(reopen);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Resume the saved app's own Auto turn after the editor or renderer reloads.
   useEffect(() => {
+    if (!autoSave || !runKey) return;
+    const storageKey = `agent-native:local-app-auto-save:${id}`;
     if (writing) {
-      wrote.current = true;
+      if (pendingSave.current === runKey || attemptedSave.current === runKey) return;
+      pendingSave.current = runKey;
+      try {
+        sessionStorage.setItem(storageKey, runKey);
+      } catch {
+        // The open editor can still track saves when session storage is unavailable.
+      }
       return;
     }
-    if (!settledRun || !wrote.current) return;
-    wrote.current = false;
-    if (!autoSave) return;
+    if (!settledRun || attemptedSave.current === runKey) return;
+    let pending = pendingSave.current;
+    try {
+      if (pending === null) pending = sessionStorage.getItem(storageKey);
+    } catch {
+      // The open editor can still track saves when session storage is unavailable.
+    }
+    if (pending !== runKey) return;
+    attemptedSave.current = runKey;
     const failure = gt(
       "Could not build this preview. Check your changes with your agent and try again.",
     );
     void localAppEdition("localPreview", id)
       .then((edition) => source({ action: "localSave", id, reviewedUrl: edition.url }))
       .then(
-        ({ changed }) => (changed ? reopen() : undefined),
+        ({ changed }) => (changed ? reopenAfterSave() : undefined),
         (err) => {
           recordStarPromptFriction();
           setError(safeLocalError(err, failure));
         },
-      );
-  }, [writing, settledRun, autoSave, id, gt, reopen]);
+      )
+      .finally(() => {
+        if (pendingSave.current === runKey) pendingSave.current = null;
+        try {
+          if (sessionStorage.getItem(storageKey) === runKey) sessionStorage.removeItem(storageKey);
+        } catch {
+          // A storage failure does not affect an already completed save.
+        }
+      });
+  }, [writing, settledRun, autoSave, id, gt, reopenAfterSave, runKey]);
 
   function renameApp() {
     const displayName = rename?.trim();

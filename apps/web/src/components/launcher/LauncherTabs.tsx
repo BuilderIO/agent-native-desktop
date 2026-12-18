@@ -1,3 +1,6 @@
+import { useAtomValue } from "@effect/atom-react";
+import { shortcutLabelForCommand } from "~/keybindings";
+import { primaryServerKeybindingsAtom } from "~/state/server";
 import { observeResize } from "~/lib/observeResize";
 import {
   showThreadTab,
@@ -34,6 +37,7 @@ import { useLocation, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import {
   MessageCircleIcon,
+  PanelRightCloseIcon,
   PlusIcon,
   PuzzleIcon,
   ShareIcon,
@@ -73,7 +77,7 @@ import { AppHistory, AppMoreMenu } from "./CheckpointPopover";
 
 /**
  * The header over the right pane only: the open apps as tabs, the + that opens My Apps in this pane,
- * Mods and the pane's close X. The chat column and the sidebar own their own headers, so this never
+ * Mods and the pane toggle. The chat column and the sidebar own their own headers, so this never
  * spans the window. It is mounted wherever the app pane is visible (`LauncherSurface` for editors,
  * the app column in `_chat` for workspace apps), never in both.
  */
@@ -86,6 +90,9 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
   const path = useLocation({ select: (location) => location.pathname });
   const index = useLocation({ select: isLauncherIndex });
   const appMode = useWorkspaceAppMode();
+  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const tabShortcut = shortcutLabelForCommand(keybindings, "workspaceApp.newTab");
+  const hideShortcut = shortcutLabelForCommand(keybindings, "rightPanel.toggle");
   const activeDocument =
     selectedKey === "figcraft" ? figcraft?.documents.find((doc) => doc.active)?.id : undefined;
   const selectedTab = activeDocument ?? selectedKey;
@@ -107,15 +114,33 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
   function newTab() {
     setPickerOpen(true);
   }
+  function hidePane() {
+    setPickerOpen(false);
+    if (owner) hideThreadTabs(owner);
+    if (selected) hideWorkspaceApp();
+    else {
+      if (!sideChat) toggleChat();
+      setAppPaneHidden(true);
+    }
+  }
   function bindShortcuts(node: HTMLElement | null) {
     if (!node) return;
-    const unregister = registerCommands({
-      "workspaceApp.newTab": (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        if (!event.repeat) newTab();
+    const unregister = registerCommands(
+      {
+        "rightPanel.toggle": (event) => {
+          if (!canHidePane) return false;
+          event.preventDefault();
+          event.stopPropagation();
+          if (!event.repeat) hidePane();
+        },
+        "workspaceApp.newTab": (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (!event.repeat) newTab();
+        },
       },
-    });
+      { capture: true },
+    );
     const unsubscribe = registerMenuAction("workspaceApp.newTab", newTab);
     return () => {
       unregister();
@@ -125,6 +150,7 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
   const chatVisible = selected ? appMode === "panel" : isChatShown({ panel, modsBesideChat });
   const chatLabel = chatVisible ? gt("Hide chat") : gt("Chat");
   const supportsChat = current !== undefined && !isLocalApp(current);
+  const canHidePane = !!selected || sideChat || supportsChat;
   const supportsMods =
     supportsChat &&
     activeTab &&
@@ -393,7 +419,10 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
         >
           <PlusIcon />
         </TooltipTrigger>
-        <TooltipPopup>{gt("New tab")}</TooltipPopup>
+        <TooltipPopup>
+          {gt("New tab")}
+          {tabShortcut ? ` · ${tabShortcut}` : null}
+        </TooltipPopup>
       </Tooltip>
       <div className="min-w-3 flex-1 [-webkit-app-region:drag]" />
       <AppHistory
@@ -444,30 +473,24 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
       {current && (isLocalApp(current) || current.id === "code-server") && !pickerOpen && (
         <div ref={localAppActions} className="contents" />
       )}
-      {(selected || sideChat || supportsChat) && (
+      {canHidePane && (
         <Tooltip>
           <TooltipTrigger
             render={
               <Button
                 size="icon-sm"
                 variant="ghost"
-                aria-label={gt("Close app pane")}
-                onClick={() => {
-                  setPickerOpen(false);
-                  if (owner) hideThreadTabs(owner);
-                  // Tabs stay mounted; the chat takes the whole window until the pane is reopened.
-                  if (selected) hideWorkspaceApp();
-                  else {
-                    if (!sideChat) toggleChat();
-                    setAppPaneHidden(true);
-                  }
-                }}
+                aria-label={gt("Hide app pane")}
+                onClick={hidePane}
               />
             }
           >
-            <XIcon />
+            <PanelRightCloseIcon />
           </TooltipTrigger>
-          <TooltipPopup>{gt("Close app pane")}</TooltipPopup>
+          <TooltipPopup>
+            {gt("Hide app pane")}
+            {hideShortcut ? ` · ${hideShortcut}` : null}
+          </TooltipPopup>
         </Tooltip>
       )}
     </nav>

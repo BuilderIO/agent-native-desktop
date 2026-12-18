@@ -667,8 +667,8 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
       await NodeFSP.mkdir(base, { recursive: true, mode: 0o700 });
       const id = "app-" + token();
       const dir = join(await directory(base), id);
-      const workspace = join(dir, "workspace");
-      await NodeFSP.mkdir(dir, { mode: 0o700 });
+      const creating = await NodeFSP.mkdtemp(join(base, ".creating-"));
+      const workspace = join(creating, "workspace");
       try {
         if (source) {
           await NodeFSP.mkdir(workspace);
@@ -679,12 +679,16 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
         }
         await NodeFSP.writeFile(join(workspace, "AGENTS.md"), guide);
         await NodeFSP.writeFile(join(workspace, "CLAUDE.md"), "@AGENTS.md\n");
-        await NodeFSP.writeFile(join(dir, "editions.json"), JSON.stringify({ updatedAt: now() }));
-        return { id, workspace };
+        await NodeFSP.writeFile(
+          join(creating, "editions.json"),
+          JSON.stringify({ updatedAt: now() }),
+        );
+        await NodeFSP.rename(creating, dir);
       } catch (error) {
-        await NodeFSP.rm(dir, { recursive: true, force: true });
+        await NodeFSP.rm(creating, { recursive: true, force: true });
         throw error;
       }
+      return { id, workspace: join(dir, "workspace") };
     },
 
     async list() {

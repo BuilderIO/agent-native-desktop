@@ -1,3 +1,4 @@
+import { hasDesktopStore, setExploringWithoutAI } from "~/lib/appLauncher";
 import { markStoreStep } from "~/lib/storeMilestones";
 import { trackDesktopEvent } from "../../lib/analytics";
 import { useAtomValue } from "@effect/atom-react";
@@ -138,7 +139,7 @@ function usePlanCopy(plan: OnboardingPlanId) {
 interface SimpleOnboardingPageProps {
   /** Render inside a dialog: no page chrome, no full-height shell. */
   readonly embedded?: boolean;
-  /** One line shown under the heading, replacing the default sub-copy. */
+  /** Names the action that will resume after sign-in. */
   readonly context?: string | undefined;
   readonly environmentId: EnvironmentId;
   readonly onExit?: (() => void | Promise<void>) | undefined;
@@ -212,6 +213,7 @@ export function SimpleOnboardingPage({
       return;
     }
     if (summary) {
+      if (embedded) setExploringWithoutAI(false);
       trackDesktopEvent("onboarding.plan_connected", { plan: summary.id }, environmentId);
     } else {
       trackDesktopEvent("onboarding.skipped", { stage: "plan" }, environmentId);
@@ -269,16 +271,16 @@ export function SimpleOnboardingPage({
             <>
               <div className="flex flex-col items-center text-center">
                 <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-                  <T>Connect your AI</T>
+                  {context || <T>Connect your AI</T>}
                 </h1>
-                <p className="mt-1.5 text-sm text-muted-foreground">
-                  {context ? (
-                    context
+                <p className="mt-1.5 text-balance text-sm text-muted-foreground">
+                  {embedded ? (
+                    <T>Connect an AI provider to customize apps and run agent chats</T>
                   ) : (
                     <>
                       <T>Connect an account to start chatting.</T>
                       <br />
-                      <T>You can connect more than one.</T>
+                      <T>Customize apps by telling the agent what to change.</T>
                     </>
                   )}
                 </p>
@@ -298,7 +300,7 @@ export function SimpleOnboardingPage({
                 <Button
                   className="self-center"
                   size="xs"
-                  variant="ghost-subtle"
+                  variant="ghost-muted"
                   disabled={finishing}
                   onClick={() => {
                     trackDesktopEvent(
@@ -350,18 +352,20 @@ export function SimpleOnboardingPage({
               {gt("Setup did not finish. Please try again.")}
             </p>
           ) : null}
+          {!embedded &&
+          !summaries.some((plan) => plan.id === activePlan && plan.status === "connected") ? (
+            <div className="mt-5 flex justify-center">
+              <Button
+                size="xs"
+                variant="ghost-subtle"
+                disabled={finishing}
+                onClick={() => void advanceAfterPlan()}
+              >
+                {hasDesktopStore() && !onExit ? <T>Browse the Store</T> : <T>Explore without AI</T>}
+              </Button>
+            </div>
+          ) : null}
         </div>
-        {!embedded && activePlan === null ? (
-          <Button
-            className="absolute right-4 bottom-4"
-            size="xs"
-            variant="ghost-subtle"
-            disabled={finishing}
-            onClick={() => void advanceAfterPlan()}
-          >
-            <T>Explore without AI</T>
-          </Button>
-        ) : null}
       </div>
     </div>
   );

@@ -5,6 +5,7 @@ import { createFileRoute, redirect, useLocation, useNavigate } from "@tanstack/r
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import { FirstRunLoading } from "../components/onboarding/FirstRunGate";
 import { NoProjectsHero } from "../components/NoProjectsHero";
 import { SimpleOnboardingPage } from "../components/onboarding/SimpleOnboardingPage";
 import { useUpdateEnvironmentSettings } from "../hooks/useSettings";
@@ -40,7 +41,7 @@ function WelcomeRouteView() {
     environments.some((environment) => environment.environmentId === resumeEnvironmentId);
   const environmentId = (resumeKnown ? resumeEnvironmentId : undefined) ?? primaryEnvironmentId;
 
-  if (waitingForCatalog) return null;
+  if (waitingForCatalog) return <FirstRunLoading />;
   if (environmentId === null) return <NoProjectsHero />;
   return <WelcomeEnvironmentView key={environmentId} environmentId={environmentId} />;
 }
