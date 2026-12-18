@@ -1,3 +1,5 @@
+import { isLauncherPaletteShortcut } from "@t3tools/shared/keybindings";
+import { readLauncherPreview } from "../lib/appLauncher";
 import { IS_AGENT_NATIVE } from "../branding";
 import type { AnyRouter } from "@tanstack/react-router";
 import { msg } from "gt-react";
@@ -59,7 +61,11 @@ export function installCommandPaletteCommands(
       capture: true,
       when: isCommandPaletteMounted,
       onKeyDown: (event) => {
-        if (event.isComposing || event.keyCode === 229 || event.key !== "Escape") return false;
+        if (event.isComposing || event.keyCode === 229) return false;
+        if (IS_AGENT_NATIVE && isLauncherPaletteShortcut(event) && readLauncherPreview()) {
+          return toggleOverlay("commandPalette.toggle")(event);
+        }
+        if (event.key !== "Escape") return false;
         const { open, mode } = useCommandPaletteStore.getState();
         if (!open || mode === "command") return false;
         consume(event);

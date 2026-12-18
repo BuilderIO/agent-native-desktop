@@ -10,6 +10,7 @@ import {
   startLocalWebGateway,
   type LocalWebGatewayOptions,
 } from "./LocalWebGateway.ts";
+import { modRevision, trackedAssets } from "./localWeb/liveMods.ts";
 import type { LocalWebMod } from "./LocalWebManifest.ts";
 
 const token = "test-launch-token";
@@ -144,6 +145,25 @@ it("adds turned-on mods to pages and serves their files from its own origin", as
   );
   expect((await get(origin, "/__local-web/missing.js", authed)).status).toBe(404);
   expect((await get(origin, "/__local-web/quick.js")).status).toBe(403);
+});
+
+it("identifies the loaded custom revision without changing the served source", async () => {
+  const mod = {
+    id: "custom",
+    name: "Your changes",
+    description: "",
+    style: "body{color:red}",
+    script: "window.ready = true;",
+  };
+  const { origin } = await gateway({ mods: () => trackedAssets([mod]) });
+  for (const [ext, body] of [
+    ["css", mod.style],
+    ["js", mod.script],
+  ]) {
+    const reply = await get(origin, "/__local-web/custom." + ext, authed);
+    expect(reply.body).toBe(body);
+    expect(reply.headers["server-timing"]).toBe(`mod;desc="${modRevision(mod)}"`);
+  }
 });
 
 it("leaves pages and the app's own paths untouched when no mod is on", async () => {
@@ -353,4 +373,24 @@ it("only takes bounded, same-origin code drafts for an opted-in host", async () 
   expect(await send(origin, "{}", origin, "theme")).toBe(204);
   expect(received).toEqual(["inline" + draft, "theme{}"]);
   expect(seen).toEqual([]);
+});
+
+it("maps only the selected JSON GET and preserves the original response when verification fails", async () => {
+  const calls: unknown[] = [];
+  const { origin } = await gateway({
+    jsonGet: {
+      path: "/api/ping",
+      map: async (value) => {
+        calls.push(value);
+        if (calls.length > 1) throw new Error("File no longer readable");
+        return { generation: 4 };
+      },
+    },
+  });
+  const saved = await get(origin, "/api/ping", authed);
+  expect(JSON.parse(saved.body)).toEqual({ generation: 4 });
+  expect(saved.headers["cache-control"]).toBe("no-store");
+  expect((await requestGateway(origin, "/api/ping", authed, "{}")).body).toBe('{"ok":true}');
+  expect((await get(origin, "/api/ping", authed)).body).toBe('{"ok":true}');
+  expect(calls).toEqual([{ ok: true }, { ok: true }]);
 });

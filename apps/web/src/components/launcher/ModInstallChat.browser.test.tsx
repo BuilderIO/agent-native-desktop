@@ -16,19 +16,34 @@ import { render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { AppGet } from "./AppGet";
 import { EditorModStore } from "./EditorModStore";
-import { getModBatch, hasPendingGets } from "./reviewedGetQueue";
+import { sourcePackages } from "@agent-native/shell/sourcePackages";
+import { StoreMods } from "./StoreMods";
+import { forgetAppGets, getModBatch, hasPendingGets } from "./reviewedGetQueue";
 import {
   editors,
   activeEditor,
   setEditor,
   useLibrary,
+  clearRequestedDetail,
   removeEditor,
   isAppInstalled,
 } from "./library";
 
+import { StoreGet, requestStoreGet, storeGetForVisit } from "./storeGet";
+import { modMentionContext, requestMentionedMod } from "../chat/composerMods";
+import { lookupStoreMod } from "./storeModCatalog";
+import {
+  completeConfirmDialogClose,
+  readConfirmDialogState,
+  resetConfirmDialogForTests,
+  respondToConfirmDialog,
+  subscribeConfirmDialogHost,
+} from "../../confirmDialog";
+
 const agent = vi.hoisted(() => {
-  vi.stubGlobal("launcherPackages", { remove: vi.fn().mockResolvedValue(undefined) });
-  return { connected: false };
+  const remove = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("launcherPackages", { remove });
+  return { connected: false, remove };
 });
 vi.mock("~/state/environments", async (original) => ({
   ...(await original<typeof import("~/state/environments")>()),
@@ -88,7 +103,16 @@ function View({ id }: { id: string }) {
   );
 }
 
-it.each(["ready", "retry", "stopped", "dismiss", "reconnect", "cancel-first"])(
+function StoreChoices({ id }: { id: string }) {
+  const { requestedDetail } = useLibrary();
+  return (
+    <StoreGet value={storeGetForVisit(requestedDetail)}>
+      <EditorModStore preparing={editors.find((a) => a.id === id)!} />
+    </StoreGet>
+  );
+}
+
+it.each(["mention", "ready", "retry", "stopped", "dismiss", "reconnect", "cancel-first"])(
   "settles early mod choices after leaving a first Store Get (%s)",
   async (outcome) => {
     vi.clearAllMocks();
@@ -99,6 +123,8 @@ it.each(["ready", "retry", "stopped", "dismiss", "reconnect", "cancel-first"])(
     const draft = { ...thread, threadId: ThreadId.make("new-chat") };
     const drafts = useComposerDraftStore.getState();
     const claimed: string[] = [];
+    const receipts: { message: string; installed: boolean }[] = [];
+    const success = outcome !== "stopped" && outcome !== "dismiss";
     const connecting =
       outcome === "dismiss" || outcome === "reconnect" || outcome === "cancel-first";
     agent.connected = !connecting;
@@ -117,11 +143,19 @@ it.each(["ready", "retry", "stopped", "dismiss", "reconnect", "cancel-first"])(
         mods: [mod],
       } as const;
       const result = await claimModTool(ref, input);
-      if (result?.status === "ok") claimed.push(mod);
+      if (result?.status === "ok") {
+        claimed.push(mod);
+        receipts.push({ message: result.message, installed: installed.includes(mod) });
+      }
       expect((await claimModTool(ref, input))?.status).toBe("unavailable");
     });
     const app = editors.find((a) => a.id === "excalidraw")!;
-    expect(isAppInstalled(app.id)).toBe(false);
+    const expectMembership = (installed: boolean) => {
+      expect(isAppInstalled(app.id)).toBe(installed);
+      const saved = JSON.parse(localStorage.getItem("agent-native:launcher-library:v1") ?? "{}");
+      expect(!!saved.installed?.[app.id]).toBe(installed);
+    };
+    expectMembership(false);
     const build = Promise.withResolvers<{ editionUrl: string } | { setupIssue: string }>();
     const names = ["Code window", "Fixed Dark Mode", "Present frames"];
     const installed: string[] = [];
@@ -149,7 +183,7 @@ it.each(["ready", "retry", "stopped", "dismiss", "reconnect", "cancel-first"])(
       <GTProvider translations={{ en: {} }} locale="en">
         <TooltipProvider>
           <View id={app.id} />
-          <EditorModStore preparing={app} />
+          <StoreChoices id={app.id} />
         </TooltipProvider>
       </GTProvider>
     );
@@ -157,7 +191,31 @@ it.each(["ready", "retry", "stopped", "dismiss", "reconnect", "cancel-first"])(
     const click = (name: string) => screen.getByRole("button", { name, exact: true }).click();
     try {
       if (!connecting) await click("Get Excalidraw");
-      await click("Get Code window");
+      if (outcome === "mention") {
+        using cleanup = new DisposableStack();
+        cleanup.defer(resetConfirmDialogForTests);
+        cleanup.defer(subscribeConfirmDialogHost(() => {}));
+        const id = app.id + ":mention0";
+        const selected = await lookupStoreMod(app.id, id);
+        const message = {
+          id: "one",
+          text: "Install Code window",
+          context: { version: 1 as const, records: [modMentionContext(selected!)] },
+        };
+        const requested = requestMentionedMod(
+          { operation: "appControl", action: "installMod", app: app.id, mods: [id] },
+          () => message,
+          () => true,
+          async (mod) => requestStoreGet("mods", mod.name, mod.id, mod.modFor),
+        );
+        await vi.waitFor(() => expect(readConfirmDialogState().status).toBe("confirming"));
+        expect(installed).toEqual([]);
+        respondToConfirmDialog(true);
+        completeConfirmDialogClose();
+        expect((await requested)?.status).toBe("busy");
+        await vi.waitFor(() => expect(hasPendingGets(app.id)).toBe(true));
+        clearRequestedDetail();
+      } else await click("Get Code window");
       if (outcome === "retry") {
         await click("Cancel Code window");
         await vi.waitFor(() => expect(hasPendingGets(app.id)).toBe(false));
@@ -191,16 +249,27 @@ it.each(["ready", "retry", "stopped", "dismiss", "reconnect", "cancel-first"])(
           : { setupIssue: "cancelled" },
       );
       await vi.waitFor(() => expect(hasPendingGets(app.id)).toBe(false));
-      const success = outcome !== "stopped" && outcome !== "dismiss";
+      expectMembership(success);
+      expect(agent.remove).not.toHaveBeenCalled();
       const expected = names.map((_, i) => app.id + ":" + outcome + i);
       if (outcome === "cancel-first") expected.shift();
       expect(installed).toEqual(success ? expected : []);
       if (success) {
         expect(claimed).toEqual(expected);
+        expect(receipts).toEqual(
+          expected.map(() => ({
+            message: "The selected mod was installed and verified.",
+            installed: true,
+          })),
+        );
         expect(createThread).toHaveBeenCalledOnce();
         expect(sendTurn).toHaveBeenCalledTimes(expected.length + (connecting ? 0 : 1));
       }
-      if (outcome === "dismiss") expect(sendTurn).not.toHaveBeenCalled();
+      if (outcome === "dismiss") {
+        expect(claimed).toEqual([]);
+        expect(sendTurn).not.toHaveBeenCalled();
+        expect(source.mock.calls.some(([r]) => r.action === "editorInstall")).toBe(false);
+      }
       expect(drafts.getComposerDraft(draft)?.prompt).toBe("Keep my draft");
       expect(getModBatch(app.id)?.items.map((row) => row.state)).toEqual(
         names.map((_, i) =>
@@ -209,11 +278,85 @@ it.each(["ready", "retry", "stopped", "dismiss", "reconnect", "cancel-first"])(
       );
       expect(activeEditor()).toBe("figcraft");
     } finally {
+      clearRequestedDetail();
       drafts.setPrompt(draft, "");
       closeConnectAi();
       build.resolve({ setupIssue: "cancelled" });
       setEditor(null);
-      expect(await removeEditor(app)).toBe(true);
+      if (success) {
+        expect(await removeEditor(app)).toBe(true);
+        expect(agent.remove).toHaveBeenCalledExactlyOnceWith(app.id);
+      } else {
+        expect(agent.remove).not.toHaveBeenCalled();
+      }
+      expectMembership(false);
+    }
+  },
+);
+
+it.each(["next Get", "search"])(
+  "keeps Store focus as its background mod thread becomes ready (%s)",
+  async (target) => {
+    vi.clearAllMocks();
+    agent.connected = true;
+    const thread = {
+      environmentId: EnvironmentId.make("local"),
+      threadId: ThreadId.make("squoosh-" + target),
+    };
+    const pending = Promise.withResolvers<ScopedThreadRef>();
+    createThread.mockReturnValueOnce(pending.promise);
+    const sent = Promise.withResolvers<void>();
+    sendTurn.mockReturnValueOnce(sent.promise);
+    const items = (
+      [
+        ["squoosh-crop-freely", "Crop freely"],
+        ["squoosh-choose-background", "Choose background"],
+      ] as const
+    ).map(([key, name]) => ({
+      id: "squoosh:" + sourcePackages[key].patchId,
+      appId: "squoosh",
+      name,
+      description: name,
+      installed: false,
+      canUndo: false,
+      phase: "idle",
+    }));
+    source.mockImplementation(async ({ action }) =>
+      action === "catalog"
+        ? { base: "0".repeat(40), mods: [], editorPatches: ["squoosh"] }
+        : { reviewedStatus: { items, busy: false, canRetry: false } },
+    );
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <main>
+            <input aria-label="Search" />
+            <StoreMods query="squoosh" onManage={vi.fn()} />
+          </main>
+        </TooltipProvider>
+      </GTProvider>,
+    );
+    try {
+      const get = screen.getByRole("button", { name: "Get Crop freely" });
+      await get.click();
+      await expect.element(get).not.toBeInTheDocument();
+      const focus =
+        target === "next Get"
+          ? screen.getByRole("button", { name: "Get Choose background" })
+          : screen.getByRole("textbox", { name: "Search" });
+      (focus.element() as HTMLElement).focus();
+      await expect.element(focus).toHaveFocus();
+      pending.resolve(thread);
+      await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+      expect(openModChat).not.toHaveBeenCalled();
+      await expect.element(focus).toHaveFocus();
+      await screen.getByRole("button", { name: "View progress" }).click();
+      expect(openModChat).toHaveBeenCalledExactlyOnceWith(screen.router, thread, true);
+    } finally {
+      sent.resolve();
+      pending.resolve(thread);
+      await vi.waitFor(() => expect(hasPendingGets("squoosh")).toBe(false));
+      forgetAppGets("squoosh");
     }
   },
 );

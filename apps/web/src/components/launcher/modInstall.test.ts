@@ -130,3 +130,40 @@ it("never credits a late success to a stopped tool", async () => {
   expect(await work).toBe(false);
   expect(item.finish).toHaveBeenCalledWith("cancelled");
 });
+
+it("returns a saved-only receipt and finishes with Reopen when the live guest stayed on its old edition", async () => {
+  const item = session();
+  chat.claimInstallMod.mockReturnValue(true);
+  const apply = vi.fn(async () => "reload" as const);
+  const work = runModInstall("t3", "pending", "Pending", router, apply);
+  await item.thread;
+  expect(await claimModTool(thread, request("pending"))).toMatchObject({
+    status: "ok",
+    message: expect.stringMatching(/not active.*Reopen/),
+  });
+  item.turn.resolve(true);
+  expect(await work).toBe(true);
+  expect(item.finish).toHaveBeenCalledExactlyOnceWith("reload");
+  expect(await claimModTool(thread, request("pending"))).toMatchObject({ status: "unavailable" });
+  expect(apply).toHaveBeenCalledOnce();
+});
+
+it("releases the claimed tool before a same-chat repair without reporting an install", async () => {
+  const item = session();
+  chat.claimInstallMod.mockReturnValue(true);
+  const mod = startModInstall("t3", "fix", "Fix", router, { sourceMod: true });
+  await mod.thread;
+  const response = claimModTool(thread, request("fix"));
+  await mod.claimed;
+  const drained = mod.continueInChat();
+  expect(await response).toMatchObject({
+    status: "busy",
+    message: expect.stringMatching(/End this turn.*Do not poll/),
+  });
+  expect(item.finish).not.toHaveBeenCalled();
+  item.turn.resolve(true);
+  expect(await drained).toBe(true);
+  mod.finish("unverified");
+  expect(item.finish).toHaveBeenCalledExactlyOnceWith("unverified");
+  expect(await claimModTool(thread, request("fix"))).toMatchObject({ status: "unavailable" });
+});

@@ -5,6 +5,7 @@ import * as NodePath from "node:path";
 import type { CommunityTransport } from "./CommunityApps.ts";
 import { validateSourceModPackage } from "./SourceModPackage.ts";
 import type { readModProposal } from "./ModProposals.ts";
+import { PublicationSignInRequired } from "./StorePublication.ts";
 
 type Proposal = NonNullable<Awaited<ReturnType<typeof readModProposal>>>;
 const path = "/_agent-native/community-mod-review";
@@ -58,19 +59,27 @@ export function createModReview(root: string, transport?: CommunityTransport) {
     method: "GET" | "POST" | "DELETE",
     body?: Proposal | { id: string; repo: string; revision: string },
     id?: string,
+    account?: string,
   ) {
     if (!transport) throw new Error("Open the Desktop App Store to continue.");
     const result = await transport({
       method,
       path: id ? path + "?id=" + encodeURIComponent(id) : path,
       ...(body
-        ? { body, headers: { "Content-Type": "application/json", "X-Agent-Native-CSRF": "1" } }
+        ? {
+            body,
+            headers: {
+              "Content-Type": "application/json",
+              ...(account ? { "X-Agent-Native-Store-Account": account } : {}),
+              "X-Agent-Native-CSRF": "1",
+            },
+          }
         : method === "DELETE"
           ? { headers: { "X-Agent-Native-CSRF": "1" } }
           : {}),
     });
     if (result.status === 401 || result.status === 403)
-      throw new Error("Sign in to Agent Native before submitting a mod.");
+      throw new PublicationSignInRequired("store");
     if (result.status < 200 || result.status >= 300) {
       const message = (result.json as { message?: unknown } | null)?.message;
       throw new Error(
@@ -82,10 +91,12 @@ export function createModReview(root: string, transport?: CommunityTransport) {
     return result.json;
   }
   return {
-    async submit(proposal: Proposal, expected: string) {
+    async submit(proposal: Proposal, expected: string, account?: string) {
       const hash = proposalHash(proposal);
       if (expected !== hash) throw new Error("The mod changed. Review it again before submitting.");
-      const result = receipt(await request("POST", proposal));
+      const existing = await this.status(proposal);
+      if (existing && existing.status !== "withdrawn") return existing;
+      const result = receipt(await request("POST", proposal, undefined, account));
       if (result.status === "withdrawn") throw new Error("The submission was withdrawn.");
       await NodeFSP.mkdir(root, { recursive: true, mode: 0o700 });
       await NodeFSP.writeFile(NodePath.join(root, hash), result.id, { mode: 0o600 });
@@ -110,15 +121,24 @@ export function createModReview(root: string, transport?: CommunityTransport) {
       proposal: Proposal,
       expected: string,
       push: () => Promise<{ repo: string; revision: string }>,
+      target?: { account: string; receiptId: string; repo: string },
     ) {
       if (proposalHash(proposal) !== expected)
         throw new Error("The mod changed. Review it again before publishing.");
       const review = await this.status(proposal);
       if (review?.status !== "approved") throw new Error("Only approved mods can be published.");
+      if (
+        target &&
+        (target.receiptId !== review.id || (review.repo && review.repo !== target.repo))
+      )
+        throw new Error("The review receipt changed.");
       if (review.repo) return review;
       const source = githubSource(await push());
-      if (!source) throw new Error("Could not verify GitHub source.");
-      const result = receipt(await request("POST", { id: review.id, ...source }));
+      if (!source || (target && source.repo !== target.repo))
+        throw new Error("Could not verify GitHub source.");
+      const result = receipt(
+        await request("POST", { id: review.id, ...source }, undefined, target?.account),
+      );
       if (
         result.id !== review.id ||
         result.repo !== source.repo ||

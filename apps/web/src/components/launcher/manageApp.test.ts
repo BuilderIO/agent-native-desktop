@@ -97,7 +97,7 @@ describe("manageApp", () => {
       expect(await manageApp({ target: "mac_app", action: "update" })).toMatchObject({
         status: "ok",
         updateAvailable: false,
-        message: "The Mac app is updated and open.",
+        message: "Verified the installed Mac app.",
       });
       mocks.source
         .mockReset()
@@ -105,7 +105,7 @@ describe("manageApp", () => {
         .mockResolvedValueOnce({ enabled: true })
         .mockResolvedValueOnce({ enabled: true, updatePending: true });
       const stale = await manageApp({ target: "mac_app", action: "update" });
-      expect(stale).toMatchObject({ status: "ok", updateAvailable: true });
+      expect(stale).toMatchObject({ status: "failed", updateAvailable: true });
       expect(stale.message).toContain("still older");
     });
 
@@ -129,13 +129,13 @@ describe("manageApp", () => {
         status: "busy",
         reopenBlocked: true,
       });
-      expect(mocks.source).toHaveBeenLastCalledWith({ action: "standaloneOpen" });
+      expect(mocks.source).toHaveBeenLastCalledWith({ action: "standaloneOpen", background: true });
     });
 
     it("never updates an app that is not installed", async () => {
       mocks.source.mockResolvedValue({ enabled: false });
       expect(await manageApp({ target: "mac_app", action: "update" })).toMatchObject({
-        status: "ok",
+        status: "unavailable",
         installed: false,
       });
       expect(mocks.source).toHaveBeenCalledOnce();
@@ -257,6 +257,16 @@ describe("manageApp", () => {
       expect(mocks.runT3Update).not.toHaveBeenCalled();
     });
 
+    it("does not report a failed reopen as a completed update", async () => {
+      mocks.source
+        .mockResolvedValueOnce({ available: null })
+        .mockResolvedValueOnce({ reopenRequired: true })
+        .mockResolvedValueOnce({ reopened: false });
+      expect(await manageApp({ target: "t3", action: "update" })).toMatchObject({
+        status: "failed",
+        updateReady: true,
+      });
+    });
     it("reopens a rebuilt edition when only a reopen is pending", async () => {
       mocks.source
         .mockResolvedValueOnce({ available: null })

@@ -28,7 +28,7 @@ it("keeps Chat beside the Mods drawer at wide and narrow widths", async () => {
 
 it("lists Get latest version, Review changes and Restore previous version under Advanced", async () => {
   const run = vi.fn();
-  const off = registerAdvancedActions("t3", [
+  const off = registerAdvancedActions("figcraft", [
     { action: "latest", run },
     { action: "review", run },
     { action: "restore", run },
@@ -39,7 +39,7 @@ it("lists Get latest version, Review changes and Restore previous version under 
         <Menu>
           <MenuTrigger>More</MenuTrigger>
           <MenuPopup>
-            <AdvancedMenuItems appId="t3" />
+            <AdvancedMenuItems appId="figcraft" />
           </MenuPopup>
         </Menu>
       </GTProvider>,

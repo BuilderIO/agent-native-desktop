@@ -96,7 +96,7 @@ const descriptions: Readonly<Record<string, string>> = {
     "Jump to the busiest spans and see which visible layers overlap.",
   ),
   "gridcraft-unpivot-columns": msg(
-    "Turn wide monthly columns into a clean normalized table on a new sheet with your source untouched.",
+    "Turn columns into rows on a new sheet. Keep the original intact.",
   ),
   "gridcraft-compare-sheets": msg(
     "Compare two sheets cell by cell and highlight changed, added, and removed values right on the grid.",
@@ -119,9 +119,7 @@ const descriptions: Readonly<Record<string, string>> = {
   "vectorcraft-flag-fractional-edges": msg(
     "List shapes whose edges land between whole pixels at your export scale before you export.",
   ),
-  "lightcraft-focus-peaking": msg(
-    "Highlight in-focus edges directly on your photo to judge sharpness at a glance.",
-  ),
+  "lightcraft-focus-peaking": msg("Highlight sharp edges to check focus."),
   "lightcraft-blink-compare": msg(
     "Flip between two shots at the exact same pan and zoom so small focus and exposure shifts stand out.",
   ),
@@ -151,6 +149,12 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   "opendaw-strip-silence": msg(
     "Cut the dead air between vocal takes while keeping every phrase on the beat.",
+  ),
+  "opendesign-check-tap-targets": msg(
+    "Choose 24 or 44 px, then step through the highlighted controls without changing your design.",
+  ),
+  "presenton-flag-overflow": msg(
+    "See which lines run past the edge of a slide or text box. Press Escape to return to your starting slide.",
   ),
   "pireel-import-captions": msg("Bring an SRT file onto the timeline as editable captions."),
   "pireel-correct-all": msg(
@@ -285,11 +289,23 @@ const descriptions: Readonly<Record<string, string>> = {
   "openslide-speaker-teleprompter": msg(
     "Read scrolling speaker notes while keeping the next slide and elapsed time in view.",
   ),
+  "opendesign-comments": msg(
+    "Pin a question to a design and tag @Claude. The answer appears beside the element you asked about.",
+  ),
+  "presenton-comments": msg(
+    "Review the slide text before sending your question to @Claude. Replies stay attached to that slide.",
+  ),
   openpencil: msg(
     "OpenPencil is an open-source alternative to Figma for interface design, components and design systems. Open and save .fig, .pen and .sketch files locally on your Mac with no account required, complete with auto layout, CSS Grid and Tailwind code export.",
   ),
+  opendesign: msg(
+    "Review a prototype and pin questions to individual elements. This unofficial local build uses OpenDesign’s Apache-2.0 source.",
+  ),
   openslide: msg(
     "Open Slide is an open-source presentation editor and an alternative to Keynote and PowerPoint where every slide is a real React component you can also edit visually. Arrange layouts on the canvas, add speaker notes and present full screen from a private local workspace.",
+  ),
+  presenton: msg(
+    "Build a slide deck by hand or generate one with a model you configure. This unofficial local build uses Presenton’s Apache-2.0 source.",
   ),
   "super-productivity": msg(
     "Super Productivity is an open-source daily planner, to-do list and time tracker, an alternative to Todoist and Things for focused work. Organize projects, timebox your day and track estimates against actuals with all data kept locally and no account required.",
@@ -726,6 +742,12 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   "musescore-find-parallels": msg(
     "Analyze two selected monophonic parts at shared note attacks to spot parallel 5ths, parallel octaves and parallel unisons without writing colors or text into your score. Open Plugins > Find parallels to step through each suspect pair with Previous and Next using MuseScore's native note selection. Turn it off anytime to remove the QML plugin cleanly.",
+  ),
+  "audacity-detect-plosives": msg(
+    "Select speech and choose Analyze > Nyquist > Agent Native > Detect plosives. Review the labels on likely pops without changing the audio. Undo removes the labels.",
+  ),
+  "audacity-tame-sibilance": msg(
+    "Select speech and choose Effect > Nyquist > Agent Native > Tame sibilance. Set the frequency, threshold and reduction, then apply. Undo restores the audio.",
   ),
   "musescore-check-page-turns": msg(
     "Inspect laid-out page boundaries across your score or instrumental part and flag every page turn that lacks enough trailing and leading rest (or has a note tied across the break). Open Plugins > Check page turns, pick your minimum rest in beats, and jump straight to each tight page break with native selection without editing the score. Turn it off anytime to remove the QML plugin cleanly.",
@@ -1243,6 +1265,18 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Build and test check statuses beside proposed changes"),
     msg("Thread tracking for unresolved feedback and merge readiness"),
   ],
+  opendesign: [
+    msg("View the prototype alongside its source code"),
+    msg("Compare typography and layout choices"),
+    msg("Reopen saved projects on the same Mac"),
+    msg("Ask @Claude about a pinned element with the optional Design feedback mod"),
+  ],
+  presenton: [
+    msg("Start from a presentation template"),
+    msg("Review the outline before generating slides"),
+    msg("Edit slide text and adjust layouts"),
+    msg("Get feedback from @Claude on a single slide with the optional Deck feedback mod"),
+  ],
   opendaw: [
     msg("Multitrack timeline arrangement, piano roll editing and clip automation"),
     msg("Built-in synthesizers, drum machines, samplers, reverb, EQ and mastering"),
@@ -1295,6 +1329,7 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Import and export WAV, FLAC, MP3 and Ogg Vorbis audio locally"),
     msg("Apply built-in EQ, compression, noise reduction and pitch effects offline"),
     msg("Runs inside a macOS sandbox that keeps projects private and blocks network egress"),
+    msg("Optional mods label voice pops and soften harsh S sounds"),
   ],
   mixxx: [
     msg("Beatmatch across dual decks with scrolling waveforms, BPM detection and sync"),
@@ -1432,6 +1467,8 @@ const summaries: Readonly<Record<string, string>> = {
   stay: msg("Keep working threads in the main sidebar list."),
   corners: msg("Give buttons and inputs tighter corners."),
   scrollbar: msg("Make scrollbars ten pixels wide."),
+  "opendesign-comments": msg("Mention @Claude in OpenDesign comments."),
+  "presenton-comments": msg("Ask @Claude about a slide in Presenton."),
   "openpencil-agent-mentions": msg("Apply layout and copy fixes from design comments."),
 };
 export function summaryFor(id: string) {

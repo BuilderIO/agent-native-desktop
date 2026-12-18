@@ -1,3 +1,6 @@
+import { hasBackgroundAction, openBackgroundAction } from "./backgroundAction";
+import { useStoreGet } from "./storeGet";
+import { requestConfirmDialog } from "../../confirmDialog";
 import { requestConnectAi } from "~/lib/connectAi";
 import { ReviewedProgress, useRepairPhase } from "./ReviewedProgress";
 import {
@@ -9,18 +12,19 @@ import {
   type GetStage,
 } from "./getProgress";
 import { useLocalModRefresh } from "./localModRefresh";
-import { useId, type ReactNode } from "react";
+import { useContext, useId, type ReactNode } from "react";
 import { useRouter } from "@tanstack/react-router";
 import { openModChat } from "./modAppChat";
+import { useModInstallProgress } from "./useModInstallProgress";
 import { MOD_JOB_FAILURE_TEXT, modFailureMessage, modJobStore } from "./modJobs";
 import { getQueueSnapshot } from "./reviewedGetQueue";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useMessages, useGT } from "gt-react";
-import { MessageCircleIcon } from "lucide-react";
+import { MessageCircleIcon, Undo2Icon } from "lucide-react";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { StoreActionButton } from "./StoreActionButton";
-import { ModManageMenu } from "./ModManageMenu";
+import { ModBatchRow, ModManageMenu } from "./ModManageMenu";
 import type { ReviewedMod, ReviewedMods } from "./useReviewedMods";
 
 // The installer reports one app-wide preview lock on every reviewed item.
@@ -54,10 +58,16 @@ function repairChat(item: ReviewedMod) {
     : (item.adaptationChat ?? savedRepair(item));
 }
 
+function savedUpdate(item: ReviewedMod) {
+  if (!item.installed || item.operation !== "update" || item.phase !== "failed") return;
+  const target = { appId: item.appId, modId: item.id, action: "update" as const };
+  return hasBackgroundAction(target) ? target : undefined;
+}
+
 export function useReviewedError(item: ReviewedMod) {
   const m = useMessages();
   const gt = useGT();
-  if (item.installChat) return;
+  if (item.installChat || savedUpdate(item)) return;
   if (item.connectAI) return gt("Connect AI to finish installing {name}", { name: item.name });
   if ((item.canAdapt && !item.installed) || item.submitting) return;
   if (item.phase !== "failed") {
@@ -284,10 +294,21 @@ function savedRepair(item: ReviewedMod & { attempt?: { id: string } }) {
     return job.thread as ScopedThreadRef;
 }
 
-function ViewChat({ chat, primary }: { chat: ScopedThreadRef; primary?: boolean }) {
+type ChatLink = ScopedThreadRef | (() => Promise<void>);
+
+function ViewChat({
+  chat,
+  primary,
+  progress,
+}: {
+  chat: ChatLink;
+  primary?: boolean;
+  progress?: boolean;
+}) {
   const router = useRouter();
   const gt = useGT();
-  const open = () => void openModChat(router, chat);
+  const open = typeof chat === "function" ? chat : () => void openModChat(router, chat);
+  const label = progress ? gt("View progress") : gt("View chat");
   if (primary)
     return (
       <StoreActionButton installed={false} onClick={open}>
@@ -297,20 +318,39 @@ function ViewChat({ chat, primary }: { chat: ScopedThreadRef; primary?: boolean 
   return (
     <Tooltip>
       <TooltipTrigger
-        render={
-          <Button variant="ghost" size="icon-sm" aria-label={gt("View chat")} onClick={open} />
-        }
+        render={<Button variant="ghost" size="icon-sm" aria-label={label} onClick={open} />}
       >
         <MessageCircleIcon />
       </TooltipTrigger>
-      <TooltipPopup>{gt("View chat")}</TooltipPopup>
+      <TooltipPopup>{label}</TooltipPopup>
     </Tooltip>
   );
 }
 
 export function ReviewedButton({ action, item }: { action: ModActionState; item: ReviewedMod }) {
   const gt = useGT();
+  const router = useRouter();
   const chat = action.chat ?? repairChat(item);
+  useStoreGet(
+    item.id,
+    !chat &&
+      !action.connectAI &&
+      !action.retry &&
+      !item.installed &&
+      (action.adapt || !item.disabledReason)
+      ? action.run
+      : undefined,
+  );
+  const target = savedUpdate(item);
+  if (target)
+    return (
+      <StoreActionButton
+        installed={false}
+        onClick={() => void openBackgroundAction(target, router)}
+      >
+        {gt("Continue in chat")}
+      </StoreActionButton>
+    );
   if (action.pending) return <PendingAction action={action} item={item} chat={chat} />;
   if (chat && !item.connectAI && item.phase !== "cancelled")
     return <ViewChat chat={chat} primary />;
@@ -346,18 +386,12 @@ export function ReviewedButton({ action, item }: { action: ModActionState; item:
 }
 
 // A chat appearing must not rewrap the title and move the row's vertical center.
-function ActionSlot({
-  children,
-  chat,
-}: {
-  children: ReactNode;
-  chat?: ScopedThreadRef | undefined;
-}) {
+function ActionSlot({ children, chat }: { children: ReactNode; chat?: ChatLink | undefined }) {
   return (
     <span className="inline-flex shrink-0 items-center @3xs/listing:flex-row-reverse @md/mod-detail:flex-row-reverse">
       {children}
       {chat ? (
-        <ViewChat chat={chat} />
+        <ViewChat chat={chat} progress={typeof chat === "function"} />
       ) : (
         <Button
           render={<span />}
@@ -382,6 +416,7 @@ function PendingAction({
 }) {
   const gt = useGT();
   const stage = useGetStage(item.appId)?.stage;
+  const progress = useModInstallProgress(item.appId, item.id);
   const phase = useRepairPhase(chat, !!item.applying || item.phase === "building");
   const installing =
     !item.stopping &&
@@ -389,7 +424,7 @@ function PendingAction({
     item.phase !== "waiting" &&
     (!item.operation || item.operation === "install");
   return (
-    <ActionSlot chat={chat}>
+    <ActionSlot chat={item.installChat ? (progress ?? chat) : chat}>
       <ReviewedProgress
         label={phase ?? action.label}
         name={item.name}
@@ -418,24 +453,45 @@ export function ReviewedGroupUndo({
   const group = controller.items.filter((i) => i.appId === appId && i.canUndo);
   if (group.length < 2) return null;
   const undoError = group.find((item) => item.undoError)?.undoError;
+  const names = group.map((item) => item.name).join(", ");
   return (
-    <div className="flex flex-wrap items-center gap-3 rounded-xl bg-muted/50 px-4 py-3 text-sm">
-      <span id={scope} className="min-w-0 flex-1 basis-48 wrap-anywhere">
-        {appName && <span className="mr-2 font-medium">{appName}</span>}
-        {group.map((item) => item.name).join(", ")}
+    <div className="flex min-w-0 flex-wrap items-center gap-x-2 text-xs">
+      <span id={scope} className="sr-only">
+        {names}
       </span>
-      {undoError && <span className="basis-full text-xs text-destructive">{undoError}</span>}
-      <Button
-        size="sm"
-        variant="outline"
-        aria-describedby={scope}
-        disabled={controller.busy || group.some((item) => !!item.disabledReason)}
-        onClick={() => void controller.undo(appId)}
-      >
-        {gt("Undo last change")}
-      </Button>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              size="compact"
+              variant="ghost-muted"
+              aria-label={gt("Undo last change")}
+              aria-describedby={scope}
+              disabled={controller.busy || group.some((item) => !!item.disabledReason)}
+              onClick={() => void controller.undo(appId)}
+            />
+          }
+        >
+          <Undo2Icon />
+          {gt("Undo {count} mods", { count: group.length })}
+        </TooltipTrigger>
+        <TooltipPopup>
+          {appName && <div className="font-medium">{appName}</div>}
+          {names}
+        </TooltipPopup>
+      </Tooltip>
+      {undoError && (
+        <span role="alert" className="basis-full wrap-anywhere text-destructive">
+          {undoError}
+        </span>
+      )}
     </div>
   );
+}
+
+export function InstalledModChat({ item }: { item: ReviewedMod }) {
+  const viewChat = useModInstallProgress(item.appId, item.id);
+  return viewChat ? <ViewChat chat={viewChat} /> : null;
 }
 
 export function ReviewedAction({
@@ -448,23 +504,36 @@ export function ReviewedAction({
   management?: boolean;
 }) {
   const gt = useGT();
+  const activity = useContext(ModBatchRow);
   const action = useReviewedAction(item, controller, management)!;
   const disabled = controller.busy || !!item.disabledReason;
   const menuAction =
-    management && item.installed && action.run && !action.connectAI
+    (management || activity) && item.installed && action.run && !action.connectAI
       ? {
           label: action.label,
           onSelect: action.run,
           disabled: action.update ? !!item.disabledReason : disabled,
         }
       : undefined;
+  const remove = action.remove;
+  const confirmRemove = async () => {
+    const confirmed = await requestConfirmDialog(gt("Uninstall {name}?", { name: item.name }), {
+      variant: "destructive",
+      confirmLabel: gt("Uninstall mod"),
+    });
+    if (confirmed) remove?.onSelect();
+  };
   const menuItems = [
     ...(menuAction ? [menuAction] : []),
     ...(action.rollback ? [{ ...action.rollback, disabled }] : []),
-    ...(action.remove ? [{ ...action.remove, disabled }] : []),
+    ...(remove
+      ? [{ ...remove, disabled, onSelect: activity ? confirmRemove : remove.onSelect }]
+      : []),
   ];
   const hasRepairChat = item.phase === "failed" && !!repairChat(item);
   const failure = useReviewedError(item);
+  if (activity && !item.installed && !action.pending)
+    return <span className="text-destructive">{gt("Needs attention")}</span>;
   const error =
     action.pending || action.adapt
       ? undefined
@@ -475,11 +544,15 @@ export function ReviewedAction({
       role="status"
     >
       {error ? <span className="wrap-anywhere text-destructive">{error}</span> : null}
-      {(!menuAction || hasRepairChat) &&
+      {!(activity && action.reopen) &&
+      (!menuAction || hasRepairChat) &&
       (!management || item.installed || item.phase !== "idle") &&
       !(item.installed && !item.updateAvailable && action.ready) ? (
         <ReviewedButton action={action} item={item} />
       ) : null}
+      {item.installed && !action.pending && !activity && !management && (
+        <InstalledModChat item={item} />
+      )}
       {menuItems.length > 0 ? (
         <ModManageMenu
           name={item.name}

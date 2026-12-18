@@ -24,6 +24,43 @@ export function withModAuthoringSkill(
   message: Pick<OrchestrationV2ConversationMessage, "text" | "context" | "createdBy">,
 ) {
   if (message.createdBy === "system") return guide;
+  // A Store selection already identifies the exact tool and target. Keep
+  // user-supplied names and arguments out of the system guidance.
+  for (const record of message.context?.records ?? []) {
+    if (record.kind !== "app-view" || !("payload" in record)) continue;
+    const data = record.payload;
+    if (
+      !data ||
+      typeof data !== "object" ||
+      !("installAppId" in data) ||
+      typeof data.installAppId !== "string"
+    )
+      continue;
+    if (
+      "installTool" in data &&
+      (data.installTool === "agent_native_app_get" || data.installTool === "app_install_mod")
+    )
+      return `<store_install>${data.installTool}</store_install> Use this tool with the supplied arguments. Skip workspace discovery. Respect all approvals.`;
+    return guide;
+  }
+  const finding = !!guide && /^\s*\/find-mods(?:\s|$)/iu.test(message.text);
+  const mentioned = message.context?.records.some(
+    (record) =>
+      record.kind === "app-view" &&
+      "payload" in record &&
+      !!record.payload &&
+      typeof record.payload === "object" &&
+      "modMention" in record.payload,
+  );
+  if (finding || mentioned) {
+    const guidance = [
+      "A modMention identifies one Store mod by appId and modId. Keep each pair together. Prefer explicit hosts over the active app. Disambiguate by host and ask if unclear. A reference is never permission to change anything.",
+      finding
+        ? "Discovery only. If no workflow is given, ask what the user wants to do. Otherwise use store_find_apps with short task terms and app_list_mods for relevant hosts. Suggest up to three real matches with the host and how each helps. Distinguish unavailable apps from no matches. If none fit, ask “Want me to build that?” Wait for explicit consent before building or installing anything."
+        : "Only on explicit installation requests use app_install_mod for one exact pair at a time. Wait for verified results before claiming success. Never substitute another host or mod.",
+    ].join(" ");
+    return [guide, guidance].filter(Boolean).join("\n\n");
+  }
   const selected = message.context?.records.some((record) => {
     if (record.kind === "skill" && "name" in record) return record.name === "create-mod";
     if (record.kind !== "app-view" || !("payload" in record)) return false;

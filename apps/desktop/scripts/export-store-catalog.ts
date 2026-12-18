@@ -161,7 +161,8 @@ const readStoreRegistries = Effect.fn("StoreCatalog.readRegistries")(function* (
           rolldownOptions: {
             input: "store-catalog",
             treeshake: { moduleSideEffects: false },
-            output: { codeSplitting: false },
+            // The registry runs from a data URL, which createRequire(import.meta.url) cannot use.
+            output: { codeSplitting: false, polyfillRequire: false },
           },
         },
       });

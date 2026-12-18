@@ -125,7 +125,7 @@ it("keeps a half-written, cleared or replaced screenshot away from review and pu
   const fake = fakes();
   const community = createCommunityApps(apps, noGitHub, fake);
   const uploads: CommunityRequest[] = [];
-  const drafts = privateAppDrafts(apps, async (request) => {
+  const drafts = privateAppDrafts(root.path, apps, async (request) => {
     uploads.push(request);
     return uploads.length === 1
       ? { status: 503, json: {} }
@@ -164,7 +164,7 @@ it("prevents overlapping private uploads and keeps listing edits through an offl
   const uploads: CommunityRequest[] = [];
   const started = Promise.withResolvers<void>();
   const offline = Promise.withResolvers<never>();
-  const drafts = privateAppDrafts(apps, async (request) => {
+  const drafts = privateAppDrafts(root.path, apps, async (request) => {
     uploads.push(request);
     if (uploads.length === 1) {
       started.resolve();

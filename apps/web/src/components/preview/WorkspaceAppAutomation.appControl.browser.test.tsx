@@ -1,3 +1,6 @@
+import { appAtomRegistry, AppAtomRegistryProvider } from "~/rpc/atomRegistry";
+import { environmentThreadDetails } from "~/state/threads";
+import { modContext } from "~/lib/appViewContext";
 import { EnvironmentId } from "@t3tools/contracts";
 import { Atom, AsyncResult } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
@@ -35,6 +38,14 @@ const environmentId = EnvironmentId.make("local");
 // Agent tools act on the app, so a chat that is hidden, or never shown in this window, reaches them.
 it("answers app tools for a chat that is not on screen with the launcher's structured result", async () => {
   using _bridge = stubGlobal("desktopBridge", { getClientPlatform: () => "darwin" });
+  const projection = {
+    runs: [{ id: "run", userMessageId: "message", status: "running" }],
+    messages: [{ id: "message", runId: "run", role: "user", text: "Install figcraft:a" }],
+  };
+  const detail = Atom.make<{ projection: typeof projection } | null>(null);
+  using _detail = vi
+    .spyOn(environmentThreadDetails, "quietThreadAtom")
+    .mockReturnValue(detail as never);
   const state = {
     appId: "figcraft",
     displayName: "FigCraft",
@@ -61,13 +72,22 @@ it("answers app tools for a chat that is not on screen with the launcher's struc
       request: {
         requestId: "app-control",
         threadId: "background-chat",
-        input: { operation: "appControl", action: "installMod", mods: ["figcraft:a"] },
+        input: {
+          operation: "appControl",
+          action: "installMod",
+          installRunId: "run",
+          mods: ["figcraft:a"],
+        },
       },
     }),
   );
   await using _screen = await render(
-    <WorkspaceAppAutomation environmentId={environmentId} visibleThreadId="another-chat" />,
+    <AppAtomRegistryProvider>
+      <WorkspaceAppAutomation environmentId={environmentId} visibleThreadId="another-chat" />
+    </AppAtomRegistryProvider>,
   );
+  expect(host.appControl).not.toHaveBeenCalled();
+  appAtomRegistry.set(detail, { projection });
   const answer = await vi.waitFor(() => {
     const found = (commands.mock.calls as unknown as unknown[][]).find(
       ([, , payload]) =>
@@ -82,7 +102,7 @@ it("answers app tools for a chat that is not on screen with the launcher's struc
     result: { status: "ok", state: { appId: "figcraft", mode: "dev" } },
   });
   expect(host.appControl).toHaveBeenCalledWith(
-    { operation: "appControl", action: "installMod", mods: ["figcraft:a"] },
+    { operation: "appControl", action: "installMod", installRunId: "run", mods: ["figcraft:a"] },
     expect.objectContaining({
       threadId: "background-chat",
       threadKey: expect.stringContaining("background-chat"),
@@ -93,4 +113,61 @@ it("answers app tools for a chat that is not on screen with the launcher's struc
     ["figcraft:a"],
     expect.objectContaining({ router: expect.anything() }),
   );
+});
+
+it.each([
+  { operation: "appControl", action: "installMod", app: "figcraft", mods: ["figcraft:a"] },
+  { operation: "acquireApp", action: "get", app: "figcraft" },
+  { operation: "importGithubApp", repo: "example/figcraft" },
+])("rejects a delayed $operation from a Store turn after restart", async (input) => {
+  using _bridge = stubGlobal("desktopBridge", { getClientPlatform: () => "darwin" });
+  const detail = Atom.make({
+    projection: {
+      runs: [{ id: "store", userMessageId: "selection", status: "running" }],
+      messages: [
+        {
+          id: "selection",
+          role: "user",
+          runId: "store",
+          context: { records: [modContext("FigCraft", "Get FigCraft", "figcraft")] },
+        },
+      ],
+    },
+  });
+  using _detail = vi
+    .spyOn(environmentThreadDetails, "quietThreadAtom")
+    .mockReturnValue(detail as never);
+  host.appControl.mockClear();
+  commands.mockClear();
+  const requestId = "stale-" + input.operation;
+  host.requests = Atom.make(
+    AsyncResult.success({
+      type: "request",
+      connectionId: "connection",
+      request: {
+        requestId,
+        threadId: "restored-chat",
+        input: { ...input, installRunId: "store" },
+      },
+    }),
+  );
+  await using _screen = await render(
+    <WorkspaceAppAutomation environmentId={environmentId} visibleThreadId="restored-chat" />,
+  );
+  await vi.waitFor(() =>
+    expect(commands).toHaveBeenCalledWith(
+      expect.anything(),
+      "respond",
+      expect.objectContaining({
+        input: expect.objectContaining({
+          requestId,
+          result: expect.objectContaining({
+            status: "unavailable",
+            message: "This selection belongs to another turn.",
+          }),
+        }),
+      }),
+    ),
+  );
+  expect(host.appControl).not.toHaveBeenCalled();
 });

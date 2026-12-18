@@ -154,6 +154,10 @@ it("round-trips public mod aliases and nested details", () => {
     "openpencil-agent-mentions",
     "posthog-rotate-dashboards",
     "opencode-review",
+    "opendesign-comments",
+    "opendesign-check-tap-targets",
+    "presenton-comments",
+    "presenton-flag-overflow",
     "pireel-import-captions",
     "pireel-correct-all",
     "photocraft-darkroom",
@@ -207,6 +211,10 @@ it("keeps private IDs, unlisted destinations and actions out of public links", (
   expect(appLink("local:private")).toBeUndefined();
   expect(modLink("photocraft-comments")).toBeUndefined();
   expect(modLink("t3:custom")).toBeUndefined();
+  expect(storeDestination({ tab: "mods", localModId: "excalidraw-code" }).modId).toBe(
+    "excalidraw-code",
+  );
+  expect(storeDestination({ tab: "mods", localModId: "t3:custom" }).modId).toBe("t3:custom");
   expect(storeDestination({ tab: "apps", app: "skyline" }).appId).toBeUndefined();
   expect(storeDestination(readStoreLink(protocol + "app/mail-2")).appId).toBeUndefined();
   expect(storeDestination(readStoreLink(protocol + "mod/private")).modId).toBeUndefined();

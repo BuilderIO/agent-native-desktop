@@ -7,7 +7,7 @@ import type {
   LiveAppMod,
   LiveAppState,
 } from "@t3tools/contracts";
-import { useLauncherThreads } from "~/launcherThreadTabs";
+import { threadSelection, useLauncherThreads } from "~/launcherThreadTabs";
 import { appRestartStartedAt, isAppRestarting, reloadApp } from "./appRestarts";
 import { sourceEditor } from "./editorFeatureRequest";
 import { readGetStage } from "./getProgress";
@@ -18,6 +18,9 @@ import {
   isAppInstalled,
   liveTab,
   readLocalApps,
+  reviewAppListing,
+  isLocalApp,
+  canPublishApp,
   showModListing,
   visibleChatEditor,
 } from "./library";
@@ -36,6 +39,7 @@ import {
 import { removeCliMods } from "./useLocalApps";
 import { runtimeModEnabled, runtimeMods } from "./runtimeMods";
 import { hasSource, productionBuild, source, supportsProductionBuild } from "./sourceClient";
+import { confirmPublication } from "./publication";
 import { latestSourceTurn, preparedSourceCheckout } from "./sourceTurn";
 import { isPending, reviewedModsForAgent, type ReviewedMod } from "./useReviewedMods";
 
@@ -175,7 +179,11 @@ async function snapshot(appId: string, threadId?: string): Promise<Snapshot | nu
       id: row.id,
       title: row.name,
       installed: row.installed,
-      enabled: row.installed,
+      enabled:
+        row.installed &&
+        !row.reopenRequired &&
+        !tab?.pendingMods?.has(row.id) &&
+        !tab?.loadingMods?.has(row.id),
       ...(row.updateAvailable && { updateAvailable: true }),
     })),
     ...runtimeModRows(appId),
@@ -189,7 +197,7 @@ async function snapshot(appId: string, threadId?: string): Promise<Snapshot | nu
       id: mod.id,
       title: mod.name,
       installed: mod.enabled,
-      enabled: mod.enabled,
+      enabled: mod.reopenRequired ? false : (mod.active ?? mod.enabled),
     })),
   ];
   const failed = reviewed.find((row) => row.phase === "failed" && !isPending(row));
@@ -299,6 +307,7 @@ async function setMods(
     );
   const queued: string[] = [];
   const done: string[] = [];
+  const pending: string[] = [];
   const refused: string[] = [];
   for (const id of ids) {
     const runtime = Object.values(runtimeMods).find((mod) => mod.id === id && mod.supports(appId));
@@ -312,13 +321,15 @@ async function setMods(
     ) {
       const outcome = await changeHostMod(appId, id, install);
       if (outcome === "cancelled") return result("failed", "Mod installation cancelled.", current);
-      done.push(id);
+      (outcome === "reload" ? pending : done).push(id);
       continue;
     }
     const row = current.reviewed.find((item) => item.id === id)!;
     if (isPending(row)) refused.push(id);
-    else if (row.installed === install) done.push(id);
-    else if (install && row.disabledReason && !row.canAdapt) refused.push(id);
+    else if (row.installed === install) {
+      const active = current.mods.find((mod) => mod.id === id)?.enabled;
+      (install && !active ? pending : done).push(id);
+    } else if (install && row.disabledReason && !row.canAdapt) refused.push(id);
     else if (install) queued.push(id);
     else {
       await reviewedModsForAgent.remove(id);
@@ -333,6 +344,9 @@ async function setMods(
       ? `Installing ${queued.join(", ")} in the background, like Get in the Store; check app_get_state for progress.`
       : "",
     done.length ? `${install ? "Installed" : "Removed"}: ${done.join(", ")}.` : "",
+    pending.length
+      ? `Saved: ${pending.join(", ")}. The changes are not active yet. Save your work and choose Reopen. Do not repeat the change.`
+      : "",
     refused.length
       ? `Not changed: ${refused.join(", ")} (busy, unavailable here, or the app is not installed).`
       : "",
@@ -413,18 +427,119 @@ async function publish(current: Snapshot, threadId: string): Promise<AppControlR
       current,
       { workspace },
     );
-  showModListing(
+  const turn = latestSourceTurn(appId, workspace, threadId);
+  const checked = await source({
+    action: "modProposal",
+    id: appId,
     workspace,
-    latestSourceTurn(appId, workspace, threadId)?.messageId ?? `publish:${Date.now()}`,
-    appId,
+    includeDestination: true,
+    ...(turn?.selectedChange ? { selectedChange: turn.selectedChange } : {}),
+  }).catch((error: unknown) => ({
+    problem: error instanceof Error ? error.message : "Check the listing.",
+  }));
+  if ("problem" in checked) return result("needs_listing", checked.problem, current, { workspace });
+  if (!checked.modDraft || !checked.proposalDigest)
+    return result(
+      "needs_listing",
+      "Check the saved change, listing and screenshots locally.",
+      current,
+      { workspace },
+    );
+  showModListing(workspace, turn?.messageId ?? `publish:${Date.now()}`, appId);
+  return (
+    listingStatus(checked, workspace, current) ??
+    result(
+      "ok",
+      visibleChatEditor() === appId
+        ? "Opened the mod listing for review. Only the person can submit it."
+        : `The listing is ready. Tell the person to open ${displayName}'s chat and choose Review mod listing; only they can submit it.`,
+      current,
+      { workspace },
+    )
   );
-  return result(
-    "ok",
-    visibleChatEditor() === appId
-      ? "Opened the mod listing for review. Only the person can submit it."
-      : `The listing is ready. Tell the person to open ${displayName}'s chat and choose Review mod listing; only they can submit it.`,
-    current,
-    { workspace },
+}
+
+function listingStatus(
+  checked: Awaited<ReturnType<typeof source>>,
+  workspace: string,
+  current?: Snapshot,
+) {
+  if (checked.signInRequired) {
+    const service = checked.signInRequired === "store" ? "Agent Native" : "GitHub CLI";
+    return result(
+      "ok",
+      `The listing is ready locally. Tell the person to sign in to ${service} and refresh the listing. No confirmation button is available. Do not sign in, submit or publish for them.`,
+      current,
+      { workspace },
+    );
+  }
+  if (checked.receiptError)
+    return result(
+      "ok",
+      "The listing is ready locally. Review status is unavailable. Tell the person to refresh the listing. No submission is available.",
+      current,
+      { workspace },
+    );
+  if (checked.receipt?.repo && checked.receipt.revision)
+    return result(
+      "ok",
+      "Verified https://github.com/" + checked.receipt.repo + "/tree/" + checked.receipt.revision,
+      current,
+    );
+  if (checked.receipt?.repo)
+    return result(
+      "ok",
+      "Submitted for Store review. Do not resubmit. Repository: https://github.com/" +
+        checked.receipt.repo,
+      current,
+    );
+  if (checked.receipt && checked.receipt.status !== "withdrawn")
+    return result(
+      "ok",
+      "Review status: " +
+        checked.receipt.status +
+        ". Do not resubmit or publish. Only the person can authorize a public release.",
+      current,
+    );
+}
+
+async function publishApp(threadKey: string, confirmation?: string) {
+  const id = visibleChatEditor();
+  const app = id && liveTab(id)?.app;
+  const active = () =>
+    threadSelection.current === threadKey &&
+    visibleChatEditor() === id &&
+    (chatApp(threadKey) ?? id) === id;
+  if (!id || !app || !isLocalApp(app) || !canPublishApp(app) || !active())
+    return result("unavailable", "Open this saved app’s chat. Private imports cannot be listed.");
+  if (confirmation !== undefined) return confirmPublication(threadKey, id, confirmation);
+  const { workspace, prompt } = await source({ action: "communityGenerate", id: app.localId });
+  if (!workspace || !prompt || !active())
+    return result("unavailable", "The saved app is no longer available.");
+  const checked = await source({
+    action: "communityPreview",
+    id: app.localId,
+    includeDestination: true,
+  }).catch((error: unknown) => ({
+    problem: error instanceof Error ? error.message : "Check the listing files.",
+  }));
+  if (!active()) return result("unavailable", "The active chat changed. Stop here.");
+  if ("problem" in checked || !checked.listing || !checked.proposalDigest)
+    return result(
+      "needs_listing",
+      ("problem" in checked ? checked.problem + " " : "") + prompt,
+      null,
+      { workspace },
+    );
+  reviewAppListing(id, checked.proposalDigest);
+  return (
+    listingStatus(checked, workspace) ??
+    result(
+      "ok",
+      "Opened the app listing. Ask the person to inspect the files and destination. Only they can submit it for review. Do not upload or publish.",
+      null,
+      { workspace },
+    )
   );
 }
 
@@ -452,6 +567,7 @@ async function control(
       return result("unavailable", "This installation is no longer pending.");
   }
   if (!hasSource) return result("unavailable", "Apps are managed only in Agent-Native Desktop.");
+  if (input.action === "publishApp") return publishApp(context.threadKey, input.confirmation);
   const app = input.app?.toLowerCase() === "t3" ? "t3" : (input.app ?? chatApp(context.threadKey));
   if (!app) return result("failed", "This chat belongs to no app. Pass app.");
   if (/^cli-[a-f0-9]{64}$/.test(app)) {
@@ -476,6 +592,8 @@ async function control(
       ? result("ok", "Removed the selected mods with an-mod.")
       : result("unavailable", "Removal was declined. Do not retry unless asked.");
   }
+  if (input.action === "publish" && input.confirmation !== undefined)
+    return confirmPublication(context.threadKey, app, input.confirmation);
   const current = await snapshot(app, context.threadId);
   if (!current) return result("unavailable", `No app "${app}" on this desktop.`);
   switch (input.action) {

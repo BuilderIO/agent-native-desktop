@@ -1,7 +1,7 @@
 // App ids end in "craft". Their mod ids add a suffix, e.g. photocraft-darkroom.
 const isCraft = (id: string) => /craft(?:-|$)/.test(id);
 
-const ordinaryOnly = new Set(["musescore", "syncthing", "helio", "clips"]);
+const ordinaryOnly = new Set(["musescore", "syncthing", "helio", "clips", "storybook"]);
 
 const canHighlight = (id: string) => !ordinaryOnly.has(id);
 

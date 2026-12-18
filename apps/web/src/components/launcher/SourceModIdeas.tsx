@@ -392,9 +392,7 @@ const ideas = new Map(
       {
         name: msg("Unpivot columns"),
         capture: "gridcraft-unpivot-columns" as const,
-        patchSummary: msg(
-          "Turn wide monthly columns into a clean normalized table on a new sheet with your source untouched.",
-        ),
+        patchSummary: msg("Turn columns into rows on a new sheet. Keep the original intact."),
         icon: TableIcon,
         instructions: editorPatchIntents.gridcraft,
       },
@@ -476,9 +474,7 @@ const ideas = new Map(
       {
         name: msg("Focus peaking"),
         capture: "lightcraft-focus-peaking" as const,
-        patchSummary: msg(
-          "Highlight in-focus edges directly on your photo to judge sharpness at a glance.",
-        ),
+        patchSummary: msg("Highlight sharp edges to check focus."),
         icon: FocusIcon,
         instructions: editorPatchIntents.lightcraft,
       },
@@ -682,6 +678,23 @@ const ideas = new Map(
         instructions: sourcePackages["openpencil-merge-shades"].manifest.metadata.intent,
       },
     ],
+    opendesign: [
+      {
+        name: msg("Design feedback"),
+        patchSummary: msg(
+          "Tag @Claude in a comment to get feedback on your work without leaving the design.",
+        ),
+        icon: MessageCircleIcon,
+        instructions: editorPatchIntents.opendesign,
+      },
+      {
+        name: msg("Check tap targets"),
+        patchSha256: sourcePackages["opendesign-check-tap-targets"].patchId,
+        patchSummary: msg("Find small buttons and links at the current preview size."),
+        icon: ScanLineIcon,
+        instructions: sourcePackages["opendesign-check-tap-targets"].manifest.metadata.intent,
+      },
+    ],
     openslide: [
       {
         name: msg("Agent mentions"),
@@ -731,6 +744,23 @@ const ideas = new Map(
         ),
         icon: ScanTextIcon,
         instructions: sourcePackages["openslide-speaker-teleprompter"].manifest.metadata.intent,
+      },
+    ],
+    presenton: [
+      {
+        name: msg("Deck feedback"),
+        patchSummary: msg(
+          "Ask @Claude to tighten a slide or clarify its main point in a comment thread.",
+        ),
+        icon: MessageCircleIcon,
+        instructions: editorPatchIntents.presenton,
+      },
+      {
+        name: msg("Flag overflow"),
+        patchSha256: sourcePackages["presenton-flag-overflow"].patchId,
+        patchSummary: msg("Jump to slides with clipped text."),
+        icon: ScanTextIcon,
+        instructions: sourcePackages["presenton-flag-overflow"].manifest.metadata.intent,
       },
     ],
     univer: [

@@ -1,20 +1,32 @@
+import { BackgroundChat } from "./BackgroundChat";
+import { requestT3Update } from "./t3Update";
 import { AppOptionsMenu } from "./AppOptionsMenu";
 import { useGT } from "gt-react";
-import { DownloadIcon, PauseIcon, PlayIcon, RefreshCwIcon, UnlinkIcon } from "lucide-react";
-import { Fragment, useEffect, useState, type ReactNode } from "react";
+import {
+  AppWindowIcon,
+  CircleAlertIcon,
+  ClockIcon,
+  DownloadIcon,
+  HammerIcon,
+  PauseIcon,
+  PlayIcon,
+  UnlinkIcon,
+} from "lucide-react";
+import { Fragment, useEffect, useId, useState, type ReactNode } from "react";
 import { MenuItem, MenuSeparator } from "../ui/menu";
 import { toastManager } from "../ui/toast";
 import { editorShortcutHref } from "@t3tools/shared/appShortcutLink";
 import { useMacShortcutMenu } from "../appPane/useMacAppMenu";
 import { formatLauncherError } from "./launcherError";
 import { artcraftIcons } from "./icons";
-import { canLaunch, editors, isNativeApp } from "./library";
+import { canLaunch, editors, isNativeApp, t3App } from "./library";
 import { ExcalidrawEditionMenu } from "./excalidrawEditionControls";
-import { AdvancedMenuItems } from "./customModAdvanced";
+import { AdvancedMenuItems, useAdvancedActions } from "./customModAdvanced";
 import type { HistorySlot } from "./historySlot";
 import { source, supportsProductionBuild, productionBuild } from "./sourceClient";
 
-type Action = "install" | "update" | "remove";
+type Action = "install" | "update" | "open" | "remove";
+const macName = "T3 (Custom)";
 
 /** App actions share one overflow menu, separate from window layout. */
 export function ManagedAppMenu({
@@ -80,10 +92,9 @@ export function ManagedAppMenu({
       </ExcalidrawEditionMenu>
     );
   if (!showMacActions && !builds && !history && !storeActions && !editing && !shortcut) return null;
-  const label = showMacActions ? gt("Mac app options") : gt("App options");
   return (
     <AppOptionsMenu
-      label={label}
+      label={gt("App options")}
       busy={busy || !!editing?.busy}
       history={history}
       onOpenChange={(next) => {
@@ -95,16 +106,30 @@ export function ManagedAppMenu({
         }
       }}
     >
-      {open && actions}
-      {open && showMacActions && <MacActions setBusy={setBusy} separate={!!actions} />}
-      {history && (
+      {appId === "t3" ? (
+        open && (
+          <>
+            <T3Actions mac={showMacActions} setBusy={setBusy} builds={buildItems}>
+              {history?.compare}
+              {history?.item}
+              {editing?.items}
+            </T3Actions>
+            {storeActions}
+          </>
+        )
+      ) : (
         <>
-          {(showMacActions || actions) && <MenuSeparator />}
-          {history.compare}
-          {history.item}
+          {open && actions}
+          {history && (
+            <>
+              {actions && <MenuSeparator />}
+              {history.compare}
+              {history.item}
+            </>
+          )}
+          <AdvancedMenuItems appId={appId} />
         </>
       )}
-      <AdvancedMenuItems appId={appId} />
     </AppOptionsMenu>
   );
 }
@@ -145,13 +170,14 @@ function BuildActions({
   if (!status)
     return (
       <MenuItem disabled>
+        <HammerIcon />
         {status === null ? gt("Build options unavailable") : gt("Loading…")}
       </MenuItem>
     );
   return (
     <>
       <MenuItem disabled={status.building} onClick={() => void run("rebuild")}>
-        <RefreshCwIcon />
+        <HammerIcon />
         {status.building ? gt("Rebuilding…") : gt("Rebuild")}
       </MenuItem>
       <MenuItem onClick={() => void run(status.paused ? "resume" : "pause")}>
@@ -171,28 +197,41 @@ function BuildActions({
   );
 }
 
-function MacActions({
+function T3Actions({
   setBusy,
-  separate,
+  mac,
+  builds,
+  children,
 }: {
   readonly setBusy: (value: boolean) => void;
-  readonly separate: boolean;
+  readonly mac: boolean;
+  readonly builds: ReactNode;
+  readonly children: ReactNode;
 }) {
   const gt = useGT();
-  const [app, setApp] = useState<Awaited<ReturnType<typeof source>>>();
+  const description = useId();
+  const latest = useAdvancedActions("t3").find(({ action }) => action === "latest");
+  const [app, setApp] = useState<Awaited<ReturnType<typeof source>> | null>();
   const [onDesktop, setOnDesktop] = useState(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Refresh the installed bundle and shortcut from macOS on each menu open.
   useEffect(() => {
-    void source({ action: "standaloneStatus" }).then(setApp, () => undefined);
+    if (!mac) return;
+    void source({ action: "standaloneStatus" }).then(setApp, () => setApp(null));
     void source({ action: "desktopShortcut" }).then(
       (result) => setOnDesktop(!!result.enabled),
       () => undefined,
     );
-  }, []);
+  }, [mac]);
   async function run(action: Action) {
     setBusy(true);
     try {
-      if (action === "remove") await source({ action: "desktopShortcut", enabled: false });
+      if (action === "update") {
+        const result = await requestT3Update("mac");
+        if (result.status === "busy")
+          toastManager.add({ type: "info", title: gt("Mac app will update when idle") });
+        else if (result.status !== "ok" && result.status !== "declined")
+          toastManager.add({ type: "error", title: gt("Could not update the Mac app") });
+      } else if (action === "remove") await source({ action: "desktopShortcut", enabled: false });
       else {
         const result = await source({
           action: action === "install" ? "standaloneInstall" : "standaloneOpen",
@@ -209,7 +248,8 @@ function MacActions({
       const failures = {
         install: gt("Could not install the Mac app"),
         update: gt("Could not update the Mac app"),
-        remove: gt("Could not remove from Desktop"),
+        open: gt("Could not open {name}", { name: macName }),
+        remove: gt("Could not remove the desktop shortcut"),
       };
       const message = formatLauncherError(cause, "");
       toastManager.add({
@@ -221,31 +261,77 @@ function MacActions({
     setBusy(false);
   }
 
-  if (!app && !onDesktop) return null;
+  const installed = app?.enabled;
+  // Upgrading T3 also refreshes its installed Mac copy. A Mac-only update just syncs the saved build.
+  const deferred = !latest && !!app?.reopenBlocked;
+  const pending = !!latest || (installed && (app.updatePending !== false || deferred));
+  const name = installed ? macName : t3App.name;
+  const title = latest?.updating
+    ? gt("Updating {name}…", { name })
+    : pending
+      ? gt("Update {name}", { name })
+      : gt("Open {name}", { name });
+  const subtitle = latest?.updating
+    ? gt("Replaying your mods…")
+    : latest
+      ? gt("Get the latest version with your mods")
+      : deferred
+        ? gt("Mac app will update when idle")
+        : pending
+          ? gt("Sync your saved changes to the Mac app")
+          : gt("Up to date");
   return (
     <>
-      {separate && <MenuSeparator />}
-      {app?.enabled ? (
-        <MenuItem disabled={app.reopenBlocked} onClick={() => void run("update")}>
-          <RefreshCwIcon className="text-muted-foreground" />
-          {app.reopenBlocked
-            ? gt("Mac app will update when idle")
-            : app.updatePending === false
-              ? gt("Open Mac app")
-              : gt("Update Mac app")}
+      {mac && app === undefined ? (
+        <MenuItem disabled>
+          <AppWindowIcon />
+          {gt("Loading…")}
         </MenuItem>
-      ) : app ? (
+      ) : pending || installed ? (
+        <MenuItem
+          aria-label={title}
+          aria-describedby={description}
+          disabled={deferred || !!latest?.updating}
+          onClick={latest?.run ?? (() => void run(pending ? "update" : "open"))}
+        >
+          {deferred || latest?.updating ? (
+            <ClockIcon />
+          ) : pending ? (
+            <DownloadIcon />
+          ) : (
+            <AppWindowIcon />
+          )}
+          <span className="flex min-w-0 flex-col">
+            <span className="font-medium">{title}</span>
+            <span id={description} className="text-xs text-muted-foreground">
+              {subtitle}
+            </span>
+          </span>
+        </MenuItem>
+      ) : null}
+      {mac && app === null && (
+        <MenuItem disabled>
+          <CircleAlertIcon />
+          {gt("Mac app status unavailable")}
+        </MenuItem>
+      )}
+      {app && !installed && (
         <MenuItem onClick={() => void run("install")}>
-          <DownloadIcon className="text-muted-foreground" />
-          {gt("Install as Mac app")}
+          <DownloadIcon />
+          {gt("Install {name}", { name: macName })}
         </MenuItem>
-      ) : null}
-      {onDesktop ? (
-        <MenuItem onClick={() => void run("remove")}>
-          <UnlinkIcon className="text-muted-foreground" />
-          {gt("Remove from Desktop")}
-        </MenuItem>
-      ) : null}
+      )}
+      {mac && <BackgroundChat menu appId="t3" action="update" modId="mac" />}
+      {children}
+      <AdvancedMenuItems appId="t3">
+        {builds}
+        {onDesktop && (
+          <MenuItem onClick={() => void run("remove")}>
+            <UnlinkIcon />
+            {gt("Remove desktop shortcut")}
+          </MenuItem>
+        )}
+      </AdvancedMenuItems>
     </>
   );
 }

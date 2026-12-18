@@ -14,6 +14,8 @@ import zedCompareSyntax from "../../../../../agent-native/mods/zed/zed-compare-s
 import zedOpenWorkspace from "../../../../../agent-native/mods/zed/zed-open-workspace/mod.json" with { type: "json" };
 import musescoreFindParallels from "../../../../../agent-native/mods/musescore/musescore-find-parallels/mod.json" with { type: "json" };
 import musescoreCheckPageTurns from "../../../../../agent-native/mods/musescore/musescore-check-page-turns/mod.json" with { type: "json" };
+import audacityDetectPlosives from "../../../../../agent-native/mods/audacity/audacity-detect-plosives/mod.json" with { type: "json" };
+import audacityTameSibilance from "../../../../../agent-native/mods/audacity/audacity-tame-sibilance/mod.json" with { type: "json" };
 import { descriptionFor } from "./storeDescriptions";
 import { immichModListings } from "./developerToolsCatalog";
 import { msg } from "gt-react";
@@ -61,6 +63,8 @@ packaged.set(zedCompareSyntax.id, zedCompareSyntax);
 packaged.set(zedOpenWorkspace.id, zedOpenWorkspace);
 packaged.set(musescoreFindParallels.id, musescoreFindParallels);
 packaged.set(musescoreCheckPageTurns.id, musescoreCheckPageTurns);
+packaged.set(audacityDetectPlosives.id, audacityDetectPlosives);
+packaged.set(audacityTameSibilance.id, audacityTameSibilance);
 
 function asset(manifest: { app: string; id: string }, path: string) {
   return packageMedia[
@@ -199,9 +203,7 @@ const summaries = new Map([
   ],
   [
     "gridcraft-unpivot-columns",
-    msg(
-      "Turn wide monthly columns into a clean normalized table on a new sheet with your source untouched.",
-    ),
+    msg("Turn columns into rows on a new sheet. Keep the original intact."),
   ],
   [
     "gridcraft-compare-sheets",
@@ -244,10 +246,7 @@ const summaries = new Map([
       "List shapes whose edges land between whole pixels at your export scale before you export.",
     ),
   ],
-  [
-    "lightcraft-focus-peaking",
-    msg("Highlight in-focus edges directly on your photo to judge sharpness at a glance."),
-  ],
+  ["lightcraft-focus-peaking", msg("Highlight sharp edges to check focus.")],
   [
     "lightcraft-blink-compare",
     msg(
@@ -293,6 +292,11 @@ const summaries = new Map([
     "opendaw-strip-silence",
     msg("Cut the dead air between vocal takes while keeping every phrase on the beat."),
   ],
+  [
+    "opendesign-check-tap-targets",
+    msg("Find small buttons and links at the current preview size."),
+  ],
+  ["presenton-flag-overflow", msg("Jump to slides with clipped text.")],
   ["pireel-import-captions", msg("Bring an SRT file onto the timeline as editable captions.")],
   [
     "pireel-correct-all",
@@ -432,6 +436,8 @@ const summaries = new Map([
     "ghostty-macos-comfort",
     msg("Use Option as Alt, copy-on-select, balanced padding and the Ctrl+` quick terminal."),
   ],
+  ["presenton-comments", msg("Ask @Claude to refine a slide.")],
+  ["opendesign-comments", msg("Mention @Claude in an OpenDesign comment.")],
   [
     "univer-agent-mentions",
     msg("Ask Claude or ChatGPT about a cell and get a reply in the same thread."),
@@ -589,6 +595,11 @@ const summaries = new Map([
     msg("Jump to part page breaks with too little rest to turn the page."),
   ],
   [
+    "audacity-detect-plosives",
+    msg("Label the pops and thumps in a voice recording so you can fix each one."),
+  ],
+  ["audacity-tame-sibilance", msg("Soften harsh S and SH sounds in a voice recording.")],
+  [
     "svgedit-select-matching-paint",
     msg(
       "Select unlocked visible shapes with the same solid fill or stroke without touching gradients or inherited styles.",
@@ -632,6 +643,8 @@ const nativeKeys = new Map([
   ["immich:selection-focus", "immich-selection-focus"],
   ["immich:thumbnail-privacy", "immich-thumbnail-privacy"],
   ["opencode", "opencode-review"],
+  ["presenton", "presenton-comments"],
+  ["opendesign", "opendesign-comments"],
   ["openslide", "openslide-agent-mentions"],
   ["pireel", "pireel-import-captions"],
   ["openpencil", "openpencil-agent-mentions"],
@@ -674,6 +687,8 @@ const nativeKeys = new Map([
   ["ghostty:fix-this-error", "ghostty-fix-this-error"],
   ["ghostty:natural-language-terminal", "ghostty-natural-language-terminal"],
   ["ghostty:macos-comfort", "ghostty-macos-comfort"],
+  ["opendesign:comments", "opendesign-comments"],
+  ["presenton:comments", "presenton-comments"],
   ["openpencil:comments", "openpencil-agent-mentions"],
   ["zen:agent-split-view", "zen-agent-split-view"],
   ["zen:ask-my-tabs", "zen-ask-my-tabs"],
@@ -696,6 +711,8 @@ const nativeKeys = new Map([
   ["helio:arpeggio-patterns", "helio-arpeggio-patterns"],
   ["musescore:find-parallels", "musescore-find-parallels"],
   ["musescore:check-page-turns", "musescore-check-page-turns"],
+  ["audacity:detect-plosives", "audacity-detect-plosives"],
+  ["audacity:tame-sibilance", "audacity-tame-sibilance"],
   ["svgedit:select-matching-paint", "svgedit-select-matching-paint"],
   ["svgedit:merge-shades", "svgedit-merge-shades"],
   ["graphviz:trace-branch", "graphviz-trace-branch"],
@@ -785,7 +802,7 @@ export function ModArtwork({
   small = false,
 }: {
   readonly id: string;
-  readonly small?: boolean;
+  readonly small?: boolean | "mini";
 }) {
   const key = keyFor(id);
   const manifest = key && packaged.get(key);
@@ -797,7 +814,13 @@ export function ModArtwork({
       alt=""
       width={64}
       height={64}
-      className={small ? "size-11 shrink-0 rounded-xl" : "size-16 shrink-0 rounded-2xl"}
+      className={
+        small === "mini"
+          ? "size-5 shrink-0 rounded-md"
+          : small
+            ? "size-11 shrink-0 rounded-xl"
+            : "size-16 shrink-0 rounded-2xl"
+      }
       src={icon || custom}
     />
   );

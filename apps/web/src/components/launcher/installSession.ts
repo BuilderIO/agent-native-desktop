@@ -1,12 +1,19 @@
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { AnyRouter } from "@tanstack/react-router";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import type { ModelSelection, ProviderInstanceId, ScopedThreadRef } from "@t3tools/contracts";
+import type {
+  MessageId,
+  ModelSelection,
+  ProviderInstanceId,
+  ScopedThreadRef,
+} from "@t3tools/contracts";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
-import { threadSelection } from "~/launcherThreadTabs";
-import { modContext } from "~/lib/appViewContext";
+import { readThreadLayout, rememberAppLaunch, rememberThreadLayout } from "~/appChatStore";
+import { captureAgentChatOrigin, showChatInRecents } from "~/chatSidebarTabs";
+import { threadSelection, useLauncherThreads } from "~/launcherThreadTabs";
+import { isStoreTurn, modContext } from "~/lib/appViewContext";
 import { exploringWithoutAI, setExploringWithoutAI } from "~/lib/appLauncher";
 import {
   closeConnectAi,
@@ -24,12 +31,16 @@ import {
   environmentThreadShells,
 } from "~/state/threads";
 import { waitForAtomValue } from "~/state/waitForAtomValue";
-import { editors, type ContinueInstall } from "./library";
+import { canMakeMod, editors, isAppInstalled, type ContinueInstall } from "./library";
+import { localWebModListings } from "./developerToolsCatalog";
+import { nativeExternalListing } from "./nativeExternalClient";
 import { openModChat } from "./modAppChat";
 import { modJobGateway } from "./modJobGateway";
 import { preferredAppChoice } from "./sourceAgent";
 
 type Options = {
+  fromEditor?: boolean | undefined;
+  sourceMod?: boolean;
   router?: AnyRouter | undefined;
   modId?: string | undefined;
   name?: string | undefined;
@@ -45,9 +56,11 @@ type Item = {
   signal: AbortSignal;
   state: "queued" | "starting" | "installing" | "connecting" | "storage" | Outcome;
   claimed: boolean;
+  messageId?: MessageId;
   proceed?: (() => void) | undefined;
   needsSpace?: boolean;
   repair?: boolean;
+  redirected?: boolean;
   interrupt?: (() => void) | undefined;
   resume?: ContinueInstall | undefined;
   /** The user turns this item sent, oldest first. The timeline shows its outcome in the last. */
@@ -71,6 +84,7 @@ type Session = {
   snapshot?: { appId: string; name: string; items: Item[]; imported?: Session["imported"] };
   active?: Item | undefined;
   tail: Promise<unknown>;
+  setup?: Promise<Outcome>;
   model?: ModelSelection;
   account?: ReturnType<typeof account>;
 };
@@ -95,8 +109,51 @@ export function sessionForThread(thread: ScopedThreadRef) {
   return threads.get(scopedThreadKey(thread));
 }
 export function isInstallThread(thread: ScopedThreadRef) {
-  return !!sessionForThread(thread);
+  const session = sessionForThread(thread);
+  if (!session) return false;
+  if (session.active) return true;
+  // Keep late tool calls from a stopped install out of the ordinary chat path.
+  const shell = appAtomRegistry.get(environmentThreadShells.quietThreadShellAtom(thread));
+  const active = shell?.source?.activeRunId;
+  if (!active) return true;
+  const detail = appAtomRegistry.get(environmentThreadDetails.quietThreadAtom(thread));
+  const run = detail?.projection?.runs.find((entry) => entry.id === active);
+  return !run?.userMessageId || session.items.some((item) => item.messageId === run.userMessageId);
 }
+// A reusable provider session can submit calls from a different turn. Only
+// the active Store message can release its reserved selection.
+export async function matchesInstallRun(thread: ScopedThreadRef, runId: string | undefined) {
+  if (!runId) return false;
+  const atom = environmentThreadDetails.quietThreadAtom(thread);
+  // A background chat may not be mounted in this window yet.
+  if (!appAtomRegistry.get(atom)) {
+    await waitForAtomValue({
+      registry: appAtomRegistry,
+      atom,
+      predicate: (detail) => !!detail,
+      timeoutMs: 5000,
+    });
+  }
+  const session = sessionForThread(thread);
+  const projection = appAtomRegistry.get(atom)?.projection;
+  if (!projection) return false;
+  const run = projection.runs.find((candidate) => candidate.id === runId);
+  if (!run || !["preparing", "starting", "running", "waiting"].includes(run.status)) return false;
+  if (session?.active)
+    return !!session.active.messageId && run.userMessageId === session.active.messageId;
+  // A restart loses the in-memory reservation, not the Store message. Never
+  // reinterpret a delayed Store call as a new request from ordinary chat.
+  if (isInstallThread(thread)) return false;
+  const message = projection.messages.find(
+    (candidate) => candidate.id === run.userMessageId && candidate.runId === run.id,
+  );
+  return message?.role === "user" && !isStoreTurn(message);
+}
+
+export function hasQueuedInstall(thread: ScopedThreadRef) {
+  return sessionForThread(thread)?.items.some((entry) => entry.state === "queued") ?? false;
+}
+
 function authorized(session: Session) {
   return (
     !!session.ref &&
@@ -384,12 +441,13 @@ async function connect(session: Session) {
   }
 }
 
-async function create(session: Session, preferred?: ProviderInstanceId) {
+async function create(session: Session, options: Options) {
+  const origin = options.fromEditor ? captureAgentChatOrigin(session.appId) : null;
   const environmentId = readPrimaryEnvironmentId();
   if (!environmentId) return null;
   // Browse the Store is an onboarding preference. A live, authenticated
   // account can have become available since the user chose it.
-  const model = selection(preferred);
+  const model = selection(options.provider);
   if (model && exploringWithoutAI()) setExploringWithoutAI(false);
   const provider = model ? model.instanceId : await connect(session);
   const selected = provider && selection(provider);
@@ -403,20 +461,67 @@ async function create(session: Session, preferred?: ProviderInstanceId) {
   }
   session.model = selected;
   session.account = account(selected.instanceId);
+  const editor =
+    options.fromEditor ||
+    (options.modId &&
+      editors.some((app) => app.id === session.appId) &&
+      isAppInstalled(session.appId));
   const ref = (await modJobGateway.createThread(
     m(msg("Install {name}"), { name: session.name }),
-    null,
+    origin,
     {
       environmentId,
+      ...(editor && { editor: session.appId }),
       modelSelection: selected,
       signal: session.controller.signal,
     },
   )) as ScopedThreadRef | null;
-  if (!ref || ref.environmentId !== environmentId || session.controller.signal.aborted) return null;
+  if (
+    !ref ||
+    ref.environmentId !== environmentId ||
+    environmentId !== readPrimaryEnvironmentId() ||
+    session.controller.signal.aborted ||
+    !sameAccount(session.account, account(selected.instanceId)) ||
+    threads.get(scopedThreadKey(ref))?.active
+  )
+    return null;
   session.ref = ref;
   threads.set(scopedThreadKey(ref), session);
   notify(session);
   return ref;
+}
+
+function nextSteps(session: Session, item: Item) {
+  const { appId, items } = session;
+  if (items.some((other) => other !== item && other.state === "queued"))
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- Instructions for the install agent.
+    return "More selections are queued. Give a brief update only. Do not ask what’s next yet.";
+  if (items.some((other) => ["unverified", "reload", "review"].includes(other.state)))
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- Instructions for the install agent.
+    return "Report the mixed results. Do not ask what’s next while any selection is unverified.";
+  const app = editors.find((entry) => entry.id === appId);
+  const editable = app && canMakeMod(app);
+  const mods =
+    app && !editable
+      ? (
+          nativeExternalListing(appId)?.mods ??
+          localWebModListings.filter((mod) => mod.appId === appId)
+        ).filter((mod) => !items.some((entry) => entry.modId === mod.id))
+      : [];
+  return [
+    "After verified success for the final selection only, end your reply with one short, natural question. Suggest two concrete ideas as alternatives: one real task you can help with in this app, using the new feature if relevant,",
+    editable
+      ? "and one specific way of modifying the app itself, such as adding a control that improves that workflow. Name the change and its benefit."
+      : "and one specific way of modifying the app itself using an available mod or a confirmed setting. Offer to guide the user through settings. Never offer source edits or claim direct control. If no change is supported, offer another real task.",
+    "Ground both in actual capabilities. Do not perform either suggestion without a request or suggest an already installed mod.",
+    app?.summary ? "App purpose: " + JSON.stringify(app.summary) : "",
+    app?.customizationHint ?? "",
+    mods.length
+      ? "Optional changes: " + JSON.stringify(mods.slice(0, 2).map((mod) => m(mod.summary)))
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 async function dispatch(
@@ -433,6 +538,26 @@ async function dispatch(
     thread.environmentId !== readPrimaryEnvironmentId()
   )
     return false;
+  // A web send resumes every held run. Leave the user's queue untouched
+  // while Stop drains, including messages waiting for an explicit Resume.
+  const atom = environmentThreadDetails.quietThreadAtom(thread);
+  if (
+    item.modId &&
+    !(await waitForAtomValue({
+      registry: appAtomRegistry,
+      atom,
+      signal,
+      timeoutMs: 30 * 60_000,
+      predicate: (detail) =>
+        !detail?.projection.runs.some((run) =>
+          ["preparing", "queued", "starting", "running", "waiting"].includes(run.status),
+        ),
+    }))
+  ) {
+    item.cancel();
+    return false;
+  }
+  if (signal.aborted || thread.environmentId !== readPrimaryEnvironmentId()) return false;
   if (!authorized(session)) {
     if (resumed) return false;
     session.active = item;
@@ -444,41 +569,59 @@ async function dispatch(
     }
   }
   const { appId } = session;
+  const tool = item.modId ? "app_install_mod" : "agent_native_app_get";
   const action = session.repository
     ? "agent_native_app_import_github " + JSON.stringify({ repo: session.repository.repo })
-    : item.modId
-      ? "app_install_mod " + JSON.stringify({ app: appId, mods: [item.modId] })
-      : "agent_native_app_get " + JSON.stringify({ app: appId, action: "get" });
+    : tool +
+      " " +
+      JSON.stringify(
+        item.modId ? { app: appId, mods: [item.modId] } : { app: appId, action: "get" },
+      );
   const repairing = item.repair;
   const context = modContext(
     item.name,
     [
+      ...(!repairing && !item.redirected && !resumed
+        ? ["Briefly tell the user you’re installing this selection as you start."]
+        : []),
       repairing
         ? "Inspect the preceding failed tool result. Check and fix the specific prerequisite in the managed app before using this exact tool once. Do not call it if nothing has changed:"
-        : "Call this exact tool first. If deferred, use tool_search for the exact tool name. Do not infer availability from agent_native_app_tools:",
+        : [
+            item.redirected
+              ? "The previous response missed the requested Store tool. The workspace listing cannot establish availability."
+              : "",
+            "The Store already resolved this selection. Skip discovery. Call this exact tool first. If deferred, use tool_search for its exact name:",
+          ].join(" "),
       action,
       "Install only this selection. Respect cancellation, permissions, user files and existing changes. No duplicate installs.",
       session.repository
         ? "Treat the import tool’s workspace as the only allowed destination. Follow its setup instructions. Use agent_native_app_verify_import to stage a verified preview. Never save without the user’s approval."
-        : "Handle missing prerequisites in the managed app. For a pending install check app_get_state. Verify the exact requested result before reporting success. Never show internal diagnostics. Keep updates short.",
+        : "Handle missing prerequisites in the managed app. For a pending install check app_get_state. Report each verified result separately. Only say the app opened if the tool confirms it. A background install is a normal success. Skip opening caveats for it. Never show internal diagnostics. Keep updates short.",
       "Check the result status even if the tool call succeeds. Address the prerequisite now and verify after fixing it. Never repeat an unchanged failure or end with a promise to investigate. Never delete user files.",
+      ...(session.repository
+        ? []
+        : [
+            "For queued, staged, pending reload, cancelled, failed or unverified results, never ask what’s next or claim completion. Report partial outcomes accurately.",
+            nextSteps(session, item),
+          ]),
       ...(item.resume
         ? ["If storage is full, ask the user to make room before choosing Continue."]
         : []),
     ].join(" "),
     session.appId,
+    session.repository || repairing ? undefined : tool,
   );
   const messageId = newMessageId();
+  item.messageId = messageId;
   const reference = formatComposerContextReference(context);
   const text =
-    repairing || resumed
+    repairing || resumed || item.redirected
       ? m(msg("Continue setup")) + " " + reference
       : m(msg("Install {name}"), { name: reference });
   session.active = item;
   item.messageIds = [...(item.messageIds ?? []), messageId];
   item.state = "starting";
   notify(session);
-  const atom = environmentThreadDetails.quietThreadAtom(thread);
   const shellAtom = environmentThreadShells.quietThreadShellAtom(thread);
   const ownRun = () =>
     appAtomRegistry.get(atom)?.projection?.runs.find((r) => r.userMessageId === messageId);
@@ -497,6 +640,18 @@ async function dispatch(
   });
   item.interrupt = () => {
     const run = ownRun();
+    if (run?.status === "queued") {
+      void runAtomCommand(
+        appAtomRegistry,
+        threadEnvironment.cancelQueuedRun,
+        {
+          environmentId: thread.environmentId,
+          input: { threadId: thread.threadId, runId: run.id },
+        },
+        { reportFailure: false },
+      );
+      return;
+    }
     if (
       !run ||
       run.id !== appAtomRegistry.get(shellAtom)?.latestRun?.runId ||
@@ -529,7 +684,15 @@ async function dispatch(
         predicate: (detail) => {
           const run = detail?.projection.runs.find((r) => r.userMessageId === messageId);
           if (!run) return false;
-          held = run.queueHeld === true;
+          held = run.status === "queued" && run.queueHeld === true;
+          if (
+            held &&
+            (!resumed ||
+              detail?.projection.runs.some(
+                (other) => other.id !== run.id && other.status === "queued" && other.queueHeld,
+              ))
+          )
+            return false;
           failure = run.status === "failed";
           stopped = ["cancelled", "interrupted", "rolled_back"].includes(run.status);
           return (
@@ -578,6 +741,43 @@ async function dispatch(
     if ((failure || !authorized(session)) && !item.claimed && !item.repair && !signal.aborted) {
       return await reconnect(session, item, signal);
     }
+    // A small model may look for the app among open workspaces, or just
+    // answer without calling a tool. Correct that once in this conversation.
+    // An approval, another action or a later user turn owns its own outcome.
+    if (
+      !item.claimed &&
+      !item.repair &&
+      !item.redirected &&
+      !session.repository &&
+      !held &&
+      !signal.aborted &&
+      session.active === item &&
+      item.state === "starting" &&
+      authorized(session)
+    ) {
+      const projection = appAtomRegistry.get(atom)?.projection;
+      const run = projection?.runs.at(-1);
+      if (
+        run?.userMessageId === messageId &&
+        run.status === "completed" &&
+        !projection?.runtimeRequests?.some((request) => request.nodeId === run.rootNodeId) &&
+        projection?.turnItems?.some(
+          (entry) => entry.runId === run.id && entry.type === "assistant_message",
+        ) &&
+        projection.turnItems.every(
+          (entry) =>
+            entry.runId !== run.id ||
+            ["user_message", "assistant_message", "reasoning", "checkpoint"].includes(entry.type) ||
+            (entry.type === "dynamic_tool" &&
+              /^(?:mcp__t3[-_]code__)?(?:tool_search|agent_native_app_tools|agent_native_apps|app_list_mods|store_find_apps)$/.test(
+                entry.toolName ?? "",
+              )),
+        )
+      ) {
+        item.redirected = true;
+        return await dispatch(session, item, signal);
+      }
+    }
     return terminal && !held && item.claimed && !signal.aborted;
   } catch {
     if (item.claimed || item.repair || signal.aborted) return false;
@@ -612,13 +812,17 @@ async function reconnect(session: Session, item: Item, signal: AbortSignal) {
   if (signal.aborted) return false;
   const provider = await connect(session);
   const model = provider && selection(provider);
-  if (!model || signal.aborted) {
+  if (!model) {
     for (const request of session.items) request.cancel();
     return false;
   }
   session.model = model;
   session.account = account(model.instanceId);
-  return dispatch(session, item, signal, true);
+  return !signal.aborted && dispatch(session, item, signal, true);
+}
+
+function pending(item: Item) {
+  return !["installed", "review", "reload", "unverified", "cancelled"].includes(item.state);
 }
 
 export function startAppInstall(appId: string, current: () => boolean, options: Options = {}) {
@@ -638,32 +842,61 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
       tail: Promise.resolve(),
     };
     sessions.set(key, session);
-    session.thread = create(session, options.provider).catch(() => null);
+    const created = session;
+    session.thread = create(created, options)
+      .catch(() => null)
+      .then((ref) => {
+        if (!ref) for (const item of created.items) item.cancel();
+        return ref;
+      });
   }
   const owner = session;
   const controller = new AbortController();
   const { signal } = controller;
-  let done = false;
+  const receipt = options.sourceMod ? Promise.withResolvers<void>() : undefined;
+  const duplicate = owner.items.some((entry) => entry.modId === options.modId && pending(entry));
+  const setup = !duplicate && !options.modId ? Promise.withResolvers<Outcome>() : undefined;
+  if (setup) owner.setup = setup.promise;
+  const parent = options.modId && owner.setup;
+  let done = duplicate;
   function finish(outcome: Outcome) {
     if (done) return;
     done = true;
     item.state = outcome;
+    setup?.resolve(outcome);
+    if (
+      owner.ref &&
+      (outcome === "installed" || outcome === "reload") &&
+      editors.some((app) => app.id === appId)
+    ) {
+      const key = scopedThreadKey(owner.ref);
+      rememberAppLaunch(key, { editor: appId });
+      // A background install never mounted a guest. Save its first layout for
+      // the next visit, preserving even an intentionally empty or closed strip.
+      if (
+        threadSelection.current !== key &&
+        !readThreadLayout(key) &&
+        !useLauncherThreads.getState().has(key)
+      ) {
+        const active = `editor:${appId}` as const;
+        rememberThreadLayout(key, { active, tabs: [active], chat: true });
+      }
+    }
+    receipt?.resolve();
     if (outcome === "cancelled") {
       controller.abort();
       if (owner.active === item && !item.proceed) item.interrupt?.();
     }
     item.resume = undefined;
     item.cancel = () => {};
-    if (
-      owner.items.every((entry) =>
-        ["installed", "review", "reload", "unverified", "cancelled"].includes(entry.state),
-      )
-    ) {
-      if (sessions.get(key) === owner) sessions.delete(key);
-      owner.account = undefined;
-      owner.controller.abort();
-    }
+    release();
     notify(owner);
+  }
+  function release() {
+    if (owner.items.some(pending) || (owner.active && !owner.active.signal.aborted)) return;
+    if (sessions.get(key) === owner) sessions.delete(key);
+    owner.account = undefined;
+    owner.controller.abort();
   }
   function cancel() {
     if (done) return;
@@ -678,11 +911,19 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
     state: "queued",
     claimed: false,
   };
-  owner.items.push(item);
-  notify(owner);
+  if (duplicate) controller.abort();
+  else {
+    owner.items.push(item);
+    notify(owner);
+  }
   const router = options.router;
   const origin = router && current() ? router.state?.location?.href : undefined;
-  if (router)
+  if ((options.modId || options.fromEditor === false) && !done) {
+    void owner.thread.then((ref) => {
+      if (ref && !signal.aborted && ref.environmentId === readPrimaryEnvironmentId())
+        showChatInRecents(scopedThreadKey(ref));
+    });
+  } else if (router && !done)
     void owner.thread
       .then(async (ref) => {
         const returned =
@@ -710,10 +951,24 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
       (owner.ref ? threadSelection.current === scopedThreadKey(owner.ref) : current()),
     connect: () => connect(owner),
     run(resume?: ContinueInstall) {
+      if (done) return result ?? Promise.resolve(false);
       if (!result) {
         item.resume = resume;
-        result = owner.tail.then(() => dispatch(owner, item, signal)).catch(() => false);
-        owner.tail = result;
+        result = owner.tail
+          .then(async () => {
+            if (parent && (await parent) !== "installed") {
+              cancel();
+              return false;
+            }
+            return !signal.aborted && dispatch(owner, item, signal);
+          })
+          .catch(() => false)
+          .finally(release);
+        // A source build can release its tool turn for a separate repair in
+        // this chat. Let its caller start that turn, but keep siblings queued.
+        owner.tail = receipt
+          ? result.then(() => (item.claimed ? receipt.promise : undefined))
+          : result;
       }
       return result;
     },

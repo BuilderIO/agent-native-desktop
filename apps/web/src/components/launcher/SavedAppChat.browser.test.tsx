@@ -58,6 +58,22 @@ it("restores a saved app's chat and unsent attachment from Recent with the sideb
   removeLocalStorageItem("chat_thread_sidebar_open");
   const savedThread = threadWithHistory("saved-reading-list", 3);
   const ref = { environmentId: ENVIRONMENT_ID, threadId: savedThread.id };
+  const repair = threadWithHistory("reading-repair", 2);
+  const repairRef = { environmentId: ENVIRONMENT_ID, threadId: repair.id };
+  const locator =
+    "agent-native:action:" +
+    JSON.stringify([ENVIRONMENT_ID, "local:reading", "restore", "local-edit"]);
+  localStorage.setItem(locator, JSON.stringify({ threadId: repair.id, status: "failed" }));
+  using _cleanup = {
+    [Symbol.dispose]() {
+      removeLocalStorageItem(locator);
+    },
+  };
+  rememberThreadLayout(scopedThreadKey(repairRef), {
+    tabs: ["editor:local:reading"],
+    active: "editor:local:reading",
+    chat: false,
+  });
   // A cold return has only the persisted layout, without a mounted editor or build draft.
   rememberThreadLayout(scopedThreadKey(ref), {
     tabs: ["editor:local:reading"],
@@ -75,6 +91,7 @@ it("restores a saved app's chat and unsent attachment from Recent with the sideb
   const file = new File([blob], "tile.png", { type: blob.type });
   await act(() => {
     launchFakeThread(savedThread);
+    launchFakeThread(repair);
     store.setPrompt(ref, "Keep my book open");
     store.addImage(ref, {
       type: "image",
@@ -119,4 +136,12 @@ it("restores a saved app's chat and unsent attachment from Recent with the sideb
   await item("Edit with agent").click();
   await expectChat();
   expect(app.container.querySelector("[data-style-tab] iframe")).toBe(saved);
+  await options.click();
+  await item("Open repair chat").click();
+  await expect.element(page.getByText("reading-repair: question 1")).toBeVisible();
+  expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${repair.id}`);
+  await checkStrip();
+  expect(app.container.querySelector("[data-style-tab] iframe")).toBe(saved);
+  expect(store.getComposerDraft(ref)?.prompt).toBe("Keep my book open");
+  expect(startChat).not.toHaveBeenCalled();
 });

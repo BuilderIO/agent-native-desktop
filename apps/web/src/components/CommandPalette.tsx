@@ -1,3 +1,4 @@
+import { LauncherPaletteCatalog, useLauncherSearch } from "./CommandPaletteLauncher";
 import { IS_AGENT_NATIVE } from "../branding";
 import { dispatchMenuAction } from "../shortcuts/dispatcher";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -213,6 +214,7 @@ import {
   browseInputEndPaddingClass,
   buildBrowseGroups,
   buildRootGroups,
+  mergeLauncherGroups,
   buildLinkedThreadActionItems,
   buildCommandPaletteRows,
   enumerateCommandPaletteItems,
@@ -401,6 +403,17 @@ function CommandPaletteDialog(props: {
 }) {
   const gt = useGT();
   const composerHandleRef = useComposerHandleContext();
+  const launcherPreview = useLauncherPreview();
+  const launcher = IS_AGENT_NATIVE && launcherPreview;
+  const commands = (
+    <OpenCommandPaletteDialog
+      key={props.session}
+      openIntent={props.openIntent}
+      setOpen={props.setOpen}
+      openChildSearch={props.openChildSearch}
+      initialContext={props.initialContext}
+    />
+  );
 
   return (
     <CommandDialogPopup
@@ -421,6 +434,8 @@ function CommandPaletteDialog(props: {
         if (returnFocus === false) return false;
         const composer = composerHandleRef?.current;
         // Behind the Settings modal the composer is inert and cannot take focus.
+        if (launcher && returnFocus instanceof HTMLElement && returnFocus !== document.body)
+          return returnFocus;
         if (!composer || document.querySelector("[data-app-modal]")) return returnFocus;
         composer.focusAtEnd();
         return false;
@@ -433,14 +448,10 @@ function CommandPaletteDialog(props: {
         <ProjectFilePicker setOpen={props.setOpen} />
       ) : props.mode === "content" ? (
         <ProjectContentSearchDialog onOpenChange={props.setOpen} />
+      ) : launcher ? (
+        <LauncherPaletteCatalog>{commands}</LauncherPaletteCatalog>
       ) : (
-        <OpenCommandPaletteDialog
-          key={props.session}
-          openIntent={props.openIntent}
-          setOpen={props.setOpen}
-          openChildSearch={props.openChildSearch}
-          initialContext={props.initialContext}
-        />
+        commands
       )}
     </CommandDialogPopup>
   );
@@ -2736,7 +2747,16 @@ function OpenCommandPaletteDialog(props: {
           },
         ];
 
-  let displayedGroups: CommandPaletteView["groups"] = filteredGroups;
+  const searchLauncher = useLauncherSearch();
+  const launcherGroups =
+    !currentView && !isLinkedThreadSearch && !query.startsWith(">")
+      ? searchLauncher(query.trim())
+      : [];
+  let displayedGroups: CommandPaletteView["groups"] = mergeLauncherGroups(
+    launcherGroups,
+    filteredGroups,
+    query,
+  );
   if (newProjectFlow !== null) {
     displayedGroups = [
       ...(newProjectMachineGroup ? [newProjectMachineGroup] : []),
@@ -2997,6 +3017,7 @@ function OpenCommandPaletteDialog(props: {
     if (
       event.key === "ArrowDown" &&
       highlightClearedRef.current &&
+      !launcherGroups.length &&
       firstItemValue &&
       !event.nativeEvent.isComposing
     ) {
@@ -3367,7 +3388,12 @@ function OpenCommandPaletteDialog(props: {
         <CommandPaletteVirtualizedResults
           rows={resultRows.rows}
           listRef={resultListRef}
-          highlightedItemValue={highlightedItemValue}
+          highlightedItemValue={
+            highlightedItemValue ??
+            (launcherGroups.length && autoHighlightsFirstRow
+              ? (resultRows.itemValues[0] ?? null)
+              : null)
+          }
           isActionsOnly={isActionsOnly}
           keybindings={keybindings}
           onExecuteItem={executeItem}

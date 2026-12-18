@@ -422,3 +422,15 @@ export function mergeWithDefaultKeybindings(
 
   return merged.slice(-MAX_KEYBINDINGS_COUNT);
 }
+
+export function isLauncherPaletteShortcut(
+  event: import("./keybindingMatching.ts").ShortcutEventLike,
+) {
+  return (
+    event.metaKey &&
+    !event.altKey &&
+    !event.shiftKey &&
+    !event.ctrlKey &&
+    /^[kip]$/i.test(event.key)
+  );
+}

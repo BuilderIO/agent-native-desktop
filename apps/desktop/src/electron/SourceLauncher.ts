@@ -7,9 +7,12 @@ import {
   LAUNCHER_T3_UPDATE_CHANNEL,
 } from "../ipc/channels.ts";
 import type { LauncherPackageUpgrade, LauncherTransfer } from "./LauncherPackages.ts";
+import { createPresentonRuntime, preparePresenton } from "./PresentonRuntime.ts";
+import { createOpenDesignRuntime } from "./OpenDesignRuntime.ts";
 import { withLocalModWork } from "./LocalModActivity.ts";
 import { createStockDownloads, readBundledStock, type BundledStock } from "./EditorStock.ts";
-import { publishModRepository } from "./ModRepository.ts";
+import { storeAccount, reviewStatus, githubDestination } from "./StorePublication.ts";
+import { modSlug, publishModRepository } from "./ModRepository.ts";
 import { privateAppDrafts } from "./PrivateAppDraft.ts";
 import { readModProposal, modProposalFolder } from "./ModProposals.ts";
 import { createModReview, proposalHash } from "./CommunityModReview.ts";
@@ -45,6 +48,7 @@ import {
   createNativeWindowTiler,
   defaultNativeWindowMode,
   type NativeWindowMode,
+  type TileOptions,
   type TileWindow,
 } from "./NativeWindowTiler.ts";
 import {
@@ -58,7 +62,7 @@ import { createEditorBuildTools, EditorPrerequisiteError } from "./EditorBuildTo
 import { createCliApps } from "./CliApps.ts";
 import { createAppUsage } from "./AppUsage.ts";
 import { checkListing, createGitHubApps } from "./GitHubApps.ts";
-import { createCommunityApps, type CommunityTransport } from "./CommunityApps.ts";
+import { createCommunityApps, slugify, type CommunityTransport } from "./CommunityApps.ts";
 import { createProductionBuilds } from "./ProductionBuild.ts";
 import { createLocalApps } from "./LocalApps.ts";
 import { createEditorStyles } from "./EditorStyles.ts";
@@ -503,6 +507,7 @@ export const sourceRequest = Schema.Struct({
     "appflowySetMarkdown",
     "appflowyAction",
     "appflowyRemove",
+    "appflowyRemoveLegacy",
     "appflowySourceStatus",
     "appflowySourcePrepare",
     "appflowySourceReview",
@@ -579,6 +584,9 @@ export const sourceRequest = Schema.Struct({
   ),
   displayName: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
   reviewedCss: Schema.optional(text),
+  selectedChange: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
+  includeDestination: Schema.optional(Schema.Boolean),
+  account: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   reviewedDigest: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   modUrl: Schema.optional(Schema.String.check(Schema.isMaxLength(400))),
   listingEdit: Schema.optional(
@@ -589,6 +597,7 @@ export const sourceRequest = Schema.Struct({
     }),
   ),
   receiptId: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
+  profileEditId: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   checkpointId: Schema.optional(
     Schema.String.check(Schema.isPattern(/^(?:original|[a-f0-9]{40})$/)),
   ),
@@ -681,7 +690,7 @@ export function createSourceLauncher(
   const apps = createLocalApps(NodePath.join(root, "projects"), origin);
   const github = createGitHubApps(NodePath.join(root, "projects"), apps);
   const modReview = createModReview(NodePath.join(root, "review-receipts"), transport);
-  const drafts = privateAppDrafts(apps, transport);
+  const drafts = privateAppDrafts(NodePath.join(root, "app-review-receipts"), apps, transport);
   const community = createCommunityApps(apps, github, transport ? { transport } : {});
   const cli = createCliApps();
   const usage = createAppUsage(root);
@@ -796,11 +805,10 @@ export function createSourceLauncher(
           runningPid: () => nativeExternalApps.runningPid(id),
           fingerprint: () => nativeExternalApps.reloadFingerprint(id),
           launch: async (owner) => {
-            const launched = await nativeExternalApps.launch(id);
-            if (id === "zen" && launched.enabledMods.includes("agent-split-view")) {
-              const pid = await nativeExternalApps.runningPid(id);
-              if (pid) tileNativeApp(owner as Electron.WebContents | undefined, pid);
-            }
+            await nativeExternalApps.launch(id);
+            const pid = await nativeExternalApps.runningPid(id);
+            if (pid)
+              tileNativeApp(owner as Electron.WebContents | undefined, pid, nativeExternalTile);
           },
         },
       ]),
@@ -848,7 +856,10 @@ export function createSourceLauncher(
     const fetched = spec && stockDownloads.resolve(spec);
     return fetched ? { ...fetched, id: "stock" } : bundledStock(id);
   }
+  const presentonRoot = NodePath.join(root, "presenton");
+  const presenton = createPresentonRuntime(presentonRoot);
   const editorEditions = createEditorSourceEditions(NodePath.join(root, "editor-source"), {
+    preparePresenton: (workspace, node) => preparePresenton(workspace, presentonRoot, node),
     basePatchesDir: (id) => resolveBundledEditorDir("editor-mods", editorModsName(id)),
     bundledStock: (id) => {
       const stock = releaseStock(id);
@@ -860,6 +871,18 @@ export function createSourceLauncher(
     onStage: reportGetStage,
     ...editorEditionsOptions,
   });
+  const openDesign = createOpenDesignRuntime(NodePath.join(root, "opendesign"));
+  function runtimeHandler(id: string, dist: string) {
+    if (id !== "opendesign" && id !== "presenton") return undefined;
+    const guestOrigin = new URL(origin).protocol + "//" + id + ".artcraft.invalid";
+    return async (request: Request) => {
+      const context = await editorEditions.runtimeContext(id);
+      if (disposed || !context) return new Response(null, { status: 503 });
+      return id === "opendesign"
+        ? openDesign.handle(request, { ...context, origin: guestOrigin })
+        : presenton.handle(request, { ...context, origin: guestOrigin, dist });
+    };
+  }
   const studio = createHyperFrames(NodePath.join(root, "hyperframes"), {
     onFallback: () => reportFallback("HyperFrames"),
     activeFrontendDist: () => editorEditions.activeDist("hyperframes"),
@@ -993,8 +1016,21 @@ export function createSourceLauncher(
       reportReplay("failed");
     }
   };
+  let scheduledReplay: Electron.WebContents | undefined;
   async function checkOnOpen() {
-    await updates.onOpen(() => withLocalModWork(() => upgrade(true)));
+    await updates.onOpen(async () => {
+      const owner = shellWindow;
+      if (!owner || owner.isDestroyed() || disposed || (await builds.paused("t3"))) return false;
+      const current = await editions.status();
+      if (current.preview || current.skipAutomatic) return false;
+      if (!current.updatePending && (!current.saved || !(await standaloneStatus()).updatePending))
+        return true;
+      if (owner !== shellWindow || owner.isDestroyed()) return false;
+      scheduledReplay = owner;
+      owner.send(LAUNCHER_T3_UPDATE_CHANNEL, "automatic");
+      // Keep the scheduler's retry deadline until a tool has actually committed the update.
+      return false;
+    });
     refreshSidebar?.();
   }
   const launched = (current: NodeFS.Stats, previous: NodeFS.Stats) => {
@@ -1295,7 +1331,7 @@ export function createSourceLauncher(
             // Rust editors reserve their 10 GiB cold build start (8 GiB budget over the
             // 6,063 MiB measured peak, plus the 2 GiB floor) as 11 decimal GB.
             ...(!entry.prepared
-              ? { setupGB: spec.id === "excalidraw" ? 4 : spec.kind === "rust-trunk" ? 11 : 5 }
+              ? { setupGB: spec.id === "excalidraw" ? 4 : setupFreeGB(spec) }
               : {}),
             ...(entry.blocked ? { disabledReason: entry.blocked } : {}),
           });
@@ -1573,7 +1609,7 @@ export function createSourceLauncher(
     try {
       const current = automatic ? await editions.status() : undefined;
       if (!automatic || (current?.updatePending && !current.preview && !current.skipAutomatic)) {
-        if (automatic || checkingUpdate) reportReplay("running");
+        if (automatic) reportReplay("running");
         try {
           const outcome = await editions.upgrade(automatic);
           if (outcome === "skipped") return false;
@@ -1764,8 +1800,14 @@ export function createSourceLauncher(
     workAreaFor: (bounds) => screenFor(bounds),
   });
   const readNativeSelection = createNativeSelectedTextReader();
+  // Chat plus the install picker need this much shell; the app keeps at least a usable window.
+  const nativeExternalTile: TileOptions = { shellWidth: 880, nativeMinimumWidth: 480 };
   // Runs beside the launch so a slow or refused placement never delays or fails it.
-  function tileNativeApp(owner: Electron.WebContents | undefined, target: string | number) {
+  function tileNativeApp(
+    owner: Electron.WebContents | undefined,
+    target: string | number,
+    tileOptions?: TileOptions,
+  ) {
     if (!owner || owner.isDestroyed()) return;
     void import("electron")
       .then(({ BrowserWindow, screen }) => {
@@ -1774,7 +1816,7 @@ export function createSourceLauncher(
         if (!shell) return;
         const window = shell as unknown as TileWindow;
         return typeof target === "number"
-          ? nativeTiler.tileProcess(window, target)
+          ? nativeTiler.tileProcess(window, target, tileOptions)
           : nativeTiler.tile(window, target);
       })
       .catch(() => {});
@@ -1863,9 +1905,13 @@ export function createSourceLauncher(
       deferMacAgents,
       reviewedCss,
       reviewedDigest,
+      includeDestination,
+      selectedChange,
+      account,
       modUrl,
       listingEdit,
       receiptId,
+      profileEditId,
       checkpointId,
       teamKey,
       teamBase,
@@ -2359,6 +2405,8 @@ export function createSourceLauncher(
       if (!appflowyAction) throw new Error("Choose an AppFlowy action.");
       return { appflowyResult: await appflowy.action(appflowyAction, appflowyParams) };
     }
+    if (action === "appflowyRemoveLegacy")
+      return withLocalModWork(async () => ({ appflowy: await appflowy.removeLegacy() }));
     if (action === "appflowyRemove") {
       return withLocalModWork(async () => {
         await appflowy.remove();
@@ -2523,10 +2571,10 @@ export function createSourceLauncher(
       }
       if (action === "nativeExternalLaunch") {
         const nativeExternal = await nativeExternalApps.launch(id);
-        if (id === "zen" && nativeExternal.enabledMods.includes("agent-split-view")) {
-          const pid = await nativeExternalApps.runningPid(id);
-          if (pid) tileNativeApp(owner, pid);
-        }
+        // Records the fingerprint of what just launched, so later edits read as changes to reload.
+        await nativeAppReload.status(id).catch(() => undefined);
+        const pid = await nativeExternalApps.runningPid(id);
+        if (pid) tileNativeApp(owner, pid, nativeExternalTile);
         return { nativeExternal };
       }
       if (action === "nativeExternalSetMod") {
@@ -2542,7 +2590,9 @@ export function createSourceLauncher(
         };
       }
       if (action === "nativeExternalRollbackEdit") {
-        return { nativeExternal: await nativeExternalApps.rollbackEdit(id) };
+        return {
+          nativeExternal: await nativeExternalApps.rollbackEdit(id, profileEditId ?? "legacy"),
+        };
       }
       return { nativeExternal: await nativeExternalApps.remove(id) };
     }
@@ -2588,6 +2638,7 @@ export function createSourceLauncher(
         id,
         pin,
         listingEdit && reviewedDigest ? { ...listingEdit, reviewedDigest } : undefined,
+        selectedChange,
       );
       if (!proposal) throw new Error("Ask your agent to prepare the change as a mod first.");
       if (action === "modProposal")
@@ -2595,9 +2646,12 @@ export function createSourceLauncher(
           modDraft: proposal,
           proposalDigest: proposalHash(proposal),
           // The draft is local. A review status that cannot be read must not hide it.
-          ...(await modReview.status(proposal).then(
-            (receipt) => ({ receipt }),
-            (error: Error) => ({ receiptError: error.message }),
+          ...(await reviewStatus(
+            transport,
+            () => modReview.status(proposal),
+            includeDestination,
+            root,
+            modSlug(id, proposalHash(proposal)),
           )),
         };
       if (!owner || owner.isDestroyed() || !reviewedDigest)
@@ -2613,14 +2667,21 @@ export function createSourceLauncher(
         if (!service) throw new TeamModError("unavailable");
         return submitTeam(service, preview, id as SourceModAppId, proposal.mod, proposal.listing);
       }
+      if (!account || proposalHash(proposal) !== reviewedDigest)
+        throw new Error("Review the mod and account again.");
+      await storeAccount(transport, account);
       if (action === "modPublish") {
+        if (!repo || !receiptId) throw new Error("Review the GitHub destination again.");
         return {
-          receipt: await modReview.publish(proposal, reviewedDigest, () =>
-            publishModRepository(proposal, reviewedDigest),
+          receipt: await modReview.publish(
+            proposal,
+            reviewedDigest,
+            () => publishModRepository(proposal, reviewedDigest, undefined, repo),
+            { account, receiptId, repo },
           ),
         };
       }
-      return { receipt: await modReview.submit(proposal, reviewedDigest) };
+      return { receipt: await modReview.submit(proposal, reviewedDigest, account) };
     }
     if (action === "communityList") return { listings: await community.list() };
     if (action === "githubImport") {
@@ -2652,22 +2713,44 @@ export function createSourceLauncher(
       if (action === "communityPreview") {
         await checkListing(await apps.workspace(id));
         const listing = await community.preview(id);
-        return { listing, proposalDigest: (await drafts.snapshot(id, listing)).digest };
+        const { digest: proposalDigest, body } = await drafts.snapshot(id, listing);
+        return {
+          listing,
+          proposalDigest,
+          files: body?.files.map((file) => file.path),
+          ...(await reviewStatus(
+            transport,
+            () => drafts.status(proposalDigest),
+            includeDestination,
+            root,
+            slugify(listing.name),
+            listing.repo,
+          )),
+        };
       }
       if (action === "communityPublish" || action === "communityDraft") {
         if (!owner || owner.isDestroyed()) throw new Error("Open the app to publish.");
         if (!reviewedDigest) throw new Error("Review the listing before submitting.");
         const listing = await community.preview(id);
+        if (!account) throw new Error("Review the Store account again.");
+        await storeAccount(transport, account);
         if (action === "communityDraft")
-          return { receipt: await drafts.submit(id, listing, reviewedDigest) };
-        await drafts.verify(id, listing, reviewedDigest);
-        return { submission: await community.publish(id, slug) };
+          return { receipt: await drafts.submit(id, listing, reviewedDigest, account) };
+        if (!repo || (!listing.repo && !receiptId))
+          throw new Error("Review the GitHub destination again.");
+        await drafts.verify(id, listing, reviewedDigest, receiptId);
+        const destination = listing.repo ?? (await githubDestination(slugify(listing.name), root));
+        if (repo !== destination)
+          throw new Error("The GitHub account changed. Review the listing again.");
+        const submission = await community.publish(id, undefined, { account, repo });
+        await drafts.published(reviewedDigest, submission.repo, !!listing.repo);
+        return { submission };
       }
       if (action === "communityGenerate")
         return {
           workspace: await apps.workspace(id),
           prompt:
-            "Prepare Store assets for this app locally. Keep the description to one sentence. Refine these files in place when the user requests changes. Write listing.json last each time. Do not push, deploy or change the app. Write listing.json with name (80 characters max) and description (500 max), app.yaml with the build and verification steps (16 KiB max), icon.png, tile-1.png and tile-2.png (each under 512 KiB). Use original artwork or accurate app screenshots without private data. Verify all files and stop for review.",
+            "Prepare Store assets for this app locally. Keep the description to one sentence. Refine these files in place when the user requests changes. Write listing.json last each time. Do not push, deploy or change the app. Write listing.json with name (80 characters max) and description (500 max), app.yaml with the build and verification steps (16 KiB max), icon.png, tile-1.png and tile-2.png (each under 512 KiB). Create an original icon and two distinct, accurate screenshots of the saved app using only synthetic data in an isolated local session. Never use personal data or existing browser profiles. If you cannot verify the images, stop and ask. Do not sign in, submit or upload anything. Call app_open_publish_app again to verify all files and open the listing for review.",
         };
     }
     if (action === "localWebMods" || action === "localWebSetMod" || action === "localWebRemove") {
@@ -2708,8 +2791,14 @@ export function createSourceLauncher(
     if (action === "localVerify") {
       if (!expectedWorkspace) throw new Error("Missing local app workspace.");
       const localId = await apps.findByWorkspace(expectedWorkspace);
-      if (!localId) throw new Error("No local app matches this workspace.");
-      return { verification: await verifyLocalApp({ apps, id: localId, waitMs }) };
+      if (!localId || (background && id !== localId))
+        throw new Error("No local app matches this workspace.");
+      const verification = await verifyLocalApp({ apps, id: localId, waitMs, background });
+      const caps =
+        background &&
+        verification.previewUrl &&
+        (await apps.capabilities(localId, verification.previewUrl));
+      return { verification, ...(caps && caps.downloads ? { downloads: true } : {}) };
     }
     if (action === "create") return apps.create();
     if (action === "localList") {
@@ -2964,10 +3053,12 @@ export function createSourceLauncher(
           await editorEditions.ensureTools(
             id!,
             async (plan) => {
+              if (background && (action === "editorReview" || action === "editorPreview"))
+                return false;
               approvals.set(plan.appId, setup);
               // A Get, or a chat edit in Auto mode, already authorized it, so a built-in editor's
               // pinned, profile-local setup runs without asking, as a reviewed Get does.
-              // A background request is never one the person just made, so it always asks.
+              // Background installs and preparation still require confirmation.
               if (
                 authorized &&
                 !background &&
@@ -3285,6 +3376,14 @@ export function createSourceLauncher(
       return { ...result, version: host.activeVersion?.() ?? version };
     }
     if (action === "status") return details();
+    if (action === "upgrade" && background) {
+      if (!owner || owner !== scheduledReplay || owner !== shellWindow || owner.isDestroyed())
+        return { applied: false };
+      scheduledReplay = undefined;
+      if ((await updates.status()).schedule === "manual") return { applied: false };
+      const applied = await withLocalModWork(() => upgrade(true));
+      return { ...(await details()), applied };
+    }
     if (action === "catalog")
       return mod ? catalog(validate(mod)) : catalog(undefined, installer.activePatches("t3"));
     if (busy && action === "close") {
@@ -3340,7 +3439,7 @@ export function createSourceLauncher(
             throw error;
           });
           if (open && standaloneRetry) return { enabled: true, reopenBlocked: true };
-          if (open && !relaunched && !disposed) {
+          if (open && !background && !relaunched && !disposed) {
             const { shell } = await import("electron");
             if (await shell.openPath(appPath)) throw new Error("Could not open the Mac app.");
           }
@@ -3661,9 +3760,7 @@ export function createSourceLauncher(
               blocked()
             )
               return;
-            const result = await handle({ action: "standaloneOpen" }, owner);
-            if ("reopenBlocked" in result && result.reopenBlocked)
-              await ask("Update queued", "T3 (Custom) will restart when its work finishes.");
+            owner.send(LAUNCHER_T3_UPDATE_CHANNEL, "mac");
             return;
           }
           if (status.reopenRequired && loaded) {
@@ -3704,17 +3801,7 @@ export function createSourceLauncher(
         )
           return;
         if (blocked()) return;
-        const result = await handle({ action: "upgrade" }, owner);
-        if ("setupIssue" in result && result.setupIssue === "cancelled") {
-          return;
-        }
-        if (
-          ("setupIssue" in result && result.setupIssue) ||
-          ("updatePending" in result && result.updatePending) ||
-          updateError
-        )
-          throw new Error("Update incomplete");
-        reportReplay("succeeded");
+        owner.send(LAUNCHER_T3_UPDATE_CHANNEL, "confirmed");
       } catch (error) {
         logT3UpdateFailure(error);
         if (updateError) reportReplay("failed");
@@ -3736,8 +3823,10 @@ export function createSourceLauncher(
         return;
       }
       await installer.removeApp(id, async () => {
-        await styles.remove(id);
+        const spec = editorSourceById(id);
+        if (spec) await stockDownloads.remove(spec);
         await editorEditions.remove(id);
+        await styles.remove(id);
       });
     },
     async beforeEditorUpgrade(context: LauncherPackageUpgrade) {
@@ -3806,6 +3895,7 @@ export function createSourceLauncher(
             dir: active.dir,
             id: active.id,
             verifyAsset: active.verifyAsset,
+            handleRuntime: runtimeHandler(id, active.dir),
             bundledFonts:
               id === "photocraft" && photoDefault
                 ? NodePath.join(photoDefault, "fonts")
@@ -3852,6 +3942,8 @@ export function createSourceLauncher(
         draining,
         close(),
         developerTools.dispose(),
+        openDesign.stop(),
+        presenton.stop(),
         ...Array.from(tabs.values(), (tab) => tab.close()),
       ]);
     },

@@ -1,11 +1,30 @@
 import "../../../test/storeAgent";
-import { EnvironmentId, type ReviewedCommand, type ScopedThreadRef } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  ThreadId,
+  type ReviewedCommand,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
 import { expect, it, vi } from "vite-plus/test";
 import { modJobStore } from "./modJobs";
 import { enqueueGet, hasPendingGets, markGetSubmitted, observeGets } from "./reviewedGetQueue";
 import type { useAdaptationHost } from "./useAdaptationHost";
 import type { ReviewedMod, ReviewedStatus } from "./useReviewedMods";
+
+const background = vi.hoisted(() => ({
+  registerReviewedModUpdate: vi.fn(),
+  runBackgroundAction: vi.fn(
+    async (req: Parameters<typeof import("./backgroundAction").runBackgroundAction>[0]) => {
+      req.onThread?.({
+        environmentId: EnvironmentId.make("local"),
+        threadId: ThreadId.make("winner"),
+      });
+      return req.execute(new AbortController().signal);
+    },
+  ),
+}));
+vi.mock("./backgroundAction", () => background);
 
 const chat = vi.hoisted(() => ({ messageId: "", opened: vi.fn(async () => {}) }));
 vi.mock("./library", () => ({

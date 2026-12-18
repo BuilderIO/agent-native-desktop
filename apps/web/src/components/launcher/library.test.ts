@@ -51,6 +51,23 @@ it("restores installed apps independently of missing pins and invalid recents", 
   }
 });
 
+it("retires a cached personal Ghostty receipt without removing a fresh Store install", async () => {
+  const { saved } = setup();
+  const record = { version: "1.4.0", checkedAt: 123, schedule: "manual", mods: [] };
+  for (const replacing of [false, true]) {
+    vi.resetModules();
+    localStorage.setItem(key, JSON.stringify({ installed: { ghostty: record, zed: record } }));
+    const status = Promise.withResolvers<object>();
+    vi.stubGlobal("launcherPackages", { source: () => status.promise, t3Supported: true });
+    const library = await import("./library");
+    if (replacing) library.rememberNativeInstall("ghostty", "1.4.1");
+    status.resolve({ nativeExternal: { id: "ghostty", supported: true, installed: false } });
+    await vi.waitFor(() => expect(library.isAppInstalled("ghostty")).toBe(replacing));
+    expect(saved().installed.zed).toEqual(record);
+    if (replacing) expect(saved().installed.ghostty.version).toBe("1.4.1");
+  }
+});
+
 it("keeps only explicit workspace installs across recent eviction, editor removal and restart", async () => {
   const { saved } = setup();
   const { encodeAppProfileId } = await import("@agent-native/shell/appProfile");
@@ -137,7 +154,7 @@ it("includes Univer Sheets in the Store and builds it on this device like PostHo
   expect(webOnly.canGet(webOnly.univerApp)).toBe(false);
 });
 
-it.each(["openpencil", "openslide"])(
+it.each(["openpencil", "opendesign", "openslide", "presenton"])(
   "builds %s on Get and reopens the kept source edition",
   async (id) => {
     const { saved } = setup();
@@ -606,7 +623,7 @@ it("keeps open documents on one release until close, including manual checks and
   expect(ensure).toHaveBeenLastCalledWith("figcraft", "now");
   expect(appOpened.mock.calls).toEqual([["figcraft"], ["figcraft"]]);
   await library.acquire(editor, "open");
-  expect(ensure).toHaveBeenLastCalledWith("figcraft", "daily");
+  expect(ensure).toHaveBeenLastCalledWith("figcraft", "manual");
   expect(appOpened).toHaveBeenCalledTimes(3);
   expect(saved().installed.figcraft.mods).toEqual([
     "original-tabs",
@@ -657,6 +674,35 @@ it("separates websites, downloads and source links, and does no work on a dorman
   expect(remove).not.toHaveBeenCalled();
 });
 
+it("keeps the installed receipt and skips removal during a package update", async () => {
+  const { ensure, remove, saved } = setup();
+  vi.stubGlobal("window", new EventTarget());
+  const pending = Promise.withResolvers<Awaited<ReturnType<typeof ensure>>>();
+  ensure.mockReturnValueOnce(pending.promise);
+  const status = vi.fn();
+  vi.stubGlobal("launcherPackages", { ensure, remove, status });
+  const library = await import("./library");
+  const app = library.editors.find((a) => a.id === "figcraft")!;
+  library.rememberNativeInstall(app.id, "1");
+  const before = saved();
+  const update = library.applyPackageChange(app, new AbortController().signal);
+  try {
+    expect(ensure).toHaveBeenCalledOnce();
+    expect(await library.removeEditor(app)).toBe(false);
+    expect(remove).not.toHaveBeenCalled();
+    expect(saved()).toEqual(before);
+  } finally {
+    const version = app.web!.version;
+    status.mockResolvedValue({ version });
+    pending.resolve({ url: "t3code://figcraft.artcraft.invalid/", version, checkedAt: 1000 });
+    await update;
+  }
+  expect(saved().installed[app.id].version).toBe(app.web!.version);
+  expect(await library.removeEditor(app)).toBe(true);
+  expect(remove).toHaveBeenCalledExactlyOnceWith(app.id);
+  expect(saved().installed[app.id]).toBeUndefined();
+});
+
 it("never restores an open, changed, missing or failed archive over saved state", async () => {
   const { ensure, remove, saved } = setup();
   const status = vi.fn(async () => ({
@@ -670,14 +716,23 @@ it("never restores an open, changed, missing or failed archive over saved state"
   const app = library.editors.find((a) => a.id === "figcraft")!;
   await library.acquire(app, "get", "alignment-grid");
   const before = saved();
-  await library.restorePackage(app, "0.19.0");
+  await library.applyPackageChange(app, new AbortController().signal, { version: "0.19.0" });
   library.closeEditor(app.id);
-  await library.restorePackage(app, "0.18.0");
+  await library.applyPackageChange(app, new AbortController().signal, { version: "0.18.0" });
   status.mockResolvedValueOnce({ version: "1", canRollback: false, previousVersion: "0.19.0" });
-  await library.restorePackage(app, "0.19.0");
+  await library.applyPackageChange(app, new AbortController().signal, { version: "0.19.0" });
   expect(rollback).not.toHaveBeenCalled();
-  await library.restorePackage(app, "0.19.0");
-  expect(rollback).toHaveBeenCalledExactlyOnceWith(app.id);
+  await library.applyPackageChange(app, new AbortController().signal, { version: "0.19.0" });
+  expect(rollback).toHaveBeenCalledExactlyOnceWith(app.id, "0.19.0");
+  rollback.mockImplementationOnce(async () => {
+    status.mockRejectedValueOnce(new Error("Readback interrupted"));
+    return { version: "0.19.0", checkedAt: 1000 };
+  });
+  const interrupted = await library.applyPackageChange(app, new AbortController().signal, {
+    version: "0.19.0",
+  });
+  expect(interrupted.status).toBe("failed");
+  expect(rollback).toHaveBeenCalledTimes(2);
   expect(saved()).toEqual(before);
   await library.acquire(app, "open");
   expect(library.activeEditor()).toBe(app.id);
@@ -707,23 +762,28 @@ it("requires the confirmed source build and keeps preferences when restoring it 
     sourceVersion: "1",
   };
   const status = vi.fn().mockResolvedValue(history);
-  const rollback = vi.fn().mockResolvedValue({
-    url: "t3code://figcraft.artcraft.invalid/",
-    version: "0.19.0",
-    checkedAt: 1000,
+  const rollback = vi.fn().mockImplementation(async () => {
+    status.mockResolvedValue({ version: "0.19.0", sourceVersion: "0.19.0", canRollback: false });
+    return { url: "t3code://figcraft.artcraft.invalid/", version: "0.19.0", checkedAt: 1000 };
   });
   vi.stubGlobal("launcherPackages", { ensure, remove, status, rollback });
   const library = await import("./library");
   const app = library.editors.find(({ id }) => id === "figcraft")!;
   await library.acquire(app, "check", "alignment-grid");
   const before = saved();
-  await library.restorePackage(app, "0.19.0");
+  await library.applyPackageChange(app, new AbortController().signal, { version: "0.19.0" });
   status.mockResolvedValueOnce({ ...history, sourceVersion: "0.19.0" });
-  await library.restorePackage(app, "0.19.0", "1");
+  await library.applyPackageChange(app, new AbortController().signal, {
+    version: "0.19.0",
+    sourceVersion: "1",
+  });
   expect(rollback).not.toHaveBeenCalled();
   expect(saved()).toEqual(before);
-  await library.restorePackage(app, "0.19.0", "1");
-  expect(rollback).toHaveBeenCalledExactlyOnceWith(app.id);
+  await library.applyPackageChange(app, new AbortController().signal, {
+    version: "0.19.0",
+    sourceVersion: "1",
+  });
+  expect(rollback).toHaveBeenCalledExactlyOnceWith(app.id, "0.19.0");
   expect(saved().installed.figcraft).toEqual({ ...before.installed.figcraft, version: "0.19.0" });
 });
 
@@ -753,7 +813,9 @@ it("rejects stale or self-referential package history, including when confirming
   ]) {
     status.mockResolvedValue({ ...history, canRollback: true });
     expect((await library.packageHistory(app))?.previousVersion).toBeUndefined();
-    await library.restorePackage(app, history.previousVersion);
+    await library.applyPackageChange(app, new AbortController().signal, {
+      version: history.previousVersion,
+    });
   }
   expect(rollback).not.toHaveBeenCalled();
   expect(saved()).toEqual(before);
@@ -1929,7 +1991,14 @@ it("acquireForMod stops waiting for its own open when cancelled", async () => {
   expect(source).toHaveBeenCalledOnce();
 });
 
-it.each(["posthog", "super-productivity", "openpencil", "openslide"] as const)(
+it.each([
+  "posthog",
+  "super-productivity",
+  "openpencil",
+  "opendesign",
+  "openslide",
+  "presenton",
+] as const)(
   "acquireForMod skips redundant modal base build for source-only %s when no stock archive exists, and syncInstalledSourceApp records it after install",
   async (id) => {
     const { saved } = setup();

@@ -109,6 +109,14 @@ it("renames only parsed references as one undoable edit and consumes Enter", () 
     input.dispatchEvent(new Event("input"));
     expect(doc.querySelector<HTMLButtonElement>("footer button")!.disabled).toBe(value === "B");
   }
+  const rows = doc.querySelectorAll(".an-line");
+  expect(rows).toHaveLength(1);
+  expect(rows[0]?.querySelector("code")?.textContent).toBe("Source[A] --> B --> Source");
+  expect([...doc.querySelectorAll("mark")].map((mark) => mark.textContent)).toEqual([
+    "Source",
+    "Source",
+  ]);
+  expect(editor.executeEdits).not.toHaveBeenCalled();
   expect(
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true })),
   ).toBe(false);

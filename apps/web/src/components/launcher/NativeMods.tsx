@@ -44,7 +44,7 @@ export interface NativeMod {
   readonly consent?: string | undefined;
   readonly detail?: ReactNode;
   /** Resolves "cancelled" when the person declined a native prompt. Nothing changed then. */
-  readonly get: (signal: AbortSignal, saving: () => void) => Promise<"cancelled" | void>;
+  readonly get: (signal: AbortSignal, saving: () => void) => Promise<"cancelled" | "reload" | void>;
   /** Cancel stays available while Get runs: it stops before turning the mod on. */
   readonly abortable?: boolean;
   readonly remove: () => Promise<void>;
@@ -120,13 +120,15 @@ export function NativeModCard({
       if (signal.aborted) return false;
       setPhase("running");
       const outcome = await mod.get(signal, () => setPhase("saving"));
-      return !signal.aborted && outcome !== "cancelled";
+      if (signal.aborted || outcome === "cancelled") return false;
+      return outcome === "reload" ? outcome : true;
     }
 
     async function changeSelection() {
       try {
         if (enable) {
           await runModInstall(appId, mod.id, mod.name, router, apply, {
+            fromEditor: sidebar,
             signal: abort.signal,
             cancel: () => abort.abort(),
           });

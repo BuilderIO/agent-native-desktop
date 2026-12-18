@@ -12,6 +12,7 @@ import { editors, useLibrary, type LocalApp } from "../launcher/library";
 import { useInstalledHostMods } from "../launcher/LocalWebMods";
 import { nativeExternalListing } from "../launcher/nativeExternalClient";
 import { ModBatchNotice, ModReopenNotice, type ModBatchEntry } from "../launcher/ModReopenNotice";
+import { removeWithRecovery } from "../launcher/removalRecovery";
 import { ReviewedAction, ReviewedGroupUndo } from "../launcher/ReviewedAction";
 import { hasSource } from "../launcher/sourceClient";
 import { removeCliMods, useLocalApps } from "../launcher/useLocalApps";
@@ -21,6 +22,7 @@ import { ModArtwork } from "../launcher/ModArtwork";
 import { sidebarListing } from "../launcher/SidebarModCard";
 import { ModCard, ModCollection } from "../launcher/ModCard";
 import { ModManageMenu } from "../launcher/ModManageMenu";
+import { ReviewedProgress } from "../launcher/ReviewedProgress";
 import { ModAppLabel } from "../launcher/ModListing";
 import {
   MOD_COMPATIBILITY,
@@ -31,7 +33,7 @@ import {
 import { Alert, AlertAction, AlertDescription } from "../ui/alert";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { AppFilterPicker } from "../launcher/AppFilterPicker";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { discoverMods, modStatus, type ModState } from "./modState";
 import { useStarterModInstaller } from "./useStarterModInstaller";
@@ -81,6 +83,7 @@ export function starterBatchEntries(
   state: ModState,
   catalog: readonly StarterModOption[],
   m: ReturnType<typeof useMessages>,
+  renderMod: (mod: StarterModOption, phase: StarterActivity[number]["phase"]) => ReactNode,
 ): ModBatchEntry[] {
   if (!activity?.length) return [];
   const byId = new Map(catalog.map((mod) => [mod.id, mod]));
@@ -101,18 +104,32 @@ export function starterBatchEntries(
               : liveStatus === "installed"
                 ? "installed"
                 : "cancelled";
-    return [{ id: entry.id, name: m(mod.title), state: batchState }];
+    return [
+      { id: entry.id, name: m(mod.title), state: batchState, link: renderMod(mod, entry.phase) },
+    ];
   });
 }
 
 function useInstalledModsState() {
-  const { state, ready, available, resolved, saving, checking, error, change, activity, refresh } =
-    useStarterModInstaller({
-      observe: true,
-    });
+  const {
+    state,
+    ready,
+    available,
+    resolved,
+    saving,
+    checking,
+    error,
+    change,
+    activity,
+    cancelQueued,
+    refresh,
+  } = useStarterModInstaller({
+    observe: true,
+  });
   return {
     state,
     activity,
+    cancelQueued,
     catalog: STARTER_MODS.filter(
       (mod) => !mod.requiresCatalog || available?.some((id) => id === mod.id),
     ),
@@ -128,6 +145,7 @@ type InstalledModsProps = {
   readonly projects?: readonly LocalApp[] | undefined;
   readonly state: ModState;
   readonly activity?: StarterActivity | undefined;
+  readonly cancelQueued?: (id: string) => void;
   readonly readOnly?: boolean;
   readonly catalog?: readonly StarterModOption[];
   readonly checking?: boolean;
@@ -166,6 +184,7 @@ export function ModsStore(props: InstalledModsProps) {
 function InstalledModsList({
   state,
   activity,
+  cancelQueued,
   readOnly = false,
   catalog = STARTER_MODS,
   checking = false,
@@ -227,38 +246,76 @@ function InstalledModsList({
   );
 
   const uninstall = useModUninstall(change);
+  function starterCard(mod: StarterModOption, phase?: StarterActivity[number]["phase"]) {
+    const status = modStatus(state, mod.id);
+    const paused = status === "paused";
+    return (
+      <ModCard
+        name={m(mod.title)}
+        appId={mod.appCatalogId}
+        appName={m(mod.appName)}
+        summary={m(mod.tagline)}
+        promoId={mod.id}
+        batchRow={!!phase}
+        compact
+        fallbackGallery={<StoreModArt modId={mod.id} name={m(mod.title)} detail />}
+        action={
+          phase === "queued" || phase === "saving" ? (
+            <ReviewedProgress
+              name={m(mod.title)}
+              label={phase === "queued" ? gt("Queued") : gt("Installing…")}
+              onCancel={phase === "queued" && cancelQueued ? () => cancelQueued(mod.id) : undefined}
+            />
+          ) : phase === "failed" ? (
+            <span className="text-xs text-destructive">{gt("Needs attention")}</span>
+          ) : (
+            status !== "available" && (
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {unverified.has(mod.id) || paused ? (
+                  <span className="text-xs text-muted-foreground">
+                    {unverified.has(mod.id) ? gt("Not verified") : gt("Paused")}
+                  </span>
+                ) : null}
+                <ModManageMenu
+                  installed={!paused && !unverified.has(mod.id)}
+                  name={m(mod.title)}
+                  disabled={readOnly}
+                  items={[
+                    {
+                      label: paused ? gt("Resume") : gt("Pause"),
+                      onSelect: () => change(mod.id, paused ? "installed" : "paused"),
+                    },
+                    { label: gt("Uninstall mod"), onSelect: () => void uninstall(mod) },
+                  ]}
+                />
+              </div>
+            )
+          )
+        }
+      >
+        <ModInformation mod={mod} />
+      </ModCard>
+    );
+  }
   const starterBatch = starterBatchEntries(
     activity,
     state,
     filter === "all" ? catalog : discoverMods(filter, catalog),
     m,
+    starterCard,
   );
 
   return (
     <section className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
         {heading}
-        <Select value={filter} onValueChange={(value) => value && setApp(value)}>
-          <SelectTrigger
-            aria-label={gt("Filter by app")}
-            size="sm"
-            className="ml-auto w-40 min-w-0"
-          >
-            <SelectValue>{apps.get(filter) ?? <T>All apps</T>}</SelectValue>
-          </SelectTrigger>
-          <SelectPopup align="end" alignItemWithTrigger={false}>
-            <SelectItem value="all">
-              <T>All apps</T>
-            </SelectItem>
-            {[...apps]
-              .sort(([, a], [, b]) => a.localeCompare(b))
-              .map(([id, name]) => (
-                <SelectItem key={id} value={id}>
-                  {name}
-                </SelectItem>
-              ))}
-          </SelectPopup>
-        </Select>
+        <AppFilterPicker
+          value={filter}
+          apps={apps}
+          align="end"
+          className="ml-auto w-40 min-w-0"
+          onChange={setApp}
+        />
       </div>
       <ModBatchNotice entries={starterBatch} />
       {loadFailed ? (
@@ -294,7 +351,15 @@ function InstalledModsList({
                 {"cli" in item ? (
                   <InstalledModMenu
                     name={item.name}
-                    remove={() => removeCliMods(item.cli, [item.id])}
+                    remove={async () => {
+                      const result = await removeWithRecovery(
+                        { appId: item.appId, modId: item.id },
+                        async () =>
+                          (await removeCliMods(item.cli, [item.id])) ? "ok" : "declined",
+                      );
+                      if (result !== "ok" && result !== "declined")
+                        throw new Error(gt("Could not remove this mod."));
+                    }}
                   />
                 ) : (
                   !reviewed.error && (
@@ -310,10 +375,11 @@ function InstalledModsList({
               {!("cli" in item) &&
                 !reviewed.error &&
                 localRows.findIndex((other) => other.appId === item.appId) === index && (
-                  <>
-                    <ReviewedGroupUndo appId={item.appId} controller={reviewed} management />
-                    <ModReopenNotice appId={item.appId} items={reviewed.items} />
-                  </>
+                  <ModReopenNotice
+                    appId={item.appId}
+                    controller={reviewed}
+                    undo={<ReviewedGroupUndo appId={item.appId} controller={reviewed} management />}
+                  />
                 )}
             </li>
           ))}
@@ -335,45 +401,11 @@ function InstalledModsList({
               />
             </li>
           ))}
-          {installed.map((mod) => {
-            const paused = modStatus(state, mod.id) === "paused";
-            return (
-              <li key={mod.id} className="px-4">
-                <ModCard
-                  name={m(mod.title)}
-                  appId={mod.appCatalogId}
-                  appName={m(mod.appName)}
-                  summary={m(mod.tagline)}
-                  promoId={mod.id}
-                  compact
-                  fallbackGallery={<StoreModArt modId={mod.id} name={m(mod.title)} detail />}
-                  action={
-                    <div className="flex flex-wrap items-center justify-end gap-2">
-                      {unverified.has(mod.id) || paused ? (
-                        <span className="text-xs text-muted-foreground">
-                          {unverified.has(mod.id) ? gt("Not verified") : gt("Paused")}
-                        </span>
-                      ) : null}
-                      <ModManageMenu
-                        installed={!paused && !unverified.has(mod.id)}
-                        name={m(mod.title)}
-                        disabled={readOnly}
-                        items={[
-                          {
-                            label: paused ? gt("Resume") : gt("Pause"),
-                            onSelect: () => change(mod.id, paused ? "installed" : "paused"),
-                          },
-                          { label: gt("Uninstall mod"), onSelect: () => void uninstall(mod) },
-                        ]}
-                      />
-                    </div>
-                  }
-                >
-                  <ModInformation mod={mod} />
-                </ModCard>
-              </li>
-            );
-          })}
+          {installed.map((mod) => (
+            <li key={mod.id} className="px-4">
+              {starterCard(mod)}
+            </li>
+          ))}
         </ul>
       ) : loadFailed ? null : (
         <div className="flex flex-col items-start gap-3 rounded-xl border p-6">

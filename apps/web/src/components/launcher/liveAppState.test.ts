@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
-import { showThreadTab, useLauncherThreads } from "~/launcherThreadTabs";
+import { threadSelection, showThreadTab, useLauncherThreads } from "~/launcherThreadTabs";
 import { trackAppRestart } from "./appRestarts";
 
 const host = vi.hoisted(() => ({
@@ -11,7 +11,7 @@ const host = vi.hoisted(() => ({
   native: null as Record<string, unknown> | null,
   setMod: vi.fn(),
   prepareEdit: vi.fn(),
-  tabs: new Map<string, { url: string }>(),
+  tabs: new Map<string, { url: string; loadingMods?: Set<string> }>(),
   flags: [] as string[],
   toggle: vi.fn(),
   showListing: vi.fn(),
@@ -20,6 +20,7 @@ const host = vi.hoisted(() => ({
   stage: undefined as { stage: string; startedAt: number } | undefined,
   localWeb: [] as { id: string; name: string; description: string; enabled: boolean }[],
   changeLocalWeb: vi.fn(),
+  pending: vi.fn(),
   acquire: vi.fn(),
   installed: true,
 }));
@@ -47,11 +48,16 @@ vi.mock("./library", () => ({
   ],
   isNativeApp: (app: { id: string }) => app.id === "ghostty",
   liveTab: (id: string) => host.tabs.get(id),
+  noteModChanges: host.pending,
+  settleTabMods: vi.fn(),
   appModFlags: () => host.flags,
   isAppInstalled: () => host.installed,
   closeEditor: vi.fn(),
   acquireForMod: host.acquire,
   toggleMod: host.toggle,
+  isLocalApp: (app: { localId?: string }) => !!app.localId,
+  canPublishApp: (app: { saved: boolean; isPrivate: boolean }) => app.saved && !app.isPrivate,
+  reviewAppListing: host.showListing,
   showModListing: host.showListing,
   visibleChatEditor: () => host.visible,
 }));
@@ -388,9 +394,20 @@ it("opens the mod listing only once this chat's change has one", async () => {
     workspace: "/managed/figcraft",
   });
   expect(host.showListing).not.toHaveBeenCalled();
+  let signInRequired: "store" | "github" | undefined;
   host.source.mockImplementation(({ action }: { action: string }) =>
     Promise.resolve(
-      action === "sourceDraft" ? { proposalStamp: "saved" } : { prepared: true, saved: true },
+      action === "sourceDraft"
+        ? { proposalStamp: "saved" }
+        : action === "modProposal"
+          ? {
+              modDraft: {},
+              proposalDigest: "verified",
+              ...(signInRequired
+                ? { signInRequired, receiptError: "Do not relay raw errors" }
+                : { destination: { account: "private account" } }),
+            }
+          : { prepared: true, saved: true },
     ),
   );
   host.visible = "figcraft";
@@ -399,6 +416,19 @@ it("opens the mod listing only once this chat's change has one", async () => {
     message: expect.stringContaining("Only the person can submit it"),
   });
   expect(host.showListing).toHaveBeenCalledWith("/managed/figcraft", "message:edit", "figcraft");
+  expect(host.source).toHaveBeenCalledWith(
+    expect.objectContaining({ action: "modProposal", includeDestination: true }),
+  );
+  for (const service of ["store", "github"] as const) {
+    signInRequired = service;
+    const answer = await appControl({ app: "figcraft", action: "publish" }, context);
+    expect(answer.status).toBe("ok");
+    expect(answer.message).toContain(
+      service === "store" ? "sign in to Agent Native" : "sign in to GitHub CLI",
+    );
+    expect(answer.message).toContain("No confirmation button");
+    expect(answer.message).not.toContain("Do not relay raw errors");
+  }
 });
 
 it("uses the chat's own app tab when no app is named, and never guesses one", async () => {
@@ -460,4 +490,91 @@ it("will not mistake default runtime flags for an installed app or a saved mod",
   expect(listed.mods).toContainEqual(
     expect.objectContaining({ id: "original-tabs", installed: false, enabled: false }),
   );
+});
+
+it("reports a saved local preference as pending when the guest did not acknowledge it", async () => {
+  host.tabs.set("plannotator", { url: "http://127.0.0.1:19432/" });
+  const row = { id: "check-anchors", name: "Check anchors", description: "", enabled: false };
+  host.localWeb = [row];
+  host.changeLocalWeb.mockImplementationOnce(async () => {
+    const pending = { ...row, enabled: true, active: false, reopenRequired: true };
+    host.localWeb = [pending];
+    return host.localWeb;
+  });
+  const reply = await appControl(
+    { app: "plannotator", action: "installMod", mods: [row.id] },
+    context,
+  );
+  expect(reply).toMatchObject({
+    status: "ok",
+    message: expect.stringMatching(/not active.*Reopen/),
+    state: { installedMods: [{ id: row.id, installed: true, enabled: false }] },
+  });
+  expect(host.pending).toHaveBeenCalledWith([
+    { appId: "plannotator", id: "host:check-anchors", update: true },
+  ]);
+});
+
+it("does not repeat or report an updated mod as active before its new frame paints", async () => {
+  const id = "figcraft:sidebar";
+  host.tabs.set("figcraft", {
+    url: "https://figcraft.artcraft.invalid/",
+    loadingMods: new Set([id]),
+  });
+  host.reviewed = { items: [mod("sidebar", { installed: true })] };
+  const reply = await appControl({ app: "figcraft", action: "installMod", mods: [id] }, context);
+  expect(reply.message).toContain("not active");
+  expect(context.installReviewed).not.toHaveBeenCalled();
+  expect(reply.state?.installedMods).toContainEqual(
+    expect.objectContaining({ id, enabled: false }),
+  );
+  host.tabs.get("figcraft")!.loadingMods!.clear();
+  const after = await appControl({ app: "figcraft", action: "listMods" }, context);
+  expect(after.mods).toContainEqual(expect.objectContaining({ id, enabled: true }));
+});
+
+it("prepares a saved app only in its active chat and stops at sign-in", async () => {
+  const id = "local:studio";
+  host.visible = id;
+  const tab = { url: "about:blank", app: { localId: "studio", saved: true, isPrivate: true } };
+  host.tabs.set(id, tab);
+  const check = () => appControl({ action: "publishApp" }, context);
+  threadSelection.current = "other";
+  try {
+    expect((await check()).status).toBe("unavailable");
+    threadSelection.current = context.threadKey;
+    expect((await check()).status).toBe("unavailable");
+    expect(host.source).not.toHaveBeenCalled();
+    tab.app.isPrivate = false;
+    host.source.mockImplementation(async ({ action }) =>
+      action === "communityGenerate"
+        ? { workspace: "/studio", prompt: "Prepare the two images." }
+        : {},
+    );
+    expect(await check()).toMatchObject({
+      status: "needs_listing",
+      workspace: "/studio",
+      message: "Prepare the two images.",
+    });
+    expect(host.showListing).not.toHaveBeenCalled();
+    host.source
+      .mockResolvedValueOnce({ workspace: "/studio", prompt: "Check." })
+      .mockResolvedValueOnce({ listing: {}, proposalDigest: "digest", signInRequired: "store" });
+    expect(await check()).toMatchObject({
+      status: "ok",
+      message: expect.stringContaining("sign in to Agent Native"),
+    });
+    expect(host.showListing).toHaveBeenCalledExactlyOnceWith(id, "digest");
+    expect(
+      (await appControl({ action: "publishApp", confirmation: "invented" }, context)).status,
+    ).toBe("unavailable");
+    expect(host.source.mock.calls.map(([input]) => input.action)).toEqual([
+      "communityGenerate",
+      "communityPreview",
+      "communityGenerate",
+      "communityPreview",
+    ]);
+  } finally {
+    threadSelection.current = null;
+  }
 });

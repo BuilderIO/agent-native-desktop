@@ -17,7 +17,7 @@ const change = (path: string) =>
     "",
   ].join("\n");
 
-it.each(["openpencil", "openslide"])(
+it.each(["openpencil", "opendesign", "openslide", "presenton"])(
   "ships a pinned source build and reversible comment mod for %s",
   (id) => {
     const spec = editorSourceById(id)!;
@@ -29,9 +29,18 @@ it.each(["openpencil", "openslide"])(
     expect(mod?.manifest.defaultOn).toBe(false);
     expect(read("001-local.patch")).toContain("diff --git");
     const text = read(mod!.id + "/changes.patch");
-    expect(text).toContain("agent-native:editor");
+    if (id === "presenton") {
+      expect(read("001-local.patch")).toContain("agent-native:editor");
+      expect(read("001-local.patch")).toContain('+import "./.next-build/types/routes.d.ts";');
+      expect(validEditorPatch(spec, change("servers/nextjs/next-env.d.ts"))).toBe(false);
+      expect(text).toContain("editorBridge.sendMention(");
+    } else {
+      expect(text).toContain("agent-native:editor");
+    }
     expect(read("SOURCE.md")).toContain(spec.revision);
     expect(read("LICENSE").length).toBeGreaterThan(500);
+    expect(validEditorPatch(spec, change("servers/nextjs/app/api/projects/route.ts"))).toBe(false);
+    expect(validEditorPatch(spec, change("servers/nextjs/lib/desktop-auth.ts"))).toBe(false);
     if (id === "openpencil") {
       const additions = (read("001-local.patch") + text)
         .split("\n")
@@ -45,3 +54,26 @@ it.each(["openpencil", "openslide"])(
     expect(validEditorPatch(spec, change("src/App.vue"))).toBe(id === "openpencil");
   },
 );
+
+it.each([
+  ["opendesign", "opendesign-check-tap-targets"],
+  ["presenton", "presenton-flag-overflow"],
+])("keeps the optional %s layout check separate from feedback", (id, modId) => {
+  const spec = editorSourceById(id)!;
+  const check = spec.additionalReviewedPatches?.find(
+    ({ sha256 }) => packageForPatch(id, sha256)?.id === modId,
+  );
+  expect(check?.sha256).toBeDefined();
+  expect(check?.sha256).not.toBe(spec.reviewedPatchSha256);
+  const mod = packageForPatch(id, check!.sha256)!;
+  expect(mod.manifest.defaultOn).toBe(false);
+  expect(mod.manifest.base).toBe(spec.revision);
+  const path = NodePath.resolve(
+    import.meta.dirname,
+    "../../../../agent-native/mods",
+    id,
+    modId,
+    "changes.patch",
+  );
+  expect(validEditorPatch(spec, NodeFS.readFileSync(path, "utf8"))).toBe(true);
+});

@@ -261,18 +261,34 @@ it.each([370, 1280])(
   },
 );
 
-it("keeps two fixed Mods picks above the complete grid and restores the rows on filter", async () => {
+it("returns to an inline mod tile and restores regular rows on filter", async () => {
   await page.viewport(1280, 850);
   directory(async () => ({ mods: [] }));
   await using screen = await render(store());
   await screen.getByRole("tab", { name: "Mods", exact: true }).click();
   await expect.element(screen.getByRole("heading", { name: "Discover more mods" })).toBeVisible();
-  expect(screen.container.querySelectorAll("article [data-mod]")).toHaveLength(2);
+  // oracle-change(apps/web/src/components/launcher/StoreReturn.browser.test.tsx): only the header is limited to two picks.
+  const featured = screen.getByRole("region", { name: "Featured" });
+  expect(featured.element().querySelectorAll("article [data-mod]")).toHaveLength(2);
+  const tile = screen.getByRole("button", { name: /Trace inputs View mod/ });
+  await expect.element(tile).toBeVisible();
+  await expect
+    .element(screen.getByRole("article", { name: "Trace inputs" }))
+    .not.toBeInTheDocument();
+  tile.element().scrollIntoView({ block: "center", behavior: "instant" });
+  const main = screen.getByRole("main").element();
+  const top = main.scrollTop;
+  await tile.click();
+  await expect.element(screen.getByRole("button", { name: "Get Trace inputs" })).toBeEnabled();
+  await screen.getByRole("button", { name: "Back to mods" }).click();
+  await expect.element(tile).toHaveFocus();
+  expect(main.scrollTop).toBe(top);
   expect(screen.container.querySelector(".snap-x")).toBeNull();
   const filter = screen.getByRole("combobox", { name: "Filter by app" });
   await filter.click();
   await page.getByRole("option", { name: "Zen Browser", exact: true }).click();
   await expect.element(screen.getByRole("region", { name: "Featured" })).not.toBeInTheDocument();
+  await expect.element(tile).not.toBeInTheDocument();
   await expect.element(screen.getByRole("article", { name: "Agent Split View" })).toBeVisible();
 });
 
@@ -391,10 +407,21 @@ it("keeps the same viewport and focus when a local workspace arrives while pagin
   creative.element().scrollIntoView({ block: "start", behavior: "instant" });
   const beforeDrill = main.scrollTop;
   await all.click();
+  await expect.element(creative).toHaveFocus();
+  expect(picks()).toEqual(initial);
+  const developer = screen.getByRole("region", { name: "Developer tools" });
+  expect(developer.element().querySelectorAll("[data-art]")).toHaveLength(2);
   expect(creative.element().querySelector("[data-discover-grid]")).toBeNull();
   await screen.getByRole("button", { name: "Back", exact: true }).click();
   await expect.element(all).toHaveFocus();
   expect(grid().scrollLeft).toBe(left);
   expect(screen.getByRole("main").element().scrollTop).toBe(beforeDrill);
   expect(picks()).toEqual(initial);
+  await screen.getByRole("button", { name: "View all Developer tools apps" }).click();
+  await expect.element(developer).toHaveFocus();
+  const offset =
+    developer.element().getBoundingClientRect().top -
+    screen.getByRole("main").element().getBoundingClientRect().top;
+  expect(offset).toBeGreaterThanOrEqual(0);
+  expect(offset).toBeLessThan(40);
 });

@@ -674,12 +674,16 @@ export const EditorBackgroundRequest = Schema.Struct({
 /** Gets or opens a catalog app through the launcher's own acquire path. */
 export const AppAcquireRequest = Schema.Struct({
   operation: Schema.Literal("acquireApp"),
+  /** Supplied by the server from the caller, never a model argument. */
+  installRunId: Schema.optionalKey(RunId),
   app: Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9._-]{1,80}$/)),
   action: Schema.Literals(["get", "open", "pin_to_dock"]),
 });
 /** Imports a GitHub repository through the launcher's own import dialog. */
 export const AppImportRequest = Schema.Struct({
   operation: Schema.Literal("importGithubApp"),
+  /** Supplied by the server from the caller, never a model argument. */
+  installRunId: Schema.optionalKey(RunId),
   repo: Schema.String.check(Schema.isPattern(/^[a-z\d][a-z\d-]{0,38}\/[\w.-]{1,100}$/i)),
 });
 /** Snapshots and verifies the thread's imported local app workspace in a disposable Electron view. */
@@ -719,8 +723,18 @@ export const AppRecentRequest = Schema.Struct({
 /** Runs the launcher's own Mac app, T3 edition and Desktop update actions. */
 export const AppManageRequest = Schema.Struct({
   operation: Schema.Literal("manageApp"),
-  target: Schema.Literals(["mac_app", "t3", "t3_build", "t3_mods", "t3_upstream", "desktop"]),
-  action: Schema.Literals(["status", "check", "install", "update", "open"]),
+  target: Schema.Literals([
+    "mac_app",
+    "t3",
+    "t3_build",
+    "t3_mods",
+    "t3_upstream",
+    "desktop",
+    "installed",
+  ]),
+  action: Schema.Literals(["status", "check", "install", "update", "open", "uninstall", "restore"]),
+  app: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[\w.:-]{1,120}$/))),
+  modId: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[\w.:@/-]{1,200}$/))),
 });
 export const AppManageResult = Schema.Struct({
   status: Schema.Literals(["ok", "declined", "busy", "unavailable", "failed"]),
@@ -774,6 +788,8 @@ export const LiveAppModIds = Schema.Array(
 /** Reads or changes one app through the launcher's own mod, build, edition and listing actions. */
 export const AppControlRequest = Schema.Struct({
   operation: Schema.Literal("appControl"),
+  /** Supplied by the server from the caller, never a model argument. */
+  installRunId: Schema.optionalKey(RunId),
   /** Omitted: the app whose tab is active in the calling chat. */
   app: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9._-]{1,80}$/))),
   action: Schema.Literals([
@@ -784,8 +800,10 @@ export const AppControlRequest = Schema.Struct({
     "rebuild",
     "dev",
     "publish",
+    "publishApp",
   ]),
   mods: Schema.optionalKey(LiveAppModIds),
+  confirmation: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(128))),
 });
 export type AppControlRequest = typeof AppControlRequest.Type;
 export const AppControlResult = Schema.Struct({
@@ -805,6 +823,7 @@ export const DBeaverScriptRequest = Schema.Struct({
 export const AppAcquireResult = Schema.Struct({
   status: Schema.Literals([
     "pinned",
+    "installed",
     "opened",
     "busy",
     "unavailable",

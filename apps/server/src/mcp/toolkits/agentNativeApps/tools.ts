@@ -553,10 +553,12 @@ const AppOpenRecentTool = Tool.make("agent_native_app_open_recent", {
 const AppManageTool = Tool.make("agent_native_manage_app", {
   ...shared,
   description:
-    "Update T3 Custom from GitHub, replay saved changes, update installed T3 mods, rebuild or open its Mac app. Use check to inspect. Use update on t3_mods for installed mods, t3_upstream for latest verified stable GitHub source + replay, t3_build for saved rebuild + Mac sync, t3 for bundled update, desktop restarts Desktop. For mac_app use open or install (only if missing). Open syncs it. Stop on failure, decline or reopenBlocked.",
+    "Installed guest: target installed, app id, update (optional modId), status for history, restore with confirmation, uninstall on request. T3 check/update: t3_mods installed mods, t3_upstream verified GitHub + replay, t3_build saved rebuild + Mac sync, t3 bundled. mac_app open syncs, install if missing. desktop restarts Desktop. Respect declines.",
   parameters: Schema.Struct({
     target: AppManageRequest.fields.target,
     action: AppManageRequest.fields.action,
+    app: AppManageRequest.fields.app,
+    modId: AppManageRequest.fields.modId,
   }),
   success: AppManageResult,
 })
@@ -583,7 +585,7 @@ const DBeaverScriptTool = Tool.make("agent_native_dbeaver_script", {
 const LauncherApp = Schema.optional(
   Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9._-]{1,80}$/)),
 ).annotate({
-  description: "App id, such as `figcraft`. Omit in that app's chat.",
+  description: "App id. Omit in its chat.",
 });
 const ModIds = LiveAppModIds.annotate({
   description: "Mod ids from app_list_mods.",
@@ -605,7 +607,7 @@ const appTool = <const Name extends string, Parameters extends Schema.Struct.Fie
     .annotate(Tool.Title, title)
     .annotate(Tool.Readonly, readonly)
     .annotate(Tool.Destructive, !readonly)
-    .annotate(Tool.OpenWorld, false)
+    .annotate(Tool.OpenWorld, name === "app_open_publish_mod" || name === "app_open_publish_app")
     .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 // Store and launcher apps (FigCraft, Excalidraw, Zed, Ghostty, DBeaver...) through the launcher's
@@ -613,7 +615,7 @@ const appTool = <const Name extends string, Parameters extends Schema.Struct.Fie
 const AppGetStateTool = appTool(
   "app_get_state",
   "Read app state",
-  "Read a Store or launcher app's live state: running, stock or dev mode, dev server health, in-flight installs, builds and restarts, installed mods and last error. Check it instead of assuming the app closed or failed.",
+  "Check live Store app state before assuming failure: running, mode, dev server health, installs, builds, restarts, mods and last error.",
   { app: LauncherApp },
   true,
 );
@@ -647,9 +649,19 @@ const AppRebuildTool = appTool(
 );
 const AppPublishModTool = appTool(
   "app_open_publish_mod",
-  "Open mod listing",
-  "Open this chat's saved change as a mod listing for the person to review and submit. needs_listing: write .agent-native-proposal/ in workspace first. Never submit yourself.",
-  { app: LauncherApp },
+  "Check or publish a mod",
+  "Review a saved mod in Desktop. To submit privately or publish, pass only the confirmation from this turn's Desktop button.",
+  {
+    app: LauncherApp,
+    confirmation: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(128))),
+  },
+  false,
+);
+const AppPublishAppTool = appTool(
+  "app_open_publish_app",
+  "Review the app listing",
+  "Review this chat's saved app for the Store. Submit or publish only with this turn's Desktop button confirmation.",
+  { confirmation: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(128))) },
   false,
 );
 const AppDevModeTool = Tool.make("app_switch_to_dev_mode", {
@@ -677,6 +689,7 @@ export const AgentNativeAppsToolkit = Toolkit.make(
   AppRemoveModTool,
   AppRebuildTool,
   AppPublishModTool,
+  AppPublishAppTool,
   TabsTool,
   CreateContentTool,
   EditSelectionTool,

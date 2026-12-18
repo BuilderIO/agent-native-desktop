@@ -13,6 +13,7 @@ import {
   matchWorkspaceAppLink,
   type ComposerContextId,
   type LiveAppState,
+  type OrchestrationV2ConversationMessage,
   type UnknownContextRecord,
 } from "@t3tools/contracts";
 import {
@@ -22,12 +23,16 @@ import {
   sanitizeComposerContextLabel,
   toKindScopedComposerContextId,
 } from "@t3tools/shared/composerContextReferences";
+import { isLocalWebId } from "@t3tools/shared/localWebApps";
 import { APP_VIEW_CONTEXT_KIND } from "./composerContextRecords";
 
 import { randomUUID } from "./utils";
 
 const APP_VIEW_NOTE =
   'What the user has open in the app beside this chat. Use it to resolve words like "this" or "these". Keep current-screen questions in this app and unsent drafts open until the user changes subject. Read or change the app\'s data with the agent_native_app_* tools, not by guessing from this text.';
+
+const LOCAL_SCREEN_NOTE =
+  "For screen questions about this local app, use agent_native_screenshot only when the app is visible beside this chat. Workspace actions cannot read its screen. If unavailable, say so.";
 
 // Sent on every turn, so the agent never mistakes a restart or rebuild for a closed app.
 const LIVE_APP_STATE_NOTE =
@@ -116,6 +121,7 @@ function appViewNote(
         "Only claim creation on applied=true. Do not use source edits, scripts or messages to draw. "
       : "";
   const guidance =
+    (isLocalWebId(editor?.id) ? LOCAL_SCREEN_NOTE + " " : "") +
     (editor?.canPrepareSource
       ? "For requested changes to the app's UI or behavior, including follow-ups, call agent_native_prepare_source first. It prepares this Desktop app's local source. Never use Labs templates, the host theme, computer control or a host search. Edit only the returned folder, then call agent_native_apply_source. If unavailable or cancelled, stop. For questions, data and artwork use the app tools without preparing source. "
       : editor?.canPrepareSource === false
@@ -162,16 +168,38 @@ export function modContext(
   label: string,
   instructions: string,
   installAppId?: string,
+  installTool?: "agent_native_app_get" | "app_install_mod",
+  modMention?: { appId: string; modId: string },
 ): UnknownContextRecord {
   const record = {
     version: 1 as const,
     kind: APP_VIEW_CONTEXT_KIND,
     contextId: toKindScopedComposerContextId(APP_VIEW_CONTEXT_KIND, randomUUID()),
     label: sanitizeComposerContextLabel(label, "Mod"),
-    payload: { mod: true, instructions, ...(installAppId && { installAppId }) },
+    payload: {
+      mod: true,
+      instructions,
+      ...(installAppId && { installAppId }),
+      ...(installTool && { installTool }),
+      ...(modMention && { modMention }),
+    },
   };
   if (JSON.stringify(record.payload).length > 64_000) throw new Error("Mod context is too large.");
   return record;
+}
+
+export function isStoreTurn(message: OrchestrationV2ConversationMessage) {
+  if (message.role !== "user" || !message.runId) return false;
+  const record = message.context?.records[0];
+  if (record?.kind !== APP_VIEW_CONTEXT_KIND || !("payload" in record) || !isModContext(record))
+    return false;
+  const payload = record.payload;
+  return (
+    !!payload &&
+    typeof payload === "object" &&
+    "installAppId" in payload &&
+    typeof payload.installAppId === "string"
+  );
 }
 
 export function isModContext(record: unknown) {
@@ -370,6 +398,7 @@ function liveAppStateContext(state: LiveAppState): AppViewContext {
       payload: {
         app: state.displayName,
         appId: state.appId,
+        ...(isLocalWebId(state.appId) ? { note: LOCAL_SCREEN_NOTE } : {}),
         liveAppState: liveAppStateField(state),
       },
     },

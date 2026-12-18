@@ -1,4 +1,6 @@
 import "~/index.css";
+import { applyThemeColorPreview, getDefaultThemeColors } from "~/themePalette";
+import { loadStoreFont } from "./storeTestFont";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
@@ -8,8 +10,87 @@ import { TooltipProvider } from "../ui/tooltip";
 import { SidebarProvider } from "../ui/sidebar";
 import { LauncherNavigation } from "./LauncherNavigation";
 import { LauncherHome } from "./LauncherHome";
-import { acquire, closeEditor, editors, preferences, removeEditor, toggleMod } from "./library";
+import {
+  acquire,
+  closeEditor,
+  editors,
+  preferences,
+  removeEditor,
+  requestPackageChange,
+  toggleMod,
+} from "./library";
 
+import { manageInstalledApp } from "./backgroundAction";
+import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { rememberThreadLayout } from "~/appChatStore";
+import { useLauncherThreads } from "~/launcherThreadTabs";
+import { useComposerDraftStore } from "~/composerDraftStore";
+
+const agent = vi.hoisted(() => ({
+  runs: new Map<string, { userMessageId: string; status: string }>(),
+  receipts: vi.fn(),
+}));
+vi.mock("~/state/environments", async (original) => ({
+  ...(await original<typeof import("~/state/environments")>()),
+  readPrimaryEnvironmentId: () => "local",
+}));
+vi.mock("~/state/entities", async (original) => ({
+  ...(await original<typeof import("~/state/entities")>()),
+  readThreadShell: () => ({ source: {}, archivedAt: null }),
+  resolveAppChatThread: async () => ({ archivedAt: null, deletedAt: null }),
+}));
+vi.mock("~/state/server", async (original) => {
+  const { Atom } = await import("effect/reactivity");
+  return {
+    ...(await original<typeof import("~/state/server")>()),
+    environmentServerConfigsAtom: Atom.make(new Map([["local", { settings: {} }]])),
+  };
+});
+vi.mock("~/state/threads", async (original) => {
+  const { Atom } = await import("effect/reactivity");
+  const actual = await original<typeof import("~/state/threads")>();
+  return {
+    ...actual,
+    environmentThreadDetails: {
+      ...actual.environmentThreadDetails,
+      quietThreadAtom: (ref: ScopedThreadRef) =>
+        Atom.make({ projection: { runs: [agent.runs.get(ref.threadId)] } }),
+    },
+  };
+});
+vi.mock("./sourceAgent", async (original) => ({
+  ...(await original<typeof import("./sourceAgent")>()),
+  preferredAppChoice: () => ({ selection: { instanceId: "local", model: "test" } }),
+}));
+vi.mock("./modJobGateway", () => ({
+  resumeModJobs: vi.fn(),
+  modJobGateway: {
+    createThread: async () => ({ environmentId: "local", threadId: "package-" + agent.runs.size }),
+    sendTurn: async (
+      ref: ScopedThreadRef,
+      _text: string,
+      context: { records: unknown[] },
+      options: { messageId: string },
+    ) => {
+      const run = { userMessageId: options.messageId, status: "running" };
+      agent.runs.set(ref.threadId, run);
+      const prompt = JSON.stringify(context.records);
+      const result = await manageInstalledApp(
+        ref,
+        {
+          operation: "manageApp",
+          target: "installed",
+          app: "figcraft",
+          action: prompt.includes("restore") ? "restore" : "update",
+        },
+        false,
+      );
+      agent.receipts(result);
+      run.status = "completed";
+    },
+  },
+}));
 const runtime = vi.hoisted(() => {
   const api = { ensure: vi.fn(), status: vi.fn(), rollback: vi.fn(), remove: vi.fn() };
   vi.stubGlobal("launcherPackages", api);
@@ -46,7 +127,7 @@ function renderLauncher() {
 it("restores a closed editor only after confirmation and keeps its mods and update cadence", async () => {
   const app = editors.find((a) => a.id === "figcraft")!;
   const url = "t3code://figcraft.artcraft.invalid/";
-  const current = { url, version: "0.20.0", checkedAt: 123 };
+  const current = { url, version: "0.20.0", checkedAt: Date.UTC(2026, 11, 18, 18) };
   const previous = { ...current, version: "0.19.0" };
   runtime.ensure.mockResolvedValue(current);
   runtime.status.mockRejectedValueOnce(new Error("Offline")).mockResolvedValue({
@@ -64,11 +145,24 @@ it("restores a closed editor only after confirmation and keeps its mods and upda
     await using screen = await renderLauncher();
     await screen.getByRole("button", { name: "Store", exact: true }).click();
     await screen.getByRole("tab", { name: "Installed", exact: true }).click();
+    const navigate = vi.spyOn(screen.router!, "navigate").mockResolvedValue(undefined);
+    const ref = {
+      environmentId: EnvironmentId.make("local"),
+      threadId: ThreadId.make("package-0"),
+    };
+    const drafts = useComposerDraftStore.getState();
+    drafts.setPrompt(ref, "Unsent message");
     await screen.getByRole("button", { name: "Retry version history" }).click();
     await expect.element(screen.getByText("Close FigCraft to restore 0.19.0.")).toBeVisible();
     const restore = screen.getByRole("button", { name: "Restore 0.19.0" });
     await expect.element(restore).not.toBeInTheDocument();
     await act(() => closeEditor(app.id));
+    await page.viewport(1050, 720);
+    await loadStoreFont();
+    await expect.element(restore).toBeVisible();
+    applyThemeColorPreview(getDefaultThemeColors("light"), "light");
+    const element = screen.getByRole("main").element();
+    await page.screenshot({ element, path: "test-results/package-before.png" });
     await restore.click();
     await screen.getByRole("button", { name: "Cancel" }).click();
     expect(runtime.rollback).not.toHaveBeenCalled();
@@ -76,7 +170,35 @@ it("restores a closed editor only after confirmation and keeps its mods and upda
     await screen.getByRole("button", { name: "Confirm", exact: true }).click();
     await expect.element(screen.getByText(previous.version, { exact: true })).toBeVisible();
     await expect.element(restore).not.toBeInTheDocument();
-    expect(runtime.rollback).toHaveBeenCalledExactlyOnceWith(app.id);
+    expect(runtime.rollback).toHaveBeenCalledExactlyOnceWith(app.id, "0.19.0");
+    expect(agent.receipts).toHaveBeenCalledWith(
+      expect.objectContaining({ status: "ok", version: previous.version }),
+    );
+    expect(navigate).not.toHaveBeenCalled();
+    for (const theme of ["light", "dark"] as const) {
+      applyThemeColorPreview(getDefaultThemeColors(theme), theme);
+      await page.screenshot({ element, path: "test-results/package-after-" + theme + ".png" });
+    }
+    await page.viewport(390, 760);
+    await page.screenshot({ element, path: "test-results/package-narrow.png" });
+    expect(element.scrollWidth).toBeLessThanOrEqual(element.clientWidth + 1);
+    await page.viewport(1050, 720);
+    const key = scopedThreadKey(ref);
+    const layout = { active: "editor:figcraft", tabs: ["editor:figcraft"], chat: false } as const;
+    rememberThreadLayout(key, layout);
+    useLauncherThreads.setState(new Map(), true);
+    await screen.getByRole("button", { name: "View restore chat" }).click();
+    await vi.waitFor(() =>
+      expect(navigate).toHaveBeenCalledExactlyOnceWith({
+        to: "/$environmentId/$threadId",
+        params: ref,
+      }),
+    );
+    expect(useLauncherThreads.getState().get(key)).toMatchObject({ ...layout, chat: true });
+    expect(drafts.getComposerDraft(ref)?.prompt).toBe("Unsent message");
+    drafts.setPrompt(ref, "");
+    useLauncherThreads.setState(new Map(), true);
+    navigate.mockRestore();
     expect(
       JSON.parse(localStorage.getItem("agent-native:launcher-library:v1")!).installed.figcraft,
     ).toMatchObject({
@@ -214,12 +336,13 @@ it("shows both recovered versions in Updates before either editor opens", async 
   }
 });
 
-it("strips launcher IPC wrappers on Updates Check now errors and keeps Retry working", async () => {
+it("keeps the working package on a conflict without a modal retry loop", async () => {
   const app = editors.find((editor) => editor.id === "figcraft")!;
   const url = "t3code://figcraft.artcraft.invalid/";
   runtime.ensure.mockResolvedValueOnce({ url, version: "0.19.0", checkedAt: 1000 });
   runtime.status.mockResolvedValue({ version: "0.19.0", canRollback: false });
   await acquire(app, "open");
+  preferences(app.id, { schedule: "manual" });
   closeEditor(app.id);
 
   runtime.ensure
@@ -241,7 +364,13 @@ it("strips launcher IPC wrappers on Updates Check now errors and keeps Retry wor
     expect(
       screen.getByText(/Error invoking remote method|LauncherPackageError/).query(),
     ).toBeNull();
-    await screen.getByRole("button", { name: "Retry", exact: true }).click();
+    expect(screen.getByRole("button", { name: "Retry", exact: true }).query()).toBeNull();
+    runtime.status.mockResolvedValue({
+      version: "0.20.0",
+      canRollback: true,
+      previousVersion: "0.19.0",
+    });
+    await checkNow(screen);
     await expect.element(screen.getByText("0.20.0", { exact: true })).toBeVisible();
   } finally {
     await removeEditor(app);
@@ -282,6 +411,41 @@ it("strips launcher IPC wrappers when Restore fails so blocked rollback advice i
       screen.getByText(/Error invoking remote method|LauncherPackageError/).query(),
     ).toBeNull();
   } finally {
+    await removeEditor(app);
+  }
+});
+
+it("runs a due update after closing the last document and verifies the package before recording success", async () => {
+  const app = editors.find((editor) => editor.id === "figcraft")!;
+  const url = "t3code://figcraft.artcraft.invalid/";
+  const previous = { url, version: "0.19.0", checkedAt: 123 };
+  const current = { url, version: app.web!.version, checkedAt: Date.UTC(2026, 11, 18, 18) };
+  const done = Promise.withResolvers<void>();
+  agent.receipts.mockImplementationOnce(() => done.resolve());
+  runtime.ensure.mockResolvedValueOnce(previous).mockImplementationOnce(async () => {
+    runtime.status.mockResolvedValue({
+      ...current,
+      canRollback: true,
+      previousVersion: previous.version,
+    });
+    return current;
+  });
+  runtime.status.mockResolvedValue({ ...previous, canRollback: false });
+  await acquire(app, "open");
+  try {
+    preferences(app.id, { schedule: "daily" });
+    const count = agent.runs.size;
+    expect(await requestPackageChange(app)).toBeUndefined();
+    expect(agent.runs.size).toBe(count);
+    closeEditor(app.id);
+    await done.promise;
+    expect(agent.runs.size).toBe(count + 1);
+    expect(runtime.ensure).toHaveBeenLastCalledWith(app.id, "daily", previous.version);
+    expect(agent.receipts).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: "ok", version: current.version }),
+    );
+  } finally {
+    closeEditor(app.id);
     await removeEditor(app);
   }
 });

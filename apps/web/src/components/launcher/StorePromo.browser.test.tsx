@@ -249,6 +249,9 @@ it("keeps distinct Store palettes when moving between Discover, Apps and Mods", 
     screen.getByRole("region", { name: "Creative tools", exact: true }).element();
   const hero = screen.getByRole("region", { name: "Featured", exact: true }).element();
   const creative = colors(category());
+  expect(screen.container.querySelector('article [data-art="zen"]')).toBeTruthy();
+  expect(screen.container.querySelector('article [data-art="zed"]')).toBeTruthy();
+  expect(screen.container.querySelector('article [data-art="storybook"]')).toBeNull();
   expect(creative).toHaveLength(2);
   expect(new Set([...colors(hero), ...creative]).size).toBe(6);
   await screen.getByRole("button", { name: "Next featured app" }).click();
@@ -256,8 +259,15 @@ it("keeps distinct Store palettes when moving between Discover, Apps and Mods", 
   await screen.getByRole("tab", { name: "Apps", exact: true }).click();
   expect(colors(category())).toEqual(creative);
   await screen.getByRole("tab", { name: "Mods", exact: true }).click();
-  await expect.poll(() => colors(screen.container)).toHaveLength(2);
-  expect(new Set(colors(screen.container)).size).toBe(2);
+  // oracle-change(apps/web/src/components/launcher/StorePromo.browser.test.tsx): more pairs now appear between compact listings.
+  await expect.poll(() => colors(screen.container).length).toBeGreaterThan(2);
+  const tiles = colors(screen.container);
+  expect(tiles.length % 2).toBe(0);
+  for (let i = 0; i < tiles.length; i += 2) expect(tiles[i]).not.toBe(tiles[i + 1]);
+  const ids = Array.from(screen.container.querySelectorAll("article [data-mod]"), (tile) =>
+    tile.getAttribute("data-mod"),
+  );
+  expect(new Set(ids).size).toBe(ids.length);
 });
 
 it.each(["ltr", "rtl"])(
@@ -450,7 +460,7 @@ it("shows two fixed picks and complete wrapping categories in Apps", async () =>
   }
 });
 
-it.each(["openpencil", "openslide", "zen", "brave"])(
+it.each(["openpencil", "opendesign", "openslide", "presenton", "zen", "brave"])(
   "opens %s from Discover with a three-image gallery",
   async (id) => {
     await page.viewport(1280, 800);

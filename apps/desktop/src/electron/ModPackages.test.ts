@@ -96,9 +96,12 @@ it("offers Zoom clicks and Copy chapters as independent HyperFrames mods", () =>
   expect(touchedPaths[0]?.some((path) => touchedPaths[1]?.includes(path))).toBe(false);
 });
 
-it("recognizes all nine previous revisions without offering them as current", () => {
+it("recognizes all previous revisions without offering them as current", () => {
   const old = reviewedRevisions.flatMap((row) => row.previous);
-  expect(old).toHaveLength(9);
+  const saved = NodeFS.readdirSync(NodePath.join(import.meta.dirname, "reviewed-t3")).filter(
+    (file) => file.endsWith(".json"),
+  );
+  expect(old).toHaveLength(saved.length);
   for (const { id, payload } of old) {
     expect(NodeCrypto.hash("sha256", payload.base + payload.patch)).toBe(id);
     const revision = reviewedRevision(payload.patch);

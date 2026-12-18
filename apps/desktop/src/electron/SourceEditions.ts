@@ -263,6 +263,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
   }
   // Names the version the next published save creates. Mutations are serialized.
   let checkpointTitle: string | undefined;
+  let restoredFrom: string | undefined;
   async function publish(old: State, next: State) {
     const stage = NodePath.join(root, NodeCrypto.randomUUID());
     await NodeFSP.writeFile(stage, JSON.stringify(next), { flag: "wx" });
@@ -312,7 +313,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
           tree: await repo.savedTree(old.saved),
           title: "Earlier changes",
         });
-      await book.record({ ...entry, tree: await repo.savedTree(next.saved), title });
+      await book.record({ ...entry, tree: await repo.savedTree(next.saved), title, restoredFrom });
     } catch {
       // A missing history entry only shortens the list.
     }
@@ -879,16 +880,23 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       return "";
     }
   }
-  async function checkpoints(): Promise<{ checkpoints: CheckpointEntry[]; dirty: boolean }> {
+  async function checkpoints(): Promise<{
+    checkpoints: CheckpointEntry[];
+    dirty: boolean;
+    savedDigest?: string | undefined;
+  }> {
     const state = await read();
     const repo = checkout(state.active);
-    const baseTree = await repo.savedTree().catch(() => undefined);
-    if (!baseTree) return { checkpoints: [], dirty: false };
+    if (!state.saved && !(await exists(repo.workspace))) return { checkpoints: [], dirty: false };
+    const baseTree = await repo.savedTree();
     const saved = await repo.savedTree(state.saved);
-    const draft = await repo.snapshot().catch(() => saved);
+    const draft = await repo.snapshot();
     return {
       checkpoints: await createCheckpoints(repo.git).entries(saved, baseTree),
       dirty: draft !== saved,
+      savedDigest: state.saved
+        ? await history.authoredDigest(delta(state.saved)).catch(() => undefined)
+        : undefined,
     };
   }
   async function saveCheckpoint() {
@@ -931,12 +939,15 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     }
     await repo.replace(draft, tree, state);
     checkpointTitle = `Restored: ${title}`;
+    restoredFrom = id;
     try {
       return await preview(await repo.patch(saved, tree), repo.workspace);
     } catch (error) {
       checkpointTitle = undefined;
       await repo.replace(tree, draft).catch(() => undefined);
       throw error;
+    } finally {
+      restoredFrom = undefined;
     }
   }
   registerModProposalHost(root, (): ModProposalHost => ({
