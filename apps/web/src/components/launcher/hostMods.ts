@@ -99,7 +99,8 @@ export async function changeHostMod(
     !next.mods.some((mod) => mod.id === modId && mod.enabled === enabled)
   )
     throw new Error(m(msg("Something went wrong. Try again.")));
-  if (!("installed" in next)) closeEditor(appId);
+  // drawDB updates its menus in place, including when autosave is off.
+  if (!("installed" in next) && appId !== "drawdb") closeEditor(appId);
   for (const receive of listeners) receive(appId, next);
   return "changed";
 }

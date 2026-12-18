@@ -204,7 +204,12 @@ it.each([
         .toBeVisible();
     } else if (kind === "localBuild") {
       await vi.waitFor(() => expect(activeEditor()).toBe(id));
-      expect(source).toHaveBeenCalledWith({ action: "editorInstall", id, authorized: true });
+      expect(source).toHaveBeenCalledWith({
+        action: "editorInstall",
+        id,
+        authorized: true,
+        requestId: expect.any(String),
+      });
     } else {
       await vi.waitFor(() => expect(activeEditor()).toBe(id));
       expect(source).toHaveBeenCalledWith({ action: "open", id });

@@ -251,7 +251,9 @@ it("cancels ordinary Excalidraw setup from the reopened Store and retries after 
   source.mockReset().mockImplementation(async ({ action, requestId }) => {
     if (action === "editorInstall") {
       requests.push(requestId);
-      return requests.length === 1 ? pending.promise : { editionUrl: "t3code://excalidraw.artcraft.invalid/" };
+      return requests.length === 1
+        ? pending.promise
+        : { editionUrl: "t3code://excalidraw.artcraft.invalid/" };
     }
     if (action === "cancelOpen") return { cancelled: true };
     return { apps: [] };
@@ -261,7 +263,9 @@ it("cancels ordinary Excalidraw setup from the reopened Store and retries after 
       await using screen = await render(<Store />);
       await screen.getByRole("button", { name: "Get Excalidraw", exact: true }).first().click();
       await vi.waitFor(() => expect(requests).toHaveLength(1));
-      expect(screen.getByRole("button", { name: "Cancel Excalidraw" }).first().query()).toBeTruthy();
+      expect(
+        screen.getByRole("button", { name: "Cancel Excalidraw" }).first().query(),
+      ).toBeTruthy();
     }
     requestStoreDetail(app.id);
     await using screen = await render(<Store />);
@@ -273,7 +277,10 @@ it("cancels ordinary Excalidraw setup from the reopened Store and retries after 
     await act(() => pending.resolve({ setupIssue: "cancelled" }));
     await expect.element(get).toBeVisible();
     expect(activeEditor()).toBeNull();
-    expect(JSON.parse(localStorage.getItem("agent-native:launcher-library:v1") ?? "{}").installed?.excalidraw).toBeUndefined();
+    expect(
+      JSON.parse(localStorage.getItem("agent-native:launcher-library:v1") ?? "{}").installed
+        ?.excalidraw,
+    ).toBeUndefined();
     await get.click();
     await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
     expect(new Set(requests).size).toBe(2);

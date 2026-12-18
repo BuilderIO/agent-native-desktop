@@ -137,7 +137,12 @@ it.each(["openpencil", "openslide"])(
     expect(library.canGet(app)).toBe(true);
     expect(library.isLocalBuild(app)).toBe(true);
     await library.acquire(app, "get");
-    expect(source).toHaveBeenCalledWith({ action: "editorInstall", id, authorized: true });
+    expect(source).toHaveBeenCalledWith({
+      action: "editorInstall",
+      id,
+      authorized: true,
+      requestId: expect.any(String),
+    });
     expect(saved().installed[id].version).toBe("1.0");
     expect(library.activeEditor()).toBe(id);
     library.closeEditor(id);
@@ -476,7 +481,12 @@ it.each(["excalidraw", "squoosh", "super-productivity"])(
     }
     expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "open" }));
     await library.acquire(app, "get");
-    expect(source).toHaveBeenCalledWith({ action: "editorInstall", id, authorized: true });
+    expect(source).toHaveBeenCalledWith({
+      action: "editorInstall",
+      id,
+      authorized: true,
+      requestId: expect.any(String),
+    });
     expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "editorPrepare" }));
     expect(library.activeEditor()).toBe(id);
     expect(library.liveTab(id)?.url).toBe(editionUrl);

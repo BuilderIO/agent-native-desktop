@@ -539,6 +539,7 @@ type Session = {
   active: string | null;
   busy: string | null;
   getting: readonly string[];
+  cancelEditorGet: ReadonlyMap<string, () => void>;
   storeOffer: ArtcraftApp | null;
   // The app whose Get is only waiting for the user's choice: nothing is running for it.
   choosing: string | null;
@@ -614,6 +615,7 @@ let session: Session = {
   active: null,
   busy: null,
   getting: [],
+  cancelEditorGet: new Map(),
   storeOffer: null,
   choosing: null,
   error: "",
@@ -1622,6 +1624,29 @@ type StoreInstall = {
   ) => Promise<boolean>;
 };
 
+// The request belongs to the acquisition, so closing and reopening the Store keeps
+// the same cancel action. The editor stays busy until the host drains the build.
+async function installEditor(id: string) {
+  const requestId = randomUUID();
+  function clear() {
+    if (session.cancelEditorGet.get(id) !== cancel) return;
+    const remaining = new Map(session.cancelEditorGet);
+    remaining.delete(id);
+    patch({ cancelEditorGet: remaining });
+  }
+  function cancel() {
+    if (session.cancelEditorGet.get(id) !== cancel) return;
+    clear();
+    void source({ action: "cancelOpen", requestId }).catch(() => undefined);
+  }
+  patch({ cancelEditorGet: new Map(session.cancelEditorGet).set(id, cancel) });
+  try {
+    return await source({ action: "editorInstall", id, authorized: true, requestId });
+  } finally {
+    clear();
+  }
+}
+
 export async function acquire(
   app: ArtcraftApp,
   input:
@@ -1894,11 +1919,7 @@ export async function acquire(
     if (!stockReady && buildsEdition) {
       if (await startInstall("Build the managed local edition.")) return;
       // The build can reject with compiler output containing local paths.
-      const installed = await source({
-        action: "editorInstall",
-        id: app.id,
-        authorized: true,
-      }).catch(() => {
+      const installed = await installEditor(app.id).catch(() => {
         throw installFailure(
           m(msg("Could not prepare {name} source. Try again."), { name: app.name }),
         );
