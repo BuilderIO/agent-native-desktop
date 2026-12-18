@@ -1,6 +1,9 @@
 import { sourcePackages } from "./sourcePackages.ts";
 import { skylineRelease, skylineSource } from "@agent-native/shell/skylineSource";
 
+export const checkRecipientsPatchSha256 =
+  "b39a09f5035b9de4429d48a1e3c14539aef5f1442fe69ecf7841223900b7d614";
+
 interface EditorCapabilities {
   readonly extraExtensions?: readonly string[];
   readonly baseOnlyPaths?: readonly string[];
