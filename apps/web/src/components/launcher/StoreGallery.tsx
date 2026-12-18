@@ -34,6 +34,10 @@ import queryGrid from "./mod-promo/dbeaver-query-studio/preview-1.webp";
 import queryWorkspace from "./mod-promo/dbeaver-query-studio/preview-2.webp";
 import blanksMenu from "../../../../../agent-native/mods/pdfcraft/pdfcraft-find-blanks/assets/preview-1.webp";
 import blanksSelection from "../../../../../agent-native/mods/pdfcraft/pdfcraft-find-blanks/assets/preview-2.webp";
+import gridcraftUnpivot1 from "../../../../../agent-native/mods/gridcraft/gridcraft-unpivot-columns/assets/preview-1.webp";
+import gridcraftUnpivot2 from "../../../../../agent-native/mods/gridcraft/gridcraft-unpivot-columns/assets/preview-2.webp";
+import gridcraftCompare1 from "../../../../../agent-native/mods/gridcraft/gridcraft-compare-sheets/assets/preview-1.webp";
+import gridcraftCompare2 from "../../../../../agent-native/mods/gridcraft/gridcraft-compare-sheets/assets/preview-2.webp";
 import markmap from "./previews/markmap.png";
 import opencut from "./previews/opencut.png";
 
@@ -52,6 +56,8 @@ const galleries = new Map<string, string[]>([
   ["hyperframes-copy-chapters", [chapters1, chapters2]],
   ["hyperframes-narration", [narrationDetail, narrationStudio]],
   ["pdfcraft-find-blanks", [blanksMenu, blanksSelection]],
+  ["gridcraft-unpivot-columns", [gridcraftUnpivot1, gridcraftUnpivot2]],
+  ["gridcraft-compare-sheets", [gridcraftCompare1, gridcraftCompare2]],
   ["univer-unpivot-columns", [unpivotDetail, unpivotSheet]],
   ["univer-match-names", [matchNamesDetail, matchNamesSheet]],
   ["univer-compare-sheets", [univerCompareSheets1, univerCompareSheets2]],

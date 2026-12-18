@@ -45,6 +45,12 @@ const descriptions: Readonly<Record<string, string>> = {
   "pdfcraft-find-blanks": msg(
     "Select likely blank backs in a duplex scan so you can review and delete them together.",
   ),
+  "gridcraft-unpivot-columns": msg(
+    "Turn wide monthly columns into a clean normalized table on a new sheet with your source untouched.",
+  ),
+  "gridcraft-compare-sheets": msg(
+    "Compare two sheets cell by cell and highlight changed, added, and removed values right on the grid.",
+  ),
   "pdfcraft-ocr": msg("Check what changed and replace only the words you choose."),
   "hyperframes-copy-chapters": msg(
     "Paste a finished list of chapter titles and timestamps straight into a video description.",

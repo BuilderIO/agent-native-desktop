@@ -121,6 +121,8 @@ const mods = new Map([
     "openslide-loop-slides",
     "hyperframes-copy-chapters",
     "pdfcraft-find-blanks",
+    "gridcraft-unpivot-columns",
+    "gridcraft-compare-sheets",
     "photocraft-darkroom",
     "photocraft-separate-texture",
     "opencode-review",

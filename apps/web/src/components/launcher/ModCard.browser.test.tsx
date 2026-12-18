@@ -75,6 +75,8 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
     "univer-match-names",
     "openpencil-remap-fonts",
     "pdfcraft-find-blanks",
+    "gridcraft-unpivot-columns",
+    "gridcraft-compare-sheets",
     "calendar-focus-blocks",
     "code-server:modern-workbench",
     "code-server:vertical-tabs",
@@ -103,6 +105,10 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
   expect(modImages("univer-match-names")).toEqual(galleryImages("univer-match-names"));
   expect(modImages("openpencil-remap-fonts")).toEqual(galleryImages("openpencil-remap-fonts"));
   expect(modImages("pdfcraft-find-blanks")).toEqual(galleryImages("pdfcraft-find-blanks"));
+  expect(modImages("gridcraft-unpivot-columns")).toEqual(
+    galleryImages("gridcraft-unpivot-columns"),
+  );
+  expect(modImages("gridcraft-compare-sheets")).toEqual(galleryImages("gridcraft-compare-sheets"));
   expect(modImages("calendar-meeting-briefs")).toHaveLength(1);
   expect(modImages("photocraft:agent-mentions")).toEqual(galleryImages("photocraft-mentions"));
   expect(modImages("figcraft:agent-mentions")).toEqual(galleryImages("figcraft-mentions"));
