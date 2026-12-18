@@ -94,3 +94,16 @@ it("keeps Open on the shared conversation when the last of two Gets is cancelled
   expect(await opening).toBe(thread);
   expect(await resolveModInstallThread("ghostty", "two")).toBeNull();
 });
+
+it("withdraws progress when a selection is stopped after thread creation", async () => {
+  const thread = { environmentId: EnvironmentId.make("local"), threadId: ThreadId.make("stopped") };
+  const cancel = new AbortController();
+  trackModInstall("brush", "cursor", Promise.resolve(thread), cancel.signal);
+  await using screen = await render(<Progress appId="brush" />);
+  const button = screen.getByRole("button", { name: "Progress" });
+  await expect.element(button).toBeEnabled();
+  const opening = resolveModInstallThread("brush", "cursor");
+  cancel.abort();
+  expect(await opening).toBeNull();
+  await expect.element(button).toBeDisabled();
+});

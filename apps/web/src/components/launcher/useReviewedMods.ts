@@ -385,7 +385,8 @@ async function request(
     }
     // T3 can activate each saved edition before the rest of the queue settles.
     if (reviewedStatus.t3Current) didReloadT3();
-    if (state.busy) {
+    // An idle list can arrive before the host registers an outstanding mutation.
+    if (state.busy || submitting > 0) {
       const previous = new Map(state.items.map((item) => [item.id, item]));
       const prior = (item: ReviewedMod) => previous.get(item.attempt?.requestedId ?? item.id);
       const updated = (before: ReviewedMod | undefined, item: ReviewedMod) =>
