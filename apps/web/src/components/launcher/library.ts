@@ -439,15 +439,7 @@ export function canGet(app: ArtcraftApp) {
 }
 // The GitHub importer builds static sites only. Keep backend and native projects
 // out of this path, even when they have a hosted demo.
-const githubEditors = new Set([
-  "drawdb",
-  "mermaid",
-  "jsoncrack",
-  "stackedit",
-  "svgedit",
-  "jspaint",
-  "graphviz",
-]);
+const githubEditors = new Set(["drawdb", "mermaid", "stackedit", "jspaint"]);
 export function canImportEditor(app: ArtcraftApp) {
   return hasSource && githubEditors.has(app.id) && !canGet(app) && !opensWebsite(app);
 }

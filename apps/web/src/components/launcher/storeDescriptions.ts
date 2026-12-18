@@ -609,6 +609,24 @@ const descriptions: Readonly<Record<string, string>> = {
   "plannotator-check-anchors": msg(
     "When a link points to a heading that does not exist, Check anchors appears beside Copy file. Choose it to open the Markdown with the broken link selected. Press Escape to clear it.",
   ),
+  "svgedit-select-matching-paint": msg(
+    "Select unlocked visible shapes with the same solid fill or stroke without touching gradients or inherited styles.",
+  ),
+  "svgedit-merge-shades": msg(
+    "Preview near-identical solid fills from the palette and consolidate them in one undo step.",
+  ),
+  "graphviz-trace-branch": msg(
+    "Right-click any rendered node to dim unreachable nodes without rewriting your DOT source. Press Escape to clear.",
+  ),
+  "graphviz-shortest-route": msg(
+    "Right-click a start node and pick a destination to highlight the fewest directed edges between them. Press Escape to clear.",
+  ),
+  "jsoncrack-create-patch": msg(
+    "Open Tools to generate and export an RFC 6902 JSON Patch edit list against pasted JSON.",
+  ),
+  "jsoncrack-find-outliers": msg(
+    "Right-click an array to jump to objects with missing keys or inconsistent value types. Press Escape to clear.",
+  ),
   "openclaw-prompt-preflight": msg("Spot a risky action in your prompt before it runs."),
   "openclaw-session-brief-export": msg(
     "Take a clean summary of this session into another workspace.",

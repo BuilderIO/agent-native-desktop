@@ -14,9 +14,12 @@ import { createLocalWebEdit } from "../LocalWebEdit.ts";
 import type { LocalWebManifest } from "../LocalWebManifest.ts";
 import { codeServer } from "./codeServer.ts";
 import { comfyui } from "./comfyui.ts";
+import { graphviz } from "./graphviz.ts";
+import { jsoncrack } from "./jsoncrack.ts";
 import { memos } from "./memos.ts";
 import { openclaw } from "./openclaw.ts";
 import { openWebui } from "./openWebui.ts";
+import { svgedit } from "./svgedit.ts";
 import { syncthing } from "./syncthing.ts";
 
 // One line per app. A manifest is all a new local web app needs.
@@ -27,6 +30,9 @@ const localWebManifests: readonly LocalWebManifest[] = [
   openclaw,
   openWebui,
   comfyui,
+  svgedit,
+  graphviz,
+  jsoncrack,
 ];
 
 // A local web app answers the same review and apply steps as every source-edited app, so the
