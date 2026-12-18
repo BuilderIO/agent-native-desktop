@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- The desktop cache streams verified zip entries directly into Electron responses.
+import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { withLocalModWork } from "./LocalModActivity.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -1004,7 +1005,8 @@ export function createLauncherPackages(
     },
 
     remove(id: string) {
-      return serialize(id, undefined, async (directory) => {
+      const remove = async (directory?: string) => {
+        if (!directory && !hooks?.onBeforeRemove) throw new Error("Editor cleanup is unavailable.");
         const job = staging.get(id);
         job?.controller.abort();
         await job?.done;
@@ -1015,8 +1017,13 @@ export function createLauncherPackages(
         served.delete(id);
         // Removing the app ends its PostHog session instead of leaving a token behind.
         if (id === "posthog") await hooks?.posthogHost?.signOut();
-        await NodeFSP.rm(directory, { recursive: true, force: true });
-      });
+        if (directory) await NodeFSP.rm(directory, { recursive: true, force: true });
+      };
+      // Source-only editors have an edition and mod receipts, but no web
+      // package directory. The source catalog, never a caller path, authorizes them.
+      if (!catalog.some((app) => app.id === id && app.web) && isSourceEditableEditor(id))
+        return withLocalModWork(() => enqueue(id, remove));
+      return serialize(id, undefined, remove);
     },
 
     async serve(request: Request) {

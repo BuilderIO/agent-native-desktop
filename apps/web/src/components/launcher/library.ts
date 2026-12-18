@@ -2392,7 +2392,10 @@ export async function restorePackage(app: ArtcraftApp, version: string, sourceVe
 
 export async function removeEditor(app: ArtcraftApp) {
   if (session.busy || session.getting.includes(app.id)) return false;
-  closeEditor(app.id);
+  // A source editor can refuse removal while changes are pending. Keep its live
+  // document and the installed record until the host has finished cleanup.
+  const sourceEditor = canOpenSourceEdition(app) && !opensWebsite(app);
+  if (!sourceEditor) closeEditor(app.id);
   patch({ busy: app.id, error: "" });
   try {
     if (app.id === studioApp.id) await source({ action: "studioRemove" });
@@ -2405,7 +2408,11 @@ export async function removeEditor(app: ArtcraftApp) {
     else if (app.id === mailspringApp.id) await source({ action: "mailspringRemove" });
     else if (app.id === dbeaverApp.id) await source({ action: "dbeaverRemove" });
     else if (isExternalNativeApp(app)) await source({ action: "nativeExternalRemove", id: app.id });
-    else if (app.web && runtime) await runtime.remove(app.id);
+    else if (sourceEditor || app.web) {
+      if (!runtime) throw new Error(m(msg("Could not remove this app.")));
+      await runtime.remove(app.id);
+      if (sourceEditor) closeEditor(app.id);
+    }
     const library = session.library;
     const installed = { ...library.installed };
     delete installed[app.id];
