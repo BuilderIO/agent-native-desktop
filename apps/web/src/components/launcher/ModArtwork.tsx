@@ -6,6 +6,7 @@ import { packageForPatch, sourcePackages } from "@agent-native/shell/sourcePacka
 import keyboard from "../../../../../agent-native/mods/mailspring/keyboard-triage/mod.json";
 import smartFollowups from "../../../../../agent-native/mods/mailspring/mailspring-smart-followups/mod.json";
 import checkRecipients from "../../../../../agent-native/mods/mailspring/mailspring-check-recipients/mod.json";
+import appFlowyMarkdown from "../../../../../agent-native/mods/appflowy/appflowy-export-markdown/mod.json";
 import dbeaver from "../../../../../agent-native/mods/dbeaver/dbeaver-assistant/mod.json";
 import zedOpenWorkspace from "../../../../../agent-native/mods/zed/zed-open-workspace/mod.json" with { type: "json" };
 import { descriptionFor } from "./storeDescriptions";
@@ -44,6 +45,7 @@ packaged.set("mailspring-palette", keyboard);
 packaged.set(smartFollowups.id, smartFollowups);
 packaged.set(checkRecipients.id, checkRecipients);
 packaged.set(dbeaver.id, dbeaver);
+packaged.set(appFlowyMarkdown.id, appFlowyMarkdown);
 packaged.set(zedOpenWorkspace.id, zedOpenWorkspace);
 packaged.set(prChecklist.id, prChecklist);
 for (const manifest of [reviewProgress, prChecklist, askAgent, reviewSince])
@@ -162,6 +164,7 @@ const summaries = new Map([
     "github-desktop-pr-checklist",
     msg("Catch leaked secrets, debug logs, and large files in staged changes before committing."),
   ],
+  [appFlowyMarkdown.id, msg("Keep headings, checklists, tables and code.")],
   ["appflowy-assistant", msg("Ask about selected text on a page.")],
   ["dbeaver-assistant", msg("Ask about selected SQL without running it.")],
   ["mailspring-palette", msg("Type an action and apply it to the selected message.")],
@@ -190,7 +193,7 @@ const summaries = new Map([
   ],
   ["zen-arc-command-chrome", msg("Float the address bar over a full-bleed page, Arc style.")],
   ["zed-minimal-focus", msg("Hide tabs, breadcrumbs, scrollbars and gutter icons.")],
-  ["dbeaver-query-studio", msg("Dark theme, Menlo type and striped result grids.")],
+  ["dbeaver-query-studio", msg("Scan results with right-aligned numbers.")],
   ["lapce-modal-editing", msg("Edit with Vim keybindings and a visible mode indicator.")],
   [
     "codeedit-focused-defaults",
@@ -221,7 +224,10 @@ const summaries = new Map([
     "univer-agent-mentions",
     msg("Ask Claude or ChatGPT about a cell and get a reply in the same thread."),
   ],
-  ["univer-formula-auditor", msg("Trace a formula’s inputs and see which totals depend on it.")],
+  [
+    "univer-formula-auditor",
+    msg("Trace a formula step by step and highlight the cells it uses and affects."),
+  ],
   [
     "univer-unpivot-columns",
     msg(
@@ -271,27 +277,15 @@ const summaries = new Map([
     msg("Turn six nearly identical grays into one consistent fill across the selection."),
   ],
   ["zen-agent-split-view", msg("Tile Zen beside your full Agent Native chat window.")],
-  [
-    "zen-command-center",
-    msg("Switch tabs, jump workspaces and run browser actions from the keyboard."),
-  ],
   ["zen-ask-my-tabs", msg("Choose pages and edit exactly what goes to your assistant.")],
   ["zen-website-redesign", msg("Save a type size and contrast setting for one site.")],
   ["zen-tab-cleanup", msg("Close duplicate and idle tabs in one pass and restore them later.")],
-  [
-    "zen-little-browser",
-    msg("Preview links in a compact floating window before promoting to a tab."),
-  ],
   [
     "zen-snooze-tabs",
     msg("Send a research tab away until tomorrow morning and have it reopen in its workspace."),
   ],
   ["zen-link-scrolling", msg("Scroll two versions of a document together in split view.")],
   ["zen-smart-history", msg("Search local browsing history by topic, domain or date on demand.")],
-  [
-    "brave-command-center",
-    msg("Switch Brave tabs and run Agent Native workflows from one palette."),
-  ],
   [
     "brave-ask-my-tabs",
     msg("Compare and synthesize chosen Brave tabs with explicit pre-send review."),
@@ -330,6 +324,7 @@ const nativeKeys = new Map([
   ["openslide", "openslide-agent-mentions"],
   ["openpencil", "openpencil-agent-mentions"],
   ["opendaw", "opendaw-count-in"],
+  ["appflowy:export-markdown", appFlowyMarkdown.id],
   ["appflowy:assistant", "appflowy-assistant"],
   ["dbeaver:assistant", "dbeaver-assistant"],
   ["mailspring:keyboard-palette", "mailspring-palette"],
@@ -354,15 +349,12 @@ const nativeKeys = new Map([
   ["ghostty:macos-comfort", "ghostty-macos-comfort"],
   ["openpencil:comments", "openpencil-agent-mentions"],
   ["zen:agent-split-view", "zen-agent-split-view"],
-  ["zen:command-center", "zen-command-center"],
   ["zen:ask-my-tabs", "zen-ask-my-tabs"],
   ["zen:website-redesign", "zen-website-redesign"],
   ["zen:tab-cleanup", "zen-tab-cleanup"],
-  ["zen:little-browser", "zen-little-browser"],
   ["zen:snooze-tabs", "zen-snooze-tabs"],
   ["zen:link-scrolling", "zen-link-scrolling"],
   ["zen:smart-history", "zen-smart-history"],
-  ["brave:command-center", "brave-command-center"],
   ["brave:ask-my-tabs", "brave-ask-my-tabs"],
   ["chrome-devtools:responsive-bar", "chrome-devtools-responsive-bar"],
   ["chrome-devtools:quick-ports", "chrome-devtools-quick-ports"],
@@ -399,6 +391,7 @@ export function modSummary(id: string, resolve: MessageResolver = m) {
 // Only these specific frames in the app gallery show the feature enabled.
 // Other entries can include a stock control, an illustration or an unrelated app view.
 const galleryFrames = new Map<string, readonly [string, ...number[]]>([
+  ["dbeaver-query-studio", ["dbeaver-query-studio", 0, 1]],
   ["photocraft-comments", ["photocraft-comments", 0]],
   ["photocraft-darkroom", ["photocraft-darkroom", 0, 1]],
   ["mail-priority-inbox", ["mail-priority-inbox", 1]],

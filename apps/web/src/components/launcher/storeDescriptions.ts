@@ -287,6 +287,9 @@ const descriptions: Readonly<Record<string, string>> = {
   t3: msg(
     "{appName} is an open-source workspace that brings AI coding agents, project files and Git together in one window. Run tasks in parallel across isolated Git worktrees, follow edits live and review diffs beside the conversation.",
   ),
+  "appflowy-export-markdown": msg(
+    "Turn a folder of notes into readable Markdown files without opening each page.",
+  ),
   appflowy: msg(
     "AppFlowy is an open-source alternative to Notion for notes, structured documents and databases. Organize pages into grids, boards and calendars inside a private local workspace on your Mac with no account or server required.",
   ),
@@ -300,7 +303,7 @@ const descriptions: Readonly<Record<string, string>> = {
     "Tag @Claude or @ChatGPT in any cell comment to debug formulas, clean columns, or explain numbers in place.",
   ),
   "univer-formula-auditor": msg(
-    "Check an unexpected total in Univer Sheets. Select a formula to see intermediate values, then jump to the cells it reads or the formulas that use its result. Highlights leave your formatting intact.",
+    "Trace a formula step by step and highlight the cells it uses and affects.",
   ),
   "univer-unpivot-columns": msg(
     "Turn twelve monthly columns into a clean list of dates and sales with each customer still attached.",
@@ -337,9 +340,6 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   "rustyfiles-adaptive-layout": msg(
     "Folders full of photos and videos open as large tiles, while everything else keeps the regular list. Turn it off to use one layout everywhere.",
-  ),
-  "dbeaver-query-studio": msg(
-    "Give DBeaver a dark theme, Menlo type, line numbers and striped result grids, a calmer query editor than TablePlus or DataGrip. Turn it off to restore your previous look.",
   ),
   zen: msg(
     "Zen is an open-source, Firefox-based alternative to Arc and Chrome built around vertical tabs and dedicated project workspaces. Compare pages side by side in Split View, preview links in floating windows or pair browsing with Agent Native inside an isolated profile that never touches your regular setup.",
@@ -491,24 +491,15 @@ const descriptions: Readonly<Record<string, string>> = {
   "zen-agent-split-view": msg(
     "Keep your full Agent Native chat tiled right beside Zen Browser, an open-source alternative to Arc, Chrome and Aside. Launch your isolated Zen profile and both windows snap side by side on macOS so you can research, ask questions and draft replies without switching spaces or maintaining a separate chat client.",
   ),
-  "zen-command-center": msg(
-    "Press one keyboard shortcut in Zen Browser, an open-source alternative to Arc and Chrome, to switch tabs, jump workspaces and launch Agent Native browser workflows. A floating command palette keeps navigation fast without hunting through crowded toolbars.",
-  ),
   "zen-ask-my-tabs": msg("Choose pages and edit exactly what goes to your assistant."),
   "zen-website-redesign": msg("Save a type size and contrast setting for one site."),
   "zen-tab-cleanup": msg("Close duplicate and idle tabs in one pass and restore them later."),
-  "zen-little-browser": msg(
-    "Open links in a compact floating preview window inside Zen Browser, bringing a lightweight Little Arc-style workflow to an open-source Firefox browser. Skim articles or pull requests without cluttering your workspace sidebar, then dismiss the window or promote it into a full tab with one click.",
-  ),
   "zen-snooze-tabs": msg(
     "Send a research tab away until tomorrow morning and have it reopen in its workspace.",
   ),
   "zen-link-scrolling": msg("Scroll two versions of a document together in split view."),
   "zen-smart-history": msg(
     "Search your local Zen Browser history on demand by keyword, site domain or date range without uploading browsing records to any external server. History access stays off until you explicitly grant it and can be revoked anytime.",
-  ),
-  "brave-command-center": msg(
-    "Navigate open tabs and trigger Agent Native workflows from a fast keyboard command palette inside Brave Browser, an open-source alternative to Chrome. It loads automatically inside your isolated Brave profile while keeping Brave Shields and security settings untouched.",
   ),
   "brave-ask-my-tabs": msg(
     "Select multiple open tabs in Brave Browser to compare options, extract notes or summarize research in Agent Native. Nothing is sent automatically: URL parameters are omitted and you review every line before copying it into your chat.",
