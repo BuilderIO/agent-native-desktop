@@ -1,4 +1,4 @@
-import { useNativeExternalCards } from "./NativeExternalMods";
+import { useNativeExternalCards } from "./useNativeExternalCards";
 import { nativeExternalListing, nativeExternalStatus } from "./nativeExternalClient";
 import { isLocalWebId } from "@t3tools/shared/localWebApps";
 import { useGT, useMessages } from "gt-react";

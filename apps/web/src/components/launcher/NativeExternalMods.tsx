@@ -1,59 +1,16 @@
-import { useGT, useMessages } from "gt-react";
+import { useGT } from "gt-react";
 import { MessageSquareIcon } from "lucide-react";
 import { useState } from "react";
 import { NativeRollback } from "./NativeRollback";
 import { Button } from "../ui/button";
-import { hostModActions, useHostMods } from "./hostMods";
+import { useHostMods } from "./hostMods";
 import { useRouter } from "@tanstack/react-router";
 import { acquire, editors, isAppInstalled } from "./library";
 import { startAppInstall } from "./installChat";
-import { NativeMods, type NativeMod } from "./NativeMods";
-import {
-  nativeExternalListing,
-  nativeExternalPrepareEdit,
-  type NativeExternalAppId,
-  type NativeExternalAppStatus,
-} from "./nativeExternalClient";
+import { NativeMods } from "./NativeMods";
+import { nativeExternalPrepareEdit, type NativeExternalAppId } from "./nativeExternalClient";
+import { useNativeExternalCards } from "./useNativeExternalCards";
 import { useSourceChat } from "./useSourceChat";
-
-export function useNativeExternalCards(appId: string, state: NativeExternalAppStatus | null) {
-  const gt = useGT();
-  const resolveMessage = useMessages();
-  const listing = nativeExternalListing(appId);
-  const appName = listing?.name ?? appId;
-  const copyById = new Map(listing?.mods.map((mod) => [mod.id, mod]) ?? []);
-  const mods: NativeMod[] = (state?.mods ?? []).map((mod) => {
-    const copy = copyById.get(mod.id);
-    const name = copy ? resolveMessage(copy.name) : mod.name;
-    const summary = copy ? resolveMessage(copy.summary) : mod.summary;
-    const toggleTabs = appId === "ghostty" && mod.id === "toggle-tabs";
-    const ghosttySuggest = appId === "ghostty" && mod.id === "natural-language-terminal";
-    const ghosttyFix = appId === "ghostty" && mod.id === "fix-this-error";
-    const activeStatus = toggleTabs
-      ? gt("Press ⌘B in Ghostty to switch between your last two tabs.")
-      : ghosttySuggest
-        ? gt("Press ⌘I in Ghostty to open the floating command overlay.")
-        : ghosttyFix
-          ? gt("Select an error and press ⇧⌘I in Ghostty to open the floating fix overlay.")
-          : gt("Active in your isolated {name} profile.", {
-              name: appName,
-            });
-    return {
-      id: mod.id,
-      name,
-      summary,
-      installed: mod.enabled,
-      requiresApp: !state?.installed ? appName : undefined,
-      status: !mod.enabled || !state?.running ? undefined : activeStatus,
-      unavailable: !state?.supported
-        ? gt("Requires Agent-Native on an Apple silicon Mac.")
-        : undefined,
-      ...hostModActions(appId, mod.id),
-    };
-  });
-
-  return mods;
-}
 
 export function NativeExternalDetailMods({
   appId,
