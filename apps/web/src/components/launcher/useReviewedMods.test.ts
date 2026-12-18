@@ -280,8 +280,8 @@ it("keeps an in-flight reviewedInstall authoritative across a concurrent idle po
   const squoosh: ReviewedMod = {
     id: "squoosh:batch-race",
     appId: "squoosh",
-    name: "Batch compression",
-    description: "Batch compression",
+    name: "Compress multiple images",
+    description: "Compress multiple images",
     phase: "idle",
     installed: false,
     canUndo: false,

@@ -45,7 +45,7 @@ it("gives each Excalidraw mod its own card and never borrows the Code window", (
 it("gives each FigCraft and Squoosh mod its own card with matching patch digest", () => {
   for (const [appId, expected] of [
     ["figcraft", ["Classic UI", "Pinned Swatches", "Quick Export Presets"]],
-    ["squoosh", ["Batch compression", "Quality Presets"]],
+    ["squoosh", ["Compress multiple images", "Quality Presets"]],
   ] as const) {
     const spec = editorSourceById(appId)!;
     const base = editorPatchIdea(appId);
