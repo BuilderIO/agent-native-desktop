@@ -1,4 +1,8 @@
 {
+  "3f807864fc99407e": "Ordenar diagrama",
+  "ec45d08f27ef9655": "Seleccionar rama",
+  "40b78cee79f4a6f1": "Organiza un diagrama de flujo en filas claras sin desconectar las flechas.",
+  "6cb7090c4ebf5340": "Arrastra una rama de decisión completa sin alterar el resto del diagrama de flujo.",
   "0001ae5846061bb6": "Hilo en {machine}",
   "0002de2cc9cfe4a3": "Restablecer el destino de los enlaces al valor predeterminado",
   "000646e27e304b8b": "Abrir chat lateral",

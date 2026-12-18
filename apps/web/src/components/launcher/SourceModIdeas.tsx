@@ -546,6 +546,24 @@ const ideas = new Map(
         instructions: sourcePackages["excalidraw-highlight-words"].manifest.metadata.intent,
       },
       {
+        name: msg("Select branch"),
+        patchSha256: sourcePackages["excalidraw-select-branch"].patchId,
+        patchSummary: msg(
+          "Move an entire decision branch in one drag without disturbing the rest of the flowchart.",
+        ),
+        icon: WorkflowIcon,
+        instructions: sourcePackages["excalidraw-select-branch"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Tidy diagram"),
+        patchSha256: sourcePackages["excalidraw-tidy-diagram"].patchId,
+        patchSummary: msg(
+          "Turn a tangled flowchart into readable rows while keeping its arrows attached.",
+        ),
+        icon: Rows3Icon,
+        instructions: sourcePackages["excalidraw-tidy-diagram"].manifest.metadata.intent,
+      },
+      {
         name: msg("Agent mentions"),
         patchSha256: sourcePackages["excalidraw-agent-mentions"].patchId,
         patchSummary: msg(
