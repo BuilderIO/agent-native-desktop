@@ -43,7 +43,17 @@ vi.mock("./library", async (original) => {
       const state = lib.useLibrary();
       return entries.includeT3
         ? state
-        : { ...state, library: { installed: {}, pins: [], recent: [] } };
+        : {
+            ...state,
+            library: {
+              installed: {},
+              installedProfiles: entries.current
+                .filter((entry) => entry.appId !== "clips")
+                .map((entry) => entry.profileId),
+              pins: [],
+              recent: ["profile-clips"],
+            },
+          };
     },
   };
 });
@@ -83,11 +93,16 @@ function Picker({ onDismiss }: { readonly onDismiss: () => void }) {
 }
 
 it("opens a workspace app in the right pane and closes itself", async () => {
-  entries.current = [entry("mail", "Mail"), entry("browser", "Browser app")];
+  entries.current = [
+    entry("mail", "Mail"),
+    entry("browser", "Browser app"),
+    entry("clips", "Clips"),
+  ];
   const onDismiss = vi.fn();
   await using screen = await render(<Picker onDismiss={onDismiss} />);
   await act(() => setPickerOpen(true));
   await expect.element(screen.getByRole("button", { name: "Mail" })).toHaveFocus();
+  await expect.element(screen.getByText("Clips")).not.toBeInTheDocument();
   // The legacy Browser app never shows; the native Browser is a side tool.
   await expect.element(screen.getByText("Browser app")).not.toBeInTheDocument();
   await screen.getByRole("button", { name: "Mail" }).click();

@@ -140,7 +140,10 @@ export function groupWorkspaceApps(
 const readPins = getPinnedAppKeys;
 const readConnected = getConnectedWorkspaces;
 
-export function useWorkspaceAppGroups(builtInName?: string): WorkspaceAppGroup[] {
+export function useWorkspaceAppGroups(
+  builtInName?: string,
+  include?: (entry: ShellAppEntry) => boolean,
+): WorkspaceAppGroup[] {
   const entries = useWorkspaceAppEntries();
   const pins = useSyncExternalStore(subscribeWorkspacePreferences, readPins, readPins);
   const connected = useSyncExternalStore(
@@ -148,7 +151,12 @@ export function useWorkspaceAppGroups(builtInName?: string): WorkspaceAppGroup[]
     readConnected,
     readConnected,
   );
-  return groupWorkspaceApps(entries, pins, connected, builtInName);
+  return groupWorkspaceApps(
+    include ? entries.filter(include) : entries,
+    pins,
+    connected,
+    builtInName,
+  );
 }
 
 export function useWorkspaceSummaries(builtInName?: string): WorkspaceSummary[] {

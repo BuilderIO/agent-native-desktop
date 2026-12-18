@@ -30,6 +30,7 @@ import { readThreadLayout, rememberThreadLayout } from "~/appChatStore";
 import { showThreadTab } from "~/launcherThreadTabs";
 import {
   acquire,
+  rememberNativeInstall,
   activeEditor,
   closeEditor,
   editors,
@@ -123,6 +124,7 @@ it("returns to the editor's own chat after Reopen from the Store", async () => {
     await using _app = await render(<AppRoot router={router} />, { router: false });
     const scratch = await waitForProject(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID));
     const ref = await appThread(scratch, "editor:excalidraw", board.name, null);
+    rememberNativeInstall(board.id, "hosted");
     await acquire({ ...board, url: "about:blank" }, "open");
     showThreadTab(scopedThreadKey(ref), "editor:excalidraw", true, board.name);
     await router.navigate({ to: "/$environmentId/$threadId", params: ref });
@@ -155,6 +157,7 @@ it("starts the editor's first chat after Reopen when it has none yet", async () 
     await router.load();
     await using _app = await render(<AppRoot router={router} />, { router: false });
     await waitForProject(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID));
+    rememberNativeInstall(board.id, "hosted");
     await acquire({ ...board, url: "about:blank" }, "open");
     const reopened = reopenEditor(board.id, board.name, router, () => "required");
     await answer(true);
@@ -193,6 +196,7 @@ it("keeps the other tabs of a saved chat strip when reopening one editor", async
       chat: true,
     });
     useLauncherThreads.setState(new Map(), true);
+    rememberNativeInstall(board.id, "hosted");
     await acquire({ ...board, url: "about:blank" }, "open");
     const reopened = reopenEditor(board.id, board.name, router, () => "required");
     await answer(true);
