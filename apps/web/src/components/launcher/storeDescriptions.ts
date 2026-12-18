@@ -335,9 +335,6 @@ const descriptions: Readonly<Record<string, string>> = {
   "rustyfiles-adaptive-layout": msg(
     "Folders full of photos and videos open as large tiles, while everything else keeps the regular list. Turn it off to use one layout everywhere.",
   ),
-  "dbeaver-query-studio": msg(
-    "Give DBeaver a dark theme, Menlo type, line numbers and striped result grids, a calmer query editor than TablePlus or DataGrip. Turn it off to restore your previous look.",
-  ),
   zen: msg(
     "Zen is an open-source, Firefox-based alternative to Arc and Chrome built around vertical tabs and dedicated project workspaces. Compare pages side by side in Split View, preview links in floating windows or pair browsing with Agent Native inside an isolated profile that never touches your regular setup.",
   ),
