@@ -72,6 +72,12 @@ visiting hosted web without an authenticated connection does not count as produc
 - **Active users.** `distinct_id` is the stable per-install id, and PostHog person profiles stay
   off, so daily, weekly and monthly active installs and retention count distinct installs from
   `app_entered`, `pageview` or `server.boot.heartbeat`. Users stay anonymous until an account exists.
+- **Publish intent.** `desktop.publish_app.clicked` and `desktop.publish_mod.clicked` record a human
+  click on Publish app or Publish mod through `trackPublishIntent`
+  ([`publishIntent.ts`](../../apps/web/src/lib/publishIntent.ts)). The only property is `source`, a
+  closed `PublishIntentEntry`; names, ids, paths, accounts and listing content never ride along. It
+  is interest, not a review or publication, which are separate server-side events. The mod sharing
+  waitlist event carries only `outcome`; signup emails go to the waitlist endpoint, never analytics.
 - **Chats with apps.** `desktop.app.chat_sent` (`appId` only, never the prompt) counts a message
   sent while a workspace app is open. Provider use is `provider.turn.completed` and
   `provider.request.completed`; onboarding provider choice is `onboarding.plan_selected`
