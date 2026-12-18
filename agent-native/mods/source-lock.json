@@ -48,6 +48,8 @@
   "pdfcraft/pdfcraft-split-spreads": "e0b71c02bd1b8db529a404da753c1cb5a31db407faeacca0722395cb141fef9e",
   "photocraft/photocraft-history": "bf4126225dcf939da5560ea220960162f794fb3ca4dab6cdc0689a892ff6d18e",
   "photocraft/photocraft-separate-texture": "6c6969958b6886febc48cbd4eda9a2e86dd26fdbaa7e3cc66d9a700797f4c3e6",
+  "pireel/pireel-correct-all": "a170af6e338cf324b9348f74e3887e34bf93bd5b5550c3f38c391c8974d040cb",
+  "pireel/pireel-import-captions": "7ae676ad762f4b90cc922e818237cc86fb9ab8d08425abaf08b57ee960ca4590",
   "posthog/posthog-pin-baseline": "8905061b215480ae14ea194e3d83125912cf496aacaccef1c309501c39dbda2c",
   "posthog/posthog-rotate-dashboards": "075a6e03fd99de6c7be70f62968de27febd7905e997397163b4c2e723a9a797a",
   "squoosh/squoosh-batch": "26f8a5188d778d5675f1612960cd089551f59f56a9376a2bd8744c917b381106",

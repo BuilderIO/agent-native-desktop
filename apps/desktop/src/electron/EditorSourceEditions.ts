@@ -3630,7 +3630,13 @@ export function createEditorSourceEditions(
       edition: Edition,
       fallback = false,
     ): Promise<Pick<EditorActiveDist, "verifyAsset">> {
-      if (id !== "posthog" && id !== "openpencil" && id !== "openslide" && id !== "opendaw") {
+      if (
+        id !== "posthog" &&
+        id !== "openpencil" &&
+        id !== "openslide" &&
+        id !== "opendaw" &&
+        id !== "pireel"
+      ) {
         if (!fallback) {
           await verify(edition);
           return {};

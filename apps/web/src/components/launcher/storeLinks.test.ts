@@ -144,6 +144,8 @@ it("round-trips public mod aliases and nested details", () => {
     "openpencil-agent-mentions",
     "posthog-rotate-dashboards",
     "opencode-review",
+    "pireel-import-captions",
+    "pireel-correct-all",
     "photocraft-darkroom",
     "figcraft-simulate-colorblindness",
     "deckcraft-estimate-pacing",

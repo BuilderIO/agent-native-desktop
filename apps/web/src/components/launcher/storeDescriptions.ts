@@ -80,6 +80,10 @@ const descriptions: Readonly<Record<string, string>> = {
   "opendaw-strip-silence": msg(
     "Cut the dead air between vocal takes while keeping every phrase on the beat.",
   ),
+  "pireel-import-captions": msg("Bring an SRT file onto the timeline as editable captions."),
+  "pireel-correct-all": msg(
+    "Correct a name or phrase across captions without changing their timing.",
+  ),
   "squoosh-batch": msg("Compare a set of photos and save the finished JPEGs together."),
   "squoosh-crop-freely": msg(
     "Drag a crop around the face you want to keep and compare both encoders on that exact image.",
@@ -442,6 +446,9 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   opendaw: msg(
     "openDAW is a free, open-source desktop digital audio workstation built as an alternative to Ableton Live, Logic Pro and GarageBand. Arrange multitrack clips, edit melodies in the piano roll, and mix built-in synthesizers, samplers and mastering effects with a 48 kHz WebAssembly AudioWorklet engine.",
+  ),
+  pireel: msg(
+    "Pireel is an open-source video editor with a canvas, timeline, captions and asset library. Import clips, trim and arrange them, style captions, and export an MP4 or a timeline for Premiere and DaVinci Resolve, all on this Mac.",
   ),
   immich: msg(
     "Immich is an open-source alternative to Google Photos. Browse a timeline, organize albums and mark favorites in a library that stays on this computer.",
@@ -1138,6 +1145,14 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Built locally from pinned AGPL-3.0-or-later source with zero telemetry"),
     msg("Optional Strip silence mod and direct agent edits"),
   ],
+  pireel: [
+    msg("Multi-track timeline with trimming, layering and a live preview canvas"),
+    msg("Editable captions you can restyle and time against your footage"),
+    msg("Local MP4 export and a timeline export for Premiere and DaVinci Resolve"),
+    msg("Runs in its own tab with private local project storage"),
+    msg("Built locally from pinned AGPL-3.0-only source with zero telemetry"),
+    msg("Optional Import captions and Find and replace mods"),
+  ],
   "chrome-devtools": [
     msg("Live DOM, CSS, Console and Network inspection via Electron's built-in Chromium DevTools"),
     msg("Dock DevTools on the right or bottom in-tab, or open a dedicated isolated window"),
@@ -1198,6 +1213,9 @@ const notes: Readonly<Record<string, string>> = {
   ),
   opendaw: msg(
     "Unofficial local build from openDAW's pinned AGPL-3.0-or-later source, not made or endorsed by openDAW's authors. First build requires Node.js 23+ with npm 11 and Rust nightly (rust-src and wasm32-unknown-unknown).",
+  ),
+  pireel: msg(
+    "Unofficial local build from Pireel’s pinned AGPL-3.0-only source, not made or endorsed by Pireel’s authors. AI chat, transcription and generation are not included. Uploads are limited to 100 MiB each. Only a small set of Google Fonts loads offline, and sound effects, background removal and strong noise reduction are unavailable.",
   ),
   opencut: msg("This listing covers the OpenCut Classic editor."),
   openslide: msg(
