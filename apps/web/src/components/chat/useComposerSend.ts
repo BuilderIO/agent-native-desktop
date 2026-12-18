@@ -1,10 +1,11 @@
+import { composerApps, explicitAppOpen, openTaggedApp } from "./composerApps";
 import * as Equal from "effect/Equal";
 import {
   latestSourceTurn,
   preparedSourceCheckout,
   rememberSourceDraft,
 } from "../launcher/sourceTurn";
-import { useLauncherThreads } from "../../launcherThreadTabs";
+import { threadSelection, useLauncherThreads } from "../../launcherThreadTabs";
 import { localEnvironmentIdAtom } from "../../state/primaryEnvironment";
 import {
   activeEditorChat,
@@ -27,6 +28,7 @@ import { editorForSend } from "../launcher/editorBridge";
 import { launcherAppStateForSend } from "../launcher/liveAppState";
 import { selectedItemForSend } from "../../lib/selectedItem";
 import {
+  appTagsToPlainText,
   beginWorkspaceAppRouting,
   previousTurnText,
   routeResultFromTransportError,
@@ -1305,8 +1307,20 @@ export function useComposerSend(input: ComposerSendInput) {
     // The hosted route runs beside the turn below and is never awaited by it.
     const timeline = readTimelineMessages();
     beginTurnTrace(routeThreadKey, sendStartedAt, assistantTextLength(timeline));
+    const requestedApp =
+      !appRequest &&
+      !detachedOverride &&
+      submissionIntent === "foreground" &&
+      !directAnnotation &&
+      appAtomRegistry.get(localEnvironmentIdAtom) === environmentId
+        ? explicitAppOpen(draftPrompt)
+        : undefined;
     const routing =
-      !viewEditor && !appRequest && submissionIntent === "foreground" && !directAnnotation
+      !requestedApp &&
+      !viewEditor &&
+      !appRequest &&
+      submissionIntent === "foreground" &&
+      !directAnnotation
         ? beginWorkspaceAppRouting(promptForSend, environmentId, {
             call: (request) =>
               runAtomCommand(
@@ -1913,10 +1927,14 @@ export function useComposerSend(input: ComposerSendInput) {
       composerRef.current?.resetCursorState();
     }
 
-    // A chat started with @-tags leaves them out of its title, naming them only when the message
-    // is nothing else. The first tag sets only its list icon: originApp would change tool defaults.
-    const taggedApps = taggedAppEntries(messageTextForSend, workspaceAppEntries());
-    if (isLocalDraftThread && !draftThread?.originApp && taggedApps[0]) {
+    // The first workspace tag sets only the list icon. originApp would change tool defaults.
+    const taggedApps = taggedAppEntries(messageTextForSend, composerApps(workspaceAppEntries()));
+    if (
+      isLocalDraftThread &&
+      !draftThread?.originApp &&
+      taggedApps[0] &&
+      "profileId" in taggedApps[0]
+    ) {
       rememberThreadIconApp(
         scopedThreadKey(scopeThreadRef(activeThread.environmentId, threadIdForSend)),
         shellAppKey(taggedApps[0]),
@@ -1927,7 +1945,12 @@ export function useComposerSend(input: ComposerSendInput) {
     const title =
       appTitle ??
       deriveComposerSendTitle(
-        { ...sendSnapshot, messageText: stripAppTags(messageTextForSend) },
+        {
+          ...sendSnapshot,
+          messageText: requestedApp
+            ? appTagsToPlainText(messageTextForSend)
+            : stripAppTags(messageTextForSend),
+        },
         m,
         [taggedApps.map((entry) => entry.displayName).join(", ")],
       );
@@ -2106,6 +2129,18 @@ export function useComposerSend(input: ComposerSendInput) {
         failure = startResult;
       } else {
         turnStartSucceeded = true;
+        if (requestedApp && isCurrentRouteThread()) {
+          const owner = scopeThreadRef(environmentId, threadIdForSend);
+          const current = () =>
+            isCurrentRouteThread() && threadSelection.current === scopedThreadKey(owner);
+          void openTaggedApp(requestedApp, owner, current).catch(() => {
+            if (current())
+              setThreadError(
+                threadIdForSend,
+                m(msg("Could not open {name}."), { name: requestedApp.displayName }),
+              );
+          });
+        }
         if (isSkillReloadCommand(trimmed)) {
           void refreshProviders({
             environmentId,
