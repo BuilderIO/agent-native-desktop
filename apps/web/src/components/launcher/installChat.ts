@@ -1,8 +1,21 @@
+import { hideWorkspaceApp } from "@agent-native/shell";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
+import { flushSync } from "react-dom";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentThreadShells } from "~/state/threads";
-import { acquireById, type AppAcquireAction, type ContinueInstall } from "./library";
+import {
+  acquireById,
+  activeEditor,
+  currentSelection,
+  isAppTab,
+  revealEditorChat,
+  visibleChatEditor,
+  type AppAcquireAction,
+  type ContinueInstall,
+} from "./library";
+import { isExternalNativeApp } from "./nativeExternalClient";
+import { localTabPlaced } from "./useLocalTab";
 
 type Handoff = {
   app: string;
@@ -18,6 +31,7 @@ export async function dispatchInstall(
   resume: ContinueInstall,
 ) {
   const key = scopedThreadKey(thread);
+  const selection = currentSelection();
   const taken = Promise.withResolvers<void>();
   const release = () => {
     if (pending.delete(key)) taken.resolve();
@@ -26,7 +40,8 @@ export async function dispatchInstall(
     app,
     claim: (visible) => {
       pending.delete(key);
-      return resume(visible).finally(() => taken.resolve());
+      const current = selection === currentSelection();
+      return resume(() => current && visible()).finally(() => taken.resolve());
     },
   });
   const timeout = setTimeout(release, 10 * 60_000);
@@ -65,11 +80,23 @@ export async function acquireFromChat(
   visible: () => boolean,
 ) {
   const handoff = pending.get(scopedThreadKey(thread));
-  if (action === "get" && handoff?.app === app) {
-    return handoff.claim(visible);
-  }
-  if (!visible()) {
-    return { status: "unavailable" as const };
-  }
-  return acquireById(app, action, visible);
+  const claim = action === "get" && handoff?.app === app ? handoff.claim : undefined;
+  if (!claim && !visible()) return { status: "unavailable" as const };
+  const result = claim ? await claim(visible) : await acquireById(app, action, visible);
+  if (result.status !== "opened" || isExternalNativeApp({ id: app })) return result;
+
+  const id = activeEditor();
+  const superseded = { ...result, status: "superseded" as const };
+  if (!visible() || !id || (id !== app && id !== `local:${app}`)) return superseded;
+  // A full-page launch is hidden on a chat route. Commit the split before checking the guest slot.
+  flushSync(() => {
+    hideWorkspaceApp();
+    revealEditorChat();
+  });
+  const selection = currentSelection();
+  const placed = isAppTab(id) || id === "t3" ? await localTabPlaced(id) : true;
+  if (!visible() || selection !== currentSelection() || visibleChatEditor() !== id)
+    return superseded;
+  const pane = document.querySelector(`[data-style-tab="${CSS.escape(id)}"]`);
+  return placed && pane?.clientWidth && pane.clientHeight ? result : { status: "failed" as const };
 }
