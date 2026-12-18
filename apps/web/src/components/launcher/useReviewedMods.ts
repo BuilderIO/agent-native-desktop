@@ -513,7 +513,11 @@ function failedUpdate(item: ReviewedMod) {
   );
 }
 
-async function updateMod(host: ReturnType<typeof useAdaptationHost>, id: string) {
+async function updateMod(
+  host: ReturnType<typeof useAdaptationHost>,
+  id: string,
+  router: ReturnType<typeof useRouter>,
+) {
   const selected = state.items.find((row) => row.id === id);
   if (!selected?.installed || !selected.updateAvailable) return;
   const matches = (row: ReviewedMod) => row.id === id && row.appId === selected.appId;
@@ -532,7 +536,7 @@ async function updateMod(host: ReturnType<typeof useAdaptationHost>, id: string)
         updateReceipts.set(id, { appId: selected.appId, attemptId: attempt.id, handled: false });
       }
     });
-    return explainUpdates(host);
+    return explainUpdates(host, router);
   }
   return enqueueUpdate(
     id,
@@ -582,7 +586,10 @@ function updateJob(row: ReviewedMod, jobs: readonly ModJob[]) {
 // A legacy renderer could send a plan without recording a claim. Only the renderer
 // that received a fresh Update acknowledgement may request an automatic explanation.
 const updateReceipts = new Map<string, { appId: string; attemptId: string; handled: boolean }>();
-async function explainUpdates(host: ReturnType<typeof useAdaptationHost>) {
+async function explainUpdates(
+  host: ReturnType<typeof useAdaptationHost>,
+  router: ReturnType<typeof useRouter>,
+) {
   if (
     !state.hostUpdates ||
     state.error ||
@@ -599,7 +606,7 @@ async function explainUpdates(host: ReturnType<typeof useAdaptationHost>) {
     if (receipt?.appId === row.appId && receipt.attemptId === row.attempt.id) {
       if (receipt.handled) continue;
       receipt.handled = true;
-      pending.push(explainUpdate(host, row, true));
+      pending.push(explainUpdate(host, row, true, router));
     } else {
       // Without a receipt, expose the existing Ask agent for help action in an
       // empty job chat. Never infer permission to send from missing local history.
@@ -616,6 +623,7 @@ async function explainUpdate(
   host: ReturnType<typeof useAdaptationHost>,
   row: ReviewedMod,
   durable: boolean,
+  router?: ReturnType<typeof useRouter>,
 ) {
   const attemptId = row.attempt?.id;
   if (!attemptId) return;
@@ -658,6 +666,17 @@ async function explainUpdate(
     if (!controller.signal.aborted) await refresh();
     return false;
   };
+  if (router && durable && row.canAdapt && row.failure?.kind === "conflict") {
+    return enqueueGet({
+      item: row,
+      catalog: state.items,
+      host,
+      router,
+      update: { job, claim },
+      latest: () => state.items.find((item) => item.id === row.id),
+      refresh,
+    });
+  }
   const unsubscribe = subscribe(guard);
   try {
     await diagnoseReviewedGet(
@@ -698,8 +717,8 @@ export function useReviewedMods(enabled = true, appId?: string): ReviewedMods {
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Reconcile desktop diagnosis claims after a restart or a polled Update failure.
   useEffect(() => {
-    if (hasFailedUpdate && current.hostUpdates) void explainUpdates(host);
-  }, [current, hasFailedUpdate, host]);
+    if (hasFailedUpdate && current.hostUpdates) void explainUpdates(host, router);
+  }, [current, hasFailedUpdate, host, router]);
 
   const m = useMessages();
   const items = (enabled ? current.items : []).map((row) => {
@@ -780,6 +799,7 @@ export function useReviewedMods(enabled = true, appId?: string): ReviewedMods {
         queue.get(id)?.controller !== getQueueSnapshot().get(id)?.controller
       )
         return;
+      if (id && (cancelUpdate(id) || cancelGet(id))) return;
       if (id && current.hostUpdates) {
         const shown = current.items.find((row) => row.id === id);
         if (shown?.operation === "update") {
@@ -792,20 +812,19 @@ export function useReviewedMods(enabled = true, appId?: string): ReviewedMods {
             return;
         }
       }
-      if (id && (cancelUpdate(id) || cancelGet(id))) return;
       await request("reviewedCancel", id ? [id] : []);
     },
     refresh: async () => {
       await refresh();
-      if (enabled) await explainUpdates(host);
+      if (enabled) await explainUpdates(host, router);
     },
-    update: (id: string) => updateMod(host, id),
+    update: (id: string) => updateMod(host, id, router),
     retry: (id?: string) => {
       const row = id && state.items.find((item) => item.id === id);
       if (row && row.operation === "update" && row.installed) {
         // Older hosts retain the replacement behind their own Retry command.
         return row.attempt?.operation === "update"
-          ? updateMod(host, row.id)
+          ? updateMod(host, row.id, router)
           : request("reviewedRetry", [row.id]);
       }
       return id && hasGet(id) ? install([id], true) : request("reviewedRetry", id ? [id] : []);

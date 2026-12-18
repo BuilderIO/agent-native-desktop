@@ -57,5 +57,6 @@
   "univer/univer-highlight-duplicates": "8afc76bb5bde2014329ba618f2249231ffdc6eb88f0545d37d21833c5c2383f1",
   "univer/univer-match-names": "30d2b14d4f29c731df2a4844f9d810c40e55da69366848fdf6d8481b62cb5bb5",
   "univer/univer-split-rows": "cb987cdb3d3e767d855d5dffaab02345969a188e23cb0d5e40eb850335b7ca34",
+  "univer/univer-quick-pivot": "117839826a2eff81cc8cf396932be7ddf3a75d18ead1006d012911a27b60476a",
   "univer/univer-unpivot-columns": "5fa324362da7b46221e82048444d36c5b638050ed8d4a06c202d6b4ff2a91ac2"
 }

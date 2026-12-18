@@ -414,6 +414,14 @@ const ideas = new Map(
         instructions: sourcePackages["univer-split-rows"].manifest.metadata.intent,
       },
       {
+        name: msg("Quick pivot"),
+        capture: "univer-quick-pivot" as const,
+        patchSha256: sourcePackages["univer-quick-pivot"].patchId,
+        patchSummary: msg("Turn a sales sheet into totals by region and month in one click."),
+        icon: TableIcon,
+        instructions: sourcePackages["univer-quick-pivot"].manifest.metadata.intent,
+      },
+      {
         name: msg("Highlight duplicates"),
         capture: "univer-highlight-duplicates" as const,
         patchSha256: sourcePackages["univer-highlight-duplicates"].patchId,

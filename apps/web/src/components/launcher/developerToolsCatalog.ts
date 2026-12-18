@@ -11,7 +11,7 @@ export function isDeveloperToolApp(id: string): id is DeveloperToolId {
 
 export interface LocalWebModListing {
   readonly id: string;
-  readonly appId: DeveloperToolId | "comfyui" | "syncthing";
+  readonly appId: DeveloperToolId | "comfyui" | "memos" | "syncthing";
   readonly promoId: string;
   readonly name: string;
   readonly summary: string;
@@ -62,6 +62,20 @@ export const localWebModListings: readonly LocalWebModListing[] = [
     summary: msg(
       "Open Help to check exactly what you’ll copy. Folder names, paths and device IDs stay private.",
     ),
+  },
+  {
+    id: "split-headings",
+    appId: "memos",
+    promoId: "memos-split-headings",
+    name: msg("Split headings"),
+    summary: msg("Review and create a linked memo for each Markdown heading."),
+  },
+  {
+    id: "carry-unfinished",
+    appId: "memos",
+    promoId: "memos-carry-unfinished",
+    name: msg("Carry unfinished"),
+    summary: msg("Start a linked draft with only the unchecked tasks from a memo."),
   },
   {
     id: "compare-workflows",

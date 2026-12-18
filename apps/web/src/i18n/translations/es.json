@@ -7765,6 +7765,7 @@
   "7fdde2b893ba1b9d": "Eliminado",
   "7fdece033260e9fb": "Descargando actualización",
   "7fe508061821950a": "Ahora se puede acceder a {environment} por SSH {host}.",
+  "cece1bae1f1471a9": "Obtén los totales de ventas por región y mes con un clic.",
   "7fec90673abb63c0": "Convierte una lista de invitados separados por comas en una fila por persona con los datos del evento en cada fila.",
   "7ff1a0ef1490668d": "La API del portapapeles no está disponible al copiar el ID del hilo de comentarios de Codex.",
   "7ff1a34a54fd254b": "Falló la búsqueda del repositorio",
@@ -13985,6 +13986,7 @@
   "e6c05ea8078e0dd8": "Este documento de Word tiene demasiado marcado de secciones.",
   "e6cd4726a7513754": "Cerrar las de la derecha",
   "e6cedfed4af84a15": "Rotulación y tipografía personalizadas junto con ilustraciones vectoriales",
+  "60652b00072fef6c": "Tabla dinámica rápida",
   "e6d1e06480218f70": "Dividir filas",
   "e6d4a03c18375f94": "{description} no es un JSON válido.",
   "e6d4dfcbbe956abf": "Inicia sesión en T3 Connect para conectar este entorno.",
@@ -15532,5 +15534,9 @@
   "fff9316cf5e449b4": "Abrir una issue",
   "fff9b7f838279ee3": "No quedan créditos de restablecimiento.",
   "fffadb981a925771": "Notes and docs that stay on this Mac.",
-  "fffd51054a4240ab": "{status, select, inProgress {Leyendo una guía de revisión} completed {Leyó una guía de revisión} failed {No se pudo leer una guía de revisión} declined {Se rechazó leer una guía de revisión} stopped {Se dejó de leer una guía de revisión} other {Leyendo una guía de revisión}}"
+  "fffd51054a4240ab": "{status, select, inProgress {Leyendo una guía de revisión} completed {Leyó una guía de revisión} failed {No se pudo leer una guía de revisión} declined {Se rechazó leer una guía de revisión} stopped {Se dejó de leer una guía de revisión} other {Leyendo una guía de revisión}}",
+  "324b6da32327bc9e": "Trasladar pendientes",
+  "dc6f1e5de3379806": "Crea un borrador vinculado solo con las tareas sin marcar de una nota.",
+  "f82dbf0118f157a4": "Dividir por encabezados",
+  "fc198bbd36bf1d09": "Revisa y crea una nota vinculada por cada encabezado de Markdown."
 }

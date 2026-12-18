@@ -7768,6 +7768,7 @@
   "7fdde2b893ba1b9d": "Supprimé",
   "7fdece033260e9fb": "Téléchargement de la mise à jour",
   "7fe508061821950a": "{environment} est maintenant joignable via SSH {host}.",
+  "cece1bae1f1471a9": "En un clic, calculez les totaux de votre feuille de ventes par région et par mois.",
   "7fec90673abb63c0": "Transformez une liste d’invités séparés par des virgules en une ligne par personne, avec les détails de l’événement sur chaque ligne.",
   "7ff1a0ef1490668d": "L’API Presse-papiers n’est pas disponible pour copier l’ID du fil de feedback Codex.",
   "7ff1a34a54fd254b": "Échec de la recherche du dépôt",
@@ -13989,6 +13990,7 @@
   "e6c05ea8078e0dd8": "Ce document Word contient trop de balisage de section.",
   "e6cd4726a7513754": "Fermer les onglets à droite",
   "e6cedfed4af84a15": "Lettrage sur mesure et typographie associés aux illustrations vectorielles",
+  "60652b00072fef6c": "Tableau croisé rapide",
   "e6d1e06480218f70": "Fractionner les lignes",
   "e6d4a03c18375f94": "{description} n’est pas un JSON valide.",
   "e6d4dfcbbe956abf": "Connectez-vous à T3 Connect pour connecter cet environnement.",
@@ -15536,5 +15538,9 @@
   "fff9316cf5e449b4": "Ouvrir un ticket",
   "fff9b7f838279ee3": "Plus aucun crédit de réinitialisation.",
   "fffadb981a925771": "Notes and docs that stay on this Mac.",
-  "fffd51054a4240ab": "{status, select, inProgress {Lecture d’un guide de revue} completed {Guide de revue lu} failed {Impossible de lire un guide de revue} declined {Refus de lire un guide de revue} stopped {Arrêt de la lecture d’un guide de revue} other {Lecture d’un guide de revue}}"
+  "fffd51054a4240ab": "{status, select, inProgress {Lecture d’un guide de revue} completed {Guide de revue lu} failed {Impossible de lire un guide de revue} declined {Refus de lire un guide de revue} stopped {Arrêt de la lecture d’un guide de revue} other {Lecture d’un guide de revue}}",
+  "324b6da32327bc9e": "Reporter les tâches restantes",
+  "dc6f1e5de3379806": "Créez un brouillon lié contenant uniquement les tâches non cochées d’une note.",
+  "f82dbf0118f157a4": "Séparer par titre",
+  "fc198bbd36bf1d09": "Vérifiez et créez une note liée pour chaque titre Markdown."
 }

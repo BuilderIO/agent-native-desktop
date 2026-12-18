@@ -272,6 +272,7 @@ const summaries = new Map([
       "Turn a comma-separated guest list into one row per person with the event details copied down.",
     ),
   ],
+  ["univer-quick-pivot", msg("Turn a sales sheet into totals by region and month in one click.")],
   [
     "univer-highlight-duplicates",
     msg("Spot repeated values or rows and copy clean data to a new sheet."),
@@ -341,6 +342,11 @@ const summaries = new Map([
     msg("Send a research tab away until tomorrow morning and have it reopen in its workspace."),
   ],
   ["zen-link-scrolling", msg("Scroll two versions of a document together in split view.")],
+  [
+    "memos-carry-unfinished",
+    msg("Start a linked draft with only the unchecked tasks from a memo."),
+  ],
+  ["memos-split-headings", msg("Review and create a linked memo for each Markdown heading.")],
   [
     "comfyui-compare-workflows",
     msg("Open Workflow to compare seeds, steps, samplers and links with another JSON file."),
@@ -413,6 +419,8 @@ const nativeKeys = new Map([
   ["zed:quiet-defaults", "zed-quiet-defaults"],
   ["code-server:ask-selection", "code-server-ask-selection"],
   ["syncthing:test-ignores", "syncthing-test-ignores"],
+  ["memos:carry-unfinished", "memos-carry-unfinished"],
+  ["memos:split-headings", "memos-split-headings"],
   ["comfyui:compare-workflows", "comfyui-compare-workflows"],
   ["comfyui:trace-inputs", "comfyui-trace-inputs"],
   ["syncthing:sync-help", "syncthing-sync-help"],
@@ -498,7 +506,10 @@ export function modImages(id: string): readonly string[] {
   const [gallery, ...indices] = galleryFrames.get(key) ?? [];
   const frames = gallery ? galleryImages(gallery) : undefined;
   const base = "./mod-promo/" + key.replace(":", "-");
-  const shots = [artwork[base + "-1.webp"], artwork[base + "-2.webp"]];
+  const shots = [1, 2].map(
+    (index) =>
+      artwork[base + "-preview-" + index + ".webp"] ?? artwork[base + "-" + index + ".webp"],
+  );
   const images = [...indices.map((index) => frames?.[index]), ...shots].filter(
     (src): src is string => !!src,
   );

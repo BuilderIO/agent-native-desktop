@@ -330,6 +330,7 @@ const descriptions: Readonly<Record<string, string>> = {
   "univer-split-rows": msg(
     "Turn a comma-separated guest list into one row per person with the event details copied down.",
   ),
+  "univer-quick-pivot": msg("Turn a sales sheet into totals by region and month in one click."),
   "univer-highlight-duplicates": msg(
     "Spot repeated values or rows and copy clean data to a new sheet.",
   ),
@@ -532,6 +533,8 @@ const descriptions: Readonly<Record<string, string>> = {
     "Send a research tab away until tomorrow morning and have it reopen in its workspace.",
   ),
   "zen-link-scrolling": msg("Scroll two versions of a document together in split view."),
+  "memos-carry-unfinished": msg("Start a linked draft with only the unchecked tasks from a memo."),
+  "memos-split-headings": msg("Review and create a linked memo for each Markdown heading."),
   "comfyui-compare-workflows": msg(
     "Open Workflow to compare seeds, steps, samplers and links with another JSON file.",
   ),

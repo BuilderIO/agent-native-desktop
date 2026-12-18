@@ -7773,6 +7773,7 @@
   "7fdde2b893ba1b9d": "Entfernt",
   "7fdece033260e9fb": "Update wird heruntergeladen",
   "7fe508061821950a": "{environment} ist jetzt über SSH {host} erreichbar.",
+  "cece1bae1f1471a9": "Erstelle mit einem Klick aus einer Verkaufstabelle Summen nach Region und Monat.",
   "7fec90673abb63c0": "Erstelle aus einer kommagetrennten Gästeliste eine Zeile pro Person mit allen Veranstaltungsdetails.",
   "7ff1a0ef1490668d": "Die Zwischenablage-API ist beim Kopieren der Codex-Feedback-Thread-ID nicht verfügbar.",
   "7ff1a34a54fd254b": "Repository-Suche fehlgeschlagen",
@@ -13990,6 +13991,7 @@
   "e6c05ea8078e0dd8": "Dieses Word-Dokument hat zu viel Abschnitts-Markup.",
   "e6cd4726a7513754": "Rechts davon schließen",
   "e6cedfed4af84a15": "Individuelle Schriftzüge und Typografie kombiniert mit Vektorillustrationen",
+  "60652b00072fef6c": "Schnelle Pivot-Tabelle",
   "e6d1e06480218f70": "Zeilen teilen",
   "e6d4a03c18375f94": "{description} ist kein gültiges JSON.",
   "e6d4dfcbbe956abf": "Melde dich bei T3 Connect an, um diese Umgebung zu verbinden.",
@@ -15538,5 +15540,9 @@
   "fff9316cf5e449b4": "Ein Issue erstellen",
   "fff9b7f838279ee3": "Kein Reset-Guthaben mehr.",
   "fffadb981a925771": "Notes and docs that stay on this Mac.",
-  "fffd51054a4240ab": "{status, select, inProgress {Review-Leitfaden wird gelesen} completed {Review-Leitfaden gelesen} failed {Review-Leitfaden konnte nicht gelesen werden} declined {Lesen eines Review-Leitfadens abgelehnt} stopped {Lesen eines Review-Leitfadens abgebrochen} other {Review-Leitfaden wird gelesen}}"
+  "fffd51054a4240ab": "{status, select, inProgress {Review-Leitfaden wird gelesen} completed {Review-Leitfaden gelesen} failed {Review-Leitfaden konnte nicht gelesen werden} declined {Lesen eines Review-Leitfadens abgelehnt} stopped {Lesen eines Review-Leitfadens abgebrochen} other {Review-Leitfaden wird gelesen}}",
+  "324b6da32327bc9e": "Unerledigtes übernehmen",
+  "dc6f1e5de3379806": "Einen verknüpften Entwurf nur mit den offenen Aufgaben einer Notiz beginnen.",
+  "f82dbf0118f157a4": "Nach Überschriften aufteilen",
+  "fc198bbd36bf1d09": "Für jede Markdown-Überschrift eine verknüpfte Notiz prüfen und erstellen."
 }

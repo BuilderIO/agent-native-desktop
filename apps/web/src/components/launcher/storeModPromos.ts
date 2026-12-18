@@ -209,6 +209,12 @@ const picks = [
     search: "split rows",
   },
   {
+    id: "univer-quick-pivot",
+    appId: "univer",
+    name: msg("Quick pivot"),
+    search: "quick pivot",
+  },
+  {
     id: "univer-highlight-duplicates",
     appId: "univer",
     name: msg("Highlight duplicates"),
@@ -231,6 +237,20 @@ const picks = [
     appId: "univer",
     name: msg("Match names"),
     search: "match names",
+  },
+  {
+    id: "memos-carry-unfinished",
+    listingId: "memos:carry-unfinished",
+    appId: "memos",
+    name: msg("Carry unfinished"),
+    search: "carry unfinished",
+  },
+  {
+    id: "memos-split-headings",
+    listingId: "memos:split-headings",
+    appId: "memos",
+    name: msg("Split headings"),
+    search: "split headings",
   },
   {
     id: "comfyui-compare-workflows",

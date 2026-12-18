@@ -95,6 +95,8 @@ it("round-trips public mod aliases and nested details", () => {
     ["squoosh-batch", "squoosh-batch-compression"],
     ["excalidraw-code", "excalidraw-code-window"],
     ["dbeaver:copy-mermaid", "dbeaver-copy-mermaid"],
+    ["memos:carry-unfinished", "memos-carry-unfinished"],
+    ["memos:split-headings", "memos-split-headings"],
     ["dbeaver:assistant", "dbeaver-assistant"],
     ["mailspring:split-inbox", "mailspring-split-inbox"],
     ["mailspring:check-recipients", "mailspring-check-recipients"],
@@ -108,6 +110,7 @@ it("round-trips public mod aliases and nested details", () => {
   const direct = [
     "hyperframes-copy-chapters",
     "univer-agent-mentions",
+    "univer-quick-pivot",
     "univer-highlight-duplicates",
     "simple-sidebar",
     "squoosh-crop-freely",
