@@ -62,7 +62,7 @@ import { createLocalApps } from "./LocalApps.ts";
 import { createEditorStyles } from "./EditorStyles.ts";
 import type { AdaptationRequest } from "./ModAdaptation.ts";
 import { isReviewedConflict } from "./ReviewedTransaction.ts";
-import { createReviewedJobStore } from "./ReviewedJobStore.ts";
+import { createReviewedJobStore, ReviewedDiagnosisThread } from "./ReviewedJobStore.ts";
 import { createReviewedInstaller, type ReviewedItem } from "./ReviewedInstaller.ts";
 import {
   editorPatchIntents,
@@ -369,6 +369,7 @@ export const sourceRequest = Schema.Struct({
   authorized: Schema.optional(Schema.Boolean),
   requestId: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(128))),
   attemptId: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(128))),
+  diagnosisThread: Schema.optional(ReviewedDiagnosisThread),
   repo: Schema.optional(Schema.String.check(Schema.isMaxLength(256))),
   revision: Schema.optional(Schema.String.check(Schema.isPattern(/^[a-f0-9]{40}$/))),
   slug: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
@@ -385,6 +386,7 @@ export const sourceRequest = Schema.Struct({
     "reviewedApply",
     "reviewedInspect",
     "reviewedDiscard",
+    "reviewedClaimDiagnosis",
     ...reviewedCommands,
     "teamList",
     "teamSubmit",
@@ -1743,6 +1745,7 @@ export function createSourceLauncher(
       background,
       requestId,
       attemptId,
+      diagnosisThread,
       repo,
       revision,
       slug,
@@ -2021,6 +2024,11 @@ export function createSourceLauncher(
         base: teamBase,
         environmentId: teamEnv,
       });
+    }
+    if (action === "reviewedClaimDiagnosis") {
+      if (!owner || owner.isDestroyed() || ids?.length !== 1 || !attemptId || !diagnosisThread)
+        return { claimed: false };
+      return { claimed: await installer.claimDiagnosis(ids[0]!, attemptId, diagnosisThread) };
     }
     if (isReviewedCommand(action)) {
       if (!owner || owner.isDestroyed()) throw new Error("Open the Store to change reviewed mods.");

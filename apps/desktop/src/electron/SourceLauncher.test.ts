@@ -1764,7 +1764,7 @@ it.each([
   [pickerV1, picker],
 ])("updates the installed $0.name using only the bundled reviewed target", async (old, current) => {
   desktop.cached.mockResolvedValueOnce([validate(old)]);
-  desktop.installedPatches.mockResolvedValueOnce([old.patch]);
+  desktop.installedPatches.mockResolvedValueOnce([old.patch]).mockResolvedValueOnce([old.patch]);
   desktop.macExists.mockResolvedValueOnce(true);
   desktop.applyReviewed.mockResolvedValueOnce("updated");
   desktop.current.mockResolvedValueOnce("updated");
