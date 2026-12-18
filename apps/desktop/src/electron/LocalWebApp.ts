@@ -7,6 +7,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 import { bindAppGateway } from "./AppGateway.ts";
+import { startCodeReviews } from "./localWeb/codeServerReviews.ts";
 import { createAppTab } from "./AppTab.ts";
 import { LOCAL_WEB_TOKEN_HEADER, startLocalWebGateway } from "./LocalWebGateway.ts";
 import type { LocalWebLaunchContext, LocalWebManifest, LocalWebMod } from "./LocalWebManifest.ts";
@@ -369,12 +370,22 @@ export function createLocalWebApp(
           throw error;
         }
         // The app never prints through us: its output could carry the launch secret.
+        const reviewSocket =
+          manifest.id === "code-server" && enabled.has("route-comments") && sockets
+            ? NodePath.join(sockets.folder, "r")
+            : undefined;
+        let reviews: Awaited<ReturnType<typeof startCodeReviews>> | undefined;
         const serverProcess = spawnLocalWebProcess(tool, [...manifest.run.args(context)], {
           cwd: profile,
-          env: { ...env, ...manifest.run.env?.(context) },
+          env: {
+            ...env,
+            ...manifest.run.env?.(context),
+            ...(reviewSocket ? { AGENT_NATIVE_REVIEW_SOCKET: reviewSocket } : {}),
+          },
         });
         let gatewayClose: (() => Promise<void>) | undefined;
         async function stop() {
+          reviews?.close();
           const closeGateway = gatewayClose;
           gatewayClose = undefined;
           await stopLocalWebRuntime({
@@ -387,6 +398,7 @@ export function createLocalWebApp(
           });
         }
         try {
+          if (reviewSocket) reviews = await startCodeReviews(reviewSocket, forward);
           const target: UpstreamTarget = loopback ? { port: port! } : { socket: sockets!.socket };
           const ready = AbortSignal.any([signal, AbortSignal.timeout(60_000)]);
           for (;;) {
@@ -420,6 +432,7 @@ export function createLocalWebApp(
           gatewayClose = gateway.close;
           signal.throwIfAborted();
           return {
+            ...(reviews ? { reviewReply: reviews.reply } : {}),
             origin: gateway.origin,
             url: gateway.url.slice(0, -1) + (manifest.run.startPath?.(context) ?? "/"),
             version: manifest.version,

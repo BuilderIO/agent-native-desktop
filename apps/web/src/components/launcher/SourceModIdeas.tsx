@@ -204,6 +204,27 @@ const ideas = new Map(
         instructions: sourcePackages["pdfcraft-find-blanks"].manifest.metadata.intent,
       },
     ],
+    gridcraft: [
+      {
+        name: msg("Unpivot columns"),
+        capture: "gridcraft-unpivot-columns" as const,
+        patchSummary: msg(
+          "Turn wide monthly columns into a clean normalized table on a new sheet with your source untouched.",
+        ),
+        icon: TableIcon,
+        instructions: editorPatchIntents.gridcraft,
+      },
+      {
+        name: msg("Compare sheets"),
+        capture: "gridcraft-compare-sheets" as const,
+        patchSha256: sourcePackages["gridcraft-compare-sheets"].patchId,
+        patchSummary: msg(
+          "Compare two sheets cell by cell and highlight changed, added, and removed values right on the grid.",
+        ),
+        icon: Columns2Icon,
+        instructions: sourcePackages["gridcraft-compare-sheets"].manifest.metadata.intent,
+      },
+    ],
     hyperframes: [
       {
         name: msg("Replace narration"),
@@ -424,6 +445,14 @@ const ideas = new Map(
         ),
         icon: Rows3Icon,
         instructions: sourcePackages["univer-split-rows"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Quick pivot"),
+        capture: "univer-quick-pivot" as const,
+        patchSha256: sourcePackages["univer-quick-pivot"].patchId,
+        patchSummary: msg("Turn a sales sheet into totals by region and month in one click."),
+        icon: TableIcon,
+        instructions: sourcePackages["univer-quick-pivot"].manifest.metadata.intent,
       },
       {
         name: msg("Highlight duplicates"),

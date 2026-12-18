@@ -47,6 +47,8 @@ import { toastManager } from "../ui/toast";
 import {
   codeServerAssistantRoster,
   readCodeDraft,
+  reviewReplacement,
+  type CodeReview,
   readCodeTheme,
   withCodeSelection,
   MAX_PROMPT,
@@ -61,7 +63,15 @@ import { formatLauncherError } from "./launcherError";
 import { source } from "./sourceClient";
 
 const ChatMarkdown = lazy(() => import("../ChatMarkdown"));
-type CodeContext = { location: string; code: string };
+type CodeContext = { location: string; code: string; route?: CodeReview | undefined };
+
+function replyToReview(review: CodeReview, reviewedPatch: string) {
+  return source({ action: "codeServerReview", requestId: review.requestId, reviewedPatch });
+}
+
+function cancelReview(review?: CodeReview) {
+  if (review) void replyToReview(review, "").catch(() => {});
+}
 
 interface Turn {
   readonly id: string;
@@ -123,8 +133,36 @@ export function CodeServerActions({
       ProviderDriverKind.make(entry.editorProvider)
     );
   }
-  const chosenAssistant =
-    assistants.find((entry) => entry.handle === selectedHandle) ?? assistants[0];
+  const route = context?.route;
+  const chosenAssistant = route
+    ? assistants.find(
+        (entry) => driverFor(entry) === (route.provider === "Claude" ? "claudeAgent" : "codex"),
+      )
+    : (assistants.find((entry) => entry.handle === selectedHandle) ?? assistants[0]);
+
+  function completeReview(review: CodeReview, answer: string) {
+    const replacement = reviewReplacement(answer);
+    void replyToReview(review, replacement).catch(() =>
+      toastManager.add({ type: "error", title: gt("This review expired. Run Quick Fix again.") }),
+    );
+    if (answer && !replacement)
+      toastManager.add({
+        type: "error",
+        title: gt("No single replacement was returned. Check the conversation."),
+      });
+  }
+
+  function removeContext() {
+    cancelReview(route);
+    setContext(undefined);
+  }
+  function closePanel() {
+    if (route && !sending) {
+      removeContext();
+      setQuestion("");
+    }
+    setAskOpen(false);
+  }
 
   const driver = driverFor(chosenAssistant);
   const { appearance } = sidebarAppearance("auto", driver);
@@ -160,25 +198,31 @@ export function CodeServerActions({
         return;
       }
       if (!visible) return;
-      if (action === "inline") {
-        const draft = readCodeDraft(selection);
+      if (action === "inline" || action === "route-comment") {
+        const draft = readCodeDraft(selection, action === "route-comment");
         if (!draft) return;
+        if (sending) {
+          cancelReview(draft.route);
+          return;
+        }
+        cancelReview(route);
         setFocused(false);
-        setContext({ location: draft.location, code: draft.code });
+        setContext({ location: draft.location, code: draft.code, route: draft.route });
         setQuestion(draft.question);
         setError("");
         setAskOpen(true);
         return;
       }
-      if (!hasAssistants) return;
-      setContext(undefined);
+      if (!hasAssistants || sending) return;
       const prompt = formatCodeServerSelectionPrompt(action, selection);
       if (!prompt) return;
+      cancelReview(route);
+      setContext(undefined);
       setError("");
       setQuestion(prompt);
       setAskOpen(true);
     });
-  }, [visible, hasAssistants]);
+  }, [visible, hasAssistants, sending, route]);
 
   function dismissRejection() {
     if (rejectionToast.current === undefined) return;
@@ -233,7 +277,7 @@ export function CodeServerActions({
     setError("");
     const id = randomUUID();
     const request = new AbortController();
-    if (modern) {
+    if (modern || route) {
       answers.current.add(request);
       setTurns((previous) => [
         ...previous,
@@ -249,12 +293,13 @@ export function CodeServerActions({
     void deliverCodeServerMention(chosenAssistant, promptText, {
       deliveryId: id,
       ...(project ? { projectPath: project } : {}),
-      ...(modern
+      ...(modern || route
         ? {
             response: {
               signal: request.signal,
               send: (answer: string) => {
                 answers.current.delete(request);
+                if (route) completeReview(route, answer);
                 setTurns((previous) =>
                   previous.map((turn) => (turn.id === id ? { ...turn, answer } : turn)),
                 );
@@ -267,7 +312,7 @@ export function CodeServerActions({
         if (!ok) return failed();
         setContext(undefined);
         setQuestion("");
-        if (!focused) setAskOpen(false);
+        if (!focused || route) setAskOpen(false);
       }, failed)
       .finally(() => {
         setSending(false);
@@ -291,7 +336,7 @@ export function CodeServerActions({
             size={focused ? "multiline" : "compact"}
             variant={entry === chosenAssistant ? "outline" : "ghost-muted"}
             aria-pressed={entry === chosenAssistant}
-            disabled={sending}
+            disabled={sending || !!route}
             onClick={() => setSelectedHandle(entry.handle)}
           >
             {kind ? (
@@ -363,7 +408,11 @@ export function CodeServerActions({
             data-code-mode={focused ? "agents" : "ide"}
             className={cn(
               "order-last flex h-full shrink-0 flex-col border-l bg-sidebar text-foreground",
-              focused ? "w-full" : "w-[min(380px,100%)]",
+              focused
+                ? "w-full"
+                : route
+                  ? "w-[min(100%,clamp(360px,42%,540px))]"
+                  : "w-[min(380px,100%)]",
             )}
           >
             <header className="flex h-10 shrink-0 items-center gap-2 border-b px-3 text-sm font-medium">
@@ -390,12 +439,7 @@ export function CodeServerActions({
               <span className="min-w-0 grow truncate text-center text-xs text-muted-foreground">
                 {folderLabel}
               </span>
-              <Button
-                size="icon-xs"
-                variant="ghost"
-                aria-label={gt("Close")}
-                onClick={() => setAskOpen(false)}
-              >
+              <Button size="icon-xs" variant="ghost" aria-label={gt("Close")} onClick={closePanel}>
                 <XIcon />
               </Button>
             </header>
@@ -416,7 +460,7 @@ export function CodeServerActions({
                     focused && "mx-auto w-full max-w-3xl px-6 pt-10",
                   )}
                 >
-                  {focused && chosenAssistant && (
+                  {(focused || route) && chosenAssistant && (
                     <div className="mb-5 flex items-center gap-2.5">
                       {driver ? (
                         <ProviderInstanceIcon
@@ -429,11 +473,16 @@ export function CodeServerActions({
                       )}
                       <h2 className="text-lg font-semibold">{chosenAssistant.name}</h2>
                       <span className="truncate text-sm text-muted-foreground">
-                        {context?.location ?? folderLabel}
+                        {route ? gt("Route comments") : (context?.location ?? folderLabel)}
                       </span>
                     </div>
                   )}
-                  {!focused && picker}
+                  {!focused && !route && picker}
+                  {route && !chosenAssistant && (
+                    <p role="alert" className="text-sm">
+                      {gt("{host} is not connected.", { host: route.provider })}
+                    </p>
+                  )}
                   {turns
                     .filter((turn) => turn.handle === chosenAssistant?.handle)
                     .map((turn) => (
@@ -499,7 +548,7 @@ export function CodeServerActions({
                                   onChange={(event) => setQuestion(event.target.value)}
                                   onKeyDown={(event) => {
                                     if (event.nativeEvent.isComposing) return;
-                                    if (event.key === "Escape") setAskOpen(false);
+                                    if (event.key === "Escape") closePanel();
                                     if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
                                       event.preventDefault();
                                       submitQuestion();
@@ -526,7 +575,7 @@ export function CodeServerActions({
                                     variant="ghost"
                                     disabled={sending}
                                     aria-label={gt("Remove")}
-                                    onClick={() => setContext(undefined)}
+                                    onClick={removeContext}
                                   >
                                     <XIcon />
                                   </Button>
@@ -540,7 +589,7 @@ export function CodeServerActions({
                               {chosenAssistant && (
                                 <Select
                                   value={chosenAssistant.handle}
-                                  disabled={sending}
+                                  disabled={sending || !!route}
                                   onValueChange={(value) => {
                                     if (value) setSelectedHandle(value);
                                   }}
@@ -639,7 +688,7 @@ export function CodeServerActions({
               </div>
             </DialogPanel>
             <DialogFooter>
-              <Button variant="outline" size="sm" onClick={() => setAskOpen(false)}>
+              <Button variant="outline" size="sm" onClick={closePanel}>
                 {gt("Cancel")}
               </Button>
               <Button

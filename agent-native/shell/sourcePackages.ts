@@ -19,6 +19,7 @@ import univerUnpivotColumns from "../mods/univer/univer-unpivot-columns/mod.json
 import univerMatchNames from "../mods/univer/univer-match-names/mod.json" with { type: "json" };
 import univerCompareSheets from "../mods/univer/univer-compare-sheets/mod.json" with { type: "json" };
 import univerSplitRows from "../mods/univer/univer-split-rows/mod.json" with { type: "json" };
+import univerQuickPivot from "../mods/univer/univer-quick-pivot/mod.json" with { type: "json" };
 import univerHighlightDuplicates from "../mods/univer/univer-highlight-duplicates/mod.json" with { type: "json" };
 import simpleSidebar from "../mods/t3/simple-sidebar/mod.json" with { type: "json" };
 import browserElementPicker from "../mods/t3/browser-element-picker/mod.json" with { type: "json" };
@@ -35,6 +36,8 @@ import photocraftSeparateTexture from "../mods/photocraft/photocraft-separate-te
 import pdfcraftAgentMentions from "../mods/pdfcraft/pdfcraft-agent-mentions/mod.json" with { type: "json" };
 import pdfcraftOcr from "../mods/pdfcraft/pdfcraft-ocr/mod.json" with { type: "json" };
 import pdfcraftFindBlanks from "../mods/pdfcraft/pdfcraft-find-blanks/mod.json" with { type: "json" };
+import gridcraftUnpivotColumns from "../mods/gridcraft/gridcraft-unpivot-columns/mod.json" with { type: "json" };
+import gridcraftCompareSheets from "../mods/gridcraft/gridcraft-compare-sheets/mod.json" with { type: "json" };
 import hyperframesCopyChapters from "../mods/hyperframes/hyperframes-copy-chapters/mod.json" with { type: "json" };
 import hyperframesNarration from "../mods/hyperframes/hyperframes-narration/mod.json" with { type: "json" };
 import squooshBatch from "../mods/squoosh/squoosh-batch/mod.json" with { type: "json" };
@@ -155,6 +158,10 @@ export const sourcePackages = {
     manifest: univerSplitRows,
     patchId: "975b256144041e4c2e3129746be50581bfd3f2b0e9f48235e5297827c511bc61",
   },
+  "univer-quick-pivot": {
+    manifest: univerQuickPivot,
+    patchId: "b1c5373ec7a6e7f9789b62c9cfe405edaa54f6a255c6e3ccd3d62ccf1a8a4bcf",
+  },
   "univer-highlight-duplicates": {
     manifest: univerHighlightDuplicates,
     patchId: "d2c80f4198f1461c61bbfb80eed6d127efcc462bd56d18fcba3412a868ddb9a8",
@@ -230,6 +237,14 @@ export const sourcePackages = {
   "pdfcraft-find-blanks": {
     manifest: pdfcraftFindBlanks,
     patchId: "eb832618d879fbe08bbfefb0589389af28b59149058cefd9608d6775ef74acd3",
+  },
+  "gridcraft-unpivot-columns": {
+    manifest: gridcraftUnpivotColumns,
+    patchId: "26836960c1b3d22deda351f6b32181a716a0d8592a1ae565b5ff9c40a72a76bc",
+  },
+  "gridcraft-compare-sheets": {
+    manifest: gridcraftCompareSheets,
+    patchId: "ecf5efba5565c7a1ca232ca3e2f9e58a253f835ecaabc9f16d6d6a4f6e5d6376",
   },
   "hyperframes-copy-chapters": {
     manifest: hyperframesCopyChapters,

@@ -45,6 +45,12 @@ const descriptions: Readonly<Record<string, string>> = {
   "pdfcraft-find-blanks": msg(
     "Select likely blank backs in a duplex scan so you can review and delete them together.",
   ),
+  "gridcraft-unpivot-columns": msg(
+    "Turn wide monthly columns into a clean normalized table on a new sheet with your source untouched.",
+  ),
+  "gridcraft-compare-sheets": msg(
+    "Compare two sheets cell by cell and highlight changed, added, and removed values right on the grid.",
+  ),
   "pdfcraft-ocr": msg("Check what changed and replace only the words you choose."),
   "posthog-pin-baseline": msg(
     "Pin the numbers on a dashboard and see how much each one changes after a refresh.",
@@ -333,6 +339,7 @@ const descriptions: Readonly<Record<string, string>> = {
   "univer-split-rows": msg(
     "Turn a comma-separated guest list into one row per person with the event details copied down.",
   ),
+  "univer-quick-pivot": msg("Turn a sales sheet into totals by region and month in one click."),
   "univer-highlight-duplicates": msg(
     "Spot repeated values or rows and copy clean data to a new sheet.",
   ),
@@ -535,6 +542,8 @@ const descriptions: Readonly<Record<string, string>> = {
     "Send a research tab away until tomorrow morning and have it reopen in its workspace.",
   ),
   "zen-link-scrolling": msg("Scroll two versions of a document together in split view."),
+  "memos-carry-unfinished": msg("Start a linked draft with only the unchecked tasks from a memo."),
+  "memos-split-headings": msg("Review and create a linked memo for each Markdown heading."),
   "comfyui-compare-workflows": msg(
     "Open Workflow to compare seeds, steps, samplers and links with another JSON file.",
   ),

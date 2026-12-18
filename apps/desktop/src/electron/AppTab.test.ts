@@ -210,18 +210,22 @@ it("rejects a changed origin before inspecting or reloading its document", async
 
 it("only forwards code drafts from the visible, loaded tab to its current owner", async () => {
   const { owner, server, ready } = fixture();
-  let draft: ((selection: string, action: "inline" | "theme") => boolean) | undefined;
+  const reviewReply = vi.fn(() => true);
+  let draft:
+    | ((selection: string, action: "inline" | "theme" | "route-comment") => boolean)
+    | undefined;
   const app = createAppTab({
     id: "code-server",
     name: "VS Code (Open Source)",
     start: async (_signal, forward) => {
       draft = forward;
-      return server;
+      return { ...server, reviewReply };
     },
     remove: async () => {},
   });
   ready.resolve();
   await app.open(owner);
+  expect(draft?.("hidden", "route-comment")).toBe(false);
   expect(draft?.("hidden", "inline")).toBe(false);
   app.bounds(owner, { x: 0, y: 0, width: 900, height: 600 });
   expect(draft?.("visible", "inline")).toBe(true);
@@ -230,6 +234,9 @@ it("only forwards code drafts from the visible, loaded tab to its current owner"
     action: "inline",
     selection: "visible",
   });
+  expect(draft?.("note", "route-comment")).toBe(true);
+  expect(app.reviewReply(fixture().owner, "id", "wrong owner")).toBeFalsy();
+  expect(app.reviewReply(owner, "id", "proposal")).toBe(true);
   expect(draft?.("colors", "theme")).toBe(true);
   expect(owner.send).toHaveBeenLastCalledWith("desktop:launcher-local-web-selection", {
     id: "code-server",
@@ -238,5 +245,7 @@ it("only forwards code drafts from the visible, loaded tab to its current owner"
   });
   await app.close();
   expect(draft?.("colors", "theme")).toBe(false);
+  expect(app.reviewReply(owner, "id", "stale")).toBeFalsy();
+  expect(reviewReply).toHaveBeenCalledExactlyOnceWith("id", "proposal");
   expect(draft?.("stale", "inline")).toBe(false);
 });

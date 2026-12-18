@@ -56,6 +56,9 @@ const apps = new Map([
 ]);
 
 const nestedMods = new Map([
+  ["memos:carry-unfinished", "memos"],
+  ["memos:split-headings", "memos"],
+  ["code-server:route-comments", "code-server"],
   ["comfyui:compare-workflows", "comfyui"],
   ["comfyui:trace-inputs", "comfyui"],
   ["figcraft:original-tabs", "figcraft"],
@@ -107,6 +110,7 @@ const mods = new Map([
     "univer-agent-mentions",
     "univer-compare-sheets",
     "univer-split-rows",
+    "univer-quick-pivot",
     "univer-highlight-duplicates",
     "univer-formula-auditor",
     "univer-unpivot-columns",
@@ -118,6 +122,8 @@ const mods = new Map([
     "openslide-loop-slides",
     "hyperframes-copy-chapters",
     "pdfcraft-find-blanks",
+    "gridcraft-unpivot-columns",
+    "gridcraft-compare-sheets",
     "photocraft-darkroom",
     "photocraft-separate-texture",
     "opencode-review",

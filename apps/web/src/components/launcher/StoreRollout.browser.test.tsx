@@ -69,8 +69,10 @@ it("finds VS Code (Open Source) via VS Code aliases and installs it from Store s
 });
 
 it.each([
+  ["memos", "carry-unfinished", "Carry unfinished", "split-headings", "Split headings"],
   ["comfyui", "trace-inputs", "Trace inputs", "compare-workflows", "Compare workflows"],
   ["code-server", "modern-workbench", "Modern Workbench", "vertical-tabs", "Vertical Tabs"],
+  ["code-server", "route-comments", "Route comments", "ask-selection", "Ask about selected code"],
   [
     "openclaw",
     "prompt-preflight",

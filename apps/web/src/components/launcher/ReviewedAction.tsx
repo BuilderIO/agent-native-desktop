@@ -47,7 +47,7 @@ export function useReviewedError(item: ReviewedMod) {
   const m = useMessages();
   const gt = useGT();
   if (item.connectAI) return gt("Connect AI to finish installing {name}", { name: item.name });
-  if (item.canAdapt || item.submitting) return;
+  if ((item.canAdapt && !item.installed) || item.submitting) return;
   if (item.phase !== "failed") {
     if (item.installed || previewLocked(item)) return;
     if (item.phase === "idle" || item.phase === "cancelled") return item.disabledReason;
@@ -171,7 +171,7 @@ function primaryAction(
     };
   }
   if (controller.error && !controller.busy) return { label: gt("Could not load mods.") };
-  if (item.canAdapt && !item.connectAI)
+  if (item.canAdapt && !item.installed && !item.connectAI)
     return { label: gt("Get"), adapt: true, run: () => void controller.install([id]) };
   if (undoUnavailable(item)) return { label: "" };
   if (phase === "failed" || phase === "cancelled")
@@ -232,7 +232,8 @@ export function ReviewedButton({ action, item }: { action: ModActionState; item:
   const gt = useGT();
   const chat = action.chat ?? repairChat(item);
   if (action.pending) return <PendingAction action={action} item={item} chat={chat} />;
-  if (chat && item.phase !== "cancelled") return <ViewChat chat={chat} primary />;
+  if (chat && !item.connectAI && item.phase !== "cancelled")
+    return <ViewChat chat={chat} primary />;
   if (!action.run) return action.label ? <span>{action.label}</span> : null;
   if (action.connectAI)
     return (

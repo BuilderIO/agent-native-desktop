@@ -66,7 +66,11 @@ export async function startSourceAgent(
   prompt: string,
   title: string,
   onStart: (ref: ScopedThreadRef, runtimeMode: RuntimeMode) => void,
-  prepared?: { context: OrchestrationMessageContext; messageId: ReturnType<typeof newMessageId> },
+  prepared?: {
+    context: OrchestrationMessageContext;
+    messageId: ReturnType<typeof newMessageId>;
+    claim?: ((ref: ScopedThreadRef) => Promise<boolean>) | undefined;
+  },
   signal?: AbortSignal,
 ) {
   const { local, localId, currentConfig, start } = host;
@@ -109,6 +113,9 @@ export async function startSourceAgent(
         interactionMode: "default" as const,
         createdAt,
       };
+      if (prepared?.claim && !(await prepared.claim(scopeThreadRef(environmentId, threadId))))
+        throw new Error("The update changed.");
+      signal?.throwIfAborted();
       const response = await start({
         environmentId,
         input: {
