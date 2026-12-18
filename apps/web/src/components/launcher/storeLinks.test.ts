@@ -121,6 +121,7 @@ it("round-trips public mod aliases and nested details", () => {
     "mail-unanswered-questions",
     "calendar-meeting-briefs",
     "super-productivity-freshstart",
+    "super-productivity-quick-capture",
     "super-productivity-focus3",
     "excalidraw-slides",
     "excalidraw-paste-table",

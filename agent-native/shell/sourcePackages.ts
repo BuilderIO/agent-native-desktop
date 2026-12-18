@@ -51,8 +51,11 @@ import excalidrawPasteTable from "../mods/excalidraw/excalidraw-paste-table/mod.
 import excalidrawInsertEquation from "../mods/excalidraw/excalidraw-insert-equation/mod.json" with { type: "json" };
 import excalidrawExportGrid from "../mods/excalidraw/excalidraw-export-grid/mod.json" with { type: "json" };
 import excalidrawHighlightWords from "../mods/excalidraw/excalidraw-highlight-words/mod.json" with { type: "json" };
+import excalidrawSelectBranch from "../mods/excalidraw/excalidraw-select-branch/mod.json" with { type: "json" };
+import excalidrawTidyDiagram from "../mods/excalidraw/excalidraw-tidy-diagram/mod.json" with { type: "json" };
 import superProductivityFocus3 from "../mods/super-productivity/super-productivity-focus3/mod.json" with { type: "json" };
 import superProductivityFreshstart from "../mods/super-productivity/super-productivity-freshstart/mod.json" with { type: "json" };
+import superProductivityQuickCapture from "../mods/super-productivity/super-productivity-quick-capture/mod.json" with { type: "json" };
 import lastProject from "../mods/t3/last-project/mod.json" with { type: "json" };
 
 // The installed identity remains SHA-256(base + patch) for T3 and SHA-256(patch) for editors.
@@ -310,6 +313,14 @@ export const sourcePackages = {
     manifest: excalidrawHighlightWords,
     patchId: "b809c326e8b0b632cb34bc8686fee14eef3cd514cdf3dc6f773e917cc4ec6647",
   },
+  "excalidraw-select-branch": {
+    manifest: excalidrawSelectBranch,
+    patchId: "23f7e97c997ef4a885cc17f808b24201d0e01bb58a2300ad4004e630fbd2b3d1",
+  },
+  "excalidraw-tidy-diagram": {
+    manifest: excalidrawTidyDiagram,
+    patchId: "fddbcdc9796cc38466feda709d3946ed3204c4cc01885bafc15560b698573d72",
+  },
   "super-productivity-focus3": {
     manifest: superProductivityFocus3,
     patchId: "2aaa80a8a7cc08788f693aede1a67d5c06a8f8052edca2650baf839692194d80",
@@ -318,6 +329,10 @@ export const sourcePackages = {
   "super-productivity-freshstart": {
     manifest: superProductivityFreshstart,
     patchId: "be49910c972835484cdd267d7e6f100f1db703dc17d3d4de154dd704587303d4",
+  },
+  "super-productivity-quick-capture": {
+    manifest: superProductivityQuickCapture,
+    patchId: "8bedc0ce1074adf9db6072c6a30958265efbd24b3db55759dc279406ce7d0d44",
   },
   "last-project": {
     manifest: lastProject,

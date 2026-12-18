@@ -84,6 +84,14 @@ const summaries = new Map([
     "excalidraw-highlight-words",
     msg("Mark just the deadline in yellow without breaking a paragraph into separate boxes."),
   ],
+  [
+    "excalidraw-select-branch",
+    msg("Move an entire decision branch in one drag without disturbing the rest of the flowchart."),
+  ],
+  [
+    "excalidraw-tidy-diagram",
+    msg("Turn a tangled flowchart into readable rows while keeping its arrows attached."),
+  ],
   ["simple-sidebar", msg("Keep chats in order as agents finish.")],
   ["browser-element-picker", msg("Attach page elements to chat.")],
   ["agent-inbox", msg("Find chats that need a response.")],
@@ -148,6 +156,10 @@ const summaries = new Map([
     msg("Pin up to three tasks in Today and fold the rest away without hiding urgent work."),
   ],
   ["super-productivity-freshstart", msg("Move missed plans together without changing deadlines.")],
+  [
+    "super-productivity-quick-capture",
+    msg("Type a task, date, #project and duration in one line. Press Enter to save."),
+  ],
   ["opencode-review", msg("Mark a file reviewed and jump to the next diff.")],
   [
     "opencode-diff-bookmarks",
