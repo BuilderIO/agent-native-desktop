@@ -20,6 +20,7 @@ import { intelMac } from "./MacToolReleases.ts";
 import pickerV1 from "./reviewed-t3/browser-element-picker-v1.json" with { type: "json" };
 import previousInbox from "./reviewed-t3/inbox-v1.json" with { type: "json" };
 import inboxV2 from "./reviewed-t3/inbox-v2.json" with { type: "json" };
+import inboxV3 from "./reviewed-t3/inbox-v3.json" with { type: "json" };
 import previousSidebar from "./reviewed-t3/simple-sidebar-v1.json" with { type: "json" };
 import sidebarV2 from "./reviewed-t3/simple-sidebar-v2.json" with { type: "json" };
 import sidebarV3 from "./reviewed-t3/simple-sidebar-v3.json" with { type: "json" };
@@ -1598,7 +1599,7 @@ it.each([false, true])(
       installed: old,
       id: old
         ? "t3:dc35d30fe5ef2fc18b3c6039b8ca224edc5ae21f58c09d5cc1add6c3829aba2b"
-        : "t3:37a7b7b552b864251388300755d495f8671b76d1e678b359936ad3fa1272a343",
+        : "t3:0540fbc59c1defa4ddabe38564c2b94ab4acc752b9025baed6a3cb6853f1bce9",
     });
   },
 );
@@ -1863,6 +1864,7 @@ it.each([
   [sidebarV3, sidebar],
   [previousSidebar, sidebar],
   [sidebarV2, sidebar],
+  [inboxV3, inbox],
   [inboxV2, inbox],
   [previousInbox, inbox],
   [pickerV1, picker],

@@ -247,7 +247,7 @@ export const sourcePackages = {
   },
   "agent-inbox": {
     manifest: agentInbox,
-    patchId: "37a7b7b552b864251388300755d495f8671b76d1e678b359936ad3fa1272a343",
+    patchId: "0540fbc59c1defa4ddabe38564c2b94ab4acc752b9025baed6a3cb6853f1bce9",
   },
   "figcraft-classic": {
     manifest: figcraftClassic,
@@ -597,6 +597,7 @@ export const t3Artwork = new Map<string, string>([
   ["3adcd452d74a45e6d3a9bb069ca6b8f90212ecf4aa179420bcd1d485d41e38f6", "browser-element-picker"],
   ["57a3836e85f6d1005a863a98b1a67f89d836ad830435542c656729834d70474a", "sidebar"],
   ["0477981dc5bb9634adf132433970d060f6a91578048128a6ef85ba41b8d61db4", "inbox"],
+  ["37a7b7b552b864251388300755d495f8671b76d1e678b359936ad3fa1272a343", "agent-inbox"],
   ["a4122f8d558fa30dbdc1ab822c26e81aaf8f19d029a7fdc7dd5e1943cbdfe5e0", "agent-inbox"],
   ["dc35d30fe5ef2fc18b3c6039b8ca224edc5ae21f58c09d5cc1add6c3829aba2b", "agent-inbox"],
   ["c603bf14c779b3005975557ed8e4d046879ad2dc1ca8fcb2fc4f8bf72a06eff2", "rows"],
