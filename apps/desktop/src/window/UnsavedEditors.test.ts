@@ -5,6 +5,7 @@ import { confirmQuit, setQuitConfirmation } from "../app/QuitConfirmation.ts";
 import {
   confirmDiscardUnsavedEditors,
   confirmUnsavedEditorsQuit,
+  flushWatchedEditors,
   setUnsavedEditorsDeps,
   watchUnsavedEditors,
 } from "./UnsavedEditors.ts";
@@ -255,6 +256,22 @@ describe("an unreadable window", () => {
     expect(await confirmDiscardUnsavedEditors([window as unknown as BrowserWindow], "quit")).toBe(
       true,
     );
+    expect(box).not.toHaveBeenCalled();
+  });
+});
+
+describe("flushWatchedEditors", () => {
+  it("returns true without prompting when all watched editors report clean", async () => {
+    host([figcraft("false")]);
+    const box = choose(0);
+    expect(await flushWatchedEditors()).toBe(true);
+    expect(box).not.toHaveBeenCalled();
+  });
+
+  it("returns false without prompting when a watched editor reports unsaved changes", async () => {
+    host([figcraft("true")]);
+    const box = choose(0);
+    expect(await flushWatchedEditors()).toBe(false);
     expect(box).not.toHaveBeenCalled();
   });
 });

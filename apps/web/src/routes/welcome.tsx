@@ -1,5 +1,6 @@
 import { markStoreStep } from "~/lib/storeMilestones";
 import { trackDesktopEvent } from "../lib/analytics";
+import { useAtomValue } from "@effect/atom-react";
 import { EnvironmentId } from "@t3tools/contracts";
 import { createFileRoute, redirect, useLocation, useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
@@ -8,11 +9,16 @@ import * as Schema from "effect/Schema";
 import { FirstRunLoading } from "../components/onboarding/FirstRunGate";
 import { NoProjectsHero } from "../components/NoProjectsHero";
 import { SimpleOnboardingPage } from "../components/onboarding/SimpleOnboardingPage";
+import { useComposerDraftStore } from "../composerDraftStore";
 import { useUpdateEnvironmentSettings } from "../hooks/useSettings";
 import { setExploringWithoutAI, finishStoreOnboarding } from "../lib/appLauncher";
 import { completeOnboarding } from "../onboarding/firstRun";
 import type { OnboardingChoice } from "../onboarding/simpleOnboarding.logic";
+import { getDefaultProviderInstanceModel } from "../providerInstances";
 import { useEnvironments, usePrimaryEnvironmentId } from "../state/environments";
+import { EMPTY_SERVER_PROVIDERS, providersIgnoringCheckedAtAtom } from "../state/server";
+
+const COMPLETE_ONBOARDING_TIMEOUT_MS = 2_000;
 
 const decodeEnvironmentId = Schema.decodeOption(EnvironmentId);
 
@@ -48,17 +54,36 @@ function WelcomeRouteView() {
 
 function WelcomeEnvironmentView({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const navigate = useNavigate();
+  const providers =
+    useAtomValue(providersIgnoringCheckedAtAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS;
   const updateEnvironmentSettings = useUpdateEnvironmentSettings(environmentId);
 
   const handleDone = async (choice?: OnboardingChoice) => {
     setExploringWithoutAI(choice === undefined);
     markStoreStep(choice ? "ai-connected" : "explore");
-    const saved = await completeOnboarding().then(
-      () => true,
-      () => false,
-    );
-    if (choice?.selection) {
-      updateEnvironmentSettings({ defaultModelSelection: choice.selection });
+    let timeoutId: number | undefined;
+    const saved = await Promise.race([
+      completeOnboarding().then(
+        () => true,
+        () => false,
+      ),
+      new Promise<boolean>((resolve) => {
+        timeoutId = window.setTimeout(() => resolve(false), COMPLETE_ONBOARDING_TIMEOUT_MS);
+      }),
+    ]).finally(() => {
+      if (timeoutId !== undefined) window.clearTimeout(timeoutId);
+    });
+    if (choice) {
+      const fallbackModel = choice.selection
+        ? undefined
+        : getDefaultProviderInstanceModel(providers, choice.instanceId);
+      const selection =
+        choice.selection ??
+        (fallbackModel ? { instanceId: choice.instanceId, model: fallbackModel } : null);
+      if (selection) {
+        updateEnvironmentSettings({ defaultModelSelection: selection });
+        useComposerDraftStore.getState().setStickyModelSelection(selection);
+      }
     }
     await navigate({ to: "/", hash: finishStoreOnboarding() ? "store" : "", replace: true });
     if (saved) {

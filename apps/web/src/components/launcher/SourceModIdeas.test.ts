@@ -88,6 +88,7 @@ it("maps each additional editor patch to its own distinct card", () => {
     ["openpencil", "openpencil-remap-fonts", "Remap fonts"],
     ["openpencil", "openpencil-stress-test-text", "Stress test text"],
     ["openpencil", "openpencil-simulate-colorblindness", "Simulate colorblindness"],
+    ["openpencil", "openpencil-export-sets", "Export sets"],
     ["openpencil", "openpencil-merge-shades", "Merge shades"],
     ["univer", "univer-agent-mentions", "Agent mentions"],
     ["univer", "univer-formula-auditor", "Audit formulas"],
@@ -117,6 +118,7 @@ it("maps Univer source patches to their own distinct cards", () => {
     ["univer-compare-sheets", "Compare sheets"],
     ["univer-split-rows", "Split rows"],
     ["univer-quick-pivot", "Quick pivot"],
+    ["univer-highlight-duplicates", "Highlight duplicates"],
     ["univer-unpivot-columns", "Unpivot columns"],
     ["univer-match-names", "Match names"],
   ] as const) {

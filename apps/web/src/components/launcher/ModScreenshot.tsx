@@ -7,6 +7,7 @@ const captures = [
   "univer-compare-sheets",
   "univer-split-rows",
   "univer-quick-pivot",
+  "univer-highlight-duplicates",
   "univer-formula-auditor",
   "univer-unpivot-columns",
   "univer-match-names",
@@ -19,6 +20,7 @@ const captures = [
   "figcraft-classic",
   "photocraft-history",
   "photocraft-darkroom",
+  "hyperframes-copy-chapters",
   "hyperframes-narration",
   "excalidraw-code",
   "pdfcraft-agent-mentions",
@@ -63,7 +65,9 @@ export function modScreenshots(id: string): readonly string[] {
     id === "univer-compare-sheets" ||
     id === "univer-split-rows" ||
     id === "univer-quick-pivot" ||
+    id === "univer-highlight-duplicates" ||
     id === "univer-formula-auditor" ||
+    id === "hyperframes-copy-chapters" ||
     id === "hyperframes-narration" ||
     id === "univer-unpivot-columns" ||
     id === "univer-match-names" ||

@@ -46,6 +46,9 @@ const descriptions: Readonly<Record<string, string>> = {
     "Select likely blank backs in a duplex scan so you can review and delete them together.",
   ),
   "pdfcraft-ocr": msg("Check what changed and replace only the words you choose."),
+  "hyperframes-copy-chapters": msg(
+    "Paste a finished list of chapter titles and timestamps straight into a video description.",
+  ),
   "hyperframes-narration": msg("Listen to a new take and update the audio and caption together."),
   "opendaw-select-alternates": msg(
     "Select every second hi-hat in one move and soften the offbeats together.",
@@ -71,6 +74,9 @@ const descriptions: Readonly<Record<string, string>> = {
     "Pin diff hunks to revisit and track reviewed files across your workspace.",
   ),
   "mailspring-palette": msg("Type an action and apply it to the selected message."),
+  "mailspring-split-inbox": msg(
+    "Switch from a crowded inbox to conversations with people while newsletters wait in their own view.",
+  ),
   "mailspring-check-recipients": msg(
     "Catch a reply headed to the whole group and switch to the sender before sending.",
   ),
@@ -137,6 +143,9 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   "openpencil-simulate-colorblindness": msg(
     "See which red and green chart lines become indistinguishable without changing a single fill.",
+  ),
+  "openpencil-export-sets": msg(
+    "Add 1x, 2x and 3x PNGs plus SVG in one click. Export them together as a ZIP.",
   ),
   "openpencil-merge-shades": msg(
     "Turn six nearly identical grays into one consistent fill across the selection.",
@@ -284,6 +293,9 @@ const descriptions: Readonly<Record<string, string>> = {
   t3: msg(
     "{appName} is an open-source workspace that brings AI coding agents, project files and Git together in one window. Run tasks in parallel across isolated Git worktrees, follow edits live and review diffs beside the conversation.",
   ),
+  "appflowy-agent-mentions": msg(
+    "Tag @Claude or @ChatGPT in a note or comment on selected text. Press Command + Return to review and send.",
+  ),
   "appflowy-export-markdown": msg(
     "Turn a folder of notes into readable Markdown files without opening each page.",
   ),
@@ -310,6 +322,9 @@ const descriptions: Readonly<Record<string, string>> = {
     "Turn a comma-separated guest list into one row per person with the event details copied down.",
   ),
   "univer-quick-pivot": msg("Turn a sales sheet into totals by region and month in one click."),
+  "univer-highlight-duplicates": msg(
+    "Spot repeated values or rows and copy clean data to a new sheet.",
+  ),
   univer: msg(
     "Univer Sheets is an open-source alternative to Excel for building formatted spreadsheets directly on your Mac. Work with formulas, filters, sorting and cell comments while every finished edit saves locally with no account required.",
   ),
@@ -321,6 +336,9 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   "zen-arc-command-chrome": msg(
     "Get the Arc Browser feel in Zen: a floating command bar over a full-bleed page and a sidebar that appears only when you reach for it. Turn it off to bring back your previous Zen layout exactly.",
+  ),
+  "zed-cursor-mode": msg(
+    "Make Zed feel instantly familiar when switching from Cursor. Installs matte obsidian Cursor Dark Midnight and crisp Cursor Light themes that follow macOS appearance automatically, tunes tabs, indent guides and editor spacing, switches base_keymap to VSCode and wires Cmd+Shift+P, Cmd+P, Cmd+B, Cmd+J, Cmd+L, Cmd+I and Cmd+K for Command Palette, Quick Open, sidebar, terminal, Agent Panel and Inline Assistant. Turn it off anytime to restore your previous theme, keymap and settings cleanly.",
   ),
   "zed-compare-syntax": msg(
     "Diff the active file by syntax instead of raw lines so reformatting, line wraps, quote style, semicolons and trailing commas disappear and only real expression changes stand out. Press Opt+Shift+Cmd+D or run Compare syntax from Zed's task runner to compare the current file against git HEAD using Difftastic when installed or a built-in structural AST diff for TypeScript, JavaScript, JSON, CSS and HTML with zero extra setup. Turn it off to remove the shortcut, task and helper cleanly.",
@@ -506,6 +524,12 @@ const descriptions: Readonly<Record<string, string>> = {
     "Send a research tab away until tomorrow morning and have it reopen in its workspace.",
   ),
   "zen-link-scrolling": msg("Scroll two versions of a document together in split view."),
+  "comfyui-compare-workflows": msg(
+    "Open Workflow to compare seeds, steps, samplers and links with another JSON file.",
+  ),
+  "comfyui-trace-inputs": msg(
+    "Right-click a node to select everything that feeds it. Press Esc to clear.",
+  ),
   "openclaw-prompt-preflight": msg("Spot a risky action in your prompt before it runs."),
   "openclaw-session-brief-export": msg(
     "Take a clean summary of this session into another workspace.",

@@ -22,7 +22,11 @@ import {
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { isLocalWebId } from "@t3tools/shared/localWebApps";
-import { developerToolModListings, isDeveloperToolApp } from "./developerToolsCatalog";
+import {
+  isDeveloperToolApp,
+  localWebModListings,
+  hasLocalWebListings,
+} from "./developerToolsCatalog";
 import { T, useGT, useMessages } from "gt-react";
 import {
   ChevronLeftIcon,
@@ -223,7 +227,7 @@ function AppAction({
 }) {
   const { library, busy } = useLibrary();
   const gt = useGT();
-  const open = !!library.installed[app.id] || hasInstalledMod(app, reviewed);
+  const open = app.id === t3App.id || !!library.installed[app.id] || hasInstalledMod(app, reviewed);
   if (!hasAction(app, open, reviewed)) return null;
   if (!open && canImportEditor(app)) return <GitHubGet repo={repo(app)} name={app.name} />;
   const website = opensWebsite(app);
@@ -955,8 +959,8 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       };
     const id = isLocalApp(app) ? undefined : app.id;
     const mods = (
-      id && isDeveloperToolApp(id)
-        ? developerToolModListings.filter((mod) => mod.appId === id)
+      id && hasLocalWebListings(id)
+        ? localWebModListings.filter((mod) => mod.appId === id)
         : (id && nativeExternalListing(id)?.mods) || []
     ).map((mod) => resolveMessage(mod.name));
     return {

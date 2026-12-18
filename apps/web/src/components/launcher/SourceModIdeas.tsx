@@ -10,6 +10,7 @@ import {
   BrushIcon,
   CalendarArrowUpIcon,
   Columns2Icon,
+  CopyIcon,
   CropIcon,
   DownloadIcon,
   EyeIcon,
@@ -210,6 +211,16 @@ const ideas = new Map(
         icon: AudioLinesIcon,
         instructions: editorPatchIntents.hyperframes,
       },
+      {
+        name: msg("Copy chapters"),
+        capture: "hyperframes-copy-chapters" as const,
+        patchSha256: sourcePackages["hyperframes-copy-chapters"].patchId,
+        patchSummary: msg(
+          "Paste a finished list of chapter titles and timestamps straight into a video description.",
+        ),
+        icon: CopyIcon,
+        instructions: sourcePackages["hyperframes-copy-chapters"].manifest.metadata.intent,
+      },
     ],
     opendaw: [
       {
@@ -273,6 +284,15 @@ const ideas = new Map(
         ),
         icon: ApertureIcon,
         instructions: sourcePackages["openpencil-simulate-colorblindness"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Export sets"),
+        patchSha256: sourcePackages["openpencil-export-sets"].patchId,
+        patchSummary: msg(
+          "Add 1x, 2x and 3x PNGs plus SVG in one click. Export them together as a ZIP.",
+        ),
+        icon: DownloadIcon,
+        instructions: sourcePackages["openpencil-export-sets"].manifest.metadata.intent,
       },
       {
         name: msg("Merge shades"),
@@ -400,6 +420,14 @@ const ideas = new Map(
         patchSummary: msg("Turn a sales sheet into totals by region and month in one click."),
         icon: TableIcon,
         instructions: sourcePackages["univer-quick-pivot"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Highlight duplicates"),
+        capture: "univer-highlight-duplicates" as const,
+        patchSha256: sourcePackages["univer-highlight-duplicates"].patchId,
+        patchSummary: msg("Spot repeated values or rows and copy clean data to a new sheet."),
+        icon: HighlighterIcon,
+        instructions: sourcePackages["univer-highlight-duplicates"].manifest.metadata.intent,
       },
     ],
     opencode: [

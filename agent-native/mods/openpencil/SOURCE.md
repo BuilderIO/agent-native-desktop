@@ -23,6 +23,7 @@ The base patch and reviewed mods in this folder are licensed under the MIT Licen
   - `Stress test text` (`openpencil-stress-test-text/changes.patch`): compare a selected frame with longer labels from Text or with Alt+Shift+T.
   - `Simulate colorblindness` (`openpencil-simulate-colorblindness/changes.patch`) adds
     View > Color vision to simulate four types of color vision deficiency on the canvas only.
+  - `Export sets` (`openpencil-export-sets/changes.patch`) toggles three PNG scales and SVG in the Export inspector.
   - `Merge shades` (`openpencil-merge-shades/changes.patch`) groups similar solid fills and
     strokes in the selection from the Edit menu. One undo restores every changed color.
 

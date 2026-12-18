@@ -16,6 +16,12 @@ const picks = [
     search: "darkroom",
   },
   {
+    id: "hyperframes-copy-chapters",
+    appId: "hyperframes",
+    name: msg("Copy chapters"),
+    search: "copy chapters",
+  },
+  {
     id: "pdfcraft-find-blanks",
     appId: "pdfcraft",
     name: msg("Find blanks"),
@@ -52,6 +58,13 @@ const picks = [
     name: msg("Follow-up nudges"),
     search: "follow-up nudges",
     listingId: "mailspring:mailspring-smart-followups",
+  },
+  {
+    id: "mailspring-split-inbox",
+    appId: "mailspring",
+    name: msg("Split inbox"),
+    search: "split inbox",
+    listingId: "mailspring:split-inbox",
   },
   {
     id: "mailspring-check-recipients",
@@ -145,6 +158,13 @@ const picks = [
     search: "stress test text",
   },
   {
+    id: "appflowy-agent-mentions",
+    listingId: "appflowy:agent-mentions",
+    appId: "appflowy",
+    name: msg("Agent mentions"),
+    search: "agent mentions",
+  },
+  {
     id: "pdfcraft-agent-mentions",
     appId: "pdfcraft",
     name: msg("Agent mentions"),
@@ -156,6 +176,12 @@ const picks = [
     appId: "openpencil",
     name: msg("Simulate colorblindness"),
     search: "simulate colorblindness",
+  },
+  {
+    id: "openpencil-export-sets",
+    appId: "openpencil",
+    name: msg("Export sets"),
+    search: "export sets",
   },
   {
     id: "openpencil-merge-shades",
@@ -189,6 +215,12 @@ const picks = [
     search: "quick pivot",
   },
   {
+    id: "univer-highlight-duplicates",
+    appId: "univer",
+    name: msg("Highlight duplicates"),
+    search: "highlight duplicates",
+  },
+  {
     id: "univer-formula-auditor",
     appId: "univer",
     name: msg("Audit formulas"),
@@ -205,6 +237,20 @@ const picks = [
     appId: "univer",
     name: msg("Match names"),
     search: "match names",
+  },
+  {
+    id: "comfyui-compare-workflows",
+    listingId: "comfyui:compare-workflows",
+    appId: "comfyui",
+    name: msg("Compare workflows"),
+    search: "compare workflows",
+  },
+  {
+    id: "comfyui-trace-inputs",
+    listingId: "comfyui:trace-inputs",
+    appId: "comfyui",
+    name: msg("Trace inputs"),
+    search: "trace inputs",
   },
   {
     id: "openclaw-prompt-preflight",

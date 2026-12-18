@@ -46,6 +46,9 @@ function serve(appflowy: AppFlowyStatus, sourceStatus: AppFlowySourceStatus) {
   confirm.mockReset();
   const current = { appflowy, sourceStatus };
   source.mockImplementation(async ({ action, enabled }: { action: string; enabled?: boolean }) => {
+    if (action === "appflowySetMentions") {
+      current.appflowy = { ...current.appflowy, mentionsEnabled: enabled === true };
+    }
     if (action === "appflowySetMarkdown") {
       current.appflowy = { ...current.appflowy, markdownEnabled: enabled === true };
     }
@@ -206,6 +209,27 @@ it("gets the local AppFlowy edition first and never builds user edits", async ()
   expect(actions()).not.toContain("appflowyLaunch");
   expect(actions()).not.toContain("appflowySourcePreview");
   expect(rememberNativeInstall).toHaveBeenCalledWith("appflowy", "0.15.3");
+});
+
+it("gets and removes Agent mentions independently of the toolbar and exporter", async () => {
+  serve(
+    { ...none, installed: true, source: "edition", version: "0.15.3", assistantAvailable: true },
+    ready,
+  );
+  await using screen = await surface();
+  const get = screen.getByRole("button", { name: "Get Agent mentions" });
+  await expect.element(get).toBeEnabled();
+  source.mockResolvedValueOnce({ version: "0.15.3" });
+  await get.click();
+  await screen.getByRole("button", { name: "Manage Agent mentions" }).click();
+  expect(source).toHaveBeenCalledWith(
+    expect.objectContaining({ action: "open", appflowyAction: "agent-mentions" }),
+  );
+  await screen.getByRole("menuitem", { name: "Uninstall mod" }).click();
+  await expect.element(get).toBeEnabled();
+  expect(source).toHaveBeenCalledWith({ action: "appflowySetMentions", enabled: false });
+  expect(actions()).not.toContain("appflowySetAssistant");
+  expect(actions()).not.toContain("appflowySetMarkdown");
 });
 
 it("gets and uninstalls Export Markdown without connecting the assistant or launching AppFlowy", async () => {

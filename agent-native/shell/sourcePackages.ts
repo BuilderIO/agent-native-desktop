@@ -5,6 +5,7 @@ import openpencilSpacingGuides from "../mods/openpencil/openpencil-spacing-guide
 import openpencilRemapFonts from "../mods/openpencil/openpencil-remap-fonts/mod.json" with { type: "json" };
 import openpencilStressTestText from "../mods/openpencil/openpencil-stress-test-text/mod.json" with { type: "json" };
 import openpencilSimulateColorblindness from "../mods/openpencil/openpencil-simulate-colorblindness/mod.json" with { type: "json" };
+import openpencilExportSets from "../mods/openpencil/openpencil-export-sets/mod.json" with { type: "json" };
 import openpencilMergeShades from "../mods/openpencil/openpencil-merge-shades/mod.json" with { type: "json" };
 import openslideAgentMentions from "../mods/openslide/openslide-agent-mentions/mod.json" with { type: "json" };
 import openslideSkipSlides from "../mods/openslide/openslide-skip-slides/mod.json" with { type: "json" };
@@ -18,6 +19,7 @@ import univerMatchNames from "../mods/univer/univer-match-names/mod.json" with {
 import univerCompareSheets from "../mods/univer/univer-compare-sheets/mod.json" with { type: "json" };
 import univerSplitRows from "../mods/univer/univer-split-rows/mod.json" with { type: "json" };
 import univerQuickPivot from "../mods/univer/univer-quick-pivot/mod.json" with { type: "json" };
+import univerHighlightDuplicates from "../mods/univer/univer-highlight-duplicates/mod.json" with { type: "json" };
 import simpleSidebar from "../mods/t3/simple-sidebar/mod.json" with { type: "json" };
 import browserElementPicker from "../mods/t3/browser-element-picker/mod.json" with { type: "json" };
 import agentInbox from "../mods/t3/agent-inbox/mod.json" with { type: "json" };
@@ -33,6 +35,7 @@ import photocraftSeparateTexture from "../mods/photocraft/photocraft-separate-te
 import pdfcraftAgentMentions from "../mods/pdfcraft/pdfcraft-agent-mentions/mod.json" with { type: "json" };
 import pdfcraftOcr from "../mods/pdfcraft/pdfcraft-ocr/mod.json" with { type: "json" };
 import pdfcraftFindBlanks from "../mods/pdfcraft/pdfcraft-find-blanks/mod.json" with { type: "json" };
+import hyperframesCopyChapters from "../mods/hyperframes/hyperframes-copy-chapters/mod.json" with { type: "json" };
 import hyperframesNarration from "../mods/hyperframes/hyperframes-narration/mod.json" with { type: "json" };
 import squooshBatch from "../mods/squoosh/squoosh-batch/mod.json" with { type: "json" };
 import squooshPresets from "../mods/squoosh/squoosh-presets/mod.json" with { type: "json" };
@@ -87,6 +90,10 @@ export const sourcePackages = {
   "openpencil-simulate-colorblindness": {
     manifest: openpencilSimulateColorblindness,
     patchId: "f5cbac918d0c1879b1f53566e0756f6173ac7efc8cf63f1590c07c5e1851b214",
+  },
+  "openpencil-export-sets": {
+    manifest: openpencilExportSets,
+    patchId: "330a20a6b235ed7c507c1a0072150407a2be5e51c5ef57d6932aeb4688ecf1cb",
   },
   "openpencil-merge-shades": {
     manifest: openpencilMergeShades,
@@ -145,6 +152,10 @@ export const sourcePackages = {
     manifest: univerQuickPivot,
     patchId: "b1c5373ec7a6e7f9789b62c9cfe405edaa54f6a255c6e3ccd3d62ccf1a8a4bcf",
   },
+  "univer-highlight-duplicates": {
+    manifest: univerHighlightDuplicates,
+    patchId: "d2c80f4198f1461c61bbfb80eed6d127efcc462bd56d18fcba3412a868ddb9a8",
+  },
   "simple-sidebar": {
     manifest: simpleSidebar,
     patchId: "623903d11baca80b1fc1acdb049c0db9ea7070af897854a8fe101dc93b21bd32",
@@ -159,11 +170,15 @@ export const sourcePackages = {
   },
   "figcraft-classic": {
     manifest: figcraftClassic,
-    patchId: "f4c5bf784fde0b3ae092cc6774951ff2e10e8c4769646d854341dde93d3f0581",
+    patchId: "862079971385ce6c27ffca3f660d17e192ed4c7a2d86f680b8e9be7ad4eb39c9",
     // Older releases of this mod. Their patches ship under previous/ so an install of one is offered an Update.
     previousPatchIds: [
+      "d3e535127e0351008db7e3d4831a545ba812fb23434b8048de66f2c2bfa7cf0a",
+      "5dc6e714819d8877e689ca5d96bb9914790367b266fa9b760c8e0c84d36f3b71",
+      "da6dde806ce72ab618fe8cfcab525bf1c1700d63d2670fff1e62554f28e521ec",
       "9b1c148f3324188ffd43ee171f73c4e6c5df4c5560b543e46fbc1937e447eef2",
       "3e37ddad57134cc39c927e5864dfc0f1616a1c50db07bd6ec1c9fc77052d03ad",
+      "f4c5bf784fde0b3ae092cc6774951ff2e10e8c4769646d854341dde93d3f0581",
     ],
   },
   "figcraft-swatch-pinning": {
@@ -213,6 +228,10 @@ export const sourcePackages = {
     manifest: pdfcraftFindBlanks,
     patchId: "eb832618d879fbe08bbfefb0589389af28b59149058cefd9608d6775ef74acd3",
   },
+  "hyperframes-copy-chapters": {
+    manifest: hyperframesCopyChapters,
+    patchId: "29f63aa668679f648bdb7e2c73f59e75b0121de3ea1241c76658be8469646b78",
+  },
   "hyperframes-narration": {
     manifest: hyperframesNarration,
     patchId: "fb20aeb3dfda71af2a721c204f0de796150bf7b26ed7e0ed1d1b05b61384858a",
@@ -251,9 +270,10 @@ export const sourcePackages = {
   },
   "excalidraw-code": {
     manifest: excalidrawCode,
-    patchId: "2a696b17c934e47bf6422aa2d670e0a5ba6cc07b1ff25f6f983545aff6522823",
+    patchId: "3f4c1876c7ebe6f63b0a53672246f381f2d4c816f47dbef983870aed6e998889",
     // Older releases of this mod. Their patches ship under previous/ so an install of one is offered an Update.
     previousPatchIds: [
+      "2a696b17c934e47bf6422aa2d670e0a5ba6cc07b1ff25f6f983545aff6522823",
       "20efb4204e767e3bb67b712003367ef8965d416e8ca28de02126b9aff308432c",
       "fc1406b5fb0bee6b9a0ac96935fa6db60835e2e13958a5496bc4de70d34f6ca0",
       "bb3d7338cd3e1b4b4f7be533424388bac334e0e4efbfbf8054b5be29569337fd",

@@ -170,6 +170,40 @@ it("moves a website tab to the saved local edition without pending mods", async 
   );
 });
 
+it("waits for an in-flight build before staging the local edition from the website tab", async () => {
+  const origin = location.protocol + "//excalidraw.artcraft.invalid";
+  const url = origin + "/";
+  mocks.busy.mockReset().mockReturnValue(false);
+  mocks.updated.mockReset();
+  mocks.empty.mockReset();
+  mocks.status
+    .mockReset()
+    .mockResolvedValueOnce({ editionUrl: url, saved: true, activeVersion: "2", building: true })
+    .mockResolvedValue({ editionUrl: url, saved: true, activeVersion: "3" });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ExcalidrawEditions url="https://excalidraw.com/" edition={0} visible />
+    </GTProvider>,
+  );
+  const frame = () =>
+    [...screen.container.querySelectorAll("iframe")].find((item) => item.src === url);
+  expect(frame()).toBeUndefined();
+  await vi.waitFor(() => expect(frame()?.contentDocument?.body.textContent).toBe("local"), {
+    timeout: 3000,
+  });
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      origin,
+      source: frame()!.contentWindow,
+      data: { channel: "excalidraw:preview-ready" },
+    }),
+  );
+  await vi.waitFor(() =>
+    expect(mocks.updated).toHaveBeenCalledExactlyOnceWith("excalidraw", url, "3", true),
+  );
+  expect(mocks.status.mock.calls.length).toBeGreaterThan(1);
+});
+
 it("asks again while the host is still building and then reloads the saved edition", async () => {
   const origin = location.protocol + "//excalidraw.artcraft.invalid";
   const url = origin + "/";

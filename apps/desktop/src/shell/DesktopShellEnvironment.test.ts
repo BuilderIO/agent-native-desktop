@@ -121,6 +121,7 @@ function runShellEnvironment(input: {
   readonly env: NodeJS.ProcessEnv;
   readonly platform: NodeJS.Platform;
   readonly userShell?: string;
+  readonly homeDirectory?: string;
   readonly stateDir?: string;
   readonly use?: (
     service: DesktopShellEnvironment.DesktopShellEnvironment["Service"],
@@ -139,7 +140,7 @@ function runShellEnvironment(input: {
       return DesktopEnvironment.DesktopEnvironment.of({
         platform: input.platform,
         stateDir,
-        homeDirectory: "/test-home",
+        homeDirectory: input.homeDirectory ?? "/test-home",
       } as DesktopEnvironment.DesktopEnvironment["Service"]);
     }),
   ).pipe(Layer.provide(NodeServices.layer));
@@ -184,6 +185,28 @@ function runShellEnvironment(input: {
 }
 
 describe("DesktopShellEnvironment", () => {
+  it.effect("keeps Cargo available to desktop agents when the login shell omits it", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const homeDirectory = yield* fs.makeTempDirectoryScoped();
+      const cargo = homeDirectory + "/.cargo/bin";
+      yield* fs.makeDirectory(cargo, { recursive: true });
+      for (const shellPath of ["/shell/bin", cargo + ":/shell/bin"]) {
+        const env = { PATH: "/usr/bin" };
+        yield* runShellEnvironment({
+          homeDirectory,
+          env,
+          platform: "darwin",
+          handler: () => envOutput({ PATH: shellPath }),
+        });
+        assert.equal(
+          env.PATH,
+          shellPath.startsWith(cargo) ? shellPath + ":/usr/bin" : "/shell/bin:/usr/bin:" + cargo,
+        );
+      }
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.effect.each([
     { platform: "linux" as const, runtime: { APPDIR: "/opt/t3.AppDir/" }, scrub: true },
     { platform: "linux" as const, runtime: { APPIMAGE: "/opt/T3.AppImage" }, scrub: true },

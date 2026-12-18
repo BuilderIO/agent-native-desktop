@@ -14,6 +14,8 @@ import mentionReply from "../../../../../agent-native/mods/univer/univer-agent-m
 import mentionQuestion from "../../../../../agent-native/mods/univer/univer-agent-mentions/assets/preview-2.webp";
 import auditorDetail from "../../../../../agent-native/mods/univer/univer-formula-auditor/assets/preview-1.webp";
 import auditorSheet from "../../../../../agent-native/mods/univer/univer-formula-auditor/assets/preview-2.webp";
+import chapters1 from "../../../../../agent-native/mods/hyperframes/hyperframes-copy-chapters/assets/preview-1.webp";
+import chapters2 from "../../../../../agent-native/mods/hyperframes/hyperframes-copy-chapters/assets/preview-2.webp";
 import narrationDetail from "../../../../../agent-native/mods/hyperframes/hyperframes-narration/assets/preview-1.webp";
 import narrationStudio from "../../../../../agent-native/mods/hyperframes/hyperframes-narration/assets/preview-2.webp";
 import unpivotDetail from "../../../../../agent-native/mods/univer/univer-unpivot-columns/assets/preview-1.webp";
@@ -26,6 +28,8 @@ import univerSplitRows1 from "../../../../../agent-native/mods/univer/univer-spl
 import univerQuickPivot1 from "../../../../../agent-native/mods/univer/univer-quick-pivot/assets/preview-1.webp";
 import univerSplitRows2 from "../../../../../agent-native/mods/univer/univer-split-rows/assets/preview-2.webp";
 import univerQuickPivot2 from "../../../../../agent-native/mods/univer/univer-quick-pivot/assets/preview-2.webp";
+import univerHighlightDuplicates1 from "../../../../../agent-native/mods/univer/univer-highlight-duplicates/assets/preview-1.webp";
+import univerHighlightDuplicates2 from "../../../../../agent-native/mods/univer/univer-highlight-duplicates/assets/preview-2.webp";
 import queryGrid from "./mod-promo/dbeaver-query-studio/preview-1.webp";
 import queryWorkspace from "./mod-promo/dbeaver-query-studio/preview-2.webp";
 import blanksMenu from "../../../../../agent-native/mods/pdfcraft/pdfcraft-find-blanks/assets/preview-1.webp";
@@ -45,6 +49,7 @@ const galleries = new Map<string, string[]>([
   ["openpencil-remap-fonts", [remapDetail, remapPage]],
   ["univer-agent-mentions", [mentionReply, mentionQuestion]],
   ["univer-formula-auditor", [auditorDetail, auditorSheet]],
+  ["hyperframes-copy-chapters", [chapters1, chapters2]],
   ["hyperframes-narration", [narrationDetail, narrationStudio]],
   ["pdfcraft-find-blanks", [blanksMenu, blanksSelection]],
   ["univer-unpivot-columns", [unpivotDetail, unpivotSheet]],
@@ -52,6 +57,7 @@ const galleries = new Map<string, string[]>([
   ["univer-compare-sheets", [univerCompareSheets1, univerCompareSheets2]],
   ["univer-split-rows", [univerSplitRows1, univerSplitRows2]],
   ["univer-quick-pivot", [univerQuickPivot1, univerQuickPivot2]],
+  ["univer-highlight-duplicates", [univerHighlightDuplicates1, univerHighlightDuplicates2]],
   ["super-productivity-freshstart", [missedPlans, movedPlans]],
   ["dbeaver-query-studio", [queryGrid, queryWorkspace]],
   ["markmap", [markmap]],
@@ -266,7 +272,9 @@ const focus = new Map<string, Focus>([
   ["mailspring-palette", [1, 50, 50]],
   ["mailspring-smart-followups", [1, 50, 50]],
   ["mailspring:mailspring-smart-followups", [1, 50, 50]],
+  ["mailspring-split-inbox", [1, 50, 50]],
   ["mailspring-check-recipients", [1, 50, 50]],
+  ["mailspring:split-inbox", [1, 50, 50]],
   ["mailspring:check-recipients", [1, 50, 50]],
   ["figcraft:original-tabs", [2, 0, 0]],
   ["inbox", [2.4, 50, 50]],
