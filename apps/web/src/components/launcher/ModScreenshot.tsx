@@ -45,6 +45,10 @@ const captures = [
   "notecraft-find-broken-links",
   "mailcraft-split-inbox",
   "mailcraft-check-audience",
+  "vectorcraft-compare-gaps",
+  "vectorcraft-flag-fractional-edges",
+  "lightcraft-focus-peaking",
+  "lightcraft-blink-compare",
   "squoosh-batch",
   "squoosh-presets",
   "super-productivity-focus3",
@@ -118,6 +122,10 @@ export function modScreenshots(id: string): readonly string[] {
     id === "notecraft-find-broken-links" ||
     id === "mailcraft-split-inbox" ||
     id === "mailcraft-check-audience" ||
+    id === "vectorcraft-compare-gaps" ||
+    id === "vectorcraft-flag-fractional-edges" ||
+    id === "lightcraft-focus-peaking" ||
+    id === "lightcraft-blink-compare" ||
     id === "photocraft-darkroom"
   )
     return images;

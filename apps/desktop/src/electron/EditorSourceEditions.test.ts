@@ -2601,6 +2601,79 @@ it("registers managed NoteCraft 0.0.34 and MailCraft 0.17.1 rust-trunk specs and
   expect(validEditorPatch(mailcraft, mailcraftBlocked)).toBe(false);
 });
 
+it("registers managed VectorCraft 0.25.3 rust-trunk source spec and enforces editable patch boundaries", async () => {
+  const { editorSourceById, isSourceEditableEditor } =
+    await import("@agent-native/shell/editorSources");
+  const spec = editorSourceById("vectorcraft");
+  expect(spec?.kind).toBe("rust-trunk");
+  expect(spec?.version).toBe("0.25.3");
+  expect(spec?.revision).toBe("c390b247d77ec5ee50ac5e2bde6acb41c7fa8b9d");
+  expect(isSourceEditableEditor("vectorcraft")).toBe(true);
+  if (!spec || spec.kind !== "rust-trunk") throw new Error("Expected rust-trunk vectorcraft spec");
+  expect(spec.build).toBeUndefined();
+  expect(spec.wasmBindgen).toBe("0.2.129");
+  expect(spec.minRustMinor).toBe(95);
+  expect(spec.fontsRevision).toBe("16bbfc3d451fad51971ca3f2a28c1e69e279b67c");
+  expect(spec.canvasId).toBe("vectorcraft_canvas");
+
+  const allowedPatch = [
+    "diff --git a/crates/ui-egui/src/panels/align_gaps.rs b/crates/ui-egui/src/panels/align_gaps.rs",
+    "--- a/crates/ui-egui/src/panels/align_gaps.rs",
+    "+++ b/crates/ui-egui/src/panels/align_gaps.rs",
+    "@@ -1 +1 @@",
+    "-old",
+    "+new",
+    "",
+  ].join("\n");
+  const blockedPatch = [
+    "diff --git a/apps/vectorcraft-web/Trunk.toml b/apps/vectorcraft-web/Trunk.toml",
+    "--- a/apps/vectorcraft-web/Trunk.toml",
+    "+++ b/apps/vectorcraft-web/Trunk.toml",
+    "@@ -1 +1 @@",
+    "-old",
+    "+new",
+    "",
+  ].join("\n");
+  expect(validEditorPatch(spec, allowedPatch)).toBe(true);
+  expect(validEditorPatch(spec, blockedPatch)).toBe(false);
+});
+
+it("registers managed LightCraft 0.22.0 rust source spec built by its own xtask bundler", async () => {
+  const { editorSourceById, isSourceEditableEditor } =
+    await import("@agent-native/shell/editorSources");
+  const spec = editorSourceById("lightcraft");
+  expect(spec?.kind).toBe("rust-trunk");
+  expect(spec?.version).toBe("0.22.0");
+  expect(spec?.revision).toBe("84fad67b66816941bd8b35adf86f60ec5155413c");
+  expect(isSourceEditableEditor("lightcraft")).toBe(true);
+  if (!spec || spec.kind !== "rust-trunk") throw new Error("Expected rust spec for lightcraft");
+  expect(spec.build).toBe("xtask-web");
+  expect(spec.wasmBindgen).toBe("0.2.129");
+  expect(spec.fontsRevision).toBe("b076417b5880bd4154bd22f00695b1d28c6bea83");
+  expect(spec.canvasId).toBe("lightcraft_canvas");
+
+  const allowedPatch = [
+    "diff --git a/crates/ui-egui/src/panels/focus_peaking.rs b/crates/ui-egui/src/panels/focus_peaking.rs",
+    "--- a/crates/ui-egui/src/panels/focus_peaking.rs",
+    "+++ b/crates/ui-egui/src/panels/focus_peaking.rs",
+    "@@ -1 +1 @@",
+    "-old",
+    "+new",
+    "",
+  ].join("\n");
+  const blockedPatch = [
+    "diff --git a/xtask/src/web.rs b/xtask/src/web.rs",
+    "--- a/xtask/src/web.rs",
+    "+++ b/xtask/src/web.rs",
+    "@@ -1 +1 @@",
+    "-old",
+    "+new",
+    "",
+  ].join("\n");
+  expect(validEditorPatch(spec, allowedPatch)).toBe(true);
+  expect(validEditorPatch(spec, blockedPatch)).toBe(false);
+});
+
 it("enforces HyperFrames Studio allowlist and supports prepare, preview, keep, cold reopen, and rollback", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "hf-src-"));
   const upstreamDir = NodePath.join(tmp.path, "hyperframes-upstream");

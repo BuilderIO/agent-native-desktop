@@ -70,6 +70,14 @@ import mailcraftSplit1 from "../../../../../agent-native/mods/mailcraft/mailcraf
 import mailcraftSplit2 from "../../../../../agent-native/mods/mailcraft/mailcraft-split-inbox/assets/preview-2.webp";
 import mailcraftAudience1 from "../../../../../agent-native/mods/mailcraft/mailcraft-check-audience/assets/preview-1.webp";
 import mailcraftAudience2 from "../../../../../agent-native/mods/mailcraft/mailcraft-check-audience/assets/preview-2.webp";
+import vectorCompareGaps1 from "../../../../../agent-native/mods/vectorcraft/vectorcraft-compare-gaps/assets/preview-1.webp";
+import vectorCompareGaps2 from "../../../../../agent-native/mods/vectorcraft/vectorcraft-compare-gaps/assets/preview-2.webp";
+import vectorFractionalEdges1 from "../../../../../agent-native/mods/vectorcraft/vectorcraft-flag-fractional-edges/assets/preview-1.webp";
+import vectorFractionalEdges2 from "../../../../../agent-native/mods/vectorcraft/vectorcraft-flag-fractional-edges/assets/preview-2.webp";
+import lightFocusPeaking1 from "../../../../../agent-native/mods/lightcraft/lightcraft-focus-peaking/assets/preview-1.webp";
+import lightFocusPeaking2 from "../../../../../agent-native/mods/lightcraft/lightcraft-focus-peaking/assets/preview-2.webp";
+import lightBlinkCompare1 from "../../../../../agent-native/mods/lightcraft/lightcraft-blink-compare/assets/preview-1.webp";
+import lightBlinkCompare2 from "../../../../../agent-native/mods/lightcraft/lightcraft-blink-compare/assets/preview-2.webp";
 import markmap from "./previews/markmap.png";
 import opencut from "./previews/opencut.png";
 
@@ -105,6 +113,10 @@ const galleries = new Map<string, string[]>([
   ["notecraft-find-broken-links", [notecraftBroken1, notecraftBroken2]],
   ["mailcraft-split-inbox", [mailcraftSplit1, mailcraftSplit2]],
   ["mailcraft-check-audience", [mailcraftAudience1, mailcraftAudience2]],
+  ["vectorcraft-compare-gaps", [vectorCompareGaps1, vectorCompareGaps2]],
+  ["vectorcraft-flag-fractional-edges", [vectorFractionalEdges1, vectorFractionalEdges2]],
+  ["lightcraft-focus-peaking", [lightFocusPeaking1, lightFocusPeaking2]],
+  ["lightcraft-blink-compare", [lightBlinkCompare1, lightBlinkCompare2]],
   ["univer-unpivot-columns", [unpivotDetail, unpivotSheet]],
   ["univer-match-names", [matchNamesDetail, matchNamesSheet]],
   ["univer-compare-sheets", [univerCompareSheets1, univerCompareSheets2]],

@@ -50,7 +50,9 @@ export interface RustTrunkEditorSourceSpec {
     | "deckcraft"
     | "wordcraft"
     | "notecraft"
-    | "mailcraft";
+    | "mailcraft"
+    | "vectorcraft"
+    | "lightcraft";
   readonly name: string;
   readonly source: string;
   readonly version: string;
@@ -59,6 +61,8 @@ export interface RustTrunkEditorSourceSpec {
   readonly cargoBin: string;
   readonly cargoProfile: string;
   readonly cargoFeatures?: readonly string[];
+  /** Defaults to `trunk build`. `xtask-web` runs the repository's own `cargo xtask web --dev` bundler. */
+  readonly build?: "xtask-web";
   readonly wasmBindgen: "0.2.129" | "0.2.130";
   readonly minRustMinor: number;
   readonly fontsSource: string;
@@ -681,6 +685,57 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     editableRoots: ["apps/mailcraft-web/", "crates/"],
   },
   {
+    kind: "rust-trunk",
+    id: "vectorcraft",
+    name: "VectorCraft",
+    source: "https://github.com/storytold/vectorcraft",
+    version: "0.25.3",
+    revision: "c390b247d77ec5ee50ac5e2bde6acb41c7fa8b9d",
+    reviewedPatchSha256: sourcePackages["vectorcraft-compare-gaps"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["vectorcraft-flag-fractional-edges"].manifest.title,
+        description: sourcePackages["vectorcraft-flag-fractional-edges"].manifest.description,
+        sha256: sourcePackages["vectorcraft-flag-fractional-edges"].patchId,
+      },
+    ],
+    webDir: "apps/vectorcraft-web",
+    cargoBin: "vectorcraft-web",
+    cargoProfile: "debug",
+    wasmBindgen: "0.2.129",
+    minRustMinor: 95,
+    fontsSource: "https://github.com/storytold/craft-fonts",
+    fontsRevision: "16bbfc3d451fad51971ca3f2a28c1e69e279b67c",
+    canvasId: "vectorcraft_canvas",
+    editableRoots: ["apps/vectorcraft-web/", "crates/"],
+  },
+  {
+    kind: "rust-trunk",
+    id: "lightcraft",
+    name: "LightCraft",
+    source: "https://github.com/storytold/lightcraft",
+    version: "0.22.0",
+    revision: "84fad67b66816941bd8b35adf86f60ec5155413c",
+    reviewedPatchSha256: sourcePackages["lightcraft-focus-peaking"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["lightcraft-blink-compare"].manifest.title,
+        description: sourcePackages["lightcraft-blink-compare"].manifest.description,
+        sha256: sourcePackages["lightcraft-blink-compare"].patchId,
+      },
+    ],
+    webDir: "apps/lightcraft-web",
+    cargoBin: "lightcraft-web",
+    cargoProfile: "debug",
+    build: "xtask-web",
+    wasmBindgen: "0.2.129",
+    minRustMinor: 95,
+    fontsSource: "https://github.com/storytold/craft-fonts",
+    fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
+    canvasId: "lightcraft_canvas",
+    editableRoots: ["apps/lightcraft-web/", "crates/"],
+  },
+  {
     kind: "node-vite",
     ...drawingCapabilities,
     baseOnlyPaths: ["packages/excalidraw/tests/__snapshots__/regressionTests.test.tsx.snap"],
@@ -1077,6 +1132,8 @@ export const editorPatchIntents = {
   gridcraft: sourcePackages["gridcraft-unpivot-columns"].manifest.metadata.intent,
   notecraft: sourcePackages["notecraft-show-backlinks"].manifest.metadata.intent,
   mailcraft: sourcePackages["mailcraft-split-inbox"].manifest.metadata.intent,
+  vectorcraft: sourcePackages["vectorcraft-compare-gaps"].manifest.metadata.intent,
+  lightcraft: sourcePackages["lightcraft-focus-peaking"].manifest.metadata.intent,
   hyperframes: sourcePackages["hyperframes-narration"].manifest.metadata.intent,
   opencode: sourcePackages["opencode-review"].manifest.metadata.intent,
   squoosh: sourcePackages["squoosh-batch"].manifest.metadata.intent,

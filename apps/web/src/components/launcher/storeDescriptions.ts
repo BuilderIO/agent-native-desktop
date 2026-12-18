@@ -85,6 +85,18 @@ const descriptions: Readonly<Record<string, string>> = {
   "mailcraft-check-audience": msg(
     "Highlight recipients added since the previous reply alongside external and lookalike checks on Reply All.",
   ),
+  "vectorcraft-compare-gaps": msg(
+    "Mark the one uneven gap in a row of selected shapes right on the canvas.",
+  ),
+  "vectorcraft-flag-fractional-edges": msg(
+    "List shapes whose edges land between whole pixels at your export scale before you export.",
+  ),
+  "lightcraft-focus-peaking": msg(
+    "Highlight in-focus edges directly on your photo to judge sharpness at a glance.",
+  ),
+  "lightcraft-blink-compare": msg(
+    "Flip between two shots at the exact same pan and zoom so small focus and exposure shifts stand out.",
+  ),
   "pdfcraft-ocr": msg("Check what changed and replace only the words you choose."),
   "posthog-pin-baseline": msg(
     "Pin the numbers on a dashboard and see how much each one changes after a refresh.",

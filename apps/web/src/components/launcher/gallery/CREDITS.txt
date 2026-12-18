@@ -2273,6 +2273,24 @@ Captured locally from the compiled GridCraft 0.20.0 WebAssembly build running sy
 and quote workbooks with each source mod applied. Icon SVGs are original artwork under the MIT
 license of this repository.
 
+VectorCraft 0.25.3, https://github.com/storytold/vectorcraft (MIT OR Apache-2.0)
+agent-native/mods/vectorcraft/vectorcraft-compare-gaps/assets/preview-1.webp
+agent-native/mods/vectorcraft/vectorcraft-compare-gaps/assets/preview-2.webp
+agent-native/mods/vectorcraft/vectorcraft-flag-fractional-edges/assets/preview-1.webp
+agent-native/mods/vectorcraft/vectorcraft-flag-fractional-edges/assets/preview-2.webp
+Captured locally from the compiled VectorCraft 0.25.3 WebAssembly build running synthetic vector
+documents with each source mod applied. Icon SVGs are original artwork under the MIT license of
+this repository.
+
+LightCraft 0.22.0, https://github.com/storytold/lightcraft (MIT OR Apache-2.0)
+agent-native/mods/lightcraft/lightcraft-focus-peaking/assets/preview-1.webp
+agent-native/mods/lightcraft/lightcraft-focus-peaking/assets/preview-2.webp
+agent-native/mods/lightcraft/lightcraft-blink-compare/assets/preview-1.webp
+agent-native/mods/lightcraft/lightcraft-blink-compare/assets/preview-2.webp
+Captured locally from the compiled LightCraft 0.22.0 WebAssembly build running the bundled
+synthetic demo photos with each source mod applied. Icon SVGs are original artwork under the MIT
+license of this repository.
+
 DeckCraft 0.20.0, https://github.com/storytold/deckcraft (MIT OR Apache-2.0)
 WordCraft 0.21.0, https://github.com/storytold/wordcraft (MIT OR Apache-2.0)
 agent-native/mods/deckcraft/deckcraft-estimate-pacing/assets/preview-{1,2}.webp

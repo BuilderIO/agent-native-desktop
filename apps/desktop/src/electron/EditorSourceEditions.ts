@@ -702,7 +702,7 @@ export function createEditorSourceEditions(
   async function run(
     spec: EditorSourceSpec,
     cwd: string,
-    program: "git" | "trunk" | "node" | "yarn" | "bun" | "npm" | "pnpm",
+    program: "git" | "trunk" | "cargo" | "node" | "yarn" | "bun" | "npm" | "pnpm",
     args: string[],
     opts: {
       input?: string | undefined;
@@ -806,7 +806,7 @@ export function createEditorSourceEditions(
                 );
           const detail = `${program} failed. ${message}`;
           if (
-            program === "trunk" &&
+            (program === "trunk" || program === "cargo") &&
             !failure &&
             opts.source &&
             /error(?:\[E\d+\])?:/.test(stderr)
@@ -1910,6 +1910,16 @@ export function createEditorSourceEditions(
               await NodeFSP.rm(outDir, { recursive: true, force: true });
               await NodeFSP.rename(NodePath.join(webDir, "dist"), outDir);
             }
+          } else if (spec.kind === "rust-trunk" && spec.build === "xtask-web") {
+            // The repository's own bundler writes its site under the Cargo target directory.
+            const site = NodePath.join(buildEnv.CARGO_TARGET_DIR ?? paths.targetDir, "web-site");
+            await NodeFSP.rm(site, { recursive: true, force: true });
+            await run(spec, webDir, "cargo", ["xtask", "web", "--dev"], {
+              env: buildEnv,
+              timeout: 1_800_000,
+              ...(latest && { source: { workspace, delta: latest } }),
+            });
+            await NodeFSP.cp(site, outDir, { recursive: true });
           } else {
             await run(
               spec,

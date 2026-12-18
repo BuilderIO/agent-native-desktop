@@ -339,7 +339,9 @@ export async function adaptSource<S extends { saved?: { id: string } | undefined
     const spec = editorSourceById(app);
     const verify =
       spec?.kind === "rust-trunk"
-        ? "trunk build --public-url ./ --filehash=true --no-sri=true --locked"
+        ? spec.build === "xtask-web"
+          ? "cargo xtask web --dev"
+          : "trunk build --public-url ./ --filehash=true --no-sri=true --locked"
         : spec && isPnpmEditorSource(spec)
           ? [spec.build.program, ...spec.build.args].join(" ")
           : spec?.kind === "node-rollup"

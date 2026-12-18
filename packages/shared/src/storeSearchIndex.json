@@ -164,5 +164,9 @@
   "pdfcraft:Interleave scans": "interleave | duplex scan | fronts and backs | reverse backs | odd even pages | alternate pages | collate pdf | simplex scanner",
   "pdfcraft:Split spreads": "split spreads | two-up | book scan | double page | gutter line | single pages | manga rtl | cut pages in half",
   "figcraft:Check tap zones": "tap targets | touch target size | 44px 48px | hit area overlap | mobile accessibility dev mode",
-  "photocraft:Check fringes": "halo fringes | matte edges | white matte dark matte | cutout halo select and mask"
+  "photocraft:Check fringes": "halo fringes | matte edges | white matte dark matte | cutout halo select and mask",
+  "vectorcraft:Compare gaps": "uneven spacing | find odd gap | check equal spacing | distribute objects gap | spacing outlier row shapes | align spacing check",
+  "vectorcraft:Flag fractional edges": "blurry export edges | half pixel edges | pixel perfect check | subpixel edges | pixel snapping check | export scale check",
+  "lightcraft:Focus peaking": "check sharpness | in focus edges | focus assist | sharp edges overlay | photo focus check | loupe overlay",
+  "lightcraft:Blink compare": "flip between photos | compare two shots | blink comparator | culling same zoom | focus difference check | exposure difference"
 }

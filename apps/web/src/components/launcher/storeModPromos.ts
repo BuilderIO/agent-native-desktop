@@ -144,6 +144,30 @@ const picks = [
     search: "check audience",
   },
   {
+    id: "vectorcraft-compare-gaps",
+    appId: "vectorcraft",
+    name: msg("Compare gaps"),
+    search: "compare gaps",
+  },
+  {
+    id: "vectorcraft-flag-fractional-edges",
+    appId: "vectorcraft",
+    name: msg("Flag fractional edges"),
+    search: "flag fractional edges",
+  },
+  {
+    id: "lightcraft-focus-peaking",
+    appId: "lightcraft",
+    name: msg("Focus peaking"),
+    search: "focus peaking",
+  },
+  {
+    id: "lightcraft-blink-compare",
+    appId: "lightcraft",
+    name: msg("Blink compare"),
+    search: "blink compare",
+  },
+  {
     id: "zed-open-workspace",
     appId: "zed",
     name: msg("Open workspace"),

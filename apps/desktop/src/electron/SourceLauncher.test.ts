@@ -641,6 +641,8 @@ it("requires the exact saved mod and a separate refresh to see approved changes"
       "gridcraft",
       "notecraft",
       "mailcraft",
+      "vectorcraft",
+      "lightcraft",
       "excalidraw",
       "squoosh",
       "super-productivity",
