@@ -8,6 +8,7 @@ import dbeaver from "../../../../../agent-native/mods/dbeaver/dbeaver-assistant/
 import zedCompareSyntax from "../../../../../agent-native/mods/zed/zed-compare-syntax/mod.json" with { type: "json" };
 import zedOpenWorkspace from "../../../../../agent-native/mods/zed/zed-open-workspace/mod.json" with { type: "json" };
 import { descriptionFor } from "./storeDescriptions";
+import { immichModListings } from "./localWebModListings";
 import { msg } from "gt-react";
 import { m, type MessageResolver } from "~/i18n/messages";
 import { galleryImages } from "./StoreGallery";
@@ -297,6 +298,7 @@ const summaries = new Map([
     "zen-snooze-tabs",
     msg("Send a research tab away until tomorrow morning and have it reopen in its workspace."),
   ],
+  ...immichModListings.map((mod) => [mod.promoId, mod.summary] as const),
   ["zen-link-scrolling", msg("Scroll two versions of a document together in split view.")],
   ["openclaw-prompt-preflight", msg("Spot a risky action in your prompt before it runs.")],
   [
@@ -332,6 +334,7 @@ const summaries = new Map([
 // Scope captures of app-specific tools to the app shown in the frame.
 const nativeKeys = new Map([
   ["immich:library-shortcuts", "immich-library-shortcuts"],
+  ...immichModListings.map((mod) => ["immich:" + mod.id, mod.promoId] as const),
   ["immich:selection-focus", "immich-selection-focus"],
   ["immich:thumbnail-privacy", "immich-thumbnail-privacy"],
   ["opencode", "opencode-review"],

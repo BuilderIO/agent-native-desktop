@@ -56,6 +56,8 @@ const apps = new Map([
 ]);
 
 const nestedMods = new Map([
+  ["immich:compare-details", "immich"],
+  ["immich:rank-sharpness", "immich"],
   ["figcraft:original-tabs", "figcraft"],
   ["dbeaver:copy-mermaid", "dbeaver"],
   ["dbeaver:assistant", "dbeaver"],

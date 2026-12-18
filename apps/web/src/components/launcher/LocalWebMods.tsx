@@ -1,4 +1,5 @@
-import { useGT } from "gt-react";
+import { immichModListings } from "./localWebModListings";
+import { useGT, useMessages } from "gt-react";
 import { useEffect, useState } from "react";
 import { closeEditor, useLibrary } from "./library";
 import { localWebMods, setLocalWebMod, type LocalWebModState } from "./localWebClient";
@@ -7,6 +8,7 @@ import { NativeMods, type NativeMod } from "./NativeMods";
 // Mods of a local web app turn on at its next open. A copy that is open closes so the change shows.
 export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
   const gt = useGT();
+  const m = useMessages();
   const { library } = useLibrary();
   const [state, setState] = useState<readonly LocalWebModState[] | null>(null);
   const [error, setError] = useState("");
@@ -39,6 +41,9 @@ export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
       gt("Vertical Tabs"),
       gt("Search open files by editor group in a sidebar you can toggle with Option+Shift+V."),
     ],
+    ...Object.fromEntries(
+      immichModListings.map((mod) => [mod.id, [m(mod.name), m(mod.summary)] as const]),
+    ),
     "library-shortcuts": [
       gt("Library shortcuts"),
       gt("Press Alt + Shift + 1, 2 or 3 to open Photos, Albums or Favorites."),

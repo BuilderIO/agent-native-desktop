@@ -21,6 +21,11 @@ source. There is no compile step. Load the selected styles as stylesheets and
 scripts as deferred scripts in the page head, then load `source.js` to provide
 the sidebar source offer.
 
+- `rank-sharpness/mod.js` ranks the current duplicate group by local edge
+  contrast. It changes display order only. Noise can also increase the score.
+- `compare-details/mod.js` links zoom and pan in the Photos viewer. Select
+  two images, open the menu and choose Compare details. Click a pane to
+  make it the target of Favorite. Escape returns to the selection.
 - `selection-focus/mod.css` dims unselected photos in the native grid.
 - `thumbnail-privacy/mod.css` blurs unfocused thumbnails in the grid. A blur
   is a display preference and provides no access control.
