@@ -404,7 +404,9 @@ export function observeGets(status: ReviewedStatus) {
   }
   return {
     ...status,
-    items: status.items.map((item) => getRow(item, entries)),
+    items: status.items
+      .filter((item) => !status.snapshot || entries.get(item.id)?.attempt?.phase !== "submitting")
+      .map((item) => getRow(item, entries)),
     busy: status.busy || [...entries.values()].some(pending),
   };
 }
@@ -628,15 +630,19 @@ export function enqueueGet(input: GetInput) {
     input.diagnosisAttempt ??
     connecting?.items[0]?.attemptId;
   if (previousAttempt && input.latest()?.attempt?.id !== previousAttempt) return Promise.resolve();
+  const retryJob =
+    input.cancelNative && last?.status === "failed" && !last.superseded ? last : undefined;
   const retry = input.update
     ? undefined
-    : input.cancelNative && last?.status === "failed"
-      ? modJobStore.resume([id], last.id)
+    : retryJob
+      ? modJobStore.resume([id], retryJob.id)
       : prior?.job.status === "running"
         ? prior.job
         : existing?.phase === "failed" || prior || connecting
           ? modJobStore.resume([id], prior?.job.id ?? connecting?.id ?? existing?.jobId)
           : undefined;
+  // A stale Retry must not fall through to a new Get after another window settled it.
+  if (!input.update && retryJob && !retry) return input.refresh();
   const job = input.update?.job ?? retry ?? modJobStore.begin([id], input.catalog);
   if (!job) return Promise.resolve();
   const opening = pendingAppSetup(appId, input.appId === appId ? job.id : undefined);
@@ -1031,14 +1037,27 @@ export function enqueueGet(input: GetInput) {
           entry.reload = (await modLoadOutcome(appId, id).catch(() => "reload")) === "reload";
         if (entries.get(id) !== entry) return;
         entries.delete(id);
-        recordBatchItem(appId, item, "installed");
-        modJobStore.patch(job.id, (j) => ({
-          ...j,
-          status: "succeeded",
-          updatedAt: Date.now(),
-          repair: j.repair ? { phase: "installed" } : undefined,
-          items: j.items.map((row) => ({ ...row, phase: "installed" })),
-        }));
+        // A removal may have settled in another window while the guest was loading.
+        const removed = session && !input.update && input.latest()?.installed === false;
+        modJobStore.patch(job.id, (j) => {
+          if (j.superseded || removed) {
+            entry.phase = "cancelled";
+            if (j.superseded) return j;
+            return {
+              ...j,
+              status: j.status === "running" ? "cancelled" : j.status,
+              superseded: true,
+            };
+          }
+          return {
+            ...j,
+            status: "succeeded",
+            updatedAt: Date.now(),
+            repair: j.repair ? { phase: "installed" } : undefined,
+            items: j.items.map((row) => ({ ...row, phase: "installed" })),
+          };
+        });
+        recordBatchItem(appId, item, entry.phase === "cancelled" ? "cancelled" : "installed");
       },
       (error: unknown) => {
         if (!session && isRepairError(error) && !signal.aborted) {
