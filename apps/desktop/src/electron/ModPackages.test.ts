@@ -1,12 +1,16 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Verify checked-in packages and disposable imports.
-import { githubDesktopSource } from "@agent-native/shell/githubDesktopSource";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { expect, it } from "vite-plus/test";
 import { sourcePackages, packageForPatch, t3Artwork } from "@agent-native/shell/sourcePackages";
-import { checkRecipientsPatchSha256, editorSourceById } from "@agent-native/shell/editorSources";
+import {
+  appFlowyMarkdownSha256,
+  checkRecipientsPatchSha256,
+  editorSourceById,
+} from "@agent-native/shell/editorSources";
+import { APPFLOWY_SOURCE } from "./AppFlowySource.ts";
 import { validEditorPatch } from "./EditorSourceEditions.ts";
 import { readModPackage } from "../../../../agent-native/modPackage.ts";
 import { createEditorModFile, createSourceModStore } from "./SourceModStore.ts";
@@ -18,17 +22,17 @@ const pins: Record<string, string> = JSON.parse(
   NodeFS.readFileSync(NodePath.join(root, "source-lock.json"), "utf8"),
 );
 
+it("pins the compiled AppFlowy exporter and its two gallery images", () => {
+  const pkg = readModPackage(NodePath.join(root, "appflowy/appflowy-export-markdown"));
+  expect(pkg.manifest.base).toBe(APPFLOWY_SOURCE.commit);
+  expect(pkg.manifest.kind).toBe("compiled");
+  expect(pkg.manifest.defaultOn).toBe(false);
+  expect(pkg.manifest.screenshots).toHaveLength(2);
+  expect(NodeCrypto.hash("sha256", pkg.patch)).toBe(appFlowyMarkdownSha256);
+});
+
 it("binds every offered source mod to the reviewed package, base and installed identity", () => {
   const paths = Object.values(sourcePackages).map(({ manifest: m }) => m.app + "/" + m.id);
-  for (const mod of githubDesktopSource.optionalPatches) {
-    const path = "github-desktop/" + mod.id;
-    paths.push(path);
-    const pkg = readModPackage(NodePath.join(root, path));
-    expect(pkg.digest).toBe(pins[path]);
-    expect(pkg.manifest.base).toBe(githubDesktopSource.revision);
-    expect(pkg.manifest.defaultOn).toBe(false);
-    expect(NodeCrypto.hash("sha256", pkg.patch)).toBe(mod.sha256);
-  }
   expect(Object.keys(pins).sort()).toEqual(paths.sort());
   const discovered = NodeFS.globSync("*/*/mod.json", { cwd: root })
     .map((file) => readModPackage(NodePath.join(root, NodePath.dirname(file))).manifest)
@@ -115,13 +119,14 @@ it("allows hash-named earlier patches without changing the package digest and re
   expect(() => readModPackage(dir)).toThrow("previous patch digest");
 });
 
-it("validates Flagship Mod Pack 2 patches against their editor path policies", () => {
+it("validates additional source patches against their editor path policies", () => {
   for (const id of [
-    "excalidraw-mermaid-import",
+    "excalidraw-agent-mentions",
+    "figcraft-merge-shades",
+    "opendaw-select-alternates",
     "openpencil-spacing-guides",
     "openpencil-remap-fonts",
     "openslide-speaker-notes",
-    "super-productivity-focus-bar",
   ] as const) {
     const entry = sourcePackages[id];
     const spec = editorSourceById(entry.manifest.app)!;
@@ -143,19 +148,12 @@ it("validates Flagship Mod Pack 3 patches against their app path policies", () =
   const opencodePkg = readModPackage(NodePath.join(root, "opencode", "opencode-diff-bookmarks"));
   expect(validEditorPatch(opencodeSpec, opencodePkg.patch)).toBe(true);
 
-  const ghdPkg = readModPackage(
-    NodePath.join(root, "github-desktop", "github-desktop-pr-checklist"),
-  );
-  expect(ghdPkg.manifest.base).toBe(githubDesktopSource.revision);
-  expect(ghdPkg.manifest.screenshots).toHaveLength(2);
-
   const msPkg = readModPackage(NodePath.join(root, "mailspring", "mailspring-smart-followups"));
   expect(msPkg.manifest.kind).toBe("extension");
   expect(msPkg.manifest.screenshots).toHaveLength(2);
 
   for (const [id, pkg] of [
     ["opencode-diff-bookmarks", opencodePkg],
-    ["github-desktop-pr-checklist", ghdPkg],
     ["mailspring-smart-followups", msPkg],
   ] as const) {
     const additions = pkg.patch

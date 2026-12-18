@@ -1,5 +1,4 @@
 import "~/index.css";
-import { editorSourceById } from "@agent-native/shell/editorSources";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
@@ -70,19 +69,8 @@ it("shows pending setup approval in the Store banner without an extension sheet"
     },
   });
   const pending = Promise.withResolvers<{ setupIssue: string }>();
-  const item = {
-    id: "posthog:" + editorSourceById("posthog")!.reviewedPatchSha256,
-    appId: "posthog",
-    name: "Dense dashboards",
-    description: "Fit more charts on each dashboard.",
-    installed: false,
-    phase: "idle",
-    canUndo: false,
-  };
   source.mockImplementation(async ({ action }) => {
     if (action === "editorInstall") return pending.promise;
-    if (action === "reviewedList")
-      return { reviewedStatus: { items: [item], busy: false, canRetry: false } };
     return { apps: [] };
   });
   await using screen = await openStore();

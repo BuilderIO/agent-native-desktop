@@ -30,17 +30,15 @@ const ZEN_SITE_STYLES_BEGIN = "/* BEGIN AGENT NATIVE MANAGED SITE STYLES */";
 const ZEN_SITE_STYLES_END = "/* END AGENT NATIVE MANAGED SITE STYLES */";
 
 const ZEN_EXTENSION_MOD_IDS = new Set([
-  "command-center",
   "ask-my-tabs",
   "website-redesign",
   "tab-cleanup",
-  "little-browser",
   "snooze-tabs",
   "link-scrolling",
   "smart-history",
 ]);
 
-const BRAVE_EXTENSION_MOD_IDS = new Set(["command-center", "ask-my-tabs"]);
+const BRAVE_EXTENSION_MOD_IDS = new Set(["ask-my-tabs"]);
 
 // Deterministic RSA-2048 SPKI DER public key for Brave unpacked staging (matches browser-tools/scripts/build.ts).
 const CHROMIUM_BROWSER_TOOLS_PUBLIC_KEY =
@@ -148,12 +146,6 @@ const ZEN_MOD_SPECS: readonly NativeExternalModSpec[] = [
     summary: "Open Zen beside your full Agent Native chat. Requires macOS window control.",
   },
   {
-    id: "command-center",
-    name: "Browser Command Center",
-    summary:
-      "Open a floating command bar for switching tabs, running quick browser actions and jumping between workspaces.",
-  },
-  {
     id: "ask-my-tabs",
     name: "Ask across tabs",
     summary: "Choose pages and edit exactly what goes to your assistant.",
@@ -169,16 +161,9 @@ const ZEN_MOD_SPECS: readonly NativeExternalModSpec[] = [
     summary: "Close duplicate and idle tabs in one pass and restore them later.",
   },
   {
-    id: "little-browser",
-    name: "Little Browser",
-    summary:
-      "Preview external links in a compact floating window and promote keepers to a full tab.",
-  },
-  {
     id: "smart-history",
-    name: "Smart History",
-    summary:
-      "Search local browser history on demand by topic, site or date range without uploading data.",
+    name: "Find a past visit",
+    summary: "Search a site within a date range from your keyboard.",
   },
   {
     id: "snooze-tabs",
@@ -218,12 +203,6 @@ const ZEN_MOD_SPECS: readonly NativeExternalModSpec[] = [
 const ZEN_MOD_EXTRA_PREFS: Readonly<
   Record<string, Readonly<Record<string, boolean | number | string>>>
 > = {
-  "command-center": {
-    "zen.urlbar.behavior": "float",
-    "zen.urlbar.suggestions.quick-actions": true,
-    "browser.urlbar.shortcuts.workspaces": true,
-    "browser.urlbar.suggest.openpage": true,
-  },
   "website-redesign": {
     "zen.boosts.enabled": true,
     "zen.boosts.dissolve-on-zap": true,
@@ -234,11 +213,6 @@ const ZEN_MOD_EXTRA_PREFS: Readonly<
     "zen.view.show-clear-tabs-button": true,
     "zen.tabs.select-recently-used-on-close": true,
     "zen.tabs.close-on-back-with-no-history": true,
-  },
-  "little-browser": {
-    "zen.little-window.float-over-fullscreen": true,
-    "zen.glance.open-essential-external-links": true,
-    "zen.glance.enable-contextmenu-search": true,
   },
   "smart-history": {
     "browser.urlbar.suggest.history": true,
@@ -272,16 +246,9 @@ const ZEN_MOD_LAYOUTS: Readonly<Record<string, ZenLayoutSettings>> = {
 
 const BRAVE_MOD_SPECS: readonly NativeExternalModSpec[] = [
   {
-    id: "command-center",
-    name: "Browser Command Center",
-    summary:
-      "Switch tabs, run quick browser actions and review page context for Agent Native from one keyboard palette.",
-  },
-  {
     id: "ask-my-tabs",
-    name: "Ask My Tabs",
-    summary:
-      "Pick open tabs to compare, summarize or synthesize in Agent Native after reviewing what is shared.",
+    name: "Compare selected tabs",
+    summary: "Check the sources and wording before sharing a question.",
   },
   {
     id: "vertical-tabs",
@@ -1091,10 +1058,10 @@ async function syncBrowserToolsExtension(
     const enabledConfig =
       target === "firefox"
         ? {
-            commandCenter: enabledMods.has("command-center"),
+            commandCenter: false,
             ask: enabledMods.has("ask-my-tabs"),
             redesign: enabledMods.has("website-redesign"),
-            little: enabledMods.has("little-browser"),
+            little: false,
             cleanup: enabledMods.has("tab-cleanup"),
             snooze: enabledMods.has("snooze-tabs"),
             linkScrolling: enabledMods.has("link-scrolling"),
@@ -1104,7 +1071,7 @@ async function syncBrowserToolsExtension(
             handle: false,
           }
         : {
-            commandCenter: enabledMods.has("command-center"),
+            commandCenter: false,
             ask: enabledMods.has("ask-my-tabs"),
             redesign: false,
           };

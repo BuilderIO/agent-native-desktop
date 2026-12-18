@@ -4,13 +4,17 @@ import { msg } from "gt-react";
 import {
   ApertureIcon,
   AudioLinesIcon,
+  BlendIcon,
   BookmarkIcon,
   BracesIcon,
   BrushIcon,
   CalendarArrowUpIcon,
+  Columns2Icon,
   CropIcon,
   DownloadIcon,
+  EyeIcon,
   EyeOffIcon,
+  FileSearchIcon,
   Grid3X3Icon,
   HighlighterIcon,
   InboxIcon,
@@ -22,10 +26,10 @@ import {
   PaletteIcon,
   PanelsTopLeftIcon,
   PictureInPicture2Icon,
-  PresentationIcon,
   PrinterIcon,
   RefreshCwIcon,
   RepeatIcon,
+  Rows3Icon,
   RulerIcon,
   ScanLineIcon,
   ScanTextIcon,
@@ -69,7 +73,7 @@ const ideas = new Map(
         name: msg("Pinned Swatches"),
         patchSha256: sourcePackages["figcraft-swatch-pinning"].patchId,
         patchSummary: msg(
-          "Add swatch pinning for Figma workflows inside FigCraft, a free open-source Figma alternative. Pin favorite brand and UI colors right inside the color picker, keep them saved across pages and files, click any pinned swatch to apply it, or right-click any page or recent color to pin it immediately.",
+          "Right-click a swatch to pin or unpin it. Pinned colors come first in every file.",
         ),
         icon: PaletteIcon,
         instructions: sourcePackages["figcraft-swatch-pinning"].manifest.metadata.intent,
@@ -80,6 +84,40 @@ const ideas = new Map(
         patchSummary: msg("Add 1x, 2x and 3x PNG exports together, or choose SVG or WebP."),
         icon: DownloadIcon,
         instructions: sourcePackages["figcraft-export-presets"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Merge shades"),
+        patchSha256: sourcePackages["figcraft-merge-shades"].patchId,
+        patchSummary: msg(
+          "Turn six nearly identical grays into one consistent fill across the selection.",
+        ),
+        icon: BlendIcon,
+        instructions: sourcePackages["figcraft-merge-shades"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Compare gaps", { $context: "FigCraft View menu command" }),
+        patchSha256: sourcePackages["figcraft-compare-gaps"].patchId,
+        patchSummary: msg("Spot the one uneven gap in a row of cards."),
+        icon: RulerIcon,
+        instructions: sourcePackages["figcraft-compare-gaps"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Stress test text", { $context: "FigCraft Text menu command" }),
+        patchSha256: sourcePackages["figcraft-stress-test-text"].patchId,
+        patchSummary: msg(
+          "Stretch labels by 35% to see which buttons break when the design gets translated.",
+        ),
+        icon: TypeIcon,
+        instructions: sourcePackages["figcraft-stress-test-text"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Simulate colorblindness"),
+        patchSha256: sourcePackages["figcraft-simulate-colorblindness"].patchId,
+        patchSummary: msg(
+          "See which red and green chart lines become indistinguishable without changing a single fill.",
+        ),
+        icon: EyeIcon,
+        instructions: sourcePackages["figcraft-simulate-colorblindness"].manifest.metadata.intent,
       },
       {
         name: msg("Linked SVG refresh"),
@@ -137,13 +175,31 @@ const ideas = new Map(
     ],
     pdfcraft: [
       {
-        name: msg("Compare OCR"),
+        name: msg("Compare scanned text"),
         capture: "pdfcraft-ocr" as const,
-        patchSummary: msg(
-          "Compare embedded text with a new scan and choose which regions to replace.",
-        ),
+        patchSummary: msg("Check what changed and replace only the words you choose."),
         icon: ScanTextIcon,
         instructions: editorPatchIntents.pdfcraft,
+      },
+      {
+        name: msg("Agent mentions"),
+        capture: "pdfcraft-agent-mentions" as const,
+        patchSha256: sourcePackages["pdfcraft-agent-mentions"].patchId,
+        patchSummary: msg(
+          "Tag @Claude or @ChatGPT in any PDF comment to summarize clauses, flag risks, or draft redlines in place.",
+        ),
+        icon: MessageCircleIcon,
+        instructions: sourcePackages["pdfcraft-agent-mentions"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Find blanks"),
+        capture: "pdfcraft-find-blanks" as const,
+        patchSha256: sourcePackages["pdfcraft-find-blanks"].patchId,
+        patchSummary: msg(
+          "Select likely blank backs in a duplex scan so you can review and delete them together.",
+        ),
+        icon: FileSearchIcon,
+        instructions: sourcePackages["pdfcraft-find-blanks"].manifest.metadata.intent,
       },
     ],
     hyperframes: [
@@ -157,38 +213,28 @@ const ideas = new Map(
     ],
     opendaw: [
       {
-        name: msg("Compact count-in"),
-        patchSummary: msg(
-          "Move the recording countdown into a compact dial beneath the transport.",
-        ),
-        icon: AudioLinesIcon,
-        instructions: editorPatchIntents.opendaw,
-      },
-      {
         name: msg("Strip silence"),
-        patchSha256: sourcePackages["opendaw-strip-silence"].patchId,
         patchSummary: msg(
           "Cut the dead air between vocal takes while keeping every phrase on the beat.",
         ),
         icon: ScissorsIcon,
-        instructions: sourcePackages["opendaw-strip-silence"].manifest.metadata.intent,
+        instructions: editorPatchIntents.opendaw,
       },
-    ],
-    posthog: [
       {
-        name: msg("Dense dashboards"),
+        name: msg("Select alternates"),
+        patchSha256: sourcePackages["opendaw-select-alternates"].patchId,
         patchSummary: msg(
-          "Show more charts on one screen with shorter rows and tighter gaps. Only this window changes.",
+          "Select every second hi-hat in one move and soften the offbeats together.",
         ),
-        icon: LayersIcon,
-        instructions: editorPatchIntents.posthog,
+        icon: AudioLinesIcon,
+        instructions: sourcePackages["opendaw-select-alternates"].manifest.metadata.intent,
       },
     ],
     openpencil: [
       {
         name: msg("Agent mentions"),
         patchSummary: msg(
-          "Tag @Claude or @ChatGPT directly in design comments to apply layout and copy fixes on the canvas.",
+          "Tag @Claude or @ChatGPT on a design pin. Read the reply there and choose which changes to apply.",
         ),
         icon: MessageCircleIcon,
         instructions: editorPatchIntents.openpencil,
@@ -219,12 +265,30 @@ const ideas = new Map(
         icon: TypeIcon,
         instructions: sourcePackages["openpencil-stress-test-text"].manifest.metadata.intent,
       },
+      {
+        name: msg("Simulate colorblindness"),
+        patchSha256: sourcePackages["openpencil-simulate-colorblindness"].patchId,
+        patchSummary: msg(
+          "See which red and green chart lines become indistinguishable without changing a single fill.",
+        ),
+        icon: ApertureIcon,
+        instructions: sourcePackages["openpencil-simulate-colorblindness"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Merge shades"),
+        patchSha256: sourcePackages["openpencil-merge-shades"].patchId,
+        patchSummary: msg(
+          "Turn six nearly identical grays into one consistent fill across the selection.",
+        ),
+        icon: PaletteIcon,
+        instructions: sourcePackages["openpencil-merge-shades"].manifest.metadata.intent,
+      },
     ],
     openslide: [
       {
         name: msg("Agent mentions"),
         patchSummary: msg(
-          "Tag @Claude or @ChatGPT on any slide comment to tighten copy, charts, or layout without leaving the deck.",
+          "Tag @Claude or @ChatGPT in a slide comment for suggestions about the selected text or region.",
         ),
         icon: MessageCircleIcon,
         instructions: editorPatchIntents.openslide,
@@ -282,11 +346,11 @@ const ideas = new Map(
         instructions: sourcePackages["univer-agent-mentions"].manifest.metadata.intent,
       },
       {
-        name: msg("Univer: Formula Auditor & Precedent Highlighter"),
+        name: msg("Audit formulas"),
         capture: "univer-formula-auditor" as const,
         patchSha256: sourcePackages["univer-formula-auditor"].patchId,
         patchSummary: msg(
-          "Check an unexpected total in Univer Sheets. Select a formula to see intermediate values, then jump to the cells it reads or the formulas that use its result. Highlights leave your formatting intact.",
+          "Trace a formula step by step and highlight the cells it uses and affects.",
         ),
         icon: HighlighterIcon,
         instructions: sourcePackages["univer-formula-auditor"].manifest.metadata.intent,
@@ -310,6 +374,24 @@ const ideas = new Map(
         ),
         icon: WorkflowIcon,
         instructions: sourcePackages["univer-match-names"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Compare sheets"),
+        capture: "univer-compare-sheets" as const,
+        patchSha256: sourcePackages["univer-compare-sheets"].patchId,
+        patchSummary: msg("See exactly which prices changed between two versions of a quote."),
+        icon: Columns2Icon,
+        instructions: sourcePackages["univer-compare-sheets"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Split rows"),
+        capture: "univer-split-rows" as const,
+        patchSha256: sourcePackages["univer-split-rows"].patchId,
+        patchSummary: msg(
+          "Turn a comma-separated guest list into one row per person with the event details copied down.",
+        ),
+        icon: Rows3Icon,
+        instructions: sourcePackages["univer-split-rows"].manifest.metadata.intent,
       },
     ],
     opencode: [
@@ -365,6 +447,13 @@ const ideas = new Map(
         icon: PaletteIcon,
         instructions: sourcePackages["squoosh-choose-background"].manifest.metadata.intent,
       },
+      {
+        name: msg("Limit size"),
+        patchSha256: sourcePackages["squoosh-limit-size"].patchId,
+        patchSummary: msg("Fit a JPEG under 200 KB without guessing at the quality slider."),
+        icon: RulerIcon,
+        instructions: sourcePackages["squoosh-limit-size"].manifest.metadata.intent,
+      },
     ],
     excalidraw: [
       {
@@ -393,24 +482,6 @@ const ideas = new Map(
         ),
         icon: PlayIcon,
         instructions: sourcePackages["excalidraw-slides"].manifest.metadata.intent,
-      },
-      {
-        name: msg("Frame Navigator"),
-        patchSha256: sourcePackages["excalidraw-frame-navigator"].patchId,
-        patchSummary: msg(
-          "Turn Excalidraw, a free open-source alternative to Miro and FigJam, into a crisp slide deck presenter. Step between frames with arrow keys or the floating counter pill, jump to any frame from the menu, and toggle the laser spotlight in one click without leaving your board.",
-        ),
-        icon: PresentationIcon,
-        instructions: sourcePackages["excalidraw-frame-navigator"].manifest.metadata.intent,
-      },
-      {
-        name: msg("Paste Mermaid Diagrams"),
-        patchSha256: sourcePackages["excalidraw-mermaid-import"].patchId,
-        patchSummary: msg(
-          "Turn pasted Mermaid flowchart, sequence, architecture and class syntax into native editable shapes in Excalidraw, the open-source alternative to Miro and FigJam. Strips Markdown code fences automatically, previews shape counts live and inserts with one click and native Undo.",
-        ),
-        icon: WorkflowIcon,
-        instructions: sourcePackages["excalidraw-mermaid-import"].manifest.metadata.intent,
       },
       {
         name: msg("Paste table"),
@@ -447,6 +518,15 @@ const ideas = new Map(
         instructions: sourcePackages["excalidraw-highlight-words"].manifest.metadata.intent,
       },
       {
+        name: msg("Agent mentions"),
+        patchSha256: sourcePackages["excalidraw-agent-mentions"].patchId,
+        patchSummary: msg(
+          "Drop a comment pin on any diagram and tag @Claude or @ChatGPT to redraw flows or add missing steps.",
+        ),
+        icon: MessageCircleIcon,
+        instructions: sourcePackages["excalidraw-agent-mentions"].manifest.metadata.intent,
+      },
+      {
         name: msg("Editable tables"),
         icon: TableIcon,
         instructions:
@@ -464,31 +544,12 @@ const ideas = new Map(
         instructions: editorPatchIntents["super-productivity"],
       },
       {
-        name: msg("All Tasks"),
-        capture: "super-productivity-alltasks" as const,
-        patchSha256: sourcePackages["super-productivity-alltasks"].patchId,
-        patchSummary: msg(
-          "See every task across Inbox, projects and backlog in one filterable master list.",
-        ),
-        icon: ListChecksIcon,
-        instructions: sourcePackages["super-productivity-alltasks"].manifest.metadata.intent,
-      },
-      {
         name: msg("Reschedule overdue tasks"),
         capture: "super-productivity-freshstart" as const,
         patchSha256: sourcePackages["super-productivity-freshstart"].patchId,
         patchSummary: msg("Move missed plans together without changing deadlines."),
         icon: CalendarArrowUpIcon,
         instructions: sourcePackages["super-productivity-freshstart"].manifest.metadata.intent,
-      },
-      {
-        name: msg("Compact Focus Timer Bar"),
-        patchSha256: sourcePackages["super-productivity-focus-bar"].patchId,
-        patchSummary: msg(
-          "Keep an always-visible Pomodoro and active-task focus strip pinned below the header in Super Productivity, the free open-source alternative to Todoist and Things. Start 25m or 50m focus blocks, switch to breaks, track daily sessions and mark tasks done without leaving your current view.",
-        ),
-        icon: TimerIcon,
-        instructions: sourcePackages["super-productivity-focus-bar"].manifest.metadata.intent,
       },
     ],
   }),

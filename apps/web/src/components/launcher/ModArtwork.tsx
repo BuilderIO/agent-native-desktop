@@ -1,12 +1,11 @@
-import reviewProgress from "../../../../../agent-native/mods/github-desktop/review-progress/mod.json" with { type: "json" };
-import prChecklist from "../../../../../agent-native/mods/github-desktop/github-desktop-pr-checklist/mod.json" with { type: "json" };
-import askAgent from "../../../../../agent-native/mods/github-desktop/ask-agent/mod.json" with { type: "json" };
-import reviewSince from "../../../../../agent-native/mods/github-desktop/review-since/mod.json" with { type: "json" };
 import { packageForPatch, sourcePackages } from "@agent-native/shell/sourcePackages";
 import keyboard from "../../../../../agent-native/mods/mailspring/keyboard-triage/mod.json";
 import smartFollowups from "../../../../../agent-native/mods/mailspring/mailspring-smart-followups/mod.json";
+import copyMermaid from "../../../../../agent-native/mods/dbeaver/dbeaver-copy-mermaid/mod.json";
 import checkRecipients from "../../../../../agent-native/mods/mailspring/mailspring-check-recipients/mod.json";
+import appFlowyMarkdown from "../../../../../agent-native/mods/appflowy/appflowy-export-markdown/mod.json";
 import dbeaver from "../../../../../agent-native/mods/dbeaver/dbeaver-assistant/mod.json";
+import zedCompareSyntax from "../../../../../agent-native/mods/zed/zed-compare-syntax/mod.json" with { type: "json" };
 import zedOpenWorkspace from "../../../../../agent-native/mods/zed/zed-open-workspace/mod.json" with { type: "json" };
 import { descriptionFor } from "./storeDescriptions";
 import { msg } from "gt-react";
@@ -44,10 +43,10 @@ packaged.set("mailspring-palette", keyboard);
 packaged.set(smartFollowups.id, smartFollowups);
 packaged.set(checkRecipients.id, checkRecipients);
 packaged.set(dbeaver.id, dbeaver);
+packaged.set(copyMermaid.id, copyMermaid);
+packaged.set(appFlowyMarkdown.id, appFlowyMarkdown);
+packaged.set(zedCompareSyntax.id, zedCompareSyntax);
 packaged.set(zedOpenWorkspace.id, zedOpenWorkspace);
-packaged.set(prChecklist.id, prChecklist);
-for (const manifest of [reviewProgress, prChecklist, askAgent, reviewSince])
-  packaged.set("agent-native-git:" + manifest.id, manifest);
 
 function asset(manifest: { app: string; id: string }, path: string) {
   return packageMedia[
@@ -63,10 +62,6 @@ const summaries = new Map([
   ["excalidraw-dark", msg("Keep ink and photo colors true.")],
   ["excalidraw-code", msg("Draw code with syntax highlighting.")],
   [
-    "excalidraw-frame-navigator",
-    msg("Present frames with arrow keys, a jump pill, and a 1-click laser spotlight."),
-  ],
-  [
     "excalidraw-paste-table",
     msg("Turn copied spreadsheet cells into an editable whiteboard table in one paste."),
   ],
@@ -74,7 +69,7 @@ const summaries = new Map([
     "excalidraw-insert-equation",
     msg("Type a LaTeX fraction and get a sharp equation you can reopen and edit on the board."),
   ],
-  ["excalidraw-mermaid-import", msg("Paste Mermaid syntax into editable Excalidraw shapes.")],
+  ["excalidraw-agent-mentions", msg("Tag @Claude or @ChatGPT on a diagram.")],
   [
     "excalidraw-export-grid",
     msg("Keep the graph paper behind a floor plan when saving it as a PNG."),
@@ -92,12 +87,30 @@ const summaries = new Map([
     msg("Pin favorite color swatches in the color picker and reuse them across files."),
   ],
   ["figcraft-export-presets", msg("Three PNG sizes in one step")],
+  [
+    "figcraft-merge-shades",
+    msg("Turn six nearly identical grays into one consistent fill across the selection."),
+  ],
+  ["figcraft-compare-gaps", msg("Spot the one uneven gap in a row of cards.")],
+  [
+    "figcraft-stress-test-text",
+    msg("Stretch labels by 35% to see which buttons break when the design gets translated."),
+  ],
+  ["figcraft-simulate-colorblindness", msg("Compare four color vision modes.")],
   ["photocraft-history", msg("Slide across your canvas to compare edits.")],
   ["photocraft-separate-texture", msg("Retouch skin texture and tone separately.")],
   ["photocraft-darkroom", msg("Edit edge to edge in PhotoCraft.")],
-  ["pdfcraft-ocr", msg("Choose which scanned words to replace.")],
+  ["pdfcraft-agent-mentions", msg("Get a second opinion on a clause in the same comment thread.")],
+  ["pdfcraft-ocr", msg("Check what changed and replace only the words you choose.")],
+  [
+    "pdfcraft-find-blanks",
+    msg("Select likely blank backs in a duplex scan so you can review and delete them together."),
+  ],
   ["hyperframes-narration", msg("Replace a caption and its audio together.")],
-  ["opendaw-count-in", msg("Move the countdown just below the transport.")],
+  [
+    "opendaw-select-alternates",
+    msg("Select every second hi-hat in one move and soften the offbeats together."),
+  ],
   [
     "opendaw-strip-silence",
     msg("Cut the dead air between vocal takes while keeping every phrase on the beat."),
@@ -113,6 +126,7 @@ const summaries = new Map([
     "squoosh-choose-background",
     msg("Put a transparent logo on the exact brand color before exporting a JPEG."),
   ],
+  ["squoosh-limit-size", msg("Fit a JPEG under 200 KB without guessing at the quality slider.")],
   [
     "squoosh-presets",
     msg("Pick a recipe for web images, avatars or social posts, then fine-tune the quality."),
@@ -121,18 +135,12 @@ const summaries = new Map([
     "super-productivity-focus3",
     msg("Pin up to three tasks in Today and fold the rest away without hiding urgent work."),
   ],
-  ["super-productivity-alltasks", msg("Search tasks across all your projects.")],
   ["super-productivity-freshstart", msg("Move missed plans together without changing deadlines.")],
-  [
-    "super-productivity-focus-bar",
-    msg("Keep a compact Pomodoro and active-task strip pinned up top."),
-  ],
   ["opencode-review", msg("Mark a file reviewed and jump to the next diff.")],
   [
     "opencode-diff-bookmarks",
     msg("Pin diff hunks to revisit and track reviewed files across your workspace."),
   ],
-  ["posthog-dense", msg("Fit more charts on each dashboard.")],
   ["calendar-focus-blocks", msg("Block focus time")],
   ["calendar-meeting-briefs", msg("Prepare a private brief from an event.")],
   ["calendar-conflict-preview", msg("Check overlaps and try a different time.")],
@@ -143,22 +151,11 @@ const summaries = new Map([
   ["mail-unanswered-questions", msg("Spot questions your draft hasn’t answered.")],
   ["content-promise-checklist", msg("Turn promises in your note into a checklist.")],
   ["local-assistant-mentions", msg("Mention an assistant in a Docs comment.")],
-  ["photocraft-comments", msg("Leave a note on the selected layer.")],
   ["original-tabs", msg("Open each file in its own launcher tab.")],
   ["independent-theme", msg("Match the launcher’s light or dark theme.")],
   ["agent-mentions", msg("Tag your local agents, like Claude or Codex, in a comment.")],
   ["merge-review-draft-tray", msg("Find unsent review comments by file.")],
-  ["agent-native-git:ask-agent", msg("Ask about a selected line or block of changes.")],
-  ["agent-native-git:review-since", msg("See what changed since your last review.")],
-  ["agent-native-git:review-progress", msg("Track reviewed files and spot new edits.")],
-  [
-    "agent-native-git:github-desktop-pr-checklist",
-    msg("Catch leaked secrets, debug logs, and large files in staged changes before committing."),
-  ],
-  [
-    "github-desktop-pr-checklist",
-    msg("Catch leaked secrets, debug logs, and large files in staged changes before committing."),
-  ],
+  [appFlowyMarkdown.id, msg("Keep headings, checklists, tables and code.")],
   ["appflowy-assistant", msg("Ask about selected text on a page.")],
   ["dbeaver-assistant", msg("Ask about selected SQL without running it.")],
   ["mailspring-palette", msg("Type an action and apply it to the selected message.")],
@@ -170,7 +167,14 @@ const summaries = new Map([
     "mailspring-smart-followups",
     msg("Flag sent threads still awaiting a reply with one-click snooze or follow-up draft."),
   ],
-  ["mailspring-agents", msg("Let local agents read mail without sending it.")],
+  [
+    "mailspring-agents",
+    msg("Ask about selected threads only. The assistant can’t search, send, move or delete mail."),
+  ],
+  [
+    "zed-compare-syntax",
+    msg("See the one expression that changed inside a file full of formatting edits."),
+  ],
   [
     "zed-open-workspace",
     msg(
@@ -179,7 +183,7 @@ const summaries = new Map([
   ],
   [
     "zed-agent-tasks",
-    msg("Hand off selected code or files to an assistant from Zed's task runner."),
+    msg("Save selected code with its file name and line number from Zed’s task runner."),
   ],
   [
     "zed-quiet-defaults",
@@ -187,7 +191,8 @@ const summaries = new Map([
   ],
   ["zen-arc-command-chrome", msg("Float the address bar over a full-bleed page, Arc style.")],
   ["zed-minimal-focus", msg("Hide tabs, breadcrumbs, scrollbars and gutter icons.")],
-  ["dbeaver-query-studio", msg("Dark theme, Menlo type and striped result grids.")],
+  [copyMermaid.id, msg("Paste an editable database relationship diagram straight into a README.")],
+  ["dbeaver-query-studio", msg("Scan results with right-aligned numbers.")],
   ["lapce-modal-editing", msg("Edit with Vim keybindings and a visible mode indicator.")],
   [
     "codeedit-focused-defaults",
@@ -207,6 +212,10 @@ const summaries = new Map([
     msg("Press ⌘I to describe what you want and ask Agent Native for a shell command."),
   ],
   [
+    "ghostty-toggle-tabs",
+    msg("Jump straight between logs and a shell even when six other tabs sit between them."),
+  ],
+  [
     "ghostty-assistant-handoff",
     msg("Capture terminal scrollback or screen output for an assistant with Cmd+Shift+A."),
   ],
@@ -218,7 +227,20 @@ const summaries = new Map([
     "univer-agent-mentions",
     msg("Ask Claude or ChatGPT about a cell and get a reply in the same thread."),
   ],
-  ["univer-formula-auditor", msg("Trace a formula’s inputs and see which totals depend on it.")],
+  [
+    "univer-compare-sheets",
+    msg("See exactly which prices changed between two versions of a quote."),
+  ],
+  [
+    "univer-split-rows",
+    msg(
+      "Turn a comma-separated guest list into one row per person with the event details copied down.",
+    ),
+  ],
+  [
+    "univer-formula-auditor",
+    msg("Trace a formula step by step and highlight the cells it uses and affects."),
+  ],
   [
     "univer-unpivot-columns",
     msg(
@@ -234,7 +256,7 @@ const summaries = new Map([
   [
     "openslide-agent-mentions",
     msg(
-      "Tag @Claude or @ChatGPT on any slide comment to tighten copy, charts, or layout without leaving the deck.",
+      "Tag @Claude or @ChatGPT in a slide comment for suggestions about the selected text or region.",
     ),
   ],
   [
@@ -257,32 +279,32 @@ const summaries = new Map([
     "openpencil-stress-test-text",
     msg("Stretch labels by 35% to see which buttons break when the design gets translated."),
   ],
-  ["zen-agent-split-view", msg("Tile Zen beside your full Agent Native chat window.")],
   [
-    "zen-command-center",
-    msg("Switch tabs, jump workspaces and run browser actions from the keyboard."),
+    "openpencil-simulate-colorblindness",
+    msg(
+      "See which red and green chart lines become indistinguishable without changing a single fill.",
+    ),
   ],
+  [
+    "openpencil-merge-shades",
+    msg("Turn six nearly identical grays into one consistent fill across the selection."),
+  ],
+  ["zen-agent-split-view", msg("Tile Zen beside your full Agent Native chat window.")],
   ["zen-ask-my-tabs", msg("Choose pages and edit exactly what goes to your assistant.")],
   ["zen-website-redesign", msg("Save a type size and contrast setting for one site.")],
   ["zen-tab-cleanup", msg("Close duplicate and idle tabs in one pass and restore them later.")],
-  [
-    "zen-little-browser",
-    msg("Preview links in a compact floating window before promoting to a tab."),
-  ],
   [
     "zen-snooze-tabs",
     msg("Send a research tab away until tomorrow morning and have it reopen in its workspace."),
   ],
   ["zen-link-scrolling", msg("Scroll two versions of a document together in split view.")],
-  ["zen-smart-history", msg("Search local browsing history by topic, domain or date on demand.")],
+  ["openclaw-prompt-preflight", msg("Spot a risky action in your prompt before it runs.")],
   [
-    "brave-command-center",
-    msg("Switch Brave tabs and run Agent Native workflows from one palette."),
+    "openclaw-session-brief-export",
+    msg("Take a clean summary of this session into another workspace."),
   ],
-  [
-    "brave-ask-my-tabs",
-    msg("Compare and synthesize chosen Brave tabs with explicit pre-send review."),
-  ],
+  ["zen-smart-history", msg("Search a site within a date range from your keyboard.")],
+  ["brave-ask-my-tabs", msg("Check the sources and wording before sharing a question.")],
   [
     "chrome-devtools-responsive-bar",
     msg(
@@ -313,17 +335,19 @@ const nativeKeys = new Map([
   ["immich:selection-focus", "immich-selection-focus"],
   ["immich:thumbnail-privacy", "immich-thumbnail-privacy"],
   ["opencode", "opencode-review"],
-  ["posthog", "posthog-dense"],
   ["openslide", "openslide-agent-mentions"],
   ["openpencil", "openpencil-agent-mentions"],
-  ["opendaw", "opendaw-count-in"],
+  ["opendaw", "opendaw-strip-silence"],
+  ["appflowy:export-markdown", appFlowyMarkdown.id],
   ["appflowy:assistant", "appflowy-assistant"],
+  ["dbeaver:copy-mermaid", copyMermaid.id],
   ["dbeaver:assistant", "dbeaver-assistant"],
   ["mailspring:keyboard-palette", "mailspring-palette"],
   ["mailspring:mailspring-smart-followups", "mailspring-smart-followups"],
   ["mailspring:check-recipients", "mailspring-check-recipients"],
   ["mailspring:local-agents", "mailspring-agents"],
   ["zen:arc-command-chrome", "zen-arc-command-chrome"],
+  ["zed:compare-syntax", "zed-compare-syntax"],
   ["zed:open-workspace", "zed-open-workspace"],
   ["zed:minimal-focus", "zed-minimal-focus"],
   ["dbeaver:query-studio", "dbeaver-query-studio"],
@@ -333,23 +357,25 @@ const nativeKeys = new Map([
   ["rustyfiles:adaptive-layout", "rustyfiles-adaptive-layout"],
   ["zed:agent-tasks", "zed-agent-tasks"],
   ["zed:quiet-defaults", "zed-quiet-defaults"],
+  ["code-server:ask-selection", "code-server-ask-selection"],
+  ["syncthing:sync-help", "syncthing-sync-help"],
   ["code-server:modern-workbench", "code-server-modern-workbench"],
   ["code-server:vertical-tabs", "code-server-vertical-tabs"],
+  ["ghostty:toggle-tabs", "ghostty-toggle-tabs"],
   ["ghostty:assistant-handoff", "ghostty-assistant-handoff"],
   ["ghostty:fix-this-error", "ghostty-fix-this-error"],
   ["ghostty:natural-language-terminal", "ghostty-natural-language-terminal"],
   ["ghostty:macos-comfort", "ghostty-macos-comfort"],
   ["openpencil:comments", "openpencil-agent-mentions"],
   ["zen:agent-split-view", "zen-agent-split-view"],
-  ["zen:command-center", "zen-command-center"],
   ["zen:ask-my-tabs", "zen-ask-my-tabs"],
   ["zen:website-redesign", "zen-website-redesign"],
   ["zen:tab-cleanup", "zen-tab-cleanup"],
-  ["zen:little-browser", "zen-little-browser"],
   ["zen:snooze-tabs", "zen-snooze-tabs"],
   ["zen:link-scrolling", "zen-link-scrolling"],
   ["zen:smart-history", "zen-smart-history"],
-  ["brave:command-center", "brave-command-center"],
+  ["openclaw:prompt-preflight", "openclaw-prompt-preflight"],
+  ["openclaw:session-brief-export", "openclaw-session-brief-export"],
   ["brave:ask-my-tabs", "brave-ask-my-tabs"],
   ["chrome-devtools:responsive-bar", "chrome-devtools-responsive-bar"],
   ["chrome-devtools:quick-ports", "chrome-devtools-quick-ports"],
@@ -386,7 +412,7 @@ export function modSummary(id: string, resolve: MessageResolver = m) {
 // Only these specific frames in the app gallery show the feature enabled.
 // Other entries can include a stock control, an illustration or an unrelated app view.
 const galleryFrames = new Map<string, readonly [string, ...number[]]>([
-  ["photocraft-comments", ["photocraft-comments", 0]],
+  ["dbeaver-query-studio", ["dbeaver-query-studio", 0, 1]],
   ["photocraft-darkroom", ["photocraft-darkroom", 0, 1]],
   ["mail-priority-inbox", ["mail-priority-inbox", 1]],
   ["mail-split-pane", ["mail-2", 2]],
@@ -421,7 +447,6 @@ export function modImages(id: string): readonly string[] {
   );
   // Lead with the feature in use, before the empty composer or setup view.
   switch (key) {
-    case "photocraft-comments":
     case "mail-compose-dock":
     case "mail-priority-inbox":
     case "mail-split-pane":

@@ -240,6 +240,9 @@ NodeTest.test(
       constructor(tag: string) {
         this.tagName = tag.toUpperCase();
       }
+      focus() {
+        doc.active = this;
+      }
       get isConnected() {
         return true;
       }
@@ -276,7 +279,7 @@ NodeTest.test(
         }
       }
     }
-    const doc = { createElement: (tag: string) => new Node(tag) };
+    const doc = { active: null as Node | null, createElement: (tag: string) => new Node(tag) };
     const ctx: Record<string, unknown> = {
       URL,
       Date,
@@ -364,6 +367,12 @@ NodeTest.test(
       back: () => {},
       review: () => {},
     });
+
+    NodeAssert.equal(doc.active?.type, "text");
+    for (const listener of doc.active!.listeners.get("keydown") ?? []) {
+      listener({ key: "Enter", isComposing: true });
+    }
+    NodeAssert.equal(executedArgs.length, 0);
 
     // Private Banking tab must never be rendered in the list
     const renderedText = root

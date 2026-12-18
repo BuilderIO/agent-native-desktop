@@ -29,8 +29,9 @@ function makeStatus(
       ? [
           {
             id: "agent-tasks",
-            name: "Assistant handoff & Git tasks",
-            summary: "Adds assistant handoff and Git tasks.",
+            name: "Ask from Zed",
+            summary:
+              "Save selected code with its file name and line number from Zed’s task runner.",
             enabled: enabled.has("agent-tasks"),
           },
           {
@@ -41,6 +42,12 @@ function makeStatus(
           },
         ]
       : [
+          {
+            id: "toggle-tabs",
+            name: "Toggle tabs",
+            summary: "Switch between tabs.",
+            enabled: enabled.has("toggle-tabs"),
+          },
           {
             id: "assistant-handoff",
             name: "Assistant scrollback & screen handoff",
@@ -225,6 +232,7 @@ it.each([
             id,
             installed,
             supported: true,
+            editableWorkspace: workspace,
             canRollbackEdit,
             mods: [{ id: slug, enabled }],
           },
@@ -258,24 +266,15 @@ it("renders custom icons, 2-image 16:10 galleries and independent toggles for al
       "Zen Browser",
       [
         ["agent-split-view", "Agent Split View"],
-        ["command-center", "Browser Command Center"],
         ["ask-my-tabs", "Ask across tabs"],
         ["website-redesign", "Site reading styles"],
         ["tab-cleanup", "Archive idle tabs"],
-        ["little-browser", "Little Browser"],
         ["snooze-tabs", "Snooze tabs"],
         ["link-scrolling", "Link scrolling"],
-        ["smart-history", "Smart History"],
+        ["smart-history", "Find a past visit"],
       ],
     ],
-    [
-      "brave",
-      "Brave Browser",
-      [
-        ["command-center", "Browser Command Center"],
-        ["ask-my-tabs", "Ask My Tabs"],
-      ],
-    ],
+    ["brave", "Brave Browser", [["ask-my-tabs", "Compare selected tabs"]]],
   ] as const) {
     source.mockReset();
     const enabled = new Set<string>();
@@ -324,11 +323,12 @@ it("renders custom icons, 2-image 16:10 galleries and independent toggles for al
     }
 
     // Independent selection: enable only the first mod; all others remain unselected
-    const [firstId, firstName] = expectedMods[0]!;
-    const [, secondName] = expectedMods[1]!;
+    const [[firstId, firstName], ...remainingMods] = expectedMods;
     await screen.getByRole("button", { name: `Get ${firstName}` }).click();
     await expect.element(screen.getByRole("button", { name: `Manage ${firstName}` })).toBeEnabled();
-    await expect.element(screen.getByRole("button", { name: `Get ${secondName}` })).toBeEnabled();
+    for (const [, name] of remainingMods) {
+      await expect.element(screen.getByRole("button", { name: `Get ${name}` })).toBeEnabled();
+    }
     expect(source).toHaveBeenCalledWith({
       action: "nativeExternalSetMod",
       id: appId,
@@ -336,4 +336,45 @@ it("renders custom icons, 2-image 16:10 galleries and independent toggles for al
       enabled: true,
     });
   }
+});
+
+it("explains Ghostty Accessibility access before enabling the last-tab shortcut", async () => {
+  source.mockReset();
+  confirm.mockReset().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  source.mockImplementation(async (request: { enabled?: boolean }) => ({
+    nativeExternal: makeStatus("ghostty", {
+      installed: true,
+      enabledMods: request.enabled ? ["toggle-tabs"] : [],
+    }),
+  }));
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <NativeExternalDetailMods appId="ghostty" appName="Ghostty" />
+    </GTProvider>,
+  );
+  const get = screen.getByRole("button", { name: "Get Toggle tabs" });
+  await expect
+    .element(
+      screen.getByText(
+        "Jump straight between logs and a shell even when six other tabs sit between them.",
+      ),
+    )
+    .toBeVisible();
+  const card = screen.container.querySelector('[data-mod-card="ghostty:toggle-tabs"]');
+  const images = Array.from(card?.querySelectorAll("img") ?? []);
+  await Promise.all(images.map((image) => image.decode()));
+  expect(images.some((image) => image.naturalWidth * 10 === image.naturalHeight * 16)).toBe(true);
+  await get.click();
+  expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/Accessibility.*⌘B/));
+  expect(source).not.toHaveBeenCalledWith(
+    expect.objectContaining({ action: "nativeExternalSetMod" }),
+  );
+  await get.click();
+  await expect.element(screen.getByRole("button", { name: "Manage Toggle tabs" })).toBeEnabled();
+  expect(source).toHaveBeenLastCalledWith({
+    action: "nativeExternalSetMod",
+    id: "ghostty",
+    slug: "toggle-tabs",
+    enabled: true,
+  });
 });

@@ -1,3 +1,4 @@
+import { m } from "~/i18n/messages";
 import { sourcePackages } from "@agent-native/shell/sourcePackages";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { expect, it } from "vite-plus/test";
@@ -27,31 +28,43 @@ it("gives each Excalidraw mod its own card and never borrows the Code window", (
     "Code window",
     "Fixed Dark Mode",
     "Present frames",
-    "Frame Navigator",
-    "Paste Mermaid Diagrams",
     "Paste table",
     "Insert equation",
     "Export grid",
     "Highlight words",
+    "Agent mentions",
   ]);
   expect(editorPatchIdea("excalidraw", "0".repeat(64))).toBeNull();
   expect(editorPatchIdea("excalidraw", sourcePackages["excalidraw-slides"].patchId)?.name).toBe(
     "Present frames",
   );
-  expect(
-    editorPatchIdea("excalidraw", sourcePackages["excalidraw-frame-navigator"].patchId)?.name,
-  ).toBe("Frame Navigator");
-  expect(
-    editorPatchIdea("excalidraw", sourcePackages["excalidraw-mermaid-import"].patchId)?.name,
-  ).toBe("Paste Mermaid Diagrams");
 });
 
-it("gives each FigCraft and Squoosh mod its own card with matching patch digest", () => {
+it("gives each FigCraft, PDFCraft, Squoosh and openDAW mod its own card", () => {
   for (const [appId, expected] of [
-    ["figcraft", ["Classic UI", "Pinned Swatches", "Export sets"]],
+    [
+      "figcraft",
+      [
+        "Classic UI",
+        "Pinned Swatches",
+        "Export sets",
+        "Merge shades",
+        "Compare gaps",
+        "Stress test text",
+        "Simulate colorblindness",
+      ],
+    ],
+    ["pdfcraft", ["Compare scanned text", "Agent mentions", "Find blanks"]],
+    ["opendaw", ["Strip silence", "Select alternates"]],
     [
       "squoosh",
-      ["Compress multiple images", "Compression recipes", "Crop freely", "Choose background"],
+      [
+        "Compress multiple images",
+        "Compression recipes",
+        "Crop freely",
+        "Choose background",
+        "Limit size",
+      ],
     ],
   ] as const) {
     const spec = editorSourceById(appId)!;
@@ -65,24 +78,23 @@ it("gives each FigCraft and Squoosh mod its own card with matching patch digest"
       expect(idea!.instructions).not.toBe(base!.instructions);
       names.push(idea!.name);
     }
-    expect(names).toEqual([...expected]);
+    expect(names.map((name) => m(name))).toEqual([...expected]);
   }
 });
 
 it("maps each additional editor patch to its own distinct card", () => {
   for (const [appId, modId, expectedName] of [
-    ["excalidraw", "excalidraw-mermaid-import", "Paste Mermaid Diagrams"],
-    ["opendaw", "opendaw-strip-silence", "Strip silence"],
     ["openpencil", "openpencil-spacing-guides", "Compare gaps"],
     ["openpencil", "openpencil-remap-fonts", "Remap fonts"],
     ["openpencil", "openpencil-stress-test-text", "Stress test text"],
+    ["openpencil", "openpencil-simulate-colorblindness", "Simulate colorblindness"],
+    ["openpencil", "openpencil-merge-shades", "Merge shades"],
     ["univer", "univer-agent-mentions", "Agent mentions"],
-    ["univer", "univer-formula-auditor", "Univer: Formula Auditor & Precedent Highlighter"],
+    ["univer", "univer-formula-auditor", "Audit formulas"],
     ["openslide", "openslide-skip-slides", "Skip slides"],
     ["openslide", "openslide-speaker-notes", "Rehearse slide timing"],
     ["openslide", "openslide-print-handouts", "Print handouts"],
     ["openslide", "openslide-loop-slides", "Loop slides"],
-    ["super-productivity", "super-productivity-focus-bar", "Compact Focus Timer Bar"],
   ] as const) {
     const pkg = sourcePackages[modId];
     const idea = editorPatchIdea(appId, pkg.patchId);
@@ -100,8 +112,10 @@ it("maps Flagship Mod Pack 3 OpenCode bookmarks patch to its own distinct card",
   expect(idea!.instructions).toBe(pkg.manifest.metadata.intent);
 });
 
-it("maps Univer Unpivot columns and Match names patches to their own distinct cards", () => {
+it("maps Univer source patches to their own distinct cards", () => {
   for (const [modId, expectedName] of [
+    ["univer-compare-sheets", "Compare sheets"],
+    ["univer-split-rows", "Split rows"],
     ["univer-unpivot-columns", "Unpivot columns"],
     ["univer-match-names", "Match names"],
   ] as const) {

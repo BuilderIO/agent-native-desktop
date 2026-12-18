@@ -1,7 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { appflowyLaunch } from "./appflowyClient";
 import { dbeaverLaunch } from "./dbeaverClient";
-import { gitLaunch } from "./gitDesktopClient";
 import { source } from "./sourceClient";
 
 export type NativeWindowMode = "side-by-side" | "off";
@@ -20,8 +19,6 @@ export function nativeLauncher(appId: string) {
       return appflowyLaunch;
     case "dbeaver":
       return dbeaverLaunch;
-    case "agent-native-git":
-      return gitLaunch;
     default:
       return undefined;
   }

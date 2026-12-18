@@ -19,23 +19,20 @@ it("limits bundled exceptions to their exact path and rejects sponsored surfaces
   }
 });
 
-it.each(["dart", "maven", "git"] as const)(
-  "checks path segments before accepting %s roots",
-  (kind) => {
-    const policy = { kind, editableRoots: ["src/"] };
-    for (const path of [
-      "src/../a.dart",
-      "src//a.dart",
-      "src/./a.dart",
-      "src/a\0.dart",
-      "src/\\a.dart",
-      "src2/a.dart",
-    ]) {
-      expect(sourcePathAllowed(policy, path)).toBe(false);
-    }
-    expect(sourcePathAllowed(policy, "src/a.dart")).toBe(true);
-  },
-);
+it.each(["dart", "maven"] as const)("checks path segments before accepting %s roots", (kind) => {
+  const policy = { kind, editableRoots: ["src/"] };
+  for (const path of [
+    "src/../a.dart",
+    "src//a.dart",
+    "src/./a.dart",
+    "src/a\0.dart",
+    "src/\\a.dart",
+    "src2/a.dart",
+  ]) {
+    expect(sourcePathAllowed(policy, path)).toBe(false);
+  }
+  expect(sourcePathAllowed(policy, "src/a.dart")).toBe(true);
+});
 
 it("accepts Vue only for the editor that declares it and keeps build configuration sealed", () => {
   expect(isAllowedSourceModPath("openpencil", "src/Canvas.vue")).toBe(true);

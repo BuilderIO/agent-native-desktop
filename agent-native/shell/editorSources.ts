@@ -1,8 +1,14 @@
 import { sourcePackages } from "./sourcePackages.ts";
 import { skylineRelease, skylineSource } from "@agent-native/shell/skylineSource";
 
+export const dbeaverMermaidPatchSha256 =
+  "daa1a2b489f76565591b611173532d0bc7dfb4d6afa5c781057f36d60b6dbda1";
+export const photoCraftCommentsSha256 =
+  "3f1fba2bfe68d77c2d25791408edd5d2a6a8e60f342f7dbbfdaace22afc62c26";
 export const checkRecipientsPatchSha256 =
   "b39a09f5035b9de4429d48a1e3c14539aef5f1442fe69ecf7841223900b7d614";
+export const appFlowyMarkdownSha256 =
+  "f8aa82eedfb68e8724a56140454dd56f05ecde3b4b4885a428148eba147d6e66";
 
 interface EditorCapabilities {
   readonly extraExtensions?: readonly string[];
@@ -266,6 +272,7 @@ export const univerEditorSpec: PnpmViteEditorSourceSpec & EditorSourceSpec = {
       name: sourcePackages["univer-formula-auditor"].manifest.title,
       description: sourcePackages["univer-formula-auditor"].manifest.description,
       sha256: sourcePackages["univer-formula-auditor"].patchId,
+      previousPatchIds: sourcePackages["univer-formula-auditor"].previousPatchIds,
     },
     {
       name: sourcePackages["univer-unpivot-columns"].manifest.title,
@@ -282,6 +289,16 @@ export const univerEditorSpec: PnpmViteEditorSourceSpec & EditorSourceSpec = {
       description: sourcePackages["univer-agent-mentions"].manifest.description,
       sha256: sourcePackages["univer-agent-mentions"].patchId,
     },
+    {
+      name: sourcePackages["univer-compare-sheets"].manifest.title,
+      description: sourcePackages["univer-compare-sheets"].manifest.description,
+      sha256: sourcePackages["univer-compare-sheets"].patchId,
+    },
+    {
+      name: sourcePackages["univer-split-rows"].manifest.title,
+      description: sourcePackages["univer-split-rows"].manifest.description,
+      sha256: sourcePackages["univer-split-rows"].patchId,
+    },
   ],
 };
 
@@ -294,12 +311,12 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     source: "https://github.com/andremichelle/openDAW",
     version: "0.5.2",
     revision: "8984bf5adf302d12e2da3a00200fc24e086d946e",
-    reviewedPatchSha256: sourcePackages["opendaw-count-in"].patchId,
+    reviewedPatchSha256: sourcePackages["opendaw-strip-silence"].patchId,
     additionalReviewedPatches: [
       {
-        name: "Strip silence",
-        description: sourcePackages["opendaw-strip-silence"].manifest.description,
-        sha256: sourcePackages["opendaw-strip-silence"].patchId,
+        name: sourcePackages["opendaw-select-alternates"].manifest.title,
+        description: sourcePackages["opendaw-select-alternates"].manifest.description,
+        sha256: sourcePackages["opendaw-select-alternates"].patchId,
       },
     ],
     webDir: "packages/app/studio",
@@ -323,12 +340,33 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         name: "Pinned Swatches",
         description: sourcePackages["figcraft-swatch-pinning"].manifest.description,
         sha256: sourcePackages["figcraft-swatch-pinning"].patchId,
+        previousPatchIds: sourcePackages["figcraft-swatch-pinning"].previousPatchIds,
       },
       {
         name: sourcePackages["figcraft-export-presets"].manifest.title,
         description: sourcePackages["figcraft-export-presets"].manifest.description,
         sha256: sourcePackages["figcraft-export-presets"].patchId,
         previousPatchIds: sourcePackages["figcraft-export-presets"].previousPatchIds,
+      },
+      {
+        name: "Merge shades",
+        description: sourcePackages["figcraft-merge-shades"].manifest.description,
+        sha256: sourcePackages["figcraft-merge-shades"].patchId,
+      },
+      {
+        name: "Compare gaps",
+        description: sourcePackages["figcraft-compare-gaps"].manifest.description,
+        sha256: sourcePackages["figcraft-compare-gaps"].patchId,
+      },
+      {
+        name: "Stress test text",
+        description: sourcePackages["figcraft-stress-test-text"].manifest.description,
+        sha256: sourcePackages["figcraft-stress-test-text"].patchId,
+      },
+      {
+        name: sourcePackages["figcraft-simulate-colorblindness"].manifest.title,
+        description: sourcePackages["figcraft-simulate-colorblindness"].manifest.description,
+        sha256: sourcePackages["figcraft-simulate-colorblindness"].patchId,
       },
     ],
     webDir: "apps/figcraft-web",
@@ -381,6 +419,19 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     version: "0.23.2",
     revision: "1955e5635f37405e001a086eb00f06762d3296a7",
     reviewedPatchSha256: sourcePackages["pdfcraft-ocr"].patchId,
+    previousReviewedPatchSha256: sourcePackages["pdfcraft-ocr"].previousPatchIds,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["pdfcraft-agent-mentions"].manifest.title,
+        description: sourcePackages["pdfcraft-agent-mentions"].manifest.description,
+        sha256: sourcePackages["pdfcraft-agent-mentions"].patchId,
+      },
+      {
+        name: sourcePackages["pdfcraft-find-blanks"].manifest.title,
+        description: sourcePackages["pdfcraft-find-blanks"].manifest.description,
+        sha256: sourcePackages["pdfcraft-find-blanks"].patchId,
+      },
+    ],
     webDir: "apps/pdfcraft-web",
     cargoBin: "pdfcraft-web",
     cargoProfile: "release",
@@ -415,16 +466,6 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         previousPatchIds: sourcePackages["excalidraw-slides"].previousPatchIds,
       },
       {
-        name: "Frame Navigator",
-        description: sourcePackages["excalidraw-frame-navigator"].manifest.description,
-        sha256: sourcePackages["excalidraw-frame-navigator"].patchId,
-      },
-      {
-        name: "Paste Mermaid Diagrams",
-        description: sourcePackages["excalidraw-mermaid-import"].manifest.description,
-        sha256: sourcePackages["excalidraw-mermaid-import"].patchId,
-      },
-      {
         name: sourcePackages["excalidraw-paste-table"].manifest.title,
         description: sourcePackages["excalidraw-paste-table"].manifest.description,
         sha256: sourcePackages["excalidraw-paste-table"].patchId,
@@ -443,6 +484,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         name: "Highlight words",
         description: sourcePackages["excalidraw-highlight-words"].manifest.description,
         sha256: sourcePackages["excalidraw-highlight-words"].patchId,
+      },
+      {
+        name: "Agent mentions",
+        description: sourcePackages["excalidraw-agent-mentions"].manifest.description,
+        sha256: sourcePackages["excalidraw-agent-mentions"].patchId,
       },
     ],
     webDir: "excalidraw-app",
@@ -478,6 +524,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         description: sourcePackages["squoosh-choose-background"].manifest.description,
         sha256: sourcePackages["squoosh-choose-background"].patchId,
       },
+      {
+        name: sourcePackages["squoosh-limit-size"].manifest.title,
+        description: sourcePackages["squoosh-limit-size"].manifest.description,
+        sha256: sourcePackages["squoosh-limit-size"].patchId,
+      },
     ],
     webDir: ".",
     nodeMajor: 22,
@@ -495,20 +546,9 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     previousReviewedPatchSha256: sourcePackages["super-productivity-focus3"].previousPatchIds,
     additionalReviewedPatches: [
       {
-        name: "All Tasks",
-        description:
-          "See every task across Inbox, projects and backlog in one filterable master list.",
-        sha256: sourcePackages["super-productivity-alltasks"].patchId,
-      },
-      {
         name: "Reschedule overdue tasks",
         description: "Move missed plans together without changing deadlines.",
         sha256: sourcePackages["super-productivity-freshstart"].patchId,
-      },
-      {
-        name: "Compact Focus Timer Bar",
-        description: sourcePackages["super-productivity-focus-bar"].manifest.description,
-        sha256: sourcePackages["super-productivity-focus-bar"].patchId,
       },
     ],
     webDir: ".",
@@ -543,7 +583,6 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     source: "https://github.com/PostHog/posthog",
     version: "2026-12-15",
     revision: "91bf421c3992a75773e7b2a5194978f76b57fa22",
-    reviewedPatchSha256: sourcePackages["posthog-dense"].patchId,
     webDir: "frontend",
     nodeMajor: 26,
     pnpmVersion: "11.28.5",
@@ -583,6 +622,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     version: "2.5.1",
     revision: "d98c6c183c72d0f9aa66108721b2a27c04936df2",
     reviewedPatchSha256: sourcePackages["opencode-review"].patchId,
+    previousReviewedPatchSha256: sourcePackages["opencode-review"].previousPatchIds,
     additionalReviewedPatches: [
       {
         name: "Diff bookmarks",
@@ -624,6 +664,16 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         name: "Stress test text",
         description: sourcePackages["openpencil-stress-test-text"].manifest.description,
         sha256: sourcePackages["openpencil-stress-test-text"].patchId,
+      },
+      {
+        name: "Simulate colorblindness",
+        description: sourcePackages["openpencil-simulate-colorblindness"].manifest.description,
+        sha256: sourcePackages["openpencil-simulate-colorblindness"].patchId,
+      },
+      {
+        name: "Merge shades",
+        description: sourcePackages["openpencil-merge-shades"].manifest.description,
+        sha256: sourcePackages["openpencil-merge-shades"].patchId,
       },
     ],
     webDir: ".",
@@ -693,7 +743,7 @@ export function isSourceEditableEditor(id: string): id is EditorSourceSpec["id"]
 
 // Shared by the editable idea and the matching pinned patch when adapting it.
 export const editorPatchIntents = {
-  opendaw: sourcePackages["opendaw-count-in"].manifest.metadata.intent,
+  opendaw: sourcePackages["opendaw-strip-silence"].manifest.metadata.intent,
   figcraft: sourcePackages["figcraft-classic"].manifest.metadata.intent,
   photocraft: sourcePackages["photocraft-history"].manifest.metadata.intent,
   pdfcraft: sourcePackages["pdfcraft-ocr"].manifest.metadata.intent,
@@ -702,7 +752,6 @@ export const editorPatchIntents = {
   squoosh: sourcePackages["squoosh-batch"].manifest.metadata.intent,
   excalidraw: sourcePackages["excalidraw-code"].manifest.metadata.intent,
   "super-productivity": sourcePackages["super-productivity-focus3"].manifest.metadata.intent,
-  posthog: sourcePackages["posthog-dense"].manifest.metadata.intent,
   openslide: sourcePackages["openslide-agent-mentions"].manifest.metadata.intent,
   openpencil: sourcePackages["openpencil-agent-mentions"].manifest.metadata.intent,
   univer:

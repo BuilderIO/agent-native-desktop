@@ -39,14 +39,6 @@ export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
       gt("Vertical Tabs"),
       gt("Search open files by editor group in a sidebar you can toggle with Option+Shift+V."),
     ],
-    "journal-shortcut": [
-      gt("Journal shortcut"),
-      gt("Press Option J in a note to add today's journal tag."),
-    ],
-    "sync-summary": [
-      gt("Sync summary"),
-      gt("Show how many folders are up to date, working or need attention."),
-    ],
     "library-shortcuts": [
       gt("Library shortcuts"),
       gt("Press Alt + Shift + 1, 2 or 3 to open Photos, Albums or Favorites."),
@@ -60,49 +52,23 @@ export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
       gt("Blur photos until you point at a thumbnail or focus it with the keyboard."),
     ],
     "sync-help": [
-      gt("Sync help"),
+      gt("Copy a sync report"),
       gt(
-        "Add a button that copies a short sync status for an assistant, without folder names, paths or device IDs.",
+        "Open Help to check exactly what you’ll copy. Folder names, paths and device IDs stay private.",
       ),
     ],
-    "larger-text": [gt("Larger text"), gt("Scale notes, menus and spacing up about 12 percent.")],
     "ask-selection": [
-      gt("Ask @Agent about selection"),
-      gt(
-        "Add a status-bar button and Option+Shift+A shortcut to copy the active file and selection for a local Agent-Native assistant.",
-      ),
-    ],
-    "focus-workbench": [
-      gt("Compact Focus Mode"),
-      gt(
-        "Press Option+Shift+Z to dim sidebar and status chrome inside the embedded IDE tab. Turning it off restores stock Code OSS.",
-      ),
+      gt("Ask about selected code"),
+      gt("Copy selected code and its file name for chat from the context menu or Command Palette."),
     ],
     "prompt-preflight": [
-      gt("Prompt Preflight & Action Guard"),
-      gt(
-        "Show live token estimates, flag high-impact actions before sending, and insert plan-first or read-only prompt scaffolds (Option+Shift+P).",
-      ),
+      gt("Check before sending"),
+      gt("Spot a risky action in your prompt before it runs."),
     ],
     "session-brief-export": [
-      gt("Redacted Session Brief"),
-      gt(
-        "Copy visible turns as a secret-redacted Markdown brief for handing off to another Agent Native workspace (Option+Shift+E).",
-      ),
+      gt("Copy a handoff"),
+      gt("Take a clean summary of this session into another workspace."),
     ],
-    "prompt-starters": [
-      gt("Prompt starters"),
-      gt("Buttons above the message box that start a summary, rewrite or plan."),
-    ],
-    "answer-style": [
-      gt("Answer style"),
-      gt("Buttons under the message box that ask for a shorter or step-by-step answer."),
-    ],
-    "image-starter": [
-      gt("Image starter"),
-      gt("Press Option G to add a ready-to-run image graph that needs no model."),
-    ],
-    "run-time": [gt("Run time"), gt("Show how long your last run took.")],
     "responsive-bar": [
       gt("Responsive Viewport Bar"),
       gt(

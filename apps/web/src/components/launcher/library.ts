@@ -298,22 +298,6 @@ const comfyuiApp: ArtcraftApp = {
   url: "",
   source: "https://github.com/Comfy-Org/ComfyUI",
 };
-// Unofficial GitHub Desktop fork, built on this Mac from pinned open source.
-const gitDesktopApp: ArtcraftApp = {
-  id: "agent-native-git",
-  name: "GitHub Desktop",
-  get summary() {
-    return m(msg("Review changes, switch branches and commit on your Mac."));
-  },
-  get category() {
-    return m(msg("Developer tools"));
-  },
-  url: "",
-  source: "https://github.com/desktop/desktop",
-};
-export function isGitDesktopApp(app: { readonly id: string }) {
-  return app.id === gitDesktopApp.id;
-}
 const appflowyApp: ArtcraftApp = {
   id: "appflowy",
   name: "AppFlowy",
@@ -355,8 +339,7 @@ export function isNativeApp(app: ArtcraftApp) {
     app.id === appflowyApp.id ||
     app.id === dbeaverApp.id ||
     app.id === mailspringApp.id ||
-    isExternalNativeApp(app) ||
-    isGitDesktopApp(app)
+    isExternalNativeApp(app)
   );
 }
 export const editors = [
@@ -365,7 +348,6 @@ export const editors = [
   excalidraw,
   t3App,
   ...nativeExternalCatalog,
-  gitDesktopApp,
   appflowyApp,
   mailspringApp,
   dbeaverApp,
@@ -423,7 +405,6 @@ export function canGet(app: ArtcraftApp) {
   // Keep existing copies openable and removable while these apps are off the Store.
   if (
     app.id === mailspringApp.id ||
-    isGitDesktopApp(app) ||
     app.id === skylineApp.id ||
     (isExternalNativeApp(app) && !isExternalNativeStoreEnabled(app.id))
   )
@@ -1571,9 +1552,6 @@ export async function acquire(
     }
     if (!prerequisite && app.id === t3App.id)
       window.dispatchEvent(new Event("launcher-source-updated"));
-    const nativeGit = isGitDesktopApp(app)
-      ? await source({ action: action === "get" ? "gitInstall" : "gitStatus" })
-      : null;
     const appFlowyVersion =
       app.id === appflowyApp.id
         ? action === "check"
@@ -1581,10 +1559,7 @@ export async function acquire(
           : await ensureAppFlowy(prerequisite)
         : undefined;
     // A declined native download returns the original uninstalled status.
-    if (
-      appFlowyVersion === null ||
-      (nativeGit && action === "get" && (!nativeGit.git?.installed || !nativeGit.git.version))
-    ) {
+    if (appFlowyVersion === null) {
       trackDesktopEvent("desktop.app.install_cancelled", { appId: app.id, appKind: kind });
       patch({ busy: null });
       return;
@@ -1776,27 +1751,25 @@ export async function acquire(
             version: appFlowyVersion ?? nativeDBeaver?.dbeaver?.version ?? "26.3.0",
             checkedAt: Date.now(),
           }
-        : nativeGit
-          ? { url: "", version: nativeGit.git?.version ?? "", checkedAt: Date.now() }
-          : nativeMailspring
-            ? {
-                url: "",
-                version: nativeMailspring.mailspring?.version ?? "1.26.2",
-                checkedAt: Date.now(),
-              }
-            : app.web && runtime
-              ? await downloading(
-                  app.id,
-                  runtime.ensure(app.id, action === "check" ? "now" : (old?.schedule ?? "weekly")),
-                )
-              : managedSourceEdition?.editionUrl
-                ? {
-                    url: managedSourceEdition.editionUrl,
-                    version:
-                      managedSourceEdition.activeVersion ?? managedSourceEdition.version ?? "web",
-                    checkedAt: Date.now(),
-                  }
-                : { url: app.url, version: "web", checkedAt: Date.now() };
+        : nativeMailspring
+          ? {
+              url: "",
+              version: nativeMailspring.mailspring?.version ?? "1.26.2",
+              checkedAt: Date.now(),
+            }
+          : app.web && runtime
+            ? await downloading(
+                app.id,
+                runtime.ensure(app.id, action === "check" ? "now" : (old?.schedule ?? "weekly")),
+              )
+            : managedSourceEdition?.editionUrl
+              ? {
+                  url: managedSourceEdition.editionUrl,
+                  version:
+                    managedSourceEdition.activeVersion ?? managedSourceEdition.version ?? "web",
+                  checkedAt: Date.now(),
+                }
+              : { url: app.url, version: "web", checkedAt: Date.now() };
     if (beforeOpen && !hostedEditor) await waitForChoice();
     if (appFlowyVersion && !prerequisite && action !== "check" && requestedFrom === selection) {
       setGetStage(app.id, "opening");
@@ -2125,7 +2098,6 @@ export async function removeEditor(app: ArtcraftApp) {
     else if (isLocalWebId(app.id)) await source({ action: "localWebRemove", id: app.id });
     else if (isDeveloperToolApp(app.id))
       await source({ action: "developerToolRemove", id: app.id });
-    else if (isGitDesktopApp(app)) await source({ action: "gitRemove" });
     else if (app.id === appflowyApp.id) await source({ action: "appflowyRemove" });
     else if (app.id === mailspringApp.id) await source({ action: "mailspringRemove" });
     else if (app.id === dbeaverApp.id) await source({ action: "dbeaverRemove" });

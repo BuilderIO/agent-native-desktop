@@ -576,7 +576,8 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
   const port = channel.port1;
   const environment = readPrimaryEnvironmentId();
   // Use the same gate for the visible picker and late posts from a mounted guest.
-  let mentionsEnabled = isEditorMentionApp(app) && app !== "figcraft" && app !== "photocraft";
+  let mentionsEnabled =
+    !drawing && isEditorMentionApp(app) && app !== "figcraft" && app !== "photocraft";
   const roster = () => (mentionsEnabled ? workspaceAppAssistantMentions(environment, true) : null);
   const sync = () => {
     const target = roster();
@@ -588,7 +589,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
       : [];
     port.postMessage({ type: "assistants", assistants }, []);
   };
-  const stop = drawing ? undefined : subscribeWorkspaceAppAssistantMentions(sync);
+  let stop = drawing ? undefined : subscribeWorkspaceAppAssistantMentions(sync);
   async function mention(raw: unknown) {
     if (
       activeEditor() !== id ||
@@ -664,6 +665,8 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
                   text:
                     app === "figcraft" ||
                     app === "photocraft" ||
+                    app === "pdfcraft" ||
+                    app === "excalidraw" ||
                     app === "openpencil" ||
                     app === "univer" ||
                     app === "openslide"
@@ -723,6 +726,24 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
   const bridge: Editor = { send: edit, scene, environment, grants: new Map() };
   editors.set(id, bridge);
   port.onmessage = ({ data }) => {
+    // Only the installed comment tool on the local drawing can request the roster.
+    if (
+      data?.type === "commentsReady" &&
+      drawing &&
+      url === window.location.protocol + "//excalidraw.artcraft.invalid/" &&
+      !mentionsEnabled
+    ) {
+      mentionsEnabled = true;
+      stop = subscribeWorkspaceAppAssistantMentions(sync);
+      sync();
+      return;
+    }
+    if (data?.type === "mention" && Number.isSafeInteger(data.id)) {
+      void mention(data.mention)
+        .catch(() => false)
+        .then((ok) => port.postMessage({ type: "result", id: data.id, ok }, []));
+      return;
+    }
     if (data?.type === "canvas") {
       const fingerprint =
         typeof data.fingerprint === "string" && /^[0-9]{1,6}:[0-9a-f]{1,8}$/.test(data.fingerprint)
@@ -851,11 +872,6 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
         publishAppSelection(key, id, name, null);
       }
       revokeStaleChartReads(key);
-    }
-    if (data?.type === "mention" && Number.isSafeInteger(data.id)) {
-      void mention(data.mention)
-        .catch(() => false)
-        .then((ok) => port.postMessage({ type: "result", id: data.id, ok }, []));
     }
   };
   const origin = url.slice(0, -1);

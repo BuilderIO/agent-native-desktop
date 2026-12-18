@@ -21,7 +21,7 @@ const desktopPitches = {
   zed: msg("Edit several files in a single view."),
   musescore: msg("Start a new score and pick your instruments at launch."),
   helio: msg("Sketch melodies with Studio Blues in your scale picker."),
-  audacity: msg("Edit multitrack audio offline with 25% larger controls."),
+  audacity: msg("Edit and record multitrack audio offline."),
 };
 
 export const desktopPromoIds = Object.keys(desktopPitches);

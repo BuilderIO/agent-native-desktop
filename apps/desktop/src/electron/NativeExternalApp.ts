@@ -15,6 +15,7 @@ import {
   ghosttyAgentModLines,
   syncGhosttyAgentMods,
 } from "./GhosttyAgent.ts";
+import { createGhosttyToggleTabs } from "./GhosttyToggleTabs.ts";
 import { COMPOSITOR_NATIVE_MANIFEST } from "./CompositorSupport.ts";
 import { RUSTYFILES_NATIVE_MANIFEST } from "./RustyFilesSupport.ts";
 import { NATIVE_CODE_EDITOR_MANIFESTS } from "./NativeCodeEditorsSupport.ts";
@@ -31,6 +32,15 @@ import {
   zedWorkspaceScriptPath,
   zedWorkspaceTasks,
 } from "./ZedWorkspaceSupport.ts";
+import {
+  buildZedCompareSyntaxScript,
+  ZED_COMPARE_SYNTAX_KEYSTROKE,
+  ZED_COMPARE_SYNTAX_MOD_ID,
+  ZED_COMPARE_SYNTAX_TASK_LABEL,
+  zedCompareSyntaxKeymapEntries,
+  zedCompareSyntaxScriptPath,
+  zedCompareSyntaxTasks,
+} from "./ZedCompareSyntaxSupport.ts";
 import {
   NATIVE_BROWSER_APP_IDS,
   NATIVE_BROWSER_MANIFESTS,
@@ -162,7 +172,7 @@ export interface NativeExternalManifest {
   readonly editableFiles: readonly string[];
   readonly editableDirs?: readonly string[] | undefined;
   readonly validateEditableFile?: ((file: string, content: string) => void) | undefined;
-  readonly editPrompt: (workspaceDir: string) => string;
+  readonly editPrompt?: (workspaceDir: string) => string;
   readonly syncProfile: (
     profileDir: string,
     enabledMods: ReadonlySet<string>,
@@ -193,6 +203,7 @@ export interface NativeExternalSpawnedProcess {
 }
 
 export interface NativeExternalRunner {
+  readonly ghosttyTabs?: ReturnType<typeof createGhosttyToggleTabs>;
   readonly execFile: (
     file: string,
     args: readonly string[],
@@ -245,7 +256,7 @@ const defaultRunner: NativeExternalRunner = {
 export function defaultNativeExternalRunner(
   onStage?: NativeExternalRunner["onStage"],
 ): NativeExternalRunner {
-  return { ...defaultRunner, onStage };
+  return { ...defaultRunner, onStage, ghosttyTabs: createGhosttyToggleTabs() };
 }
 
 const ZED_MOD_PATCHES: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
@@ -341,12 +352,13 @@ function buildZedHandoffScript(): string {
     "const args = process.argv.slice(1);",
     'if (args[0] === "--") args.shift();',
     "const [scriptPath, kind, worktree, file, row, selection] = args;",
+    'if (kind === "selection" && !selection?.trim()) { console.error("Select code in Zed first."); process.exit(1); }',
     "const profileDir = path.dirname(path.dirname(fs.realpathSync(scriptPath)));",
     'const out = path.join(profileDir, "assistant-requests.jsonl");',
     "fs.mkdirSync(profileDir, { recursive: true, mode: 0o700 });",
     'const rec = { app: "zed", kind: kind ?? "selection", worktree: worktree ?? "", file: file ?? "", row: row ?? "", selection: selection ?? "", createdAt: new Date().toISOString() };',
     'fs.appendFileSync(out, JSON.stringify(rec) + "\\n", { mode: 0o600 });',
-    'console.log("Saved Agent Native assistant handoff for " + (rec.file || rec.worktree || "workspace") + " -> " + out);',
+    'console.log("Selection saved for the assistant.");',
   ].join(" ");
   return [
     ...buildRuntimeResolverPrelude(),
@@ -367,24 +379,6 @@ function zedAgentTasks(profileDir: string) {
       label: `${ZED_AGENT_TASKS_PREFIX}Ask assistant about selection`,
       command: "/bin/sh",
       args: [helper, "selection"],
-      cwd: "$ZED_WORKTREE_ROOT",
-      use_new_terminal: false,
-      allow_concurrent_runs: true,
-      reveal: "always",
-    },
-    {
-      label: `${ZED_AGENT_TASKS_PREFIX}Ask assistant about file`,
-      command: "/bin/sh",
-      args: [helper, "file"],
-      cwd: "$ZED_WORKTREE_ROOT",
-      use_new_terminal: false,
-      allow_concurrent_runs: true,
-      reveal: "always",
-    },
-    {
-      label: `${ZED_AGENT_TASKS_PREFIX}Git status`,
-      command: "git",
-      args: ["status", "-sb"],
       cwd: "$ZED_WORKTREE_ROOT",
       use_new_terminal: false,
       allow_concurrent_runs: true,
@@ -1196,15 +1190,19 @@ async function syncZedTasksFile(
   const tasksPath = NodePath.join(configDir, "tasks.json");
   const handoffHelperPath = zedHandoffScriptPath(profileDir);
   const workspaceHelperPath = zedWorkspaceScriptPath(profileDir);
+  const compareSyntaxHelperPath = zedCompareSyntaxScriptPath(profileDir);
   const agentTasksEnabled = enabledMods.has("agent-tasks");
   const workspaceEnabled = enabledMods.has(ZED_OPEN_WORKSPACE_MOD_ID);
+  const compareSyntaxEnabled = enabledMods.has(ZED_COMPARE_SYNTAX_MOD_ID);
   const desiredList: Array<Record<string, unknown> & { readonly label: string }> = [
     ...(agentTasksEnabled ? zedAgentTasks(profileDir) : []),
     ...(workspaceEnabled ? zedWorkspaceTasks(profileDir) : []),
+    ...(compareSyntaxEnabled ? zedCompareSyntaxTasks(profileDir) : []),
   ];
   const allKnownManagedTasks: Array<Record<string, unknown> & { readonly label: string }> = [
     ...zedAgentTasks(profileDir),
     ...zedWorkspaceTasks(profileDir),
+    ...zedCompareSyntaxTasks(profileDir),
   ];
   const desiredLabels = new Set(desiredList.map((task) => task.label));
   const prevManagedTasks: Record<string, unknown> = { ...state.managedTasks };
@@ -1229,10 +1227,12 @@ async function syncZedTasksFile(
     (!existed ||
       (!hadTrackedTasks &&
         !rawContent?.includes(ZED_AGENT_TASKS_PREFIX) &&
-        !rawContent?.includes(ZED_OPEN_WORKSPACE_TASK_LABEL)))
+        !rawContent?.includes(ZED_OPEN_WORKSPACE_TASK_LABEL) &&
+        !rawContent?.includes(ZED_COMPARE_SYNTAX_TASK_LABEL)))
   ) {
     await NodeFSP.rm(handoffHelperPath, { force: true }).catch(() => {});
     await NodeFSP.rm(workspaceHelperPath, { force: true }).catch(() => {});
+    await NodeFSP.rm(compareSyntaxHelperPath, { force: true }).catch(() => {});
     return { managedTasks: undefined, tasksFileCreated: undefined };
   }
 
@@ -1283,6 +1283,13 @@ async function syncZedTasksFile(
     await writeFileIfChanged(
       workspaceHelperPath,
       buildZedWorkspaceScript(buildRuntimeResolverPrelude()),
+      0o700,
+    );
+  }
+  if (compareSyntaxEnabled) {
+    await writeFileIfChanged(
+      compareSyntaxHelperPath,
+      buildZedCompareSyntaxScript(buildRuntimeResolverPrelude()),
       0o700,
     );
   }
@@ -1351,6 +1358,12 @@ async function syncZedTasksFile(
     !expectedNext.some((entry) => taskReferencesHelper(entry, workspaceHelperPath))
   ) {
     await NodeFSP.rm(workspaceHelperPath, { force: true }).catch(() => {});
+  }
+  if (
+    !compareSyntaxEnabled &&
+    !expectedNext.some((entry) => taskReferencesHelper(entry, compareSyntaxHelperPath))
+  ) {
+    await NodeFSP.rm(compareSyntaxHelperPath, { force: true }).catch(() => {});
   }
 
   if (existed && !removedAny && tasksToInsert.length === 0) {
@@ -1438,13 +1451,25 @@ async function syncZedKeymapFile(
 }> {
   const keymapPath = NodePath.join(configDir, "keymap.json");
   const workspaceEnabled = enabledMods.has(ZED_OPEN_WORKSPACE_MOD_ID);
-  const desiredList = workspaceEnabled
-    ? zedWorkspaceKeymapEntries().map((entry) => ({
-        key: ZED_OPEN_WORKSPACE_KEYSTROKE,
-        entry,
-      }))
-    : [];
-  const allKnownManagedKeymaps = zedWorkspaceKeymapEntries();
+  const compareSyntaxEnabled = enabledMods.has(ZED_COMPARE_SYNTAX_MOD_ID);
+  const desiredList = [
+    ...(workspaceEnabled
+      ? zedWorkspaceKeymapEntries().map((entry) => ({
+          key: ZED_OPEN_WORKSPACE_KEYSTROKE,
+          entry,
+        }))
+      : []),
+    ...(compareSyntaxEnabled
+      ? zedCompareSyntaxKeymapEntries().map((entry) => ({
+          key: ZED_COMPARE_SYNTAX_KEYSTROKE,
+          entry,
+        }))
+      : []),
+  ];
+  const allKnownManagedKeymaps = [
+    ...zedWorkspaceKeymapEntries(),
+    ...zedCompareSyntaxKeymapEntries(),
+  ];
   const desiredKeys = new Set(desiredList.map((item) => item.key));
   const prevManagedKeymaps: Record<string, unknown> = { ...state.managedKeymaps };
   const hadTrackedKeymaps = Object.keys(prevManagedKeymaps).length > 0;
@@ -1464,7 +1489,10 @@ async function syncZedKeymapFile(
 
   if (
     desiredList.length === 0 &&
-    (!existed || (!hadTrackedKeymaps && !rawContent?.includes(ZED_OPEN_WORKSPACE_KEYSTROKE)))
+    (!existed ||
+      (!hadTrackedKeymaps &&
+        !rawContent?.includes(ZED_OPEN_WORKSPACE_KEYSTROKE) &&
+        !rawContent?.includes(ZED_COMPARE_SYNTAX_KEYSTROKE)))
   ) {
     return { managedKeymaps: undefined, keymapFileCreated: undefined };
   }
@@ -1843,7 +1871,9 @@ async function syncZedProfile(
     );
     if (
       keymapRaw !== undefined &&
-      (enabledMods.has(ZED_OPEN_WORKSPACE_MOD_ID) || state.managedKeymaps)
+      (enabledMods.has(ZED_OPEN_WORKSPACE_MOD_ID) ||
+        enabledMods.has(ZED_COMPARE_SYNTAX_MOD_ID) ||
+        state.managedKeymaps)
     ) {
       validateZedEditableFile("keymap.json", keymapRaw);
     }
@@ -1883,7 +1913,14 @@ async function cleanupZedProfile(
     if (state.enabledMods.includes(ZED_OPEN_WORKSPACE_MOD_ID)) {
       remainingMods.add(ZED_OPEN_WORKSPACE_MOD_ID);
     }
-    if (!remainingMods.has("agent-tasks") && !remainingMods.has(ZED_OPEN_WORKSPACE_MOD_ID)) {
+    if (state.enabledMods.includes(ZED_COMPARE_SYNTAX_MOD_ID)) {
+      remainingMods.add(ZED_COMPARE_SYNTAX_MOD_ID);
+    }
+    if (
+      !remainingMods.has("agent-tasks") &&
+      !remainingMods.has(ZED_OPEN_WORKSPACE_MOD_ID) &&
+      !remainingMods.has(ZED_COMPARE_SYNTAX_MOD_ID)
+    ) {
       remainingMods.add("agent-tasks");
     }
     errors.push(error instanceof Error ? error.message : "Could not clean up Zed tasks.json.");
@@ -1894,7 +1931,18 @@ async function cleanupZedProfile(
     remainingManagedKeymaps = cleanedKeymaps.managedKeymaps;
     remainingKeymapFileCreated = cleanedKeymaps.keymapFileCreated;
   } catch (error) {
-    remainingMods.add(ZED_OPEN_WORKSPACE_MOD_ID);
+    if (state.enabledMods.includes(ZED_OPEN_WORKSPACE_MOD_ID)) {
+      remainingMods.add(ZED_OPEN_WORKSPACE_MOD_ID);
+    }
+    if (state.enabledMods.includes(ZED_COMPARE_SYNTAX_MOD_ID)) {
+      remainingMods.add(ZED_COMPARE_SYNTAX_MOD_ID);
+    }
+    if (
+      !remainingMods.has(ZED_OPEN_WORKSPACE_MOD_ID) &&
+      !remainingMods.has(ZED_COMPARE_SYNTAX_MOD_ID)
+    ) {
+      remainingMods.add(ZED_OPEN_WORKSPACE_MOD_ID);
+    }
     errors.push(error instanceof Error ? error.message : "Could not clean up Zed keymap.json.");
   }
 
@@ -2049,6 +2097,11 @@ export const NATIVE_EXTERNAL_APP_MANIFESTS: Readonly<
       `Zed · Isolated profile customization\n\nEdit only files inside this isolated Agent Native Zed profile (${workspaceDir}): settings.json, keymap.json, tasks.json or themes/. Never touch ~/.config/zed, ~/Library/Application Support/Zed or global system settings. Keep changes valid JSON and easy to revert.`,
     mods: [
       {
+        id: ZED_COMPARE_SYNTAX_MOD_ID,
+        name: "Compare syntax",
+        summary: "See the one expression that changed inside a file full of formatting edits.",
+      },
+      {
         id: ZED_OPEN_WORKSPACE_MOD_ID,
         name: "Open workspace",
         summary:
@@ -2056,9 +2109,8 @@ export const NATIVE_EXTERNAL_APP_MANIFESTS: Readonly<
       },
       {
         id: "agent-tasks",
-        name: "Assistant handoff & Git tasks",
-        summary:
-          "Adds Agent Native selection/file handoff and Git status tasks to Zed's task runner inside your isolated profile.",
+        name: "Ask from Zed",
+        summary: "Save selected code with its file name and line number from Zed’s task runner.",
       },
       {
         id: "quiet-defaults",
@@ -2102,6 +2154,12 @@ export const NATIVE_EXTERNAL_APP_MANIFESTS: Readonly<
       `Ghostty · Isolated config customization\n\nEdit user.ghostty inside this isolated Agent Native Ghostty profile (${workspaceDir}). Do not edit config.ghostty or mods.ghostty (managed by Store toggles), and never touch ~/.config/ghostty or ~/Library/Application Support/com.mitchellh.ghostty. Use valid Ghostty 1.4 key=value syntax.`,
     mods: [
       ...GHOSTTY_AGENT_MOD_SPECS,
+      {
+        id: "toggle-tabs",
+        name: "Toggle tabs",
+        summary:
+          "Jump straight between logs and a shell even when six other tabs sit between them.",
+      },
       {
         id: "assistant-handoff",
         name: "Assistant scrollback & screen handoff",
@@ -2353,6 +2411,7 @@ function createSingleNativeExternalApp(
   const backupManifestPath = NodePath.join(backupDir, "manifest.json");
   const runtimeDir = NodePath.join(base, "runtime");
   const launchedFilePath = NodePath.join(runtimeDir, "launched.json");
+  const ghosttyTabs = manifest.id === "ghostty" ? runner.ghosttyTabs : undefined;
   const validModIds = new Set(manifest.mods.map((mod) => mod.id));
   const systemSearchPaths =
     runner.systemSearchPaths?.[manifest.id] ?? defaultSystemSearchPaths(manifest);
@@ -2505,6 +2564,14 @@ function createSingleNativeExternalApp(
         ) {
           return null;
         }
+      } else if (manifest.id === "ghostty") {
+        const executable = NodePath.join(parsed.appPath, "Contents/MacOS/ghostty");
+        const config = NodePath.join(profileDir, "config.ghostty");
+        if (
+          line.slice(firstSpace + 1).trimStart() !==
+          `${executable} --config-default-files=false --config-file=${config}`
+        )
+          return null;
       } else if (!line.includes(profileDir)) return null;
       return { pid: parsed.pid, source: parsed.source, appPath: parsed.appPath };
     } catch {
@@ -2539,8 +2606,8 @@ function createSingleNativeExternalApp(
       teamId: detected?.teamId ?? null,
       running: Boolean(running),
       profileDir,
-      editableWorkspace,
-      canRollbackEdit: Boolean(state.canRollbackEdit && backupExists),
+      editableWorkspace: manifest.editPrompt ? editableWorkspace : "",
+      canRollbackEdit: Boolean(manifest.editPrompt && state.canRollbackEdit && backupExists),
       enabledMods: state.enabledMods,
       mods: manifest.mods.map((mod) => ({ ...mod, enabled: enabledSet.has(mod.id) })),
     };
@@ -2712,12 +2779,27 @@ function createSingleNativeExternalApp(
         ...state,
         enabledMods: nextMods,
       });
-      await writeState({ ...synced, enabledMods: nextMods });
+      if (modId === "toggle-tabs" && enabled && ghosttyTabs) {
+        await ghosttyTabs.prepare();
+        const running = await readRunningLaunch();
+        if (running && running.appPath === (await detectInstall())?.appPath) {
+          await ghosttyTabs.start(running.pid, running.appPath);
+        }
+      }
+      try {
+        await writeState({ ...synced, enabledMods: nextMods });
+      } catch (error) {
+        if (modId === "toggle-tabs" && !state.enabledMods.includes(modId)) ghosttyTabs?.stop();
+        throw error;
+      }
+      if (modId === "toggle-tabs" && !enabled) ghosttyTabs?.stop();
       return statusImpl();
     });
   }
 
   async function prepareEdit(): Promise<NativeExternalEditSession> {
+    const { editPrompt } = manifest;
+    if (!editPrompt) throw new Error(`${manifest.name} has no editable profile settings.`);
     if (!supported) {
       throw new Error(`${manifest.name} customization requires an Apple silicon Mac.`);
     }
@@ -2842,12 +2924,13 @@ function createSingleNativeExternalApp(
       return {
         status: await statusImpl(),
         workspace: editableWorkspace,
-        prompt: manifest.editPrompt(editableWorkspace),
+        prompt: editPrompt(editableWorkspace),
       };
     });
   }
 
   async function rollbackEdit(): Promise<NativeExternalAppStatus> {
+    if (!manifest.editPrompt) throw new Error(`${manifest.name} has no editable profile settings.`);
     if (!supported) {
       throw new Error(`${manifest.name} customization requires an Apple silicon Mac.`);
     }
@@ -3061,6 +3144,9 @@ function createSingleNativeExternalApp(
         );
       }
       if (running && running.source === "managed" && running.appPath === detected.appPath) {
+        if (ghosttyTabs && (await readState()).enabledMods.includes("toggle-tabs")) {
+          await ghosttyTabs.start(running.pid, running.appPath);
+        }
         // A bare Launch Services retry can race process exit and reopen the personal profile.
         if (["zed", "ghostty", "zen", "brave"].includes(manifest.id)) {
           await runner.execFile("/usr/bin/open", ["-a", detected.appPath]).catch(() => {});
@@ -3128,6 +3214,9 @@ function createSingleNativeExternalApp(
             appPath: detected.appPath,
           }),
         );
+        if (synced.enabledMods.includes("toggle-tabs")) {
+          await ghosttyTabs?.start(child.pid, detected.appPath);
+        }
       }
       return statusImpl();
     });
@@ -3139,6 +3228,7 @@ function createSingleNativeExternalApp(
         throw new Error(`Quit the running isolated ${manifest.name} instance before removing it.`);
       }
       const state = await readState();
+      ghosttyTabs?.stop();
       let cleanupErrors: readonly string[] = [];
       let remainingState: StoredState = { enabledMods: [] };
       if (
@@ -3207,7 +3297,7 @@ function createSingleNativeExternalApp(
 export function createNativeExternalApps(
   root: string,
   supported: boolean,
-  runner: NativeExternalRunner = defaultRunner,
+  runner: NativeExternalRunner = defaultNativeExternalRunner(),
   manifests: Readonly<
     Record<NativeExternalAppId, NativeExternalManifest>
   > = NATIVE_EXTERNAL_APP_MANIFESTS,

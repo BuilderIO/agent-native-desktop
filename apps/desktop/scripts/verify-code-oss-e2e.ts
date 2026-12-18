@@ -17,7 +17,11 @@ import {
 } from "../src/electron/LocalWebProcess.ts";
 import { intelMac } from "../src/electron/MacToolReleases.ts";
 import { unpackPinnedTool, verifyTool } from "../src/electron/T3BuildTools.ts";
-import { CODE_SERVER_SESSION_COOKIE, codeServer } from "../src/electron/localWeb/codeServer.ts";
+import {
+  CODE_SERVER_SESSION_COOKIE,
+  codeServer,
+  prepareAskSelection,
+} from "../src/electron/localWeb/codeServer.ts";
 import { validateProjectFolder } from "../src/electron/localWeb/codeServerProject.ts";
 
 const { values } = NodeUtil.parseArgs({
@@ -171,6 +175,7 @@ async function main() {
       ].map(mkdirPrivate),
     );
 
+    await prepareAskSelection(profile, withBrowser);
     const secret = NodeCrypto.randomBytes(32).toString("base64url");
     const context = {
       socket: socketPath,
@@ -411,7 +416,7 @@ async function main() {
             origin: gateway.origin,
           });
           await page.reload({ waitUntil: "domcontentloaded", timeout: 45_000 });
-          await page.locator(".an-code-ask-btn").waitFor({ state: "visible", timeout: 30_000 });
+          await page.locator(".part.statusbar").waitFor({ state: "visible" });
           if ((await statusColor()) !== CUSTOM_COLOR)
             throw new Error("Custom mod did not visibly change the status bar");
 
@@ -432,17 +437,36 @@ async function main() {
               .first()
               .waitFor({ state: "attached" });
             await trigger();
-            await page.locator(".an-code-ask-toast").waitFor({ state: "visible", timeout: 5_000 });
-            if ((await lines.innerText()).includes("/*"))
-              throw new Error("Ask @Agent also block-commented the selection in the file");
+            await page.waitForFunction(
+              async () => (await navigator.clipboard.readText()) !== "untouched",
+              undefined,
+              { timeout: 5_000 },
+            );
             const copied = await page.evaluate(() => navigator.clipboard.readText());
-            if (!copied.includes("export const greeting = 'hello';"))
-              throw new Error(`Ask @Agent did not copy the selection: ${JSON.stringify(copied)}`);
-            if (copied.includes(SAVE_MARKER))
-              throw new Error("Ask @Agent copied more than the selection");
+            if (
+              !copied.includes("hello.ts") ||
+              !copied.includes("export const greeting = 'hello';")
+            )
+              throw new Error(`Missing file or selection: ${JSON.stringify(copied)}`);
+            if (copied.includes(SAVE_MARKER) || copied.includes(validatedProject))
+              throw new Error("Copied more than the file name and selection");
           };
-          await expectSelectionCopied(() => page.keyboard.press("Alt+Shift+KeyA"));
-          await expectSelectionCopied(() => page.locator(".an-code-ask-btn").click());
+          await expectSelectionCopied(async () => {
+            await page.keyboard.press("F1");
+            await page.keyboard.type("Ask about selected code");
+            await page
+              .locator(".quick-input-list .monaco-list-row")
+              .filter({ hasText: "Ask about selected code" })
+              .first()
+              .click();
+          });
+          await expectSelectionCopied(async () => {
+            await firstLine.click({ button: "right", position: { x: 12, y: 6 } });
+            await page
+              .locator(".monaco-menu .action-label")
+              .filter({ hasText: "Ask about selected code" })
+              .click();
+          });
 
           await page
             .locator('html[data-an-vt-enabled="1"]')
@@ -483,12 +507,6 @@ async function main() {
           if (!(await tabsVisible()))
             throw new Error("Shortcut did not restore the native tab strip");
 
-          await page.keyboard.press("Alt+Shift+KeyZ");
-          const focusActive = await page.evaluate(() =>
-            document.documentElement.classList.contains("an-code-focus"),
-          );
-          if (!focusActive)
-            throw new Error("Focus Workbench starter mod did not toggle an-code-focus");
           await page.screenshot({ path: NodePath.join(evidenceDir, "02-mods-on.png") });
           await browserContext.close();
 
@@ -517,9 +535,7 @@ async function main() {
           await reopenedPage
             .locator(".monaco-workbench")
             .waitFor({ state: "visible", timeout: 45_000 });
-          await reopenedPage
-            .locator(".an-code-ask-btn")
-            .waitFor({ state: "visible", timeout: 30_000 });
+          await reopenedPage.locator(".part.statusbar").waitFor({ state: "visible" });
           const reopenedStatusColor = () =>
             reopenedPage
               .locator(".part.statusbar")
@@ -546,6 +562,7 @@ async function main() {
 
           // Undo all mods and check that no workbench changes survive the reload.
           activeMods = [];
+          await prepareAskSelection(profile, false);
           await reopenedPage.reload({ waitUntil: "domcontentloaded", timeout: 45_000 });
           await reopenedPage
             .locator(".monaco-workbench")
@@ -566,18 +583,13 @@ async function main() {
                 `Status bar after undo: ${await reopenedStatusColor()}, expected ${stockColor}`,
               );
             });
-          const remaining = await reopenedPage.locator(".an-code-ask-btn").count();
-          if (remaining !== 0) throw new Error("Ask @Agent button still present after undo");
+
           if (
             await reopenedPage
               .locator('[data-an-vt-enabled], [data-an-vt-key], link[href*="/__local-web/"]')
               .count()
           )
             throw new Error("Editor redesign still present after undo");
-          const focusStillActive = await reopenedPage.evaluate(() =>
-            document.documentElement.classList.contains("an-code-focus"),
-          );
-          if (focusStillActive) throw new Error("Focus Workbench class persisted after undo");
           await reopenedPage.screenshot({ path: NodePath.join(evidenceDir, "03-reverted.png") });
           await reopenedContext.close();
 

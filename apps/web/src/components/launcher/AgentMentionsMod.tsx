@@ -9,7 +9,7 @@ import { ModCard } from "./ModCard";
 import { InstallsAppNote } from "./InstallsAppNote";
 
 const title = msg("Agent mentions for {app}");
-const layer = msg("Type @ in Layer comments, choose a local agent and check Send before posting.");
+const layer = msg("Select a layer, open Comments beside Layers and type @ to choose an assistant.");
 const pin = msg(
   "Tag your local agents, like Claude or Codex, in a canvas comment. No need to use built-in agents.",
 );

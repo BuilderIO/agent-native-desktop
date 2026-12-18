@@ -155,10 +155,8 @@ it("omits stock controls and never borrows screenshots for unknown mods", () => 
     "simple-sidebar",
     "figcraft-classic",
     "photocraft-history",
-    "pdfcraft-ocr",
     "squoosh-batch",
     "excalidraw-code",
-    "super-productivity-alltasks",
     "mail-unanswered-questions",
     "mail-compose-dock",
     "mail-priority-inbox",
@@ -170,7 +168,7 @@ it("omits stock controls and never borrows screenshots for unknown mods", () => 
     expect(modScreenshots(id)).toEqual([frames[1]]);
   }
   expect(modScreenshots("hyperframes-narration")).toEqual(galleryImages("hyperframes-narration"));
-  for (const id of ["squoosh-presets", "super-productivity-focus3"]) {
+  for (const id of ["pdfcraft-ocr", "squoosh-presets", "super-productivity-focus3"]) {
     expect(modScreenshots(id)).toHaveLength(2);
   }
   const plans = galleryImages("super-productivity-freshstart");
@@ -203,15 +201,15 @@ it("enlarges a single mod with no toggles or unrelated navigation", async () => 
   await userEvent.keyboard("{Escape}");
 });
 
-it("keeps Git and Calendar descriptions on the page without tinted panels or obsolete navigation", async () => {
+it("keeps Plannotator and Calendar descriptions on the page without tinted panels or obsolete navigation", async () => {
   const details = (id: string, name: string) => (
     <GTProvider translations={{ en: {} }} locale="en">
       <StoreGallery id={id} name={name} />
     </GTProvider>
   );
-  await using screen = await render(details("agent-native-git", "GitHub Desktop"));
+  await using screen = await render(details("plannotator", "Plannotator"));
   await expect
-    .element(screen.getByText("Optional diff-line questions for a connected coding assistant"))
+    .element(screen.getByText("Inline comments anchored to specific passages"))
     .toBeVisible();
   expect(screen.container.textContent).not.toContain("Agents tab");
   function checkDescription() {

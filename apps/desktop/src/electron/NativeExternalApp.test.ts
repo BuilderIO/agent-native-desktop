@@ -6,7 +6,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
   NATIVE_BROWSER_APP_IDS,
   NATIVE_EXTERNAL_APP_MANIFESTS,
@@ -458,8 +458,6 @@ describe("createNativeExternalApps", () => {
     expect(tasksWithMod.map((t) => t.label)).toEqual([
       "User task",
       "Agent Native: Ask assistant about selection",
-      "Agent Native: Ask assistant about file",
-      "Agent Native: Git status",
     ]);
     const helperPath = NodePath.join(apps.profileDir("zed"), "bin", "an-zed-handoff.sh");
     expect(
@@ -545,6 +543,47 @@ describe("createNativeExternalApps", () => {
 
     await expect(apps.setMod("zed", "quiet-defaults", true)).rejects.toThrow(/invalid JSON/i);
     expect(await NodeFSP.readFile(settingsPath, "utf8")).toBe("{ broken json");
+  });
+
+  it("attaches Toggle tabs only to the isolated Ghostty process and detaches it on disable or removal", async () => {
+    const root = await makeTempDir();
+    const app = NodePath.join(root, "ghostty", "Ghostty.app");
+    await createFakeBundle(app, "ghostty");
+    const ghosttyTabs = {
+      prepare: vi.fn(async () => ({ file: "/helper", args: [] })),
+      start: vi.fn(async () => {}),
+      stop: vi.fn(),
+    };
+    const runner = makeRunner("ghostty");
+    let command = "";
+    const apps = createNativeExternalApps(root, true, {
+      ...runner,
+      ghosttyTabs,
+      spawn: (file, args) => {
+        command = [file, ...args].join(" ");
+        return { pid: process.pid };
+      },
+      execFile: async (file, args) =>
+        file === "/bin/ps"
+          ? { stdout: "S    " + command, stderr: "" }
+          : runner.execFile(file, args),
+    });
+    await apps.launch("ghostty");
+    expect(ghosttyTabs.start).not.toHaveBeenCalled();
+    ghosttyTabs.prepare.mockRejectedValueOnce(new Error("Grant Accessibility access"));
+    await expect(apps.setMod("ghostty", "toggle-tabs", true)).rejects.toThrow("Accessibility");
+    expect((await apps.status("ghostty")).enabledMods).toEqual([]);
+    await apps.setMod("ghostty", "toggle-tabs", true);
+    expect(ghosttyTabs.start).toHaveBeenCalledWith(process.pid, app);
+    await apps.setMod("ghostty", "toggle-tabs", false);
+    expect(ghosttyTabs.stop).toHaveBeenCalledOnce();
+    command = "unrelated-process " + apps.profileDir("ghostty");
+    await apps.setMod("ghostty", "toggle-tabs", true);
+    expect(ghosttyTabs.start).toHaveBeenCalledTimes(1);
+    await apps.launch("ghostty");
+    expect(ghosttyTabs.start).toHaveBeenCalledTimes(2);
+    await apps.remove("ghostty");
+    expect(ghosttyTabs.stop).toHaveBeenCalledTimes(2);
   });
 
   it("isolates Ghostty config with XDG marker + --config-default-files=false and reversible mod layers", async () => {
@@ -1027,7 +1066,31 @@ describe("createNativeExternalApps", () => {
     await expect(apps.prepareEdit("zed")).rejects.toThrow(/invalid JSON/i);
   });
 
-  it("retains helper for edited tasks in double-quoted profile paths and keeps deleted managed tasks deleted until re-enable", async () => {
+  it("retires the old Zed tasks on upgrade and respects deleting the selection task", async () => {
+    const root = await makeTempDir();
+    const apps = createNativeExternalApps(root, true, makeRunner("zed"));
+    await apps.setMod("zed", "agent-tasks", true);
+    const tasks = NodePath.join(apps.profileDir("zed"), "config", "tasks.json");
+    const statePath = NodePath.join(root, "zed", "state.json");
+    const state = JSON.parse(await NodeFSP.readFile(statePath, "utf8"));
+    const git = { label: "Agent Native: Git status", command: "git", args: ["status", "-sb"] };
+    const file = { label: "Agent Native: Ask assistant about file", command: "/bin/sh" };
+    const custom = { label: "Git status", command: "git" };
+    state.managedTasks[git.label] = git;
+    state.managedTasks[file.label] = file;
+    await NodeFSP.writeFile(statePath, JSON.stringify(state));
+    await NodeFSP.writeFile(tasks, JSON.stringify([git, file, custom]));
+    await apps.prepareEdit("zed");
+    expect(JSON.parse(await NodeFSP.readFile(tasks, "utf8"))).toEqual([custom]);
+    await apps.setMod("zed", "agent-tasks", false);
+    await apps.setMod("zed", "agent-tasks", true);
+    expect(JSON.parse(await NodeFSP.readFile(tasks, "utf8"))).toEqual([
+      custom,
+      expect.objectContaining({ label: "Agent Native: Ask assistant about selection" }),
+    ]);
+  });
+
+  it("retains the edited selection task and helper across toggles in double-quoted profile paths", async () => {
     const outer = await makeTempDir();
     const quotedRoot = NodePath.join(outer, 'Profile "Quoted" Dir');
     const apps = createNativeExternalApps(quotedRoot, true, makeRunner("zed"));
@@ -1039,15 +1102,12 @@ describe("createNativeExternalApps", () => {
     const initialTasks = JSON.parse(await NodeFSP.readFile(tasksPath, "utf8")) as Array<
       Record<string, unknown>
     >;
-    // Delete Git status and edit selection task.
-    const modifiedTasks = initialTasks
-      .filter((t) => !String(t.label).includes("Git status"))
-      .map((t) =>
-        String(t.label).includes("Ask assistant about selection") ? { ...t, reveal: "silent" } : t,
-      );
+    // Edit the selection task.
+    const modifiedTasks = initialTasks.map((t) =>
+      String(t.label).includes("Ask assistant about selection") ? { ...t, reveal: "silent" } : t,
+    );
     await NodeFSP.writeFile(tasksPath, `${JSON.stringify(modifiedTasks, null, 2)}\n`);
 
-    // Unrelated mod toggles and prepareEdit must NOT re-add the deleted Git status task.
     await apps.setMod("zed", "quiet-defaults", true);
     await apps.setMod("zed", "quiet-defaults", false);
     await apps.prepareEdit("zed");
@@ -1071,12 +1131,11 @@ describe("createNativeExternalApps", () => {
       ),
     ).toBe(true);
 
-    // Explicitly re-enabling agent-tasks restores deleted managed tasks while still preserving the edited selection task.
     await apps.setMod("zed", "agent-tasks", true);
     const afterReenable = JSON.parse(await NodeFSP.readFile(tasksPath, "utf8")) as Array<
       Record<string, unknown>
     >;
-    expect(afterReenable.some((t) => String(t.label).includes("Git status"))).toBe(true);
+    expect(afterReenable).toHaveLength(1);
     expect(
       afterReenable.find((t) => String(t.label).includes("Ask assistant about selection"))?.reveal,
     ).toBe("silent");
@@ -1253,13 +1312,8 @@ describe("createNativeExternalApps", () => {
       args: string[];
     }>;
     const selectionTask = tasks.find((t) => t.label.includes("selection"))!;
-    const fileTask = tasks.find((t) => t.label.includes("about file"))!;
     expect(selectionTask.command).toBe("/bin/sh");
-    expect(fileTask.command).toBe("/bin/sh");
     expect(selectionTask.args[0]).toBe(
-      NodePath.join(apps.profileDir("zed"), "bin", "an-zed-handoff.sh"),
-    );
-    expect(fileTask.args[0]).toBe(
       NodePath.join(apps.profileDir("zed"), "bin", "an-zed-handoff.sh"),
     );
 
@@ -1270,6 +1324,11 @@ describe("createNativeExternalApps", () => {
       ZED_WORKTREE_ROOT: trickyRoot,
       ZED_SELECTED_TEXT: "const x = 1;",
     };
+    await expect(
+      execFileAsync(selectionTask.command, selectionTask.args, {
+        env: { ...minimalEnv, ZED_SELECTED_TEXT: "" },
+      }),
+    ).rejects.toThrow(/Select code/);
     await execFileAsync(selectionTask.command, selectionTask.args, { env: minimalEnv });
     const zedRequestsPath = NodePath.join(apps.profileDir("zed"), "assistant-requests.jsonl");
     const zedRecord = JSON.parse(
@@ -1358,11 +1417,9 @@ describe("createNativeExternalApps", () => {
     );
     expect(zen.mods.map((m) => m.id)).toEqual([
       "agent-split-view",
-      "command-center",
       "ask-my-tabs",
       "website-redesign",
       "tab-cleanup",
-      "little-browser",
       "smart-history",
       "snooze-tabs",
       "link-scrolling",
@@ -1384,7 +1441,6 @@ describe("createNativeExternalApps", () => {
       "https://github.com/brave/brave-browser/releases/download/v1.101.66/Brave-Browser-arm64.dmg",
     );
     expect(brave.mods.map((m) => m.id)).toEqual([
-      "command-center",
       "ask-my-tabs",
       "vertical-tabs",
       "clean-toolbar",
@@ -2198,11 +2254,9 @@ describe("createNativeExternalApps", () => {
 
     for (const modId of [
       "agent-split-view",
-      "command-center",
       "ask-my-tabs",
       "website-redesign",
       "tab-cleanup",
-      "little-browser",
       "smart-history",
       "snooze-tabs",
       "link-scrolling",
@@ -2211,10 +2265,8 @@ describe("createNativeExternalApps", () => {
     }
 
     const userJs = await NodeFSP.readFile(userJsPath, "utf8");
-    expect(userJs).toContain('user_pref("zen.urlbar.behavior", "float");');
     expect(userJs).toContain('user_pref("zen.boosts.custom-fonts", true);');
     expect(userJs).toContain('user_pref("zen.view.show-clear-tabs-button", true);');
-    expect(userJs).toContain('user_pref("zen.little-window.float-over-fullscreen", true);');
     expect(userJs).toContain('user_pref("browser.urlbar.suggest.history", true);');
     expect(userJs).not.toContain("xpinstall.signatures.required");
 
@@ -2229,7 +2281,7 @@ describe("createNativeExternalApps", () => {
     expect(enabledJs).toContain('"snooze":true');
     expect(enabledJs).toContain('"linkScrolling":true');
     expect(enabledJs).toContain('"history":true');
-    expect(enabledJs).toContain('"little":true');
+    expect(enabledJs).toContain('"little":false');
     expect(enabledJs).toContain('"redesign":true');
 
     expect(ffManifest.permissions).toContain("alarms");
@@ -2243,11 +2295,9 @@ describe("createNativeExternalApps", () => {
     // Revert every mod and confirm complete cleanup
     for (const modId of [
       "agent-split-view",
-      "command-center",
       "ask-my-tabs",
       "website-redesign",
       "tab-cleanup",
-      "little-browser",
       "smart-history",
       "snooze-tabs",
       "link-scrolling",
@@ -2268,7 +2318,7 @@ describe("createNativeExternalApps", () => {
     ).toBe(false);
   });
 
-  it("stages and loads Chromium browser-tools automatically for Brave Command Center and Ask My Tabs, and cleans up on disable", async () => {
+  it("stages and loads Chromium browser-tools automatically for Brave Ask My Tabs, and cleans up on disable", async () => {
     const root = await makeTempDir();
     const managedBrave = NodePath.join(root, "brave", "Brave Browser.app");
     await createFakeBundle(managedBrave, "brave", "159.1.101.66");
@@ -2298,19 +2348,20 @@ describe("createNativeExternalApps", () => {
     const stagedDir = NodePath.join(profileDir, "extensions", "browser-tools");
     const stagedManifest = NodePath.join(stagedDir, "manifest.json");
 
-    await apps.setMod("brave", "command-center", true);
     await apps.setMod("brave", "ask-my-tabs", true);
 
     const crManifest = JSON.parse(await NodeFSP.readFile(stagedManifest, "utf8"));
     expect(crManifest.manifest_version).toBe(3);
     expect(crManifest.background).toEqual({ service_worker: "background.js" });
     expect("sidebar_action" in crManifest).toBe(false);
+    expect(await NodeFSP.readFile(NodePath.join(stagedDir, "enabled-mods.js"), "utf8")).toContain(
+      '"commandCenter":false',
+    );
 
     await apps.launch("brave");
     expect(spawned).toHaveLength(1);
     expect(spawned[0]!.args).toContain(`--load-extension=${stagedDir}`);
 
-    await apps.setMod("brave", "command-center", false);
     await apps.setMod("brave", "ask-my-tabs", false);
     expect(
       await NodeFSP.stat(stagedManifest).then(

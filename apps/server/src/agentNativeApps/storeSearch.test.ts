@@ -33,6 +33,10 @@ describe("store search", () => {
     ["screen recorder", "clips"],
     ["snooze tabs", "zen"],
     ["link scrolling", "zen"],
+    ["smart history", "zen"],
+    ["compare selected tabs", "brave"],
+    ["prompt preflight", "openclaw"],
+    ["redacted summary", "openclaw"],
     ["edit .xlsx", "gridcraft"],
   ])("ranks %s first for the intended task", (query, id) => {
     expect(ids(query)[0]).toBe(id);
@@ -155,12 +159,10 @@ describe("store search", () => {
     for (const alias of ["Adobe Audition", "Audacity"]) {
       expect(ids(alias)[0], alias).toBe("audacity");
     }
-    expect(searchStoreApps("musescore", undefined)[0]?.mods.join()).toContain(
-      "New score on launch",
-    );
+    expect(searchStoreApps("musescore", undefined)[0]?.mods).toEqual([]);
     expect(searchStoreApps("helio", undefined)[0]?.mods.join()).toContain("Custom scale");
-    expect(searchStoreApps("audacity", undefined)[0]?.mods.join()).toContain("Larger controls");
-    expect(searchStoreApps("opendaw", undefined)[0]?.mods.join()).toContain("Compact count-in");
+    expect(searchStoreApps("audacity", undefined)[0]?.mods).toEqual([]);
+    expect(searchStoreApps("opendaw", undefined)[0]?.mods.join()).toContain("Strip silence");
     expect(names("vertical tabs browser")).toContain("Zen Browser");
     expect(names("block trackers browser")).toContain("Brave Browser");
     expect(searchStoreApps("zen", undefined)[0]?.mods.join()).toContain("Compact sidebar");
@@ -200,7 +202,6 @@ describe("store search", () => {
       "dispatch",
       "mixxx",
       "mailspring",
-      "agent-native-git",
       "skyline",
       "pixelorama",
       "readest",

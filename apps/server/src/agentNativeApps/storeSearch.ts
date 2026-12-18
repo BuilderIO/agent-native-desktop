@@ -35,7 +35,7 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
   appflowy: ["Ask an assistant about selected text: Ask about a selection on a page."],
   dbeaver: [
     "Ask an assistant about SQL: Ask about selected SQL in the editor.",
-    "Dark query studio: Use a dark theme with line numbers and striped result grids.",
+    "Query studio: See more of your SQL and results with fewer toolbar buttons and compact, striped rows.",
   ],
   "mail-2": [
     "Priority Inbox: See the conversations that need your attention first.",
@@ -48,8 +48,15 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
     "Pre-Meeting Briefs: Generate a private prep brief directly from a calendar event.",
     "Conflict Preview: See overlapping events and preview a new time before you save.",
   ],
+  "code-server": [
+    "Ask about selected code: Copy selected code and its file name for chat from the context menu or Command Palette.",
+  ],
+  syncthing: [
+    "Copy a sync report: Check the report in Help before copying it without folder names, paths or device IDs.",
+  ],
   zed: [
-    "Assistant handoff & Git tasks: Adds selection/file assistant handoff and Git status tasks to Zed's task runner in its isolated profile.",
+    "Open workspace: Open a VS Code workspace file in Zed.",
+    "Ask from Zed: Save selected code with its file name and line number from Zed’s task runner.",
     "Focused editor defaults: Turns off telemetry, hides the minimap and enables autosave, format on save and Git tab status in Zed's isolated profile.",
     "Minimal focus workspace: Hide tabs, breadcrumbs and extra panels for focused editing.",
   ],
@@ -77,12 +84,10 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
   ],
   zen: [
     "Agent Split View: Open Zen beside your full Agent Native chat window with one click.",
-    "Browser Command Center: Switch tabs, jump workspaces and run quick browser actions from one keyboard palette.",
     "Ask across tabs: Choose pages and edit exactly what goes to your assistant.",
     "Site reading styles: Save a type size and contrast setting for one site.",
     "Archive idle tabs: Close duplicate and idle tabs in one pass and restore them later.",
-    "Little Browser: Preview external links in a lightweight floating window and promote keepers to a full tab.",
-    "Smart History: Search local browsing history by topic, site or date range without uploading data.",
+    "Find a past visit: Search a site within a date range from your keyboard.",
     "Snooze tabs: Send a research tab away until tomorrow morning and have it reopen in its workspace.",
     "Link scrolling: Scroll two versions of a document together in split view.",
     "Compact sidebar: Hide the sidebar until you hover over it. Keep the address bar visible.",
@@ -91,14 +96,17 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
     "Arc-style command bar: Float the address bar and hide the sidebar until needed.",
   ],
   brave: [
-    "Browser Command Center: Switch tabs, run quick actions and open Agent Native workflows from one keyboard palette.",
-    "Ask My Tabs: Choose open Brave tabs to compare or summarize in Agent Native after reviewing what is shared.",
+    "Compare selected tabs: Check the sources and wording before sharing a question.",
     "Vertical tabs: Move tabs to the left and show a button to switch layouts.",
     "Quiet toolbar and new tab: Hide promotional cards and the Rewards, Wallet, VPN and Leo shortcuts. Keep Shields visible.",
     "Compact tabs and bookmarks: Use smaller horizontal tabs and keep bookmarks in view.",
   ],
   univer: [
     "Ask about selection: Ask your agent about the cells you selected. You see exactly what is shared before it is sent.",
+  ],
+  openclaw: [
+    "Check before sending: Spot a risky action in your prompt before it runs.",
+    "Copy a handoff: Take a clean summary of this session into another workspace.",
   ],
   immich: [
     "Library shortcuts: Open Photos, Albums or Favorites with Alt + Shift + 1, 2 or 3.",
@@ -113,15 +121,8 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
     "Quick Story Jump: Jump straight to any story from your local Storybook index directly from the top bar.",
     "Responsive Viewport Bar: Preview stories at 390px mobile, 768px tablet or full width right from the Storybook toolbar.",
   ],
-  musescore: [
-    "New score on launch: Open the new score wizard at startup. Recovering unfinished work comes first.",
-  ],
   helio: [
     "Custom scale: Add a blues scale you can edit. Use this if you haven’t added custom scales yet.",
-  ],
-  audacity: [
-    "New project on launch: Start with a blank project after first-time setup and any project recovery.",
-    "Larger controls: Make text and controls 25% larger, or choose a size that suits you.",
   ],
 };
 

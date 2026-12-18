@@ -6,7 +6,7 @@ Desktop applies [the local changes](001-local.patch), installs the pinned npm wo
 
 Studio runs at a private local origin. It stores projects and imported assets in the Desktop profile. Export a bundle (.odb) to keep a portable copy. The hosted site's storage is separate. Microphone, camera, hardware MIDI, remote samples, cloud services and external navigation are blocked. Use local audio files and software instruments. Some upstream menus still reference online services.
 
-[Compact count-in](opendaw-count-in/README.md) is optional. The change applies to the existing recording countdown and leaves the engine and saved projects untouched.
+[Select alternates](opendaw-select-alternates/README.md) adds a submenu to the Piano Roll note and Edit menus. It uses the existing note selection.
 
 ## Verification
 

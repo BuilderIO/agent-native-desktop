@@ -79,15 +79,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     ),
     category: msg("Audio"),
     storeEnabled: true,
-    mods: [
-      {
-        id: "new-score",
-        name: msg("New score on launch"),
-        summary: msg(
-          "Open the new score wizard at startup. Recovering unfinished work comes first.",
-        ),
-      },
-    ],
+    mods: [],
   },
   {
     id: "helio",
@@ -119,14 +111,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     summary: msg("Edit multitrack audio offline in an isolated workspace on an Apple silicon Mac."),
     category: msg("Audio"),
     storeEnabled: true,
-    mods: [
-      {
-        id: "new-project",
-        name: msg("New project on launch"),
-        summary: msg("Start with a blank project after first-time setup and any project recovery."),
-      },
-      largerControls,
-    ],
+    mods: [],
   },
   {
     id: "mixxx",
@@ -164,13 +149,6 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
         summary: msg("Open Zen beside your full Agent Native chat window with one click."),
       },
       {
-        id: "command-center",
-        name: msg("Browser Command Center"),
-        summary: msg(
-          "Switch tabs, jump workspaces and run quick browser actions from one keyboard palette.",
-        ),
-      },
-      {
         id: "ask-my-tabs",
         name: msg("Ask across tabs"),
         summary: msg("Choose pages and edit exactly what goes to your assistant."),
@@ -186,18 +164,9 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
         summary: msg("Close duplicate and idle tabs in one pass and restore them later."),
       },
       {
-        id: "little-browser",
-        name: msg("Little Browser"),
-        summary: msg(
-          "Preview external links in a lightweight floating window and promote keepers to a full tab.",
-        ),
-      },
-      {
         id: "smart-history",
-        name: msg("Smart History"),
-        summary: msg(
-          "Search local browsing history by topic, site or date range without uploading data.",
-        ),
+        name: msg("Find a past visit"),
+        summary: msg("Search a site within a date range from your keyboard."),
       },
       {
         id: "snooze-tabs",
@@ -246,18 +215,9 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     storeEnabled: true,
     mods: [
       {
-        id: "command-center",
-        name: msg("Browser Command Center"),
-        summary: msg(
-          "Switch tabs, run quick actions and open Agent Native workflows from one keyboard palette.",
-        ),
-      },
-      {
         id: "ask-my-tabs",
-        name: msg("Ask My Tabs"),
-        summary: msg(
-          "Choose open Brave tabs to compare or summarize in Agent Native after reviewing what is shared.",
-        ),
+        name: msg("Compare selected tabs"),
+        summary: msg("Check the sources and wording before sharing a question."),
       },
       {
         id: "vertical-tabs",
@@ -289,6 +249,11 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     storeEnabled: true,
     mods: [
       {
+        id: "compare-syntax",
+        name: msg("Compare syntax"),
+        summary: msg("See the one expression that changed inside a file full of formatting edits."),
+      },
+      {
         id: "open-workspace",
         name: msg("Open workspace"),
         summary: msg(
@@ -297,9 +262,9 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
       },
       {
         id: "agent-tasks",
-        name: msg("Assistant handoff & Git tasks"),
+        name: msg("Ask from Zed"),
         summary: msg(
-          "Adds selection/file assistant handoff and Git status tasks to Zed's task runner in its isolated profile.",
+          "Save selected code with its file name and line number from Zed’s task runner.",
         ),
       },
       {
@@ -338,6 +303,13 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
         name: msg("Suggest commands"),
         summary: msg(
           "Press ⌘I to describe what you want and ask Agent Native for a shell command.",
+        ),
+      },
+      {
+        id: "toggle-tabs",
+        name: msg("Toggle tabs"),
+        summary: msg(
+          "Jump straight between logs and a shell even when six other tabs sit between them.",
         ),
       },
       {
