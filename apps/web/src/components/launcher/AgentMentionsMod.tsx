@@ -13,16 +13,15 @@ const pin = msg(
   "Tag your local agents, like Claude or Codex, in a canvas comment. No need to use built-in agents.",
 );
 
+export function agentMentionsListing(appId: string, resolve: typeof m) {
+  if (!runtimeMods.mentions.supports(appId)) return;
+  const name = resolve(title, { app: appId === "figcraft" ? "FigCraft" : "PhotoCraft" });
+  return { modFor: appId, name, text: resolve(appId === "figcraft" ? pin : layer) };
+}
+
 export function matchesAgentMentions(appId: string, query: string) {
-  if (!runtimeMods.mentions.supports(appId)) return false;
-  const name = m(title, { app: appId === "figcraft" ? "FigCraft" : "PhotoCraft" });
-  return (
-    rankStore([appId], query, (id) => ({
-      modFor: id,
-      name,
-      text: m(id === "figcraft" ? pin : layer),
-    })).length > 0
-  );
+  const listing = agentMentionsListing(appId, m);
+  return !!listing && rankStore([listing], query, (item) => item).length > 0;
 }
 
 export function AgentMentionsMod({

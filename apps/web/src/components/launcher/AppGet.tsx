@@ -1,3 +1,4 @@
+import { useStoreGet } from "./storeGet";
 import { useRouter } from "@tanstack/react-router";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
@@ -61,6 +62,7 @@ export function AppGet({
       },
     });
   }
+  useStoreGet(app.id, !busyAppId && !installed ? start : undefined);
   return busyAppId === app.id ? (
     <ReviewedProgress
       label={progress?.stage === "approval" ? gt("Waiting for approval") : gt("Preparing…")}

@@ -1,3 +1,10 @@
+import { StoreGet, storeGetForVisit } from "./storeGet";
+import {
+  appKey as key,
+  appLabel as label,
+  useDescribeApp,
+  rankListingMods,
+} from "./storeCatalogSearch";
 import { rankStore } from "@t3tools/shared/storeSearch";
 import { StoreTitle } from "./StoreTitle";
 import { useAppFlowyInstall, cancelAppFlowyInstall } from "./appflowyClient";
@@ -19,13 +26,9 @@ import {
   subscribeWorkspacePreferences,
   type ShellAppEntry,
 } from "@agent-native/shell";
-import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
+import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
-import {
-  isDeveloperToolApp,
-  localWebModListings,
-  hasLocalWebListings,
-} from "./developerToolsCatalog";
+import { isDeveloperToolApp } from "./developerToolsCatalog";
 import { T, useGT, useMessages } from "gt-react";
 import {
   ChevronLeftIcon,
@@ -92,7 +95,7 @@ import { ModListing } from "./ModListing";
 import { ModArtwork } from "./ModArtwork";
 import { isCraft, mixCraft, promoMix } from "./storeMix";
 import { storeCollections } from "./storeCollections";
-import { compactAppName, workspaceAppName } from "@agent-native/shell/appNames";
+import { compactAppName } from "@agent-native/shell/appNames";
 import { desktopPromoIds, emptyDiscoverIds, featuredPitch } from "./storeFeatured";
 import { appLink, collectionLink, storeDestination } from "./storeLinks";
 import { StoreShare, StoreDetailHeader, useStoreCopy } from "./StoreShare";
@@ -100,13 +103,7 @@ import { AppDetailTabs } from "./AppDetailTabs";
 import { useReviewedMods, type ReviewedMods } from "./useReviewedMods";
 import { AppDetailMods } from "./AppDetailMods";
 import { SourceUpdate } from "./SourceUpdate";
-import {
-  BuiltInMods,
-  rankListingMods,
-  rankStarterMods,
-  StoreListings,
-  StoreMods,
-} from "./StoreMods";
+import { BuiltInMods, rankStarterMods, StoreListings, StoreMods } from "./StoreMods";
 import { firstPartyStoreApps } from "@t3tools/shared/storeLink";
 import { ModCollection } from "./ModCard";
 import { InstalledMods } from "../mods/ModsPage";
@@ -145,7 +142,6 @@ import {
 import { useSourceChat } from "./useSourceChat";
 import { hasSource, hasT3, source } from "./sourceClient";
 import { nativeExternalListing } from "./nativeExternalClient";
-const publisher = "ArtCraft";
 
 type Props = {
   readonly initialPage?: import("./library").LauncherPage;
@@ -174,8 +170,6 @@ function storeCatalog(environment: string | null, entries: Props["entries"]) {
     entries.map(({ workspaceId, profileId, catalogId }) => [workspaceId, profileId, catalogId]),
   ]);
 }
-const key = (app: App) => ("appId" in app ? app.profileId : app.id);
-const label = (app: App) => ("appId" in app ? workspaceAppName(app) : app.name);
 const stars = (app: App) => starCount("appId" in app ? undefined : app) ?? -1;
 const promoted: ReadonlySet<string> = new Set(emptyDiscoverIds);
 const rank = (app: ShellAppEntry) => ["clips", "design", "mail", "calendar"].indexOf(app.appId);
@@ -770,6 +764,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     .filter((a) => a.appId !== "browser")
     .sort((a, b) => (rank(a) < 0 ? 10 : rank(a)) - (rank(b) < 0 ? 10 : rank(b)));
   const builtin = owned.filter((a) => !inStore || storeListed(a));
+  const [get] = useState(() => storeGetForVisit(requestedDetail));
   const [destination] = useState(() => storeDestination(requestedDetail));
   const [mod, setMod] = useState(destination.modId);
   const [promo, setPromo] = useState<ReturnType<typeof featuredMods>[number]>();
@@ -918,40 +913,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     .trim()
     .toLowerCase()
     .replace(/^agent native /, "agent-native ");
-  function describeApp(app: App) {
-    const name = label(app);
-    if ("appId" in app)
-      return {
-        name,
-        id: isWorkspaceApp(app) ? app.catalogId : undefined,
-        text: [
-          app.displayName,
-          app.catalogId === "design" ? "design" : "",
-          app.workspaceName,
-          app.description,
-          subtitle(app),
-        ].join(" "),
-      };
-    const id = isLocalApp(app) ? undefined : app.id;
-    const mods = (
-      id && hasLocalWebListings(id)
-        ? localWebModListings.filter((mod) => mod.appId === id)
-        : (id && nativeExternalListing(id)?.mods) || []
-    ).map((mod) => resolveMessage(mod.name));
-    return {
-      id,
-      name,
-      mods,
-      text: [
-        app.summary,
-        app.category,
-        repo(app),
-        artcraftCatalog.includes(app) ? publisher : "",
-        ...mods,
-      ].join(" "),
-    };
-  }
-
+  const describeApp = useDescribeApp();
   const installed = editors.filter((a) => library.installed[a.id]);
   const hiddenApp = (app: ShellAppEntry) => library.hidden.includes(app.profileId);
   // A workspace catalog includes every bundled and discovered app, even on first run.
@@ -1972,7 +1934,15 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           : null
       }
     >
-      {content}
+      <StoreGet
+        value={
+          inStore && search === destination.query && tab === destination.tab && !showingDetail
+            ? get
+            : undefined
+        }
+      >
+        {content}
+      </StoreGet>
     </StoreShare>
   );
 }

@@ -1,3 +1,4 @@
+import { useLauncherPaletteGroups } from "./CommandPaletteLauncher";
 import { IS_AGENT_NATIVE } from "../branding";
 import { dispatchMenuAction } from "../shortcuts/dispatcher";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -212,6 +213,7 @@ import {
   browseInputEndPaddingClass,
   buildBrowseGroups,
   buildRootGroups,
+  mergeLauncherGroups,
   buildLinkedThreadActionItems,
   buildCommandPaletteRows,
   enumerateCommandPaletteItems,
@@ -419,6 +421,8 @@ function CommandPaletteDialog(props: {
         if (returnFocus === false) return false;
         const composer = composerHandleRef?.current;
         // Behind the Settings modal the composer is inert and cannot take focus.
+        if (IS_AGENT_NATIVE && returnFocus instanceof HTMLElement && returnFocus !== document.body)
+          return returnFocus;
         if (!composer || document.querySelector("[data-app-modal]")) return returnFocus;
         composer.focusAtEnd();
         return false;
@@ -2679,7 +2683,19 @@ function OpenCommandPaletteDialog(props: {
           },
         ];
 
-  let displayedGroups: CommandPaletteView["groups"] = filteredGroups;
+  const launcherGroups = useLauncherPaletteGroups(
+    IS_AGENT_NATIVE &&
+      launcherPreview &&
+      !currentView &&
+      !isLinkedThreadSearch &&
+      !query.startsWith(">"),
+    query.trim(),
+  );
+  let displayedGroups: CommandPaletteView["groups"] = mergeLauncherGroups(
+    launcherGroups,
+    filteredGroups,
+    query,
+  );
   if (newProjectFlow !== null) {
     displayedGroups = [
       ...(newProjectMachineGroup ? [newProjectMachineGroup] : []),

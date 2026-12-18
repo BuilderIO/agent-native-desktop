@@ -1,3 +1,4 @@
+import { useStoreGet } from "./storeGet";
 import { requestConnectAi } from "~/lib/connectAi";
 import { ReviewedProgress, useRepairPhase } from "./ReviewedProgress";
 import {
@@ -297,6 +298,16 @@ function ViewChat({ chat, primary }: { chat: ScopedThreadRef; primary?: boolean 
 export function ReviewedButton({ action, item }: { action: ModActionState; item: ReviewedMod }) {
   const gt = useGT();
   const chat = action.chat ?? repairChat(item);
+  useStoreGet(
+    item.id,
+    !chat &&
+      !action.connectAI &&
+      !action.retry &&
+      !item.installed &&
+      (action.adapt || !item.disabledReason)
+      ? action.run
+      : undefined,
+  );
   if (action.pending) return <PendingAction action={action} item={item} chat={chat} />;
   if (chat && !item.connectAI && item.phase !== "cancelled")
     return <ViewChat chat={chat} primary />;

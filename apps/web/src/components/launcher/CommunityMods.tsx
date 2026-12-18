@@ -1,3 +1,4 @@
+import { useStoreGet, useRequestedStoreGet } from "./storeGet";
 import { rankStore } from "@t3tools/shared/storeSearch";
 import { StoreActionButton } from "./StoreActionButton";
 import { ModCard } from "./ModCard";
@@ -16,7 +17,7 @@ import { source, type PublishedMod } from "./sourceClient";
 export function ReviewMod({ id, workspace }: { id: string; workspace: string }) {
   return <StoreListingPane id={id} workspace={workspace} close={() => showModListing(workspace)} />;
 }
-function reviewTarget({ mod }: PublishedMod) {
+export function reviewTarget({ mod }: PublishedMod) {
   const id = mod.app;
   const pin = id === "t3" ? t3Guest.revision : editorSourceById(id)?.revision;
   if (!pin || pin !== mod.base) return;
@@ -70,6 +71,27 @@ export function CommunityMods({ query, active = "all" }: { query: string; active
       text: m.mod.app + " " + m.listing.summary,
     }),
   );
+  function start(m: PublishedMod) {
+    const trigger = rows.current.get(m.digest);
+    if (!trigger) return;
+    setFeedback(null);
+    setPreparing(m.digest);
+    void reviewMod(m, trigger)
+      .catch(() => {
+        if (trigger.isConnected)
+          setFeedback({
+            digest: m.digest,
+            text: gt("Couldn’t finish this step. Try again or review your changes."),
+          });
+      })
+      .finally(() => setPreparing(null));
+  }
+  const request = useRequestedStoreGet();
+  const target = matches.find((item) => request?.id === "community:" + item.digest);
+  useStoreGet(
+    target && "community:" + target.digest,
+    target && !preparing && reviewTarget(target) ? () => start(target) : undefined,
+  );
   if (!matches.length && !failure) return null;
   return (
     <section className="space-y-3">
@@ -109,23 +131,7 @@ export function CommunityMods({ query, active = "all" }: { query: string; active
                       installed={false}
                       aria-label={gt("Get {name}", { name: m.listing.title })}
                       disabled={preparing !== null}
-                      onClick={() => {
-                        const trigger = rows.current.get(m.digest);
-                        if (!trigger) return;
-                        setFeedback(null);
-                        setPreparing(m.digest);
-                        void reviewMod(m, trigger)
-                          .catch(() => {
-                            if (trigger.isConnected)
-                              setFeedback({
-                                digest: m.digest,
-                                text: gt(
-                                  "Couldn’t finish this step. Try again or review your changes.",
-                                ),
-                              });
-                          })
-                          .finally(() => setPreparing(null));
-                      }}
+                      onClick={() => start(m)}
                     >
                       {gt("Get")}
                     </StoreActionButton>
