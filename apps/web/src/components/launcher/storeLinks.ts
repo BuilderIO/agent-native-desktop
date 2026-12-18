@@ -58,6 +58,7 @@ const apps = new Map([
 const nestedMods = new Map([
   ["photocraft-comments", "photocraft"],
   ["figcraft:original-tabs", "figcraft"],
+  ["dbeaver:copy-mermaid", "dbeaver"],
   ["dbeaver:assistant", "dbeaver"],
   ["mailspring:check-recipients", "mailspring"],
   ["appflowy:export-markdown", "appflowy"],
