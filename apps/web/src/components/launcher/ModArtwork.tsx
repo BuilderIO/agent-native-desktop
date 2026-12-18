@@ -272,6 +272,7 @@ const summaries = new Map([
       "Turn a comma-separated guest list into one row per person with the event details copied down.",
     ),
   ],
+  ["univer-quick-pivot", msg("Turn a sales sheet into totals by region and month in one click.")],
   [
     "univer-highlight-duplicates",
     msg("Spot repeated values or rows and copy clean data to a new sheet."),

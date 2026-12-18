@@ -109,6 +109,7 @@ it("round-trips public mod aliases and nested details", () => {
   const direct = [
     "hyperframes-copy-chapters",
     "univer-agent-mentions",
+    "univer-quick-pivot",
     "univer-highlight-duplicates",
     "simple-sidebar",
     "squoosh-crop-freely",

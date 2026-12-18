@@ -209,6 +209,12 @@ const picks = [
     search: "split rows",
   },
   {
+    id: "univer-quick-pivot",
+    appId: "univer",
+    name: msg("Quick pivot"),
+    search: "quick pivot",
+  },
+  {
     id: "univer-highlight-duplicates",
     appId: "univer",
     name: msg("Highlight duplicates"),
