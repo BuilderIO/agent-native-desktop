@@ -83,7 +83,7 @@ const summaries = new Map([
   ],
   ["super-productivity-focus3", msg("Pin three tasks for today and fold the rest away.")],
   ["super-productivity-alltasks", msg("Search tasks across all your projects.")],
-  ["super-productivity-freshstart", msg("Reschedule overdue tasks without moving deadlines.")],
+  ["super-productivity-freshstart", msg("Move missed plans together without changing deadlines.")],
   [
     "super-productivity-focus-bar",
     msg("Keep a compact Pomodoro and active-task strip pinned up top."),
