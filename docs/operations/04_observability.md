@@ -21,6 +21,15 @@ Logs emitted inside an active span (`Effect.log*`) attach as span events unless 
 
 Event-loop stalls (>2 s) write `server.eventLoop.stall` spans and append to `event-loop-stalls.ndjson` beside the trace file. SQLite spans carry `db.connection` (`writer`/`reader`) and `db.lock_wait_ms` (queue wait off the event loop—subtract it before blaming query speed). Metrics live only in-process unless OTLP export is enabled.
 
+## Diagnostic bundle (desktop)
+
+**Help > Export Diagnostics...** asks where to save (default `~/Downloads`), writes one `.zip`, and reveals it. It is the thing to ask an employee to send. Code: `apps/desktop/src/diagnostics/`.
+
+- **Contents:** `app-info.json` (app version, build time, stage, update channel, OS and arch, Electron/Chrome/Node versions, an allowlisted subset of desktop settings), and under `logs/` the newest 8 MiB of each of `desktop.trace.ndjson`, `server.trace.ndjson`, `event-loop-stalls.ndjson` and `server-child.log` (rotated backups are joined oldest to newest), plus `*.log` from Electron's `app.getPath("logs")`. `crash/` lists crash dump file names and dates (never their contents) and, on macOS, includes the last three `Agent-Native*.ips`/`.crash` reports.
+- **Allowlist, not blocklist:** only the log names above are read from the log directory, so heap snapshots, databases, `settings.json`, `provider/` and auth or secret files cannot enter by accident. A new setting or log joins the bundle only by being added to `DesktopDiagnostics.ts` or `DiagnosticsBundle.ts`.
+- **Scrubbing:** every text file passes `scrubText` first: bearer/basic tokens, `Authorization` and `Cookie` headers, values under secret-looking keys (JSON, query strings, env assignments, `--password x` flags), URL passwords, JWTs, common provider key shapes, private keys and email addresses are replaced, and the home directory becomes `~`. This is pattern matching, not a guarantee: server traces can still hold project paths and thread titles, so ask the person to send the file only to us.
+- **Not included:** the server's `provider/` transcripts, `renderer-history.ndjson`, client settings, saved environments.
+
 ## Local OTLP stack (Grafana LGTM)
 
 ```sh

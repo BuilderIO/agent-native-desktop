@@ -13,6 +13,7 @@ import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as ElectronMenu from "../electron/ElectronMenu.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import * as DesktopDiagnostics from "../diagnostics/DesktopDiagnostics.ts";
 import { applyLanguage, m, onLocaleChange } from "../i18n/messages.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
@@ -211,6 +212,7 @@ export const make = Effect.gen(function* () {
   const electronMenu = yield* ElectronMenu.ElectronMenu;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const electronApp = yield* ElectronApp.ElectronApp;
+  const diagnostics = yield* DesktopDiagnostics.DesktopDiagnostics;
   const clientSettings = yield* Effect.serviceOption(DesktopClientSettings.DesktopClientSettings);
   const context = yield* Effect.context<DesktopApplicationMenuRuntimeServices>();
   const runPromise = Effect.runPromiseWith(context);
@@ -236,6 +238,9 @@ export const make = Effect.gen(function* () {
   const configure = Effect.gen(function* () {
     const checkForUpdatesClick = () => {
       runMenuEffect("check-for-updates", handleCheckForUpdatesMenuClick);
+    };
+    const exportDiagnosticsClick = () => {
+      runMenuEffect("export-diagnostics", Effect.asVoid(diagnostics.exportBundle));
     };
     const settingsClick = () => {
       runMenuEffect("open-settings", dispatchMenuAction("open-settings"));
@@ -473,6 +478,11 @@ export const make = Effect.gen(function* () {
           {
             label: m(msg("Check for Updates...")),
             click: checkForUpdatesClick,
+          },
+          { type: "separator" },
+          {
+            label: m(msg("Export Diagnostics...")),
+            click: exportDiagnosticsClick,
           },
         ],
       },

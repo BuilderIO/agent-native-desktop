@@ -109,6 +109,7 @@ const layerDialog = Layer.succeed(ElectronDialog.ElectronDialog, {
       response: await showMessageBox(options, owner),
       checkboxChecked: false,
     })),
+  showSaveDialog: () => Effect.succeedNone,
   showErrorBox: (title, content) => Effect.sync(() => showErrorBox(title, content)),
 });
 const layer = BrowserSession.layer.pipe(
@@ -2166,6 +2167,7 @@ describe("BrowserSession", () => {
           opened.resolve();
           return selection.promise;
         }),
+      showSaveDialog: () => Effect.succeedNone,
       showErrorBox: () => Effect.void,
     });
     const ownLayer = BrowserSession.layer.pipe(
