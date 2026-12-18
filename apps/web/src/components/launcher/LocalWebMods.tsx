@@ -70,6 +70,14 @@ export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
       gt("Ask about selected code"),
       gt("Copy selected code and its file name for chat from the context menu or Command Palette."),
     ],
+    "compare-answers": [
+      gt("Compare answers"),
+      gt("See which words or lines changed between two replies to the same prompt."),
+    ],
+    "collect-code": [
+      gt("Collect code"),
+      gt("Download every code block in a reply as one Markdown file, in order."),
+    ],
     "prompt-preflight": [
       gt("Check before sending"),
       gt("Spot a risky action in your prompt before it runs."),

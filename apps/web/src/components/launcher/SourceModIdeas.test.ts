@@ -57,7 +57,7 @@ it("gives each FigCraft, PDFCraft, Squoosh and openDAW mod its own card", () => 
       ],
     ],
     ["pdfcraft", ["Compare scanned text", "Agent mentions", "Find blanks"]],
-    ["posthog", ["Pin baseline"]],
+    ["posthog", ["Pin baseline", "Rotate dashboards"]],
     ["opendaw", ["Strip silence", "Select alternates"]],
     [
       "squoosh",
@@ -90,6 +90,7 @@ it("maps each additional editor patch to its own distinct card", () => {
     ["openpencil", "openpencil-spacing-guides", "Compare gaps"],
     ["openpencil", "openpencil-remap-fonts", "Remap fonts"],
     ["openpencil", "openpencil-stress-test-text", "Stress test text"],
+    ["openpencil", "openpencil-preview-breakpoints", "Preview breakpoints"],
     ["openpencil", "openpencil-simulate-colorblindness", "Simulate colorblindness"],
     ["openpencil", "openpencil-export-sets", "Export sets"],
     ["openpencil", "openpencil-merge-shades", "Merge shades"],
@@ -99,6 +100,8 @@ it("maps each additional editor patch to its own distinct card", () => {
     ["openslide", "openslide-speaker-notes", "Rehearse slide timing"],
     ["openslide", "openslide-print-handouts", "Print handouts"],
     ["openslide", "openslide-loop-slides", "Loop slides"],
+    ["openslide", "openslide-speaker-teleprompter", "Speaker teleprompter"],
+    ["posthog", "posthog-rotate-dashboards", "Rotate dashboards"],
   ] as const) {
     const pkg = sourcePackages[modId];
     const idea = editorPatchIdea(appId, pkg.patchId);
