@@ -22,7 +22,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Electron from "electron";
 import { confirmDiscardUnsavedEditors, watchUnsavedEditors } from "./UnsavedEditors.ts";
 import { protectWorkspaceWindowClose, registerWorkspaceGuest } from "./WorkspaceAppClose.ts";
-import { forwardWorkspaceAppShortcuts } from "./WorkspaceAppShortcuts.ts";
+import { forwardWorkspaceAppShortcuts, registerPaletteHost } from "./WorkspaceAppShortcuts.ts";
 import { trackEditTarget } from "./EditTarget.ts";
 import { msg } from "gt-i18n";
 
@@ -894,6 +894,7 @@ export const make = Effect.gen(function* () {
     };
     installContextMenu(window, window.webContents);
     trackEditTarget(window.webContents, window.webContents);
+    if (launcherEnabled && environment.platform === "darwin") registerPaletteHost(window);
     window.webContents.on("did-attach-webview", (_event, contents) => {
       installContextMenu(window, contents, true);
       trackEditTarget(window.webContents, contents);

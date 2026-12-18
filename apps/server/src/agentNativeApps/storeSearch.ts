@@ -1,7 +1,8 @@
+import { localWebModListings, guestModListings } from "@t3tools/shared/storeModListings";
 import { rankStore } from "@t3tools/shared/storeSearch";
 import * as DateTime from "effect/DateTime";
 import { firstPartyAppName, T3_APP_ID, T3_APP_NAME } from "@agent-native/shell/appNames";
-import { DESKTOP_WORKSPACES } from "@agent-native/shell/appProfile";
+import { DESKTOP_WORKSPACES, GUEST_STARTER_APPS } from "@agent-native/shell/appProfile";
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
 import { editorSourceSpecs, isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { sourcePackages } from "@agent-native/shell/sourcePackages";
@@ -50,26 +51,6 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
   ],
   "code-server": [
     "Ask about selected code: Copy selected code and its file name for chat from the context menu or Command Palette.",
-  ],
-  drawdb: [
-    "Copy join: Copy the shortest SQL join between two tables.",
-    "Find unindexed keys: Find foreign keys without a matching index.",
-  ],
-  stackedit: [
-    "Paste table: Paste a range of spreadsheet cells into the editor to make a Markdown table.",
-    "Check anchors: Right-click a heading link in the preview to find broken links and jump to their Markdown.",
-  ],
-  mermaid: [
-    "Preview rename: See every affected line before renaming a node ID.",
-    "Number edges: See linkStyle numbers and jump from an edge to its code.",
-  ],
-  plannotator: [
-    "Check overlaps: Jump between edits that touch the same words before you send feedback.",
-    "Check anchors: Jump from a link that goes nowhere to its place in the Markdown.",
-  ],
-  syncthing: [
-    "Copy a sync report: Check the report in Help before copying it without folder names, paths or device IDs.",
-    "Test ignores: Paste relative paths in Ignore Patterns to see the first matching rule before saving.",
   ],
   zed: [
     "Open workspace: Open a VS Code workspace file in Zed.",
@@ -132,14 +113,6 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
     "Library shortcuts: Open Photos, Albums or Favorites with Alt + Shift + 1, 2 or 3.",
     "Selection focus: Dim unselected thumbnails while choosing photos.",
     "Blur thumbnails: Reveal a thumbnail by pointing at it or focusing it with the keyboard.",
-  ],
-  "chrome-devtools": [
-    "Responsive Viewport Bar: Switch the inspected page between 390px mobile, 768px tablet and full width in one click.",
-    "Quick Dev Server Presets: Fill common localhost ports (Vite, Next.js, Astro, Storybook) in one click without scanning.",
-  ],
-  storybook: [
-    "Quick Story Jump: Jump straight to any story from your local Storybook index directly from the top bar.",
-    "Responsive Viewport Bar: Preview stories at 390px mobile, 768px tablet or full width right from the Storybook toolbar.",
   ],
   musescore: [
     "Find parallels: Step through parallel 5ths and octaves between two parts using native selection.",
@@ -396,14 +369,15 @@ const liveArtcraftApps: readonly BaseStoreApp[] = artcraftCatalog
   .filter((app) => app.web || isSourceEditableEditor(app.id))
   .map(({ id, name, category, summary }) => ({ id, name, category, tagline: summary }));
 
+const guestIds = Object.keys(GUEST_STARTER_APPS) as Array<keyof typeof GUEST_STARTER_APPS>;
 function modsFor(id: string) {
   const seen = new Set<string>();
-  const mods: { title: string; summary: string }[] = [];
-  const add = (title: string, summary: string) => {
+  const mods: { id?: string; title: string; summary: string }[] = [];
+  const add = (title: string, summary: string, modId?: string) => {
     const key = title.toLowerCase();
     if (seen.has(key)) return;
     seen.add(key);
-    mods.push({ title, summary });
+    mods.push({ ...(modId && { id: modId }), title, summary });
   };
   for (const pkg of Object.values(sourcePackages)) {
     if (pkg.manifest.app === id) add(pkg.manifest.title, pkg.manifest.summary);
@@ -415,6 +389,14 @@ function modsFor(id: string) {
   for (const mod of workspaceMods[id] ?? []) {
     const [title = mod, ...rest] = mod.split(": ");
     add(title, rest.join(": "));
+  }
+  for (const mod of localWebModListings) {
+    if (mod.appId === id) add(mod.name, mod.summary, mod.id);
+  }
+  for (const modId of guestIds) {
+    if (GUEST_STARTER_APPS[modId] !== id) continue;
+    const mod = guestModListings[modId];
+    add(mod.name, mod.summary, modId);
   }
   return mods;
 }
@@ -447,7 +429,9 @@ const listings = storeSearchCatalog.map(({ mods, ...app }) => {
     listing,
     id: app.id,
     name: app.name,
-    text: [app.id, app.tagline, app.category, ...listing.mods].join(" "),
+    text: [app.id, app.tagline, app.category, ...listing.mods, ...mods.map((mod) => mod.id)].join(
+      " ",
+    ),
     mods: mods.map((mod) => mod.title),
   };
 });
