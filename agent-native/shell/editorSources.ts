@@ -1,6 +1,9 @@
 import { sourcePackages } from "./sourcePackages.ts";
 import { skylineRelease, skylineSource } from "@agent-native/shell/skylineSource";
 
+export const appFlowyMarkdownSha256 =
+  "f8aa82eedfb68e8724a56140454dd56f05ecde3b4b4885a428148eba147d6e66";
+
 interface EditorCapabilities {
   readonly extraExtensions?: readonly string[];
   readonly baseOnlyPaths?: readonly string[];

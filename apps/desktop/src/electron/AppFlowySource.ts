@@ -57,6 +57,8 @@ const XCODE_APP_DEVELOPER_DIR = "/Applications/Xcode.app/Contents/Developer";
 const MAX_DIFF_BYTES = 2 * 1024 * 1024;
 const BUILD_TIMEOUT_MS = 120 * 60_000;
 const BASE_TAG = "agent-native-base";
+const MARKDOWN_TAG = "agent-native-export-markdown";
+const MARKDOWN_ACTION = "frontend/appflowy_flutter/lib/agent_native/markdown_action.dart";
 const UPSTREAM_TAG = "agent-native-upstream";
 
 /** A build tool this Mac needs. Only Xcode must be provided by the Mac. */
@@ -511,6 +513,9 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
     // The upstream pubspec lags its release tag; show the version this source really is.
     await set("CFBundleShortVersionString", APPFLOWY_SOURCE.version);
     await set("CFBundleVersion", APPFLOWY_SOURCE.version);
+    if (await isFile(NodePath.join(repoDir, MARKDOWN_ACTION))) {
+      await NodeFSP.writeFile(NodePath.join(NodePath.dirname(target), "export-markdown"), "");
+    }
     await exec.run("/usr/bin/codesign", ["--force", "--deep", "--sign", "-", target], quiet);
   }
 
@@ -612,6 +617,7 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
     signal: AbortSignal,
     beforePublish: () => void,
     report: (stage: GetStage) => void = () => {},
+    markdownSha256?: string,
   ) {
     return serialize(async () => {
       signal.throwIfAborted();
@@ -624,12 +630,12 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
           timeout: 300_000,
           signal,
         });
-      if (active) {
+      if (active && (!markdownSha256 || active.markdown)) {
         await verify(active.appPath);
         return APPFLOWY_SOURCE.version;
       }
       const release = "release" in options ? options.release : APPFLOWY_RELEASE;
-      if (release && release.arch === hostArch()) {
+      if (!markdownSha256 && release && release.arch === hostArch()) {
         await installRelease(release, state, signal, beforePublish, report);
         return APPFLOWY_SOURCE.version;
       }
@@ -656,11 +662,13 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
       await NodeFSP.mkdir(base, { recursive: true, mode: 0o700 });
       await checkOut(signal);
       const head = async () => (await git(repoDir, ["rev-parse", "HEAD"], signal)).trim();
-      const commit = await head();
+      let commit = await head();
+      const patched = await isFile(NodePath.join(repoDir, MARKDOWN_ACTION));
       if (
         state.preview ||
         (await diff()) ||
-        commit !== (await git(repoDir, ["rev-parse", BASE_TAG], signal)).trim()
+        commit !==
+          (await git(repoDir, ["rev-parse", patched ? MARKDOWN_TAG : BASE_TAG], signal)).trim()
       ) {
         throw new Error("Review your AppFlowy changes before building a new edition.");
       }
@@ -669,6 +677,27 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
       signal.throwIfAborted();
       if ((await head()) !== commit || (await diff()))
         throw new Error("AppFlowy changes moved during setup.");
+      if (markdownSha256 && !patched) {
+        const dir = options.patchesDir();
+        if (!dir) throw new Error("Export Markdown is missing from this build.");
+        const patch = await NodeFSP.readFile(
+          NodePath.join(dir, "appflowy-export-markdown", "changes.patch"),
+        );
+        if (NodeCrypto.hash("sha256", patch) !== markdownSha256)
+          throw new Error("Export Markdown did not match its reviewed version.");
+        const file = NodePath.join(base, ".markdown-" + NodeCrypto.randomUUID());
+        try {
+          await NodeFSP.writeFile(file, patch, { flag: "wx", mode: 0o600 });
+          signal.throwIfAborted();
+          // Finish recording this clean source revision even if the build is cancelled.
+          await git(repoDir, ["apply", "--index", file]);
+          await git(repoDir, ["commit", "-q", "-m", "Export Markdown"]);
+          await git(repoDir, ["tag", "-f", MARKDOWN_TAG, "HEAD"]);
+          commit = await head();
+        } finally {
+          await NodeFSP.rm(file, { force: true });
+        }
+      }
       report("building");
       const built = await build(signal);
       const id = NodeCrypto.randomUUID();
@@ -682,7 +711,12 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
           throw new Error("AppFlowy changes moved during the build.");
         signal.throwIfAborted();
         beforePublish();
-        await writeEditions({ ...state, active: id, commits: { ...state.commits, [id]: commit } });
+        await writeEditions({
+          ...state,
+          previous: state.active ?? state.previous,
+          active: id,
+          commits: { ...state.commits, [id]: commit },
+        });
       } catch (error) {
         await NodeFSP.rm(dir, { recursive: true, force: true });
         throw error;
@@ -736,7 +770,7 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
     if (!id) return null;
     const appPath = NodePath.join(editionsDir, id, "AppFlowy.app");
     return (await isFile(NodePath.join(appPath, "Contents", "MacOS", "AppFlowy")))
-      ? { appPath }
+      ? { appPath, markdown: await isFile(NodePath.join(editionsDir, id, "export-markdown")) }
       : null;
   }
 

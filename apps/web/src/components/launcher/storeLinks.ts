@@ -59,6 +59,7 @@ const nestedMods = new Map([
   ["photocraft-comments", "photocraft"],
   ["figcraft:original-tabs", "figcraft"],
   ["dbeaver:assistant", "dbeaver"],
+  ["appflowy:export-markdown", "appflowy"],
   ["appflowy:assistant", "appflowy"],
 ]);
 

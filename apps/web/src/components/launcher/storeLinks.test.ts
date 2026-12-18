@@ -93,6 +93,7 @@ it("round-trips public mod aliases and nested details", () => {
     ["excalidraw-code", "excalidraw-code-window"],
     ["dbeaver:assistant", "dbeaver-assistant"],
     ["figcraft:original-tabs", "figcraft-original-tabs"],
+    ["appflowy:export-markdown", "appflowy-export-markdown"],
     ["appflowy:assistant", "appflowy-assistant"],
     ["figcraft:agent-mentions", "figcraft-agent-mentions"],
     ["photocraft:agent-mentions", "photocraft-agent-mentions"],

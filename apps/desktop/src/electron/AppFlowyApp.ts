@@ -43,6 +43,7 @@ interface AppFlowyBridgeContext {
 }
 
 export interface AppFlowyEdition {
+  readonly markdown?: boolean;
   readonly appPath: string;
 }
 
@@ -56,6 +57,7 @@ export interface AppFlowyStatus {
   readonly teamId: string | null;
   /** An official copy an earlier version put in this app's folder; Remove deletes it. Never launched. */
   readonly legacyManaged: boolean;
+  readonly markdownEnabled: boolean;
   readonly assistantEnabled: boolean;
   /** Only a source edition carries the agent bridge. */
   readonly assistantAvailable: boolean;
@@ -65,6 +67,7 @@ export interface AppFlowyStatus {
 }
 
 interface StoredState {
+  markdownEnabled: boolean;
   assistantEnabled: boolean;
   installedAt?: number | undefined;
   source?: "managed" | "system" | undefined;
@@ -212,13 +215,14 @@ export function createAppFlowyApp(root: string, supported: boolean, runner: AppF
     try {
       const parsed = JSON.parse(await NodeFSP.readFile(statePath, "utf8")) as Partial<StoredState>;
       return {
+        markdownEnabled: parsed.markdownEnabled === true,
         assistantEnabled: parsed.assistantEnabled === true,
         installedAt: parsed.installedAt,
         source: parsed.source,
         version: parsed.version,
       };
     } catch {
-      return { assistantEnabled: false };
+      return { assistantEnabled: false, markdownEnabled: false };
     }
   }
 
@@ -246,6 +250,7 @@ export function createAppFlowyApp(root: string, supported: boolean, runner: AppF
       if (meta?.bundleId === APPFLOWY_EDITION_BUNDLE_ID) {
         return {
           source: "edition" as const,
+          markdown: edition.markdown,
           appPath: edition.appPath,
           execPath: meta.execPath,
           bundleId: APPFLOWY_EDITION_BUNDLE_ID,
@@ -351,12 +356,24 @@ export function createAppFlowyApp(root: string, supported: boolean, runner: AppF
       verified: detected?.verified ?? false,
       teamId: detected?.teamId ?? null,
       legacyManaged: legacy?.bundleId === APPFLOWY_RELEASE.bundleId,
+      markdownEnabled:
+        state.markdownEnabled && detected?.source === "edition" && !!detected.markdown,
       assistantEnabled: state.assistantEnabled,
       assistantAvailable: detected?.source === "edition",
       running,
       bridge: running ? (health as unknown as AppFlowyBridgeContext) : null,
       workspaceDir: homeDir,
     };
+  }
+
+  async function setMarkdown(enabled: boolean) {
+    if (!supported) throw new Error("AppFlowy requires an Apple silicon Mac.");
+    return serialize(async () => {
+      if (enabled && !(await runner.edition?.())?.markdown)
+        throw new Error("Get Export Markdown before enabling it.");
+      await writeState({ ...(await readState()), markdownEnabled: enabled });
+      return statusImpl();
+    });
   }
 
   async function setAssistant(enabled: boolean): Promise<AppFlowyStatus> {
@@ -448,6 +465,8 @@ export function createAppFlowyApp(root: string, supported: boolean, runner: AppF
       await NodeFSP.rm(bridgeFilePath, { force: true }).catch(() => {});
 
       const env: NodeJS.ProcessEnv = { ...process.env, CFFIXED_USER_HOME: homeDir };
+      delete env.AGENT_NATIVE_APPFLOWY_MARKDOWN;
+      if (state.markdownEnabled && detected.markdown) env.AGENT_NATIVE_APPFLOWY_MARKDOWN = "1";
       delete env.AGENT_NATIVE_APPFLOWY_TOKEN;
       delete env.AGENT_NATIVE_APPFLOWY_BRIDGE_FILE;
       if (assistantEnabled) {
@@ -496,5 +515,5 @@ export function createAppFlowyApp(root: string, supported: boolean, runner: AppF
     });
   }
 
-  return { status: statusImpl, launch, setAssistant, action, remove, homeDir };
+  return { status: statusImpl, launch, setAssistant, setMarkdown, action, remove, homeDir };
 }
