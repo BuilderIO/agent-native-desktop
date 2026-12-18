@@ -4,7 +4,7 @@ See questions and approvals waiting for you across projects. Open a request to r
 
 ## Behavior and checks
 
-Inbox appears at the top of the sidebar, above Pinned and Recents. Empty sections stay hidden. Questions, approvals and plans appear in one-line rows. Each chat appears once while it waits, even if pinned, and goes back to Pinned when you answer. Open a row to answer or review in the chat. Hover over its title for the full request. Clear hides only that request. Show brings cleared requests back. Nothing is approved for you. The Inbox disappears when there are no pending requests.
+Inbox appears at the top of the sidebar, above Pinned and Recents. Empty sections stay hidden. Settled chats stay out of Inbox, even when a request is still pending. Questions, approvals and plans appear in one-line rows. Each chat appears once while it waits, even if pinned, and goes back to Pinned when you answer. Open a row to answer or review in the chat. Hover over its title for the full request. Clear hides only that request. Show brings cleared requests back. Nothing is approved for you. The Inbox disappears when there are no pending requests.
 
 ## Source and adaptation
 

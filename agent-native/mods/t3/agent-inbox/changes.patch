@@ -394,10 +394,10 @@ index 7edcf34f72..34755ff566 100644
    );
 diff --git a/apps/web/src/components/sidebar/inbox.logic.test.ts b/apps/web/src/components/sidebar/inbox.logic.test.ts
 new file mode 100644
-index 0000000000..2b37eaa06b
+index 0000000000..7c3ad92020
 --- /dev/null
 +++ b/apps/web/src/components/sidebar/inbox.logic.test.ts
-@@ -0,0 +1,175 @@
+@@ -0,0 +1,182 @@
 +import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 +import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 +import { describe, expect, it } from "vite-plus/test";
@@ -462,11 +462,12 @@ index 0000000000..2b37eaa06b
 +    ]);
 +  });
 +
-+  it("skips archived chats and chats with nothing pending", () => {
++  it("skips settled and archived chats and chats with nothing pending", () => {
 +    const requests = deriveInboxRequests(
 +      [
 +        shell("t1", { hasPendingUserInput: true, archivedAt: "2026-12-12T00:00:00Z" }),
 +        shell("t2"),
++        shell("settled", { settledOverride: "settled", hasPendingUserInput: true }),
 +        shell("t3", { hasPendingUserInput: true, projectId: "hidden-project" as never }),
 +      ],
 +      () => ({ approvals: [], userInputs: [input("q", "2026-12-13T10:00:00Z")] }) as never,
@@ -562,9 +563,15 @@ index 0000000000..2b37eaa06b
 +    expect(withoutInboxThreads(threads, keys)).toBe(threads);
 +  });
 +
-+  it("ignores a stale flag on an archived or deleted chat", () => {
++  it("ignores stale flags on settled, archived or deleted chats", () => {
 +    const requests = deriveInboxRequests(
 +      [
++        pinned({
++          settledOverride: "settled",
++          hasPendingApprovals: true,
++          hasActionableProposedPlan: true,
++          pendingSubagentRequest: "user_input",
++        }),
 +        pinned({ hasPendingApprovals: true, archivedAt: "2026-12-13T00:00:00Z" }),
 +        shell("d1", { hasPendingApprovals: true, deletedAt: "2026-12-13T00:00:00Z" }),
 +      ],
@@ -575,10 +582,10 @@ index 0000000000..2b37eaa06b
 +});
 diff --git a/apps/web/src/components/sidebar/inbox.logic.ts b/apps/web/src/components/sidebar/inbox.logic.ts
 new file mode 100644
-index 0000000000..435f9f0d87
+index 0000000000..76577a4cd5
 --- /dev/null
 +++ b/apps/web/src/components/sidebar/inbox.logic.ts
-@@ -0,0 +1,166 @@
+@@ -0,0 +1,171 @@
 +import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 +import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 +import type { PendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
@@ -609,7 +616,12 @@ index 0000000000..435f9f0d87
 +): ReadonlyArray<InboxRequest> {
 +  const requests: InboxRequest[] = [];
 +  for (const shell of shells) {
-+    if (shell.archivedAt !== null || shell.deletedAt !== null) continue;
++    if (
++      shell.settledOverride === "settled" ||
++      shell.archivedAt !== null ||
++      shell.deletedAt !== null
++    )
++      continue;
 +    const wantsApproval = shell.hasPendingApprovals || shell.pendingSubagentRequest === "approval";
 +    const wantsInput = shell.hasPendingUserInput || shell.pendingSubagentRequest === "user_input";
 +    const wantsPlan = shell.hasActionableProposedPlan === true;

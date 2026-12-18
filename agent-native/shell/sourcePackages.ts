@@ -239,7 +239,7 @@ export const sourcePackages = {
   },
   "simple-sidebar": {
     manifest: simpleSidebar,
-    patchId: "623903d11baca80b1fc1acdb049c0db9ea7070af897854a8fe101dc93b21bd32",
+    patchId: "b7aff61ae760dd7f48dd74d313e4b6fafa6a615e53dbf4de93a029f6ef1b1a35",
   },
   "browser-element-picker": {
     manifest: browserElementPicker,
@@ -247,7 +247,7 @@ export const sourcePackages = {
   },
   "agent-inbox": {
     manifest: agentInbox,
-    patchId: "0540fbc59c1defa4ddabe38564c2b94ab4acc752b9025baed6a3cb6853f1bce9",
+    patchId: "e414efec6ab3ff0022750ddadf931df1277d75e6597d541c4a1ec8af1cdb804c",
   },
   "figcraft-classic": {
     manifest: figcraftClassic,
@@ -593,6 +593,7 @@ export const t3Artwork = new Map<string, string>([
   ["3dad47ac443b0444f35c45e2302421cedbfd9d9eb905e0ac316e413db911058a", "simple-sidebar"],
   ["ae2616955742685b8c1e6b2f76efc7a8b5b2cf3fdcd23899cdd4a98995da1434", "simple-sidebar"],
   ["6afcb261248ac0e5a4338a2bac37258a489d715cd6595dd61d423e4d61d600ad", "simple-sidebar"],
+  ["623903d11baca80b1fc1acdb049c0db9ea7070af897854a8fe101dc93b21bd32", "simple-sidebar"],
   ["24e1274390c094a7db7a6eb95ba3ca67735a281471f3ee89b9f4ea7cce0e3c91", "simple-sidebar"],
   ["3adcd452d74a45e6d3a9bb069ca6b8f90212ecf4aa179420bcd1d485d41e38f6", "browser-element-picker"],
   ["57a3836e85f6d1005a863a98b1a67f89d836ad830435542c656729834d70474a", "sidebar"],

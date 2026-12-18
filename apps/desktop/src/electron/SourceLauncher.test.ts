@@ -1599,7 +1599,7 @@ it.each([false, true])(
       installed: old,
       id: old
         ? "t3:dc35d30fe5ef2fc18b3c6039b8ca224edc5ae21f58c09d5cc1add6c3829aba2b"
-        : "t3:0540fbc59c1defa4ddabe38564c2b94ab4acc752b9025baed6a3cb6853f1bce9",
+        : "t3:e414efec6ab3ff0022750ddadf931df1277d75e6597d541c4a1ec8af1cdb804c",
     });
   },
 );
@@ -1622,7 +1622,7 @@ it.each([
       previous === sidebarV2
         ? "t3:878d7507a9f958ad1d98c7b4e3b11baba91004f1d6bf306e889c6f1b3c44d60e"
         : "t3:4a3008eb62bf76e4f0ca95a1c4abf3e26062bbca679b81e6251fa34243dca5e6";
-    const newId = "t3:623903d11baca80b1fc1acdb049c0db9ea7070af897854a8fe101dc93b21bd32";
+    const newId = "t3:b7aff61ae760dd7f48dd74d313e4b6fafa6a615e53dbf4de93a029f6ef1b1a35";
     desktop.cached.mockResolvedValueOnce(cached.map((item) => validate(item)));
     await using app = await fixture();
     const owner = { isDestroyed: () => false } as Electron.WebContents;
