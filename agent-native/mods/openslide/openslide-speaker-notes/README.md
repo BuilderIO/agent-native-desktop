@@ -1,10 +1,10 @@
-# Presenter Speaker Notes & Timer
+# Rehearse slide timing
 
-Upgrades Open Slide's bottom notes drawer into a complete presenter rehearsal bar with a live talk timer, pacing targets and speaking-time estimates, built for the open-source alternative to PowerPoint, Keynote and Pitch.
+See which slides run long before you present.
 
-## What it adds
+In Presenter view, select **Slide time**, enter a target in seconds, then select **Save**.
+For example, enter 60 for one minute. The elapsed time turns amber when you go over.
+Returning to a slide continues its accumulated time.
 
-- **Toggleable Speaker Notes Drawer** (`Cmd/Ctrl+Shift+N`) with persistent open state and adjustable reading font size (`A-` / `A+`).
-- **Live Presentation Timer**: Start, Pause and Reset controls tracking both total elapsed talk time and per-slide time (auto-resets as you step through slides).
-- **Talk Pacing Targets**: Pick a 5m, 10m, 15m or 30m budget to see live progress and `On pace`, warning, or over-time indicators.
-- **Speaking-Time Estimates & Quick Cues**: Live word count + estimated speaking time at 140 wpm, plus one-click `[PAUSE 2s]`, `[SWITCH TO DEMO]` and `[KEY TAKEAWAY]` cue chips.
+Targets stay on this device. Choose **Reset** in the same menu to remove your target
+and restore any duration supplied by the deck. The audience never sees the timer.
