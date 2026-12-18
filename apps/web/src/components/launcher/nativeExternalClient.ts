@@ -3,7 +3,15 @@ import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { source } from "./sourceClient";
 
-export type NativeExternalAppId = "zed" | "ghostty" | "zen" | "brave";
+export type NativeExternalAppId =
+  | "zed"
+  | "ghostty"
+  | "zen"
+  | "brave"
+  | "musescore"
+  | "helio"
+  | "audacity"
+  | "mixxx";
 
 export interface NativeExternalModStatus {
   readonly id: string;
@@ -49,7 +57,93 @@ export interface NativeExternalListing {
   readonly mods: readonly NativeExternalModCopy[];
 }
 
+const largerControls = {
+  id: "large-controls",
+  name: msg("Larger controls"),
+  summary: msg("Make text and controls 25% larger, or choose a size that suits you."),
+};
+
 const nativeExternalListings: readonly NativeExternalListing[] = [
+  {
+    id: "musescore",
+    name: "MuseScore Studio",
+    version: "4.7.8",
+    source: "https://github.com/musescore/MuseScore",
+    website: "https://musescore.org/",
+    summary: msg(
+      "Write sheet music, arrange full scores and audition parts on an Apple silicon Mac.",
+    ),
+    category: msg("Audio"),
+    storeEnabled: false,
+    mods: [
+      {
+        id: "new-score",
+        name: msg("New score on launch"),
+        summary: msg(
+          "Open the new score wizard at startup. Recovering unfinished work comes first.",
+        ),
+      },
+    ],
+  },
+  {
+    id: "helio",
+    name: "Helio",
+    version: "3.18",
+    source: "https://github.com/helio-fm/helio-sequencer",
+    website: "https://helio.fm/",
+    summary: msg(
+      "Sketch melodies and arrange music in a piano roll sequencer on an Apple silicon Mac.",
+    ),
+    category: msg("Audio"),
+    storeEnabled: false,
+    mods: [
+      {
+        id: "custom-scale",
+        name: msg("Custom scale"),
+        summary: msg(
+          "Add a blues scale you can edit. Use this if you haven’t added custom scales yet.",
+        ),
+      },
+    ],
+  },
+  {
+    id: "audacity",
+    name: "Audacity",
+    version: "4.0.2",
+    source: "https://github.com/audacity/audacity",
+    website: "https://www.audacityteam.org/",
+    summary: msg("Edit multitrack audio offline in an isolated workspace on an Apple silicon Mac."),
+    category: msg("Audio"),
+    storeEnabled: false,
+    mods: [
+      {
+        id: "new-project",
+        name: msg("New project on launch"),
+        summary: msg("Start with a blank project after first-time setup and any project recovery."),
+      },
+      largerControls,
+    ],
+  },
+  {
+    id: "mixxx",
+    name: "Mixxx",
+    version: "2.5.6",
+    source: "https://github.com/mixxxdj/mixxx",
+    website: "https://mixxx.org/",
+    summary: msg(
+      "Mix tracks in an isolated DJ library with dual decks and beat sync on Apple silicon.",
+    ),
+    category: msg("Audio"),
+    storeEnabled: false,
+    mods: [
+      {
+        id: "classic-meters",
+        name: msg("Classic meters"),
+        summary: msg("Show audio levels with the mixer’s classic VU meters."),
+      },
+      largerControls,
+    ],
+  },
   {
     id: "zen",
     name: "Zen Browser",
