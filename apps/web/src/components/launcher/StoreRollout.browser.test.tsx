@@ -1,3 +1,4 @@
+import "../../../test/storeAgent";
 import "~/index.css";
 import { sourcePackages } from "@agent-native/shell/sourcePackages";
 import { GTProvider } from "gt-react";

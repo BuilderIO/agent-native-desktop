@@ -2534,7 +2534,18 @@ describe("server error document recovery", () => {
     expect(result).toMatchObject({ status: "error", code: "navigation_failed" });
   });
 
-  it("showWorkspaceAppBesideChat reloads via loadURL when the guest reports a server error", async () => {
+  it.each([
+    "server error",
+    "interrupted navigation",
+    "visible pane tool",
+    "already arrived",
+    "user navigated",
+    "still broken",
+    "wrong page",
+    "signed out",
+    "unsaved changes",
+    "cancelled",
+  ] as const)("verifies a single scoped guest recovery after %s", async (reason) => {
     vi.doMock("./workspaceAppUiCapability", async (importOriginal) => ({
       ...(await importOriginal<typeof import("./workspaceAppUiCapability")>()),
       workspaceAppCapabilitySettled: async () => {},
@@ -2549,9 +2560,25 @@ describe("server error document recovery", () => {
       getBoundingClientRect: () => ({ width: 800 }),
       closest: () => null,
       loadURL: vi.fn(async (href: string) => {
-        url = href;
+        if (reason !== "wrong page") url = href;
       }),
-      executeJavaScript: vi.fn(async () => "server_error"),
+      executeJavaScript: vi.fn(async (code: string) => {
+        if (code.includes("beforeunload")) return reason === "unsaved changes";
+        if (!guest.loadURL.mock.calls.length && code.includes("history.pushState")) {
+          if (reason === "already arrived") url = target;
+          if (reason === "user navigated") url = entry.url + "/different";
+          if (reason === "server error") return "server_error";
+          if (reason === "cancelled") app.hideWorkspaceApp();
+          throw new Error("navigation interrupted");
+        }
+        return {
+          url,
+          screen: "Usable recording and transcript".repeat(4),
+          busy: false,
+          serverError: reason === "still broken",
+          signIn: reason === "signed out",
+        };
+      }),
     };
     vi.stubGlobal("window", { ...window, setTimeout, clearTimeout });
     vi.stubGlobal("document", {
@@ -2560,8 +2587,29 @@ describe("server error document recovery", () => {
       ],
       removeEventListener: vi.fn(),
     });
-    expect(await app.showWorkspaceAppBesideChat(entry, target)).toBe(true);
-    expect(guest.loadURL).toHaveBeenCalledExactlyOnceWith(target);
+    if (reason === "visible pane tool") {
+      const result = await app.readWorkspaceAppPane({
+        app: "clips",
+        baseUrl: entry.url,
+        path: target,
+        show: true,
+      });
+      expect(result).toMatchObject({
+        app: "clips",
+        url: target,
+        screen: expect.stringContaining("Usable recording"),
+      });
+      expect(guest.loadURL).toHaveBeenCalledExactlyOnceWith(target);
+      return;
+    }
+    expect(await app.showWorkspaceAppBesideChat(entry, target)).toBe(
+      reason === "server error" ||
+        reason === "interrupted navigation" ||
+        reason === "already arrived",
+    );
+    if (["cancelled", "unsaved changes", "already arrived", "user navigated"].includes(reason))
+      expect(guest.loadURL).not.toHaveBeenCalled();
+    else expect(guest.loadURL).toHaveBeenCalledExactlyOnceWith(target);
   });
 });
 

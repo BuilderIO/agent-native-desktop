@@ -154,8 +154,7 @@ export function LauncherPaletteCatalog({ children }: { children: ReactNode }) {
   const available: LauncherApp[] = [
     ...entries.filter(
       (app) =>
-        isLauncherApp(app) &&
-        (!isWorkspaceApp(app) || firstPartyStoreApps.has(app.catalogId ?? "")),
+        isLauncherApp(app) && isWorkspaceApp(app) && firstPartyStoreApps.has(app.catalogId ?? ""),
     ),
     ...editors.filter((app) => canLaunch(app) && (canGet(app) || canImportEditor(app))),
   ].filter((app) => !owned.has(appKey(app)));
@@ -170,6 +169,7 @@ export function LauncherPaletteCatalog({ children }: { children: ReactNode }) {
     run: CommandPaletteActionItem["run"],
     open = false,
     detail?: string,
+    pending = false,
   ): CommandPaletteActionItem => ({
     kind: "action",
     value: "launcher:" + id,
@@ -177,7 +177,7 @@ export function LauncherPaletteCatalog({ children }: { children: ReactNode }) {
     icon,
     searchTerms: [],
     run,
-    disabled: !!busy || (id.startsWith("app:") && getting.includes(id.slice(4))),
+    disabled: !!busy || pending,
     titleTrailingContent: (
       <>
         {detail && (
@@ -217,6 +217,7 @@ export function LauncherPaletteCatalog({ children }: { children: ReactNode }) {
       },
       open,
       "appId" in app ? app.workspaceName : undefined,
+      getting.includes("appId" in app ? (app.catalogId ?? app.appId) : app.id),
     );
   }
   const searchInstalled = createStoreSearch(installed, describeApp);

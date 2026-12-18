@@ -1,5 +1,6 @@
 import { useStoreGet } from "./storeGet";
 import { rankListingMods, STORE_NATIVE_MOD_APPS } from "./storeCatalogSearch";
+import { useRouter } from "@tanstack/react-router";
 import { rankStore } from "@t3tools/shared/storeSearch";
 import { firstPartyAppName, T3_APP_NAME } from "@agent-native/shell/appNames";
 import { DiscoverSkeleton, ModRowsSkeleton } from "./StoreSkeleton";
@@ -35,7 +36,7 @@ import { modStatus, discoverMods, storeStarterMods } from "../mods/modState";
 import { useStarterModInstaller } from "../mods/useStarterModInstaller";
 import { editorPatchIdea } from "./SourceModIdeas";
 import {
-  acquire,
+  activeEditor,
   canGet,
   canLaunch,
   editors,
@@ -319,6 +320,7 @@ function SourceList({
   active: string;
 }) {
   const { catalog, busy, library, refresh, offline, syncing, loading, failed, reviewed } = state;
+  const router = useRouter();
   const gt = useGT();
   const m = useMessages();
   const stages = useGetStages();
@@ -414,7 +416,10 @@ function SourceList({
             {ordered.map(({ mod, kind }) => {
               const props = {
                 installed: catalog?.installedPatches?.includes(mod.patch) ?? false,
-                onSelect: () => void acquire(t3App, "open").then(() => selectSourceMod(mod)),
+                onSelect: () =>
+                  void openEditorMods(t3App, undefined, router).then(() => {
+                    if (activeEditor() === t3App.id) selectSourceMod(mod);
+                  }),
               };
               const key = mod.name + mod.patch;
               return (
@@ -521,7 +526,7 @@ function SourceList({
                         variant="secondary"
                         disabled={!!busy}
                         aria-label={gt("Open {app} for {patch}", { app: app.name, patch: name })}
-                        onClick={() => void openEditorMods(app)}
+                        onClick={() => void openEditorMods(app, undefined, router)}
                       >
                         {gt("Open")}
                       </Button>

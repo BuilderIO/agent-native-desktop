@@ -1,3 +1,10 @@
+import { EnvironmentId } from "@t3tools/contracts";
+import { GTProvider } from "gt-react";
+import { closeConnectAi, readConnectAi } from "~/lib/connectAi";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
+import { LauncherHome } from "./launcher/LauncherHome";
+import { TooltipProvider } from "./ui/tooltip";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../test/render";
@@ -136,6 +143,55 @@ it("hands a workspace Get to the Store once without registering, opening or repl
   await expect.element(screen.getByText("available", { exact: true })).toBeVisible();
   expect(openWorkspaceApp).not.toHaveBeenCalled();
   expect(acquire).not.toHaveBeenCalled();
+});
+
+it("asks to connect AI for Calendar and leaves it uninstalled after dismissal", async () => {
+  using _runtime = launcher();
+  using cleanup = new DisposableStack();
+  const read = appAtomRegistry.get.bind(appAtomRegistry);
+  using _environment = vi
+    .spyOn(appAtomRegistry, "get")
+    .mockImplementation((atom) =>
+      atom === primaryEnvironmentIdAtom ? EnvironmentId.make("local") : read(atom),
+    );
+  cleanup.defer(() => {
+    closeConnectAi();
+    requestStoreDetail(null);
+    setWorkspaceInstalled(calendar, false);
+  });
+  const open = vi.fn();
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TooltipProvider>
+        <CommandPalette>
+          <LauncherHome
+            entries={[calendar]}
+            initialPage="store"
+            onOpenApp={open}
+            onOpenMods={vi.fn()}
+          />
+        </CommandPalette>
+      </TooltipProvider>
+    </GTProvider>,
+    { router: "/" },
+  );
+  await selectCalendar("Get");
+  await vi.waitFor(() => expect(readConnectAi()?.context).toContain("Calendar"));
+  openCommandPalette({});
+  const input = page.getByRole("combobox");
+  await expect.element(input).toHaveFocus();
+  await input.fill("calendar");
+  await expect
+    .element(page.getByRole("option").filter({ hasText: /Calendar.*Get/ }))
+    .not.toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  closeConnectAi();
+  await expect
+    .element(screen.getByRole("button", { name: /Get .*Calendar/ }).first())
+    .toBeVisible();
+  expect(readConnectAi()).toBeNull();
+  expect(open).not.toHaveBeenCalled();
+  expect(openWorkspaceApp).not.toHaveBeenCalled();
 });
 
 it("opens an installed workspace without starting Get", async () => {

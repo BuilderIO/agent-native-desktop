@@ -1,11 +1,11 @@
 import { rankStore } from "@t3tools/shared/storeSearch";
 import { runtimeMods } from "./runtimeMods";
-import { useState } from "react";
+import { runtimeModActions } from "./hostMods";
 import { msg, useMessages } from "gt-react";
 import { m } from "~/i18n/messages";
-import { acquire, editors, toggleMod, useLibrary } from "./library";
+import { editors, useLibrary } from "./library";
 import { InstalledMod } from "./T3ModCard";
-import { ModCard } from "./ModCard";
+import { NativeModCard } from "./NativeMods";
 
 const title = msg("Agent mentions for {app}");
 const layer = msg("Select a layer, open Comments beside Layers and type @ to choose an assistant.");
@@ -33,8 +33,7 @@ export function AgentMentionsMod({
   compact?: boolean;
   sidebar?: boolean;
 }) {
-  const { library, busy } = useLibrary();
-  const [preparing, setPreparing] = useState<string | null>(null);
+  const { library } = useLibrary();
   const message = useMessages();
   const app = editors.find((entry) => entry.id === appId);
   if (!app || !matchesAgentMentions(appId, "")) return null;
@@ -42,26 +41,19 @@ export function AgentMentionsMod({
   const installed = !!install?.mods.includes("agent-mentions");
   const name = message(title, { app: app.name });
   return (
-    <ModCard
-      name={name}
+    <NativeModCard
       appId={appId}
-      promoId={appId + ":agent-mentions"}
       compact={compact}
       sidebar={sidebar}
-      summary={message(appId === "figcraft" ? pin : layer)}
-      installed={installed}
-      requiresApp={!sidebar && !install ? app.name : undefined}
-      installedStatus={sidebar && installed && !preparing && <InstalledMod />}
-      pending={preparing === appId}
-      disabled={!install && !!busy}
-      onGet={() => {
-        if (install) toggleMod(appId, "agent-mentions", true);
-        else {
-          setPreparing(appId);
-          void acquire(app, "get", "agent-mentions").finally(() => setPreparing(null));
-        }
+      installedStatus={sidebar && installed && <InstalledMod />}
+      mod={{
+        id: "agent-mentions",
+        name,
+        summary: message(appId === "figcraft" ? pin : layer),
+        installed,
+        requiresApp: !sidebar && !install ? app.name : undefined,
+        ...runtimeModActions(appId, "agent-mentions"),
       }}
-      onRemove={() => toggleMod(appId, "agent-mentions", false)}
     />
   );
 }
