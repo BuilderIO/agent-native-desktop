@@ -13,7 +13,15 @@ import {
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 import { closeConnectAi, completeConnectAi, readConnectAi } from "~/lib/connectAi";
 import { acquireFromChat, startAppInstall } from "./installChat";
-import { acquire, acquireWorkspace, isAppInstalled, setWorkspaceInstalled, t3App } from "./library";
+import {
+  acquire,
+  acquireWorkspace,
+  editors,
+  isAppInstalled,
+  openEditorMods,
+  setWorkspaceInstalled,
+  t3App,
+} from "./library";
 
 const transport = vi.hoisted(() => {
   const store = new Map<string, string>();
@@ -126,6 +134,25 @@ it.each(["dismiss", "no tool", "claimed"])(
     );
     expect(profiles()).toEqual(mode === "claimed" ? [app.profileId] : []);
     expect(open).not.toHaveBeenCalled();
+  },
+);
+
+it.each(["excalidraw", "t3", "dbeaver"])(
+  "dismisses a disconnected %s request without preparing or registering the host",
+  async (id) => {
+    const target = editors.find((entry) => entry.id === id)!;
+    const current = () => true;
+    const job =
+      id === "dbeaver"
+        ? acquire(target, { current, install: startAppInstall(id, current) })
+        : openEditorMods(target, "compose");
+    await vi.waitFor(() => expect(readConnectAi()).toBeTruthy());
+    closeConnectAi();
+    await job;
+    expect(transport.createThread).not.toHaveBeenCalled();
+    expect(transport.sendTurn).not.toHaveBeenCalled();
+    expect(transport.source).not.toHaveBeenCalled();
+    expect(isAppInstalled(id)).toBe(false);
   },
 );
 
