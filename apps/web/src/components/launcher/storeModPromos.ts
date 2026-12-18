@@ -358,18 +358,6 @@ const picks = [
     search: "compare selected tabs",
   },
   {
-    id: "opendesign-comments",
-    appId: "opendesign",
-    name: msg("Design feedback"),
-    search: "prototype pin comments design feedback",
-  },
-  {
-    id: "presenton-comments",
-    appId: "presenton",
-    name: msg("Deck feedback"),
-    search: "slide comments presentation deck feedback",
-  },
-  {
     id: "pireel-import-captions",
     appId: "pireel",
     name: msg("Import captions"),
