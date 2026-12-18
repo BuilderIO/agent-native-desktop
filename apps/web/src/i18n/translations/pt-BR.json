@@ -15578,5 +15578,13 @@
   "f82dbf0118f157a4": "Dividir por títulos",
   "fc198bbd36bf1d09": "Confira e crie uma nota vinculada para cada título Markdown.",
   "2b1fe78366a1dcf1": "Manter a mais recente",
-  "03b4bbbf7a7ffaef": "Mantenha a linha mais recente de cada ID e salve as anteriores para consulta."
+  "03b4bbbf7a7ffaef": "Mantenha a linha mais recente de cada ID e salve as anteriores para consulta.",
+  "b1937124b8760fe0": "Estimar duração",
+  "2b87a62c6a343f11": "Encontre slides cujas anotações do apresentador levam mais tempo para ler do que o previsto.",
+  "6a4be0c803d244a3": "Sinalizar excesso",
+  "2a25c3b10e128d0b": "Vá até as caixas em que o texto ultrapassa as bordas mesmo após o ajuste automático.",
+  "b72d7b1fd12c90f8": "Encontrar repetições",
+  "56396501aeb680b9": "Alterne entre as cópias do mesmo parágrafo no documento.",
+  "fc78e03ff9cd11d1": "Verificar siglas",
+  "79ea2329a2e5f67c": "Encontre siglas usadas antes de serem escritas por extenso."
 }
