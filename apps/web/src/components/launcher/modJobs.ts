@@ -97,6 +97,7 @@ export type ModJob = {
   /** Silent conversation for this job; created without a model turn or a route change. */
   chat: ModJobChatState;
   thread?: ModJobThread;
+  installChat?: boolean;
   /** Set once the user asked the agent; the thread has a model turn from then on. */
   asked: boolean;
   /** Only an installer-dispatched turn owns a repair workspace. Ask and app drafts do not. */
@@ -465,6 +466,7 @@ function parseJob(value: unknown): ModJob | null {
         ? job.chat
         : "pending",
     ...(thread ? { thread } : {}),
+    ...(thread && job.installChat === true && { installChat: true }),
     asked: job.asked === true,
     ...(thread &&
       job.asked === true &&

@@ -42,6 +42,7 @@ export interface ReviewedChange {
   }[];
   signal: AbortSignal;
   beforePublish?: () => void;
+  combinedIds?: readonly string[];
 }
 
 interface Repo<E> {
@@ -194,7 +195,7 @@ export async function commitReviewed<
       saved: undo ? current.previous : candidate,
       previous: undo ? undefined : current.saved,
       prior: undefined,
-      reviewedUndo: undo ? undefined : changes.map((p) => p.id),
+      reviewedUndo: undo ? undefined : (change.combinedIds ?? changes.map((p) => p.id)),
       pendingTree: undefined,
     });
   } catch (error) {

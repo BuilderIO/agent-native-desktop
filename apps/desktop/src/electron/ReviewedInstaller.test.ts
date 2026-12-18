@@ -156,6 +156,41 @@ it.each(["serial", "preparing", "building", "failed first", "cancel"] as const)(
   },
 );
 
+it.each(["setup", "compiler", "slow", "published", "denied"] as const)(
+  "hands the complete explicit Get to one agent before publication (%s)",
+  async (phase) => {
+    const job = fixture();
+    const ids = ["t3:a", "t3:b"];
+    const timer = new AbortController();
+    using _timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(timer.signal);
+    if (phase === "setup") job.prepare.mockRejectedValueOnce(new Error("missing dependency"));
+    job.apply.mockImplementationOnce(async (_, change) => {
+      if (phase === "slow") {
+        timer.abort();
+        change.signal.throwIfAborted();
+      }
+      if (phase === "published") {
+        change.beforePublish?.();
+        timer.abort();
+        expect(change.signal.aborted).toBe(false);
+      }
+      if (phase === "denied") throw new Error("build", { cause: new Error("permission denied") });
+      throw new Error("compiler detail");
+    });
+    await job.handle("reviewedInstall", ids, undefined, true);
+    await job.idle("t3");
+    const rows = (await job.handle("reviewedList")).reviewedStatus.items.slice(0, 2);
+    expect(job.apply).toHaveBeenCalledTimes(phase === "setup" ? 0 : 1);
+    for (const row of rows) {
+      expect(row.canAdapt).toBe(phase !== "published" && phase !== "denied");
+      expect(row.selection).toEqual(row.canAdapt ? ids : undefined);
+      expect(row.needsSetup).toBe(phase === "setup" ? true : undefined);
+      expect(row.error).not.toContain("compiler detail");
+    }
+    await job.close();
+  },
+);
+
 it.each(["conflict", "draft", "source", "infrastructure"] as const)(
   "isolates only pre-publication source failures (%s)",
   async (kind) => {
