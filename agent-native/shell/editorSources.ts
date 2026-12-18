@@ -338,6 +338,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         sha256: sourcePackages["figcraft-export-presets"].patchId,
         previousPatchIds: sourcePackages["figcraft-export-presets"].previousPatchIds,
       },
+      {
+        name: "Merge shades",
+        description: sourcePackages["figcraft-merge-shades"].manifest.description,
+        sha256: sourcePackages["figcraft-merge-shades"].patchId,
+      },
     ],
     webDir: "apps/figcraft-web",
     cargoBin: "figcraft-web",

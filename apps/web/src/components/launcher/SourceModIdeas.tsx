@@ -4,6 +4,7 @@ import { msg } from "gt-react";
 import {
   ApertureIcon,
   AudioLinesIcon,
+  BlendIcon,
   BookmarkIcon,
   BracesIcon,
   BrushIcon,
@@ -81,6 +82,15 @@ const ideas = new Map(
         patchSummary: msg("Add 1x, 2x and 3x PNG exports together, or choose SVG or WebP."),
         icon: DownloadIcon,
         instructions: sourcePackages["figcraft-export-presets"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Merge shades"),
+        patchSha256: sourcePackages["figcraft-merge-shades"].patchId,
+        patchSummary: msg(
+          "Turn six nearly identical grays into one consistent fill across the selection.",
+        ),
+        icon: BlendIcon,
+        instructions: sourcePackages["figcraft-merge-shades"].manifest.metadata.intent,
       },
       {
         name: msg("Linked SVG refresh"),
