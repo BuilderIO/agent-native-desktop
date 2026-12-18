@@ -8,7 +8,14 @@ import { render, stubGlobal } from "../../../test/render";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { EditorSourceMod } from "./EditorSourceMod";
 import { MakeModButton } from "./MakeModButton";
-import { closeEditor, setEditor, selectSourceMod } from "./library";
+import {
+  closeEditor,
+  editors,
+  rememberNativeInstall,
+  removeEditor,
+  setEditor,
+  selectSourceMod,
+} from "./library";
 import { useSourceChat } from "./useSourceChat";
 
 const fixtures = vi.hoisted(() => ({
@@ -192,6 +199,8 @@ it("opens one source draft when the connection recovers during preparation witho
   using _bridge = stubGlobal("desktopBridge", { getClientPlatform: () => "darwin" });
   using _focus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
   const gate = Promise.withResolvers<void>();
+  // Reconnect during source preparation for an already installed editor.
+  rememberNativeInstall("excalidraw", "1");
   fixtures.connected = false;
   fixtures.prepare = gate.promise;
   fixtures.preparing.mockClear();
@@ -239,6 +248,7 @@ it("opens one source draft when the connection recovers during preparation witho
     fixtures.prepare = undefined;
     closeEditor("excalidraw");
     setEditor(null);
+    await removeEditor(editors.find((app) => app.id === "excalidraw")!);
   }
 });
 

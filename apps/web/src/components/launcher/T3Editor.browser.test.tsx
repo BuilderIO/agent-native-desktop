@@ -1,3 +1,4 @@
+import "../../../test/storeAgent";
 import { page } from "vite-plus/test/browser";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
@@ -193,6 +194,8 @@ function edition() {
     if (state.setupIssue && (action === "prepare" || action === "apply" || action === "preview"))
       return { setupIssue: state.setupIssue };
     switch (action) {
+      case "open":
+        return { version: "1" };
       case "reopenT3":
         if (state.reopenBlocked) return { reopenBlocked: true };
         state.reopenRequired = false;

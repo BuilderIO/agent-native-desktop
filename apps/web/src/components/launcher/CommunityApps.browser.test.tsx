@@ -1,3 +1,4 @@
+import "../../../test/storeAgent";
 import { t3Guest } from "@agent-native/shell/t3Guest";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { ModCollection } from "./ModCard";
@@ -1270,7 +1271,7 @@ it("rechecks the displayed T3 listing and opens only a current revision for revi
     .mockResolvedValueOnce(directory)
     .mockResolvedValueOnce({ publicMods: [{ ...entry, digest: "new" }] })
     .mockResolvedValueOnce(directory)
-    .mockResolvedValueOnce({})
+    .mockResolvedValueOnce({ version: "1" })
     .mockResolvedValueOnce({ publicMods: [] })
     .mockResolvedValueOnce(directory)
     .mockResolvedValueOnce(directory)

@@ -1,3 +1,4 @@
+import "../../../test/storeAgent";
 import "~/index.css";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
@@ -53,7 +54,11 @@ it("keeps the Store viewport still while Get runs and when it fails", async () =
   expect(scroller.scrollTop).toBe(top);
   expect(scroller.scrollHeight).toBe(height);
   install.reject(new Error("The download failed"));
-  await expect.element(screen.getByRole("alert")).toBeVisible();
+  await expect.element(get).toBeEnabled();
+  await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
+  expect(source.mock.calls.filter(([request]) => request.action === "dbeaverInstall")).toHaveLength(
+    2,
+  );
   expect(scroller.scrollTop).toBe(top);
   expect(scroller.scrollHeight).toBe(height);
 });

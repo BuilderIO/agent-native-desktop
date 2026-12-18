@@ -47,6 +47,7 @@ import {
   settledSourceTurns,
 } from "../launcher/sourceTurn";
 import { writeDBeaverScript } from "../launcher/dbeaverClient";
+import { claimModTool } from "../launcher/modInstall";
 import { appControl } from "../launcher/liveAppState";
 import { useAdaptationHost } from "../launcher/useAdaptationHost";
 import { reviewedModsForAgent } from "../launcher/useReviewedMods";
@@ -265,13 +266,13 @@ export function WorkspaceAppAutomation({
             } else if (input.operation === "appControl") {
               // App state and controls belong to the app, not to a chat on screen, so a hidden or
               // background chat reaches them too.
-              response = await appControl(input, {
-                threadId: request.threadId,
-                threadKey: scopedThreadKey(
-                  scopeThreadRef(environmentId, request.threadId as ThreadId),
-                ),
-                installReviewed,
-              });
+              const thread = scopeThreadRef(environmentId, ThreadId.make(request.threadId));
+              response = await (claimModTool(thread, input) ??
+                appControl(input, {
+                  threadId: request.threadId,
+                  threadKey: scopedThreadKey(thread),
+                  installReviewed,
+                }));
             } else if (input.operation === "acquireApp") {
               response = await acquireFromChat(
                 scopeThreadRef(environmentId, ThreadId.make(request.threadId)),
