@@ -15687,7 +15687,6 @@
   "e93c6ec8bb8e71b9": "After {name} finishes",
   "364f306c95700459": "Next in line",
   "8e3718449aeeb9dd": "Setting up tools",
-  "41ca7d7510549e30": "{count, plural, =1 {Installing mod} other {Installing {count} mods}}",
   "92af08cd52fee89e": "Building app",
   "e50f7740914b4dc4": "Opening",
   "7d59ecc037eb8cf1": "Applying mod",

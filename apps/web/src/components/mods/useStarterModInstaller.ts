@@ -10,6 +10,8 @@ import {
   type DispatchStarterSetupOverrides,
 } from "@agent-native/shell";
 import { AuthSettingsWriteScope, type EnvironmentId } from "@t3tools/contracts";
+import { useRouter } from "@tanstack/react-router";
+import { runModInstall } from "../launcher/modInstall";
 import { msg } from "gt-react";
 import { useEffect, useSyncExternalStore } from "react";
 
@@ -31,7 +33,8 @@ type ModChange = { readonly id: string; readonly status: Status };
 type RemoteError = "sign-in-required" | "unavailable";
 type Activity = ModChange &
   (
-    | { phase: "queued" | "applying" | "remote-applied" | "settings-pending" | "confirmed" }
+    | { phase: "queued"; controller: AbortController }
+    | { phase: "applying" | "remote-applied" | "settings-pending" | "confirmed" }
     | { phase: "rejected"; reason: RemoteError }
   );
 
@@ -115,9 +118,10 @@ async function refreshRemoteState(
     setRemoteState(environmentId, {
       activity: pending.activity.filter(
         (entry) =>
-          entry.phase === "settings-pending" &&
-          (!isDispatchStarterSetupId(entry.id) ||
-            result.overrides[entry.id] === (entry.status === "installed")),
+          entry.phase === "queued" ||
+          (entry.phase === "settings-pending" &&
+            (!isDispatchStarterSetupId(entry.id) ||
+              result.overrides[entry.id] === (entry.status === "installed"))),
       ),
       overrides: result.overrides,
       available: result.available,
@@ -154,6 +158,7 @@ function currentMods(local: ModState, remote: RemoteState): ModState {
 
 export function useStarterModInstaller({ observe = false } = {}) {
   const environmentId = usePrimaryEnvironmentId();
+  const router = useRouter();
   const canWrite = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const enabledStarterMods = usePrimarySettings((settings) => settings.enabledStarterMods);
   const pausedStarterMods = usePrimarySettings((settings) => settings.pausedStarterMods);
@@ -195,17 +200,18 @@ export function useStarterModInstaller({ observe = false } = {}) {
     return false;
   };
 
-  async function write(updates: readonly ModChange[]): Promise<boolean> {
+  async function write(updates: readonly ModChange[], agent = false): Promise<boolean> {
+    const failure = (reason?: RemoteError) => (agent ? false : fail(reason));
     if (updates.length === 0) return true;
     if (
       !ready ||
       readPrimaryEnvironmentId() !== environmentId ||
       !updates.every(({ id }) => STARTER_MODS.some((mod) => mod.id === id))
     )
-      return fail();
+      return failure();
     const current = getRemoteState(environmentId);
     if (current.saving) return false;
-    if (current.checking && !current.resolved) return fail();
+    if (current.checking && !current.resolved) return failure();
     const generation = current.generation;
     const stillCurrent = () => {
       if (getRemoteState(environmentId).generation !== generation) return false;
@@ -226,7 +232,7 @@ export function useStarterModInstaller({ observe = false } = {}) {
             : entry,
         ),
       });
-      return fail();
+      return failure();
     }
     const changes: DispatchStarterSetupChange[] = [];
     const batch = updates.map((update): Activity => {
@@ -258,7 +264,7 @@ export function useStarterModInstaller({ observe = false } = {}) {
         generation: generation + 1,
         error: "sign-in-required",
       });
-      return fail("sign-in-required");
+      return failure("sign-in-required");
     }
     const applied: Partial<Record<DispatchStarterSetupId, boolean>> = {};
     for (const result of results) {
@@ -331,68 +337,82 @@ export function useStarterModInstaller({ observe = false } = {}) {
         },
         environmentId,
       );
-    return !error || fail();
+    return !error || failure();
   }
 
-  async function save(updates: readonly ModChange[]) {
-    const generation = getRemoteState(environmentId).generation;
-    const result = await write(updates);
-    // Re-read after each write. A waiting choice can be cancelled, or a new
-    // workspace session can invalidate the entire queue while a write runs.
-    if (!ready) return result;
-    while (readPrimaryEnvironmentId() === environmentId) {
-      const current = getRemoteState(environmentId);
-      if (
-        current.generation !== generation ||
-        current.saving ||
-        current.checking ||
-        current.error ||
-        !current.resolved
-      )
-        break;
-      const next = current.activity.find((entry) => entry.phase === "queued");
-      if (!next) break;
-      await write([{ id: next.id, status: next.status }]);
-    }
-    return result;
-  }
-
-  function queueInstall(id: string) {
-    if (!ready || readPrimaryEnvironmentId() !== environmentId) return;
+  async function queueInstall(id: string) {
+    const mod = STARTER_MODS.find((entry) => entry.id === id);
+    if (!mod || !ready || readPrimaryEnvironmentId() !== environmentId) return false;
     const current = getRemoteState(environmentId);
-    if (current.error) {
-      fail(current.error);
-      return;
-    }
-    if (!current.resolved || current.checking) return;
-    if (!current.saving) {
-      void save([{ id, status: "installed" }]);
-      return;
-    }
+    const prior = current.activity.find((entry) => entry.id === id);
     if (
-      current.activity.some(
-        (entry) =>
-          entry.id === id &&
-          (entry.phase === "applying" ||
-            entry.phase === "remote-applied" ||
-            entry.phase === "queued"),
-      )
+      !current.resolved ||
+      current.checking ||
+      current.error ||
+      prior?.phase === "queued" ||
+      prior?.phase === "applying" ||
+      prior?.phase === "remote-applied"
     )
-      return;
+      return false;
+    const controller = new AbortController();
+    const queued: Activity = { id, status: "installed", phase: "queued", controller };
     setRemoteState(environmentId, {
-      activity: [
-        ...current.activity.filter((entry) => entry.id !== id),
-        { id, status: "installed", phase: "queued" },
-      ],
+      activity: [...current.activity.filter((entry) => entry.id !== id), queued],
     });
+    const pending = () => getRemoteState(environmentId).activity.includes(queued);
+    const release = () => {
+      if (pending())
+        setRemoteState(environmentId, {
+          activity: getRemoteState(environmentId).activity.flatMap((entry) =>
+            entry !== queued ? [entry] : prior?.phase === "settings-pending" ? [prior] : [],
+          ),
+        });
+    };
+    try {
+      return await runModInstall(
+        mod.appCatalogId,
+        id,
+        m(mod.title),
+        router,
+        async (signal) => {
+          // Only a claimed request may reach the settings writer. Other apps can
+          // connect independently while the previous write is in flight.
+          while (pending() && !signal.aborted && getRemoteState(environmentId).saving) {
+            await new Promise<void>((resolve) => {
+              const wake = () => {
+                off();
+                signal.removeEventListener("abort", wake);
+                resolve();
+              };
+              const off = subscribe(wake);
+              signal.addEventListener("abort", wake, { once: true });
+            });
+          }
+          if (
+            !pending() ||
+            signal.aborted ||
+            current.generation !== getRemoteState(environmentId).generation
+          )
+            return false;
+          if (prior?.phase === "settings-pending") release();
+          return write([{ id, status: "installed" }], true);
+        },
+        { signal: controller.signal },
+      );
+    } finally {
+      release();
+    }
   }
 
   function cancelQueued(id: string) {
-    if (!ready) return;
-    const current = getRemoteState(environmentId);
-    setRemoteState(environmentId, {
-      activity: current.activity.filter((entry) => entry.id !== id || entry.phase !== "queued"),
-    });
+    const entry = getRemoteState(environmentId).activity.find((row) => row.id === id);
+    if (entry?.phase === "queued") entry.controller.abort();
+  }
+
+  function change(id: string, status: Status) {
+    return status === "installed" && modStatus(state, id) === "available"
+      ? queueInstall(id)
+      : write([{ id, status }]);
   }
 
   return {
@@ -409,8 +429,8 @@ export function useStarterModInstaller({ observe = false } = {}) {
     refresh: () => {
       if (ready) void refreshRemoteState(environmentId);
     },
-    change: (id: string, status: Status) => save([{ id, status }]),
+    change,
     apply: (ids: readonly string[]) =>
-      save([...new Set(ids)].map((id) => ({ id, status: "installed" }))),
+      Promise.all([...new Set(ids)].map(queueInstall)).then((results) => results.every(Boolean)),
   };
 }

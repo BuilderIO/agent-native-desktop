@@ -1,3 +1,4 @@
+import "../../../test/storeAgent";
 import { EnvironmentId, type ReviewedCommand, type ScopedThreadRef } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
 import { expect, it, vi } from "vite-plus/test";
@@ -153,7 +154,7 @@ it.each(["installed", "missing"])(
       canUndo: false,
     }));
     const blocked = items[2]!;
-    bridge.createThread.mockResolvedValueOnce({ environmentId: "local", threadId: "install" });
+
     const admitted = Promise.withResolvers<void>();
     const startBuild = Promise.withResolvers<void>();
     const batches: string[][] = [];
@@ -172,7 +173,7 @@ it.each(["installed", "missing"])(
     });
     const config = { settings: {} };
     const start = vi.fn(async ({ input }: { input: { message: { messageId: string } } }) => {
-      expect(chat.opened).toHaveBeenCalledOnce();
+      expect(chat.opened).not.toHaveBeenCalled();
       chat.messageId = input.message.messageId;
       return { _tag: "Success" };
     });
@@ -232,6 +233,7 @@ it.each(["installed", "missing"])(
           item,
           appId,
           catalog: status.items,
+          cancelNative: vi.fn(),
           install,
           refresh,
           host,
@@ -256,7 +258,7 @@ it.each(["installed", "missing"])(
         threadId: "install",
         runtimeMode: "auto",
       });
-      expect(bridge.createThread).toHaveBeenCalledOnce();
+      expect(bridge.createThread).not.toHaveBeenCalled();
       expect(repairRequestId).toBeTruthy();
       expect(actions).toEqual(["reviewedAdapt", "reviewedInspect", "reviewedApply"]);
       expect(status.items.every((row) => row.installed)).toBe(outcome === "installed");
@@ -270,11 +272,11 @@ it.each(["installed", "missing"])(
         expect(job.status).toBe(outcome === "installed" ? "succeeded" : "failed");
         expect(item.attemptId).toBe(attempts.get(item.id));
         expect(job.thread).toBeDefined();
-        expect(chat.opened).toHaveBeenCalledWith(expect.anything(), job.thread);
+        expect(job.thread?.threadId).toBe("install");
         expect(job.repairMessageId).toBe(chat.messageId);
         expect(job.repairRequestId).toBe(repairRequestId);
       }
-      expect(chat.opened).toHaveBeenCalledTimes(1);
+      expect(chat.opened).not.toHaveBeenCalled();
     } finally {
       startBuild.resolve();
       await native.close();

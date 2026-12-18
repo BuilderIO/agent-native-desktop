@@ -1056,7 +1056,7 @@ it("queues Gets from uninstalled Store entries and restores progress on return",
     await act(() => requestStoreDetail("t3"));
     await tab.click();
     await button("Cancel Browser Element Picker").click();
-    await expect.element(button("Retry Browser Element Picker")).toBeEnabled();
+    await expect.element(button("Get Browser Element Picker")).toBeEnabled();
     expect(commands.some(([, id]) => id === second)).toBe(false);
     phases.set(first, "failed");
     await act(() => {
@@ -1065,9 +1065,9 @@ it("queues Gets from uninstalled Store entries and restores progress on return",
     const sidebar = screen.getByRole("article", { name: "Simple Sidebar" });
     await expect
       .element(sidebar.getByText("Couldn’t verify the installation. Try again."))
-      .toBeVisible();
+      .not.toBeInTheDocument();
     expect(screen.container.textContent).not.toContain("Local build failed");
-    await button("Retry Simple Sidebar").click();
+    await button("Get Simple Sidebar").click();
     await expect
       .element(sidebar.getByRole("button", { name: "Manage Simple Sidebar" }))
       .toBeVisible();
@@ -1078,7 +1078,7 @@ it("queues Gets from uninstalled Store entries and restores progress on return",
     await expect.element(button("Open T3 Code")).toBeVisible();
     await act(() => requestStoreDetail("t3"));
     await tab.click();
-    await button("Retry Browser Element Picker").click();
+    await button("Get Browser Element Picker").click();
     await vi.waitFor(() => expect(phases.get(second)).toBe("building"));
     await expect
       .element(sidebar.getByRole("button", { name: "Manage Simple Sidebar" }))

@@ -1,9 +1,11 @@
+import "../../../test/storeAgent";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { t3Guest } from "@agent-native/shell/t3Guest";
 import "~/index.css";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
+import { ModChatStatus } from "./ModActivity";
 import { GitHubModImport } from "./GitHubModImport";
 
 const { source } = vi.hoisted(() => ({ source: vi.fn() }));
@@ -46,6 +48,7 @@ function mount() {
   return render(
     <GTProvider translations={{ en: {} }} locale="en">
       <GitHubModImport />
+      <ModChatStatus environmentId="local" threadId="install" />
     </GTProvider>,
   );
 }
@@ -59,7 +62,13 @@ function reset() {
 it("previews a GitHub mod, then stages exactly what was previewed", async () => {
   reset();
   source.mockImplementation(async ({ action }) =>
-    action === "modUrlPreview" ? { modUrl: preview() } : { patch: "-a\n+b\n" },
+    action === "modUrlPreview"
+      ? { modUrl: preview() }
+      : action === "editorPreview"
+        ? { previewing: true }
+        : action === "editorSave"
+          ? { saved: true, previewing: false }
+          : { patch: "-a\n+b\n" },
   );
   await using screen = await mount();
   await screen.getByRole("button", { name: "Import mod" }).click();
@@ -78,13 +87,25 @@ it("previews a GitHub mod, then stages exactly what was previewed", async () => 
     .element(screen.getByRole("link", { name: /example\/compact/ }))
     .toHaveAttribute("href", link + "/tree/main");
   await screen.getByRole("button", { name: "Install" }).click();
+  await vi.waitFor(() =>
+    expect(source).toHaveBeenLastCalledWith({
+      action: "editorStageUrl",
+      id: "squoosh",
+      modUrl: link,
+      reviewedDigest: "d".repeat(64),
+    }),
+  );
+  expect(openEditorMods).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "Build preview" }).click();
   expect(source).toHaveBeenLastCalledWith({
-    action: "editorStageUrl",
+    action: "editorPreview",
     id: "squoosh",
-    modUrl: link,
-    reviewedDigest: "d".repeat(64),
+    reviewedPatch: "-a\n+b\n",
   });
-  expect(openEditorMods).toHaveBeenCalledTimes(1);
+  await screen.getByRole("button", { name: "Keep" }).click();
+  await vi.waitFor(() =>
+    expect(source).toHaveBeenLastCalledWith({ action: "editorSave", id: "squoosh" }),
+  );
   await expect.element(screen.getByRole("dialog")).not.toBeInTheDocument();
 });
 
@@ -121,18 +142,20 @@ it("refuses to install a mod written for another version of its app", async () =
   await expect.element(screen.getByRole("textbox", { name: "GitHub mod URL" })).toBeEnabled();
 });
 
-it("hands a T3 mod to the T3 mods panel without staging it through an editor", async () => {
+it("uses the selected T3 bytes and never builds them without consent", async () => {
   reset();
   const item = preview(t3Guest.revision, "t3");
-  source.mockResolvedValue({ modUrl: item });
+  source.mockResolvedValueOnce({ modUrl: item }).mockResolvedValue({ patch: item.mod.patch });
   await using screen = await mount();
   await screen.getByRole("button", { name: "Import mod" }).click();
   await screen.getByRole("textbox", { name: "GitHub mod URL" }).fill(link);
   await screen.getByRole("button", { name: "Preview" }).click();
   await screen.getByRole("button", { name: "Install" }).click();
-  expect(openEditorMods).toHaveBeenCalledWith(expect.objectContaining({ id: "t3" }));
-  expect(selectSourceMod).toHaveBeenCalledWith(item.mod);
-  expect(source).toHaveBeenCalledTimes(1);
+  await vi.waitFor(() => expect(source).toHaveBeenCalledWith({ action: "apply", mod: item.mod }));
+  await screen.getByRole("button", { name: "Cancel" }).click();
+  expect(openEditorMods).not.toHaveBeenCalled();
+  expect(selectSourceMod).not.toHaveBeenCalled();
+  expect(source).toHaveBeenCalledTimes(2);
 });
 
 it("names the app by its display name and never shows a raw app id", async () => {

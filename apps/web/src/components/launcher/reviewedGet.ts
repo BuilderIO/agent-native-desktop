@@ -64,30 +64,7 @@ function storeChoice(host: Host, provider?: ProviderInstanceId) {
       : undefined;
 }
 
-export async function openInstallChat(
-  host: Host,
-  title: string,
-  signal: AbortSignal,
-  provider?: ProviderInstanceId,
-) {
-  const choice = storeChoice(host, provider);
-  if (!host.localId || !host.local.ready || !choice) return;
-  const { modJobGateway } = await import("./modJobGateway");
-  const thread = await modJobGateway.createThread(title, null, {
-    modelSelection: choice.selection,
-    environmentId: host.localId,
-    signal,
-  });
-  if (!thread || thread.environmentId !== host.localId) return;
-  return { environmentId: host.localId, threadId: ThreadId.make(thread.threadId) };
-}
-
-export async function installTarget(
-  host: Host,
-  ref: ScopedThreadRef,
-  signal: AbortSignal,
-  provider?: ProviderInstanceId,
-) {
+export async function installTarget(host: Host, ref: ScopedThreadRef, signal: AbortSignal) {
   if (
     !(await waitForAtomValue({
       registry: appAtomRegistry,
@@ -100,15 +77,7 @@ export async function installTarget(
     throw new RepairError({ kind: "stopped" });
   signal.throwIfAborted();
   const target = captureChat(ref);
-  const choice = storeChoice(host, provider);
-  if (
-    !target ||
-    !choice ||
-    ref.environmentId !== host.localId ||
-    target.modelSelection.model !== choice.selection.model ||
-    target.modelSelection.instanceId !== choice.selection.instanceId ||
-    readThreadShell(ref)?.latestRun
-  )
+  if (!target || !connected(host, target) || !idleChat(ref))
     throw new RepairError({ kind: "stopped" });
   return target;
 }

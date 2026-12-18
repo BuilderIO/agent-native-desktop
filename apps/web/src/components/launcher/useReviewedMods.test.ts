@@ -1,3 +1,4 @@
+import "../../../test/storeAgent";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 import { modJobStore } from "./modJobs";
@@ -104,10 +105,13 @@ it("offers an interrupted Get again after relaunch, without restarting saved or 
     expect(source.mock.calls.map(([request]) => request)).toEqual([
       { action: "reviewedList", ids: [] },
       { action: "reviewedList", ids: [] },
-      { action: "reviewedInstall", ids: [second!.id] },
-      { action: "reviewedInstall", ids: [first!.id] },
+      { action: "reviewedInstall", ids: [second!.id], authorized: true },
+      { action: "reviewedInstall", ids: [first!.id], authorized: true },
     ]);
-    expect(modJobStore.get(interrupted.id)).toMatchObject({ status: "succeeded", thread });
+    expect(modJobStore.get(interrupted.id)).toMatchObject({
+      status: "succeeded",
+      thread: { threadId: "install" },
+    });
     expect(snapshot().canRetry).toBe(false);
     first!.installed = false;
     await snapshot().refresh();
@@ -186,7 +190,11 @@ it.each([true, false])(
       await work;
       expect(jobs()).toEqual(original);
       for (const id of original)
-        expect(modJobStore.get(id)).toMatchObject({ status: "succeeded", chat: "on-demand" });
+        expect(modJobStore.get(id)).toMatchObject({
+          status: "succeeded",
+          chat: "ready",
+          installChat: true,
+        });
     } finally {
       vi.unstubAllGlobals();
     }
@@ -239,9 +247,15 @@ it.each([true, false])(
         ["desktop.mod.install_finished", "succeeded"],
       ]);
       expect(jobs()).toEqual([
-        expect.objectContaining({ id: original.id, status: "succeeded", thread }),
+        expect.objectContaining({
+          id: original.id,
+          status: "succeeded",
+          thread: bound ? { environmentId: "local", threadId: "install" } : thread,
+        }),
       ]);
-      expect(modJobStore.forThread("env", row.id)?.status).toBe("succeeded");
+      expect(
+        modJobStore.forThread(bound ? "local" : "env", bound ? "install" : row.id)?.status,
+      ).toBe("succeeded");
     } finally {
       vi.unstubAllGlobals();
     }
