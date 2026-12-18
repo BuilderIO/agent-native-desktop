@@ -1,14 +1,9 @@
 {
   "03f6e25bef061e60": "Cole um intervalo de células no editor para criar uma tabela Markdown.",
-  "2ec0df90ad37e804": "Selecione duas tabelas e escolha Editar > Copiar JOIN para ver o SQL que as conecta pelas chaves estrangeiras.",
   "499d7d02be340345": "Encontrar chaves sem índice",
-  "4d9316f38f4399d9": "Renomear nó",
   "5478217d9c690f40": "Copiar JOIN",
-  "59db86607c0ded9f": "Clique com o botão direito no ID de um nó em Código para renomear as referências sem alterar os rótulos.",
   "7e23a2aea9c260ca": "Clique com o botão direito em um link de título na prévia para encontrar links quebrados e ir ao Markdown correspondente.",
   "83a1377054c5b164": "Numerar arestas",
-  "917e616c373a25e1": "Clique com o botão direito na prévia para ver os números de linkStyle. Escolha um para ir ao código e pressione Esc para voltar.",
-  "9c4873eebd5d063a": "Abra Problemas para encontrar chaves estrangeiras sem um índice que comece pelas mesmas colunas na mesma ordem.",
   "000310b0dc4f286d": "Alterne entre edições que afetam as mesmas palavras antes de enviar o feedback.",
   "04a5cd53a6cf4859": "Vá de um link quebrado direto para o lugar dele no Markdown.",
   "1eec496a8f4f3779": "Não está listado na Loja. Instale apenas mods de pessoas em quem você confia.",
@@ -15726,5 +15721,10 @@
   "0ada3a5c82025a12": "Foco com destaque",
   "c20e83381ff5795b": "Comparação intermitente",
   "e194bb2c03ba7f72": "Pincel espelhado",
-  "108fc597032ede82": "Prévia em mosaico"
+  "108fc597032ede82": "Prévia em mosaico",
+  "085a791eaa73ed91": "Copie o JOIN SQL mais curto entre duas tabelas.",
+  "c2d2c57570eb9612": "Encontre chaves estrangeiras sem um índice correspondente.",
+  "e3f6ae4b0ec58051": "Prévia da alteração",
+  "6dd0945800b6acf6": "Veja todas as linhas afetadas antes de alterar o ID de um nó.",
+  "be3acb512b349978": "Veja os números de linkStyle e vá de uma aresta ao código dela."
 }

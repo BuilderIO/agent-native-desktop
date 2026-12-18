@@ -1,14 +1,9 @@
 {
   "03f6e25bef061e60": "Füge kopierte Zellen aus einer Tabellenkalkulation als Markdown-Tabelle in den Editor ein.",
-  "2ec0df90ad37e804": "Wähle zwei Tabellen und dann Bearbeiten > JOIN kopieren, um die SQL-Verknüpfung über ihre Fremdschlüssel zu sehen.",
   "499d7d02be340345": "Schlüssel ohne Index finden",
-  "4d9316f38f4399d9": "Knoten umbenennen",
   "5478217d9c690f40": "JOIN kopieren",
-  "59db86607c0ded9f": "Klicke im Code mit der rechten Maustaste auf eine Knoten-ID, um ihre Verweise umzubenennen und die Beschriftungen beizubehalten.",
   "7e23a2aea9c260ca": "Klicke in der Vorschau mit der rechten Maustaste auf einen Überschriftenlink, um defekte Links zu finden und zum Markdown-Text zu springen.",
   "83a1377054c5b164": "Kanten nummerieren",
-  "917e616c373a25e1": "Klicke mit der rechten Maustaste auf die Vorschau, um die linkStyle-Nummern zu sehen. Wähle eine Nummer für den Sprung zum Code. Mit Esc kehrst du zurück.",
-  "9c4873eebd5d063a": "Öffne Probleme, um Fremdschlüssel zu finden, deren Spalten nicht in derselben Reihenfolge am Anfang eines Index stehen.",
   "000310b0dc4f286d": "Springe vor dem Senden zwischen Änderungen, die dieselben Wörter betreffen.",
   "04a5cd53a6cf4859": "Springe von einem Link ohne Ziel zu seiner Stelle im Markdown.",
   "1eec496a8f4f3779": "Nicht im Store gelistet. Installiere nur Mods von Personen, denen du vertraust.",
@@ -15728,5 +15723,10 @@
   "0ada3a5c82025a12": "Schärfe-Peaking",
   "c20e83381ff5795b": "Blinkvergleich",
   "e194bb2c03ba7f72": "Spiegelpinsel",
-  "108fc597032ede82": "Kachelvorschau"
+  "108fc597032ede82": "Kachelvorschau",
+  "085a791eaa73ed91": "Kopiere den kürzesten SQL-JOIN zwischen zwei Tabellen.",
+  "c2d2c57570eb9612": "Finde Fremdschlüssel ohne passenden Index.",
+  "e3f6ae4b0ec58051": "Umbenennung prüfen",
+  "6dd0945800b6acf6": "Prüfen Sie vor dem Umbenennen einer Knoten-ID alle betroffenen Zeilen.",
+  "be3acb512b349978": "Sieh linkStyle-Nummern und springe von einer Kante zu ihrem Code."
 }

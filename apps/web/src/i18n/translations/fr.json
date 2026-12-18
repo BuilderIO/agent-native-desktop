@@ -1,14 +1,9 @@
 {
   "03f6e25bef061e60": "Collez une plage de cellules dans l’éditeur pour créer un tableau Markdown.",
-  "2ec0df90ad37e804": "Sélectionnez deux tables, puis choisissez Édition > Copier la jointure pour voir le SQL qui les relie par leurs clés étrangères.",
   "499d7d02be340345": "Trouver les clés sans index",
-  "4d9316f38f4399d9": "Renommer un nœud",
   "5478217d9c690f40": "Copier la jointure",
-  "59db86607c0ded9f": "Dans Code, faites un clic droit sur l’ID d’un nœud pour renommer ses références sans modifier les libellés.",
   "7e23a2aea9c260ca": "Faites un clic droit sur un lien de titre dans l’aperçu pour repérer les liens cassés et accéder à leur code Markdown.",
   "83a1377054c5b164": "Numéroter les arêtes",
-  "917e616c373a25e1": "Faites un clic droit dans l’aperçu pour voir les numéros linkStyle. Choisissez un numéro pour accéder au code, puis appuyez sur Échap pour revenir.",
-  "9c4873eebd5d063a": "Ouvrez Problèmes pour repérer les clés étrangères sans index commençant par les mêmes colonnes dans le même ordre.",
   "000310b0dc4f286d": "Passez d’une modification à l’autre quand elles touchent les mêmes mots, avant d’envoyer vos commentaires.",
   "04a5cd53a6cf4859": "Passez d’un lien qui ne mène nulle part à son emplacement dans le Markdown.",
   "1eec496a8f4f3779": "Non répertorié dans le Store. N’installez que des mods de personnes de confiance.",
@@ -15726,5 +15721,10 @@
   "0ada3a5c82025a12": "Focus peaking",
   "c20e83381ff5795b": "Comparaison clignotante",
   "e194bb2c03ba7f72": "Pinceau miroir",
-  "108fc597032ede82": "Aperçu en mosaïque"
+  "108fc597032ede82": "Aperçu en mosaïque",
+  "085a791eaa73ed91": "Copiez la jointure SQL la plus courte entre deux tables.",
+  "c2d2c57570eb9612": "Trouvez les clés étrangères sans index correspondant.",
+  "e3f6ae4b0ec58051": "Aperçu du renommage",
+  "6dd0945800b6acf6": "Vérifiez les lignes concernées avant de renommer un identifiant de nœud.",
+  "be3acb512b349978": "Voyez les numéros linkStyle et passez d’une arête à son code."
 }
