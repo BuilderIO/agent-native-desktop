@@ -47,6 +47,8 @@ export interface RustTrunkEditorSourceSpec {
     | "pdfcraft"
     | "designcraft"
     | "cadcraft"
+    | "materialcraft"
+    | "effectcraft"
     | "gridcraft"
     | "deckcraft"
     | "wordcraft"
@@ -56,8 +58,6 @@ export interface RustTrunkEditorSourceSpec {
     | "lightcraft"
     | "filmcraft"
     | "soundcraft"
-    | "materialcraft"
-    | "effectcraft"
     | "solidcraft"
     | "texturecraft";
   readonly name: string;
