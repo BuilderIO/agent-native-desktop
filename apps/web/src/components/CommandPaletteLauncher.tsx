@@ -7,6 +7,7 @@ import { firstPartyStoreApps } from "@t3tools/shared/storeLink";
 import { createStoreSearch } from "@t3tools/shared/storeSearch";
 import { useGT, useMessages } from "gt-react";
 import { BlocksIcon, PuzzleIcon } from "lucide-react";
+import { requestWorkspaceFocus } from "../lib/workspaceFocus";
 import { useNavigateToLauncher } from "../hooks/useNavigateToLauncher";
 import {
   type CommandPaletteActionItem,
@@ -230,8 +231,14 @@ export function LauncherPaletteCatalog({ children }: { children: ReactNode }) {
         if ("appId" in app) {
           if (!open && !setWorkspaceInstalled(app, true)) return;
           if (await openWorkspaceApp(app, "fullPage", { persist: false })) recordLaunch(app);
-        } else if (isLocalApp(app)) await openLocalApp(app);
-        else await acquire(app, "open");
+        } else {
+          if (isLocalApp(app)) await openLocalApp(app);
+          else await acquire(app, "open");
+          requestWorkspaceFocus({
+            area: "launcher-app",
+            selector: `iframe[data-launcher-app-frame][data-editor-id="${CSS.escape(app.id)}"]`,
+          });
+        }
       },
       open,
       "appId" in app ? app.workspaceName : undefined,

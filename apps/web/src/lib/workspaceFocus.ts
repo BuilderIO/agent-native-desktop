@@ -209,6 +209,15 @@ export function createWorkspaceFocusController(doc: Document) {
     return false;
   };
   const focus = (name: string, restore = true, selector?: string) => {
+    // A launcher editor sits beside the chat layout, outside its F6 areas.
+    if (name === "launcher-app" && selector) {
+      const frame = Array.from(doc.querySelectorAll<HTMLIFrameElement>(selector)).find(
+        isWorkspaceElementVisible,
+      );
+      if (!frame) return false;
+      frame.focus({ preventScroll: true });
+      return doc.activeElement === frame;
+    }
     const areas = Array.from(doc.querySelectorAll<HTMLElement>(AREA_SELECTOR)).filter(
       isWorkspaceElementVisible,
     );
