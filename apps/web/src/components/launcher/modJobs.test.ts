@@ -592,15 +592,15 @@ describe("mod job conversation", () => {
   it("classifies disk-space and network failures with actionable toast summaries", () => {
     const store = createModJobStore(memory());
     const diskJob = store.begin(
-      ["posthog:dense"],
-      [item({ id: "posthog:dense", name: "Dense dashboards" })],
+      ["opendaw:strip"],
+      [item({ id: "opendaw:strip", name: "Strip silence" })],
     )!;
     store.observe({
       busy: false,
       items: [
         item({
-          id: "posthog:dense",
-          name: "Dense dashboards",
+          id: "opendaw:strip",
+          name: "Strip silence",
           phase: "failed",
           error: "Not enough free space. Free space and retry this install.",
         }),

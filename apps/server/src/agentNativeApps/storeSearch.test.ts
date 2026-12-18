@@ -162,7 +162,7 @@ describe("store search", () => {
     expect(searchStoreApps("musescore", undefined)[0]?.mods).toEqual([]);
     expect(searchStoreApps("helio", undefined)[0]?.mods.join()).toContain("Custom scale");
     expect(searchStoreApps("audacity", undefined)[0]?.mods).toEqual([]);
-    expect(searchStoreApps("opendaw", undefined)[0]?.mods.join()).toContain("Compact count-in");
+    expect(searchStoreApps("opendaw", undefined)[0]?.mods.join()).toContain("Strip silence");
     expect(names("vertical tabs browser")).toContain("Zen Browser");
     expect(names("block trackers browser")).toContain("Brave Browser");
     expect(searchStoreApps("zen", undefined)[0]?.mods.join()).toContain("Compact sidebar");
