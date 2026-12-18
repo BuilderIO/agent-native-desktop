@@ -1,11 +1,10 @@
 import { msg } from "gt-react";
 import { hasMacTools } from "./library";
-import { modHiddenFromStore } from "./storeHidden";
 import { modImages, modSummary } from "./ModArtwork";
 import { sidebarListing } from "./SidebarModCard";
 import { isPending, type ReviewedMod } from "./useReviewedMods";
 import type { useStarterModInstaller } from "../mods/useStarterModInstaller";
-import { modStatus, discoverMods } from "../mods/modState";
+import { modStatus, storeStarterMods } from "../mods/modState";
 import type { MessageResolver } from "~/i18n/messages";
 
 // The Store's own mod picks. `search` narrows the Mods tab to the mod.
@@ -15,6 +14,66 @@ const picks = [
     appId: "photocraft",
     name: msg("Darkroom Layout"),
     search: "darkroom",
+  },
+  {
+    id: "zen-agent-split-view",
+    appId: "zen",
+    name: msg("Agent Split View"),
+    search: "agent split view",
+  },
+  {
+    id: "zen-ask-my-tabs",
+    appId: "zen",
+    name: msg("Ask My Tabs"),
+    search: "ask my tabs",
+  },
+  {
+    id: "zen-command-center",
+    appId: "zen",
+    name: msg("Browser Command Center"),
+    search: "command center",
+  },
+  {
+    id: "zen-website-redesign",
+    appId: "zen",
+    name: msg("Website Redesign"),
+    search: "website redesign",
+  },
+  {
+    id: "zen-little-browser",
+    appId: "zen",
+    name: msg("Little Browser"),
+    search: "little browser",
+  },
+  {
+    id: "zen-tab-cleanup",
+    appId: "zen",
+    name: msg("Tab Cleanup"),
+    search: "tab cleanup",
+  },
+  {
+    id: "zen-smart-history",
+    appId: "zen",
+    name: msg("Smart History"),
+    search: "smart history",
+  },
+  {
+    id: "brave-ask-my-tabs",
+    appId: "brave",
+    name: msg("Ask My Tabs"),
+    search: "brave ask my tabs",
+  },
+  {
+    id: "brave-command-center",
+    appId: "brave",
+    name: msg("Browser Command Center"),
+    search: "brave command center",
+  },
+  {
+    id: "univer-formula-auditor",
+    appId: "univer",
+    name: msg("Univer: Formula Auditor & Precedent Highlighter"),
+    search: "formula auditor",
   },
   { id: "figcraft-classic", appId: "figcraft", name: msg("Classic UI"), search: "classic ui" },
   { id: "excalidraw-dark", appId: "excalidraw", name: msg("Fixed Dark Mode"), search: "dark mode" },
@@ -69,9 +128,7 @@ export function featuredMods(
       .map((item) => sidebarListing(item).promoId),
   );
   const starter = new Set(
-    discoverMods("all")
-      .filter((mod) => !modHiddenFromStore(mod) && !mod.requiresCatalog)
-      .map((mod) => mod.id),
+    storeStarterMods.filter((mod) => !mod.requiresCatalog).map((mod) => mod.id),
   );
   return picks.flatMap((pick) => {
     if (unavailable.has(pick.id)) return [];

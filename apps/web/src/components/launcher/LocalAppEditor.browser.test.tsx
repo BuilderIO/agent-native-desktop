@@ -461,4 +461,13 @@ it("surfaces actionable preview errors without leaking host paths and opens COI 
   expect(screen.container.querySelector('[data-launcher-coi-view="reading"]')).not.toBeNull();
   await expect.element(page.getByRole("button", { name: "Keep", exact: true })).toBeEnabled();
   expect(fixture.state.saved).toBe(0);
+
+  // A later failed, blocked or repairable verification withdraws the staged readiness.
+  await act(() =>
+    stageVerifiedLocalPreview({ id: "reading", url: "", crossOriginIsolated: false }),
+  );
+  await expect
+    .element(page.getByRole("button", { name: "Keep", exact: true }))
+    .not.toBeInTheDocument();
+  expect(fixture.state.saved).toBe(0);
 });

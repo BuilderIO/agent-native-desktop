@@ -20,6 +20,7 @@ import { createBackgroundGets, type GetStage } from "./BackgroundGet.ts";
 import { installStudioRuntime } from "./HyperFramesRuntime.ts";
 import { installOpenCodeRuntime } from "./OpenCodeRuntime.ts";
 import { createHyperFrames } from "./HyperFrames.ts";
+import { createOpenDaw } from "./OpenDawApp.ts";
 import { createOpenCode } from "./OpenCode.ts";
 import { createLocalWebApps, isLocalWebEditAction } from "./localWeb/index.ts";
 import { createCodeServerProjectStore } from "./localWeb/codeServerProject.ts";
@@ -53,7 +54,7 @@ import {
   defaultNativeExternalRunner,
   isNativeExternalAppId,
 } from "./NativeExternalApp.ts";
-import { createEditorBuildTools } from "./EditorBuildTools.ts";
+import { createEditorBuildTools, EditorPrerequisiteError } from "./EditorBuildTools.ts";
 import { checkListing, createGitHubApps } from "./GitHubApps.ts";
 import { createCommunityApps, type CommunityTransport } from "./CommunityApps.ts";
 import { createProductionBuilds } from "./ProductionBuild.ts";
@@ -67,6 +68,7 @@ import {
   editorPatchIntents,
   editorSourceById,
   editorSourceSpecs,
+  isolatedSourceTabs as isolatedEditions,
 } from "@agent-native/shell/editorSources";
 import {
   BuildDiskSpaceError,
@@ -541,6 +543,7 @@ export const sourceRequest = Schema.Struct({
     "dbeaverLaunch",
     "dbeaverLaunchPreview",
     "dbeaverSetAssistant",
+    "dbeaverSetStudio",
     "dbeaverAction",
     "dbeaverRemove",
     "dbeaverSourceStatus",
@@ -865,6 +868,13 @@ export function createSourceLauncher(
     tabs.set("hyperframes", studio);
     tabs.set("plannotator", review);
     tabs.set("opencode", opencode);
+    tabs.set(
+      "opendaw",
+      createOpenDaw({
+        root: NodePath.join(root, "opendaw"),
+        activeDist: () => editorEditions.activeDist("opendaw"),
+      }),
+    );
     for (const [id, tab] of localWeb.tabs) tabs.set(id, tab);
   }
   const updates = createT3Updates(NodePath.join(root, "t3-host"));
@@ -1667,14 +1677,17 @@ export function createSourceLauncher(
   });
   const readNativeSelection = createNativeSelectedTextReader();
   // Runs beside the launch so a slow or refused placement never delays or fails it.
-  function tileNativeApp(owner: Electron.WebContents | undefined, processName: string) {
+  function tileNativeApp(owner: Electron.WebContents | undefined, target: string | number) {
     if (!owner || owner.isDestroyed()) return;
     void import("electron")
       .then(({ BrowserWindow, screen }) => {
         screenFor = (bounds) => screen.getDisplayMatching(bounds).workArea;
         const shell = BrowserWindow.fromWebContents(owner);
         if (!shell) return;
-        return nativeTiler.tile(shell as unknown as TileWindow, processName);
+        const window = shell as unknown as TileWindow;
+        return typeof target === "number"
+          ? nativeTiler.tileProcess(window, target)
+          : nativeTiler.tile(window, target);
       })
       .catch(() => {});
   }
@@ -2262,6 +2275,8 @@ export function createSourceLauncher(
       return { dbeaver: await dbeaver.launch({ preview: true }) };
     if (action === "dbeaverSetAssistant")
       return { dbeaver: await dbeaver.setAssistant(enabled === true) };
+    if (action === "dbeaverSetStudio")
+      return { dbeaver: await dbeaver.setStudio(enabled === true) };
     if (action === "dbeaverAction") {
       if (!dbeaverAction) throw new Error("Choose a DBeaver action.");
       return { dbeaverResult: await dbeaver.action(dbeaverAction, dbeaverParams) };
@@ -2322,7 +2337,12 @@ export function createSourceLauncher(
         }
       }
       if (action === "nativeExternalLaunch") {
-        return { nativeExternal: await nativeExternalApps.launch(id) };
+        const nativeExternal = await nativeExternalApps.launch(id);
+        if (id === "zen" && nativeExternal.enabledMods.includes("agent-split-view")) {
+          const pid = await nativeExternalApps.runningPid(id);
+          if (pid) tileNativeApp(owner, pid);
+        }
+        return { nativeExternal };
       }
       if (action === "nativeExternalSetMod") {
         if (!slug) throw new Error("Choose a mod to update.");
@@ -2663,7 +2683,8 @@ export function createSourceLauncher(
       // A refusal the user can act on, such as too little free space, reaches the UI as is.
       let setupError: string | undefined;
       const actionable = (error: unknown) => {
-        if (error instanceof BuildDiskSpaceError) setupError = error.message;
+        if (error instanceof BuildDiskSpaceError || error instanceof EditorPrerequisiteError)
+          setupError = error.message;
       };
       const setupReply = (setupIssue: "cancelled" | "failed") => ({
         setupIssue,
@@ -2733,7 +2754,7 @@ export function createSourceLauncher(
       }
       const editionScheme = new URL(origin).protocol;
       async function withEditionUrl<T extends object>(reply: T) {
-        if (id === "hyperframes" || id === "opencode") return reply;
+        if (id === "hyperframes" || id === "opencode" || isolatedEditions.has(id!)) return reply;
         const active = (await editorEditions.activeDist(id!)) ?? releaseStock(id!);
         return {
           ...reply,
@@ -3492,6 +3513,7 @@ export function createSourceLauncher(
       });
     },
     async editorEdition(id: string, packageVersion?: string) {
+      if (isolatedEditions.has(id)) return undefined;
       if (editorEditions.supported(id)) {
         const active = await editorEditions.activeDist(id);
         if (active) {

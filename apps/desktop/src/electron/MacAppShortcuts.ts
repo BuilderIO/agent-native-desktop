@@ -1,10 +1,9 @@
 // @effect-diagnostics nodeBuiltinImport:off -- A Mac app shortcut is a small applet compiled in the account's Applications folder.
-import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
-import * as NodeUtil from "node:util";
-import { appShortcutArgument } from "@t3tools/shared/appShortcutLink";
+import { appShortcutArgument, readEditorShortcutHref } from "@t3tools/shared/appShortcutLink";
+import { compileMacApplet, readMacAppletScript, replaceMacApplet } from "./MacAppletCompiler.ts";
 import { launcherHome } from "./T3Shortcut.ts";
 
 const suffix = " (Agent Native)";
@@ -21,9 +20,6 @@ export interface MacAppSpec {
 
 export type MacAppStatus = { readonly supported: boolean; readonly installed: boolean };
 
-const execFile = (file: string, args: readonly string[]) =>
-  NodeUtil.promisify(NodeChildProcess.execFile)(file, args);
-
 /** A display name made safe for a file name; the same name always maps to the same applet. */
 export function macAppBundleName(name: string): string {
   const clean = name
@@ -37,13 +33,14 @@ export function macAppBundleName(name: string): string {
 }
 
 function webUrl(url: string) {
+  if (readEditorShortcutHref(url) !== null) return url;
   const parsed = URL.parse(url);
   if (!parsed || (parsed.protocol !== "https:" && parsed.protocol !== "http:") || parsed.username)
     throw new Error("Choose an app with a web address.");
   return parsed.href;
 }
 
-/** The whole behavior of the applet: relaunch Agent-Native (a running copy takes the request) with the app URL. */
+/** The whole behavior of the applet: relaunch Agent-Native (a running copy takes the request) with the app URL or local app ID. */
 export function macAppScript(launcher: string, url: string): string {
   return [
     `set appPath to ${JSON.stringify(launcher)}`,
@@ -75,54 +72,6 @@ function iconBytes(spec: MacAppSpec): { ext: "png" | "svg"; data: Buffer } {
   return { ext: "svg", data: Buffer.from(macAppIconSvg(spec.name, spec.url)) };
 }
 
-async function addIcon(stage: string, applet: string, spec: MacAppSpec) {
-  const iconset = NodePath.join(stage, "App.iconset");
-  const contents = NodePath.join(applet, "Contents");
-  const plist = NodePath.join(contents, "Info.plist");
-  const png = NodePath.join(iconset, "icon_512x512@2x.png");
-  await NodeFSP.mkdir(iconset);
-  const { ext, data } = iconBytes(spec);
-  const source = NodePath.join(stage, `icon.${ext}`);
-  await NodeFSP.writeFile(source, data);
-  const render = (file: string) =>
-    execFile("/usr/bin/sips", ["-s", "format", "png", "-z", "1024", "1024", file, "--out", png]);
-  await render(source).catch(async () => {
-    // A broken custom icon must not block the install.
-    const fallback = NodePath.join(stage, "fallback.svg");
-    await NodeFSP.writeFile(fallback, macAppIconSvg(spec.name, spec.url));
-    await render(fallback);
-  });
-  await execFile("/usr/bin/iconutil", [
-    "-c",
-    "icns",
-    iconset,
-    "-o",
-    NodePath.join(contents, "Resources", "App.icns"),
-  ]);
-  // Newer macOS versions prefer the stock applet in Assets.car over CFBundleIconFile.
-  for (const key of ["CFBundleIconFile", "CFBundleIconName"])
-    await execFile("/usr/bin/plutil", ["-replace", key, "-string", "App", plist]);
-  for (const key of ["CFBundleName", "CFBundleDisplayName"])
-    await execFile("/usr/bin/plutil", [
-      "-replace",
-      key,
-      "-string",
-      NodePath.basename(macAppBundleName(spec.name), ".app"),
-      plist,
-    ]);
-  await execFile("/usr/bin/codesign", ["--force", "--sign", "-", applet]);
-}
-
-// Finder and the Dock keep a reference to an existing applet, so replace it in place instead of unlinking.
-const replaceApplet = `use framework "Foundation"
-on run argv
-  set src to current application's NSURL's fileURLWithPath:(item 1 of argv)
-  set dst to current application's NSURL's fileURLWithPath:(item 2 of argv)
-  set manager to current application's NSFileManager's defaultManager()
-  set {ok, changed, why} to manager's replaceItemAtURL:dst withItemAtURL:src backupItemName:(missing value) options:0 resultingItemURL:(reference) |error|:(reference)
-  if not ok then error (why's localizedDescription() as text)
-end run`;
-
 async function inspect(
   target: string,
 ): Promise<{ state: "missing" | "ours" | "other"; script: string }> {
@@ -132,10 +81,7 @@ async function inspect(
   });
   if (!entry) return { state: "missing", script: "" };
   if (!entry.isDirectory()) return { state: "other", script: "" };
-  const script = await execFile("/usr/bin/osadecompile", [target]).then(
-    (result) => result.stdout.trim(),
-    () => "",
-  );
+  const script = await readMacAppletScript(target).catch(() => "");
   return { state: ours(script) ? "ours" : "other", script };
 }
 
@@ -181,11 +127,18 @@ export function installMacApp(spec: MacAppSpec): Promise<MacAppStatus> {
       NodePath.join(where.folder, ".agent-native-app-"),
     );
     const applet = NodePath.join(stage.path, NodePath.basename(where.target));
-    await execFile("/usr/bin/osacompile", ["-o", applet, "-e", macAppScript(launcher, url)]);
-    await addIcon(stage.path, applet, { ...spec, url });
-    await execFile("/usr/bin/codesign", ["--verify", "--strict", applet]);
+    await compileMacApplet(applet, macAppScript(launcher, url), {
+      name: "App",
+      source: () => {
+        const { ext, data } = iconBytes({ ...spec, url });
+        return { filename: `icon.${ext}`, data };
+      },
+      size: 1024,
+      fallbackSvg: () => macAppIconSvg(spec.name, url),
+      displayName: NodePath.basename(macAppBundleName(spec.name), ".app"),
+    });
     if (state === "ours") {
-      await execFile("/usr/bin/osascript", ["-e", replaceApplet, applet, where.target]);
+      await replaceMacApplet(applet, where.target);
     } else {
       if ((await inspect(where.target)).state !== "missing")
         throw new Error("The installation changed. Try again.");

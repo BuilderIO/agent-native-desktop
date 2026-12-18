@@ -454,7 +454,7 @@ export function CommunityApps({
   actions,
 }: {
   query: string;
-  sort: "stars" | "name";
+  sort: "popular" | "name";
   empty?: ReactNode;
   actions?: ReactNode;
 }) {
@@ -463,7 +463,7 @@ export function CommunityApps({
   const apps = data && (data.listings ?? []);
   const rows = apps
     ?.filter((a) => [a.name, a.repo, a.description].some((v) => v.toLowerCase().includes(query)))
-    .sort((a, b) => (sort === "stars" ? b.stars - a.stars : 0) || a.name.localeCompare(b.name));
+    .sort((a, b) => (sort === "popular" ? b.stars - a.stars : 0) || a.name.localeCompare(b.name));
   if (query && rows?.length === 0) return empty ?? null;
   return (
     <section className="space-y-3" aria-label={gt("Community apps")}>

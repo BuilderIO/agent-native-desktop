@@ -420,6 +420,11 @@ it("isolates a requested change from an earlier session's unrelated change", asy
     "utf8",
   );
   expect(guide).toContain("Ask the user");
+  const skill = await NodeFSP.readFile(
+    new URL("../../../../skills/create-mod/SKILL.md", import.meta.url),
+    "utf8",
+  );
+  expect(guide.split(skill.trim())).toHaveLength(2);
   expect(guide).toContain("Never publish");
   expect(guide).toContain("representative screenshots using a synthetic example");
 

@@ -1,32 +1,58 @@
+import opendawCountIn from "../mods/opendaw/opendaw-count-in/mod.json" with { type: "json" };
 import openpencilComments from "../mods/openpencil/openpencil-comments/mod.json" with { type: "json" };
+import openpencilSpacingGuides from "../mods/openpencil/openpencil-spacing-guides/mod.json" with { type: "json" };
 import openslideComments from "../mods/openslide/openslide-comments/mod.json" with { type: "json" };
+import openslideSpeakerNotes from "../mods/openslide/openslide-speaker-notes/mod.json" with { type: "json" };
+import univerFormulaAuditor from "../mods/univer/univer-formula-auditor/mod.json" with { type: "json" };
 import simpleSidebar from "../mods/t3/simple-sidebar/mod.json" with { type: "json" };
 import browserElementPicker from "../mods/t3/browser-element-picker/mod.json" with { type: "json" };
 import agentInbox from "../mods/t3/agent-inbox/mod.json" with { type: "json" };
 import figcraftClassic from "../mods/figcraft/figcraft-classic/mod.json" with { type: "json" };
+import figcraftSwatchPinning from "../mods/figcraft/figcraft-swatch-pinning/mod.json" with { type: "json" };
+import figcraftExportPresets from "../mods/figcraft/figcraft-export-presets/mod.json" with { type: "json" };
 import photocraftHistory from "../mods/photocraft/photocraft-history/mod.json" with { type: "json" };
 import pdfcraftOcr from "../mods/pdfcraft/pdfcraft-ocr/mod.json" with { type: "json" };
 import hyperframesNarration from "../mods/hyperframes/hyperframes-narration/mod.json" with { type: "json" };
 import squooshBatch from "../mods/squoosh/squoosh-batch/mod.json" with { type: "json" };
+import squooshPresets from "../mods/squoosh/squoosh-presets/mod.json" with { type: "json" };
 import opencodeReview from "../mods/opencode/opencode-review/mod.json" with { type: "json" };
 import excalidrawCode from "../mods/excalidraw/excalidraw-code/mod.json" with { type: "json" };
 import excalidrawDark from "../mods/excalidraw/excalidraw-dark/mod.json" with { type: "json" };
 import excalidrawSlides from "../mods/excalidraw/excalidraw-slides/mod.json" with { type: "json" };
+import excalidrawFrameNavigator from "../mods/excalidraw/excalidraw-frame-navigator/mod.json" with { type: "json" };
+import excalidrawMermaidImport from "../mods/excalidraw/excalidraw-mermaid-import/mod.json" with { type: "json" };
 import superProductivityFocus3 from "../mods/super-productivity/super-productivity-focus3/mod.json" with { type: "json" };
 import superProductivityAlltasks from "../mods/super-productivity/super-productivity-alltasks/mod.json" with { type: "json" };
 import superProductivityFreshstart from "../mods/super-productivity/super-productivity-freshstart/mod.json" with { type: "json" };
+import superProductivityFocusBar from "../mods/super-productivity/super-productivity-focus-bar/mod.json" with { type: "json" };
 import posthogDense from "../mods/posthog/posthog-dense/mod.json" with { type: "json" };
 import lastProject from "../mods/t3/last-project/mod.json" with { type: "json" };
 
 // The installed identity remains SHA-256(base + patch) for T3 and SHA-256(patch) for editors.
 export const sourcePackages = {
+  "opendaw-count-in": {
+    manifest: opendawCountIn,
+    patchId: "9aa928faa7e0f005eb7d8e3fc136328eced45572613cfb2259e85fe5b9f807e9",
+  },
   "openpencil-comments": {
     manifest: openpencilComments,
     patchId: "cd5f227a63bc249337cb43e19c085344d2b04455219830f3d19e66955a50462a",
   },
+  "openpencil-spacing-guides": {
+    manifest: openpencilSpacingGuides,
+    patchId: "cc6638076581cd29b9ed105b5f9ad5e50d4266a3463cadcdb5713ef6e238a9bf",
+  },
   "openslide-comments": {
     manifest: openslideComments,
     patchId: "251707158152f4f4210a141dde671577d1b927749abc58044af3bdfbea2017f9",
+  },
+  "openslide-speaker-notes": {
+    manifest: openslideSpeakerNotes,
+    patchId: "28f84329c8f2a07eafaaaa5b3c0cfed587a6da7d1a3065e0614464569e3420f6",
+  },
+  "univer-formula-auditor": {
+    manifest: univerFormulaAuditor,
+    patchId: "028c40cd69b8bda17dfb230bf8df48ee0b973a71068199bbcba71d35cf6c51c8",
   },
   "simple-sidebar": {
     manifest: simpleSidebar,
@@ -49,6 +75,14 @@ export const sourcePackages = {
       "3e37ddad57134cc39c927e5864dfc0f1616a1c50db07bd6ec1c9fc77052d03ad",
     ],
   },
+  "figcraft-swatch-pinning": {
+    manifest: figcraftSwatchPinning,
+    patchId: "cd7cc093706c510f25f31f40125f137e15519b497429f0b6856ad37abadbbeb3",
+  },
+  "figcraft-export-presets": {
+    manifest: figcraftExportPresets,
+    patchId: "686f52b2c3646d99ad0992a943d0d0aa92c121ee67009c9415972f5d3c385d98",
+  },
   "photocraft-history": {
     manifest: photocraftHistory,
     patchId: "22b3ad8861012460954cb47f156b2aa493764cec0ca7acd845b0844ed2ab8a41",
@@ -64,6 +98,10 @@ export const sourcePackages = {
   "squoosh-batch": {
     manifest: squooshBatch,
     patchId: "0a110750a72e04677a4afab581d30d20a0f0c9c036ea046d1eaa41b0c1b3268b",
+  },
+  "squoosh-presets": {
+    manifest: squooshPresets,
+    patchId: "9796c6ae69c49144edb593a595d683748fce2ed2220e9608031f468f502ee62a",
   },
   "opencode-review": {
     manifest: opencodeReview,
@@ -94,6 +132,14 @@ export const sourcePackages = {
     manifest: excalidrawSlides,
     patchId: "6c7087200fdde1922119b75de84250c3ff14eee92e3a254779a61b4839662987",
   },
+  "excalidraw-frame-navigator": {
+    manifest: excalidrawFrameNavigator,
+    patchId: "a39926292f35eb941a9775f074407f60f45d1670861f2b4e4cc68270c6afae84",
+  },
+  "excalidraw-mermaid-import": {
+    manifest: excalidrawMermaidImport,
+    patchId: "dad288276e11416f05b9b422abfa27f49d9a6da573ee5580f24fe1a7a2a18690",
+  },
   "super-productivity-focus3": {
     manifest: superProductivityFocus3,
     patchId: "a2e54a0db132722bb98d3bc1703f63480a10e44d61b3bcadffb291164d85f98c",
@@ -105,6 +151,10 @@ export const sourcePackages = {
   "super-productivity-freshstart": {
     manifest: superProductivityFreshstart,
     patchId: "8f598d5d909fa2ae74c3b04ba59638a56f0a90639a5b585f4bcb17d7fedebaaf",
+  },
+  "super-productivity-focus-bar": {
+    manifest: superProductivityFocusBar,
+    patchId: "0c23ad00f556244d2b851391ba9b2134161b3fd97dbde42d6437a722affb7c28",
   },
   "posthog-dense": {
     manifest: posthogDense,

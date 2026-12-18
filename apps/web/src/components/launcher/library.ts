@@ -14,6 +14,7 @@ import { t3Guest } from "@agent-native/shell/t3Guest";
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import {
   editorSourceById,
+  isolatedSourceTabs,
   isSourceEditableEditor,
   releaseStockApps,
 } from "@agent-native/shell/editorSources";
@@ -85,10 +86,26 @@ const studioApp: ArtcraftApp = {
     return m(msg("Edit a video on a timeline and preview it locally."));
   },
   get category() {
-    return m(msg("Video · No export"));
+    return m(msg("Video"));
   },
   url: "",
   source: "https://github.com/heygen-com/hyperframes",
+};
+const opendawApp: ArtcraftApp = {
+  id: "opendaw",
+  name: "openDAW",
+  get summary() {
+    return m(
+      msg(
+        "Compose, sequence and mix music in a multitrack studio. The first build needs Node 23+ and Rust nightly with wasm32.",
+      ),
+    );
+  },
+  get category() {
+    return m(msg("Music", { $context: "application category" }));
+  },
+  url: "",
+  source: "https://github.com/andremichelle/openDAW",
 };
 export const posthogApp: ArtcraftApp = {
   id: "posthog",
@@ -196,7 +213,7 @@ const memosApp: ArtcraftApp = {
     return m(msg("Capture quick notes and thoughts in a private notebook on this Mac."));
   },
   get category() {
-    return m(msg("Productivity"));
+    return m(msg("Notes"));
   },
   url: "",
   source: "https://github.com/usememos/memos",
@@ -238,7 +255,7 @@ const syncthingApp: ArtcraftApp = {
     );
   },
   get category() {
-    return m(msg("Productivity"));
+    return m(msg("Utilities"));
   },
   url: "",
   source: "https://github.com/syncthing/syncthing",
@@ -250,7 +267,7 @@ const openWebuiApp: ArtcraftApp = {
     return m(msg("Chat with AI models you connect, in a private workspace on this Mac."));
   },
   get category() {
-    return m(msg("Productivity"));
+    return m(msg("AI chat"));
   },
   url: "",
   source: "https://github.com/open-webui/open-webui",
@@ -339,6 +356,7 @@ export const editors = [
   mailspringApp,
   dbeaverApp,
   studioApp,
+  opendawApp,
   plannotator,
   posthogApp,
   ...designApps,
@@ -359,6 +377,7 @@ export function isAppTab(id: string) {
     id === "hyperframes" ||
     id === "plannotator" ||
     id === "opencode" ||
+    isolatedSourceTabs.has(id) ||
     isLocalWebId(id) ||
     id === "worldmonitor" ||
     id === "drawdb"
@@ -423,6 +442,8 @@ type Library = {
   pins: string[];
   // Workspace launches don't install a package. Keep membership beyond the 16 recent slots.
   workspaceProfiles: string[];
+  // Built-in apps hidden from My Apps. Store > Installed lists them and shows them again.
+  hidden: string[];
 };
 export type LocalApp = ArtcraftApp & {
   localId: string;
@@ -513,7 +534,13 @@ type Session = {
 };
 const key = "agent-native:launcher-library:v1";
 function loadLibrary(): Library {
-  const empty: Library = { installed: {}, recent: [], pins: [], workspaceProfiles: [] };
+  const empty: Library = {
+    installed: {},
+    recent: [],
+    pins: [],
+    workspaceProfiles: [],
+    hidden: [],
+  };
   try {
     const data = JSON.parse(localStorage.getItem(key) ?? "null");
     if (!data || !Array.isArray(data.pins) || !Array.isArray(data.recent) || !data.installed)
@@ -539,6 +566,9 @@ function loadLibrary(): Library {
       workspaceProfiles: Array.isArray(data.workspaceProfiles)
         ? data.workspaceProfiles.filter((v: unknown) => typeof v === "string")
         : recent.filter((id) => id.startsWith("anapp-")),
+      hidden: Array.isArray(data.hidden)
+        ? data.hidden.filter((v: unknown) => typeof v === "string")
+        : [],
     };
   } catch {
     return empty;
@@ -1084,6 +1114,18 @@ export function togglePin(id: string) {
     },
   });
 }
+export function setAppHidden(id: string, hidden: boolean) {
+  const library = session.library;
+  patch({
+    library: {
+      ...library,
+      hidden: hidden
+        ? [...library.hidden.filter((v) => v !== id), id]
+        : library.hidden.filter((v) => v !== id),
+      pins: hidden ? library.pins.filter((v) => v !== id) : library.pins,
+    },
+  });
+}
 export function preferences(id: string, change: Partial<Pick<Install, "mods" | "schedule">>) {
   const library = session.library,
     prev = library.installed[id];
@@ -1426,23 +1468,38 @@ export async function acquire(
     if (app.id === t3App.id && closingT3) await closingT3;
     const old = session.library.installed[app.id];
     const appTab = isAppTab(app.id);
+    if (isolatedSourceTabs.has(app.id) && action === "get") {
+      const built = await source({ action: "editorInstall", id: app.id, authorized: true });
+      if (built.setupIssue === "cancelled" || prerequisite?.aborted) {
+        patch({ busy: null });
+        return;
+      }
+      if (!built.saved || built.setupIssue) {
+        throw new Error(
+          built.setupError ||
+            m(msg("Could not prepare {name} source. Try again."), { name: app.name }),
+        );
+      }
+    }
     const guest =
-      prerequisite &&
-      (app.id === "hyperframes" ||
-        app.id === "opencode" ||
-        isLocalWebId(app.id) ||
-        app.id === "plannotator" ||
-        app.id === t3App.id)
-        ? await prepareGuest(app, prerequisite)
-        : appTab
-          ? await source({ action: "open", id: app.id })
-          : app.id === t3App.id
-            ? await source({
-                action: "open",
-                ...(retryStartup && { retryStartup: true }),
-                ...(exploringWithoutAI() ? { deferMacAgents: true } : {}),
-              })
-            : null;
+      prerequisite && isolatedSourceTabs.has(app.id)
+        ? { version: editorSourceById(app.id)?.version, setupIssue: undefined, cancelled: false }
+        : prerequisite &&
+            (app.id === "hyperframes" ||
+              app.id === "opencode" ||
+              isLocalWebId(app.id) ||
+              app.id === "plannotator" ||
+              app.id === t3App.id)
+          ? await prepareGuest(app, prerequisite)
+          : appTab
+            ? await source({ action: "open", id: app.id })
+            : app.id === t3App.id
+              ? await source({
+                  action: "open",
+                  ...(retryStartup && { retryStartup: true }),
+                  ...(exploringWithoutAI() ? { deferMacAgents: true } : {}),
+                })
+              : null;
     if (guest?.cancelled || (prerequisite && guest && (guest.setupIssue || !guest.version))) {
       patch({ busy: null });
       return;

@@ -85,6 +85,10 @@ describe("NativeExternalApp manifests", () => {
   it("pins verified HTTPS Mac artifacts, checksums, signing identities and starter mods for Zed and Ghostty", () => {
     expect(isNativeExternalAppId("zed")).toBe(true);
     expect(isNativeExternalAppId("ghostty")).toBe(true);
+    expect(isNativeExternalAppId("musescore")).toBe(true);
+    expect(isNativeExternalAppId("helio")).toBe(true);
+    expect(isNativeExternalAppId("audacity")).toBe(true);
+    expect(isNativeExternalAppId("mixxx")).toBe(true);
     expect(isNativeExternalAppId("unknown")).toBe(false);
 
     for (const id of ["zed", "ghostty"] as const) {
@@ -489,6 +493,46 @@ describe("createNativeExternalApps", () => {
       label: string;
     }>;
     expect(revertedTasks.map((t) => t.label)).toEqual(["User task"]);
+  });
+
+  it("applies the Zed minimal-focus mod next to quiet-defaults and restores every key", async () => {
+    const root = await makeTempDir();
+    const apps = createNativeExternalApps(root, true, makeRunner("zed"));
+    const configDir = NodePath.join(apps.profileDir("zed"), "config");
+    const settingsPath = NodePath.join(configDir, "settings.json");
+    await NodeFSP.mkdir(configDir, { recursive: true });
+    const original = {
+      theme: "One Dark",
+      buffer_font_size: 13,
+      tab_bar: { show: true },
+      scrollbar: { show: "auto" },
+    };
+    await NodeFSP.writeFile(settingsPath, JSON.stringify(original, null, 2));
+
+    const read = async () =>
+      JSON.parse(await NodeFSP.readFile(settingsPath, "utf8")) as Record<string, unknown>;
+
+    const after = await apps.setMod("zed", "minimal-focus", true);
+    expect(after.enabledMods).toEqual(["minimal-focus"]);
+    const applied = await read();
+    expect(applied.theme).toBe("One Dark");
+    expect(applied.tab_bar).toEqual({ show: false });
+    expect(applied.scrollbar).toEqual({ show: "never" });
+    expect(applied.buffer_font_size).toBe(15);
+    expect(applied.cursor_blink).toBe(false);
+    expect(applied.inlay_hints).toEqual({ enabled: false });
+    expect(applied.toolbar).toMatchObject({ breadcrumbs: false, quick_actions: false });
+
+    await apps.setMod("zed", "quiet-defaults", true);
+    expect((await read()).minimap).toEqual({ show: "never" });
+    expect((await read()).tab_bar).toEqual({ show: false });
+
+    await apps.setMod("zed", "quiet-defaults", false);
+    expect((await read()).minimap).toBeUndefined();
+    expect((await read()).tab_bar).toEqual({ show: false });
+
+    await apps.setMod("zed", "minimal-focus", false);
+    expect(await read()).toEqual(original);
   });
 
   it("refuses to overwrite invalid Zed settings.json when toggling mods", async () => {
@@ -1305,7 +1349,19 @@ describe("createNativeExternalApps", () => {
     expect(zen.urls[0]).toBe(
       "https://github.com/zen-browser/desktop/releases/download/1.26b/zen.macos-universal.dmg",
     );
-    expect(zen.mods.map((m) => m.id)).toEqual(["compact-sidebar", "right-sidebar", "dual-toolbar"]);
+    expect(zen.mods.map((m) => m.id)).toEqual([
+      "agent-split-view",
+      "command-center",
+      "ask-my-tabs",
+      "website-redesign",
+      "tab-cleanup",
+      "little-browser",
+      "smart-history",
+      "compact-sidebar",
+      "right-sidebar",
+      "dual-toolbar",
+      "arc-command-chrome",
+    ]);
     expect(zen.editableRelativeDir).toBe("../layout");
     expect(zen.editableFiles).toEqual(["layout.json"]);
     expect(zen.editableDirs).toBeUndefined();
@@ -1319,6 +1375,8 @@ describe("createNativeExternalApps", () => {
       "https://github.com/brave/brave-browser/releases/download/v1.101.66/Brave-Browser-arm64.dmg",
     );
     expect(brave.mods.map((m) => m.id)).toEqual([
+      "command-center",
+      "ask-my-tabs",
       "vertical-tabs",
       "clean-toolbar",
       "compact-chrome",
@@ -1653,6 +1711,43 @@ describe("createNativeExternalApps", () => {
     );
     expect(await NodeFSP.readFile(historyDb, "utf8")).toBe("updated-history-bytes");
     expect(await NodeFSP.readFile(cookiesDb, "utf8")).toBe("cookie-bytes");
+  });
+
+  it("applies the Zen Arc command bar mod, lets layout.json override it, and reverts on disable", async () => {
+    const root = await makeTempDir();
+    const managedZen = NodePath.join(root, "zen", "Zen.app");
+    await createFakeBundle(managedZen, "zen", "1.26b");
+    const apps = createNativeExternalApps(root, true, makeRunner("zen"));
+    const zenProfileDir = NodePath.join(apps.profileDir("zen"), "zen-profile");
+    const userJsPath = NodePath.join(zenProfileDir, "user.js");
+    const prefsJsPath = NodePath.join(zenProfileDir, "prefs.js");
+    const layoutJsonPath = NodePath.join(root, "zen", "layout", "layout.json");
+    await NodeFSP.mkdir(zenProfileDir, { recursive: true });
+    await NodeFSP.writeFile(
+      prefsJsPath,
+      'user_pref("zen.urlbar.behavior", "default");\nuser_pref("zen.theme.border-radius", 8);\n',
+    );
+
+    await apps.setMod("zen", "arc-command-chrome", true);
+    const userJs = await NodeFSP.readFile(userJsPath, "utf8");
+    expect(userJs).toContain('user_pref("zen.urlbar.behavior", "float");');
+    expect(userJs).toContain('user_pref("zen.view.compact.hide-toolbar", true);');
+    expect(userJs).toContain('user_pref("zen.view.compact.enable-at-startup", true);');
+    expect(userJs).toContain('user_pref("zen.view.use-single-toolbar", true);');
+    expect(userJs).toContain('user_pref("zen.theme.border-radius", 14);');
+
+    await NodeFSP.mkdir(NodePath.dirname(layoutJsonPath), { recursive: true });
+    await NodeFSP.writeFile(layoutJsonPath, JSON.stringify({ urlbarBehavior: "sideways" }));
+    await expect(apps.launch("zen")).rejects.toThrow(/urlbarBehavior/i);
+    await NodeFSP.writeFile(layoutJsonPath, JSON.stringify({ borderRadius: 40 }));
+    await expect(apps.launch("zen")).rejects.toThrow(/borderRadius/i);
+    await NodeFSP.rm(layoutJsonPath);
+
+    await apps.setMod("zen", "arc-command-chrome", false);
+    const prefsAfter = await NodeFSP.readFile(prefsJsPath, "utf8");
+    expect(prefsAfter).toContain('user_pref("zen.urlbar.behavior", "default");');
+    expect(prefsAfter).toContain('user_pref("zen.theme.border-radius", 8);');
+    expect(prefsAfter).not.toContain("compact.hide-toolbar");
   });
 
   it("isolates Brave launches, applies reversible layout mods + sibling layout.json without exposing Default profile, and preserves data on Undo/remove", async () => {
@@ -2068,5 +2163,141 @@ describe("createNativeExternalApps", () => {
         () => false,
       ),
     ).toBe(false);
+  });
+
+  it("applies and cleanly reverts Zen browser-tools mods without disabling extension signing", async () => {
+    const root = await makeTempDir();
+    const managedZen = NodePath.join(root, "zen", "Zen.app");
+    await createFakeBundle(managedZen, "zen", "1.26b");
+    const apps = createNativeExternalApps(root, true, makeRunner("zen"));
+
+    const profileDir = apps.profileDir("zen");
+    const userJsPath = NodePath.join(profileDir, "zen-profile", "user.js");
+    const userContentPath = NodePath.join(profileDir, "zen-profile", "chrome", "userContent.css");
+    const stagedManifest = NodePath.join(
+      profileDir,
+      "extensions",
+      "browser-tools",
+      "manifest.json",
+    );
+    const stagedEnabled = NodePath.join(
+      profileDir,
+      "extensions",
+      "browser-tools",
+      "enabled-mods.js",
+    );
+
+    for (const modId of [
+      "agent-split-view",
+      "command-center",
+      "ask-my-tabs",
+      "website-redesign",
+      "tab-cleanup",
+      "little-browser",
+      "smart-history",
+    ]) {
+      await apps.setMod("zen", modId, true);
+    }
+
+    const userJs = await NodeFSP.readFile(userJsPath, "utf8");
+    expect(userJs).toContain('user_pref("zen.urlbar.behavior", "float");');
+    expect(userJs).toContain('user_pref("zen.boosts.custom-fonts", true);');
+    expect(userJs).toContain('user_pref("zen.view.show-clear-tabs-button", true);');
+    expect(userJs).toContain('user_pref("zen.little-window.float-over-fullscreen", true);');
+    expect(userJs).toContain('user_pref("browser.urlbar.suggest.history", true);');
+    expect(userJs).not.toContain("xpinstall.signatures.required");
+
+    expect(await NodeFSP.readFile(userContentPath, "utf8")).toContain(
+      "BEGIN AGENT NATIVE MANAGED SITE STYLES",
+    );
+    const ffManifest = JSON.parse(await NodeFSP.readFile(stagedManifest, "utf8"));
+    expect(ffManifest.browser_specific_settings.gecko.id).toBe("zen-tools@agent-native.com");
+    const enabledJs = await NodeFSP.readFile(stagedEnabled, "utf8");
+    expect(enabledJs).toContain('"ask":true');
+    expect(enabledJs).toContain('"cleanup":true');
+    expect(enabledJs).toContain('"history":true');
+    expect(enabledJs).toContain('"little":true');
+    expect(enabledJs).toContain('"redesign":true');
+
+    // Revert every mod and confirm complete cleanup
+    for (const modId of [
+      "agent-split-view",
+      "command-center",
+      "ask-my-tabs",
+      "website-redesign",
+      "tab-cleanup",
+      "little-browser",
+      "smart-history",
+    ]) {
+      await apps.setMod("zen", modId, false);
+    }
+    expect(
+      await NodeFSP.stat(stagedManifest).then(
+        () => true,
+        () => false,
+      ),
+    ).toBe(false);
+    expect(
+      await NodeFSP.stat(userContentPath).then(
+        () => true,
+        () => false,
+      ),
+    ).toBe(false);
+  });
+
+  it("stages and loads Chromium browser-tools automatically for Brave Command Center and Ask My Tabs, and cleans up on disable", async () => {
+    const root = await makeTempDir();
+    const managedBrave = NodePath.join(root, "brave", "Brave Browser.app");
+    await createFakeBundle(managedBrave, "brave", "159.1.101.66");
+
+    const spawned: Array<{ args: readonly string[] }> = [];
+    const apps = createNativeExternalApps(
+      root,
+      true,
+      makeRunner("brave", {
+        spawn: (_file, args) => {
+          spawned.push({ args });
+          return { pid: process.pid };
+        },
+        execFile: async (file, args) => {
+          if (file === "/usr/bin/codesign" && args[0] === "-dv") {
+            return {
+              stdout: "",
+              stderr: `Identifier=${NATIVE_EXTERNAL_APP_MANIFESTS.brave.bundleId}\nTeamIdentifier=${NATIVE_EXTERNAL_APP_MANIFESTS.brave.teamId}\n`,
+            };
+          }
+          return { stdout: "", stderr: "" };
+        },
+      }),
+    );
+
+    const profileDir = apps.profileDir("brave");
+    const stagedDir = NodePath.join(profileDir, "extensions", "browser-tools");
+    const stagedManifest = NodePath.join(stagedDir, "manifest.json");
+
+    await apps.setMod("brave", "command-center", true);
+    await apps.setMod("brave", "ask-my-tabs", true);
+
+    const crManifest = JSON.parse(await NodeFSP.readFile(stagedManifest, "utf8"));
+    expect(crManifest.manifest_version).toBe(3);
+    expect(crManifest.background).toEqual({ service_worker: "background.js" });
+    expect("sidebar_action" in crManifest).toBe(false);
+
+    await apps.launch("brave");
+    expect(spawned).toHaveLength(1);
+    expect(spawned[0]!.args).toContain(`--load-extension=${stagedDir}`);
+
+    await apps.setMod("brave", "command-center", false);
+    await apps.setMod("brave", "ask-my-tabs", false);
+    expect(
+      await NodeFSP.stat(stagedManifest).then(
+        () => true,
+        () => false,
+      ),
+    ).toBe(false);
+
+    await apps.launch("brave");
+    expect(spawned).toHaveLength(2);
+    expect(spawned[1]!.args.some((a) => a.startsWith("--load-extension="))).toBe(false);
   });
 });

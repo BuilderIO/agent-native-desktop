@@ -306,17 +306,27 @@ export function LocalAppEditor({
   const acceptVerifiedPreview = useStableCallback((next: LocalAppEdition) => {
     acceptPreview(next);
   });
+  const withdrawVerifiedPreview = useStableCallback(() => {
+    setPreview("");
+    setPreviewCoi(false);
+    setPreviewDownloads(false);
+    setCanSave(false);
+  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Stage verified previews created by agent_native_app_verify_import directly in this editor.
   useEffect(
     () =>
       subscribeVerifiedLocalPreview(id, (stagedPreview) => {
+        if (!stagedPreview.url) {
+          withdrawVerifiedPreview();
+          return;
+        }
         acceptVerifiedPreview({
           url: stagedPreview.url,
           crossOriginIsolated: stagedPreview.crossOriginIsolated,
           downloads: Boolean(stagedPreview.downloads),
         });
       }),
-    [id, acceptVerifiedPreview],
+    [id, acceptVerifiedPreview, withdrawVerifiedPreview],
   );
   function revealPreview() {
     if (!buildDraft || !staged || !revealBuiltApp(app.id, buildDraft)) return;

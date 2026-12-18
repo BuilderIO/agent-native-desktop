@@ -1,0 +1,774 @@
+diff --git a/packages/excalidraw/components/FrameNavigator.scss b/packages/excalidraw/components/FrameNavigator.scss
+new file mode 100644
+index 0000000..16f110a
+--- /dev/null
++++ b/packages/excalidraw/components/FrameNavigator.scss
+@@ -0,0 +1,192 @@
++.excalidraw {
++  .frame-navigator {
++    position: fixed;
++    left: 50%;
++    bottom: 1rem;
++    transform: translateX(-50%);
++    z-index: var(--zIndex-layerUI);
++    pointer-events: auto;
++    display: flex;
++    flex-direction: column;
++    align-items: center;
++    gap: 0.5rem;
++    user-select: none;
++  }
++
++  .frame-navigator__pill {
++    display: inline-flex;
++    align-items: center;
++    gap: 0.25rem;
++    padding: 0.25rem 0.375rem;
++    border-radius: 999px;
++    background-color: var(--island-bg-color);
++    box-shadow: var(--shadow-island);
++    border: 1px solid var(--default-border-color);
++    color: var(--color-on-surface);
++  }
++
++  .frame-navigator__pill--presenting {
++    border-color: var(--color-primary);
++  }
++
++  .frame-navigator__btn {
++    display: inline-flex;
++    align-items: center;
++    justify-content: center;
++    gap: 0.35rem;
++    height: 2rem;
++    min-width: 2rem;
++    padding: 0 0.5rem;
++    border: 0;
++    border-radius: 999px;
++    background: transparent;
++    color: var(--color-on-surface);
++    font: inherit;
++    font-size: 0.8125rem;
++    font-weight: 500;
++    line-height: 1;
++    cursor: pointer;
++    transition: background-color 120ms ease, color 120ms ease;
++
++    &:hover:not(:disabled) {
++      background-color: var(--button-hover-bg);
++    }
++
++    &:active:not(:disabled) {
++      background-color: var(--button-active-bg, var(--color-surface-high));
++    }
++
++    &:focus-visible {
++      outline: 2px solid var(--color-primary);
++      outline-offset: -2px;
++    }
++
++    &:disabled {
++      opacity: 0.4;
++      cursor: default;
++    }
++
++    svg {
++      width: 1rem;
++      height: 1rem;
++      flex-shrink: 0;
++    }
++  }
++
++  .frame-navigator__btn--active {
++    background-color: var(--color-surface-primary-container);
++    color: var(--color-on-primary-container);
++
++    &:hover:not(:disabled) {
++      background-color: var(--color-surface-primary-container);
++    }
++  }
++
++  .frame-navigator__btn--laser {
++    background-color: rgba(239, 68, 68, 0.14);
++    color: #ef4444;
++
++    &:hover:not(:disabled) {
++      background-color: rgba(239, 68, 68, 0.22);
++    }
++  }
++
++  .frame-navigator__counter {
++    max-width: 14rem;
++    padding: 0 0.625rem;
++  }
++
++  .frame-navigator__index {
++    font-variant-numeric: tabular-nums;
++    font-weight: 600;
++    white-space: nowrap;
++  }
++
++  .frame-navigator__name {
++    overflow: hidden;
++    text-overflow: ellipsis;
++    white-space: nowrap;
++    color: var(--color-gray-50);
++    font-weight: 400;
++  }
++
++  .frame-navigator__divider {
++    width: 1px;
++    height: 1.125rem;
++    margin: 0 0.125rem;
++    background-color: var(--default-border-color);
++    flex-shrink: 0;
++  }
++
++  .frame-navigator__popover {
++    min-width: 13.5rem;
++    max-width: 18rem;
++    max-height: 16rem;
++    overflow-y: auto;
++    padding: 0.375rem;
++    border-radius: var(--border-radius-lg);
++    background-color: var(--island-bg-color);
++    box-shadow: var(--shadow-island);
++    border: 1px solid var(--default-border-color);
++    display: flex;
++    flex-direction: column;
++    gap: 0.125rem;
++  }
++
++  .frame-navigator__item {
++    display: flex;
++    align-items: center;
++    gap: 0.625rem;
++    width: 100%;
++    padding: 0.4375rem 0.625rem;
++    border: 0;
++    border-radius: var(--border-radius-md);
++    background: transparent;
++    color: var(--color-on-surface);
++    font: inherit;
++    font-size: 0.8125rem;
++    text-align: left;
++    cursor: pointer;
++
++    &:hover {
++      background-color: var(--button-hover-bg);
++    }
++
++    &:focus-visible {
++      outline: 2px solid var(--color-primary);
++      outline-offset: -2px;
++    }
++  }
++
++  .frame-navigator__item--current {
++    background-color: var(--color-surface-primary-container);
++    color: var(--color-on-primary-container);
++    font-weight: 600;
++  }
++
++  .frame-navigator__item-num {
++    display: inline-flex;
++    align-items: center;
++    justify-content: center;
++    min-width: 1.375rem;
++    height: 1.375rem;
++    padding: 0 0.25rem;
++    border-radius: var(--border-radius-sm);
++    background-color: var(--color-surface-high);
++    color: var(--color-gray-50);
++    font-size: 0.75rem;
++    font-variant-numeric: tabular-nums;
++    flex-shrink: 0;
++  }
++
++  .frame-navigator__item--current .frame-navigator__item-num {
++    background-color: var(--color-primary);
++    color: var(--color-surface-lowest);
++  }
++
++  .frame-navigator__item-label {
++    overflow: hidden;
++    text-overflow: ellipsis;
++    white-space: nowrap;
++  }
++}
+diff --git a/packages/excalidraw/components/FrameNavigator.tsx b/packages/excalidraw/components/FrameNavigator.tsx
+new file mode 100644
+index 0000000..baa97ac
+--- /dev/null
++++ b/packages/excalidraw/components/FrameNavigator.tsx
+@@ -0,0 +1,353 @@
++import clsx from "clsx";
++import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
++import { TOOL_TYPE } from "../constants";
++import {
++  getOrderedFrames,
++  isEditableKeyTarget,
++  nextFrameIndex,
++} from "../element/frameNavigator";
++import type { NonDeletedExcalidrawElement } from "../element/types";
++import type { AppClassProperties, AppState, UIAppState } from "../types";
++
++import "./FrameNavigator.scss";
++
++interface SavedEditorState {
++  zenModeEnabled: boolean;
++  viewModeEnabled: boolean;
++  activeToolType: AppState["activeTool"]["type"];
++}
++
++interface FrameNavigatorProps {
++  app: AppClassProperties;
++  appState: UIAppState;
++  elements: readonly NonDeletedExcalidrawElement[];
++  setAppState: React.Component<any, AppState>["setState"];
++}
++
++const PrevIcon = () => (
++  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
++    <path d="M15 18l-6-6 6-6" />
++  </svg>
++);
++
++const NextIcon = () => (
++  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
++    <path d="M9 18l6-6-6-6" />
++  </svg>
++);
++
++const PresentIcon = () => (
++  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
++    <polygon points="6 4 20 12 6 20 6 4" />
++  </svg>
++);
++
++const ExitIcon = () => (
++  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
++    <path d="M18 6L6 18M6 6l12 12" />
++  </svg>
++);
++
++const LaserIcon = () => (
++  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
++    <circle cx="12" cy="12" r="3" fill="currentColor" />
++    <path d="M12 2v4M12 18v4M2 12h4M18 12h4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M19.07 4.93l-2.83 2.83M7.76 16.24l-2.83 2.83" />
++  </svg>
++);
++
++export const FrameNavigator: React.FC<FrameNavigatorProps> = ({
++  app,
++  appState,
++  elements,
++  setAppState,
++}) => {
++  const frames = useMemo(() => getOrderedFrames(elements), [elements]);
++  const [currentIndex, setCurrentIndex] = useState(0);
++  const [presenting, setPresenting] = useState(false);
++  const [menuOpen, setMenuOpen] = useState(false);
++  const savedRef = useRef<SavedEditorState | null>(null);
++  const rootRef = useRef<HTMLDivElement | null>(null);
++
++  const safeIndex = frames.length ? Math.min(currentIndex, frames.length - 1) : 0;
++  const activeFrame = frames[safeIndex];
++  const laserActive = appState.activeTool.type === TOOL_TYPE.laser;
++
++  const focusFrame = useCallback(
++    (index: number, forPresentation: boolean) => {
++      if (!frames.length) {
++        return;
++      }
++      const bounded = ((index % frames.length) + frames.length) % frames.length;
++      const target = frames[bounded];
++      setCurrentIndex(bounded);
++      setMenuOpen(false);
++      app.scrollToContent([target.frame], {
++        fitToViewport: true,
++        viewportZoomFactor: forPresentation ? 0.92 : 0.84,
++        animate: true,
++      });
++    },
++    [app, frames],
++  );
++
++  const enterPresentation = useCallback(() => {
++    if (!frames.length) {
++      return;
++    }
++    savedRef.current = {
++      zenModeEnabled: appState.zenModeEnabled,
++      viewModeEnabled: appState.viewModeEnabled,
++      activeToolType: appState.activeTool.type,
++    };
++    setPresenting(true);
++    setMenuOpen(false);
++    setAppState({
++      zenModeEnabled: true,
++      viewModeEnabled: true,
++      openSidebar: null,
++    });
++    focusFrame(safeIndex, true);
++  }, [
++    appState.activeTool.type,
++    appState.viewModeEnabled,
++    appState.zenModeEnabled,
++    focusFrame,
++    frames.length,
++    safeIndex,
++    setAppState,
++  ]);
++
++  const exitPresentation = useCallback(() => {
++    const saved = savedRef.current;
++    savedRef.current = null;
++    setPresenting(false);
++    setMenuOpen(false);
++    setAppState({
++      zenModeEnabled: saved?.zenModeEnabled ?? false,
++      viewModeEnabled: saved?.viewModeEnabled ?? false,
++    });
++    if (appState.activeTool.type === TOOL_TYPE.laser) {
++      app.setActiveTool({ type: TOOL_TYPE.selection });
++    }
++  }, [app, appState.activeTool.type, setAppState]);
++
++  const toggleLaser = useCallback(() => {
++    if (laserActive) {
++      app.setActiveTool({ type: TOOL_TYPE.selection });
++    } else {
++      app.setActiveTool({ type: TOOL_TYPE.laser });
++    }
++  }, [app, laserActive]);
++
++  useEffect(() => {
++    if (presenting && frames.length === 0) {
++      exitPresentation();
++    }
++  }, [exitPresentation, frames.length, presenting]);
++
++  useEffect(() => {
++    if (!menuOpen) {
++      return;
++    }
++    const onPointerDown = (event: PointerEvent) => {
++      if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
++        setMenuOpen(false);
++      }
++    };
++    window.addEventListener("pointerdown", onPointerDown);
++    return () => window.removeEventListener("pointerdown", onPointerDown);
++  }, [menuOpen]);
++
++  useEffect(() => {
++    if (!frames.length) {
++      return;
++    }
++    const onKeyDown = (event: KeyboardEvent) => {
++      if (
++        isEditableKeyTarget(event.target) ||
++        appState.editingTextElement ||
++        appState.openDialog
++      ) {
++        return;
++      }
++
++      if (presenting) {
++        if (event.key === "Escape") {
++          event.preventDefault();
++          event.stopPropagation();
++          exitPresentation();
++          return;
++        }
++        if (
++          event.key === "ArrowRight" ||
++          event.key === "PageDown" ||
++          event.key === " "
++        ) {
++          event.preventDefault();
++          event.stopPropagation();
++          focusFrame(nextFrameIndex(safeIndex, 1, frames.length), true);
++          return;
++        }
++        if (event.key === "ArrowLeft" || event.key === "PageUp") {
++          event.preventDefault();
++          event.stopPropagation();
++          focusFrame(nextFrameIndex(safeIndex, -1, frames.length), true);
++          return;
++        }
++        if (
++          (event.key === "l" || event.key === "L") &&
++          !event.metaKey &&
++          !event.ctrlKey &&
++          !event.altKey
++        ) {
++          event.preventDefault();
++          event.stopPropagation();
++          toggleLaser();
++          return;
++        }
++      } else if (
++        event.altKey &&
++        !event.metaKey &&
++        !event.ctrlKey &&
++        (event.key === "ArrowRight" || event.key === "ArrowLeft")
++      ) {
++        event.preventDefault();
++        event.stopPropagation();
++        const delta = event.key === "ArrowRight" ? 1 : -1;
++        focusFrame(nextFrameIndex(safeIndex, delta, frames.length), false);
++      }
++    };
++
++    window.addEventListener("keydown", onKeyDown, true);
++    return () => window.removeEventListener("keydown", onKeyDown, true);
++  }, [
++    appState.editingTextElement,
++    appState.openDialog,
++    exitPresentation,
++    focusFrame,
++    frames.length,
++    presenting,
++    safeIndex,
++    toggleLaser,
++  ]);
++
++  if (!frames.length || !activeFrame) {
++    return null;
++  }
++
++  return (
++    <div
++      ref={rootRef}
++      className="frame-navigator"
++      role="region"
++      aria-label="Frame navigator"
++    >
++      {menuOpen && (
++        <div
++          className="frame-navigator__popover"
++          role="listbox"
++          aria-label="Frames"
++        >
++          {frames.map((entry) => {
++            const current = entry.index === safeIndex;
++            return (
++              <button
++                key={entry.frame.id}
++                type="button"
++                role="option"
++                aria-selected={current}
++                className={clsx("frame-navigator__item", {
++                  "frame-navigator__item--current": current,
++                })}
++                onClick={() => focusFrame(entry.index, presenting)}
++              >
++                <span className="frame-navigator__item-num">
++                  {entry.index + 1}
++                </span>
++                <span className="frame-navigator__item-label">
++                  {entry.label}
++                </span>
++              </button>
++            );
++          })}
++        </div>
++      )}
++
++      <div
++        className={clsx("frame-navigator__pill", {
++          "frame-navigator__pill--presenting": presenting,
++        })}
++      >
++        <button
++          type="button"
++          className="frame-navigator__btn"
++          aria-label="Previous frame"
++          title={presenting ? "Previous frame (Left Arrow)" : "Previous frame (Alt+Left)"}
++          disabled={frames.length < 2}
++          onClick={() =>
++            focusFrame(nextFrameIndex(safeIndex, -1, frames.length), presenting)
++          }
++        >
++          <PrevIcon />
++        </button>
++
++        <button
++          type="button"
++          className="frame-navigator__btn frame-navigator__counter"
++          aria-label={`Frame ${safeIndex + 1} of ${frames.length}: ${activeFrame.label}`}
++          aria-expanded={menuOpen}
++          title="Jump to frame"
++          onClick={() => setMenuOpen((open) => !open)}
++        >
++          <span className="frame-navigator__index">
++            {safeIndex + 1} / {frames.length}
++          </span>
++          <span className="frame-navigator__name">{activeFrame.label}</span>
++        </button>
++
++        <button
++          type="button"
++          className="frame-navigator__btn"
++          aria-label="Next frame"
++          title={presenting ? "Next frame (Right Arrow)" : "Next frame (Alt+Right)"}
++          disabled={frames.length < 2}
++          onClick={() =>
++            focusFrame(nextFrameIndex(safeIndex, 1, frames.length), presenting)
++          }
++        >
++          <NextIcon />
++        </button>
++
++        <span className="frame-navigator__divider" aria-hidden="true" />
++
++        <button
++          type="button"
++          className={clsx("frame-navigator__btn", {
++            "frame-navigator__btn--laser": laserActive,
++          })}
++          aria-label="Toggle laser spotlight"
++          aria-pressed={laserActive}
++          title={presenting ? "Laser spotlight (L)" : "Toggle laser spotlight"}
++          onClick={toggleLaser}
++        >
++          <LaserIcon />
++          <span>Laser</span>
++        </button>
++
++        <button
++          type="button"
++          className={clsx("frame-navigator__btn", {
++            "frame-navigator__btn--active": presenting,
++          })}
++          aria-label={presenting ? "Exit presentation mode" : "Start presentation mode"}
++          aria-pressed={presenting}
++          title={presenting ? "Exit presentation (Esc)" : "Present frames"}
++          onClick={presenting ? exitPresentation : enterPresentation}
++        >
++          {presenting ? <ExitIcon /> : <PresentIcon />}
++          <span>{presenting ? "Exit" : "Present"}</span>
++        </button>
++      </div>
++    </div>
++  );
++};
+diff --git a/packages/excalidraw/components/LayerUI.tsx b/packages/excalidraw/components/LayerUI.tsx
+index 11914d0..93d6f3a 100644
+--- a/packages/excalidraw/components/LayerUI.tsx
++++ b/packages/excalidraw/components/LayerUI.tsx
+@@ -35,6 +35,7 @@ import { PenModeButton } from "./PenModeButton";
+ import { trackEvent } from "../analytics";
+ import { useDevice } from "./App";
+ import Footer from "./footer/Footer";
++import { FrameNavigator } from "./FrameNavigator";
+ import { isSidebarDockedAtom } from "./Sidebar/Sidebar";
+ import { useAtom, useAtomValue } from "../editor-jotai";
+ import MainMenu from "./main-menu/MainMenu";
+@@ -538,6 +539,12 @@ const LayerUI = ({
+               showExitZenModeBtn={showExitZenModeBtn}
+               renderWelcomeScreen={renderWelcomeScreen}
+             />
++            <FrameNavigator
++              app={app}
++              appState={appState}
++              elements={elements}
++              setAppState={setAppState}
++            />
+             {appState.scrolledOutside && (
+               <button
+                 type="button"
+diff --git a/packages/excalidraw/element/frameNavigator.ts b/packages/excalidraw/element/frameNavigator.ts
+new file mode 100644
+index 0000000..5bc9676
+--- /dev/null
++++ b/packages/excalidraw/element/frameNavigator.ts
+@@ -0,0 +1,88 @@
++import { isFrameLikeElement } from "./typeChecks";
++import type {
++  ExcalidrawElement,
++  ExcalidrawFrameLikeElement,
++} from "./types";
++
++export interface NavigableFrame {
++  frame: ExcalidrawFrameLikeElement;
++  index: number;
++  label: string;
++}
++
++const SLIDE_ORDER_KEY = "slideOrder";
++
++const slideRankOf = (frame: ExcalidrawFrameLikeElement): number => {
++  const rank = frame.customData?.[SLIDE_ORDER_KEY];
++  return typeof rank === "number" && Number.isFinite(rank) ? rank : Infinity;
++};
++
++const frameLeft = (frame: ExcalidrawFrameLikeElement): number =>
++  Math.min(frame.x, frame.x + frame.width);
++
++const frameTop = (frame: ExcalidrawFrameLikeElement): number =>
++  Math.min(frame.y, frame.y + frame.height);
++
++/**
++ * Top-level non-deleted frames in presentation order.
++ * Respects saved slideOrder ranks when present (compatible with Slides sidebar),
++ * falling back to natural left-to-right, top-to-bottom canvas order.
++ */
++export const getOrderedFrames = (
++  elements: readonly ExcalidrawElement[],
++): NavigableFrame[] => {
++  const found: { frame: ExcalidrawFrameLikeElement; sceneIndex: number }[] = [];
++  elements.forEach((element, sceneIndex) => {
++    if (!element.isDeleted && isFrameLikeElement(element) && !element.frameId) {
++      found.push({ frame: element, sceneIndex });
++    }
++  });
++
++  const hasExplicitRank = found.some((item) => slideRankOf(item.frame) !== Infinity);
++
++  const sorted = [...found].sort((a, b) => {
++    if (hasExplicitRank) {
++      const ra = slideRankOf(a.frame);
++      const rb = slideRankOf(b.frame);
++      if (ra !== rb) {
++        return ra < rb ? -1 : 1;
++      }
++      return a.sceneIndex - b.sceneIndex;
++    }
++    return (
++      frameLeft(a.frame) - frameLeft(b.frame) ||
++      frameTop(a.frame) - frameTop(b.frame) ||
++      a.sceneIndex - b.sceneIndex
++    );
++  });
++
++  return sorted.map((item, index) => ({
++    frame: item.frame,
++    index,
++    label: item.frame.name?.trim() || `Frame ${index + 1}`,
++  }));
++};
++
++export const nextFrameIndex = (
++  current: number,
++  delta: number,
++  count: number,
++): number => {
++  if (count <= 0) {
++    return 0;
++  }
++  return ((current + delta) % count + count) % count;
++};
++
++export const isEditableKeyTarget = (target: EventTarget | null): boolean => {
++  if (!(target instanceof HTMLElement)) {
++    return false;
++  }
++  const tag = target.tagName;
++  return (
++    tag === "INPUT" ||
++    tag === "TEXTAREA" ||
++    tag === "SELECT" ||
++    target.isContentEditable
++  );
++};
+diff --git a/packages/excalidraw/tests/frameNavigator.test.tsx b/packages/excalidraw/tests/frameNavigator.test.tsx
+new file mode 100644
+index 0000000..a9f8f2d
+--- /dev/null
++++ b/packages/excalidraw/tests/frameNavigator.test.tsx
+@@ -0,0 +1,92 @@
++import React from "react";
++import { within } from "@testing-library/react";
++import { Excalidraw } from "../index";
++import { API } from "./helpers/api";
++import { act, fireEvent, render, screen } from "./test-utils";
++import { getOrderedFrames, nextFrameIndex } from "../element/frameNavigator";
++
++const { h } = window;
++
++const makeFrame = (
++  id: string,
++  x: number,
++  y = 0,
++  name: string | null = null,
++  slideOrder?: number,
++) => ({
++  ...API.createElement({
++    id,
++    type: "frame",
++    x,
++    y,
++    width: 400,
++    height: 260,
++  }),
++  name,
++  ...(slideOrder === undefined ? {} : { customData: { slideOrder } }),
++});
++
++describe("Frame navigator and presentation mode", () => {
++  it("orders frames left-to-right by default and respects slideOrder when present", () => {
++    const right = makeFrame("right", 800, 0, "Summary");
++    const left = makeFrame("left", 0, 0, "Intro");
++    const middle = makeFrame("middle", 400, 0, "Architecture");
++
++    expect(getOrderedFrames([right, left, middle]).map((f) => f.label)).toEqual([
++      "Intro",
++      "Architecture",
++      "Summary",
++    ]);
++
++    const rankedA = makeFrame("a", 800, 0, "First Ranked", 1);
++    const rankedB = makeFrame("b", 0, 0, "Second Ranked", 2);
++    expect(getOrderedFrames([rankedB, rankedA]).map((f) => f.frame.id)).toEqual([
++      "a",
++      "b",
++    ]);
++
++    expect(nextFrameIndex(0, -1, 3)).toBe(2);
++    expect(nextFrameIndex(2, 1, 3)).toBe(0);
++  });
++
++  it("renders the floating pill when frames exist, navigates with keyboard, toggles laser, and restores state on exit", async () => {
++    await render(<Excalidraw />);
++
++    expect(screen.queryByRole("region", { name: "Frame navigator" })).toBeNull();
++
++    act(() => {
++      h.setState({ viewModeEnabled: false, zenModeEnabled: false });
++      h.elements = [
++        makeFrame("f2", 520, 0, "System Flow"),
++        makeFrame("f1", 0, 0, "Overview"),
++        makeFrame("f3", 1040, 0, "Rollout"),
++      ];
++    });
++
++    const pill = await screen.findByRole("region", { name: "Frame navigator" });
++    expect(within(pill).getByText("1 / 3")).toBeTruthy();
++    expect(within(pill).getByText("Overview")).toBeTruthy();
++
++    fireEvent.click(within(pill).getByRole("button", { name: "Next frame" }));
++    expect(within(pill).getByText("2 / 3")).toBeTruthy();
++    expect(within(pill).getByText("System Flow")).toBeTruthy();
++
++    fireEvent.click(
++      within(pill).getByRole("button", { name: "Start presentation mode" }),
++    );
++    expect(h.state.zenModeEnabled).toBe(true);
++    expect(h.state.viewModeEnabled).toBe(true);
++
++    fireEvent.keyDown(window, { key: "ArrowRight" });
++    expect(within(pill).getByText("3 / 3")).toBeTruthy();
++    expect(within(pill).getByText("Rollout")).toBeTruthy();
++
++    fireEvent.keyDown(window, { key: "l" });
++    expect(h.state.activeTool.type).toBe("laser");
++
++    fireEvent.keyDown(window, { key: "Escape" });
++    expect(h.state.zenModeEnabled).toBe(false);
++    expect(h.state.viewModeEnabled).toBe(false);
++    expect(h.state.activeTool.type).toBe("selection");
++  });
++});

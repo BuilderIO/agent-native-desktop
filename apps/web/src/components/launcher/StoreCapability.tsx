@@ -32,12 +32,17 @@ function scope(app: Listing) {
     if (app.id === "zen" || app.id === "brave") return "browser";
     if (app.id === "zed") return "zed";
     if (app.id === "ghostty") return "ghostty";
+    if (app.id === "musescore") return "musescore";
+    if (app.id === "helio") return "helio";
+    if (app.id === "audacity") return "audacity";
+    if (app.id === "mixxx") return "mixxx";
     if (app.id === "dbeaver") return "sql";
     if (app.id === "appflowy") return "documents";
     return app.id === "mailspring" ? "mailspring" : "native";
   }
   if (app.id === t3App.id) return "reviewed";
   if (app.id === "hyperframes") return "studio";
+  if (app.id === "opendaw") return "opendaw";
   if (app.url && !localPackage(app)) {
     if (canOpenSourceEdition(app) && (app.id === "excalidraw" || app.id === "squoosh"))
       return "switch";
@@ -92,6 +97,22 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
         return gt(
           "Ghostty opens in its own native window with an isolated Agent-Native config. Your personal Ghostty install and settings are never touched. Check the Mods tab for optional config tweaks.",
         );
+      case "musescore":
+        return gt(
+          "MuseScore Studio opens in its own native window with an isolated Apple silicon profile. Your personal scores and settings stay separate. Check the Mods tab for startup options.",
+        );
+      case "helio":
+        return gt(
+          "Helio opens in its own native window with an isolated Apple silicon profile. Your personal projects stay separate. Check the Mods tab to add a customizable scale to the scale picker.",
+        );
+      case "audacity":
+        return gt(
+          "Audacity opens in its own native window inside a macOS sandbox with external plug-ins and network access off. Work in its isolated profile folder and check the Mods tab for startup and scaling options.",
+        );
+      case "mixxx":
+        return gt(
+          "Mixxx opens in its own native window with a dedicated offline library folder. Check the Mods tab for classic VU meters and interface scaling.",
+        );
       case "native":
         return gt("This app opens separately. Check the Mods tab for add-on availability.");
       case "local":
@@ -128,6 +149,10 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
         return gt("DBeaver opens separately. Check the Mods tab to ask an assistant about SQL.");
       case "studio":
         return gt("Edit one local project. Rendering and export aren’t available here.");
+      case "opendaw":
+        return gt(
+          "Runs locally in a cross-origin-isolated studio tab with private project storage. The first build needs Node.js 23+ with npm 11 and Rust nightly (rust-src and wasm32-unknown-unknown).",
+        );
       case "stock":
         return gt("Use the original app. Source editing isn’t available here.");
       case "reviewed":

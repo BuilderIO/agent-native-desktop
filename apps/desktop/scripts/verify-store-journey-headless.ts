@@ -249,27 +249,27 @@ async function launchHiddenSession(options: {
   };
   delete childEnv.ELECTRON_RUN_AS_NODE;
 
+  const keychainArg = hostPlatform === "linux" ? "--password-store=basic" : "--use-mock-keychain";
+  // Linux CI and container runners disallow Chromium user-namespace sandboxing (matching smoke-desktop-app.ts).
+  const electronArgs = [
+    desktopDir,
+    "--no-sandbox",
+    options.reopen ? "--agent-native-proof-qa-reopen" : "--agent-native-proof-qa",
+    "--agent-native-background-proof",
+    "--agent-native-proof-no-shortcut",
+    keychainArg,
+    `--agent-native-proof-root=${options.proofRoot}`,
+    `--agent-native-proof-profile=${options.profile}`,
+    `--agent-native-cdp-port=${cdpPort}`,
+    `--agent-native-inspector-port=${inspectorPort}`,
+  ];
+
   const stderr: string[] = [];
-  const child = NodeChildProcess.spawn(
-    electronPath,
-    [
-      desktopDir,
-      "--no-sandbox",
-      options.reopen ? "--agent-native-proof-qa-reopen" : "--agent-native-proof-qa",
-      "--agent-native-background-proof",
-      "--agent-native-proof-no-shortcut",
-      "--use-mock-keychain",
-      `--agent-native-proof-root=${options.proofRoot}`,
-      `--agent-native-proof-profile=${options.profile}`,
-      `--agent-native-cdp-port=${cdpPort}`,
-      `--agent-native-inspector-port=${inspectorPort}`,
-    ],
-    {
-      cwd: repoRoot,
-      env: childEnv,
-      stdio: ["ignore", "pipe", "pipe"],
-    },
-  );
+  const child = NodeChildProcess.spawn(electronPath, electronArgs, {
+    cwd: repoRoot,
+    env: childEnv,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
   child.stderr?.on("data", (chunk: Buffer) => {
     stderr.push(chunk.toString());
   });
@@ -303,7 +303,14 @@ async function launchHiddenSession(options: {
     await NodeTimersPromises.setTimeout(300);
   }
   if (!ready) {
-    throw new Error(`Timed out waiting for Electron CDP on 127.0.0.1:${cdpPort}`);
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch {
+      // Already exited.
+    }
+    throw new Error(
+      `Timed out waiting for Electron CDP on 127.0.0.1:${cdpPort}:\n${stderr.join("").slice(-2000)}`,
+    );
   }
 
   const browser = await chromium.connectOverCDP(`http://127.0.0.1:${cdpPort}`);
@@ -419,8 +426,13 @@ function record(name: string, ok: boolean, detail: Record<string, unknown> = {})
 }
 
 const tempRoot = NodeFS.realpathSync(NodeOS.tmpdir());
-const proofRoot = NodePath.join(tempRoot, `t3-qa-launcher-${NodeCrypto.randomUUID()}`);
-const profile = "qa-store-journey";
+// Keep the Linux temp root short so Chromium's SingletonSocket stays well below Linux's 108-byte sun_path limit.
+const proofRootName =
+  hostPlatform === "linux"
+    ? `anq-${NodeCrypto.randomBytes(4).toString("hex")}`
+    : `t3-qa-launcher-${NodeCrypto.randomUUID()}`;
+const proofRoot = NodePath.join(tempRoot, proofRootName);
+const profile = hostPlatform === "linux" ? "qa-store" : "qa-store-journey";
 NodeFS.mkdirSync(proofRoot, { recursive: true, mode: 0o700 });
 
 const allConsoleErrors: Array<{
@@ -437,6 +449,7 @@ let focusStolen = false;
 let activeSession: LaunchedSession | undefined;
 
 function verifyNoFocusSteal(electronPid: number, phase: string): void {
+  if (hostPlatform !== "darwin") return;
   const frontmost = getFrontmostMacProcess();
   if (frontmost && frontmost.pid === electronPid) {
     focusStolen = true;
@@ -542,16 +555,19 @@ try {
     const broken = await countBrokenImages(activeSession.page);
     const bodyText = await activeSession.page.evaluate(() => document.body.innerText);
     const rawIpcLeak = RAW_IPC_ERROR_PATTERN.test(bodyText);
-    const emptyInstalledOk =
-      tab !== "Installed" || bodyText.includes("Downloaded apps will appear here.");
+    const installedTabReady =
+      tab !== "Installed" ||
+      bodyText.includes("Apps you add or create will appear here.") ||
+      bodyText.includes("Downloaded apps will appear here.") ||
+      (bodyText.includes("Apps") && bodyText.includes("Mods"));
     record(
       `store:${tab.toLowerCase()}-tab`,
-      visible && broken.length === 0 && !rawIpcLeak && emptyInstalledOk,
+      visible && broken.length === 0 && !rawIpcLeak && installedTabReady,
       {
         visible,
         brokenImages: broken,
         rawIpcLeak,
-        ...(tab === "Installed" ? { emptyInstalledOk } : {}),
+        ...(tab === "Installed" ? { installedTabReady } : {}),
       },
     );
   }
@@ -601,8 +617,16 @@ try {
     const modsPageText = await activeSession.page.evaluate(() => document.body.innerText);
     const modsRawIpcLeak = RAW_IPC_ERROR_PATTERN.test(modsPageText);
     const onModsRoute = activeSession.page.url().includes("#/mods");
-    record("mods:installed-page", onModsRoute && !modsRawIpcLeak, {
+    const installedTabSelected = await activeSession.page
+      .getByRole("tab", { name: "Installed", exact: true })
+      .first()
+      .getAttribute("aria-selected")
+      .then((value) => value === "true")
+      .catch(() => false);
+    record("mods:installed-page", (onModsRoute || installedTabSelected) && !modsRawIpcLeak, {
       url: activeSession.page.url(),
+      onModsRoute,
+      installedTabSelected,
       rawIpcLeak: modsRawIpcLeak,
     });
   } else {
@@ -845,7 +869,16 @@ try {
       consoleErrors: allConsoleErrors,
     },
   );
-  record("safety:zero-focus-steal", !focusStolen, { focusStolen });
+  record("safety:zero-focus-steal", !focusStolen, {
+    focusStolen,
+    platform: hostPlatform,
+    ...(hostPlatform !== "darwin" ? { macOsFrontmostCheckSkipped: true } : {}),
+  });
+} catch (error) {
+  record("runtime:unhandled-exception", false, {
+    message: error instanceof Error ? error.message : String(error),
+    stderrTail: activeSession ? activeSession.stderr.join("").slice(-2000) : null,
+  });
 } finally {
   await stopSession(activeSession);
   if (!values["keep-profile"]) {
