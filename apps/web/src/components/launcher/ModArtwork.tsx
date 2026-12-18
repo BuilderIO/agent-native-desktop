@@ -163,6 +163,28 @@ const summaries = new Map([
     "brave-ask-my-tabs",
     msg("Compare and synthesize chosen Brave tabs with explicit pre-send review."),
   ],
+  [
+    "chrome-devtools-responsive-bar",
+    msg(
+      "Switch the inspected page between 390px mobile, 768px tablet and full width in one click.",
+    ),
+  ],
+  [
+    "chrome-devtools-quick-ports",
+    msg(
+      "Fill common localhost ports (Vite, Next.js, Astro, Storybook) in one click without scanning.",
+    ),
+  ],
+  [
+    "storybook-story-jump",
+    msg("Jump straight to any story from your local Storybook index directly from the top bar."),
+  ],
+  [
+    "storybook-viewport-bar",
+    msg(
+      "Preview stories at 390px mobile, 768px tablet or full width right from the Storybook toolbar.",
+    ),
+  ],
 ]);
 
 // Scope captures of app-specific tools to the app shown in the frame.
@@ -197,6 +219,10 @@ const nativeKeys = new Map([
   ["zen:smart-history", "zen-smart-history"],
   ["brave:command-center", "brave-command-center"],
   ["brave:ask-my-tabs", "brave-ask-my-tabs"],
+  ["chrome-devtools:responsive-bar", "chrome-devtools-responsive-bar"],
+  ["chrome-devtools:quick-ports", "chrome-devtools-quick-ports"],
+  ["storybook:story-jump", "storybook-story-jump"],
+  ["storybook:viewport-bar", "storybook-viewport-bar"],
 ]);
 
 function keyFor(id: string) {

@@ -16,6 +16,7 @@ import {
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { isLocalWebId } from "@t3tools/shared/localWebApps";
+import { developerToolModListings, isDeveloperToolApp } from "./developerToolsCatalog";
 import { T, useGT, useMessages } from "gt-react";
 import {
   ChevronLeftIcon,
@@ -597,7 +598,7 @@ function Detail({
                     ? canLaunch(app)
                       ? gt("213 MB download")
                       : gt("Requires Agent-Native on an Apple silicon Mac")
-                    : isLocalWebId(app.id)
+                    : isLocalWebId(app.id) || isDeveloperToolApp(app.id)
                       ? canLaunch(app)
                         ? gt("Local app")
                         : gt("Requires Agent-Native on an Apple silicon Mac")
@@ -1000,6 +1001,19 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                 .map((mod) => `${appId}:${mod.id}`);
             },
           ),
+          ...developerToolModListings
+            .filter((mod) => {
+              const app = editors.find((entry) => entry.id === mod.appId);
+              return (
+                app &&
+                canLaunch(app) &&
+                [app.name, app.id, resolveMessage(mod.name), resolveMessage(mod.summary)]
+                  .join(" ")
+                  .toLowerCase()
+                  .includes(query)
+              );
+            })
+            .map((mod) => `${mod.appId}:${mod.id}`),
         ]
       : [];
   const elsewhere =

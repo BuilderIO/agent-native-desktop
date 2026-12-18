@@ -90,6 +90,14 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
   univer: [
     "Ask about selection: Ask your agent about the cells you selected. You see exactly what is shared before it is sent.",
   ],
+  "chrome-devtools": [
+    "Responsive Viewport Bar: Switch the inspected page between 390px mobile, 768px tablet and full width in one click.",
+    "Quick Dev Server Presets: Fill common localhost ports (Vite, Next.js, Astro, Storybook) in one click without scanning.",
+  ],
+  storybook: [
+    "Quick Story Jump: Jump straight to any story from your local Storybook index directly from the top bar.",
+    "Responsive Viewport Bar: Preview stories at 390px mobile, 768px tablet or full width right from the Storybook toolbar.",
+  ],
   musescore: [
     "New score on launch: Open the new score wizard at startup. Recovering unfinished work comes first.",
   ],
@@ -214,6 +222,18 @@ const curatedExtraApps: readonly BaseStoreApp[] = toBaseApps([
     "Plannotator",
     "Developer tools",
     "Review a local Markdown plan and copy your notes.",
+  ],
+  [
+    "chrome-devtools",
+    "Chrome DevTools",
+    "Developer tools",
+    "Inspect local web pages with Chromium DevTools in an isolated session.",
+  ],
+  [
+    "storybook",
+    "Storybook",
+    "Developer tools",
+    "Preview and verify isolated UI components from your running local Storybook.",
   ],
   [
     "posthog",
@@ -349,6 +369,17 @@ const storeApps: readonly StoreApp[] = dedupedBaseApps.map((app) => ({
 
 const searchAliases: Readonly<Record<string, readonly string[]>> = {
   "code-server": ["VS Code", "vscode", "Visual Studio Code"],
+  "chrome-devtools": [
+    "devtools",
+    "inspector",
+    "chromium",
+    "console",
+    "network",
+    "dom",
+    "css",
+    "localhost",
+  ],
+  storybook: ["stories", "components", "design system", "ui workshop", "csf3", "localhost"],
   zen: ["Arc", "Aside", "Firefox", "browser"],
   lapce: ["Vim", "Rust editor", "Sublime Text", "code editor"],
   codeedit: ["Xcode", "Swift editor", "code editor"],
