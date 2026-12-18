@@ -479,6 +479,7 @@ type Reply = Partial<SourceStatus> & {
   crossOriginIsolated?: boolean;
   downloads?: boolean;
   verification?: AppVerifyImportResult;
+  editionId?: string;
   editionUrl?: string;
   css?: string;
   draftDigest?: string;
