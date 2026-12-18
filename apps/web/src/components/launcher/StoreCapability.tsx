@@ -3,7 +3,7 @@ import type { ShellAppEntry } from "@agent-native/shell";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { isLocalWebId } from "@t3tools/shared/localWebApps";
-import { useGT } from "gt-react";
+import { msg, useGT, useMessages } from "gt-react";
 import {
   canLaunch,
   canOpenSourceEdition,
@@ -62,6 +62,7 @@ export function RequiresAccount({ app }: { app: Listing }) {
 
 export function StoreCapability({ app, importing }: { app: Listing; importing?: boolean }) {
   const gt = useGT();
+  const resolve = useMessages();
   const kind = importing ? "github" : scope(app);
   const id = "id" in app ? app.id : undefined;
   function explanation() {
@@ -96,6 +97,12 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
       case "native":
         return gt("This app opens separately. Check the Mods tab for add-on availability.");
       case "local":
+        if (id === "immich")
+          return resolve(
+            msg(
+              "This unofficial edition requires Linux and a running local Docker Engine with Docker Compose 2.23.1 or later. Create an Immich account when you first open it.",
+            ),
+          );
         if ("id" in app && app.id === "code-server")
           return gt(
             "Opens only the project folder you choose, with a private profile and Open VSX extensions. No Microsoft account or Marketplace.",

@@ -72,6 +72,11 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
   univer: [
     "Ask about selection: Ask your agent about the cells you selected. You see exactly what is shared before it is sent.",
   ],
+  immich: [
+    "Library shortcuts: Open Photos, Albums or Favorites with Alt + Shift + 1, 2 or 3.",
+    "Selection focus: Dim unselected thumbnails while choosing photos.",
+    "Blur thumbnails: Reveal a thumbnail by pointing at it or focusing it with the keyboard.",
+  ],
 };
 
 type BaseStoreApp = Omit<StoreApp, "mods">;
@@ -198,6 +203,12 @@ const localWebApps: readonly BaseStoreApp[] = toBaseApps([
     "Keep folders in step with your other devices, privately.",
   ],
   [
+    "immich",
+    "Immich",
+    "Photography",
+    "Keep a private photo and video library on x64 Linux with a running local Docker Engine and Docker Compose 2.23.1 or later.",
+  ],
+  [
     "openclaw",
     "OpenClaw",
     "Developer tools",
@@ -279,6 +290,7 @@ const storeApps: readonly StoreApp[] = dedupedBaseApps.map((app) => ({
 
 const searchAliases: Readonly<Record<string, readonly string[]>> = {
   "code-server": ["VS Code", "vscode", "Visual Studio Code"],
+  immich: ["Google Photos", "photo albums"],
   zen: ["Arc", "Aside", "Firefox", "browser"],
   brave: ["Chrome", "Chromium", "browser"],
   opendaw: ["DAW", "Ableton", "Ableton Live", "Logic Pro", "GarageBand", "synth", "music studio"],
