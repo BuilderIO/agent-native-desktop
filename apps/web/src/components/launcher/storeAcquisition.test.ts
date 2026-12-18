@@ -146,3 +146,32 @@ it("runs T3 setup exactly once after reconnect and preserves a newer selection",
   expect(transport.source).toHaveBeenCalledOnce();
   expect(isAppInstalled("t3")).toBe(true);
 });
+
+it("accepts a visible Design shell selection without requiring a local editor", async () => {
+  const design = {
+    ...app,
+    appId: "design",
+    displayName: "Design",
+    catalogId: "design",
+    url: LABS_ORIGIN + "/design",
+    profileId: encodeAppProfileId(LABS_WORKSPACE_ID, "design"),
+  };
+  transport.connected = true;
+  const open = vi.fn(async () => true);
+  const request = startAppInstall("design", () => true, { name: "Design" });
+  const results: string[] = [];
+  transport.sendTurn.mockImplementation(async (ref: ScopedThreadRef) => {
+    const { threadSelection } = await import("~/launcherThreadTabs");
+    threadSelection.current = "local:" + ref.threadId;
+    results.push((await acquireFromChat(ref, "design", "get", () => true)).status);
+    threadSelection.current = null;
+  });
+  try {
+    expect(await acquireWorkspace(design, request, open)).toBe(true);
+    expect(results).toEqual(["opened"]);
+    expect(open).toHaveBeenCalledOnce();
+    expect(profiles()).toEqual([design.profileId]);
+  } finally {
+    setWorkspaceInstalled(design, false);
+  }
+});

@@ -3,14 +3,7 @@ import { msg, useGT } from "gt-react";
 import { useEffect, useState } from "react";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { m } from "~/i18n/messages";
-import {
-  acquireForMod,
-  closeEditor,
-  editors,
-  isAppInstalled,
-  appModFlags,
-  toggleMod,
-} from "./library";
+import { acquireForMod, editors, isAppInstalled, appModFlags, toggleMod } from "./library";
 import { localWebMods, setLocalWebMod, type LocalWebModState } from "./localWebClient";
 import {
   isExternalNativeApp,
@@ -107,8 +100,7 @@ export async function changeHostMod(
     !next.mods.some((mod) => mod.id === modId && mod.enabled === enabled)
   )
     throw new Error(m(msg("Something went wrong. Try again.")));
-  // drawDB updates its menus in place, including when autosave is off.
-  if (!("installed" in next) && appId !== "drawdb") closeEditor(appId);
+  // A saved mod is not permission to close a guest with unsaved work. Its next launch reads the new flags.
   for (const receive of listeners) receive(appId, next);
   return "changed";
 }

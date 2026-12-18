@@ -1,3 +1,4 @@
+import type { AnyRouter } from "@tanstack/react-router";
 import type { AppInstall } from "./installChat";
 import { defaultMods, runtimeModEnabled, runtimeMods } from "./runtimeMods";
 import { LABS_ORIGIN, LABS_WORKSPACE_ID, type ShellAppEntry } from "@agent-native/shell/appProfile";
@@ -854,8 +855,16 @@ export function restoreEditorTab(id: string, chat: boolean, hidden = false) {
   else if (!chat) toggleEditorChat();
   if (session.opening) patch({ opening: null });
 }
-export async function openEditorMods(app: ArtcraftApp, intent?: "compose") {
-  await acquire(app, "open");
+export async function openEditorMods(app: ArtcraftApp, intent?: "compose", router?: AnyRouter) {
+  if (!isAppInstalled(app.id) && !liveTab(app.id) && canGet(app)) {
+    if (appBusy(app.id)) return;
+    const location = router?.state.location;
+    const current = () => router?.state.location === location;
+    const { startAppInstall } = await import("./installChat");
+    if (!current() || appBusy(app.id)) return;
+    const install = startAppInstall(app.id, current, { router });
+    if ((await acquire(app, { current, install })) || !install.current()) return;
+  } else await acquire(app, "open");
   if (session.active !== app.id) return;
   patch(intent === "compose" ? { panel: null, composeMod: "requested" } : { panel: "mods" });
 }
@@ -1621,7 +1630,7 @@ export async function acquireById(
     if (!opened)
       return { status: "failed" as const, detail: m(msg("Could not open this app. Try again.")) };
     recordLaunch(app, "agent");
-    return { status: "opened" as const, detail: app.displayName };
+    return { status: "opened" as const, detail: app.displayName, workspace: true };
   }
   if (action === "open" && hasSource && /^app-[a-f0-9]{24}$/.test(id)) {
     const requestedFrom = selection;
@@ -1809,7 +1818,11 @@ async function runStoreInstall(
   }
 }
 
-export function acquireWorkspace(app: ShellAppEntry, install: AppInstall, open: () => void) {
+export function acquireWorkspace(
+  app: ShellAppEntry,
+  install: AppInstall,
+  open: () => void | Promise<boolean | void>,
+) {
   if (!isWorkspaceApp(app) || !app.catalogId || !firstPartyStoreApps.has(app.catalogId)) {
     install.finish("unverified");
     return;
@@ -1821,8 +1834,9 @@ export function acquireWorkspace(app: ShellAppEntry, install: AppInstall, open: 
       if (!setWorkspaceInstalled(app, true))
         return { status: "failed" as const, detail: session.error };
       if (!visible()) return { status: "superseded" as const, detail: app.displayName };
-      open();
-      return { status: "opened" as const, detail: app.displayName };
+      if ((await open()) === false)
+        return { status: "failed" as const, detail: m(msg("Could not open this app. Try again.")) };
+      return { status: "opened" as const, detail: app.displayName, workspace: true };
     },
     () => isWorkspaceInstalled(app),
   );

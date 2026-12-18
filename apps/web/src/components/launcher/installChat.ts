@@ -35,6 +35,7 @@ export async function acquireFromChat(
   if (
     result.status !== "opened" ||
     ("external" in result && result.external) ||
+    ("workspace" in result && result.workspace) ||
     isExternalNativeApp({ id: app })
   )
     return result;

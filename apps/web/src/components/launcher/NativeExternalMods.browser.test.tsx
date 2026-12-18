@@ -380,3 +380,23 @@ it("explains Ghostty Accessibility access before enabling the last-tab shortcut"
     enabled: true,
   });
 });
+
+it("does not start customization after a declined host installation", async () => {
+  source.mockReset().mockResolvedValue({ nativeExternal: makeStatus("zed", { installed: false }) });
+  openPromptChat.mockClear();
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <NativeExternalDetailMods appId="zed" appName="Zed" />
+    </GTProvider>,
+  );
+  const customize = screen.getByRole("button", { name: "Customize with a prompt" });
+  await customize.click();
+  await vi.waitFor(() =>
+    expect(source).toHaveBeenCalledWith({ action: "nativeExternalInstall", id: "zed" }),
+  );
+  await expect.element(customize).toBeEnabled();
+  expect(source).not.toHaveBeenCalledWith(
+    expect.objectContaining({ action: "nativeExternalPrepareEdit" }),
+  );
+  expect(openPromptChat).not.toHaveBeenCalled();
+});
