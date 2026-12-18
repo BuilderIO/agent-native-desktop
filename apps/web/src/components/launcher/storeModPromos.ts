@@ -29,6 +29,13 @@ const picks = [
     openDetail: true,
   },
   {
+    id: "mailspring-palette",
+    appId: "mailspring",
+    name: msg("Mail commands"),
+    search: "mail commands",
+    openDetail: true,
+  },
+  {
     id: "mailspring-smart-followups",
     appId: "mailspring",
     name: msg("Follow-up nudges"),
