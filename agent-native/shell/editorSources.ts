@@ -386,6 +386,13 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     version: "0.23.2",
     revision: "1955e5635f37405e001a086eb00f06762d3296a7",
     reviewedPatchSha256: sourcePackages["pdfcraft-ocr"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["pdfcraft-find-blanks"].manifest.title,
+        description: sourcePackages["pdfcraft-find-blanks"].manifest.description,
+        sha256: sourcePackages["pdfcraft-find-blanks"].patchId,
+      },
+    ],
     webDir: "apps/pdfcraft-web",
     cargoBin: "pdfcraft-web",
     cargoProfile: "release",

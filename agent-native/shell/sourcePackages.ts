@@ -23,6 +23,7 @@ import figcraftSimulateColorblindness from "../mods/figcraft/figcraft-simulate-c
 import photocraftHistory from "../mods/photocraft/photocraft-history/mod.json" with { type: "json" };
 import photocraftSeparateTexture from "../mods/photocraft/photocraft-separate-texture/mod.json" with { type: "json" };
 import pdfcraftOcr from "../mods/pdfcraft/pdfcraft-ocr/mod.json" with { type: "json" };
+import pdfcraftFindBlanks from "../mods/pdfcraft/pdfcraft-find-blanks/mod.json" with { type: "json" };
 import hyperframesNarration from "../mods/hyperframes/hyperframes-narration/mod.json" with { type: "json" };
 import squooshBatch from "../mods/squoosh/squoosh-batch/mod.json" with { type: "json" };
 import squooshPresets from "../mods/squoosh/squoosh-presets/mod.json" with { type: "json" };
@@ -157,6 +158,10 @@ export const sourcePackages = {
   "pdfcraft-ocr": {
     manifest: pdfcraftOcr,
     patchId: "435be41446951b7f5a6001eaa02b89704c63d7a545c95d1960834016831b9a82",
+  },
+  "pdfcraft-find-blanks": {
+    manifest: pdfcraftFindBlanks,
+    patchId: "eb832618d879fbe08bbfefb0589389af28b59149058cefd9608d6775ef74acd3",
   },
   "hyperframes-narration": {
     manifest: hyperframesNarration,

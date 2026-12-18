@@ -12,6 +12,7 @@ import {
   DownloadIcon,
   EyeIcon,
   EyeOffIcon,
+  FileSearchIcon,
   Grid3X3Icon,
   HighlighterIcon,
   InboxIcon,
@@ -154,6 +155,16 @@ const ideas = new Map(
         ),
         icon: ScanTextIcon,
         instructions: editorPatchIntents.pdfcraft,
+      },
+      {
+        name: msg("Find blanks"),
+        capture: "pdfcraft-find-blanks" as const,
+        patchSha256: sourcePackages["pdfcraft-find-blanks"].patchId,
+        patchSummary: msg(
+          "Select likely blank backs in a duplex scan so you can review and delete them together.",
+        ),
+        icon: FileSearchIcon,
+        instructions: sourcePackages["pdfcraft-find-blanks"].manifest.metadata.intent,
       },
     ],
     hyperframes: [
