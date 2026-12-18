@@ -638,6 +638,8 @@ it("requires the exact saved mod and a separate refresh to see approved changes"
       "wordcraft",
       "designcraft",
       "cadcraft",
+      "materialcraft",
+      "effectcraft",
       "gridcraft",
       "solidcraft",
       "texturecraft",

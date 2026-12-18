@@ -58,6 +58,14 @@ import cadcraftTotalPaths1 from "../../../../../agent-native/mods/cadcraft/cadcr
 import cadcraftTotalPaths2 from "../../../../../agent-native/mods/cadcraft/cadcraft-total-paths/assets/preview-2.webp";
 import cadcraftGroupCircles1 from "../../../../../agent-native/mods/cadcraft/cadcraft-group-circles/assets/preview-1.webp";
 import cadcraftGroupCircles2 from "../../../../../agent-native/mods/cadcraft/cadcraft-group-circles/assets/preview-2.webp";
+import materialcraftFindDeadEnds1 from "../../../../../agent-native/mods/materialcraft/materialcraft-find-dead-ends/assets/preview-1.webp";
+import materialcraftFindDeadEnds2 from "../../../../../agent-native/mods/materialcraft/materialcraft-find-dead-ends/assets/preview-2.webp";
+import materialcraftTraceImpact1 from "../../../../../agent-native/mods/materialcraft/materialcraft-trace-impact/assets/preview-1.webp";
+import materialcraftTraceImpact2 from "../../../../../agent-native/mods/materialcraft/materialcraft-trace-impact/assets/preview-2.webp";
+import effectcraftFindGaps1 from "../../../../../agent-native/mods/effectcraft/effectcraft-find-gaps/assets/preview-1.webp";
+import effectcraftFindGaps2 from "../../../../../agent-native/mods/effectcraft/effectcraft-find-gaps/assets/preview-2.webp";
+import effectcraftFindBusyFrames1 from "../../../../../agent-native/mods/effectcraft/effectcraft-find-busy-frames/assets/preview-1.webp";
+import effectcraftFindBusyFrames2 from "../../../../../agent-native/mods/effectcraft/effectcraft-find-busy-frames/assets/preview-2.webp";
 import gridcraftUnpivot1 from "../../../../../agent-native/mods/gridcraft/gridcraft-unpivot-columns/assets/preview-1.webp";
 import gridcraftUnpivot2 from "../../../../../agent-native/mods/gridcraft/gridcraft-unpivot-columns/assets/preview-2.webp";
 import gridcraftCompare1 from "../../../../../agent-native/mods/gridcraft/gridcraft-compare-sheets/assets/preview-1.webp";
@@ -99,6 +107,10 @@ const galleries = new Map<string, string[]>([
   ["designcraft-weigh-copies", [designcraftWeighCopies1, designcraftWeighCopies2]],
   ["cadcraft-total-paths", [cadcraftTotalPaths1, cadcraftTotalPaths2]],
   ["cadcraft-group-circles", [cadcraftGroupCircles1, cadcraftGroupCircles2]],
+  ["materialcraft-find-dead-ends", [materialcraftFindDeadEnds1, materialcraftFindDeadEnds2]],
+  ["materialcraft-trace-impact", [materialcraftTraceImpact1, materialcraftTraceImpact2]],
+  ["effectcraft-find-gaps", [effectcraftFindGaps1, effectcraftFindGaps2]],
+  ["effectcraft-find-busy-frames", [effectcraftFindBusyFrames1, effectcraftFindBusyFrames2]],
   ["gridcraft-unpivot-columns", [gridcraftUnpivot1, gridcraftUnpivot2]],
   ["gridcraft-compare-sheets", [gridcraftCompare1, gridcraftCompare2]],
   ["solidcraft-check-bed-fit", [solidcraftBedFit1, solidcraftBedFit2]],

@@ -15,7 +15,7 @@ import { useLocation } from "@tanstack/react-router";
 import { Button } from "../ui/button";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useGT } from "gt-react";
-import { isLocalWebId } from "@t3tools/shared/localWebApps";
+import { isLocalWebId, isStaticEditor } from "@t3tools/shared/localWebApps";
 import { isDeveloperToolApp } from "./developerToolsCatalog";
 import { activeWorkspaceNotes, useWorkspaceApp } from "@agent-native/shell";
 import { requestConfirmDialog } from "~/confirmDialog";
@@ -31,6 +31,7 @@ import {
   subscribeLauncherControl,
   canMatchTheme,
   isAppTab,
+  usesLocalWeb,
   isLocalApp,
   isNativeApp,
   setPickerOpen,
@@ -196,7 +197,17 @@ function ReviewResult({ text }: { text: string }) {
   );
 }
 
-function AppTab({ id, name, visible }: { id: string; name: string; visible: boolean }) {
+function AppTab({
+  id,
+  name,
+  visible,
+  hosted,
+}: {
+  hosted: boolean;
+  id: string;
+  name: string;
+  visible: boolean;
+}) {
   const [feedback, setFeedback] = useState<string>();
   const gt = useGT();
   const stopped = useStableCallback(() =>
@@ -231,10 +242,10 @@ function AppTab({ id, name, visible }: { id: string; name: string; visible: bool
       appId: id,
       appName: name,
       kind: "app-tab",
-      routeKind: id !== "drawdb" && id !== "worldmonitor" ? "local" : "hosted",
+      routeKind: hosted ? "hosted" : "local",
       token: `${id}:open`,
     });
-  }, [visible, id, name, feedback, closedReason]);
+  }, [visible, id, name, feedback, closedReason, hosted]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A failed native process must also close a hidden tab.
   useEffect(
     () =>
@@ -302,7 +313,11 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
     Record<string, EditionSwitchPending & { readonly urlAtDecision: string }>
   >({});
   const reloadEditionNow = async (id: string) => {
-    if (isAppTab(id) && !["drawdb", "worldmonitor", "plannotator"].includes(id)) {
+    if (
+      isAppTab(id) &&
+      !["worldmonitor", "plannotator"].includes(id) &&
+      (id !== "drawdb" || usesLocalWeb(id))
+    ) {
       try {
         await source({ action: "close", id });
         const reply = await source({ action: "open", id });
@@ -543,7 +558,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                     )
                   ) : isAppTab(app.id) ? (
                     <>
-                      {isLocalWebId(app.id) ? (
+                      {isLocalWebId(app.id) && !isStaticEditor(app.id) ? (
                         <LocalWebEditMenu
                           appId={app.id}
                           name={app.name}
@@ -562,6 +577,9 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                         />
                       ) : null}
                       <AppTab
+                        hosted={
+                          app.id === "worldmonitor" || (app.id === "drawdb" && version === "web")
+                        }
                         key={editions[app.id] ?? 0}
                         id={app.id}
                         name={app.name}

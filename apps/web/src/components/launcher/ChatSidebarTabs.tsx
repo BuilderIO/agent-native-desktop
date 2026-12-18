@@ -1,10 +1,8 @@
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useGT } from "gt-react";
 import { observeResize } from "~/lib/observeResize";
-import { XIcon } from "lucide-react";
 import { useQuietThreadShell } from "../../state/entities";
-import { cn } from "~/lib/utils";
-import { Button } from "../ui/button";
+import { PaneTab, paneTabTriggerClass } from "./PaneTab";
 
 function revealActiveTab(tab: HTMLDivElement | null) {
   if (!tab?.parentElement) return;
@@ -26,38 +24,23 @@ function ChatSidebarTab(props: {
   const title = shell?.title.trim();
   const name = !title || title === "New thread" ? gt("New chat") : title;
   return (
-    <div
+    <PaneTab
       ref={active ? revealActiveTab : undefined}
-      className={cn(
-        "group/tab flex h-7 min-w-0 shrink-0 items-center rounded-md border border-transparent pr-0.5 text-xs",
-        active
-          ? "border-border/70 bg-background shadow-xs"
-          : "text-muted-foreground hover:bg-hover hover:text-foreground",
-      )}
+      active={active}
+      name={name}
+      className={active ? "min-w-28" : "min-w-20"}
+      onClose={closable ? () => onClose(threadKey) : undefined}
     >
       <button
         type="button"
         data-chat-sidebar-tab=""
         aria-current={active ? "page" : undefined}
-        className="flex h-full min-w-0 items-center rounded-md px-2 font-medium"
+        className={paneTabTriggerClass}
         onClick={() => onSelect(threadKey)}
       >
         <span className="max-w-40 truncate">{name}</span>
       </button>
-      {closable ? (
-        <span className="flex pointer-fine:opacity-0 group-hover/tab:opacity-100 has-[:focus-visible]:opacity-100">
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label={gt("Close {name}", { name })}
-            className="size-4"
-            onClick={() => onClose(threadKey)}
-          >
-            <XIcon className="size-3" />
-          </Button>
-        </span>
-      ) : null}
-    </div>
+    </PaneTab>
   );
 }
 
@@ -71,7 +54,7 @@ export function ChatSidebarTabs(props: {
   return (
     <nav
       aria-label={gt("Chats")}
-      className="flex min-w-0 grow items-center gap-1 overflow-x-auto py-1 [scrollbar-width:none]"
+      className="flex min-w-0 grow items-center gap-1 overflow-x-auto px-0.5 py-1 [scrollbar-width:none] [-webkit-app-region:no-drag]"
     >
       {props.tabs.map((key) => (
         <ChatSidebarTab

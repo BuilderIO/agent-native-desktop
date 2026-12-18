@@ -68,8 +68,9 @@ export function NativeExternalDetailMods({
     return current;
   }
 
-  async function toggle(modId: string, enabled: boolean) {
+  async function toggle(modId: string, enabled: boolean, signal?: AbortSignal) {
     if (enabled) await ensureInstalled();
+    signal?.throwIfAborted();
     setState(await nativeExternalSetMod(appId, modId, enabled));
   }
 
@@ -174,7 +175,8 @@ export function NativeExternalDetailMods({
       unavailable: !state?.supported
         ? gt("Requires Agent-Native on an Apple silicon Mac.")
         : undefined,
-      get: () => toggle(mod.id, true),
+      abortable: true,
+      get: (signal) => toggle(mod.id, true, signal),
       remove: () => toggle(mod.id, false),
     };
   });
