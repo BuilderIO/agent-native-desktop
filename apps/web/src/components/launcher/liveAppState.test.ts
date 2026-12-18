@@ -11,7 +11,7 @@ const host = vi.hoisted(() => ({
   native: null as Record<string, unknown> | null,
   setMod: vi.fn(),
   prepareEdit: vi.fn(),
-  tabs: new Map<string, { url: string }>(),
+  tabs: new Map<string, { url: string; loadingMods?: Set<string> }>(),
   flags: [] as string[],
   toggle: vi.fn(),
   showListing: vi.fn(),
@@ -20,6 +20,7 @@ const host = vi.hoisted(() => ({
   stage: undefined as { stage: string; startedAt: number } | undefined,
   localWeb: [] as { id: string; name: string; description: string; enabled: boolean }[],
   changeLocalWeb: vi.fn(),
+  pending: vi.fn(),
   acquire: vi.fn(),
   installed: true,
 }));
@@ -47,6 +48,8 @@ vi.mock("./library", () => ({
   ],
   isNativeApp: (app: { id: string }) => app.id === "ghostty",
   liveTab: (id: string) => host.tabs.get(id),
+  noteModChanges: host.pending,
+  settleTabMods: vi.fn(),
   appModFlags: () => host.flags,
   isAppInstalled: () => host.installed,
   closeEditor: vi.fn(),
@@ -460,4 +463,45 @@ it("will not mistake default runtime flags for an installed app or a saved mod",
   expect(listed.mods).toContainEqual(
     expect.objectContaining({ id: "original-tabs", installed: false, enabled: false }),
   );
+});
+
+it("reports a saved local preference as pending when the guest did not acknowledge it", async () => {
+  host.tabs.set("plannotator", { url: "http://127.0.0.1:19432/" });
+  const row = { id: "check-anchors", name: "Check anchors", description: "", enabled: false };
+  host.localWeb = [row];
+  host.changeLocalWeb.mockImplementationOnce(async () => {
+    const pending = { ...row, enabled: true, active: false, reopenRequired: true };
+    host.localWeb = [pending];
+    return host.localWeb;
+  });
+  const reply = await appControl(
+    { app: "plannotator", action: "installMod", mods: [row.id] },
+    context,
+  );
+  expect(reply).toMatchObject({
+    status: "ok",
+    message: expect.stringMatching(/not active.*Reopen/),
+    state: { installedMods: [{ id: row.id, installed: true, enabled: false }] },
+  });
+  expect(host.pending).toHaveBeenCalledWith([
+    { appId: "plannotator", id: "host:check-anchors", update: true },
+  ]);
+});
+
+it("does not repeat or report an updated mod as active before its new frame paints", async () => {
+  const id = "figcraft:sidebar";
+  host.tabs.set("figcraft", {
+    url: "https://figcraft.artcraft.invalid/",
+    loadingMods: new Set([id]),
+  });
+  host.reviewed = { items: [mod("sidebar", { installed: true })] };
+  const reply = await appControl({ app: "figcraft", action: "installMod", mods: [id] }, context);
+  expect(reply.message).toContain("not active");
+  expect(context.installReviewed).not.toHaveBeenCalled();
+  expect(reply.state?.installedMods).toContainEqual(
+    expect.objectContaining({ id, enabled: false }),
+  );
+  host.tabs.get("figcraft")!.loadingMods!.clear();
+  const after = await appControl({ app: "figcraft", action: "listMods" }, context);
+  expect(after.mods).toContainEqual(expect.objectContaining({ id, enabled: true }));
 });

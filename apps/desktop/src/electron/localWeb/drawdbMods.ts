@@ -265,8 +265,11 @@ export const mods: readonly LocalWebMod[] = [
 
 // Only the built-in scripts can run here. The open document may have autosave disabled.
 export function updateDrawMods(active: readonly LocalWebMod[]) {
-  return `delete window.anJoin; delete window.anKeys;
-    ${active.map((mod) => mod.script).join("\n")}
+  return `(() => { delete window.anJoin; delete window.anKeys;
+    ${mods
+      .filter((mod) => active.includes(mod))
+      .map((mod) => mod.script)
+      .join("\n")}
     document.querySelectorAll('link[href^="/__local-web/"], #an-draw-style').forEach(el => el.remove());
     if (window.anJoin || window.anKeys) {
       const style = document.createElement("style");
@@ -274,5 +277,6 @@ export function updateDrawMods(active: readonly LocalWebMod[]) {
       style.textContent = ${JSON.stringify(editorStyle)};
       document.head.append(style);
     }
-    window.dispatchEvent(new Event("an-draw-mods"));`;
+    window.dispatchEvent(new Event("an-draw-mods"));
+    return [typeof window.anJoin === "function" && "copy-join", typeof window.anKeys === "function" && "find-unindexed-keys"].filter(Boolean); })()`;
 }
