@@ -126,12 +126,7 @@ function withThreadEntry<T>(
 }
 
 function sameAppChat(left: AppChatRef, right: AppChatRef): boolean {
-  if (left.kind === "draft")
-    return (
-      right.kind === "draft" &&
-      left.draftId === right.draftId &&
-      left.threadRef?.threadId === right.threadRef?.threadId
-    );
+  if (left.kind === "draft") return right.kind === "draft" && left.draftId === right.draftId;
   return (
     right.kind === "thread" &&
     left.environmentId === right.environmentId &&
@@ -158,15 +153,25 @@ export function rememberAppChatForRoute(
   }
   const draft = useComposerDraftStore.getState().getDraftSession(target.draftId);
   if (!draft) return;
-  // Promotion keeps the route key, so it can finish without another route change before quit.
-  const threadRef = draft.promotedTo ?? {
-    environmentId: draft.environmentId,
-    threadId: draft.threadId,
-  };
-  remember(appChatKey(draft.environmentId, originApp), {
-    kind: "draft",
-    draftId: target.draftId,
-    threadRef,
+  remember(appChatKey(draft.environmentId, originApp), target);
+}
+
+// Promotion keeps the route key. Persist only confirmed sends, and only while that draft
+// is still the app's chosen chat. A discarded draft also has a reserved thread ID.
+export function subscribeAppChatPromotions() {
+  return useComposerDraftStore.subscribe((state, previous) => {
+    if (state.promotedDraftRedirects === previous.promotedDraftRedirects) return;
+    const { currentByApp, remember } = useAppChatStore.getState();
+    for (const [key, saved] of Object.entries(currentByApp)) {
+      if (saved.kind !== "draft") continue;
+      const ref = state.promotedDraftRedirects[saved.draftId];
+      const draft = previous.draftThreadsByThreadKey[saved.draftId];
+      if (!ref || !draft?.originApp || draft.environmentId !== ref.environmentId) continue;
+      const appKey = appChatKey(ref.environmentId, draft.originApp);
+      if (key === appKey || (key === draft.originApp && !currentByApp[appKey])) {
+        remember(appKey, { kind: "thread", ...ref });
+      }
+    }
   });
 }
 
@@ -178,7 +183,7 @@ function rememberedAppChat(appKey: string, environmentId: EnvironmentId | null) 
   if (saved.kind === "thread") return saved.environmentId === environmentId ? saved : undefined;
   const drafts = useComposerDraftStore.getState();
   const draft = drafts.getDraftSession(saved.draftId);
-  const ref = drafts.getPromotedDraftRedirect(saved.draftId) ?? saved.threadRef;
+  const ref = drafts.getPromotedDraftRedirect(saved.draftId);
   if ((draft?.environmentId ?? ref?.environmentId) !== environmentId) return;
   return saved;
 }

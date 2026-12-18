@@ -4,7 +4,7 @@ import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@t3tools/contract
 /** The chat an app shows: a sent thread, or a draft that has not been sent yet. */
 export type AppChatRef =
   | { readonly kind: "thread"; readonly environmentId: EnvironmentId; readonly threadId: ThreadId }
-  | { readonly kind: "draft"; readonly draftId: DraftId; readonly threadRef?: ScopedThreadRef };
+  | { readonly kind: "draft"; readonly draftId: DraftId };
 
 export type AppChatChoice =
   | { readonly kind: "lookup"; readonly threadRef: ScopedThreadRef }
@@ -64,7 +64,7 @@ export function resolveAppChat(input: {
   }
   const draft = input.readDraft(remembered.draftId);
   if (!draft) {
-    const ref = input.readPromotedDraftRedirect?.(remembered.draftId) ?? remembered.threadRef;
+    const ref = input.readPromotedDraftRedirect?.(remembered.draftId);
     return ref ? threadChoice(ref) : { kind: "create" };
   }
   if (draft.promotedTo) return threadChoice(draft.promotedTo);
