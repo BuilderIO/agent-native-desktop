@@ -510,7 +510,9 @@ export function LauncherSurface({
     request.signal !== dismissed &&
     ["queued", "starting", "installing", "connecting", "storage"].includes(request.state) &&
     hasSource &&
-    (editorSourceById(app.id)?.reviewedPatchSha256 || hasLocalWebMods(app.id))
+    (isExternalNativeApp(app) ||
+      editorSourceById(app.id)?.reviewedPatchSha256 ||
+      hasLocalWebMods(app.id))
       ? app
       : null;
   const preparing = !show && offer;
@@ -519,7 +521,15 @@ export function LauncherSurface({
   useLayoutEffect(() => {
     const previous = previousOffer.current;
     previousOffer.current = preparing ? request?.signal : undefined;
-    if (previous && previous === request?.signal && show && app?.id === active && sideChat)
+    if (
+      previous &&
+      previous === request?.signal &&
+      show &&
+      app &&
+      !isExternalNativeApp(app) &&
+      app.id === active &&
+      sideChat
+    )
       showModsDrawer();
   }, [preparing, request?.signal, show, app, active, sideChat]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a background install has no tab until its conversation is visited. Respect an explicitly hidden or closed pane.
@@ -534,8 +544,7 @@ export function LauncherSurface({
       pickerOpen ||
       workspaceApp ||
       useLauncherThreads.getState().has(owner) ||
-      !library.installed[app.id] ||
-      isExternalNativeApp(app)
+      !library.installed[app.id]
     )
       return;
     showThreadTab(owner, `editor:${app.id}`, true, app.name);
@@ -634,6 +643,10 @@ export function LauncherSurface({
                       visible={show && !listing && active === app.id}
                       chatVisible={active === app.id && isChatShown({ panel, modsBesideChat })}
                     />
+                  ) : isExternalNativeApp(app) ? (
+                    show && active === app.id && !pickerOpen && !listing ? (
+                      <EditorModStore key={app.id} tab={{ app, url, version }} />
+                    ) : null
                   ) : isNativeApp(app) ? (
                     app.id === "appflowy" ? (
                       <AppFlowySurface visible={show && !listing && active === app.id} />
@@ -729,7 +742,9 @@ export function LauncherSurface({
                       />
                     )
                   ) : null}
-                  {isNativeApp(app) ? <NativeSeparateWindow app={app} /> : null}
+                  {isNativeApp(app) && !isExternalNativeApp(app) ? (
+                    <NativeSeparateWindow app={app} />
+                  ) : null}
                 </div>
               ),
             )}

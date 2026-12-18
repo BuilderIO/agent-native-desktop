@@ -1,3 +1,4 @@
+import { useNativeExternalCards } from "./NativeExternalMods";
 import { nativeExternalListing, nativeExternalStatus } from "./nativeExternalClient";
 import { isLocalWebId } from "@t3tools/shared/localWebApps";
 import { useGT, useMessages } from "gt-react";
@@ -90,13 +91,18 @@ export function useInstalledHostMods(appIds: readonly string[]) {
   };
 }
 
-export function useLocalWebModCards(appId: string, enabled: boolean) {
+export function useHostModCards(appId: string, enabled: boolean) {
   const gt = useGT();
   const m = useMessages();
   const { library } = useLibrary();
   const installed = !!library.installed[appId];
   const { status, error } = useHostMods(appId, enabled);
+  const nativeStatus =
+    enabled && status && "installed" in status && status.id === appId ? status : null;
+  const native = useNativeExternalCards(appId, nativeStatus);
   if (!enabled) return { mods: [], error: "", loading: false, reopenRequired: false };
+  if (nativeExternalListing(appId))
+    return { mods: native, nativeStatus, error, loading: !status && !error, reopenRequired: false };
   const requiresApp = installed ? undefined : editors.find((app) => app.id === appId)?.name;
   // Copy for the starter mods is translated here. Anything else shows the host's own text.
   const copy: Record<string, readonly [string, string]> = {
@@ -168,7 +174,7 @@ export function useLocalWebModCards(appId: string, enabled: boolean) {
 }
 
 export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
-  const { mods, error, reopenRequired } = useLocalWebModCards(appId, true);
+  const { mods, error, reopenRequired } = useHostModCards(appId, true);
   return (
     <>
       {error && <p role="alert">{error}</p>}

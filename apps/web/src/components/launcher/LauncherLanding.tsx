@@ -36,6 +36,7 @@ import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { setEditor, useLibrary } from "./library";
 import { editableAppProject } from "~/lib/editableAppProject";
+import { isExternalNativeApp } from "./nativeExternalClient";
 import { LauncherHome } from "./LauncherHome";
 
 export function LauncherLanding() {
@@ -139,6 +140,7 @@ function AppRecent({
     const saved = readThreadLayout(key);
     if (saved && !useLauncherThreads.getState().has(key)) visitThreadTabs(key, saved);
     const chat =
+      (tab.startsWith("editor:") && isExternalNativeApp({ id: tab.slice("editor:".length) })) ||
       (openingJobs && bindOpeningModJobs(modJobStore, openingJobs, ref)) ||
       (useLauncherThreads.getState().get(key)?.chat ??
         (!!entry && currentWorkspaceAppMode() === "panel"));

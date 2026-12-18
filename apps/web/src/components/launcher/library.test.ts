@@ -1661,15 +1661,17 @@ it.each([
     ]);
     expect(saved().installed[id].version).toBe(version);
     expect(saved().recent).toEqual([id]);
-    expect(library.activeEditor()).toBeNull();
+    expect(library.activeEditor()).toBe(id);
+    expect(library.visibleChatEditor()).toBe(id);
     source.mockClear();
 
-    // Direct Open launches the external native window without creating a wrapper tab and reports opened.
+    // Open still targets the native process when its Mods pane is already visible.
     expect(await library.acquireById(id, "open")).toEqual({ status: "opened", detail: app.name });
     expect(source.mock.calls).toEqual([[{ action: "nativeExternalLaunch", id }]]);
     expect(saved().installed[id].version).toBe(version);
     expect(saved().recent).toEqual([id]);
-    expect(library.activeEditor()).toBeNull();
+    expect(library.activeEditor()).toBe(id);
+    expect(library.visibleChatEditor()).toBe(id);
 
     await library.removeEditor(app);
     expect(source.mock.calls.at(-1)?.[0]).toEqual({ action: "nativeExternalRemove", id });

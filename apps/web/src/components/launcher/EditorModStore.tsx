@@ -1,4 +1,6 @@
-import { hasLocalWebMods, useLocalWebModCards } from "./LocalWebMods";
+import { isExternalNativeApp } from "./nativeExternalClient";
+import { NativePaneAction } from "./NativeReloadBar";
+import { hasLocalWebMods, useHostModCards } from "./LocalWebMods";
 import { NativeModCard } from "./NativeMods";
 import { AgentMentionsMod, matchesAgentMentions } from "./AgentMentionsMod";
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -50,7 +52,6 @@ export function EditorModStore(props: Props) {
   const t3 = "t3" in props ? props.t3 : null;
   const tab = "tab" in props ? props.tab : null;
   const preparing = "preparing" in props ? props.preparing : null;
-  const dismiss = "preparing" in props ? props.onDismiss : toggleDrawer;
   const gt = useGT();
   const m = useMessages();
   const { library } = useLibrary();
@@ -72,8 +73,10 @@ export function EditorModStore(props: Props) {
       : []),
     ...(t3 || (tab && !tab.photo && canMatchTheme(tab)) ? [theme] : []),
   ];
-  const local = hasSource && hasLocalWebMods(app.id);
-  const host = useLocalWebModCards(app.id, local);
+  const external = isExternalNativeApp(app);
+  const dismiss = "preparing" in props ? props.onDismiss : external ? undefined : toggleDrawer;
+  const local = hasSource && (external || hasLocalWebMods(app.id));
+  const host = useHostModCards(app.id, local);
   const available = hasSource && (!!t3 || isSourceEditableEditor(app.id));
   const reviewed = useReviewedMods(available, app.id);
   const listings = reviewed.items.filter((item) => item.appId === app.id).map(sidebarListing);
@@ -160,12 +163,15 @@ export function EditorModStore(props: Props) {
       aria-label={title}
       className={cn(
         "flex w-(--launcher-pane) max-w-full shrink-0 flex-col border-l bg-background text-sm",
-        !t3 && "absolute inset-y-0 right-0 z-40 shadow-md md:static md:shadow-none",
-        tab &&
+        external && "@container/native size-full border-l-0",
+        !external && !t3 && "absolute inset-y-0 right-0 z-40 shadow-md md:static md:shadow-none",
+        !external &&
+          tab &&
           "@max-[680px]/editor:static @max-[680px]/editor:h-1/2 @max-[680px]/editor:w-full @max-[680px]/editor:border-t @max-[680px]/editor:border-l-0",
       )}
     >
-      <header className="space-y-3 border-b px-4 py-3">
+      {external && tab && <NativePaneAction app={app} state={host.nativeStatus} />}
+      <header className={cn("space-y-3 px-4 py-3", !external && "border-b")}>
         <div className="flex items-center gap-2">
           {!browsing && (
             <Button
@@ -180,7 +186,7 @@ export function EditorModStore(props: Props) {
             </Button>
           )}
           <h2 className="min-w-0 flex-1 truncate font-semibold tracking-tight">
-            {custom ? gt("Custom mods") : title}
+            {custom ? gt("Custom mods") : external && tab ? gt("Mods") : title}
           </h2>
           {dismiss && (
             <Button variant="ghost" size="icon-xs" aria-label={gt("Close mods")} onClick={dismiss}>
@@ -252,7 +258,13 @@ export function EditorModStore(props: Props) {
               </p>
             )
           )}
-          <div className="space-y-4 not-empty:py-4">
+          <div
+            className={
+              external
+                ? "grid grid-cols-1 gap-x-6 gap-y-4 pb-4 @2xl/native:grid-cols-2"
+                : "space-y-4 not-empty:py-4"
+            }
+          >
             {results.map((row) => (
               <SidebarModCard
                 hideReopen={hideReopen}
@@ -263,7 +275,7 @@ export function EditorModStore(props: Props) {
               />
             ))}
             {hostResults.map((mod) => (
-              <NativeModCard key={mod.id} sidebar appId={app.id} mod={mod} />
+              <NativeModCard key={mod.id} sidebar compact={external} appId={app.id} mod={mod} />
             ))}
             {agentMentions && <AgentMentionsMod sidebar appId={app.id} />}
             {results.some(({ item }) => item.canUndo) && (
