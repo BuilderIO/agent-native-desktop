@@ -1736,6 +1736,9 @@ const installHints = {
   unknown: "The automatic install did not finish. Check the app’s current state first.",
 };
 function installIssue(detail: string) {
+  // Package managers and toolchains can wrap the host's disk guard.
+  if (/not enough (?:free )?space|disk is (?:almost )?full|no space left|ENOSPC/i.test(detail))
+    return installHints.space;
   if (
     /missing .*dependencies|dependency install|yarn failed|pnpm failed|npm failed|node_modules/i.test(
       detail,
@@ -1743,7 +1746,6 @@ function installIssue(detail: string) {
   )
     return installHints.dependencies;
   if (/rust nightly|rustup|rust-src|wasm32-unknown-unknown/i.test(detail)) return installHints.rust;
-  if (/not enough (?:free )?space|no space left|ENOSPC/i.test(detail)) return installHints.space;
   if (/download|fetch failed|network|offline/i.test(detail)) return installHints.download;
   return installHints.unknown;
 }
