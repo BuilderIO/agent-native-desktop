@@ -1415,6 +1415,7 @@
   "170c3990734c67c5": "Use o arquivo de configuração de atalhos do seu desktop. Um --config personalizado ou NIRI_CONFIG pode mudar o local dele.",
   "170d8586394fb04b": "Autenticado · {method}",
   "16078e94106c0204": "Publicar aplicativo",
+  "a2ce56b2c7492da6": "Nenhum app correspondente.",
   "ffb44f60645d163e": "Conecte a IA para publicar seu aplicativo",
   "fbf9ab0d56354491": "Copiar link da loja",
   "775b6ad48f96987d": "Abra o chat do aplicativo para publicar.",
@@ -4891,7 +4892,6 @@
   "4daaa2288b63a801": "{count, plural, one {# vínculo de entrada} other {# vínculos de entrada}}",
   "4daea52e5c94a9f2": "Ignorados",
   "4dbd90fb792f4666": "Nenhuma issue ou solicitação de alteração correspondente",
-  "4dbfd0ee3d87bbcb": "Todos os aplicativos",
   "4dc0c244a2419f6c": [
     "Parte de ",
     {
