@@ -353,3 +353,29 @@ it("opens a linked mod without getting it and copies its URL until Back", async 
   await userEvent.keyboard("{Meta>}l{/Meta}");
   expect(write).toHaveBeenLastCalledWith("https://www.agent-native.com/apps/?tab=mods");
 });
+
+it("keeps the same viewport and focus when a local workspace arrives while paging Discover", async () => {
+  await page.viewport(1120, 620);
+  const pending = Promise.withResolvers<{ mods: never[] }>();
+  directory(() => pending.promise);
+  const { entries } = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST);
+  await using screen = await render(store(entries));
+  const main = screen.getByRole("main").element();
+  const next = screen.getByRole("button", { name: "Next in Creative tools" });
+  await expect.element(next).toBeEnabled();
+  next.element().scrollIntoView({ block: "center", behavior: "instant" });
+  const top = main.scrollTop;
+  expect(top).toBeGreaterThan(0);
+  await next.click();
+  const local = {
+    ...entries[0]!,
+    workspaceId: "local",
+    profileId: "local-app",
+    appId: "local-app",
+  };
+  await screen.rerender(store([...entries.toReversed(), local]));
+  await act(async () => pending.resolve({ mods: [] }));
+  await expect.element(screen.getByText("Loading mods…")).not.toBeInTheDocument();
+  expect(screen.getByRole("main").element().scrollTop).toBe(top);
+  await expect.element(next).toHaveFocus();
+});

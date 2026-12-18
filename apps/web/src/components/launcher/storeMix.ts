@@ -1,11 +1,17 @@
 // App ids end in "craft". Their mod ids add a suffix, e.g. photocraft-darkroom.
-export const isCraft = (id: string) => /craft(?:-|$)/.test(id);
+const isCraft = (id: string) => /craft(?:-|$)/.test(id);
 
-// A rail can omit surplus Craft picks. The complete list below keeps every app.
-export function promoMix<T>(items: readonly T[], id: (item: T) => string) {
-  return mixCraft(items, id).filter(
-    (item, i, mixed) => !i || !isCraft(id(item)) || !isCraft(id(mixed[i - 1]!)),
-  );
+const ordinaryOnly = new Set(["musescore", "syncthing", "helio", "clips"]);
+
+export function splitHighlights<T>(
+  items: readonly T[],
+  appId: (item: T) => string,
+  eligible: (item: T) => boolean,
+) {
+  const highlights = items
+    .filter((item) => !ordinaryOnly.has(appId(item)) && eligible(item))
+    .slice(0, 2);
+  return { highlights, rows: items.filter((item) => !highlights.includes(item)) };
 }
 
 // Keep the shuffled or curated order within each group. Reserve a gap for

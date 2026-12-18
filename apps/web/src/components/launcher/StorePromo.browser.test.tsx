@@ -126,12 +126,12 @@ it("shuffles a start order from a seed without losing or repeating tiles", () =>
   expect(items).toEqual(["a", "b", "c", "d", "e", "f"]);
 });
 
-it.each([true, false])("rotates and wraps Featured (hero: %s)", async (hero) => {
-  await page.viewport(hero ? 1160 : 480, 400);
+it.each([1160, 480])("rotates and wraps Featured at %i pixels", async (width) => {
+  await page.viewport(width, 400);
   await using screen = await render(
     <div className="@container">
-      <FeaturedRail hero={hero} interval={500}>
-        {(hero ? ["one", "two"] : ["one", "two", "three"]).map((id) => (
+      <FeaturedRail interval={500}>
+        {["one", "two"].map((id) => (
           <PromoCard key={id} id={id} name={id} cta="View" onSelect={vi.fn()} />
         ))}
       </FeaturedRail>
@@ -144,8 +144,7 @@ it.each([true, false])("rotates and wraps Featured (hero: %s)", async (hero) => 
   // The accelerated clock can tick before Chromium finishes a full-width smooth
   // scroll. Exercise real snapping here and smooth navigation in the arrow test.
   rail.style.scrollBehavior = "auto";
-  if (hero)
-    await expect.element(screen.getByRole("button", { name: "Next featured app" })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Next featured app" })).toBeVisible();
   const firstSlot =
     rail.children[1]!.getBoundingClientRect().left - rail.children[0]!.getBoundingClientRect().left;
   expect(firstSlot).toBeGreaterThan(100);

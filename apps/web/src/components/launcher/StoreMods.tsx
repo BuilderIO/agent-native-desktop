@@ -8,7 +8,7 @@ import brandArt from "../../../../../agent-native/brand/assets/icon-on-light.svg
 import { useGT, useMessages, T } from "gt-react";
 import { ModInformation, starterBatchEntries, useModUninstall } from "../mods/ModsPage";
 import { starterInUse } from "./storeModPromos";
-import { FeaturedRail } from "./FeaturedRail";
+import { DiscoverGrid, HighlightGrid } from "./FeaturedRail";
 import { StoreShare } from "./StoreShare";
 import { ModCard, ModCollection } from "./ModCard";
 import { AgentMentionsMod, matchesAgentMentions } from "./AgentMentionsMod";
@@ -140,34 +140,40 @@ export function featuredT3Mods(
   items: readonly ReviewedMod[],
   startedHere: readonly string[],
 ) {
-  return ordered
-    .filter(({ kind, mod }) => {
-      if (!guestCrops.has(kind) || installed.includes(mod.patch)) return false;
-      const id = reviewedT3Id(mod);
-      const item = items.find((row) => row.id === id);
-      return (
-        item &&
-        !item.installed &&
-        !item.reopenRequired &&
-        (!item.disabledReason || item.canAdapt) &&
-        (!isPending(item) || startedHere.includes(id))
-      );
-    })
-    .slice(0, 3);
+  return ordered.filter(({ kind, mod }) => {
+    if (!guestCrops.has(kind) || installed.includes(mod.patch)) return false;
+    const id = reviewedT3Id(mod);
+    const item = items.find((row) => row.id === id);
+    return (
+      item &&
+      !item.installed &&
+      !item.reopenRequired &&
+      (!item.disabledReason || item.canAdapt) &&
+      (!isPending(item) || startedHere.includes(id))
+    );
+  });
 }
 
 // Show only recognized patches that can be reviewed on this installation.
 // Opening the Store must never trigger a network sync or install a mod.
-export function StoreListings({ children }: { children: ReactNode }) {
+export function StoreListings({
+  children,
+  shuffle,
+}: {
+  children: ReactNode;
+  shuffle: <T>(items: readonly T[]) => readonly T[];
+}) {
   const { catalog, reviewed, failed } = useSourceCatalog(hasT3);
   const gt = useGT();
   // Keep the cancel control in place for a Get started on this page.
   const [startedHere, setStartedHere] = useState<readonly string[]>([]);
-  const picks = featuredT3Mods(
-    orderedT3Mods(catalog?.mods ?? []),
-    catalog?.installedPatches ?? [],
-    reviewed.items,
-    startedHere,
+  const picks = shuffle(
+    featuredT3Mods(
+      orderedT3Mods(catalog?.mods ?? []),
+      catalog?.installedPatches ?? [],
+      reviewed.items,
+      startedHere,
+    ),
   );
   const loading =
     hasT3 &&
@@ -181,6 +187,25 @@ export function StoreListings({ children }: { children: ReactNode }) {
     const timer = window.setTimeout(() => setAppsFirst(true), 500);
     return () => window.clearTimeout(timer);
   }, [loading]);
+  const cards = picks.map(({ mod, kind }, index) => (
+    <div key={mod.name + mod.patch} className="@container">
+      <T3ModCard
+        actionsDisabled={!!reviewed.error && !reviewed.items.some(isPending)}
+        reviewed={{
+          ...reviewed,
+          install: (ids) => {
+            setStartedHere((current) => [...new Set([...current, ...ids])]);
+            return reviewed.install(ids);
+          },
+        }}
+        kind={kind}
+        mod={mod}
+        featured={index < 2}
+        installed={false}
+        onSelect={() => void reviewed.install([reviewedT3Id(mod)])}
+      />
+    </div>
+  ));
   const featured = loading ? (
     <DiscoverSkeleton appsFirst={appsFirst} />
   ) : catalog && picks.length ? (
@@ -191,27 +216,12 @@ export function StoreListings({ children }: { children: ReactNode }) {
       </h2>
       <ModReopenNotice appId={t3App.id} items={reviewed.items} />
       <ModCollection>
-        <div className="grid min-w-0 gap-4 @3xl:grid-cols-2">
-          {picks.map(({ mod, kind }) => (
-            <div key={mod.name + mod.patch} className="@container">
-              <T3ModCard
-                actionsDisabled={!!reviewed.error && !reviewed.items.some(isPending)}
-                reviewed={{
-                  ...reviewed,
-                  install: (ids) => {
-                    setStartedHere((current) => [...new Set([...current, ...ids])]);
-                    return reviewed.install(ids);
-                  },
-                }}
-                kind={kind}
-                mod={mod}
-                featured
-                installed={false}
-                onSelect={() => void reviewed.install([reviewedT3Id(mod)])}
-              />
-            </div>
-          ))}
-        </div>
+        <HighlightGrid>{cards.slice(0, 2)}</HighlightGrid>
+        {cards.length > 2 && (
+          <DiscoverGrid label={gt("Mods for {name}", { name: t3App.name })}>
+            {cards.slice(2)}
+          </DiscoverGrid>
+        )}
       </ModCollection>
     </section>
   ) : null;
@@ -336,7 +346,7 @@ export function rankListingMods(query: string, m: ReturnType<typeof useMessages>
 }
 
 function SourceList({
-  morePromos,
+  highlighted = [],
   empty,
   state,
   query,
@@ -345,7 +355,7 @@ function SourceList({
   embedded = false,
   discover = false,
 }: {
-  readonly morePromos?: ReactNode;
+  readonly highlighted?: readonly string[];
   empty?: ReactNode;
   workspace?: ReactNode;
   embedded?: boolean;
@@ -397,11 +407,18 @@ function SourceList({
       },
     ];
   });
-  const patches = rankStore(candidates, query, ({ app, name, summary }) => ({
-    modFor: app.id,
-    name,
-    text: app.name + " " + summary,
-  }));
+  const patches = rankStore(
+    candidates.filter(
+      ({ item, fallbackId }) =>
+        !highlighted.includes(item ? sidebarListing(item).promoId : (fallbackId ?? "")),
+    ),
+    query,
+    ({ app, name, summary }) => ({
+      modFor: app.id,
+      name,
+      text: app.name + " " + summary,
+    }),
+  );
   const noMatches = !!query && !ordered.length && !failed && !offline;
   // Keep Refresh reachable on an empty store without crowding matches from other sections.
   const fallback = noMatches && !paged && !title.toLowerCase().includes(query);
@@ -497,7 +514,9 @@ function SourceList({
       supportsStoreMods(app.id) &&
       matchesAgentMentions(app.id, query),
   );
-  const listingMods = rankListingMods(query, m, active);
+  const listingMods = rankListingMods(query, m, active).filter(
+    ({ app, modId }) => !highlighted.includes(app.id + ":" + modId),
+  );
   function listingRows(items: typeof listingMods) {
     if (!items.length) return null;
     return (
@@ -627,13 +646,7 @@ function SourceList({
       ) : null}
       {more.length || moreMentions.length || moreListings.length || (hasT3 && !t3Installed) ? (
         <section className="space-y-4">
-          {morePromos ? (
-            <FeaturedRail title={gt("Discover more mods")} label={gt("Discover more mods")}>
-              {morePromos}
-            </FeaturedRail>
-          ) : (
-            <h2 className="text-lg font-semibold tracking-tight">{gt("Discover more mods")}</h2>
-          )}
+          <h2 className="text-lg font-semibold tracking-tight">{gt("Discover more mods")}</h2>
           {!t3Installed ? t3 : null}
           {editorRows(more, moreMentions)}
           {listingRows(moreListings)}
@@ -723,7 +736,7 @@ export function BuiltInMods({
   discover,
   header,
   empty,
-  morePromos,
+  highlighted = [],
   sidebar = false,
   children,
   onManage,
@@ -731,7 +744,7 @@ export function BuiltInMods({
   catalogId,
   store = false,
 }: {
-  readonly morePromos?: ReactNode;
+  readonly highlighted?: readonly string[];
   readonly children?: ((active: string) => ReactNode) | undefined;
   readonly header?: ReactNode;
   readonly empty?: ReactNode;
@@ -785,7 +798,12 @@ export function BuiltInMods({
     }
   }
   const active = discover ? "all" : (catalogId ?? (apps.has(filter) ? filter : "all"));
-  const catalog = rankStarterMods(discoverMods(active, available), query, m);
+  // A selected promo uses its normal listing to render detail and run Get.
+  const promoted =
+    active === "all" && !query ? highlighted.filter((id) => id !== sharing?.mod) : [];
+  const catalog = rankStarterMods(discoverMods(active, available), query, m).filter(
+    (mod) => !promoted.includes(mod.id),
+  );
   function appIcon(id: string, className: string) {
     if (id === "t3") return <AppTile app={t3App} small />;
     const editor = sourceApps.get(id);
@@ -898,7 +916,7 @@ export function BuiltInMods({
     return catalog.length || catalogId ? <ModCollection>{workspace}</ModCollection> : null;
   const results = showSource ? (
     <SourceList
-      morePromos={active === "all" ? morePromos : null}
+      highlighted={promoted}
       empty={empty}
       query={query}
       state={sourceState}
@@ -983,7 +1001,7 @@ export function BuiltInMods({
   );
 }
 export function StoreMods(props: {
-  readonly morePromos?: ReactNode;
+  readonly highlighted?: readonly string[];
   readonly header?: ReactNode;
   readonly empty?: ReactNode;
   readonly onManage: (active: string) => void;
