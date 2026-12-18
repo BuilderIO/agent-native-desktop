@@ -2211,6 +2211,15 @@ describe("slow app pages", () => {
     expect(app.useWorkspaceAppError()).toBeNull();
   });
 
+  it("does not verify a custom version from a guest still showing production", async () => {
+    const { app, entry } = await slowMail(() => ({ screen: rows, busy: false }));
+    const { setWorkspaceAppUrlOverrides } = await import("./useWorkspaceAppEntries");
+    setWorkspaceAppUrlOverrides(new Map([[entry.profileId, "http://127.0.0.1:4321/mail-2"]]));
+    const result = await app.readWorkspaceAppPane({ app: "mail", baseUrl: entry.url });
+    expect(result).toMatchObject({ status: "error", code: "navigation_failed" });
+    expect(result).not.toHaveProperty("screen");
+  });
+
   it("returns visible rows that are still busy as partial, not failed", async () => {
     const { app, entry } = await slowMail(() => ({ screen: rows, busy: true }));
     const result = await app.readWorkspaceAppPane({ app: "mail", baseUrl: entry.url });

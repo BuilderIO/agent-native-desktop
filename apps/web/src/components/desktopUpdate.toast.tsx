@@ -1,3 +1,4 @@
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts";
 import { msg, T } from "gt-react";
 import { ArrowRightIcon } from "lucide-react";
@@ -6,7 +7,11 @@ import { createRoot } from "react-dom/client";
 
 import { requestConfirmDialog } from "../confirmDialog";
 
-import { getDesktopUpdateButtonTooltip, getDesktopUpdateReleaseUrl } from "./desktopUpdate.logic";
+import {
+  getDesktopUpdateButtonTooltip,
+  getDesktopUpdateDisabledReason,
+  getDesktopUpdateReleaseUrl,
+} from "./desktopUpdate.logic";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -18,7 +23,61 @@ import {
 } from "./ui/alert-dialog";
 import { Button } from "./ui/button";
 import { m, type MessageResolver } from "../i18n/messages";
-import { toastManager } from "./ui/toast";
+import { stackedThreadToast, toastManager } from "./ui/toast";
+
+export async function checkLocalUpdate(
+  bridge: Pick<DesktopBridge, "checkForUpdate">,
+  denial?: string,
+): Promise<void> {
+  let description: string | undefined;
+  let retry = !denial;
+  try {
+    const { checked, state } = await bridge.checkForUpdate();
+    // checked means the updater ran, including when the feed request failed.
+    if (checked && state.status !== "error") return;
+    const disabled = getDesktopUpdateDisabledReason(state, denial);
+    if (!disabled && (state.status === "checking" || state.status === "downloading")) {
+      toastManager.add({
+        type: "info",
+        title:
+          state.status === "checking"
+            ? m(msg("Checking for updates…"))
+            : getDesktopUpdateButtonTooltip(state),
+      });
+      return;
+    }
+    description =
+      disabled ??
+      (state.status === "error"
+        ? getDesktopUpdateButtonTooltip(state)
+        : (state.message ?? undefined));
+    retry =
+      !disabled &&
+      !state.trackMismatch &&
+      !state.channelBlockedByPolicy &&
+      (!checked || state.canRetry);
+  } catch (error) {
+    description = denial ?? thrownErrorMessage(error, m) ?? undefined;
+  }
+  const id = toastManager.add(
+    stackedThreadToast({
+      type: "error",
+      title: m(msg("Could not check for updates")),
+      description: description || m(msg("Update check failed.")),
+      ...(retry
+        ? {
+            actionProps: {
+              children: m(msg("Retry")),
+              onClick: () => {
+                toastManager.close(id);
+                void checkLocalUpdate(bridge, denial);
+              },
+            },
+          }
+        : {}),
+    }),
+  );
+}
 
 type DesktopUpdateShell = Pick<DesktopBridge, "openExternal">;
 

@@ -6,6 +6,7 @@ import {
   filterSmokeWorkspaceApps,
   filterObservedWorkspaceApps,
   currentCatalogRows,
+  currentWorkspaceCatalogInput,
   setWorkspaceAppUrlOverrides,
   workspaceAppCatalogEntries,
   workspaceAppEntries,
@@ -55,12 +56,18 @@ it("hides retired Labs tiles for everyone without breaking authorized links", ()
     applyDispatchCatalog({ apps, builder: true });
     expect(workspaceAppEntries().map((entry) => entry.appId)).toEqual(["mail", "merge"]);
     expect(workspaceAppLinkEntries().some((entry) => entry.appId === "analytics")).toBe(true);
+    expect(currentWorkspaceCatalogInput().sessionPanePaths).toEqual([
+      "/analytics-2",
+      "/meeting-notes-2",
+      "/voice-2",
+    ]);
     expect(currentCatalogRows().map((row) => row.path)).toEqual([
       "/mail-2",
       "/merge-2",
       "/forms-2",
     ]);
     applyDispatchCatalog({ apps, builder: false });
+    expect(currentWorkspaceCatalogInput().sessionPanePaths).toEqual([]);
     expect(workspaceAppLinkEntries().some((entry) => entry.appId === "analytics")).toBe(false);
     expect(workspaceAppEntries().map((entry) => entry.appId)).toEqual(["mail", "merge"]);
   } finally {

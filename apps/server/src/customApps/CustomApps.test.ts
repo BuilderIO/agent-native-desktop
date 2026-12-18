@@ -772,6 +772,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
         fixture.running.clear();
         yield* Effect.gen(function* () {
           const apps = yield* CustomApps.CustomApps;
+          expect((yield* apps.status("tasks-2")).apps["tasks-2"]?.mode).toBe("prod");
           const selected = yield* apps.select("tasks-2", "custom");
           expect(selected).toMatchObject({
             mode: "custom",
@@ -811,6 +812,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
         );
         yield* Queue.offer(fixture.previewEvents, "tasks-2");
         yield* Fiber.join(exited);
+        expect((yield* apps.status("tasks-2")).apps["tasks-2"]?.mode).toBe("prod");
         expect(yield* fixture.registry).toEqual({});
       }).pipe(
         // The registry subscriber is forked while the layer builds, so it logs through this logger.
