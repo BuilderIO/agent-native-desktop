@@ -46,6 +46,9 @@ const descriptions: Readonly<Record<string, string>> = {
     "Select likely blank backs in a duplex scan so you can review and delete them together.",
   ),
   "pdfcraft-ocr": msg("Check what changed and replace only the words you choose."),
+  "hyperframes-copy-chapters": msg(
+    "Paste a finished list of chapter titles and timestamps straight into a video description.",
+  ),
   "hyperframes-narration": msg("Listen to a new take and update the audio and caption together."),
   "opendaw-select-alternates": msg(
     "Select every second hi-hat in one move and soften the offbeats together.",

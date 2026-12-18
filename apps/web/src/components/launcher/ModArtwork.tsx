@@ -110,6 +110,12 @@ const summaries = new Map([
     "pdfcraft-find-blanks",
     msg("Select likely blank backs in a duplex scan so you can review and delete them together."),
   ],
+  [
+    "hyperframes-copy-chapters",
+    msg(
+      "Paste a finished list of chapter titles and timestamps straight into a video description.",
+    ),
+  ],
   ["hyperframes-narration", msg("Replace a caption and its audio together.")],
   [
     "opendaw-select-alternates",
