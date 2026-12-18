@@ -35,6 +35,7 @@ import * as FiberSet from "effect/FiberSet";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
@@ -55,6 +56,17 @@ import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import {
+  EMPTY_MCP_PROVIDER_SESSION_TOOLS,
+  type McpProviderSessionTools,
+} from "@t3tools/provider-core/server/mcpSession";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { agentTools, resolveAgentTools } from "../mcp/resolveAgentTools.ts";
+import {
+  environmentReferenceNames,
+  expandEnvironmentReferences,
+} from "../mcp/mcpEnvironmentReferences.ts";
+import { readLoginShellVariables } from "../os-jank.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
@@ -480,6 +492,33 @@ export const layerWithOptions = (
       /** Unreadable settings must preserve explicit browser-access opt-outs. */
       const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
       const projectService = yield* Effect.serviceOption(ProjectService.ProjectService);
+      const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner);
+      const withEnvironmentReferences = Effect.fn(
+        "ProviderSessionManagerV2.withEnvironmentReferences",
+      )(function* (threadId: ThreadId, tools: McpProviderSessionTools) {
+        const names = environmentReferenceNames(tools.servers);
+        if (names.length === 0) return tools;
+        const environment = yield* HostProcess.Environment;
+        // Read each time, so a token rotated in the shell profile reaches the next session.
+        const unset = names.filter((name) => environment[name] === undefined);
+        const shell: Partial<Record<string, string>> =
+          unset.length === 0 || Option.isNone(spawner)
+            ? {}
+            : yield* readLoginShellVariables(unset).pipe(
+                Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner.value),
+              );
+        const expanded = expandEnvironmentReferences(
+          tools.servers,
+          (name) => environment[name] ?? shell[name],
+        );
+        if (expanded.missing.length > 0) {
+          yield* Effect.logWarning("Left out MCP servers whose environment variables aren't set.", {
+            threadId,
+            missing: expanded.missing,
+          });
+        }
+        return agentTools(expanded.servers, tools.disabledSkills);
+      });
       const eventSink = yield* EventSink.EventSinkV2;
       const commandOutput = yield* CommandOutputHub.CommandOutputHub;
       const toolTiming = yield* ToolDeliveryTiming.ToolDeliveryTiming;
@@ -509,7 +548,12 @@ export const layerWithOptions = (
       const agentAccessSettings = Effect.fn("ProviderSessionManagerV2.agentAccessSettings")(
         function* (threadId: ThreadId) {
           if (Option.isNone(serverSettings))
-            return { browser: true, device: false, computerUse: false };
+            return {
+              browser: true,
+              device: false,
+              computerUse: false,
+              tools: EMPTY_MCP_PROVIDER_SESSION_TOOLS,
+            };
           return yield* Effect.gen(function* () {
             const settings = yield* serverSettings.value.getSettings;
             const thread = yield* projectionStore.getThread(threadId);
@@ -532,6 +576,11 @@ export const layerWithOptions = (
                     !deviceOverridden &&
                     settings.enableAgentDeviceAccess,
                   computerUse: settings.enableComputerUse,
+                  // Project tool settings are keyed by id, so they apply without the project.
+                  tools: yield* withEnvironmentReferences(
+                    threadId,
+                    resolveAgentTools(settings, thread.projectId, thread.toolOverrides),
+                  ),
                 };
             }
             const effective = resolveProjectSettings(settings, thread.projectId).settings;
@@ -539,13 +588,36 @@ export const layerWithOptions = (
               browser: effective.enableAgentBrowserAccess,
               device: settings.enableDeviceSupport && effective.enableAgentDeviceAccess,
               computerUse: settings.enableComputerUse,
+              tools: yield* withEnvironmentReferences(
+                threadId,
+                resolveAgentTools(settings, thread.projectId, thread.toolOverrides),
+              ),
             };
           }).pipe(
             Effect.catch((cause) =>
-              Effect.logWarning(
-                "Could not resolve agent access; withholding browser, device and computer-use tools.",
-                { threadId, cause },
-              ).pipe(Effect.as({ browser: false, device: false, computerUse: false })),
+              Effect.gen(function* () {
+                yield* Effect.logWarning(
+                  "Could not resolve agent access; withholding browser, device, computer-use and user MCP servers.",
+                  { threadId, cause },
+                );
+                // Servers can be withheld, but skills belong to the provider: every skill still
+                // known to be off stays off.
+                const lastKnown = (yield* mcpSessions.read(threadId))?.tools?.disabledSkills ?? [];
+                const threadOff = yield* projectionStore.getThread(threadId).pipe(
+                  Effect.map((thread) =>
+                    Object.entries(thread.toolOverrides?.skills ?? {}).flatMap(([name, on]) =>
+                      on ? [] : [name],
+                    ),
+                  ),
+                  Effect.orElseSucceed(() => []),
+                );
+                return {
+                  browser: false,
+                  device: false,
+                  computerUse: false,
+                  tools: agentTools([], [...lastKnown, ...threadOff]),
+                };
+              }),
             ),
           );
         },
@@ -634,6 +706,7 @@ export const layerWithOptions = (
                   browser: browserToolsAvailable,
                   device: deviceToolsAvailable,
                   computerUse: computerUseToolsAvailable,
+                  tools,
                 } = yield* agentAccessSettings(threadId);
                 const capabilities = new Set<
                   import("../mcp/McpInvocationContext.ts").McpCapability
@@ -685,6 +758,9 @@ export const layerWithOptions = (
                     // replaced, so its app tools stop starting without a default.
                     resolved.thread.originApp === originApp
                   ) {
+                    // The credential stays; the user's tools are re-read on
+                    // every prepare so a reopened process picks up an edit.
+                    yield* mcpSessions.set({ ...existing, tools });
                     return { mcpCredentialId: existing.providerSessionId, issued: false };
                   }
                   dropMcpCredentialReservation(threadId, existing.providerSessionId);
@@ -700,6 +776,7 @@ export const layerWithOptions = (
                 });
                 yield* mcpSessions.set({
                   ...credential.config,
+                  tools,
                   hasPendingWake: projectionStore
                     .getThreadRecords(threadId, ["runs", "subagents"])
                     .pipe(
@@ -874,12 +951,15 @@ export const layerWithOptions = (
         readonly detail?: string;
       }) {
         const now = yield* DateTime.now;
+        const {
+          startupPhase: _startupPhase,
+          startupPhaseThreadId: _startupPhaseThreadId,
+          ...providerSession
+        } = input.entry.runtime.providerSession;
         const payload: OrchestrationV2ProviderSession = {
-          ...input.entry.runtime.providerSession,
+          ...providerSession,
           status: releaseStatusFor(input.reason),
-          ...(input.entry.runtime.providerSession.extensionStatuses === undefined
-            ? {}
-            : { extensionStatuses: [] }),
+          ...(providerSession.extensionStatuses === undefined ? {} : { extensionStatuses: [] }),
           updatedAt: now,
           lastError:
             input.reason === "runtime_error" ? (input.detail ?? "Provider runtime failed.") : null,
@@ -3795,8 +3875,26 @@ export const layerWithOptions = (
                     ) {
                       return;
                     }
-                    yield* unloadThread({ providerThread }).pipe(
-                      Effect.timeout(UNLOAD_THREAD_TIMEOUT_MS),
+                    // Detaching cancels the idle unload, so archive a delivered child here instead.
+                    const archive = (yield* delegatedChildArchive(ownerThreadId)) === "ready";
+                    const unload = (archiveThread: boolean) =>
+                      unloadThread({ providerThread, archive: archiveThread }).pipe(
+                        Effect.timeout(UNLOAD_THREAD_TIMEOUT_MS),
+                      );
+                    yield* unload(archive).pipe(
+                      Effect.catch((cause) =>
+                        archive
+                          ? Effect.logWarning(
+                              "orchestration-v2.driver-session.detach-archive-failed",
+                              {
+                                providerSessionId: input.providerSessionId,
+                                threadId: ownerThreadId,
+                                providerThreadId: providerThread.id,
+                                cause,
+                              },
+                            ).pipe(Effect.andThen(unload(false)))
+                          : Effect.fail(cause),
+                      ),
                       Effect.catchCause((cause) =>
                         Effect.logWarning("orchestration-v2.driver-session.detach-unload-failed", {
                           providerSessionId: input.providerSessionId,

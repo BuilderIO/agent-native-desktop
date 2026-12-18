@@ -22,6 +22,7 @@ import { GitWorkflowService } from "../git/GitWorkflowService.ts";
 import * as TurnGrants from "../agentNativeApps/TurnGrants.ts";
 import * as AgentNativeApps from "../agentNativeApps/AgentNativeApps.ts";
 import * as AgentAwarenessRelay from "../relay/AgentAwarenessRelay.ts";
+import { HostResources } from "../resourceTelemetry/HostResources.ts";
 import { TaskFolders } from "../workspace/TaskFolders.ts";
 
 import { hiddenOutsidePosthogDiscussions, mainAssistantOnly } from "../mcp/McpInvocationContext.ts";
@@ -81,6 +82,7 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(EnvironmentThemeService)({}),
   Layer.mock(GitVcsDriver)({}),
   Layer.mock(GitWorkflowService)({}),
+  Layer.mock(HostResources)({}),
   Layer.mock(TaskFolders)({}),
   Layer.mock(IssueService)({}),
   Layer.mock(ManagedProjectFolders)({ namedProjectsRoot: "" }),

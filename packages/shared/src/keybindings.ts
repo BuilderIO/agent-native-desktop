@@ -69,6 +69,7 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   { key: "mod+.", command: "workspaceApp.toggleChat" },
   { key: "mod+\\", command: "workspaceApp.toggleChat" },
   { key: "mod+alt+c", command: "browser.open" },
+  { key: "mod+alt+e", command: "rightPanel.toggleMaximized" },
   { key: "mod+shift+b", command: "threadPanel.toggle", when: "!terminalFocus" },
   { key: "mod+t", command: "workspaceApp.newTab", when: "!rightPanelOpen && !terminalFocus" },
   { key: "mod+t", command: "rightPanel.new", when: "rightPanelOpen && !terminalFocus" },
