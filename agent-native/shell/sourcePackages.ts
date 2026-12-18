@@ -97,7 +97,7 @@ export const sourcePackages = {
   },
   "openpencil-preview-breakpoints": {
     manifest: openpencilPreviewBreakpoints,
-    patchId: "cac5b1ea20572efbd7eaacee7b8729c38af7f7c4ea667a1b0c19a08960e934d3",
+    patchId: "2fb2de3dc71431b4cf3116385b6a6b12db5aa8ca7fd9c2e6d79fb73e97176a94",
   },
   "openpencil-simulate-colorblindness": {
     manifest: openpencilSimulateColorblindness,

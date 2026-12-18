@@ -421,17 +421,17 @@ index a5f121c..a71881e 100644
      'toggle-preview': 'togglePreview',
      'toggle-ai': 'toggleAIChat',
      theme: 'theme',
-@@ -298,6 +299,10 @@ export function useAppMenu() {
-       case 'view-split-right':
-       case 'view-split-down':
-         return store.visiblePaneCount.value >= store.panes.maxVisiblePanes
+@@ -301,6 +302,10 @@ export function useAppMenu() {
+       case 'copy-properties':
+       case 'paste-properties':
+         return store.state.selectedIds.size === 0
 +      case 'preview-breakpoints': {
 +        const frame = store.selectedNode.value
 +        return frame?.type !== 'FRAME' || frame.layoutMode === 'NONE'
 +      }
-       case 'copy-properties':
-       case 'paste-properties':
-         return store.state.selectedIds.size === 0
+       default:
+         return undefined
+     }
 diff --git a/src/app/shell/menu/schema/view.ts b/src/app/shell/menu/schema/view.ts
 index 6e7780e..f9dd85e 100644
 --- a/src/app/shell/menu/schema/view.ts

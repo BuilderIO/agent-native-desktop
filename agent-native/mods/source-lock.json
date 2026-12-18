@@ -27,7 +27,7 @@
   "openpencil/openpencil-agent-mentions": "1bf6250c99590eae109db3f3a21570af978a83270717c7431aa5590c11847f3c",
   "openpencil/openpencil-export-sets": "53749b81d71ec5eab0c68f5ad00df6860c7fb4aa0c17358e5f1ab6f28e640991",
   "openpencil/openpencil-merge-shades": "887f6c3bf163b8c6d08302ce5557c1ac5c1f83acc2c5607d764a7feaf0df0ce7",
-  "openpencil/openpencil-preview-breakpoints": "56ee56502f36a171924955cdc328bc1ee05cac1a36bc999014a78cd0c4e314d5",
+  "openpencil/openpencil-preview-breakpoints": "c2a2d42aa194ce3b54b3124617bb7e440d3e864bfdf2685655f234445c7217fc",
   "openpencil/openpencil-remap-fonts": "d2379d3d409e149d7ddb29e5f3040eed15ebae8d926d5f81edfca47e06cd49a0",
   "openpencil/openpencil-simulate-colorblindness": "af7a1bf385e51a8c84b61c6e6e423590a98962327ec288fa8060fb736c126bea",
   "openpencil/openpencil-spacing-guides": "40824867ec5d02c78d6efb013be6f96b3213ec20482e5f94770b5e74d26e85cd",
@@ -61,7 +61,7 @@
   "univer/univer-formula-auditor": "eecd1d7b5d30b34c304fda94ce245ecb828746970f251ad33b8828a7dcd816d6",
   "univer/univer-highlight-duplicates": "8afc76bb5bde2014329ba618f2249231ffdc6eb88f0545d37d21833c5c2383f1",
   "univer/univer-match-names": "30d2b14d4f29c731df2a4844f9d810c40e55da69366848fdf6d8481b62cb5bb5",
-  "univer/univer-split-rows": "cb987cdb3d3e767d855d5dffaab02345969a188e23cb0d5e40eb850335b7ca34",
   "univer/univer-quick-pivot": "117839826a2eff81cc8cf396932be7ddf3a75d18ead1006d012911a27b60476a",
+  "univer/univer-split-rows": "cb987cdb3d3e767d855d5dffaab02345969a188e23cb0d5e40eb850335b7ca34",
   "univer/univer-unpivot-columns": "5fa324362da7b46221e82048444d36c5b638050ed8d4a06c202d6b4ff2a91ac2"
 }
