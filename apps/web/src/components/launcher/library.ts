@@ -85,7 +85,7 @@ const studioApp: ArtcraftApp = {
   id: "hyperframes",
   name: "HyperFrames",
   get summary() {
-    return m(msg("Edit a video on a timeline and preview it locally."));
+    return m(msg("Edit video on a timeline and play it back on your device."));
   },
   get category() {
     return m(msg("Video"));
