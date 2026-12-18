@@ -182,6 +182,23 @@ describe("preferred app model", () => {
     const premiumOnly = provider("codex", "codex", [model("gpt-6.3-astra", true)]);
     expect(pick([opusOnly])?.model).toBe("claude-haiku-5-5");
     expect(pick([astraOnly])?.model).toBe("gpt-5-mini");
-    expect(pick([premiumOnly])).toBeUndefined();
+    expect(pick([premiumOnly])?.model).toBe("gpt-6.3-astra");
+  });
+
+  it("keeps an explicit Sonnet or Sol choice through a temporary catalog drop and restores it", () => {
+    rememberModelChoice({ instanceId: id("claudeAgent"), model: "claude-sonnet-5-5" });
+    rememberModelChoice({ instanceId: id("codex"), model: "gpt-6.2-sol" });
+    const claudeDropped = provider("claudeAgent", "claudeAgent", [model("claude-opus-5-5", true)]);
+    const codexDropped = provider("codex", "codex", [model("gpt-6.2-astra", true)]);
+    expect(pick([claudeDropped], { instanceId: id("claudeAgent") })).toBeUndefined();
+    expect(pick([codexDropped, claude()], { instanceId: id("codex") })).toBeUndefined();
+    const { stickyModelSelectionByProvider } = useComposerDraftStore.getState();
+    expect(stickyModelSelectionByProvider[id("claudeAgent")]?.model).toBe("claude-sonnet-5-5");
+    expect(pick([claude()], { instanceId: id("claudeAgent") })?.model).toBe("claude-sonnet-5-5");
+  });
+
+  it("preserves an intentional premium choice", () => {
+    rememberModelChoice({ instanceId: id("claudeAgent"), model: "claude-opus-5-5" });
+    expect(pick([claude()])?.model).toBe("claude-opus-5-5");
   });
 });
