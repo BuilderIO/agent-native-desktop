@@ -82,4 +82,57 @@ jobs:
           GH_ISSUES_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           DRY_RUN: ${{ (github.event_name == 'pull_request' || inputs.dry_run) && '--dry-run' || '' }}
-        run: node scripts/sync-upstream.ts --upstream https://github.com/pingdotgg/t3code.git --max-behind-hours 24 $DRY_RUN
+        run: node scripts/sync-upstream.ts --upstream https://github.com/pingdotgg/t3code.git --max-behind-hours 24 ${DRY_RUN:+"$DRY_RUN"}
+
+  model-catalog:
+    name: Refresh the public model catalog
+    if: github.event_name == 'schedule' && github.repository == 'BuilderIO/agent-native-desktop'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      # Read public data only, independently of source merge conflicts. Clients validate the
+      # schema, keep their last good catalog and use their bundled CLI compatibility policies.
+      - name: Compare public catalogs
+        id: catalog
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Preserve Desktop's fast Haiku default in the live feed as well as the bundle.
+          curl -fsS --retry 2 https://raw.githubusercontent.com/pingdotgg/t3code/main/apps/server/src/provider/model-manifest.json |
+            jq -e 'select(.version == 1 and (.updatedAt | fromdateiso8601) and
+              (.providers.codex.models | length > 0) and (.providers.claudeAgent.models | length > 0))
+              | {version, updatedAt, currentModels, providers}
+              | (.providers.claudeAgent.profiles["haiku-5-5"].capabilities.optionDescriptors[]?
+                 | select(.id == "effort" and any(.options[]?; .id == "low")).options[]) |=
+                (if .id == "low" then .isDefault = true else del(.isDefault) end)' > catalog.json
+          url=https://api.github.com/repos/BuilderIO/agent-native-desktop-releases/contents/model-manifest.json
+          status=$(curl -sS --retry 2 -w '%{http_code}' -o current.json "$url")
+          case "$status" in
+            200)
+              jq -r .content current.json | base64 -d > previous.json
+              if jq -e --slurpfile next catalog.json '.updatedAt >= $next[0].updatedAt' previous.json; then exit 0; fi
+              ;;
+            404) echo '{}' > current.json ;;
+            *) exit 1 ;;
+          esac
+          jq --rawfile content catalog.json '{message: "Update model catalog", content: ($content | @base64)} +
+            (if .sha then {sha} else {} end)' current.json > update.json
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Mint release feed token
+        if: steps.catalog.outputs.changed == 'true'
+        id: feed
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          app-id: ${{ secrets.BUILDER_BOT_FOR_LINT_APP_ID }}
+          private-key: ${{ secrets.BUILDER_BOT_FOR_LINT_PRIVATE_KEY }}
+          owner: BuilderIO
+          repositories: agent-native-desktop-releases
+          permission-contents: write
+
+      - name: Refresh the existing Desktop feed
+        if: steps.catalog.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ steps.feed.outputs.token }}
+        run: gh api --silent --method PUT repos/BuilderIO/agent-native-desktop-releases/contents/model-manifest.json --input update.json
