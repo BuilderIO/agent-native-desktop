@@ -18,7 +18,12 @@ const recovery = vi.hoisted(() => ({
     },
   ),
 }));
-vi.mock("./backgroundAction", () => recovery);
+vi.mock("./backgroundAction", async (original) => ({
+  ...(await original<typeof import("./backgroundAction")>()),
+  ...recovery,
+}));
+const turn = vi.hoisted(() => vi.fn());
+vi.mock("./publicationChat", () => ({ publicationTurn: turn }));
 
 const now = 1_800_000_000;
 const timeline = {
@@ -103,7 +108,11 @@ it("saves a checkpoint and restores a version in one click", async () => {
 
 it("retains the last history and blocks writes when reopening cannot read the app", async () => {
   const history = fakeHistory();
+  const saved = { ...timeline, publication: { id: "excalidraw", digest: "d".repeat(64) } };
+  history.load.mockResolvedValueOnce(saved);
   await using _ = await open(history);
+  const publish = page.getByRole("button", { name: "Publish mod" });
+  await expect.element(publish).toBeVisible();
   await userEvent.keyboard("{Escape}");
   history.load.mockRejectedValue(new Error("private workspace path"));
   await page.getByRole("button", { name: "More" }).click();
@@ -111,6 +120,8 @@ it("retains the last history and blocks writes when reopening cannot read the ap
   await expect.element(page.getByRole("button", { name: "Save checkpoint" })).toBeDisabled();
   await expect.element(page.getByText("Added dark canvas")).toBeVisible();
   await expect.element(page.getByRole("alert")).toBeVisible();
+  await expect.element(publish).not.toBeInTheDocument();
+  expect(turn).not.toHaveBeenCalled();
   expect(document.body.textContent).not.toContain("private workspace path");
   await page.screenshot({ path: "test-results/history-stale.png" });
 });
@@ -202,4 +213,25 @@ it("respects a declined setup without starting recovery", async () => {
   await expect.element(page.getByRole("button", { name: "Save checkpoint" })).toBeEnabled();
   expect(history.restore).toHaveBeenCalledOnce();
   expect(recovery.runBackgroundAction).not.toHaveBeenCalled();
+});
+
+it("starts publication for only the current authored change, leaving older versions alone", async () => {
+  await page.viewport(380, 730);
+  const publication = { id: "figcraft", digest: "d".repeat(64) };
+  const history = { ...fakeHistory(), load: async () => ({ ...timeline, publication }) };
+  await using _ = await open(history);
+  const button = page.getByRole("button", { name: "Publish mod" });
+  await expect.element(button).toBeVisible();
+  await expect
+    .poll(() => button.element().getBoundingClientRect().right)
+    .toBeLessThanOrEqual(window.innerWidth);
+  await button.click();
+  expect(turn).toHaveBeenCalledOnce();
+  const [id, workspace, , , instructions] = turn.mock.calls[0]!;
+  expect(id).toBe(publication.id);
+  expect(workspace).toBeUndefined();
+  expect(instructions()).toContain(publication.digest);
+  expect(instructions()).toContain("app_open_publish_mod");
+  expect(history.ask).not.toHaveBeenCalled();
+  expect(history.restore).not.toHaveBeenCalled();
 });

@@ -96,7 +96,7 @@ const descriptions: Readonly<Record<string, string>> = {
     "Jump to the busiest spans and see which visible layers overlap.",
   ),
   "gridcraft-unpivot-columns": msg(
-    "Turn wide monthly columns into a clean normalized table on a new sheet with your source untouched.",
+    "Turn columns into rows on a new sheet. Keep the original intact.",
   ),
   "gridcraft-compare-sheets": msg(
     "Compare two sheets cell by cell and highlight changed, added, and removed values right on the grid.",
@@ -737,6 +737,12 @@ const descriptions: Readonly<Record<string, string>> = {
   "musescore-find-parallels": msg(
     "Analyze two selected monophonic parts at shared note attacks to spot parallel 5ths, parallel octaves and parallel unisons without writing colors or text into your score. Open Plugins > Find parallels to step through each suspect pair with Previous and Next using MuseScore's native note selection. Turn it off anytime to remove the QML plugin cleanly.",
   ),
+  "audacity-detect-plosives": msg(
+    "Select speech and choose Analyze > Nyquist > Agent Native > Detect plosives. Review the labels on likely pops without changing the audio. Undo removes the labels.",
+  ),
+  "audacity-tame-sibilance": msg(
+    "Select speech and choose Effect > Nyquist > Agent Native > Tame sibilance. Set the frequency, threshold and reduction, then apply. Undo restores the audio.",
+  ),
   "musescore-check-page-turns": msg(
     "Inspect laid-out page boundaries across your score or instrumental part and flag every page turn that lacks enough trailing and leading rest (or has a note tied across the break). Open Plugins > Check page turns, pick your minimum rest in beats, and jump straight to each tight page break with native selection without editing the score. Turn it off anytime to remove the QML plugin cleanly.",
   ),
@@ -1317,6 +1323,7 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Import and export WAV, FLAC, MP3 and Ogg Vorbis audio locally"),
     msg("Apply built-in EQ, compression, noise reduction and pitch effects offline"),
     msg("Runs inside a macOS sandbox that keeps projects private and blocks network egress"),
+    msg("Optional mods label voice pops and soften harsh S sounds"),
   ],
   mixxx: [
     msg("Beatmatch across dual decks with scrolling waveforms, BPM detection and sync"),

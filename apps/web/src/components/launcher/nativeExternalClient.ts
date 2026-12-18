@@ -131,7 +131,18 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     summary: msg("Edit multitrack audio offline in an isolated workspace on an Apple silicon Mac."),
     category: msg("Audio"),
     storeEnabled: true,
-    mods: [],
+    mods: [
+      {
+        id: "detect-plosives",
+        name: msg("Detect plosives"),
+        summary: msg("Label the pops and thumps in a voice recording so you can fix each one."),
+      },
+      {
+        id: "tame-sibilance",
+        name: msg("Tame sibilance"),
+        summary: msg("Soften harsh S and SH sounds in a voice recording."),
+      },
+    ],
   },
   {
     id: "mixxx",

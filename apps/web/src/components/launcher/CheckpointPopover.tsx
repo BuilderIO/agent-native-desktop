@@ -29,6 +29,7 @@ import { switchEdition } from "./editionSwitch";
 import { noteModChanges, setEditor } from "./library";
 import { hasSource, hasT3, source } from "./sourceClient";
 import type { HistorySlot } from "./historySlot";
+import { PublishMod } from "./PublishMod";
 import { restoreReport, useRestoreRecovery } from "./RestoreRecovery";
 import { useSourceChat } from "./useSourceChat";
 
@@ -40,7 +41,11 @@ export type CheckpointEntry = {
   readonly at?: number;
   readonly current: boolean;
 };
-export type CheckpointList = { readonly checkpoints: readonly CheckpointEntry[]; dirty: boolean };
+export type CheckpointList = {
+  publication?: { id: string; digest: string };
+  readonly checkpoints: readonly CheckpointEntry[];
+  dirty: boolean;
+};
 
 /** One app's version history. Every action is forward-only: a restore can itself be restored. */
 export type CheckpointHistory = {
@@ -291,6 +296,9 @@ export function CheckpointHistoryHost({
                         : gt("Where you started")}
                   </span>
                 </span>
+                {!disabled && entry.current && entry.id !== "original" && list.publication && (
+                  <PublishMod {...list.publication} onStart={() => setOpen(false)} />
+                )}
                 {!entry.current && (
                   <span className="flex shrink-0 items-center gap-1 overflow-hidden pointer-fine:max-w-0 group-hover/checkpoint:max-w-none has-[:focus-visible]:max-w-none">
                     {entry.id !== "original" && (
@@ -344,7 +352,11 @@ function SourceHistory({
       const reply = await source({ action: t3 ? "checkpoints" : "editorCheckpoints", id: app.id });
       if (!Array.isArray(reply.checkpoints) || typeof reply.dirty !== "boolean")
         throw new Error("History is unavailable.");
-      return { checkpoints: reply.checkpoints, dirty: reply.dirty };
+      return {
+        checkpoints: reply.checkpoints,
+        dirty: reply.dirty,
+        ...(reply.savedDigest ? { publication: { id: app.id, digest: reply.savedDigest } } : {}),
+      };
     },
     save: async () => {
       const reply = await source({

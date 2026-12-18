@@ -11,7 +11,8 @@ import { createPresentonRuntime, preparePresenton } from "./PresentonRuntime.ts"
 import { createOpenDesignRuntime } from "./OpenDesignRuntime.ts";
 import { withLocalModWork } from "./LocalModActivity.ts";
 import { createStockDownloads, readBundledStock, type BundledStock } from "./EditorStock.ts";
-import { publishModRepository } from "./ModRepository.ts";
+import { storeAccount, reviewStatus, githubDestination } from "./StorePublication.ts";
+import { modSlug, publishModRepository } from "./ModRepository.ts";
 import { privateAppDrafts } from "./PrivateAppDraft.ts";
 import { readModProposal, modProposalFolder } from "./ModProposals.ts";
 import { createModReview, proposalHash } from "./CommunityModReview.ts";
@@ -60,7 +61,7 @@ import { createEditorBuildTools, EditorPrerequisiteError } from "./EditorBuildTo
 import { createCliApps } from "./CliApps.ts";
 import { createAppUsage } from "./AppUsage.ts";
 import { checkListing, createGitHubApps } from "./GitHubApps.ts";
-import { createCommunityApps, type CommunityTransport } from "./CommunityApps.ts";
+import { createCommunityApps, slugify, type CommunityTransport } from "./CommunityApps.ts";
 import { createProductionBuilds } from "./ProductionBuild.ts";
 import { createLocalApps } from "./LocalApps.ts";
 import { createEditorStyles } from "./EditorStyles.ts";
@@ -581,6 +582,9 @@ export const sourceRequest = Schema.Struct({
   ),
   displayName: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
   reviewedCss: Schema.optional(text),
+  selectedChange: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
+  includeDestination: Schema.optional(Schema.Boolean),
+  account: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   reviewedDigest: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   modUrl: Schema.optional(Schema.String.check(Schema.isMaxLength(400))),
   listingEdit: Schema.optional(
@@ -684,7 +688,7 @@ export function createSourceLauncher(
   const apps = createLocalApps(NodePath.join(root, "projects"), origin);
   const github = createGitHubApps(NodePath.join(root, "projects"), apps);
   const modReview = createModReview(NodePath.join(root, "review-receipts"), transport);
-  const drafts = privateAppDrafts(apps, transport);
+  const drafts = privateAppDrafts(NodePath.join(root, "app-review-receipts"), apps, transport);
   const community = createCommunityApps(apps, github, transport ? { transport } : {});
   const cli = createCliApps();
   const usage = createAppUsage(root);
@@ -1894,6 +1898,9 @@ export function createSourceLauncher(
       deferMacAgents,
       reviewedCss,
       reviewedDigest,
+      includeDestination,
+      selectedChange,
+      account,
       modUrl,
       listingEdit,
       receiptId,
@@ -2622,6 +2629,7 @@ export function createSourceLauncher(
         id,
         pin,
         listingEdit && reviewedDigest ? { ...listingEdit, reviewedDigest } : undefined,
+        selectedChange,
       );
       if (!proposal) throw new Error("Ask your agent to prepare the change as a mod first.");
       if (action === "modProposal")
@@ -2629,9 +2637,12 @@ export function createSourceLauncher(
           modDraft: proposal,
           proposalDigest: proposalHash(proposal),
           // The draft is local. A review status that cannot be read must not hide it.
-          ...(await modReview.status(proposal).then(
-            (receipt) => ({ receipt }),
-            (error: Error) => ({ receiptError: error.message }),
+          ...(await reviewStatus(
+            transport,
+            () => modReview.status(proposal),
+            includeDestination,
+            root,
+            modSlug(id, proposalHash(proposal)),
           )),
         };
       if (!owner || owner.isDestroyed() || !reviewedDigest)
@@ -2647,14 +2658,21 @@ export function createSourceLauncher(
         if (!service) throw new TeamModError("unavailable");
         return submitTeam(service, preview, id as SourceModAppId, proposal.mod, proposal.listing);
       }
+      if (!account || proposalHash(proposal) !== reviewedDigest)
+        throw new Error("Review the mod and account again.");
+      await storeAccount(transport, account);
       if (action === "modPublish") {
+        if (!repo || !receiptId) throw new Error("Review the GitHub destination again.");
         return {
-          receipt: await modReview.publish(proposal, reviewedDigest, () =>
-            publishModRepository(proposal, reviewedDigest),
+          receipt: await modReview.publish(
+            proposal,
+            reviewedDigest,
+            () => publishModRepository(proposal, reviewedDigest, undefined, repo),
+            { account, receiptId, repo },
           ),
         };
       }
-      return { receipt: await modReview.submit(proposal, reviewedDigest) };
+      return { receipt: await modReview.submit(proposal, reviewedDigest, account) };
     }
     if (action === "communityList") return { listings: await community.list() };
     if (action === "githubImport") {
@@ -2686,16 +2704,38 @@ export function createSourceLauncher(
       if (action === "communityPreview") {
         await checkListing(await apps.workspace(id));
         const listing = await community.preview(id);
-        return { listing, proposalDigest: (await drafts.snapshot(id, listing)).digest };
+        const { digest: proposalDigest, body } = await drafts.snapshot(id, listing);
+        return {
+          listing,
+          proposalDigest,
+          files: body?.files.map((file) => file.path),
+          ...(await reviewStatus(
+            transport,
+            () => drafts.status(proposalDigest),
+            includeDestination,
+            root,
+            slugify(listing.name),
+            listing.repo,
+          )),
+        };
       }
       if (action === "communityPublish" || action === "communityDraft") {
         if (!owner || owner.isDestroyed()) throw new Error("Open the app to publish.");
         if (!reviewedDigest) throw new Error("Review the listing before submitting.");
         const listing = await community.preview(id);
+        if (!account) throw new Error("Review the Store account again.");
+        await storeAccount(transport, account);
         if (action === "communityDraft")
-          return { receipt: await drafts.submit(id, listing, reviewedDigest) };
-        await drafts.verify(id, listing, reviewedDigest);
-        return { submission: await community.publish(id, slug) };
+          return { receipt: await drafts.submit(id, listing, reviewedDigest, account) };
+        if (!repo || (!listing.repo && !receiptId))
+          throw new Error("Review the GitHub destination again.");
+        await drafts.verify(id, listing, reviewedDigest, receiptId);
+        const destination = listing.repo ?? (await githubDestination(slugify(listing.name), root));
+        if (repo !== destination)
+          throw new Error("The GitHub account changed. Review the listing again.");
+        const submission = await community.publish(id, undefined, { account, repo });
+        if (!listing.repo) await drafts.published(reviewedDigest, submission.repo);
+        return { submission };
       }
       if (action === "communityGenerate")
         return {

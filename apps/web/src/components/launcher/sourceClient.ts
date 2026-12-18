@@ -347,6 +347,9 @@ type Request = {
   macApp?: { name: string; url: string; icon?: string };
   reviewedCss?: string;
   reviewedDigest?: string;
+  account?: string;
+  includeDestination?: boolean;
+  selectedChange?: string;
   modUrl?: string;
   listingEdit?: { title: string; summary: string; icon: string };
   receiptId?: string;
@@ -424,7 +427,11 @@ type Reply = Partial<SourceStatus> & {
   changed?: boolean;
   modDraft?: ProposedMod;
   proposalDigest?: string;
+  savedDigest?: string;
+  destination?: { account: string; name?: string; repo?: string };
+  files?: string[];
   receipt?: ReviewReceipt;
+  signInRequired?: "store" | "github";
   /** A submitted draft whose review status could not be read. */
   receiptError?: string;
   publicMods?: PublishedMod[];

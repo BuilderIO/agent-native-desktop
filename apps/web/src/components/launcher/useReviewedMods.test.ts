@@ -6,6 +6,20 @@ import type { ReviewedMod } from "./useReviewedMods";
 // Load the queue dependencies up front. The hook itself must read job history after the relaunch fixture is seeded.
 import { getQueueSnapshot, subscribeToGets } from "./reviewedGetQueue";
 
+const background = vi.hoisted(() => ({
+  registerReviewedModUpdate: vi.fn(),
+  runBackgroundAction: vi.fn(
+    async (req: Parameters<typeof import("./backgroundAction").runBackgroundAction>[0]) => {
+      req.onThread?.({
+        environmentId: EnvironmentId.make("local"),
+        threadId: ThreadId.make("winner"),
+      });
+      return req.execute(new AbortController().signal);
+    },
+  ),
+}));
+vi.mock("./backgroundAction", () => background);
+
 const pendingAppSetup = vi.hoisted(() => vi.fn(() => undefined));
 const diagnose = vi.hoisted(() => vi.fn());
 vi.mock("./reviewedGet", () => ({ connected: () => false, diagnoseReviewedGet: diagnose }));
@@ -1121,7 +1135,7 @@ it.each(["winner", "lost", "missing", "error", "other-chat", "superseded", "canc
     } as const;
     const thread = {
       environmentId: EnvironmentId.make("local"),
-      threadId: ThreadId.make("explanation"),
+      threadId: ThreadId.make("winner"),
     };
     const failed: ReviewedMod = {
       ...saved,
@@ -1441,6 +1455,127 @@ it.each(["final", "publishing", "unconfirmed", "wrong-target"] as const)(
       await snapshot().refresh();
       await Promise.allSettled(work);
       unsubscribe();
+      vi.unstubAllGlobals();
+    }
+  },
+);
+
+it("does not submit Update until an agent claims the exact selection, then waits for its own committed receipt", async () => {
+  const item = installedMod("excalidraw", "held");
+  const submitted = Promise.withResolvers<void>();
+  const claim = Promise.withResolvers<void>();
+  const receipt = Promise.withResolvers<string>();
+  const attempt = { id: "update", requestedId: item.id, operation: "update" };
+  let current: unknown = item;
+  source.mockReset().mockImplementation(async ({ action }) => {
+    if (action === "reviewedUpdate") {
+      current = {
+        ...item,
+        operation: "update",
+        phase: "waiting",
+        attempt: { ...attempt, phase: "pending" },
+      };
+      submitted.resolve();
+    }
+    return {
+      reviewedStatus: { items: [current], hostUpdates: true, busy: false, canRetry: false },
+    };
+  });
+  background.runBackgroundAction.mockImplementationOnce(async (req) => {
+    expect(req).toMatchObject({
+      appId: item.appId,
+      modId: item.id,
+      action: "update",
+      retryable: false,
+    });
+    await claim.promise;
+    req.onThread?.({
+      environmentId: EnvironmentId.make("local"),
+      threadId: ThreadId.make("background"),
+    });
+    const result = await req.execute(new AbortController().signal);
+    receipt.resolve(result.status);
+    return result;
+  });
+  vi.stubGlobal("window", new EventTarget());
+  try {
+    const { useReviewedMods: snapshot } = await import("./useReviewedMods");
+    await snapshot().refresh();
+    const run = snapshot().update(item.id);
+    expect(source.mock.calls.map(([req]) => req.action)).toEqual(["reviewedList"]);
+    claim.resolve();
+    await submitted.promise;
+    await run;
+    current = { ...item, updateAvailable: false, attempt: { ...attempt, phase: "committed" } };
+    await snapshot().refresh();
+    expect(await receipt.promise).toBe("ok");
+    expect(source.mock.calls.filter(([req]) => req.action === "reviewedUpdate")).toHaveLength(1);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it.each(["cancelled", "wrong-thread", "changed", "no-claim", "superseded"])(
+  "does not credit an unauthorized or replaced update (%s)",
+  async (scenario) => {
+    const item = installedMod("excalidraw", "guard-" + scenario);
+    const attempt = { operation: "update", requestedId: item.id, id: "before", phase: "failed" };
+    let current: unknown = item;
+    const receipt = Promise.withResolvers<string>();
+    const claim = Promise.withResolvers<void>();
+    source.mockReset().mockImplementation(async ({ action }) => {
+      if (action === "reviewedUpdate") {
+        current = {
+          ...item,
+          operation: "update",
+          phase: "waiting",
+          attempt: { ...attempt, id: "mine", phase: "pending" },
+        };
+      }
+      return {
+        reviewedStatus: { items: [current], hostUpdates: true, busy: false, canRetry: false },
+      };
+    });
+    background.runBackgroundAction.mockImplementationOnce(async (req) => {
+      await claim.promise;
+      if (scenario === "no-claim") {
+        receipt.resolve("unavailable");
+        return { status: "unavailable", message: "No provider" };
+      }
+      req.onThread?.({
+        environmentId: EnvironmentId.make(scenario === "wrong-thread" ? "other" : "local"),
+        threadId: ThreadId.make("update"),
+      });
+      const controller = new AbortController();
+      if (scenario === "cancelled") controller.abort();
+      const result = await req.execute(controller.signal);
+      receipt.resolve(result.status);
+      return result;
+    });
+    vi.stubGlobal("window", new EventTarget());
+    try {
+      const { useReviewedMods: snapshot } = await import("./useReviewedMods");
+      await snapshot().refresh();
+      const run = snapshot().update(item.id);
+      if (scenario === "changed") {
+        current = { ...item, attempt };
+        await snapshot().refresh();
+      }
+      claim.resolve();
+      await run;
+      if (scenario === "superseded") {
+        current = {
+          ...item,
+          updateAvailable: false,
+          attempt: { ...attempt, id: "other", phase: "committed" },
+        };
+        await snapshot().refresh();
+      }
+      expect(await receipt.promise).not.toBe("ok");
+      expect(source.mock.calls.filter(([req]) => req.action === "reviewedUpdate")).toHaveLength(
+        scenario === "superseded" ? 1 : 0,
+      );
+    } finally {
       vi.unstubAllGlobals();
     }
   },

@@ -116,7 +116,14 @@ export function SourceTurnStatus(props: Props) {
         {gt("Waiting for approval")}
       </div>,
     );
-  if (!props.settled) return null;
+  if (!props.settled) {
+    if (!sourceBaseline(messageId, active, workspace)?.listingRequested) return null;
+    return place(
+      <div role="status" className="mb-2 text-xs text-muted-foreground">
+        {gt("Checking changes to {name}…", { name: modAppName(active) })}
+      </div>,
+    );
+  }
   return place(
     <SourceResult
       key={JSON.stringify([active, props.workspace, messageId])}
@@ -184,8 +191,12 @@ function SourceResult({
 
   const before = baseline?.digest ?? null;
   const after = check?.digest;
-  const listingOnly = !failed && proposal === "changed" && before !== null && before === after;
-  const canReview = completed && !failed && !!after && proposal !== "changed";
+  const listingOnly =
+    !failed &&
+    ((baseline?.listingRequested && !!proposal) ||
+      (proposal === "changed" && before !== null && before === after));
+  const canReview =
+    completed && !failed && !baseline?.listingRequested && !!after && proposal !== "changed";
   // Build only edits made on top of a clean checkout, or join a running build of this same edit.
   // Earlier unsaved edits or an unknown baseline keep the Review option.
   const build =
@@ -235,7 +246,7 @@ function SourceResult({
         !listingOnly &&
         !canReview &&
         (completed && !after && baseline && sourceOutcome(messageId) === "saved" ? (
-          <SavedDraft id={id} />
+          <SavedDraft id={id} workspace={workspace} digest={baseline.savedDigest} />
         ) : (
           <span>{label}</span>
         ))
@@ -319,7 +330,7 @@ function AutoBuild({
   if (!result) return <span>{gt("Applying to {name}…", { name: modAppName(id) })}</span>;
   // A turn that joined another turn's build saved nothing of its own.
   if (result.applied && result.owner === owner)
-    return <SavedDraft id={id} changeId={result.changeId} />;
+    return <SavedDraft id={id} workspace={workspace} digest={digest} changeId={result.changeId} />;
   if (!result.applied && result.reason === "rejected")
     return <span>{gt("Your newer changes were kept.")}</span>;
   if (result.applied || result.reason === "clean") return <span>{gt("No changes found.")}</span>;
