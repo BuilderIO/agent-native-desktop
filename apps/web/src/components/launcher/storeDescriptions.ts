@@ -69,6 +69,7 @@ const descriptions: Readonly<Record<string, string>> = {
   "posthog-pin-baseline": msg(
     "Pin the numbers on a dashboard and see how much each one changes after a refresh.",
   ),
+  "hyperframes-zoom-clicks": msg("Zoom in on clicked controls using a recording’s click log."),
   "hyperframes-copy-chapters": msg(
     "Paste a finished list of chapter titles and timestamps straight into a video description.",
   ),
@@ -408,6 +409,9 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   "rustyfiles-adaptive-layout": msg(
     "Folders full of photos and videos open as large tiles, while everything else keeps the regular list. Turn it off to use one layout everywhere.",
+  ),
+  "dbeaver-compare-results": msg(
+    "Find added, removed and changed cells across two open SQL results.",
   ),
   "dbeaver-copy-mermaid": msg(
     "Paste an editable database relationship diagram straight into a README.",
