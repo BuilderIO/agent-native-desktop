@@ -22,6 +22,12 @@ const picks = [
     search: "open workspace",
   },
   {
+    id: "opendaw-strip-silence",
+    appId: "opendaw",
+    name: msg("Strip silence"),
+    search: "strip silence",
+  },
+  {
     id: "opencode-diff-bookmarks",
     appId: "opencode",
     name: msg("Diff bookmarks"),
@@ -47,6 +53,13 @@ const picks = [
     name: msg("Follow-up nudges"),
     search: "follow-up nudges",
     listingId: "mailspring:mailspring-smart-followups",
+  },
+  {
+    id: "mailspring-check-recipients",
+    appId: "mailspring",
+    name: msg("Check recipients"),
+    search: "check recipients",
+    openDetail: true,
   },
   {
     id: "zen-agent-split-view",
@@ -98,6 +111,18 @@ const picks = [
     search: "smart history",
   },
   {
+    id: "zen-snooze-tabs",
+    appId: "zen",
+    name: msg("Snooze tabs"),
+    search: "snooze tabs",
+  },
+  {
+    id: "zen-link-scrolling",
+    appId: "zen",
+    name: msg("Link scrolling"),
+    search: "link scrolling",
+  },
+  {
     id: "brave-ask-my-tabs",
     listingId: "brave:ask-my-tabs",
     appId: "brave",
@@ -124,10 +149,23 @@ const picks = [
     search: "compare gaps",
   },
   {
+    id: "openpencil-remap-fonts",
+    appId: "openpencil",
+    name: msg("Remap fonts"),
+    search: "remap fonts replace typeface family weight semibold medium",
+  },
+  {
     id: "openpencil-stress-test-text",
     appId: "openpencil",
     name: msg("Stress test text"),
     search: "stress test text",
+  },
+  {
+    id: "univer-agent-mentions",
+    appId: "univer",
+    name: msg("Agent mentions"),
+    search: "agent mentions",
+    openDetail: true,
   },
   {
     id: "univer-formula-auditor",

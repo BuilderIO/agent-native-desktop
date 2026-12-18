@@ -10,6 +10,7 @@ import {
   type ServerProvider,
 } from "@t3tools/contracts";
 
+import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
 import { availableModelSelection } from "../lib/chatThreadActions";
 import { getOnboardingProviderState } from "./providerReadiness.logic";
 
@@ -21,7 +22,12 @@ export interface OnboardingChoice {
   readonly selection: ModelSelection | null;
 }
 
-export type OnboardingPlanStatus = "connected" | "needs-sign-in" | "not-installed" | "checking";
+export type OnboardingPlanStatus =
+  | "connected"
+  | "needs-sign-in"
+  | "not-installed"
+  | "checking"
+  | "update";
 
 export interface OnboardingPlanSummary {
   readonly id: OnboardingPlanId;
@@ -46,6 +52,8 @@ function findPlanProvider(
     (provider) => provider.driver === driver && provider.availability !== "unavailable",
   );
   const ready = candidates.filter((provider) => getOnboardingProviderState(provider) === "ready");
+  const saved = candidates.find((provider) => provider.instanceId === preferred);
+  if (getOnboardingProviderState(saved) === "update") return saved;
   return (
     ready.find((provider) => provider.instanceId === preferred) ??
     ready[0] ??
@@ -87,13 +95,15 @@ export function deriveOnboardingPlanSummary(
   const provider = findPlanProvider(driver, defaultInstanceId, providers, preferred);
   const readiness = getOnboardingProviderState(provider);
   const status: OnboardingPlanStatus =
-    readiness === "ready"
-      ? "connected"
-      : readiness === "signIn"
-        ? "needs-sign-in"
-        : readiness === "checking"
-          ? "checking"
-          : "not-installed";
+    readiness === "update"
+      ? "update"
+      : readiness === "ready"
+        ? "connected"
+        : readiness === "signIn"
+          ? "needs-sign-in"
+          : readiness === "checking"
+            ? "checking"
+            : "not-installed";
 
   return {
     id: plan,
@@ -102,6 +112,35 @@ export function deriveOnboardingPlanSummary(
     provider,
     email: provider?.auth.email?.trim() || null,
   };
+}
+
+/** A channel only needs to reach one current model, not every optional model. */
+export function claudeUpdateCanRunModel(provider: ServerProvider): boolean {
+  const latest = provider.versionAdvisory?.latestVersion;
+  if (!latest || !parseSemver(latest)) return false;
+  return (
+    !provider.updateRequiredModels?.length ||
+    provider.updateRequiredModels.some(
+      ({ minVersion }) => parseSemver(minVersion) && compareSemverVersions(latest, minVersion) >= 0,
+    )
+  );
+}
+
+export function sameClaudeAccount(original: ServerProvider, current: ServerProvider): boolean {
+  if (
+    current.driver !== "claudeAgent" ||
+    current.instanceId !== original.instanceId ||
+    !current.enabled ||
+    current.availability === "unavailable"
+  )
+    return false;
+  const before = original.auth;
+  const after = current.auth;
+  return (
+    !(before.profileId && after.profileId && before.profileId !== after.profileId) &&
+    !(before.workspaceId && after.workspaceId && before.workspaceId !== after.workspaceId) &&
+    !(before.email && after.email && before.email.toLowerCase() !== after.email.toLowerCase())
+  );
 }
 
 /**

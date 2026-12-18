@@ -103,6 +103,20 @@ function MailspringCards({
             run("smart-followups", () => mailspringSetMod(false, "mailspring-smart-followups")),
         },
         {
+          id: "check-recipients",
+          name: gt("Check recipients"),
+          screenshotName: gt("Reply recipients in Mailspring"),
+          summary: gt(
+            "Catch a reply headed to the whole group and switch to the sender before sending.",
+          ),
+          installed: state.checkRecipientsEnabled === true,
+          unavailable: state.installed ? undefined : gt("Mailspring is not installed."),
+          get: () =>
+            run("check-recipients", () => mailspringSetMod(true, "mailspring-check-recipients")),
+          remove: () =>
+            run("check-recipients", () => mailspringSetMod(false, "mailspring-check-recipients")),
+        },
+        {
           id: "local-agents",
           name: gt("Local agents"),
           status: state.agentsConnected

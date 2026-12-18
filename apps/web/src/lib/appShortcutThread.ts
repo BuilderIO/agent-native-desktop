@@ -1,6 +1,6 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { DraftId, type DraftSessionState } from "../composerDraftStore";
 import type { LauncherThread } from "../launcherThreadTabs";
 import type { ThreadRouteTarget } from "../threadRoutes";
@@ -16,16 +16,17 @@ type ShortcutThread = Pick<
   | "deletedAt"
   | "archivedAt"
   | "settledOverride"
->;
+> & { readonly projectId?: ProjectId | undefined };
 type ShortcutDraft = Pick<
   DraftSessionState,
   "environmentId" | "threadId" | "promotedTo" | "originApp" | "createdAt"
->;
+> & { readonly projectId?: ProjectId | undefined };
 
 export function resolveAppShortcutThread(
   input: {
     environmentId: EnvironmentId;
     appKey: string;
+    projectId?: ProjectId;
     editor?: boolean;
     launchTab?: (key: string) => string | undefined;
     threads: readonly ShortcutThread[];
@@ -55,6 +56,7 @@ export function resolveAppShortcutThread(
   for (const thread of input.threads) {
     if (
       thread.environmentId !== environmentId ||
+      (input.projectId !== undefined && thread.projectId !== input.projectId) ||
       thread.archivedAt ||
       thread.deletedAt ||
       thread.settledOverride === "settled"
@@ -75,7 +77,12 @@ export function resolveAppShortcutThread(
   }
   if (best?.pinned) return best;
   for (const [id, draft] of Object.entries(input.drafts)) {
-    if (draft.environmentId !== environmentId || draft.promotedTo) continue;
+    if (
+      draft.environmentId !== environmentId ||
+      (input.projectId !== undefined && draft.projectId !== input.projectId) ||
+      draft.promotedTo
+    )
+      continue;
     const key = scopedThreadKey({ environmentId, threadId: draft.threadId });
     if (!matches(key, draft.originApp, true)) continue;
     const visited = launcherThreads.get(key)?.visitedAt ?? Date.parse(draft.createdAt);

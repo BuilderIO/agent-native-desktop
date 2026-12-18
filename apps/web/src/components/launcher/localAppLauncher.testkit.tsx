@@ -78,7 +78,7 @@ export async function renderLocalApp(saved?: FakeThread) {
   await waitForProject(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID));
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   const editor = page.getByTestId("composer-editor");
-  const close = button("Close app pane");
+  const close = button("Hide app pane");
   const options = button("App options");
   const item = (name: string) => page.getByRole("menuitem", { name, exact: true });
   const checkStrip = async () => {

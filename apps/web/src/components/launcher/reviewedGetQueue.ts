@@ -53,23 +53,76 @@ type Entry = {
   failure?: string;
   hostFailure?: ReviewedMod["failure"];
   native?: PromiseWithResolvers<ReviewedMod>;
+  publishing?: boolean;
   attempt?: HostAttempt;
   repairError?: RepairError;
   submitted?: PromiseWithResolvers<void>;
   done: Promise<void>;
 };
 
+export type ModBatchItem = {
+  readonly id: string;
+  readonly name: string;
+  readonly state: "pending" | "installing" | "installed" | "attention" | "cancelled";
+};
+
+export type ModBatch = {
+  readonly appId: string;
+  readonly items: readonly ModBatchItem[];
+};
+
 const entries = new Map<string, Entry>();
 // A cancelled turn can still be finishing in its private copy. Serialize
 // subsequent work until the writer has settled, even if the user retries.
 const active = new Set<Entry>();
+const batches = new Map<string, ModBatch>();
 const listeners = new Set<() => void>();
 // Render from a snapshot, not the mutable queue. A failure or cancellation
 // can arrive between catalog replies while the catalog rows retain identity.
 let snapshot: ReadonlyMap<string, Readonly<Entry>> = new Map();
+let batchSnapshot: ReadonlyMap<string, ModBatch> = new Map();
 function notify() {
   snapshot = new Map(Array.from(entries, ([id, entry]) => [id, { ...entry }]));
+  batchSnapshot = new Map(
+    Array.from(batches, ([appId, batch]) => [
+      appId,
+      { appId: batch.appId, items: batch.items.map((item) => ({ ...item })) },
+    ]),
+  );
   for (const listener of listeners) listener();
+}
+
+function recordBatchItem(
+  appId: string,
+  item: Pick<ReviewedMod, "id" | "name">,
+  state: ModBatchItem["state"],
+) {
+  const current = batches.get(appId);
+  if (state === "pending") {
+    const keep =
+      current &&
+      (current.items.some((entry) => entry.state === "pending" || entry.state === "installing") ||
+        current.items.some((entry) => entry.id === item.id));
+    if (keep) {
+      const exists = current.items.some((entry) => entry.id === item.id);
+      batches.set(appId, {
+        appId,
+        items: exists
+          ? current.items.map((entry) =>
+              entry.id === item.id ? { ...entry, name: item.name, state } : entry,
+            )
+          : [...current.items, { id: item.id, name: item.name, state }],
+      });
+    } else {
+      batches.set(appId, { appId, items: [{ id: item.id, name: item.name, state }] });
+    }
+    return;
+  }
+  if (!current?.items.some((entry) => entry.id === item.id)) return;
+  batches.set(appId, {
+    appId,
+    items: current.items.map((entry) => (entry.id === item.id ? { ...entry, state } : entry)),
+  });
 }
 
 export function subscribeToGets(listener: () => void) {
@@ -79,6 +132,12 @@ export function subscribeToGets(listener: () => void) {
   };
 }
 export const getQueueSnapshot = () => snapshot;
+export function getModBatch(appId: string): ModBatch | undefined {
+  return batchSnapshot.get(appId);
+}
+export function clearModBatch(appId: string) {
+  if (batches.delete(appId)) notify();
+}
 export function hasPendingGets(appId: string) {
   return [...active].some((entry) => entry.item.appId === appId);
 }
@@ -184,7 +243,8 @@ export function getRow(item: ReviewedMod, queue: typeof snapshot): ReviewedMod {
       entry.native && (item.phase === "waiting" || item.phase === "building")
         ? item.phase
         : entry.phase,
-    ...(entry.phase === "building" && !entry.native && { applying: true }),
+    ...((entry.publishing || (entry.phase === "building" && !entry.native)) && { applying: true }),
+    ...(entry.native && entry.controller.signal.aborted && !entry.publishing && { stopping: true }),
     operation: "install",
     canAdapt: false,
     ...(entry.chat && (entry.asked || entry.phase === "failed") && { adaptationChat: entry.chat }),
@@ -218,6 +278,29 @@ export function rejectGetSubmission(id: string, error?: string) {
   entry.native.reject(new Error(reason || "The install did not finish."));
 }
 
+function matchesInstall(entry: Entry, row: ReviewedMod) {
+  const id = accepted(entry)?.attemptId;
+  return (
+    !!id &&
+    row.appId === entry.item.appId &&
+    row.attempt?.id === id &&
+    row.attempt.requestedId === entry.item.id &&
+    row.attempt.operation === "install"
+  );
+}
+
+// A pending build in the Cancel reply has crossed the publication boundary.
+// An ordinary poll can race the request and cannot establish that refusal.
+export function observeGetCancel(id: string, status: ReviewedStatus) {
+  const entry = entries.get(id);
+  if (!entry?.native || entry.attempt?.phase !== "cancel-requested") return;
+  const row = status.items.find((item) => item.id === id);
+  if (row?.phase === "building" && row.attempt?.phase === "pending" && matchesInstall(entry, row)) {
+    entry.publishing = true;
+    notify();
+  }
+}
+
 // The installer reports conflicts asynchronously. Continue only an explicit
 // click from this renderer, never a historical failure or a card mounting.
 export function observeGets(status: ReviewedStatus) {
@@ -239,12 +322,18 @@ export function observeGets(status: ReviewedStatus) {
       continue;
     }
     if (!entry.native || attempt?.phase === "finished") continue;
+    // Busy is global. Only an exact host receipt rules out a late commit before idle.
+    const finalCancellation =
+      row?.phase === "cancelled" &&
+      row.finalCancellation === true &&
+      row.attempt?.phase === "cancelled" &&
+      matchesInstall(entry, row);
     if (
       row &&
-      (row.canAdapt ||
-        row.installed ||
-        row.phase === "failed" ||
-        (row.phase === "cancelled" && !status.busy))
+      (row.installed ||
+        (row.phase === "cancelled"
+          ? !status.busy || finalCancellation
+          : row.canAdapt || row.phase === "failed"))
     ) {
       entry.attempt = {
         phase: "finished",
@@ -252,6 +341,10 @@ export function observeGets(status: ReviewedStatus) {
         result: row.installed ? "installed" : row.phase === "cancelled" ? "cancelled" : "failed",
       };
       entry.native.resolve(row);
+      if (finalCancellation && !row.installed) {
+        entry.controller.abort();
+        fail(entry);
+      }
     } else if (!status.busy && attempt) {
       entry.native.reject(new Error("The install did not finish."));
     }
@@ -267,6 +360,7 @@ function fail(entry: Entry) {
   if (entries.get(entry.item.id) !== entry || !pending(entry)) return;
   const phase = entry.controller.signal.aborted ? "cancelled" : "failed";
   entry.phase = phase;
+  recordBatchItem(entry.item.appId, entry.item, phase === "cancelled" ? "cancelled" : "attention");
   delete entry.native;
   const repair = phase === "failed" ? entry.repairError : undefined;
   const failure = repair
@@ -299,12 +393,13 @@ function fail(entry: Entry) {
 export function cancelGet(id: string) {
   const entry = entries.get(id);
   if (!entry || !pending(entry)) return false;
+  if (entry.controller.signal.aborted) return true;
   if (entry.native) {
     if (entry.attempt?.phase === "accepted") {
       entry.attempt = { ...entry.attempt, phase: "cancel-requested" };
-      notify();
     }
     entry.controller.abort();
+    notify();
     return false;
   }
   if (entry.phase === "building") return true;
@@ -495,6 +590,7 @@ export function enqueueGet(input: GetInput) {
   };
   entries.set(id, entry);
   active.add(entry);
+  recordBatchItem(appId, item, "pending");
   const reveal = (thread: ScopedThreadRef) => {
     if (
       thread.environmentId !== environment ||
@@ -606,6 +702,7 @@ export function enqueueGet(input: GetInput) {
     );
     signal.throwIfAborted();
     entry.phase = "preparing";
+    recordBatchItem(appId, item, "installing");
     notify();
     if (!inApp) {
       const app = editors.find((candidate) => candidate.id === appId);
@@ -745,6 +842,7 @@ export function enqueueGet(input: GetInput) {
       () => {
         if (entries.get(id) !== entry) return;
         entries.delete(id);
+        recordBatchItem(appId, item, "installed");
         modJobStore.patch(job.id, (j) => ({
           ...j,
           status: "succeeded",

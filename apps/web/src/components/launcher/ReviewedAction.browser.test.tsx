@@ -57,9 +57,21 @@ it("keeps the same repair chat available after the agent stops", async () => {
     view({ ...base, phase: "failed", adaptationChat: chat, failure: { kind: "conflict" } }),
   );
   expect(screen.getByRole("button", { name: "Retry Dark" }).query()).toBeNull();
-  await link.click();
+  await expect.element(screen.getByText("This conflicts with another change")).toBeVisible();
+  expect(screen.container.textContent).not.toContain("Retry to resolve");
+  const cont = screen.getByRole("button", { name: "Continue in chat" });
+  await expect.element(cont).toBeVisible();
+  await cont.click();
   expect(openModChat).toHaveBeenCalledWith(expect.anything(), chat);
 });
+
+const sidebar = (row: ReviewedMod, width: number) => (
+  <GTProvider translations={{ en: {} }} locale="en">
+    <div className="bg-background px-4 text-foreground" style={{ width }}>
+      <SidebarModCard listing={sidebarListing(row)} mods={controller} onSelect={vi.fn()} />
+    </div>
+  </GTProvider>
+);
 
 it.each([320, 360])("keeps repair controls reachable in a %ipx mods sidebar", async (width) => {
   const item = {
@@ -68,26 +80,22 @@ it.each([320, 360])("keeps repair controls reachable in a %ipx mods sidebar", as
     name: "Fixed Dark Mode",
     adaptationChat: chat,
   };
-  const sidebar = (row: ReviewedMod) => (
-    <GTProvider translations={{ en: {} }} locale="en">
-      <div className="bg-background px-4 text-foreground" style={{ width }}>
-        <SidebarModCard listing={sidebarListing(row)} mods={controller} onSelect={vi.fn()} />
-      </div>
-    </GTProvider>
-  );
-  await using screen = await render(sidebar(item));
+  await using screen = await render(sidebar(item, width));
   const card = screen.getByRole("article").element();
   await page.screenshot({ element: card, path: `test-results/a03-after-${width}.png` });
   expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
   await expect.element(screen.getByRole("button", { name: "View chat" })).toBeVisible();
   await screen.getByRole("button", { name: "Cancel Fixed Dark Mode" }).click();
   expect(controller.cancel).toHaveBeenCalledWith(item.id);
-  await screen.rerender(sidebar({ ...item, phase: "failed", failure: { kind: "conflict" } }));
+  await screen.rerender(
+    sidebar({ ...item, phase: "failed", failure: { kind: "conflict" } }, width),
+  );
   const panel = screen.container.firstElementChild!;
   expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth);
   expect(screen.getByRole("button", { name: /Retry/ }).query()).toBeNull();
+  await expect.element(screen.getByText("This conflicts with another change")).toBeVisible();
   await page.screenshot({ element: panel, path: `test-results/a03-blocked-${width}.png` });
-  await screen.getByRole("button", { name: "View chat" }).click();
+  await screen.getByRole("button", { name: "Continue in chat" }).click();
   expect(openModChat).toHaveBeenCalledWith(expect.anything(), chat);
 });
 
@@ -116,7 +124,7 @@ it("reattaches only to the newest matching repair attempt after a reload", async
   }));
   openModChat.mockClear();
   await using screen = await render(view(item));
-  const link = screen.getByRole("button", { name: "View chat" });
+  const link = screen.getByRole("button", { name: "Continue in chat" });
   await expect.element(link).toBeVisible();
   await link.click();
   expect(openModChat).toHaveBeenCalledExactlyOnceWith(expect.anything(), chat);
@@ -185,7 +193,7 @@ it("keeps the failed update's chat beside Manage and retries the update from the
     </GTProvider>,
   );
   openModChat.mockClear();
-  await screen.getByRole("button", { name: "View chat" }).click();
+  await screen.getByRole("button", { name: "Continue in chat" }).click();
   expect(openModChat).toHaveBeenCalledExactlyOnceWith(expect.anything(), chat);
   expect(screen.getByRole("button", { name: /Retry/ }).query()).toBeNull();
   await screen.getByRole("button", { name: "Manage Dark" }).click();
@@ -248,4 +256,46 @@ it("keeps Manage locked for blocked updates and non-update actions while busy", 
     show({ ...item, updateAvailable: true, phase: "failed", operation: "remove" }),
   );
   await expect.element(manage).toBeDisabled();
+});
+
+it("states unavailable Undo directly without offering a Retry button", async () => {
+  await using screen = await render(
+    view({
+      ...base,
+      installed: true,
+      canUndo: false,
+      operation: "undo",
+      phase: "failed",
+      failure: { kind: "operation-unavailable" },
+    }),
+  );
+  await expect.element(screen.getByText("This change can no longer be undone.")).toBeVisible();
+  expect(screen.getByRole("button", { name: /Retry/ }).query()).toBeNull();
+  expect(screen.getByRole("button", { name: /Continue in chat|View chat/ }).query()).toBeNull();
+});
+
+it("shows Get cancellation immediately and offers Retry only after confirmation", async () => {
+  const item = { ...base, name: "Slides sidebar", phase: "preparing" as const };
+  const card = (row: ReviewedMod) => sidebar(row, 360);
+  await using screen = await render(card(item));
+  const capture = (state: string) =>
+    page.screenshot({
+      element: screen.getByRole("article").element(),
+      path: `test-results/a19-${state}.png`,
+    });
+  await capture("preparing");
+  await screen.getByRole("button", { name: "Cancel Slides sidebar" }).click();
+  await screen.rerender(card({ ...item, stopping: true }));
+  expect(screen.getByRole("button", { name: /Cancel|Retry/ }).query()).toBeNull();
+  await expect.element(screen.getByText("Stopping…")).toBeVisible();
+  await expect
+    .element(screen.getByRole("progressbar", { name: "Stopping… Slides sidebar" }))
+    .toBeVisible();
+  await capture("stopping");
+  await screen.rerender(card({ ...item, phase: "building", applying: true }));
+  await expect.element(screen.getByText("Installing…")).toBeVisible();
+  expect(screen.getByRole("button", { name: /Cancel|Retry/ }).query()).toBeNull();
+  await screen.rerender(card({ ...item, phase: "cancelled" }));
+  await expect.element(screen.getByRole("button", { name: "Retry Slides sidebar" })).toBeVisible();
+  await capture("retry");
 });

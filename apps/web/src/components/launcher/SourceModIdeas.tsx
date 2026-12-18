@@ -11,6 +11,8 @@ import {
   CalendarArrowUpIcon,
   CropIcon,
   DownloadIcon,
+  EyeOffIcon,
+  Grid3X3Icon,
   HighlighterIcon,
   InboxIcon,
   LayersIcon,
@@ -22,11 +24,15 @@ import {
   PanelsTopLeftIcon,
   PictureInPicture2Icon,
   PresentationIcon,
+  PrinterIcon,
   RefreshCwIcon,
+  RepeatIcon,
   RulerIcon,
   ScanLineIcon,
   ScanTextIcon,
+  ScissorsIcon,
   SlidersHorizontalIcon,
+  SigmaIcon,
   StarIcon,
   TableIcon,
   TimerIcon,
@@ -70,11 +76,9 @@ const ideas = new Map(
         instructions: sourcePackages["figcraft-swatch-pinning"].manifest.metadata.intent,
       },
       {
-        name: msg("Quick Export Presets"),
+        name: msg("Export sets"),
         patchSha256: sourcePackages["figcraft-export-presets"].patchId,
-        patchSummary: msg(
-          "Save time exporting assets in FigCraft, a free open-source Figma alternative. Click once in the Export panel to toggle @1x, @2x, and @3x PNG, SVG, 2x WebP, or a full Retina PNG bundle without rebuilding export rows by hand, while keeping custom rows and live previews intact.",
-        ),
+        patchSummary: msg("Add 1x, 2x and 3x PNG exports together, or choose SVG or WebP."),
         icon: DownloadIcon,
         instructions: sourcePackages["figcraft-export-presets"].manifest.metadata.intent,
       },
@@ -107,6 +111,15 @@ const ideas = new Map(
         patchSummary: msg("Drag a divider to compare the canvas with a pinned history state."),
         icon: ScanLineIcon,
         instructions: editorPatchIntents.photocraft,
+      },
+      {
+        name: msg("Separate texture"),
+        patchSha256: sourcePackages["photocraft-separate-texture"].patchId,
+        patchSummary: msg(
+          "Move the radius slider until skin texture separates from skin tone, then retouch either layer independently.",
+        ),
+        icon: LayersIcon,
+        instructions: sourcePackages["photocraft-separate-texture"].manifest.metadata.intent,
       },
       {
         name: msg("Darkroom Layout"),
@@ -145,9 +158,9 @@ const ideas = new Map(
     ],
     hyperframes: [
       {
-        name: msg("Linked narration"),
+        name: msg("Replace narration"),
         capture: "hyperframes-narration" as const,
-        patchSummary: msg("Audition a new take and replace a caption and its audio together."),
+        patchSummary: msg("Listen to a new take and update the audio and caption together."),
         icon: AudioLinesIcon,
         instructions: editorPatchIntents.hyperframes,
       },
@@ -160,6 +173,15 @@ const ideas = new Map(
         ),
         icon: AudioLinesIcon,
         instructions: editorPatchIntents.opendaw,
+      },
+      {
+        name: msg("Strip silence"),
+        patchSha256: sourcePackages["opendaw-strip-silence"].patchId,
+        patchSummary: msg(
+          "Cut the dead air between vocal takes while keeping every phrase on the beat.",
+        ),
+        icon: ScissorsIcon,
+        instructions: sourcePackages["opendaw-strip-silence"].manifest.metadata.intent,
       },
     ],
     posthog: [
@@ -189,6 +211,16 @@ const ideas = new Map(
         instructions: sourcePackages["openpencil-spacing-guides"].manifest.metadata.intent,
       },
       {
+        name: msg("Remap fonts"),
+        capture: "openpencil-remap-fonts" as const,
+        patchSha256: sourcePackages["openpencil-remap-fonts"].patchId,
+        patchSummary: msg(
+          "Switch a page to a new typeface and map missing Semibold to Medium in one pass.",
+        ),
+        icon: TypeIcon,
+        instructions: sourcePackages["openpencil-remap-fonts"].manifest.metadata.intent,
+      },
+      {
         name: msg("Stress test text"),
         patchSha256: sourcePackages["openpencil-stress-test-text"].patchId,
         patchSummary: msg(
@@ -200,12 +232,21 @@ const ideas = new Map(
     ],
     openslide: [
       {
-        name: msg("Slide comments"),
+        name: msg("Agent mentions"),
         patchSummary: msg(
-          "Tag @Claude on a slide to get a second opinion on the headline or layout.",
+          "Tag @Claude or @ChatGPT on any slide comment to tighten copy, charts, or layout without leaving the deck.",
         ),
         icon: MessageCircleIcon,
         instructions: editorPatchIntents.openslide,
+      },
+      {
+        name: msg("Skip slides"),
+        patchSha256: sourcePackages["openslide-skip-slides"].patchId,
+        patchSummary: msg(
+          "Give the short version of a talk without deleting the technical slides from your deck.",
+        ),
+        icon: EyeOffIcon,
+        instructions: sourcePackages["openslide-skip-slides"].manifest.metadata.intent,
       },
       {
         name: msg("Rehearse slide timing"),
@@ -213,6 +254,22 @@ const ideas = new Map(
         patchSummary: msg("See which slides run long before you present."),
         icon: TimerIcon,
         instructions: sourcePackages["openslide-speaker-notes"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Print handouts"),
+        patchSha256: sourcePackages["openslide-print-handouts"].patchId,
+        patchSummary: msg("Put three slides beside ruled note space on each PDF page."),
+        icon: PrinterIcon,
+        instructions: sourcePackages["openslide-print-handouts"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Loop slides"),
+        patchSha256: sourcePackages["openslide-loop-slides"].patchId,
+        patchSummary: msg(
+          "Let a product demo repeat on a booth screen while the opening slides play only once.",
+        ),
+        icon: RepeatIcon,
+        instructions: sourcePackages["openslide-loop-slides"].manifest.metadata.intent,
       },
     ],
     univer: [
@@ -223,6 +280,16 @@ const ideas = new Map(
         ),
         icon: ScanTextIcon,
         instructions: editorPatchIntents.univer,
+      },
+      {
+        name: msg("Agent mentions"),
+        capture: "univer-agent-mentions" as const,
+        patchSha256: sourcePackages["univer-agent-mentions"].patchId,
+        patchSummary: msg(
+          "Tag @Claude or @ChatGPT in any cell comment to debug formulas, clean columns, or explain numbers in place.",
+        ),
+        icon: MessageCircleIcon,
+        instructions: sourcePackages["univer-agent-mentions"].manifest.metadata.intent,
       },
       {
         name: msg("Univer: Formula Auditor & Precedent Highlighter"),
@@ -290,6 +357,24 @@ const ideas = new Map(
         icon: SlidersHorizontalIcon,
         instructions: sourcePackages["squoosh-presets"].manifest.metadata.intent,
       },
+      {
+        name: msg("Crop freely"),
+        patchSha256: sourcePackages["squoosh-crop-freely"].patchId,
+        patchSummary: msg(
+          "Drag a crop around the face you want to keep and compare both encoders on that exact image.",
+        ),
+        icon: CropIcon,
+        instructions: sourcePackages["squoosh-crop-freely"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Choose background"),
+        patchSha256: sourcePackages["squoosh-choose-background"].patchId,
+        patchSummary: msg(
+          "Put a transparent logo on the exact brand color before exporting a JPEG.",
+        ),
+        icon: PaletteIcon,
+        instructions: sourcePackages["squoosh-choose-background"].manifest.metadata.intent,
+      },
     ],
     excalidraw: [
       {
@@ -338,16 +423,44 @@ const ideas = new Map(
         instructions: sourcePackages["excalidraw-mermaid-import"].manifest.metadata.intent,
       },
       {
+        name: msg("Paste table"),
+        patchSha256: sourcePackages["excalidraw-paste-table"].patchId,
+        patchSummary: msg(
+          "Turn copied spreadsheet cells into an editable whiteboard table in one paste.",
+        ),
+        icon: TableIcon,
+        instructions: sourcePackages["excalidraw-paste-table"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Insert equation"),
+        patchSha256: sourcePackages["excalidraw-insert-equation"].patchId,
+        patchSummary: msg(
+          "Type a LaTeX fraction and get a sharp equation you can reopen and edit on the board.",
+        ),
+        icon: SigmaIcon,
+        instructions: sourcePackages["excalidraw-insert-equation"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Export grid"),
+        patchSha256: sourcePackages["excalidraw-export-grid"].patchId,
+        patchSummary: msg("Keep the graph paper behind a floor plan when saving it as a PNG."),
+        icon: Grid3X3Icon,
+        instructions: sourcePackages["excalidraw-export-grid"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Highlight words"),
+        patchSha256: sourcePackages["excalidraw-highlight-words"].patchId,
+        patchSummary: msg(
+          "Mark just the deadline in yellow without breaking a paragraph into separate boxes.",
+        ),
+        icon: HighlighterIcon,
+        instructions: sourcePackages["excalidraw-highlight-words"].manifest.metadata.intent,
+      },
+      {
         name: msg("Editable tables"),
         icon: TableIcon,
         instructions:
           "Add editable tables with bound text and a row insert control. Wrap long cell text and reflow neighbors together. Test a 3 by 3 table, undo a row insertion and verify that stock Excalidraw can still read every cell after export.",
-      },
-      {
-        name: msg("Highlight words"),
-        icon: HighlighterIcon,
-        instructions:
-          "Let me highlight just a phrase inside a text box. Keep the highlight anchored to the words as I type before them or wrap across lines. Support undo and export while preserving stock-readable text.",
       },
     ],
     "super-productivity": [

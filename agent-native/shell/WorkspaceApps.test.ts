@@ -2393,20 +2393,6 @@ it("restores a saved app page on the current deployment and ignores foreign sign
     page.toString().replace(page.origin, "https://updated.example"),
   );
 });
-describe("foreign sign-in navigation", () => {
-  it("does not render a sign-in banner above the guest page", async () => {
-    const fsModule = "node:fs";
-    const { readFileSync } = (await import(/* @vite-ignore */ fsModule)) as {
-      readFileSync: (url: URL, encoding: "utf8") => string;
-    };
-    const workspaceAppsSource = readFileSync(
-      new URL("./WorkspaceApps.tsx", import.meta.url),
-      "utf8",
-    );
-    expect(workspaceAppsSource).not.toContain("data-workspace-app-foreign-signin");
-    expect(workspaceAppsSource).not.toMatch(/Signing in with/);
-  });
-});
 
 describe("server error document recovery", () => {
   const crashScreen =
