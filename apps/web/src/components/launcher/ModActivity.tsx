@@ -5,7 +5,8 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useRepairPhase } from "./ReviewedProgress";
-import { requestConnectAi } from "~/lib/connectAi";
+import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
+import { useQuietThreadShell } from "~/state/entities";
 import { threadSelection } from "~/launcherThreadTabs";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
@@ -171,30 +172,25 @@ function RetryRepair({ job }: { job: ModJob }) {
     (candidate) => candidate.id === item.id && candidate.appId === item.appId,
   );
   if (!row || row.installed || (!row.canAdapt && row.phase !== "failed")) return null;
+  const connect = row.connectAI || job.detail === "Connect AI to continue.";
   const retry = () => {
-    // A connection dialog can outlive the failure that opened it.
     if (
       modJobStore.latestInstall(item)?.id !== job.id ||
       modJobStore.get(job.id)?.status !== "failed"
     )
       return;
-    if (row.canAdapt || (job.repairMessageId && job.repairRequestId)) void mods.install([row.id]);
+    const entry = getQueueSnapshot().get(row.id);
+    if (connect && entry?.jobId === job.id && entry.connectAI) return entry.connectAI();
+    if (connect || row.canAdapt || (job.repairMessageId && job.repairRequestId))
+      void mods.install([row.id]);
     else void mods.retry(row.id);
   };
-  const connect = row.connectAI || job.detail === "Connect AI to continue.";
   return (
     <Button
       size="sm"
       variant="outline"
       disabled={!!row.disabledReason && !row.canAdapt}
-      onClick={() =>
-        connect
-          ? requestConnectAi({
-              context: gt("Connect AI to finish installing {name}", { name: row.name }),
-              onConnected: retry,
-            })
-          : retry()
-      }
+      onClick={retry}
     >
       {connect ? gt("Connect AI") : gt("Retry")}
     </Button>
@@ -231,7 +227,17 @@ export function ModChatStatus({
       : undefined;
   });
   const repair = repairPhase || !!(job?.repairMessageId && job.repairRequestId);
-  if (job?.status === "running" && repair)
+  const shell = useQuietThreadShell(
+    job?.status === "failed" && job.repairMessageId && job.repairRequestId && job.thread
+      ? (job.thread as ScopedThreadRef)
+      : null,
+  );
+  const writing =
+    shell &&
+    (shell.hasPendingApprovals ||
+      shell.hasPendingUserInput ||
+      threadRuntimeIsActive(shell.runtime));
+  if (job && ((job.status === "running" && repair) || writing))
     return (
       <RepairProgress job={job} applying={(repairPhase ?? job.items[0]?.phase) === "building"} />
     );

@@ -132,6 +132,11 @@ const make = Effect.gen(function* () {
   const keychainAccessGroup = metadata?.touchIdKeychainAccessGroup;
   const backend = metadata?.browserPasskeys === true ? backendFor(environment.platform) : undefined;
   const bridgeEnabled = backend !== undefined;
+  // With neither Touch ID nor the browser bridge, macOS leaves every modal ceremony pending forever.
+  const unavailablePreload =
+    environment.platform === "darwin" && !bridgeEnabled && keychainAccessGroup === undefined
+      ? environment.path.join(environment.dirname, "passkeys-unavailable-preload.cjs")
+      : undefined;
   const sessionsWithHandlers = new WeakSet<Session>();
 
   return PreviewPasskeys.of({
@@ -146,6 +151,8 @@ const make = Effect.gen(function* () {
     installSessionHandlers: (session) => {
       if (sessionsWithHandlers.has(session)) return;
       sessionsWithHandlers.add(session);
+      if (unavailablePreload !== undefined)
+        session.registerPreloadScript({ type: "frame", filePath: unavailablePreload });
       session.on("select-webauthn-account", (_event, details, callback) => {
         // The request stays pending until the callback runs, so it must run once.
         void chooseAccount(details).then(

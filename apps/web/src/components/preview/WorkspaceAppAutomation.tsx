@@ -34,10 +34,13 @@ import { reopenRecentApp } from "../launcher/reopenRecent";
 import { prepareAttachedSource } from "../launcher/prepareAttachedSource";
 import {
   acquireById,
+  stageVerifiedLocalPreview,
   visibleChatEditor,
   visibleSourceWorkspace,
   waitForModLoaded,
 } from "../launcher/library";
+import { hasSource, source } from "../launcher/sourceClient";
+import { readProject, readThreadShell } from "~/state/entities";
 import {
   latestSourceTurn,
   preparedSourceCheckout,
@@ -58,6 +61,7 @@ import {
   AppRecentRequest,
   ChatTabsRequest,
   AppImportRequest,
+  AppVerifyImportRequest,
   DBeaverScriptRequest,
   EditorApplySourceRequest,
   EditorPrepareSourceRequest,
@@ -88,6 +92,7 @@ const decodeInput = Schema.decodeUnknownSync(
     AppRecentRequest,
     ChatTabsRequest,
     AppImportRequest,
+    AppVerifyImportRequest,
     DBeaverScriptRequest,
     EditorContentRequest,
     EditorSelectionRequest,
@@ -271,6 +276,49 @@ export function WorkspaceAppAutomation({
                     activeId: null,
                     tabs: [],
                   };
+            } else if (input.operation === "verifyImport") {
+              const ref = { environmentId, threadId: ThreadId.make(request.threadId) };
+              const thread = readThreadShell(ref);
+              const workspace =
+                hasSource && thread?.projectId === input.projectId
+                  ? readProject({ environmentId, projectId: input.projectId })?.workspaceRoot
+                  : undefined;
+              if (!workspace) {
+                response = {
+                  status: "unavailable" as const,
+                  // oxlint-disable-next-line t3code/no-untranslated-copy -- tool result read by the agent
+                  message: "No local app workspace is attached to this thread on this desktop.",
+                };
+              } else {
+                try {
+                  const { verification } = await source({
+                    action: "localVerify",
+                    workspace,
+                    ...(input.waitMs === undefined ? {} : { waitMs: input.waitMs }),
+                  });
+                  if (verification?.appId && verification.previewUrl) {
+                    stageVerifiedLocalPreview({
+                      id: verification.appId,
+                      url: verification.previewUrl,
+                      crossOriginIsolated: verification.crossOriginIsolated === true,
+                    });
+                  }
+                  response = verification ?? {
+                    status: "unavailable" as const,
+                    // oxlint-disable-next-line t3code/no-untranslated-copy -- tool result read by the agent
+                    message: "Local app verification returned no result.",
+                  };
+                } catch (error) {
+                  response = {
+                    status: "unavailable" as const,
+                    message:
+                      error instanceof Error && error.message
+                        ? error.message
+                        : // oxlint-disable-next-line t3code/no-untranslated-copy -- tool result read by the agent
+                          "Could not verify this local app workspace.",
+                  };
+                }
+              }
             } else if (input.operation === "importGithubApp") {
               response = isVisible(request.threadId)
                 ? await new Promise((settle) => {

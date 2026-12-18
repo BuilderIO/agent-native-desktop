@@ -73,6 +73,172 @@ it("starts two targets during setup and composes rapid adds in stable order in o
   expect((await job.handle("reviewedList")).reviewedStatus.items[0]?.attempt).toBeUndefined();
 });
 
+function warmBurst() {
+  const job = fixture();
+  const ids = ["t3:a", "t3:b", "t3:c", "t3:d", "t3:e"];
+  const first = job.items[0]!;
+  delete first.setupGB;
+  job.items.splice(0, job.items.length, ...ids.map((id) => ({ ...first, id, patch: id })));
+  const groups = () => job.apply.mock.calls.map(([, change]) => change.patches.map((p) => p.id));
+  return { ...job, ids, groups };
+}
+
+it.each(["serial", "preparing", "building", "failed first", "cancel"] as const)(
+  "coalesces warm Gets and accounts for every request (%s)",
+  async (phase) => {
+    const job = warmBurst();
+    const { ids } = job;
+    const { items } = (await job.handle("reviewedList")).reviewedStatus;
+    expect(items.every((row) => row.canBatch && !row.setupGB)).toBe(true);
+    const submit = async (id: string) => job.handle("reviewedInstall", [id]);
+    if (phase === "serial") {
+      for (const id of ids) {
+        await submit(id);
+        await job.idle("t3");
+      }
+      expect(job.groups()).toEqual(ids.map((id) => [id]));
+      return;
+    }
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const pause = async () => {
+      started.resolve();
+      await release.promise;
+    };
+    const apply = job.apply.getMockImplementation()!;
+    if (phase === "preparing") job.prepare.mockImplementationOnce(pause);
+    else
+      job.apply.mockImplementationOnce(async (app, change) => {
+        await pause();
+        if (phase === "failed first") throw new Error("toolchain unavailable");
+        await apply(app, change);
+      });
+    await submit(ids[0]!);
+    await started.promise;
+    for (const id of ids.slice(1)) await submit(id);
+    if (phase === "cancel") await job.handle("reviewedCancel", [ids[2]!]);
+    release.resolve();
+    await job.idle("t3");
+    const following = ids.slice(1).filter((id) => phase !== "cancel" || id !== ids[2]);
+    expect(job.groups()).toEqual(phase === "preparing" ? [ids] : [[ids[0]], following]);
+    const rows = (await job.handle("reviewedList")).reviewedStatus.items;
+    expect(rows.filter((row) => row.installed).map((row) => row.id)).toEqual(
+      phase === "failed first" ? following : [ids[0], ...following],
+    );
+    if (phase === "cancel") {
+      expect(rows[2]?.phase).toBe("cancelled");
+      const retry = (await job.handle("reviewedRetry", [ids[2]!])).reviewedStatus.items[2]!;
+      expect(retry.attempt!.id).not.toBe(rows[2]!.attempt!.id);
+      await job.handle("reviewedCancel", [ids[2]!], rows[2]!.attempt!.id);
+      await job.idle("t3");
+      expect(job.groups().at(-1)).toEqual([ids[2]]);
+      expect(job.items[2]!.installed).toBe(true);
+    }
+  },
+);
+
+it.each(["conflict", "draft", "source", "infrastructure"] as const)(
+  "isolates only pre-publication source failures (%s)",
+  async (kind) => {
+    const job = warmBurst();
+    const { ids } = job;
+    const apply = job.apply.getMockImplementation()!;
+    const bad = ids.at(-1)!;
+    job.apply.mockImplementation(async (app, change) => {
+      if (kind === "infrastructure") throw new Error("out of memory");
+      if (
+        change.patches.some((row) => row.id === bad) &&
+        (kind !== "draft" || change.patches.length > 1)
+      )
+        throw new ReviewedConflict({
+          message: "collision",
+          cause: undefined,
+          ...(kind === "source"
+            ? { sourceBuild: true }
+            : { modId: bad, retryAlone: kind === "draft" }),
+        });
+      await apply(app, change);
+    });
+    const accepted = (await job.handle("reviewedInstall", ids)).reviewedStatus.items;
+    const attempts = accepted.map((item) => item.attempt!.id);
+    expect(new Set(attempts).size).toBe(ids.length);
+    await job.idle("t3");
+    const rows = (await job.handle("reviewedList")).reviewedStatus.items;
+    expect(rows.map((item) => item.attempt!.id)).toEqual(attempts);
+    if (kind === "infrastructure") {
+      expect(job.groups()).toEqual([ids]);
+      expect(rows.every((row) => row.phase === "failed" && !row.canAdapt)).toBe(true);
+      return;
+    }
+    expect(rows.slice(0, 4).every((row) => row.installed && !row.canAdapt)).toBe(true);
+    if (kind === "draft") {
+      expect(job.groups()).toEqual([ids, ids.slice(0, 4), [bad]]);
+      expect(rows.at(-1)?.installed).toBe(true);
+    } else {
+      expect(job.groups()).toEqual(
+        kind === "source"
+          ? [ids, ids.slice(0, 3), ids.slice(3), [ids[3]], [bad]]
+          : [ids, ids.slice(0, 4)],
+      );
+      expect(rows.at(-1)).toMatchObject({ phase: "failed", canAdapt: true, canBatch: false });
+      expect(job.adaptationIds(bad)).toEqual([bad]);
+    }
+  },
+);
+
+it.each(["setup", "apply", "published", "saved", "permission", "cancelled"] as const)(
+  "offers diagnosis only after reconciling a failed pre-publication apply (%s)",
+  async (phase) => {
+    const job = fixture();
+    if (phase === "setup") job.prepare.mockRejectedValueOnce(new Error("setup failed"));
+    job.apply.mockImplementationOnce(async (_, change) => {
+      if (phase === "published") change.beforePublish?.();
+      if (phase === "saved") job.items[0]!.installed = true;
+      if (phase === "cancelled") await job.handle("reviewedCancel", ["t3:a"]);
+      throw new Error(phase === "permission" ? "permission denied" : "unclassified failure");
+    });
+    await job.handle("reviewedInstall", ["t3:a"]);
+    await job.idle("t3");
+    const { items } = (await job.handle("reviewedList")).reviewedStatus;
+    expect(items[0]).toMatchObject({ canAdapt: false, canDiagnose: phase === "apply" });
+    expect(items[0]?.installed).toBe(phase === "saved");
+    await job.close();
+  },
+);
+
+it("reconciles a failed install while another app owns its workspace", async () => {
+  const job = fixture();
+  const held = Promise.withResolvers<void>();
+  job.prepare.mockImplementation(async (app) => {
+    if (app === "editor") await held.promise;
+  });
+  job.apply.mockRejectedValueOnce(new Error("unknown build failure"));
+  await job.handle("reviewedInstall", ["editor:c", "t3:a"]);
+  await job.idle("t3");
+  try {
+    const { items } = (await job.handle("reviewedList")).reviewedStatus;
+    expect(items.find((row) => row.id === "t3:a")?.canDiagnose).toBe(true);
+    expect(items.find((row) => row.id === "editor:c")?.phase).toBe("preparing");
+  } finally {
+    held.resolve();
+    await job.idle("editor");
+    await job.close();
+  }
+});
+
+it("restores adaptation only for a persisted install conflict", async () => {
+  await using temp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "reviewed-job-"),
+  );
+  const jobs = createReviewedJobStore(temp.path);
+  await jobs.save([{ id: "t3:a", phase: "failed", failure: { kind: "conflict" } }]);
+  const job = fixture(jobs);
+  const { items } = (await job.handle("reviewedList")).reviewedStatus;
+  expect(items[0]).toMatchObject({ canAdapt: true, canBatch: false });
+  expect(job.adaptationIds("t3:a")).toEqual(["t3:a"]);
+  await job.close();
+});
+
 it("rejects unknown content, and low disk before setup, then retries one item", async () => {
   const job = fixture();
   await expect(job.handle("reviewedInstall", ["t3:a", "t3:unknown"])).rejects.toThrow("review");
@@ -315,7 +481,13 @@ it("updates only the clicked installed revision, retries the same version and re
   await job.handle("reviewedUpdate", [old.id]);
   await vi.waitFor(() => expect(job.busy()).toBe(false));
   const failed = await list();
-  expect(failed).toMatchObject({ id: old.id, installed: true, phase: "failed" });
+  expect(failed).toMatchObject({
+    id: old.id,
+    installed: true,
+    phase: "failed",
+    canDiagnose: true,
+    canAdapt: false,
+  });
   const retry = (await job.handle("reviewedRetry", [old.id])).reviewedStatus.items[0]!.attempt!;
   expect(retry.id).not.toBe(failed.attempt!.id);
   await vi.waitFor(() => expect(job.busy()).toBe(false));

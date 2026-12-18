@@ -118,7 +118,7 @@ type Props = {
 };
 type App = ArtcraftApp | ShellAppEntry;
 type StoreTab = "discover" | "apps" | "mods" | "installed";
-type StoreSort = "category" | "stars" | "name";
+type StoreSort = "category" | "popular" | "name";
 type StorePosition = {
   appId: string;
   seed: number | undefined;
@@ -748,7 +748,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const { seed, shuffle } = usePromoShuffle(back?.seed);
   const [search, setSearch] = useState(destination.query ?? back?.search ?? "");
   const [sort, setSort] = useState<StoreSort>(back?.sort ?? "category");
-  const appSort = sort === "category" ? "stars" : sort;
+  const appSort = sort === "category" ? "popular" : sort;
   const [collection, setCollection] = useState<string | null>(
     destination.collection ?? back?.collection ?? null,
   );
@@ -791,7 +791,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       canLaunch(app),
   );
   const compareApps = (a: App, b: App) =>
-    (appSort === "stars" && stars(b) - stars(a)) || label(a).localeCompare(label(b));
+    (appSort === "popular" && stars(b) - stars(a)) || label(a).localeCompare(label(b));
   const available = listed.filter((app) => app.id !== t3App.id && canLaunch(app)).sort(compareApps);
 
   const subtitle = useWorkspaceSubtitle();
@@ -1503,7 +1503,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                             <Select
                               value={sort}
                               onValueChange={(value) => {
-                                if (value === "category" || value === "stars" || value === "name")
+                                if (value === "category" || value === "popular" || value === "name")
                                   setSort(value);
                               }}
                             >
@@ -1511,15 +1511,15 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                                 <SelectValue>
                                   {sort === "category"
                                     ? gt("Category")
-                                    : sort === "stars"
-                                      ? gt("GitHub stars")
+                                    : sort === "popular"
+                                      ? gt("Most popular")
                                       : gt("Name")}
                                 </SelectValue>
                               </SelectTrigger>
                               <SelectPopup>
                                 <SelectItem value="category">{gt("Category")}</SelectItem>
-                                <SelectItem value="stars">
-                                  <T>GitHub stars</T>
+                                <SelectItem value="popular">
+                                  <T>Most popular</T>
                                 </SelectItem>
                                 <SelectItem value="name">
                                   <T>Name</T>

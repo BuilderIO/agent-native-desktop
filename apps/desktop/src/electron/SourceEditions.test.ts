@@ -722,7 +722,10 @@ it("isolates an adaptation until the exact suggestion is reviewed and rejects ed
     const file = NodePath.join(candidate.workspace, "apps/web/src/index.css");
     expect(await NodeFSP.readFile(file, "utf8")).toBe("body {}\n");
     const review = () => engine.adapt({ action: "reviewedInspect", mods, candidate });
-    await expect(review()).rejects.toThrow("no changes");
+    await expect(review()).resolves.toEqual({ patch: "" });
+    await expect(
+      engine.adapt({ action: "reviewedApply", mods, candidate, expected: "" }),
+    ).rejects.toThrow("no changes");
     await NodeFSP.writeFile(file, "body { color: green; }\n");
     const expected = (await review()).patch!;
     expect(expected).toContain("color: green");
@@ -967,6 +970,47 @@ it("refuses an update when a newly added path already contains saved user work",
   expect(await engine.diff()).toBe("");
   expect(await NodeFSP.readFile(path, "utf8")).toBe("export const user = true;\n");
   expect(await engine.installedPatches([old.patch, replacement.patch])).toEqual([old.patch]);
+});
+
+it("protects saved custom lines while allowing an adaptation on an unchanged neighbor", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "adapt-kept-"));
+  const { engine, pin, css } = await setup(root.path, "body {}\nbutton {}\n");
+  const kept = "body { color: red; }\nbutton {}\n";
+  await NodeFSP.writeFile(css, kept);
+  await engine.preview(await engine.diff());
+  const current = await engine.save();
+  const path = "apps/web/src/index.css";
+  const mods = [
+    {
+      version: 1 as const,
+      app: "t3" as const,
+      base: pin,
+      name: "Button",
+      instructions: "Color the button.",
+      patch: `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1,2 +1,2 @@\n body {}\n-button {}\n+button { color: blue; }\n`,
+    },
+  ];
+  const { candidate } = await engine.adapt({ action: "reviewedAdapt", mods });
+  if (!candidate) throw new Error("No candidate");
+  try {
+    const apply = async (text: string) => {
+      await NodeFSP.writeFile(NodePath.join(candidate.workspace, path), text);
+      const { patch: expected } = await engine.adapt({
+        action: "reviewedInspect",
+        mods,
+        candidate,
+      });
+      return engine.adapt({ action: "reviewedApply", mods, candidate, expected });
+    };
+    await expect(apply(kept.replace("red", "blue"))).rejects.toThrow("replace saved changes");
+    expect(await engine.current()).toBe(current);
+    expect(await NodeFSP.readFile(css, "utf8")).toBe(kept);
+    const next = kept.replace("button {}", "button { color: blue; }");
+    expect((await apply(next)).applied).toBe(true);
+    expect(await NodeFSP.readFile(css, "utf8")).toBe(next);
+  } finally {
+    await NodeFSP.rm(candidate.workspace, { recursive: true, force: true });
+  }
 });
 
 it("automatic adaptation activates the local T3 build and removes its exact change after restart", async () => {
