@@ -1,20 +1,16 @@
+import { AppOptionsMenu } from "./AppOptionsMenu";
 import { useGT } from "gt-react";
 import { AdvancedMenuItems } from "./customModAdvanced";
-import { CopyIcon, EllipsisIcon, GlobeIcon, HardDriveIcon } from "lucide-react";
+import { CopyIcon, GlobeIcon, HardDriveIcon } from "lucide-react";
 import { useSyncExternalStore, type ReactNode } from "react";
-import { Button } from "../ui/button";
 import {
-  Menu,
   MenuItem,
-  MenuPopup,
   MenuRadioGroup,
   MenuRadioItem,
   MenuRadioItemIndicator,
   MenuSeparator,
-  MenuTrigger,
 } from "../ui/menu";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { OriginalMark, type HistorySlot } from "./historySlot";
+import type { HistorySlot } from "./historySlot";
 
 export interface ExcalidrawEditionControls {
   readonly onWebsite: boolean;
@@ -57,80 +53,62 @@ export function ExcalidrawEditionMenu({
   if (!current && !history && !children) return null;
   const label = gt("Drawing options");
   return (
-    <Menu
+    <AppOptionsMenu
+      label={label}
+      history={history}
       onOpenChange={(open) => {
-        if (!open) return;
-        onOpen?.();
-        history?.onOpen?.();
+        if (open) onOpen?.();
       }}
     >
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <MenuTrigger
-              ref={history?.anchor}
-              render={
-                <Button size="icon-sm" variant="ghost" className="relative" aria-label={label} />
-              }
-            />
-          }
-        >
-          <EllipsisIcon />
-          <OriginalMark slot={history} />
-        </TooltipTrigger>
-        <TooltipPopup>{label}</TooltipPopup>
-      </Tooltip>
-      <MenuPopup align="end">
-        {current && (
-          <>
-            <MenuRadioGroup
-              value={current.onWebsite ? "website" : "local"}
-              onValueChange={(next) =>
-                next === "website" ? current.showWebsite() : current.showLocal()
-              }
-            >
-              <MenuRadioItem value="website" closeOnClick>
-                <span className="flex items-center gap-2">
-                  <GlobeIcon className="text-muted-foreground" />
-                  <span className="flex-1">{gt("Website drawing")}</span>
-                  <MenuRadioItemIndicator />
-                </span>
-              </MenuRadioItem>
-              <MenuRadioItem value="local" closeOnClick>
-                <span className="flex items-center gap-2">
-                  <HardDriveIcon className="text-muted-foreground" />
-                  <span className="flex-1">{gt("Local edition")}</span>
-                  <MenuRadioItemIndicator />
-                </span>
-              </MenuRadioItem>
-            </MenuRadioGroup>
-            {current.canCopy && (
-              <>
-                <MenuSeparator />
-                <MenuItem disabled={current.copying} onClick={current.copy}>
-                  <CopyIcon />
-                  {gt("Copy website drawing")}
-                </MenuItem>
-              </>
-            )}
-          </>
-        )}
-        {children && (
-          <>
-            {current && <MenuSeparator />}
-            {children}
-          </>
-        )}
-        {history && (
-          <>
-            {(current || children) && <MenuSeparator />}
-            {/* The website is not an edition, so there is no original to compare with there. */}
-            {!current?.onWebsite && history.compare}
-            {history.item}
-          </>
-        )}
-        <AdvancedMenuItems appId="excalidraw" />
-      </MenuPopup>
-    </Menu>
+      {current && (
+        <>
+          <MenuRadioGroup
+            value={current.onWebsite ? "website" : "local"}
+            onValueChange={(next) =>
+              next === "website" ? current.showWebsite() : current.showLocal()
+            }
+          >
+            <MenuRadioItem value="website" closeOnClick>
+              <span className="flex items-center gap-2">
+                <GlobeIcon className="text-muted-foreground" />
+                <span className="flex-1">{gt("Website drawing")}</span>
+                <MenuRadioItemIndicator />
+              </span>
+            </MenuRadioItem>
+            <MenuRadioItem value="local" closeOnClick>
+              <span className="flex items-center gap-2">
+                <HardDriveIcon className="text-muted-foreground" />
+                <span className="flex-1">{gt("Local edition")}</span>
+                <MenuRadioItemIndicator />
+              </span>
+            </MenuRadioItem>
+          </MenuRadioGroup>
+          {current.canCopy && (
+            <>
+              <MenuSeparator />
+              <MenuItem disabled={current.copying} onClick={current.copy}>
+                <CopyIcon />
+                {gt("Copy website drawing")}
+              </MenuItem>
+            </>
+          )}
+        </>
+      )}
+      {children && (
+        <>
+          {current && <MenuSeparator />}
+          {children}
+        </>
+      )}
+      {history && (
+        <>
+          {(current || children) && <MenuSeparator />}
+          {/* The website is not an edition, so there is no original to compare with there. */}
+          {!current?.onWebsite && history.compare}
+          {history.item}
+        </>
+      )}
+      <AdvancedMenuItems appId="excalidraw" />
+    </AppOptionsMenu>
   );
 }

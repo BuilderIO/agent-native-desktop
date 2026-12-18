@@ -30,7 +30,7 @@ it("places custom versions in the More menu only while local editing is enabled"
   const entry = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries.find(
     (app) => app.appId === "content",
   )!;
-  const menu = () => <AppPaneMoreMenu entry={{ ...entry }} mode="fullPage" triggerClassName="" />;
+  const menu = () => <AppPaneMoreMenu entry={{ ...entry }} mode="fullPage" />;
   localAppEditingEnabled.mockReturnValue(false);
   await using screen = await render(menu());
   await screen.getByRole("button", { name: "More" }).click();
@@ -79,12 +79,12 @@ it("saves, opens and removes Mail's unread shortcut with local source editing of
   const item = (name: string) => page.getByRole("menuitem", { name });
   expect(executeJavaScript).not.toHaveBeenCalled();
   await more.click();
-  await item("Save unread mail shortcut Preview").click();
-  await item("Open unread mail Preview").click();
-  await expect.element(item("Open unread mail Preview")).not.toBeInTheDocument();
+  await item("Save unread mail shortcut").click();
+  await item("Open unread mail").click();
+  await expect.element(item("Open unread mail")).not.toBeInTheDocument();
   await more.click();
   await item("Remove unread mail shortcut").click();
-  await expect.element(item("Save unread mail shortcut Preview")).toBeEnabled();
+  await expect.element(item("Save unread mail shortcut")).toBeEnabled();
   expect(executeJavaScript).toHaveBeenCalledTimes(5);
   for (const [i, action] of ["read", "save", "open", "read", "remove"].entries()) {
     expect(executeJavaScript.mock.calls[i]?.[0]).toContain(

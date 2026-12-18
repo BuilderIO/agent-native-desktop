@@ -1,10 +1,9 @@
 import type { ShellAppEntry } from "@agent-native/shell";
-import { AdvancedMenuItems } from "./customModAdvanced";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { EllipsisIcon, EyeIcon, HistoryIcon, PlusIcon, Undo2Icon } from "lucide-react";
+import { EyeIcon, HistoryIcon, PlusIcon, Undo2Icon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { customAppRecordId } from "~/components/customApps/customApp.logic";
 import { useCustomAppAgentChat } from "~/components/customApps/CustomAppMenu";
@@ -23,14 +22,13 @@ import { useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { formatRelativeTimeLabel } from "~/timestampFormat";
 import { Button } from "../ui/button";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import { MenuItem } from "../ui/menu";
 import { Popover, PopoverPopup } from "../ui/popover";
 import { toastManager } from "../ui/toast";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { switchEdition } from "./editionSwitch";
 import { noteModChanges, setEditor } from "./library";
 import { hasSource, hasT3, source } from "./sourceClient";
-import { OriginalMark, type HistorySlot } from "./historySlot";
+import type { HistorySlot } from "./historySlot";
 import { useSourceChat } from "./useSourceChat";
 
 export type CheckpointEntry = {
@@ -267,48 +265,6 @@ export function CheckpointHistoryHost({
         </PopoverPopup>
       </Popover>
     </>
-  );
-}
-
-/** The `...` menu for apps whose header has no menu of its own. History is its only item. */
-export function AppMoreMenu({
-  slot,
-  appId,
-}: {
-  readonly slot: HistorySlot;
-  readonly appId?: string | undefined;
-}) {
-  const gt = useGT();
-  const { anchor, item, compare, onOpen } = slot;
-  return (
-    <Menu onOpenChange={(open) => open && onOpen?.()}>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <MenuTrigger
-              ref={anchor}
-              render={
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  className="relative"
-                  aria-label={gt("More")}
-                />
-              }
-            />
-          }
-        >
-          <EllipsisIcon />
-          <OriginalMark slot={slot} />
-        </TooltipTrigger>
-        <TooltipPopup>{gt("More")}</TooltipPopup>
-      </Tooltip>
-      <MenuPopup align="end">
-        {compare}
-        {item}
-        {appId && <AdvancedMenuItems appId={appId} />}
-      </MenuPopup>
-    </Menu>
   );
 }
 

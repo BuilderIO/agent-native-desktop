@@ -1,3 +1,4 @@
+import { AppOptionsMenu } from "./AppOptionsMenu";
 import "~/index.css";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
@@ -6,7 +7,7 @@ import { readConfirmDialogState, respondToConfirmDialog } from "~/confirmDialog"
 import { fakeTimers, render } from "../../../test/render";
 import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { TooltipProvider } from "../ui/tooltip";
-import { AppHistory, AppMoreMenu } from "./CheckpointPopover";
+import { AppHistory } from "./CheckpointPopover";
 import { SWITCH_LIMIT_MS } from "./editionFreeze";
 import { FREEZE_LIMIT_MS, switchEdition } from "./editionSwitch";
 import {
@@ -168,7 +169,14 @@ function Menu({ current }: { readonly current: ArtcraftApp }) {
     <GTProvider translations={{ en: {} }} locale="en">
       <TooltipProvider>
         <AppHistory current={current} selected={null} enabled>
-          {(slot) => slot && <AppMoreMenu slot={slot} />}
+          {(slot) =>
+            slot && (
+              <AppOptionsMenu label="More" history={slot}>
+                {slot.compare}
+                {slot.item}
+              </AppOptionsMenu>
+            )
+          }
         </AppHistory>
         <ConfirmDialogHost />
       </TooltipProvider>

@@ -1,10 +1,11 @@
+import { AppOptionsMenu } from "./AppOptionsMenu";
 import "~/index.css";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
-import { AppMoreMenu, CheckpointHistoryHost, type CheckpointHistory } from "./CheckpointPopover";
+import { CheckpointHistoryHost, type CheckpointHistory } from "./CheckpointPopover";
 
 const now = 1_800_000_000;
 const timeline = {
@@ -33,7 +34,12 @@ async function open(history: CheckpointHistory) {
     <GTProvider translations={{ en: {} }} locale="en">
       <TooltipProvider>
         <CheckpointHistoryHost history={history} appName="Excalidraw">
-          {(slot) => <AppMoreMenu slot={slot} />}
+          {(slot) => (
+            <AppOptionsMenu label="More" history={slot}>
+              {slot.compare}
+              {slot.item}
+            </AppOptionsMenu>
+          )}
         </CheckpointHistoryHost>
       </TooltipProvider>
     </GTProvider>,
