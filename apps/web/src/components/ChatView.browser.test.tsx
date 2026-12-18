@@ -1610,7 +1610,7 @@ it("opening Settings without a page event closes the composer model picker and p
   await expect.element(permissions).not.toBeInTheDocument();
 });
 
-it("keeps Open app pane clickable beside the full-width chat controls", async () => {
+it("keeps the app and drafts when switching, closing and reopening chat tabs", async () => {
   const style = document.createElement("style");
   style.textContent = stylesheet;
   document.head.append(style);
@@ -1647,11 +1647,17 @@ it("keeps Open app pane clickable beside the full-width chat controls", async ()
       setEditor(app.id, true);
     });
     const close = page.getByRole("button", { name: "Hide app pane", exact: true });
-    await close.click();
     const open = page.getByRole("button", { name: "Open app pane", exact: true });
+    const compose = () => document.querySelector<HTMLButtonElement>("[data-new-chat-beside-app]")!;
+    const tabs = page.getByRole("navigation", { name: "Chats", exact: true });
+    const editor = page.getByTestId("composer-editor");
+    const original = router.state.location.pathname;
+    await editor.click();
+    await insertText("Remember the sketch");
+    const header = compose().closest("header")!;
+    const plainHeader = getComputedStyle(header).backgroundColor;
+    await close.click();
     await expect.element(open).toBeVisible();
-    const panel = page.getByRole("button", { name: "Toggle right panel", exact: true });
-    await expect.element(panel).toBeVisible();
     for (const width of [1460, 760, 390]) {
       await page.viewport(width, 760);
       const title = page.getByRole("heading", { level: 2 }).first().element();
@@ -1659,29 +1665,148 @@ it("keeps Open app pane clickable beside the full-width chat controls", async ()
       expect(title.getBoundingClientRect().right).toBeLessThanOrEqual(
         actions.getBoundingClientRect().left,
       );
-
-      for (const control of [panel.element(), open.element()]) {
+      expect([...actions.querySelectorAll("button")].map((button) => button.ariaLabel)).toEqual([
+        "New chat",
+        "Open app pane",
+      ]);
+      for (const control of [compose(), open.element()]) {
         const b = control.getBoundingClientRect();
         expect(
           control.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)),
         ).toBe(true);
       }
     }
-    await open.click();
-    await expect.element(close).toBeVisible();
     await page.viewport(1280, 800);
-    await close.click();
-    await panel.click();
-    await page.getByRole("button", { name: /^Files/ }).click();
-    await expect.element(panel).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(compose());
+    await expect.element(tabs).toBeVisible();
+    await expect.element(open).toBeVisible();
+    await expect.element(editor).not.toHaveTextContent("Remember the sketch");
+    await editor.click();
+    await insertText("Second draft");
+    await expect.element(editor).toHaveTextContent("Second draft");
+    await tabs.getByRole("button").first().click();
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe(original));
+    await expect.element(editor).toHaveTextContent("Remember the sketch");
+    await tabs.getByRole("button", { name: "New chat", exact: true }).last().click();
+    await expect.element(editor).toHaveTextContent("Second draft");
     await open.click();
     await expect.element(close).toBeVisible();
+    expect(getComputedStyle(compose().closest("header")!).backgroundColor).toBe(plainHeader);
+    await page.viewport(920, 740);
+    const strip = tabs.element();
+    expect(strip.scrollWidth).toBeLessThanOrEqual(strip.clientWidth);
+    const label = strip.querySelector('[aria-current="page"] span')!;
+    expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth);
+    await page.viewport(1280, 800);
+    await tabs.getByRole("button", { name: "Close New chat" }).last().click();
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe(original));
+    await expect.element(close).toBeVisible();
+    await expect.element(editor).toHaveTextContent("Remember the sketch");
+    await userEvent.click(compose());
+    await expect.element(tabs).toBeVisible();
+    await tabs.getByRole("button", { name: "Close New chat" }).last().click();
+    await expect.element(tabs).not.toBeInTheDocument();
+    await expect.element(close).toBeVisible();
+    await expect.element(editor).toHaveTextContent("Remember the sketch");
   } finally {
     setAppPaneHidden(false);
     closeEditor(app.id);
     if (previous === null) localStorage.removeItem(key);
     else localStorage.setItem(key, previous);
   }
+});
+
+it("keeps empty chat tabs routable through the app picker and restores a hidden workspace app", async () => {
+  const style = document.createElement("style");
+  style.textContent = stylesheet;
+  document.head.append(style);
+  using _style = { [Symbol.dispose]: () => style.remove() };
+  await page.viewport(1360, 850);
+  using _environment = installFakeEnvironment([]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const { enableLauncherPreview } = await import("~/lib/appLauncher");
+  const { setPickerOpen } = await import("./launcher/library");
+  const { hideWorkspaceApp } = await import("@agent-native/shell");
+  const key = "agent-native:launcher-preview";
+  const previous = localStorage.getItem(key);
+  enableLauncherPreview();
+  using cleanup = new DisposableStack();
+  cleanup.defer(() => {
+    setPickerOpen(false);
+    hideWorkspaceApp();
+    if (previous === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, previous);
+  });
+  const draftId = DraftId.make("empty-launcher");
+  useComposerDraftStore
+    .getState()
+    .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
+      threadId: ThreadId.make("empty-launcher"),
+    });
+  const original = `/draft/${draftId}`;
+  const router = getRouter(createMemoryHistory({ initialEntries: [original] }));
+  await router.load();
+  // AppRoot supplies the router.
+  await using screen = await render(<AppRoot router={router} />, { router: false });
+  const editor = page.getByTestId("composer-editor");
+  await expect.element(editor).toBeVisible();
+  const open = page.getByRole("button", { name: "Open app pane", exact: true });
+  const close = page.getByRole("button", { name: "Hide app pane", exact: true });
+  const picker = page.getByTestId("app-pane-picker");
+  const tabs = page.getByRole("navigation", { name: "Chats", exact: true });
+  const compose = () =>
+    screen.container.querySelector<HTMLButtonElement>("[data-new-chat-beside-app]")!;
+  await expect.element(open).toBeVisible();
+  expect(screen.container.querySelector("[data-chat-header] h2")).toBeNull();
+  await userEvent.click(compose());
+  await expect.element(tabs).toBeVisible();
+  await expect.element(open).toBeVisible();
+  await open.click();
+  await expect.element(picker).toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: "Mods", exact: true }))
+    .not.toBeInTheDocument();
+  expect(picker.element().querySelector("[data-tool-id]")).toBeNull();
+  await expect
+    .element(page.getByRole("button", { name: "Close chat sidebar" }))
+    .not.toBeInTheDocument();
+  await tabs.getByRole("button", { name: "Close New chat" }).last().click();
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe(original));
+  await expect.element(picker).toBeVisible();
+  await close.click();
+  await expect.element(open).toBeVisible();
+  await open.click();
+  await expect.element(picker).toBeVisible();
+  await picker.getByRole("button", { name: /Docs$/ }).first().click();
+  await expect.element(picker).not.toBeInTheDocument();
+  const docs = page.getByRole("navigation", { name: "Open apps" }).getByText(/Docs$/).first();
+  await expect.element(docs).toBeVisible();
+  await close.click();
+  await expect.element(open).toBeVisible();
+  await open.click();
+  await expect.element(docs).toBeVisible();
+  await userEvent.click(compose());
+  await expect.element(tabs).toBeVisible();
+  const selectedChat = tabs
+    .element()
+    .querySelector('[data-chat-sidebar-tab][aria-current="page"]')!;
+  const selectedApp = screen.container.querySelector(
+    '[data-launcher-tab-target][aria-current="page"]',
+  )!;
+  expect(selectedChat.getBoundingClientRect().height).toBe(
+    selectedApp.getBoundingClientRect().height,
+  );
+  expect(getComputedStyle(selectedChat).fontSize).toBe(getComputedStyle(selectedApp).fontSize);
+  expect(getComputedStyle(selectedChat.parentElement!).backgroundColor).toBe(
+    getComputedStyle(selectedApp.parentElement!).backgroundColor,
+  );
+  await tabs.getByRole("button", { name: "Close New chat" }).last().click();
+  await expect.element(tabs).not.toBeInTheDocument();
+  await expect.element(docs).toBeVisible();
+  expect(router.state.location.pathname).toBe(original);
 });
 
 it("a new thread on a branch with changes opens them from thread details", async () => {

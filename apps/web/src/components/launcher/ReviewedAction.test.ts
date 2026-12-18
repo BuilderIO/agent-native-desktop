@@ -39,15 +39,23 @@ it("follows the host's stage instead of staying on the download note", () => {
     phase: "preparing",
     setupGB: 4,
   };
-  const download = "Downloading source and tools. This can take a few minutes.";
+  const download = "Downloading app files. Happens once.";
   expect(firstSetupNote(item, gt)).toBe(download);
   expect(firstSetupNote(item, gt, "downloading")).toBe(download);
-  expect(firstSetupNote(item, gt, "installing")).toBe("Installing tools…");
-  expect(firstSetupNote(item, gt, "building")).toBe("Integrating… This can take a few minutes.");
-  // With no report between two setup jobs, the installer's own phase still says it is building.
-  expect(firstSetupNote({ ...item, phase: "building" }, gt)).toBe(
-    "Integrating… This can take a few minutes.",
+  expect(firstSetupNote(item, gt, "installing")).toBe("Setting up build tools. Happens once.");
+  expect(firstSetupNote(item, gt, "building")).toBe("Building the app.");
+  expect(firstSetupNote(item, gt, "building", { cold: true })).toBe(
+    "Slowest the first time. Then seconds.",
   );
+  // With no report between two setup jobs, the installer's own phase still says it is building.
+  expect(firstSetupNote({ ...item, phase: "building" }, gt)).toBe("Building the app.");
+  // A build this Mac has timed before quotes that time instead of the first-build warning.
+  expect(
+    firstSetupNote({ ...item, phase: "building" }, gt, "building", {
+      cold: false,
+      lastMs: 240_000,
+    }),
+  ).toBe("Last build took {duration}.");
 });
 
 it("makes no first-time claim in any phase", () => {

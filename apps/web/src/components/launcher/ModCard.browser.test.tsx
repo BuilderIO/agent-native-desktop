@@ -102,12 +102,24 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
     "designcraft-weigh-copies",
     "cadcraft-total-paths",
     "cadcraft-group-circles",
+    "filmcraft-copy-chapters",
+    "filmcraft-zoom-clicks",
+    "soundcraft-select-alternates",
+    "soundcraft-strum-chords",
     "materialcraft-find-dead-ends",
     "materialcraft-trace-impact",
     "effectcraft-find-gaps",
     "effectcraft-find-busy-frames",
     "gridcraft-unpivot-columns",
     "gridcraft-compare-sheets",
+    "notecraft-show-backlinks",
+    "notecraft-find-broken-links",
+    "mailcraft-split-inbox",
+    "mailcraft-check-audience",
+    "vectorcraft-compare-gaps",
+    "vectorcraft-flag-fractional-edges",
+    "lightcraft-focus-peaking",
+    "lightcraft-blink-compare",
     "solidcraft-check-bed-fit",
     "solidcraft-compare-blanks",
     "texturecraft-check-seams",
@@ -159,6 +171,12 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
   expect(modImages("designcraft-weigh-copies")).toEqual(galleryImages("designcraft-weigh-copies"));
   expect(modImages("cadcraft-total-paths")).toEqual(galleryImages("cadcraft-total-paths"));
   expect(modImages("cadcraft-group-circles")).toEqual(galleryImages("cadcraft-group-circles"));
+  expect(modImages("filmcraft-copy-chapters")).toEqual(galleryImages("filmcraft-copy-chapters"));
+  expect(modImages("filmcraft-zoom-clicks")).toEqual(galleryImages("filmcraft-zoom-clicks"));
+  expect(modImages("soundcraft-select-alternates")).toEqual(
+    galleryImages("soundcraft-select-alternates"),
+  );
+  expect(modImages("soundcraft-strum-chords")).toEqual(galleryImages("soundcraft-strum-chords"));
   expect(modImages("materialcraft-find-dead-ends")).toEqual(
     galleryImages("materialcraft-find-dead-ends"),
   );
@@ -173,6 +191,18 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
     galleryImages("gridcraft-unpivot-columns"),
   );
   expect(modImages("gridcraft-compare-sheets")).toEqual(galleryImages("gridcraft-compare-sheets"));
+  for (const id of [
+    "notecraft-show-backlinks",
+    "notecraft-find-broken-links",
+    "mailcraft-split-inbox",
+    "mailcraft-check-audience",
+    "vectorcraft-compare-gaps",
+    "vectorcraft-flag-fractional-edges",
+    "lightcraft-focus-peaking",
+    "lightcraft-blink-compare",
+  ]) {
+    expect(modImages(id)).toEqual(galleryImages(id));
+  }
   expect(modImages("solidcraft-check-bed-fit")).toEqual(galleryImages("solidcraft-check-bed-fit"));
   expect(modImages("solidcraft-compare-blanks")).toEqual(
     galleryImages("solidcraft-compare-blanks"),
