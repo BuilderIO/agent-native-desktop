@@ -120,248 +120,130 @@ describe("openclaw manifest", () => {
   });
 });
 
-interface FakeNode {
-  tagName: string;
-  className: string;
-  type?: string;
-  title?: string;
-  textContent: string;
-  value?: string;
-  disabled?: boolean;
-  readOnly?: boolean;
-  offsetParent?: object | null;
-  isContentEditable?: boolean;
-  isConnected: boolean;
-  dataset: Record<string, string>;
-  style: Record<string, string>;
-  attrs: Record<string, string>;
-  children: FakeNode[];
-  listeners: Record<string, Array<(event: unknown) => void>>;
-  setAttribute: (name: string, value: string) => void;
-  getAttribute: (name: string) => string | undefined;
-  appendChild: (child: FakeNode) => FakeNode;
-  addEventListener: (name: string, fn: (event: unknown) => void) => void;
-  dispatchEvent: (event: { type: string }) => void;
-  focus: () => void;
-  click: () => void;
-}
-
-function makeNode(tag: string, text = "", attrs: Record<string, string> = {}): FakeNode {
-  const node: FakeNode = {
-    tagName: tag.toUpperCase(),
-    className: "",
-    textContent: text,
-    isConnected: false,
-    dataset: {},
-    style: {},
-    attrs: { ...attrs },
-    children: [],
-    listeners: {},
-    setAttribute(name, value) {
-      this.attrs[name] = value;
+function guest() {
+  const page = document.implementation.createHTMLDocument();
+  Object.assign(HTMLDialogElement.prototype, {
+    showModal(this: HTMLDialogElement) {
+      this.open = true;
     },
-    getAttribute(name) {
-      return this.attrs[name];
+    close(this: HTMLDialogElement) {
+      this.open = false;
+      this.dispatchEvent(new Event("close"));
     },
-    appendChild(child) {
-      child.isConnected = true;
-      this.children.push(child);
-      return child;
-    },
-    addEventListener(name, fn) {
-      (this.listeners[name] ??= []).push(fn);
-    },
-    dispatchEvent(event) {
-      for (const fn of this.listeners[event.type] ?? []) fn(event);
-    },
-    focus() {},
-    click() {
-      this.dispatchEvent({ type: "click" });
-    },
-  };
-  return node;
-}
-
-function findByClass(root: FakeNode, className: string): FakeNode[] {
-  const out: FakeNode[] = [];
-  if (root.className === className) out.push(root);
-  for (const child of root.children) out.push(...findByClass(child, className));
-  return out;
+  });
+  return page;
 }
 
 describe("openclaw starter mods", () => {
-  it("estimates tokens, flags risky cues, and inserts prompt scaffolds without auto-sending", () => {
-    const body = makeNode("body");
-    const composer = makeNode("textarea");
-    composer.value = "Please run rm -rf /tmp/demo and send email to team";
-    composer.offsetParent = {};
-    const docListeners: Record<string, Array<(event: unknown) => void>> = {};
-    const document = {
-      readyState: "complete",
-      activeElement: composer,
-      body,
-      createElement: (tag: string) => makeNode(tag),
-      querySelectorAll: () => [composer],
-      addEventListener: (name: string, fn: (event: unknown) => void) => {
-        (docListeners[name] ??= []).push(fn);
-      },
-    };
-    const HTMLTextAreaElement = { prototype: {} as Record<string, unknown> };
-    Object.defineProperty(HTMLTextAreaElement.prototype, "value", {
-      set(this: FakeNode, next: string) {
-        this.value = next;
-      },
-      configurable: true,
-    });
-
-    NodeVM.runInNewContext(promptPreflightScript, {
-      document,
-      HTMLTextAreaElement,
-      Event: class {
-        type: string;
-        constructor(type: string) {
-          this.type = type;
-        }
-      },
-      Array,
-      Object,
-      Math,
-      String,
-    });
-
-    const badge = findByClass(body, "an-oc-preflight-badge")[0]!;
-    const risk = findByClass(body, "an-oc-preflight-risk")[0]!;
-    expect(badge.textContent).toContain("Preflight · ~13 tok");
-    expect(risk.style.display).toBe("block");
-    expect(risk.textContent).toContain("destructive shell");
-    expect(risk.textContent).toContain("external send");
-
-    const planBtn = findByClass(body, "an-oc-preflight-btn").find(
-      (btn) => btn.textContent === "Plan first",
-    )!;
-    planBtn.click();
-    expect(composer.value).toMatch(/^Before making any changes, outline a short plan/);
+  it("interrupts only risky sends and confirms only the unchanged prompt once", () => {
+    const page = guest();
+    page.body.innerHTML = `<div class="agent-chat__input">
+      <textarea></textarea><button class="chat-send-btn--send"><span></span></button>
+    </div><textarea id="other"></textarea>`;
+    const field = page.querySelector("textarea")!;
+    const send = page.querySelector("button")!;
+    const sent: string[] = [];
+    send.onclick = () => sent.push(field.value);
+    NodeVM.runInNewContext(promptPreflightScript, { document: page });
+    const enter = (target: Element, options: KeyboardEventInit = {}) =>
+      target.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          bubbles: true,
+          cancelable: true,
+          key: "Enter",
+          ...options,
+        }),
+      );
+    field.value = "Summarize the release notes";
+    send.click();
+    expect(sent).toEqual([field.value]);
+    field.value = "Explain git reset --hard";
+    expect(enter(field)).toBe(true);
+    field.value = "Run git reset --hard";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(enter(field, { shiftKey: true })).toBe(true);
+    expect(enter(field, { isComposing: true })).toBe(true);
+    expect(enter(page.querySelector("#other")!)).toBe(true);
+    expect(page.querySelector("dialog")).toBeNull();
+    expect(enter(field)).toBe(false);
+    expect(page.querySelector("dialog")?.textContent).toContain("uncommitted changes");
+    page.querySelector<HTMLButtonElement>("dialog button")!.click();
+    expect(field.value).toBe("Run git reset --hard");
+    send.querySelector("span")!.click();
+    field.value = "Send an email";
+    page.querySelector<HTMLButtonElement>("dialog .primary")!.click();
+    expect(sent).toHaveLength(1);
+    send.click();
+    expect(page.querySelector("dialog")?.textContent).toContain("outside this session");
+    page.querySelector<HTMLButtonElement>("dialog .primary")!.click();
+    expect(sent).toEqual(["Summarize the release notes", "Send an email"]);
+    expect(page.querySelector("dialog")).toBeNull();
+    send.click();
+    expect(sent).toHaveLength(2);
+    expect(page.querySelector("dialog")).toBeTruthy();
   });
 
-  it("collapses Prompt Preflight by default on narrow windows so it does not obscure chat", () => {
-    const runAtWidth = (innerWidth: number) => {
-      const resizeListeners: Array<() => void> = [];
-      const viewport = {
-        innerWidth,
-        addEventListener(type: string, listener: () => void) {
-          if (type === "resize") resizeListeners.push(listener);
-        },
-      };
-      const body = makeNode("body");
-      const composer = makeNode("textarea");
-      composer.value = "";
-      composer.offsetParent = {};
-      const document = {
-        readyState: "complete",
-        activeElement: composer,
-        body,
-        createElement: (tag: string) => makeNode(tag),
-        querySelectorAll: () => [composer],
-        addEventListener: () => {},
-      };
-      NodeVM.runInNewContext(promptPreflightScript, {
-        document,
-        window: viewport,
-        HTMLTextAreaElement: { prototype: {} },
-        Event: class {
-          type: string;
-          constructor(type: string) {
-            this.type = type;
-          }
-        },
-        Array,
-        Object,
-        Math,
-        String,
-      });
-      const panel = findByClass(body, "an-oc-preflight")[0]!;
-      const toggle = findByClass(body, "an-oc-preflight-btn")[0]!;
-      return {
-        panel,
-        toggle,
-        resize(width: number) {
-          viewport.innerWidth = width;
-          for (const listener of resizeListeners) listener();
-        },
-      };
+  it("scopes the editable handoff to one conversation and redacts again on copy", async () => {
+    const page = guest();
+    page.body.innerHTML = `<openclaw-chat-pane class="chat-pane-cache__pane--active">
+      <div class="chat-header-session-menu__panel"></div>
+      <div class="chat-thread">
+        <div class="chat-group user"><p class="chat-text">Check sk-secret1234567890</p></div>
+        <div class="chat-group tool"><p class="chat-text">Tool output</p></div>
+        <div class="chat-group assistant"><p class="chat-text">Bearer abcdef1234567890 and ?token=hidden</p></div>
+      </div>
+    </openclaw-chat-pane>
+    <div class="chat-thread"><div class="chat-group user"><p class="chat-text">Other session</p></div></div>`;
+    const copies: string[] = [];
+    const clipboard = {
+      writeText: async (text: string) => {
+        copies.push(text);
+      },
     };
-
-    const narrow = runAtWidth(820);
-    expect(narrow.panel.dataset.collapsed).toBe("true");
-    expect(narrow.toggle.textContent).toBe("Show");
-    narrow.toggle.click();
-    expect(narrow.panel.dataset.collapsed).toBe("false");
-    expect(narrow.toggle.textContent).toBe("Hide");
-    narrow.resize(1280);
-    narrow.resize(820);
-    expect(narrow.panel.dataset.collapsed).toBe("false");
-
-    const wide = runAtWidth(1280);
-    expect(wide.panel.dataset.collapsed).toBe("false");
-    expect(wide.toggle.textContent).toBe("Hide");
-    wide.resize(960);
-    expect(wide.panel.dataset.collapsed).toBe("true");
-    wide.resize(961);
-    expect(wide.panel.dataset.collapsed).toBe("false");
-    wide.toggle.click();
-    wide.resize(820);
-    wide.resize(1280);
-    expect(wide.panel.dataset.collapsed).toBe("true");
-  });
-
-  it("extracts visible turns into a redacted Markdown brief without leaking tokens", async () => {
-    const body = makeNode("body");
-    const turn = (role: string, text: string) => ({
-      classList: { contains: (name: string) => name === role },
-      querySelectorAll: (selector: string) =>
-        selector === ".chat-text" ? [{ textContent: text }] : [],
-    });
-    const turns = [
-      turn("user", "User asked with key sk-secret1234567890 and Bearer abcdef1234567890"),
-      turn("assistant", "Assistant saw https://local.test/?token=supersecret123"),
-    ];
-    let resolveCopied!: (text: string) => void;
-    const copiedPromise = new Promise<string>((resolve) => {
-      resolveCopied = resolve;
-    });
-    const document = {
-      title: "OpenClaw Control",
-      readyState: "complete",
-      body,
-      createElement: (tag: string) => makeNode(tag),
-      querySelectorAll: (selector: string) => (selector === ".chat-group" ? turns : []),
-      addEventListener: () => {},
-    };
-
     NodeVM.runInNewContext(sessionBriefScript, {
-      document,
-      navigator: {
-        clipboard: {
-          writeText: async (text: string) => {
-            resolveCopied(text);
-          },
-        },
-      },
-      Array,
-      String,
-      setTimeout: () => 0,
+      document: page,
+      MutationObserver,
+      navigator: { clipboard },
     });
-
-    const button = findByClass(body, "an-oc-brief-btn")[0]!;
-    button.click();
-    const copied = await copiedPromise;
-
-    expect(copied).toContain("# OpenClaw Control");
-    expect(copied).toContain("### user");
-    expect(copied).toContain("### assistant");
-    expect(copied).toContain("[REDACTED]");
-    expect(copied).not.toContain("sk-secret1234567890");
-    expect(copied).not.toContain("abcdef1234567890");
-    expect(copied).not.toContain("supersecret123");
+    const menu = page.querySelector(".chat-header-session-menu__panel")!;
+    expect(page.querySelector("button")).toBeNull();
+    const toggle = (newState: string) =>
+      menu.dispatchEvent(Object.assign(new Event("beforetoggle"), { newState }));
+    toggle("open");
+    menu.innerHTML = '<button data-value="copy-session-link">Copy link</button>';
+    await Promise.resolve();
+    const action = menu.querySelector<HTMLButtonElement>(".an-oc-copy")!;
+    action.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Enter" }));
+    toggle("closed");
+    expect(menu.querySelector(".an-oc-copy")).toBeNull();
+    const field = page.querySelector("textarea")!;
+    expect(field.value).toBe(
+      "Request: Check [REDACTED]\n\nOpenClaw: Bearer [REDACTED] and ?token=[REDACTED]",
+    );
+    expect(copies).toEqual([]);
+    field.value = "Next step: retry with api_key=private";
+    await page.querySelector<HTMLButtonElement>("dialog .primary")!.onclick!(
+      new PointerEvent("click"),
+    );
+    expect(copies).toEqual(["Next step: retry with api_key=[REDACTED]"]);
+    page.dispatchEvent(
+      new KeyboardEvent("keydown", { code: "KeyE", shiftKey: true, altKey: true }),
+    );
+    page.querySelector<HTMLButtonElement>("dialog button")!.click();
+    expect(copies).toHaveLength(1);
+    clipboard.writeText = async () => {
+      throw new Error("Clipboard unavailable");
+    };
+    page.dispatchEvent(
+      new KeyboardEvent("keydown", { code: "KeyE", shiftKey: true, altKey: true }),
+    );
+    const fallback = page.querySelector("textarea")!;
+    fallback.value = "password=private";
+    await page.querySelector<HTMLButtonElement>("dialog .primary")!.onclick!(
+      new PointerEvent("click"),
+    );
+    expect(fallback.value).toBe("password=[REDACTED]");
+    expect(fallback.selectionEnd).toBe(fallback.value.length);
+    expect(page.querySelector("dialog [role=status]")?.textContent).toContain("keyboard");
   });
 });

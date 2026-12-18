@@ -64,16 +64,12 @@ export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
       ),
     ],
     "prompt-preflight": [
-      gt("Prompt Preflight & Action Guard"),
-      gt(
-        "Show live token estimates, flag high-impact actions before sending, and insert plan-first or read-only prompt scaffolds (Option+Shift+P).",
-      ),
+      gt("Check before sending"),
+      gt("Spot a risky action in your prompt before it runs."),
     ],
     "session-brief-export": [
-      gt("Redacted Session Brief"),
-      gt(
-        "Copy visible turns as a secret-redacted Markdown brief for handing off to another Agent Native workspace (Option+Shift+E).",
-      ),
+      gt("Copy a handoff"),
+      gt("Take a clean summary of this session into another workspace."),
     ],
     "responsive-bar": [
       gt("Responsive Viewport Bar"),
