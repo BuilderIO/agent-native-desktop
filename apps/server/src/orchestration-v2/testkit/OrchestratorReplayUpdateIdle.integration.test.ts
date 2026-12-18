@@ -123,7 +123,10 @@ const layerRestartCheck = (layerDatabase: typeof SqlitePersistence.layerMemory) 
   DesktopUpdateSafety.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
-        ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
+        ProjectionStore.layer.pipe(
+          Layer.provide(layerDatabase),
+          Layer.provide(NodeCrypto.layerDigest),
+        ),
         Layer.fresh(ThreadCommandExecutor.layer),
         // The runtime's queue: a settled restart also shows every follow-up left it.
         ProviderContinuationRequests.layer,
@@ -585,7 +588,10 @@ describe("automatic restart while an agent's follow-up is not yet saved", () => 
             DesktopUpdateSafety.layer.pipe(
               Layer.provide(
                 Layer.mergeAll(
-                  ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
+                  ProjectionStore.layer.pipe(
+                    Layer.provide(layerDatabase),
+                    Layer.provide(NodeCrypto.layerDigest),
+                  ),
                   layerCommandExecutor,
                   // The control leaves the queue out, so the command lock alone has to refuse it.
                   arrivesDuringPause ? Layer.empty : ProviderContinuationRequests.layer,
