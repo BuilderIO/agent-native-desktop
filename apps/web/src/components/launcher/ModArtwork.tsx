@@ -236,6 +236,11 @@ const summaries = new Map([
     msg("Give the short version of a talk without deleting the technical slides from your deck."),
   ],
   ["openslide-speaker-notes", msg("See which slides run long before you present.")],
+  ["openslide-print-handouts", msg("Put three slides beside ruled note space on each PDF page.")],
+  [
+    "openslide-loop-slides",
+    msg("Let a product demo repeat on a booth screen while the opening slides play only once."),
+  ],
   ["openpencil-agent-mentions", msg("Apply layout and copy fixes from design comments.")],
   ["openpencil-spacing-guides", msg("Spot the one uneven gap in a row of cards.")],
   [

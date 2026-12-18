@@ -651,6 +651,16 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         description: sourcePackages["openslide-speaker-notes"].manifest.description,
         sha256: sourcePackages["openslide-speaker-notes"].patchId,
       },
+      {
+        name: sourcePackages["openslide-print-handouts"].manifest.title,
+        description: sourcePackages["openslide-print-handouts"].manifest.description,
+        sha256: sourcePackages["openslide-print-handouts"].patchId,
+      },
+      {
+        name: sourcePackages["openslide-loop-slides"].manifest.title,
+        description: sourcePackages["openslide-loop-slides"].manifest.description,
+        sha256: sourcePackages["openslide-loop-slides"].patchId,
+      },
     ],
     webDir: "apps/demo",
     nodeMajor: 26,
