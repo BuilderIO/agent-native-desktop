@@ -1,3 +1,4 @@
+import { requestConfirmDialog } from "../../confirmDialog";
 import { requestConnectAi } from "~/lib/connectAi";
 import { ReviewedProgress, useRepairPhase } from "./ReviewedProgress";
 import {
@@ -9,7 +10,7 @@ import {
   type GetStage,
 } from "./getProgress";
 import { useLocalModRefresh } from "./localModRefresh";
-import { useId, type ReactNode } from "react";
+import { useContext, useId, type ReactNode } from "react";
 import { useRouter } from "@tanstack/react-router";
 import { openModChat } from "./modAppChat";
 import { MOD_JOB_FAILURE_TEXT, modFailureMessage, modJobStore } from "./modJobs";
@@ -20,7 +21,7 @@ import { MessageCircleIcon, Undo2Icon } from "lucide-react";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { StoreActionButton } from "./StoreActionButton";
-import { ModManageMenu } from "./ModManageMenu";
+import { ModBatchRow, ModManageMenu } from "./ModManageMenu";
 import type { ReviewedMod, ReviewedMods } from "./useReviewedMods";
 
 // The installer reports one app-wide preview lock on every reviewed item.
@@ -459,23 +460,36 @@ export function ReviewedAction({
   management?: boolean;
 }) {
   const gt = useGT();
+  const activity = useContext(ModBatchRow);
   const action = useReviewedAction(item, controller, management)!;
   const disabled = controller.busy || !!item.disabledReason;
   const menuAction =
-    management && item.installed && action.run && !action.connectAI
+    (management || activity) && item.installed && action.run && !action.connectAI
       ? {
           label: action.label,
           onSelect: action.run,
           disabled: action.update ? !!item.disabledReason : disabled,
         }
       : undefined;
+  const remove = action.remove;
+  const confirmRemove = async () => {
+    const confirmed = await requestConfirmDialog(gt("Uninstall {name}?", { name: item.name }), {
+      variant: "destructive",
+      confirmLabel: gt("Uninstall mod"),
+    });
+    if (confirmed) remove?.onSelect();
+  };
   const menuItems = [
     ...(menuAction ? [menuAction] : []),
     ...(action.rollback ? [{ ...action.rollback, disabled }] : []),
-    ...(action.remove ? [{ ...action.remove, disabled }] : []),
+    ...(remove
+      ? [{ ...remove, disabled, onSelect: activity ? confirmRemove : remove.onSelect }]
+      : []),
   ];
   const hasRepairChat = item.phase === "failed" && !!repairChat(item);
   const failure = useReviewedError(item);
+  if (activity && !item.installed && !action.pending)
+    return <span className="text-destructive">{gt("Needs attention")}</span>;
   const error =
     action.pending || action.adapt
       ? undefined
@@ -486,7 +500,8 @@ export function ReviewedAction({
       role="status"
     >
       {error ? <span className="wrap-anywhere text-destructive">{error}</span> : null}
-      {(!menuAction || hasRepairChat) &&
+      {!(activity && action.reopen) &&
+      (!menuAction || hasRepairChat) &&
       (!management || item.installed || item.phase !== "idle") &&
       !(item.installed && !item.updateAvailable && action.ready) ? (
         <ReviewedButton action={action} item={item} />

@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 import { StoreShare, StoreDetailHeader } from "./StoreShare";
 import { modLink } from "./storeLinks";
 import { ModAction, ModAppLabel, ModListing } from "./ModListing";
-import { ModDetailOpen } from "./ModManageMenu";
+import { ModBatchRow, ModDetailOpen } from "./ModManageMenu";
 import { ReviewedProgress } from "./ReviewedProgress";
 import { ModArtwork, modDescription, modImages, modSummary } from "./ModArtwork";
 import { modAppBadge } from "./StoreArt";
@@ -242,7 +242,7 @@ export function ModCard(props: ModCardProps) {
             <ModDetailOpen
               value={props.appId && !props.sidebar ? store?.modTarget(props.appId) : null}
             >
-              {action}
+              <ModBatchRow value={null}>{action}</ModBatchRow>
             </ModDetailOpen>
           </div>
         </div>
@@ -281,15 +281,20 @@ export function ModCard(props: ModCardProps) {
   }
   if (props.batchRow) {
     return (
-      <button
-        type="button"
-        ref={restoreTrigger}
-        onClick={showDetails}
-        className="group/mod flex min-w-0 items-center gap-2 rounded-md py-1 text-start focus-visible:outline-2 focus-visible:outline-ring"
-      >
-        {promoId && <ModArtwork id={promoId} small="mini" />}
-        <span className="min-w-0 wrap-anywhere font-medium group-hover/mod:underline">{name}</span>
-      </button>
+      <>
+        <button
+          type="button"
+          ref={restoreTrigger}
+          onClick={showDetails}
+          className="group/mod flex min-w-0 items-center gap-2 rounded-md py-1 text-start focus-visible:outline-2 focus-visible:outline-ring"
+        >
+          {promoId && <ModArtwork id={promoId} small="mini" />}
+          <span className="min-w-0 wrap-anywhere font-medium group-hover/mod:underline">
+            {name}
+          </span>
+        </button>
+        <div className="max-w-1/2 shrink-0 empty:hidden">{action}</div>
+      </>
     );
   }
   if (images[0] && isPromoTile({ ...props, promoId })) {
