@@ -159,6 +159,9 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
     batchTrigger.current?.focus({ preventScroll: true });
     batchTrigger.current = null;
   }
+  const showCustomFooter =
+    browsing && !preparing && !tab?.photo && (available || (hasSource && app.web));
+  const onGoToApp = "tab" in props ? props.onGoToApp : undefined;
   return (
     <aside
       aria-label={title}
@@ -358,26 +361,30 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
           <div data-style-controls={app.id} />
         )}
       </div>
-      {browsing && !preparing && !tab?.photo && (available || (hasSource && app.web)) && (
+      {(showCustomFooter || onGoToApp) && (
         <div className="space-y-2 border-t p-3">
-          <ReviewedPreviewNotice items={reviewed.items.filter((item) => item.appId === app.id)} />
-          <Button className="w-full" variant="outline" onClick={() => select("tools")}>
-            <PencilIcon />
-            {gt("Custom mods")}
-            <ChevronRightIcon className="ms-auto" />
-          </Button>
-        </div>
-      )}
-      {"tab" in props && props.onGoToApp && (
-        <div className="p-3 pt-0">
-          <Button
-            className="w-full"
-            variant={showReopen ? "outline" : "default"}
-            onClick={props.onGoToApp}
-          >
-            {gt("Go to app")}
-            <ChevronRightIcon />
-          </Button>
+          {showCustomFooter && (
+            <>
+              <ReviewedPreviewNotice
+                items={reviewed.items.filter((item) => item.appId === app.id)}
+              />
+              <Button className="w-full" variant="outline" onClick={() => select("tools")}>
+                <PencilIcon />
+                {gt("Custom mods")}
+                <ChevronRightIcon className="ms-auto" />
+              </Button>
+            </>
+          )}
+          {onGoToApp && (
+            <Button
+              className="w-full"
+              variant={showReopen ? "outline" : "default"}
+              onClick={onGoToApp}
+            >
+              {gt("Go to app")}
+              <ChevronRightIcon />
+            </Button>
+          )}
         </div>
       )}
     </aside>
