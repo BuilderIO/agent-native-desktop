@@ -30,9 +30,19 @@ describe("workspace app guides", () => {
       { app: "meeting-notes", name: "Meeting Notes" },
     ];
     expect(context.text).not.toContain("custom_app_prepare");
-    const edits = buildAppGuideContext(builtIns, [], "mcp__t3-code__", true);
+    const edits = buildAppGuideContext(builtIns, [], "mcp__t3-code__", {
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      localAppEditingEnabled: true,
+    });
     expect(edits.text).toContain("mcp__t3-code__custom_app_prepare");
     expect(new TextEncoder().encode(edits.text).byteLength).toBeLessThanOrEqual(4096);
+    const blocked = buildAppGuideContext(builtIns, [], "mcp__t3-code__", {
+      runtimeMode: "auto",
+      interactionMode: "plan",
+      localAppEditingEnabled: false,
+    });
+    expect(new TextEncoder().encode(blocked.text).byteLength).toBeLessThanOrEqual(4096);
     const allApps = buildAppGuideContext(builtIns);
     const piApps = buildAppGuideContext(builtIns, [], "mcp__t3-code__");
     expect(new TextEncoder().encode(piApps.text).byteLength).toBeLessThanOrEqual(4096);
@@ -250,6 +260,20 @@ describe("workspace app guides", () => {
     expect(withManifest.text).toContain("update-content-page");
     expect(withManifest.text).toContain("append-content-checklist");
     expect(withManifest.deliveredTools).toEqual([]);
+  });
+
+  it.each([
+    { organization: "Example", lockedSettings: ["localAppEditingEnabled"] },
+    { organization: "Example", lockedSettings: [], limits: { maxRuntimeMode: "auto" as const } },
+  ])("does not suggest unavailable permission changes under policy %o", (managedPolicy) => {
+    const { text } = buildAppGuideContext([{ app: "slides", name: "Decks" }], [], "", {
+      runtimeMode: "auto",
+      interactionMode: "default",
+      localAppEditingEnabled: false,
+      managedPolicy,
+    });
+    expect(text).toContain("Blocked by administrator");
+    expect(text).not.toMatch(/model picker|Settings → Labs|custom_app_prepare/);
   });
 
   it("tells the model the apps grid opens by itself so it answers without a tool call or a false failure", () => {
