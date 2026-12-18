@@ -6,7 +6,7 @@ made, endorsed, or supported by the OpenPencil maintainers. "OpenPencil" is the 
 project and is used here only to identify the software.
 
 OpenPencil is licensed under the MIT License (the `LICENSE` file in this folder).
-The base patch and reviewed mod in this folder are licensed under the MIT License as well.
+The base patch and reviewed mods in this folder are licensed under the MIT License as well.
 
 - Upstream app: https://github.com/open-pencil/open-pencil
 - Pinned release: `0.19.0-beta.1` (`master`)
@@ -19,6 +19,10 @@ The base patch and reviewed mod in this folder are licensed under the MIT Licens
     The previous Canvas comments patch is retained for existing installations.
   - `Compare gaps` (`openpencil-spacing-guides/changes.patch`): compare adjacent gaps in free-positioned rows and columns from View or with Alt+Shift+R.
   - `Stress test text` (`openpencil-stress-test-text/changes.patch`): compare a selected frame with longer labels from Text or with Alt+Shift+T.
+  - `Simulate colorblindness` (`openpencil-simulate-colorblindness/changes.patch`) adds
+    View > Color vision to simulate four types of color vision deficiency on the canvas only.
+  - `Merge shades` (`openpencil-merge-shades/changes.patch`) groups similar solid fills and
+    strokes in the selection from the Edit menu. One undo restores every changed color.
 
 Agent Native does not redistribute a prebuilt OpenPencil. Get fetches the pinned upstream
 revision, installs dependencies with `--ignore-scripts`, fetches the SHA-256-pinned

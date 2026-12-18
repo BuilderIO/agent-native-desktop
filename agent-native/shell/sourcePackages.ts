@@ -3,6 +3,8 @@ import opendawStripSilence from "../mods/opendaw/opendaw-strip-silence/mod.json"
 import openpencilAgentMentions from "../mods/openpencil/openpencil-agent-mentions/mod.json" with { type: "json" };
 import openpencilSpacingGuides from "../mods/openpencil/openpencil-spacing-guides/mod.json" with { type: "json" };
 import openpencilStressTestText from "../mods/openpencil/openpencil-stress-test-text/mod.json" with { type: "json" };
+import openpencilSimulateColorblindness from "../mods/openpencil/openpencil-simulate-colorblindness/mod.json" with { type: "json" };
+import openpencilMergeShades from "../mods/openpencil/openpencil-merge-shades/mod.json" with { type: "json" };
 import openslideAgentMentions from "../mods/openslide/openslide-agent-mentions/mod.json" with { type: "json" };
 import openslideSkipSlides from "../mods/openslide/openslide-skip-slides/mod.json" with { type: "json" };
 import openslideSpeakerNotes from "../mods/openslide/openslide-speaker-notes/mod.json" with { type: "json" };
@@ -62,6 +64,14 @@ export const sourcePackages = {
   "openpencil-stress-test-text": {
     manifest: openpencilStressTestText,
     patchId: "0f9286a34f97a05d1eb0fafb5e5e1e921e83f0caa627d3061fb02ea8b3d7e241",
+  },
+  "openpencil-simulate-colorblindness": {
+    manifest: openpencilSimulateColorblindness,
+    patchId: "f5cbac918d0c1879b1f53566e0756f6173ac7efc8cf63f1590c07c5e1851b214",
+  },
+  "openpencil-merge-shades": {
+    manifest: openpencilMergeShades,
+    patchId: "e887a7ec447170201511411b2eaa72264e1341f562459f5938b7287dcb651149",
   },
   "openslide-agent-mentions": {
     manifest: openslideAgentMentions,

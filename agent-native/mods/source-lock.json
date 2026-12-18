@@ -19,6 +19,8 @@
   "opendaw/opendaw-count-in": "51688677f96c108b8e6966fd6e899d1447a0b7565dcfe75f7db68f3c4b8b4c35",
   "opendaw/opendaw-strip-silence": "365064b4024ae66f9d50bf1dafc2aca5677fd545f730f37b153b0018058de05b",
   "openpencil/openpencil-agent-mentions": "b072b07d7619b57d355530159f8f77a9e4c003151c939d35841b84800fc0a7bb",
+  "openpencil/openpencil-merge-shades": "887f6c3bf163b8c6d08302ce5557c1ac5c1f83acc2c5607d764a7feaf0df0ce7",
+  "openpencil/openpencil-simulate-colorblindness": "af7a1bf385e51a8c84b61c6e6e423590a98962327ec288fa8060fb736c126bea",
   "openpencil/openpencil-spacing-guides": "40824867ec5d02c78d6efb013be6f96b3213ec20482e5f94770b5e74d26e85cd",
   "openpencil/openpencil-stress-test-text": "edf1573aae784af35673c84fcc18a84caecc6b1914ab5a73d54c5c49a224e531",
   "openslide/openslide-agent-mentions": "2a784c03cf22d25f11ae6edf9b780264be9da4d768e39b9247c834545f0e3746",

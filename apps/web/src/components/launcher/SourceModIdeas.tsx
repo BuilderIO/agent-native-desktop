@@ -199,6 +199,24 @@ const ideas = new Map(
         icon: TypeIcon,
         instructions: sourcePackages["openpencil-stress-test-text"].manifest.metadata.intent,
       },
+      {
+        name: msg("Simulate colorblindness"),
+        patchSha256: sourcePackages["openpencil-simulate-colorblindness"].patchId,
+        patchSummary: msg(
+          "See which red and green chart lines become indistinguishable without changing a single fill.",
+        ),
+        icon: ApertureIcon,
+        instructions: sourcePackages["openpencil-simulate-colorblindness"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Merge shades"),
+        patchSha256: sourcePackages["openpencil-merge-shades"].patchId,
+        patchSummary: msg(
+          "Turn six nearly identical grays into one consistent fill across the selection.",
+        ),
+        icon: PaletteIcon,
+        instructions: sourcePackages["openpencil-merge-shades"].manifest.metadata.intent,
+      },
     ],
     openslide: [
       {

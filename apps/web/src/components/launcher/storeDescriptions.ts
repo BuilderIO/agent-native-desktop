@@ -125,6 +125,12 @@ const descriptions: Readonly<Record<string, string>> = {
   "openpencil-stress-test-text": msg(
     "Stretch labels by 35% to see which buttons break when the design gets translated.",
   ),
+  "openpencil-simulate-colorblindness": msg(
+    "See which red and green chart lines become indistinguishable without changing a single fill.",
+  ),
+  "openpencil-merge-shades": msg(
+    "Turn six nearly identical grays into one consistent fill across the selection.",
+  ),
   "openslide-agent-mentions": msg(
     "Tag @Claude or @ChatGPT on any slide comment to tighten copy, charts, or layout without leaving the deck.",
   ),
