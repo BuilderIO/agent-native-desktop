@@ -35,13 +35,18 @@ const transport = vi.hoisted(() => {
     source,
     skipped: false,
     connected: false,
+    rememberThreadLayout: vi.fn(),
     createThread: vi.fn(),
     sendTurn: vi.fn(),
     store,
   };
 });
 vi.mock("~/shortcuts/dispatcher", () => ({ dispatchMenuAction: vi.fn() }));
-vi.mock("~/appChatStore", () => ({ rememberAppLaunch: vi.fn() }));
+vi.mock("~/appChatStore", () => ({
+  rememberAppLaunch: vi.fn(),
+  readThreadLayout: vi.fn(),
+  rememberThreadLayout: transport.rememberThreadLayout,
+}));
 vi.mock("./modJobGateway", () => ({ modJobGateway: transport }));
 vi.mock("./modAppChat", () => ({ openModChat: vi.fn() }));
 vi.mock("./sourceAgent", () => ({
@@ -52,7 +57,6 @@ vi.mock("~/lib/appLauncher", () => ({
   exploringWithoutAI: () => transport.skipped,
   setExploringWithoutAI: vi.fn(),
 }));
-vi.mock("~/launcherThreadTabs", () => ({ threadSelection: { current: null } }));
 vi.mock("~/state/environments", () => ({ readPrimaryEnvironmentId: () => "local" }));
 vi.mock("~/rpc/atomRegistry", () => ({
   appAtomRegistry: { subscribe: () => () => {}, get: () => new Map([["local", { settings: {} }]]) },
@@ -174,6 +178,10 @@ it("runs T3 setup exactly once after reconnect and preserves a newer selection",
   expect(calls).toEqual(["unavailable", "superseded", "unavailable"]);
   expect(transport.source).toHaveBeenCalledOnce();
   expect(isAppInstalled("t3")).toBe(true);
+  expect(transport.rememberThreadLayout).toHaveBeenCalledExactlyOnceWith(
+    "local:" + (await install.thread)?.threadId,
+    { active: "editor:t3", tabs: ["editor:t3"], chat: true },
+  );
 });
 
 it("accepts a visible Design shell selection without requiring a local editor", async () => {
