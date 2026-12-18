@@ -204,6 +204,42 @@ const ideas = new Map(
         instructions: sourcePackages["pdfcraft-find-blanks"].manifest.metadata.intent,
       },
     ],
+    deckcraft: [
+      {
+        name: msg("Estimate pacing"),
+        capture: "deckcraft-estimate-pacing" as const,
+        patchSummary: msg(
+          "Spot slides whose speaker notes take longer to read than the time you set.",
+        ),
+        icon: PlayIcon,
+        instructions: editorPatchIntents.deckcraft,
+      },
+      {
+        name: msg("Flag overflow"),
+        capture: "deckcraft-flag-overflow" as const,
+        patchSha256: sourcePackages["deckcraft-flag-overflow"].patchId,
+        patchSummary: msg("Jump to text boxes that still spill past their edges after auto-fit."),
+        icon: EyeIcon,
+        instructions: sourcePackages["deckcraft-flag-overflow"].manifest.metadata.intent,
+      },
+    ],
+    wordcraft: [
+      {
+        name: msg("Find repeats"),
+        capture: "wordcraft-find-repeats" as const,
+        patchSummary: msg("Jump between copies of the same paragraph in your document."),
+        icon: CopyIcon,
+        instructions: editorPatchIntents.wordcraft,
+      },
+      {
+        name: msg("Check acronyms"),
+        capture: "wordcraft-check-acronyms" as const,
+        patchSha256: sourcePackages["wordcraft-check-acronyms"].patchId,
+        patchSummary: msg("Find acronyms used before you spell them out."),
+        icon: FileSearchIcon,
+        instructions: sourcePackages["wordcraft-check-acronyms"].manifest.metadata.intent,
+      },
+    ],
     gridcraft: [
       {
         name: msg("Unpivot columns"),
@@ -253,6 +289,15 @@ const ideas = new Map(
         ),
         icon: PinIcon,
         instructions: editorPatchIntents.posthog,
+      },
+      {
+        name: msg("Rotate dashboards"),
+        patchSha256: sourcePackages["posthog-rotate-dashboards"].patchId,
+        patchSummary: msg(
+          "Cycle through product, revenue and reliability dashboards on one fullscreen team display.",
+        ),
+        icon: RepeatIcon,
+        instructions: sourcePackages["posthog-rotate-dashboards"].manifest.metadata.intent,
       },
     ],
     opendaw: [
@@ -308,6 +353,15 @@ const ideas = new Map(
         ),
         icon: TypeIcon,
         instructions: sourcePackages["openpencil-stress-test-text"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Preview breakpoints"),
+        patchSha256: sourcePackages["openpencil-preview-breakpoints"].patchId,
+        patchSummary: msg(
+          "See the same checkout at phone, tablet and desktop widths before a button wraps offscreen.",
+        ),
+        icon: PanelsTopLeftIcon,
+        instructions: sourcePackages["openpencil-preview-breakpoints"].manifest.metadata.intent,
       },
       {
         name: msg("Simulate colorblindness"),
@@ -377,6 +431,15 @@ const ideas = new Map(
         ),
         icon: RepeatIcon,
         instructions: sourcePackages["openslide-loop-slides"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Speaker teleprompter"),
+        patchSha256: sourcePackages["openslide-speaker-teleprompter"].patchId,
+        patchSummary: msg(
+          "Read scrolling speaker notes while keeping the next slide and elapsed time in view.",
+        ),
+        icon: ScanTextIcon,
+        instructions: sourcePackages["openslide-speaker-teleprompter"].manifest.metadata.intent,
       },
     ],
     univer: [

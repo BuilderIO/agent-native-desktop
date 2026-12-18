@@ -17,6 +17,7 @@ let nextPartition = 0;
 export interface LocalGuest {
   readonly storage: string;
   readonly headers: Readonly<Record<string, string>>;
+  readonly downloadFilenames?: readonly string[];
   readonly blobUrls?: boolean;
   readonly allowedReadOrigins?: readonly string[];
 }
@@ -54,7 +55,15 @@ export function createLocalTab(origin: string, preload?: string, guest?: LocalGu
     preload,
     guest && {
       session: Electron.session.fromPath(guest.storage),
-      download: blockDownload,
+      download(event, item) {
+        const url = URL.parse(item.getURL());
+        if (
+          url?.protocol !== "blob:" ||
+          url.origin !== origin ||
+          !guest.downloadFilenames?.includes(item.getFilename())
+        )
+          blockDownload(event);
+      },
       stamp: { origins: new Set([origin, socketOrigin]), headers: guest.headers },
     },
   );
@@ -267,6 +276,11 @@ function blockDownload(event: Electron.Event) {
   event.preventDefault();
 }
 
+const sessionDownloads = new WeakMap<
+  Electron.Session,
+  (event: Electron.Event, item: Electron.DownloadItem) => void
+>();
+
 export function isolatedView(
   canNavigate: (url: string) => boolean,
   allow: (url: URL, method: string) => boolean,
@@ -321,7 +335,12 @@ export function isolatedView(
     session.setPermissionRequestHandler((_contents, _permission, answer) => answer(false));
   }
   // Only a reused website profile can have a handler from an earlier tab.
-  website?.session.off("will-download", download);
+  if (website?.session) {
+    const previousDownload = sessionDownloads.get(website.session);
+    if (previousDownload) website.session.off("will-download", previousDownload);
+    website.session.off("will-download", download);
+    sessionDownloads.set(website.session, download);
+  }
   session.on("will-download", download);
   session.webRequest.onBeforeRequest(({ url, method, resourceType }, answer) => {
     const target = URL.parse(url);
@@ -352,6 +371,10 @@ export function isolatedView(
     },
   });
   const contents = view.webContents;
+  contents.once("destroyed", () => {
+    session.off("will-download", download);
+    if (sessionDownloads.get(session) === download) sessionDownloads.delete(session);
+  });
   contents.on("will-navigate", (event) => {
     if (!canNavigate(event.url)) event.preventDefault();
   });

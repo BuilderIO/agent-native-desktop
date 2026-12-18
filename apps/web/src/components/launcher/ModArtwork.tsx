@@ -130,6 +130,16 @@ const summaries = new Map([
     msg("Pin the numbers on a dashboard and see how much each one changes after a refresh."),
   ],
   [
+    "deckcraft-estimate-pacing",
+    msg("Spot slides whose speaker notes take longer to read than the time you set."),
+  ],
+  [
+    "deckcraft-flag-overflow",
+    msg("Jump to text boxes that still spill past their edges after auto-fit."),
+  ],
+  ["wordcraft-find-repeats", msg("Jump between copies of the same paragraph in your document.")],
+  ["wordcraft-check-acronyms", msg("Find acronyms used before you spell them out.")],
+  [
     "gridcraft-unpivot-columns",
     msg(
       "Turn wide monthly columns into a clean normalized table on a new sheet with your source untouched.",
@@ -180,6 +190,12 @@ const summaries = new Map([
   [
     "super-productivity-quick-capture",
     msg("Type a task, date, #project and duration in one line. Press Enter to save."),
+  ],
+  [
+    "posthog-rotate-dashboards",
+    msg(
+      "Cycle through product, revenue and reliability dashboards on one fullscreen team display.",
+    ),
   ],
   ["opencode-review", msg("Mark a file reviewed and jump to the next diff.")],
   [
@@ -335,6 +351,10 @@ const summaries = new Map([
     "openslide-loop-slides",
     msg("Let a product demo repeat on a booth screen while the opening slides play only once."),
   ],
+  [
+    "openslide-speaker-teleprompter",
+    msg("Read scrolling speaker notes while keeping the next slide and elapsed time in view."),
+  ],
   ["openpencil-agent-mentions", msg("Apply layout and copy fixes from design comments.")],
   ["openpencil-spacing-guides", msg("Spot the one uneven gap in a row of cards.")],
   [
@@ -344,6 +364,12 @@ const summaries = new Map([
   [
     "openpencil-stress-test-text",
     msg("Stretch labels by 35% to see which buttons break when the design gets translated."),
+  ],
+  [
+    "openpencil-preview-breakpoints",
+    msg(
+      "See the same checkout at phone, tablet and desktop widths before a button wraps offscreen.",
+    ),
   ],
   [
     "openpencil-simulate-colorblindness",
@@ -381,6 +407,14 @@ const summaries = new Map([
   [
     "comfyui-trace-inputs",
     msg("Right-click a node to select everything that feeds it. Press Esc to clear."),
+  ],
+  [
+    "open-webui-compare-answers",
+    msg("See which words or lines changed between two replies to the same prompt."),
+  ],
+  [
+    "open-webui-collect-code",
+    msg("Download every code block in a reply as one Markdown file, in order."),
   ],
   ["openclaw-prompt-preflight", msg("Spot a risky action in your prompt before it runs.")],
   [
@@ -476,6 +510,8 @@ const nativeKeys = new Map([
   ["zen:snooze-tabs", "zen-snooze-tabs"],
   ["zen:link-scrolling", "zen-link-scrolling"],
   ["zen:smart-history", "zen-smart-history"],
+  ["open-webui:compare-answers", "open-webui-compare-answers"],
+  ["open-webui:collect-code", "open-webui-collect-code"],
   ["openclaw:prompt-preflight", "openclaw-prompt-preflight"],
   ["openclaw:session-brief-export", "openclaw-session-brief-export"],
   ["brave:ask-my-tabs", "brave-ask-my-tabs"],

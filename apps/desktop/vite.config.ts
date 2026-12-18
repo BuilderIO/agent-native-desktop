@@ -17,6 +17,7 @@ const domTests = [
   "src/electron/GuestRecovery.test.ts",
   "src/electron/localWeb/codeServer.test.ts",
   "src/electron/localWeb/openclaw.test.ts",
+  "src/electron/localWeb/openWebui.test.ts",
   "src/electron/T3SidebarUpdate.test.ts",
 ];
 

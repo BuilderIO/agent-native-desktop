@@ -2256,3 +2256,13 @@ agent-native/mods/gridcraft/gridcraft-compare-sheets/assets/preview-2.webp
 Captured locally from the compiled GridCraft 0.20.0 WebAssembly build running synthetic sales
 and quote workbooks with each source mod applied. Icon SVGs are original artwork under the MIT
 license of this repository.
+
+DeckCraft 0.20.0, https://github.com/storytold/deckcraft (MIT OR Apache-2.0)
+WordCraft 0.21.0, https://github.com/storytold/wordcraft (MIT OR Apache-2.0)
+agent-native/mods/deckcraft/deckcraft-estimate-pacing/assets/preview-{1,2}.webp
+agent-native/mods/deckcraft/deckcraft-flag-overflow/assets/preview-{1,2}.webp
+agent-native/mods/wordcraft/wordcraft-find-repeats/assets/preview-{1,2}.webp
+agent-native/mods/wordcraft/wordcraft-check-acronyms/assets/preview-{1,2}.webp
+Captured from locally compiled WebAssembly builds with the review commands enabled, using
+DeckCraft's Northern Lights sample with edited timings, notes and shapes, and a synthetic
+WordCraft launch brief. The four original icons are licensed under this repository's MIT license.

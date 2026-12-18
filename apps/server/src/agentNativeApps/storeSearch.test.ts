@@ -38,6 +38,10 @@ describe("store search", () => {
     ["prompt preflight", "openclaw"],
     ["redacted summary", "openclaw"],
     ["edit .xlsx", "gridcraft"],
+    ["estimate pacing", "deckcraft"],
+    ["flag overflow", "deckcraft"],
+    ["find repeats", "wordcraft"],
+    ["check acronyms", "wordcraft"],
   ])("ranks %s first for the intended task", (query, id) => {
     expect(ids(query)[0]).toBe(id);
   });
