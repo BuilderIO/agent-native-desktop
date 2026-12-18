@@ -142,3 +142,54 @@ it("requires foreground intent for a mod outside an active handoff", async () =>
   expect(await manageInstalledApp(ref, input, true)).toEqual(ok);
   expect(handler).toHaveBeenCalledTimes(1);
 });
+
+it("reopens interrupted restore history after restart without reviving its authorization", async () => {
+  const data = new Map<string, string>();
+  const localStorage = {
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => data.set(key, value),
+    removeItem: (key: string) => data.delete(key),
+  };
+  vi.stubGlobal("window", Object.assign(new EventTarget(), { localStorage }));
+  try {
+    const target = { appId: "zed", action: "restore", modId: "native-profile" } as const;
+    const input = {
+      operation: "manageApp",
+      target: "installed",
+      action: "restore",
+      app: target.appId,
+      modId: target.modId,
+    } as const;
+    const execute = vi.fn(async () => ({ status: "failed" as const, message: "Backup retained." }));
+    fake.open.mockClear();
+    fake.send.mockClear().mockImplementationOnce(async (ref: ScopedThreadRef) => {
+      const wrong = await manageInstalledApp(ref, { ...input, modId: "checkpoint-history" }, false);
+      expect(wrong.status).toBe("unavailable");
+      expect(execute).not.toHaveBeenCalled();
+      await manageInstalledApp(ref, input, false);
+      await manageInstalledApp(ref, input, false);
+      fake.runs.get(ref.threadId)!.status = "interrupted";
+    });
+    const result = await runBackgroundAction({
+      ...target,
+      title: "Check a profile restore",
+      retryable: false,
+      execute,
+    });
+    expect(result.status).toBe("failed");
+    expect(execute).toHaveBeenCalledOnce();
+    expect(fake.open).not.toHaveBeenCalled();
+    const ref = fake.send.mock.calls[0]![0] as ScopedThreadRef;
+    vi.resetModules();
+    const cold = await import("./backgroundAction");
+    expect(cold.hasBackgroundAction({ ...target, modId: "checkpoint-history" })).toBe(false);
+    expect(await cold.openBackgroundAction(target, router)).toBe(true);
+    expect(fake.open).toHaveBeenCalledWith(router, ref);
+    expect(fake.send).toHaveBeenCalledOnce();
+    expect((await cold.manageInstalledApp(ref, input, true)).status).toBe("unavailable");
+    expect(execute).toHaveBeenCalledOnce();
+    expect([...data.values()].join("")).not.toContain("Backup retained.");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

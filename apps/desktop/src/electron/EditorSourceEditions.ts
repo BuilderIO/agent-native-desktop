@@ -984,6 +984,7 @@ export function createEditorSourceEditions(
 
     // Names the version the next published save creates. Calls for one app are serialized.
     let checkpointTitle: string | undefined;
+    let restoredFrom: string | undefined;
     // Every saved version lands in the history. History never blocks a save.
     async function track(old: State | undefined, next: State) {
       const moved = !!old && old.active.id !== next.active.id;
@@ -1006,7 +1007,12 @@ export function createEditorSourceEditions(
             tree: await repo.savedTree(old.saved),
             title: "Earlier changes",
           });
-        await book.record({ ...entry, tree: await repo.savedTree(next.saved), title });
+        await book.record({
+          ...entry,
+          tree: await repo.savedTree(next.saved),
+          title,
+          restoredFrom,
+        });
       } catch {
         // A missing history entry only shortens the list.
       }
@@ -2881,9 +2887,9 @@ export function createEditorSourceEditions(
       const state = await read();
       if (!state) return { checkpoints: [], dirty: false };
       const repo = checkout(state.active);
-      if (!(await repo.prepared())) return { checkpoints: [], dirty: false };
+      if (!(await repo.prepared())) throw new Error("The app source is unavailable.");
       const saved = await repo.savedTree(state.saved);
-      const draft = await repo.snapshot().catch(() => saved);
+      const draft = await repo.snapshot();
       return {
         checkpoints: await createCheckpoints(repo.git).entries(saved, await repo.baseTree()),
         dirty: draft !== saved,
@@ -2937,12 +2943,15 @@ export function createEditorSourceEditions(
       }
       await repo.replace(draft, tree, state);
       checkpointTitle = `Restored: ${title}`;
+      restoredFrom = checkpointId;
       try {
         await preview(await repo.patch(saved, tree), repo.workspace);
       } catch (error) {
         checkpointTitle = undefined;
         await repo.replace(tree, draft).catch(() => undefined);
         throw error;
+      } finally {
+        restoredFrom = undefined;
       }
       return status();
     }
