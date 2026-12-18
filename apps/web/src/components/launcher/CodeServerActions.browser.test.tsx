@@ -39,7 +39,10 @@ it("reports why a folder pick was rejected as a clean toast, never inside the he
       <CodeServerActions actionsHost={host} visible onReload={onReload} />
     </GTProvider>,
   );
-  const button = () => page.getByRole("button", { name: /Switch folder|Folder:/ });
+  const button = () => page.getByRole("button", { name: /Open folder|Folder:/ });
+  await expect
+    .element(page.getByRole("button", { name: "Open folder", exact: true }))
+    .toBeVisible();
   await button().click();
   await vi.waitFor(() => expect(mocks.toast).toHaveBeenCalledOnce());
   const [toast] = mocks.toast.mock.calls[0] as unknown as [{ type: string; title: string }];
@@ -52,6 +55,9 @@ it("reports why a folder pick was rejected as a clean toast, never inside the he
   expect(onReload).not.toHaveBeenCalled();
   await button().click();
   await vi.waitFor(() => expect(onReload).toHaveBeenCalledOnce());
+  await expect
+    .element(page.getByRole("button", { name: "Folder: repo", exact: true }))
+    .toBeVisible();
   expect(mocks.toast).toHaveBeenCalledOnce();
   host.remove();
 });
@@ -73,7 +79,7 @@ it("keeps one rejection toast and dismisses it when the next pick starts", async
       <CodeServerActions actionsHost={host} visible onReload={vi.fn()} />
     </GTProvider>,
   );
-  const button = () => page.getByRole("button", { name: /Switch folder|Folder:/ });
+  const button = () => page.getByRole("button", { name: /Open folder|Folder:/ });
   await button().click();
   await vi.waitFor(() => expect(mocks.toast).toHaveBeenCalledTimes(1));
   expect(mocks.close).not.toHaveBeenCalled();

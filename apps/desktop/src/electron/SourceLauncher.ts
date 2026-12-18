@@ -895,8 +895,7 @@ export function createSourceLauncher(
   });
   const codeServerProjects = createCodeServerProjectStore<Electron.WebContents>(
     NodePath.join(root, "code-server"),
-    (target) =>
-      chooseFolder("Choose a project folder for VS Code (Open Source)", "Open Folder", target),
+    (target) => chooseFolder("Choose a project folder for VS Code (OSS)", "Open Folder", target),
   );
   const immichSupported = immichSupportedOnHost();
   const localWeb = createLocalWebApps(
@@ -3321,10 +3320,6 @@ export function createSourceLauncher(
     if (tab) {
       if (action === "close") await tab.close();
       else if (action === "open" && owner) {
-        if (id === "code-server") {
-          const chosen = await codeServerProjects.ensure(owner);
-          if (!chosen) return { cancelled: true };
-        }
         return tab.open(owner);
       } else if (action === "bounds" && owner) {
         if (still) return { still: await pictureOf(tab.capture(owner)) };

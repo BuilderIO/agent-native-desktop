@@ -216,7 +216,7 @@ it("only forwards code drafts from the visible, loaded tab to its current owner"
     | undefined;
   const app = createAppTab({
     id: "code-server",
-    name: "VS Code (Open Source)",
+    name: "VS Code (OSS)",
     start: async (_signal, forward) => {
       draft = forward;
       return { ...server, reviewReply };

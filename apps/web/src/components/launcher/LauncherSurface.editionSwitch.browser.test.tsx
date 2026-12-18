@@ -901,7 +901,7 @@ it("combines VS Code editing and Store actions in one options menu", async () =>
     </GTProvider>,
   );
   try {
-    await expect.element(page.getByRole("button", { name: /Switch folder|Folder:/ })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: /Open folder|Folder:/ })).toBeVisible();
     const options = page.getByRole("button", { name: "App options", exact: true });
     expect(options.elements()).toHaveLength(1);
     await options.click();
@@ -915,7 +915,7 @@ it("combines VS Code editing and Store actions in one options menu", async () =>
   }
 });
 
-it("keeps the VS Code (Open Source) pane when a second folder is picked while the first restart is still starting", async () => {
+it("keeps the VS Code (OSS) pane when a second folder is picked while the first restart is still starting", async () => {
   vi.clearAllMocks();
   const codeServer = editors.find((app) => app.id === "code-server")!;
   // Mirrors the host: closing an app aborts a start that is still in flight.
@@ -955,7 +955,7 @@ it("keeps the VS Code (Open Source) pane when a second folder is picked while th
           if (settled) return;
           settled = true;
           aborted += 1;
-          reject(new Error("Could not start VS Code (Open Source). Try again."));
+          reject(new Error("Could not start VS Code (OSS). Try again."));
         };
       });
       const start = { promise, release, abort };
@@ -977,7 +977,7 @@ it("keeps the VS Code (Open Source) pane when a second folder is picked while th
     </GTProvider>,
   );
   try {
-    const folder = () => page.getByRole("button", { name: /Switch folder|Folder:/ });
+    const folder = () => page.getByRole("button", { name: /Open folder|Folder:/ });
     await expect.element(folder()).toBeVisible();
     hold = true;
     await folder().click();
@@ -995,7 +995,7 @@ it("keeps the VS Code (Open Source) pane when a second folder is picked while th
   }
 });
 
-it("keeps the VS Code (Open Source) pane when a bounds update fails with App is closed during a restart", async () => {
+it("keeps the VS Code (OSS) pane when a bounds update fails with App is closed during a restart", async () => {
   vi.clearAllMocks();
   const codeServer = editors.find((app) => app.id === "code-server")!;
   let live = false;
@@ -1035,7 +1035,7 @@ it("keeps the VS Code (Open Source) pane when a bounds update fails with App is 
       </div>
     </GTProvider>,
   );
-  const folder = () => page.getByRole("button", { name: /Switch folder|Folder:/ });
+  const folder = () => page.getByRole("button", { name: /Open folder|Folder:/ });
   try {
     await expect.element(folder()).toBeVisible();
     await vi.waitFor(() => expect(live).toBe(true));

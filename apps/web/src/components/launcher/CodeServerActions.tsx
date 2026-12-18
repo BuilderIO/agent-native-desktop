@@ -375,11 +375,11 @@ export function CodeServerActions({
               size="sm"
               variant="ghost"
               disabled={switching}
-              title={project ?? gt("Choose a project folder")}
+              title={project ?? gt("Open a project folder")}
               onClick={switchFolder}
             >
               <FolderOpenIcon className="size-4" />
-              {folderLabel ? gt("Folder: {name}", { name: folderLabel }) : gt("Switch folder")}
+              {folderLabel ? gt("Folder: {name}", { name: folderLabel }) : gt("Open folder")}
             </Button>
             {assistants.length > 0 ? (
               <Button

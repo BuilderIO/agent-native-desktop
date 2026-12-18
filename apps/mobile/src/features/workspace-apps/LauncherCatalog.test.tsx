@@ -235,7 +235,7 @@ it("adds an editor, opens it without a chat bridge, and applies guides across vi
     expect(container.textContent).toContain("No matching apps");
     for (const alias of ["vs code", "vscode", "visual studio code", "code oss"]) {
       await section("store", alias);
-      expect(container.textContent, alias).toContain("VS Code (Open Source)");
+      expect(container.textContent, alias).toContain("VS Code (OSS)");
     }
     await section("mods");
     expect(container.textContent).not.toContain("SolidCraft");

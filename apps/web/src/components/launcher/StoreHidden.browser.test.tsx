@@ -81,7 +81,7 @@ it("never offers fake Get for desktop-only apps when running without a desktop h
   for (const name of [
     "Zed",
     "Ghostty",
-    "VS Code (Open Source)",
+    "VS Code (OSS)",
     "VS Code",
     "Memos",
     "Syncthing",
