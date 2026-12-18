@@ -31,16 +31,17 @@ const offers = (entry: ProviderInstanceEntry, model: string) =>
 // Claude and Codex catalogs often list or flag the premium tier first. Never upgrade to it implicitly.
 const PREMIUM_MODEL = /opus|astra/i;
 
-/** The cost-efficient default: Sonnet 5.5 or Sol, else a non-premium listed model, else none. */
+/** The cost-efficient default: Sonnet 5.5 or Sol, else a non-premium listed model. An account with only premium models keeps them. */
 function catalogDefaultModel(entry: ProviderInstanceEntry): string | undefined {
   const usable = entry.models.filter((model) => !model.isLegacy && !model.isCustom);
   const guarded = entry.driverKind === "claudeAgent" || entry.driverKind === "codex";
   const allowed = guarded ? usable.filter((model) => !PREMIUM_MODEL.test(model.slug)) : usable;
   const preferred = DEFAULT_MODEL_BY_PROVIDER[entry.driverKind];
+  const pool = allowed.length ? allowed : usable;
   return (
     usable.find((model) => model.slug === preferred)?.slug ??
-    allowed.find((model) => model.isDefault)?.slug ??
-    allowed[0]?.slug
+    pool.find((model) => model.isDefault)?.slug ??
+    pool[0]?.slug
   );
 }
 
