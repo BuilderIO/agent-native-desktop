@@ -1003,7 +1003,8 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     ["mods", gt("Mods")],
     ["installed", gt("Installed")],
   ];
-  // A search on one tab points to matches on the other, so nothing looks missing.
+  const discoverSearch = inStore && tab === "discover" && !!query;
+  const filteredSearch = inStore && (tab === "apps" || tab === "mods") && !!query;
   const searchApps =
     !query || (inStore && tab === "installed")
       ? []
@@ -1012,35 +1013,32 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           query,
           describeApp,
         );
-  const modCount =
-    inStore && query && tab !== "installed"
-      ? rankStarterMods(
-          storeStarterMods.filter(
-            (mod) =>
-              !mod.requiresCatalog ||
-              (starter.resolved && starter.available?.some((id) => id === mod.id)),
-          ),
-          query,
-          resolveMessage,
-        ).length +
-        rankListingMods(query, resolveMessage).length +
-        editors.filter((app) => canLaunch(app) && matchesAgentMentions(app.id, query)).length +
-        rankStore(
-          reviewed.items.filter((item) => available.some((app) => app.id === item.appId)),
-          query,
-          (item) => ({
-            modFor: item.appId,
-            name: item.name,
-            text: available.find((app) => app.id === item.appId)?.name + " " + item.description,
-          }),
-        ).length
-      : 0;
+  const modCount = filteredSearch
+    ? rankStarterMods(
+        storeStarterMods.filter(
+          (mod) =>
+            !mod.requiresCatalog ||
+            (starter.resolved && starter.available?.some((id) => id === mod.id)),
+        ),
+        query,
+        resolveMessage,
+      ).length +
+      rankListingMods(query, resolveMessage).length +
+      editors.filter((app) => canLaunch(app) && matchesAgentMentions(app.id, query)).length +
+      rankStore(
+        reviewed.items.filter((item) => available.some((app) => app.id === item.appId)),
+        query,
+        (item) => ({
+          modFor: item.appId,
+          name: item.name,
+          text: available.find((app) => app.id === item.appId)?.name + " " + item.description,
+        }),
+      ).length
+    : 0;
   const lookingForApps = tab === "mods";
   const checkOther = !!(
     hasSource &&
-    inStore &&
-    query &&
-    tab !== "installed" &&
+    filteredSearch &&
     (lookingForApps ? !modCount : !searchApps.length)
   );
   const directory = useStoreDirectory(
@@ -1063,8 +1061,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           }),
         ).length;
   const matchCount = (lookingForApps ? searchApps.length : modCount) + communityCount;
-  const elsewhere =
-    tab === "installed" ? null : !matchCount ? null : lookingForApps ? "apps" : "mods";
+  const elsewhere = !filteredSearch || !matchCount ? null : lookingForApps ? "apps" : "mods";
   function manageMods(appId: string) {
     origin.current = null;
     setDetail(null);
@@ -1201,7 +1198,9 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
             <SearchIcon aria-hidden="true" className="size-6 text-muted-foreground" />
           </div>
           <h2 className="text-lg font-semibold tracking-tight">
-            {tab === "mods" ? (
+            {discoverSearch ? (
+              gt("No results found.")
+            ) : tab === "mods" ? (
               gt("No mods found matching your search")
             ) : (
               <T>No apps found matching your search</T>
@@ -1241,6 +1240,31 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         </p>
       )
     ) : null;
+  // CommunityApps supplies the fallback only once its own results settle. A sibling mod or loader hides it.
+  const fallback =
+    discoverSearch && emptySearch ? (
+      <div className="hidden only:block">{emptySearch}</div>
+    ) : (
+      emptySearch
+    );
+  const appResults = (
+    <>
+      {searchApps.length > 0 &&
+        (discoverSearch ? (
+          <section>
+            <h2 className="text-lg font-semibold tracking-tight">{gt("Apps")}</h2>
+            {list(searchApps)}
+          </section>
+        ) : (
+          list(searchApps)
+        ))}
+      {hasSource && inStore ? (
+        <CommunityApps query={query} sort={appSort} empty={fallback} actions={communityActions} />
+      ) : (
+        fallback
+      )}
+    </>
+  );
   const workspace = inStore ? builtin.filter(isWorkspaceApp) : [];
   function modTarget(id: string) {
     const target =
@@ -1494,7 +1518,11 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                       value={search}
                       onChange={(e) => changeSearch(e.currentTarget.value)}
                       placeholder={
-                        inStore && tab === "mods" ? gt("Search mods") : gt("Search apps")
+                        inStore && tab === "discover"
+                          ? gt("Search apps and mods")
+                          : inStore && tab === "mods"
+                            ? gt("Search mods")
+                            : gt("Search apps")
                       }
                       aria-label={gt("Search")}
                     />
@@ -1728,20 +1756,16 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               >
                 {(active) => hasSource && <CommunityMods query={query} active={active} />}
               </StoreMods>
+            ) : discoverSearch ? (
+              <ModCollection>
+                <div className="flex flex-col gap-6">
+                  {appResults}
+                  <BuiltInMods store discover={reviewed} query={query} />
+                  {hasSource && <CommunityMods query={query} />}
+                </div>
+              </ModCollection>
             ) : query ? (
-              <>
-                {searchApps.length > 0 && list(searchApps)}
-                {hasSource && inStore ? (
-                  <CommunityApps
-                    query={query}
-                    sort={appSort}
-                    empty={emptySearch}
-                    actions={communityActions}
-                  />
-                ) : (
-                  emptySearch
-                )}
-              </>
+              appResults
             ) : page === "home" ? (
               <>
                 {mainApps.length ? (
