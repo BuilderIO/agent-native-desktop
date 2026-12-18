@@ -28,15 +28,21 @@ export function tileRects(workArea: Rect, minimumWidth = 0): { left: Rect; right
 
 // Waits for the app's first window, then places it. Arguments arrive as argv so names never touch the script text.
 const PLACE_SCRIPT = `on run argv
-  set procName to item 1 of argv
+  set targetKey to item 1 of argv
   set px to (item 2 of argv) as integer
   set py to (item 3 of argv) as integer
   set pw to (item 4 of argv) as integer
   set ph to (item 5 of argv) as integer
   tell application "System Events"
     repeat 40 times
-      if exists process procName then
-        tell process procName
+      if targetKey starts with "pid:" then
+        set targetPID to (text 5 thru -1 of targetKey) as integer
+        set candidates to (every application process whose unix id is targetPID)
+      else
+        set candidates to (every application process whose name is targetKey)
+      end if
+      if (count of candidates) is 1 then
+        tell item 1 of candidates
           if (count of windows) > 0 then
             set position of window 1 to {px, py}
             set size of window 1 to {pw, ph}
@@ -150,5 +156,11 @@ export function createNativeWindowTiler(options: NativeWindowTilerOptions) {
     }
   }
 
-  return { tile };
+  function tileProcess(shell: TileWindow, pid: number): Promise<TileResult> {
+    if (!Number.isSafeInteger(pid) || pid <= 0)
+      return Promise.resolve({ tiled: false, reason: "invalid-pid" });
+    return tile(shell, `pid:${pid}`);
+  }
+
+  return { tile, tileProcess };
 }
