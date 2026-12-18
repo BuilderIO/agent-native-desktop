@@ -26,13 +26,13 @@ it("gives each Excalidraw mod its own card and never borrows the Code window", (
   expect(names).toEqual([
     "Code window",
     "Fixed Dark Mode",
-    "Slides sidebar",
+    "Present frames",
     "Frame Navigator",
     "Paste Mermaid Diagrams",
   ]);
   expect(editorPatchIdea("excalidraw", "0".repeat(64))).toBeNull();
   expect(editorPatchIdea("excalidraw", sourcePackages["excalidraw-slides"].patchId)?.name).toBe(
-    "Slides sidebar",
+    "Present frames",
   );
   expect(
     editorPatchIdea("excalidraw", sourcePackages["excalidraw-frame-navigator"].patchId)?.name,
@@ -47,7 +47,7 @@ it("gives each FigCraft and Squoosh mod its own card with matching patch digest"
     ["figcraft", ["Classic UI", "Pinned Swatches", "Quick Export Presets"]],
     [
       "squoosh",
-      ["Compress multiple images", "Quality Presets", "Crop freely", "Choose background"],
+      ["Compress multiple images", "Compression recipes", "Crop freely", "Choose background"],
     ],
   ] as const) {
     const spec = editorSourceById(appId)!;
@@ -65,10 +65,11 @@ it("gives each FigCraft and Squoosh mod its own card with matching patch digest"
   }
 });
 
-it("maps each Flagship Mod Pack 2 additional patch to its own distinct card", () => {
+it("maps each additional editor patch to its own distinct card", () => {
   for (const [appId, modId, expectedName] of [
     ["excalidraw", "excalidraw-mermaid-import", "Paste Mermaid Diagrams"],
     ["openpencil", "openpencil-spacing-guides", "Compare gaps"],
+    ["openpencil", "openpencil-stress-test-text", "Stress test text"],
     ["univer", "univer-formula-auditor", "Univer: Formula Auditor & Precedent Highlighter"],
     ["openslide", "openslide-speaker-notes", "Rehearse slide timing"],
     ["super-productivity", "super-productivity-focus-bar", "Compact Focus Timer Bar"],
@@ -87,4 +88,18 @@ it("maps Flagship Mod Pack 3 OpenCode bookmarks patch to its own distinct card",
   expect(idea).not.toBeNull();
   expect(idea!.name).toBe("Diff bookmarks");
   expect(idea!.instructions).toBe(pkg.manifest.metadata.intent);
+});
+
+it("maps Univer Unpivot columns and Match names patches to their own distinct cards", () => {
+  for (const [modId, expectedName] of [
+    ["univer-unpivot-columns", "Unpivot columns"],
+    ["univer-match-names", "Match names"],
+  ] as const) {
+    const pkg = sourcePackages[modId];
+    const idea = editorPatchIdea("univer", pkg.patchId);
+    expect(idea, modId).not.toBeNull();
+    expect(idea!.name).toBe(expectedName);
+    expect(idea!.patchSummary).toBe(pkg.manifest.description);
+    expect(idea!.instructions).toBe(pkg.manifest.metadata.intent);
+  }
 });

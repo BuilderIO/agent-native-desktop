@@ -1,9 +1,12 @@
 import opendawCountIn from "../mods/opendaw/opendaw-count-in/mod.json" with { type: "json" };
-import openpencilComments from "../mods/openpencil/openpencil-comments/mod.json" with { type: "json" };
+import openpencilAgentMentions from "../mods/openpencil/openpencil-agent-mentions/mod.json" with { type: "json" };
 import openpencilSpacingGuides from "../mods/openpencil/openpencil-spacing-guides/mod.json" with { type: "json" };
+import openpencilStressTestText from "../mods/openpencil/openpencil-stress-test-text/mod.json" with { type: "json" };
 import openslideComments from "../mods/openslide/openslide-comments/mod.json" with { type: "json" };
 import openslideSpeakerNotes from "../mods/openslide/openslide-speaker-notes/mod.json" with { type: "json" };
 import univerFormulaAuditor from "../mods/univer/univer-formula-auditor/mod.json" with { type: "json" };
+import univerUnpivotColumns from "../mods/univer/univer-unpivot-columns/mod.json" with { type: "json" };
+import univerMatchNames from "../mods/univer/univer-match-names/mod.json" with { type: "json" };
 import simpleSidebar from "../mods/t3/simple-sidebar/mod.json" with { type: "json" };
 import browserElementPicker from "../mods/t3/browser-element-picker/mod.json" with { type: "json" };
 import agentInbox from "../mods/t3/agent-inbox/mod.json" with { type: "json" };
@@ -37,14 +40,19 @@ export const sourcePackages = {
     manifest: opendawCountIn,
     patchId: "9aa928faa7e0f005eb7d8e3fc136328eced45572613cfb2259e85fe5b9f807e9",
   },
-  "openpencil-comments": {
-    manifest: openpencilComments,
-    patchId: "cd5f227a63bc249337cb43e19c085344d2b04455219830f3d19e66955a50462a",
+  "openpencil-agent-mentions": {
+    manifest: openpencilAgentMentions,
+    patchId: "e584c569dd4eacc2b7b8a66b32a3b957510b1b120217910dd3041cdfb729b2dc",
+    previousPatchIds: ["cd5f227a63bc249337cb43e19c085344d2b04455219830f3d19e66955a50462a"],
   },
   "openpencil-spacing-guides": {
     manifest: openpencilSpacingGuides,
     patchId: "595fbcbfec41fd4625816c6830b2b6bc84c3fd801fae151f76c6e8e42f5892c4",
     previousPatchIds: ["cc6638076581cd29b9ed105b5f9ad5e50d4266a3463cadcdb5713ef6e238a9bf"],
+  },
+  "openpencil-stress-test-text": {
+    manifest: openpencilStressTestText,
+    patchId: "0f9286a34f97a05d1eb0fafb5e5e1e921e83f0caa627d3061fb02ea8b3d7e241",
   },
   "openslide-comments": {
     manifest: openslideComments,
@@ -57,6 +65,14 @@ export const sourcePackages = {
   "univer-formula-auditor": {
     manifest: univerFormulaAuditor,
     patchId: "028c40cd69b8bda17dfb230bf8df48ee0b973a71068199bbcba71d35cf6c51c8",
+  },
+  "univer-unpivot-columns": {
+    manifest: univerUnpivotColumns,
+    patchId: "d07700f016566d98eaf5775f08d04f543ab3cbfeee57286c0e8dc864277d2ea1",
+  },
+  "univer-match-names": {
+    manifest: univerMatchNames,
+    patchId: "965ee05d8c2384f9bb992e459907f313b66633a7bbfeab95b75aa0e1e67c802d",
   },
   "simple-sidebar": {
     manifest: simpleSidebar,
@@ -106,7 +122,8 @@ export const sourcePackages = {
   },
   "squoosh-presets": {
     manifest: squooshPresets,
-    patchId: "9796c6ae69c49144edb593a595d683748fce2ed2220e9608031f468f502ee62a",
+    patchId: "ca04b135b92120e7d68c91e74ae2748e503c2bb2c5c5251fb3ff493f212b88b6",
+    previousPatchIds: ["9796c6ae69c49144edb593a595d683748fce2ed2220e9608031f468f502ee62a"],
   },
   "squoosh-crop-freely": {
     manifest: squooshCropFreely,
@@ -147,7 +164,8 @@ export const sourcePackages = {
   },
   "excalidraw-slides": {
     manifest: excalidrawSlides,
-    patchId: "6c7087200fdde1922119b75de84250c3ff14eee92e3a254779a61b4839662987",
+    previousPatchIds: ["6c7087200fdde1922119b75de84250c3ff14eee92e3a254779a61b4839662987"],
+    patchId: "414b723825d112c407f0d9d011ad0b1f2f8c087a68836ac0b0ba1606ab31584a",
   },
   "excalidraw-frame-navigator": {
     manifest: excalidrawFrameNavigator,
@@ -159,7 +177,8 @@ export const sourcePackages = {
   },
   "super-productivity-focus3": {
     manifest: superProductivityFocus3,
-    patchId: "a2e54a0db132722bb98d3bc1703f63480a10e44d61b3bcadffb291164d85f98c",
+    patchId: "2aaa80a8a7cc08788f693aede1a67d5c06a8f8052edca2650baf839692194d80",
+    previousPatchIds: ["a2e54a0db132722bb98d3bc1703f63480a10e44d61b3bcadffb291164d85f98c"],
   },
   "super-productivity-alltasks": {
     manifest: superProductivityAlltasks,
@@ -167,7 +186,7 @@ export const sourcePackages = {
   },
   "super-productivity-freshstart": {
     manifest: superProductivityFreshstart,
-    patchId: "8f598d5d909fa2ae74c3b04ba59638a56f0a90639a5b585f4bcb17d7fedebaaf",
+    patchId: "be49910c972835484cdd267d7e6f100f1db703dc17d3d4de154dd704587303d4",
   },
   "super-productivity-focus-bar": {
     manifest: superProductivityFocusBar,

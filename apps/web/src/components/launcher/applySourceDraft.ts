@@ -49,12 +49,13 @@ async function saveSourceDraft(
     if (rejected) noteSourceOutcome(owner, "rejected");
     else onFailure?.(error);
     recordStarPromptFriction();
-    toastManager.add({
-      type: "error",
-      title: rejected
-        ? m(msg("Not saved: the source changed while this edit was building."))
-        : m(msg("Could not build this preview. Check your changes with your agent and try again.")),
-    });
+    if (rejected || !owner)
+      toastManager.add({
+        type: "error",
+        title: rejected
+          ? m(msg("Your newer changes were kept."))
+          : m(msg("Couldn’t apply the changes. Try again.")),
+      });
     return { rejected, detail };
   }
   noteSourceOutcome(owner, "saved");

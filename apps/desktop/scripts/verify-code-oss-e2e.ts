@@ -277,20 +277,18 @@ async function main() {
       const res = await fetchPage();
       const html = await res.text();
       for (const mod of activeMods) {
-        if (
-          !html.includes(`/__local-web/${mod.id}.css`) ||
-          !html.includes(`/__local-web/${mod.id}.js`)
-        )
-          throw new Error(`Missing injected tags for starter mod ${mod.id}`);
-        const cssRes = await fetch(`${gateway.origin}/__local-web/${mod.id}.css`, {
-          headers: { [LOCAL_WEB_TOKEN_HEADER]: token },
-        });
-        const jsRes = await fetch(`${gateway.origin}/__local-web/${mod.id}.js`, {
-          headers: { [LOCAL_WEB_TOKEN_HEADER]: token },
-        });
-        if (cssRes.status !== 200 || jsRes.status !== 200)
-          throw new Error(`Starter mod asset fetch failed for ${mod.id}`);
-        await Promise.all([cssRes.body?.cancel(), jsRes.body?.cancel()]);
+        for (const ext of ["css", "js"]) {
+          const content = ext === "css" ? mod.style : mod.script;
+          const path = `/__local-web/${mod.id}.${ext}`;
+          if (html.includes(path) !== Boolean(content))
+            throw new Error(`Incorrect starter mod tag for ${path}`);
+          if (!content) continue;
+          const asset = await fetch(gateway.origin + path, {
+            headers: { [LOCAL_WEB_TOKEN_HEADER]: token },
+          });
+          if (!asset.ok || (await asset.text()) !== content)
+            throw new Error(`Starter mod asset mismatch for ${path}`);
+        }
       }
       return { result: true, detail: { mods: activeMods.map((m) => m.id) } };
     });
@@ -400,8 +398,11 @@ async function main() {
               .locator(".part.statusbar")
               .evaluate((element) => getComputedStyle(element).backgroundColor);
           const stockColor = await statusColor();
+          const stockWidth = await page
+            .locator(".part.editor")
+            .evaluate((editor) => editor.clientWidth);
 
-          // Enable both starter mods + custom CSS, reload, verify both mods live in DOM and screenshot.
+          // Check all starter mods together with the user's CSS.
           activeMods = [
             ...(codeServer.mods ?? []),
             { id: "custom", name: "Your changes", description: "Synthetic", style: CUSTOM_MARKER },
@@ -442,6 +443,45 @@ async function main() {
           };
           await expectSelectionCopied(() => page.keyboard.press("Alt+Shift+KeyA"));
           await expectSelectionCopied(() => page.locator(".an-code-ask-btn").click());
+
+          await page
+            .locator('html[data-an-vt-enabled="1"]')
+            .waitFor({ state: "attached", timeout: 10_000 });
+          await page
+            .locator(".part.sidebar > .header.has-composite-bar")
+            .waitFor({ state: "visible" });
+          const modernWidth = await page
+            .locator(".part.editor")
+            .evaluate((editor) => editor.clientWidth);
+          if (modernWidth <= stockWidth)
+            throw new Error("Modern Workbench did not reclaim the activity bar width");
+          const tabsFilter = page.locator('input[aria-label="Filter open tabs"]');
+          if (!(await tabsFilter.isVisible())) await page.keyboard.press("Alt+Shift+KeyV");
+          await tabsFilter.fill("hello.ts");
+          const selectedTab = page
+            .locator("[data-an-vt-key]")
+            .filter({ hasText: "hello.ts" })
+            .first();
+          await selectedTab.waitFor({ state: "visible", timeout: 5_000 });
+          await tabsFilter.fill("");
+          await selectedTab.click();
+          await firstLine.waitFor({ state: "visible", timeout: 5_000 });
+
+          const nativeStrip = page.locator(".part.editor .title.tabs .tabs-container").first();
+          const tabsVisible = () =>
+            nativeStrip.evaluate((element) =>
+              element.checkVisibility({ opacityProperty: true, visibilityProperty: true }),
+            );
+          if (await tabsVisible())
+            throw new Error("Native strip still visible behind vertical tabs");
+          await page.locator('[data-an-vt-action="close-rail"]').click();
+          if ((await tabsFilter.isVisible()) || !(await tabsVisible()))
+            throw new Error("Closing Vertical Tabs did not restore the native tab strip");
+          await page.keyboard.press("Alt+Shift+KeyV");
+          await tabsFilter.waitFor({ state: "visible" });
+          await page.keyboard.press("Alt+Shift+KeyV");
+          if (!(await tabsVisible()))
+            throw new Error("Shortcut did not restore the native tab strip");
 
           await page.keyboard.press("Alt+Shift+KeyZ");
           const focusActive = await page.evaluate(() =>
@@ -504,20 +544,40 @@ async function main() {
             path: NodePath.join(evidenceDir, "02b-cold-reopen.png"),
           });
 
-          // Undo all mods, reload, verify both starter mods are gone and stock is restored.
+          // Undo all mods and check that no workbench changes survive the reload.
           activeMods = [];
           await reopenedPage.reload({ waitUntil: "domcontentloaded", timeout: 45_000 });
           await reopenedPage
             .locator(".monaco-workbench")
             .waitFor({ state: "visible", timeout: 45_000 });
+          await reopenedPage.locator(".part.activitybar").waitFor({ state: "visible" });
+          await reopenedPage.locator(".part.statusbar").waitFor({ state: "visible" });
+          await reopenedPage
+            .waitForFunction(
+              (stock) => {
+                const bar = document.querySelector(".part.statusbar");
+                return bar && getComputedStyle(bar).backgroundColor === stock;
+              },
+              stockColor,
+              { timeout: 10_000 },
+            )
+            .catch(async () => {
+              throw new Error(
+                `Status bar after undo: ${await reopenedStatusColor()}, expected ${stockColor}`,
+              );
+            });
           const remaining = await reopenedPage.locator(".an-code-ask-btn").count();
           if (remaining !== 0) throw new Error("Ask @Agent button still present after undo");
+          if (
+            await reopenedPage
+              .locator('[data-an-vt-enabled], [data-an-vt-key], link[href*="/__local-web/"]')
+              .count()
+          )
+            throw new Error("Editor redesign still present after undo");
           const focusStillActive = await reopenedPage.evaluate(() =>
             document.documentElement.classList.contains("an-code-focus"),
           );
           if (focusStillActive) throw new Error("Focus Workbench class persisted after undo");
-          if ((await reopenedStatusColor()) !== stockColor)
-            throw new Error("Custom status bar color persisted after undo");
           await reopenedPage.screenshot({ path: NodePath.join(evidenceDir, "03-reverted.png") });
           await reopenedContext.close();
 

@@ -230,7 +230,7 @@ describe("the reviewed Mailspring patch", () => {
       kind: "extension",
     });
     expect(pkg.digest).toBe(MAILSPRING_RELEASE.modPackageDigest);
-    expect(pkg.manifest.screenshots.length).toBeGreaterThanOrEqual(1);
+    expect(pkg.manifest.screenshots).toHaveLength(2);
   });
 
   it("validates the reviewed mailspring-smart-followups unified mod package and matches its pinned digest", () => {
@@ -415,7 +415,32 @@ describe("MailspringApp", () => {
       await NodeFSP.readFile(NodePath.join(installedDir, "package.json"), "utf8"),
     ) as { name: string; version: string };
     expect(pkgJson.name).toBe("keyboard-triage");
-    expect(pkgJson.version).toBe("1.0.0");
+    expect(pkgJson.version).toBe("2.0.0");
+    const mainJs = await NodeFSP.readFile(NodePath.join(installedDir, "lib", "main.js"), "utf8");
+    expect(mainJs).toContain('height: "auto"');
+    const commandsMod = await import(NodePath.join(installedDir, "lib", "commands.js"));
+    const liveKeymaps = {
+      getBindingsForCommand: (cmd: string) =>
+        ({
+          "core:archive-item": ["e"],
+          "application:new-message": ["c", "mod+n"],
+          "core:snooze-item": [],
+        })[cmd] ?? [],
+    };
+    const archive = commandsMod.COMMANDS.find(
+      (c: { command: string }) => c.command === "core:archive-item",
+    );
+    const compose = commandsMod.COMMANDS.find(
+      (c: { command: string }) => c.command === "keyboard-triage:compose",
+    );
+    const snooze = commandsMod.COMMANDS.find(
+      (c: { command: string }) => c.command === "core:snooze-item",
+    );
+    expect(commandsMod.resolveShortcutKeys(archive, liveKeymaps, "darwin")).toEqual(["E"]);
+    expect(commandsMod.resolveShortcutKeys(compose, liveKeymaps, "darwin")).toEqual(["C"]);
+    expect(commandsMod.resolveShortcutKeys(snooze, liveKeymaps, "darwin")).toEqual([]);
+    expect(commandsMod.formatKeystroke("mod+z", "darwin")).toEqual(["⌘Z"]);
+    expect(commandsMod.formatKeystroke("g i", "darwin")).toEqual(["G", "I"]);
     await expect(NodeFSP.stat(NodePath.join(installedDir, "mod.json"))).rejects.toThrow();
     await expect(NodeFSP.stat(NodePath.join(installedDir, "changes.patch"))).rejects.toThrow();
   });
