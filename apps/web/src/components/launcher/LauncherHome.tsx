@@ -89,7 +89,7 @@ import {
 } from "./FeaturedRail";
 import { useStarterModInstaller } from "../mods/useStarterModInstaller";
 import { sidebarListing } from "./SidebarModCard";
-import { featuredMods } from "./storeModPromos";
+import { featuredMods, inlineModIds } from "./storeModPromos";
 import { ModListing } from "./ModListing";
 import { ModArtwork } from "./ModArtwork";
 import { mixCraft, splitHighlights } from "./storeMix";
@@ -680,6 +680,9 @@ function Detail({
     </div>
   );
 }
+
+const preferredHighlights = new Set(["zen", "zed"]);
+
 function categoryHighlights(
   groups: ReturnType<typeof storeCollections>,
   picks: readonly App[],
@@ -688,9 +691,10 @@ function categoryHighlights(
   const featuredColors = storePalettes(picks.map((app) => storeId(app)!));
   let previous = featuredColors;
   const categories = [];
+  const priority = (app: App) => Number(preferredHighlights.has(storeId(app) ?? ""));
   for (const group of groups) {
     const { highlights, rows } = splitHighlights(
-      shuffle(group.items),
+      shuffle(group.items).toSorted((a, b) => priority(b) - priority(a)),
       (app) => storeId(app) ?? "",
       (app) => {
         const id = storeId(app);
@@ -1430,11 +1434,11 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     modPicks.map((mod) => mod.id),
     lastColors,
   );
-  function modPromo(mod: (typeof modPromos)[number], index: number) {
+  function modPromo(mod: (typeof modPromos)[number], palette: StorePalette | undefined) {
     return (
       <PromoCard
         key={mod.key}
-        palette={modColors[index]}
+        palette={palette}
         modBadge={modAppBadge(mod.appId)}
         id={mod.id}
         name={mod.name}
@@ -1445,6 +1449,16 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         onSelect={(trigger) => viewMod(mod, trigger)}
       />
     );
+  }
+  const modHighlights = (
+    <HighlightGrid>{modPicks.map((mod, i) => modPromo(mod, modColors[i]))}</HighlightGrid>
+  );
+  const spotlights = new Map<string, (palette: StorePalette) => ReactNode>();
+  if (tab === "mods" && !query) {
+    for (const id of inlineModIds) {
+      const mod = modRows.find((entry) => entry.id === id);
+      if (mod) spotlights.set(mod.listingId, (palette) => modPromo(mod, palette));
+    }
   }
   const featured = picks.length ? (
     <FeaturedRail>
@@ -1711,13 +1725,12 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               <StoreMods
                 empty={elsewhere === "apps" ? crossTab : !modCount ? emptySearch : null}
                 onManage={manageMods}
+                spotlights={spotlights}
                 highlighted={query ? [] : modPicks.map((mod) => mod.listingId)}
                 query={query}
                 header={
                   !query && modPicks.length ? (
-                    <section aria-label={gt("Featured")}>
-                      <HighlightGrid>{modPicks.map(modPromo)}</HighlightGrid>
-                    </section>
+                    <section aria-label={gt("Featured")}>{modHighlights}</section>
                   ) : null
                 }
               >
@@ -1860,7 +1873,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                       >
                         {gt("Popular mods")}
                       </Title>
-                      <HighlightGrid>{modPicks.map(modPromo)}</HighlightGrid>
+                      {modHighlights}
                       {modRows.length ? (
                         <DiscoverGrid label={gt("Popular mods")}>
                           {modRows.map((mod) => (

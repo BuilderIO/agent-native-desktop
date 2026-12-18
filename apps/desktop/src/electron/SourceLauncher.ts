@@ -48,6 +48,7 @@ import {
   createNativeWindowTiler,
   defaultNativeWindowMode,
   type NativeWindowMode,
+  type TileOptions,
   type TileWindow,
 } from "./NativeWindowTiler.ts";
 import {
@@ -802,11 +803,10 @@ export function createSourceLauncher(
           runningPid: () => nativeExternalApps.runningPid(id),
           fingerprint: () => nativeExternalApps.reloadFingerprint(id),
           launch: async (owner) => {
-            const launched = await nativeExternalApps.launch(id);
-            if (id === "zen" && launched.enabledMods.includes("agent-split-view")) {
-              const pid = await nativeExternalApps.runningPid(id);
-              if (pid) tileNativeApp(owner as Electron.WebContents | undefined, pid);
-            }
+            await nativeExternalApps.launch(id);
+            const pid = await nativeExternalApps.runningPid(id);
+            if (pid)
+              tileNativeApp(owner as Electron.WebContents | undefined, pid, nativeExternalTile);
           },
         },
       ]),
@@ -1798,8 +1798,14 @@ export function createSourceLauncher(
     workAreaFor: (bounds) => screenFor(bounds),
   });
   const readNativeSelection = createNativeSelectedTextReader();
+  // Chat plus the install picker need this much shell; the app keeps at least a usable window.
+  const nativeExternalTile: TileOptions = { shellWidth: 880, nativeMinimumWidth: 480 };
   // Runs beside the launch so a slow or refused placement never delays or fails it.
-  function tileNativeApp(owner: Electron.WebContents | undefined, target: string | number) {
+  function tileNativeApp(
+    owner: Electron.WebContents | undefined,
+    target: string | number,
+    tileOptions?: TileOptions,
+  ) {
     if (!owner || owner.isDestroyed()) return;
     void import("electron")
       .then(({ BrowserWindow, screen }) => {
@@ -1808,7 +1814,7 @@ export function createSourceLauncher(
         if (!shell) return;
         const window = shell as unknown as TileWindow;
         return typeof target === "number"
-          ? nativeTiler.tileProcess(window, target)
+          ? nativeTiler.tileProcess(window, target, tileOptions)
           : nativeTiler.tile(window, target);
       })
       .catch(() => {});
@@ -2560,10 +2566,10 @@ export function createSourceLauncher(
       }
       if (action === "nativeExternalLaunch") {
         const nativeExternal = await nativeExternalApps.launch(id);
-        if (id === "zen" && nativeExternal.enabledMods.includes("agent-split-view")) {
-          const pid = await nativeExternalApps.runningPid(id);
-          if (pid) tileNativeApp(owner, pid);
-        }
+        // Records the fingerprint of what just launched, so later edits read as changes to reload.
+        await nativeAppReload.status(id).catch(() => undefined);
+        const pid = await nativeExternalApps.runningPid(id);
+        if (pid) tileNativeApp(owner, pid, nativeExternalTile);
         return { nativeExternal };
       }
       if (action === "nativeExternalSetMod") {
