@@ -1,3 +1,4 @@
+import { hasBackgroundAction, openBackgroundAction } from "./backgroundAction";
 import { requestConnectAi } from "~/lib/connectAi";
 import { ReviewedProgress, useRepairPhase } from "./ReviewedProgress";
 import {
@@ -50,9 +51,16 @@ function repairChat(item: ReviewedMod) {
   return item.phase === "cancelled" ? undefined : (item.adaptationChat ?? savedRepair(item));
 }
 
+function savedUpdate(item: ReviewedMod) {
+  if (!item.installed || item.operation !== "update" || item.phase !== "failed") return;
+  const target = { appId: item.appId, modId: item.id, action: "update" as const };
+  return hasBackgroundAction(target) ? target : undefined;
+}
+
 export function useReviewedError(item: ReviewedMod) {
   const m = useMessages();
   const gt = useGT();
+  if (savedUpdate(item)) return;
   if (item.connectAI) return gt("Connect AI to finish installing {name}", { name: item.name });
   if ((item.canAdapt && !item.installed) || item.submitting) return;
   if (item.phase !== "failed") {
@@ -296,6 +304,17 @@ function ViewChat({ chat, primary }: { chat: ScopedThreadRef; primary?: boolean 
 
 export function ReviewedButton({ action, item }: { action: ModActionState; item: ReviewedMod }) {
   const gt = useGT();
+  const router = useRouter();
+  const target = savedUpdate(item);
+  if (target)
+    return (
+      <StoreActionButton
+        installed={false}
+        onClick={() => void openBackgroundAction(target, router)}
+      >
+        {gt("Continue in chat")}
+      </StoreActionButton>
+    );
   const chat = action.chat ?? repairChat(item);
   if (action.pending) return <PendingAction action={action} item={item} chat={chat} />;
   if (chat && !item.connectAI && item.phase !== "cancelled")

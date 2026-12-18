@@ -41,6 +41,7 @@ import {
 } from "./modJobs";
 import {
   applyReviewedGet,
+  captureChat,
   connected,
   waitForModAccount,
   openInstallChat,
@@ -487,7 +488,11 @@ type GetInput = {
 } & (
   | { install: (id: string, jobId: string) => Promise<void>; update?: never }
   | {
-      update: { job: ModJob; claim: (thread: ScopedThreadRef) => Promise<boolean> };
+      update: {
+        job: ModJob;
+        thread?: ScopedThreadRef;
+        claim: (thread: ScopedThreadRef) => Promise<boolean>;
+      };
       install?: never;
     }
 );
@@ -910,7 +915,15 @@ export function enqueueGet(input: GetInput) {
       for (const member of selected)
         modJobStore.patch(member.jobId, (j) => ({ ...j, repair: { phase: "repairing" } }));
       const ref = await entry.openingChat;
-      const target = ref ? await installTarget(host, ref, combined, input.provider) : null;
+      const bound = input.update?.thread;
+      const target = bound
+        ? captureChat(bound)
+        : ref
+          ? await installTarget(host, ref, combined, input.provider)
+          : null;
+      if (bound && (!target || !connected(host, target) || !(await input.update!.claim(bound))))
+        throw new RepairError({ kind: "stopped" });
+      combined.throwIfAborted();
       await applyReviewedGet(
         host,
         {
@@ -942,6 +955,11 @@ export function enqueueGet(input: GetInput) {
         throw repairFailure(error);
       });
       await input.refresh();
+      if (bound) {
+        const updated = input.latest();
+        if (!updated?.installed || updated.updateAvailable || updated.appId !== appId)
+          throw new RepairError({ kind: "unapplied" });
+      }
       if ((diagnosis || latest.selection) && selected.some((member) => !member.latest()?.installed))
         throw new RepairError({ kind: "unapplied" });
       if (!inApp && !input.update) {

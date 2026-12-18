@@ -9,6 +9,13 @@ import { modJobStore } from "./modJobs";
 import { ReviewedAction } from "./ReviewedAction";
 import type { ReviewedMod, ReviewedMods } from "./useReviewedMods";
 
+const saved = vi.hoisted(() => ({
+  hasBackgroundAction: vi.fn(() => false),
+  openBackgroundAction: vi.fn(),
+  registerReviewedModUpdate: vi.fn(),
+}));
+vi.mock("./backgroundAction", () => saved);
+
 const openModChat = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("./modAppChat", () => ({ openModChat }));
 
@@ -296,4 +303,27 @@ it("shows Get cancellation immediately and offers Retry only after confirmation"
   await screen.rerender(card({ ...item, phase: "cancelled" }));
   await expect.element(screen.getByRole("button", { name: "Retry Slides sidebar" })).toBeVisible();
   await capture("retry");
+});
+
+it("opens the saved update chat without starting another update", async () => {
+  saved.hasBackgroundAction.mockReturnValue(true);
+  try {
+    await using screen = await render(
+      view({
+        ...base,
+        installed: true,
+        updateAvailable: true,
+        operation: "update",
+        phase: "failed",
+      }),
+    );
+    expect(screen.getByRole("button", { name: /Retry/ }).query()).toBeNull();
+    await screen.getByRole("button", { name: "Continue in chat" }).click();
+    expect(saved.openBackgroundAction).toHaveBeenCalledWith(
+      { appId: base.appId, modId: base.id, action: "update" },
+      screen.router,
+    );
+  } finally {
+    saved.hasBackgroundAction.mockReturnValue(false);
+  }
 });
