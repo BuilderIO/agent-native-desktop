@@ -4,7 +4,7 @@ import {
   messageAppChipEntries,
   workspaceAppEntries,
 } from "@agent-native/shell";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 import {
   completeConfirmDialogClose,
@@ -104,6 +104,15 @@ it("keeps identically named workspace apps distinct from editors and ignores amb
     await acquireAppForMessage(ref, { ...request, app: "excalidraw" }, current, source),
   ).toEqual({ status: "unavailable" });
   expect(await acquireAppForMessage(ref, { ...request, action: "open" }, current, source)).toEqual({
+    status: "unavailable",
+  });
+  expect(acquireFromChat).not.toHaveBeenCalled();
+});
+
+it("does not use a later message as consent for an earlier run", async () => {
+  const stale = { ...request, installRunId: RunId.make("earlier") };
+  const latest = () => ({ id: "later", text: "thanks", runId: RunId.make("later") });
+  expect(await acquireAppForMessage(ref, stale, current, latest)).toEqual({
     status: "unavailable",
   });
   expect(acquireFromChat).not.toHaveBeenCalled();

@@ -4430,6 +4430,20 @@ ${original}`,
     }
   });
 
+  it("stops a background repair before setup that would foreground a consent dialog", async () => {
+    const { app, owner, dispose } = await launcher();
+    try {
+      const reply = await app.handle(
+        { action: "editorPreview", id: "squoosh", reviewedPatch: "pending", background: true },
+        owner,
+      );
+      expect(reply).toMatchObject({ setupIssue: "failed" });
+      expect(desktop.showMessageBox).not.toHaveBeenCalled();
+    } finally {
+      await dispose();
+    }
+  });
+
   it("still asks before a prepare nobody authorized", async () => {
     const { app, owner, dispose } = await launcher();
     try {
@@ -4500,6 +4514,14 @@ ${original}`,
       };
       expect(opened.crossOriginIsolated).toBe(true);
       expect(opened.downloads).toBe(true);
+      await expect(
+        app.handle({
+          action: "localVerify",
+          workspace: created.workspace,
+          id: "other",
+          background: true,
+        }),
+      ).rejects.toThrow("No local app matches this workspace.");
       await expect(
         app.handle({ action: "localVerify", workspace: "/nonexistent/unrelated/workspace" }),
       ).rejects.toThrow("No local app matches this workspace.");

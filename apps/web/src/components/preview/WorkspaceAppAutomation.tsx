@@ -34,7 +34,13 @@ import { reopenRecentApp } from "../launcher/reopenRecent";
 import { prepareAttachedSource } from "../launcher/prepareAttachedSource";
 import { acquireAppForMessage } from "../chat/composerApps";
 import { environmentThreadDetails } from "~/state/threads";
-import { importForInstall, sessionForThread } from "../launcher/installSession";
+import {
+  importForInstall,
+  isInstallThread,
+  sessionForThread,
+  matchesInstallRun,
+  hasQueuedInstall,
+} from "../launcher/installSession";
 import {
   stageVerifiedLocalPreview,
   visibleChatEditor,
@@ -173,10 +179,8 @@ export function WorkspaceAppAutomation({
           let response;
           try {
             const input = decodeInput(request.input);
-            const allowed = permitsBackgroundTool(
-              scopeThreadRef(environmentId, ThreadId.make(request.threadId)),
-              input,
-            );
+            const installThread = scopeThreadRef(environmentId, ThreadId.make(request.threadId));
+            const allowed = permitsBackgroundTool(installThread, input);
             const visibleThread = allowed && isVisible(request.threadId);
             if (
               visibleThread &&
@@ -189,6 +193,17 @@ export function WorkspaceAppAutomation({
               response = {
                 status: "unavailable",
                 message: m(msg("The pane request was invalid.")),
+              };
+            } else if (
+              ((input.operation === "acquireApp" && input.action === "get") ||
+                (input.operation === "appControl" && input.action === "installMod") ||
+                input.operation === "importGithubApp") &&
+              (!(await matchesInstallRun(installThread, input.installRunId)) || disposed)
+            ) {
+              response = {
+                status: "unavailable",
+                // oxlint-disable-next-line t3code/no-untranslated-copy -- Private tool result for the agent.
+                message: "This selection belongs to another turn.",
               };
             } else if (input.operation === "captureVisibleApp") {
               response = await captureVisibleApp(() => !disposed && isVisible(request.threadId));
@@ -268,24 +283,35 @@ export function WorkspaceAppAutomation({
             } else if (input.operation === "appControl") {
               // App state and controls belong to the app, not to a chat on screen, so a hidden or
               // background chat reaches them too.
-              const thread = scopeThreadRef(environmentId, ThreadId.make(request.threadId));
-              response = await (claimModTool(thread, input) ??
+              response = await (claimModTool(installThread, input) ??
                 appControl(input, {
                   threadId: request.threadId,
-                  threadKey: scopedThreadKey(thread),
+                  threadKey: scopedThreadKey(installThread),
                   installReviewed,
                 }));
+              if (
+                (input.action === "installMod" || input.action === "state") &&
+                response.status === "ok" &&
+                hasQueuedInstall(installThread)
+              )
+                response = {
+                  ...response,
+                  message:
+                    response.message +
+                    " More selections are queued. Give a brief update without asking what’s next.",
+                };
             } else if (input.operation === "acquireApp") {
-              const thread = scopeThreadRef(environmentId, ThreadId.make(request.threadId));
               response = await acquireAppForMessage(
-                thread,
+                installThread,
                 input,
                 () => !disposed && isVisible(request.threadId),
                 () =>
                   registry
-                    .get(environmentThreadDetails.quietThreadAtom(thread))
+                    .get(environmentThreadDetails.quietThreadAtom(installThread))
                     ?.projection.messages.findLast((message) => message.role === "user"),
               );
+              if (input.action === "get" && hasQueuedInstall(installThread))
+                response = { ...response, morePending: true };
             } else if (input.operation === "openRecentApp") {
               response =
                 isVisible(request.threadId) && environmentId
@@ -391,7 +417,7 @@ export function WorkspaceAppAutomation({
               }
             } else if (input.operation === "importGithubApp") {
               const origin = { environmentId, threadId: ThreadId.make(request.threadId) };
-              response = sessionForThread(origin)
+              response = isInstallThread(origin)
                 ? await importForInstall(origin, input.repo)
                 : isVisible(request.threadId)
                   ? await new Promise((settle) => {

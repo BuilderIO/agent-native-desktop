@@ -28,6 +28,7 @@ import {
   isWorkspaceApp,
   isWorkspaceInstalled,
 } from "../launcher/library";
+import { matchesInstallRun } from "../launcher/installSession";
 import { acquireFromChat, isInstallThread } from "../launcher/installChat";
 
 const catalogs = new WeakMap<readonly ShellAppEntry[], readonly AppTagEntry[]>();
@@ -75,10 +76,12 @@ export async function acquireAppForMessage(
   thread: ScopedThreadRef,
   input: typeof AppAcquireRequest.Type,
   current: () => boolean,
-  readMessage: () => { id: string; text: string } | undefined,
+  readMessage: () => { id: string; text: string; runId?: string | null } | undefined,
 ) {
   if (readLauncherPreview() && input.action !== "pin_to_dock" && !isInstallThread(thread)) {
     const message = readMessage();
+    if (input.action === "get" && input.installRunId && message?.runId !== input.installRunId)
+      return { status: "unavailable" as const };
     if (message?.text.includes("](app:")) {
       const requested = explicitAppOpen(message.text);
       if (requested && !matchesTarget(requested, input.app))
@@ -94,7 +97,12 @@ export async function acquireAppForMessage(
             confirmLabel: m(msg("Get")),
           },
         );
-        if (!confirmed || !current() || readMessage()?.id !== message.id)
+        if (
+          !confirmed ||
+          (input.installRunId && !(await matchesInstallRun(thread, input.installRunId))) ||
+          !current() ||
+          readMessage()?.id !== message.id
+        )
           return { status: "declined" as const };
       }
     }

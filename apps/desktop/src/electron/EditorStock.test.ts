@@ -85,7 +85,7 @@ const v1 = { "index.html": "<p>v1</p>", "assets/app.js": "one()" };
 it("activates a verified download once and serves only files that match stock.json", async () => {
   await using root = await profile();
   const archive = release(v1);
-  const fetchStock = server(archive);
+  const fetchStock = server(archive, archive);
   const downloads = createStockDownloads(root.path, fetchStock);
   const spec = pinned(archive);
   expect(downloads.resolve(spec)).toBeUndefined();
@@ -107,6 +107,11 @@ it("activates a verified download once and serves only files that match stock.js
   expect(fetchStock).toHaveBeenCalledOnce();
   // Another release's pin never serves this copy.
   expect(downloads.resolve({ ...spec, version: "0.0.0" })).toBeUndefined();
+  await downloads.remove(spec);
+  expect(downloads.resolve(spec)).toBeUndefined();
+  expect(NodeFS.existsSync(stock.dir)).toBe(false);
+  await downloads.ensure(spec);
+  expect(fetchStock).toHaveBeenCalledTimes(2);
 });
 
 it.each([
