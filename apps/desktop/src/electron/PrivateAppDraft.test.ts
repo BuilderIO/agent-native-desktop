@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Export a fixture into the same disposable folder used by Desktop.
 import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { expect, it, vi } from "vite-plus/test";
 import { privateAppDrafts } from "./PrivateAppDraft.ts";
@@ -26,8 +27,10 @@ it("sends only kept app files to private review and gates GitHub creation on tha
   const transport = vi
     .fn()
     .mockResolvedValueOnce({ status: 200, json: { id: "one", status: "pending" } })
-    .mockResolvedValueOnce({ status: 200, json: { id: "one", status: "approved" } });
-  const review = privateAppDrafts(apps, transport);
+    .mockResolvedValueOnce({ status: 200, json: { id: "one", status: "pending" } })
+    .mockResolvedValue({ status: 200, json: { id: "one", status: "approved" } });
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "receipt-"));
+  const review = privateAppDrafts(root.path, apps, transport);
   const { digest } = await review.snapshot("app", listing);
   expect(transport).not.toHaveBeenCalled();
   await expect(review.verify("app", listing, digest)).rejects.toThrow("private review");
@@ -37,12 +40,37 @@ it("sends only kept app files to private review and gates GitHub creation on tha
     { path: "public/index.html", base64: "c2FtcGxl" },
   ]);
   await expect(review.verify("app", listing, digest)).rejects.toThrow("private review");
-  await review.submit("app", listing, digest);
-  await review.verify("app", listing, digest);
+  const reopened = privateAppDrafts(root.path, apps, transport);
+  transport.mockResolvedValueOnce({ status: 200, json: { id: "one", status: "pending" } });
+  expect(await reopened.status(digest)).toMatchObject({ status: "pending" });
+  expect(transport.mock.calls.map(([request]) => [request.method, !!request.body])).toEqual([
+    ["POST", true],
+    ["GET", false],
+    ["GET", false],
+  ]);
+  await expect(
+    reopened.verify("app", { ...listing, tiles: ["a", "changed"] }, digest),
+  ).rejects.toThrow("changed");
+  transport.mockResolvedValueOnce({ status: 200, json: { id: "other", status: "approved" } });
+  await expect(reopened.verify("app", listing, digest)).rejects.toThrow("receipt changed");
+  expect(await reopened.status(digest)).toMatchObject({ id: "one", status: "approved" });
+  expect(await reopened.submit("app", listing, digest)).toMatchObject({
+    id: "one",
+    status: "approved",
+  });
+  expect(transport.mock.calls[1]?.[0]).toEqual({
+    method: "GET",
+    path: "/_agent-native/community-apps?id=one",
+  });
+  await reopened.verify("app", listing, digest);
   html = "another";
   await expect(review.verify("app", listing, digest)).rejects.toThrow("changed");
   await expect(review.submit("app", listing, digest)).rejects.toThrow("changed");
-  expect(transport).toHaveBeenCalledTimes(2);
+  await reopened.published(digest, "acme/sketch");
+  expect(await review.status(digest)).toMatchObject({ repo: "acme/sketch" });
+  html = "sample";
+  await expect(review.verify("app", listing, digest)).rejects.toThrow("private review");
+  expect(transport.mock.calls.filter(([req]) => req.method === "POST")).toHaveLength(1);
 });
 
 it("rejects malformed or empty review receipts and recovers on a delayed valid response", async () => {
@@ -62,8 +90,10 @@ it("rejects malformed or empty review receipts and recovers on a delayed valid r
     .mockResolvedValueOnce({ status: 200, json: { id: "x".repeat(129), status: "approved" } })
     .mockResolvedValueOnce({ status: 200, json: "<html>bad gateway</html>" })
     .mockResolvedValueOnce({ status: 200, json: { id: "receipt-1", status: ["approved"] } })
-    .mockReturnValueOnce(delayed.promise);
-  const review = privateAppDrafts(apps, transport);
+    .mockReturnValueOnce(delayed.promise)
+    .mockResolvedValue({ status: 200, json: { id: "receipt-1", status: "approved" } });
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "receipt-"));
+  const review = privateAppDrafts(root.path, apps, transport);
   const { digest } = await review.snapshot("app", listing);
   expect(transport).not.toHaveBeenCalled();
 

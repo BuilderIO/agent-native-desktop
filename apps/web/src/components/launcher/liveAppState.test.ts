@@ -391,9 +391,20 @@ it("opens the mod listing only once this chat's change has one", async () => {
     workspace: "/managed/figcraft",
   });
   expect(host.showListing).not.toHaveBeenCalled();
+  let signInRequired: "store" | "github" | undefined;
   host.source.mockImplementation(({ action }: { action: string }) =>
     Promise.resolve(
-      action === "sourceDraft" ? { proposalStamp: "saved" } : { prepared: true, saved: true },
+      action === "sourceDraft"
+        ? { proposalStamp: "saved" }
+        : action === "modProposal"
+          ? {
+              modDraft: {},
+              proposalDigest: "verified",
+              ...(signInRequired
+                ? { signInRequired, receiptError: "Do not relay raw errors" }
+                : { destination: { account: "private account" } }),
+            }
+          : { prepared: true, saved: true },
     ),
   );
   host.visible = "figcraft";
@@ -402,6 +413,19 @@ it("opens the mod listing only once this chat's change has one", async () => {
     message: expect.stringContaining("Only the person can submit it"),
   });
   expect(host.showListing).toHaveBeenCalledWith("/managed/figcraft", "message:edit", "figcraft");
+  expect(host.source).toHaveBeenCalledWith(
+    expect.objectContaining({ action: "modProposal", includeDestination: true }),
+  );
+  for (const service of ["store", "github"] as const) {
+    signInRequired = service;
+    const answer = await appControl({ app: "figcraft", action: "publish" }, context);
+    expect(answer.status).toBe("ok");
+    expect(answer.message).toContain(
+      service === "store" ? "sign in to Agent Native" : "sign in to GitHub CLI",
+    );
+    expect(answer.message).toContain("No confirmation button");
+    expect(answer.message).not.toContain("Do not relay raw errors");
+  }
 });
 
 it("uses the chat's own app tab when no app is named, and never guesses one", async () => {

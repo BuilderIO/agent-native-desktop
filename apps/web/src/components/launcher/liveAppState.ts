@@ -36,6 +36,7 @@ import {
 import { removeCliMods } from "./useLocalApps";
 import { runtimeModEnabled, runtimeMods } from "./runtimeMods";
 import { hasSource, productionBuild, source, supportsProductionBuild } from "./sourceClient";
+import { confirmModPublication } from "./modPublication";
 import { latestSourceTurn, preparedSourceCheckout } from "./sourceTurn";
 import { isPending, reviewedModsForAgent, type ReviewedMod } from "./useReviewedMods";
 
@@ -423,11 +424,47 @@ async function publish(current: Snapshot, threadId: string): Promise<AppControlR
       current,
       { workspace },
     );
-  showModListing(
+  const turn = latestSourceTurn(appId, workspace, threadId);
+  const checked = await source({
+    action: "modProposal",
+    id: appId,
     workspace,
-    latestSourceTurn(appId, workspace, threadId)?.messageId ?? `publish:${Date.now()}`,
-    appId,
-  );
+    includeDestination: true,
+    ...(turn?.selectedChange ? { selectedChange: turn.selectedChange } : {}),
+  }).catch((error: unknown) => ({
+    problem: error instanceof Error ? error.message : "Check the listing.",
+  }));
+  if ("problem" in checked) return result("needs_listing", checked.problem, current, { workspace });
+  if (!checked.modDraft || !checked.proposalDigest)
+    return result(
+      "needs_listing",
+      "Check the saved change, listing and screenshots locally.",
+      current,
+      { workspace },
+    );
+  showModListing(workspace, turn?.messageId ?? `publish:${Date.now()}`, appId);
+  if (checked.signInRequired) {
+    const service = checked.signInRequired === "store" ? "Agent Native" : "GitHub CLI";
+    return result(
+      "ok",
+      `The listing is ready locally. Tell the person to sign in to ${service} and refresh the listing. No confirmation button is available. Do not sign in, submit or publish for them.`,
+      current,
+      { workspace },
+    );
+  }
+  if (checked.receiptError)
+    return result(
+      "ok",
+      "The listing is ready locally. Review status is unavailable. Tell the person to refresh the listing. No submission is available.",
+      current,
+      { workspace },
+    );
+  if (checked.receipt?.repo && checked.receipt.revision)
+    return result(
+      "ok",
+      "Verified https://github.com/" + checked.receipt.repo + "/tree/" + checked.receipt.revision,
+      current,
+    );
   return result(
     "ok",
     visibleChatEditor() === appId
@@ -486,6 +523,8 @@ async function control(
       ? result("ok", "Removed the selected mods with an-mod.")
       : result("unavailable", "Removal was declined. Do not retry unless asked.");
   }
+  if (input.action === "publish" && input.confirmation !== undefined)
+    return confirmModPublication(context.threadKey, app, input.confirmation);
   const current = await snapshot(app, context.threadId);
   if (!current) return result("unavailable", `No app "${app}" on this desktop.`);
   switch (input.action) {
