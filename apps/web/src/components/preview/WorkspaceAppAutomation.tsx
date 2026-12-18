@@ -58,6 +58,7 @@ import { claimModTool } from "../launcher/modInstall";
 import { appControl } from "../launcher/liveAppState";
 import { useAdaptationHost } from "../launcher/useAdaptationHost";
 import { reviewedModsForAgent } from "../launcher/useReviewedMods";
+import { manageInstalledApp, permitsBackgroundTool } from "../launcher/backgroundAction";
 import { manageApp } from "../launcher/manageApp";
 import {
   createVisibleContent,
@@ -177,7 +178,9 @@ export function WorkspaceAppAutomation({
           let response;
           try {
             const input = decodeInput(request.input);
-            const visibleThread = isVisible(request.threadId);
+            const installThread = scopeThreadRef(environmentId, ThreadId.make(request.threadId));
+            const allowed = permitsBackgroundTool(installThread, input);
+            const visibleThread = allowed && isVisible(request.threadId);
             if (
               visibleThread &&
               (input.operation === "liveContext"
@@ -185,8 +188,12 @@ export function WorkspaceAppAutomation({
                 : input.operation === undefined && peekWorkspaceAppView()?.appId !== input.app)
             )
               cancelWorkspaceAppRouting();
-            const installThread = scopeThreadRef(environmentId, ThreadId.make(request.threadId));
-            if (
+            if (!allowed) {
+              response = {
+                status: "unavailable",
+                message: m(msg("The pane request was invalid.")),
+              };
+            } else if (
               ((input.operation === "acquireApp" && input.action === "get") ||
                 (input.operation === "appControl" && input.action === "installMod") ||
                 input.operation === "importGithubApp") &&
@@ -316,13 +323,23 @@ export function WorkspaceAppAutomation({
                 ? await writeDBeaverScript(input.sql, input.name)
                 : { status: "unavailable" };
             } else if (input.operation === "manageApp") {
-              response = isVisible(request.threadId)
-                ? await manageApp(input)
-                : {
-                    status: "unavailable",
-                    // oxlint-disable-next-line t3code/no-untranslated-copy -- tool result read by the agent
-                    message: "This chat is not visible.",
-                  };
+              response =
+                input.target === "installed"
+                  ? await manageInstalledApp(
+                      scopeThreadRef(environmentId, ThreadId.make(request.threadId)),
+                      input,
+                      !disposed && isVisible(request.threadId),
+                    )
+                  : isVisible(request.threadId)
+                    ? await manageApp({
+                        ...input,
+                        thread: scopeThreadRef(environmentId, ThreadId.make(request.threadId)),
+                      })
+                    : {
+                        status: "unavailable",
+                        // oxlint-disable-next-line t3code/no-untranslated-copy -- tool result read by the agent
+                        message: "This chat is not visible.",
+                      };
             } else if (input.operation === "tabs") {
               response = isVisible(request.threadId)
                 ? await runChatTabAction(

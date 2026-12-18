@@ -9,6 +9,11 @@ import { ManagedAppMenu } from "./ManagedAppMenu";
 import { WindowModeMenu } from "./WindowModeMenu";
 import { publishExcalidrawEditionControls } from "./excalidrawEditionControls";
 
+vi.mock("./backgroundAction", () => ({
+  useBackgroundAction: () => null,
+  runBackgroundAction: ({ execute }: { execute: (signal: AbortSignal) => Promise<unknown> }) =>
+    execute(new AbortController().signal),
+}));
 const mocks = vi.hoisted(() => ({
   toast: vi.fn(),
   build: vi.fn(async (_id: string, _command: string) => ({
@@ -150,7 +155,9 @@ it("distinguishes a pending Mac update from an active session waiting for idle",
   await trigger().click();
   await item("Update Mac app").click();
   await menuClosed();
-  expect(mocks.call).toHaveBeenCalledWith({ action: "standaloneOpen" });
+  await vi.waitFor(() =>
+    expect(mocks.call).toHaveBeenCalledWith({ action: "standaloneOpen", background: true }),
+  );
   expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ type: "info" }));
   blocked = true;
   mocks.build.mockResolvedValueOnce({ building: true, paused: false, rebuildable: true });

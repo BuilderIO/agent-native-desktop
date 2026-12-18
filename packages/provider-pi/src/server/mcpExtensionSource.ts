@@ -240,6 +240,10 @@ function summarizeAgentNativeApproval(toolName: string, input: unknown): string 
     return query ? 'Open recent item "' + query + '".' : "Open a recent item.";
   }
   if (short === "agent_native_manage_app") {
+    if (record.target === "installed") {
+      const verb = record.action === "status" ? "Check version history for" : record.action === "uninstall" ? "Uninstall" : record.action === "restore" ? "Restore" : "Update";
+      return verb + " " + (typeof record.app === "string" ? clip(record.app, 80) : "the installed app") + (typeof record.modId === "string" ? " (" + clip(record.modId, 80) + ")" : "") + ".";
+    }
     const target = record.target === "mac_app" ? "the Mac app" : record.target === "t3" ? "T3" : "Desktop";
     const verb = record.action === "install" ? "Install" : record.action === "update" ? "Update" : "Check for updates to";
     return verb + " " + target + ".";

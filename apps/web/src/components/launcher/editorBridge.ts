@@ -669,7 +669,9 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
                     app === "excalidraw" ||
                     app === "openpencil" ||
                     app === "univer" ||
-                    app === "openslide"
+                    app === "openslide" ||
+                    app === "opendesign" ||
+                    app === "presenton"
                       ? plainTextReply(text)
                       : text,
                 },

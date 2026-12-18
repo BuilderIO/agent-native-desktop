@@ -7,7 +7,7 @@ import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { useGT } from "gt-react";
 import { useState, type ReactNode } from "react";
 import { Button } from "../ui/button";
-import { isPromoTile, ModCard, ModCollection, ModGrid } from "./ModCard";
+import { isPromoTile, ModCollection, ModGrid } from "./ModCard";
 import { AppFlowyDetailMods } from "./AppFlowySurface";
 import { MailspringDetailMods } from "./MailspringSurface";
 import { LocalWebDetailMods } from "./LocalWebMods";
@@ -15,16 +15,11 @@ import { isDeveloperToolApp } from "./developerToolsCatalog";
 import { DBeaverDetailMods } from "./DBeaverSurface";
 import { NativeExternalDetailMods } from "./NativeExternalMods";
 import { isExternalNativeApp } from "./nativeExternalClient";
-import { sidebarListing, ReviewedModDetails } from "./SidebarModCard";
+import { ReviewedCard, reviewedCardProps } from "./SidebarModCard";
 import { artworkForDigest, artworkRank } from "./T3ModCard";
-import type { ReviewedMod, ReviewedMods } from "./useReviewedMods";
+import type { ReviewedMods } from "./useReviewedMods";
 import { SourceMods, T3CatalogStatus } from "./StoreMods";
-import {
-  ReviewedAction,
-  ReviewedGroupUndo,
-  ReviewedPreviewNotice,
-  useFirstSetupNote,
-} from "./ReviewedAction";
+import { ReviewedGroupUndo, ReviewedPreviewNotice } from "./ReviewedAction";
 import {
   canLaunch,
   usesLocalWeb,
@@ -78,7 +73,11 @@ function ReviewedCards({
   return (
     <>
       {app.id === t3App.id && !mods.error && <T3CatalogStatus loading={!!mods.loading} />}
-      <ModReopenNotice appId={app.id} items={items} />
+      <ModReopenNotice
+        appId={app.id}
+        controller={mods}
+        undo={<ReviewedGroupUndo controller={mods} appId={app.id} />}
+      />
       <ReviewedPreviewNotice items={items} />
       {mods.error && (
         <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
@@ -101,35 +100,11 @@ function ReviewedCards({
           ...(children ? [{ key: "included", promo: false, node: children }] : []),
         ]}
       />
-      <ReviewedGroupUndo controller={mods} appId={app.id} />
     </>
   );
 }
 
-function reviewedCardProps(item: ReviewedMod) {
-  return {
-    promoId: sidebarListing(item).promoId,
-    compact: item.installed || !!item.reopenRequired,
-  };
-}
-
-export function ReviewedCard({ item, mods }: { item: ReviewedMod; mods: ReviewedMods }) {
-  const listing = sidebarListing(item);
-  const setupNote = useFirstSetupNote(item);
-  return (
-    <ModCard
-      name={item.name}
-      summary={listing.summary}
-      appId={item.appId}
-      promoId={listing.promoId}
-      compact={reviewedCardProps(item).compact}
-      action={<ReviewedAction item={item} controller={mods} />}
-      setupNote={setupNote}
-    >
-      <ReviewedModDetails listing={listing} />
-    </ModCard>
-  );
-}
+export { ReviewedCard } from "./SidebarModCard";
 
 export function AppDetailMods(props: { app: ArtcraftApp; reviewed: ReviewedMods | undefined }) {
   return (

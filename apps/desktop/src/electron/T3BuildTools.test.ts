@@ -6,6 +6,15 @@ import { expect, it, vi } from "vite-plus/test";
 import { intelMac } from "./MacToolReleases.ts";
 import { createT3BuildTools } from "./T3BuildTools.ts";
 
+it("keeps the Node 24 daemon runtime separate from Node 26 editors", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "node-tools-"));
+  const bin = NodePath.join(root.path, "node");
+  const env = { PATH: root.path };
+  await NodeFSP.writeFile(bin, "#!/bin/sh\necho v24.24.0\n", { mode: 0o755 });
+  expect(await createT3BuildTools(root.path, env, undefined, 24).find("node")).toBe(bin);
+  expect(await createT3BuildTools(root.path, env).find("node")).toBeUndefined();
+});
+
 it("selects Intel archives before consent and rejects corrupt downloads", async () => {
   await using root = await NodeFSP.mkdtempDisposable(
     NodePath.join(NodeOS.tmpdir(), "intel-tools-"),

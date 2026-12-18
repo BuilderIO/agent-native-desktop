@@ -4,6 +4,9 @@ import { useStoreDirectory } from "./StoreDirectory";
 import { CommunitySkeleton } from "./StoreSkeleton";
 import { StoreListingPane } from "./StoreListingPane";
 import { DesktopAppActivationPlatform } from "@t3tools/contracts";
+import { runBackgroundAction } from "./backgroundAction";
+import { BackgroundChat } from "./BackgroundChat";
+import { toastManager } from "../ui/toast";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
@@ -71,7 +74,7 @@ type ShowInstaller = (app: (typeof editors)[number]) => void;
 type CatalogRepo = { repo: string; name: string };
 type Task =
   | { action: "githubImport"; app?: CommunityListing; catalog?: CatalogRepo }
-  | { action: "communityGenerate" | "githubUpdate"; id: string };
+  | { action: "communityGenerate"; id: string };
 type ChatImportResult = { status: "opened" | "failed"; detail?: string };
 function githubRepo(url: string) {
   const repo = url
@@ -151,13 +154,11 @@ function AgentSetup({
     showInstaller(managed);
   }
   const title =
-    task.action === "githubUpdate"
-      ? gt("Update from GitHub")
-      : task.action === "communityGenerate"
-        ? gt("Generate Store listing")
-        : catalog
-          ? gt("Get {name}", { name: catalog.name })
-          : gt("Import from GitHub");
+    task.action === "communityGenerate"
+      ? gt("Generate Store listing")
+      : catalog
+        ? gt("Get {name}", { name: catalog.name })
+        : gt("Import from GitHub");
   function fail(message: string) {
     recordStarPromptFriction();
     setError(message);
@@ -370,9 +371,7 @@ function AgentSetup({
                 ? gt("Preparing…")
                 : task.action === "githubImport"
                   ? gt("Import")
-                  : task.action === "githubUpdate" && error
-                    ? gt("Retry")
-                    : gt("Continue")}
+                  : gt("Continue")}
             </Button>
           ) : task.action === "githubImport" && !signal && valid ? (
             <Button disabled={busy} onClick={() => void run()}>
@@ -564,6 +563,12 @@ export function AppListingPane({ id, close }: { id: string; close: () => void })
     </>
   );
 }
+const githubMessages = {
+  changed: "The selected GitHub update changed. Do not modify the app.",
+  failed: "The upstream revision was not verified. Leave the saved edition intact.",
+  staged:
+    "Only the source is staged. The app is not updated yet. Prepare and verify the changes in this workspace before offering them for approval.",
+};
 export function AppPublishing({
   id,
   disabled,
@@ -576,7 +581,9 @@ export function AppPublishing({
   children: (actions: ReactNode) => ReactNode;
 }) {
   const gt = useGT();
-  const [open, setOpen] = useState<"update">();
+  const [open, setOpen] = useState(false);
+  const host = useAdaptationHost(null);
+  const target = { appId: "local:" + id, action: "update" as const };
   const [status, setStatus] = useState<Awaited<ReturnType<typeof source>>["github"]>();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Refresh upstream metadata when the editor regains focus.
   useEffect(() => {
@@ -596,16 +603,67 @@ export function AppPublishing({
       window.removeEventListener("focus", refresh);
     };
   }, [id, open]);
+  async function update() {
+    if (open || !status || !isPlatform(host.platform)) return;
+    setOpen(true);
+    try {
+      const { workspace } = await source({ action: "localWorkspace", id });
+      if (!workspace) {
+        toastManager.add({ type: "error", title: gt("Could not prepare the app workspace.") });
+        setOpen(false);
+        return;
+      }
+      const result = await runBackgroundAction({
+        ...target,
+        title: gt("Update from GitHub"),
+        github: { host, platform: host.platform, workspace },
+        async execute(signal) {
+          const { github } = await source({ action: "githubStatus", id });
+          if (
+            signal.aborted ||
+            github?.revision !== status?.revision ||
+            github?.pending !== status?.pending ||
+            github?.update !== status?.update ||
+            github?.repo !== status?.repo
+          )
+            return { status: "unavailable", message: githubMessages.changed };
+          const staged = await source({ action: "githubUpdate", id });
+          const { github: after } = await source({ action: "githubStatus", id });
+          const expected = github?.pending ?? github?.update;
+          if (
+            staged.workspace !== workspace ||
+            !staged.prompt ||
+            !after?.pending ||
+            (expected && after.pending !== expected) ||
+            after.revision !== github?.revision
+          )
+            return { status: "failed", message: githubMessages.failed };
+          return {
+            status: "ok",
+            updateReady: true,
+            updateAvailable: true,
+            message: githubMessages.staged + " " + staged.prompt,
+          };
+        },
+      });
+      if (result.status === "unavailable")
+        toastManager.add({ type: "error", title: gt("Could not start the agent.") });
+    } catch {
+      toastManager.add({ type: "error", title: gt("Could not prepare the app workspace.") });
+    }
+    setOpen(false);
+  }
   return (
     <>
       {children(
         <>
           {(status?.update || status?.pending || status?.retryUpdate) && (
-            <MenuItem disabled={disabled} onClick={() => setOpen("update")}>
+            <MenuItem disabled={disabled || open} onClick={() => void update()}>
               <IconBrandGithub aria-hidden="true" />
-              {status.retryUpdate ? gt("Retry update") : gt("Update from GitHub")}
+              {open ? gt("Updating…") : gt("Update from GitHub")}
             </MenuItem>
           )}
+          <BackgroundChat menu {...target} />
           {!status?.isPrivate && (
             <MenuItem disabled={disabled} onClick={onPublish}>
               <UploadIcon />
@@ -613,9 +671,6 @@ export function AppPublishing({
             </MenuItem>
           )}
         </>,
-      )}
-      {open === "update" && (
-        <AgentSetup task={{ action: "githubUpdate", id }} close={() => setOpen(undefined)} />
       )}
     </>
   );
