@@ -102,6 +102,10 @@ const summaries = new Map([
   ["photocraft-separate-texture", msg("Retouch skin texture and tone separately.")],
   ["photocraft-darkroom", msg("Edit edge to edge in PhotoCraft.")],
   ["pdfcraft-ocr", msg("Choose which scanned words to replace.")],
+  [
+    "pdfcraft-find-blanks",
+    msg("Select likely blank backs in a duplex scan so you can review and delete them together."),
+  ],
   ["hyperframes-narration", msg("Replace a caption and its audio together.")],
   ["opendaw-count-in", msg("Move the countdown just below the transport.")],
   [
