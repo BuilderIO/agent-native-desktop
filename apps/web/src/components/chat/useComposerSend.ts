@@ -23,6 +23,7 @@ import {
   sourceEditor,
   startEditorFeature,
 } from "../launcher/editorFeatureRequest";
+import { closePendingModBatch } from "../launcher/installSession";
 import { editorForSend } from "../launcher/editorBridge";
 import { launcherAppStateForSend } from "../launcher/liveAppState";
 import { selectedItemForSend } from "../../lib/selectedItem";
@@ -511,6 +512,7 @@ export function useComposerSend(input: ComposerSendInput) {
     appRequest?: { readonly routeThreadKey: string; readonly prompt: string },
   ) => {
     e?.preventDefault();
+    closePendingModBatch(routeThreadKey);
     // Workspace defaults and provider discovery may have finished on a different draft.
     const appDraft = appRequest
       ? useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)

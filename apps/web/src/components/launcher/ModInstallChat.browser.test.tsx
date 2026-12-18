@@ -109,17 +109,17 @@ it.each(["ready", "retry", "stopped", "dismiss", "reconnect", "cancel-first"])(
       const prompt = JSON.stringify(context);
       if (prompt.includes("agent_native_app_get"))
         return acquireFromChat(ref, "excalidraw", "get", () => false);
-      const mod = names
+      const mods = names
         .map((_, i) => app.id + ":" + outcome + i)
-        .find((id) => prompt.includes(id))!;
+        .filter((id) => prompt.includes(id));
       const input = {
         operation: "appControl",
         action: "installMod",
         app: app.id,
-        mods: [mod],
+        mods,
       } as const;
       const result = await claimModTool(ref, input);
-      if (result?.status === "ok") claimed.push(mod);
+      if (result?.status === "ok") claimed.push(...mods);
       expect((await claimModTool(ref, input))?.status).toBe("unavailable");
     });
     const app = editors.find((a) => a.id === "excalidraw")!;
@@ -200,7 +200,16 @@ it.each(["ready", "retry", "stopped", "dismiss", "reconnect", "cancel-first"])(
       if (success) {
         expect(claimed).toEqual(expected);
         expect(createThread).toHaveBeenCalledOnce();
-        expect(sendTurn).toHaveBeenCalledTimes(expected.length + (connecting ? 0 : 1));
+        const requested = sendTurn.mock.calls.filter(([, , context]) =>
+          JSON.stringify(context).includes("app_install_mod"),
+        );
+        expect(requested).toHaveLength(1);
+        expect(
+          requested.flatMap(([, , context]) =>
+            expected.filter((id) => JSON.stringify(context).includes(id)),
+          ),
+        ).toEqual(expected);
+        expect(sendTurn).toHaveBeenCalledTimes(requested.length + (connecting ? 0 : 1));
       }
       if (outcome === "dismiss") expect(sendTurn).not.toHaveBeenCalled();
       expect(drafts.getComposerDraft(draft)?.prompt).toBe("Keep my draft");

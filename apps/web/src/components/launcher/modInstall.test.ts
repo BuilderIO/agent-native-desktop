@@ -6,6 +6,7 @@ import { claimModTool, runModInstall, startModInstall } from "./modInstall";
 vi.mock("~/launcherThreadTabs", () => ({ threadSelection: { current: null } }));
 const chat = vi.hoisted(() => ({
   isInstallThread: () => true,
+  sessionForThread: vi.fn(),
   startAppInstall: vi.fn(),
   claimInstallMod: vi.fn(),
 }));
@@ -146,4 +147,61 @@ it("returns a saved-only receipt and finishes with Reopen when the live guest st
   expect(item.finish).toHaveBeenCalledExactlyOnceWith("reload");
   expect(await claimModTool(thread, request("pending"))).toMatchObject({ status: "unavailable" });
   expect(apply).toHaveBeenCalledOnce();
+});
+
+it("keeps a cancelled target out of a grouped claim even when it has been selected again", async () => {
+  const a = session();
+  const b = session();
+  const retry = session();
+  const original = startModInstall("t3", "first", "First", router);
+  const sibling = startModInstall("t3", "second", "Second", router);
+  await sibling.thread;
+  a.controller.abort();
+  const repeated = startModInstall("t3", "first", "First", router);
+  await repeated.thread;
+  const members = [a, b];
+  chat.sessionForThread.mockReturnValue({ active: { members } });
+  chat.claimInstallMod.mockReturnValue(true);
+  const input = { ...request("first"), mods: ["first", "second"] };
+  const claim = claimModTool(thread, input);
+  (await sibling.claimed)!("ok", "Second verified");
+  expect(await claim).toEqual({
+    status: "unavailable",
+    message: "first: This installation is no longer pending.\nsecond: Second verified",
+  });
+  expect(await original.claimed).toBeUndefined();
+  expect(await claimModTool(thread, input)).toMatchObject({ status: "unavailable" });
+  chat.sessionForThread.mockReset();
+  const next = claimModTool(thread, request("first"));
+  (await repeated.claimed)!("ok", "Retry verified");
+  expect(await next).toMatchObject({ status: "ok", message: "Retry verified" });
+  a.turn.resolve(false);
+  b.turn.resolve(true);
+  retry.turn.resolve(true);
+  original.finish("cancelled");
+  sibling.finish("installed");
+  repeated.finish("installed");
+});
+
+it("drains a grouped tool for a repair while another receipt is still outstanding", async () => {
+  const a = session();
+  const b = session();
+  const first = startModInstall("t3", "x", "X", router);
+  const next = startModInstall("t3", "y", "Y", router);
+  await next.thread;
+  chat.sessionForThread.mockReturnValue({ active: { members: [a, b] } });
+  chat.claimInstallMod.mockReturnValue(true);
+  const input = { ...request("x"), mods: ["x", "y"] };
+  expect(await claimModTool(thread, { ...input, mods: ["y", "x"] })).toMatchObject({
+    status: "unavailable",
+  });
+  const claim = claimModTool(thread, input);
+  (await first.claimed)!("busy", "Repair needed");
+  expect(await claim).toEqual({ status: "busy", message: "Repair needed" });
+  (await next.claimed)!("ok", "Y verified");
+  a.turn.resolve(true);
+  b.turn.resolve(true);
+  first.finish("unverified");
+  next.finish("installed");
+  chat.sessionForThread.mockReset();
 });

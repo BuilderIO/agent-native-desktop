@@ -739,6 +739,8 @@ export function enqueueGet(input: GetInput) {
     };
     entry.session = startModInstall(appId, id, item.name, input.router, {
       fromEditor: inApp,
+      sourceMod: true,
+      batchable: !!entry.submitted && item.canBatch === true && !input.update,
       current: currentView,
       cancel,
       signal,
