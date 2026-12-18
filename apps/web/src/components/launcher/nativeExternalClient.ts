@@ -79,15 +79,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     ),
     category: msg("Audio"),
     storeEnabled: true,
-    mods: [
-      {
-        id: "new-score",
-        name: msg("New score on launch"),
-        summary: msg(
-          "Open the new score wizard at startup. Recovering unfinished work comes first.",
-        ),
-      },
-    ],
+    mods: [],
   },
   {
     id: "helio",
@@ -119,14 +111,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     summary: msg("Edit multitrack audio offline in an isolated workspace on an Apple silicon Mac."),
     category: msg("Audio"),
     storeEnabled: true,
-    mods: [
-      {
-        id: "new-project",
-        name: msg("New project on launch"),
-        summary: msg("Start with a blank project after first-time setup and any project recovery."),
-      },
-      largerControls,
-    ],
+    mods: [],
   },
   {
     id: "mixxx",

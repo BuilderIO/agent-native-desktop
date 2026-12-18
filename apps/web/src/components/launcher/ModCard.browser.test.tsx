@@ -4,14 +4,11 @@ import { GTProvider } from "gt-react";
 import { expect, it, onTestFinished, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
 import { page, userEvent } from "vite-plus/test/browser";
-import german from "../../i18n/translations/de.json";
 import { applyThemeColorPreview, getDefaultThemeColors } from "~/themePalette";
 import { refreshTheme } from "~/hooks/useTheme";
-import { CommentPreview } from "./CommentPreview";
 import { modImages } from "./ModArtwork";
 import { ModCard } from "./ModCard";
 import { galleryImages, ScreenshotGallery } from "./StoreGallery";
-import thread from "./mod-promo/photocraft-comments-2.webp";
 import "~/index.css";
 
 it("keeps Get, cancellation and removal separate from opening a mod", async () => {
@@ -59,36 +56,9 @@ it("keeps Get, cancellation and removal separate from opening a mod", async () =
   expect(remove).toHaveBeenCalledTimes(1);
 });
 
-it("shows the selected layer’s thread before the empty composer and enlarges the original", async () => {
-  await using screen = await render(
-    <GTProvider translations={{ en: {} }} locale="en">
-      <CommentPreview />
-    </GTProvider>,
-  );
-  const lead = screen.container.querySelector<HTMLImageElement>(
-    "[data-mod-card] img:not([width])",
-  )!;
-  await lead.decode();
-  expect(lead.getAttribute("src")).toBe(thread);
-  await screen.getByRole("button", { name: "Layer comments" }).click();
-  const group = screen.getByRole("group", { name: "Screenshots" });
-  await expect.element(group.getByText("Leave a note on the selected layer.")).toBeVisible();
-  await group.getByRole("button", { name: /Enlarge .*1 of 2/ }).click();
-  const dialog = page.getByRole("dialog", { name: "Layer comments" });
-  await expect.element(dialog.getByRole("img")).toHaveAttribute("src", thread);
-  await dialog.getByRole("button", { name: "Next screenshot" }).click();
-  await expect
-    .element(dialog.getByRole("img"))
-    .toHaveAttribute("src", galleryImages("photocraft-comments")![0]!);
-  await userEvent.keyboard("{Escape}");
-  await screen.getByRole("button", { name: "Back to mods" }).click();
-  await expect.element(screen.getByRole("button", { name: "Layer comments" })).toHaveFocus();
-});
-
 it("keeps local drafts in their own galleries and omits unrelated setup views", () => {
   const images = new Set<string>();
   for (const id of [
-    "photocraft-comments",
     "photocraft:agent-mentions",
     "figcraft:agent-mentions",
     "excalidraw-agent-mentions",
@@ -125,37 +95,6 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
   expect(modImages("pdfcraft:agent-mentions")).toEqual([]);
   expect(modImages("mail-compose-dock")).not.toContain(galleryImages("mail-compose-dock")![0]);
 });
-
-const de = Object.fromEntries(
-  Object.entries(german).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
-);
-
-it.each([390, 640])(
-  "fits the German layer title and its landscape preview at %i px",
-  async (width) => {
-    await page.viewport(width + 40, 680);
-    await using screen = await render(
-      <GTProvider translations={{ en: {}, de }} locale="de">
-        <div style={{ width }}>
-          <CommentPreview />
-        </div>
-      </GTProvider>,
-    );
-    const title = screen.getByRole("button", { name: "Ebenenkommentare" }).element();
-    const card = screen.container.querySelector<HTMLElement>("[data-mod-card]")!;
-    const image = card.querySelector<HTMLImageElement>("img:not([width])")!;
-    await image.decode();
-    await document.fonts.ready;
-    const rect = title.getBoundingClientRect();
-    const preview = image.parentElement!.getBoundingClientRect();
-    expect(rect.height).toBeLessThan(
-      2 * parseFloat(getComputedStyle(title.firstElementChild!).lineHeight),
-    );
-    expect(rect.bottom <= preview.top || rect.right <= preview.left).toBe(true);
-    expect(card.scrollWidth).toBeLessThanOrEqual(width);
-    await page.screenshot({ element: card, path: `test-results/layer-title-${width}.png` });
-  },
-);
 
 it.each([
   ["calendar-focus-blocks", "Focus Blocks", "Block focus time", "calendar-2"],

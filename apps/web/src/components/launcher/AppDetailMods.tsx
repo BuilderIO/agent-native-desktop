@@ -5,7 +5,6 @@ import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { useGT } from "gt-react";
 import { useState, type ReactNode } from "react";
 import { CheckIcon } from "lucide-react";
-import { CommentPreview } from "./CommentPreview";
 import { Button } from "../ui/button";
 import { ModCard, ModCollection } from "./ModCard";
 import { AppFlowyDetailMods } from "./AppFlowySurface";
@@ -242,7 +241,6 @@ function AppModList({ app, reviewed }: { app: ArtcraftApp; reviewed: ReviewedMod
   const included =
     fig || photo ? (
       <>
-        {photo && <CommentPreview />}
         <AgentMentionsMod appId={app.id} />
         {fig &&
           preference(

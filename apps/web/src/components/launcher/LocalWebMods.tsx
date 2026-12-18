@@ -39,14 +39,6 @@ export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
       gt("Vertical Tabs"),
       gt("Search open files by editor group in a sidebar you can toggle with Option+Shift+V."),
     ],
-    "journal-shortcut": [
-      gt("Journal shortcut"),
-      gt("Press Option J in a note to add today's journal tag."),
-    ],
-    "sync-summary": [
-      gt("Sync summary"),
-      gt("Show how many folders are up to date, working or need attention."),
-    ],
     "library-shortcuts": [
       gt("Library shortcuts"),
       gt("Press Alt + Shift + 1, 2 or 3 to open Photos, Albums or Favorites."),
@@ -65,7 +57,6 @@ export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
         "Add a button that copies a short sync status for an assistant, without folder names, paths or device IDs.",
       ),
     ],
-    "larger-text": [gt("Larger text"), gt("Scale notes, menus and spacing up about 12 percent.")],
     "ask-selection": [
       gt("Ask @Agent about selection"),
       gt(
@@ -98,11 +89,6 @@ export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
       gt("Answer style"),
       gt("Buttons under the message box that ask for a shorter or step-by-step answer."),
     ],
-    "image-starter": [
-      gt("Image starter"),
-      gt("Press Option G to add a ready-to-run image graph that needs no model."),
-    ],
-    "run-time": [gt("Run time"), gt("Show how long your last run took.")],
     "responsive-bar": [
       gt("Responsive Viewport Bar"),
       gt(

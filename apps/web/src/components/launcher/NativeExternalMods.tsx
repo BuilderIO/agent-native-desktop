@@ -157,34 +157,36 @@ export function NativeExternalDetailMods({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
-        <div className="min-w-0 flex-1 space-y-1">
-          <h2 className="text-sm font-semibold">{gt("Customize with a prompt")}</h2>
-          <p className="text-xs text-muted-foreground">
-            {gt(
-              "Open an agent chat scoped only to Agent-Native's isolated {name} profile. Your personal {name} install and global settings are never modified.",
-              { name: appName },
-            )}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={!state?.supported || !!busyEdit}
-            onClick={customizeWithPrompt}
-          >
-            <MessageSquareIcon className="size-3.5" />
-            {busyEdit === "edit" ? gt("Opening chat…") : gt("Customize with a prompt")}
-          </Button>
-          {state?.canRollbackEdit ? (
-            <Button size="sm" variant="ghost" disabled={!!busyEdit} onClick={rollbackPromptEdits}>
-              <RotateCcwIcon className="size-3.5" />
-              {busyEdit === "rollback" ? gt("Restoring…") : gt("Undo prompt edits")}
+      {state?.editableWorkspace && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
+          <div className="min-w-0 flex-1 space-y-1">
+            <h2 className="text-sm font-semibold">{gt("Customize with a prompt")}</h2>
+            <p className="text-xs text-muted-foreground">
+              {gt(
+                "Open an agent chat scoped only to Agent-Native's isolated {name} profile. Your personal {name} install and global settings are never modified.",
+                { name: appName },
+              )}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!state?.supported || !!busyEdit}
+              onClick={customizeWithPrompt}
+            >
+              <MessageSquareIcon className="size-3.5" />
+              {busyEdit === "edit" ? gt("Opening chat…") : gt("Customize with a prompt")}
             </Button>
-          ) : null}
+            {state?.canRollbackEdit ? (
+              <Button size="sm" variant="ghost" disabled={!!busyEdit} onClick={rollbackPromptEdits}>
+                <RotateCcwIcon className="size-3.5" />
+                {busyEdit === "rollback" ? gt("Restoring…") : gt("Undo prompt edits")}
+              </Button>
+            ) : null}
+          </div>
         </div>
-      </div>
+      )}
       {notice ? (
         <p role="status" className="text-xs text-muted-foreground">
           {notice}
