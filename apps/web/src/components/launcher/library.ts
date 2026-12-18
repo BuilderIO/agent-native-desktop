@@ -2787,7 +2787,10 @@ export async function applyPackageChange(
 export async function removeEditor(app: ArtcraftApp) {
   if (session.busy || appBusy(app.id)) return false;
   patch({ busy: app.id, error: "" });
-  closeEditor(app.id);
+  // The host can refuse cleanup while the user has pending edits. Keep the
+  // live source document open until its removal has succeeded.
+  const sourceEditor = canOpenSourceEdition(app) && !opensWebsite(app);
+  if (!sourceEditor) closeEditor(app.id);
   try {
     if (app.id === studioApp.id) await source({ action: "studioRemove" });
     else if (app.id === plannotator.id) await source({ action: "reviewRemove" });
@@ -2799,7 +2802,10 @@ export async function removeEditor(app: ArtcraftApp) {
     else if (app.id === mailspringApp.id) await source({ action: "mailspringRemove" });
     else if (app.id === dbeaverApp.id) await source({ action: "dbeaverRemove" });
     else if (isExternalNativeApp(app)) await source({ action: "nativeExternalRemove", id: app.id });
-    else if (app.web && runtime) await runtime.remove(app.id);
+    else if (sourceEditor || app.web) {
+      if (!runtime) throw new Error(m(msg("Could not remove this app.")));
+      await runtime.remove(app.id);
+    }
     const library = session.library;
     const installed = { ...library.installed };
     delete installed[app.id];
@@ -2813,6 +2819,7 @@ export async function removeEditor(app: ArtcraftApp) {
       },
     });
     window.dispatchEvent(new Event("launcher-mods-changed"));
+    if (sourceEditor) closeEditor(app.id);
     return true;
   } catch (error) {
     patch({
