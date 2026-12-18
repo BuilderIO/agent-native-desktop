@@ -82,6 +82,7 @@ const mods = new Map([
     "figcraft-merge-shades",
     "figcraft-compare-gaps",
     "figcraft-stress-test-text",
+    "figcraft-simulate-colorblindness",
     "squoosh-presets",
     "squoosh-crop-freely",
     "squoosh-choose-background",

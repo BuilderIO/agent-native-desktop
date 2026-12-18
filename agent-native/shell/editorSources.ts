@@ -360,6 +360,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         description: sourcePackages["figcraft-stress-test-text"].manifest.description,
         sha256: sourcePackages["figcraft-stress-test-text"].patchId,
       },
+      {
+        name: sourcePackages["figcraft-simulate-colorblindness"].manifest.title,
+        description: sourcePackages["figcraft-simulate-colorblindness"].manifest.description,
+        sha256: sourcePackages["figcraft-simulate-colorblindness"].patchId,
+      },
     ],
     webDir: "apps/figcraft-web",
     cargoBin: "figcraft-web",

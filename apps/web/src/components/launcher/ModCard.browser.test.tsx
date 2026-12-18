@@ -61,6 +61,7 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
   for (const id of [
     "photocraft:agent-mentions",
     "figcraft:agent-mentions",
+    "figcraft-simulate-colorblindness",
     "excalidraw-agent-mentions",
     "local-assistant-mentions",
     "opendaw-select-alternates",

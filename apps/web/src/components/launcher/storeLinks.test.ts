@@ -124,6 +124,7 @@ it("round-trips public mod aliases and nested details", () => {
     "openpencil-agent-mentions",
     "opencode-review",
     "photocraft-darkroom",
+    "figcraft-simulate-colorblindness",
   ];
   for (const [id, slug] of [...aliases, ...direct.map((id) => [id, id] as const)]) {
     expect(modLink(id)).toBe(base + "?tab=mods&mod=" + slug);
