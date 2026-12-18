@@ -1,4 +1,7 @@
 {
+  "48912fb27cbd1c3c": "Compare results",
+  "5c24b3b2a5f28355": "Find added, removed and changed cells across two open SQL results.",
+  "117a36571d7eadbc": "Reopen DBeaver, then right-click a results grid and choose Compare results.",
   "3f807864fc99407e": "Tidy diagram",
   "ec45d08f27ef9655": "Select branch",
   "40b78cee79f4a6f1": "Turn a tangled flowchart into readable rows while keeping its arrows attached.",

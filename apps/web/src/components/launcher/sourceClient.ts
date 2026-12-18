@@ -288,6 +288,7 @@ type Request = {
     | "dbeaverSetAssistant"
     | "dbeaverSetStudio"
     | "dbeaverSetMermaid"
+    | "dbeaverSetCompare"
     | "dbeaverAction"
     | "dbeaverRemove"
     | "dbeaverSourceStatus"

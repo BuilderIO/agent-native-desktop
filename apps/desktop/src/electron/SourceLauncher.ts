@@ -508,6 +508,7 @@ export const sourceRequest = Schema.Struct({
     "dbeaverSetAssistant",
     "dbeaverSetStudio",
     "dbeaverSetMermaid",
+    "dbeaverSetCompare",
     "dbeaverAction",
     "dbeaverRemove",
     "dbeaverSourceStatus",
@@ -2268,6 +2269,8 @@ export function createSourceLauncher(
       return { dbeaver: await dbeaver.launch({ preview: true }) };
     if (action === "dbeaverSetAssistant")
       return { dbeaver: await dbeaver.setAssistant(enabled === true) };
+    if (action === "dbeaverSetCompare")
+      return { dbeaver: await dbeaver.setCompare(enabled === true) };
     if (action === "dbeaverSetMermaid")
       return { dbeaver: await dbeaver.setMermaid(enabled === true) };
     if (action === "dbeaverSetStudio")

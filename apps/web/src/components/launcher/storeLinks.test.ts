@@ -93,6 +93,7 @@ it("round-trips public mod aliases and nested details", () => {
     ["hyperframes-narration", "hyperframes-linked-narration"],
     ["squoosh-batch", "squoosh-batch-compression"],
     ["excalidraw-code", "excalidraw-code-window"],
+    ["dbeaver:compare-results", "dbeaver-compare-results"],
     ["dbeaver:copy-mermaid", "dbeaver-copy-mermaid"],
     ["memos:carry-unfinished", "memos-carry-unfinished"],
     ["memos:split-headings", "memos-split-headings"],

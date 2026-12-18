@@ -26,11 +26,12 @@ if (!values.jdk || !values.dbeaver) throw new Error("Pass --jdk and --dbeaver.")
 const packageDir = NodePath.resolve(values.package ?? defaultPackage);
 const pkg = readModPackage(packageDir);
 const mermaid = pkg.manifest.id === "dbeaver-copy-mermaid";
-const plugin = mermaid ? "mermaid" : "assistant";
+const compare = pkg.manifest.id === "dbeaver-compare-results";
+const plugin = compare ? "compare" : mermaid ? "mermaid" : "assistant";
 const committed = NodePath.resolve(here, `../../agent-native/mods/dbeaver/${plugin}.jar`);
 if (
   pkg.manifest.app !== "dbeaver" ||
-  (!mermaid && pkg.manifest.id !== "dbeaver-assistant") ||
+  (!compare && !mermaid && pkg.manifest.id !== "dbeaver-assistant") ||
   pkg.manifest.kind !== "compiled" ||
   pkg.manifest.defaultOn
 ) {
@@ -86,7 +87,14 @@ try {
         testClasses,
         "-cp",
         `${classes}:${classpath}`,
-        NodePath.join(srcRoot, mermaid ? "test/DiagramTest.java" : "test/BridgeTest.java"),
+        NodePath.join(
+          srcRoot,
+          compare
+            ? "test/ComparisonTest.java"
+            : mermaid
+              ? "test/DiagramTest.java"
+              : "test/BridgeTest.java",
+        ),
       ],
       { stdio: "inherit" },
     );
@@ -95,7 +103,8 @@ try {
       ? bundledJre
       : NodePath.join(values.jdk, "bin/java");
     const gsonJar = NodeFS.readdirSync(plugins).find((name) => name.startsWith("com.google.gson_"));
-    if (!mermaid && !gsonJar) throw new Error("Could not find com.google.gson plugin jar.");
+    if (!compare && !mermaid && !gsonJar)
+      throw new Error("Could not find com.google.gson plugin jar.");
     NodeChildProcess.execFileSync(
       runtime,
       [
@@ -103,7 +112,11 @@ try {
         [testClasses, classes, ...(gsonJar ? [NodePath.join(plugins, gsonJar)] : [])].join(
           NodePath.delimiter,
         ),
-        mermaid ? "com.agentnative.dbeaver.mermaid.DiagramTest" : "BridgeTest",
+        compare
+          ? "com.agentnative.dbeaver.compare.ComparisonTest"
+          : mermaid
+            ? "com.agentnative.dbeaver.mermaid.DiagramTest"
+            : "BridgeTest",
       ],
       { stdio: "inherit" },
     );
