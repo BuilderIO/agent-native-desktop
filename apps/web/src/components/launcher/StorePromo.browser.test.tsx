@@ -249,6 +249,9 @@ it("keeps distinct Store palettes when moving between Discover, Apps and Mods", 
     screen.getByRole("region", { name: "Creative tools", exact: true }).element();
   const hero = screen.getByRole("region", { name: "Featured", exact: true }).element();
   const creative = colors(category());
+  expect(screen.container.querySelector('article [data-art="zen"]')).toBeTruthy();
+  expect(screen.container.querySelector('article [data-art="zed"]')).toBeTruthy();
+  expect(screen.container.querySelector('article [data-art="storybook"]')).toBeNull();
   expect(creative).toHaveLength(2);
   expect(new Set([...colors(hero), ...creative]).size).toBe(6);
   await screen.getByRole("button", { name: "Next featured app" }).click();
@@ -256,8 +259,33 @@ it("keeps distinct Store palettes when moving between Discover, Apps and Mods", 
   await screen.getByRole("tab", { name: "Apps", exact: true }).click();
   expect(colors(category())).toEqual(creative);
   await screen.getByRole("tab", { name: "Mods", exact: true }).click();
-  await expect.poll(() => colors(screen.container)).toHaveLength(2);
-  expect(new Set(colors(screen.container)).size).toBe(2);
+  // oracle-change(apps/web/src/components/launcher/StorePromo.browser.test.tsx): more pairs now appear between compact listings.
+  await expect.poll(() => colors(screen.container).length).toBeGreaterThan(2);
+  const tiles = colors(screen.container);
+  expect(tiles.length % 2).toBe(0);
+  for (let i = 0; i < tiles.length; i += 2) expect(tiles[i]).not.toBe(tiles[i + 1]);
+  const ids = Array.from(screen.container.querySelectorAll("article [data-mod]"), (tile) =>
+    tile.getAttribute("data-mod"),
+  );
+  expect(new Set(ids).size).toBe(ids.length);
+  const tile = screen.getByRole("button", { name: /Trace inputs View mod/ });
+  await expect.element(tile).toBeVisible();
+  await expect
+    .element(screen.getByRole("article", { name: "Trace inputs" }))
+    .not.toBeInTheDocument();
+  tile.element().scrollIntoView({ block: "center", behavior: "instant" });
+  const main = screen.getByRole("main").element();
+  const top = main.scrollTop;
+  await tile.click();
+  await expect.element(screen.getByRole("button", { name: "Get Trace inputs" })).toBeEnabled();
+  await screen.getByRole("button", { name: "Back to mods" }).click();
+  await expect.element(tile).toHaveFocus();
+  expect(main.scrollTop).toBe(top);
+  await screen.getByRole("combobox", { name: "Filter by app" }).click();
+  await page.getByRole("option", { name: "ComfyUI", exact: true }).click();
+  await expect.element(tile).not.toBeInTheDocument();
+  await expect.element(screen.getByRole("article", { name: "Trace inputs" })).toBeVisible();
+  await expect.element(screen.getByRole("region", { name: "Featured" })).not.toBeInTheDocument();
 });
 
 it.each(["ltr", "rtl"])(

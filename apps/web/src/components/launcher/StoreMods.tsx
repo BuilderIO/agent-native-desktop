@@ -317,7 +317,10 @@ function ListingModCard({
   );
 }
 
+type Spotlights = ReadonlyMap<string, (palette: StorePalette) => ReactNode>;
+
 function SourceList({
+  spotlights,
   highlighted = [],
   empty,
   state,
@@ -327,6 +330,7 @@ function SourceList({
   embedded = false,
   discover = false,
 }: {
+  readonly spotlights?: Spotlights | undefined;
   readonly highlighted?: readonly string[];
   empty?: ReactNode;
   workspace?: ReactNode;
@@ -380,11 +384,10 @@ function SourceList({
       },
     ];
   });
+  const editorId = ({ item, fallbackId }: (typeof candidates)[number]) =>
+    item ? sidebarListing(item).promoId : (fallbackId ?? "");
   const patches = rankStore(
-    candidates.filter(
-      ({ item, fallbackId }) =>
-        !highlighted.includes(item ? sidebarListing(item).promoId : (fallbackId ?? "")),
-    ),
+    candidates.filter((row) => !highlighted.includes(editorId(row))),
     query,
     ({ app, name, summary }) => ({
       modFor: app.id,
@@ -491,14 +494,44 @@ function SourceList({
       supportsStoreMods(app.id) &&
       matchesAgentMentions(app.id, query),
   );
+  const listingId = ({ app, modId }: { app: { id: string }; modId: string }) =>
+    app.id + ":" + modId;
   const listingMods = rankListingMods(query, m, active).filter(
-    ({ app, modId }) => !highlighted.includes(app.id + ":" + modId),
+    (row) => !highlighted.includes(listingId(row)),
   );
+  const selected = useContext(StoreShare)?.mod;
+  function withArt<T>(items: readonly T[], id: (row: T) => string, render: (row: T) => ReactNode) {
+    if (!spotlights?.size || items.length < 6) return items.map(render);
+    const available = new Set(items.map(id));
+    const picks = [...spotlights.keys()].filter((key) => available.has(key));
+    const count = Math.min(Math.floor(picks.length / 2), Math.ceil(items.length / 12));
+    if (!count) return items.map(render);
+    const chosen = picks.slice(0, count * 2);
+    // The selected listing renders detail in a portal. Keep its tile mounted for focus on Back.
+    const rows = items
+      .filter((row) => !chosen.includes(id(row)) || id(row) === selected)
+      .map(render);
+    const stride = rows.length / (count + 1);
+    for (let i = count - 1; i >= 0; i--) {
+      const pair = chosen.slice(i * 2, i * 2 + 2);
+      const colors = storePalettes(pair);
+      rows.splice(
+        2 * Math.floor(((i + 1) * stride) / 2),
+        0,
+        <div key={pair.join("/")} className="col-span-full py-2">
+          <HighlightGrid>
+            {pair.map((key, index) => spotlights.get(key)!(colors[index]!))}
+          </HighlightGrid>
+        </div>,
+      );
+    }
+    return rows;
+  }
   function listingRows(items: typeof listingMods) {
     if (!items.length) return null;
     return (
       <div className="grid min-w-0 gap-x-6 gap-y-4 @2xl:grid-cols-2">
-        {items.map(({ app, modId, name, summary }) => (
+        {withArt(items, listingId, ({ app, modId, name, summary }) => (
           <div key={`${app.id}:${modId}`} className="min-w-0">
             <ListingModCard
               app={app}
@@ -523,7 +556,7 @@ function SourceList({
     return (
       <>
         <div className="grid min-w-0 gap-x-6 gap-y-4 @2xl:grid-cols-2">
-          {items.map((row) => {
+          {withArt(items, editorId, (row) => {
             const { app, name, summary, item, fallbackId } = row;
             const listing = item && sidebarListing(item);
             const stage = stages.get(app.id)?.stage;
@@ -725,6 +758,7 @@ export function BuiltInMods({
   discover,
   header,
   empty,
+  spotlights,
   highlighted = [],
   sidebar = false,
   children,
@@ -733,6 +767,7 @@ export function BuiltInMods({
   catalogId,
   store = false,
 }: {
+  readonly spotlights?: Spotlights | undefined;
   readonly highlighted?: readonly string[];
   readonly children?: ((active: string) => ReactNode) | undefined;
   readonly header?: ReactNode;
@@ -912,6 +947,7 @@ export function BuiltInMods({
     return catalog.length || catalogId ? <ModCollection>{workspace}</ModCollection> : null;
   const results = showSource ? (
     <SourceList
+      spotlights={active === "all" && !query ? spotlights : undefined}
       highlighted={promoted}
       empty={empty}
       query={query}
@@ -997,6 +1033,7 @@ export function BuiltInMods({
   );
 }
 export function StoreMods(props: {
+  readonly spotlights?: Spotlights | undefined;
   readonly highlighted?: readonly string[];
   readonly header?: ReactNode;
   readonly empty?: ReactNode;
