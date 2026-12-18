@@ -256,6 +256,16 @@ const summaries = new Map([
     "openpencil-stress-test-text",
     msg("Stretch labels by 35% to see which buttons break when the design gets translated."),
   ],
+  [
+    "openpencil-simulate-colorblindness",
+    msg(
+      "See which red and green chart lines become indistinguishable without changing a single fill.",
+    ),
+  ],
+  [
+    "openpencil-merge-shades",
+    msg("Turn six nearly identical grays into one consistent fill across the selection."),
+  ],
   ["zen-agent-split-view", msg("Tile Zen beside your full Agent Native chat window.")],
   [
     "zen-command-center",
