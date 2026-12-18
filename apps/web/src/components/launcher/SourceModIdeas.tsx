@@ -14,7 +14,7 @@ import {
   InboxIcon,
   LayersIcon,
   ListChecksIcon,
-  ListOrderedIcon,
+  PlayIcon,
   MoonIcon,
   MessageCircleIcon,
   PaletteIcon,
@@ -288,12 +288,12 @@ const ideas = new Map(
         instructions: sourcePackages["excalidraw-dark"].manifest.metadata.intent,
       },
       {
-        name: msg("Slides sidebar"),
+        name: msg("Present frames"),
         patchSha256: sourcePackages["excalidraw-slides"].patchId,
         patchSummary: msg(
-          "Open Slides in the sidebar to see your frames as numbered slides. Sort left to right puts them in canvas order after you duplicate or drag a frame.",
+          "Use the arrow keys to move between frames and Esc to return to your canvas.",
         ),
-        icon: ListOrderedIcon,
+        icon: PlayIcon,
         instructions: sourcePackages["excalidraw-slides"].manifest.metadata.intent,
       },
       {
