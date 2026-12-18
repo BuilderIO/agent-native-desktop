@@ -962,6 +962,7 @@
   "10e3b1efa85ed4b3": "Branches",
   "10ee5f312e08a366": "Nutze die Original-App. Der Quellcode lässt sich hier nicht bearbeiten.",
   "10feb68552356a08": "{term, select, mr {Dieses Repository ist auf dem Branch des Merge Requests, mit einem darauf geöffneten Thread.} cr {Dieses Repository ist auf dem Branch der Änderungsanfrage, mit einem darauf geöffneten Thread.} other {Dieses Repository ist auf dem Branch des Pull Requests, mit einem darauf geöffneten Thread.}}",
+  "10ffc47706fe935a": "Abstände vergleichen",
   "110790fd779efb2e": "Diese Verbindung kann keine Projekte hinzufügen.",
   "1119a2b45988a069": "Auf diesem Mac",
   "111a44209dc6e701": "Entfernen",
@@ -8846,6 +8847,7 @@
     " gespeicherten API-Schlüssel. Diese Auswahl gilt nur für dieses Gerät."
   ],
   "91547f3c1c36c209": "Keine Symbole gefunden.",
+  "91559e9f23c14019": "Textlänge testen",
   "9163e71da0b6362f": "{count, plural, one {{count} Rechner konnte nicht aktualisiert werden} other {{count} Rechner konnten nicht aktualisiert werden}}",
   "91688a74a7e860d1": "Diese Antwort konnte nicht geforkt werden.",
   "9170b24b6e8d9975": "Jede Ausführung startet eine neue Sitzung in diesem Thread, ohne den Kontext früherer Ausführungen.",

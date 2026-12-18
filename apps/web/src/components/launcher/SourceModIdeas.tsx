@@ -78,6 +78,22 @@ const ideas = new Map(
         instructions: sourcePackages["figcraft-export-presets"].manifest.metadata.intent,
       },
       {
+        name: msg("Compare gaps", { $context: "FigCraft View menu command" }),
+        patchSha256: sourcePackages["figcraft-compare-gaps"].patchId,
+        patchSummary: msg("Spot the one uneven gap in a row of cards."),
+        icon: RulerIcon,
+        instructions: sourcePackages["figcraft-compare-gaps"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Stress test text", { $context: "FigCraft Text menu command" }),
+        patchSha256: sourcePackages["figcraft-stress-test-text"].patchId,
+        patchSummary: msg(
+          "Stretch labels by 35% to see which buttons break when the design gets translated.",
+        ),
+        icon: TypeIcon,
+        instructions: sourcePackages["figcraft-stress-test-text"].manifest.metadata.intent,
+      },
+      {
         name: msg("Linked SVG refresh"),
         icon: RefreshCwIcon,
         instructions:

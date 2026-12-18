@@ -96,6 +96,10 @@ const descriptions: Readonly<Record<string, string>> = {
   "figcraft-export-presets": msg(
     "Save time exporting assets in FigCraft, a free open-source Figma alternative. Click once in the Export panel to toggle @1x, @2x, and @3x PNG, SVG, 2x WebP, or a full Retina PNG bundle without rebuilding export rows by hand, while keeping custom rows and live previews intact.",
   ),
+  "figcraft-compare-gaps": msg("Spot the one uneven gap in a row of cards."),
+  "figcraft-stress-test-text": msg(
+    "Stretch labels by 35% to see which buttons break when the design gets translated.",
+  ),
   "excalidraw-code": msg(
     "Choose Code window, paste your code and pick a language. Double-click the block to edit it again.",
   ),

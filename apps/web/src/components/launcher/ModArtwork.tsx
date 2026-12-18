@@ -77,6 +77,11 @@ const summaries = new Map([
     "figcraft-export-presets",
     msg("1-click @1x, @2x, @3x PNG, SVG, WebP, and Retina export presets."),
   ],
+  ["figcraft-compare-gaps", msg("Spot the one uneven gap in a row of cards.")],
+  [
+    "figcraft-stress-test-text",
+    msg("Stretch labels by 35% to see which buttons break when the design gets translated."),
+  ],
   ["photocraft-history", msg("Slide across your canvas to compare edits.")],
   ["photocraft-darkroom", msg("Edit edge to edge in PhotoCraft.")],
   ["pdfcraft-ocr", msg("Choose which scanned words to replace.")],

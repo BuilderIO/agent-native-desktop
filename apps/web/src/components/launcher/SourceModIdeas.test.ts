@@ -1,3 +1,4 @@
+import { m } from "~/i18n/messages";
 import { sourcePackages } from "@agent-native/shell/sourcePackages";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { expect, it } from "vite-plus/test";
@@ -44,7 +45,10 @@ it("gives each Excalidraw mod its own card and never borrows the Code window", (
 
 it("gives each FigCraft and Squoosh mod its own card with matching patch digest", () => {
   for (const [appId, expected] of [
-    ["figcraft", ["Classic UI", "Pinned Swatches", "Quick Export Presets"]],
+    [
+      "figcraft",
+      ["Classic UI", "Pinned Swatches", "Quick Export Presets", "Compare gaps", "Stress test text"],
+    ],
     ["squoosh", ["Compress multiple images", "Compression recipes"]],
   ] as const) {
     const spec = editorSourceById(appId)!;
@@ -58,7 +62,7 @@ it("gives each FigCraft and Squoosh mod its own card with matching patch digest"
       expect(idea!.instructions).not.toBe(base!.instructions);
       names.push(idea!.name);
     }
-    expect(names).toEqual([...expected]);
+    expect(names.map((name) => m(name))).toEqual([...expected]);
   }
 });
 

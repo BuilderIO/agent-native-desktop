@@ -176,6 +176,18 @@ const picks = [
     search: "storybook responsive viewport",
   },
   { id: "figcraft-classic", appId: "figcraft", name: msg("Classic UI"), search: "classic ui" },
+  {
+    id: "figcraft-compare-gaps",
+    appId: "figcraft",
+    name: msg("Compare gaps", { $context: "FigCraft View menu command" }),
+    search: "compare gaps",
+  },
+  {
+    id: "figcraft-stress-test-text",
+    appId: "figcraft",
+    name: msg("Stress test text", { $context: "FigCraft Text menu command" }),
+    search: "stress test text",
+  },
   { id: "excalidraw-dark", appId: "excalidraw", name: msg("Fixed Dark Mode"), search: "dark mode" },
   { id: "excalidraw-code", appId: "excalidraw", name: msg("Code window"), search: "code window" },
   { id: "simple-sidebar", appId: "t3", name: msg("Simple Sidebar"), search: "sidebar" },
