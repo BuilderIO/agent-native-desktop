@@ -123,6 +123,8 @@
   "brave:Compare selected tabs": "ask my tabs | summarize tabs | compare open pages | ask ai about websites",
   "super-productivity:Compact Focus Timer Bar": "pomodoro | pin task timer | focus bar | track work intervals",
   "musescore": "sibelius | finale | dorico | sheet music | music notation | score | arrange scores compose parts",
+  "musescore:Find parallels": "parallel fifths | parallel octaves | voice leading | counterpoint check | part writing",
+  "musescore:Check page turns": "page turn check | tight page breaks | instrumental part rests | orchestra part layout",
   "helio": "fl studio | piano roll | midi sequencer | sequencer | arrange melodies midi composition",
   "helio:Custom scale": "blues scale | custom musical scales",
   "audacity": "adobe audition | waveform | audio editor | podcast editor | multitrack audio | edit sound tracks",
