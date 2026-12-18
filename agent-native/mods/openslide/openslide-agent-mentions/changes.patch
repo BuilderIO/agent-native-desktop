@@ -1,5 +1,5 @@
 diff --git a/packages/core/src/app/components/inspector/comment-layer.tsx b/packages/core/src/app/components/inspector/comment-layer.tsx
-index d52b7bb..62d02bb 100644
+index d52b7bb..90c0e87 100644
 --- a/packages/core/src/app/components/inspector/comment-layer.tsx
 +++ b/packages/core/src/app/components/inspector/comment-layer.tsx
 @@ -1,4 +1,12 @@
@@ -24,33 +24,54 @@ index d52b7bb..62d02bb 100644
    useLayoutEffect,
    useMemo,
    useRef,
-@@ -32,6 +41,7 @@ import { type Canvas, readCanvas, readFrame } from '@/lib/inspector/visual-dom';
+@@ -32,6 +41,8 @@ import { type Canvas, readCanvas, readFrame } from '@/lib/inspector/visual-dom';
  import { IS_APPLE, isTypingTarget } from '@/lib/keys';
  import { format, plural, useLocale } from '@/lib/use-locale';
  import { cn } from '@/lib/utils';
++import { placeBeside, type CardBounds } from '@/mods/agent-comments/placement';
 +import { mentionPattern } from '@/mods/agent-comments/mentions';
  import { applyCommentsPrompt } from '../../../agent/prompt';
  import { type SelectedTarget, useInspector } from './inspector-provider';
  
-@@ -89,9 +99,14 @@ function pinRect(frame: ScreenRect): ScreenRect {
- function placeBeside(anchor: ScreenRect, size: Size, bounds: Size): { left: number; top: number } {
-   let left = anchor.left + anchor.width + GAP;
-   if (left + size.width > bounds.width - GAP) left = anchor.left - size.width - GAP;
+@@ -56,6 +67,7 @@ type Layout = {
+   width: number;
+   height: number;
+   canvas: ScreenRect | null;
++  headlineBottom: number;
+   scale: number;
+   pins: Record<string, PinLayout>;
+   hoverFrame: ScreenRect | null;
+@@ -66,6 +78,7 @@ const EMPTY_LAYOUT: Layout = {
+   width: 0,
+   height: 0,
+   canvas: null,
++  headlineBottom: 0,
+   scale: 1,
+   pins: {},
+   hoverFrame: null,
+@@ -79,21 +92,12 @@ const EMPTY_LAYOUT: Layout = {
+ const rememberedFrames = new Map<string, PinLayout>();
+ 
+ const PIN = 24;
+-const GAP = 8;
+ const MIN_REGION = 6;
+ 
+ function pinRect(frame: ScreenRect): ScreenRect {
+   return { left: frame.left + frame.width - 3, top: frame.top - PIN + 3, width: PIN, height: PIN };
+ }
+ 
+-function placeBeside(anchor: ScreenRect, size: Size, bounds: Size): { left: number; top: number } {
+-  let left = anchor.left + anchor.width + GAP;
+-  if (left + size.width > bounds.width - GAP) left = anchor.left - size.width - GAP;
 -  if (left < GAP) left = Math.max(GAP, Math.min(anchor.left, bounds.width - size.width - GAP));
 -  const top = Math.max(GAP, Math.min(anchor.top, bounds.height - size.height - GAP));
 -  return { left, top };
-+  let top = anchor.top;
-+  if (left < GAP) {
-+    left = Math.max(GAP, Math.min(anchor.left, bounds.width - size.width - GAP));
-+    const below = anchor.top + anchor.height + GAP;
-+    const above = anchor.top - size.height - GAP;
-+    top = below + size.height <= bounds.height - GAP || above < GAP ? below : above;
-+  }
-+  return { left, top: Math.max(GAP, Math.min(top, bounds.height - size.height - GAP)) };
- }
- 
+-}
+-
  function fallbackFrame(canvas: Canvas): Rect {
-@@ -142,10 +157,7 @@ export function CommentLayer() {
+   return { x: canvas.width - 72, y: 24, width: 48, height: 48 };
+ }
+@@ -142,10 +146,7 @@ export function CommentLayer() {
    const [mentionable, setMentionable] = useState<CommentMentionPerson[]>(() =>
      commentModMentionable(),
    );
@@ -62,7 +83,17 @@ index d52b7bb..62d02bb 100644
    useFreezeSlideMotion(commentMode ? 'comment' : null);
    const overlayRef = useRef<HTMLDivElement>(null);
    const gestureRef = useRef<Gesture | null>(null);
-@@ -373,6 +385,11 @@ export function CommentLayer() {
+@@ -231,7 +232,9 @@ export function CommentLayer() {
+           : draft.target.anchor.isConnected
+             ? element(draft.target.anchor)
+             : null;
++      const headline = canvas.root.querySelector<HTMLElement>('h1, h2, [role="heading"]');
+       const next: Layout = {
++        headlineBottom: headline ? headline.getBoundingClientRect().bottom - origin.top : 0,
+         width: origin.width,
+         height: origin.height,
+         canvas: screen({ x: 0, y: 0, width: canvas.width, height: canvas.height }),
+@@ -373,6 +376,11 @@ export function CommentLayer() {
      };
      const onKey = (event: KeyboardEvent) => {
        if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229) return;
@@ -74,7 +105,7 @@ index d52b7bb..62d02bb 100644
        if (isTypingTarget(event.target) && !overlayRef.current?.contains(event.target as Node))
          return;
        if (
-@@ -420,7 +437,10 @@ export function CommentLayer() {
+@@ -420,7 +428,10 @@ export function CommentLayer() {
                h: Math.round(draft.rect.height),
              }
            : undefined;
@@ -86,30 +117,172 @@ index d52b7bb..62d02bb 100644
        try {
          const created = await add({
            line: target.line,
-@@ -540,7 +560,10 @@ export function CommentLayer() {
+@@ -482,7 +493,11 @@ export function CommentLayer() {
+ 
+   if (!commentMode) return null;
+ 
+-  const bounds = { width: layout.width, height: layout.height };
++  const bounds = {
++    width: layout.width,
++    height: layout.height,
++    headlineBottom: layout.headlineBottom,
++  };
+   const toScreen = (rect: Rect): ScreenRect => ({
+     left: (layout.canvas?.left ?? 0) + rect.x * layout.scale,
+     top: (layout.canvas?.top ?? 0) + rect.y * layout.scale,
+@@ -540,62 +555,64 @@ export function CommentLayer() {
            mentionable={mentionable}
          />
        )}
 -      <div className="absolute inset-x-0 bottom-3 flex justify-center">
-+      <div
-+        hidden={!error && Boolean(draft || openId)}
-+        className="absolute inset-x-0 bottom-3 flex justify-center"
-+      >
-         <IslandHint
-           contentKey={
-             error
-@@ -807,9 +830,7 @@ function CommentPin({
+-        <IslandHint
+-          contentKey={
+-            error
+-              ? 'error'
+-              : count === 0
+-                ? 'empty'
+-                : !import.meta.env.DEV
+-                  ? 'count-local'
+-                  : agent.connected
+-                    ? 'count-agent'
+-                    : 'count'
+-          }
+-          tone={error ? 'error' : 'default'}
+-        >
+-          {error ? (
+-            error
+-          ) : count === 0 ? (
+-            t.inspector.commentEmptyHint
+-          ) : !import.meta.env.DEV ? (
+-            <>
+-              <CommentCountLabel count={count} />
+-              <span aria-hidden className="mx-1.5">
+-                ·
+-              </span>
+-              Saved on this Mac
+-            </>
+-          ) : agent.connected ? (
+-            <>
+-              <CommentCountLabel count={count} />
+-              <span aria-hidden className="mx-1.5">
+-                ·
+-              </span>
+-              <button
+-                type="button"
+-                className="pointer-events-auto rounded-[4px] px-1 py-0.5 font-medium text-brand outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/30"
+-                onClick={() => requestAgent({ text: applyCommentsPrompt(slideId) })}
+-              >
+-                {format(t.agent.applyCommentsWith, { provider: agent.providerName ?? '' })}
+-              </button>
+-            </>
+-          ) : (
+-            <>
+-              <CommentCountLabel count={count} />
+-              <span aria-hidden className="mx-1.5">
+-                ·
+-              </span>
+-              {t.inspector.commentsApplyHintPrefix}
+-              <code className="rounded bg-muted px-1 py-0.5 font-mono text-foreground">
+-                /apply-comments
+-              </code>
+-              {t.inspector.commentsApplyHintSuffix}
+-            </>
+-          )}
+-        </IslandHint>
+-      </div>
++      {(error || (!draft && !openId)) && (
++        <div className="absolute inset-x-0 bottom-3 flex justify-center">
++          <IslandHint
++            contentKey={
++              error
++                ? 'error'
++                : count === 0
++                  ? 'empty'
++                  : !import.meta.env.DEV
++                    ? 'count-local'
++                    : agent.connected
++                      ? 'count-agent'
++                      : 'count'
++            }
++            tone={error ? 'error' : 'default'}
++          >
++            {error ? (
++              error
++            ) : count === 0 ? (
++              t.inspector.commentEmptyHint
++            ) : !import.meta.env.DEV ? (
++              <>
++                <CommentCountLabel count={count} />
++                <span aria-hidden className="mx-1.5">
++                  ·
++                </span>
++                Saved on this Mac
++              </>
++            ) : agent.connected ? (
++              <>
++                <CommentCountLabel count={count} />
++                <span aria-hidden className="mx-1.5">
++                  ·
++                </span>
++                <button
++                  type="button"
++                  className="pointer-events-auto rounded-[4px] px-1 py-0.5 font-medium text-brand outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/30"
++                  onClick={() => requestAgent({ text: applyCommentsPrompt(slideId) })}
++                >
++                  {format(t.agent.applyCommentsWith, { provider: agent.providerName ?? '' })}
++                </button>
++              </>
++            ) : (
++              <>
++                <CommentCountLabel count={count} />
++                <span aria-hidden className="mx-1.5">
++                  ·
++                </span>
++                {t.inspector.commentsApplyHintPrefix}
++                <code className="rounded bg-muted px-1 py-0.5 font-mono text-foreground">
++                  /apply-comments
++                </code>
++                {t.inspector.commentsApplyHintSuffix}
++              </>
++            )}
++          </IslandHint>
++        </div>
++      )}
+     </div>
+   );
+ }
+@@ -790,7 +807,7 @@ function CommentPin({
+   frame: ScreenRect;
+   region: boolean;
+   anchor: ScreenRect;
+-  bounds: Size;
++  bounds: CardBounds;
+   open: boolean;
+   hovered: boolean;
+   onToggle: () => void;
+@@ -806,10 +823,8 @@ function CommentPin({
+     { width: 312, height: 160 },
      open ? 'editor' : hovered ? 'preview' : null,
    );
-   const card = placeBeside(anchor, cardSize, bounds);
+-  const card = placeBeside(anchor, cardSize, bounds);
 -  const meta = `${format(t.inspector.commentLineLabel, { n: comment.line })}${
 -    region ? ` · ${t.inspector.commentRegionLabel}` : ''
 -  }`;
++  const card = placeBeside(anchor, frame, cardSize, bounds);
 +  const meta = region ? t.inspector.commentRegionLabel : t.inspector.commentMode;
    const replyCount = comment.replies?.length ?? 0;
    return (
      <>
-@@ -886,36 +907,23 @@ function CommentRichText({
+@@ -852,7 +867,7 @@ function CommentPin({
+           <div
+             ref={cardRef}
+             data-comment-preview
+-            className="island-arrive pointer-events-none absolute w-72 origin-top-left rounded-[10px] border border-border/80 bg-material text-[12.5px] shadow-overlay backdrop-blur-xl backdrop-saturate-150"
++            className="island-arrive pointer-events-none absolute w-72 max-w-[calc(100%-1rem)] overflow-hidden origin-top-left rounded-[10px] border border-border/80 bg-material text-[12.5px] shadow-overlay backdrop-blur-xl backdrop-saturate-150"
+             style={card}
+           >
+             <div className="truncate px-3 pt-2 font-mono text-[10px] text-muted-foreground">
+@@ -886,36 +901,23 @@ function CommentRichText({
    text: string;
    mentionable: readonly CommentMentionPerson[];
  }) {
@@ -161,7 +334,7 @@ index d52b7bb..62d02bb 100644
      </>
    );
  }
-@@ -956,6 +964,7 @@ function MentionTextarea({
+@@ -956,6 +958,7 @@ function MentionTextarea({
    disabled?: boolean;
    className?: string;
  }) {
@@ -169,7 +342,7 @@ index d52b7bb..62d02bb 100644
    const [caret, setCaret] = useState(value.length);
    const [selectedIndex, setSelectedIndex] = useState(0);
    const [dismissedAt, setDismissedAt] = useState<number | null>(null);
-@@ -975,6 +984,16 @@ function MentionTextarea({
+@@ -975,6 +978,16 @@ function MentionTextarea({
  
    const activeIndex = matches.length > 0 ? Math.min(selectedIndex, matches.length - 1) : 0;
  
@@ -186,7 +359,7 @@ index d52b7bb..62d02bb 100644
    const insertPerson = useCallback(
      (person: CommentMentionPerson) => {
        if (!query) return;
-@@ -1033,57 +1052,65 @@ function MentionTextarea({
+@@ -1033,57 +1046,65 @@ function MentionTextarea({
  
    return (
      <div className="relative">
@@ -280,7 +453,16 @@ index d52b7bb..62d02bb 100644
      </div>
    );
  }
-@@ -1151,16 +1178,27 @@ function CommentEditor({
+@@ -1099,7 +1120,7 @@ function CommentEditor({
+   mentionable,
+ }: {
+   cardRef: RefObject<HTMLDivElement | null>;
+-  style: { left: number; top: number };
++  style: ReturnType<typeof placeBeside>;
+   meta: string;
+   comment: SlideComment;
+   onSave: (text: string) => Promise<void>;
+@@ -1151,16 +1172,27 @@ function CommentEditor({
    };
  
    const replies = comment.replies ?? [];
@@ -297,7 +479,7 @@ index d52b7bb..62d02bb 100644
 +      ref={cardRef}
 +      style={style}
 +      data-comment-editor
-+      className="w-[312px] max-w-[calc(100%-1rem)]"
++      className="w-[312px] max-w-[calc(100%-1rem)] overflow-y-auto"
 +    >
        <div className="flex h-8 items-center justify-between gap-2 border-b border-border/60 pr-1.5 pl-3">
          <div className="flex min-w-0 items-center gap-1.5">
@@ -310,7 +492,7 @@ index d52b7bb..62d02bb 100644
          </div>
          <div className="flex items-center gap-0.5">
            <button
-@@ -1186,7 +1224,7 @@ function CommentEditor({
+@@ -1186,7 +1218,7 @@ function CommentEditor({
          </div>
        </div>
  
@@ -319,7 +501,7 @@ index d52b7bb..62d02bb 100644
          {editing ? (
            <div>
              <MentionTextarea
-@@ -1195,7 +1233,7 @@ function CommentEditor({
+@@ -1195,7 +1227,7 @@ function CommentEditor({
                disabled={saving}
                onChange={setEditText}
                onSubmit={saveEdit}
@@ -328,7 +510,7 @@ index d52b7bb..62d02bb 100644
              />
              <CommentCardFooter>
                <div className="flex items-center gap-1.5">
-@@ -1228,7 +1266,7 @@ function CommentEditor({
+@@ -1228,7 +1260,7 @@ function CommentEditor({
          )}
  
          {replies.length > 0 && (
@@ -337,7 +519,7 @@ index d52b7bb..62d02bb 100644
              {replies.map((entry) => (
                <div
                  key={entry.id}
-@@ -1240,11 +1278,6 @@ function CommentEditor({
+@@ -1240,11 +1272,6 @@ function CommentEditor({
                  <div className="mb-1 flex items-center gap-1.5">
                    <AvatarBadge author={entry.author} isAgent={entry.isAgent} />
                    <span className="text-[11.5px] font-medium text-foreground">{entry.author}</span>
@@ -349,7 +531,7 @@ index d52b7bb..62d02bb 100644
                  </div>
                  <p
                    className={cn(
-@@ -1273,11 +1306,7 @@ function CommentEditor({
+@@ -1273,11 +1300,7 @@ function CommentEditor({
              onChange={setReplyText}
              onSubmit={sendReply}
              mentionable={mentionable}
@@ -362,7 +544,25 @@ index d52b7bb..62d02bb 100644
              className="min-h-[2.4rem] pt-2"
            />
            <CommentCardFooter>
-@@ -1337,7 +1366,12 @@ function Composer({
+@@ -1305,7 +1328,7 @@ function Composer({
+   frame: ScreenRect;
+   region: boolean;
+   anchor: ScreenRect;
+-  bounds: Size;
++  bounds: CardBounds;
+   onSubmit: (text: string) => Promise<void>;
+   mentionable: readonly CommentMentionPerson[];
+ }) {
+@@ -1314,7 +1337,7 @@ function Composer({
+   const [submitting, setSubmitting] = useState(false);
+   const textareaRef = useRef<HTMLTextAreaElement>(null);
+   const [cardRef, cardSize] = useMeasuredSize({ width: 312, height: 118 });
+-  const card = placeBeside(anchor, cardSize, bounds);
++  const card = placeBeside(anchor, frame, cardSize, bounds);
+ 
+   useEffect(() => {
+     textareaRef.current?.focus({ preventScroll: true });
+@@ -1337,7 +1360,12 @@ function Composer({
        <Pin anchor={anchor} lit aria-hidden tabIndex={-1}>
          <MessageSquare className="size-3" />
        </Pin>
@@ -371,12 +571,12 @@ index d52b7bb..62d02bb 100644
 +        ref={cardRef}
 +        style={card}
 +        data-comment-composer
-+        className="w-[312px] max-w-[calc(100%-1rem)]"
++        className="w-[312px] max-w-[calc(100%-1rem)] overflow-y-auto"
 +      >
          <MentionTextarea
            ref={textareaRef}
            value={text}
-@@ -1347,7 +1381,7 @@ function Composer({
+@@ -1347,7 +1375,7 @@ function Composer({
            mentionable={mentionable}
            placeholder={
              mentionable.length > 0
@@ -385,7 +585,7 @@ index d52b7bb..62d02bb 100644
                : t.inspector.commentPlaceholder
            }
          />
-@@ -1374,7 +1408,7 @@ function CommentCard({
+@@ -1374,7 +1402,7 @@ function CommentCard({
      <div
        {...props}
        className={cn(
@@ -668,6 +868,39 @@ index 0000000..ad0777d
 +      'openslide:product-launch-starter:c-123',
 +    );
 +  });
++});
+diff --git a/packages/core/src/app/mods/agent-comments/__tests__/placement.test.ts b/packages/core/src/app/mods/agent-comments/__tests__/placement.test.ts
+new file mode 100644
+index 0000000..e225ad8
+--- /dev/null
++++ b/packages/core/src/app/mods/agent-comments/__tests__/placement.test.ts
+@@ -0,0 +1,27 @@
++import { expect, it } from 'vitest';
++import { placeBeside } from '../placement';
++
++const bounds = { width: 960, height: 600, headlineBottom: 140 };
++const pin = { left: 420, top: 133, width: 24, height: 24 };
++const frame = { left: 64, top: 154, width: 359, height: 36 };
++
++it('keeps the headline clear as an assistant reply grows', () => {
++  for (const height of [160, 380]) {
++    const card = placeBeside(pin, frame, { width: 312, height }, bounds);
++    expect(card.left).toBeGreaterThan(pin.left + pin.width);
++    expect(card.top).toBeGreaterThan(bounds.headlineBottom);
++    expect(card.top + height).toBeLessThan(bounds.height);
++  }
++});
++
++it('moves below a wide selection when the slide narrows', () => {
++  const card = placeBeside(pin, frame, { width: 312, height: 210 }, { ...bounds, width: 460 });
++  expect(card.top).toBeGreaterThan(frame.top + frame.height);
++  expect(card.left + 312).toBeLessThan(460);
++});
++
++it('limits a long thread to the space beneath the headline', () => {
++  const card = placeBeside(pin, frame, { width: 312, height: 540 }, bounds);
++  expect(card.top).toBeGreaterThan(bounds.headlineBottom);
++  expect(card.top + card.maxHeight).toBeLessThan(bounds.height);
 +});
 diff --git a/packages/core/src/app/mods/agent-comments/bridge.ts b/packages/core/src/app/mods/agent-comments/bridge.ts
 new file mode 100644
@@ -1064,4 +1297,37 @@ index 0000000..7a298d5
 +  const safeSlide = slideId.replace(/[^\w.-]/g, '-').slice(0, 48) || 'deck';
 +  const safeComment = commentId.replace(/[^\w.-]/g, '-').slice(0, 48) || 'comment';
 +  return `openslide:${safeSlide}:${safeComment}`;
++}
+diff --git a/packages/core/src/app/mods/agent-comments/placement.ts b/packages/core/src/app/mods/agent-comments/placement.ts
+new file mode 100644
+index 0000000..14ed85a
+--- /dev/null
++++ b/packages/core/src/app/mods/agent-comments/placement.ts
+@@ -0,0 +1,27 @@
++type Size = { width: number; height: number };
++type Frame = Size & { left: number; top: number };
++export type CardBounds = Size & { headlineBottom: number };
++
++const GAP = 8;
++
++export function placeBeside(pin: Frame, frame: Frame, size: Size, bounds: CardBounds) {
++  const right = pin.left + pin.width + GAP;
++  const left = frame.left - size.width - GAP;
++  const lastLeft = bounds.width - size.width - GAP;
++  const firstTop = Math.max(GAP, Math.min(bounds.headlineBottom + GAP, bounds.height - 128));
++  const maxHeight = Math.max(0, bounds.height - firstTop - GAP);
++  const height = Math.min(size.height, maxHeight);
++  const lastTop = bounds.height - height - GAP;
++  const place = (left: number, top: number) => ({
++    left: Math.max(GAP, Math.min(left, lastLeft)),
++    top: Math.max(firstTop, Math.min(top, lastTop)),
++    maxHeight,
++  });
++
++  if (right <= lastLeft) return place(right, frame.top);
++  if (left >= GAP) return place(left, frame.top);
++
++  const below = frame.top + frame.height + GAP;
++  const above = pin.top - GAP - height;
++  return place(pin.left, below <= lastTop || above < firstTop ? below : above);
 +}

@@ -44,6 +44,55 @@ index 6c89ab64d9cb3f12e528869a9fd59764c9a74a5b..3ecf9b5cf6bab6dcb6cf1f73ee683271
        </li>
      </ul>
      <textarea
+diff --git a/src/components/comments/CommentListItem.vue b/src/components/comments/CommentListItem.vue
+index d5b208c05bd6a19808aa639ba09f2765aac1d4a9..c05a84674fef8cfb6a53f7f63962e5710f9ca43e 100644
+--- a/src/components/comments/CommentListItem.vue
++++ b/src/components/comments/CommentListItem.vue
+@@ -6,6 +6,7 @@ import type { CommentThread } from '@open-pencil/scene-graph'
+ import { liveReplies } from '@open-pencil/scene-graph/comments'
+ import { useMessages } from '@open-pencil/vue/i18n'
+ 
++import { isTransientCommentReply } from '@/app/comments/mod-hooks'
+ import { commentPreview } from '@/app/comments/format'
+ import RelativeTime from '@/components/date/RelativeTime.vue'
+ import AvatarStack from '@/components/presence/AvatarStack.vue'
+@@ -39,7 +40,7 @@ const messages = useMessages('comments')
+ const author = useCommentAuthor()
+ const ui = comments()
+ 
+-const replies = computed(() => liveReplies(thread))
++const replies = computed(() => liveReplies(thread).filter((entry) => !isTransientCommentReply(entry.id)))
+ // Everyone in the thread, first to speak first; the stack keys them by position.
+ const people = computed<PresencePersonRow[]>(() =>
+   uniqBy([thread, ...replies.value], (entry) => entry.author).map((entry, index) => ({
+@@ -59,7 +60,7 @@ const people = computed<PresencePersonRow[]>(() =>
+     :data-unread="unread || undefined"
+     :class="ui.item()"
+   >
+-    <button type="button" :class="ui.itemButton()" @click="emit('select')">
++    <button type="button" :aria-current="active || undefined" :class="ui.itemButton()" @click="emit('select')">
+       <span :class="ui.itemTop()">
+         <AvatarStack
+           :people="people"
+@@ -68,15 +69,15 @@ const people = computed<PresencePersonRow[]>(() =>
+         />
+         <span :class="ui.itemPlace()">#{{ number }} · {{ pageName }}</span>
+       </span>
+-      <span :class="ui.itemMeta()">
++      <span v-if="!active" :class="ui.itemMeta()">
+         <span v-if="unread" :class="ui.unreadDot({ inline: true })">
+           <span class="sr-only">{{ messages.unread }}</span>
+         </span>
+         <span :class="ui.messageAuthor()">{{ author.name(thread.author) }}</span>
+         <RelativeTime :at="thread.createdAt" :class="ui.messageTime()" />
+       </span>
+-      <span :class="ui.itemText()">{{ commentPreview(thread.text) }}</span>
+-      <span v-if="replies.length" :class="ui.itemReplies()">
++      <span v-if="!active" :class="ui.itemText()">{{ commentPreview(thread.text) }}</span>
++      <span v-if="!active && replies.length" :class="ui.itemReplies()">
+         {{ messages.replyCount({ count: replies.length }) }}
+       </span>
+     </button>
 diff --git a/src/components/comments/CommentThreadCard.vue b/src/components/comments/CommentThreadCard.vue
 index efa501c3df5b70298511798ca0e69bc0c4484fc5..6de90c5316dbcad7235eaffca48652a17b1fa4c4 100644
 --- a/src/components/comments/CommentThreadCard.vue
@@ -423,10 +472,10 @@ index 0000000000000000000000000000000000000000..010bf80de75616f242881d864a12d0cb
 +})
 diff --git a/src/mods/agent-comments/__tests__/suggestions.test.ts b/src/mods/agent-comments/__tests__/suggestions.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..7e6eb324c26ac809394426d6bfdd0eb1905418bc
+index 0000000000000000000000000000000000000000..6d93c9b0e8b69739c7cf3749fde249460195be4b
 --- /dev/null
 +++ b/src/mods/agent-comments/__tests__/suggestions.test.ts
-@@ -0,0 +1,96 @@
+@@ -0,0 +1,100 @@
 +import { describe, expect, it } from 'bun:test'
 +
 +import { createEditor } from '@open-pencil/core'
@@ -459,6 +508,10 @@ index 0000000000000000000000000000000000000000..7e6eb324c26ac809394426d6bfdd0eb1
 +    )
 +    expect(extractMentionedAgents(link, agents.slice(1, 2))).toEqual([])
 +    expect(normalizeAssistants([])).toEqual([])
++  })
++
++  it('keeps the suggestion payload out of replies without an editable target', () => {
++    expect(parseSuggestion('Try this.\nOpenPencil: {"x":1}', undefined)).toEqual({ text: 'Try this.' })
 +  })
 +
 +  it('only accepts one bounded change on the pinned layer', () => {
@@ -1135,10 +1188,10 @@ index 0000000000000000000000000000000000000000..e50915f6d8f495cdbe69fae7931f9b14
 +}
 diff --git a/src/mods/agent-comments/suggestions.ts b/src/mods/agent-comments/suggestions.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..4ce6dfeebfbf7bcfa908c8427b9b0bd684d6bc9e
+index 0000000000000000000000000000000000000000..89a11437d2e2f1332aecb1dec3bb70254a9ef657
 --- /dev/null
 +++ b/src/mods/agent-comments/suggestions.ts
-@@ -0,0 +1,121 @@
+@@ -0,0 +1,122 @@
 +import { shallowReactive } from 'vue'
 +
 +import { getNodeEditCapability } from '@open-pencil/core'
@@ -1184,8 +1237,9 @@ index 0000000000000000000000000000000000000000..4ce6dfeebfbf7bcfa908c8427b9b0bd6
 +
 +export function parseSuggestion(raw: string, target: Target) {
 +  const match = /\nOpenPencil: (.*)$/.exec(raw)
-+  if (!match || !target) return { text: raw }
++  if (!match) return { text: raw }
 +  const text = raw.slice(0, match.index).trim()
++  if (!target) return { text }
 +  try {
 +    const value: unknown = JSON.parse(match[1])
 +    if (!value || typeof value !== 'object' || Array.isArray(value)) return { text }

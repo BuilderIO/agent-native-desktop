@@ -3,6 +3,8 @@ import { skylineRelease, skylineSource } from "@agent-native/shell/skylineSource
 
 export const dbeaverMermaidPatchSha256 =
   "daa1a2b489f76565591b611173532d0bc7dfb4d6afa5c781057f36d60b6dbda1";
+export const photoCraftCommentsSha256 =
+  "3f1fba2bfe68d77c2d25791408edd5d2a6a8e60f342f7dbbfdaace22afc62c26";
 export const checkRecipientsPatchSha256 =
   "b39a09f5035b9de4429d48a1e3c14539aef5f1442fe69ecf7841223900b7d614";
 export const appFlowyMarkdownSha256 =
@@ -338,6 +340,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         name: "Pinned Swatches",
         description: sourcePackages["figcraft-swatch-pinning"].manifest.description,
         sha256: sourcePackages["figcraft-swatch-pinning"].patchId,
+        previousPatchIds: sourcePackages["figcraft-swatch-pinning"].previousPatchIds,
       },
       {
         name: sourcePackages["figcraft-export-presets"].manifest.title,
@@ -618,6 +621,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     version: "2.5.1",
     revision: "d98c6c183c72d0f9aa66108721b2a27c04936df2",
     reviewedPatchSha256: sourcePackages["opencode-review"].patchId,
+    previousReviewedPatchSha256: sourcePackages["opencode-review"].previousPatchIds,
     additionalReviewedPatches: [
       {
         name: "Diff bookmarks",
