@@ -503,7 +503,14 @@ export function canMatchTheme({ app, version, url }: Tab) {
   );
 }
 export type LauncherPage = "home" | "store" | "mods" | "updates";
+type NewApp =
+  | { tag: "Creating" }
+  | { tag: "CreateFailed" }
+  | { tag: "Created" | "Opening" | "OpenFailed"; id: string; workspace: string }
+  | { tag: "Open"; id: string };
+
 type Session = {
+  newApp?: NewApp;
   page: LauncherPage;
   visit: number;
   library: Library;
@@ -912,6 +919,35 @@ export function closeEditor(id: string, error = "") {
     ...(session.active === id ? { active: null, sideChat: false, panel: null, error } : {}),
   });
 }
+export async function createNewApp(chat: (workspace: string) => Promise<DraftId>) {
+  const current = session.newApp;
+  if (session.busy || current?.tag === "Creating" || current?.tag === "Opening") return;
+  let app;
+  if (current?.tag === "OpenFailed" || current?.tag === "Created") {
+    app = current;
+  } else {
+    patch({ newApp: { tag: "Creating" } });
+    try {
+      const { id, workspace } = await source({ action: "create" });
+      if (!id || !workspace) throw new Error("Missing local app.");
+      app = { tag: "Created", id, workspace } as const;
+      patch({ newApp: app });
+    } catch {
+      patch({ newApp: { tag: "CreateFailed" } });
+      return;
+    }
+  }
+  const { id, workspace } = app;
+  patch({ newApp: { tag: "Opening", id, workspace } });
+  try {
+    const draft = await chat(workspace);
+    startLocalApp(id, draft);
+    patch({ newApp: { tag: "Open", id } });
+  } catch {
+    patch({ newApp: { tag: "OpenFailed", id, workspace } });
+  }
+}
+
 export function startLocalApp(id: string, buildDraft?: DraftId, name?: string) {
   const app = localApp(id, name?.trim() || m(msg("New app")), false);
   patch({
