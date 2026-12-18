@@ -1,3 +1,4 @@
+import { composerApps } from "./composerApps";
 import { AppTag, appEntryForTag, workspaceAppEntries } from "@agent-native/shell";
 import { isProviderSkillUserInvocable } from "@t3tools/client-runtime/providerSkills";
 import type { ServerProviderSkill } from "@t3tools/contracts";
@@ -81,7 +82,7 @@ export function CollapsedComposerPromptPreview(props: {
         return (
           <AppTag
             key={key}
-            entry={appEntryForTag(workspaceAppEntries(), segment.app)}
+            entry={appEntryForTag(composerApps(workspaceAppEntries()), segment.app)}
             name={segment.name}
           />
         );

@@ -29,13 +29,15 @@ import {
   environmentThreadShells,
 } from "~/state/threads";
 import { waitForAtomValue } from "~/state/waitForAtomValue";
-import { editors, type ContinueInstall } from "./library";
-import { isExternalNativeApp } from "./nativeExternalClient";
+import { canMakeMod, editors, type ContinueInstall } from "./library";
+import { localWebModListings } from "./developerToolsCatalog";
+import { isExternalNativeApp, nativeExternalListing } from "./nativeExternalClient";
 import { openModChat } from "./modAppChat";
 import { modJobGateway } from "./modJobGateway";
 import { preferredAppChoice } from "./sourceAgent";
 
 type Options = {
+  sourceMod?: boolean;
   router?: AnyRouter | undefined;
   modId?: string | undefined;
   name?: string | undefined;
@@ -467,6 +469,39 @@ async function create(session: Session, preferred?: ProviderInstanceId) {
   return ref;
 }
 
+function nextSteps(session: Session, item: Item) {
+  const { appId, items } = session;
+  if (items.some((other) => other !== item && other.state === "queued"))
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- Instructions for the install agent.
+    return "More selections are queued. Give a brief update only. Do not ask what’s next yet.";
+  if (items.some((other) => ["unverified", "reload", "review"].includes(other.state)))
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- Instructions for the install agent.
+    return "Report the mixed results. Do not ask what’s next while any selection is unverified.";
+  const app = editors.find((entry) => entry.id === appId);
+  const editable = app && canMakeMod(app);
+  const mods =
+    app && !editable
+      ? (
+          nativeExternalListing(appId)?.mods ??
+          localWebModListings.filter((mod) => mod.appId === appId)
+        ).filter((mod) => !items.some((entry) => entry.modId === mod.id))
+      : [];
+  return [
+    "After verified success for the final selection only, end your reply with one short, natural question. Suggest two concrete ideas as alternatives: one real task you can help with in this app, using the new feature if relevant,",
+    editable
+      ? "and one specific way of modifying the app itself, such as adding a control that improves that workflow. Name the change and its benefit."
+      : "and one specific way of modifying the app itself using an available mod or a confirmed setting. Offer to guide the user through settings. Never offer source edits or claim direct control. If no change is supported, offer another real task.",
+    "Ground both in actual capabilities. Do not perform either suggestion without a request or suggest an already installed mod.",
+    app?.summary ? "App purpose: " + JSON.stringify(app.summary) : "",
+    app?.customizationHint ?? "",
+    mods.length
+      ? "Optional changes: " + JSON.stringify(mods.slice(0, 2).map((mod) => m(mod.summary)))
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
 async function dispatch(
   session: Session,
   item: Item,
@@ -524,10 +559,8 @@ async function dispatch(
       ...(session.repository
         ? []
         : [
-            "Queued, staged, pending reload, cancelled and unverified are not completed installs. Report partial outcomes accurately.",
-            session.items.some((other) => other !== item && other.state === "queued")
-              ? "More selections are queued. Give a brief update only. Do not ask what’s next yet."
-              : "After verified success, unless more selections are queued, ask what they’d like to do next. Suggest two concrete ideas for this app, such as using a feature, customizing it or adding a relevant mod.",
+            "For queued, staged, pending reload, cancelled, failed or unverified results, never ask what’s next or claim completion. Report partial outcomes accurately.",
+            nextSteps(session, item),
           ]),
       ...(item.resume
         ? ["If storage is full, ask the user to make room before choosing Continue."]
@@ -748,11 +781,13 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
   const owner = session;
   const controller = new AbortController();
   const { signal } = controller;
+  const receipt = options.sourceMod ? Promise.withResolvers<void>() : undefined;
   let done = false;
   function finish(outcome: Outcome) {
     if (done) return;
     done = true;
     item.state = outcome;
+    receipt?.resolve();
     if (outcome === "cancelled") {
       controller.abort();
       if (owner.active === item && !item.proceed) item.interrupt?.();
@@ -818,7 +853,11 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
       if (!result) {
         item.resume = resume;
         result = owner.tail.then(() => dispatch(owner, item, signal)).catch(() => false);
-        owner.tail = result;
+        // A source build can release its tool turn for a separate repair in
+        // this chat. Let its caller start that turn, but keep siblings queued.
+        owner.tail = receipt
+          ? result.then(() => (item.claimed ? receipt.promise : undefined))
+          : result;
       }
       return result;
     },

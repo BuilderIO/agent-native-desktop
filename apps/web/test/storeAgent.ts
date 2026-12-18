@@ -37,7 +37,8 @@ vi.mock("../src/components/launcher/installSession", () => ({
             app,
             mods: [modId],
           });
-          return result?.status === "ok";
+          // A claimed tool can release the turn for a follow-up repair.
+          return result?.status === "ok" || result?.status === "busy";
         }
         if (!resume || controller.signal.aborted) return false;
         const result = await resume(current);
