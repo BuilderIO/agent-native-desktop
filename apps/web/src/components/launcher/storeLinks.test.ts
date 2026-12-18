@@ -162,6 +162,10 @@ it("round-trips public mod aliases and nested details", () => {
     "soundcraft-strum-chords",
     "gridcraft-unpivot-columns",
     "gridcraft-compare-sheets",
+    "solidcraft-check-bed-fit",
+    "solidcraft-compare-blanks",
+    "texturecraft-check-seams",
+    "texturecraft-budget-maps",
   ];
   for (const [id, slug] of [...aliases, ...direct.map((id) => [id, id] as const)]) {
     expect(modLink(id)).toBe(base + "?tab=mods&mod=" + slug);

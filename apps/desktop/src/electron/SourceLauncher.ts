@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- managed editions live inside this launcher's isolated desktop profile.
 import { consumeGhosttyDraft } from "./GhosttyAgent.ts";
+import type { GhosttyHudBackendBridge } from "./GhosttyHud.ts";
 import {
   LAUNCHER_GET_STAGE_CHANNEL,
   LAUNCHER_SOURCE_PREPARING_CHANNEL,
@@ -656,6 +657,7 @@ export function createSourceLauncher(
   transport?: CommunityTransport,
   teamServiceFor?: (environmentId: string | undefined) => TeamModService | undefined,
   editorEditionsOptions?: EditorSourceEditionsOptions,
+  ghosttyHudBackend?: GhosttyHudBackendBridge,
 ) {
   const builds = createProductionBuilds(root);
   const apps = createLocalApps(NodePath.join(root, "projects"), origin);
@@ -733,7 +735,7 @@ export function createSourceLauncher(
     defaultNativeExternalRunner((appId, stage) => {
       // @effect-diagnostics-next-line globalDate:off -- Store stage events carry the wall time at the start of the download.
       reportGetStage(appId, stage, Date.now());
-    }),
+    }, ghosttyHudBackend),
   );
   const styles = createEditorStyles(NodePath.join(root, "editor-styles"));
   const photoDefault = resolveBundledEditorDir("editor-defaults", "photocraft");

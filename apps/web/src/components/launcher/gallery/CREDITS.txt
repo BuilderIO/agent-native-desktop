@@ -2292,3 +2292,21 @@ agent-native/mods/soundcraft/soundcraft-strum-chords/assets/preview-{1,2}.webp
 Captured from local stock and modified WebAssembly builds using the FilmCraft demo with
 custom timeline markers and recorded clicks, and SoundCraft's Midnight Groove demo.
 The four original icons are licensed under this repository's MIT license.
+
+SolidCraft 0.62.0, https://github.com/tangency-labs/solidcraft (MIT OR Apache-2.0)
+agent-native/mods/solidcraft/solidcraft-check-bed-fit/assets/preview-1.webp
+agent-native/mods/solidcraft/solidcraft-check-bed-fit/assets/preview-2.webp
+agent-native/mods/solidcraft/solidcraft-compare-blanks/assets/preview-1.webp
+agent-native/mods/solidcraft/solidcraft-compare-blanks/assets/preview-2.webp
+Captured locally from the compiled SolidCraft 0.62.0 WebAssembly build running its built-in
+parametric sample part with each source mod applied. Icon SVGs are original artwork under the MIT
+license of this repository.
+
+TextureCraft 0.7.3, https://github.com/storytold/texturecraft (MIT OR Apache-2.0)
+agent-native/mods/texturecraft/texturecraft-check-seams/assets/preview-1.webp
+agent-native/mods/texturecraft/texturecraft-check-seams/assets/preview-2.webp
+agent-native/mods/texturecraft/texturecraft-budget-maps/assets/preview-1.webp
+agent-native/mods/texturecraft/texturecraft-budget-maps/assets/preview-2.webp
+Captured locally from the compiled TextureCraft 0.7.3 WebAssembly build running the bundled
+Material Ball sample project with each source mod applied. Icon SVGs are original artwork under the
+MIT license of this repository.

@@ -15643,5 +15643,19 @@
   "166fc824e7d983b1": "Zu Seitenumbrüchen in Stimmen springen, an denen zu wenig Pause zum Umblättern bleibt.",
   "012ef422d8cdbb6b": "Analysiert zwei ausgewählte einstimmige Stimmen an gemeinsamen Noteneinsätzen auf parallele Quinten, Oktaven und Einklänge, ohne Farben oder Text in die Partitur zu schreiben. Öffne Plugins > Find parallels, um jedes verdächtige Paar mit Vorherige und Nächste über die native Notenauswahl von MuseScore durchzugehen. Deaktiviere die Mod jederzeit, um das QML-Plugin sauber zu entfernen.",
   "aa0000ba16fcfb74": "Prüft gesetzte Seitengrenzen in deiner Partitur oder Einzelstimme und markiert jeden Seitenwechsel ohne ausreichende Pause davor und danach (oder mit übergebundener Note). Öffne Plugins > Check page turns, wähle die Mindestpause in Schlägen und springe per nativer Auswahl direkt zu jedem knappen Umbruch, ohne die Partitur zu verändern. Deaktiviere die Mod jederzeit, um das QML-Plugin sauber zu entfernen.",
-  "73f64f9e5ddd091f": "Optionale QML-Mods für parallele Quinten/Oktaven und knappe Seitenwechsel"
+  "73f64f9e5ddd091f": "Optionale QML-Mods für parallele Quinten/Oktaven und knappe Seitenwechsel",
+  "fcc44fdb4e1a0aaf": "Allow Agent Native to use macOS Accessibility to recognize ⌘I and paste suggested commands into your isolated Ghostty window? Commands never auto-run.",
+  "0caf0fbb1c0bc72c": "Allow Agent Native to use macOS Accessibility to recognize ⇧⌘I, read your selected error, and paste fix commands into your isolated Ghostty window? Commands never auto-run.",
+  "a40ff7fb6e4e6ef0": "Press ⌘I in Ghostty to open the floating command overlay.",
+  "2cc8e9dba7a0899c": "Select an error and press ⇧⌘I in Ghostty to open the floating fix overlay.",
+  "32883b445cdfd1e2": "Select an error and press ⇧⌘I to open a floating fix overlay powered by your connected AI.",
+  "1394fe0ba3d7e9eb": "Press ⌘I to describe what you want in a floating overlay and insert a shell command.",
+  "ecc2788b46939418": "Druckbett prüfen",
+  "de5080d216bb1101": "Prüfen Sie einen Körper in allen sechs Achsausrichtungen gegen das Druckervolumen und den Randabstand.",
+  "1e8cffb36e455a70": "Rohlinge vergleichen",
+  "cffdc58e82f54cda": "Vergleichen Sie Rechteckblock und Rundmaterial mit Aufmaß, Abtragvolumen und Materialausbeute pro Körper.",
+  "df9a7c34264d2bef": "Nähte prüfen",
+  "a4483e7fa15938aa": "Vergleichen Sie gegenüberliegende Kanten eines Kanals mit nahen Verläufen und markieren Sie die stärksten Kachelnähte.",
+  "ecc9c9c365b04f83": "Map-Budget",
+  "1813c7363a81f9a6": "Schätzen Sie den Grafikspeicher pro Set und Kanal inklusive Mip-Stufen im Vergleich von voller und halber Auflösung."
 }

@@ -45,6 +45,10 @@ const captures = [
   "soundcraft-strum-chords",
   "gridcraft-unpivot-columns",
   "gridcraft-compare-sheets",
+  "solidcraft-check-bed-fit",
+  "solidcraft-compare-blanks",
+  "texturecraft-check-seams",
+  "texturecraft-budget-maps",
   "squoosh-batch",
   "squoosh-presets",
   "super-productivity-focus3",
@@ -118,6 +122,10 @@ export function modScreenshots(id: string): readonly string[] {
     id === "soundcraft-strum-chords" ||
     id === "gridcraft-unpivot-columns" ||
     id === "gridcraft-compare-sheets" ||
+    id === "solidcraft-check-bed-fit" ||
+    id === "solidcraft-compare-blanks" ||
+    id === "texturecraft-check-seams" ||
+    id === "texturecraft-budget-maps" ||
     id === "photocraft-darkroom"
   )
     return images;

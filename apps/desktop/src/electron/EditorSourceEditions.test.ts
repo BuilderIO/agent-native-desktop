@@ -2530,6 +2530,78 @@ it("registers managed GridCraft 0.20.0 rust-trunk source spec and enforces edita
   expect(validEditorPatch(spec, blockedPatch)).toBe(false);
 });
 
+it("registers managed SolidCraft 0.62.0 rust-trunk source spec and enforces editable patch boundaries", async () => {
+  const { editorSourceById, isSourceEditableEditor } =
+    await import("@agent-native/shell/editorSources");
+  const spec = editorSourceById("solidcraft");
+  expect(spec?.kind).toBe("rust-trunk");
+  expect(spec?.version).toBe("0.62.0");
+  expect(spec?.revision).toBe("dd93d97dabb9425838c3523bcd2a2a827ea37c09");
+  expect(isSourceEditableEditor("solidcraft")).toBe(true);
+  if (!spec || spec.kind !== "rust-trunk") throw new Error("Expected rust-trunk solidcraft spec");
+  expect(spec.wasmBindgen).toBe("0.2.129");
+  expect(spec.minRustMinor).toBe(95);
+  expect(spec.fontsRevision).toBe("b076417b5880bd4154bd22f00695b1d28c6bea83");
+  expect(spec.canvasId).toBe("solidcraft_canvas");
+
+  const allowedPatch = [
+    "diff --git a/crates/engine/src/cmd/bed_fit.rs b/crates/engine/src/cmd/bed_fit.rs",
+    "--- a/crates/engine/src/cmd/bed_fit.rs",
+    "+++ b/crates/engine/src/cmd/bed_fit.rs",
+    "@@ -1 +1 @@",
+    "-old",
+    "+new",
+    "",
+  ].join("\n");
+  const blockedPatch = [
+    "diff --git a/apps/solidcraft-web/Trunk.toml b/apps/solidcraft-web/Trunk.toml",
+    "--- a/apps/solidcraft-web/Trunk.toml",
+    "+++ b/apps/solidcraft-web/Trunk.toml",
+    "@@ -1 +1 @@",
+    "-old",
+    "+new",
+    "",
+  ].join("\n");
+  expect(validEditorPatch(spec, allowedPatch)).toBe(true);
+  expect(validEditorPatch(spec, blockedPatch)).toBe(false);
+});
+
+it("registers managed TextureCraft 0.7.3 rust-trunk source spec and enforces editable patch boundaries", async () => {
+  const { editorSourceById, isSourceEditableEditor } =
+    await import("@agent-native/shell/editorSources");
+  const spec = editorSourceById("texturecraft");
+  expect(spec?.kind).toBe("rust-trunk");
+  expect(spec?.version).toBe("0.7.3");
+  expect(spec?.revision).toBe("ba453860ff28cca2a571b95cebbe19753a8713e5");
+  expect(isSourceEditableEditor("texturecraft")).toBe(true);
+  if (!spec || spec.kind !== "rust-trunk") throw new Error("Expected rust-trunk texturecraft spec");
+  expect(spec.wasmBindgen).toBe("0.2.129");
+  expect(spec.minRustMinor).toBe(95);
+  expect(spec.fontsRevision).toBe("aced4137c022f1f587624d48e81ec77e1914a9cc");
+  expect(spec.canvasId).toBe("texturecraft_canvas");
+
+  const allowedPatch = [
+    "diff --git a/crates/ui-egui/src/seam_check.rs b/crates/ui-egui/src/seam_check.rs",
+    "--- a/crates/ui-egui/src/seam_check.rs",
+    "+++ b/crates/ui-egui/src/seam_check.rs",
+    "@@ -1 +1 @@",
+    "-old",
+    "+new",
+    "",
+  ].join("\n");
+  const blockedPatch = [
+    "diff --git a/apps/texturecraft-web/Trunk.toml b/apps/texturecraft-web/Trunk.toml",
+    "--- a/apps/texturecraft-web/Trunk.toml",
+    "+++ b/apps/texturecraft-web/Trunk.toml",
+    "@@ -1 +1 @@",
+    "-old",
+    "+new",
+    "",
+  ].join("\n");
+  expect(validEditorPatch(spec, allowedPatch)).toBe(true);
+  expect(validEditorPatch(spec, blockedPatch)).toBe(false);
+});
+
 it("enforces HyperFrames Studio allowlist and supports prepare, preview, keep, cold reopen, and rollback", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "hf-src-"));
   const upstreamDir = NodePath.join(tmp.path, "hyperframes-upstream");

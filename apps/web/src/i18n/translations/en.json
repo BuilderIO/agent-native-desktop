@@ -15648,5 +15648,19 @@
   "166fc824e7d983b1": "Jump to part page breaks with too little rest to turn the page.",
   "012ef422d8cdbb6b": "Analyze two selected monophonic parts at shared note attacks to spot parallel 5ths, parallel octaves and parallel unisons without writing colors or text into your score. Open Plugins > Find parallels to step through each suspect pair with Previous and Next using MuseScore's native note selection. Turn it off anytime to remove the QML plugin cleanly.",
   "aa0000ba16fcfb74": "Inspect laid-out page boundaries across your score or instrumental part and flag every page turn that lacks enough trailing and leading rest (or has a note tied across the break). Open Plugins > Check page turns, pick your minimum rest in beats, and jump straight to each tight page break with native selection without editing the score. Turn it off anytime to remove the QML plugin cleanly.",
-  "73f64f9e5ddd091f": "Optional QML mods to step through parallel 5ths/octaves and tight page turns"
+  "73f64f9e5ddd091f": "Optional QML mods to step through parallel 5ths/octaves and tight page turns",
+  "fcc44fdb4e1a0aaf": "Allow Agent Native to use macOS Accessibility to recognize ⌘I and paste suggested commands into your isolated Ghostty window? Commands never auto-run.",
+  "0caf0fbb1c0bc72c": "Allow Agent Native to use macOS Accessibility to recognize ⇧⌘I, read your selected error, and paste fix commands into your isolated Ghostty window? Commands never auto-run.",
+  "a40ff7fb6e4e6ef0": "Press ⌘I in Ghostty to open the floating command overlay.",
+  "2cc8e9dba7a0899c": "Select an error and press ⇧⌘I in Ghostty to open the floating fix overlay.",
+  "32883b445cdfd1e2": "Select an error and press ⇧⌘I to open a floating fix overlay powered by your connected AI.",
+  "1394fe0ba3d7e9eb": "Press ⌘I to describe what you want in a floating overlay and insert a shell command.",
+  "ecc2788b46939418": "Check bed fit",
+  "de5080d216bb1101": "Test a solid in all six axis orientations against your printer volume and edge clearance.",
+  "1e8cffb36e455a70": "Compare blanks",
+  "cffdc58e82f54cda": "Compare rectangular billet and round bar stock, allowance, volume removed, and yield per solid.",
+  "df9a7c34264d2bef": "Check seams",
+  "a4483e7fa15938aa": "Compare opposite edges of a composed channel against nearby gradients and mark the worst wrap seams.",
+  "ecc9c9c365b04f83": "Budget maps",
+  "1813c7363a81f9a6": "Estimate delivery memory by set and channel with mip levels, comparing full and half resolution formats."
 }

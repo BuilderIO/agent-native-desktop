@@ -15637,5 +15637,19 @@
   "166fc824e7d983b1": "Salta a los saltos de página con muy poco silencio para pasar la hoja.",
   "012ef422d8cdbb6b": "Analiza dos partes monofónicas seleccionadas en los ataques compartidos para detectar quintas, octavas y unísonos paralelos sin escribir colores ni texto en la partitura. Abre Plugins > Find parallels para recorrer cada par sospechoso con Anterior y Siguiente usando la selección nativa de MuseScore. Desactívalo en cualquier momento para eliminar el complemento QML de forma limpia.",
   "aa0000ba16fcfb74": "Inspecciona los límites de página maquetados en tu partitura o particella y señala cada paso de página sin suficiente silencio antes y después (o con una nota ligada en el corte). Abre Plugins > Check page turns, elige el silencio mínimo en pulsos y salta directo a cada cambio ajustado con la selección nativa sin editar la partitura. Desactívalo en cualquier momento para eliminar el complemento QML de forma limpia.",
-  "73f64f9e5ddd091f": "Mods QML opcionales para revisar quintas/octavas paralelas y pasos de página ajustados"
+  "73f64f9e5ddd091f": "Mods QML opcionales para revisar quintas/octavas paralelas y pasos de página ajustados",
+  "fcc44fdb4e1a0aaf": "Allow Agent Native to use macOS Accessibility to recognize ⌘I and paste suggested commands into your isolated Ghostty window? Commands never auto-run.",
+  "0caf0fbb1c0bc72c": "Allow Agent Native to use macOS Accessibility to recognize ⇧⌘I, read your selected error, and paste fix commands into your isolated Ghostty window? Commands never auto-run.",
+  "a40ff7fb6e4e6ef0": "Press ⌘I in Ghostty to open the floating command overlay.",
+  "2cc8e9dba7a0899c": "Select an error and press ⇧⌘I in Ghostty to open the floating fix overlay.",
+  "32883b445cdfd1e2": "Select an error and press ⇧⌘I to open a floating fix overlay powered by your connected AI.",
+  "1394fe0ba3d7e9eb": "Press ⌘I to describe what you want in a floating overlay and insert a shell command.",
+  "ecc2788b46939418": "Comprobar cama",
+  "de5080d216bb1101": "Comprueba un sólido en las seis orientaciones de ejes frente al volumen de impresión y el margen lateral.",
+  "1e8cffb36e455a70": "Comparar bloques",
+  "cffdc58e82f54cda": "Compara tocho rectangular y barra redonda con creces, volumen retirado y aprovechamiento por sólido.",
+  "df9a7c34264d2bef": "Revisar costuras",
+  "a4483e7fa15938aa": "Compara los bordes opuestos de un canal compuesto con gradientes cercanos y marca las peores costuras.",
+  "ecc9c9c365b04f83": "Presupuesto de mapas",
+  "1813c7363a81f9a6": "Estima la memoria por conjunto y canal con niveles mip, comparando formatos a resolución completa y media."
 }

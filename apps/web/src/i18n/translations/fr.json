@@ -15641,5 +15641,19 @@
   "166fc824e7d983b1": "Accédez aux sauts de page manquant de silence pour tourner la page.",
   "012ef422d8cdbb6b": "Analyse deux parties monodiques sélectionnées aux attaques communes pour repérer les quintes, octaves et unissons parallèles sans écrire de couleurs ni de texte dans la partition. Ouvrez Plugins > Find parallels pour parcourir chaque paire suspecte avec Précédent et Suivant via la sélection native de MuseScore. Désactivez-le à tout moment pour retirer proprement le plugin QML.",
   "aa0000ba16fcfb74": "Inspecte les limites de page mises en page dans votre partition ou partie séparée et signale chaque tourne manquant de silence avant et après (ou avec une note liée par-dessus le saut). Ouvrez Plugins > Check page turns, choisissez votre silence minimal en temps et accédez directement à chaque tourne serrée via la sélection native sans modifier la partition. Désactivez-le à tout moment pour retirer proprement le plugin QML.",
-  "73f64f9e5ddd091f": "Mods QML optionnels pour repérer les quintes/octaves parallèles et les tournes serrées"
+  "73f64f9e5ddd091f": "Mods QML optionnels pour repérer les quintes/octaves parallèles et les tournes serrées",
+  "fcc44fdb4e1a0aaf": "Allow Agent Native to use macOS Accessibility to recognize ⌘I and paste suggested commands into your isolated Ghostty window? Commands never auto-run.",
+  "0caf0fbb1c0bc72c": "Allow Agent Native to use macOS Accessibility to recognize ⇧⌘I, read your selected error, and paste fix commands into your isolated Ghostty window? Commands never auto-run.",
+  "a40ff7fb6e4e6ef0": "Press ⌘I in Ghostty to open the floating command overlay.",
+  "2cc8e9dba7a0899c": "Select an error and press ⇧⌘I in Ghostty to open the floating fix overlay.",
+  "32883b445cdfd1e2": "Select an error and press ⇧⌘I to open a floating fix overlay powered by your connected AI.",
+  "1394fe0ba3d7e9eb": "Press ⌘I to describe what you want in a floating overlay and insert a shell command.",
+  "ecc2788b46939418": "Vérifier le plateau",
+  "de5080d216bb1101": "Testez un solide dans les six orientations selon le volume de votre imprimante et la marge périphérique.",
+  "1e8cffb36e455a70": "Comparer les bruts",
+  "cffdc58e82f54cda": "Comparez bloc rectangulaire et barre ronde, surépaisseur, volume retiré et rendement matière par solide.",
+  "df9a7c34264d2bef": "Vérifier les coutures",
+  "a4483e7fa15938aa": "Comparez les bords opposés d'un canal aux gradients voisins et marquez les pires raccords de répétition.",
+  "ecc9c9c365b04f83": "Budget des textures",
+  "1813c7363a81f9a6": "Estimez la mémoire par jeu et par canal avec les niveaux mip, en comparant pleine et demi-résolution."
 }

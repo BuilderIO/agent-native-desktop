@@ -17,6 +17,7 @@ import { ChildProcessSpawner } from "effect/process";
 import { makeUnavailableUsageLimits } from "@t3tools/provider-core/server/usageLimits";
 
 import { makeClaudePrivateReply } from "../../textGeneration/ClaudePrivateReply.ts";
+import { makeClaudeTerminalAssist } from "../../textGeneration/ClaudeTerminalAssist.ts";
 import { makeClaudeTextGeneration } from "../../textGeneration/ClaudeTextGeneration.ts";
 import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
@@ -234,6 +235,12 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       resolveEffectiveBinaryPath,
     );
     const privateReply = yield* makeClaudePrivateReply(
+      effectiveConfig,
+      processEnv,
+      modelCatalog,
+      resolveEffectiveBinaryPath,
+    );
+    const streamTerminalAssist = yield* makeClaudeTerminalAssist(
       effectiveConfig,
       processEnv,
       modelCatalog,
@@ -577,6 +584,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       orchestrationAdapter,
       textGeneration,
       privateReply,
+      streamTerminalAssist,
       consumeResetCredit,
     } satisfies ProviderInstance;
   }),
