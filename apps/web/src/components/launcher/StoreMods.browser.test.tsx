@@ -448,7 +448,11 @@ it("narrows the Store to one source app from the app dropdown without syncing", 
   await expect.element(screen.getByRole("button", { name: "Get Welcome question" })).toBeVisible();
   await filter.click();
   await expect.element(page.getByRole("option", { name: "T3 Code", exact: true })).toBeVisible();
-  await page.getByRole("option", { name: "Squoosh", exact: true }).click();
+  await userEvent.keyboard("SqU");
+  await expect
+    .element(page.getByRole("option", { name: "T3 Code", exact: true }))
+    .not.toBeInTheDocument();
+  await userEvent.keyboard("{Enter}");
   await expect.element(filter).toHaveTextContent("Squoosh");
   await expect
     .element(screen.getByRole("button", { name: "Open Squoosh for Compress multiple images" }))

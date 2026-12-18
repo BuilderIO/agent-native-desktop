@@ -9,10 +9,14 @@ import {
 import { rankStore } from "@t3tools/shared/storeSearch";
 import { StoreTitle } from "./StoreTitle";
 import { useAppFlowyInstall, cancelAppFlowyInstall } from "./appflowyClient";
-import { GetProgressText } from "./getProgress";
-import { useEnvironmentProviders, usePrimaryEnvironmentId } from "../../state/environments";
-import { SharingWaitlist } from "./SharingWaitlist";
+import { GetProgressText, useGetStage } from "./getProgress";
+import { usePrimaryEnvironmentId } from "../../state/environments";
+import { toastManager } from "../ui/toast";
+import { connectForAppPublication } from "./publicationChat";
+import { trackPublishIntent } from "~/lib/publishIntent";
 import { StoreActionButton } from "./StoreActionButton";
+import { useRouter } from "@tanstack/react-router";
+import { usePendingAppInstall, viewAppInstall } from "./AppGetProgress";
 import { AppGet } from "./AppGet";
 import { useStoreDirectory } from "./StoreDirectory";
 import { matchesAgentMentions } from "./AgentMentionsMod";
@@ -122,8 +126,10 @@ import {
   requestStoreDetail,
   selectLauncherPage,
   editors,
+  canPublishApp,
   isLocalApp,
   isAppTab,
+  type LocalApp,
   isNativeApp,
   openLocalApp,
   createNewApp,
@@ -740,21 +746,22 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     newApp,
   } = useLibrary();
   // Waiting on the user's choice is not work: no spinner or timer until setup actually runs.
+  const latestGet = getting.filter((id) => id !== choosing).at(-1);
+  const agentGet = usePendingAppInstall(latestGet, true);
+  const stage = useGetStage(latestGet ?? "");
+  // A Get already has a progress control in its slot and a chat in Recent.
+  // Keep notices for approval prompts and work with no agent conversation.
   const working =
-    getting.filter((id) => id !== choosing).at(-1) ?? (busy === choosing ? null : busy);
+    (agentGet && stage?.stage !== "approval" ? undefined : latestGet) ??
+    (busy === choosing ? null : busy);
   const appFlowyRequest = useAppFlowyInstall();
   const { projects, refreshLocalApps, localIssue } = useLocalApps(active);
   const localApps = projects ?? [];
   const openingChat = newApp?.tag === "Opening";
   const creating = newApp?.tag === "Creating" || newApp?.tag === "Created" || openingChat;
   const retryChat = newApp?.tag === "OpenFailed";
-  const [sharing, setSharing] = useState(false);
   const chat = useSourceChat();
-  const providersByEnvironment = useEnvironmentProviders();
   const primaryEnvironment = usePrimaryEnvironmentId();
-  const signedInEmail = (
-    primaryEnvironment === null ? undefined : providersByEnvironment.get(primaryEnvironment)
-  )?.find((provider) => provider.auth.status === "authenticated")?.auth.email;
   const createButton = (label: string) => (
     <Button variant="outline" disabled={creating || !!busy} onClick={() => void createNewApp(chat)}>
       {retryChat ? null : <PlusIcon />}
@@ -800,6 +807,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const [promo, setPromo] = useState<ReturnType<typeof featuredMods>[number]>();
   const [manageApp, setManageApp] = useState<string>();
   const [discoverReturn, setDiscoverReturn] = useState<{ top: number; left: number; id: string }>();
+  const appsAnchor = useRef<HTMLElement>(null);
   const seeAll = useRef<HTMLButtonElement>(null);
   const [back] = useState(() =>
     page === "store" &&
@@ -893,6 +901,22 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const [collection, setCollection] = useState<string | null>(
     destination.collection ?? back?.collection ?? null,
   );
+  const connecting = useRef(false);
+  async function publishApp(app: LocalApp, entry: "my_apps_menu" | "my_apps_detail") {
+    if (connecting.current || busy || !canPublishApp(app)) return;
+    trackPublishIntent("app", entry);
+    connecting.current = true;
+    const origin = scroller.current;
+    try {
+      if (
+        await connectForAppPublication(() => !!origin?.isConnected && scroller.current === origin)
+      )
+        await openLocalApp(app, true);
+    } catch {
+      toastManager.add({ type: "error", title: gt("Could not open the app workspace.") });
+    }
+    connecting.current = false;
+  }
   const detailLink = detail ? appLink("appId" in detail ? detail.catalogId : detail.id) : undefined;
   const copy = useStoreCopy(
     scroller,
@@ -941,9 +965,24 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const describeApp = useDescribeApp();
   const installed = editors.filter((a) => library.installed[a.id]);
   const inMyApps = (app: ShellAppEntry) => library.installedProfiles.includes(app.profileId);
+  // Only surface existing installs when entering My Apps. Clicking a recommendation
+  // must keep its progress in that same row.
+  const router = useRouter();
+  const [onArrival] = useState(() => new Set(getting));
+  const installing = (app: App) => {
+    const id = storeId(app);
+    return id && onArrival.has(id) && getting.includes(id) && cancelEditorGet.has(id)
+      ? id
+      : undefined;
+  };
   const mine: App[] = [...localApps, ...installed, ...owned.filter(inMyApps)];
   const pinned = library.pins.flatMap((id) => mine.filter((a) => key(a) === id));
   const mainApps = [...pinned, ...mine.filter((a) => !library.pins.includes(key(a)))];
+  if (!inStore && !query) {
+    for (const app of [...available, ...builtin]) {
+      if (installing(app) && !mainApps.includes(app)) mainApps.push(app);
+    }
+  }
   // Recommendations come from what the Store can install: the four first-party apps
   // (Clips, Studio, Mail and Calendar) and Store apps this device can get.
   const recommended: App[] =
@@ -958,7 +997,9 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               (a, b) =>
                 Number(promoted.has(b.id)) - Number(promoted.has(a.id)) || stars(b) - stars(a),
             ),
-        ].slice(0, 6)
+        ]
+          .filter((app) => !installing(app))
+          .slice(0, 6)
       : [];
   const storeTabs: readonly (readonly [StoreTab, string])[] = [
     ["discover", gt("Discover")],
@@ -1069,6 +1110,8 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const busyTile =
     busy && !detail && !inStore && !query && mainApps.some((app) => key(app) === busy);
   function open(app: App) {
+    const pending = !inStore && installing(app);
+    if (pending) return viewAppInstall(router, pending);
     if ("appId" in app) {
       if (opening.includes(app.profileId)) return;
       setOpening((current) => [...current, app.profileId]);
@@ -1106,7 +1149,10 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     return (
       <div
         key={key(app)}
-        className="flex min-w-0 items-center gap-2 border-b border-border/65 py-3"
+        className={cn(
+          styles.appRow,
+          "relative flex min-w-0 items-center gap-2 border-b border-border/65 py-3",
+        )}
       >
         <button
           onClick={(event) => {
@@ -1134,7 +1180,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                 <GitHubStars app={app} />
               )}
             </span>
-            <span className="block truncate text-xs text-muted-foreground">
+            <span data-app-summary="" className="block truncate text-xs text-muted-foreground">
               {"appId" in app
                 ? subtitle(app, !!query)
                 : isLocalApp(app)
@@ -1146,14 +1192,26 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         {"appId" in app ? (
           workspaceAction(app)
         ) : isLocalApp(app) ? (
-          <StoreActionButton
-            installed
-            disabled={!!busy}
-            onClick={() => open(app)}
-            aria-label={gt("Open {name}", { name: label(app) })}
-          >
-            <T>Open</T>
-          </StoreActionButton>
+          <>
+            {!inStore && canPublishApp(app) && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!!busy}
+                onClick={() => void publishApp(app, "my_apps_detail")}
+              >
+                {gt("Publish app")}
+              </Button>
+            )}
+            <StoreActionButton
+              installed
+              disabled={!!busy}
+              onClick={() => open(app)}
+              aria-label={gt("Open {name}", { name: label(app) })}
+            >
+              <T>Open</T>
+            </StoreActionButton>
+          </>
         ) : (
           <AppAction app={app} reviewed={reviewed} />
         )}
@@ -1275,8 +1333,13 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     detail && !("unavailable" in detail)
       ? groups.find(({ items }) => items.includes(detail))?.title
       : undefined;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Restore the Discover scroller when returning from a category.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Scroll to the Apps section or restore the Discover rail on Back.
   useLayoutEffect(() => {
+    if (tab === "apps" && appsAnchor.current) {
+      appsAnchor.current.scrollIntoView({ block: "start", behavior: "instant" });
+      appsAnchor.current.focus({ preventScroll: true });
+      return;
+    }
     if (tab !== "discover" || !discoverReturn || !scroller.current) return;
     scroller.current.scrollTop = discoverReturn.top;
     const grid = seeAll.current?.closest("section")?.querySelector("[data-discover-grid]");
@@ -1301,6 +1364,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     colors,
   }: (typeof categories)[number]) {
     const browsing = tab === "discover";
+    const anchored = !browsing && discoverReturn?.id === id;
     const viewAll = browsing && rows.length > 3 && (
       <Button
         variant="ghost-muted"
@@ -1316,7 +1380,8 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
             left: grid?.scrollLeft ?? 0,
             id,
           });
-          setCollection(id);
+          setSort("category");
+          setCollection(null);
           setTab("apps");
         }}
       >
@@ -1325,8 +1390,27 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       </Button>
     );
     return (
-      <section key={id} aria-label={category} className="min-w-0 space-y-3">
-        <Title action={viewAll}>{category}</Title>
+      <section
+        key={id}
+        aria-label={category}
+        ref={anchored ? appsAnchor : undefined}
+        tabIndex={anchored ? -1 : undefined}
+        className="min-w-0 scroll-mt-6 space-y-3"
+      >
+        <Title
+          action={
+            anchored ? (
+              <Button variant="ghost-muted" size="sm" onClick={() => setTab("discover")}>
+                <ChevronLeftIcon />
+                {gt("Back")}
+              </Button>
+            ) : (
+              viewAll
+            )
+          }
+        >
+          {category}
+        </Title>
         <HighlightGrid>{highlights.map((app, i) => appPromo(app, colors[i]))}</HighlightGrid>
         {rows.length ? (
           browsing ? (
@@ -1539,12 +1623,6 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               </InlineButton>
             </p>
           ) : null}
-          <SharingWaitlist
-            key={signedInEmail}
-            signedInEmail={signedInEmail ?? ""}
-            open={sharing}
-            onOpenChange={setSharing}
-          />
           {retryChat || newApp?.tag === "CreateFailed" ? (
             <p role="alert" className="text-sm text-destructive">
               {retryChat
@@ -1739,17 +1817,28 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                 {mainApps.length ? (
                   <div className="grid grid-cols-[repeat(auto-fit,minmax(104px,1fr))] justify-items-center gap-x-3 gap-y-6 pt-4 @xl:grid-cols-[repeat(auto-fill,minmax(126px,1fr))] @xl:gap-y-9">
                     {mainApps.map((app) => {
+                      const progress = installing(app);
                       const pending =
-                        "appId" in app ? opening.includes(app.profileId) : busy === app.id;
+                        !!progress ||
+                        ("appId" in app ? opening.includes(app.profileId) : busy === app.id);
                       const removable =
                         "appId" in app ||
                         (!isLocalApp(app) && canUninstall(app, !!library.installed[app.id]));
                       const menu = (event: ReactMouseEvent) => {
                         event.preventDefault();
+                        const local = !("appId" in app) && isLocalApp(app) ? app : undefined;
+                        const link = local
+                          ? undefined
+                          : appLink("appId" in app ? app.catalogId : app.id);
                         void showAppMenu(event, gt, {
                           open: () => open(app),
-                          share: () => setSharing(true),
-                          uninstall: removable ? () => uninstallApp(app, gt) : undefined,
+                          publish:
+                            local && canPublishApp(local)
+                              ? () => void publishApp(local, "my_apps_menu")
+                              : undefined,
+                          copyLink: link ? () => void copy(link) : undefined,
+                          uninstall:
+                            !progress && removable ? () => uninstallApp(app, gt) : undefined,
                         });
                       };
                       return (
@@ -1757,7 +1846,8 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                           <button
                             aria-label={label(app)}
                             aria-busy={pending}
-                            aria-disabled={"appId" in app ? pending : !!busy}
+                            aria-disabled={!progress && ("appId" in app ? pending : !!busy)}
+                            aria-description={progress ? gt("View progress") : undefined}
                             className="flex w-full min-w-0 flex-col items-center gap-3 rounded-xl py-2 -outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
                             onClick={() => open(app)}
                             onContextMenu={menu}
@@ -1888,11 +1978,10 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                       size="sm"
                       onClick={() => {
                         setCollection(null);
-                        if (discoverReturn !== undefined) setTab("discover");
                       }}
                     >
                       <ChevronLeftIcon />
-                      {discoverReturn !== undefined ? gt("Back") : gt("All apps")}
+                      {gt("All apps")}
                     </Button>
                     {categorySection(selected)}
                   </section>

@@ -484,7 +484,8 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         name: "Darkroom Layout",
         description:
           "Edge-to-edge canvas under a compact dark header, translucent info bar, floating frosted Layers and Color Adjustments cards, and a separate far-right tool rail.",
-        sha256: "ba3550b99850438fc8c00ebf0ae41ba035b07a67be2d74eff78221f603653e7b",
+        sha256: "0f623def90cec591777470524e8c3c1876a0da2f9cb6178bac42efe303e54729",
+        previousPatchIds: ["ba3550b99850438fc8c00ebf0ae41ba035b07a67be2d74eff78221f603653e7b"],
       },
       {
         name: sourcePackages["photocraft-separate-texture"].manifest.title,

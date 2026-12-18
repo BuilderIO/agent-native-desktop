@@ -1,4 +1,4 @@
-import { AppIcon, workspaceAppEntries } from "@agent-native/shell";
+import { AppIcon, appTagsToPlainText, workspaceAppEntries } from "@agent-native/shell";
 import { discardComposerDraft } from "../../lib/discardComposerDraft";
 import { resolveOriginAppLabel, resolveThreadMetaLabel } from "../../lib/originAppLabel";
 import { SCRATCH_PROJECT_TITLE } from "../settings/ProjectSettingsPanel.logic";
@@ -116,7 +116,7 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
     assistantCitationsToPlainText(
       composerFileLinksToPlainText(
         replaceComposerContextReferences(
-          composer.prompt,
+          appTagsToPlainText(composer.prompt),
           (occurrence) =>
             (occurrence.kind === "terminal"
               ? terminalLabels.get(occurrence.contextId)

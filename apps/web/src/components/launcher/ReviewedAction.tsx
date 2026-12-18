@@ -15,11 +15,13 @@ import { useLocalModRefresh } from "./localModRefresh";
 import { useContext, useId, type ReactNode } from "react";
 import { useRouter } from "@tanstack/react-router";
 import { openModChat } from "./modAppChat";
+import { useModInstallProgress } from "./useModInstallProgress";
 import { MOD_JOB_FAILURE_TEXT, modFailureMessage, modJobStore } from "./modJobs";
 import { getQueueSnapshot } from "./reviewedGetQueue";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useMessages, useGT } from "gt-react";
-import { MessageCircleIcon, Undo2Icon } from "lucide-react";
+import { ModChatLink } from "./ModChatLink";
+import { Undo2Icon } from "lucide-react";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { StoreActionButton } from "./StoreActionButton";
@@ -293,28 +295,27 @@ function savedRepair(item: ReviewedMod & { attempt?: { id: string } }) {
     return job.thread as ScopedThreadRef;
 }
 
-function ViewChat({ chat, primary }: { chat: ScopedThreadRef; primary?: boolean }) {
+type ChatLink = ScopedThreadRef | (() => Promise<void>);
+
+function ViewChat({
+  chat,
+  primary,
+  progress,
+}: {
+  chat: ChatLink;
+  primary?: boolean;
+  progress?: boolean;
+}) {
   const router = useRouter();
   const gt = useGT();
-  const open = () => void openModChat(router, chat);
+  const open = typeof chat === "function" ? chat : () => void openModChat(router, chat);
   if (primary)
     return (
       <StoreActionButton installed={false} onClick={open}>
         {gt("Continue in chat")}
       </StoreActionButton>
     );
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button variant="ghost" size="icon-sm" aria-label={gt("View chat")} onClick={open} />
-        }
-      >
-        <MessageCircleIcon />
-      </TooltipTrigger>
-      <TooltipPopup>{gt("View chat")}</TooltipPopup>
-    </Tooltip>
-  );
+  return <ModChatLink onClick={open} progress={!!progress} />;
 }
 
 export function ReviewedButton({ action, item }: { action: ModActionState; item: ReviewedMod }) {
@@ -376,18 +377,12 @@ export function ReviewedButton({ action, item }: { action: ModActionState; item:
 }
 
 // A chat appearing must not rewrap the title and move the row's vertical center.
-function ActionSlot({
-  children,
-  chat,
-}: {
-  children: ReactNode;
-  chat?: ScopedThreadRef | undefined;
-}) {
+function ActionSlot({ children, chat }: { children: ReactNode; chat?: ChatLink | undefined }) {
   return (
     <span className="inline-flex shrink-0 items-center @3xs/listing:flex-row-reverse @md/mod-detail:flex-row-reverse">
       {children}
       {chat ? (
-        <ViewChat chat={chat} />
+        <ViewChat chat={chat} progress={typeof chat === "function"} />
       ) : (
         <Button
           render={<span />}
@@ -412,6 +407,7 @@ function PendingAction({
 }) {
   const gt = useGT();
   const stage = useGetStage(item.appId)?.stage;
+  const progress = useModInstallProgress(item.appId, item.id);
   const phase = useRepairPhase(chat, !!item.applying || item.phase === "building");
   const installing =
     !item.stopping &&
@@ -419,7 +415,7 @@ function PendingAction({
     item.phase !== "waiting" &&
     (!item.operation || item.operation === "install");
   return (
-    <ActionSlot chat={chat}>
+    <ActionSlot chat={item.installChat ? (progress ?? chat) : chat}>
       <ReviewedProgress
         label={phase ?? action.label}
         name={item.name}
@@ -484,7 +480,13 @@ export function ReviewedGroupUndo({
   );
 }
 
+export function InstalledModChat({ item }: { item: ReviewedMod }) {
+  const viewChat = useModInstallProgress(item.appId, item.id);
+  return viewChat ? <ViewChat chat={viewChat} /> : null;
+}
+
 export function ReviewedAction({
+  hideReopen = false,
   item,
   controller,
   management = false,
@@ -492,6 +494,7 @@ export function ReviewedAction({
   item: ReviewedMod;
   controller: ReviewedMods;
   management?: boolean;
+  hideReopen?: boolean;
 }) {
   const gt = useGT();
   const activity = useContext(ModBatchRow);
@@ -534,12 +537,15 @@ export function ReviewedAction({
       role="status"
     >
       {error ? <span className="wrap-anywhere text-destructive">{error}</span> : null}
-      {!(activity && action.reopen) &&
+      {!((activity || hideReopen) && action.reopen) &&
       (!menuAction || hasRepairChat) &&
       (!management || item.installed || item.phase !== "idle") &&
       !(item.installed && !item.updateAvailable && action.ready) ? (
         <ReviewedButton action={action} item={item} />
       ) : null}
+      {item.installed && !action.pending && !activity && !management && (
+        <InstalledModChat item={item} />
+      )}
       {menuItems.length > 0 ? (
         <ModManageMenu
           name={item.name}

@@ -1,11 +1,9 @@
+import { useAvailableMods } from "./launcher/storeModCatalog";
 import { createContext, useContext, type ReactNode } from "react";
-import { agentMentionsListing } from "./launcher/AgentMentionsMod";
-import { reviewTarget } from "./launcher/CommunityMods";
 import { openWorkspaceApp, useWorkspaceAppEntries } from "@agent-native/shell";
-import { firstPartyAppName } from "@agent-native/shell/appNames";
 import { firstPartyStoreApps } from "@t3tools/shared/storeLink";
 import { createStoreSearch } from "@t3tools/shared/storeSearch";
-import { useGT, useMessages } from "gt-react";
+import { useGT } from "gt-react";
 import { BlocksIcon, PuzzleIcon } from "lucide-react";
 import { requestWorkspaceFocus } from "../lib/workspaceFocus";
 import { useNavigateToLauncher } from "../hooks/useNavigateToLauncher";
@@ -14,8 +12,6 @@ import {
   type CommandPaletteGroup,
   ITEM_ICON_CLASS,
 } from "./CommandPalette.logic";
-import { modStatus, storeStarterMods } from "./mods/modState";
-import { useStarterModInstaller } from "./mods/useStarterModInstaller";
 import {
   canGet,
   canImportEditor,
@@ -27,112 +23,15 @@ import {
   openLocalApp,
   acquire,
   recordLaunch,
-  supportsStoreMods,
   useLibrary,
 } from "./launcher/library";
 import { useInstalledApps } from "./launcher/useStorePreview";
 import { hasSource } from "./launcher/sourceClient";
-import { isPending, useReviewedMods } from "./launcher/useReviewedMods";
-import { useInstalledHostMods } from "./launcher/LocalWebMods";
 import { AppTile } from "./launcher/StoreArt";
 import { repo } from "./launcher/ProjectLinks";
-import {
-  appKey,
-  appLabel,
-  type LauncherApp,
-  rankListingMods,
-  useDescribeApp,
-} from "./launcher/storeCatalogSearch";
+import { appKey, appLabel, type LauncherApp, useDescribeApp } from "./launcher/storeCatalogSearch";
 import { requestStoreGet } from "./launcher/storeGet";
 import { useStoreDirectory } from "./launcher/StoreDirectory";
-
-type Mod = { id: string; name: string; modFor: string; appName: string; text: string };
-
-function useAvailableMods() {
-  const m = useMessages();
-  const { library } = useLibrary();
-  const reviewed = useReviewedMods(hasSource);
-  const starter = useStarterModInstaller({ observe: true });
-  const host = useInstalledHostMods(Object.keys(library.installed));
-  const community = useStoreDirectory("modDirectory", hasSource);
-  const mods: Mod[] = [];
-  for (const item of reviewed.items) {
-    if (
-      reviewed.error ||
-      item.installed ||
-      item.reopenRequired ||
-      item.connectAI ||
-      item.adaptationChat ||
-      isPending(item) ||
-      (item.disabledReason && !item.canAdapt) ||
-      ((item.phase === "failed" || item.phase === "cancelled") && !item.canAdapt)
-    )
-      continue;
-    const app = editors.find((a) => a.id === item.appId);
-    if (!app || !canLaunch(app) || !canGet(app) || !supportsStoreMods(app.id)) continue;
-    mods.push({
-      id: item.id,
-      name: item.name,
-      modFor: app.id,
-      appName: app.name,
-      text: app.name + " " + item.description,
-    });
-  }
-  for (const { app, modId, name, summary } of rankListingMods("", m)) {
-    if (
-      library.installed[app.id] &&
-      (host.loading || host.mods.some((mod) => mod.appId === app.id && mod.id === modId))
-    )
-      continue;
-    mods.push({
-      id: app.id + ":" + modId,
-      name,
-      modFor: app.id,
-      appName: app.name,
-      text: [app.name, app.id, summary].join(" "),
-    });
-  }
-  if (starter.ready && starter.resolved && !starter.error && !starter.checking) {
-    for (const mod of storeStarterMods) {
-      if (
-        modStatus(starter.state, mod.id) !== "available" ||
-        (mod.requiresCatalog && !starter.available?.some((id) => id === mod.id))
-      )
-        continue;
-      const appName = firstPartyAppName(mod.appCatalogId, m(mod.appName));
-      mods.push({
-        id: mod.id,
-        name: m(mod.title),
-        modFor: mod.appCatalogId,
-        appName,
-        text: appName + " " + m(mod.tagline),
-      });
-    }
-  }
-  for (const app of editors) {
-    const listing = agentMentionsListing(app.id, m);
-    if (
-      listing &&
-      canLaunch(app) &&
-      supportsStoreMods(app.id) &&
-      !library.installed[app.id]?.mods.includes("agent-mentions")
-    ) {
-      mods.push({ ...listing, id: app.id + ":agent-mentions", appName: app.name });
-    }
-  }
-  for (const item of community.data?.publicMods ?? []) {
-    const app = reviewTarget(item);
-    if (!app || !item.repo || !item.revision) continue;
-    mods.push({
-      id: "community:" + item.digest,
-      name: item.listing.title,
-      appName: app.name,
-      modFor: app.id,
-      text: app.name + " " + item.listing.summary,
-    });
-  }
-  return [...new Map(mods.map((mod) => [mod.id, mod])).values()];
-}
 
 const LauncherSearch = createContext<(query: string) => CommandPaletteGroup[]>(() => []);
 export function useLauncherSearch() {

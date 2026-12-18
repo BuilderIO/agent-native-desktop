@@ -28,7 +28,6 @@ import {
   useSyncExternalStore,
 } from "react";
 import { Button } from "../ui/button";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { ReviewedProgress } from "./ReviewedProgress";
 import { getStageLabel, useGetStages } from "./getProgress";
 import { STARTER_MODS, type StarterModOption } from "../onboarding/starterCatalog";
@@ -53,6 +52,7 @@ import { isPending, useReviewedMods, type ReviewedMod, type ReviewedMods } from 
 import { firstSetupNote, ReviewedAction, ReviewedGroupUndo } from "./ReviewedAction";
 import { hasSource, hasT3, source } from "./sourceClient";
 import { InstalledMod, orderedT3Mods, reviewedT3Id, reviewedT3Item, T3ModCard } from "./T3ModCard";
+import { AppFilterPicker } from "./AppFilterPicker";
 import { AppTile } from "./StoreArt";
 import { appInstalledByMod } from "./InstallsAppNote";
 import { MakeModButton } from "./MakeModButton";
@@ -979,41 +979,16 @@ export function BuiltInMods({
     <div className="space-y-6" data-store-filter={active}>
       {!catalogId && (
         <div className="flex flex-wrap items-center justify-between gap-2 group-has-[[data-store-mod]]/store-mods:hidden">
-          <Select
+          <AppFilterPicker
             value={active}
-            onValueChange={(value) => {
+            apps={apps}
+            variant="ghost"
+            icon={(id) => appIcon(id, "size-5 rounded-md")}
+            onChange={(value) => {
               sharing?.clearMod();
-              if (value) setFilter(value);
+              setFilter(value);
             }}
-          >
-            <SelectTrigger aria-label={gt("Filter by app")} size="sm" variant="ghost">
-              <SelectValue>
-                {active === "all" ? (
-                  <T>All apps</T>
-                ) : (
-                  <span className="flex items-center gap-2">
-                    {appIcon(active, "size-5 rounded-md")}
-                    {apps.get(active)}
-                  </span>
-                )}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectPopup align="start" alignItemWithTrigger={false}>
-              <SelectItem value="all">
-                <T>All apps</T>
-              </SelectItem>
-              {[...apps]
-                .sort(([, a], [, b]) => a.localeCompare(b))
-                .map(([id, name]) => (
-                  <SelectItem key={id} value={id}>
-                    <span className="flex items-center gap-2">
-                      {appIcon(id, "size-5 rounded-md")}
-                      {name}
-                    </span>
-                  </SelectItem>
-                ))}
-            </SelectPopup>
-          </Select>
+          />
           <div className="flex flex-wrap items-center gap-2">
             <MakeModButton active={active} />
             {manage}

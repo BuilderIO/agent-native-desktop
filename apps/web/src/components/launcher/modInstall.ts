@@ -1,12 +1,11 @@
 import type { AppControlRequest, AppControlResult, ScopedThreadRef } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
-import { isEditableFocused } from "~/lib/editableFocus";
-import { threadSelection } from "~/launcherThreadTabs";
+import { trackModInstall } from "./modInstallProgress";
 import { claimInstallMod, isInstallThread, startAppInstall } from "./installSession";
 
 type Options = {
+  fromEditor?: boolean;
   sourceMod?: boolean;
-  current?: () => boolean;
   cancel?: () => void;
   signal?: AbortSignal;
 };
@@ -49,16 +48,9 @@ export function startModInstall(
   router: AnyRouter,
   options: Options = {},
 ) {
-  const location = router?.state?.location;
-  const origin = threadSelection.current;
-  const current =
-    options.current ??
-    (() =>
-      router?.state?.location === location &&
-      threadSelection.current === origin &&
-      (typeof document === "undefined" || (!document.hidden && !isEditableFocused())));
-  const handle = startAppInstall(appId, current, {
+  const handle = startAppInstall(appId, () => false, {
     router,
+    fromEditor: options.fromEditor,
     modId,
     name,
     ...(options.sourceMod && { sourceMod: true }),
@@ -93,6 +85,10 @@ export function startModInstall(
     },
     () => null,
   );
+  trackModInstall(appId, modId, handle.thread, signal);
+  const withdraw = () => handle.finish("cancelled");
+  if (options.signal?.aborted) withdraw();
+  else options.signal?.addEventListener("abort", withdraw, { once: true });
   const turn = handle
     .run()
     .catch(() => false)
@@ -111,6 +107,7 @@ export function startModInstall(
       return turn;
     },
     finish(outcome: Parameters<typeof handle.finish>[0]) {
+      options.signal?.removeEventListener("abort", withdraw);
       release();
       if (signal.aborted || outcome === "cancelled") response.resolve(unavailable);
       else if (outcome === "reload")

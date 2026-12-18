@@ -111,3 +111,24 @@ it("rejects malformed or empty review receipts and recovers on a delayed valid r
   });
   await review.verify("app", listing, digest);
 });
+
+it("remembers a public import submission after restart without sending local files", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "import-receipt-"),
+  );
+  const apps = { export: vi.fn() };
+  const transport = vi.fn();
+  const imported = { ...listing, repo: "example/sketch", revision: "b".repeat(40) };
+  const review = privateAppDrafts(root.path, apps, transport);
+  const { digest } = await review.snapshot("app", imported);
+  await review.verify("app", imported, digest);
+  await review.published(digest, imported.repo, true);
+  const reopened = privateAppDrafts(root.path, apps, transport);
+  expect(await reopened.status(digest)).toMatchObject({ repo: imported.repo, status: "pending" });
+  await expect(reopened.verify("app", imported, digest)).rejects.toThrow("already submitted");
+  await expect(
+    reopened.verify("app", { ...imported, tiles: ["new", "b"] }, digest),
+  ).rejects.toThrow("changed");
+  expect(apps.export).not.toHaveBeenCalled();
+  expect(transport).not.toHaveBeenCalled();
+});
