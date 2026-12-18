@@ -83,7 +83,12 @@ export async function acquireFromChat(
   const claim = action === "get" && handoff?.app === app ? handoff.claim : undefined;
   if (!claim && !visible()) return { status: "unavailable" as const };
   const result = claim ? await claim(visible) : await acquireById(app, action, visible);
-  if (result.status !== "opened" || isExternalNativeApp({ id: app })) return result;
+  if (
+    result.status !== "opened" ||
+    ("external" in result && result.external) ||
+    isExternalNativeApp({ id: app })
+  )
+    return result;
 
   const id = activeEditor();
   const superseded = { ...result, status: "superseded" as const };

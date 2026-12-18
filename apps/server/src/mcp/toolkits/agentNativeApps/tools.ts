@@ -466,7 +466,7 @@ const ReadElementsTool = Tool.make("agent_native_read_elements", {
 const AppGetTool = Tool.make("agent_native_app_get", {
   ...shared,
   description:
-    "Install (get) or open a Store app by id, such as ghostty. Find mods by intent with store_find_apps, then use app_install_mod with ids from app_list_mods. Never use a website or shell.",
+    "Get or open a Store app by id. For CLI apps open an-mod to list, then open its cli- id. Find mods via store_find_apps, app_list_mods and app_install_mod. Never use a website or shell.",
   parameters: Schema.Struct({
     app: AppAcquireRequest.fields.app,
     action: Schema.Literals(["get", "open"]),
