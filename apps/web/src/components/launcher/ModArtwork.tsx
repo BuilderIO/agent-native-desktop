@@ -74,6 +74,7 @@ const summaries = new Map([
     "excalidraw-insert-equation",
     msg("Type a LaTeX fraction and get a sharp equation you can reopen and edit on the board."),
   ],
+  ["excalidraw-agent-mentions", msg("Tag @Claude or @ChatGPT on a diagram.")],
   ["excalidraw-mermaid-import", msg("Paste Mermaid syntax into editable Excalidraw shapes.")],
   [
     "excalidraw-export-grid",
