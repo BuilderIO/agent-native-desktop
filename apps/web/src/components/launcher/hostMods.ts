@@ -35,7 +35,7 @@ export function subscribeHostMods(receive: (id: string, next: Status) => void) {
 
 // An install can outlive its sheet. A reopened card observes the write, even if
 // its initial read started while the parent was still downloading.
-export function useHostMods(appId: string, readSaved = true) {
+export function useHostMods(appId: string, readSaved: boolean | "preparing" = true) {
   const gt = useGT();
   const installed = !!useLibrary().library.installed[appId];
   const [read, setRead] = useState<{

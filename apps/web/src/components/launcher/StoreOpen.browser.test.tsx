@@ -85,6 +85,7 @@ const turns = Atom.family((_key: string) =>
     projection: { runs: [] as { id: string; userMessageId: string; status: string }[] },
   }),
 );
+let beforeClaim: Promise<void> | undefined;
 vi.mock("./modJobGateway", () => ({
   resumeModJobs: vi.fn(),
   modJobGateway: {
@@ -109,6 +110,7 @@ vi.mock("./modJobGateway", () => ({
           app: session.appId,
           mods: [mod],
         });
+      if (beforeClaim) await beforeClaim;
       return acquireFromChat(
         ref,
         session.appId,
@@ -771,3 +773,178 @@ it("keeps a dirty open editor and its drawer through three quick Gets and a chat
     useLauncherThreads.setState(new Map(), true);
   }
 });
+
+it.each([
+  { id: "ghostty", away: false, claimInStore: true },
+  { id: "zen", away: true, claimInStore: false },
+  { id: "zed", away: false, claimInStore: false },
+])(
+  "keeps $id mods beside the owning conversation without relaunch on return",
+  async ({ id, away, claimInStore }) => {
+    await page.viewport(880, 810);
+    const app = editors.find((entry) => entry.id === id)!;
+    const setup = Promise.withResolvers<void>();
+    const claim = Promise.withResolvers<void>();
+    const started = Promise.withResolvers<void>();
+    let installed = false;
+    let launches = 0;
+    let pending = false;
+    let reloads = 0;
+    source.mockReset().mockImplementation(async ({ action, id: target }) => {
+      if (id === target && action === "nativeExternalInstall") {
+        started.resolve();
+        await setup.promise;
+        installed = true;
+      }
+      if (id === target && action === "nativeExternalLaunch") launches++;
+      if (id === target && action === "nativeReload") reloads++;
+      return {
+        apps: [],
+        listings: [],
+        mods: [],
+        reviewedStatus: { items: [], busy: false, canRetry: false },
+        nativeReload: {
+          running: !!launches,
+          changesPending: pending,
+          autoReload: true,
+          changeToken: pending ? "update" : null,
+          reload: "blocked",
+        },
+        nativeExternal: {
+          id: target,
+          supported: true,
+          installed: id === target && installed,
+          verified: true,
+          source: id === "zen" ? "system" : "managed",
+          canRollbackEdit: installed && id !== "ghostty",
+          version: "1",
+          mods: [{ id: "quiet", name: "Quiet mode", summary: "Hide distractions", enabled: false }],
+        },
+      };
+    });
+    await removeEditor(app);
+    selectLauncherPage("store");
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <div className="h-screen">
+            <Shopping />
+          </div>
+        </TooltipProvider>
+      </GTProvider>,
+    );
+    const button = (name: string) => screen.getByRole("button", { name, exact: true });
+    try {
+      await screen.getByRole("tab", { name: "Apps", exact: true }).click();
+      await screen.getByRole("searchbox", { name: "Search" }).fill(app.name);
+      if (!claimInStore) beforeClaim = claim.promise;
+      await button("Get " + app.name)
+        .first()
+        .click();
+      await expect.element(button("View progress").first()).toBeVisible();
+      expect(screen.router!.state.location.pathname).toBe("/");
+      expect(launches).toBe(0);
+      if (claimInStore) await started.promise;
+      const owner = await resolveAppInstallThread(id);
+      await button("View progress").first().click();
+      await vi.waitFor(() =>
+        expect(screen.router!.state.location.pathname).toBe("/local/" + owner!.threadId),
+      );
+      const draft = screen.getByLabelText("Chat draft");
+      await expect.element(button("Get Quiet mode")).toBeEnabled();
+      claim.resolve();
+      await started.promise;
+      const tab = screen
+        .getByRole("navigation", { name: "Open apps" })
+        .getByRole("button", { name: app.name, exact: true });
+      await expect.element(tab).toBeVisible();
+      const preparingTab = tab.element();
+      const header = screen.getByRole("heading", { name: app.name, exact: true }).element();
+      const modsTop = screen
+        .getByRole("heading", { name: "Mods", exact: true })
+        .element()
+        .getBoundingClientRect().top;
+      const mod = button("Get Quiet mode").element();
+      await expect.element(screen.getByText(new RegExp("Preparing " + app.name))).toBeVisible();
+      expect(button("Open " + app.name).query()).toBeNull();
+      expect(button("Close mods").query()).toBeNull();
+      await draft.fill("Unsent work");
+      expect(launches).toBe(0);
+      const key = threadSelection.current!;
+      const path = screen.router!.state.location.pathname;
+      if (away) {
+        await act(async () => {
+          const elsewhere = { ...thread, threadId: ThreadId.make("elsewhere") };
+          threadSelection.current = scopedThreadKey(elsewhere);
+          await screen.router!.navigate({ to: "/$environmentId/$threadId", params: elsewhere });
+        });
+        await expect.element(button("Get Quiet mode")).not.toBeInTheDocument();
+      }
+      setup.resolve();
+      await vi.waitFor(() => expect(installed).toBe(true));
+      if (away) {
+        expect(activeEditor()).toBeNull();
+        await act(async () => {
+          threadSelection.current = key;
+          await screen.router!.navigate({ to: path });
+        });
+      }
+      const initialLaunches = away || claimInStore ? 0 : 1;
+      const open = button((initialLaunches ? "Show " : "Open ") + app.name);
+      await expect.element(open).toBeEnabled();
+      if (!away) {
+        expect(tab.element()).toBe(preparingTab);
+        expect(header.isConnected).toBe(true);
+        expect(
+          screen
+            .getByRole("heading", { name: "Mods", exact: true })
+            .element()
+            .getBoundingClientRect().top,
+        ).toBe(modsTop);
+        expect(button("Get Quiet mode").element()).toBe(mod);
+      }
+      if (id === "zed") await expect.element(button("Undo prompt edits")).toBeEnabled();
+      else expect(button("Undo prompt edits").query()).toBeNull();
+      if (away) expect(screen.getByText(/· Custom/).query()).toBeNull();
+      else await expect.element(screen.getByText(/· Custom/)).toBeVisible();
+      expect(launches).toBe(initialLaunches);
+      await open.click();
+      await vi.waitFor(() => expect(launches).toBe(initialLaunches + 1));
+      await expect.element(button("Get Quiet mode")).toBeVisible();
+      await expect.element(draft).toHaveValue("Unsent work");
+      expect(screen.router!.state.location.pathname).toBe(path);
+      const pane = screen.getByRole("complementary", { name: app.name + " mods" });
+      expect(pane.element().getBoundingClientRect().left).toBeGreaterThanOrEqual(
+        draft.element().getBoundingClientRect().right,
+      );
+      expect(source.mock.calls.some(([request]) => request.action === "nativeExternalSetMod")).toBe(
+        false,
+      );
+      await act(() => setAppPaneHidden(true));
+      pending = true;
+      await act(() => restoreEditorTab(id, true));
+      await expect.element(button("Get Quiet mode")).toBeVisible();
+      expect(launches).toBe(initialLaunches + 1);
+      if (id === "ghostty") {
+        await expect.element(screen.getByText(/Press ⌘⇧,/)).toBeVisible();
+        expect(button("Reopen").query()).toBeNull();
+        expect(reloads).toBe(0);
+      } else if (id === "zed") {
+        await expect.element(button("Reopen")).toBeEnabled();
+        expect(reloads).toBe(0);
+        await button("Reopen").click();
+        await expect.element(screen.getByRole("alert")).toBeVisible();
+        expect(reloads).toBe(1);
+        await expect.element(draft).toHaveValue("Unsent work");
+      }
+    } finally {
+      beforeClaim = undefined;
+      claim.resolve();
+      setup.resolve();
+      threadSelection.current = null;
+      useLauncherThreads.setState(new Map(), true);
+      closeEditor(id);
+      await removeEditor(app);
+    }
+  },
+);
