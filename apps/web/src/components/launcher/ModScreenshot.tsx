@@ -6,6 +6,7 @@ const captures = [
   "univer-agent-mentions",
   "univer-compare-sheets",
   "univer-split-rows",
+  "univer-highlight-duplicates",
   "univer-formula-auditor",
   "univer-unpivot-columns",
   "univer-match-names",
@@ -18,6 +19,7 @@ const captures = [
   "figcraft-classic",
   "photocraft-history",
   "photocraft-darkroom",
+  "hyperframes-copy-chapters",
   "hyperframes-narration",
   "posthog-pin-baseline",
   "excalidraw-code",
@@ -28,6 +30,7 @@ const captures = [
   "squoosh-presets",
   "super-productivity-focus3",
   "super-productivity-freshstart",
+  "super-productivity-quick-capture",
 ] as const;
 export type ModCapture = (typeof captures)[number];
 
@@ -48,6 +51,7 @@ export function modScreenshots(id: string): readonly string[] {
     id === "pdfcraft-ocr" ||
     id === "posthog-pin-baseline" ||
     id === "squoosh-presets" ||
+    id === "super-productivity-quick-capture" ||
     id === "super-productivity-focus3"
   )
     return modImages(id);
@@ -63,7 +67,9 @@ export function modScreenshots(id: string): readonly string[] {
     id === "univer-agent-mentions" ||
     id === "univer-compare-sheets" ||
     id === "univer-split-rows" ||
+    id === "univer-highlight-duplicates" ||
     id === "univer-formula-auditor" ||
+    id === "hyperframes-copy-chapters" ||
     id === "hyperframes-narration" ||
     id === "univer-unpivot-columns" ||
     id === "univer-match-names" ||

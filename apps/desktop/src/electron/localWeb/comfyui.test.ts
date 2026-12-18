@@ -2,6 +2,7 @@
 import * as NodeVM from "node:vm";
 import { expect, it } from "vite-plus/test";
 import { comfyui, earlyResultScript, STARTER_WORKFLOW_FILE, starterWorkflow } from "./comfyui.ts";
+import { workflowComparison } from "./comfyuiMods.ts";
 import { socketPatch } from "./comfyuiPins.ts";
 
 const context = { socket: "/tmp/anw-x/s", profile: "/profile", runtime: "/runtime", secret: "s" };
@@ -102,4 +103,107 @@ it("replays a run that finished before the queue reply, in order and marked", as
 
 it("replays nothing when no result arrived early", async () => {
   expect(await queueWith(["execution_start"])).toEqual([]);
+});
+
+interface MenuExtension {
+  getNodeMenuItems?: (node: object) => { content: string; callback: () => void }[];
+  menuCommands?: { path: string[] }[];
+  commands?: { label: string; function: () => void }[];
+}
+
+function loadMods(trace: boolean, compare: boolean) {
+  const extensions: MenuExtension[] = [];
+  const keys = new Set<(event: { key: string }) => void>();
+  const canvas = {
+    selectedItems: new Set<unknown>(),
+    selectNodes(nodes: object[]) {
+      this.selectedItems = new Set(nodes);
+    },
+    deselectAll() {
+      this.selectedItems.clear();
+    },
+  };
+  const app = { canvas, registerExtension: (entry: MenuExtension) => extensions.push(entry) };
+  for (const mod of comfyui.mods ?? []) {
+    if (!(mod.id === "trace-inputs" ? trace : compare)) continue;
+    let start = () => {};
+    NodeVM.runInNewContext(mod.script!, {
+      setInterval: (run: () => void) => ((start = run), 1),
+      clearInterval: () => {},
+      window: {
+        comfyAPI: { app: { app } },
+        addEventListener: (_: string, listener: (event: { key: string }) => void) =>
+          keys.add(listener),
+        removeEventListener: (_: string, listener: (event: { key: string }) => void) =>
+          keys.delete(listener),
+      },
+    });
+    start();
+  }
+  return { extensions, canvas, keys };
+}
+
+it.each([
+  [false, false],
+  [true, false],
+  [false, true],
+  [true, true],
+])("registers only enabled ComfyUI commands (trace %s, compare %s)", (trace, compare) => {
+  const { extensions, canvas, keys } = loadMods(trace, compare);
+  expect(extensions).toHaveLength(Number(trace) + Number(compare));
+  expect(keys.size).toBe(0);
+  expect(canvas.selectedItems.size).toBe(0);
+  const workflow = extensions.find((e) => e.commands);
+  expect(workflow?.menuCommands?.[0]?.path).toEqual(compare ? ["Workflow"] : undefined);
+  expect(workflow?.commands?.[0]?.label).toBe(compare ? "Compare workflows" : undefined);
+  const source = { inputs: [{}], getInputNode: (): object => root };
+  const branch = { inputs: [{}], getInputNode: () => source };
+  const root = { inputs: [{}, {}], getInputNode: (i: number) => (i ? source : branch) };
+  const action = extensions.find((e) => e.getNodeMenuItems)?.getNodeMenuItems?.(root)[0];
+  expect(action?.content).toBe(trace ? "Trace inputs" : undefined);
+  action?.callback();
+  expect(canvas.selectedItems.size).toBe(trace ? 3 : 0);
+  for (const listener of keys) listener({ key: "Escape" });
+  expect(canvas.selectedItems.size).toBe(0);
+  expect(keys.size).toBe(0);
+});
+
+it("compares matching frontend nodes by ID, ignoring link IDs, layout, and ambiguous matches", () => {
+  const sampler = { id: 7, type: "KSampler", widgets_values: [42, "fixed", 8, "euler"] };
+  const source = { id: 8, type: "Source" };
+  const current = { nodes: [sampler, source], links: [[1, 8, 0, 7, 0]] };
+  const graph = {
+    serialize: () => current,
+    getNodeById: () => ({
+      widgets: ["seed", "control_after_generate", "steps", "sampler_name"].map((name) => ({
+        name,
+      })),
+      inputs: [{ name: "model" }],
+    }),
+  };
+  const compare = (revision: object): unknown =>
+    NodeVM.runInNewContext(workflowComparison + "\ndifferences(graph,revision)", {
+      graph,
+      revision,
+    });
+  const changed = { ...sampler, widgets_values: [10, "randomize", 12, "heun"] };
+  const links = [{ id: 9, origin_id: 8, origin_slot: 1, target_id: 7, target_slot: 0 }];
+  expect(compare({ nodes: [source, changed], links })).toMatchObject([
+    { label: "Seed", before: 42, after: 10 },
+    { label: "Steps", before: 8, after: 12 },
+    { label: "Sampler", before: "euler", after: "heun" },
+    { label: "model", before: "#8 · output 1", after: "#8 · output 2" },
+  ]);
+  expect(
+    compare({ nodes: [source, { ...sampler, pos: [9, 5] }], links: [[22, 8, 0, 7, 0]] }),
+  ).toEqual([]);
+  for (const nodes of [
+    [source, changed, { ...sampler, id: "7" }],
+    [source, { ...changed, type: "Other" }],
+    [source, { ...changed, id: 27 }],
+  ]) {
+    expect(compare({ nodes, links })).toEqual([]);
+  }
+  expect(compare({ nodes: current.nodes, links: [...links, ...links] })).toEqual([]);
+  expect(() => compare({ prompt: {} })).toThrow();
 });
