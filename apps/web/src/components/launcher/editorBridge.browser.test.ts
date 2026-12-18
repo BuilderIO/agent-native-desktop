@@ -385,7 +385,7 @@ it("offers local agents in a PhotoCraft copy opened from FigCraft before PhotoCr
   }
 });
 
-it.each(["openpencil", "openslide", "excalidraw"])(
+it.each(["openpencil", "openslide", "univer", "excalidraw"])(
   "routes a %s comment to Claude and replies to that comment only",
   async (id) => {
     const deliver = vi.fn(

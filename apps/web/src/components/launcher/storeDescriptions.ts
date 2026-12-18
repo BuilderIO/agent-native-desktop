@@ -269,6 +269,9 @@ const descriptions: Readonly<Record<string, string>> = {
   posthog: msg(
     "PostHog is an open-source product analytics suite for exploring dashboards, funnels and session insights from your PostHog Cloud project. This local build lets you customize the interface with reversible mods and ask @Claude about any selected chart.",
   ),
+  "univer-agent-mentions": msg(
+    "Tag @Claude or @ChatGPT in any cell comment to debug formulas, clean columns, or explain numbers in place.",
+  ),
   "univer-formula-auditor": msg(
     "Check an unexpected total in Univer Sheets. Select a formula to see intermediate values, then jump to the cells it reads or the formulas that use its result. Highlights leave your formatting intact.",
   ),
