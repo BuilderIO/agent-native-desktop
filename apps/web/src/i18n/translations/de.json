@@ -1590,6 +1590,7 @@
   "1a98f1561561e94a": "Zu viele Kopien von „{label}“.",
   "1a9c1eb5bd7f301b": "Archiviere die Newsletter in meinem Posteingang",
   "1a9e9c759210ce78": "Diese Seite als Lesezeichen speichern",
+  "1ab8194928906b58": "Gestalte Zed im matten Cursor Dark Midnight- und Light-Design mit VS Code- und Cursor-Tastenkürzeln.",
   "1ab98e8059875ed1": "Laufzeit wird entfernt",
   "1abd7aca52cae1ad": "Wird geschlossen...",
   "1abe7fdace9bed26": "Filter hinzufügen",
@@ -2345,6 +2346,7 @@
   "2686e86a255edb3f": "1 anderer Client widerrufen",
   "268904f54e904eb3": "Medienmenü konnte nicht geöffnet werden",
   "269b6955dc7a9828": "Vertikale Tabs",
+  "269cc470b99e401c": "Sorge dafür, dass sich Zed beim Wechsel von Cursor sofort vertraut anfühlt. Installiert die Designs Cursor Dark Midnight in mattem Obsidian und das klare Cursor Light mit automatischer Anpassung an macOS, optimiert Tabs, Einzugslinien und Editor-Abstände, setzt base_keymap auf VSCode und belegt Cmd+Shift+P, Cmd+P, Cmd+B, Cmd+J, Cmd+L, Cmd+I sowie Cmd+K für Befehlspalette, Schnellöffnung, Seitenleiste, Terminal, Agent-Panel und Inline-Assistent. Schalte den Modus jederzeit aus, um dein vorheriges Design, Tastaturlayout und alle Einstellungen sauber wiederherzustellen.",
   "269ee22d7bdcdddb": "Nächste Seite",
   "26a705651a36f7f4": "Warten auf den Assistenten-Feed…",
   "26aee5d4e97bfb28": "Bild nicht verfügbar. Die Datei wurde möglicherweise verschoben oder gelöscht.",
@@ -2589,6 +2591,7 @@
   "2ac142f34e5dabc2": "Repositorys im neuen Worktree: {selection}",
   "2ac2459672385a04": "Design hinzugefügt, konnte aber nicht ausgewählt werden. Versuch es erneut.",
   "2ac809c51fe3e984": "Lokal getrennt, aber T3 Connect hat nicht bestätigt, dass diese Umgebung entfernt wurde",
+  "2adcf394a9cf84b0": "Cursor-Modus",
   "2ae374dd9a808904": [
     "Stack #",
     {

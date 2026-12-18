@@ -321,6 +321,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "zen-arc-command-chrome": msg(
     "Get the Arc Browser feel in Zen: a floating command bar over a full-bleed page and a sidebar that appears only when you reach for it. Turn it off to bring back your previous Zen layout exactly.",
   ),
+  "zed-cursor-mode": msg(
+    "Make Zed feel instantly familiar when switching from Cursor. Installs matte obsidian Cursor Dark Midnight and crisp Cursor Light themes that follow macOS appearance automatically, tunes tabs, indent guides and editor spacing, switches base_keymap to VSCode and wires Cmd+Shift+P, Cmd+P, Cmd+B, Cmd+J, Cmd+L, Cmd+I and Cmd+K for Command Palette, Quick Open, sidebar, terminal, Agent Panel and Inline Assistant. Turn it off anytime to restore your previous theme, keymap and settings cleanly.",
+  ),
   "zed-compare-syntax": msg(
     "Diff the active file by syntax instead of raw lines so reformatting, line wraps, quote style, semicolons and trailing commas disappear and only real expression changes stand out. Press Opt+Shift+Cmd+D or run Compare syntax from Zed's task runner to compare the current file against git HEAD using Difftastic when installed or a built-in structural AST diff for TypeScript, JavaScript, JSON, CSS and HTML with zero extra setup. Turn it off to remove the shortcut, task and helper cleanly.",
   ),

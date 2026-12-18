@@ -1591,6 +1591,7 @@
   "1a98f1561561e94a": "För många kopior av ”{label}”.",
   "1a9c1eb5bd7f301b": "Arkivera nyhetsbreven i min inkorg",
   "1a9e9c759210ce78": "Bokmärk den här sidan",
+  "1ab8194928906b58": "Ge Zed matta Cursor Dark Midnight- och Light-teman med kortkommandon från VS Code och Cursor.",
   "1ab98e8059875ed1": "Tar bort körmiljön",
   "1abd7aca52cae1ad": "Stänger...",
   "1abe7fdace9bed26": "Lägg till filter",
@@ -2350,6 +2351,7 @@
   "2686e86a255edb3f": "Återkallade 1 annan klient",
   "268904f54e904eb3": "Kunde inte öppna mediemenyn",
   "269b6955dc7a9828": "Vertikala flikar",
+  "269cc470b99e401c": "Gör att Zed känns bekant direkt när du byter från Cursor. Installerar matta Cursor Dark Midnight och skarpa Cursor Light som automatiskt följer macOS-utseendet, finjusterar flikar, indragslinjer och redigeringsavstånd, ställer in base_keymap till VSCode och kopplar Cmd+Shift+P, Cmd+P, Cmd+B, Cmd+J, Cmd+L, Cmd+I och Cmd+K till kommandopalett, snabböppning, sidopanel, terminal, agentpanel och infogad assistent. Stäng av när som helst för att återställa tidigare tema, kortkommandon och inställningar.",
   "269ee22d7bdcdddb": "Nästa sida",
   "26a705651a36f7f4": "Väntar på assistentens flöde…",
   "26aee5d4e97bfb28": "Bilden är inte tillgänglig. Filen kan ha flyttats eller tagits bort.",
@@ -2594,6 +2596,7 @@
   "2ac142f34e5dabc2": "Repon i den nya worktreen: {selection}",
   "2ac2459672385a04": "Temat lades till, men det kunde inte väljas. Försök igen.",
   "2ac809c51fe3e984": "Frånkopplad lokalt, men T3 Connect bekräftade inte att miljön togs bort",
+  "2adcf394a9cf84b0": "Cursor-läge",
   "2ae374dd9a808904": [
     "Visa stack #",
     {

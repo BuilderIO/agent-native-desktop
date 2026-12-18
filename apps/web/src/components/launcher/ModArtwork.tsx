@@ -5,6 +5,7 @@ import copyMermaid from "../../../../../agent-native/mods/dbeaver/dbeaver-copy-m
 import checkRecipients from "../../../../../agent-native/mods/mailspring/mailspring-check-recipients/mod.json";
 import appFlowyMarkdown from "../../../../../agent-native/mods/appflowy/appflowy-export-markdown/mod.json";
 import dbeaver from "../../../../../agent-native/mods/dbeaver/dbeaver-assistant/mod.json";
+import zedCursorMode from "../../../../../agent-native/mods/zed/zed-cursor-mode/mod.json" with { type: "json" };
 import zedCompareSyntax from "../../../../../agent-native/mods/zed/zed-compare-syntax/mod.json" with { type: "json" };
 import zedOpenWorkspace from "../../../../../agent-native/mods/zed/zed-open-workspace/mod.json" with { type: "json" };
 import { descriptionFor } from "./storeDescriptions";
@@ -45,6 +46,7 @@ packaged.set(checkRecipients.id, checkRecipients);
 packaged.set(dbeaver.id, dbeaver);
 packaged.set(copyMermaid.id, copyMermaid);
 packaged.set(appFlowyMarkdown.id, appFlowyMarkdown);
+packaged.set(zedCursorMode.id, zedCursorMode);
 packaged.set(zedCompareSyntax.id, zedCompareSyntax);
 packaged.set(zedOpenWorkspace.id, zedOpenWorkspace);
 
@@ -170,6 +172,10 @@ const summaries = new Map([
   [
     "mailspring-agents",
     msg("Ask about selected threads only. The assistant can’t search, send, move or delete mail."),
+  ],
+  [
+    "zed-cursor-mode",
+    msg("Style Zed in matte Cursor Dark Midnight and Light with VS Code and Cursor keybindings."),
   ],
   [
     "zed-compare-syntax",
@@ -347,6 +353,7 @@ const nativeKeys = new Map([
   ["mailspring:check-recipients", "mailspring-check-recipients"],
   ["mailspring:local-agents", "mailspring-agents"],
   ["zen:arc-command-chrome", "zen-arc-command-chrome"],
+  ["zed:cursor-mode", "zed-cursor-mode"],
   ["zed:compare-syntax", "zed-compare-syntax"],
   ["zed:open-workspace", "zed-open-workspace"],
   ["zed:minimal-focus", "zed-minimal-focus"],

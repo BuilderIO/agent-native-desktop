@@ -1591,6 +1591,7 @@
   "1a98f1561561e94a": "Trop de copies de « {label} ».",
   "1a9c1eb5bd7f301b": "Archive les newsletters de ma boîte de réception",
   "1a9e9c759210ce78": "Ajouter cette page aux favoris",
+  "1ab8194928906b58": "Habillez Zed aux thèmes mats Cursor Dark Midnight et Light avec les raccourcis VS Code et Cursor.",
   "1ab98e8059875ed1": "Suppression de l’environnement d’exécution",
   "1abd7aca52cae1ad": "Fermeture...",
   "1abe7fdace9bed26": "Ajouter un filtre",
@@ -2348,6 +2349,7 @@
   "2686e86a255edb3f": "1 autre client révoqué",
   "268904f54e904eb3": "Impossible d’ouvrir le menu du média",
   "269b6955dc7a9828": "Onglets verticaux",
+  "269cc470b99e401c": "Retrouvez immédiatement vos repères dans Zed en venant de Cursor. Installe les thèmes Cursor Dark Midnight en obsidienne mate et Cursor Light qui suivent automatiquement l’apparence macOS, affine les onglets, les repères d’indentation et l’espacement de l’éditeur, passe base_keymap sur VSCode et configure Cmd+Shift+P, Cmd+P, Cmd+B, Cmd+J, Cmd+L, Cmd+I et Cmd+K pour la palette de commandes, l’ouverture rapide, la barre latérale, le terminal, le panneau Agent et l’assistant intégré. Désactivez-le à tout moment pour restaurer proprement votre thème, vos raccourcis et vos réglages précédents.",
   "269ee22d7bdcdddb": "Page suivante",
   "26a705651a36f7f4": "En attente du fil de l’assistant…",
   "26aee5d4e97bfb28": "Image indisponible. Le fichier a peut-être été déplacé ou supprimé.",
@@ -2592,6 +2594,7 @@
   "2ac142f34e5dabc2": "Dépôts dans le nouveau worktree : {selection}",
   "2ac2459672385a04": "Thème ajouté, mais il n’a pas pu être sélectionné. Réessayez.",
   "2ac809c51fe3e984": "Déconnecté localement, mais T3 Connect n’a pas confirmé la suppression de cet environnement",
+  "2adcf394a9cf84b0": "Mode Cursor",
   "2ae374dd9a808904": [
     "Voir la pile #",
     {
