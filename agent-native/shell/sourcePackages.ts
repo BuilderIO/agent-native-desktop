@@ -37,6 +37,10 @@ import pdfcraftOcr from "../mods/pdfcraft/pdfcraft-ocr/mod.json" with { type: "j
 import pdfcraftFindBlanks from "../mods/pdfcraft/pdfcraft-find-blanks/mod.json" with { type: "json" };
 import gridcraftUnpivotColumns from "../mods/gridcraft/gridcraft-unpivot-columns/mod.json" with { type: "json" };
 import gridcraftCompareSheets from "../mods/gridcraft/gridcraft-compare-sheets/mod.json" with { type: "json" };
+import vectorcraftCompareGaps from "../mods/vectorcraft/vectorcraft-compare-gaps/mod.json" with { type: "json" };
+import vectorcraftFlagFractionalEdges from "../mods/vectorcraft/vectorcraft-flag-fractional-edges/mod.json" with { type: "json" };
+import lightcraftFocusPeaking from "../mods/lightcraft/lightcraft-focus-peaking/mod.json" with { type: "json" };
+import lightcraftBlinkCompare from "../mods/lightcraft/lightcraft-blink-compare/mod.json" with { type: "json" };
 import hyperframesCopyChapters from "../mods/hyperframes/hyperframes-copy-chapters/mod.json" with { type: "json" };
 import hyperframesNarration from "../mods/hyperframes/hyperframes-narration/mod.json" with { type: "json" };
 import squooshBatch from "../mods/squoosh/squoosh-batch/mod.json" with { type: "json" };
@@ -240,6 +244,22 @@ export const sourcePackages = {
   "gridcraft-compare-sheets": {
     manifest: gridcraftCompareSheets,
     patchId: "ecf5efba5565c7a1ca232ca3e2f9e58a253f835ecaabc9f16d6d6a4f6e5d6376",
+  },
+  "vectorcraft-compare-gaps": {
+    manifest: vectorcraftCompareGaps,
+    patchId: "634aa3797c7c1f51448a55bc040df9dcce5d41d7acdc2757aa5a27eda3146c08",
+  },
+  "vectorcraft-flag-fractional-edges": {
+    manifest: vectorcraftFlagFractionalEdges,
+    patchId: "3c863ed767d9cd2503b8c6209eb0a0592dd0d6377f797529ecf85e146eb9b5bf",
+  },
+  "lightcraft-focus-peaking": {
+    manifest: lightcraftFocusPeaking,
+    patchId: "626ca74dcf678de137c876b5c301abd1c59b538c6fda2df5235e9f5749ad26d3",
+  },
+  "lightcraft-blink-compare": {
+    manifest: lightcraftBlinkCompare,
+    patchId: "6c59f6b81c89948ec8aef6a83b0b8e6f4ad43c13f15d2cd37a57c2f3498c927c",
   },
   "hyperframes-copy-chapters": {
     manifest: hyperframesCopyChapters,

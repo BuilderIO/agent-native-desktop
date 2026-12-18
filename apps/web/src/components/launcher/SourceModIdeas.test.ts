@@ -150,3 +150,35 @@ it("maps GridCraft source patches to their own distinct cards", () => {
 
   expect(editorPatchIdea("gridcraft", "unknown")).toBeNull();
 });
+
+it("maps VectorCraft and LightCraft source patches to their own distinct cards", () => {
+  for (const [app, primary, additional, names] of [
+    [
+      "vectorcraft",
+      "vectorcraft-compare-gaps",
+      "vectorcraft-flag-fractional-edges",
+      ["Compare gaps", "Flag fractional edges"],
+    ],
+    [
+      "lightcraft",
+      "lightcraft-focus-peaking",
+      "lightcraft-blink-compare",
+      ["Focus peaking", "Blink compare"],
+    ],
+  ] as const) {
+    const first = sourcePackages[primary];
+    const idea = editorPatchIdea(app);
+    expect(idea).not.toBeNull();
+    expect(idea!.name).toBe(names[0]);
+    expect(idea!.patchSummary).toBe(first.manifest.description);
+    expect(idea!.instructions).toBe(first.manifest.metadata.intent);
+
+    const second = sourcePackages[additional];
+    const other = editorPatchIdea(app, second.patchId);
+    expect(other).not.toBeNull();
+    expect(other!.name).toBe(names[1]);
+    expect(other!.patchSummary).toBe(second.manifest.description);
+    expect(other!.instructions).toBe(second.manifest.metadata.intent);
+    expect(editorPatchIdea(app, "unknown")).toBeNull();
+  }
+});

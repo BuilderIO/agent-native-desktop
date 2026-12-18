@@ -15546,5 +15546,12 @@
   "324b6da32327bc9e": "Levar tarefas pendentes",
   "dc6f1e5de3379806": "Crie um rascunho vinculado apenas com as tarefas desmarcadas de uma nota.",
   "f82dbf0118f157a4": "Dividir por títulos",
-  "fc198bbd36bf1d09": "Confira e crie uma nota vinculada para cada título Markdown."
+  "fc198bbd36bf1d09": "Confira e crie uma nota vinculada para cada título Markdown.",
+  "b357dbaeaa9c0a2e": "Marque o único espaçamento irregular em uma fileira de formas selecionadas diretamente na tela.",
+  "b14d6ef08a70af63": "Liste as formas cujas bordas ficam entre pixels inteiros na sua escala de exportação antes de exportar.",
+  "a5b6c2955dc61e54": "Destaque as bordas em foco diretamente na foto para avaliar a nitidez rapidamente.",
+  "9e13c26d85602dc6": "Alterne entre duas fotos com exatamente a mesma posição e o mesmo zoom para destacar pequenas mudanças de foco e exposição.",
+  "251cab2cb9b11053": "Sinalizar bordas fracionárias",
+  "0ada3a5c82025a12": "Foco com destaque",
+  "c20e83381ff5795b": "Comparação intermitente"
 }

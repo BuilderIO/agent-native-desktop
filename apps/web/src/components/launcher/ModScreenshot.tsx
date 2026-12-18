@@ -28,6 +28,10 @@ const captures = [
   "pdfcraft-find-blanks",
   "gridcraft-unpivot-columns",
   "gridcraft-compare-sheets",
+  "vectorcraft-compare-gaps",
+  "vectorcraft-flag-fractional-edges",
+  "lightcraft-focus-peaking",
+  "lightcraft-blink-compare",
   "squoosh-batch",
   "squoosh-presets",
   "super-productivity-focus3",
@@ -80,6 +84,10 @@ export function modScreenshots(id: string): readonly string[] {
     id === "pdfcraft-find-blanks" ||
     id === "gridcraft-unpivot-columns" ||
     id === "gridcraft-compare-sheets" ||
+    id === "vectorcraft-compare-gaps" ||
+    id === "vectorcraft-flag-fractional-edges" ||
+    id === "lightcraft-focus-peaking" ||
+    id === "lightcraft-blink-compare" ||
     id === "photocraft-darkroom"
   )
     return images;

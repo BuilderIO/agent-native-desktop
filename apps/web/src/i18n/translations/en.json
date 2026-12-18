@@ -15553,5 +15553,12 @@
   "324b6da32327bc9e": "Carry unfinished",
   "dc6f1e5de3379806": "Start a linked draft with only the unchecked tasks from a memo.",
   "f82dbf0118f157a4": "Split headings",
-  "fc198bbd36bf1d09": "Review and create a linked memo for each Markdown heading."
+  "fc198bbd36bf1d09": "Review and create a linked memo for each Markdown heading.",
+  "b357dbaeaa9c0a2e": "Mark the one uneven gap in a row of selected shapes right on the canvas.",
+  "b14d6ef08a70af63": "List shapes whose edges land between whole pixels at your export scale before you export.",
+  "a5b6c2955dc61e54": "Highlight in-focus edges directly on your photo to judge sharpness at a glance.",
+  "9e13c26d85602dc6": "Flip between two shots at the exact same pan and zoom so small focus and exposure shifts stand out.",
+  "251cab2cb9b11053": "Flag fractional edges",
+  "0ada3a5c82025a12": "Focus peaking",
+  "c20e83381ff5795b": "Blink compare"
 }

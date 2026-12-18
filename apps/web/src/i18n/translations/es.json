@@ -15542,5 +15542,12 @@
   "324b6da32327bc9e": "Trasladar pendientes",
   "dc6f1e5de3379806": "Crea un borrador vinculado solo con las tareas sin marcar de una nota.",
   "f82dbf0118f157a4": "Dividir por encabezados",
-  "fc198bbd36bf1d09": "Revisa y crea una nota vinculada por cada encabezado de Markdown."
+  "fc198bbd36bf1d09": "Revisa y crea una nota vinculada por cada encabezado de Markdown.",
+  "b357dbaeaa9c0a2e": "Marca el único espacio irregular en una fila de formas seleccionadas directamente en el lienzo.",
+  "b14d6ef08a70af63": "Enumera las formas cuyos bordes caen entre píxeles enteros a tu escala de exportación antes de exportar.",
+  "a5b6c2955dc61e54": "Resalta los bordes enfocados directamente en tu foto para juzgar la nitidez de un vistazo.",
+  "9e13c26d85602dc6": "Alterna entre dos tomas con exactamente el mismo desplazamiento y zoom para que destaquen los pequeños cambios de enfoque y exposición.",
+  "251cab2cb9b11053": "Marcar bordes fraccionarios",
+  "0ada3a5c82025a12": "Enfoque con resaltado",
+  "c20e83381ff5795b": "Comparación parpadeante"
 }

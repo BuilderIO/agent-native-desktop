@@ -133,6 +133,26 @@ const summaries = new Map([
     ),
   ],
   [
+    "vectorcraft-compare-gaps",
+    msg("Mark the one uneven gap in a row of selected shapes right on the canvas."),
+  ],
+  [
+    "vectorcraft-flag-fractional-edges",
+    msg(
+      "List shapes whose edges land between whole pixels at your export scale before you export.",
+    ),
+  ],
+  [
+    "lightcraft-focus-peaking",
+    msg("Highlight in-focus edges directly on your photo to judge sharpness at a glance."),
+  ],
+  [
+    "lightcraft-blink-compare",
+    msg(
+      "Flip between two shots at the exact same pan and zoom so small focus and exposure shifts stand out.",
+    ),
+  ],
+  [
     "hyperframes-copy-chapters",
     msg(
       "Paste a finished list of chapter titles and timestamps straight into a video description.",

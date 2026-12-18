@@ -77,6 +77,10 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
     "pdfcraft-find-blanks",
     "gridcraft-unpivot-columns",
     "gridcraft-compare-sheets",
+    "vectorcraft-compare-gaps",
+    "vectorcraft-flag-fractional-edges",
+    "lightcraft-focus-peaking",
+    "lightcraft-blink-compare",
     "calendar-focus-blocks",
     "code-server:route-comments",
     "code-server:modern-workbench",
@@ -110,6 +114,14 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
     galleryImages("gridcraft-unpivot-columns"),
   );
   expect(modImages("gridcraft-compare-sheets")).toEqual(galleryImages("gridcraft-compare-sheets"));
+  for (const id of [
+    "vectorcraft-compare-gaps",
+    "vectorcraft-flag-fractional-edges",
+    "lightcraft-focus-peaking",
+    "lightcraft-blink-compare",
+  ]) {
+    expect(modImages(id)).toEqual(galleryImages(id));
+  }
   expect(modImages("calendar-meeting-briefs")).toHaveLength(1);
   expect(modImages("photocraft:agent-mentions")).toEqual(galleryImages("photocraft-mentions"));
   expect(modImages("figcraft:agent-mentions")).toEqual(galleryImages("figcraft-mentions"));

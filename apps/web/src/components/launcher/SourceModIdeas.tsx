@@ -16,6 +16,7 @@ import {
   EyeIcon,
   EyeOffIcon,
   FileSearchIcon,
+  FocusIcon,
   Grid3X3Icon,
   HighlighterIcon,
   InboxIcon,
@@ -222,6 +223,48 @@ const ideas = new Map(
         ),
         icon: Columns2Icon,
         instructions: sourcePackages["gridcraft-compare-sheets"].manifest.metadata.intent,
+      },
+    ],
+    vectorcraft: [
+      {
+        name: msg("Compare gaps"),
+        capture: "vectorcraft-compare-gaps" as const,
+        patchSummary: msg(
+          "Mark the one uneven gap in a row of selected shapes right on the canvas.",
+        ),
+        icon: RulerIcon,
+        instructions: editorPatchIntents.vectorcraft,
+      },
+      {
+        name: msg("Flag fractional edges"),
+        capture: "vectorcraft-flag-fractional-edges" as const,
+        patchSha256: sourcePackages["vectorcraft-flag-fractional-edges"].patchId,
+        patchSummary: msg(
+          "List shapes whose edges land between whole pixels at your export scale before you export.",
+        ),
+        icon: Grid3X3Icon,
+        instructions: sourcePackages["vectorcraft-flag-fractional-edges"].manifest.metadata.intent,
+      },
+    ],
+    lightcraft: [
+      {
+        name: msg("Focus peaking"),
+        capture: "lightcraft-focus-peaking" as const,
+        patchSummary: msg(
+          "Highlight in-focus edges directly on your photo to judge sharpness at a glance.",
+        ),
+        icon: FocusIcon,
+        instructions: editorPatchIntents.lightcraft,
+      },
+      {
+        name: msg("Blink compare"),
+        capture: "lightcraft-blink-compare" as const,
+        patchSha256: sourcePackages["lightcraft-blink-compare"].patchId,
+        patchSummary: msg(
+          "Flip between two shots at the exact same pan and zoom so small focus and exposure shifts stand out.",
+        ),
+        icon: EyeIcon,
+        instructions: sourcePackages["lightcraft-blink-compare"].manifest.metadata.intent,
       },
     ],
     hyperframes: [

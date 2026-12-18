@@ -149,5 +149,9 @@
   "immich": "google photos | photo albums | photo library | private photos | self hosted photos | backup photos timeline favorites",
   "immich:Library shortcuts": "keyboard shortcuts | jump to albums | favorites shortcut | photos navigation",
   "immich:Selection focus": "dim unselected | focus selected photos | highlight photo selection",
-  "immich:Blur thumbnails": "privacy blur | hide photo thumbnails | hover reveal thumbnails"
+  "immich:Blur thumbnails": "privacy blur | hide photo thumbnails | hover reveal thumbnails",
+  "vectorcraft:Compare gaps": "uneven spacing | find odd gap | check equal spacing | distribute objects gap | spacing outlier row shapes | align spacing check",
+  "vectorcraft:Flag fractional edges": "blurry export edges | half pixel edges | pixel perfect check | subpixel edges | pixel snapping check | export scale check",
+  "lightcraft:Focus peaking": "check sharpness | in focus edges | focus assist | sharp edges overlay | photo focus check | loupe overlay",
+  "lightcraft:Blink compare": "flip between photos | compare two shots | blink comparator | culling same zoom | focus difference check | exposure difference"
 }

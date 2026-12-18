@@ -15553,5 +15553,12 @@
   "324b6da32327bc9e": "Flytta med ofärdiga uppgifter",
   "dc6f1e5de3379806": "Skapa ett länkat utkast med enbart de omarkerade uppgifterna i en anteckning.",
   "f82dbf0118f157a4": "Dela upp efter rubrik",
-  "fc198bbd36bf1d09": "Granska och skapa en länkad anteckning för varje Markdown-rubrik."
+  "fc198bbd36bf1d09": "Granska och skapa en länkad anteckning för varje Markdown-rubrik.",
+  "b357dbaeaa9c0a2e": "Markera det enda ojämna avståndet i en rad av markerade former direkt på ritytan.",
+  "b14d6ef08a70af63": "Lista former vars kanter hamnar mellan hela pixlar vid din exportskala innan du exporterar.",
+  "a5b6c2955dc61e54": "Markera skarpa kanter direkt på fotot så att du ser skärpan med en blick.",
+  "9e13c26d85602dc6": "Växla mellan två bilder med exakt samma panorering och zoom så att små skillnader i fokus och exponering syns tydligt.",
+  "251cab2cb9b11053": "Flagga bråkdelskanter",
+  "0ada3a5c82025a12": "Fokusmarkering",
+  "c20e83381ff5795b": "Blinkjämförelse"
 }

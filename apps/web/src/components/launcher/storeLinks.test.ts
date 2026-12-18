@@ -139,6 +139,10 @@ it("round-trips public mod aliases and nested details", () => {
     "figcraft-simulate-colorblindness",
     "gridcraft-unpivot-columns",
     "gridcraft-compare-sheets",
+    "vectorcraft-compare-gaps",
+    "vectorcraft-flag-fractional-edges",
+    "lightcraft-focus-peaking",
+    "lightcraft-blink-compare",
   ];
   for (const [id, slug] of [...aliases, ...direct.map((id) => [id, id] as const)]) {
     expect(modLink(id)).toBe(base + "?tab=mods&mod=" + slug);

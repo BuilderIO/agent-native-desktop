@@ -15546,5 +15546,12 @@
   "324b6da32327bc9e": "Reporter les tâches restantes",
   "dc6f1e5de3379806": "Créez un brouillon lié contenant uniquement les tâches non cochées d’une note.",
   "f82dbf0118f157a4": "Séparer par titre",
-  "fc198bbd36bf1d09": "Vérifiez et créez une note liée pour chaque titre Markdown."
+  "fc198bbd36bf1d09": "Vérifiez et créez une note liée pour chaque titre Markdown.",
+  "b357dbaeaa9c0a2e": "Repère directement sur le canevas l’unique espacement irrégulier dans une rangée de formes sélectionnées.",
+  "b14d6ef08a70af63": "Liste les formes dont les bords tombent entre deux pixels entiers à ton échelle d’exportation avant d’exporter.",
+  "a5b6c2955dc61e54": "Mets en évidence les contours nets directement sur ta photo pour juger la netteté d’un coup d’œil.",
+  "9e13c26d85602dc6": "Alterne entre deux prises de vue avec exactement le même déplacement et le même zoom pour faire ressortir les petits écarts de mise au point et d’exposition.",
+  "251cab2cb9b11053": "Signaler les bords fractionnaires",
+  "0ada3a5c82025a12": "Focus peaking",
+  "c20e83381ff5795b": "Comparaison clignotante"
 }
