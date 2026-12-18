@@ -99,10 +99,10 @@ it("never offers fake Get for desktop-only apps when running without a desktop h
 it.each([
   ["Team Chat", "slack-2"],
   ["Tasks", "tasks-2"],
-])("keeps previously opened %s in My Apps", async (name, id) => {
+])("leaves previously opened %s out of My Apps", async (name, id) => {
   recordLaunch(entries.find((entry) => entry.catalogId === id)!);
   await using home = await render_("home");
   await expect
-    .element(home.getByRole("button", { name: `Agent-Native ${name}`, exact: true }).first())
-    .toBeVisible();
+    .element(home.getByRole("button", { name: `Agent-Native ${name}`, exact: true }))
+    .not.toBeInTheDocument();
 });

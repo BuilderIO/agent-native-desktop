@@ -1,15 +1,11 @@
 import { StoreTitle } from "./StoreTitle";
-import {
-  DISPATCH_STARTER_SETUP_APPS,
-  LABS_ORIGIN,
-  LABS_WORKSPACE_ID,
-  type ShellAppEntry,
-} from "@agent-native/shell";
+import { DISPATCH_STARTER_SETUP_APPS, type ShellAppEntry } from "@agent-native/shell";
 import { Dialog } from "@base-ui/react/dialog";
 import { T, useGT, useMessages } from "gt-react";
 import { PuzzleIcon } from "lucide-react";
 import { Button } from "../ui/button";
-import { StoreActionButton } from "./StoreActionButton";
+import { isWorkspaceApp } from "./library";
+import { uninstallApp } from "./uninstall";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { Sheet, SheetHeader, SheetPopup, SheetTitle } from "../ui/sheet";
 import { descriptionFor } from "./storeDescriptions";
@@ -23,15 +19,6 @@ import { AppDetailTabs } from "./AppDetailTabs";
 import { workspaceAppName } from "@agent-native/shell/appNames";
 import { featuredPitch } from "./storeFeatured";
 import { BuiltInMods } from "./StoreMods";
-
-// The installer talks to the built-in Labs workspace. A connected app can share its name.
-export function isWorkspaceApp(app: ShellAppEntry) {
-  return (
-    app.workspaceId === LABS_WORKSPACE_ID &&
-    app.catalogId &&
-    app.url === `${LABS_ORIGIN}/${app.catalogId}`
-  );
-}
 
 export function useWorkspaceSubtitle() {
   const resolve = useMessages();
@@ -99,13 +86,15 @@ export function WorkspaceAppDetail({
   detail,
   category,
   back,
-  open,
+  action,
+  installed,
   onOpenMods,
 }: {
   readonly detail: ShellAppEntry;
   readonly category: string | undefined;
   readonly back: () => void;
-  readonly open: () => void;
+  readonly action: React.ReactNode;
+  readonly installed: boolean;
   readonly onOpenMods: () => void;
 }) {
   const gt = useGT();
@@ -125,16 +114,7 @@ export function WorkspaceAppDetail({
             </h1>
             <p className="text-sm text-muted-foreground">{subtitle(detail)}</p>
           </div>
-          <div className="@md:mt-3">
-            <StoreActionButton
-              installed
-              prominent
-              onClick={open}
-              aria-label={gt("Open {name}", { name })}
-            >
-              <T>Open</T>
-            </StoreActionButton>
-          </div>
+          <div className="@md:mt-3">{action}</div>
         </div>
       </div>
       <StoreCapability app={detail} />
@@ -153,6 +133,15 @@ export function WorkspaceAppDetail({
         {category && <p className="text-xs text-muted-foreground">{category}</p>}
         {detail.catalogId ? <StoreGallery id={detail.catalogId} name={name} /> : null}
         <ProjectLinks />
+        {installed && (
+          <Button
+            variant="destructive-outline"
+            size="sm"
+            onClick={() => void uninstallApp(detail, gt)}
+          >
+            <T>Uninstall</T>
+          </Button>
+        )}
       </AppDetailTabs>
     </div>
   );
