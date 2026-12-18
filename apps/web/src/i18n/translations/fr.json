@@ -4843,6 +4843,7 @@
   "4e8856f68b5f3cf8": "La saisie sur le simulateur est indisponible",
   "4e96712d839ccbff": "{who} a répondu {choice}",
   "4ea4f1e966e8db9e": "Agent-Native on {host} was too busy to answer.",
+  "4ea6c9e4a77b36fc": "Intercaler les scans",
   "4eb50e42d4002560": "For your apps",
   "4eb599c7f36c99ba": "Ce fichier de thème n’est pas un JSON valide.",
   "4ebc13b08e0dc6f4": "Avertissement",
@@ -4897,6 +4898,7 @@
       "v": "v"
     }
   ],
+  "4fb6b71cb74e3f8a": "Combine une pile de rectos et une pile inversée de versos en un seul PDF correctement ordonné.",
   "4fbde10ab07d40dd": [
     {
       "i": 1,
@@ -9404,6 +9406,7 @@
   "99a8c45121157edd": "Impossible d’enregistrer la tâche planifiée",
   "99ab4b9c352f4896": "Respecter la casse",
   "99af2d06aa2b6d12": "Réinitialiser",
+  "99b1d9c6b91acd86": "Transforme un scan contenant deux pages de livre par image en pages individuelles lisibles dans l’ordre.",
   "99b21e0f15a7583a": "{count} s",
   "99bb27b91bab1824": "Changer de compte",
   "99c183d2407cd36d": "Ajoutez un projet pour commencer",
@@ -15459,6 +15462,7 @@
   "fd96685d569a9c40": "Collez l’URL. Choisissez OAuth.",
   "fd97bb02b958b003": "Automatisation",
   "fd9fd1bdd6e1c4c4": "Effacer le jeton d’accès",
+  "fda724506a035104": "Séparer les doubles pages",
   "fdbd92bdf4b9ba33": "Next featured app",
   "fdc0e086438a3045": "Paramètres du projet {project}",
   "fdc458e45d7f4aa8": "Vendredi prochain",

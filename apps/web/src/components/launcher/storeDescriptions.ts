@@ -45,6 +45,12 @@ const descriptions: Readonly<Record<string, string>> = {
   "pdfcraft-find-blanks": msg(
     "Select likely blank backs in a duplex scan so you can review and delete them together.",
   ),
+  "pdfcraft-interleave-scans": msg(
+    "Combine a stack of fronts and a reversed stack of backs into one correctly ordered PDF.",
+  ),
+  "pdfcraft-split-spreads": msg(
+    "Turn a scan with two book pages per image into individually readable pages in order.",
+  ),
   "deckcraft-estimate-pacing": msg(
     "Spot slides whose speaker notes take longer to read than the time you set.",
   ),

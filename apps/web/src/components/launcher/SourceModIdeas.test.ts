@@ -56,7 +56,16 @@ it("gives each FigCraft, PDFCraft, Squoosh and openDAW mod its own card", () => 
         "Simulate colorblindness",
       ],
     ],
-    ["pdfcraft", ["Compare scanned text", "Agent mentions", "Find blanks"]],
+    [
+      "pdfcraft",
+      [
+        "Compare scanned text",
+        "Agent mentions",
+        "Find blanks",
+        "Interleave scans",
+        "Split spreads",
+      ],
+    ],
     ["posthog", ["Pin baseline", "Rotate dashboards"]],
     ["opendaw", ["Strip silence", "Select alternates"]],
     [
