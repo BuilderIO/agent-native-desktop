@@ -92,6 +92,7 @@ it("round-trips public mod aliases and nested details", () => {
     ["squoosh-batch", "squoosh-batch-compression"],
     ["excalidraw-code", "excalidraw-code-window"],
     ["dbeaver:assistant", "dbeaver-assistant"],
+    ["mailspring:check-recipients", "mailspring-check-recipients"],
     ["figcraft:original-tabs", "figcraft-original-tabs"],
     ["appflowy:assistant", "appflowy-assistant"],
     ["figcraft:agent-mentions", "figcraft-agent-mentions"],

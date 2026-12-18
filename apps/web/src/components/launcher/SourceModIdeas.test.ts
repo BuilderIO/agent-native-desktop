@@ -75,6 +75,8 @@ it("maps each additional editor patch to its own distinct card", () => {
     ["univer", "univer-formula-auditor", "Univer: Formula Auditor & Precedent Highlighter"],
     ["openslide", "openslide-skip-slides", "Skip slides"],
     ["openslide", "openslide-speaker-notes", "Rehearse slide timing"],
+    ["openslide", "openslide-print-handouts", "Print handouts"],
+    ["openslide", "openslide-loop-slides", "Loop slides"],
   ] as const) {
     const pkg = sourcePackages[modId];
     const idea = editorPatchIdea(appId, pkg.patchId);

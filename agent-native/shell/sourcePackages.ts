@@ -7,6 +7,8 @@ import openpencilStressTestText from "../mods/openpencil/openpencil-stress-test-
 import openslideAgentMentions from "../mods/openslide/openslide-agent-mentions/mod.json" with { type: "json" };
 import openslideSkipSlides from "../mods/openslide/openslide-skip-slides/mod.json" with { type: "json" };
 import openslideSpeakerNotes from "../mods/openslide/openslide-speaker-notes/mod.json" with { type: "json" };
+import openslidePrintHandouts from "../mods/openslide/openslide-print-handouts/mod.json" with { type: "json" };
+import openslideLoopSlides from "../mods/openslide/openslide-loop-slides/mod.json" with { type: "json" };
 import univerAgentMentions from "../mods/univer/univer-agent-mentions/mod.json" with { type: "json" };
 import univerFormulaAuditor from "../mods/univer/univer-formula-auditor/mod.json" with { type: "json" };
 import univerUnpivotColumns from "../mods/univer/univer-unpivot-columns/mod.json" with { type: "json" };
@@ -80,6 +82,14 @@ export const sourcePackages = {
   "openslide-speaker-notes": {
     manifest: openslideSpeakerNotes,
     patchId: "c1f12283f4366d98a92f272648c6376a2d2ca1cd88a613310494a8893d012f97",
+  },
+  "openslide-print-handouts": {
+    manifest: openslidePrintHandouts,
+    patchId: "db5879ff0063a7dac520d8221629a11264641c2fe588308cd2a98b9dd4501184",
+  },
+  "openslide-loop-slides": {
+    manifest: openslideLoopSlides,
+    patchId: "c297769eb7f963de5212afd6a68eed5effa9eae3bf1d96846c7f22f734baa08a",
   },
   "univer-agent-mentions": {
     manifest: univerAgentMentions,

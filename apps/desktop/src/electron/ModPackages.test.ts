@@ -6,7 +6,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { expect, it } from "vite-plus/test";
 import { sourcePackages, packageForPatch, t3Artwork } from "@agent-native/shell/sourcePackages";
-import { editorSourceById } from "@agent-native/shell/editorSources";
+import { checkRecipientsPatchSha256, editorSourceById } from "@agent-native/shell/editorSources";
 import { validEditorPatch } from "./EditorSourceEditions.ts";
 import { readModPackage } from "../../../../agent-native/modPackage.ts";
 import { createEditorModFile, createSourceModStore } from "./SourceModStore.ts";
@@ -163,6 +163,11 @@ it("validates Flagship Mod Pack 3 patches against their app path policies", () =
     expect(additions, id).not.toMatch(/\bfetch\(|XMLHttpRequest|WebSocket|sendBeacon|https?:\/\//);
   }
   expect(opencodeEntry.manifest.screenshots).toHaveLength(2);
+});
+
+it("matches the reviewed Check recipients extension patch", () => {
+  const pkg = readModPackage(NodePath.join(root, "mailspring", "mailspring-check-recipients"));
+  expect(NodeCrypto.hash("sha256", pkg.patch)).toBe(checkRecipientsPatchSha256);
 });
 
 it("validates the hill-climbed Mailspring Mail commands mod", () => {
