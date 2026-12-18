@@ -90,6 +90,12 @@ const picks = [
     search: "brave command center",
   },
   {
+    id: "openpencil-spacing-guides",
+    appId: "openpencil",
+    name: msg("Compare gaps"),
+    search: "compare gaps",
+  },
+  {
     id: "univer-formula-auditor",
     appId: "univer",
     name: msg("Univer: Formula Auditor & Precedent Highlighter"),

@@ -161,7 +161,7 @@ const summaries = new Map([
   ["openslide-comments", msg("Ask @Claude about a slide.")],
   ["openslide-speaker-notes", msg("See which slides run long before you present.")],
   ["openpencil-comments", msg("Mention @Claude in an OpenPencil comment.")],
-  ["openpencil-spacing-guides", msg("Inspect live pixel spacing and Figma-style redlines.")],
+  ["openpencil-spacing-guides", msg("Spot the one uneven gap in a row of cards.")],
   ["zen-agent-split-view", msg("Tile Zen beside your full Agent Native chat window.")],
   [
     "zen-command-center",

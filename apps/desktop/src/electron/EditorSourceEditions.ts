@@ -467,24 +467,24 @@ async function loadReviewedPatch(
   digest = spec.reviewedPatchSha256,
 ) {
   if (!digest || !dir || !/^[a-f0-9]{64}$/.test(digest)) return;
-  const previous = !!spec.previousReviewedPatchSha256?.includes(digest);
+  const previousOwner = spec.previousReviewedPatchSha256?.includes(digest)
+    ? spec.reviewedPatchSha256
+    : spec.additionalReviewedPatches?.find((patch) => patch.previousPatchIds?.includes(digest))
+        ?.sha256;
   if (
-    !previous &&
+    !previousOwner &&
     digest !== spec.reviewedPatchSha256 &&
     !spec.additionalReviewedPatches?.some((p) => p.sha256 === digest)
   )
     return;
-  const packaged = packageForPatch(
-    spec.id,
-    previous ? (spec.reviewedPatchSha256 ?? digest) : digest,
-  );
+  const packaged = packageForPatch(spec.id, previousOwner ?? digest);
   if (packaged && packaged.manifest.base !== spec.revision) return;
   const reviewed = NodePath.join(dir, packaged?.id ?? "reviewed");
   if (!(await exists(reviewed))?.isDirectory()) return;
   const file = NodePath.join(
     reviewed,
     packaged
-      ? previous
+      ? previousOwner
         ? NodePath.join("previous", digest + ".patch")
         : "changes.patch"
       : (digest === spec.reviewedPatchSha256 ? spec.revision : digest) + ".patch",
@@ -2214,15 +2214,15 @@ export function createEditorSourceEditions(
               () => false,
             );
           installed = await matches(actual);
-          if (
-            !installed &&
-            !mismatch &&
-            !state.preview &&
-            (digest ?? spec.reviewedPatchSha256) === spec.reviewedPatchSha256
-          ) {
+          const previousIds =
+            !digest || digest === spec.reviewedPatchSha256
+              ? spec.previousReviewedPatchSha256
+              : spec.additionalReviewedPatches?.find((patch) => patch.sha256 === digest)
+                  ?.previousPatchIds;
+          if (!installed && !mismatch && !state.preview && previousIds?.length) {
             // Offer Update on the current card for the newest exact older match.
             const texts = await Promise.all(
-              (spec.previousReviewedPatchSha256 ?? [])
+              previousIds
                 .toReversed()
                 .map((sha) => loadReviewedPatch(spec, basePatchesDir(id), sha)),
             );
