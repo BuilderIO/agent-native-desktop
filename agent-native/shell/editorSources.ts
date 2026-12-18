@@ -962,6 +962,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         name: sourcePackages["excalidraw-insert-equation"].manifest.title,
         description: sourcePackages["excalidraw-insert-equation"].manifest.description,
         sha256: sourcePackages["excalidraw-insert-equation"].patchId,
+        previousPatchIds: sourcePackages["excalidraw-insert-equation"].previousPatchIds,
       },
       {
         name: "Export grid",
@@ -972,6 +973,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         name: "Highlight words",
         description: sourcePackages["excalidraw-highlight-words"].manifest.description,
         sha256: sourcePackages["excalidraw-highlight-words"].patchId,
+        previousPatchIds: sourcePackages["excalidraw-highlight-words"].previousPatchIds,
       },
       {
         name: "Select branch",
@@ -987,6 +989,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         name: "Agent mentions",
         description: sourcePackages["excalidraw-agent-mentions"].manifest.description,
         sha256: sourcePackages["excalidraw-agent-mentions"].patchId,
+        previousPatchIds: sourcePackages["excalidraw-agent-mentions"].previousPatchIds,
       },
     ],
     webDir: "excalidraw-app",

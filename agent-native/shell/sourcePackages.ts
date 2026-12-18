@@ -532,7 +532,8 @@ export const sourcePackages = {
   },
   "excalidraw-agent-mentions": {
     manifest: excalidrawAgentMentions,
-    patchId: "6aae98bfdeae30973bf82d9fd13f176ade698b5c1d52ddb10793b143bd7157aa",
+    patchId: "cdaaef48629c99ece1f6e3bbaba7f23084ee6dd32bf9cc4849ef5977aaae9277",
+    previousPatchIds: ["6aae98bfdeae30973bf82d9fd13f176ade698b5c1d52ddb10793b143bd7157aa"],
   },
   "excalidraw-paste-table": {
     manifest: excalidrawPasteTable,
@@ -540,7 +541,8 @@ export const sourcePackages = {
   },
   "excalidraw-insert-equation": {
     manifest: excalidrawInsertEquation,
-    patchId: "0ad59bb14189faafda700a3ef62c739b9f5f12da54ed4ae67b48df0b29b5e3e7",
+    patchId: "3155e3b96aead1bc350787ba771f52a4e8cc6ade0c997d1c3a163223d7c3a9ad",
+    previousPatchIds: ["0ad59bb14189faafda700a3ef62c739b9f5f12da54ed4ae67b48df0b29b5e3e7"],
   },
   "excalidraw-export-grid": {
     manifest: excalidrawExportGrid,
@@ -548,7 +550,8 @@ export const sourcePackages = {
   },
   "excalidraw-highlight-words": {
     manifest: excalidrawHighlightWords,
-    patchId: "b809c326e8b0b632cb34bc8686fee14eef3cd514cdf3dc6f773e917cc4ec6647",
+    patchId: "636db399009625cbdc5b23f1759d65846d4667ffad30442dbe1fb60a72dce583",
+    previousPatchIds: ["b809c326e8b0b632cb34bc8686fee14eef3cd514cdf3dc6f773e917cc4ec6647"],
   },
   "excalidraw-select-branch": {
     manifest: excalidrawSelectBranch,
