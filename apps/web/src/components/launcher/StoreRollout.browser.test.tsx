@@ -101,6 +101,7 @@ it.each([
     source.mockImplementation(
       async (request: { action: string; id?: string; modId?: string; enabled?: boolean }) => {
         if (request.id !== appId) return { apps: [] };
+        if (request.action === "open") return { version: "1" };
         if (request.action === "localWebSetMod") {
           const mod = mods.find((entry) => entry.id === request.modId)!;
           mod.enabled = !!request.enabled;
@@ -127,6 +128,7 @@ it.each([
       await expect.element(button(`Manage ${firstName}`)).toBeVisible();
       expect(mods.map((mod) => mod.enabled)).toEqual([true, false]);
     } finally {
+      await removeEditor(editors.find((app) => app.id === appId)!);
       source.mockResolvedValue({ apps: [] });
     }
   },

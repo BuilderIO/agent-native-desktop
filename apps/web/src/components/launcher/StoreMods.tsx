@@ -45,7 +45,8 @@ import {
   useLibrary,
 } from "./library";
 import { localWebModListings, hasLocalWebListings } from "./developerToolsCatalog";
-import { useLocalWebMods } from "./LocalWebMods";
+import { hostModActions, useHostMods } from "./hostMods";
+import { NativeModCard } from "./NativeMods";
 import { isPending, useReviewedMods, type ReviewedMod } from "./useReviewedMods";
 import { firstSetupNote, ReviewedAction, ReviewedGroupUndo } from "./ReviewedAction";
 import { hasSource, hasT3, source } from "./sourceClient";
@@ -53,13 +54,7 @@ import { InstalledMod, orderedT3Mods, reviewedT3Id, reviewedT3Item, T3ModCard } 
 import { AppTile } from "./StoreArt";
 import { appInstalledByMod } from "./InstallsAppNote";
 import { MakeModButton } from "./MakeModButton";
-import {
-  nativeExternalInstall,
-  nativeExternalListing,
-  nativeExternalSetMod,
-  type NativeExternalAppId,
-} from "./nativeExternalClient";
-import { rememberNativeInstall } from "./library";
+import { nativeExternalListing, type NativeExternalAppId } from "./nativeExternalClient";
 type LocalCatalog = Awaited<ReturnType<typeof source>>;
 // Window-local artwork and copy only. Never replay cached actions or installation state.
 let lastMods: LocalCatalog["mods"];
@@ -264,17 +259,18 @@ function NoModResults() {
   );
 }
 
-const STORE_BROWSER_MOD_APPS: readonly NativeExternalAppId[] = [
+const STORE_NATIVE_MOD_APPS: readonly NativeExternalAppId[] = [
   "zen",
   "brave",
   "zed",
+  "ghostty",
   "lapce",
   "codeedit",
   "compositor",
   "rustyfiles",
 ];
 
-function LocalWebModCard({
+function ListingModCard({
   app,
   modId,
   name,
@@ -289,51 +285,29 @@ function LocalWebModCard({
   readonly compact: boolean;
   readonly requiresApp?: string | undefined;
 }) {
-  const gt = useGT();
   const { library } = useLibrary();
-  const promoId = app.id + ":" + modId;
-  const linked = useContext(StoreShare)?.mod === promoId;
-  const readChoice = !!library.installed[app.id] || linked || app.id === "immich";
-  const { state, set, error: readError } = useLocalWebMods(app.id, readChoice);
-  const installed = state?.some((entry) => entry.id === modId && entry.enabled) ?? false;
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | undefined>(undefined);
-
-  function toggle(enable: boolean) {
-    if (pending) return;
-    setPending(true);
-    setError(undefined);
-    const prepare = enable && app.id !== "immich" ? acquire(app, "get") : Promise.resolve();
-    void prepare
-      .then(() => set(modId, enable))
-      .catch((cause: unknown) =>
-        setError(cause instanceof Error ? cause.message : gt("Something went wrong. Try again.")),
-      )
-      .finally(() => {
-        setPending(false);
-      });
-  }
-
+  const linked = useContext(StoreShare)?.mod === app.id + ":" + modId;
+  const { status, error } = useHostMods(app.id, !!library.installed[app.id] || linked);
   return (
-    <ModCard
-      name={name}
-      summary={summary}
+    <NativeModCard
       appId={app.id}
       appName={app.name}
-      promoId={promoId}
       compact={compact}
-      requiresApp={requiresApp}
-      installed={installed}
-      pending={pending}
-      error={error || readError || undefined}
-      onGet={() => void toggle(true)}
-      onRemove={() => void toggle(false)}
+      error={error}
+      mod={{
+        id: modId,
+        name,
+        summary,
+        requiresApp,
+        installed: status?.mods.some((entry) => entry.id === modId && entry.enabled) ?? false,
+        ...hostModActions(app.id, modId),
+      }}
     />
   );
 }
 
 export function rankListingMods(query: string, m: ReturnType<typeof useMessages>, active = "all") {
-  const candidates = STORE_BROWSER_MOD_APPS.flatMap((appId) => {
+  const candidates = STORE_NATIVE_MOD_APPS.flatMap((appId) => {
     if (active !== "all" && active !== appId) return [];
     const listing = nativeExternalListing(appId);
     const app = editors.find((entry) => entry.id === appId);
@@ -356,77 +330,6 @@ export function rankListingMods(query: string, m: ReturnType<typeof useMessages>
     name,
     text: [app.name, app.id, summary].join(" "),
   }));
-}
-
-function BrowserModCard({
-  appId,
-  appName,
-  modId,
-  name,
-  summary,
-  compact,
-  requiresApp,
-}: {
-  readonly appId: NativeExternalAppId;
-  readonly appName: string;
-  readonly modId: string;
-  readonly name: string;
-  readonly summary: string;
-  readonly compact: boolean;
-  readonly requiresApp?: string | undefined;
-}) {
-  const gt = useGT();
-  const listing = nativeExternalListing(appId);
-  const [installed, setInstalled] = useState(false);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | undefined>(undefined);
-
-  function toggle(enable: boolean) {
-    if (pending) return;
-    setPending(true);
-    setError(undefined);
-    const prepare = enable
-      ? nativeExternalInstall(appId).then((status) => {
-          if (!status.installed) {
-            return Promise.reject(
-              new Error(gt("Could not install {name}. Try again.", { name: appName })),
-            );
-          }
-          rememberNativeInstall(appId, status.version ?? listing?.version ?? status.pinnedVersion);
-          return undefined;
-        })
-      : Promise.resolve();
-    void prepare
-      .then(() => nativeExternalSetMod(appId, modId, enable))
-      .then(
-        (next) => {
-          setInstalled(next.enabledMods.includes(modId));
-        },
-        (cause: unknown) => {
-          setError(cause instanceof Error ? cause.message : gt("Something went wrong. Try again."));
-        },
-      )
-      .finally(() => {
-        setPending(false);
-      });
-  }
-
-  return (
-    <ModCard
-      name={name}
-      summary={summary}
-      appId={appId}
-      appName={appName}
-      promoId={`${appId}:${modId}`}
-      compact={compact}
-      requiresApp={requiresApp}
-      installed={installed}
-      pending={pending}
-      error={error}
-      onGet={() => void toggle(true)}
-      onRemove={() => void toggle(false)}
-    />
-  );
 }
 
 function SourceList({
@@ -585,38 +488,14 @@ function SourceList({
       matchesAgentMentions(app.id, query),
   );
   const listingMods = rankListingMods(query, m, active);
-  const browserMods = listingMods.filter(({ app }) => !hasLocalWebListings(app.id));
-  const localMods = listingMods.filter(({ app }) => hasLocalWebListings(app.id));
-  function localRows(items: typeof localMods) {
+  function listingRows(items: typeof listingMods) {
     if (!items.length) return null;
     return (
       <div className="grid min-w-0 gap-x-6 gap-y-4 @2xl:grid-cols-2">
         {items.map(({ app, modId, name, summary }) => (
           <div key={`${app.id}:${modId}`} className="min-w-0">
-            <LocalWebModCard
+            <ListingModCard
               app={app}
-              modId={modId}
-              name={name}
-              summary={summary}
-              compact={active === "all"}
-              requiresApp={
-                app.id === "immich" ? undefined : appInstalledByMod(app.id, library.installed)?.name
-              }
-            />
-          </div>
-        ))}
-      </div>
-    );
-  }
-  function browserRows(items: typeof browserMods) {
-    if (!items.length) return null;
-    return (
-      <div className="grid min-w-0 gap-x-6 gap-y-4 @2xl:grid-cols-2">
-        {items.map(({ app, modId, name, summary }) => (
-          <div key={`${app.id}:${modId}`} className="min-w-0">
-            <BrowserModCard
-              appId={app.id as NativeExternalAppId}
-              appName={app.name}
               modId={modId}
               name={name}
               summary={summary}
@@ -707,14 +586,8 @@ function SourceList({
         {workspace}
         {t3}
         {editorRows(patches, mentions)}
-        {browserRows(browserMods)}
-        {localRows(localMods)}
-        {!t3 &&
-        !patches.length &&
-        !mentions.length &&
-        !browserMods.length &&
-        !localMods.length &&
-        !workspace ? (
+        {listingRows(listingMods)}
+        {!t3 && !patches.length && !mentions.length && !listingMods.length && !workspace ? (
           <div className="hidden only:block">{empty ?? <NoModResults />}</div>
         ) : null}
       </>
@@ -723,32 +596,24 @@ function SourceList({
   const moreMentions = mentions.filter((app) => !library.installed[app.id]);
   const installed = patches.filter(({ app }) => library.installed[app.id]);
   const more = patches.filter(({ app }) => !library.installed[app.id]);
-  const installedBrowserMods = browserMods.filter(({ app }) => library.installed[app.id]);
-  const moreBrowserMods = browserMods.filter(({ app }) => !library.installed[app.id]);
-  const installedLocalMods = localMods.filter(({ app }) => library.installed[app.id]);
-  const moreLocalMods = localMods.filter(({ app }) => !library.installed[app.id]);
+  const installedListings = listingMods.filter(({ app }) => library.installed[app.id]);
+  const moreListings = listingMods.filter(({ app }) => !library.installed[app.id]);
   return (
     <>
       {workspace ||
       installed.length ||
       installedMentions.length ||
-      installedBrowserMods.length ||
-      installedLocalMods.length ||
+      installedListings.length ||
       t3Installed ? (
         <section className="space-y-4">
           <h2 className="text-lg font-semibold tracking-tight">{gt("For your apps")}</h2>
           {t3Installed ? t3 : null}
           {editorRows(installed, installedMentions)}
-          {browserRows(installedBrowserMods)}
-          {localRows(installedLocalMods)}
+          {listingRows(installedListings)}
           {workspace}
         </section>
       ) : null}
-      {more.length ||
-      moreMentions.length ||
-      moreBrowserMods.length ||
-      moreLocalMods.length ||
-      (hasT3 && !t3Installed) ? (
+      {more.length || moreMentions.length || moreListings.length || (hasT3 && !t3Installed) ? (
         <section className="space-y-4">
           {morePromos ? (
             <FeaturedRail title={gt("Discover more mods")} label={gt("Discover more mods")}>
@@ -759,8 +624,7 @@ function SourceList({
           )}
           {!t3Installed ? t3 : null}
           {editorRows(more, moreMentions)}
-          {browserRows(moreBrowserMods)}
-          {localRows(moreLocalMods)}
+          {listingRows(moreListings)}
         </section>
       ) : null}
     </>
@@ -884,7 +748,7 @@ export function BuiltInMods({
         apps.set(app.id, app.name);
         sourceApps.set(app.id, app);
       } else if (
-        STORE_BROWSER_MOD_APPS.includes(app.id as NativeExternalAppId) &&
+        STORE_NATIVE_MOD_APPS.includes(app.id as NativeExternalAppId) &&
         canLaunch(app) &&
         nativeExternalListing(app.id)?.mods.length
       ) {

@@ -1263,7 +1263,8 @@ function downloading<T>(id: string, work: Promise<T>) {
 }
 
 function rememberInstall(app: ArtcraftApp, result: Edition) {
-  patch({ library: withInstall(app.id, result.version, result.checkedAt) });
+  // A mod can join an ordinary Get. Both paths need a saved parent before enabling it.
+  patch({ library: withInstall(app.id, result.version, result.checkedAt) }, { requireSave: true });
 }
 
 // A mod can finish installing its app while a different app is opening.
@@ -1433,7 +1434,14 @@ export function pendingAppSetup(appId: string, jobId?: string) {
 export async function acquireForMod(app: ArtcraftApp, signal: AbortSignal): Promise<boolean> {
   if (signal.aborted || !canLaunch(app)) return false;
   if (app.id === "worldmonitor" || (app.id === "drawdb" && !hasMacTools)) return true;
-  if (session.library.installed[app.id]) return true;
+  const previous = session.library.installed[app.id];
+  if (previous) {
+    if (!isExternalNativeApp(app)) return true;
+    // A native app can be removed outside the launcher. A saved mod flag is not a receipt.
+    const status = await source({ action: "nativeExternalStatus", id: app.id });
+    if (signal.aborted) return false;
+    if (status.nativeExternal?.id === app.id && status.nativeExternal.installed) return true;
+  }
   const opening = pendingAppSetup(app.id);
   if (opening) {
     // A cancelled mod stops waiting without cancelling the shared Store download.
@@ -1464,7 +1472,8 @@ export async function acquireForMod(app: ArtcraftApp, signal: AbortSignal): Prom
   const action = app.url && canOpenSourceEdition(app) ? "open" : "get";
   await acquire(app, action, undefined, false, undefined, signal);
   if (signal.aborted) return false;
-  if (session.library.installed[app.id]) return true;
+  if (session.library.installed[app.id] && session.library.installed[app.id] !== previous)
+    return true;
   // Source-only apps without a published stock archive defer their first build to
   // ReviewedInstaller so mod Get runs one checksum-pinned build with no modal prompt.
   return !app.web && !app.url && canOpenSourceEdition(app) && !prerequisiteErrors.has(app.id);
@@ -1792,7 +1801,11 @@ export async function acquire(
       }
       if (action === "get") {
         const installed = await source({ action: "nativeExternalInstall", id: app.id });
-        if (!installed.nativeExternal?.installed) {
+        if (prerequisite?.aborted) return "declined" as const;
+        if (
+          !installed.nativeExternal?.installed ||
+          (prerequisite && installed.nativeExternal.id !== app.id)
+        ) {
           throw new Error(m(msg("Could not install {name}. Try again."), { name: app.name }));
         }
         const version =

@@ -12,20 +12,19 @@ import { readGetStage } from "./getProgress";
 import {
   appModFlags,
   editors,
-  isAppInstalled,
   isNativeApp,
   liveTab,
   showModListing,
   toggleMod,
   visibleChatEditor,
 } from "./library";
-import { changeLocalWebMod, hasLocalWebMods } from "./LocalWebMods";
+import { changeHostMod } from "./hostMods";
+import { hasLocalWebMods } from "./LocalWebMods";
 import { localWebMods, type LocalWebModState } from "./localWebClient";
 import { modFailureMessage, modJobStore } from "./modJobs";
 import {
   isExternalNativeApp,
   nativeExternalPrepareEdit,
-  nativeExternalSetMod,
   nativeExternalStatus,
   type NativeExternalAppId,
   type NativeExternalAppStatus,
@@ -296,22 +295,13 @@ async function setMods(
       (runtimeModEnabled(runtime, appModFlags(appId)) === install ? done : refused).push(id);
       continue;
     }
-    const native = current.native?.mods.find((mod) => mod.id === id);
-    if (native && current.native) {
-      if (!current.native.installed) {
-        refused.push(id);
-        continue;
-      }
-      await nativeExternalSetMod(current.native.id, id, install);
+    if (
+      current.native?.mods.some((mod) => mod.id === id) ||
+      current.localWeb?.some((mod) => mod.id === id)
+    ) {
+      const outcome = await changeHostMod(appId, id, install);
+      if (outcome === "cancelled") return result("failed", "Mod installation cancelled.", current);
       done.push(id);
-      continue;
-    }
-    if (current.localWeb?.some((mod) => mod.id === id)) {
-      if (install && !isAppInstalled(appId)) refused.push(id);
-      else {
-        await changeLocalWebMod(appId, id, install);
-        done.push(id);
-      }
       continue;
     }
     const row = current.reviewed.find((item) => item.id === id)!;

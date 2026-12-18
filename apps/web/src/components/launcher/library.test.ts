@@ -1341,6 +1341,20 @@ it("does not remember PhotoCraft after Cancel during its parent download, even o
   expect(saved().installed.photocraft.version).toBe("1");
 });
 
+it("does not accept a missing parent receipt and retries after storage recovers", async () => {
+  setup();
+  const source = vi.fn(async () => ({ version: "26.11.3" }));
+  vi.stubGlobal("launcherPackages", { source, t3Supported: true });
+  const library = await import("./library");
+  const app = library.editors.find((item) => item.id === "memos")!;
+  const get = () => library.acquireForMod(app, new AbortController().signal);
+  vi.spyOn(localStorage, "setItem").mockImplementationOnce(() => {});
+  expect(await get()).toBe(false);
+  expect(library.isAppInstalled(app.id)).toBe(false);
+  expect(await get()).toBe(true);
+  expect(source).toHaveBeenCalledTimes(2);
+});
+
 it("acquireForMod returns false with no phantom install on cancelled, failed or versionless replies, with a fresh UUID per attempt", async () => {
   const { ensure, saved } = setup();
   const source = vi
