@@ -246,6 +246,9 @@ const descriptions: Readonly<Record<string, string>> = {
   posthog: msg(
     "PostHog is an open-source product analytics suite for exploring dashboards, funnels and session insights from your PostHog Cloud project. This local build lets you customize the interface with reversible mods and ask @Claude about any selected chart.",
   ),
+  "univer-formula-auditor": msg(
+    "Check an unexpected total in Univer Sheets. Select a formula to see intermediate values, then jump to the cells it reads or the formulas that use its result. Highlights leave your formatting intact.",
+  ),
   univer: msg(
     "Univer Sheets is an open-source alternative to Excel for building formatted spreadsheets directly on your Mac. Work with formulas, filters, sorting and cell comments while every finished edit saves locally with no account required.",
   ),

@@ -5,6 +5,7 @@ import {
   isPnpmEditorSource,
   univerEditorSpec,
 } from "@agent-native/shell/editorSources";
+import { packageForPatch } from "@agent-native/shell/sourcePackages";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
@@ -13,12 +14,16 @@ import { validEditorPatch } from "./EditorSourceEditions.ts";
 
 const root = NodePath.resolve(import.meta.dirname, "../../../../agent-native/mods/univer");
 const read = (...parts: string[]) => NodeFS.readFileSync(NodePath.join(root, ...parts), "utf8");
+function additionalPatch(sha256: string) {
+  const packaged = packageForPatch(univerEditorSpec.id, sha256);
+  return packaged ? read(packaged.id, "changes.patch") : read("reviewed", `${sha256}.patch`);
+}
 const allPatches = () =>
   [
     read("001-local.patch"),
     read("reviewed", `${univerEditorSpec.revision}.patch`),
     ...(univerEditorSpec.additionalReviewedPatches ?? []).map(({ sha256 }) =>
-      read("reviewed", `${sha256}.patch`),
+      additionalPatch(sha256),
     ),
   ].join("\n");
 
@@ -50,7 +55,7 @@ describe("Univer source edition", () => {
     expect(posthog.workspacePrereqs).toHaveLength(2);
   });
 
-  it("ships a base patch and two reviewed mods that pass validation and match their digests", () => {
+  it("ships a base patch and reviewed mods that pass validation and match their digests", () => {
     const base = read("001-local.patch");
     expect(validEditorPatch(univerEditorSpec, base, "base")).toBe(true);
 
@@ -59,7 +64,7 @@ describe("Univer source edition", () => {
     expect(validEditorPatch(univerEditorSpec, ask)).toBe(true);
 
     for (const { sha256 } of univerEditorSpec.additionalReviewedPatches ?? []) {
-      const text = read("reviewed", `${sha256}.patch`);
+      const text = additionalPatch(sha256);
       expect(NodeCrypto.hash("sha256", text)).toBe(sha256);
       expect(validEditorPatch(univerEditorSpec, text)).toBe(true);
     }
@@ -145,6 +150,7 @@ describe("Univer source edition", () => {
         "selection.spec.ts",
         "bridge.spec.ts",
         "place.spec.ts",
+        "audit.spec.ts",
       ]) {
         expect(all).toContain(spec);
       }
