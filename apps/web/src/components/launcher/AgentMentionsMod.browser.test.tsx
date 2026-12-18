@@ -8,7 +8,7 @@ import { acquire, toggleMod } from "./library";
 const state = vi.hoisted(() => ({ installed: {} as Record<string, { mods: string[] }> }));
 vi.mock("./library", async (original) => ({
   ...(await original<typeof import("./library")>()),
-  useLibrary: () => ({ library: state, busy: null, getting: [] }),
+  useLibrary: () => ({ library: state, busy: null }),
   toggleMod: vi.fn(),
   acquire: vi.fn(),
 }));

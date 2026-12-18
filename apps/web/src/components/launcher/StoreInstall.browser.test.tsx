@@ -37,6 +37,11 @@ vi.mock("./library", async (load) => ({
   ...(await load<typeof import("./library")>()),
   acquireForMod: async () => true,
 }));
+// These retry cases have no configured agent. AppInstallChat covers a connected provider.
+vi.mock("./modJobGateway", () => ({
+  resumeModJobs: vi.fn(),
+  modJobGateway: { createThread: async () => null },
+}));
 vi.mock("./sourceClient", () => ({
   subscribeToT3Update: vi.fn(),
   hasT3: true,
@@ -47,10 +52,6 @@ vi.mock("./sourceClient", () => ({
 const confirmRemoval = vi.hoisted(() => vi.fn());
 vi.mock("~/confirmDialog", () => ({ requestConfirmDialog: confirmRemoval }));
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
-vi.mock("./modJobGateway", () => ({
-  modJobGateway: { createThread: async () => null },
-  resumeModJobs: vi.fn(),
-}));
 // The library captures its runtime during import. Restore the global before any tests.
 vi.unstubAllGlobals();
 
@@ -96,6 +97,7 @@ it("retries the same editor after a failed first download without installing ext
     expect(progress.top).toBeGreaterThanOrEqual(list.getBoundingClientRect().top);
     pending.reject(new Error("Editor download interrupted"));
     await expect.element(screen.getByText("Could not install FigCraft. Try again.")).toBeVisible();
+    expect(screen.container.textContent).not.toContain("Editor download interrupted");
     const retry = screen.getByRole("button", { name: "Retry", exact: true });
     const bounds = retry.element().getBoundingClientRect();
     expect(bounds.top).toBeGreaterThanOrEqual(list.getBoundingClientRect().top);
@@ -140,28 +142,33 @@ it("retries the same editor after a failed first download without installing ext
 });
 
 it("shows a failed T3 start with its safe detail behind Show details and keeps Retry", async () => {
-  const app = editors.find((editor) => editor.id === "figcraft")!;
-  ensure.mockRejectedValueOnce(
-    new Error(
-      "Error invoking remote method 'desktop:launcher-ensure': Error: T3 stopped before it finished starting.\n\nDetails:\nT3 exited with code 78.",
-    ),
-  );
-  await using screen = await render(
-    <GTProvider translations={{ en: {} }} locale="en">
-      <TooltipProvider>
-        <LauncherHome entries={[]} initialPage="store" onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
-      </TooltipProvider>
-    </GTProvider>,
-  );
-  await act(() => acquire(app, "open").then(() => {}));
-  await expect.element(screen.getByText("T3 stopped before it finished starting.")).toBeVisible();
-  await expect.element(screen.getByText("T3 exited with code 78.")).not.toBeVisible();
-  await screen.getByText("Show details").click();
-  await expect.element(screen.getByText("T3 exited with code 78.")).toBeVisible();
-  await expect.element(screen.getByRole("button", { name: "Copy help draft" })).toBeVisible();
-  await expect.element(screen.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
-  closeEditor(app.id);
-  await removeEditor(app);
+  source.mockImplementation(async ({ action }) => {
+    if (action === "open")
+      throw new Error(
+        "T3 stopped before it finished starting.\n\nDetails:\nT3 exited with code 78.",
+      );
+    return { apps: [] };
+  });
+  try {
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <LauncherHome entries={[]} initialPage="store" onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
+        </TooltipProvider>
+      </GTProvider>,
+    );
+    await act(() => acquire(t3App, "open"));
+    await expect.element(screen.getByText("T3 stopped before it finished starting.")).toBeVisible();
+    await expect.element(screen.getByText("T3 exited with code 78.")).not.toBeVisible();
+    await screen.getByText("Show details").click();
+    await expect.element(screen.getByText("T3 exited with code 78.")).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Copy help draft" })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
+  } finally {
+    source.mockResolvedValue({ apps: [] });
+    closeEditor(t3App.id);
+    await removeEditor(t3App);
+  }
 });
 
 it("links the unofficial T3 listing to the guest README and repository", async () => {
