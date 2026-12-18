@@ -76,6 +76,8 @@ type Item = {
   redirected?: boolean;
   interrupt?: (() => void) | undefined;
   resume?: ContinueInstall | undefined;
+  /** The user turns this item sent, oldest first. The timeline shows its outcome in the last. */
+  messageIds?: string[] | undefined;
 };
 type Session = {
   batch?: ModBatch | undefined;
@@ -717,11 +719,11 @@ async function dispatch(
     session.repository || repairing ? undefined : tool,
   );
   const messageId = newMessageId();
-  item.messageId = messageId;
   item.connection = session.connection;
-  for (const member of item.members ?? []) {
+  for (const member of [item, ...(item.members ?? [])]) {
     if (member.signal.aborted) continue;
     member.messageId = messageId;
+    member.messageIds = [...(member.messageIds ?? []), messageId];
     member.state = "starting";
   }
   const reference = formatComposerContextReference(context);
@@ -731,7 +733,6 @@ async function dispatch(
       : m(msg("Install {name}"), { name: reference });
   if (item.nativeMod) (session.nativeTurns ??= new Set()).add(item);
   else session.serial = item;
-  item.state = "starting";
   notify(session);
   const shellAtom = environmentThreadShells.quietThreadShellAtom(thread);
   const ownRun = () =>

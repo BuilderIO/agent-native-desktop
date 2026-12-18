@@ -31,7 +31,8 @@ import { closeConnectAi, completeConnectAi, readConnectAi } from "~/lib/connectA
 import { ProviderInstanceId } from "@t3tools/contracts";
 import { setExploringWithoutAI, exploringWithoutAI } from "~/lib/appLauncher";
 import { modContext } from "~/lib/appViewContext";
-import { InstallStatus } from "./InstallStatus";
+import { InstallTurnStatus, PendingInstalls } from "./InstallStatus";
+import { useSyncExternalStore } from "react";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { acquireFromChat, claimInstallMod, isInstallThread, startAppInstall } from "./installChat";
 import {
@@ -39,12 +40,13 @@ import {
   sessionForThread,
   matchesInstallRun,
   resolveAppInstallThread,
+  subscribeInstalls,
 } from "./installSession";
 import { render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { AppGet } from "./AppGet";
 import { NativeExternalDetailMods } from "./NativeExternalMods";
-import { claimModTool } from "./modInstall";
+import { claimModTool, runModInstall } from "./modInstall";
 import { resolveModInstallThread } from "./modInstallProgress";
 import {
   editors,
@@ -176,6 +178,30 @@ function setupAgent() {
       vi.restoreAllMocks();
     },
   };
+}
+
+// The turns the dispatcher sent, shown as the timeline shows them: each outcome in its own turn.
+function Timeline({ thread }: { thread: { environmentId: EnvironmentId; threadId: ThreadId } }) {
+  // The count is the dependency the compiler can see; the mock's calls are mutable.
+  const sent = useSyncExternalStore(subscribeInstalls, () => sendTurn.mock.calls.length);
+  return (
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TooltipProvider>
+        {sendTurn.mock.calls
+          .slice(0, sent)
+          .filter(([ref]) => ref.threadId === thread.threadId)
+          .map(([, , context, options]) => (
+            <div key={options.messageId} data-testid={options.messageId}>
+              <InstallTurnStatus
+                thread={thread}
+                message={{ id: options.messageId, role: "user", runId: "run", context }}
+              />
+            </div>
+          ))}
+        <PendingInstalls thread={thread} />
+      </TooltipProvider>
+    </GTProvider>
+  );
 }
 
 function View({ id }: { id: string }) {
@@ -409,14 +435,8 @@ it("cancels skipped setup permanently and reconnects a failed turn without losin
   await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
   const drafts = useComposerDraftStore.getState();
   drafts.setPrompt(thread, "Keep my notes");
-  await screen.rerender(
-    <GTProvider translations={{ en: {} }} locale="en">
-      <TooltipProvider>
-        <InstallStatus thread={thread} />
-      </TooltipProvider>
-    </GTProvider>,
-  );
-  await expect.element(screen.getByText("Installing Pireel")).toBeVisible();
+  await screen.rerender(<Timeline thread={thread} />);
+  expect(screen.container.querySelector("[role=status]")).toBeNull();
   end(thread.threadId, "failed");
   await screen.getByRole("button", { name: "Connect AI" }).click();
   await vi.waitFor(() => expect(readConnectAi()).toBeTruthy());
@@ -438,7 +458,8 @@ it("cancels skipped setup permanently and reconnects a failed turn without losin
   source.mockResolvedValue({ saved: true });
   await acquireFromChat(thread, "pireel", "get", () => false);
   end(thread.threadId);
-  await expect.element(screen.getByRole("button", { name: "Use app" })).toBeVisible();
+  await screen.rerender(<Timeline thread={thread} />);
+  expect(screen.container.textContent).not.toMatch(/Use app|Installed/);
   expect(source).toHaveBeenCalledOnce();
   expect(drafts.getComposerDraft(thread)?.prompt).toBe("Keep my notes");
   drafts.setPrompt(thread, "");
@@ -670,17 +691,11 @@ it.each(["Continue", "Cancel"])(
     expect((await claim()).status).toBe("failed");
     expect((await claim()).status).toBe("unavailable");
     end(thread.threadId);
-    await using screen = await render(
-      <GTProvider translations={{ en: {} }} locale="en">
-        <TooltipProvider>
-          <InstallStatus thread={thread} />
-        </TooltipProvider>
-      </GTProvider>,
-    );
-    await expect.element(screen.getByText("Local storage is unavailable or full.")).toBeVisible();
+    await using screen = await render(<Timeline thread={thread} />);
+    await expect.element(screen.getByText(/Local storage is unavailable or full\./)).toBeVisible();
     expect(resume).toHaveBeenCalledOnce();
     expect(sendTurn).toHaveBeenCalledOnce();
-    await screen.getByRole("button", { name: action }).click();
+    await screen.getByRole("button", { name: new RegExp("^" + action) }).click();
     if (action === "Continue") {
       await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledTimes(2));
       expect(resume).toHaveBeenCalledOnce();
@@ -807,19 +822,11 @@ it("reports a failed tool separately from verified and cancelled siblings, witho
   await result;
   app.finish("unverified");
   cancelled.cancel();
-  await using screen = await render(
-    <GTProvider translations={{ en: {} }} locale="en">
-      <TooltipProvider>
-        <InstallStatus thread={thread} />
-      </TooltipProvider>
-    </GTProvider>,
-  );
-  await expect.element(screen.getByText("Not verified · openDAW")).toBeVisible();
-  expect(screen.container.textContent).not.toMatch(/Markers|Use app|Retry/);
+  await using screen = await render(<Timeline thread={thread} />);
+  expect(screen.container.textContent).not.toMatch(/Markers|Use app|Retry|Not verified/);
   mod.finish("installed");
-  await expect.element(screen.getByText("Installed Notes")).toBeVisible();
-  expect(screen.container.textContent).not.toMatch(/Use app|Edit app/);
-  await expect.element(screen.getByText("Not verified · openDAW")).toBeVisible();
+  await screen.rerender(<Timeline thread={thread} />);
+  expect(screen.container.textContent).not.toMatch(/Installed|Use app|Edit app|Not verified/);
   expect(sendTurn).toHaveBeenCalledOnce();
   expect(resume).toHaveBeenCalledOnce();
 });
@@ -946,6 +953,63 @@ it("freezes adjacent same-app Gets at dispatch and claims their exact targets on
     ]);
   } finally {
     for (const entry of selections) entry.cancel();
+  }
+});
+
+it("shows each saved mod only on the latest shared turn after a missed tool call", async () => {
+  using _agent = setupAgent();
+  const thread = nextThread();
+  createThread.mockResolvedValueOnce(thread);
+  await using screen = await render(<Timeline thread={thread} />);
+  const mods = ["crop", "background", "size"];
+  const abort = mods.map(() => new AbortController());
+  const installs = mods.map((id, index) =>
+    runModInstall("squoosh", id, id, screen.router!, async () => "reload", {
+      sourceMod: true,
+      batchable: true,
+      signal: abort[index]!.signal,
+    }),
+  );
+  try {
+    await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+    abort[1]!.abort();
+    end(thread.threadId);
+    await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledTimes(2));
+    const first = sendTurn.mock.calls[0]![3].messageId;
+    const latest = sendTurn.mock.calls[1]![3].messageId;
+    appAtomRegistry.set(controls.get(thread.threadId)!, {
+      projection: {
+        turnItems: [],
+        runs: [
+          { id: "old", status: "running", userMessageId: first },
+          { id: "current", status: "running", userMessageId: latest },
+        ],
+      },
+    });
+    expect(await matchesInstallRun(thread, "old")).toBe(false);
+    expect(await matchesInstallRun(thread, "current")).toBe(true);
+    await claimModTool(thread, {
+      operation: "appControl",
+      action: "installMod",
+      app: "squoosh",
+      mods,
+    });
+    end(thread.threadId);
+    expect(await Promise.all(installs)).toEqual([true, false, true]);
+    const current = screen.getByTestId(latest);
+    await expect.element(current.getByRole("button", { name: "Use app" })).toHaveLength(2);
+    expect(current.element().textContent).toContain("Saved version · crop");
+    expect(current.element().textContent).toContain("Saved version · size");
+    expect(current.element().textContent).not.toContain("background");
+    expect(screen.getByTestId(first).element().textContent).toBe("");
+    expect(sessionForThread(thread)?.snapshot?.items.map((member) => member.messageIds)).toEqual([
+      [first, latest],
+      [first],
+      [first, latest],
+    ]);
+  } finally {
+    for (const controller of abort) controller.abort();
+    await Promise.all(installs);
   }
 });
 
@@ -1423,3 +1487,21 @@ it.each(["app", "mod", "missed twice", "declined", "stopped"])(
     handle.finish(taken ? "installed" : "unverified");
   },
 );
+
+it("keeps ordinary and past install turns free of install cards after a cold return", async () => {
+  using _agent = setupAgent();
+  const thread = nextThread();
+  const context = { version: 1, records: [modContext("Notes", "Install it.", "opendaw")] };
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TooltipProvider>
+        <InstallTurnStatus
+          thread={thread}
+          message={{ id: "old", role: "user", runId: "run", context }}
+        />
+        <InstallTurnStatus thread={thread} message={{ id: "plain", role: "user", runId: "run" }} />
+      </TooltipProvider>
+    </GTProvider>,
+  );
+  expect(screen.container.querySelector("[role=status]")).toBeNull();
+});

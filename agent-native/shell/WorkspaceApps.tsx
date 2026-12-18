@@ -35,7 +35,7 @@ import {
 } from "react";
 
 import { AppMark } from "./AppIcon";
-import { FLUSH_EDITORS_EVENT, protectedEditors } from "./unsavedEditors";
+import { FLUSH_EDITORS_EVENT, protectedEditors, reloadEditorFrame } from "./unsavedEditors";
 import { appUserStyleAppliesTo, useAppUserStyle } from "./appUserStyles";
 import { runAppIntentRoute, type AppRouteCall, type AppRouteRecord } from "./appIntentRoute";
 import {
@@ -1098,7 +1098,7 @@ function reloadLauncherFrame(): boolean {
       )
     )
       return;
-    frame.contentWindow?.location.replace(src);
+    reloadEditorFrame(frame);
   });
   return true;
 }

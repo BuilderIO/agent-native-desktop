@@ -1,195 +1,189 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { flushSync } from "react-dom";
-import { useSyncExternalStore } from "react";
+import { useSyncExternalStore, type ReactNode } from "react";
 import { useGT } from "gt-react";
-import { CheckCircle2Icon, PackageIcon, XIcon } from "lucide-react";
+import { CheckCircle2Icon, XIcon } from "lucide-react";
 import { threadSelection } from "~/launcherThreadTabs";
+import { isStoreTurn, storeTurn, type StoreTurnMessage } from "~/lib/appViewContext";
 import { Button } from "../ui/button";
-import { getStageLabel, useGetStage } from "./getProgress";
 import { acquireFromChat } from "./installChat";
 import { sessionForThread, subscribeInstalls } from "./installSession";
 import {
   editors,
-  openEditorMods,
   useLibrary,
   startLocalApp,
   setEditor,
   stageVerifiedLocalPreview,
 } from "./library";
-import { useModJobForThread } from "./modJobs";
-import { ReviewedProgress } from "./ReviewedProgress";
-import { AppTile } from "./StoreArt";
 
-export { isStoreTurn } from "~/lib/appViewContext";
+export { isStoreTurn };
 
-export function InstallStatus({ thread }: { thread: ScopedThreadRef }) {
-  const session = useSyncExternalStore(subscribeInstalls, () => sessionForThread(thread)?.snapshot);
-  return session ? <InstallChip thread={thread} session={session} /> : null;
+type Snapshot = NonNullable<NonNullable<ReturnType<typeof sessionForThread>>["snapshot"]>;
+type SnapshotItem = Snapshot["items"][number];
+
+function useSnapshot(thread: ScopedThreadRef) {
+  return useSyncExternalStore(subscribeInstalls, () => sessionForThread(thread)?.snapshot);
 }
 
-function InstallChip({
+function Line({
+  children,
+  detail,
+  actions,
+}: {
+  children: ReactNode;
+  detail?: ReactNode;
+  actions: ReactNode;
+}) {
+  return (
+    <div
+      className="flex min-h-9 w-full min-w-0 items-center gap-2 rounded-lg border border-border/70 bg-muted/30 px-2.5 py-1 text-sm"
+      role="status"
+    >
+      <CheckCircle2Icon className="size-4 shrink-0 text-muted-foreground" />
+      <div className="min-w-0 flex-1">
+        <div className="truncate font-medium">{children}</div>
+        {detail ? <div className="truncate text-xs text-muted-foreground">{detail}</div> : null}
+      </div>
+      <div className="flex shrink-0 items-center gap-1">{actions}</div>
+    </div>
+  );
+}
+
+/**
+ * Running progress, Stop and the outcome belong to the native tool timeline and the agent's reply.
+ * A user turn keeps a line only where the user must act: reviewing an import, or reopening an
+ * app after saved changes.
+ */
+export function InstallTurnStatus({
   thread,
-  session,
+  message,
 }: {
   thread: ScopedThreadRef;
-  session: NonNullable<NonNullable<ReturnType<typeof sessionForThread>>["snapshot"]>;
+  message: StoreTurnMessage;
+}) {
+  const target = storeTurn(message);
+  return target ? <TurnLines thread={thread} messageId={message.id} appId={target.appId} /> : null;
+}
+
+function TurnLines({
+  thread,
+  messageId,
+  appId,
+}: {
+  thread: ScopedThreadRef;
+  messageId: string;
+  appId: string;
 }) {
   const gt = useGT();
-  const app = editors.find((candidate) => candidate.id === session.appId);
-  const stage = useGetStage(session.appId);
-  const { library, tabs } = useLibrary();
-  const pending = session.items.filter(
-    (item) => !["installed", "review", "reload", "cancelled", "unverified"].includes(item.state),
-  );
-  const current = pending[0];
-  const job = useModJobForThread(thread.environmentId, thread.threadId);
-  const progress =
-    current?.modId && job?.installChat && job.status === "running"
-      ? job.items.find((row) => row.appId === session.appId && row.id === current.modId)
-      : undefined;
-  const step = stage?.stage ?? (progress?.phase === "building" ? "building" : undefined);
-  const detail =
-    current?.state === "storage"
-      ? gt("Local storage is unavailable or full.")
-      : progress && job?.repair?.phase === "applying"
-        ? gt("Applying the fix")
-        : progress && job?.repair?.phase === "repairing"
-          ? gt("Resolving conflict with agent")
-          : undefined;
-  const finished = session.items.filter(
-    (item) => item.state === "installed" || item.state === "reload",
-  );
-  const reload = finished.some((item) => item.state === "reload");
+  const session = useSnapshot(thread);
+  const { tabs } = useLibrary();
+  const app = editors.find((candidate) => candidate.id === appId);
   const visible = () => threadSelection.current === scopedThreadKey(thread);
-  const ready =
-    session.imported?.preview && session.items.some((item) => item.state === "review")
-      ? session.imported
-      : null;
-  const unverified = session.items
-    .filter((item) => item.state === "unverified")
-    .map((item) => item.name);
-  if (!current && !finished.length && !ready && !unverified.length) return null;
-  const incomplete = gt("Not verified") + " · " + unverified.join(", ");
-  const canOpen =
-    finished.length > 0 &&
-    !session.items.some((item) => !item.modId && item.state === "unverified");
-  const installed = !!library.installed[session.appId];
-  const labels = finished.map((item) => item.name).join(", ");
-  return (
-    <div className="mx-auto w-full max-w-3xl px-4 py-2">
-      <div
-        className="flex flex-wrap items-center gap-2 rounded-xl border border-border/70 bg-muted/30 px-3 py-2 text-sm"
-        role="status"
-      >
-        {app ? <AppTile small app={app} /> : <PackageIcon className="size-5" />}
-        <div className="min-w-0 flex-1">
-          <div className="font-medium wrap-anywhere">
-            {current
-              ? current.state === "connecting"
-                ? gt("Connect AI to finish installing {name}", { name: current.name })
-                : current.state === "storage"
-                  ? gt("Paused") + " · " + current.name
-                  : step
-                    ? getStageLabel(gt, stage ? session.name : current.name, step)
-                    : gt("Installing {name}", { name: current.name })
-              : ready
-                ? gt("Ready to review")
-                : !finished.length
-                  ? incomplete
-                  : reload
-                    ? gt("Saved version") + " · " + labels
-                    : gt("Installed {names}", { names: labels })}
-          </div>
-          {unverified.length > 0 && (current || ready || finished.length > 0) && (
-            <div className="text-xs text-muted-foreground">{incomplete}</div>
-          )}
-          {detail && <div className="text-xs text-muted-foreground">{detail}</div>}
-          {pending.slice(1).map((item) => (
-            <div
-              className="flex items-center gap-1 text-xs text-muted-foreground"
-              key={item.modId ?? item.name}
-            >
-              <span>{gt("Queued")}</span>
-              <span>{item.name}</span>
-              <Button
-                size="icon-xs"
-                variant="ghost"
-                aria-label={gt("Cancel {name}", { name: item.name })}
-                onClick={item.cancel}
-              >
-                <XIcon />
-              </Button>
-            </div>
-          ))}
-          {!current && canOpen && (
-            <div className="text-xs text-muted-foreground">
-              {reload
-                ? gt("Changes saved. Reopen {appName} to apply them.", { appName: session.name })
-                : gt("What would you like to do next?")}
-            </div>
-          )}
-        </div>
-        {current ? (
-          <>
-            {current.proceed ? (
-              <Button size="sm" onClick={current.proceed}>
-                {current.state === "storage" ? gt("Continue") : gt("Connect AI")}
-              </Button>
-            ) : (
-              <ReviewedProgress
-                name={current.name}
-                label={gt("Installing")}
-                onCancel={current.cancel}
-              />
-            )}
-            {current.proceed && (
-              <Button size="sm" variant="ghost" onClick={current.cancel}>
-                {gt("Cancel")}
-              </Button>
-            )}
-          </>
-        ) : ready ? (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => {
-              if (!visible()) return;
-              if (!ready.preview) return;
-              flushSync(() => {
-                if (tabs.some((tab) => tab.app.id === "local:" + ready.id))
-                  setEditor("local:" + ready.id, true);
-                else startLocalApp(ready.id, undefined, ready.name);
-              });
-              stageVerifiedLocalPreview({ id: ready.id, ...ready.preview });
-            }}
-          >
-            {gt("Review")}
-          </Button>
-        ) : canOpen ? (
-          <>
-            <CheckCircle2Icon className="size-4 text-muted-foreground" />
-            {app && installed && (
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => {
-                  if (visible()) void openEditorMods(app, "compose");
-                }}
-              >
-                {gt("Edit app")}
-              </Button>
-            )}
+  // One turn can carry several items; a later turn for an item owns its outcome.
+  const owned =
+    session?.appId === appId
+      ? session.items.filter((item) => item.messageIds?.at(-1) === messageId)
+      : [];
+  return owned.map((item) => {
+    if (item.state === "review" && session?.imported?.preview) {
+      const ready = session.imported;
+      return (
+        <Line
+          key={item.modId ?? item.name}
+          actions={
             <Button
               size="sm"
               variant="outline"
-              onClick={() => void acquireFromChat(thread, session.appId, "open", visible)}
+              onClick={() => {
+                if (!visible() || !ready.preview) return;
+                flushSync(() => {
+                  if (tabs.some((tab) => tab.app.id === "local:" + ready.id))
+                    setEditor("local:" + ready.id, true);
+                  else startLocalApp(ready.id, undefined, ready.name);
+                });
+                stageVerifiedLocalPreview({ id: ready.id, ...ready.preview });
+              }}
+            >
+              {gt("Review")}
+            </Button>
+          }
+        >
+          {gt("Ready to review")}
+        </Line>
+      );
+    }
+    if (item.state === "reload")
+      return (
+        <Line
+          key={item.modId ?? item.name}
+          detail={gt("Changes saved. Reopen {appName} to apply them.", {
+            appName: app?.name ?? item.name,
+          })}
+          actions={
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void acquireFromChat(thread, appId, "open", visible)}
             >
               {gt("Use app")}
             </Button>
-          </>
-        ) : null}
-      </div>
+          }
+        >
+          {gt("Saved version") + " · " + item.name}
+        </Line>
+      );
+    return null;
+  });
+}
+
+/** Items with no turn yet: queued behind another install, or waiting for AI or storage. */
+export function useHasPendingInstalls(thread: ScopedThreadRef | null) {
+  const session = useSyncExternalStore(subscribeInstalls, () =>
+    thread ? sessionForThread(thread)?.snapshot : undefined,
+  );
+  return !!session?.items.some((item) => waiting(item));
+}
+
+function waiting(item: SnapshotItem) {
+  return item.state === "queued" || item.state === "connecting" || item.state === "storage";
+}
+
+export function PendingInstalls({ thread }: { thread: ScopedThreadRef }) {
+  const gt = useGT();
+  const session = useSnapshot(thread);
+  const rows = session?.items.filter(waiting) ?? [];
+  if (!rows.length) return null;
+  return (
+    <div className="chat-content-lane flex flex-col gap-0.5 py-1 text-sm text-muted-foreground">
+      {rows.map((item) => (
+        <div
+          key={(item.modId ?? "app") + item.name}
+          className="flex min-h-7 min-w-0 items-center gap-2"
+          role="status"
+        >
+          <span className="min-w-0 flex-1 truncate">
+            {item.state === "connecting"
+              ? gt("Connect AI to finish installing {name}", { name: item.name })
+              : item.state === "storage"
+                ? gt("Local storage is unavailable or full.") + " · " + item.name
+                : gt("Queued") + " · " + item.name}
+          </span>
+          {item.proceed && (
+            <Button size="xs" variant="outline" onClick={item.proceed}>
+              {item.state === "storage" ? gt("Continue") : gt("Connect AI")}
+            </Button>
+          )}
+          <Button
+            size="icon-xs"
+            variant="ghost"
+            aria-label={gt("Cancel {name}", { name: item.name })}
+            onClick={item.cancel}
+          >
+            <XIcon />
+          </Button>
+        </div>
+      ))}
     </div>
   );
 }

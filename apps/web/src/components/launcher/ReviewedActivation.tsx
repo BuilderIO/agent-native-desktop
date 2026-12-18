@@ -57,8 +57,8 @@ export function ReviewedActivation({
       {appId === "excalidraw" && <LocalRefresh pending={pending} busy={busy} />}
       {/* Apps the host cannot reload safely keep unsaved work until the user chooses Reopen. */}
       {notice && appId !== "t3" && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-4 z-10 flex justify-center px-4">
-          <div className="pointer-events-auto w-full max-w-md rounded-lg shadow-md empty:hidden">
+        <div className="pointer-events-none absolute inset-x-0 top-4 z-30 flex justify-center px-4">
+          <div className="pointer-events-auto w-full max-w-md rounded-lg shadow-xl ring-1 ring-border empty:hidden">
             <ModReopenNotice appId={appId} />
           </div>
         </div>
