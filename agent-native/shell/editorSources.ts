@@ -294,14 +294,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     source: "https://github.com/andremichelle/openDAW",
     version: "0.5.2",
     revision: "8984bf5adf302d12e2da3a00200fc24e086d946e",
-    reviewedPatchSha256: sourcePackages["opendaw-count-in"].patchId,
-    additionalReviewedPatches: [
-      {
-        name: "Strip silence",
-        description: sourcePackages["opendaw-strip-silence"].manifest.description,
-        sha256: sourcePackages["opendaw-strip-silence"].patchId,
-      },
-    ],
+    reviewedPatchSha256: sourcePackages["opendaw-strip-silence"].patchId,
     webDir: "packages/app/studio",
     nodeMajor: 23,
     entryMarker: "openDAW Studio",
@@ -420,11 +413,6 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         description: sourcePackages["excalidraw-slides"].manifest.description,
         sha256: sourcePackages["excalidraw-slides"].patchId,
         previousPatchIds: sourcePackages["excalidraw-slides"].previousPatchIds,
-      },
-      {
-        name: "Frame Navigator",
-        description: sourcePackages["excalidraw-frame-navigator"].manifest.description,
-        sha256: sourcePackages["excalidraw-frame-navigator"].patchId,
       },
       {
         name: "Paste Mermaid Diagrams",
@@ -555,7 +543,6 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     source: "https://github.com/PostHog/posthog",
     version: "2026-12-15",
     revision: "91bf421c3992a75773e7b2a5194978f76b57fa22",
-    reviewedPatchSha256: sourcePackages["posthog-dense"].patchId,
     webDir: "frontend",
     nodeMajor: 26,
     pnpmVersion: "11.28.5",
@@ -705,7 +692,7 @@ export function isSourceEditableEditor(id: string): id is EditorSourceSpec["id"]
 
 // Shared by the editable idea and the matching pinned patch when adapting it.
 export const editorPatchIntents = {
-  opendaw: sourcePackages["opendaw-count-in"].manifest.metadata.intent,
+  opendaw: sourcePackages["opendaw-strip-silence"].manifest.metadata.intent,
   figcraft: sourcePackages["figcraft-classic"].manifest.metadata.intent,
   photocraft: sourcePackages["photocraft-history"].manifest.metadata.intent,
   pdfcraft: sourcePackages["pdfcraft-ocr"].manifest.metadata.intent,
@@ -714,7 +701,6 @@ export const editorPatchIntents = {
   squoosh: sourcePackages["squoosh-batch"].manifest.metadata.intent,
   excalidraw: sourcePackages["excalidraw-code"].manifest.metadata.intent,
   "super-productivity": sourcePackages["super-productivity-focus3"].manifest.metadata.intent,
-  posthog: sourcePackages["posthog-dense"].manifest.metadata.intent,
   openslide: sourcePackages["openslide-agent-mentions"].manifest.metadata.intent,
   openpencil: sourcePackages["openpencil-agent-mentions"].manifest.metadata.intent,
   univer:

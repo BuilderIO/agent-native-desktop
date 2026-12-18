@@ -46,9 +46,6 @@ const descriptions: Readonly<Record<string, string>> = {
     "Compare a fresh scan with the text already in your PDF. Replace only the regions that read better in the new scan.",
   ),
   "hyperframes-narration": msg("Listen to a new take and update the audio and caption together."),
-  "opendaw-count-in": msg(
-    "Keep the middle of your timeline clear while you count in. A small, high-contrast dial beneath the transport shows the beats left before recording.",
-  ),
   "opendaw-strip-silence": msg(
     "Cut the dead air between vocal takes while keeping every phrase on the beat.",
   ),
@@ -102,9 +99,6 @@ const descriptions: Readonly<Record<string, string>> = {
   "excalidraw-highlight-words": msg(
     "Mark just the deadline in yellow without breaking a paragraph into separate boxes.",
   ),
-  "posthog-dense": msg(
-    "Show more charts on one screen with shorter rows and tighter gaps. Only this window changes.",
-  ),
   "super-productivity-focus3": msg(
     "Pin up to three tasks in Today and fold the rest away without hiding urgent work.",
   ),
@@ -124,9 +118,6 @@ const descriptions: Readonly<Record<string, string>> = {
   "figcraft-export-presets": msg("Add 1x, 2x and 3x PNG exports together, or choose SVG or WebP."),
   "excalidraw-code": msg(
     "Choose Code window, paste your code and pick a language. Double-click the block to edit it again.",
-  ),
-  "excalidraw-frame-navigator": msg(
-    "Turn Excalidraw, a free open-source alternative to Miro and FigJam, into a crisp slide deck presenter. Step between frames with arrow keys or the floating counter pill, jump to any frame from the menu, and toggle the laser spotlight in one click without leaving your board.",
   ),
   "photocraft-history": msg(
     "Pin a state in History, then drag the divider to compare it with your current image.",
@@ -294,7 +285,7 @@ const descriptions: Readonly<Record<string, string>> = {
     "This local build of GitHub Desktop gives you a visual Git client for browsing repositories, inspecting diffs, committing changes and managing branches. Built from source on your Mac, it runs privately with optional mods for diff review and assistant questions.",
   ),
   posthog: msg(
-    "PostHog is an open-source product analytics suite for exploring dashboards, funnels and session insights from your PostHog Cloud project. This local build lets you customize the interface with reversible mods and ask @Claude about any selected chart.",
+    "PostHog is an open-source product analytics suite for exploring dashboards, funnels and session insights from your PostHog Cloud project. This local build lets you ask @Claude about any selected chart.",
   ),
   "univer-agent-mentions": msg(
     "Tag @Claude or @ChatGPT in any cell comment to debug formulas, clean columns, or explain numbers in place.",
@@ -1007,7 +998,7 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
   posthog: [
     msg("Product analytics dashboards, funnels and session insights"),
     msg("Date-range and breakdown filtering across live charts"),
-    msg("Reversible local layout mods including denser dashboard views"),
+    msg("Built-in Tight and Compact dashboard layouts"),
     msg("Chart-level @Claude questions for quick metric analysis"),
   ],
   mermaid: [
@@ -1057,7 +1048,7 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("48 kHz WebAssembly AudioWorklet engine in an isolated studio tab"),
     msg("Private local Desktop project storage with portable .odb bundle exports"),
     msg("Built locally from pinned AGPL-3.0-or-later source with zero telemetry"),
-    msg("Optional reversible mods like Compact count-in and direct agent edits"),
+    msg("Optional Strip silence mod and direct agent edits"),
   ],
   "chrome-devtools": [
     msg("Live DOM, CSS, Console and Network inspection via Electron's built-in Chromium DevTools"),
@@ -1204,9 +1195,7 @@ const notes: Readonly<Record<string, string>> = {
   dbeaver: msg(
     "Unofficial edition of DBeaver Community built on this Mac. Only SQL you explicitly select is sent to an assistant.",
   ),
-  posthog: msg(
-    "Requires a PostHog Cloud account and connects to your own project. Local mods change only this window and never alter project data.",
-  ),
+  posthog: msg("Requires a PostHog Cloud account and connects to your own project."),
   worldmonitor: msg(
     "Opens the live public dashboard in a fresh session each time. Closing the tab clears your panel settings.",
   ),

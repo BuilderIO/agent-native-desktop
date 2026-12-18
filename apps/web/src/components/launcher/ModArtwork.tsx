@@ -63,10 +63,6 @@ const summaries = new Map([
   ["excalidraw-dark", msg("Keep ink and photo colors true.")],
   ["excalidraw-code", msg("Draw code with syntax highlighting.")],
   [
-    "excalidraw-frame-navigator",
-    msg("Present frames with arrow keys, a jump pill, and a 1-click laser spotlight."),
-  ],
-  [
     "excalidraw-paste-table",
     msg("Turn copied spreadsheet cells into an editable whiteboard table in one paste."),
   ],
@@ -102,7 +98,6 @@ const summaries = new Map([
     msg("Select likely blank backs in a duplex scan so you can review and delete them together."),
   ],
   ["hyperframes-narration", msg("Replace a caption and its audio together.")],
-  ["opendaw-count-in", msg("Move the countdown just below the transport.")],
   [
     "opendaw-strip-silence",
     msg("Cut the dead air between vocal takes while keeping every phrase on the beat."),
@@ -137,7 +132,6 @@ const summaries = new Map([
     "opencode-diff-bookmarks",
     msg("Pin diff hunks to revisit and track reviewed files across your workspace."),
   ],
-  ["posthog-dense", msg("Fit more charts on each dashboard.")],
   ["calendar-focus-blocks", msg("Block focus time")],
   ["calendar-meeting-briefs", msg("Prepare a private brief from an event.")],
   ["calendar-conflict-preview", msg("Check overlaps and try a different time.")],
@@ -318,10 +312,9 @@ const nativeKeys = new Map([
   ["immich:selection-focus", "immich-selection-focus"],
   ["immich:thumbnail-privacy", "immich-thumbnail-privacy"],
   ["opencode", "opencode-review"],
-  ["posthog", "posthog-dense"],
   ["openslide", "openslide-agent-mentions"],
   ["openpencil", "openpencil-agent-mentions"],
-  ["opendaw", "opendaw-count-in"],
+  ["opendaw", "opendaw-strip-silence"],
   ["appflowy:assistant", "appflowy-assistant"],
   ["dbeaver:assistant", "dbeaver-assistant"],
   ["mailspring:keyboard-palette", "mailspring-palette"],

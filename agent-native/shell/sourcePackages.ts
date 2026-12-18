@@ -1,4 +1,3 @@
-import opendawCountIn from "../mods/opendaw/opendaw-count-in/mod.json" with { type: "json" };
 import opendawStripSilence from "../mods/opendaw/opendaw-strip-silence/mod.json" with { type: "json" };
 import openpencilAgentMentions from "../mods/openpencil/openpencil-agent-mentions/mod.json" with { type: "json" };
 import openpencilSpacingGuides from "../mods/openpencil/openpencil-spacing-guides/mod.json" with { type: "json" };
@@ -33,7 +32,6 @@ import opencodeDiffBookmarks from "../mods/opencode/opencode-diff-bookmarks/mod.
 import excalidrawCode from "../mods/excalidraw/excalidraw-code/mod.json" with { type: "json" };
 import excalidrawDark from "../mods/excalidraw/excalidraw-dark/mod.json" with { type: "json" };
 import excalidrawSlides from "../mods/excalidraw/excalidraw-slides/mod.json" with { type: "json" };
-import excalidrawFrameNavigator from "../mods/excalidraw/excalidraw-frame-navigator/mod.json" with { type: "json" };
 import excalidrawAgentMentions from "../mods/excalidraw/excalidraw-agent-mentions/mod.json" with { type: "json" };
 import excalidrawMermaidImport from "../mods/excalidraw/excalidraw-mermaid-import/mod.json" with { type: "json" };
 import excalidrawPasteTable from "../mods/excalidraw/excalidraw-paste-table/mod.json" with { type: "json" };
@@ -44,7 +42,6 @@ import superProductivityFocus3 from "../mods/super-productivity/super-productivi
 import superProductivityAlltasks from "../mods/super-productivity/super-productivity-alltasks/mod.json" with { type: "json" };
 import superProductivityFreshstart from "../mods/super-productivity/super-productivity-freshstart/mod.json" with { type: "json" };
 import superProductivityFocusBar from "../mods/super-productivity/super-productivity-focus-bar/mod.json" with { type: "json" };
-import posthogDense from "../mods/posthog/posthog-dense/mod.json" with { type: "json" };
 import lastProject from "../mods/t3/last-project/mod.json" with { type: "json" };
 
 // The installed identity remains SHA-256(base + patch) for T3 and SHA-256(patch) for editors.
@@ -52,10 +49,6 @@ export const sourcePackages = {
   "opendaw-strip-silence": {
     manifest: opendawStripSilence,
     patchId: "bc98be18e8e93d83930f5b2790a70903d135f2f9340b2e2fbaaf0991a2ceb5a3",
-  },
-  "opendaw-count-in": {
-    manifest: opendawCountIn,
-    patchId: "9aa928faa7e0f005eb7d8e3fc136328eced45572613cfb2259e85fe5b9f807e9",
   },
   "openpencil-agent-mentions": {
     manifest: openpencilAgentMentions,
@@ -215,10 +208,6 @@ export const sourcePackages = {
     previousPatchIds: ["6c7087200fdde1922119b75de84250c3ff14eee92e3a254779a61b4839662987"],
     patchId: "414b723825d112c407f0d9d011ad0b1f2f8c087a68836ac0b0ba1606ab31584a",
   },
-  "excalidraw-frame-navigator": {
-    manifest: excalidrawFrameNavigator,
-    patchId: "a39926292f35eb941a9775f074407f60f45d1670861f2b4e4cc68270c6afae84",
-  },
   "excalidraw-agent-mentions": {
     manifest: excalidrawAgentMentions,
     patchId: "6aae98bfdeae30973bf82d9fd13f176ade698b5c1d52ddb10793b143bd7157aa",
@@ -259,10 +248,6 @@ export const sourcePackages = {
   "super-productivity-focus-bar": {
     manifest: superProductivityFocusBar,
     patchId: "0c23ad00f556244d2b851391ba9b2134161b3fd97dbde42d6437a722affb7c28",
-  },
-  "posthog-dense": {
-    manifest: posthogDense,
-    patchId: "46c1372b91e722e22ae091ee85e9fcb417f8a1783fa5784082f4e2b80ffe7f44",
   },
   "last-project": {
     manifest: lastProject,

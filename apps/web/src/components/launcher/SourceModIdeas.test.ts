@@ -27,7 +27,6 @@ it("gives each Excalidraw mod its own card and never borrows the Code window", (
     "Code window",
     "Fixed Dark Mode",
     "Present frames",
-    "Frame Navigator",
     "Paste Mermaid Diagrams",
     "Paste table",
     "Insert equation",
@@ -40,17 +39,15 @@ it("gives each Excalidraw mod its own card and never borrows the Code window", (
     "Present frames",
   );
   expect(
-    editorPatchIdea("excalidraw", sourcePackages["excalidraw-frame-navigator"].patchId)?.name,
-  ).toBe("Frame Navigator");
-  expect(
     editorPatchIdea("excalidraw", sourcePackages["excalidraw-mermaid-import"].patchId)?.name,
   ).toBe("Paste Mermaid Diagrams");
 });
 
-it("gives each FigCraft, PDFCraft and Squoosh mod its own card with matching patch digest", () => {
+it("gives each FigCraft, PDFCraft, Squoosh and openDAW mod its own card", () => {
   for (const [appId, expected] of [
     ["figcraft", ["Classic UI", "Pinned Swatches", "Export sets"]],
     ["pdfcraft", ["Compare OCR", "Find blanks"]],
+    ["opendaw", ["Strip silence"]],
     [
       "squoosh",
       ["Compress multiple images", "Compression recipes", "Crop freely", "Choose background"],
@@ -74,7 +71,6 @@ it("gives each FigCraft, PDFCraft and Squoosh mod its own card with matching pat
 it("maps each additional editor patch to its own distinct card", () => {
   for (const [appId, modId, expectedName] of [
     ["excalidraw", "excalidraw-mermaid-import", "Paste Mermaid Diagrams"],
-    ["opendaw", "opendaw-strip-silence", "Strip silence"],
     ["openpencil", "openpencil-spacing-guides", "Compare gaps"],
     ["openpencil", "openpencil-remap-fonts", "Remap fonts"],
     ["openpencil", "openpencil-stress-test-text", "Stress test text"],
