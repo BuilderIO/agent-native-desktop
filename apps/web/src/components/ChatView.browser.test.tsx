@@ -1781,6 +1781,19 @@ it("keeps empty chat tabs routable through the app picker and restores a hidden 
   await expect.element(docs).toBeVisible();
   await userEvent.click(compose());
   await expect.element(tabs).toBeVisible();
+  const selectedChat = tabs
+    .element()
+    .querySelector('[data-chat-sidebar-tab][aria-current="page"]')!;
+  const selectedApp = screen.container.querySelector(
+    '[data-launcher-tab-target][aria-current="page"]',
+  )!;
+  expect(selectedChat.getBoundingClientRect().height).toBe(
+    selectedApp.getBoundingClientRect().height,
+  );
+  expect(getComputedStyle(selectedChat).fontSize).toBe(getComputedStyle(selectedApp).fontSize);
+  expect(getComputedStyle(selectedChat.closest("header")!).backgroundColor).toBe(
+    getComputedStyle(selectedApp.closest("nav")!).backgroundColor,
+  );
   await tabs.getByRole("button", { name: "Close New chat" }).last().click();
   await expect.element(tabs).not.toBeInTheDocument();
   await expect.element(docs).toBeVisible();

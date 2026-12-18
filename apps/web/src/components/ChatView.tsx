@@ -4044,6 +4044,9 @@ export default function ChatView(props: ChatViewProps) {
                     compactComposer ? "pr-2.5" : "pr-(--workspace-gutter-end)",
                   ),
               hideChatTitle && "justify-end",
+              tabbedChats &&
+                launcherHeader &&
+                "border-b border-border bg-sidebar [--toolbar-background:var(--sidebar)]",
               COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
             )}
           >

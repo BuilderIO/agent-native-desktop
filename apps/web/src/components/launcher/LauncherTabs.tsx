@@ -42,7 +42,6 @@ import {
   PuzzleIcon,
   ShareIcon,
   Trash2Icon,
-  XIcon,
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, type Ref } from "react";
 import { requestConfirmDialog } from "~/confirmDialog";
@@ -70,6 +69,7 @@ import {
 import { hasSource } from "./sourceClient";
 import { restoreWindowWidth } from "./windowWidth";
 import { useEditorChat } from "./useEditorChat";
+import { PaneTab, paneTabTriggerClass } from "./PaneTab";
 import { AppTile } from "./StoreArt";
 import { WorkspaceModsButton } from "./WorkspaceAppDetail";
 import { WorkspaceAppNavButtons } from "./WorkspaceAppNavButtons";
@@ -330,7 +330,7 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
         onKeyDown={openContextMenuFromKeyboard}
         data-launcher-tab-target=""
         aria-current={focused ? "page" : undefined}
-        className="flex h-full items-center gap-2 rounded-md px-1.5 text-ui font-medium"
+        className={paneTabTriggerClass}
       >
         <AppTile app={app} small />
         <span className="max-w-52 truncate">{name}</span>
@@ -344,35 +344,20 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
       </button>
     );
     return (
-      <div
-        onContextMenu={(event) => void showMenu(event, item)}
+      <PaneTab
         key={doc ? `${id}-${doc.id}` : id}
-        className={cn(
-          "group/tab flex h-8 shrink-0 items-center rounded-lg border border-transparent px-1 text-sm",
-          focused
-            ? "border-border/70 bg-background shadow-xs"
-            : "text-muted-foreground hover:bg-hover hover:text-foreground",
-        )}
+        name={name}
+        active={focused}
+        className="shrink-0"
+        onContextMenu={(event) => void showMenu(event, item)}
+        onClose={!doc || focused ? () => void closeTab(item) : undefined}
       >
         {workspace && focused ? (
           <AppPaneMoreMenu entry={app} mode={appMode} tab={trigger} />
         ) : (
           trigger
         )}
-        {!doc || focused ? (
-          <span className="flex pointer-fine:opacity-0 group-hover/tab:opacity-100 has-[:focus-visible]:opacity-100">
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              aria-label={gt("Close {name}", { name })}
-              className="size-5"
-              onClick={() => void closeTab(item)}
-            >
-              <XIcon className="size-3.5" />
-            </Button>
-          </span>
-        ) : null}
-      </div>
+      </PaneTab>
     );
   }
   return (
