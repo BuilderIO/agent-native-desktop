@@ -11,6 +11,7 @@ import { applyThemeColorPreview, getDefaultThemeColors } from "~/themePalette";
 import { refreshTheme } from "~/hooks/useTheme";
 import { TooltipProvider } from "../ui/tooltip";
 import { FeaturedRail, PromoCard, shuffled } from "./FeaturedRail";
+import { editors } from "./library";
 import { LauncherHome } from "./LauncherHome";
 import { hasOpenAppIcon } from "./openAppIcons";
 import { featureImage } from "./StoreArt";
@@ -152,18 +153,24 @@ it.each([1160, 480])("rotates and wraps Featured at %i pixels", async (width) =>
   await expect.poll(() => rail.scrollLeft, { timeout: 6000 }).toBe(0);
 });
 
-it("falls back to search when a featured listing is missing", async () => {
+it("keeps missing listings out of the picks and opens a native mod once", async () => {
   await page.viewport(1280, 800);
   pending();
   await using screen = await render(store("mods"));
   const rail = screen.getByRole("region", { name: "Featured" });
   await expect.element(rail).toBeVisible();
-  await expect.element(rail.getByText("Classic UI")).toBeVisible();
-  await rail.getByRole("button", { name: /Classic UI/ }).click();
-  await expect.element(screen.getByRole("searchbox")).toHaveValue("classic ui");
+  await expect.element(rail.getByText("Classic UI")).not.toBeInTheDocument();
+  const tile = rail.getByRole("button", { name: /Agent Split View/ });
+  await tile.click();
+  await expect.element(screen.getByRole("button", { name: "Back to mods" })).toBeVisible();
+  await screen.getByRole("button", { name: "Back to mods" }).click();
+  await expect.element(tile).toHaveFocus();
+  await expect
+    .element(screen.getByRole("article", { name: "Agent Split View" }))
+    .not.toBeInTheDocument();
 });
 
-it("opens the featured Darkroom install and its two photos from the Mods rail", async () => {
+it("opens the featured Darkroom install and its two photos from the Mods highlights", async () => {
   await page.viewport(1280, 800);
   const patch = editorSourceById("photocraft")!.additionalReviewedPatches!.find(
     (entry) => entry.name === "Darkroom Layout",
@@ -184,9 +191,10 @@ it("opens the featured Darkroom install and its two photos from the Mods rail", 
   const tile = rail.getByRole("button", { name: /Darkroom Layout/ });
   await expect.element(tile).toBeVisible();
   expect(rail.element().querySelector("article button")).toBe(tile.element());
-  expect(
-    rail.element().querySelectorAll("article [data-mod]")[1]?.getAttribute("data-mod"),
-  ).not.toMatch(/craft-/);
+  expect(rail.element().querySelectorAll("article [data-mod]")).toHaveLength(2);
+  await expect
+    .element(screen.getByRole("article", { name: "Darkroom Layout" }))
+    .not.toBeInTheDocument();
   await tile.click();
   await expect.element(screen.getByRole("button", { name: "Get Darkroom Layout" })).toBeEnabled();
   await expect.element(screen.getByRole("searchbox")).toHaveValue("");
@@ -275,7 +283,7 @@ it("keeps Featured app-only and shows Popular mods with their app icons below th
   expect(featured.element().querySelector('[data-mod], [data-art="t3"]')).toBeNull();
   const popular = screen.getByRole("region", { name: "Popular mods" });
   await expect.element(popular).toBeVisible();
-  const tile = popular.element().querySelector('[data-mod="photocraft-darkroom"]')!;
+  const tile = popular.element().querySelector('[data-mod="zen-agent-split-view"]')!;
   const [photo, icon] = tile.querySelectorAll("img");
   await Promise.all([photo!.decode(), icon!.decode()]);
   const bounds = photo!.getBoundingClientRect();
@@ -284,14 +292,16 @@ it("keeps Featured app-only and shows Popular mods with their app icons below th
   expect(badge.height / bounds.height).toBeCloseTo(0.15);
   expect(bounds.left - badge.left).toBeGreaterThan(0);
   expect(bounds.left - badge.left).toBeCloseTo(badge.bottom - bounds.bottom, 0);
-  await expect.element(popular.getByRole("button", { name: "View Darkroom Layout" })).toBeVisible();
+  await expect
+    .element(popular.getByRole("button", { name: "View Agent Split View" }))
+    .not.toBeInTheDocument();
   await popular.getByRole("button", { name: "View all mods" }).click();
   await expect
     .element(screen.getByRole("tab", { name: "Mods" }))
     .toHaveAttribute("aria-selected", "true");
 });
 
-it("keeps installed and queued mods off Discover and Mods promo rails", async () => {
+it("keeps installed and queued mods off Discover and Mods highlights", async () => {
   await page.viewport(1280, 800);
   pending(
     [sourcePackages["excalidraw-code"], sourcePackages["excalidraw-dark"]].map<ReviewedMod>(
@@ -312,14 +322,14 @@ it("keeps installed and queued mods off Discover and Mods promo rails", async ()
   for (const name of ["Popular mods", "Featured"]) {
     if (name === "Featured") await screen.getByRole("tab", { name: "Mods", exact: true }).click();
     const rail = screen.getByRole("region", { name, exact: true });
-    await expect.element(rail.getByText("Darkroom Layout", { exact: true }).first()).toBeVisible();
+    await expect.element(rail.getByText("Agent Split View", { exact: true }).first()).toBeVisible();
     await expect
       .poll(() => screen.container.querySelectorAll("article [data-mod^=excalidraw-]").length)
       .toBe(0);
   }
 });
 
-it("mixes Craft apps with other editors across the category promos", async () => {
+it("shows two fixed picks and complete wrapping categories in Apps", async () => {
   await page.viewport(1280, 800);
   pending();
   await using screen = await render(store("store"));
@@ -329,25 +339,24 @@ it("mixes Craft apps with other editors across the category promos", async () =>
     const tiles = Array.from(section.element().querySelectorAll("article [data-art]"), (tile) =>
       tile.getAttribute("data-art")!,
     );
-    expect(tiles.length).toBeGreaterThanOrEqual(2);
-    expect(tiles.some((id, i) => id.endsWith("craft") && tiles[i + 1]?.endsWith("craft"))).toBe(
-      false,
-    );
+    expect(tiles).toHaveLength(2);
+    expect(section.element().querySelector(".overflow-x-auto")).toBeNull();
+    expect(tiles).not.toContain("helio");
+    expect(tiles).not.toContain("musescore");
   }
 });
 
 it.each(["openpencil", "openslide", "zen", "brave"])(
-  "opens %s from its Discover promo with a three-image gallery",
+  "opens %s from Discover with a three-image gallery",
   async (id) => {
     await page.viewport(1280, 800);
     pending();
     await using screen = await render(store("store"));
-    const rail = screen.getByRole("region", { name: "Featured", exact: true });
-    const tile = rail.element().querySelector<HTMLElement>('[data-art="' + id + '"]')!;
-    expect(tile, id).toBeTruthy();
-    tile.scrollIntoView({ block: "nearest", inline: "center", behavior: "instant" });
-    await Promise.all([...tile.querySelectorAll("img")].map((img) => img.decode()));
-    tile.querySelector("button")!.click();
+    const app = editors.find((entry) => entry.id === id)!;
+    await screen
+      .getByRole("button", { name: new RegExp("^" + app.name + " ") })
+      .first()
+      .click();
     const photos = screen.getByRole("group", { name: "Screenshots" });
     await expect.element(photos).toBeVisible();
     const imgs = Array.from(photos.element().querySelectorAll("img"));

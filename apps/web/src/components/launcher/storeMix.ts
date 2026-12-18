@@ -3,13 +3,15 @@ const isCraft = (id: string) => /craft(?:-|$)/.test(id);
 
 const ordinaryOnly = new Set(["musescore", "syncthing", "helio", "clips"]);
 
+const canHighlight = (id: string) => !ordinaryOnly.has(id);
+
 export function splitHighlights<T>(
   items: readonly T[],
   appId: (item: T) => string,
   eligible: (item: T) => boolean,
 ) {
   const highlights = items
-    .filter((item) => !ordinaryOnly.has(appId(item)) && eligible(item))
+    .filter((item) => canHighlight(appId(item)) && eligible(item))
     .slice(0, 2);
   return { highlights, rows: items.filter((item) => !highlights.includes(item)) };
 }

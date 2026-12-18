@@ -775,7 +775,8 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const [mod, setMod] = useState(destination.modId);
   const [promo, setPromo] = useState<ReturnType<typeof featuredMods>[number]>();
   const [manageApp, setManageApp] = useState<string>();
-  const [discoverTop, setDiscoverTop] = useState<number>();
+  const [discoverReturn, setDiscoverReturn] = useState<{ top: number; left: number; id: string }>();
+  const seeAll = useRef<HTMLButtonElement>(null);
   const [back] = useState(() =>
     page === "store" &&
     !requestedDetail &&
@@ -1056,7 +1057,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     setPromo(undefined);
     setTab(elsewhere);
     setCollection(null);
-    setDiscoverTop(undefined);
+    setDiscoverReturn(undefined);
   }
   const crossTab = elsewhere && (
     <div className="flex justify-center py-16">
@@ -1287,9 +1288,12 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       : undefined;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Restore the Discover scroller when returning from a category.
   useLayoutEffect(() => {
-    if (tab === "discover" && discoverTop !== undefined && scroller.current)
-      scroller.current.scrollTop = discoverTop;
-  }, [tab, discoverTop, scroller]);
+    if (tab !== "discover" || !discoverReturn || !scroller.current) return;
+    scroller.current.scrollTop = discoverReturn.top;
+    const grid = seeAll.current?.closest("section")?.querySelector("[data-discover-grid]");
+    grid?.scrollTo({ left: discoverReturn.left, behavior: "instant" });
+    seeAll.current?.focus({ preventScroll: true });
+  }, [tab, discoverReturn, scroller]);
   const selected = groups.find(({ id }) => id === collection);
   const picks = [...emptyDiscoverIds, "design", "code-server"]
     .flatMap((id) => {
@@ -1310,7 +1314,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           !!id &&
           !picks.includes(app) &&
           !!featureImage(id) &&
-          (!("appId" in app) || hasWorkspaceDetail(app))
+          (!("appId" in app) || !!hasWorkspaceDetail(app))
         );
       },
     );
@@ -1318,9 +1322,17 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       <Button
         variant="ghost-muted"
         size="sm"
+        ref={discoverReturn?.id === id ? seeAll : undefined}
         aria-label={gt("View all {category} apps", { category })}
-        onClick={() => {
-          setDiscoverTop(scroller.current?.scrollTop ?? 0);
+        onClick={(event) => {
+          const grid = event.currentTarget
+            .closest("section")
+            ?.querySelector("[data-discover-grid]");
+          setDiscoverReturn({
+            top: scroller.current?.scrollTop ?? 0,
+            left: grid?.scrollLeft ?? 0,
+            id,
+          });
           setCollection(id);
           setTab("apps");
         }}
@@ -1359,7 +1371,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     );
   }
   const modPromos =
-    inStore && hasSource
+    inStore && hasSource && !reviewed.loading
       ? featuredMods(
           resolveMessage,
           reviewed.items,
@@ -1370,11 +1382,17 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           ),
         )
       : [];
+  // Later workspace reads may add rows. Only replace a pick when it becomes unavailable.
+  const [pickedIds, setPickedIds] = useState<readonly string[]>([]);
+  const retained = pickedIds.flatMap((id) => modPromos.find((mod) => mod.id === id) ?? []);
   const { highlights: modPicks, rows: modRows } = splitHighlights(
-    modPromos,
+    [...retained, ...modPromos.filter((mod) => !retained.includes(mod))],
     (mod) => mod.appId,
     () => true,
   );
+  if (modPicks.length !== pickedIds.length || modPicks.some((mod, i) => pickedIds[i] !== mod.id)) {
+    setPickedIds(modPicks.map((mod) => mod.id));
+  }
   const modApp = (appId: string) => {
     const starterApp = STARTER_MODS.find((mod) => mod.appCatalogId === appId)?.appName;
     return (
@@ -1480,7 +1498,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                     setMod(undefined);
                     setPromo(undefined);
                     setManageApp(undefined);
-                    setDiscoverTop(undefined);
+                    setDiscoverReturn(undefined);
                     setTab(id);
                     setCollection(null);
                   }}
@@ -1868,11 +1886,11 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                       size="sm"
                       onClick={() => {
                         setCollection(null);
-                        if (discoverTop !== undefined) setTab("discover");
+                        if (discoverReturn !== undefined) setTab("discover");
                       }}
                     >
                       <ChevronLeftIcon />
-                      {discoverTop !== undefined ? gt("Back") : gt("All apps")}
+                      {discoverReturn !== undefined ? gt("Back") : gt("All apps")}
                     </Button>
                     {categorySection(selected)}
                   </section>

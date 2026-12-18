@@ -1142,10 +1142,7 @@ it("features real workspace previews and drills into the chosen app category", a
   await screen.getByRole("button", { name: "Back", exact: true }).click();
   await expect.element(mail).toBeVisible();
   await screen.getByRole("searchbox").fill("");
-  expect(featured().map((card) => card.getAttribute("data-art"))).toEqual([
-    "calendar-2",
-    "excalidraw",
-  ]);
+  expect(featured().map((card) => card.getAttribute("data-art"))).toEqual(["design", "openpencil"]);
   await expect
     .element(
       screen.getByText("Fully customizable calendar that syncs with Google Calendar.").first(),
@@ -1161,7 +1158,7 @@ it("features real workspace previews and drills into the chosen app category", a
   ]) {
     await expect.element(screen.getByRole("heading", { name, exact: true })).toBeVisible();
   }
-  for (const id of ["appflowy", "stackedit", "super-productivity", "opencode"]) {
+  for (const id of ["stackedit", "opencode"]) {
     const app = editors.find((entry) => entry.id === id)!;
     const row = screen.getByRole("button", {
       name: new RegExp("^" + app.name + " .*GitHub stars"),
@@ -1334,7 +1331,7 @@ it("lists Super Productivity with Get, its mod limits and both remaining mod car
       .element(screen.getByRole("button", { name: "Get Super Productivity", exact: true }))
       .toBeVisible();
     await screen
-      .getByRole("button", { name: new RegExp("^" + app.name + " .*GitHub stars") })
+      .getByRole("button", { name: new RegExp("^" + app.name + " ") })
       .first()
       .click();
     await expect

@@ -187,7 +187,7 @@ it("reflects a package installed while Discover is behind app details", async ()
 });
 
 it.each([370, 1280])(
-  "puts a category carousel and grid between Featured and mods at %i px",
+  "puts fixed highlights and a compact grid between Featured and mods at %i px",
   async (width) => {
     await page.viewport(width, 910);
     const pending = Promise.withResolvers<{ mods: never[] }>();
@@ -260,22 +260,19 @@ it.each([370, 1280])(
   },
 );
 
-it("keeps the lower Mods carousel distinct and opens its filtered results", async () => {
+it("keeps two fixed Mods picks above the complete grid and restores the rows on filter", async () => {
   await page.viewport(1280, 850);
   directory(async () => ({ mods: [] }));
   await using screen = await render(store());
   await screen.getByRole("tab", { name: "Mods", exact: true }).click();
-  const lower = screen.getByRole("region", { name: "Discover more mods" });
-  await expect.element(lower).toBeVisible();
-  const ids = Array.from(screen.container.querySelectorAll("article [data-mod]"), (tile) =>
-    tile.getAttribute("data-mod"),
-  );
-  expect(new Set(ids).size).toBe(ids.length);
-  const cards = lower.element().querySelectorAll("article button");
-  expect(cards.length).toBeGreaterThanOrEqual(2);
-  await userEvent.click(cards[0]!);
-  await expect.element(screen.getByRole("searchbox")).not.toHaveValue("");
-  await expect.element(lower).not.toBeInTheDocument();
+  await expect.element(screen.getByRole("heading", { name: "Discover more mods" })).toBeVisible();
+  expect(screen.container.querySelectorAll("article [data-mod]")).toHaveLength(2);
+  expect(screen.container.querySelector(".snap-x")).toBeNull();
+  const filter = screen.getByRole("combobox", { name: "Filter by app" });
+  await filter.click();
+  await page.getByRole("option", { name: "Zen Browser", exact: true }).click();
+  await expect.element(screen.getByRole("region", { name: "Featured" })).not.toBeInTheDocument();
+  await expect.element(screen.getByRole("article", { name: "Agent Split View" })).toBeVisible();
 });
 
 it("copies the public listing by button or shortcut and leaves editable text alone", async () => {
@@ -366,7 +363,16 @@ it("keeps the same viewport and focus when a local workspace arrives while pagin
   next.element().scrollIntoView({ block: "center", behavior: "instant" });
   const top = main.scrollTop;
   expect(top).toBeGreaterThan(0);
+  const creative = screen.getByRole("region", { name: "Creative tools" });
+  const grid = () => creative.element().querySelector("[data-discover-grid]")!;
+  const picks = () =>
+    Array.from(creative.element().querySelectorAll("[data-art]"), (tile) =>
+      tile.getAttribute("data-art"),
+    );
+  const initial = picks();
+  expect(initial).toHaveLength(2);
   await next.click();
+  await vi.waitFor(() => expect(grid().scrollLeft).toBeGreaterThan(0));
   const local = {
     ...entries[0]!,
     workspaceId: "local",
@@ -378,4 +384,16 @@ it("keeps the same viewport and focus when a local workspace arrives while pagin
   await expect.element(screen.getByText("Loading mods…")).not.toBeInTheDocument();
   expect(screen.getByRole("main").element().scrollTop).toBe(top);
   await expect.element(next).toHaveFocus();
+  await vi.waitFor(() => expect(grid().scrollLeft + grid().clientWidth).toBe(grid().scrollWidth));
+  const left = grid().scrollLeft;
+  const all = screen.getByRole("button", { name: "View all Creative tools apps" });
+  creative.element().scrollIntoView({ block: "start", behavior: "instant" });
+  const beforeDrill = main.scrollTop;
+  await all.click();
+  expect(creative.element().querySelector("[data-discover-grid]")).toBeNull();
+  await screen.getByRole("button", { name: "Back", exact: true }).click();
+  await expect.element(all).toHaveFocus();
+  expect(grid().scrollLeft).toBe(left);
+  expect(screen.getByRole("main").element().scrollTop).toBe(beforeDrill);
+  expect(picks()).toEqual(initial);
 });

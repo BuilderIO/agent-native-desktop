@@ -70,6 +70,7 @@ function usePaging(count: number, label?: string) {
   const rail = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ first: true, last: true });
   const measure = useStableCallback((track: HTMLElement) => {
+    if (!track.clientWidth) return;
     const offset = Math.abs(track.scrollLeft);
     const first = offset < 1;
     const last = offset + track.clientWidth >= track.scrollWidth - 1;
@@ -147,7 +148,7 @@ export function FeaturedRail({
   }, [count, interval, rail]);
   return (
     <section aria-label={gt("Featured")} className="space-y-3">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex min-h-8 items-center justify-between gap-2 sm:min-h-7">
         <h2 className="text-lg font-semibold tracking-tight">
           <T>Featured</T>
         </h2>
@@ -184,9 +185,10 @@ export function DiscoverGrid({ children, label }: { children: ReactNode; label: 
       </div>
       <div
         ref={rail}
+        data-discover-grid=""
         onScroll={onScroll}
         className={cn(
-          "grid auto-cols-[100%] grid-flow-col snap-x snap-mandatory gap-x-7 overflow-x-auto motion-safe:scroll-smooth [scrollbar-width:none] [&>*]:snap-start",
+          "relative grid auto-cols-[100%] grid-flow-col snap-x snap-mandatory gap-x-7 overflow-x-auto motion-safe:scroll-smooth [scrollbar-width:none] [&>*]:snap-start",
           "@2xl:auto-cols-[calc((100%-1.75rem)/2)] @5xl:auto-cols-[calc((100%-3.5rem)/3)]",
           count > 3 && "@max-xl:mx-4",
           count > 2 ? "grid-rows-3" : count === 2 ? "grid-rows-2" : "grid-rows-1",
