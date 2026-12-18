@@ -1,5 +1,6 @@
 import type { AppControlRequest, AppControlResult, ScopedThreadRef } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
+import { trackModInstall } from "./modInstallProgress";
 import { isEditableFocused } from "~/lib/editableFocus";
 import { threadSelection } from "~/launcherThreadTabs";
 import {
@@ -132,6 +133,7 @@ export function startModInstall(
     },
     () => null,
   );
+  if (options.fromEditor === false) trackModInstall(appId, modId, thread, signal);
   const withdraw = () => handle.finish("cancelled");
   if (options.signal?.aborted) withdraw();
   else options.signal?.addEventListener("abort", withdraw, { once: true });

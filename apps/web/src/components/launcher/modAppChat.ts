@@ -65,7 +65,11 @@ export function reviewModFix(
   focusComposerOnceVisible(current);
 }
 
-export async function openModChat(router: AnyRouter, ref: ScopedThreadRef): Promise<void> {
+export async function openModChat(
+  router: AnyRouter,
+  ref: ScopedThreadRef,
+  chatOnly = false,
+): Promise<void> {
   const shell = readThreadShell(ref);
   if (shell && !isLiveAppChat(shell)) return;
   const key = scopedThreadKey(ref);
@@ -74,7 +78,20 @@ export async function openModChat(router: AnyRouter, ref: ScopedThreadRef): Prom
   const tab = layout?.active;
   const showingEditor = tab?.startsWith("editor:") && tab === `editor:${activeEditor()}`;
   if (layout && !layout.chat) visitThreadTabs(key, { ...layout, chat: true });
-  if (threadSelection.current === key) {
+  if (chatOnly) {
+    // A Store progress link opens just this conversation. Restoring a saved
+    // editor tab here can launch an external app and take focus from Desktop.
+    if (threadSelection.shortcut) return;
+    threadSelection.shortcut = key;
+    try {
+      await router.navigate({
+        to: "/$environmentId/$threadId",
+        params: buildThreadRouteParams(ref),
+      });
+    } finally {
+      if (threadSelection.shortcut === key) threadSelection.shortcut = null;
+    }
+  } else if (threadSelection.current === key) {
     // Navigating to the same route skips the launcher's tab restoration.
     if (showingEditor) revealEditorChat();
     else if (tab) restoreThreadTab(key, tab, true);

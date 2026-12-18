@@ -11,7 +11,7 @@ import { formatComposerContextReference } from "@t3tools/shared/composerContextR
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { readThreadLayout, rememberAppLaunch, rememberThreadLayout } from "~/appChatStore";
-import { captureAgentChatOrigin } from "~/chatSidebarTabs";
+import { captureAgentChatOrigin, showChatInRecents } from "~/chatSidebarTabs";
 import { showThreadTab, threadSelection, useLauncherThreads } from "~/launcherThreadTabs";
 import { modContext } from "~/lib/appViewContext";
 import { exploringWithoutAI, setExploringWithoutAI } from "~/lib/appLauncher";
@@ -832,7 +832,7 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
       // A background install never mounted a guest. Save its first layout for
       // the next visit, preserving even an intentionally empty or closed strip.
       if (
-        setup &&
+        (setup || options.fromEditor === false) &&
         threadSelection.current !== key &&
         !readThreadLayout(key) &&
         !useLauncherThreads.getState().has(key)
@@ -883,7 +883,12 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
   }
   const router = options.router;
   const origin = router && current() ? router.state?.location?.href : undefined;
-  if (router && !done)
+  if (options.modId && options.fromEditor === false && !done) {
+    void owner.thread.then((ref) => {
+      if (ref && !signal.aborted && ref.environmentId === readPrimaryEnvironmentId())
+        showChatInRecents(scopedThreadKey(ref));
+    });
+  } else if (router && !done)
     void owner.thread
       .then(async (ref) => {
         const returned =
