@@ -84,6 +84,30 @@ const picks = [
     search: "check acronyms undefined abbreviations initials first use definitions",
   },
   {
+    id: "designcraft-size-cover",
+    appId: "designcraft",
+    name: msg("Size cover"),
+    search: "size cover book spine cover wrap bleed perfect binding folds trim",
+  },
+  {
+    id: "designcraft-weigh-copies",
+    appId: "designcraft",
+    name: msg("Weigh copies"),
+    search: "weigh copies paper mass gsm duplex print run shipping weight",
+  },
+  {
+    id: "cadcraft-total-paths",
+    appId: "cadcraft",
+    name: msg("Total paths"),
+    search: "total paths layer length takeoff cutting path totals perimeter polyline arcs",
+  },
+  {
+    id: "cadcraft-group-circles",
+    appId: "cadcraft",
+    name: msg("Group circles"),
+    search: "group circles diameter drill hole schedule radius centers count layers",
+  },
+  {
     id: "filmcraft-copy-chapters",
     appId: "filmcraft",
     name: msg("Copy chapters"),
@@ -224,6 +248,18 @@ const picks = [
     appId: "brave",
     name: msg("Compare selected tabs"),
     search: "compare selected tabs",
+  },
+  {
+    id: "pireel-import-captions",
+    appId: "pireel",
+    name: msg("Import captions"),
+    search: "import captions srt subtitles",
+  },
+  {
+    id: "pireel-correct-all",
+    appId: "pireel",
+    name: msg("Find and replace"),
+    search: "find and replace captions",
   },
   {
     id: "opendaw-select-alternates",

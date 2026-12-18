@@ -146,6 +146,16 @@ const summaries = new Map([
   ["wordcraft-find-repeats", msg("Jump between copies of the same paragraph in your document.")],
   ["wordcraft-check-acronyms", msg("Find acronyms used before you spell them out.")],
   [
+    "designcraft-size-cover",
+    msg("Calculate the spine, folds and full cover size for a perfect-bound book."),
+  ],
+  ["designcraft-weigh-copies", msg("Estimate the paper weight of one copy or a whole print run.")],
+  [
+    "cadcraft-total-paths",
+    msg("Add up path lengths by layer and copy the totals for a cutting estimate."),
+  ],
+  ["cadcraft-group-circles", msg("Compare circle diameters and copy center coordinates by layer.")],
+  [
     "filmcraft-copy-chapters",
     msg("Preview timeline markers as YouTube chapters and copy the timestamps."),
   ],
@@ -188,6 +198,11 @@ const summaries = new Map([
   [
     "opendaw-strip-silence",
     msg("Cut the dead air between vocal takes while keeping every phrase on the beat."),
+  ],
+  ["pireel-import-captions", msg("Bring an SRT file onto the timeline as editable captions.")],
+  [
+    "pireel-correct-all",
+    msg("Correct a name or phrase across captions without changing their timing."),
   ],
   ["squoosh-batch", msg("Compare a set of photos and save the finished JPEGs together.")],
   [
@@ -479,6 +494,7 @@ const nativeKeys = new Map([
   ["immich:thumbnail-privacy", "immich-thumbnail-privacy"],
   ["opencode", "opencode-review"],
   ["openslide", "openslide-agent-mentions"],
+  ["pireel", "pireel-import-captions"],
   ["openpencil", "openpencil-agent-mentions"],
   ["opendaw", "opendaw-strip-silence"],
   ["appflowy:agent-mentions", appFlowyMentions.id],
