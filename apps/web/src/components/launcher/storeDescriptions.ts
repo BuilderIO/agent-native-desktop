@@ -321,6 +321,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "zen-arc-command-chrome": msg(
     "Get the Arc Browser feel in Zen: a floating command bar over a full-bleed page and a sidebar that appears only when you reach for it. Turn it off to bring back your previous Zen layout exactly.",
   ),
+  "zed-compare-syntax": msg(
+    "Diff the active file by syntax instead of raw lines so reformatting, line wraps, quote style, semicolons and trailing commas disappear and only real expression changes stand out. Press Opt+Shift+Cmd+D or run Compare syntax from Zed's task runner to compare the current file against git HEAD using Difftastic when installed or a built-in structural AST diff for TypeScript, JavaScript, JSON, CSS and HTML with zero extra setup. Turn it off to remove the shortcut, task and helper cleanly.",
+  ),
   "zed-open-workspace": msg(
     "Open a VS Code .code-workspace file in Zed and load every local project folder together in one multi-folder window. Press Opt+Shift+Cmd+O or run Open workspace from Zed's task runner to open the active .code-workspace file or choose one from Finder. Supports JSON and JSONC comments, relative paths and file:// links while cleanly skipping remote URIs, missing folders and VS Code-only settings. Turn it off to remove the shortcut, task and helper cleanly.",
   ),
