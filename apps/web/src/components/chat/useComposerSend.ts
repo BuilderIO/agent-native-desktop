@@ -24,6 +24,7 @@ import {
   startEditorFeature,
 } from "../launcher/editorFeatureRequest";
 import { editorForSend } from "../launcher/editorBridge";
+import { launcherAppStateForSend } from "../launcher/liveAppState";
 import { selectedItemForSend } from "../../lib/selectedItem";
 import {
   beginWorkspaceAppRouting,
@@ -1289,6 +1290,11 @@ export function useComposerSend(input: ComposerSendInput) {
             canPrepareSource: runtimeMode === "auto" || runtimeMode === "full-access",
           }
         : editor;
+    // Read beside the routing below; a slow desktop answer never holds the send.
+    const appState =
+      appRequest || detachedOverride
+        ? null
+        : launcherAppStateForSend(routeThreadKey, threadIdForSend, viewEditor?.id);
     // The hosted route runs beside the turn below and is never awaited by it.
     const timeline = readTimelineMessages();
     beginTurnTrace(routeThreadKey, sendStartedAt, assistantTextLength(timeline));
@@ -1321,7 +1327,7 @@ export function useComposerSend(input: ComposerSendInput) {
           .filter((record) => !isDroppedAppView(record))
           .map((record) => record.contextId),
       ),
-      { selectedItem: sendingSelection, editor: viewEditor },
+      { selectedItem: sendingSelection, editor: viewEditor, appState: await appState },
     );
     const browserSettings = readAiBrowserSettings();
     const browserView = browserViewContextForSend({
