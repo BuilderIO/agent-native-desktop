@@ -127,6 +127,8 @@ export class ElectronShell extends Context.Service<
     readonly openExternal: (rawUrl: unknown) => Effect.Effect<boolean>;
     readonly openSystemSettings: (pane: SystemSettingsPane) => Effect.Effect<boolean>;
     readonly copyText: (text: string) => Effect.Effect<void>;
+    /** Moves to the Trash, so the user can put it back; false when the OS refuses. */
+    readonly trashItem: (path: string) => Effect.Effect<boolean>;
   }
 >()("@t3tools/desktop/electron/ElectronShell") {}
 
@@ -159,6 +161,14 @@ export const make = ElectronShell.of({
   }),
   copyText: Effect.fn("ElectronShell.copyText")(function (text) {
     return Effect.promise(() => Electron.clipboard.writeText(text).catch(() => undefined));
+  }),
+  trashItem: Effect.fn("ElectronShell.trashItem")(function (path) {
+    return Effect.promise(() =>
+      Electron.shell.trashItem(path).then(
+        () => true,
+        () => false,
+      ),
+    );
   }),
 });
 

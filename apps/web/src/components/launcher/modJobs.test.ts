@@ -477,6 +477,25 @@ describe("mod job conversation", () => {
     expect(api.sendTurn).toHaveBeenCalledOnce();
   });
 
+  it("restores a repair only with the original conversation and both identifiers", () => {
+    const storage = memory();
+    const store = createModJobStore(storage);
+    const row = item({ id: "excalidraw:slides" });
+    const job = store.begin([row.id], [row])!;
+    const repair = {
+      thread: { environmentId: "local", threadId: "slides" },
+      repairMessageId: "turn",
+      repairRequestId: "copy",
+      asked: true,
+    };
+    store.patch(job.id, (value) => ({ ...value, ...repair, chat: "ready" }));
+    store.observe({ busy: false, items: [{ ...row, phase: "failed" }] });
+    const restored = createModJobStore(storage);
+    expect(restored.resume([row.id], job.id)).toMatchObject(repair);
+    restored.patch(job.id, (value) => ({ ...value, repairRequestId: "" }));
+    expect(createModJobStore(storage).get(job.id)?.repairMessageId).toBeUndefined();
+  });
+
   it("restores an on-demand job without a scratch chat and still handles explicit Ask", async () => {
     const storage = memory();
     const store = createModJobStore(storage);

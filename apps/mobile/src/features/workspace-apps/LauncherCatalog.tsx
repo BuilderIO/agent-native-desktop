@@ -40,7 +40,9 @@ export function LauncherCatalog(props: {
   const desktopMatches = desktopOnlyApps.filter(
     (app) =>
       app.id !== "t3" &&
-      [app.name, app.category].some((value) => value.toLowerCase().includes(props.query)),
+      [app.name, app.category, ...("aliases" in app && app.aliases ? app.aliases : [])].some(
+        (value) => value.toLowerCase().includes(props.query),
+      ),
   );
   const error = failed ? (
     <Text className="text-sm text-danger">

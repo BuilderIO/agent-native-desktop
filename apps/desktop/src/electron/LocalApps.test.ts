@@ -21,6 +21,23 @@ async function setup(root: string) {
   return { apps, id, workspace, index, metadata };
 }
 
+it("keeps the launcher name across saves, restarts and undo without changing the source", async () => {
+  await using root = await temp();
+  const { apps, id, index, metadata } = await setup(root.path);
+  await expect(apps.rename(id, "Calendar")).rejects.toThrow("Save");
+  await apps.save(id, await apps.preview(id));
+  for (const name of [" ", "A\nB", "x".repeat(101)])
+    await expect(apps.rename(id, name)).rejects.toThrow("name");
+  await NodeFSP.writeFile(index, "second");
+  const preview = await apps.preview(id);
+  await apps.rename(id, "  Calendar  ");
+  await apps.save(id, preview);
+  expect(await launcher(root.path).list()).toMatchObject([{ name: "Calendar" }]);
+  await apps.rollback(id);
+  expect(await apps.list()).toMatchObject([{ name: "Calendar" }]);
+  expect(await NodeFSP.readFile(metadata, "utf8")).toBe('{"name":"Planner"}');
+});
+
 it("asks new apps to restore saved data before rendering defaults", async () => {
   await using root = await temp();
   const { workspace } = await launcher(root.path).create();
@@ -367,7 +384,92 @@ it("refuses to import folders that are not plain, valid apps and leaves nothing 
   await expect(apps.create(source.path)).rejects.toThrow();
   await NodeFSP.rm(join(source.path, "public/link"));
   await NodeFSP.writeFile(join(source.path, "public/.secret"), "x");
-  await expect(apps.create(source.path)).rejects.toThrow();
+  await expect(apps.create(source.path)).rejects.toThrow("public/.secret");
   expect(await apps.list()).toEqual([]);
   expect(await NodeFSP.readdir(join(root.path, "projects"))).toEqual([]);
+});
+
+it("reports exact relative paths and limits on invalid public/ snapshots", async () => {
+  await using root = await temp();
+  const { apps, id, workspace } = await setup(root.path);
+
+  await NodeFSP.writeFile(join(workspace, "public/.htaccess"), "Header set X-Test 1");
+  await expect(apps.preview(id)).rejects.toThrow(
+    "public/.htaccess: hidden files are not served. Remove dotfiles when copying.",
+  );
+  await NodeFSP.rm(join(workspace, "public/.htaccess"));
+
+  await NodeFSP.writeFile(join(workspace, "public/.DS_Store"), "ok");
+  await expect(apps.preview(id)).resolves.toContain(".localapp.invalid/");
+  await NodeFSP.rm(join(workspace, "public/.DS_Store"));
+
+  await NodeFSP.symlink(join(workspace, "app.json"), join(workspace, "public/bad-link"));
+  await expect(apps.preview(id)).rejects.toThrow(
+    "public/bad-link is a symlink; copy regular files without links instead.",
+  );
+  await NodeFSP.rm(join(workspace, "public/bad-link"));
+});
+
+it("validates app.json capabilities and serves COOP/COEP/CORP, CSP, and Permissions-Policy headers", async () => {
+  await using root = await temp();
+  const { apps, id, workspace, metadata } = await setup(root.path);
+
+  // Invalid capabilities are rejected with actionable errors.
+  await NodeFSP.writeFile(
+    metadata,
+    JSON.stringify({ name: "AudioLab", capabilities: { connect: ["http://insecure.example"] } }),
+  );
+  await expect(apps.preview(id)).rejects.toThrow("https:// origin");
+
+  await NodeFSP.writeFile(
+    metadata,
+    JSON.stringify({ name: "AudioLab", capabilities: { connect: ["https://*.example.com"] } }),
+  );
+  await expect(apps.preview(id)).rejects.toThrow("without wildcards");
+
+  await NodeFSP.writeFile(
+    metadata,
+    JSON.stringify({ name: "AudioLab", capabilities: { permissions: ["usb"] } }),
+  );
+  await expect(apps.preview(id)).rejects.toThrow('unsupported value "usb"');
+
+  // Valid crossOriginIsolated + permissions + connect + downloads capabilities.
+  await NodeFSP.writeFile(
+    metadata,
+    JSON.stringify({
+      name: "AudioLab",
+      capabilities: {
+        crossOriginIsolated: true,
+        permissions: ["midi", "microphone"],
+        connect: ["https://assets.opendaw.studio"],
+        downloads: true,
+      },
+    }),
+  );
+  const preview = await apps.preview(id);
+  expect(await apps.capabilities(id, "preview")).toEqual({
+    crossOriginIsolated: true,
+    permissions: ["midi", "microphone"],
+    connect: ["https://assets.opendaw.studio"],
+    downloads: true,
+  });
+  const res = await apps.serve(new Request(preview));
+  expect(res.headers.get("Cross-Origin-Opener-Policy")).toBe("same-origin");
+  expect(res.headers.get("Cross-Origin-Embedder-Policy")).toBe("require-corp");
+  expect(res.headers.get("Cross-Origin-Resource-Policy")).toBe("same-origin");
+  const csp = res.headers.get("Content-Security-Policy") ?? "";
+  expect(csp).toContain("script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:");
+  expect(csp).toContain("connect-src 'self' blob: data: https://assets.opendaw.studio");
+  expect(csp).toContain("allow-modals");
+  expect(csp).toContain("allow-downloads");
+  expect(csp).toContain("frame-ancestors 'none'");
+  const perms = res.headers.get("Permissions-Policy") ?? "";
+  expect(perms).toContain("cross-origin-isolated=(self)");
+  expect(perms).toContain("midi=(self)");
+  expect(perms).toContain("microphone=(self)");
+  expect(perms).toContain("camera=()");
+  expect(await apps.findByWorkspace(workspace)).toBe(id);
+
+  await apps.save(id, preview);
+  expect(await apps.capabilities(id, "saved")).toMatchObject({ crossOriginIsolated: true });
 });

@@ -68,7 +68,7 @@ it("starts with discovery, relays, port mapping and reporting off and no folder 
   expect(privateConfig).not.toContain("<device");
 });
 
-it("registers a manifest id the launcher knows, with Get hidden until it can be edited", () => {
+it("registers a manifest id the launcher knows, with prompt editing closed", () => {
   expect(isLocalWebId(syncthing.id)).toBe(true);
   expect(isLocalWebEditable(syncthing.id)).toBe(false);
 });

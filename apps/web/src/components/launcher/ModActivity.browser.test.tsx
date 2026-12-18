@@ -36,6 +36,17 @@ vi.mock("./modJobGateway", () => ({
   modJobGateway: { createThread, sendTurn },
   resumeModJobs: vi.fn(),
 }));
+const repairShell = vi.hoisted(() => ({ hasPendingApprovals: false, hasPendingUserInput: false }));
+vi.mock("~/state/entities", async (original) => {
+  const actual = await original<typeof import("~/state/entities")>();
+  return {
+    ...actual,
+    useQuietThreadShell: (ref: Parameters<typeof actual.useQuietThreadShell>[0]) => {
+      const shell = actual.useQuietThreadShell(ref);
+      return ref?.threadId === "code-repair" ? { ...repairShell } : shell;
+    },
+  };
+});
 const t3Chat = vi.hoisted(() => ({
   current: null as null | { ref: { environmentId: string; threadId: string } },
 }));
@@ -245,7 +256,9 @@ it("opens a failure toast in the collapsed app draft", async () => {
     await vi.waitFor(() => expect(activeEditorChat()).toBe("excalidraw"));
     await expect
       .element(screen.getByRole("status"))
-      .toHaveTextContent("Installing Excalidraw failed. The install did not finish.");
+      .toHaveTextContent(
+        "Installing Excalidraw failed. Couldn’t verify the installation. Try again.",
+      );
     expect(screen.getByRole("button", { name: "Ask agent for help" }).query()).toBeNull();
     toggleEditorChat();
     modJobStore.observe({ busy: false, items: [{ ...next, phase: "failed" }] });
@@ -480,6 +493,61 @@ const failedItem = (name: string) => ({
   name,
   installed: false,
   phase: "idle" as const,
+});
+
+it("keeps a failed repair in its running thread without starting a scratch conversation", async () => {
+  vi.clearAllMocks();
+  const { ModNotifications, ModChatStatus } = await import("./ModActivity");
+  const { modJobStore } = await import("./modJobs");
+  const thread = { environmentId: "local", threadId: "code-repair" };
+  const item = failedItem("Code window");
+  const job = modJobStore.begin([item.id], [item])!;
+  modJobStore.patch(job.id, (j) => ({
+    ...j,
+    thread,
+    asked: true,
+    chat: "ready",
+    repairMessageId: "message-one",
+    repairRequestId: "copy-one",
+  }));
+  source.mockResolvedValue({
+    reviewedStatus: {
+      items: [{ ...item, phase: "failed", failure: { kind: "conflict" } }],
+      busy: false,
+      canRetry: true,
+    },
+  });
+  const view = () => (
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ModNotifications />
+      <ModChatStatus {...thread} />
+    </GTProvider>
+  );
+  await using screen = await render(view());
+  await expect.element(screen.getByRole("status")).toHaveTextContent("Fixing with agent");
+  repairShell.hasPendingApprovals = true;
+  await screen.rerender(view());
+  await expect.element(screen.getByRole("status")).toHaveTextContent("Waiting for approval");
+  repairShell.hasPendingApprovals = false;
+  repairShell.hasPendingUserInput = true;
+  await screen.rerender(view());
+  await expect.element(screen.getByRole("status")).toHaveTextContent("Waiting for your answer");
+  repairShell.hasPendingUserInput = false;
+  modJobStore.observe({
+    busy: false,
+    items: [{ ...item, phase: "failed", failure: { kind: "conflict" } }],
+  });
+  repairShell.hasPendingApprovals = true;
+  await screen.rerender(view());
+  await expect.element(screen.getByRole("status")).toHaveTextContent("Waiting for approval");
+  expect(screen.getByRole("button", { name: "Retry" }).query()).toBeNull();
+  repairShell.hasPendingApprovals = false;
+  await screen.rerender(view());
+  await expect.element(screen.getByRole("button", { name: "Retry" })).toBeVisible();
+  expect(screen.getByRole("status").element().textContent).toContain("overlaps installed changes");
+  expect(createThread).not.toHaveBeenCalled();
+  expect(sendTurn).not.toHaveBeenCalled();
+  expect(navigate).not.toHaveBeenCalled();
 });
 
 it("opens its own conversation with one recovery turn only for failures an agent can fix", async () => {

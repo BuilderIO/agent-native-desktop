@@ -65,7 +65,7 @@ export async function startSourceAgent(
   workspace: string,
   prompt: string,
   title: string,
-  onStart: (ref: ScopedThreadRef) => void,
+  onStart: (ref: ScopedThreadRef, runtimeMode: RuntimeMode) => void,
   prepared?: { context: OrchestrationMessageContext; messageId: ReturnType<typeof newMessageId> },
   signal?: AbortSignal,
 ) {
@@ -129,7 +129,7 @@ export async function startSourceAgent(
       });
       if (response._tag === "Failure") throw squashAtomCommandFailure(response);
       ref = scopeThreadRef(environmentId, threadId);
-      onStart(ref);
+      onStart(ref, shared.runtimeMode);
       return { threadId };
     },
   );
@@ -154,6 +154,7 @@ export async function startBoundSourceTurn(
   text: string,
   context: OrchestrationMessageContext,
   messageId = newMessageId(),
+  interactionMode?: "plan",
 ) {
   const { ref, modelSelection, runtimeMode } = target;
   const { environmentId, threadId } = ref;
@@ -195,7 +196,7 @@ export async function startBoundSourceTurn(
       threadId,
       modelSelection,
       runtimeMode,
-      interactionMode: chat.interactionMode,
+      interactionMode: interactionMode ?? chat.interactionMode,
       createdAt: new Date().toISOString(),
       message: { messageId, role: "user", text, context, attachments: [] },
       ...(draft

@@ -26,6 +26,35 @@ describe("store search", () => {
     expect(searchStoreApps("", "drawing").length).toBeGreaterThan(0);
   });
 
+  it("finds newly listed desktop apps, mods and Code OSS aliases", () => {
+    const allIds = new Set(ids());
+    for (const liveId of [
+      "zed",
+      "ghostty",
+      "zen",
+      "brave",
+      "univer",
+      "code-server",
+      "memos",
+      "syncthing",
+      "openclaw",
+      "open-webui",
+      "comfyui",
+    ]) {
+      expect(allIds.has(liveId), liveId).toBe(true);
+    }
+    for (const alias of ["VS Code", "vscode", "Visual Studio Code"]) {
+      expect(ids(alias)[0], alias).toBe("code-server");
+    }
+    expect(names("vertical tabs browser")).toContain("Zen Browser");
+    expect(names("block trackers browser")).toContain("Brave Browser");
+    expect(searchStoreApps("zen", undefined)[0]?.mods.join()).toContain("Compact sidebar");
+    expect(searchStoreApps("brave", undefined)[0]?.mods.join()).toContain("Vertical tabs");
+    expect(searchStoreApps("zed", undefined)[0]?.mods.join()).toContain("Focused editor defaults");
+    expect(searchStoreApps("ghostty", undefined)[0]?.mods.join()).toContain("macOS comfort");
+    expect(searchStoreApps("univer", undefined)[0]?.mods.join()).toContain("Formula Helper");
+  });
+
   it("respects hidden and off-store apps from the live Store catalog", () => {
     const allIds = new Set(ids());
     for (const hiddenId of [
@@ -38,14 +67,10 @@ describe("store search", () => {
       "mailspring",
       "agent-native-git",
       "skyline",
-      "zed",
-      "ghostty",
-      "univer",
       "pixelorama",
       "readest",
       "marimo",
       "fontcraft",
-      "memos",
     ]) {
       expect(allIds.has(hiddenId)).toBe(false);
     }

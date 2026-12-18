@@ -12,6 +12,8 @@ import { privateAppDrafts } from "./PrivateAppDraft.ts";
 import { readModProposal, modProposalFolder } from "./ModProposals.ts";
 import { createModReview, proposalHash } from "./CommunityModReview.ts";
 import { createAppTab } from "./AppTab.ts";
+import { createLocalAppView } from "./LocalTab.ts";
+import { verifyLocalApp } from "./LocalAppVerify.ts";
 import { captureAppView } from "./AppViewCapture.ts";
 import { isIntelMac } from "./MacToolReleases.ts";
 import { createBackgroundGets, type GetStage } from "./BackgroundGet.ts";
@@ -58,6 +60,7 @@ import { createProductionBuilds } from "./ProductionBuild.ts";
 import { createLocalApps } from "./LocalApps.ts";
 import { createEditorStyles } from "./EditorStyles.ts";
 import type { AdaptationRequest } from "./ModAdaptation.ts";
+import { isReviewedConflict } from "./ReviewedTransaction.ts";
 import { createReviewedJobStore } from "./ReviewedJobStore.ts";
 import { createReviewedInstaller, type ReviewedItem } from "./ReviewedInstaller.ts";
 import {
@@ -322,16 +325,21 @@ async function confirmEditorSetup(
   return showSetupDialog(options, owner, signal);
 }
 
-function resolveBundledEditorDir(
+export function resolveBundledEditorDir(
   kind: "editor-mods" | "editor-defaults",
   id: string,
+  moduleDir = import.meta.dirname,
 ): string | undefined {
   const resources = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
+  const desktopDir = NodePath.resolve(
+    moduleDir,
+    NodePath.basename(moduleDir) === "dist-electron" ? ".." : "../..",
+  );
   const candidates = [
     ...(resources ? [NodePath.join(resources, kind, id)] : []),
-    ...(kind === "editor-mods"
-      ? [NodePath.resolve(import.meta.dirname, "../../../../agent-native/mods", id)]
-      : [NodePath.resolve(import.meta.dirname, "../../prod-resources/editor-defaults", id)]),
+    kind === "editor-mods"
+      ? NodePath.resolve(desktopDir, "../../agent-native/mods", id)
+      : NodePath.join(desktopDir, "prod-resources", kind, id),
   ];
   return candidates.find((dir) => {
     try {
@@ -371,6 +379,7 @@ export const sourceRequest = Schema.Struct({
     "cancelOpen",
     "cancelApproval",
     "reviewedAdapt",
+    "reviewedResume",
     "reviewedApply",
     "reviewedInspect",
     "reviewedDiscard",
@@ -389,6 +398,11 @@ export const sourceRequest = Schema.Struct({
     "localRollback",
     "localRemove",
     "localExport",
+    "localRename",
+    "localViewOpen",
+    "localViewBounds",
+    "localViewClose",
+    "localVerify",
     "modProposal",
     "modSubmit",
     "modPublish",
@@ -552,6 +566,7 @@ export const sourceRequest = Schema.Struct({
   frequency: Schema.optional(Schema.Literals(["weekly", "daily", "manual", "now"])),
   page: Schema.optional(Schema.Literals(["next", "previous"])),
   workspace: Schema.optional(Schema.String.check(Schema.isMaxLength(4096))),
+  waitMs: Schema.optional(Schema.Finite),
   retryStartup: Schema.optional(Schema.Boolean),
   reviewedPatch: Schema.optional(text),
   reviewedUrl: Schema.optional(Schema.String.check(Schema.isMaxLength(256))),
@@ -579,6 +594,7 @@ export const sourceRequest = Schema.Struct({
       icon: Schema.optional(Schema.String.check(Schema.isMaxLength(800_000))),
     }),
   ),
+  displayName: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
   reviewedCss: Schema.optional(text),
   reviewedDigest: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   listingEdit: Schema.optional(
@@ -1083,7 +1099,7 @@ export function createSourceLauncher(
     };
   }
   let verifiedPatches = new Set<string>();
-  async function catalog(selected?: SourceMod, active?: ReadonlyMap<string, boolean>) {
+  async function t3Catalog(selected?: SourceMod, active?: ReadonlyMap<string, boolean>) {
     if (!reviewed) {
       const cached = await team.cached();
       reviewed ??= cached;
@@ -1123,8 +1139,14 @@ export function createSourceLauncher(
         installedPatches.includes(current.patch) ? current : (prior?.payload ?? current),
       );
     }
-    const editorPatches = await editorEditions.reviewedIds();
-    return { mods, installedPatches, editorPatches, base, ...team.navigation() };
+    return { mods, installedPatches, base, ...team.navigation() };
+  }
+  async function catalog(selected?: SourceMod, active?: ReadonlyMap<string, boolean>) {
+    const [t3, editorPatches] = await Promise.all([
+      t3Catalog(selected, active),
+      editorEditions.reviewedIds(),
+    ]);
+    return { ...t3, editorPatches };
   }
   // Public cache names and instructions are editable. Only these reviewed payloads and the
   // bundled starters can cross the one-click boundary. Imports continue through manual review.
@@ -1134,14 +1156,16 @@ export function createSourceLauncher(
       copy: NonNullable<AdaptationRequest["candidate"]>;
       ids: string[];
       inspected?: string;
+      requestId?: string | undefined;
+      prompt?: string | undefined;
       owner: Electron.WebContents;
     }
   >();
   const adapting = new Set<string>();
-  async function trustedMods() {
+  async function trustedMods(appId?: string) {
     const result: ReviewedItem[] = [];
-    if (t3Supported) {
-      const { mods, installedPatches } = await catalog();
+    if (t3Supported && (appId === undefined || appId === "t3")) {
+      const { mods, installedPatches } = await t3Catalog();
       const stock = store.list();
       const undo = await editions.reviewedUndo();
       const status = await editions.status();
@@ -1189,14 +1213,18 @@ export function createSourceLauncher(
     }
     await Promise.all(
       editorSourceSpecs.map(async (spec) => {
+        if (appId !== undefined && appId !== spec.id) return;
         if (!macToolsSupported && (spec.id === "hyperframes" || spec.id === "opencode")) return;
         const pinned = spec.reviewedPatchSha256
           ? [{ name: spec.name, description: "", sha256: spec.reviewedPatchSha256 }]
           : [];
-        for (const patch of [...pinned, ...(spec.additionalReviewedPatches ?? [])]) {
-          const entry = await editorEditions
-            .batchPatch(spec.id, patch.sha256)
-            .catch(() => undefined);
+        const entries = await Promise.all(
+          [...pinned, ...(spec.additionalReviewedPatches ?? [])].map(async (patch) => ({
+            patch,
+            entry: await editorEditions.batchPatch(spec.id, patch.sha256).catch(() => undefined),
+          })),
+        );
+        for (const { patch, entry } of entries) {
           if (!entry) continue;
           const id = spec.id + ":" + patch.sha256;
           result.push({
@@ -1651,6 +1679,39 @@ export function createSourceLauncher(
       .catch(() => {});
   }
 
+  const localAppViews = new Map<
+    string,
+    {
+      owner: Electron.WebContents;
+      url: string;
+      tab: ReturnType<typeof createLocalAppView>;
+      rect?: Electron.Rectangle | null;
+      loaded?: boolean;
+      cleanup: () => void;
+    }
+  >();
+
+  function closeLocalAppView(appId: string) {
+    const entry = localAppViews.get(appId);
+    if (!entry) return;
+    localAppViews.delete(appId);
+    entry.cleanup();
+    entry.tab.detach();
+    const contents = entry.tab.view.webContents;
+    if (!contents.isDestroyed()) contents.close();
+  }
+
+  function captureLocalAppView(tabId: string, targetOwner: Electron.WebContents) {
+    const localId = tabId.startsWith("local:") ? tabId.slice("local:".length) : tabId;
+    const entry = localAppViews.get(localId);
+    if (!entry || entry.owner !== targetOwner || !entry.loaded) return undefined;
+    const window =
+      !targetOwner.isDestroyed() && Electron.BrowserWindow.fromWebContents(targetOwner);
+    if (!window || !entry.tab.isVisible(window)) return undefined;
+    const contents = entry.tab.view.webContents;
+    return contents.isDestroyed() ? undefined : contents;
+  }
+
   // A shell menu or dialog cannot draw over a native app view, so the view steps aside for it.
   // The renderer shows this picture in its place, so the app does not blank out.
   async function pictureOf(contents: Electron.WebContents | undefined) {
@@ -1687,11 +1748,13 @@ export function createSourceLauncher(
       retryStartup,
       reviewedPatch,
       reviewedUrl,
+      displayName,
       frequency,
       id,
       modId,
       version: release,
       workspace: expectedWorkspace,
+      waitMs,
       enabled,
       macApp,
       deferMacAgents,
@@ -1764,7 +1827,8 @@ export function createSourceLauncher(
           owner,
           { kind: captureKind, id, rect, guestWebContentsId },
           {
-            appTab: (tabId, targetOwner) => tabs.get(tabId)?.capture(targetOwner),
+            appTab: (tabId, targetOwner) =>
+              tabs.get(tabId)?.capture(targetOwner) ?? captureLocalAppView(tabId, targetOwner),
             t3View: (targetOwner) => view?.capture?.(targetOwner),
           },
         ),
@@ -1772,6 +1836,7 @@ export function createSourceLauncher(
     }
     if (
       action === "reviewedAdapt" ||
+      action === "reviewedResume" ||
       action === "reviewedApply" ||
       action === "reviewedInspect" ||
       action === "reviewedDiscard"
@@ -1780,11 +1845,15 @@ export function createSourceLauncher(
         throw new Error("Open the Store and try again.");
       adapting.add(id);
       try {
-        let previous = candidates.get(id);
-        if (previous?.owner.isDestroyed()) {
-          candidates.delete(id);
-          await NodeFS.promises.rm(previous.copy.workspace, { recursive: true, force: true });
-          previous = undefined;
+        const previous = candidates.get(id);
+        // A renderer reload doesn't stop a writer. Recover the exact copy without
+        // accepting a path from storage or carrying a previous inspection across reload.
+        if (action === "reviewedResume") {
+          if (!previous) return {};
+          if (!requestId || previous.requestId !== requestId || previous.owner !== owner)
+            throw new Error("This suggestion is no longer available.");
+          delete previous.inspected;
+          return { workspace: previous.copy.workspace, prompt: previous.prompt };
         }
         if (
           action !== "reviewedAdapt" &&
@@ -1799,12 +1868,22 @@ export function createSourceLauncher(
         }
         if (action === "reviewedAdapt" && previous)
           throw new Error("Review or discard the existing suggestion.");
+        // Only inspect this app's catalog. The complete trusted id below authorizes the request.
+        const appId = id.split(":")[0]!;
+        if (action === "reviewedAdapt") {
+          // Wait for successful siblings before taking a copy of the saved edition.
+          await installer.idle(appId);
+          if (disposed || owner.isDestroyed()) throw new Error("Open the Store and try again.");
+        }
+        if (action === "reviewedInspect" && previous) delete previous.inspected;
         // Direct in-app Get requests a single trusted mod. An existing grouped Store
         // conflict still offers all its references to the manual review flow.
         const selected = previous?.ids ?? installer.adaptationIds(id) ?? [id];
-        const rows = await trustedMods();
+        const rows = await trustedMods(appId);
         const target = rows.find((row) => row.id === id);
         if (
+          disposed ||
+          owner.isDestroyed() ||
           !target ||
           target.installed ||
           installer.active(target.appId) ||
@@ -1881,7 +1960,13 @@ export function createSourceLauncher(
         const result =
           app === "t3" ? await editions.adapt(request) : await editorEditions.adapt(app, request);
         if (result.candidate) {
-          candidates.set(id, { copy: result.candidate, ids: selected, owner });
+          candidates.set(id, {
+            copy: result.candidate,
+            ids: selected,
+            owner,
+            requestId,
+            prompt: result.prompt,
+          });
           return { workspace: result.candidate.workspace, prompt: result.prompt };
         }
         if (action === "reviewedInspect" && result.patch && previous)
@@ -1901,6 +1986,13 @@ export function createSourceLauncher(
         }
         if (result.applied) return { applied: true };
         return { patch: result.patch };
+      } catch (error) {
+        if (action === "reviewedApply" && isReviewedConflict(error) && error.sourceBuild) {
+          const candidate = candidates.get(id);
+          if (candidate) delete candidate.inspected;
+          return { applied: false, repair: error.message };
+        }
+        throw error;
       } finally {
         adapting.delete(id);
       }
@@ -1929,10 +2021,8 @@ export function createSourceLauncher(
       ) {
         // Each app's progress goes to the window that asked for it. A job already running for the
         // app keeps its own window.
-        const rows = await trustedMods();
-        for (const key of ids ?? []) {
-          const appId = rows.find((row) => row.id === key)?.appId;
-          if (appId && !gets.has(appId) && !installer.active(appId)) requesters.set(appId, owner);
+        for (const appId of await installer.appIds(ids ?? [])) {
+          if (!gets.has(appId) && !installer.active(appId)) requesters.set(appId, owner);
         }
       }
       const { reviewedStatus } = await installer.handle(action, ids, attemptId);
@@ -2371,6 +2461,16 @@ export function createSourceLauncher(
             "Prepare Store assets for this app locally. Keep the description to one sentence. Refine these files in place when the user requests changes. Write listing.json last each time. Do not push, deploy or change the app. Write listing.json with name (80 characters max) and description (500 max), app.yaml with the build and verification steps (16 KiB max), icon.png, tile-1.png and tile-2.png (each under 512 KiB). Use original artwork or accurate app screenshots without private data. Verify all files and stop for review.",
         };
     }
+    if (action === "localWebMods" || action === "localWebSetMod" || action === "localWebRemove")
+      return localWeb.handle(action, id, modId, enabled);
+    if (isLocalWebEditAction(id, action))
+      return localWeb.edit(action, id, { workspace: expectedWorkspace, reviewedPatch });
+    if (action === "localVerify") {
+      if (!expectedWorkspace) throw new Error("Missing local app workspace.");
+      const localId = await apps.findByWorkspace(expectedWorkspace);
+      if (!localId) throw new Error("No local app matches this workspace.");
+      return { verification: await verifyLocalApp({ apps, id: localId, waitMs }) };
+    }
     if (action === "create") return apps.create();
     if (action === "localList") return { apps: await apps.list() };
     if (action === "localImport") {
@@ -2380,26 +2480,125 @@ export function createSourceLauncher(
     if (action.startsWith("local")) {
       if (!id) throw new Error("Choose a local app.");
       switch (action) {
+        case "localRename":
+          await apps.rename(id, displayName ?? "");
+          break;
         case "localExport": {
           const parent = await chooseFolder("Export app", "Export here", owner, true);
           return parent ? { path: await apps.export(id, parent) } : {};
         }
         case "localWorkspace":
           return { workspace: await apps.workspace(id) };
-        case "localOpen":
-          return { url: await apps.open(id) };
-        case "localPreview":
-          return { url: await apps.preview(id) };
+        case "localOpen": {
+          const url = await apps.open(id);
+          const caps = await apps.capabilities(id, "saved");
+          return {
+            url,
+            ...(caps?.crossOriginIsolated ? { crossOriginIsolated: true } : {}),
+            ...(caps?.downloads ? { downloads: true } : {}),
+          };
+        }
+        case "localPreview": {
+          const url = await apps.preview(id);
+          const caps = await apps.capabilities(id, "preview");
+          return {
+            url,
+            ...(caps?.crossOriginIsolated ? { crossOriginIsolated: true } : {}),
+            ...(caps?.downloads ? { downloads: true } : {}),
+          };
+        }
+        case "localViewOpen": {
+          if (!owner || owner.isDestroyed()) throw new Error("App window closed.");
+          if (!reviewedUrl) throw new Error("Missing local app URL.");
+          const parsedUrl = URL.parse(reviewedUrl);
+          if (!parsedUrl || !parsedUrl.hostname.startsWith(`${id}-`)) {
+            throw new Error("Invalid local app URL.");
+          }
+          const head = await apps.serve(new Request(reviewedUrl, { method: "HEAD" }));
+          if (!head.ok) throw new Error("Local app edition is unavailable.");
+          const caps = await apps.capabilities(id, reviewedUrl);
+          const isSaved = parsedUrl.hostname === `${id}-saved.localapp.invalid`;
+          closeLocalAppView(id);
+          const tab = createLocalAppView({
+            url: reviewedUrl,
+            serve: (request) => apps.serve(request),
+            capabilities: caps,
+            ...(isSaved ? { storage: NodePath.join(root, "local-app-storage", id) } : {}),
+          });
+          const onGone = () => closeLocalAppView(id);
+          owner.once("destroyed", onGone);
+          owner.once("render-process-gone", onGone);
+          owner.once("did-navigate", onGone);
+          const entry: {
+            owner: Electron.WebContents;
+            url: string;
+            tab: ReturnType<typeof createLocalAppView>;
+            rect?: Electron.Rectangle | null;
+            loaded?: boolean;
+            cleanup: () => void;
+          } = {
+            owner,
+            url: reviewedUrl,
+            tab,
+            cleanup: () => {
+              owner.removeListener("destroyed", onGone);
+              owner.removeListener("render-process-gone", onGone);
+              owner.removeListener("did-navigate", onGone);
+            },
+          };
+          localAppViews.set(id, entry);
+          try {
+            await tab.ready;
+            if (localAppViews.get(id) !== entry) return {};
+            await tab.view.webContents.loadURL(reviewedUrl);
+            if (localAppViews.get(id) !== entry) return {};
+            entry.loaded = true;
+            if (entry.rect && !owner.isDestroyed()) {
+              const window = Electron.BrowserWindow.fromWebContents(owner);
+              if (window) tab.place(window, entry.rect);
+            }
+            return {
+              url: reviewedUrl,
+              ...(caps?.crossOriginIsolated ? { crossOriginIsolated: true } : {}),
+            };
+          } catch (error) {
+            if (localAppViews.get(id) === entry) closeLocalAppView(id);
+            throw error;
+          }
+        }
+        case "localViewBounds": {
+          if (!owner || owner.isDestroyed()) return {};
+          const entry = localAppViews.get(id);
+          if (!entry || entry.owner !== owner) {
+            if (still) return {};
+            if (rect) throw new Error("App is closed.");
+            return {};
+          }
+          if (still) return { still: await pictureOf(captureLocalAppView(id, owner)) };
+          entry.rect = rect ?? null;
+          if (entry.loaded) {
+            const window = entry.rect && Electron.BrowserWindow.fromWebContents(owner);
+            if (window) entry.tab.place(window, entry.rect);
+            else entry.tab.detach();
+          }
+          return {};
+        }
+        case "localViewClose":
+          closeLocalAppView(id);
+          break;
         case "localSave":
           if (!reviewedUrl) throw new Error("Preview the app before saving.");
           return { changed: await github.save(id, reviewedUrl) };
         case "localDiscard":
+          closeLocalAppView(id);
           await github.discard(id);
           break;
         case "localRollback":
+          closeLocalAppView(id);
           await github.rollback(id);
           break;
         case "localRemove":
+          closeLocalAppView(id);
           await apps.remove(id);
           break;
         default:
@@ -2437,8 +2636,6 @@ export function createSourceLauncher(
       }
       return styles.status(id, release);
     }
-    if (isLocalWebEditAction(id, action))
-      return localWeb.edit(action, id, { workspace: expectedWorkspace, reviewedPatch });
     // A passive turn check must never enter Review's tool setup or approval flow.
     // The supplied path is only a guard against a stale chat, never a checkout to open.
     if (action === "sourceDraft") {
@@ -2705,8 +2902,6 @@ export function createSourceLauncher(
       await codeServerProjects.clear();
       return {};
     }
-    if (action === "localWebMods" || action === "localWebSetMod" || action === "localWebRemove")
-      return localWeb.handle(action, id, modId, enabled);
     const tab = id && tabs.get(id);
     if (tab) {
       if (action === "close") await tab.close();
@@ -3329,11 +3524,12 @@ export function createSourceLauncher(
     },
     captureSources: {
       appTab: (tabId: string, targetOwner: Electron.WebContents) =>
-        tabs.get(tabId)?.capture(targetOwner),
+        tabs.get(tabId)?.capture(targetOwner) ?? captureLocalAppView(tabId, targetOwner),
       t3View: (targetOwner: Electron.WebContents) => view?.capture?.(targetOwner),
     },
     async dispose() {
       disposed = true;
+      for (const localId of localAppViews.keys()) closeLocalAppView(localId);
       warnings.abort();
       for (const pending of approvals.values()) pending.abort();
       const draining = gets.dispose();

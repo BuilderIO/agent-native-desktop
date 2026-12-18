@@ -8,7 +8,7 @@ import { toastManager } from "../ui/toast";
 import { TooltipProvider } from "../ui/tooltip";
 import { LauncherHome } from "./LauncherHome";
 import { LauncherSurface } from "./LauncherSurface";
-import { closeEditor, setEditor, startLocalApp } from "./library";
+import { closeEditor, setEditor, stageVerifiedLocalPreview, startLocalApp } from "./library";
 import "~/index.css";
 
 const mocks = vi.hoisted(() => ({
@@ -95,6 +95,8 @@ function setup() {
     }
     if (id !== "reading") throw new Error("Wrong workspace");
     switch (action) {
+      case "localRename":
+        break;
       case "localWorkspace":
         return { workspace: "/projects/reading" };
       case "localPreview":
@@ -163,7 +165,9 @@ it("keeps an isolated preview after recovering from a stale save", async () => {
   fixture.state.ready = true;
   await option("Preview");
   await expect.element(options()).toBeEnabled();
-  expect(frame()?.getAttribute("sandbox")).toBe("allow-scripts allow-same-origin allow-forms");
+  expect(frame()?.getAttribute("sandbox")).toBe(
+    "allow-scripts allow-same-origin allow-forms allow-modals",
+  );
   expect(frame()?.getAttribute("src")).toBe("about:blank#preview");
   // Read the actual submit event, which the iframe can block even when scripts run.
   await vi.waitFor(() => expect(frame()?.contentDocument?.body).toBeTruthy());
@@ -184,13 +188,11 @@ it("keeps an isolated preview after recovering from a stale save", async () => {
   refresh.reject(new Error("Invalid metadata"));
   await expect.element(screen.getByRole("alert")).toBeVisible();
   expect(frame()?.contentDocument?.querySelector("input")?.value).toBe("unsaved");
-  await options().click();
-  await expect.element(item("Keep in My Apps")).toBeDisabled();
-  await userEvent.keyboard("{Escape}");
+  await expect.element(button("Keep")).toBeDisabled();
   await option("Refresh preview");
   await expect.element(options()).toBeEnabled();
   fixture.state.changed = true;
-  await option("Keep in My Apps");
+  await page.getByRole("button", { name: "Keep", exact: true }).click();
   await expect.element(screen.getByRole("alert")).toBeVisible();
   expect(mocks.source).toHaveBeenCalledWith({
     action: "localSave",
@@ -199,21 +201,40 @@ it("keeps an isolated preview after recovering from a stale save", async () => {
   });
   expect(fixture.state.saved).toBe(0);
   expect(toast).not.toHaveBeenCalled();
-  await options().click();
-  await expect.element(item("Keep in My Apps")).toBeDisabled();
-  await userEvent.keyboard("{Escape}");
+  await expect.element(button("Keep")).toBeDisabled();
   await act(() => closeEditor("local:reading"));
   await button("Reading list").click();
   expect(mocks.source).not.toHaveBeenCalledWith({ action: "localOpen", id: "reading" });
   fixture.state.changed = false;
   await option("Preview");
-  await option("Keep in My Apps");
+  await page.getByRole("button", { name: "Keep", exact: true }).click();
   await vi.waitFor(() => expect(frame()?.getAttribute("src")).toBe("about:blank#saved"));
   expect(fixture.state.saved).toBe(1);
   expect(toast).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ type: "success", title: "Saved to My Apps" }),
   );
   expect(mocks.chat.mock.calls).toEqual([["/projects/reading", ""]]);
+});
+
+it("renames a saved app without reloading the running frame", async () => {
+  using fixture = setup();
+  fixture.state.saved = 1;
+  await using screen = await renderLauncher();
+  await screen.getByRole("button", { name: "Reading list", exact: true }).click();
+  const frame = screen.container.querySelector("iframe");
+  await option("Rename…");
+  const input = page.getByRole("textbox", { name: "App name" });
+  await input.fill("   ");
+  await expect.element(page.getByRole("button", { name: "Rename", exact: true })).toBeDisabled();
+  await input.fill("  Books  ");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(frame?.title).toBe("Books"));
+  expect(screen.container.querySelector("iframe")).toBe(frame);
+  expect(mocks.source).toHaveBeenCalledWith({
+    action: "localRename",
+    id: "reading",
+    displayName: "Books",
+  });
 });
 
 it("reopens a saved app, edits it and removes it only after confirmation", async () => {
@@ -244,7 +265,7 @@ it("reopens a saved app, edits it and removes it only after confirmation", async
   await options().click();
   await expect.element(item("Save changes")).toBeVisible();
   await userEvent.keyboard("{Escape}");
-  await option("Discard changes");
+  await option("Discard unsaved edits…");
   expect(mocks.confirm).toHaveBeenLastCalledWith(expect.any(String), {
     variant: "destructive",
     confirmLabel: "Discard",
@@ -330,7 +351,7 @@ it("reports a failed reopen without claiming Keep succeeded", async () => {
   using toast = vi.spyOn(toastManager, "add");
   await act(() => startLocalApp("reading"));
   await option("Preview");
-  await option("Keep in My Apps");
+  await page.getByRole("button", { name: "Keep", exact: true }).click();
   await expect.element(screen.getByText(/Could not reopen this app/)).toBeVisible();
   expect(fixture.state.saved).toBe(1);
   expect(toast).not.toHaveBeenCalled();
@@ -350,13 +371,13 @@ it("keeps an unsaved note when opening and closing a local app listing twice", a
   note.value = "Finish chapter three";
   frame.contentDocument!.body.append(note);
   for (let attempt = 0; attempt < 2; attempt++) {
-    await option("Publish to Store");
+    await option("Submit for review");
     await button("Close listing").click();
     if (attempt === 0) {
       await act(() => startLocalApp("other"));
       await options().click();
       await expect.element(item("Discard draft")).toBeVisible();
-      expect(item("Publish to Store").query()).toBeNull();
+      expect(item("Submit for review").query()).toBeNull();
       mocks.confirm.mockResolvedValueOnce(false);
       await item("Discard draft").click();
       expect(mocks.confirm).toHaveBeenLastCalledWith(expect.any(String), {
@@ -386,4 +407,58 @@ it("opens the app sharing waitlist from My Apps", async () => {
   const dialog = page.getByRole("dialog", { name: "App sharing is coming soon" });
   await expect.element(dialog).toBeVisible();
   await expect.element(dialog.getByRole("button", { name: "Join waitlist" })).toBeVisible();
+});
+
+it("surfaces actionable preview errors without leaking host paths and opens COI views for verified previews", async () => {
+  using fixture = setup();
+  const extraCalls: Array<{ action: string; id?: string; reviewedUrl?: string }> = [];
+  const baseImpl = mocks.source.getMockImplementation()!;
+  let previewError = "public/.htaccess: hidden files are not served. Remove dotfiles when copying.";
+  mocks.source.mockImplementation(
+    async (req: { action: string; id?: string; reviewedUrl?: string }) => {
+      if (
+        req.action === "localViewOpen" ||
+        req.action === "localViewBounds" ||
+        req.action === "localViewClose"
+      ) {
+        extraCalls.push(req);
+        return {};
+      }
+      if (req.action === "localPreview" && previewError) {
+        throw new Error(previewError);
+      }
+      if (req.action === "localPreview") {
+        return { url: "t3code-dev://reading-v1.localapp.invalid/", crossOriginIsolated: true };
+      }
+      return baseImpl(req);
+    },
+  );
+
+  await using screen = await renderLauncher();
+  await act(() => startLocalApp("reading", undefined, "openDAW"));
+  await option("Preview");
+  await expect.element(screen.getByRole("alert")).toBeVisible();
+  expect(screen.getByRole("alert").element().textContent).toContain("public/.htaccess");
+  expect(screen.container.querySelector("iframe")).toBeNull();
+
+  // Verified preview stages directly in the editor and uses the top-level WebContentsView for COI apps.
+  previewError = "";
+  await act(() =>
+    stageVerifiedLocalPreview({
+      id: "reading",
+      url: "t3code-dev://reading-v1.localapp.invalid/",
+      crossOriginIsolated: true,
+    }),
+  );
+  await vi.waitFor(() =>
+    expect(extraCalls).toContainEqual({
+      action: "localViewOpen",
+      id: "reading",
+      reviewedUrl: "t3code-dev://reading-v1.localapp.invalid/",
+    }),
+  );
+  expect(screen.container.querySelector("iframe")).toBeNull();
+  expect(screen.container.querySelector('[data-launcher-coi-view="reading"]')).not.toBeNull();
+  await expect.element(page.getByRole("button", { name: "Keep", exact: true })).toBeEnabled();
+  expect(fixture.state.saved).toBe(0);
 });

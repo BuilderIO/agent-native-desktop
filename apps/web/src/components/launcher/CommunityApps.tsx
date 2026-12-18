@@ -6,7 +6,7 @@ import { DesktopAppActivationPlatform } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
-import { IconBrandGithub, IconBrandGithubFilled } from "@tabler/icons-react";
+import { IconBrandGithub } from "@tabler/icons-react";
 import { StarIcon, ArrowUpRightIcon, UploadIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from "react";
 import { buildThreadRouteParams } from "~/threadRoutes";
@@ -27,6 +27,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { canGet, editors, setEditor, startLocalApp } from "./library";
 import { source, type AppListing, type CommunityListing } from "./sourceClient";
 import { formatLauncherError } from "./launcherError";
+import { recordStarPromptFriction } from "../GitHubStarPrompt";
 import { choices, startSourceAgent } from "./sourceAgent";
 import { useAdaptationHost } from "./useAdaptationHost";
 import { requestConnectAi } from "~/lib/connectAi";
@@ -154,6 +155,7 @@ function AgentSetup({
           ? gt("Get {name}", { name: catalog.name })
           : gt("Import from GitHub");
   function fail(message: string) {
+    recordStarPromptFriction();
     setError(message);
     setBusy(false);
     onSettled?.({ status: "failed", detail: message });
@@ -174,19 +176,23 @@ function AgentSetup({
           : task,
       );
       if (signal?.aborted) return;
-      const { workspace, prompt } = result;
+      const { workspace, prompt, name: importedName } = result;
       const id = task.action === "githubImport" ? result.id : task.id;
       if (!workspace || !prompt || !id) {
         fail(gt("Could not prepare the app workspace."));
         return;
       }
+      const threadTitle =
+        task.action === "githubImport" && !catalog && importedName
+          ? gt("Import {name}", { name: importedName })
+          : title;
       const ref = await startSourceAgent(
         host,
         host.platform,
         selected,
         workspace,
         prompt,
-        title,
+        threadTitle,
         () => {},
         undefined,
         signal,
@@ -195,7 +201,7 @@ function AgentSetup({
       onSettled?.({ status: "opened" });
       await nav({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
       if (signal?.aborted) return;
-      if (task.action === "githubImport") startLocalApp(id);
+      if (task.action === "githubImport") startLocalApp(id, undefined, importedName);
       else setEditor("local:" + id, true);
       close();
     } catch (e) {
@@ -421,11 +427,7 @@ export function GitHubImport({
           disabled={disabled}
           onClick={() => setOpen(true)}
         >
-          {label ? (
-            <IconBrandGithubFilled aria-hidden="true" />
-          ) : (
-            <IconBrandGithub aria-hidden="true" />
-          )}
+          <IconBrandGithub aria-hidden="true" />
           {label ?? gt("Import")}
         </Button>
       )}
@@ -550,14 +552,14 @@ export function AppPublishing({
         <>
           {(status?.update || status?.pending || status?.retryUpdate) && (
             <MenuItem disabled={disabled} onClick={() => setOpen("update")}>
-              <IconBrandGithubFilled />
+              <IconBrandGithub aria-hidden="true" />
               {status.retryUpdate ? gt("Retry update") : gt("Update from GitHub")}
             </MenuItem>
           )}
           {!status?.isPrivate && (
             <MenuItem disabled={disabled} onClick={onPublish}>
               <UploadIcon />
-              {gt("Publish to Store")}
+              {gt("Submit for review")}
             </MenuItem>
           )}
         </>,

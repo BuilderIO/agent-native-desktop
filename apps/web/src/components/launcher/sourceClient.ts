@@ -1,4 +1,4 @@
-import type { ReviewedCommand } from "@t3tools/contracts";
+import type { AppVerifyImportResult, ReviewedCommand } from "@t3tools/contracts";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import type { LocalWebId } from "@t3tools/shared/localWebApps";
 import type { ModListing } from "./submitListing";
@@ -139,6 +139,7 @@ type Request = {
     | "cancelOpen"
     | "cancelApproval"
     | "reviewedAdapt"
+    | "reviewedResume"
     | "reviewedInspect"
     | "reviewedDiscard"
     | ReviewedCommand
@@ -149,10 +150,15 @@ type Request = {
     | "localPreview"
     | "localOpen"
     | "localSave"
+    | "localRename"
     | "localDiscard"
     | "localRollback"
     | "localRemove"
     | "localExport"
+    | "localViewOpen"
+    | "localViewBounds"
+    | "localViewClose"
+    | "localVerify"
     | "modProposal"
     | "modSubmit"
     | "modPublish"
@@ -313,6 +319,7 @@ type Request = {
   frequency?: "daily" | "manual" | "weekly" | "now";
   page?: "next" | "previous";
   workspace?: string;
+  waitMs?: number;
   retryStartup?: boolean;
   reviewedPatch?: string;
   reviewedUrl?: string;
@@ -336,6 +343,7 @@ type Request = {
   cancel?: boolean;
   /** editorViewOriginal: hold the editor's views in other windows still for `switchId`. */
   hold?: boolean;
+  displayName?: string;
   macApp?: { name: string; url: string; icon?: string };
   reviewedCss?: string;
   reviewedDigest?: string;
@@ -427,6 +435,7 @@ type Reply = Partial<SourceStatus> & {
   submission?: { repo: string; status: "pending" };
   prompt?: string;
   applied?: boolean;
+  repair?: string;
   reviewedStatus?: import("./useReviewedMods").ReviewedStatus;
   version?: string;
   available?: string | null;
@@ -439,6 +448,7 @@ type Reply = Partial<SourceStatus> & {
   previousPage?: boolean;
   nextPage?: boolean;
   id?: string;
+  name?: string;
   apps?: Array<{
     id: string;
     name: string;
@@ -447,6 +457,9 @@ type Reply = Partial<SourceStatus> & {
     draft?: boolean;
   }>;
   url?: string;
+  crossOriginIsolated?: boolean;
+  downloads?: boolean;
+  verification?: AppVerifyImportResult;
   editionUrl?: string;
   css?: string;
   draftDigest?: string;
