@@ -2438,8 +2438,10 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
     if (found.length === 0) return toolResult(call.id, "No matching deferred tools found");
     return loadTools(tools, call.id, found);
   }
+  const mock = nextMock(sample, name, testCase.setup.mocks?.[name], input);
   if (
     testCase.setup.workspaceApps &&
+    (mock === undefined || mock === "default") &&
     (name.startsWith("agent_native_app") ||
       name === "agent_native_tool_search" ||
       name === normalizeToolName(providerGmailTool.name))
@@ -2468,7 +2470,6 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
       '`fields` values are saved as files. Leave out `value` and `delivery: "secretRef"`.',
     );
   }
-  const mock = nextMock(sample, name, testCase.setup.mocks?.[name], input);
   if (isT3Name(call.name) && PREVIEW_TOOLS.has(name)) {
     if (testCase.setup.world?.browserAgentAccess === false)
       return failed(
@@ -2501,6 +2502,8 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
   }
   // `{"$error": "..."}` fails the call with that text, as T3 reports a forge error.
   if (isRecord(mock) && typeof mock.$error === "string") return failed(mock.$error);
+  if (name.startsWith("agent_native_app") && isRecord(mock) && mock.status === "error")
+    return failed(valueText(mock));
   if (isT3Name(call.name)) {
     const refused = productRefusal(sample, name, input);
     if (refused !== undefined) return failed(refused);

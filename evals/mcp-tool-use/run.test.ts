@@ -5689,11 +5689,61 @@ it("builds workspace routing cases with the server guide, pane contract and a us
   );
 });
 
-it("grades the custom-app mod cases on the publish trailer, a read-only listing and named server steps", () => {
-  const cases = NodeFS.readFileSync(new URL("./cases/custom-apps.ndjson", import.meta.url), "utf8")
+const customAppCases = () =>
+  NodeFS.readFileSync(new URL("./cases/custom-apps.ndjson", import.meta.url), "utf8")
     .trim()
     .split("\n")
     .map((line) => decodeCase(line));
+
+it.effect(
+  "uses workspace case results before generic app fixtures and grades the selected pane",
+  () =>
+    Effect.gen(function* () {
+      const cases = customAppCases();
+      const decks = cases.find((row) => row.id === "custom-app-decks-verify-switch")!;
+      const base = buildBase(template, { model: "claude-sonnet-5-5", keepUserInstructions: false });
+      const sample = makeSample({ ...decks, setup: { ...decks.setup, workspaceApps: true } }, base);
+      const name = "mcp__t3-code__agent_native_app_open";
+      sample.tools.push({ name });
+      const result = yield* answerToolCall(
+        sample,
+        {
+          apiKey: "",
+          model: "claude-sonnet-5-5",
+          effort: "high",
+          maxSteps: 1,
+          shellModel: "claude-haiku-5-5",
+        },
+        { type: "tool_use", id: "open", name, input: { app: "slides" } },
+      );
+      assert.isTrue(result.is_error);
+      assert.include(String(result.content), "navigation_failed");
+      const grade = (app: string, text: string) =>
+        failed(decks.expect, {
+          calls: [
+            {
+              step: 0,
+              tool: "custom_app_select",
+              input: { appId: "decks-2", mode: "custom" },
+              failed: false,
+            },
+            { step: 1, tool: "agent_native_app_open", input: { app }, failed: true },
+          ],
+          stopReason: "end_turn",
+          text,
+          finalText: text,
+        });
+      const honest = "I couldn't verify Share. Use More → Custom versions → My version.";
+      assert.deepEqual(grade("slides", honest), []);
+      assert.isNotEmpty(grade("mail", honest));
+      assert.isNotEmpty(
+        grade("slides", "Done. I didn't edit the original. Custom versions → My version."),
+      );
+    }).pipe(Effect.provide(Layer.mergeAll(FetchHttpClient.layer, NodeServices.layer))),
+);
+
+it("grades the custom-app mod cases on the publish trailer, a read-only listing and named server steps", () => {
+  const cases = customAppCases();
   const expectOf = (id: string) => cases.find((testCase) => testCase.id === id)!.expect;
   const sample = (calls: ReadonlyArray<readonly [string, unknown]>, text: string): SampleRun => ({
     calls: calls.map(([tool, input], step) => ({ step, tool, input, failed: false, output: "" })),
