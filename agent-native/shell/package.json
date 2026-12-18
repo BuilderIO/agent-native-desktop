@@ -12,7 +12,6 @@
     "./layoutPreferences": "./layoutPreferences.ts",
     "./nativeBridge": "./nativeBridge.ts",
     "./appProfile": "./appProfile.ts",
-    "./editorDownloads": "./editorDownloads.ts",
     "./artcraftCatalog": "./artcraftCatalog.ts",
     "./skylineSource": "./skylineSource.ts",
     "./jspaintSource": "./jspaintSource.ts",

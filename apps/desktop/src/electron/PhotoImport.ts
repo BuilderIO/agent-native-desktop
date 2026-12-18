@@ -1,4 +1,4 @@
-import { editorDownloads } from "@agent-native/shell/editorDownloads";
+import { editorDownloads } from "@agent-native/shell/artcraftCatalog";
 // Compatibility path for the stock archive only. Source editions own their file inbox.
 // Only arm a new import frame. Never send synthetic drops to an existing editor.
 function importPhoto(origin: string) {
@@ -48,7 +48,7 @@ export function photoImportScript(
     url.search !== "?photoCopy" ||
     app.version !== "0.24.6" ||
     (app.sha256 !== "70021a1f6c209a2aed6f408faa65baafe6c84981c2ad9200513ebeefaa9348d8" &&
-      app.sha256 !== editorDownloads.photocraft.sha256)
+      (!editorDownloads.photocraft || app.sha256 !== editorDownloads.photocraft.sha256))
   )
     return "";
   return `<script>(${importPhoto.toString()})(${JSON.stringify(origin)});</script>`;

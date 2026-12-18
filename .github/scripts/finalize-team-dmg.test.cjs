@@ -1,9 +1,17 @@
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
 const { createHash } = require("node:crypto");
-const { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = require("node:fs");
+const {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} = require("node:fs");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
+const { pathToFileURL } = require("node:url");
 const test = require("node:test");
 const { gunzipSync } = require("node:zlib");
 
@@ -119,7 +127,7 @@ test("team feed selects the verified app for each Mac and preserves the arm64 fa
   assert.throws(() => assemble(join(root, "stale")), /0\.2\.1072/);
 });
 
-test("each Desktop version pins both standalone editor archives without following latest", (t) => {
+test("each Desktop version pins both standalone editor archives without following latest", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "desktop-downloads-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   mkdirSync(join(dir, "agent-native/shell"), { recursive: true });
@@ -144,6 +152,14 @@ test("each Desktop version pins both standalone editor archives without followin
         ".zip",
     );
     assert.equal(second[app].url, first[app].url.replace("v0.2.100", "v0.2.101"));
+  }
+  const catalog = join(dir, "agent-native/shell/artcraftCatalog.ts");
+  copyFileSync(join(__dirname, "../../agent-native/shell/artcraftCatalog.ts"), catalog);
+  const { artcraftCatalog } = await import(pathToFileURL(catalog).href);
+  for (const id of apps) {
+    const { url, sha256, version } = artcraftCatalog.find((app) => app.id === id).web;
+    assert.deepEqual({ url, sha256 }, second[id]);
+    assert.equal(version, id === "figcraft" ? "0.20.0" : "0.24.6");
   }
   assert.equal(first.figcraft.sha256, second.figcraft.sha256);
   assert.notEqual(first.photocraft.sha256, second.photocraft.sha256);

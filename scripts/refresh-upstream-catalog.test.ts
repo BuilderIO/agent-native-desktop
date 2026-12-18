@@ -2,6 +2,7 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import { artcraftCatalog } from "../agent-native/shell/artcraftCatalog.ts";
 import { expect, it } from "vite-plus/test";
 import {
   checkPinConsistency,
@@ -35,6 +36,27 @@ it("parses real artcraftCatalog.ts and t3Guest.ts and validates cross-file consi
 
   const consistency = checkPinConsistency(repoRoot, catalog, t3);
   expect([...consistency.entries()]).toEqual([]);
+});
+
+it.each(["figcraft", "photocraft"])("keeps %s refreshable before release overrides", async (id) => {
+  const source = await NodeFSP.readFile(
+    NodePath.join(repoRoot, "agent-native/shell/artcraftCatalog.ts"),
+    "utf8",
+  );
+  const pin = parseArtcraftCatalog(source).find((app) => app.id === id)!;
+  expect(artcraftCatalog.find((app) => app.id === id)?.web).toMatchObject({
+    version: pin.version,
+    url: pin.url,
+    sha256: pin.sha256,
+  });
+  const next = {
+    version: "9.9.9",
+    url: pin.url.replaceAll(pin.version, "9.9.9"),
+    sha256: "a".repeat(64),
+  };
+  const updated = updateArtcraftEntry(source, id, next);
+  expect(parseArtcraftCatalog(updated).find((app) => app.id === id)).toMatchObject(next);
+  expect(updated).toContain(`...editorDownloads.${id}`);
 });
 
 it("selects only non-draft non-prerelease stable releases with matching assets", () => {

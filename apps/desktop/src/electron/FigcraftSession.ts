@@ -1,4 +1,4 @@
-import { editorDownloads } from "@agent-native/shell/editorDownloads";
+import { editorDownloads } from "@agent-native/shell/artcraftCatalog";
 type SessionDocTab = {
   id: number;
   index: number;
@@ -413,7 +413,8 @@ export function figcraftSessionScript(
   if (
     app &&
     (app.version !== FIGCRAFT_VERSION ||
-      (app.sha256 !== FIGCRAFT_SHA256 && app.sha256 !== editorDownloads.figcraft.sha256))
+      (app.sha256 !== FIGCRAFT_SHA256 &&
+        (!editorDownloads.figcraft || app.sha256 !== editorDownloads.figcraft.sha256)))
   )
     return undefined;
   const target = JSON.stringify(origin).replaceAll("<", "\\u003c");
