@@ -265,6 +265,16 @@ export const univerEditorSpec: PnpmViteEditorSourceSpec & EditorSourceSpec = {
       sha256: sourcePackages["univer-formula-auditor"].patchId,
     },
     {
+      name: sourcePackages["univer-unpivot-columns"].manifest.title,
+      description: sourcePackages["univer-unpivot-columns"].manifest.description,
+      sha256: sourcePackages["univer-unpivot-columns"].patchId,
+    },
+    {
+      name: sourcePackages["univer-match-names"].manifest.title,
+      description: sourcePackages["univer-match-names"].manifest.description,
+      sha256: sourcePackages["univer-match-names"].patchId,
+    },
+    {
       name: sourcePackages["univer-agent-mentions"].manifest.title,
       description: sourcePackages["univer-agent-mentions"].manifest.description,
       sha256: sourcePackages["univer-agent-mentions"].patchId,
@@ -383,9 +393,10 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         sha256: sourcePackages["excalidraw-dark"].patchId,
       },
       {
-        name: "Slides sidebar",
+        name: sourcePackages["excalidraw-slides"].manifest.title,
         description: sourcePackages["excalidraw-slides"].manifest.description,
         sha256: sourcePackages["excalidraw-slides"].patchId,
+        previousPatchIds: sourcePackages["excalidraw-slides"].previousPatchIds,
       },
       {
         name: "Frame Navigator",

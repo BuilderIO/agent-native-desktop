@@ -59,6 +59,7 @@ const websites = new Map([
   ["chrome-devtools", "https://developer.chrome.com/docs/devtools/"],
   ["storybook", "https://storybook.js.org/"],
   ["syncthing", "https://syncthing.net/"],
+  ["immich", "https://immich.app/"],
   ["open-webui", "https://openwebui.com/"],
   ["comfyui", "https://www.comfy.org/"],
   ["orca", "https://orca.dev/"],

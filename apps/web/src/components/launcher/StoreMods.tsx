@@ -272,6 +272,7 @@ function NoModResults() {
 const STORE_BROWSER_MOD_APPS: readonly NativeExternalAppId[] = [
   "zen",
   "brave",
+  "zed",
   "lapce",
   "codeedit",
   "compositor",

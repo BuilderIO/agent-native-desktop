@@ -4,6 +4,8 @@ import compactRows from "./previews/compact-after.jpg";
 const captures = [
   "univer-agent-mentions",
   "univer-formula-auditor",
+  "univer-unpivot-columns",
+  "univer-match-names",
   "browser-element-picker",
   "rows",
   "simple-sidebar",
@@ -46,6 +48,8 @@ export function modScreenshots(id: string): readonly string[] {
     id === "super-productivity-freshstart" ||
     id === "univer-agent-mentions" ||
     id === "univer-formula-auditor" ||
+    id === "univer-unpivot-columns" ||
+    id === "univer-match-names" ||
     id === "browser-element-picker" ||
     id === "photocraft-darkroom"
   )

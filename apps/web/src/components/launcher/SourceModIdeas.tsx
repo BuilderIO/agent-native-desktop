@@ -14,7 +14,7 @@ import {
   InboxIcon,
   LayersIcon,
   ListChecksIcon,
-  ListOrderedIcon,
+  PlayIcon,
   MoonIcon,
   MessageCircleIcon,
   PaletteIcon,
@@ -222,6 +222,26 @@ const ideas = new Map(
         icon: HighlighterIcon,
         instructions: sourcePackages["univer-formula-auditor"].manifest.metadata.intent,
       },
+      {
+        name: msg("Unpivot columns"),
+        capture: "univer-unpivot-columns" as const,
+        patchSha256: sourcePackages["univer-unpivot-columns"].patchId,
+        patchSummary: msg(
+          "Turn twelve monthly columns into a clean list of dates and sales with each customer still attached.",
+        ),
+        icon: TableIcon,
+        instructions: sourcePackages["univer-unpivot-columns"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Match names"),
+        capture: "univer-match-names" as const,
+        patchSha256: sourcePackages["univer-match-names"].patchId,
+        patchSummary: msg(
+          "Pair 'Acme, Inc.' with 'ACME Incorporated' across two lists and leave ambiguous matches for review.",
+        ),
+        icon: WorkflowIcon,
+        instructions: sourcePackages["univer-match-names"].manifest.metadata.intent,
+      },
     ],
     opencode: [
       {
@@ -278,12 +298,12 @@ const ideas = new Map(
         instructions: sourcePackages["excalidraw-dark"].manifest.metadata.intent,
       },
       {
-        name: msg("Slides sidebar"),
+        name: msg("Present frames"),
         patchSha256: sourcePackages["excalidraw-slides"].patchId,
         patchSummary: msg(
-          "Open Slides in the sidebar to see your frames as numbered slides. Sort left to right puts them in canvas order after you duplicate or drag a frame.",
+          "Use the arrow keys to move between frames and Esc to return to your canvas.",
         ),
-        icon: ListOrderedIcon,
+        icon: PlayIcon,
         instructions: sourcePackages["excalidraw-slides"].manifest.metadata.intent,
       },
       {
