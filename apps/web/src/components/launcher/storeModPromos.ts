@@ -430,6 +430,11 @@ const picks = [
     name: msg("Check anchors"),
     search: "check anchors",
   },
+  ...staticEditorListings.map((mod) => ({
+    ...mod,
+    id: mod.promoId,
+    listingId: mod.appId + ":" + mod.id,
+  })),
   {
     id: "open-webui-compare-answers",
     listingId: "open-webui:compare-answers",
@@ -493,11 +498,6 @@ const picks = [
     name: msg("Check fringes", { $context: "PhotoCraft Select and Mask View Mode command" }),
     search: "check fringes",
   },
-  ...staticEditorListings.map((mod) => ({
-    ...mod,
-    id: mod.promoId,
-    listingId: mod.appId + ":" + mod.id,
-  })),
   {
     id: "mail-priority-inbox",
     appId: "mail-2",
