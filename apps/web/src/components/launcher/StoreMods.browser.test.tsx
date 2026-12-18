@@ -149,8 +149,9 @@ it("opens a filtered-out mod from one batch and undoes only the app’s last cha
   await expect.element(code).toHaveFocus();
   expect(scroller.scrollTop).toBe(100);
   await expect
-    .element(screen.getByRole("button", { name: "Manage Code window" }))
+    .element(screen.getByRole("article", { name: "Code window" }))
     .not.toBeInTheDocument();
+  await expect.element(batch.getByRole("button", { name: "Manage Code window" })).toBeEnabled();
   const undo = screen.getByRole("button", { name: "Undo last change" });
   await expect.element(undo).toHaveTextContent("Undo 2 mods");
   await expect.element(undo).toHaveAccessibleDescription("Code window, Present frames");

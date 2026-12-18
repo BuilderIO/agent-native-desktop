@@ -7,6 +7,8 @@ import {
   LAUNCHER_T3_UPDATE_CHANNEL,
 } from "../ipc/channels.ts";
 import type { LauncherPackageUpgrade, LauncherTransfer } from "./LauncherPackages.ts";
+import { createPresentonRuntime, preparePresenton } from "./PresentonRuntime.ts";
+import { createOpenDesignRuntime } from "./OpenDesignRuntime.ts";
 import { withLocalModWork } from "./LocalModActivity.ts";
 import { createStockDownloads, readBundledStock, type BundledStock } from "./EditorStock.ts";
 import { publishModRepository } from "./ModRepository.ts";
@@ -848,7 +850,10 @@ export function createSourceLauncher(
     const fetched = spec && stockDownloads.resolve(spec);
     return fetched ? { ...fetched, id: "stock" } : bundledStock(id);
   }
+  const presentonRoot = NodePath.join(root, "presenton");
+  const presenton = createPresentonRuntime(presentonRoot);
   const editorEditions = createEditorSourceEditions(NodePath.join(root, "editor-source"), {
+    preparePresenton: (workspace, node) => preparePresenton(workspace, presentonRoot, node),
     basePatchesDir: (id) => resolveBundledEditorDir("editor-mods", editorModsName(id)),
     bundledStock: (id) => {
       const stock = releaseStock(id);
@@ -860,6 +865,18 @@ export function createSourceLauncher(
     onStage: reportGetStage,
     ...editorEditionsOptions,
   });
+  const openDesign = createOpenDesignRuntime(NodePath.join(root, "opendesign"));
+  function runtimeHandler(id: string, dist: string) {
+    if (id !== "opendesign" && id !== "presenton") return undefined;
+    const guestOrigin = new URL(origin).protocol + "//" + id + ".artcraft.invalid";
+    return async (request: Request) => {
+      const context = await editorEditions.runtimeContext(id);
+      if (disposed || !context) return new Response(null, { status: 503 });
+      return id === "opendesign"
+        ? openDesign.handle(request, { ...context, origin: guestOrigin })
+        : presenton.handle(request, { ...context, origin: guestOrigin, dist });
+    };
+  }
   const studio = createHyperFrames(NodePath.join(root, "hyperframes"), {
     onFallback: () => reportFallback("HyperFrames"),
     activeFrontendDist: () => editorEditions.activeDist("hyperframes"),
@@ -993,8 +1010,21 @@ export function createSourceLauncher(
       reportReplay("failed");
     }
   };
+  let scheduledReplay: Electron.WebContents | undefined;
   async function checkOnOpen() {
-    await updates.onOpen(() => withLocalModWork(() => upgrade(true)));
+    await updates.onOpen(async () => {
+      const owner = shellWindow;
+      if (!owner || owner.isDestroyed() || disposed || (await builds.paused("t3"))) return false;
+      const current = await editions.status();
+      if (current.preview || current.skipAutomatic) return false;
+      if (!current.updatePending && (!current.saved || !(await standaloneStatus()).updatePending))
+        return true;
+      if (owner !== shellWindow || owner.isDestroyed()) return false;
+      scheduledReplay = owner;
+      owner.send(LAUNCHER_T3_UPDATE_CHANNEL, "automatic");
+      // Keep the scheduler's retry deadline until a tool has actually committed the update.
+      return false;
+    });
     refreshSidebar?.();
   }
   const launched = (current: NodeFS.Stats, previous: NodeFS.Stats) => {
@@ -1295,7 +1325,7 @@ export function createSourceLauncher(
             // Rust editors reserve their 10 GiB cold build start (8 GiB budget over the
             // 6,063 MiB measured peak, plus the 2 GiB floor) as 11 decimal GB.
             ...(!entry.prepared
-              ? { setupGB: spec.id === "excalidraw" ? 4 : spec.kind === "rust-trunk" ? 11 : 5 }
+              ? { setupGB: spec.id === "excalidraw" ? 4 : setupFreeGB(spec) }
               : {}),
             ...(entry.blocked ? { disabledReason: entry.blocked } : {}),
           });
@@ -1573,7 +1603,7 @@ export function createSourceLauncher(
     try {
       const current = automatic ? await editions.status() : undefined;
       if (!automatic || (current?.updatePending && !current.preview && !current.skipAutomatic)) {
-        if (automatic || checkingUpdate) reportReplay("running");
+        if (automatic) reportReplay("running");
         try {
           const outcome = await editions.upgrade(automatic);
           if (outcome === "skipped") return false;
@@ -3285,6 +3315,14 @@ export function createSourceLauncher(
       return { ...result, version: host.activeVersion?.() ?? version };
     }
     if (action === "status") return details();
+    if (action === "upgrade" && background) {
+      if (!owner || owner !== scheduledReplay || owner !== shellWindow || owner.isDestroyed())
+        return { applied: false };
+      scheduledReplay = undefined;
+      if ((await updates.status()).schedule === "manual") return { applied: false };
+      const applied = await withLocalModWork(() => upgrade(true));
+      return { ...(await details()), applied };
+    }
     if (action === "catalog")
       return mod ? catalog(validate(mod)) : catalog(undefined, installer.activePatches("t3"));
     if (busy && action === "close") {
@@ -3340,7 +3378,7 @@ export function createSourceLauncher(
             throw error;
           });
           if (open && standaloneRetry) return { enabled: true, reopenBlocked: true };
-          if (open && !relaunched && !disposed) {
+          if (open && !background && !relaunched && !disposed) {
             const { shell } = await import("electron");
             if (await shell.openPath(appPath)) throw new Error("Could not open the Mac app.");
           }
@@ -3661,9 +3699,7 @@ export function createSourceLauncher(
               blocked()
             )
               return;
-            const result = await handle({ action: "standaloneOpen" }, owner);
-            if ("reopenBlocked" in result && result.reopenBlocked)
-              await ask("Update queued", "T3 (Custom) will restart when its work finishes.");
+            owner.send(LAUNCHER_T3_UPDATE_CHANNEL, "mac");
             return;
           }
           if (status.reopenRequired && loaded) {
@@ -3704,17 +3740,7 @@ export function createSourceLauncher(
         )
           return;
         if (blocked()) return;
-        const result = await handle({ action: "upgrade" }, owner);
-        if ("setupIssue" in result && result.setupIssue === "cancelled") {
-          return;
-        }
-        if (
-          ("setupIssue" in result && result.setupIssue) ||
-          ("updatePending" in result && result.updatePending) ||
-          updateError
-        )
-          throw new Error("Update incomplete");
-        reportReplay("succeeded");
+        owner.send(LAUNCHER_T3_UPDATE_CHANNEL, "confirmed");
       } catch (error) {
         logT3UpdateFailure(error);
         if (updateError) reportReplay("failed");
@@ -3808,6 +3834,7 @@ export function createSourceLauncher(
             dir: active.dir,
             id: active.id,
             verifyAsset: active.verifyAsset,
+            handleRuntime: runtimeHandler(id, active.dir),
             bundledFonts:
               id === "photocraft" && photoDefault
                 ? NodePath.join(photoDefault, "fonts")
@@ -3854,6 +3881,8 @@ export function createSourceLauncher(
         draining,
         close(),
         developerTools.dispose(),
+        openDesign.stop(),
+        presenton.stop(),
         ...Array.from(tabs.values(), (tab) => tab.close()),
       ]);
     },

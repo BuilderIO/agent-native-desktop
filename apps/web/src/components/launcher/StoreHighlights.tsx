@@ -94,6 +94,18 @@ const modFeatures: Readonly<Record<string, readonly string[]>> = {
     ),
     msg("Review every reply in this workspace and turn the mod off at any time."),
   ],
+  "opendesign-comments": [
+    msg(
+      "Type @Claude in a design comment to send the thread and pinned element to your local agent.",
+    ),
+    msg("Review every reply in this workspace and turn the mod off at any time."),
+  ],
+  "presenton-comments": [
+    msg(
+      "Use Ask @Claude on a slide to review the exact slide text before sending it to your local agent.",
+    ),
+    msg("Review every reply on the same slide and turn the mod off at any time."),
+  ],
 };
 
 // A real request to the agent and what it leaves behind, shown with the app description.

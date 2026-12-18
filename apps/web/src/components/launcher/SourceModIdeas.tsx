@@ -682,6 +682,16 @@ const ideas = new Map(
         instructions: sourcePackages["openpencil-merge-shades"].manifest.metadata.intent,
       },
     ],
+    opendesign: [
+      {
+        name: msg("Design feedback"),
+        patchSummary: msg(
+          "Tag @Claude in a comment to get feedback on your work without leaving the design.",
+        ),
+        icon: MessageCircleIcon,
+        instructions: editorPatchIntents.opendesign,
+      },
+    ],
     openslide: [
       {
         name: msg("Agent mentions"),
@@ -731,6 +741,16 @@ const ideas = new Map(
         ),
         icon: ScanTextIcon,
         instructions: sourcePackages["openslide-speaker-teleprompter"].manifest.metadata.intent,
+      },
+    ],
+    presenton: [
+      {
+        name: msg("Deck feedback"),
+        patchSummary: msg(
+          "Ask @Claude to tighten a slide or clarify its main point in a comment thread.",
+        ),
+        icon: MessageCircleIcon,
+        instructions: editorPatchIntents.presenton,
       },
     ],
     univer: [

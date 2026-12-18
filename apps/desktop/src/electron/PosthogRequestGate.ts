@@ -28,25 +28,32 @@ function originOf(url: URL | null): string | null {
   return url && url.host ? `${url.protocol}//${url.host}` : null;
 }
 
+export const PRESENTON_GUEST_HOST = "presenton.artcraft.invalid";
+export const PRESENTON_FRAME_HEADER = "x-agent-native-presenton-frame";
+
 export function createPosthogRequestGate(): PosthogRequestGate {
+  return createEditorRequestGate(POSTHOG_GUEST_HOST, POSTHOG_FRAME_HEADER);
+}
+
+function createEditorRequestGate(host: string, header: string): PosthogRequestGate {
   const secret = NodeCrypto.randomBytes(32).toString("base64url");
   const expected = NodeCrypto.createHash("sha256").update(secret).digest();
   return {
     stamp(details) {
       const requestHeaders: Record<string, string> = {};
       for (const [name, value] of Object.entries(details.requestHeaders)) {
-        if (name.toLowerCase() !== POSTHOG_FRAME_HEADER) requestHeaders[name] = value;
+        if (name.toLowerCase() !== header) requestHeaders[name] = value;
       }
       const target = URL.parse(details.url);
       // A frame whose document was sandboxed away from its origin still reports its URL.
       const from = originOf(details.frame?.url ? URL.parse(details.frame.url) : null);
-      if (target?.hostname === POSTHOG_GUEST_HOST && from !== null && from === originOf(target)) {
-        requestHeaders[POSTHOG_FRAME_HEADER] = secret;
+      if (target?.hostname === host && from !== null && from === originOf(target)) {
+        requestHeaders[header] = secret;
       }
       return requestHeaders;
     },
     authorize(request) {
-      const claim = request.headers.get(POSTHOG_FRAME_HEADER);
+      const claim = request.headers.get(header);
       if (!claim) return false;
       return NodeCrypto.timingSafeEqual(
         NodeCrypto.createHash("sha256").update(claim).digest(),
@@ -58,3 +65,7 @@ export function createPosthogRequestGate(): PosthogRequestGate {
 
 /** One per process, shared by the main window's header listener and the launcher's PostHog host. */
 export const posthogRequestGate = createPosthogRequestGate();
+export const presentonRequestGate = createEditorRequestGate(
+  PRESENTON_GUEST_HOST,
+  PRESENTON_FRAME_HEADER,
+);
