@@ -1,9 +1,15 @@
+import "../../index.css";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import { CodeServerActions } from "./CodeServerActions";
 import { source } from "./sourceClient";
+
+vi.mock("~/state/environments", async (original) => ({
+  ...(await original<typeof import("~/state/environments")>()),
+  readPrimaryEnvironmentId: () => "local",
+}));
 
 const mocks = vi.hoisted(() => {
   let next = 0;
@@ -82,4 +88,122 @@ it("keeps one rejection toast and dismisses it when the next pick starts", async
   );
   expect(mocks.toast).toHaveBeenCalledTimes(2);
   host.remove();
+});
+
+it("opens a removable selection in Agents and only sends to the chosen recipient on confirmation", async () => {
+  const { registerWorkspaceAppAssistantMentions } = await import("@agent-native/shell");
+  const { EnvironmentId, ProviderInstanceId } = await import("@t3tools/contracts");
+  const id = EnvironmentId.make("local");
+  const deliver = vi.fn(
+    async (
+      _app: string,
+      _key: string,
+      mention: { response?: { send: (text: string) => void } },
+    ) => {
+      mention.response?.send("Use a guard before division.");
+      return true;
+    },
+  );
+  const unregister = registerWorkspaceAppAssistantMentions({
+    environmentId: id,
+    assistants: [],
+    editorRecipients: [
+      { name: "Codex", handle: "first", editorProvider: ProviderInstanceId.make("codex") },
+      { name: "Claude", handle: "second", editorProvider: ProviderInstanceId.make("claudeAgent") },
+    ],
+    deliver,
+  });
+  let emit: ((event: { id: string; action: string; selection: string }) => void) | undefined;
+  vi.stubGlobal("launcherPackages", {
+    onLocalWebSelection: (fn: typeof emit) => {
+      emit = fn;
+      return () => {
+        emit = undefined;
+      };
+    },
+  });
+  vi.mocked(source).mockResolvedValue({ path: "/work/atlas" });
+  try {
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <CodeServerActions actionsHost={null} visible modern onReload={vi.fn()} />
+      </GTProvider>,
+    );
+    const setColors = (background: string, foreground: string, dark: boolean) =>
+      emit?.({
+        id: "code-server",
+        action: "theme",
+        selection: JSON.stringify({ background, foreground, dark }),
+      });
+    setColors("#172233", "#e3e8ed", true);
+    expect(screen.container.querySelector("[data-code-agents]")).toBeNull();
+    const open = () =>
+      emit?.({
+        id: "code-server",
+        action: "inline",
+        selection: JSON.stringify({
+          location: "route.ts:2-3",
+          question: "Check this",
+          code: "  if (!n)\n    return;",
+        }),
+      });
+    open();
+    await expect.element(screen.getByText("@route.ts:2-3")).toBeVisible();
+    await screen.getByRole("button", { name: "Remove" }).click();
+    expect(screen.container.textContent).not.toContain("return;");
+    await screen.getByRole("button", { name: "Close" }).click();
+    expect(deliver).not.toHaveBeenCalled();
+    open();
+    await screen.getByRole("button", { name: "Agents" }).click();
+    const panel = screen.container.querySelector("[data-code-agents]")!;
+    expect(panel.getAttribute("data-code-mode")).toBe("agents");
+    expect(panel.getAttribute("data-provider")).toBe("codex");
+    const composer = panel.querySelector('[data-slot="composer-host"]')!;
+    expect(getComputedStyle(panel).backgroundColor).toBe("rgb(23, 34, 51)");
+    expect(getComputedStyle(composer).borderRadius).toBe("24px");
+    await screen.getByRole("button", { name: /Claude/ }).click();
+    expect(panel.getAttribute("data-provider")).toBe("claudeAgent");
+    expect(getComputedStyle(panel).backgroundColor).toBe("rgb(23, 34, 51)");
+    expect(getComputedStyle(composer).borderRadius).toBe("16px");
+    const outline = () => getComputedStyle(composer, "::after");
+    const border = outline().borderColor;
+    panel.querySelector("textarea")!.focus();
+    expect(outline().borderColor).toBe(border);
+    expect(outline().borderWidth).toBe("1px");
+    setColors("#f8fafb", "#202123", false);
+    await vi.waitFor(() =>
+      expect(getComputedStyle(panel).backgroundColor).toBe("rgb(248, 250, 251)"),
+    );
+    expect(getComputedStyle(composer).backgroundColor).toBe("rgb(255, 255, 255)");
+    setColors("url(https://example.com)", "#ffffff", true);
+    expect(getComputedStyle(panel).backgroundColor).toBe("rgb(248, 250, 251)");
+    await vi.waitFor(() =>
+      expect(panel.querySelectorAll("pre span[style]").length).toBeGreaterThan(1),
+    );
+    await screen.getByRole("button", { name: "IDE" }).click();
+    expect(panel.getAttribute("data-code-mode")).toBe("ide");
+    await screen.getByRole("button", { name: "Agents" }).click();
+    await screen.getByRole("textbox", { name: "New chat" }).fill("Review");
+    await screen.getByRole("button", { name: "Send" }).click();
+    await vi.waitFor(() =>
+      expect(deliver).toHaveBeenCalledExactlyOnceWith(
+        "code-server",
+        "editor:code-server",
+        expect.objectContaining({
+          handle: "second",
+          prompt: expect.stringContaining(
+            "Review\n\nroute.ts:2-3\n```\n  if (!n)\n    return;\n```",
+          ),
+        }),
+      ),
+    );
+    await expect.element(screen.getByText("Use a guard before division.")).toBeVisible();
+    expect(panel.querySelector("pre")?.textContent).toContain("return;");
+    await screen.getByRole("button", { name: /Codex/ }).click();
+    expect(panel.querySelector("pre")).toBeNull();
+    expect(panel.textContent).not.toContain("Use a guard before division.");
+  } finally {
+    unregister();
+    vi.unstubAllGlobals();
+  }
 });

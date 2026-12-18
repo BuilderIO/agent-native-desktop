@@ -2798,6 +2798,16 @@ code {
     border-color: var(--border);
     color: var(--foreground);
   }
+  [data-code-agents] {
+    --sidebar: var(--editor-canvas, var(--app-theme-canvas, var(--card)));
+    --background: color-mix(in srgb, var(--foreground) 5%, var(--sidebar));
+    --muted-foreground: color-mix(in srgb, var(--foreground) 72%, var(--sidebar));
+    --border: color-mix(in srgb, var(--foreground) 12%, transparent);
+    --ring: color-mix(in srgb, var(--foreground) 36%, transparent);
+    --input: var(--border);
+    --accent: color-mix(in srgb, var(--foreground) 9%, var(--sidebar));
+    --accent-foreground: var(--foreground);
+  }
   [data-app-split-chat] {
     container: app-split-chat / inline-size;
   }

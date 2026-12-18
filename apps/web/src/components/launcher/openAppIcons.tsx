@@ -2,7 +2,7 @@ import { guestIcon } from "@agent-native/shell/t3Guest";
 import appflowy from "./icons/hosted/appflowy.png";
 import audacity from "./icons/hosted/audacity.png";
 import chromeDevtools from "./icons/hosted/chrome-devtools.svg";
-import codeServer from "./icons/hosted/code-server.png";
+import codeServer from "./icons/hosted/code-server.svg";
 import dbeaver from "./icons/hosted/dbeaver.png";
 import drawdb from "./icons/hosted/drawdb.png";
 import excalidraw from "./icons/hosted/excalidraw.png";
