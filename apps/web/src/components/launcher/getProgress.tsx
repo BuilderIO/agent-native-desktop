@@ -1,5 +1,6 @@
 import { useGT } from "gt-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { source } from "./sourceClient";
 
 export type GetStage = "approval" | "downloading" | "installing" | "building" | "opening";
 type Entry = { readonly stage: GetStage; readonly startedAt: number };
@@ -124,4 +125,47 @@ export function GetProgressText({
       {timer && entry?.stage !== "approval" && <Elapsed startedAt={entry?.startedAt} />}
     </>
   );
+}
+
+/** What this Mac has measured about building an app: whether the next build starts cold, and how long the last one took. */
+export type BuildTiming = { readonly cold: boolean; readonly lastMs?: number };
+
+/** Reads the host's own build measurements while an install is running, so its wording can be honest. */
+export function useBuildTiming(app: string, running: boolean) {
+  const [timing, setTiming] = useState<BuildTiming>();
+  const stage = useGetStage(app)?.stage;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Reads the host's measured build history once per stage of a running install.
+  useEffect(() => {
+    if (!running || stage === "approval") return;
+    let live = true;
+    void Promise.resolve()
+      .then(() => source({ action: "editorStatus", id: app }))
+      .then(
+        (reply) => {
+          if (!live) return;
+          const last = reply.lastBuild;
+          setTiming({
+            cold: reply.coldBuild !== false,
+            ...(last?.outcome === "succeeded" ? { lastMs: last.durationMs } : {}),
+          });
+        },
+        () => undefined,
+      );
+    return () => {
+      live = false;
+    };
+  }, [app, running, stage]);
+  return running ? timing : undefined;
+}
+
+/** A duration in the words a person would use: "45 seconds", "4 minutes". */
+export function roughDuration(
+  gt: (message: string, values?: Record<string, unknown>) => string,
+  ms: number,
+) {
+  const seconds = Math.max(1, Math.round(ms / 1000));
+  if (seconds < 90)
+    return gt("{count, plural, one {{count} second} other {{count} seconds}}", { count: seconds });
+  const minutes = Math.round(seconds / 60);
+  return gt("{count, plural, one {{count} minute} other {{count} minutes}}", { count: minutes });
 }
