@@ -97,6 +97,7 @@ it("round-trips public mod aliases and nested details", () => {
     ["squoosh-batch", "squoosh-batch-compression"],
     ["excalidraw-code", "excalidraw-code-window"],
     ["code-server:route-comments", "code-server-route-comments"],
+    ["dbeaver:compare-results", "dbeaver-compare-results"],
     ["dbeaver:copy-mermaid", "dbeaver-copy-mermaid"],
     ["memos:carry-unfinished", "memos-carry-unfinished"],
     ["memos:split-headings", "memos-split-headings"],
@@ -112,6 +113,7 @@ it("round-trips public mod aliases and nested details", () => {
   ] as const;
   const direct = [
     "hyperframes-copy-chapters",
+    "hyperframes-zoom-clicks",
     "univer-agent-mentions",
     "univer-quick-pivot",
     "univer-keep-latest",

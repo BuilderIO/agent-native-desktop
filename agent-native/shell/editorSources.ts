@@ -1,6 +1,8 @@
 import { sourcePackages } from "./sourcePackages.ts";
 import { skylineRelease, skylineSource } from "@agent-native/shell/skylineSource";
 
+export const dbeaverComparePatchSha256 =
+  "9c0679df7a823c67ebe8d731db943cda23ba2516b75294eb4df566237263bacb";
 export const dbeaverMermaidPatchSha256 =
   "daa1a2b489f76565591b611173532d0bc7dfb4d6afa5c781057f36d60b6dbda1";
 export const photoCraftCommentsSha256 =
@@ -748,6 +750,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         description:
           "Paste a finished list of chapter titles and timestamps straight into a video description.",
         sha256: sourcePackages["hyperframes-copy-chapters"].patchId,
+      },
+      {
+        name: sourcePackages["hyperframes-zoom-clicks"].manifest.title,
+        description: sourcePackages["hyperframes-zoom-clicks"].manifest.description,
+        sha256: sourcePackages["hyperframes-zoom-clicks"].patchId,
       },
     ],
     webDir: "packages/studio",

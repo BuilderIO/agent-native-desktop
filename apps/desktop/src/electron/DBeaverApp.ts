@@ -9,7 +9,10 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeStreamPromises from "node:stream/promises";
 import * as NodeUtil from "node:util";
-import { dbeaverMermaidPatchSha256 } from "@agent-native/shell/editorSources";
+import {
+  dbeaverComparePatchSha256,
+  dbeaverMermaidPatchSha256,
+} from "@agent-native/shell/editorSources";
 import { readModPackage, type ModPackage } from "../../../../agent-native/modPackage.ts";
 
 const execFileAsync = NodeUtil.promisify(NodeChildProcess.execFile);
@@ -28,6 +31,7 @@ export const DBEAVER_RELEASE = {
 
 /** The reviewed Agent Native bundle built from agent-native/mods/dbeaver/dbeaver-assistant (`native/dbeaver-assistant/build.ts --check` proves it). */
 export const DBEAVER_ASSISTANT = {
+  jarName: "assistant",
   id: "com.agentnative.dbeaver.assistant",
   version: "1.1.0",
   jarSha256: "80cae38db7ae78cce359cb9b5263c6714127e3adeadb10bb005be28bae71085f",
@@ -36,11 +40,21 @@ export const DBEAVER_ASSISTANT = {
 } as const;
 
 export const DBEAVER_MERMAID = {
+  jarName: "mermaid",
   id: "com.agentnative.dbeaver.mermaid",
   version: "1.0.0",
   jarSha256: "a3fa443d115a877f3119f4870864247435be48c7dbda8fc47087ccdc26b98b77",
   packageId: "dbeaver-copy-mermaid",
   packageDigest: "bfb031a757ee87de8fdf2e162173cb5092824e235d255a3a1a96d0d88f820963",
+} as const;
+
+export const DBEAVER_COMPARE = {
+  jarName: "compare",
+  id: "com.agentnative.dbeaver.compare",
+  version: "1.0.0",
+  jarSha256: "6c17f1b5d8242bef4e907cc8901089599e84a3da9553ff392686d7c16d348a63",
+  packageId: "dbeaver-compare-results",
+  packageDigest: "87bef3d4b238764490229b7fc392ba4b6ed9c926454db99bd05db3445b2202e6",
 } as const;
 
 const DBEAVER_QUERY_STUDIO = { id: "dbeaver-query-studio" } as const;
@@ -108,7 +122,7 @@ function renderPrefsFile(entries: ReadonlyMap<string, string>) {
   return `${[...entries].map(([key, value]) => `${key}=${value}`).join("\n")}\n`;
 }
 
-type Bundle = typeof DBEAVER_ASSISTANT | typeof DBEAVER_MERMAID;
+type Bundle = typeof DBEAVER_ASSISTANT | typeof DBEAVER_MERMAID | typeof DBEAVER_COMPARE;
 
 export function readDBeaverPackage(packageDir: string, bundle: Bundle): ModPackage {
   const pkg = readModPackage(packageDir);
@@ -138,6 +152,12 @@ export function readDBeaverPackage(packageDir: string, bundle: Bundle): ModPacka
     NodeCrypto.hash("sha256", pkg.patch) !== dbeaverMermaidPatchSha256
   ) {
     throw new Error("Copy Mermaid does not match its reviewed source.");
+  }
+  if (
+    bundle === DBEAVER_COMPARE &&
+    NodeCrypto.hash("sha256", pkg.patch) !== dbeaverComparePatchSha256
+  ) {
+    throw new Error("Compare results does not match its reviewed source.");
   }
   return pkg;
 }
@@ -190,6 +210,7 @@ export interface DBeaverStatus {
   readonly studioEnabled: boolean;
   readonly studioId: string;
   readonly mermaidEnabled: boolean;
+  readonly compareEnabled: boolean;
   readonly studioRestartRequired: boolean;
   readonly running: boolean;
   readonly bridge: DBeaverBridgeContext | null;
@@ -198,6 +219,7 @@ export interface DBeaverStatus {
 interface StoredState {
   assistantEnabled: boolean;
   mermaidEnabled?: boolean | undefined;
+  compareEnabled?: boolean | undefined;
   studioEnabled?: boolean | undefined;
   managedPrefs?: ManagedPrefs | undefined;
   installedAt?: number | undefined;
@@ -361,6 +383,7 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
       return {
         assistantEnabled: parsed.assistantEnabled === true,
         mermaidEnabled: parsed.mermaidEnabled === true,
+        compareEnabled: parsed.compareEnabled === true,
         studioEnabled: parsed.studioEnabled === true,
         managedPrefs: parsed.managedPrefs,
         installedAt: parsed.installedAt,
@@ -543,6 +566,7 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
       studioEnabled: state.studioEnabled === true,
       studioId: DBEAVER_QUERY_STUDIO.id,
       mermaidEnabled: state.mermaidEnabled === true,
+      compareEnabled: state.compareEnabled === true,
       studioRestartRequired: (state.studioEnabled === true) !== Boolean(state.managedPrefs),
       running,
       bridge: running ? (health as unknown as DBeaverBridgeContext) : null,
@@ -759,6 +783,14 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
     });
   }
 
+  async function setCompare(enabled: boolean): Promise<DBeaverStatus> {
+    if (!supported) throw new Error("DBeaver requires an Apple silicon Mac.");
+    return serialize(async () => {
+      await writeState({ ...(await readState()), compareEnabled: enabled });
+      return statusImpl();
+    });
+  }
+
   async function setStudio(enabled: boolean): Promise<DBeaverStatus> {
     if (!supported) throw new Error("DBeaver requires an Apple silicon Mac.");
     return serialize(async () => {
@@ -780,12 +812,18 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
       const dir = runner.modsDir();
       if (!dir) throw new Error("The DBeaver mod package is missing from this build.");
       readDBeaverPackage(NodePath.join(dir, bundle.packageId), bundle);
-      const name = bundle === DBEAVER_ASSISTANT ? "assistant" : "mermaid";
+      const name = bundle.jarName;
       const bytes = await NodeFSP.readFile(NodePath.join(dir, name + ".jar"));
       if (NodeCrypto.hash("sha256", bytes) !== bundle.jarSha256) {
         throw new Error("The bundled DBeaver mod did not match its reviewed version.");
       }
       verified.push({ bundle, name, bytes });
+    }
+    if (!enabled.includes(DBEAVER_COMPARE)) {
+      await NodeFSP.rm(
+        NodePath.join(pluginDir, `compare-${DBEAVER_COMPARE.jarSha256.slice(0, 12)}.jar`),
+        { force: true },
+      );
     }
     const installConfig = NodePath.join(appPath, "Contents", "Eclipse", "configuration");
     const bundlesDir = NodePath.join(configDir, "org.eclipse.equinox.simpleconfigurator");
@@ -879,6 +917,7 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
       const bundles: Bundle[] = [];
       if (assistantEnabled) bundles.push(DBEAVER_ASSISTANT);
       if (state.mermaidEnabled) bundles.push(DBEAVER_MERMAID);
+      if (state.compareEnabled) bundles.push(DBEAVER_COMPARE);
       await prepareProfile(detected.appPath, bundles);
       await prepareDataRoot();
       await syncStudioPrefs();
@@ -1031,6 +1070,7 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
     setAssistant,
     setStudio,
     setMermaid,
+    setCompare,
     action,
     remove,
     workspaceDir,
