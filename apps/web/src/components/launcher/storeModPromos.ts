@@ -174,6 +174,18 @@ const picks = [
     openDetail: true,
   },
   {
+    id: "openpencil-simulate-colorblindness",
+    appId: "openpencil",
+    name: msg("Simulate colorblindness"),
+    search: "simulate colorblindness",
+  },
+  {
+    id: "openpencil-merge-shades",
+    appId: "openpencil",
+    name: msg("Merge shades"),
+    search: "merge shades",
+  },
+  {
     id: "univer-agent-mentions",
     appId: "univer",
     name: msg("Agent mentions"),

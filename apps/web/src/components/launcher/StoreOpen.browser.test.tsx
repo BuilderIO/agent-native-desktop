@@ -1,4 +1,5 @@
 import { editorSourceById } from "@agent-native/shell/editorSources";
+import { sourcePackages } from "@agent-native/shell/sourcePackages";
 import "~/index.css";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
@@ -153,6 +154,10 @@ it.each([
   async (appId, name, offersMods) => {
     await page.viewport(1024, 520);
     const app = editors.find((entry) => entry.id === appId)!;
+    const mod =
+      appId === "excalidraw"
+        ? sourcePackages["excalidraw-code"]
+        : sourcePackages["super-productivity-freshstart"];
     source.mockImplementation(async ({ id, action }) => {
       if (id === appId && action === "open") return { version: "0.10.42" };
       if (action === "editorStock" && appId === "excalidraw")
@@ -165,9 +170,9 @@ it.each([
       const items = offersMods
         ? [
             {
-              id: `${appId}:968e3d506a0742875fb12c54e8b189af58acc323cc51ee49b1aaa3b88159e692`,
+              id: `${appId}:${mod.patchId}`,
               appId,
-              name: appId === "excalidraw" ? "Code window" : "All Tasks",
+              name: mod.manifest.title,
               description: "",
               installed: false,
               canUndo: false,
@@ -214,7 +219,7 @@ it.each([
         await expect
           .element(
             screen.getByRole("button", {
-              name: appId === "excalidraw" ? "Get Code window" : "Get All Tasks",
+              name: `Get ${mod.manifest.title}`,
               exact: true,
             }),
           )

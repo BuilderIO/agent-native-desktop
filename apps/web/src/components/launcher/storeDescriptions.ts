@@ -96,9 +96,6 @@ const descriptions: Readonly<Record<string, string>> = {
   "excalidraw-agent-mentions": msg(
     "Drop a comment pin on any diagram and tag @Claude or @ChatGPT to redraw flows or add missing steps.",
   ),
-  "excalidraw-mermaid-import": msg(
-    "Turn pasted Mermaid flowchart, sequence, architecture and class syntax into native editable shapes in Excalidraw, the open-source alternative to Miro and FigJam. Strips Markdown code fences automatically, previews shape counts live and inserts with one click and native Undo.",
-  ),
   "excalidraw-export-grid": msg(
     "Keep the graph paper behind a floor plan when saving it as a PNG.",
   ),
@@ -111,13 +108,7 @@ const descriptions: Readonly<Record<string, string>> = {
   "super-productivity-focus3": msg(
     "Pin up to three tasks in Today and fold the rest away without hiding urgent work.",
   ),
-  "super-productivity-alltasks": msg(
-    "See every task across Inbox, projects and backlog in one filterable master list.",
-  ),
   "super-productivity-freshstart": msg("Move missed plans together without changing deadlines."),
-  "super-productivity-focus-bar": msg(
-    "Keep an always-visible Pomodoro and active-task focus strip pinned below the header in Super Productivity, the free open-source alternative to Todoist and Things. Start 25m or 50m focus blocks, switch to breaks, track daily sessions and mark tasks done without leaving your current view.",
-  ),
   "figcraft-classic": msg(
     "Find Classic UI under View → Panels. Tools dock across the top, with Layers on the left and Design on the right.",
   ),
@@ -146,6 +137,12 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   "openpencil-stress-test-text": msg(
     "Stretch labels by 35% to see which buttons break when the design gets translated.",
+  ),
+  "openpencil-simulate-colorblindness": msg(
+    "See which red and green chart lines become indistinguishable without changing a single fill.",
+  ),
+  "openpencil-merge-shades": msg(
+    "Turn six nearly identical grays into one consistent fill across the selection.",
   ),
   "openslide-agent-mentions": msg(
     "Tag @Claude or @ChatGPT on any slide comment to tighten copy, charts, or layout without leaving the deck.",
