@@ -41,11 +41,13 @@ import { LauncherHome } from "./LauncherHome";
 export function LauncherLanding() {
   const entries = useWorkspaceAppEntries();
   const activeApp = useWorkspaceApp();
-  const { active, tabs, appPaneHidden, sideChat } = useLibrary();
+  const { active, tabs, appPaneHidden, sideChat, composeMod } = useLibrary();
   const router = useRouter();
   const hash = useLocation({ select: (location) => location.hash });
   const gt = useGT();
 
+  // The mod composer opens its own project. A scratch Recent would race that navigation.
+  if (composeMod) return null;
   if (activeApp) {
     const key = shellAppKey(activeApp);
     // Keep the saved launch name in sync with the initial title used by the first prompt.
