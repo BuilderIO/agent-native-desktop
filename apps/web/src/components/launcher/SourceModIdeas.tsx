@@ -220,6 +220,15 @@ const ideas = new Map(
         icon: ScissorsIcon,
         instructions: editorPatchIntents.opendaw,
       },
+      {
+        name: msg("Select alternates"),
+        patchSha256: sourcePackages["opendaw-select-alternates"].patchId,
+        patchSummary: msg(
+          "Select every second hi-hat in one move and soften the offbeats together.",
+        ),
+        icon: AudioLinesIcon,
+        instructions: sourcePackages["opendaw-select-alternates"].manifest.metadata.intent,
+      },
     ],
     openpencil: [
       {

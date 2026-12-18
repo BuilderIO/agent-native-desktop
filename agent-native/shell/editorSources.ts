@@ -310,6 +310,13 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     version: "0.5.2",
     revision: "8984bf5adf302d12e2da3a00200fc24e086d946e",
     reviewedPatchSha256: sourcePackages["opendaw-strip-silence"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["opendaw-select-alternates"].manifest.title,
+        description: sourcePackages["opendaw-select-alternates"].manifest.description,
+        sha256: sourcePackages["opendaw-select-alternates"].patchId,
+      },
+    ],
     webDir: "packages/app/studio",
     nodeMajor: 23,
     entryMarker: "openDAW Studio",

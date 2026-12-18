@@ -119,10 +119,11 @@ it("allows hash-named earlier patches without changing the package digest and re
   expect(() => readModPackage(dir)).toThrow("previous patch digest");
 });
 
-it("validates spacing guide, remap fonts, and speaker notes patches against their editor path policies", () => {
+it("validates additional source patches against their editor path policies", () => {
   for (const id of [
     "excalidraw-agent-mentions",
     "figcraft-merge-shades",
+    "opendaw-select-alternates",
     "openpencil-spacing-guides",
     "openpencil-remap-fonts",
     "openslide-speaker-notes",

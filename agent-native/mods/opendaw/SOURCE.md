@@ -6,6 +6,8 @@ Desktop applies [the local changes](001-local.patch), installs the pinned npm wo
 
 Studio runs at a private local origin. It stores projects and imported assets in the Desktop profile. Export a bundle (.odb) to keep a portable copy. The hosted site's storage is separate. Microphone, camera, hardware MIDI, remote samples, cloud services and external navigation are blocked. Use local audio files and software instruments. Some upstream menus still reference online services.
 
+[Select alternates](opendaw-select-alternates/README.md) adds a submenu to the Piano Roll note and Edit menus. It uses the existing note selection.
+
 ## Verification
 
 The Desktop Electron verifier accepts an active edition with its asset verifier. It opens a disposable Studio profile twice, checks that a file survives in private browser storage, chooses New Project and waits for the project's AudioWorklet to report ready at 48 kHz. It does not request microphone access or start recording.

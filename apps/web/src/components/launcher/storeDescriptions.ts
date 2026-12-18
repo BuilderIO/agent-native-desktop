@@ -47,6 +47,9 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   "pdfcraft-ocr": msg("Check what changed and replace only the words you choose."),
   "hyperframes-narration": msg("Listen to a new take and update the audio and caption together."),
+  "opendaw-select-alternates": msg(
+    "Select every second hi-hat in one move and soften the offbeats together.",
+  ),
   "opendaw-strip-silence": msg(
     "Cut the dead air between vocal takes while keeping every phrase on the beat.",
   ),
