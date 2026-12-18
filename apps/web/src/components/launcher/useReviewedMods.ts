@@ -228,6 +228,13 @@ async function request(
   onAccepted?: (status: ReviewedStatus) => void,
 ) {
   if (!hasSource) return;
+  // Before acknowledgement the catalog may name a different window's retry.
+  if (
+    action === "reviewedCancel" &&
+    ids.length === 1 &&
+    getQueueSnapshot().get(ids[0]!)?.attempt?.phase === "submitting"
+  )
+    return;
   if (
     (action === "reviewedInstall" || action === "reviewedRetry" || action === "reviewedUpdate") &&
     ids.length &&
@@ -322,12 +329,11 @@ async function request(
       for (const id of ids) rejectGetSubmission(id, "The install status could not be verified.");
     }
     if (action === "reviewedInstall") {
-      // A Cancel clicked while this request was still on its way found nothing to cancel on the
-      // host. Now that the host has the Get, cancel it there.
+      // A Stop during submission belongs to the attempt in this reply.
       const cancelled = ids.filter((id) =>
         markGetSubmitted(id, reviewedStatus?.items.find((item) => item.id === id)?.attempt?.id),
       );
-      if (cancelled.length) {
+      if (cancelled.length && reviewedStatus) {
         // An acknowledgement can arrive after another window has already retried this Get.
         const attemptId = reviewedStatus?.items.find((item) => item.id === cancelled[0])?.attempt
           ?.id;
@@ -354,7 +360,8 @@ async function request(
           : token < snapshotRequest)
       ) {
         // The newer snapshot may have arrived before Get was acknowledged.
-        if (action === "reviewedInstall" && contact.phase === "live") observeGets(contact.snapshot);
+        if (action === "reviewedInstall" && contact.phase === "live")
+          modJobStore.observe({ ...observeGets(contact.snapshot), interrupted });
         if (state.busy || contact.phase !== "live") {
           clearTimeout(timer);
           timer = setTimeout(() => void refresh(), 600);

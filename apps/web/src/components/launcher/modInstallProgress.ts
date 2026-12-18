@@ -18,9 +18,10 @@ function cardKey(appId: string, modId: string) {
   return JSON.stringify([readPrimaryEnvironmentId(), appId, modId]);
 }
 
-export function useModInstallThread(appId: string, modId: string) {
+export function useModInstallThread(appId: string, modId: string, saved?: ScopedThreadRef | null) {
   const key = cardKey(appId, modId);
-  return useAttempts((state) => state.get(key)?.thread);
+  const attempt = useAttempts((state) => state.get(key));
+  return attempt ? attempt.thread : saved;
 }
 
 function latestAttempt(appId: string, modId?: string) {
@@ -36,19 +37,24 @@ function latestAttempt(appId: string, modId?: string) {
 
 // Open can race thread creation. Keep Get order even when a retry resolves
 // first or one of several selections sharing the same thread is cancelled.
-export async function resolveModInstallThread(appId: string, modId?: string) {
+export async function resolveModInstallThread(
+  appId: string,
+  modId?: string,
+  restore?: () => ScopedThreadRef | null,
+) {
   const attempt = latestAttempt(appId, modId);
-  if (!attempt) return null;
-  const thread = await attempt.pending;
+  const thread = attempt ? await attempt.pending : restore?.();
   if (
     !thread ||
     thread.environmentId !== readPrimaryEnvironmentId() ||
-    latestAttempt(appId, modId)?.pending !== attempt.pending ||
+    latestAttempt(appId, modId)?.pending !== attempt?.pending ||
     readThreadLayout(scopedThreadKey(thread))?.closed
   )
     return null;
   const shell = readThreadShell(thread);
-  return shell && !isLiveAppChat(shell) ? null : thread;
+  // A newly created thread may precede its shell. A saved one must still be accessible.
+  if (!shell) return attempt ? thread : null;
+  return isLiveAppChat(shell) ? thread : null;
 }
 
 export function trackModInstall(

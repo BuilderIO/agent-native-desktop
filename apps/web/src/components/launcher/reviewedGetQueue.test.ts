@@ -486,6 +486,16 @@ it("does not reject an unsubmitted Get on a stale idle poll, and isolates submis
   const observed = observeGets({ busy: false, canRetry: false, items: [first, second] });
   expect(observed.items.every((item) => item.phase !== "failed")).toBe(true);
 
+  modJobStore.observe(
+    observeGets({
+      snapshot: { sessionId: "other", sequence: 1 },
+      busy: false,
+      canRetry: false,
+      items: [{ ...first, phase: "installed", installed: true }, second],
+    }),
+  );
+  expect(modJobStore.latestInstall(first)?.status).toBe("running");
+
   // Failing the second submission must reject ONLY the second mod with its classified disk-space reason.
   rejectGetSubmission(second.id, "Not enough free space. Free space and retry this install.");
   secondGate.resolve();

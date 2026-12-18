@@ -12,7 +12,12 @@ import {
   type GetStage,
 } from "./getProgress";
 import { useLocalModRefresh } from "./localModRefresh";
-import { useContext, useId, type ReactNode } from "react";
+import { useContext, useId, useSyncExternalStore, type ReactNode } from "react";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { readThreadLayout } from "~/appChatStore";
+import { isLiveAppChat } from "~/lib/appChat.logic";
+import { useQuietThreadShell } from "~/state/entities";
+import { usePrimaryEnvironmentId } from "~/state/environments";
 import { useRouter } from "@tanstack/react-router";
 import { openModChat } from "./modAppChat";
 import { useModInstallProgress } from "./useModInstallProgress";
@@ -254,7 +259,10 @@ function primaryAction(
   if (undoUnavailable(item)) return { label: "" };
   if (item.installChat && !item.installed)
     return { label: gt("Get"), run: () => void controller.install([id]) };
-  if (phase === "failed" || phase === "cancelled")
+  if (
+    phase === "failed" ||
+    (phase === "cancelled" && (!item.installed || item.operation !== "remove"))
+  )
     return {
       label: gt("Retry"),
       retry: true,
@@ -480,8 +488,45 @@ export function ReviewedGroupUndo({
   );
 }
 
+// Only the latest Get can identify this install. A cold host loses its in-memory
+// attempt ID, but still confirms that the mod is installed.
+function savedInstall(item: ReviewedMod) {
+  if (!item.installed || item.phase !== "installed") return null;
+  const job = modJobStore.latestInstall(item);
+  if (
+    !job?.installChat ||
+    job.superseded ||
+    job.status !== "succeeded" ||
+    job.chat !== "ready" ||
+    !job.thread?.threadId.trim()
+  )
+    return null;
+  const row = job.items.find((row) => row.id === item.id && row.appId === item.appId);
+  if (row?.phase !== "installed") return null;
+  const attempt = item.attempt;
+  if (
+    attempt &&
+    (attempt.operation !== "install" ||
+      attempt.requestedId !== item.id ||
+      attempt.id !== row.attemptId ||
+      (attempt.phase !== "activated" && attempt.phase !== "committed"))
+  )
+    return null;
+  return job.thread as ScopedThreadRef;
+}
+
 export function InstalledModChat({ item }: { item: ReviewedMod }) {
-  const viewChat = useModInstallProgress(item.appId, item.id);
+  const environment = usePrimaryEnvironmentId();
+  const restore = () => savedInstall(item);
+  const saved = useSyncExternalStore(modJobStore.subscribe, restore);
+  const shell = useQuietThreadShell(saved && saved.environmentId === environment ? saved : null);
+  const viewChat = useModInstallProgress(
+    item.appId,
+    item.id,
+    saved && isLiveAppChat(shell) && !readThreadLayout(scopedThreadKey(saved))?.closed
+      ? restore
+      : undefined,
+  );
   return viewChat ? <ViewChat chat={viewChat} /> : null;
 }
 
