@@ -1,3 +1,4 @@
+import { newSideChatOptions } from "../newSideChatOptions";
 import { isInstallThread } from "./launcher/installSession";
 import { PendingInstalls, isStoreTurn, useHasPendingInstalls } from "./launcher/InstallStatus";
 import { ModChatStatus } from "./launcher/ModActivity";
@@ -217,7 +218,6 @@ import {
   chatTabRoute,
   chatTabsFor,
   closeChatSidebarTab,
-  newSideChatOptions,
   useChatSidebarTabs,
 } from "~/chatSidebarTabs";
 import { showThreadTab, useLauncherThreads } from "~/launcherThreadTabs";
@@ -3386,14 +3386,12 @@ export default function ChatView(props: ChatViewProps) {
     offered: {
       browser: canOperatePreview && browserAvailable,
       terminal: activeProject !== null && canOperateTerminal,
-      "side-chat": sideChatsOffered && !sideChatDisabledReason,
       device: activeThreadRef !== null,
     },
     ready: !compactComposer,
     open: {
       browser: () => createBrowserSurface(),
       terminal: addTerminalSurfaceStable,
-      "side-chat": openSideChatStable,
       device: addDeviceSurfaceStable,
     },
   });

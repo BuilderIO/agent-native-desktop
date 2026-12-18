@@ -1,3 +1,4 @@
+import { newSideChatOptions } from "./newSideChatOptions";
 import { beforeEach, expect, it } from "vite-plus/test";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
@@ -10,7 +11,6 @@ import {
   chatTabRoute,
   chatTabsFor,
   closeChatSidebarTab,
-  newSideChatOptions,
   readSideChatKeys,
   useChatSidebarTabs,
 } from "./chatSidebarTabs";

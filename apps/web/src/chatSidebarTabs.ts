@@ -4,12 +4,7 @@ import { layoutStorage } from "@agent-native/shell/layoutPreferences";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { useComposerDraftStore } from "./composerDraftStore";
-import {
-  copyTabsForNewChat,
-  threadSelection,
-  useLauncherThreads,
-  visitThreadTabs,
-} from "./launcherThreadTabs";
+import { threadSelection, useLauncherThreads, visitThreadTabs } from "./launcherThreadTabs";
 
 type ChatSidebarTabsState = {
   /** Chats open as tabs in one sidebar, in order, keyed by the first chat's thread key. */
@@ -107,17 +102,6 @@ export function chatTabRoute(ref: ScopedThreadRef):
   return {
     to: "/$environmentId/$threadId",
     params: { environmentId: ref.environmentId, threadId: ref.threadId },
-  };
-}
-
-/** New-chat options for a chat beside an app: it keeps the app tabs and joins the chat tabs. */
-export function newSideChatOptions(fromKey: string | null, environmentId: EnvironmentId) {
-  const copy = copyTabsForNewChat(fromKey, environmentId);
-  return {
-    onFreshDraft(threadId: ThreadId) {
-      if ("onFreshDraft" in copy) copy.onFreshDraft(threadId);
-      if (fromKey) addChatSidebarTab(fromKey, scopedThreadKey({ environmentId, threadId }));
-    },
   };
 }
 

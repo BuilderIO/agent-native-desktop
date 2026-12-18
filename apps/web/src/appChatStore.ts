@@ -262,6 +262,10 @@ export function rememberThreadLayout(key: string, layout: ThreadLayout) {
   }));
 }
 
+export function appLaunchTab(app: AppLaunch): LauncherTabKey {
+  return "editor" in app ? `editor:${app.editor}` : `workspace:${shellAppKey(app.workspace)}`;
+}
+
 export function readAppLaunch(key: string) {
   return useAppChatStore.getState().launchByThread[key];
 }
