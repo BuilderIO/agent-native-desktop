@@ -5,6 +5,8 @@ import { nativeExternalListing } from "./nativeExternalClient";
 
 const source = vi.hoisted(() => vi.fn());
 vi.mock("./sourceClient", () => ({ source }));
+// Reading the installer manifest must not trigger an Electron download on web runners.
+vi.mock("../../../../desktop/src/electron/GhosttyHud.ts", () => ({ createGhosttyHud: vi.fn() }));
 
 it("matches the Ghostty listing and its mod IDs to the desktop installer", async () => {
   const path = NodePath.resolve(
