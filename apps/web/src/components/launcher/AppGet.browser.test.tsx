@@ -5,6 +5,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
+import { setGetStage } from "./getProgress";
 import { LauncherHome } from "./LauncherHome";
 import {
   activeEditor,
@@ -269,7 +270,9 @@ it("cancels ordinary Excalidraw setup from the reopened Store and retries after 
     }
     requestStoreDetail(app.id);
     await using screen = await render(<Store />);
-    await screen.getByRole("button", { name: "Cancel Excalidraw" }).first().click();
+    await act(() => setGetStage(app.id, "installing"));
+    await expect.element(screen.getByText(/Installing dependencies for Excalidraw…/)).toBeVisible();
+    await screen.getByRole("button", { name: "Cancel", exact: true }).click();
     expect(requests[0]).toEqual(expect.any(String));
     expect(source).toHaveBeenCalledWith({ action: "cancelOpen", requestId: requests[0] });
     const get = screen.getByRole("button", { name: "Get Excalidraw", exact: true }).first();
