@@ -275,6 +275,42 @@ it("separates source work from canvas edits and never borrows another tab's sele
   });
 });
 
+it("keeps the separate app target when status times out and excludes stale native selections", async () => {
+  const shell = await import("@agent-native/shell");
+  vi.mocked(shell.peekWorkspaceAppView).mockReturnValue(null);
+  const selectedItem = {
+    appId: "ghostty",
+    appName: "Ghostty",
+    key: "native:ghostty:local:one",
+    id: "highlight",
+    kind: "text",
+    title: "Selected text",
+    documentId: "selection",
+    metadata: { text: "synthetic build failure" },
+  };
+  const native = { id: "ghostty", name: "Ghostty" };
+  const project = (scope: string, target = native) => {
+    const { record, reference } = appViewContextForSend("Explain this", null, scope, new Set(), {
+      native: target,
+      selectedItem,
+      appState: null,
+    })!;
+    return projectUserMessageForProvider({
+      text: "Explain this " + reference,
+      context: { version: 1, records: [record] },
+    });
+  };
+  expect(project("local:one")).toContain("synthetic build failure");
+  expect(project("local:one")).toContain("Never run or insert");
+  expect(project("local:two")).toContain("Ghostty");
+  expect(project("local:two")).not.toContain("synthetic build failure");
+  expect(project("remote:one")).not.toContain("synthetic build failure");
+  expect(project("local:one", { id: "zed", name: "Zed" })).not.toContain("synthetic build failure");
+  expect(
+    appViewContextForSend("Explain this", null, "local:one", new Set(), { selectedItem }),
+  ).toBeNull();
+});
+
 it.each(["stackedit", "drawdb"])(
   "routes screen questions for %s to the visible guest",
   async (id) => {

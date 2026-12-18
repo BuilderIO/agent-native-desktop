@@ -27,11 +27,14 @@ import {
 } from "../launcher/editorFeatureRequest";
 import { closePendingModBatch } from "../launcher/installSession";
 import { editorForSend } from "../launcher/editorBridge";
-import { launcherAppStateForSend } from "../launcher/liveAppState";
+import { nativeExternalListing } from "../launcher/nativeExternalClient";
+import { externalChatApp, launcherAppStateForSend } from "../launcher/liveAppState";
 import { selectedItemForSend } from "../../lib/selectedItem";
 import {
   appTagsToPlainText,
   beginWorkspaceAppRouting,
+  selectedWorkspaceAppKey,
+  publishHighlightedText,
   previousTurnText,
   routeResultFromTransportError,
   shellAppKey,
@@ -535,6 +538,10 @@ export function useComposerSend(input: ComposerSendInput) {
       return false;
     const sendingSelection =
       !appRequest && !detachedOverride ? selectedItemForSend(routeThreadKey) : null;
+    const native =
+      !appRequest && !detachedOverride && input.launcherChat && !selectedWorkspaceAppKey()
+        ? externalChatApp(routeThreadKey)
+        : null;
     const visibleEditor = activeEditorChat();
     const selectionInVisibleEditor =
       visibleEditor !== null &&
@@ -542,11 +549,11 @@ export function useComposerSend(input: ComposerSendInput) {
       useLauncherThreads.getState().get(routeThreadKey)?.active === "editor:" + visibleEditor;
     const inEditorChat =
       (input.launcherChat || selectionInVisibleEditor) && !appRequest && !detachedOverride;
-    const editor = inEditorChat ? editorForSend(activeThread?.id, environmentId) : null;
+    const editor = inEditorChat && !native ? editorForSend(activeThread?.id, environmentId) : null;
     const activeWorkspace = editor?.modWorkspace && styleWorkspace ? styleWorkspace : undefined;
     const chatEditor = () =>
       activeWorkspace ? activeSourceChat(activeWorkspace) : activeEditorChat();
-    const editorId = inEditorChat && hasSource ? chatEditor() : null;
+    const editorId = inEditorChat && !native && hasSource ? chatEditor() : null;
     const editorTab = editorId ? useLauncherThreads.getState().get(routeThreadKey) : null;
     const sendStartedAt = performance.now();
     // What the user pressed send on; uploads below can take a while, and a redirect must not
@@ -1333,6 +1340,7 @@ export function useComposerSend(input: ComposerSendInput) {
       !requestedApp &&
       !modDiscovery &&
       !viewEditor &&
+      !native &&
       !appRequest &&
       submissionIntent === "foreground" &&
       !directAnnotation
@@ -1353,18 +1361,27 @@ export function useComposerSend(input: ComposerSendInput) {
         : null;
     void routing?.settled.then((record) => markTurnRoute(routeThreadKey, record));
     const routedView = routing?.view ?? null;
-    const appView = await appViewContextForSend(
-      promptForSend,
-      routedView,
-      routeThreadKey,
-      // A live-pane record restored by a failed send is the pane itself; dragged-in items are not.
-      new Set(
-        composerAppViewContexts
-          .filter((record) => !isDroppedAppView(record))
-          .map((record) => record.contextId),
-      ),
-      { selectedItem: sendingSelection, editor: viewEditor, appState: await appState },
-    );
+    const openingAnotherApp =
+      native && requestedApp && ("profileId" in requestedApp || requestedApp.appId !== native);
+    const appView = openingAnotherApp
+      ? null
+      : await appViewContextForSend(
+          promptForSend,
+          routedView,
+          routeThreadKey,
+          // A live-pane record restored by a failed send is the pane itself; dragged-in items are not.
+          new Set(
+            composerAppViewContexts
+              .filter((record) => !isDroppedAppView(record))
+              .map((record) => record.contextId),
+          ),
+          {
+            selectedItem: sendingSelection,
+            editor: viewEditor,
+            native: native ? nativeExternalListing(native) : null,
+            appState: await appState,
+          },
+        );
     const browserSettings = readAiBrowserSettings();
     const browserView = browserViewContextForSend({
       threadRef: scopeThreadRef(environmentId, threadIdForSend),
@@ -1840,6 +1857,13 @@ export function useComposerSend(input: ComposerSendInput) {
     }
     // Every check that can abort the send is behind us, so the pane state is now on its way.
     const undoPaneDelivery = appView?.markDelivered();
+    if (
+      appView &&
+      native &&
+      sendingSelection?.key === `native:${native}:${routeThreadKey}` &&
+      selectedItemForSend(routeThreadKey) === sendingSelection
+    )
+      publishHighlightedText(sendingSelection.key, native, sendingSelection.appName, "");
     if (sendQueuesBehindSetup) {
       setSetupQueueSendThreadKey(activeThreadKey);
     } else if (isCurrentRouteThread()) {
