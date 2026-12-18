@@ -24,6 +24,7 @@ import { createHyperFrames } from "./HyperFrames.ts";
 import { createOpenDaw } from "./OpenDawApp.ts";
 import { createOpenCode } from "./OpenCode.ts";
 import { createLocalWebApps, isLocalWebEditAction } from "./localWeb/index.ts";
+import { immichSupportedOnHost } from "./ImmichRuntime.ts";
 import { createCodeServerProjectStore } from "./localWeb/codeServerProject.ts";
 import { createPlannotator, installPlannotatorRuntime } from "./Plannotator.ts";
 import { createBlenderApp } from "./BlenderApp.ts";
@@ -865,9 +866,12 @@ export function createSourceLauncher(
     NodePath.join(root, "code-server"),
     (target) => chooseFolder("Choose a project folder for Code OSS", "Open Folder", target),
   );
-  const localWeb = createLocalWebApps((id) => NodePath.join(root, id), {
-    "code-server": { project: () => codeServerProjects.current() },
-  });
+  const immichSupported = immichSupportedOnHost();
+  const localWeb = createLocalWebApps(
+    (id) => NodePath.join(root, id),
+    { "code-server": { project: () => codeServerProjects.current() } },
+    immichSupported ? { modsRoot: resolveBundledEditorDir("editor-mods", "immich") } : undefined,
+  );
   let t3GuestOrigin = "";
   const developerTools = createDeveloperToolsApps(NodePath.join(root, "developer-tools"), {
     blockedOrigins: () => [origin, t3GuestOrigin],
@@ -892,7 +896,9 @@ export function createSourceLauncher(
       }),
     );
     for (const [id, tab] of developerTools.tabs) tabs.set(id, tab);
-    for (const [id, tab] of localWeb.tabs) tabs.set(id, tab);
+  }
+  for (const [id, tab] of localWeb.tabs) {
+    if (id === "immich" || macToolsSupported) tabs.set(id, tab);
   }
   const updates = createT3Updates(NodePath.join(root, "t3-host"));
   let t3DownloadStartedAt = 0;
@@ -1644,7 +1650,8 @@ export function createSourceLauncher(
         return withLocalModWork(() => gets.start("t3", requestId, owner, host.install));
       if (id === "appflowy" && t3Supported)
         return withLocalModWork(() => gets.start(id, requestId, owner, appflowySource.install));
-      const install = id && macToolsSupported && appInstalls.get(id);
+      const install =
+        id && (id === "immich" ? immichSupported : macToolsSupported) && appInstalls.get(id);
       if (!id || !install) return Promise.reject(new Error("Unsupported background Get."));
       return withLocalModWork(() =>
         gets.start(id, requestId, owner, (signal, beforePublish) =>

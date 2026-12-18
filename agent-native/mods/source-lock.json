@@ -3,7 +3,7 @@
   "excalidraw/excalidraw-dark": "cbbaee2bc1b93d4c50e2159f5fc86dbc73475d56177a7ba5854be0bd563b0c00",
   "excalidraw/excalidraw-frame-navigator": "d3f3a26b13540d3f34e6d5ba1a329da104968e818974e5368457c31b6fcc1d08",
   "excalidraw/excalidraw-mermaid-import": "a57596a1da800fb597b2da1437e5bb63e6df4685ddfab20d393107202cb46101",
-  "excalidraw/excalidraw-slides": "2bceb1983ca44b2b7f7f8f5b6b6248990d4eb62413ad46fe0ae20b544e6fb8cf",
+  "excalidraw/excalidraw-slides": "81634368cdc9cd722596c17a7ce839122e6ac16695756e749f38205bc8717e23",
   "figcraft/figcraft-classic": "a9f946763510799005855f70c28b28019d080c784a49b3e30d1d461238fb64d3",
   "figcraft/figcraft-export-presets": "43c02b4a4f63684a44b6013e76887ef7471dcf90bb9dd1cd0f68dc449677292b",
   "figcraft/figcraft-swatch-pinning": "30f9dba0e4f53588e6bee2c0491e27bbee6d095b68a3aa476bb3f94a80652b4f",
@@ -32,5 +32,7 @@
   "t3/browser-element-picker": "6d3d75ba93542f54c58e4b4fb32d210e853af0bbcefa897468b7ce51918392fd",
   "t3/last-project": "a96112fc56328cac79258a60c198fd123c1f6ad14e445f85b91806648e567987",
   "t3/simple-sidebar": "36db22726f6666cb6ccd0f74e2a0cc82eca16e28f605d46713baeaa9392bee9a",
-  "univer/univer-formula-auditor": "086a82884572a06ecb01993351fb15f243be7d129985633255785d299470cbf0"
+  "univer/univer-formula-auditor": "086a82884572a06ecb01993351fb15f243be7d129985633255785d299470cbf0",
+  "univer/univer-match-names": "30d2b14d4f29c731df2a4844f9d810c40e55da69366848fdf6d8481b62cb5bb5",
+  "univer/univer-unpivot-columns": "5fa324362da7b46221e82048444d36c5b638050ed8d4a06c202d6b4ff2a91ac2"
 }

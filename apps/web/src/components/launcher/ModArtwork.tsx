@@ -6,6 +6,7 @@ import { packageForPatch, sourcePackages } from "@agent-native/shell/sourcePacka
 import keyboard from "../../../../../agent-native/mods/mailspring/keyboard-triage/mod.json";
 import smartFollowups from "../../../../../agent-native/mods/mailspring/mailspring-smart-followups/mod.json";
 import dbeaver from "../../../../../agent-native/mods/dbeaver/dbeaver-assistant/mod.json";
+import zedOpenWorkspace from "../../../../../agent-native/mods/zed/zed-open-workspace/mod.json" with { type: "json" };
 import { descriptionFor } from "./storeDescriptions";
 import { msg } from "gt-react";
 import { m, type MessageResolver } from "~/i18n/messages";
@@ -41,6 +42,7 @@ const packaged = new Map<
 packaged.set("mailspring-palette", keyboard);
 packaged.set(smartFollowups.id, smartFollowups);
 packaged.set(dbeaver.id, dbeaver);
+packaged.set(zedOpenWorkspace.id, zedOpenWorkspace);
 packaged.set(prChecklist.id, prChecklist);
 for (const manifest of [reviewProgress, prChecklist, askAgent, reviewSince])
   packaged.set("agent-native-git:" + manifest.id, manifest);
@@ -52,6 +54,10 @@ function asset(manifest: { app: string; id: string }, path: string) {
 }
 
 const summaries = new Map([
+  [
+    "excalidraw-slides",
+    msg("Use the arrow keys to move between frames and Esc to return to your canvas."),
+  ],
   ["excalidraw-dark", msg("Keep ink and photo colors true.")],
   ["excalidraw-code", msg("Draw code with syntax highlighting.")],
   [
@@ -129,6 +135,12 @@ const summaries = new Map([
   ],
   ["mailspring-agents", msg("Let local agents read mail without sending it.")],
   [
+    "zed-open-workspace",
+    msg(
+      "Open a VS Code workspace file and watch every local project folder appear together in Zed.",
+    ),
+  ],
+  [
     "zed-agent-tasks",
     msg("Hand off selected code or files to an assistant from Zed's task runner."),
   ],
@@ -158,6 +170,18 @@ const summaries = new Map([
     msg("Use Option as Alt, copy-on-select, balanced padding and the Ctrl+` quick terminal."),
   ],
   ["univer-formula-auditor", msg("Trace a formula’s inputs and see which totals depend on it.")],
+  [
+    "univer-unpivot-columns",
+    msg(
+      "Turn twelve monthly columns into a clean list of dates and sales with each customer still attached.",
+    ),
+  ],
+  [
+    "univer-match-names",
+    msg(
+      "Pair 'Acme, Inc.' with 'ACME Incorporated' across two lists and leave ambiguous matches for review.",
+    ),
+  ],
   ["openslide-comments", msg("Ask @Claude about a slide.")],
   ["openslide-speaker-notes", msg("See which slides run long before you present.")],
   ["openpencil-comments", msg("Mention @Claude in an OpenPencil comment.")],
@@ -209,6 +233,9 @@ const summaries = new Map([
 
 // Scope captures of app-specific tools to the app shown in the frame.
 const nativeKeys = new Map([
+  ["immich:library-shortcuts", "immich-library-shortcuts"],
+  ["immich:selection-focus", "immich-selection-focus"],
+  ["immich:thumbnail-privacy", "immich-thumbnail-privacy"],
   ["opencode", "opencode-review"],
   ["posthog", "posthog-dense"],
   ["openslide", "openslide-comments"],
@@ -220,6 +247,7 @@ const nativeKeys = new Map([
   ["mailspring:mailspring-smart-followups", "mailspring-smart-followups"],
   ["mailspring:local-agents", "mailspring-agents"],
   ["zen:arc-command-chrome", "zen-arc-command-chrome"],
+  ["zed:open-workspace", "zed-open-workspace"],
   ["zed:minimal-focus", "zed-minimal-focus"],
   ["dbeaver:query-studio", "dbeaver-query-studio"],
   ["lapce:modal-editing", "lapce-modal-editing"],
@@ -228,6 +256,8 @@ const nativeKeys = new Map([
   ["rustyfiles:adaptive-layout", "rustyfiles-adaptive-layout"],
   ["zed:agent-tasks", "zed-agent-tasks"],
   ["zed:quiet-defaults", "zed-quiet-defaults"],
+  ["code-server:modern-workbench", "code-server-modern-workbench"],
+  ["code-server:vertical-tabs", "code-server-vertical-tabs"],
   ["ghostty:assistant-handoff", "ghostty-assistant-handoff"],
   ["ghostty:macos-comfort", "ghostty-macos-comfort"],
   ["openpencil:comments", "openpencil-comments"],
