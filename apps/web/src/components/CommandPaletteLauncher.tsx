@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 import { agentMentionsListing } from "./launcher/AgentMentionsMod";
 import { reviewTarget } from "./launcher/CommunityMods";
 import { openWorkspaceApp, useWorkspaceAppEntries } from "@agent-native/shell";
@@ -34,8 +34,7 @@ import {
 import { useInstalledApps } from "./launcher/useStorePreview";
 import { hasSource } from "./launcher/sourceClient";
 import { isPending, useReviewedMods } from "./launcher/useReviewedMods";
-import { useInstalledLocalWebMods } from "./launcher/LocalWebMods";
-import { nativeExternalStatus, isExternalNativeApp } from "./launcher/nativeExternalClient";
+import { useInstalledHostMods } from "./launcher/LocalWebMods";
 import { AppTile } from "./launcher/StoreArt";
 import { repo } from "./launcher/ProjectLinks";
 import {
@@ -43,7 +42,6 @@ import {
   appLabel,
   type LauncherApp,
   rankListingMods,
-  STORE_BROWSER_MOD_APPS,
   useDescribeApp,
 } from "./launcher/storeCatalogSearch";
 import { requestStoreGet } from "./launcher/storeGet";
@@ -51,34 +49,12 @@ import { useStoreDirectory } from "./launcher/StoreDirectory";
 
 type Mod = { id: string; name: string; modFor: string; appName: string; text: string };
 
-function useEnabledNativeMods() {
-  const { library } = useLibrary();
-  const [enabled, setEnabled] = useState<ReadonlySet<string>>();
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The native host owns the enabled mod IDs for each installed editor.
-  useEffect(() => {
-    let live = true;
-    const reads = STORE_BROWSER_MOD_APPS.filter((id) => library.installed[id]).map(async (id) => {
-      const state = await nativeExternalStatus(id);
-      return state.enabledMods.map((mod) => id + ":" + mod);
-    });
-    void Promise.allSettled(reads).then((results) => {
-      if (live)
-        setEnabled(new Set(results.flatMap((r) => (r.status === "fulfilled" ? r.value : []))));
-    });
-    return () => {
-      live = false;
-    };
-  }, [library.installed]);
-  return enabled;
-}
-
 function useAvailableMods() {
   const m = useMessages();
   const { library } = useLibrary();
   const reviewed = useReviewedMods(hasSource);
-  const native = useEnabledNativeMods();
   const starter = useStarterModInstaller({ observe: true });
-  const local = useInstalledLocalWebMods(Object.keys(library.installed));
+  const host = useInstalledHostMods(Object.keys(library.installed));
   const community = useStoreDirectory("modDirectory", hasSource);
   const mods: Mod[] = [];
   for (const item of reviewed.items) {
@@ -106,9 +82,7 @@ function useAvailableMods() {
   for (const { app, modId, name, summary } of rankListingMods("", m)) {
     if (
       library.installed[app.id] &&
-      (isExternalNativeApp(app)
-        ? !native || native.has(app.id + ":" + modId)
-        : local.loading || local.mods.some((mod) => mod.appId === app.id && mod.id === modId))
+      (host.loading || host.mods.some((mod) => mod.appId === app.id && mod.id === modId))
     )
       continue;
     mods.push({

@@ -1592,6 +1592,33 @@ export async function acquireById(
       ? { status: "opened" as const, detail: project.name }
       : { status: "superseded" as const, detail: project.name };
   }
+  if (action === "open" && hasSource && (id === "an-mod" || /^cli-[a-f0-9]{64}$/.test(id))) {
+    const requestedFrom = selection;
+    const projects = await readLocalApps().catch(() => null);
+    if (!projects) return { status: "failed" as const };
+    if (!visible()) return { status: "unavailable" as const };
+    if (id === "an-mod") {
+      const choices = projects
+        .filter((item) => item.saved && item.cliMods)
+        .map((item) => ({ id: item.localId, name: item.name }));
+      return { status: choices.length ? ("choose" as const) : ("none" as const), choices };
+    }
+    const project = projects.find((item) => item.localId === id && item.saved && item.cliMods);
+    if (!project) return { status: "unavailable" as const };
+    if (session.busy) return { status: "busy" as const };
+    if (selection !== requestedFrom) return { status: "superseded" as const, detail: project.name };
+    const opened = await openLocalApp(project);
+    if (session.error) return { status: "failed" as const, detail: session.error };
+    if (opened === undefined)
+      return {
+        status: "failed" as const,
+        // oxlint-disable-next-line t3code/no-untranslated-copy -- A tool response for the agent.
+        detail: "This an-mod project has no launch command. Its folder was revealed in Finder.",
+      };
+    return opened
+      ? { status: "opened" as const, detail: project.name, external: true }
+      : { status: "declined" as const, detail: project.name };
+  }
   const app = editors.find((entry) => entry.id === id);
   return acquireCatalogApp(app, action, visible);
 }

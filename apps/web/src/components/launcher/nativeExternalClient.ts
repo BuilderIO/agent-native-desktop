@@ -511,8 +511,15 @@ export const nativeExternalStatus = (id: NativeExternalAppId) =>
   request("nativeExternalStatus", id);
 export const nativeExternalInstall = (id: NativeExternalAppId) =>
   request("nativeExternalInstall", id);
-export const nativeExternalSetMod = (id: NativeExternalAppId, modId: string, enabled: boolean) =>
-  request("nativeExternalSetMod", id, { slug: modId, enabled });
+export async function nativeExternalSetMod(
+  id: NativeExternalAppId,
+  modId: string,
+  enabled: boolean,
+) {
+  const state = await request("nativeExternalSetMod", id, { slug: modId, enabled });
+  window.dispatchEvent(new Event("native-mods-changed"));
+  return state;
+}
 export const nativeExternalRollbackEdit = (id: NativeExternalAppId) =>
   request("nativeExternalRollbackEdit", id);
 
