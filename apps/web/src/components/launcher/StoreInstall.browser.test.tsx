@@ -24,8 +24,9 @@ import {
   closeEditor,
   editors,
   removeEditor,
-  recordLaunch,
+  setWorkspaceInstalled,
   requestStoreDetail,
+  rememberNativeInstall,
   t3App,
 } from "./library";
 
@@ -430,8 +431,7 @@ it.each(["pixelorama", "readest", "marimo"])(
   "keeps a saved %s out of Store browsing but openable from search with its project links",
   async (id) => {
     const app = editors.find((entry) => entry.id === id)!;
-    await acquire(app, "open");
-    closeEditor(app.id);
+    rememberNativeInstall(app.id, "hosted");
     try {
       await using screen = await render(
         <GTProvider translations={{ en: {} }} locale="en">
@@ -589,7 +589,10 @@ it("shows progress on the launching My Apps tile through failure, retry and canc
   const { entries } = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST);
   const launch = Promise.withResolvers<never>();
   const retry = Promise.withResolvers<{ version: string }>();
-  recordLaunch(entries.find((entry) => entry.catalogId === "content-2")!);
+  setWorkspaceInstalled(
+    entries.find((entry) => entry.catalogId === "content-2")!,
+    true,
+  );
   const workspace = Promise.withResolvers<null>();
   const open = vi.fn().mockReturnValueOnce(workspace.promise);
   await acquire(t3App, "get");

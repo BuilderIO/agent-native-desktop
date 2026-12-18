@@ -9,10 +9,10 @@ import { createCliApps } from "./CliApps.ts";
 
 const { join } = NodePath;
 
-async function install(home: string, parent = "my apps") {
-  const root = join(home, parent, "canvas");
+async function install(home: string, parent = "my apps", slug = "canvas") {
+  const root = join(home, parent, slug);
   const dir = join(home, ".agent-native/mods/apps");
-  const key = NodeCrypto.hash("sha256", join(home, parent) + "\ncanvas");
+  const key = NodeCrypto.hash("sha256", join(home, parent) + "\n" + slug);
   const file = join(dir, key + ".json");
   const data = { base: "a".repeat(40), recipe: [] };
   const git = join(root, ".git");
@@ -22,7 +22,7 @@ async function install(home: string, parent = "my apps") {
   await NodeFSP.writeFile(join(git, "HEAD"), "ref: refs/heads/main\n");
   await NodeFSP.mkdir(dir, { recursive: true });
   const app = {
-    id: "canvas",
+    id: slug,
     name: "Canvas",
     root,
     ...data,
@@ -70,6 +70,7 @@ it("keeps same-slug copies distinct and refuses forged, redirected or changed la
   const one = await install(home);
   const two = await install(home, "other");
   await install(home, "launcher-packages");
+  await install(home, "host", "agent-native-desktop");
   expect((await cli.list()).map((app) => app.id).sort()).toEqual([one.id, two.id].sort());
   expect(await cli.open(one.id, async () => false)).toBe(false);
   await expect(

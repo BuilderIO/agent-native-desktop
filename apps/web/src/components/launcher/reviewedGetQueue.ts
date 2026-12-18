@@ -23,6 +23,7 @@ import {
   editors,
   noteModChanges,
   pendingAppSetup,
+  waitForAppSetup,
   syncInstalledSourceApp,
   restoreEditorTab,
 } from "./library";
@@ -779,11 +780,16 @@ export function enqueueGet(input: GetInput) {
     recordBatchItem(appId, item, "installing");
     notify();
     if (!inApp && !input.update) {
-      const app = editors.find((candidate) => candidate.id === appId);
-      if (!app || !(await (opening ?? acquireForMod(app, signal)))) {
-        const reason = consumePrerequisiteError(appId);
-        if (reason) entry.failure = reason;
-        throw new Error(reason ?? "The app is not ready.");
+      if (opening) {
+        // The Store owns setup errors. Mods that never reached the installer can be retried.
+        if (!(await waitForAppSetup(opening, signal))) controller.abort();
+      } else {
+        const app = editors.find((candidate) => candidate.id === appId);
+        if (!app || !(await acquireForMod(app, signal))) {
+          const reason = consumePrerequisiteError(appId);
+          if (reason) entry.failure = reason;
+          throw new Error(reason ?? "The app is not ready.");
+        }
       }
       signal.throwIfAborted();
       attachReadyApp();
