@@ -414,6 +414,18 @@ describe("manageApp", () => {
       expect(mocks.download).not.toHaveBeenCalled();
     });
 
+    it("reports a failed desktop check even when the updater accepted it", async () => {
+      const failure = desktopState({ status: "error", errorContext: "check", message: "Offline" });
+      const bridge = stubDesktop([failure]);
+      bridge.checkForUpdate.mockResolvedValue({ checked: true, state: failure });
+      for (const action of ["check", "status"] as const) {
+        expect(await manageApp({ target: "desktop", action })).toMatchObject({
+          status: "failed",
+          message: "Offline",
+        });
+      }
+    });
+
     it("status and check never download or install", async () => {
       const bridge = stubDesktop([
         desktopState({ status: "available", availableVersion: "2.0.0" }),

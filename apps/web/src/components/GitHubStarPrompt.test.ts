@@ -12,10 +12,11 @@ const { add, update, openExternal, commands, starred, page, threads } = vi.hoist
   starred: { value: false, failed: false, starWorks: true, duringCheck: () => {} },
   page: {
     focused: true,
-    alerts: [] as Array<{ textContent: string; visible?: boolean }>,
+    alerts: [] as Array<{ textContent: string; visible?: boolean; role?: string }>,
   },
   threads: {
     running: false,
+    pending: false,
   },
 }));
 vi.mock("./ui/toast", () => ({ toastManager: { add, update, close: vi.fn() } }));
@@ -23,7 +24,12 @@ vi.mock("../localApi", () => ({ readLocalApi: () => ({ shell: { openExternal } }
 vi.mock("../rpc/atomRegistry", () => ({ appAtomRegistry: {} }));
 vi.mock("../state/sourceControl", () => ({ sourceControlEnvironment: commands }));
 vi.mock("../state/entities", () => ({
-  readThreadShells: () => (threads.running ? [{ runtime: { status: "running" } }] : []),
+  readThreadShells: () => [
+    {
+      runtime: { status: threads.running ? "running" : "idle" },
+      hasPendingApprovals: threads.pending,
+    },
+  ],
 }));
 vi.mock("@t3tools/client-runtime/state/runtime", () => ({
   runAtomCommand: async (_registry: unknown, command: unknown) => {
@@ -46,16 +52,18 @@ function setup({ writable = true, alreadyStarred = false } = {}) {
   page.focused = true;
   page.alerts = [];
   threads.running = false;
+  threads.pending = false;
   const store = new Map<string, string>();
   vi.stubGlobal("document", {
     hasFocus: () => page.focused,
     querySelectorAll: (selector: string) =>
-      selector === '[role="alert"]'
-        ? page.alerts.map((alert) => ({
-            textContent: alert.textContent,
-            getClientRects: () => (alert.visible === false ? [] : [{}]),
-          }))
-        : [],
+      page.alerts
+        .filter((alert) => selector.includes(`[role="${alert.role ?? "alert"}"]`))
+        .map((alert) => ({
+          textContent: alert.textContent,
+          getAttribute: () => alert.role ?? "alert",
+          getClientRects: () => (alert.visible === false ? [] : [{}]),
+        })),
   });
   vi.stubGlobal("window", {
     localStorage: {
@@ -136,12 +144,24 @@ describe("GitHubStarPrompt intentional gating", () => {
     await session.recordPositiveMoment(environmentId);
     expect(add).not.toHaveBeenCalled();
 
+    page.alerts = [{ textContent: "", role: "dialog" }];
+    await session.recordPositiveMoment(environmentId);
+    expect(add).not.toHaveBeenCalled();
+
     page.alerts = [];
     threads.running = true;
     await session.recordPositiveMoment(environmentId);
     expect(add).not.toHaveBeenCalled();
 
     threads.running = false;
+    starred.duringCheck = () => {
+      threads.pending = true;
+    };
+    await session.recordPositiveMoment(environmentId);
+    expect(add).not.toHaveBeenCalled();
+
+    threads.pending = false;
+    starred.duringCheck = () => {};
     page.focused = false;
     await session.recordPositiveMoment(environmentId);
     expect(add).not.toHaveBeenCalled();

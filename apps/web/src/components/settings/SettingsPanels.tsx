@@ -1,6 +1,4 @@
 import { IS_AGENT_NATIVE } from "../../branding";
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { m as resolveMessage } from "~/i18n/messages";
 import { useAtomValue } from "@effect/atom-react";
 import { ConnectAgentSettingsSection } from "./ConnectAgentSettingsSection";
 import { NotificationSettings } from "./NotificationSettings";
@@ -128,7 +126,7 @@ import { environmentIdsKey } from "~/state/environmentAtomList";
 import { environmentSessionStatesAtom } from "~/state/session";
 import { useCheckProviderUpdates } from "../ProviderUpdatesAction";
 import { canUpdateServer } from "../ServerUpdateAction";
-import { desktopUpdateTooltip, readyWhenIdle } from "../desktopUpdate.toast";
+import { checkLocalUpdate, desktopUpdateTooltip, readyWhenIdle } from "../desktopUpdate.toast";
 import { downloadLocalUpdate, restartLocalUpdate } from "../sidebar/SidebarUpdatePill";
 import { useUpdateEverythingRun } from "../sidebar/updateEverythingRun";
 import { awaitsTrackSwitch, channelSwitchLabel } from "../sidebar/updateEverything.logic";
@@ -241,34 +239,7 @@ function AboutVersionSection() {
 
     if (typeof bridge.checkForUpdate !== "function") return;
     void checkProviderUpdates();
-    void bridge
-      .checkForUpdate()
-      .then((result) => {
-        if (!result.checked) {
-          toastManager.add(
-            stackedThreadToast({
-              type: "error",
-              title: gt("Could not check for updates"),
-              description:
-                updatesDenial ??
-                result.state.message ??
-                gt("Automatic updates are not available in this build."),
-            }),
-          );
-        }
-      })
-      .catch((error: unknown) => {
-        toastManager.add(
-          stackedThreadToast({
-            type: "error",
-            title: gt("Could not check for updates"),
-            description:
-              error instanceof Error
-                ? (thrownErrorMessage(error, resolveMessage) ?? error.message)
-                : gt("Update check failed."),
-          }),
-        );
-      });
+    void checkLocalUpdate(bridge, updatesDenial);
   };
 
   const action = updateState ? resolveDesktopUpdateButtonAction(updateState) : "none";
