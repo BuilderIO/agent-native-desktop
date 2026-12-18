@@ -92,6 +92,35 @@ it("starts two targets during setup and composes rapid adds in stable order in o
   expect((await job.handle("reviewedList")).reviewedStatus.items[0]?.attempt).toBeUndefined();
 });
 
+it("builds two apps together, removes a cancelled waiter and serializes same-app work", async () => {
+  const job = fixture();
+  job.items.push({ ...job.items[0]!, id: "third:d", appId: "third" });
+  const both = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const apply = job.apply.getMockImplementation()!;
+  job.apply.mockImplementation(async (app, change) => {
+    if (job.apply.mock.calls.length === 2) both.resolve();
+    await release.promise;
+    await apply(app, change);
+  });
+  try {
+    await job.handle("reviewedInstall", ["t3:a", "editor:c"]);
+    await both.promise;
+    await job.handle("reviewedInstall", ["t3:b", "third:d"]);
+    expect(job.active("third")).toBe(true);
+    await job.handle("reviewedCancel", ["third:d"]);
+    await job.idle("third");
+    expect(job.apply.mock.calls.map(([app]) => app).sort()).toEqual(["editor", "t3"]);
+    expect(job.active("third")).toBe(false);
+    release.resolve();
+    await Promise.all([job.idle("editor"), job.idle("t3")]);
+    expect(job.apply.mock.calls[2]?.[1].patches.map((row) => row.id)).toEqual(["t3:b"]);
+  } finally {
+    release.resolve();
+    await job.close();
+  }
+});
+
 function warmBurst() {
   const job = fixture();
   const ids = ["t3:a", "t3:b", "t3:c", "t3:d", "t3:e"];
@@ -153,6 +182,41 @@ it.each(["serial", "preparing", "building", "failed first", "cancel"] as const)(
       expect(job.groups().at(-1)).toEqual([ids[2]]);
       expect(job.items[2]!.installed).toBe(true);
     }
+  },
+);
+
+it.each(["setup", "compiler", "slow", "published", "denied"] as const)(
+  "hands the complete explicit Get to one agent before publication (%s)",
+  async (phase) => {
+    const job = fixture();
+    const ids = ["t3:a", "t3:b"];
+    const timer = new AbortController();
+    using _timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(timer.signal);
+    if (phase === "setup") job.prepare.mockRejectedValueOnce(new Error("missing dependency"));
+    job.apply.mockImplementationOnce(async (_, change) => {
+      if (phase === "slow") {
+        timer.abort();
+        change.signal.throwIfAborted();
+      }
+      if (phase === "published") {
+        change.beforePublish?.();
+        timer.abort();
+        expect(change.signal.aborted).toBe(false);
+      }
+      if (phase === "denied") throw new Error("build", { cause: new Error("permission denied") });
+      throw new Error("compiler detail");
+    });
+    await job.handle("reviewedInstall", ids, undefined, true);
+    await job.idle("t3");
+    const rows = (await job.handle("reviewedList")).reviewedStatus.items.slice(0, 2);
+    expect(job.apply).toHaveBeenCalledTimes(phase === "setup" ? 0 : 1);
+    for (const row of rows) {
+      expect(row.canAdapt).toBe(phase !== "published" && phase !== "denied");
+      expect(row.selection).toEqual(row.canAdapt ? ids : undefined);
+      expect(row.needsSetup).toBe(phase === "setup" ? true : undefined);
+      expect(row.error).not.toContain("compiler detail");
+    }
+    await job.close();
   },
 );
 

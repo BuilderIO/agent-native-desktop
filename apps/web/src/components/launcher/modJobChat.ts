@@ -1,4 +1,4 @@
-import type { OrchestrationMessageContext } from "@t3tools/contracts";
+import type { ModelSelection, OrchestrationMessageContext } from "@t3tools/contracts";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import type { captureAgentChatOrigin } from "~/chatSidebarTabs";
 import { modContext } from "~/lib/appViewContext";
@@ -13,6 +13,7 @@ export type ModJobGateway = {
   createThread(
     title: string,
     origin?: ReturnType<typeof captureAgentChatOrigin>,
+    install?: { modelSelection: ModelSelection; environmentId: string; signal: AbortSignal },
   ): Promise<ModJobThread | null>;
   /** A model turn. Only called after the user asked. */
   sendTurn(

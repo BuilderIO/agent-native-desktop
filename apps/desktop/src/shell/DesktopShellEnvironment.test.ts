@@ -185,6 +185,23 @@ function runShellEnvironment(input: {
 }
 
 describe("DesktopShellEnvironment", () => {
+  it.effect(
+    "adds installed toolchains to an isolated Finder PATH without running login scripts",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const homeDirectory = yield* fs.makeTempDirectoryScoped();
+        const cargo = homeDirectory + "/.cargo/bin";
+        yield* fs.makeDirectory(cargo, { recursive: true });
+        const env = { PATH: "/usr/bin:/bin:/usr/sbin:/sbin", AGENT_NATIVE_ISOLATED: "1" };
+        const handler = vi.fn(() => envOutput({ PATH: "/shell" }));
+        yield* runShellEnvironment({ homeDirectory, env, platform: "darwin", handler });
+        assert.equal(env.PATH.split(":").filter((entry) => entry === cargo).length, 1);
+        assert.isTrue(env.PATH.startsWith("/usr/bin:/bin:/usr/sbin:/sbin:"));
+        assert.equal(handler.mock.calls.length, 0);
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("keeps Cargo available to desktop agents when the login shell omits it", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

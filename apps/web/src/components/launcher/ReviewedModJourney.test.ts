@@ -58,7 +58,13 @@ vi.mock("gt-react", async (load) => ({
   useMessages: () => (text: string) => text,
 }));
 vi.mock("~/lib/connectAi", () => ({ requestConnectAi: vi.fn() }));
-vi.mock("~/state/entities", () => ({ readThreadShell: () => ({}) }));
+vi.mock("~/state/entities", () => ({
+  readThreadShell: () => ({
+    projectId: "scratch",
+    runtimeMode: "auto",
+    modelSelection: { instanceId: "scripted", model: "local" },
+  }),
+}));
 vi.mock("~/state/threads", () => ({
   environmentThreadShells: { threadShellAtom: () => "shell" },
   environmentThreadDetails: { quietThreadAtom: () => "details" },
@@ -73,7 +79,10 @@ vi.mock("~/rpc/atomRegistry", () => ({
   },
 }));
 vi.mock("~/composerDraftStore", () => ({
-  useComposerDraftStore: { getState: () => ({}) },
+  resolveComposerDraftKey: () => undefined,
+  useComposerDraftStore: {
+    getState: () => ({ draftsByThreadKey: {}, getDraftSessionByRef: () => undefined }),
+  },
 }));
 vi.mock("~/providerInstances", () => ({
   isProviderInstanceHealthy: () => true,
@@ -100,12 +109,16 @@ type Native = {
     catalog(): Promise<Item[]>;
     freeBytes(): Promise<number>;
     prepare(): Promise<void>;
-    apply(app: string, change: { patches: readonly { id: string }[] }): Promise<void>;
+    apply(
+      app: string,
+      change: { patches: readonly { id: string }[]; signal: AbortSignal },
+    ): Promise<void>;
   }): {
     handle(
       action: ReviewedCommand,
       ids?: readonly string[],
       attemptId?: string,
+      agent?: boolean,
     ): Promise<{ reviewedStatus: ReviewedStatus }>;
     idle(app: string): Promise<void>;
     claimDiagnosis(id: string, attemptId: string, thread: ScopedThreadRef): Promise<boolean>;
@@ -123,137 +136,152 @@ async function desktopInstaller() {
   return { createReviewedInstaller, ReviewedConflict };
 }
 
-it("keeps all warm Gets through a native batch conflict and sends only the blocked mod to chat", async () => {
-  const { createReviewedInstaller, ReviewedConflict } = await desktopInstaller();
-  const appId = "excalidraw";
-  const items = ["Code window", "Present frames", "Fixed Dark Mode"].map((name, i) => ({
-    appId,
-    id: appId + ":" + i,
-    name,
-    description: name,
-    patch: name,
-    installed: false,
-    canUndo: false,
-  }));
-  const blocked = items[2]!;
-  const admitted = Promise.withResolvers<void>();
-  const startBuild = Promise.withResolvers<void>();
-  const batches: string[][] = [];
-  const native = createReviewedInstaller({
-    catalog: async () => structuredClone(items),
-    freeBytes: async () => 20e9,
-    prepare: () => startBuild.promise,
-    async apply(_, { patches }) {
-      const ids = patches.map((patch) => patch.id);
-      batches.push(ids);
-      if (ids.includes(blocked.id)) {
-        throw new ReviewedConflict({ modId: blocked.id, message: "overlap", cause: undefined });
-      }
-      for (const item of items) if (ids.includes(item.id)) item.installed = true;
-    },
-  });
-  const config = { settings: {} };
-  const start = vi.fn(async ({ input }: { input: { message: { messageId: string } } }) => {
-    chat.messageId = input.message.messageId;
-    return { _tag: "Success" };
-  });
-  const actions: string[] = [];
-  let repairRequestId: string | undefined;
-  const host = {
-    localId: EnvironmentId.make("local"),
-    platform: "darwin",
-    config,
-    currentConfig: () => config,
-    local: {
-      ready: true,
-      open: async (_: unknown, create: (project: unknown) => Promise<unknown>) => {
-        await create({ environmentId: "local", projectId: "copy" });
-        return { ok: true };
+it.each(["installed", "missing"])(
+  "dispatches all three selected mods in one turn and checks %s receipts",
+  async (outcome) => {
+    chat.opened.mockClear();
+    bridge.createThread.mockClear();
+    const { createReviewedInstaller, ReviewedConflict } = await desktopInstaller();
+    const appId = "excalidraw";
+    const items = ["Code window", "Present frames", "Fixed Dark Mode"].map((name, i) => ({
+      appId,
+      id: appId + ":" + outcome + i,
+      name,
+      description: name,
+      patch: name,
+      installed: false,
+      canUndo: false,
+    }));
+    const blocked = items[2]!;
+    bridge.createThread.mockResolvedValueOnce({ environmentId: "local", threadId: "install" });
+    const admitted = Promise.withResolvers<void>();
+    const startBuild = Promise.withResolvers<void>();
+    const batches: string[][] = [];
+    const native = createReviewedInstaller({
+      catalog: async () => structuredClone(items),
+      freeBytes: async () => 20e9,
+      prepare: () => startBuild.promise,
+      async apply(_, { patches }) {
+        const ids = patches.map((patch) => patch.id);
+        batches.push(ids);
+        if (ids.includes(blocked.id)) {
+          throw new ReviewedConflict({ modId: blocked.id, message: "overlap", cause: undefined });
+        }
+        for (const item of items) if (ids.includes(item.id)) item.installed = true;
       },
-    },
-    start,
-    async source(req: { action: string; id: string; requestId?: string; reviewedPatch?: string }) {
-      actions.push(req.action);
-      expect(req.id).toBe(blocked.id);
-      if (req.action === "reviewedAdapt") {
-        repairRequestId = req.requestId;
-        return { workspace: "/copy", prompt: blocked.name };
-      }
-      if (req.action === "reviewedInspect") return { patch: "inspected" };
-      expect(req.reviewedPatch).toBe("inspected");
-      blocked.installed = true;
-      return { applied: true };
-    },
-  } as unknown as ReturnType<typeof useAdaptationHost>;
-  vi.stubGlobal("window", new EventTarget());
-  try {
-    let status = (await native.handle("reviewedList")).reviewedStatus;
-    const publish = (next: ReviewedStatus) => {
-      status = next;
-      modJobStore.observe(observeGets(next));
-    };
-    const refresh = async () => publish((await native.handle("reviewedList")).reviewedStatus);
-    const attempts = new Map<string, string | undefined>();
-    const install = async (id: string) => {
-      const { reviewedStatus } = await native.handle("reviewedInstall", [id]);
-      const row = reviewedStatus.items.find((item) => item.id === id)!;
-      markGetSubmitted(id, row.attempt?.id);
-      publish(reviewedStatus);
-      attempts.set(id, row.attempt?.id);
-      if (attempts.size === items.length) admitted.resolve();
-    };
-    const click = (item: ReviewedMod) =>
-      enqueueGet({
-        item,
-        appId,
-        catalog: status.items,
-        install,
-        refresh,
-        host,
-        router: { state: {} } as AnyRouter,
-        latest: () => status.items.find((row) => row.id === item.id),
+    });
+    const config = { settings: {} };
+    const start = vi.fn(async ({ input }: { input: { message: { messageId: string } } }) => {
+      expect(chat.opened).toHaveBeenCalledOnce();
+      chat.messageId = input.message.messageId;
+      return { _tag: "Success" };
+    });
+    const actions: string[] = [];
+    let repairRequestId: string | undefined;
+    const host = {
+      localId: EnvironmentId.make("local"),
+      platform: "darwin",
+      config,
+      currentConfig: () => config,
+      local: {
+        ready: true,
+        open: async (_: unknown, create: (project: unknown) => Promise<unknown>) => {
+          await create({ environmentId: "local", projectId: "copy" });
+          return { ok: true };
+        },
+      },
+      start,
+      async source(req: {
+        action: string;
+        id: string;
+        requestId?: string;
+        reviewedPatch?: string;
+      }) {
+        actions.push(req.action);
+        expect(req.id).toBe(items[0]!.id);
+        if (req.action === "reviewedAdapt") {
+          repairRequestId = req.requestId;
+          expect(req).toMatchObject({ ids: items.map((i) => i.id) });
+          return { workspace: "/copy", prompt: items.map((i) => i.name).join(" + ") };
+        }
+        if (req.action === "reviewedInspect") return { patch: "inspected" };
+        expect(req.reviewedPatch).toBe("inspected");
+        for (const item of items) item.installed = outcome === "installed";
+        return { applied: true };
+      },
+    } as unknown as ReturnType<typeof useAdaptationHost>;
+    vi.stubGlobal("window", new EventTarget());
+    try {
+      let status = (await native.handle("reviewedList")).reviewedStatus;
+      const publish = (next: ReviewedStatus) => {
+        status = next;
+        modJobStore.observe(observeGets(next));
+      };
+      const refresh = async () => publish((await native.handle("reviewedList")).reviewedStatus);
+      const attempts = new Map<string, string | undefined>();
+      const install = async (id: string) => {
+        const { reviewedStatus } = await native.handle("reviewedInstall", [id], undefined, true);
+        const row = reviewedStatus.items.find((item) => item.id === id)!;
+        markGetSubmitted(id, row.attempt?.id);
+        publish(reviewedStatus);
+        attempts.set(id, row.attempt?.id);
+        if (attempts.size === items.length) admitted.resolve();
+      };
+      const click = (item: ReviewedMod) =>
+        enqueueGet({
+          item,
+          appId,
+          catalog: status.items,
+          install,
+          refresh,
+          host,
+          router: { state: {} } as AnyRouter,
+          latest: () => status.items.find((row) => row.id === item.id),
+        });
+      expect(status.items.every((item) => item.canBatch)).toBe(true);
+      const results = status.items.map(click);
+      expect(click(status.items[0]!)).toBe(results[0]);
+      // No request may wait for the previous build to finish before it reaches the host.
+      await admitted.promise;
+      expect([...attempts.values()]).not.toContain(undefined);
+      expect(new Set(attempts.values()).size).toBe(items.length);
+      startBuild.resolve();
+      await native.idle(appId);
+      await refresh();
+      await Promise.all(results);
+      expect(batches).toEqual([items.map((row) => row.id)]);
+      for (const item of items) expect(JSON.stringify(start.mock.calls[0])).toContain(item.name);
+      expect(start).toHaveBeenCalledTimes(1);
+      expect(start.mock.calls[0]?.[0].input).toMatchObject({
+        threadId: "install",
+        runtimeMode: "auto",
       });
-    expect(status.items.every((item) => item.canBatch)).toBe(true);
-    const results = status.items.map(click);
-    expect(click(status.items[0]!)).toBe(results[0]);
-    // No request may wait for the previous build to finish before it reaches the host.
-    await admitted.promise;
-    expect([...attempts.values()]).not.toContain(undefined);
-    expect(new Set(attempts.values()).size).toBe(items.length);
-    startBuild.resolve();
-    await native.idle(appId);
-    await refresh();
-    await Promise.all(results);
-    expect(batches).toEqual([items.map((row) => row.id), items.slice(0, 2).map((row) => row.id)]);
-    expect(start).toHaveBeenCalledTimes(1);
-    expect(repairRequestId).toBeTruthy();
-    expect(actions).toEqual(["reviewedAdapt", "reviewedInspect", "reviewedApply"]);
-    expect(status.items.every((row) => row.installed)).toBe(true);
-    expect(hasPendingGets(appId)).toBe(false);
-    const jobs = modJobStore
-      .list()
-      .filter((job) => job.items.some((item) => attempts.has(item.id)));
-    expect(jobs).toHaveLength(items.length);
-    for (const job of jobs) {
-      const item = job.items[0]!;
-      expect(job.status).toBe("succeeded");
-      expect(item.attemptId).toBe(attempts.get(item.id));
-      if (item.id === blocked.id) {
+      expect(bridge.createThread).toHaveBeenCalledOnce();
+      expect(repairRequestId).toBeTruthy();
+      expect(actions).toEqual(["reviewedAdapt", "reviewedInspect", "reviewedApply"]);
+      expect(status.items.every((row) => row.installed)).toBe(outcome === "installed");
+      expect(hasPendingGets(appId)).toBe(false);
+      const jobs = modJobStore
+        .list()
+        .filter((job) => job.items.some((item) => attempts.has(item.id)));
+      expect(jobs).toHaveLength(items.length);
+      for (const job of jobs) {
+        const item = job.items[0]!;
+        expect(job.status).toBe(outcome === "installed" ? "succeeded" : "failed");
+        expect(item.attemptId).toBe(attempts.get(item.id));
         expect(job.thread).toBeDefined();
         expect(chat.opened).toHaveBeenCalledWith(expect.anything(), job.thread);
         expect(job.repairMessageId).toBe(chat.messageId);
         expect(job.repairRequestId).toBe(repairRequestId);
-      } else {
-        expect(job.thread).toBeUndefined();
       }
+      expect(chat.opened).toHaveBeenCalledTimes(1);
+    } finally {
+      startBuild.resolve();
+      await native.close();
+      vi.unstubAllGlobals();
     }
-    expect(chat.opened).toHaveBeenCalledTimes(1);
-  } finally {
-    startBuild.resolve();
-    await native.close();
-    vi.unstubAllGlobals();
-  }
-});
+  },
+);
 
 it("cancels an independent Update and explains only the winning attempt across reloads", async () => {
   const { createReviewedInstaller, ReviewedConflict } = await desktopInstaller();
@@ -274,6 +302,7 @@ it("cancels an independent Update and explains only the winning attempt across r
   const catalog: Item[] = [first, next, other];
   const entered = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
+  const parallel = Promise.withResolvers<AbortSignal>();
   const failUpdate = Promise.withResolvers<void>();
   const claimed = Promise.withResolvers<ScopedThreadRef>();
   const acknowledge = Promise.withResolvers<void>();
@@ -292,7 +321,7 @@ it("cancels an independent Update and explains only the winning attempt across r
       catalog: async () => structuredClone(catalog),
       freeBytes: async () => 20e9,
       prepare: async () => {},
-      async apply(_, { patches }) {
+      async apply(_, { patches, signal }) {
         const id = patches[0]!.id;
         applies.push(id);
         if (id === first.id) {
@@ -301,6 +330,13 @@ it("cancels an independent Update and explains only the winning attempt across r
           const { replacement, ...original } = first;
           catalog[0] = { ...original, ...replacement };
           return;
+        }
+        if (id === other.id && applies.length === 2) {
+          parallel.resolve(signal);
+          await new Promise<void>((resolve) =>
+            signal.addEventListener("abort", () => resolve(), { once: true }),
+          );
+          signal.throwIfAborted();
         }
         if (holdFailure) await failUpdate.promise;
         throw new ReviewedConflict({ modId: id, message: "overlap", cause: undefined });
@@ -346,6 +382,7 @@ it("cancels an independent Update and explains only the winning attempt across r
     await snapshot().update(first.id);
     await entered.promise;
     await Promise.all([snapshot().update(other.id), snapshot().update(other.id)]);
+    const running = await parallel.promise;
     const before = snapshot();
     expect(row(other)).toMatchObject({
       installed: true,
@@ -354,6 +391,7 @@ it("cancels an independent Update and explains only the winning attempt across r
     });
     const cancelled = row(other).attempt!.id;
     await before.cancel(other.id);
+    expect(running.aborted).toBe(true);
     expect(row(other).phase).toBe("cancelled");
     await snapshot().update(next.id);
     expect(row(next).phase).toBe("waiting");
@@ -361,7 +399,7 @@ it("cancels an independent Update and explains only the winning attempt across r
     release.resolve();
     await Promise.all([native.idle(first.appId), native.idle(other.appId)]);
     await snapshot().refresh();
-    expect(applies).toEqual([first.id]);
+    expect(applies).toEqual([first.id, other.id]);
     expect(row(next)).toMatchObject({ installed: true, updateAvailable: true });
     expect(mutations().map(({ action }) => action)).toEqual([
       "reviewedUpdate",
@@ -433,7 +471,7 @@ it("cancels an independent Update and explains only the winning attempt across r
       }),
     );
     expect(mutations()).toHaveLength(2);
-    expect(applies).toEqual([first.id, other.id, other.id]);
+    expect(applies).toEqual([first.id, other.id, other.id, other.id]);
     expect(other.patch).toBe("original");
   } finally {
     release.resolve();

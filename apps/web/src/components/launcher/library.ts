@@ -1,4 +1,6 @@
 import { defaultMods, runtimeModEnabled, runtimeMods } from "./runtimeMods";
+import { editorShortcutHref } from "@t3tools/shared/appShortcutLink";
+import { macAppIcon } from "./macAppIcon";
 import type { StoreLink } from "@t3tools/shared/storeLink";
 import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { setGetStage } from "./getProgress";
@@ -32,7 +34,7 @@ import {
 } from "./nativeExternalClient";
 import { openApps } from "./openApps";
 import { developerToolApps, isDeveloperToolApp } from "./developerToolsCatalog";
-import { hasSource, hasT3, source, type SourceMod } from "./sourceClient";
+import { hasSource, hasT3, hasT3Shortcut, source, type SourceMod } from "./sourceClient";
 import { useSyncExternalStore } from "react";
 
 export type Schedule = "weekly" | "daily" | "manual";
@@ -1486,8 +1488,13 @@ export function onStoreOpen(capture: (appId: string) => () => void) {
   };
 }
 
+async function dockIcon(id: string) {
+  const { openAppArtwork } = await import("./openAppIcons");
+  return macAppIcon(openAppArtwork(id) ?? (await import("./icons")).artcraftIcons[id]);
+}
+
 /** Chat entry to the same acquire the Get and Open buttons run: same target, progress and retry. */
-export async function acquireById(id: string, action: "get" | "open") {
+export async function acquireById(id: string, action: "get" | "open" | "pin_to_dock") {
   if (action === "open" && hasSource && /^app-[a-f0-9]{24}$/.test(id)) {
     const requestedFrom = selection;
     const projects = await readLocalApps().catch(() => []);
@@ -1504,6 +1511,24 @@ export async function acquireById(id: string, action: "get" | "open") {
   const app = editors.find((entry) => entry.id === id);
   if (!app || !canLaunch(app) || (action === "get" && !canGet(app)))
     return { status: "unavailable" as const };
+  if (action === "pin_to_dock") {
+    if (!hasT3Shortcut || (id !== "t3" && !session.library.installed[id]))
+      return { status: "unavailable" as const };
+    try {
+      const icon = id === "t3" ? undefined : await dockIcon(id);
+      const result = await source({
+        action: "macAppPin",
+        id,
+        ...(id === "t3"
+          ? {}
+          : { macApp: { name: app.name, url: editorShortcutHref(id), ...(icon ? { icon } : {}) } }),
+      });
+      if (result.enabled) return { status: "pinned" as const, detail: app.name };
+      return { status: "failed" as const };
+    } catch (cause) {
+      return { status: "failed" as const, detail: cause instanceof Error ? cause.message : "" };
+    }
+  }
   if (session.busy) return { status: "busy" as const };
   const startedAt = selection;
   let issue: string | undefined;
@@ -1650,11 +1675,14 @@ export async function acquire(
         );
       }
     }
+    // A mod owns its initial package download. Use the same cancellable Get as guest apps.
+    const rustPackage = prerequisite && app.web && editorSourceById(app.id)?.kind === "rust-trunk";
     const guest =
       prerequisite && isolatedSourceTabs.has(app.id)
         ? { version: editorSourceById(app.id)?.version, setupIssue: undefined, cancelled: false }
         : prerequisite &&
-            (app.id === "hyperframes" ||
+            (rustPackage ||
+              app.id === "hyperframes" ||
               app.id === "opencode" ||
               usesLocalWeb(app.id) ||
               app.id === "plannotator" ||
@@ -1670,6 +1698,7 @@ export async function acquire(
                 })
               : null;
     if (
+      (rustPackage && prerequisite?.aborted) ||
       guest?.cancelled ||
       guest?.setupIssue === "cancelled" ||
       (prerequisite && guest && (guest.setupIssue || !guest.version))
@@ -1764,7 +1793,7 @@ export async function acquire(
       if (!prerequisite && requestedFrom === selection) recordLaunch(app.id);
       return;
     }
-    const sourceEditable = canOpenSourceEdition(app);
+    const sourceEditable = !rustPackage && canOpenSourceEdition(app);
     // A verified production build ships with the release. Opening it needs no checkout;
     // source setup waits until the user edits or adds a mod.
     const stockStatus =
@@ -2235,7 +2264,7 @@ export async function restorePackage(app: ArtcraftApp, version: string, sourceVe
 }
 
 export async function removeEditor(app: ArtcraftApp) {
-  if (session.busy) return;
+  if (session.busy) return false;
   closeEditor(app.id);
   patch({ busy: app.id, error: "" });
   try {
@@ -2263,11 +2292,13 @@ export async function removeEditor(app: ArtcraftApp) {
       },
     });
     window.dispatchEvent(new Event("launcher-mods-changed"));
+    return true;
   } catch (error) {
     patch({
       busy: null,
       error: error instanceof Error ? error.message : m(msg("Could not remove this app.")),
     });
+    return false;
   }
 }
 
