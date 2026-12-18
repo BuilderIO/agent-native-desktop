@@ -694,6 +694,7 @@
       "v": "v"
     }
   ],
+  "0c4e6f6ac66607eb": "격자 내보내기",
   "0c4f94983b71ebde": "{count, plural, other {체크아웃 \"{label}\"을(를) 제거하고 스레드 {count}개를 삭제할까요?}}",
   "0c51d148d2a7a6af": "{term, select, mr {병합 요청} cr {변경 요청} other {풀 리퀘스트}} 다시 열림",
   "0c5771889f55c1fe": "중단됨",
@@ -5996,6 +5997,7 @@
   "63f29261262fab40": "장착용 하드웨어를 위한 모서리 라운딩과 반복 피처 패턴",
   "63f69ea20f8e4418": "Expand",
   "63fd02d55f0e4417": "이 환경에 머신 연결",
+  "64067dc68234af77": "평면도를 PNG로 저장할 때 배경의 모눈을 그대로 유지하세요.",
   "640914bc91985c4c": "저장소",
   "64103dee63e54d6a": "{status, select, inProgress {T3 스레드 생성 중} completed {T3 스레드 생성 완료} failed {T3 스레드 생성 실패} declined {T3 스레드 생성 거부됨} stopped {T3 스레드 생성 중지됨} other {T3 스레드 생성 중}}",
   "64142a49e6bf92e7": "Xcode와 iOS 시뮬레이터를 사용할 수 있습니다.",
@@ -13792,6 +13794,7 @@
   "e3f888c79a6b0cc6": "타임라인 기반 멀티트랙 오디오 녹음 및 클립 편집",
   "e3f8d50bf5858cc2": "해당 Open VSX 체크섬 응답이 잘못되었습니다.",
   "e404c74f7aa9627e": "Refused to open this review: its URL does not match the configured app approval endpoint.",
+  "e4071d9ed80a6c48": "문단을 여러 텍스트 상자로 나누지 않고 마감일만 노란색으로 강조하세요.",
   "e407cc274c656f2a": "곧 초기화됨",
   "e4087d132704dad8": "JPEG로 내보내기 전에 투명 로고의 배경을 정확한 브랜드 색상으로 지정하세요.",
   "e4099af6d85770ff": "\"{font}\"은(는) 고정폭 글꼴이 아닙니다",

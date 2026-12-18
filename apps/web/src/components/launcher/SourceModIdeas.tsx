@@ -11,6 +11,7 @@ import {
   CropIcon,
   DownloadIcon,
   EyeOffIcon,
+  Grid3X3Icon,
   HighlighterIcon,
   InboxIcon,
   LayersIcon,
@@ -393,16 +394,26 @@ const ideas = new Map(
         instructions: sourcePackages["excalidraw-insert-equation"].manifest.metadata.intent,
       },
       {
+        name: msg("Export grid"),
+        patchSha256: sourcePackages["excalidraw-export-grid"].patchId,
+        patchSummary: msg("Keep the graph paper behind a floor plan when saving it as a PNG."),
+        icon: Grid3X3Icon,
+        instructions: sourcePackages["excalidraw-export-grid"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Highlight words"),
+        patchSha256: sourcePackages["excalidraw-highlight-words"].patchId,
+        patchSummary: msg(
+          "Mark just the deadline in yellow without breaking a paragraph into separate boxes.",
+        ),
+        icon: HighlighterIcon,
+        instructions: sourcePackages["excalidraw-highlight-words"].manifest.metadata.intent,
+      },
+      {
         name: msg("Editable tables"),
         icon: TableIcon,
         instructions:
           "Add editable tables with bound text and a row insert control. Wrap long cell text and reflow neighbors together. Test a 3 by 3 table, undo a row insertion and verify that stock Excalidraw can still read every cell after export.",
-      },
-      {
-        name: msg("Highlight words"),
-        icon: HighlighterIcon,
-        instructions:
-          "Let me highlight just a phrase inside a text box. Keep the highlight anchored to the words as I type before them or wrap across lines. Support undo and export while preserving stock-readable text.",
       },
     ],
     "super-productivity": [

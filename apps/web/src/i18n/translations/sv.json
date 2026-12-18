@@ -696,6 +696,7 @@
       "v": "v"
     }
   ],
+  "0c4e6f6ac66607eb": "Exportera rutnät",
   "0c4f94983b71ebde": "{count, plural, one {Ta bort utcheckningen ”{label}” och radera dess {count} tråd?} other {Ta bort utcheckningen ”{label}” och radera dess {count} trådar?}}",
   "0c51d148d2a7a6af": "{term, select, mr {Merge request} cr {Ändringsbegäran} other {Pull request}} öppnad igen",
   "0c5771889f55c1fe": "avbruten",
@@ -6025,6 +6026,7 @@
   "63f29261262fab40": "Avrundade hörn och upprepade mönster för fästelement",
   "63f69ea20f8e4418": "Expand",
   "63fd02d55f0e4417": "Länka en dator till den här miljön",
+  "64067dc68234af77": "Behåll rutnätet bakom planritningen när du sparar den som PNG.",
   "640914bc91985c4c": "Repo",
   "64103dee63e54d6a": "{status, select, inProgress {Skapar T3-trådar} completed {Skapade T3-trådar} failed {Kunde inte skapa T3-trådar} declined {Avböjde att skapa T3-trådar} stopped {Slutade skapa T3-trådar} other {Skapar T3-trådar}}",
   "64142a49e6bf92e7": "Xcode och iOS-simulatorn är tillgängliga.",
@@ -13850,6 +13852,7 @@
   "e3f888c79a6b0cc6": "Flerspårs ljudinspelning och klippredigering på tidslinje",
   "e3f8d50bf5858cc2": "Kontrollsummesvaret från Open VSX är ogiltigt.",
   "e404c74f7aa9627e": "Refused to open this review: its URL does not match the configured app approval endpoint.",
+  "e4071d9ed80a6c48": "Markera bara slutdatumet med gult utan att dela upp stycket i flera textrutor.",
   "e407cc274c656f2a": "Återställs strax",
   "e4087d132704dad8": "Lägg en genomskinlig logotyp på varumärkets exakta färg innan du exporterar som JPEG.",
   "e4099af6d85770ff": "”{font}” är inte ett teckensnitt med fast bredd",
