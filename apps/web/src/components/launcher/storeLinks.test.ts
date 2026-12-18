@@ -85,6 +85,7 @@ it("resolves every public group against Desktop listings without granting Get", 
 it("round-trips public mod aliases and nested details", () => {
   const aliases = [
     ["agent-inbox", "inbox"],
+    ["syncthing:test-ignores", "syncthing-test-ignores"],
     ["figcraft-classic", "figcraft-classic-tools"],
     ["photocraft-history", "photocraft-history-wipe"],
     ["pdfcraft-ocr", "pdfcraft-compare-ocr"],

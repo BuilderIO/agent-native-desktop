@@ -358,6 +358,7 @@ const nativeKeys = new Map([
   ["zed:agent-tasks", "zed-agent-tasks"],
   ["zed:quiet-defaults", "zed-quiet-defaults"],
   ["code-server:ask-selection", "code-server-ask-selection"],
+  ["syncthing:test-ignores", "syncthing-test-ignores"],
   ["syncthing:sync-help", "syncthing-sync-help"],
   ["code-server:modern-workbench", "code-server-modern-workbench"],
   ["code-server:vertical-tabs", "code-server-vertical-tabs"],

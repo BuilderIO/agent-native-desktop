@@ -45,8 +45,8 @@ import {
   t3App,
   useLibrary,
 } from "./library";
-import { developerToolModListings, isDeveloperToolApp } from "./developerToolsCatalog";
-import { setLocalWebMod } from "./localWebClient";
+import { localWebModListings, isListedLocalWebApp } from "./developerToolsCatalog";
+import { localWebMods, setLocalWebMod } from "./localWebClient";
 import { isPending, useReviewedMods, type ReviewedMod } from "./useReviewedMods";
 import { firstSetupNote, ReviewedAction, ReviewedGroupUndo } from "./ReviewedAction";
 import { hasT3, source } from "./sourceClient";
@@ -300,6 +300,27 @@ function DeveloperToolModCard({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
 
+  const promoId = app.id + ":" + modId;
+  const linked = useContext(StoreShare)?.mod === promoId;
+  const readChoice = !!useLibrary().library.installed[app.id] || linked;
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Only installed apps and direct links need a saved desktop choice.
+  useEffect(() => {
+    if (!readChoice || pending) return;
+    let live = true;
+    void localWebMods(app.id).then(
+      (mods) => {
+        if (live) setInstalled(mods.some((mod) => mod.id === modId && mod.enabled));
+      },
+      () => {
+        if (live) setError(gt("Could not read the mods for this app."));
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [app.id, modId, pending, gt, readChoice]);
+
   function toggle(enable: boolean) {
     if (pending) return;
     setPending(true);
@@ -327,7 +348,7 @@ function DeveloperToolModCard({
       summary={summary}
       appId={app.id}
       appName={app.name}
-      promoId={`${app.id}:${modId}`}
+      promoId={promoId}
       compact={compact}
       note={note}
       installed={installed}
@@ -352,7 +373,7 @@ export function rankListingMods(query: string, m: ReturnType<typeof useMessages>
       summary: m(mod.summary),
     }));
   });
-  for (const mod of developerToolModListings) {
+  for (const mod of localWebModListings) {
     if (active !== "all" && active !== mod.appId) continue;
     const app = editors.find((entry) => entry.id === mod.appId);
     if (!app || !canGet(app) || !canLaunch(app)) continue;
@@ -595,8 +616,8 @@ function SourceList({
       matchesAgentMentions(app.id, query),
   );
   const listingMods = rankListingMods(query, m, active);
-  const browserMods = listingMods.filter(({ app }) => !isDeveloperToolApp(app.id));
-  const developerToolMods = listingMods.filter(({ app }) => isDeveloperToolApp(app.id));
+  const browserMods = listingMods.filter(({ app }) => !isListedLocalWebApp(app.id));
+  const developerToolMods = listingMods.filter(({ app }) => isListedLocalWebApp(app.id));
   function developerToolRows(items: typeof developerToolMods) {
     if (!items.length) return null;
     return (
@@ -908,7 +929,7 @@ export function BuiltInMods({
       ) {
         apps.set(app.id, app.name);
         sourceApps.set(app.id, app);
-      } else if (isDeveloperToolApp(app.id) && canLaunch(app)) {
+      } else if (isListedLocalWebApp(app.id) && canLaunch(app)) {
         apps.set(app.id, app.name);
         sourceApps.set(app.id, app);
       }

@@ -22,7 +22,11 @@ import {
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { isLocalWebId } from "@t3tools/shared/localWebApps";
-import { developerToolModListings, isDeveloperToolApp } from "./developerToolsCatalog";
+import {
+  localWebModListings,
+  isDeveloperToolApp,
+  isListedLocalWebApp,
+} from "./developerToolsCatalog";
 import { T, useGT, useMessages } from "gt-react";
 import {
   ChevronLeftIcon,
@@ -955,8 +959,8 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       };
     const id = isLocalApp(app) ? undefined : app.id;
     const mods = (
-      id && isDeveloperToolApp(id)
-        ? developerToolModListings.filter((mod) => mod.appId === id)
+      id && isListedLocalWebApp(id)
+        ? localWebModListings.filter((mod) => mod.appId === id)
         : (id && nativeExternalListing(id)?.mods) || []
     ).map((mod) => resolveMessage(mod.name));
     return {

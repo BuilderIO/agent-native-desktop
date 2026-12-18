@@ -5143,6 +5143,8 @@
   "54e19e5408c831c7": "Ouvrir la connexion ChatGPT",
   "54e2443c49dbf6a4": "Intervalle de vérification des fournisseurs en secondes",
   "54e33e572cc71746": "espace de travail par défaut mode brouillon local worktree",
+  "4c43cc077fc8cf7c": "Tester les exclusions",
+  "9dee4191e0b3b416": "Collez des chemins relatifs dans « Motifs à ignorer » pour voir la première règle qui s’applique avant d’enregistrer.",
   "54ebd0e3b92c1939": "Copier un rapport de synchronisation",
   "54f15ec501a87fa2": "Actualiser les pull requests",
   "54f1a9e3c9e146cd": "Éditeur",

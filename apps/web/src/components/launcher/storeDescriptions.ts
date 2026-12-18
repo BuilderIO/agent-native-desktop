@@ -523,6 +523,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "chrome-devtools-quick-ports": msg(
     "Speed up local web debugging with one-click localhost port presets for Vite (:5173), Next.js (:3000), Astro (:4321) and Storybook (:6006) right on the Chrome DevTools Connect screen. Clicking a chip fills the URL field without scanning ports or probing background servers.",
   ),
+  "syncthing-test-ignores": msg(
+    "Paste relative paths in Ignore Patterns to see the first matching rule before saving.",
+  ),
   "storybook-story-jump": msg(
     "Add a Quick Story Jump selector directly to the connected Storybook top bar, populated from your local Storybook's /index.json or /stories.json manifest. Switch between component stories in one click while keeping all navigation strictly locked to your localhost origin.",
   ),

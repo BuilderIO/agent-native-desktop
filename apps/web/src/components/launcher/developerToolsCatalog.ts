@@ -9,9 +9,9 @@ export function isDeveloperToolApp(id: string): id is DeveloperToolId {
   return id === "chrome-devtools" || id === "storybook";
 }
 
-export interface DeveloperToolModListing {
+export interface LocalWebModListing {
   readonly id: string;
-  readonly appId: DeveloperToolId;
+  readonly appId: DeveloperToolId | "syncthing";
   readonly promoId: string;
   readonly name: string;
   readonly summary: string;
@@ -44,7 +44,25 @@ export const developerToolApps: readonly ArtcraftApp[] = [
   },
 ];
 
-export const developerToolModListings: readonly DeveloperToolModListing[] = [
+export const localWebModListings: readonly LocalWebModListing[] = [
+  {
+    id: "test-ignores",
+    appId: "syncthing",
+    promoId: "syncthing-test-ignores",
+    name: msg("Test ignores"),
+    summary: msg(
+      "Paste relative paths in Ignore Patterns to see the first matching rule before saving.",
+    ),
+  },
+  {
+    id: "sync-help",
+    appId: "syncthing",
+    promoId: "syncthing-sync-help",
+    name: msg("Copy a sync report"),
+    summary: msg(
+      "Open Help to check exactly what you’ll copy. Folder names, paths and device IDs stay private.",
+    ),
+  },
   {
     id: "responsive-bar",
     appId: "chrome-devtools",
@@ -82,3 +100,7 @@ export const developerToolModListings: readonly DeveloperToolModListing[] = [
     ),
   },
 ];
+
+export function isListedLocalWebApp(id: string) {
+  return localWebModListings.some((mod) => mod.appId === id);
+}

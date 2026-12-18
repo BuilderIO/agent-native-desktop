@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Builds paths inside the app's private profile folder.
 import * as NodePath from "node:path";
 import type { LocalWebManifest } from "../LocalWebManifest.ts";
+import { ignoreScript } from "./syncthingIgnores.ts";
 
 const version = "2.2.0";
 const base = `https://github.com/syncthing/syncthing/releases/download/v${version}`;
@@ -172,6 +173,13 @@ export const syncthing: LocalWebManifest = {
       description:
         "Open Help to check exactly what you’ll copy. Folder names, paths and device IDs stay private.",
       script: helpScript,
+    },
+    {
+      id: "test-ignores",
+      name: "Test ignores",
+      description:
+        "Paste relative paths in Ignore Patterns to see the first matching rule before saving.",
+      script: ignoreScript,
     },
   ],
 };

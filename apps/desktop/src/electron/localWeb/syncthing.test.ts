@@ -7,6 +7,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { createLocalWebApp, localWebEnv, seedProfileFiles } from "../LocalWebApp.ts";
 import { createLocalWebApps } from "./index.ts";
+import { ignoreMatcher, ignoreScript } from "./syncthingIgnores.ts";
 import { helpScript, privateConfig, syncthing } from "./syncthing.ts";
 
 vi.mock("../AppTab.ts", () => ({ createAppTab: (app: unknown) => app }));
@@ -69,13 +70,13 @@ it("starts with discovery, relays, port mapping and reporting off and no folder 
 });
 
 it("registers a manifest id the launcher knows, with prompt editing closed", () => {
-  expect(syncthing.mods?.map((mod) => mod.id)).toEqual(["sync-help"]);
+  expect(syncthing.mods?.map((mod) => mod.id)).toEqual(["sync-help", "test-ignores"]);
   expect(isLocalWebId(syncthing.id)).toBe(true);
   expect(isLocalWebEditable(syncthing.id)).toBe(false);
 });
 
-it("ships one starter mod that only adds to the page", () => {
-  expect(syncthing.mods?.map((mod) => mod.id)).toEqual(["sync-help"]);
+it("ships a report mod that only adds to the page", () => {
+  expect(syncthing.mods?.[1]?.script).toBe(ignoreScript);
   expect(syncthing.mods?.[0]?.script).toBe(helpScript);
   expect(helpScript).not.toMatch(/https?:\/\//);
   expect(helpScript).not.toContain("innerHTML");
@@ -226,4 +227,34 @@ it("changes the page with styles only: a script is refused when published and ig
   } finally {
     await NodeFSP.rm(root, { recursive: true, force: true });
   }
+});
+
+it.each([
+  [
+    "// keep covers\n!(?i)/art/Cover.png\n*.png",
+    "art/cover.png",
+    "Included",
+    "!(?i)/art/Cover.png",
+  ],
+  ["*.png\n!logo.png", "icons/logo.png", "Ignored", "*.png"],
+  ["/cache/", "nested/cache/item", "Included", "No match"],
+  ["/cache/", "cache", "Included", "No match"],
+  ["/cache/", "cache/item", "Ignored", "/cache/"],
+  ["a/*.txt", "a/b/c.txt", "Included", "No match"],
+  ["a/**/c.txt", "a/b/d/c.txt", "Ignored", "a/**/c.txt"],
+  ["c/**/x.log", "c/x.log", "Ignored", "c/**/x.log"],
+  ["c/**/x.log", "z/c/x.log", "Included", "No match"],
+  ["**/notes", "notes/file", "Ignored", "**/notes"],
+  ["(?d)(?i)*.tmp", "one/A.TMP", "Ignored", "(?d)(?i)*.tmp"],
+  ["*.tmp", "A.TMP", "Included", "No match"],
+  ["!keep\n#include more\n*", "keep", "Included", "!keep"],
+  ["!keep\n#include more\n*", "other", "Unknown", "#include more"],
+])("tests %s against %s in file order", (patterns, path, status, line) => {
+  const match = NodeVM.runInNewContext(ignoreMatcher)(patterns, "Linux");
+  expect(match(path)).toEqual({ status, line });
+});
+
+it("uses Syncthing's default case folding and normalization on macOS", () => {
+  const match = NodeVM.runInNewContext(ignoreMatcher)("Café", "MacIntel");
+  expect(match("CAFE\u0301")).toEqual({ status: "Ignored", line: "Café" });
 });

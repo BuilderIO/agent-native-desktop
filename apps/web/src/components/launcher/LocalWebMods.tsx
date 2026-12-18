@@ -1,4 +1,5 @@
-import { useGT } from "gt-react";
+import { localWebModListings } from "./developerToolsCatalog";
+import { useGT, useMessages } from "gt-react";
 import { useEffect, useState } from "react";
 import { closeEditor, useLibrary } from "./library";
 import { localWebMods, setLocalWebMod, type LocalWebModState } from "./localWebClient";
@@ -7,6 +8,7 @@ import { NativeMods, type NativeMod } from "./NativeMods";
 // Mods of a local web app turn on at its next open. A copy that is open closes so the change shows.
 export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
   const gt = useGT();
+  const resolve = useMessages();
   const { library } = useLibrary();
   const [state, setState] = useState<readonly LocalWebModState[] | null>(null);
   const [error, setError] = useState("");
@@ -51,12 +53,6 @@ export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
       gt("Blur thumbnails"),
       gt("Blur photos until you point at a thumbnail or focus it with the keyboard."),
     ],
-    "sync-help": [
-      gt("Copy a sync report"),
-      gt(
-        "Open Help to check exactly what you’ll copy. Folder names, paths and device IDs stay private.",
-      ),
-    ],
     "ask-selection": [
       gt("Ask about selected code"),
       gt("Copy selected code and its file name for chat from the context menu or Command Palette."),
@@ -69,30 +65,12 @@ export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
       gt("Copy a handoff"),
       gt("Take a clean summary of this session into another workspace."),
     ],
-    "responsive-bar": [
-      gt("Responsive Viewport Bar"),
-      gt(
-        "Switch the inspected page between 390px mobile, 768px tablet and full width in one click.",
-      ),
-    ],
-    "quick-ports": [
-      gt("Quick Dev Server Presets"),
-      gt(
-        "Fill common localhost ports (Vite, Next.js, Astro, Storybook) in one click without scanning.",
-      ),
-    ],
-    "story-jump": [
-      gt("Quick Story Jump"),
-      gt("Jump straight to any story from your local Storybook index directly from the top bar."),
-    ],
-    "viewport-bar": [
-      gt("Responsive Viewport Bar"),
-      gt(
-        "Preview stories at 390px mobile, 768px tablet or full width right from the Storybook toolbar.",
-      ),
-    ],
     custom: [gt("Your changes"), gt("The changes you asked an assistant to make.")],
   };
+  for (const listing of localWebModListings) {
+    if (listing.appId === appId)
+      copy[listing.id] = [resolve(listing.name), resolve(listing.summary)];
+  }
   const mods: NativeMod[] = (state ?? []).map((mod) => ({
     id: mod.id,
     name: copy[mod.id]?.[0] ?? mod.name,
