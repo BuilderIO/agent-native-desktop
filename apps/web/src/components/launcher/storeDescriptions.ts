@@ -320,6 +320,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "zen-arc-command-chrome": msg(
     "Get the Arc Browser feel in Zen: a floating command bar over a full-bleed page and a sidebar that appears only when you reach for it. Turn it off to bring back your previous Zen layout exactly.",
   ),
+  "ghostty-toggle-tabs": msg(
+    "Press ⌘B to return to the last tab you used in this window. Press it again to switch back, even while a command is running.",
+  ),
   "zed-open-workspace": msg(
     "Open a VS Code .code-workspace file in Zed and load every local project folder together in one multi-folder window. Press Opt+Shift+Cmd+O or run Open workspace from Zed's task runner to open the active .code-workspace file or choose one from Finder. Supports JSON and JSONC comments, relative paths and file:// links while cleanly skipping remote URIs, missing folders and VS Code-only settings. Turn it off to remove the shortcut, task and helper cleanly.",
   ),

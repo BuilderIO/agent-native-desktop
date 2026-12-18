@@ -6,7 +6,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
   NATIVE_BROWSER_APP_IDS,
   NATIVE_EXTERNAL_APP_MANIFESTS,
@@ -545,6 +545,47 @@ describe("createNativeExternalApps", () => {
 
     await expect(apps.setMod("zed", "quiet-defaults", true)).rejects.toThrow(/invalid JSON/i);
     expect(await NodeFSP.readFile(settingsPath, "utf8")).toBe("{ broken json");
+  });
+
+  it("attaches Toggle tabs only to the isolated Ghostty process and detaches it on disable or removal", async () => {
+    const root = await makeTempDir();
+    const app = NodePath.join(root, "ghostty", "Ghostty.app");
+    await createFakeBundle(app, "ghostty");
+    const ghosttyTabs = {
+      prepare: vi.fn(async () => ({ file: "/helper", args: [] })),
+      start: vi.fn(async () => {}),
+      stop: vi.fn(),
+    };
+    const runner = makeRunner("ghostty");
+    let command = "";
+    const apps = createNativeExternalApps(root, true, {
+      ...runner,
+      ghosttyTabs,
+      spawn: (file, args) => {
+        command = [file, ...args].join(" ");
+        return { pid: process.pid };
+      },
+      execFile: async (file, args) =>
+        file === "/bin/ps"
+          ? { stdout: "S    " + command, stderr: "" }
+          : runner.execFile(file, args),
+    });
+    await apps.launch("ghostty");
+    expect(ghosttyTabs.start).not.toHaveBeenCalled();
+    ghosttyTabs.prepare.mockRejectedValueOnce(new Error("Grant Accessibility access"));
+    await expect(apps.setMod("ghostty", "toggle-tabs", true)).rejects.toThrow("Accessibility");
+    expect((await apps.status("ghostty")).enabledMods).toEqual([]);
+    await apps.setMod("ghostty", "toggle-tabs", true);
+    expect(ghosttyTabs.start).toHaveBeenCalledWith(process.pid, app);
+    await apps.setMod("ghostty", "toggle-tabs", false);
+    expect(ghosttyTabs.stop).toHaveBeenCalledOnce();
+    command = "unrelated-process " + apps.profileDir("ghostty");
+    await apps.setMod("ghostty", "toggle-tabs", true);
+    expect(ghosttyTabs.start).toHaveBeenCalledTimes(1);
+    await apps.launch("ghostty");
+    expect(ghosttyTabs.start).toHaveBeenCalledTimes(2);
+    await apps.remove("ghostty");
+    expect(ghosttyTabs.stop).toHaveBeenCalledTimes(2);
   });
 
   it("isolates Ghostty config with XDG marker + --config-default-files=false and reversible mod layers", async () => {

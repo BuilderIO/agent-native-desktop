@@ -341,6 +341,13 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
         ),
       },
       {
+        id: "toggle-tabs",
+        name: msg("Toggle tabs"),
+        summary: msg(
+          "Jump straight between logs and a shell even when six other tabs sit between them.",
+        ),
+      },
+      {
         id: "assistant-handoff",
         name: msg("Assistant scrollback & screen handoff"),
         summary: msg(

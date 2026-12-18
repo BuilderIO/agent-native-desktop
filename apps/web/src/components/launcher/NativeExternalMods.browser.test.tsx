@@ -42,6 +42,12 @@ function makeStatus(
         ]
       : [
           {
+            id: "toggle-tabs",
+            name: "Toggle tabs",
+            summary: "Switch between tabs.",
+            enabled: enabled.has("toggle-tabs"),
+          },
+          {
             id: "assistant-handoff",
             name: "Assistant scrollback & screen handoff",
             summary: "Exports scrollback or screen for an assistant.",
@@ -336,4 +342,45 @@ it("renders custom icons, 2-image 16:10 galleries and independent toggles for al
       enabled: true,
     });
   }
+});
+
+it("explains Ghostty Accessibility access before enabling the last-tab shortcut", async () => {
+  source.mockReset();
+  confirm.mockReset().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  source.mockImplementation(async (request: { enabled?: boolean }) => ({
+    nativeExternal: makeStatus("ghostty", {
+      installed: true,
+      enabledMods: request.enabled ? ["toggle-tabs"] : [],
+    }),
+  }));
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <NativeExternalDetailMods appId="ghostty" appName="Ghostty" />
+    </GTProvider>,
+  );
+  const get = screen.getByRole("button", { name: "Get Toggle tabs" });
+  await expect
+    .element(
+      screen.getByText(
+        "Jump straight between logs and a shell even when six other tabs sit between them.",
+      ),
+    )
+    .toBeVisible();
+  const card = screen.container.querySelector('[data-mod-card="ghostty:toggle-tabs"]');
+  const images = Array.from(card?.querySelectorAll("img") ?? []);
+  await Promise.all(images.map((image) => image.decode()));
+  expect(images.some((image) => image.naturalWidth * 10 === image.naturalHeight * 16)).toBe(true);
+  await get.click();
+  expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/Accessibility.*⌘B/));
+  expect(source).not.toHaveBeenCalledWith(
+    expect.objectContaining({ action: "nativeExternalSetMod" }),
+  );
+  await get.click();
+  await expect.element(screen.getByRole("button", { name: "Manage Toggle tabs" })).toBeEnabled();
+  expect(source).toHaveBeenLastCalledWith({
+    action: "nativeExternalSetMod",
+    id: "ghostty",
+    slug: "toggle-tabs",
+    enabled: true,
+  });
 });
