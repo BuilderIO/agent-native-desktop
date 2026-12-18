@@ -1,5 +1,6 @@
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useGT } from "gt-react";
+import { cn } from "~/lib/utils";
 import { observeResize } from "~/lib/observeResize";
 import { useQuietThreadShell } from "../../state/entities";
 import { PaneTab, paneTabTriggerClass } from "./PaneTab";
@@ -28,14 +29,20 @@ function ChatSidebarTab(props: {
       ref={active ? revealActiveTab : undefined}
       active={active}
       name={name}
-      className={active ? "min-w-28" : "min-w-20"}
+      overlayClose
+      className="relative min-w-20"
       onClose={closable ? () => onClose(threadKey) : undefined}
     >
       <button
         type="button"
         data-chat-sidebar-tab=""
         aria-current={active ? "page" : undefined}
-        className={paneTabTriggerClass}
+        className={cn(
+          paneTabTriggerClass,
+          "justify-center",
+          closable &&
+            "[--close-fade:linear-gradient(to_right,black_calc(100%-2.25rem),transparent_calc(100%-1.25rem))] pointer-fine:group-hover/tab:mask-(--close-fade) pointer-fine:[&:has(+span_:focus-visible)]:mask-(--close-fade)",
+        )}
         onClick={() => onSelect(threadKey)}
       >
         <span className="max-w-40 truncate">{name}</span>

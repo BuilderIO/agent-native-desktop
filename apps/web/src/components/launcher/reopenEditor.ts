@@ -15,6 +15,9 @@ import { launchTab } from "./appThread";
 import { msg } from "gt-react";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { m } from "~/i18n/messages";
+import { refreshPhotoCraft } from "./editorDirty";
+import { hasPendingGets } from "./reviewedGetQueue";
+import { toastManager } from "../ui/toast";
 import { figcraftSaved } from "./FigcraftTabs";
 import {
   activeEditor,
@@ -48,6 +51,22 @@ export async function reopenEditor(
   const reason = required();
   const mods = tab.pendingMods;
   if (!reason && !mods?.size) return;
+  if (id === "photocraft" && document.querySelector('iframe[data-editor-id="photocraft"]')) {
+    const current = () =>
+      tabGeneration(id) === opened &&
+      liveTab(id)?.pendingMods === mods &&
+      required() === reason &&
+      !hasPendingGets(id) &&
+      (!fromChat || (threadSelection.current === owner && visibleChatEditor() === id));
+    if (!(await refreshPhotoCraft(current)) && current()) {
+      toastManager.add({
+        type: "warning",
+        title: name,
+        description: m(msg("Still open with the old version. Save your work, then reload.")),
+      });
+    }
+    return;
+  }
   if (
     !(id === "figcraft" && (await figcraftSaved())) &&
     !(await requestConfirmDialog(
@@ -61,6 +80,7 @@ export async function reopenEditor(
   const current = liveTab(id);
   if (
     !current ||
+    (id === "photocraft" && document.querySelector('iframe[data-editor-id="photocraft"]')) ||
     tabGeneration(id) !== opened ||
     current.pendingMods !== mods ||
     required() !== reason
