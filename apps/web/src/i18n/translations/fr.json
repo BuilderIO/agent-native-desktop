@@ -4708,7 +4708,6 @@
   "4bf700ad94c0c486": "J’ai ajouté le raccourci",
   "4bf930438ce74318": "{status, select, inProgress {Liste des questions en attente} completed {Questions en attente listées} failed {Impossible de lister les questions en attente} declined {Refus de lister les questions en attente} stopped {Arrêt de la liste des questions en attente} other {Liste des questions en attente}}",
   "4bf9327818b58241": "Arrêter",
-  "4bfb2fa6a0787014": "Helio s’ouvre dans sa propre fenêtre native avec un profil isolé sur Apple Silicon. Vos projets personnels restent séparés. Consultez l’onglet Mods pour ajouter une gamme personnalisable au sélecteur de gammes.",
   "4bfd0547f8b625bf": "Impossible de déplacer l’onglet du navigateur",
   "4c059828abe94477": "Community apps",
   "4c107073c81d6ab0": "Marquer comme prête pour la revue immédiatement",
@@ -15725,5 +15724,9 @@
   "0ada3a5c82025a12": "Focus peaking",
   "c20e83381ff5795b": "Comparaison clignotante",
   "e194bb2c03ba7f72": "Pinceau miroir",
-  "108fc597032ede82": "Aperçu en mosaïque"
+  "108fc597032ede82": "Aperçu en mosaïque",
+  "1224d9cd901e85b5": "Helio opens in its own native window with an isolated Apple silicon profile. Your personal projects stay separate. Check the Mods tab to add a customizable scale or ready-made arpeggio patterns.",
+  "000708f298d0f8e9": "Arpeggio patterns",
+  "397a008eab232200": "Add five ready-to-play patterns to Helio’s Arpeggiate menu.",
+  "cfadfe27e17779a7": "Optional Arpeggio patterns mod fills the Arpeggiate menu with five ready-to-play patterns"
 }

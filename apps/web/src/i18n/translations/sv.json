@@ -4710,7 +4710,6 @@
   "4bf700ad94c0c486": "Jag har lagt till kortkommandot",
   "4bf930438ce74318": "{status, select, inProgress {Listar väntande frågor} completed {Listade väntande frågor} failed {Kunde inte lista väntande frågor} declined {Avböjde att lista väntande frågor} stopped {Slutade lista väntande frågor} other {Listar väntande frågor}}",
   "4bf9327818b58241": "Stoppa",
-  "4bfb2fa6a0787014": "Helio öppnas i ett eget inbyggt fönster med en isolerad Apple Silicon-profil. Dina personliga projekt hålls åtskilda. Se fliken Mods för att lägga till en anpassningsbar skala i skalväljaren.",
   "4bfd0547f8b625bf": "Det gick inte att flytta webbläsarfliken",
   "4c059828abe94477": "Community apps",
   "4c107073c81d6ab0": "Redo för granskning direkt",
@@ -15732,5 +15731,9 @@
   "0ada3a5c82025a12": "Fokusmarkering",
   "c20e83381ff5795b": "Blinkjämförelse",
   "e194bb2c03ba7f72": "Spegelpensel",
-  "108fc597032ede82": "Kakelförhandsvisning"
+  "108fc597032ede82": "Kakelförhandsvisning",
+  "1224d9cd901e85b5": "Helio opens in its own native window with an isolated Apple silicon profile. Your personal projects stay separate. Check the Mods tab to add a customizable scale or ready-made arpeggio patterns.",
+  "000708f298d0f8e9": "Arpeggio patterns",
+  "397a008eab232200": "Add five ready-to-play patterns to Helio’s Arpeggiate menu.",
+  "cfadfe27e17779a7": "Optional Arpeggio patterns mod fills the Arpeggiate menu with five ready-to-play patterns"
 }

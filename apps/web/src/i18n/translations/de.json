@@ -4707,7 +4707,6 @@
   "4bf700ad94c0c486": "Ich habe das Tastenkürzel hinzugefügt",
   "4bf930438ce74318": "{status, select, inProgress {Offene Fragen werden aufgelistet} completed {Offene Fragen aufgelistet} failed {Offene Fragen konnten nicht aufgelistet werden} declined {Auflisten offener Fragen abgelehnt} stopped {Auflisten offener Fragen abgebrochen} other {Offene Fragen werden aufgelistet}}",
   "4bf9327818b58241": "Stoppen",
-  "4bfb2fa6a0787014": "Helio öffnet sich in einem eigenen nativen Fenster mit einem isolierten Apple-Silicon-Profil. Ihre persönlichen Projekte bleiben getrennt. Im Tab „Mods“ können Sie eine anpassbare Tonleiter zur Tonleiterauswahl hinzufügen.",
   "4bfd0547f8b625bf": "Browser-Tab kann nicht verschoben werden",
   "4c059828abe94477": "Community apps",
   "4c107073c81d6ab0": "Sofort bereit für Review",
@@ -15727,5 +15726,9 @@
   "0ada3a5c82025a12": "Schärfe-Peaking",
   "c20e83381ff5795b": "Blinkvergleich",
   "e194bb2c03ba7f72": "Spiegelpinsel",
-  "108fc597032ede82": "Kachelvorschau"
+  "108fc597032ede82": "Kachelvorschau",
+  "1224d9cd901e85b5": "Helio opens in its own native window with an isolated Apple silicon profile. Your personal projects stay separate. Check the Mods tab to add a customizable scale or ready-made arpeggio patterns.",
+  "000708f298d0f8e9": "Arpeggio patterns",
+  "397a008eab232200": "Add five ready-to-play patterns to Helio’s Arpeggiate menu.",
+  "cfadfe27e17779a7": "Optional Arpeggio patterns mod fills the Arpeggiate menu with five ready-to-play patterns"
 }
