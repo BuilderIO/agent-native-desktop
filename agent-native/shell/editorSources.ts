@@ -587,6 +587,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     reviewedPatchSha256: sourcePackages["openslide-comments"].patchId,
     additionalReviewedPatches: [
       {
+        name: "Skip slides",
+        description: sourcePackages["openslide-skip-slides"].manifest.description,
+        sha256: sourcePackages["openslide-skip-slides"].patchId,
+      },
+      {
         name: "Rehearse slide timing",
         description: sourcePackages["openslide-speaker-notes"].manifest.description,
         sha256: sourcePackages["openslide-speaker-notes"].patchId,

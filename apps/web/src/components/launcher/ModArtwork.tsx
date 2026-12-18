@@ -186,6 +186,10 @@ const summaries = new Map([
     ),
   ],
   ["openslide-comments", msg("Ask @Claude about a slide.")],
+  [
+    "openslide-skip-slides",
+    msg("Give the short version of a talk without deleting the technical slides from your deck."),
+  ],
   ["openslide-speaker-notes", msg("See which slides run long before you present.")],
   ["openpencil-agent-mentions", msg("Apply layout and copy fixes from design comments.")],
   ["openpencil-spacing-guides", msg("Spot the one uneven gap in a row of cards.")],
