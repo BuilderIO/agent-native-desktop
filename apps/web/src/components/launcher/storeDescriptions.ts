@@ -566,6 +566,12 @@ const descriptions: Readonly<Record<string, string>> = {
   "chrome-devtools-quick-ports": msg(
     "Speed up local web debugging with one-click localhost port presets for Vite (:5173), Next.js (:3000), Astro (:4321) and Storybook (:6006) right on the Chrome DevTools Connect screen. Clicking a chip fills the URL field without scanning ports or probing background servers.",
   ),
+  "immich-rank-sharpness": msg(
+    "See which near-duplicate has the clearest detail before choosing what to keep.",
+  ),
+  "immich-compare-details": msg(
+    "Zoom into the same face in two photos at once and pick the better expression.",
+  ),
   "syncthing-test-ignores": msg(
     "Paste relative paths in Ignore Patterns to see the first matching rule before saving.",
   ),

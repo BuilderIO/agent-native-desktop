@@ -11,7 +11,7 @@ export function isDeveloperToolApp(id: string): id is DeveloperToolId {
 
 export interface LocalWebModListing {
   readonly id: string;
-  readonly appId: DeveloperToolId | "comfyui" | "memos" | "syncthing";
+  readonly appId: DeveloperToolId | "comfyui" | "memos" | "syncthing" | "immich";
   readonly promoId: string;
   readonly name: string;
   readonly summary: string;
@@ -44,7 +44,25 @@ export const developerToolApps: readonly ArtcraftApp[] = [
   },
 ];
 
+export const immichModListings = [
+  {
+    id: "rank-sharpness",
+    appId: "immich",
+    promoId: "immich-rank-sharpness",
+    name: msg("Rank sharpness"),
+    summary: msg("See which near-duplicate has the clearest detail before choosing what to keep."),
+  },
+  {
+    id: "compare-details",
+    appId: "immich",
+    promoId: "immich-compare-details",
+    name: msg("Compare details"),
+    summary: msg("Zoom into the same face in two photos at once and pick the better expression."),
+  },
+] as const;
+
 export const localWebModListings: readonly LocalWebModListing[] = [
+  ...immichModListings,
   {
     id: "test-ignores",
     appId: "syncthing",

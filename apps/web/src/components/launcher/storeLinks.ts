@@ -56,6 +56,8 @@ const apps = new Map([
 ]);
 
 const nestedMods = new Map([
+  ["immich:compare-details", "immich"],
+  ["immich:rank-sharpness", "immich"],
   ["memos:carry-unfinished", "memos"],
   ["memos:split-headings", "memos"],
   ["code-server:route-comments", "code-server"],

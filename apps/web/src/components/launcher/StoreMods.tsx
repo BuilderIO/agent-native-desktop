@@ -293,7 +293,7 @@ function LocalWebModCard({
   const { library } = useLibrary();
   const promoId = app.id + ":" + modId;
   const linked = useContext(StoreShare)?.mod === promoId;
-  const readChoice = !!library.installed[app.id] || linked;
+  const readChoice = !!library.installed[app.id] || linked || app.id === "immich";
   const { state, set, error: readError } = useLocalWebMods(app.id, readChoice);
   const installed = state?.some((entry) => entry.id === modId && entry.enabled) ?? false;
   const [pending, setPending] = useState(false);
@@ -303,7 +303,7 @@ function LocalWebModCard({
     if (pending) return;
     setPending(true);
     setError(undefined);
-    const prepare = enable ? acquire(app, "get") : Promise.resolve();
+    const prepare = enable && app.id !== "immich" ? acquire(app, "get") : Promise.resolve();
     void prepare
       .then(() => set(modId, enable))
       .catch((cause: unknown) =>
@@ -599,6 +599,7 @@ function SourceList({
               summary={summary}
               compact={active === "all"}
               note={
+                app.id !== "immich" &&
                 appInstalledByMod(app.id, library.installed) && (
                   <InstallsAppNote appId={app.id} name={app.name} />
                 )

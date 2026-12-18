@@ -1,5 +1,6 @@
+import { immichModListings } from "./developerToolsCatalog";
 import { msg } from "gt-react";
-import { hasMacTools } from "./library";
+import { canLaunch, editors, hasMacTools } from "./library";
 import { modImages, modSummary } from "./ModArtwork";
 import { sidebarListing } from "./SidebarModCard";
 import { isPending, type ReviewedMod } from "./useReviewedMods";
@@ -9,6 +10,13 @@ import type { MessageResolver } from "~/i18n/messages";
 
 // Artwork uses a slug. Native and developer tool listings use app-scoped IDs.
 const picks = [
+  ...immichModListings.map((mod) => ({
+    id: mod.promoId,
+    listingId: "immich:" + mod.id,
+    appId: mod.appId,
+    name: mod.name,
+    search: mod.id.replace("-", " "),
+  })),
   {
     id: "photocraft-darkroom",
     appId: "photocraft",
@@ -398,7 +406,12 @@ export function featuredMods(
     // An unresolved starter can already be enabled by default in the workspace.
     if ("starter" in pick && (!workspace.resolved || starterInUse(workspace, pick.id))) return [];
     const image = modImages(pick.id)[0];
-    const runnable = "starter" in pick ? starter.has(pick.id) : hasMacTools;
+    const runnable =
+      "starter" in pick
+        ? starter.has(pick.id)
+        : pick.appId === "immich"
+          ? editors.some((app) => app.id === "immich" && canLaunch(app))
+          : hasMacTools;
     return image && runnable
       ? [
           {

@@ -229,3 +229,12 @@ it("only publishes starter mods for the Store's Mail and Calendar listings", () 
     }
   }
 });
+
+it.each(["rank-sharpness", "compare-details"])("opens the Immich %s listing", (id) => {
+  const modId = "immich:" + id;
+  expect(modLink(modId)).toBe(base + "?tab=mods&mod=immich-" + id);
+  expect(storeDestination(readStoreLink(protocol + "mod/immich-" + id))).toMatchObject({
+    appId: "immich",
+    modId,
+  });
+});
