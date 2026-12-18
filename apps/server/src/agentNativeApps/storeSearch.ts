@@ -48,8 +48,15 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
     "Pre-Meeting Briefs: Generate a private prep brief directly from a calendar event.",
     "Conflict Preview: See overlapping events and preview a new time before you save.",
   ],
+  "code-server": [
+    "Ask about selected code: Copy selected code and its file name for chat from the context menu or Command Palette.",
+  ],
+  syncthing: [
+    "Copy a sync report: Check the report in Help before copying it without folder names, paths or device IDs.",
+  ],
   zed: [
-    "Assistant handoff & Git tasks: Adds selection/file assistant handoff and Git status tasks to Zed's task runner in its isolated profile.",
+    "Open workspace: Open a VS Code workspace file in Zed.",
+    "Ask from Zed: Save selected code with its file name and line number from Zed’s task runner.",
     "Focused editor defaults: Turns off telemetry, hides the minimap and enables autosave, format on save and Git tab status in Zed's isolated profile.",
     "Minimal focus workspace: Hide tabs, breadcrumbs and extra panels for focused editing.",
   ],

@@ -187,8 +187,11 @@ describe("Zed open-workspace mod lifecycle and helper script", () => {
     const tasksBoth = JSON.parse(
       (await NodeFSP.readFile(tasksPath, "utf8")).replace(/^\/\/.*\n/, ""),
     ) as Array<{ label: string }>;
-    expect(tasksBoth.map((t) => t.label)).toContain("Agent Native: Ask assistant about selection");
-    expect(tasksBoth.map((t) => t.label)).toContain(ZED_OPEN_WORKSPACE_TASK_LABEL);
+    expect(tasksBoth.map((t) => t.label)).toEqual([
+      "User build",
+      ZED_OPEN_WORKSPACE_TASK_LABEL,
+      "Agent Native: Ask assistant about selection",
+    ]);
 
     // Disabling open-workspace keeps agent-tasks, user tasks, user keybindings and comments intact
     await apps.setMod("zed", ZED_OPEN_WORKSPACE_MOD_ID, false);

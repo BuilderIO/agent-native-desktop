@@ -60,17 +60,15 @@ export function LocalWebDetailMods({ appId }: { readonly appId: string }) {
       gt("Blur photos until you point at a thumbnail or focus it with the keyboard."),
     ],
     "sync-help": [
-      gt("Sync help"),
+      gt("Copy a sync report"),
       gt(
-        "Add a button that copies a short sync status for an assistant, without folder names, paths or device IDs.",
+        "Open Help to check exactly what you’ll copy. Folder names, paths and device IDs stay private.",
       ),
     ],
     "larger-text": [gt("Larger text"), gt("Scale notes, menus and spacing up about 12 percent.")],
     "ask-selection": [
-      gt("Ask @Agent about selection"),
-      gt(
-        "Add a status-bar button and Option+Shift+A shortcut to copy the active file and selection for a local Agent-Native assistant.",
-      ),
+      gt("Ask about selected code"),
+      gt("Copy selected code and its file name for chat from the context menu or Command Palette."),
     ],
     "focus-workbench": [
       gt("Compact Focus Mode"),

@@ -40,8 +40,11 @@ export const MAILSPRING_RELEASE: MailspringRelease = {
   syncRepo: "https://github.com/Foundry376/Mailspring-Sync",
   syncCommit: "5396658b17cf45ec5ab14a62c51527ea894f2c5e",
   syncBinarySha256: "670392314c26428412dd81132154c71ae60ff076604a1434e2ac386be06b3d9a",
-  basePatchSha256: "d48540b09d96d070eb1a06a10111696c234326c98c626239ae006968e498f2f9",
-  supersededPatchSha256: ["a776f35533742e7d536ad2ecc5f0b6b8236199bd6654b8c5c5cdf289064b2b00"],
+  basePatchSha256: "6c3fb28f35ddf59a20e0388335553ed9f94ff1b501698d5a298d958d49cc89b6",
+  supersededPatchSha256: [
+    "7d378a5ec64ad3360d3259fcaf76842ccf8ddb034daa185b195cc720aa4661fc",
+    "a776f35533742e7d536ad2ecc5f0b6b8236199bd6654b8c5c5cdf289064b2b00",
+  ],
   modPackageDigest: "532ace563395bf6a7344a2e05a58d9671c7bbf2ec2e53aede38839f8091b3e5c",
   smartFollowupsPackageDigest: "240b1e9d32cbdd66f5571694d8c7b54badcf21e74f2429110fb4b8411f1dbb1d",
   checkRecipientsPackageDigest: "d83a8b42f36bb1b6f5af2af21cc4cb3df542a0c30139f84f8304d7fb70185257",
@@ -743,7 +746,9 @@ export function createMailspringApp(
       const state = await readState();
       // Turning off applies at once. Turning on needs a launch to start the server read-only.
       if (enabled && (await isRunning(state))) {
-        throw new Error("Close Mailspring before turning on local agents, then open it again.");
+        throw new Error(
+          "Close Mailspring before turning on Read-only mail assistant, then open it again.",
+        );
       }
       await writeState({ ...state, agentsEnabled: enabled });
       await applyAgentConfig(enabled);

@@ -59,7 +59,7 @@ async function checkInBrowser(
           .first()
           .evaluate((element) => getComputedStyle(element).backgroundColor);
         const summary = page.getByRole("status").filter({ hasText: "folder" });
-        const help = page.getByRole("button", { name: "Copy sync status for help" });
+        const help = page.locator("#sync-report-action");
         if (mods) {
           await summary.waitFor({ timeout: 15_000 });
           await summary.filter({ hasText: "1 up to date" }).waitFor({ timeout: 15_000 });
@@ -72,9 +72,15 @@ async function checkInBrowser(
               );
             }),
           ).toBe(true);
+          await page.locator("nav .action-menu .fa-question-circle").click();
           await help.click();
+          const dialog = page.getByRole("dialog", { name: "Copy a sync report" });
+          const report = dialog.getByRole("textbox");
+          await report.waitFor();
+          await dialog.getByRole("button", { name: "Copy", exact: true }).click();
           await page.getByRole("button", { name: /^Copied/ }).waitFor({ timeout: 15_000 });
           const copied = await page.evaluate(() => navigator.clipboard.readText());
+          expect(copied).toBe(await report.inputValue());
           expect(copied).toContain("Folder 1: idle");
           expect(copied).not.toContain("E2E sample");
         } else {
@@ -220,18 +226,6 @@ it.skipIf(!enabled)(
       expect(summary.elements[0]?.textContent).toBe(
         "1 folder: 1 up to date, 0 working, 0 need attention.",
       );
-      const help = await runModScript(helpScript, client);
-      expect(help.copied()).toBe("");
-      await help.click();
-      expect(help.copied()).toBe(
-        "Syncthing status for sync help:\nFolder 1: idle, 0 files to sync, 0 errors\nOther devices: 0 listed, 0 connected.\nRecent system errors: 0.",
-      );
-      for (const private_ of ["E2E sample", "e2e", sample, base])
-        expect(help.copied()).not.toContain(private_);
-      log.step(
-        "summary line and help text read the real app; help copied only after its click; nothing private in it",
-      );
-
       await app.stop();
       await setMod("sync-summary", false);
       await setMod("sync-help", false);
