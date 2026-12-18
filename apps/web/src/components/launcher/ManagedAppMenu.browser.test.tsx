@@ -42,7 +42,7 @@ function setup(appId: string, status = { installed: false, onDesktop: false }, h
 
   mocks.call.mockImplementation(async ({ action }) =>
     action === "standaloneStatus"
-      ? { enabled: status.installed }
+      ? { enabled: status.installed, updatePending: status.installed }
       : action === "desktopShortcut"
         ? { enabled: status.onDesktop }
         : {},
@@ -73,22 +73,25 @@ const item = (name: string) => page.getByRole("menuitem", { name, exact: true })
 it("keeps the Mac app ... menu beside the Window layout menu and offers Install", async () => {
   await using _view = await setup("t3", { installed: false, onDesktop: false });
   await expect.element(page.getByRole("button", { name: "Window layout" })).toBeVisible();
-  await page.getByRole("button", { name: "Mac app options" }).click();
-  await expect.element(item("Install as Mac app")).toBeVisible();
-  await expect.element(item("Update Mac app")).not.toBeInTheDocument();
-  await item("Install as Mac app").click();
+  await page.getByRole("button", { name: "App options" }).click();
+  await expect.element(item("Install T3 (Custom)")).toBeVisible();
+  await expect.element(item("Update T3 (Custom)")).not.toBeInTheDocument();
+  await item("Install T3 (Custom)").click();
   await vi.waitFor(() => expect(mocks.call).toHaveBeenCalledWith({ action: "standaloneInstall" }));
 });
 
-it("offers Update Mac app and Remove from Desktop once installed", async () => {
+it("offers Update T3 (Custom) and Remove desktop shortcut once installed", async () => {
   await using _view = await setup("t3", { installed: true, onDesktop: true });
-  await page.getByRole("button", { name: "Mac app options" }).click();
-  await expect.element(item("Update Mac app")).toBeVisible();
-  await expect.element(item("Remove from Desktop")).toBeVisible();
-  await expect.element(item("Install as Mac app")).not.toBeInTheDocument();
+  await page.getByRole("button", { name: "App options" }).click();
+  await expect.element(item("Update T3 (Custom)")).toBeVisible();
+  await expect.element(page.getByText("Sync your saved changes to the Mac app")).toBeVisible();
+  await expect.element(item("Remove desktop shortcut")).not.toBeInTheDocument();
+  await item("Advanced").click();
+  await expect.element(item("Remove desktop shortcut")).toBeVisible();
+  await expect.element(item("Install T3 (Custom)")).not.toBeInTheDocument();
 });
 
-const trigger = () => page.getByRole("button", { name: "Mac app options" });
+const trigger = () => page.getByRole("button", { name: "App options" });
 const menuClosed = () => expect.element(page.getByRole("menu")).not.toBeInTheDocument();
 
 it("pauses automatic T3 builds, rebuilds on demand while paused, and resumes", async () => {
@@ -101,6 +104,7 @@ it("pauses automatic T3 builds, rebuilds on demand while paused, and resumes", a
   ] as const) {
     await trigger().click();
     expect(mocks.build).toHaveBeenLastCalledWith("t3", "status");
+    await item("Advanced").click();
     await item(name).click();
     await menuClosed();
     expect(mocks.build).toHaveBeenLastCalledWith("t3", command);
@@ -112,23 +116,25 @@ it("retains version history in the same menu as Mac app and build actions", asyn
   await trigger().click();
   await expect.element(item("History")).toBeVisible();
   await expect.element(item("View original")).toBeVisible();
-  await expect.element(item("Update Mac app")).toBeVisible();
-  await expect.element(item("Rebuild")).toBeVisible();
+  await expect.element(item("Update T3 (Custom)")).toBeVisible();
+  await expect.element(item("Advanced")).toBeVisible();
+  await expect.element(item("Rebuild")).not.toBeInTheDocument();
   expect(page.getByRole("menu").elements()).toHaveLength(1);
   await userEvent.keyboard("{Escape}");
   await menuClosed();
 });
 
-it("keeps upstream updates separate from rebuilding and updating the Mac app", async () => {
+it("offers one confirmed update when both T3 and the Mac copy are behind", async () => {
   const latest = vi.fn();
   const off = registerAdvancedActions("t3", [{ action: "latest", run: latest }]);
   try {
     await using _view = await setup("t3", { installed: true, onDesktop: false });
     await trigger().click();
-    await expect.element(item("Rebuild")).toBeVisible();
-    await expect.element(item("Update Mac app")).toBeVisible();
-    await item("Advanced").click();
-    await item("Get latest version").click();
+    await expect.element(item("Update T3 (Custom)")).toBeVisible();
+    await expect.element(page.getByText("Get the latest version with your mods")).toBeVisible();
+    expect(page.getByRole("menuitem", { name: /Update/ }).elements()).toHaveLength(1);
+    await expect.element(item("Rebuild")).not.toBeInTheDocument();
+    await item("Update T3 (Custom)").click();
     expect(latest).toHaveBeenCalledOnce();
     expect(mocks.build.mock.calls).toEqual([["t3", "status"]]);
     expect(mocks.call.mock.calls.map(([request]) => request.action)).toEqual([
@@ -149,7 +155,7 @@ it("distinguishes a pending Mac update from an active session waiting for idle",
       : { reopenBlocked: true },
   );
   await trigger().click();
-  await item("Update Mac app").click();
+  await item("Update T3 (Custom)").click();
   await menuClosed();
   await vi.waitFor(() =>
     expect(mocks.call).toHaveBeenCalledWith({ action: "standaloneOpen", background: true }),
@@ -158,9 +164,9 @@ it("distinguishes a pending Mac update from an active session waiting for idle",
   blocked = true;
   mocks.build.mockResolvedValueOnce({ building: true, paused: false, rebuildable: true });
   await trigger().click();
-  await expect
-    .element(item("Mac app will update when idle"))
-    .toHaveAttribute("aria-disabled", "true");
+  await expect.element(item("Update T3 (Custom)")).toHaveAttribute("aria-disabled", "true");
+  await expect.element(page.getByText("Mac app will update when idle")).toBeVisible();
+  await item("Advanced").click();
   await expect.element(item("Rebuilding…")).toHaveAttribute("aria-disabled", "true");
   await userEvent.keyboard("{Escape}");
   expect(mocks.build).not.toHaveBeenCalledWith("t3", "rebuild");
@@ -169,16 +175,18 @@ it("distinguishes a pending Mac update from an active session waiting for idle",
 it("installs and opens T3 and removes only the Desktop shortcut", async () => {
   await using _view = await setup("t3");
   await trigger().click();
-  await item("Install as Mac app").click();
+  await item("Install T3 (Custom)").click();
   await menuClosed();
   expect(mocks.call).toHaveBeenCalledWith({ action: "standaloneInstall" });
   mocks.call.mockResolvedValue({ enabled: true, updatePending: false });
   await trigger().click();
-  await item("Open Mac app").click();
+  await expect.element(page.getByText("Up to date")).toBeVisible();
+  await item("Open T3 (Custom)").click();
   await menuClosed();
   expect(mocks.call).toHaveBeenCalledWith({ action: "standaloneOpen" });
   await trigger().click();
-  await item("Remove from Desktop").click();
+  await item("Advanced").click();
+  await item("Remove desktop shortcut").click();
   await menuClosed();
   expect(mocks.call).toHaveBeenCalledWith({ action: "desktopShortcut", enabled: false });
 });
@@ -208,6 +216,7 @@ it("never applies delayed T3 status to a different app", async () => {
   }>();
   mocks.build.mockReturnValueOnce(status.promise);
   await trigger().click();
+  await item("Advanced").click();
   await expect.element(item("Loading…")).toBeVisible();
   await view.rerender(
     <GTProvider translations={{ en: {} }} locale="en">
@@ -228,9 +237,12 @@ it("keeps T3 layout and Mac actions usable when build status fails", async () =>
   await using _view = await setup("t3");
   mocks.build.mockRejectedValueOnce(new Error("Unavailable"));
   await trigger().click();
+  await item("Advanced").click();
   await expect.element(item("Build options unavailable")).toHaveAttribute("aria-disabled", "true");
   await expect.element(page.getByRole("button", { name: "Window layout" })).toBeVisible();
-  await expect.element(item("Install as Mac app")).toBeVisible();
+  await expect.element(item("Install T3 (Custom)")).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(item("Advanced")).toHaveFocus();
   await userEvent.keyboard("{Escape}");
   await menuClosed();
 });
@@ -285,9 +297,12 @@ it("keeps T3 build controls available without Mac shortcut support", async () =>
   expect(button.element().querySelector("[data-original-mark]")).not.toBeNull();
   await expect.element(item("Back to my version")).toBeVisible();
   await expect.element(item("History")).toBeVisible();
+  await item("Advanced").click();
   await expect.element(item("Rebuild")).toBeVisible();
-  await expect.element(item("Install as Mac app")).not.toBeInTheDocument();
+  await expect.element(item("Install T3 (Custom)")).not.toBeInTheDocument();
   expect(mocks.call).not.toHaveBeenCalled();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(item("Advanced")).toHaveFocus();
   await userEvent.keyboard("{Escape}");
   await menuClosed();
 });
@@ -299,6 +314,7 @@ it("hides the build actions when the app has no saved edition to rebuild", async
   await expect.element(item("Loading…")).not.toBeInTheDocument();
   await expect.element(item("Rebuild")).not.toBeInTheDocument();
   await expect.element(item("Pause automatic rebuilds")).not.toBeInTheDocument();
+  await expect.element(item("Advanced")).not.toBeInTheDocument();
   await userEvent.keyboard("{Escape}");
   await menuClosed();
 });
@@ -366,6 +382,6 @@ it("installs and removes a Store app as its own Mac app from the app menu", asyn
 
 it("offers no Mac app shortcut for T3, which has its own Mac app", async () => {
   await using _view = await setup("t3");
-  await page.getByRole("button", { name: "Mac app options" }).click();
+  await page.getByRole("button", { name: "App options" }).click();
   expect(mocks.call).not.toHaveBeenCalledWith(expect.objectContaining({ action: "macAppStatus" }));
 });

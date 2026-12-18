@@ -48,6 +48,7 @@ import {
   createNativeWindowTiler,
   defaultNativeWindowMode,
   type NativeWindowMode,
+  type TileOptions,
   type TileWindow,
 } from "./NativeWindowTiler.ts";
 import {
@@ -506,6 +507,7 @@ export const sourceRequest = Schema.Struct({
     "appflowySetMarkdown",
     "appflowyAction",
     "appflowyRemove",
+    "appflowyRemoveLegacy",
     "appflowySourceStatus",
     "appflowySourcePrepare",
     "appflowySourceReview",
@@ -595,6 +597,7 @@ export const sourceRequest = Schema.Struct({
     }),
   ),
   receiptId: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
+  profileEditId: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   checkpointId: Schema.optional(
     Schema.String.check(Schema.isPattern(/^(?:original|[a-f0-9]{40})$/)),
   ),
@@ -802,11 +805,10 @@ export function createSourceLauncher(
           runningPid: () => nativeExternalApps.runningPid(id),
           fingerprint: () => nativeExternalApps.reloadFingerprint(id),
           launch: async (owner) => {
-            const launched = await nativeExternalApps.launch(id);
-            if (id === "zen" && launched.enabledMods.includes("agent-split-view")) {
-              const pid = await nativeExternalApps.runningPid(id);
-              if (pid) tileNativeApp(owner as Electron.WebContents | undefined, pid);
-            }
+            await nativeExternalApps.launch(id);
+            const pid = await nativeExternalApps.runningPid(id);
+            if (pid)
+              tileNativeApp(owner as Electron.WebContents | undefined, pid, nativeExternalTile);
           },
         },
       ]),
@@ -1798,8 +1800,14 @@ export function createSourceLauncher(
     workAreaFor: (bounds) => screenFor(bounds),
   });
   const readNativeSelection = createNativeSelectedTextReader();
+  // Chat plus the install picker need this much shell; the app keeps at least a usable window.
+  const nativeExternalTile: TileOptions = { shellWidth: 880, nativeMinimumWidth: 480 };
   // Runs beside the launch so a slow or refused placement never delays or fails it.
-  function tileNativeApp(owner: Electron.WebContents | undefined, target: string | number) {
+  function tileNativeApp(
+    owner: Electron.WebContents | undefined,
+    target: string | number,
+    tileOptions?: TileOptions,
+  ) {
     if (!owner || owner.isDestroyed()) return;
     void import("electron")
       .then(({ BrowserWindow, screen }) => {
@@ -1808,7 +1816,7 @@ export function createSourceLauncher(
         if (!shell) return;
         const window = shell as unknown as TileWindow;
         return typeof target === "number"
-          ? nativeTiler.tileProcess(window, target)
+          ? nativeTiler.tileProcess(window, target, tileOptions)
           : nativeTiler.tile(window, target);
       })
       .catch(() => {});
@@ -1903,6 +1911,7 @@ export function createSourceLauncher(
       modUrl,
       listingEdit,
       receiptId,
+      profileEditId,
       checkpointId,
       teamKey,
       teamBase,
@@ -2396,6 +2405,8 @@ export function createSourceLauncher(
       if (!appflowyAction) throw new Error("Choose an AppFlowy action.");
       return { appflowyResult: await appflowy.action(appflowyAction, appflowyParams) };
     }
+    if (action === "appflowyRemoveLegacy")
+      return withLocalModWork(async () => ({ appflowy: await appflowy.removeLegacy() }));
     if (action === "appflowyRemove") {
       return withLocalModWork(async () => {
         await appflowy.remove();
@@ -2560,10 +2571,10 @@ export function createSourceLauncher(
       }
       if (action === "nativeExternalLaunch") {
         const nativeExternal = await nativeExternalApps.launch(id);
-        if (id === "zen" && nativeExternal.enabledMods.includes("agent-split-view")) {
-          const pid = await nativeExternalApps.runningPid(id);
-          if (pid) tileNativeApp(owner, pid);
-        }
+        // Records the fingerprint of what just launched, so later edits read as changes to reload.
+        await nativeAppReload.status(id).catch(() => undefined);
+        const pid = await nativeExternalApps.runningPid(id);
+        if (pid) tileNativeApp(owner, pid, nativeExternalTile);
         return { nativeExternal };
       }
       if (action === "nativeExternalSetMod") {
@@ -2579,7 +2590,9 @@ export function createSourceLauncher(
         };
       }
       if (action === "nativeExternalRollbackEdit") {
-        return { nativeExternal: await nativeExternalApps.rollbackEdit(id) };
+        return {
+          nativeExternal: await nativeExternalApps.rollbackEdit(id, profileEditId ?? "legacy"),
+        };
       }
       return { nativeExternal: await nativeExternalApps.remove(id) };
     }
@@ -2778,8 +2791,14 @@ export function createSourceLauncher(
     if (action === "localVerify") {
       if (!expectedWorkspace) throw new Error("Missing local app workspace.");
       const localId = await apps.findByWorkspace(expectedWorkspace);
-      if (!localId) throw new Error("No local app matches this workspace.");
-      return { verification: await verifyLocalApp({ apps, id: localId, waitMs }) };
+      if (!localId || (background && id !== localId))
+        throw new Error("No local app matches this workspace.");
+      const verification = await verifyLocalApp({ apps, id: localId, waitMs, background });
+      const caps =
+        background &&
+        verification.previewUrl &&
+        (await apps.capabilities(localId, verification.previewUrl));
+      return { verification, ...(caps && caps.downloads ? { downloads: true } : {}) };
     }
     if (action === "create") return apps.create();
     if (action === "localList") {
@@ -3034,10 +3053,12 @@ export function createSourceLauncher(
           await editorEditions.ensureTools(
             id!,
             async (plan) => {
+              if (background && (action === "editorReview" || action === "editorPreview"))
+                return false;
               approvals.set(plan.appId, setup);
               // A Get, or a chat edit in Auto mode, already authorized it, so a built-in editor's
               // pinned, profile-local setup runs without asking, as a reviewed Get does.
-              // A background request is never one the person just made, so it always asks.
+              // Background installs and preparation still require confirmation.
               if (
                 authorized &&
                 !background &&
@@ -3802,8 +3823,10 @@ export function createSourceLauncher(
         return;
       }
       await installer.removeApp(id, async () => {
-        await styles.remove(id);
+        const spec = editorSourceById(id);
+        if (spec) await stockDownloads.remove(spec);
         await editorEditions.remove(id);
+        await styles.remove(id);
       });
     },
     async beforeEditorUpgrade(context: LauncherPackageUpgrade) {

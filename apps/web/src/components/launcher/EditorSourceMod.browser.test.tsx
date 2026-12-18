@@ -6,12 +6,9 @@ import { act, fakeTimers, render } from "../../../test/render";
 import "~/index.css";
 import { EditorSourceMod } from "./EditorSourceMod";
 
-vi.mock("./backgroundAction", () => ({
-  useBackgroundAction: () => null,
-  runBackgroundAction: ({ execute }: { execute: (signal: AbortSignal) => Promise<unknown> }) =>
-    execute(new AbortController().signal),
-}));
 const mocks = vi.hoisted(() => ({
+  recover: vi.fn<typeof import("./backgroundAction").runBackgroundAction>(),
+  open: vi.fn(async () => true),
   source: vi.fn(
     async (_request: Record<string, unknown>, _onPreparing?: () => void) =>
       ({}) as Record<string, unknown>,
@@ -22,6 +19,15 @@ const mocks = vi.hoisted(() => ({
   toastAdd: vi.fn(),
 }));
 
+vi.mock("./backgroundAction", async (original) => ({
+  ...(await original<typeof import("./backgroundAction")>()),
+  runBackgroundAction: (request: Parameters<typeof mocks.recover>[0]) =>
+    request.action === "update"
+      ? request.execute(new AbortController().signal)
+      : mocks.recover(request),
+  useBackgroundAction: () => null,
+  openBackgroundAction: mocks.open,
+}));
 vi.mock("./sourceClient", () => ({ hasSource: true, hasT3: false, source: mocks.source }));
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => mocks.chat }));
 vi.mock("./library", async (original) => ({
@@ -367,6 +373,7 @@ it("unlocks review when a build started outside the drawer finishes", async () =
 
 it("can retry a failed rebuild after returning to Mods while it was running", async () => {
   vi.clearAllMocks();
+  mocks.recover.mockImplementationOnce(({ execute }) => execute(new AbortController().signal));
   const build = Promise.withResolvers<Record<string, unknown>>();
   let attempt = 0;
   const onEditionChange = vi.fn();
@@ -377,6 +384,7 @@ it("can retry a failed rebuild after returning to Mods while it was running", as
       status.building = true;
       return build.promise;
     }
+    if (action === "editorPreview") return { ...status, editionId: "built" };
     return { ...status };
   });
   const drawer = (visible: boolean) => (
@@ -399,6 +407,9 @@ it("can retry a failed rebuild after returning to Mods while it was running", as
   build.reject(new Error("compiler error"));
   await expect.element(screen.getByRole("alert")).toBeVisible();
   expect(onEditionChange).not.toHaveBeenCalled();
+  expect(attempt).toBe(1);
+  expect(mocks.recover).toHaveBeenCalledOnce();
+  expect(mocks.toastAdd).not.toHaveBeenCalled();
   await expect.element(button("Build preview")).toBeEnabled();
   await button("Build preview").click();
   await expect.element(button("Keep")).toBeEnabled();
@@ -432,6 +443,82 @@ it("identifies the unsupported snapshot and keeps an existing preview available 
     expect(mocks.source).not.toHaveBeenCalledWith(expect.objectContaining({ action }));
   }
 });
+
+it("rebuilds once in the background if preparation finished during a failed build", async () => {
+  vi.clearAllMocks();
+  const appId = "editor-cold";
+  const onEditionChange = vi.fn();
+  let attempts = 0;
+  mocks.source.mockImplementation(async ({ action, background }) => {
+    if (action === "editorReview") return { patch: samplePatch };
+    if (action === "editorPreview") {
+      if (++attempts === 1) throw new Error("Build interrupted");
+      expect(background).toBe(true);
+      return { previewing: true, editionId: "new" };
+    }
+    return { prepared: true, coldBuild: attempts === 0 };
+  });
+  mocks.recover.mockImplementationOnce(({ execute }) => execute(new AbortController().signal));
+  await using screen = await render(
+    <Surface appId={appId} visible onEditionChange={onEditionChange} />,
+  );
+  await advanced("review", appId);
+  await button("Build preview").click();
+  await expect.element(screen.getByRole("button", { name: "Keep", exact: true })).toBeEnabled();
+  expect(attempts).toBe(2);
+  expect(onEditionChange).toHaveBeenCalledOnce();
+  expect(mocks.recover).toHaveBeenCalledWith(expect.objectContaining({ retryable: false }));
+});
+
+it.each(["changed", "recovered", "cancelled"] as const)(
+  "checks the same approved patch after a failed read (%s)",
+  async (outcome) => {
+    vi.clearAllMocks();
+    const appId = "editor-" + outcome;
+    const onEditionChange = vi.fn();
+    let reads = 0;
+    let builds = 0;
+    mocks.source.mockImplementation(async ({ action, reviewedPatch }) => {
+      if (action === "editorReview") {
+        if (++reads === 2) throw new Error("Temporary checkout lock");
+        return {
+          patch:
+            reads > 2 && outcome === "changed" ? samplePatch.replace("New", "Other") : samplePatch,
+        };
+      }
+      if (action === "editorPreview") {
+        expect(reviewedPatch).toBe(samplePatch);
+        builds++;
+        return { previewing: true, editionId: "new" };
+      }
+      return { prepared: true };
+    });
+    mocks.recover.mockImplementationOnce(({ execute }) => {
+      const controller = new AbortController();
+      if (outcome === "cancelled") controller.abort();
+      return execute(controller.signal);
+    });
+    await using screen = await render(
+      <Surface appId={appId} visible onEditionChange={onEditionChange} />,
+    );
+    await advanced("review", appId);
+    await button("Build preview").click();
+    if (outcome === "recovered") {
+      await expect.element(button("Keep")).toBeEnabled();
+      expect(onEditionChange).toHaveBeenCalledOnce();
+      expect(builds).toBe(1);
+    } else {
+      await expect.element(button("Build preview")).toBeEnabled();
+      if (outcome === "changed")
+        await expect.element(screen.getByText(/Your edits changed/)).toBeVisible();
+      expect(onEditionChange).not.toHaveBeenCalled();
+      expect(builds).toBe(0);
+    }
+    expect(mocks.recover).toHaveBeenCalledOnce();
+    expect(mocks.open).not.toHaveBeenCalled();
+    expect(mocks.chat).not.toHaveBeenCalled();
+  },
+);
 
 it("keeps edits made before the upgrade tool runs and refuses a stale saved build", async () => {
   const { applyEditorUpdate } = await import("./installedAction");

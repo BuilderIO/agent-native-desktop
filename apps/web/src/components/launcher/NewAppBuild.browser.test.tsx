@@ -33,7 +33,7 @@ vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
 }));
 vi.mock(import("~/env"), async (original) => ({ ...(await original()), isElectron: true }));
 const mock = vi.hoisted(() => ({
-  saved: false,
+  saves: 0,
   preview: vi.fn(async () => ({ url: "data:text/html,<h1>Reading list</h1>" })),
 }));
 vi.mock("./sourceClient", async (original) => ({
@@ -44,13 +44,16 @@ vi.mock("./sourceClient", async (original) => ({
     if (action === "create") return { workspace: "/projects/new-app", id: "reading" };
     if (action === "localWorkspace") return { workspace: "/projects/new-app" };
     if (action === "localPreview") return mock.preview();
-    if (action === "localSave") mock.saved = true;
+    if (action === "localSave") {
+      mock.saves++;
+      return { changed: true };
+    }
     if (action === "localOpen") return { url: "data:text/html,<h1>Saved reading list</h1>" };
     if (action === "localList")
       return {
         apps:
-          mock.saved || mock.preview.mock.calls.length
-            ? [{ id: "reading", name: "Reading list", canRollback: false, draft: !mock.saved }]
+          mock.saves || mock.preview.mock.calls.length
+            ? [{ id: "reading", name: "Reading list", canRollback: false, draft: !mock.saves }]
             : [],
       };
     return {};
@@ -176,6 +179,7 @@ it("starts a new app with just chat, opens the first working preview and respect
     ),
   );
   await expect.element(page.getByText("Saved to My Apps")).toBeVisible();
+  expect(mock.saves).toBe(1);
   expect(button("Keep").query()).toBeNull();
   expect(page.getByText("Enjoying Agent-Native?")).not.toBeInTheDocument();
   const rename = await vi.waitFor(() => {

@@ -160,6 +160,19 @@ export function getModBatch(appId: string): ModBatch | undefined {
 export function clearModBatch(appId: string) {
   if (batches.delete(appId)) notify();
 }
+// Forget only the verified removal. Other selections in the same Get remain live.
+export function forgetModGet(appId: string, id: string) {
+  const entry = entries.get(id);
+  if (entry && pending(entry)) return;
+  if (entry?.item.appId === appId) entries.delete(id);
+  const batch = batches.get(appId);
+  if (batch?.items.some((item) => item.id === id)) {
+    const items = batch.items.filter((item) => item.id !== id);
+    if (items.length) batches.set(appId, { appId, items });
+    else batches.delete(appId);
+  }
+  notify();
+}
 // The host has removed the app and its mod receipts. Drop local Retry overlays,
 // retaining chat history without offering a retry against a deleted checkout.
 export function forgetAppGets(appId: string) {
@@ -736,6 +749,7 @@ export function enqueueGet(input: GetInput) {
       if (entries.get(id) === entry && pending(entry) && !cancelGet(id)) input.cancelNative?.();
     };
     entry.session = startModInstall(appId, id, item.name, input.router, {
+      sourceMod: true,
       current: currentView,
       cancel,
       signal,
@@ -791,10 +805,6 @@ export function enqueueGet(input: GetInput) {
       if (session.signal.aborted) controller.abort();
       signal.throwIfAborted();
       if (!reply) throw new RepairError({ kind: "stopped" });
-      reply(
-        "ok",
-        "Installation queued. Check app_get_state for this mod before reporting success.",
-      );
     }
     if (
       !session &&
@@ -947,7 +957,7 @@ export function enqueueGet(input: GetInput) {
     const installSelection = async () => {
       for (const member of selected)
         modJobStore.patch(member.jobId, (j) => ({ ...j, repair: { phase: "repairing" } }));
-      if (session && !(await session.turn)) throw new RepairError({ kind: "stopped" });
+      if (session && !(await session.continueInChat())) throw new RepairError({ kind: "stopped" });
       combined.throwIfAborted();
       const liveHost =
         session || input.update?.thread ? { ...host, config: host.currentConfig() } : host;
@@ -1044,7 +1054,12 @@ export function enqueueGet(input: GetInput) {
       )
         throw error;
       fail(entry);
-      if (!entry.chat || !(await session.turn) || signal.aborted || entries.get(id) !== entry)
+      if (
+        !entry.chat ||
+        !(await session.continueInChat()) ||
+        signal.aborted ||
+        entries.get(id) !== entry
+      )
         throw error;
       const thread = entry.chat;
       const job = modJobStore.get(entry.jobId);
@@ -1073,7 +1088,8 @@ export function enqueueGet(input: GetInput) {
     })
     .then(
       async () => {
-        if (session) entry.reload = (await modLoadOutcome(appId, id)) === "reload";
+        if (session)
+          entry.reload = (await modLoadOutcome(appId, id).catch(() => "reload")) === "reload";
         if (entries.get(id) !== entry) return;
         entries.delete(id);
         recordBatchItem(appId, item, "installed");

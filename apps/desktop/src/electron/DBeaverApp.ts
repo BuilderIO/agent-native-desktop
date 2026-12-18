@@ -1054,11 +1054,11 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
         await writeState({ ...(await readState()), studioEnabled: false });
         await syncStudioPrefs().catch(() => {});
       }
-      await NodeFSP.rm(runtimeDir, { recursive: true, force: true }).catch(() => {});
-      await NodeFSP.rm(configDir, { recursive: true, force: true }).catch(() => {});
-      await NodeFSP.rm(pluginDir, { recursive: true, force: true }).catch(() => {});
-      await NodeFSP.rm(managedAppPath, { recursive: true, force: true }).catch(() => {});
-      await NodeFSP.rm(statePath, { force: true }).catch(() => {});
+      await NodeFSP.rm(runtimeDir, { recursive: true, force: true });
+      await NodeFSP.rm(configDir, { recursive: true, force: true });
+      await NodeFSP.rm(pluginDir, { recursive: true, force: true });
+      await NodeFSP.rm(managedAppPath, { recursive: true, force: true });
+      await NodeFSP.rm(statePath, { force: true });
       signatureCache.clear();
       return statusImpl();
     });

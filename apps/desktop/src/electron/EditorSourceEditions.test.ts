@@ -3705,6 +3705,100 @@ async function excalidrawFixture(
   return { profileDir, makeMgr, wsDir, appFile, patchA, rev, change, mgr1 };
 }
 
+it("removes a source-only Excalidraw and its reviewed mod before a cold Get", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "ex-uninstall-"),
+  );
+  const { mgr1, makeMgr, change, wsDir, appFile, profileDir } = await excalidrawFixture(tmp.path);
+  const id = "excalidraw";
+  const appDir = NodePath.join(profileDir, id);
+  const doc = NodePath.join(appDir, "drawing.excalidraw");
+  await NodeFSP.writeFile(doc, "my board");
+  await mgr1.applyReviewed(id, change);
+  const cold = makeMgr();
+  const packages = createLauncherPackages(tmp.path, "t3code-dev://app", [], Date.now, {
+    onBeforeRemove: cold.remove,
+  });
+  try {
+    const installed = (await cold.activeDist(id))!;
+    const saved = await NodeFSP.readFile(appFile);
+    await NodeFSP.appendFile(appFile, "// in progress\n");
+    await expect(packages.remove(id)).rejects.toThrow(/draft/);
+    expect(await NodeFSP.readFile(appFile, "utf8")).toContain("in progress");
+    expect((await cold.batchPatch(id))?.installed).toBe(true);
+    await NodeFSP.writeFile(appFile, saved);
+
+    const rename = NodeFSP.rename;
+    const lock = vi.spyOn(NodeFSP, "rename").mockImplementation(async (from, to) => {
+      if (from === wsDir) throw new Error("locked");
+      return rename(from, to);
+    });
+    try {
+      await expect(packages.remove(id)).rejects.toThrow("locked");
+    } finally {
+      lock.mockRestore();
+    }
+    expect((await cold.batchPatch(id))?.installed).toBe(true);
+    await packages.remove(id);
+    const fresh = makeMgr();
+    expect(await fresh.activeDist(id)).toBeUndefined();
+    expect((await fresh.batchPatch(id))?.installed).toBe(false);
+    for (const file of [wsDir, installed.dir, NodePath.join(appDir, "editions.json")])
+      await expect(NodeFSP.stat(file)).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await NodeFSP.readFile(doc, "utf8")).toBe("my board");
+    expect(
+      await NodeFSP.readFile(NodePath.join(tmp.path, "upstream-ex/excalidraw-app/app.ts"), "utf8"),
+    ).toContain("Stock");
+
+    await fresh.ensureReviewed(id, async () => true);
+    await fresh.prepare(id);
+    await fresh.applyReviewed(id, change);
+    expect((await makeMgr().batchPatch(id))?.installed).toBe(true);
+    expect(await NodeFSP.readFile(doc, "utf8")).toBe("my board");
+  } finally {
+    packages.close();
+  }
+});
+
+it("can finish an interrupted delete after restart while preserving personal sources", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "ex-retry-"));
+  const { mgr1, makeMgr, change, wsDir, profileDir } = await excalidrawFixture(tmp.path);
+  const id = "excalidraw";
+  await mgr1.applyReviewed(id, change);
+  await git(wsDir, ["branch", "personal"]);
+  const rm = NodeFSP.rm;
+  const locked = vi.spyOn(NodeFSP, "rm").mockImplementation(async (file, options) => {
+    if (String(file).includes(".uninstall-")) throw new Error("locked");
+    return rm(file, options);
+  });
+  try {
+    await expect(mgr1.remove(id)).rejects.toThrow("locked");
+  } finally {
+    locked.mockRestore();
+  }
+  await makeMgr().remove(id);
+  const kept = (await NodeFSP.readdir(profileDir)).find((name) =>
+    name.startsWith(".kept-excalidraw-"),
+  )!;
+  expect(
+    await git(NodePath.join(profileDir, kept, "workspace"), ["branch", "--list", "personal"]),
+  ).toContain("personal");
+  await expect(NodeFSP.stat(NodePath.join(profileDir, id))).rejects.toMatchObject({
+    code: "ENOENT",
+  });
+});
+
+it("never traverses a linked editor root during uninstall", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "ex-link-"));
+  const { makeMgr, profileDir, appFile } = await excalidrawFixture(tmp.path);
+  const dir = NodePath.join(profileDir, "excalidraw");
+  const outside = NodePath.join(tmp.path, "outside");
+  await NodeFSP.rename(dir, outside);
+  await NodeFSP.symlink(outside, dir, "dir");
+  await expect(makeMgr().remove("excalidraw")).rejects.toThrow(/managed directory/);
+  expect(await NodeFSP.readFile(appFile, "utf8")).toContain("Stock");
+});
+
 it("refreshes an open local Excalidraw board after removing its last reviewed mod", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "ex-remove-"));
   const { mgr1, makeMgr, change } = await excalidrawFixture(tmp.path);

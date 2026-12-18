@@ -9,6 +9,22 @@ import { modIcon } from "./ModArtwork";
 import { nativeExternalCatalog, nativeExternalListing } from "./nativeExternalClient";
 import { NativeExternalDetailMods } from "./NativeExternalMods";
 
+const recovery = vi.hoisted(() => ({
+  hasBackgroundAction: vi.fn(() => false),
+  useBackgroundAction: () => ({ threadId: "restore" }),
+  openBackgroundAction: vi.fn(async () => true),
+  runBackgroundAction: vi.fn(
+    async (request: Parameters<typeof import("./backgroundAction").runBackgroundAction>[0]) => {
+      request.onThread?.({} as Parameters<NonNullable<typeof request.onThread>>[0]);
+      return request.execute(new AbortController().signal);
+    },
+  ),
+}));
+vi.mock("./backgroundAction", async (original) => ({
+  ...(await original<typeof import("./backgroundAction")>()),
+  ...recovery,
+}));
+
 const source = vi.hoisted(() => vi.fn());
 const confirm = vi.hoisted(() => vi.fn());
 
@@ -144,7 +160,8 @@ it("installs Zed on first mod Get, toggles starter mods and runs reversible prom
 
   await screen.getByRole("button", { name: "Undo prompt edits" }).click();
   expect(confirm).toHaveBeenCalledOnce();
-  expect(source).toHaveBeenLastCalledWith({ action: "nativeExternalRollbackEdit", id: "zed" });
+  expect(source).toHaveBeenCalledWith({ action: "nativeExternalRollbackEdit", id: "zed" });
+  await expect.element(screen.getByText("Restored previous Zed profile files.")).toBeVisible();
 });
 
 it("clears busy state on prompt edit failure, rollback cancellation, and rollback failure", async () => {
@@ -197,10 +214,18 @@ it("clears busy state on prompt edit failure, rollback cancellation, and rollbac
   await expect.element(undo).toBeEnabled();
   expect(source).not.toHaveBeenCalledWith({ action: "nativeExternalRollbackEdit", id: "zed" });
 
-  // Rejection during rollback shows error and re-enables buttons.
+  expect(recovery.runBackgroundAction).not.toHaveBeenCalled();
+  // Recovery never exposes the IPC error or replays a destructive transaction.
   confirm.mockResolvedValueOnce(true);
   await undo.click();
-  await expect.element(screen.getByText("Backup missing")).toBeVisible();
+  await expect.element(screen.getByText("Could not verify the restored profile.")).toBeVisible();
+  expect(document.body.textContent).not.toContain("Backup missing");
+  expect(
+    source.mock.calls.filter(([req]) => req.action === "nativeExternalRollbackEdit"),
+  ).toHaveLength(1);
+  expect(recovery.runBackgroundAction).toHaveBeenCalledOnce();
+  expect(recovery.openBackgroundAction).not.toHaveBeenCalled();
+  expect(openPromptChat).not.toHaveBeenCalled();
   await expect.element(undo).toBeEnabled();
   await expect.element(customize).toBeEnabled();
 });
@@ -424,4 +449,47 @@ it("does not start customization after a declined host installation", async () =
     expect.objectContaining({ action: "nativeExternalPrepareEdit" }),
   );
   expect(openPromptChat).not.toHaveBeenCalled();
+});
+
+it("reconciles a lost rollback reply only with the same persisted edit and unchanged mods", async () => {
+  vi.clearAllMocks();
+  confirm.mockResolvedValue(true);
+  let committed = false;
+  source.mockImplementation(async ({ action, profileEditId }) => {
+    if (action === "nativeExternalRollbackEdit") {
+      committed = profileEditId === "edit-1";
+      throw new Error("private diagnostics");
+    }
+    return {
+      nativeExternal: {
+        ...makeStatus("zed", {
+          installed: true,
+          canRollbackEdit: !committed,
+          enabledMods: ["quiet-defaults"],
+        }),
+        ...(committed ? { restoredEditId: "edit-1" } : { profileEditId: "edit-1" }),
+      },
+    };
+  });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <NativeExternalDetailMods appId="zed" appName="Zed" />
+    </GTProvider>,
+  );
+  await screen.getByRole("button", { name: "Undo prompt edits" }).click();
+  await expect.element(screen.getByText("Restored previous Zed profile files.")).toBeVisible();
+  expect(
+    source.mock.calls.filter(([req]) => req.action === "nativeExternalRollbackEdit"),
+  ).toHaveLength(1);
+  expect(recovery.runBackgroundAction).toHaveBeenCalledWith(
+    expect.objectContaining({
+      action: "restore",
+      appId: "zed",
+      modId: "native-profile",
+      retryable: false,
+    }),
+  );
+  expect(openPromptChat).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "View restore chat" }).click();
+  expect(recovery.openBackgroundAction).toHaveBeenCalledOnce();
 });

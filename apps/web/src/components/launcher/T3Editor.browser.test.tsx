@@ -559,7 +559,7 @@ it("opens T3 directly on first use and on return, and shows mods only on request
   await acquire(t3App, "get");
   try {
     await using screen = await render(<Surface />);
-    const mods = screen.getByRole("searchbox");
+    const mods = screen.getByRole("button", { name: "Close mods" });
     await expect.element(mods).not.toBeInTheDocument();
     expect(mocks.call).not.toHaveBeenCalledWith(expect.objectContaining({ action: "catalog" }));
     await act(() => openEditorMods(t3App));
@@ -604,7 +604,7 @@ it("does not offer Reopen on the first drawer frame after T3 confirmed activatio
     await vi.waitFor(() => expect(state.reopenRequired).toBe(false));
     hold = true;
     await act(() => toggleDrawer());
-    await expect.element(screen.getByRole("searchbox")).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Close mods" })).toBeVisible();
     expect(reopen.query()).toBeNull();
 
     // A later blocked activation still needs a manual action, even during the same slow read.
@@ -790,6 +790,29 @@ it("shows only a quiet Create a mod prompt, with rare actions kept out of Custom
   await button("Create a mod").click();
   await expect.element(button("Reopen mods")).toBeVisible();
   expect(mocks.chat).toHaveBeenCalledExactlyOnceWith("/managed/app", "");
+});
+
+it("confirms and runs the T3 update before the Mods drawer has ever opened", async () => {
+  const state = edition();
+  state.prepared = true;
+  state.updatePending = true;
+  vi.clearAllMocks();
+  setEditor("t3");
+  try {
+    await using _screen = await render(<Surface />);
+    mocks.confirm.mockResolvedValueOnce(false);
+    await advanced("latest");
+    await vi.waitFor(() => expect(mocks.confirm).toHaveBeenCalledOnce());
+    expect(mocks.call).not.toHaveBeenCalledWith({ action: "upgrade" });
+    await advanced("latest");
+    await vi.waitFor(() => expect(state.updatePending).toBe(false));
+    expect(mocks.call.mock.calls.filter(([request]) => request.action === "upgrade")).toHaveLength(
+      1,
+    );
+    await vi.waitFor(() => expect(hasAdvancedAction("t3", "latest")).toBe(false));
+  } finally {
+    setEditor(null);
+  }
 });
 
 it("lends Advanced actions from a cold T3 before the Mods drawer is opened", async () => {

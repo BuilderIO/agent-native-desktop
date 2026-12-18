@@ -178,7 +178,10 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
     posthogHost: createPosthogHost(posthogAuth, { gate: posthogRequestGate }),
     resolveEdition: (id, packageVersion) =>
       resolveEditorEdition?.(id, packageVersion) ?? Promise.resolve(undefined),
-    onBeforeRemove: async (id) => beforeEditorRemove?.(id),
+    onBeforeRemove: async (id) => {
+      if (!beforeEditorRemove) throw new Error("Editor cleanup is unavailable.");
+      await beforeEditorRemove(id);
+    },
     onBeforeUpgrade: (context) => beforeEditorUpgrade?.(context) ?? Promise.resolve(),
     onBeforeRollback: (context) => beforeEditorRollback?.(context) ?? Promise.resolve(undefined),
     reconcileRollback: (context) =>
