@@ -7,6 +7,7 @@ import type {
 } from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
 import { readPrimaryEnvironmentId } from "~/state/environments";
+import { removeWithRecovery, type RemovalStatus } from "./removalRecovery";
 import { useAdaptationHost } from "./useAdaptationHost";
 import { connected, diagnoseReviewedGet } from "./reviewedGet";
 import {
@@ -14,6 +15,7 @@ import {
   cancelUpdate,
   enqueueGet,
   enqueueUpdate,
+  forgetModGet,
   getQueueSnapshot,
   getRow,
   hasGet,
@@ -701,8 +703,62 @@ async function explainUpdate(
   }
 }
 
+// A successful IPC reply can be only a queue acknowledgement. Observe this
+// mod until its host operation settles, even if the original card unmounts.
+async function removeReviewed(id: string, fromChat = false) {
+  const selected = state.items.find((item) => item.id === id);
+  if (!selected?.installed || isPending(selected)) return false;
+  const { appId } = selected;
+  const read = () => state.items.find((item) => item.id === id && item.appId === appId);
+  let attempt = selected.attempt?.id;
+  async function remove(signal?: AbortSignal): Promise<RemovalStatus> {
+    if (signal) await refresh();
+    const current = read();
+    if (
+      signal?.aborted ||
+      !current ||
+      (signal && current.phase === "cancelled") ||
+      current.disabledReason
+    )
+      return "declined";
+    if (signal && (contact.phase !== "live" || state.error)) return "unavailable";
+    if (!current.installed) return "ok";
+    if (isPending(current) || current.attempt?.id !== attempt) return "busy";
+    await request("reviewedRemove", [id], undefined, (reply) => {
+      attempt = reply.items.find((item) => item.id === id)?.attempt?.id;
+    });
+    const pending = () => {
+      const row = read();
+      return contact.phase === "live" && row && isPending(row) && row.attempt?.id === attempt;
+    };
+    if (pending()) {
+      const settled = Promise.withResolvers<void>();
+      const observe = () => {
+        if (!pending()) settled.resolve();
+      };
+      const off = subscribe(observe);
+      try {
+        await settled.promise;
+      } finally {
+        off();
+      }
+    }
+    const row = read();
+    if (row?.phase === "cancelled") return "declined";
+    if (!row || contact.phase !== "live" || state.error || row.installed || isPending(row))
+      return "failed";
+    return "ok";
+  }
+  const result = fromChat ? await remove() : await removeWithRecovery({ appId, modId: id }, remove);
+  if (result !== "ok") return false;
+  forgetModGet(appId, id);
+  return true;
+}
+
 const actions = {
-  remove: (id: string) => request("reviewedRemove", [id]),
+  remove: async (id: string) => {
+    await removeReviewed(id);
+  },
   undo: (id: string) => request("reviewedUndo", [id]),
 };
 
@@ -772,7 +828,9 @@ export const reviewedModsForAgent = {
   install(ids: readonly string[], context: Omit<GetContext, "appId">) {
     void installMods(ids, state.items, { ...context, background: true });
   },
-  remove: actions.remove,
+  async remove(id: string) {
+    if (!(await removeReviewed(id, true))) throw new Error("Mod removal could not be verified.");
+  },
 };
 const skip = () => () => {};
 export function useReviewedMods(enabled = true, appId?: string): ReviewedMods {

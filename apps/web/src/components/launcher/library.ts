@@ -2482,7 +2482,14 @@ export async function restorePackage(app: ArtcraftApp, version: string, sourceVe
   }
 }
 
-export async function removeEditor(app: ArtcraftApp) {
+// Hold the exact receipt the user confirmed. Another Get can replace it while
+// a dialog or a recovery chat is open, even at the same version.
+export function removalReceipt(id: string) {
+  return session.library.installed[id];
+}
+
+export async function removeEditor(app: ArtcraftApp, verify?: () => Promise<boolean>) {
+  const receipt = removalReceipt(app.id);
   if (session.busy || session.getting.includes(app.id)) return false;
   closeEditor(app.id);
   patch({ busy: app.id, error: "" });
@@ -2499,17 +2506,27 @@ export async function removeEditor(app: ArtcraftApp) {
     else if (isExternalNativeApp(app)) await source({ action: "nativeExternalRemove", id: app.id });
     else if (app.web && runtime) await runtime.remove(app.id);
     const library = session.library;
-    const installed = { ...library.installed };
+    if (library.installed[app.id] !== receipt || (verify && !(await verify())))
+      throw new Error(m(msg("Could not verify that all mods were removed. Try again.")));
+    // Another app can finish installing while its sibling is being checked.
+    const latest = session.library;
+    if (latest.installed[app.id] !== library.installed[app.id])
+      throw new Error(m(msg("This app changed. Try again.")));
+    const installed = { ...latest.installed };
     delete installed[app.id];
-    patch({
-      busy: null,
-      library: {
-        ...library,
-        installed,
-        pins: library.pins.filter((v) => v !== app.id),
-        recent: library.recent.filter((v) => v !== app.id),
+    patch(
+      {
+        busy: null,
+        library: {
+          ...latest,
+          installed,
+          pins: latest.pins.filter((v) => v !== app.id),
+          recent: latest.recent.filter((v) => v !== app.id),
+        },
       },
-    });
+      { requireSave: true },
+    );
+    if (isAppInstalled(app.id)) return false;
     window.dispatchEvent(new Event("launcher-mods-changed"));
     return true;
   } catch (error) {

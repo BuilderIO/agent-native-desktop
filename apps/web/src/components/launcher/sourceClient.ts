@@ -276,6 +276,7 @@ type Request = {
     | "appflowySetMarkdown"
     | "appflowyAction"
     | "appflowyRemove"
+    | "appflowyRemoveLegacy"
     | "appflowySourceStatus"
     | "appflowySourcePrepare"
     | "appflowySourceReview"

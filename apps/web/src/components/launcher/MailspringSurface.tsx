@@ -1,3 +1,4 @@
+import { nativeRemoval } from "./removalRecovery";
 import { registerAppCaptureTarget } from "@agent-native/shell";
 import { T, useGT } from "gt-react";
 import {
@@ -57,25 +58,27 @@ function useMailspring() {
     setBusy(null);
   }
 
-  return { state, busy, error, run };
+  return { state, busy, error, run, setState };
 }
 
 export function MailspringDetailMods() {
-  const { state, run, error, busy } = useMailspring();
+  const { state, run, error, busy, setState } = useMailspring();
   return (
     <>
       {error && <p role="alert">{error}</p>}
-      <MailspringCards state={state} busy={busy} run={run} />
+      <MailspringCards state={state} busy={busy} run={run} setState={setState} />
     </>
   );
 }
 
 function MailspringCards({
+  setState,
   state,
   busy,
   run,
-}: Pick<ReturnType<typeof useMailspring>, "state" | "busy" | "run">) {
+}: Pick<ReturnType<typeof useMailspring>, "state" | "busy" | "run" | "setState">) {
   const gt = useGT();
+  const remove = nativeRemoval<MailspringStatus>("mailspring", setState);
   const mods: NativeMod[] = state
     ? [
         {
@@ -86,7 +89,7 @@ function MailspringCards({
           installed: state.modEnabled,
           unavailable: state.installed ? undefined : gt("Mailspring is not installed."),
           get: () => run("mod", () => mailspringSetMod(true)),
-          remove: () => run("mod", () => mailspringSetMod(false)),
+          remove: remove("keyboard-palette", "modEnabled", () => mailspringSetMod(false)),
         },
         {
           id: "mailspring-smart-followups",
@@ -99,8 +102,9 @@ function MailspringCards({
           unavailable: state.installed ? undefined : gt("Mailspring is not installed."),
           get: () =>
             run("smart-followups", () => mailspringSetMod(true, "mailspring-smart-followups")),
-          remove: () =>
-            run("smart-followups", () => mailspringSetMod(false, "mailspring-smart-followups")),
+          remove: remove("mailspring-smart-followups", "smartFollowupsEnabled", () =>
+            mailspringSetMod(false, "mailspring-smart-followups"),
+          ),
         },
         {
           id: "split-inbox",
@@ -112,7 +116,9 @@ function MailspringCards({
           installed: state.splitInboxEnabled === true,
           unavailable: state.installed ? undefined : gt("Mailspring is not installed."),
           get: () => run("split-inbox", () => mailspringSetMod(true, "mailspring-split-inbox")),
-          remove: () => run("split-inbox", () => mailspringSetMod(false, "mailspring-split-inbox")),
+          remove: remove("split-inbox", "splitInboxEnabled", () =>
+            mailspringSetMod(false, "mailspring-split-inbox"),
+          ),
         },
         {
           id: "check-recipients",
@@ -125,8 +131,9 @@ function MailspringCards({
           unavailable: state.installed ? undefined : gt("Mailspring is not installed."),
           get: () =>
             run("check-recipients", () => mailspringSetMod(true, "mailspring-check-recipients")),
-          remove: () =>
-            run("check-recipients", () => mailspringSetMod(false, "mailspring-check-recipients")),
+          remove: remove("check-recipients", "checkRecipientsEnabled", () =>
+            mailspringSetMod(false, "mailspring-check-recipients"),
+          ),
         },
         {
           id: "local-agents",
@@ -147,7 +154,7 @@ function MailspringCards({
             "Allow assistants to read the open thread or up to 20 selected threads in Mailspring? They can’t search, send, move or delete mail.",
           ),
           get: () => run("agents", () => mailspringSetAgents(true)),
-          remove: () => run("agents", () => mailspringSetAgents(false)),
+          remove: remove("local-agents", "agentsEnabled", () => mailspringSetAgents(false)),
         },
       ]
     : [];
@@ -169,7 +176,7 @@ export function MailspringSurface({ visible = true }: { readonly visible?: boole
       unsupportedReason: reason,
     });
   }, [visible, reason]);
-  const { state, busy, error, run } = useMailspring();
+  const { state, busy, error, run, setState } = useMailspring();
 
   return (
     <div className="flex size-full min-h-0 flex-col overflow-y-auto scrollbar-gutter-both bg-background text-foreground">
@@ -244,7 +251,7 @@ export function MailspringSurface({ visible = true }: { readonly visible?: boole
           </p>
         ) : null}
 
-        <MailspringCards state={state} busy={busy} run={run} />
+        <MailspringCards state={state} busy={busy} run={run} setState={setState} />
 
         {state?.installed ? (
           <section className="space-y-3 rounded-xl border p-4">

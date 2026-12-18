@@ -1,3 +1,4 @@
+import { nativeRemoval } from "./removalRecovery";
 import { registerAppCaptureTarget } from "@agent-native/shell";
 import { T, useGT } from "gt-react";
 import {
@@ -250,6 +251,7 @@ function DBeaverCards({
     setState(await toggle(enabled));
   }
   const note = assistantNote(gt, "DBeaver", state, assistants);
+  const remove = nativeRemoval("dbeaver", setState);
   const mods: NativeMod[] = state
     ? [
         {
@@ -262,7 +264,7 @@ function DBeaverCards({
           requiresApp: !state.installed ? "DBeaver" : undefined,
           abortable: true,
           get: (signal) => set(dbeaverSetAssistant, true, signal),
-          remove: () => set(dbeaverSetAssistant, false),
+          remove: remove("assistant", "assistantEnabled", () => dbeaverSetAssistant(false)),
           detail: note ? <p className="text-sm text-muted-foreground">{note}</p> : null,
         },
         {
@@ -276,7 +278,7 @@ function DBeaverCards({
             : undefined,
           abortable: true,
           get: (signal) => set(dbeaverSetMermaid, true, signal),
-          remove: () => set(dbeaverSetMermaid, false),
+          remove: remove("copy-mermaid", "mermaidEnabled", () => dbeaverSetMermaid(false)),
         },
         {
           id: "compare-results",
@@ -289,7 +291,7 @@ function DBeaverCards({
             : undefined,
           abortable: true,
           get: (signal) => set(dbeaverSetCompare, true, signal),
-          remove: () => set(dbeaverSetCompare, false),
+          remove: remove("compare-results", "compareEnabled", () => dbeaverSetCompare(false)),
         },
         {
           id: "query-studio",
@@ -301,7 +303,7 @@ function DBeaverCards({
           requiresApp: !state.installed ? "DBeaver" : undefined,
           abortable: true,
           get: (signal) => set(dbeaverSetStudio, true, signal),
-          remove: () => set(dbeaverSetStudio, false),
+          remove: remove("query-studio", "studioEnabled", () => dbeaverSetStudio(false)),
         },
       ]
     : [];

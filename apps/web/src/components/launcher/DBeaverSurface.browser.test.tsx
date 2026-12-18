@@ -11,7 +11,11 @@ const rememberNativeInstall = vi.hoisted(() => vi.fn());
 
 vi.mock("./sourceClient", () => ({ hasT3: true, hasSource: true, source }));
 vi.mock("~/confirmDialog", () => ({ requestConfirmDialog: confirm }));
-vi.mock("./library", () => ({ rememberNativeInstall, pendingAppSetup: () => undefined }));
+vi.mock("./library", () => ({
+  rememberNativeInstall,
+  pendingAppSetup: () => undefined,
+  removalReceipt: () => undefined,
+}));
 vi.mock("@agent-native/shell", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@agent-native/shell")>()),
   registerAppCaptureTarget: () => () => {},

@@ -11,6 +11,8 @@ import {
   type NativeExternalAppStatus,
 } from "./nativeExternalClient";
 
+import { removeNativeMod } from "./removalRecovery";
+
 type Status = NativeExternalAppStatus | { mods: readonly LocalWebModState[] };
 const listeners = new Set<(id: string, next: Status) => void>();
 
@@ -100,7 +102,7 @@ export async function changeHostMod(
   )
     throw new Error(m(msg("Something went wrong. Try again.")));
   // drawDB updates its menus in place, including when autosave is off.
-  if (!("installed" in next) && appId !== "drawdb") closeEditor(appId);
+  if (enabled && !("installed" in next) && appId !== "drawdb") closeEditor(appId);
   for (const receive of listeners) receive(appId, next);
   return "changed";
 }
@@ -111,8 +113,6 @@ export function hostModActions(appId: string, modId: string) {
     get: async (signal: AbortSignal, saving: () => void) => {
       await changeHostMod(appId, modId, true, signal, saving);
     },
-    remove: async () => {
-      await changeHostMod(appId, modId, false);
-    },
+    remove: () => removeNativeMod(appId, modId, () => changeHostMod(appId, modId, false)),
   };
 }

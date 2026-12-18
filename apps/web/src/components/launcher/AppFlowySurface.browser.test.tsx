@@ -8,7 +8,11 @@ import type { AppFlowySourceStatus, AppFlowyStatus } from "./appflowyClient";
 const { source, confirm } = vi.hoisted(() => ({ source: vi.fn(), confirm: vi.fn() }));
 
 const rememberNativeInstall = vi.hoisted(() => vi.fn());
-vi.mock("./library", () => ({ rememberNativeInstall, pendingAppSetup: () => undefined }));
+vi.mock("./library", () => ({
+  rememberNativeInstall,
+  pendingAppSetup: () => undefined,
+  removalReceipt: () => undefined,
+}));
 vi.mock("./sourceClient", () => ({ hasT3: true, hasSource: true, source }));
 vi.mock("./nativeReloadClient", () => ({
   useNativeReload: () => ({
@@ -78,7 +82,7 @@ function serve(appflowy: AppFlowyStatus, sourceStatus: AppFlowySourceStatus) {
       };
       return { appflowySource: current.sourceStatus };
     }
-    if (action === "appflowyRemove") {
+    if (action === "appflowyRemoveLegacy") {
       current.appflowy = { ...current.appflowy, legacyManaged: false, installed: false };
       return { appflowy: current.appflowy };
     }
@@ -155,7 +159,8 @@ it("shows an official copy from an earlier version as removable, never launchabl
     .not.toBeInTheDocument();
   await screen.getByRole("button", { name: "Remove old copy" }).click();
   expect(confirm).toHaveBeenCalledOnce();
-  expect(actions()).toContain("appflowyRemove");
+  expect(actions()).toContain("appflowyRemoveLegacy");
+  expect(actions()).not.toContain("appflowyRemove");
   expect(current.appflowy.legacyManaged).toBe(false);
   await expect
     .element(screen.getByText("Official AppFlowy from an earlier version"))
@@ -167,7 +172,7 @@ it("keeps the old copy when removal is declined", async () => {
   confirm.mockResolvedValue(false);
   await using screen = await surface();
   await screen.getByRole("button", { name: "Remove old copy" }).click();
-  expect(actions()).not.toContain("appflowyRemove");
+  expect(actions()).not.toContain("appflowyRemoveLegacy");
 });
 
 it("leaves a copy in Applications alone and says to open it from there", async () => {

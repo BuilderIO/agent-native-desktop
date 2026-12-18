@@ -1,3 +1,4 @@
+import { nativeRemoval } from "./removalRecovery";
 import { registerAppCaptureTarget } from "@agent-native/shell";
 import { T, useGT } from "gt-react";
 import { ExternalLinkIcon, RefreshCwIcon } from "lucide-react";
@@ -10,7 +11,7 @@ import { assistantNote, NativeMods, type NativeMod } from "./NativeMods";
 import {
   appflowyLaunch,
   appflowyLaunchPreview,
-  appflowyRemove,
+  appflowyRemoveLegacy,
   appflowySetAssistant,
   appflowySetMentions,
   appflowySetMarkdown,
@@ -256,6 +257,7 @@ function AppFlowyCards({
     requiresApp: !state?.assistantAvailable && state?.supported ? "AppFlowy" : undefined,
     unavailable: state?.supported ? undefined : gt("AppFlowy needs an Apple silicon Mac."),
   };
+  const remove = nativeRemoval("appflowy", setState);
   const mods: NativeMod[] = state
     ? [
         {
@@ -269,7 +271,7 @@ function AppFlowyCards({
           detail: note ? <p className="text-sm text-muted-foreground">{note}</p> : null,
           abortable: true,
           get: (signal) => enable(signal),
-          remove: async () => setState(await appflowySetAssistant(false)),
+          remove: remove("assistant", "assistantEnabled", () => appflowySetAssistant(false)),
         },
         {
           id: "agent-mentions",
@@ -281,7 +283,7 @@ function AppFlowyCards({
           installed: !!state.mentionsEnabled,
           abortable: true,
           get: (signal) => enable(signal, "agent-mentions"),
-          remove: async () => setState(await appflowySetMentions(false)),
+          remove: remove("agent-mentions", "mentionsEnabled", () => appflowySetMentions(false)),
         },
         {
           id: "export-markdown",
@@ -298,7 +300,7 @@ function AppFlowyCards({
             : undefined,
           abortable: true,
           get: (signal) => enable(signal, "export-markdown"),
-          remove: async () => setState(await appflowySetMarkdown(false)),
+          remove: remove("export-markdown", "markdownEnabled", () => appflowySetMarkdown(false)),
         },
       ]
     : [];
@@ -458,7 +460,9 @@ export function AppFlowySurface({ visible = true }: { readonly visible?: boolean
                   ))
                 )
                   return;
-                setState(await appflowyRemove());
+                const next = await appflowyRemoveLegacy();
+                setState(next);
+                if (next.legacyManaged) throw new Error(gt("Could not remove the old copy."));
                 setNotice(gt("Removed the old official copy."));
               })
             }
