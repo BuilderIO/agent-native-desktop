@@ -145,6 +145,7 @@ import * as ServerOwnership from "./serverOwnership.ts";
 import * as AgentAwarenessRelay from "./relay/AgentAwarenessRelay.ts";
 import * as AlwaysOnService from "./alwaysOn/AlwaysOnService.ts";
 import * as AssistantHttp from "./alwaysOn/http.ts";
+import * as TerminalAssistHttp from "./terminalAssist/http.ts";
 import * as AlwaysOnStore from "./alwaysOn/AlwaysOnStore.ts";
 import { hasCloudPublicConfig } from "./cloud/publicConfig.ts";
 import * as ServerSettings from "./serverSettings.ts";
@@ -1016,6 +1017,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerHttp.layerDesktopReadinessProofRoute,
     ServerHttp.layerAssetRoute,
     ServerHttp.layerComputerUseFrameRoute,
+    TerminalAssistHttp.layer,
     ServerHttp.layerAttachmentUploadRoute,
     ServerHttp.layerModSharingWaitlistRoute,
     GuestHttp.layer,

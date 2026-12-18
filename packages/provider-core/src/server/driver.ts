@@ -83,6 +83,15 @@ export interface ProviderInstance {
     readonly text: string;
     readonly modelSelection: ModelSelection;
   }) => Effect.Effect<string, TextGenerationError>;
+  /**
+   * Streams a single isolated terminal command suggestion or error fix using the provider's
+   * connected credentials with no tools, MCP servers, or shell execution.
+   */
+  readonly streamTerminalAssist?: (input: {
+    readonly systemPrompt: string;
+    readonly userPrompt: string;
+    readonly modelSelection: ModelSelection;
+  }) => Stream.Stream<string, TextGenerationError>;
   readonly auth?: ProviderAuthController;
   readonly acpSessionManagement?: {
     readonly listSessions: (input: {

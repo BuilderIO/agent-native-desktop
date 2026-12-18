@@ -140,24 +140,38 @@ export function NativeExternalDetailMods({
     const name = copy ? resolveMessage(copy.name) : mod.name;
     const summary = copy ? resolveMessage(copy.summary) : mod.summary;
     const toggleTabs = appId === "ghostty" && mod.id === "toggle-tabs";
+    const ghosttySuggest = appId === "ghostty" && mod.id === "natural-language-terminal";
+    const ghosttyFix = appId === "ghostty" && mod.id === "fix-this-error";
+    const consent = toggleTabs
+      ? gt(
+          "Allow Agent Native to use macOS Accessibility to recognize ⌘B and switch tabs in your isolated Ghostty window? It never reads terminal contents.",
+        )
+      : ghosttySuggest
+        ? gt(
+            "Allow Agent Native to use macOS Accessibility to recognize ⌘I and paste suggested commands into your isolated Ghostty window? Commands never auto-run.",
+          )
+        : ghosttyFix
+          ? gt(
+              "Allow Agent Native to use macOS Accessibility to recognize ⇧⌘I, read your selected error, and paste fix commands into your isolated Ghostty window? Commands never auto-run.",
+            )
+          : undefined;
+    const activeStatus = toggleTabs
+      ? gt("Press ⌘B in Ghostty to switch between your last two tabs.")
+      : ghosttySuggest
+        ? gt("Press ⌘I in Ghostty to open the floating command overlay.")
+        : ghosttyFix
+          ? gt("Select an error and press ⇧⌘I in Ghostty to open the floating fix overlay.")
+          : gt("Active in your isolated {name} profile. Reopen {name} to apply.", {
+              name: appName,
+            });
     return {
       id: mod.id,
       name,
       summary,
       installed: mod.enabled,
       requiresApp: !state?.installed ? appName : undefined,
-      consent: toggleTabs
-        ? gt(
-            "Allow Agent Native to use macOS Accessibility to recognize ⌘B and switch tabs in your isolated Ghostty window? It never reads terminal contents.",
-          )
-        : undefined,
-      status: !mod.enabled
-        ? undefined
-        : toggleTabs
-          ? gt("Press ⌘B in Ghostty to switch between your last two tabs.")
-          : gt("Active in your isolated {name} profile. Reopen {name} to apply.", {
-              name: appName,
-            }),
+      consent,
+      status: !mod.enabled ? undefined : activeStatus,
       unavailable: !state?.supported
         ? gt("Requires Agent-Native on an Apple silicon Mac.")
         : undefined,
