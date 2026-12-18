@@ -1,11 +1,20 @@
-import { ReviewedProgress } from "./ReviewedProgress";
-import { Elapsed, useGetStage, type GetStage } from "./getProgress";
+import { requestConnectAi } from "~/lib/connectAi";
+import { ReviewedProgress, useRepairPhase } from "./ReviewedProgress";
+import {
+  Elapsed,
+  roughDuration,
+  useBuildTiming,
+  useGetStage,
+  type BuildTiming,
+  type GetStage,
+} from "./getProgress";
 import { useLocalModRefresh } from "./localModRefresh";
 import { useId } from "react";
-import { requestConnectAi } from "~/lib/connectAi";
 import { useRouter } from "@tanstack/react-router";
 import { openModChat } from "./modAppChat";
-import { MOD_JOB_FAILURE_TEXT, classifyFailure } from "./modJobs";
+import { MOD_JOB_FAILURE_TEXT, modFailureMessage, modJobStore } from "./modJobs";
+import { getQueueSnapshot } from "./reviewedGetQueue";
+import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useMessages, useGT } from "gt-react";
 import { Button, InlineButton } from "../ui/button";
 import { StoreActionButton } from "./StoreActionButton";
@@ -25,54 +34,125 @@ export function ReviewedPreviewNotice({ items }: { items: readonly ReviewedMod[]
   if (!items.some(previewLocked)) return null;
   return (
     <p role="status" className="text-xs leading-relaxed text-muted-foreground">
-      {gt("Review your unsaved changes in Custom mods.")}
+      {gt("Save or discard your unsaved edits in Custom mods first.")}
     </p>
   );
+}
+
+function undoUnavailable(item: ReviewedMod) {
+  return (
+    item.phase === "failed" &&
+    (item.failure?.kind === "operation-unavailable" || (item.operation === "undo" && !item.canUndo))
+  );
+}
+
+function repairChat(item: ReviewedMod) {
+  return item.phase === "cancelled" ? undefined : (item.adaptationChat ?? savedRepair(item));
 }
 
 export function useReviewedError(item: ReviewedMod) {
   const m = useMessages();
   const gt = useGT();
-  if (item.canAdapt || item.connectAI || item.submitting) return;
+  if (item.connectAI) return gt("Connect AI to finish installing {name}", { name: item.name });
+  if ((item.canAdapt && !item.installed) || item.submitting) return;
   if (item.phase !== "failed") {
     if (item.installed || previewLocked(item)) return;
     if (item.phase === "idle" || item.phase === "cancelled") return item.disabledReason;
     return;
   }
-  if (item.failure) return m(MOD_JOB_FAILURE_TEXT[item.failure.kind]);
-  if (/needs adaptation to the current source/i.test(item.error ?? "")) return;
-  const kind = classifyFailure(item.error);
-  if (kind === "unsaved-edits")
-    return gt("Your unsaved changes are in the way. Save or discard them, then try again.");
-  if (kind === "edits-conflict")
-    return gt("Your unsaved changes overlap with this update, so nothing was changed.");
-  if (!item.error) return gt("The install did not finish.");
-  if (/download|fetch failed|network/i.test(item.error))
-    return gt("Check your connection and try again.");
-  if (/[\r\n]|diff --git|@@ |\/(?:Users|home|private|tmp)\/|\S+@\S+\.\S+/.test(item.error))
-    return gt("The install did not finish.");
-  return item.error;
+  if (undoUnavailable(item)) return m(MOD_JOB_FAILURE_TEXT["operation-unavailable"]);
+  return m(modFailureMessage(item.failure?.kind, item.error, { hasChat: !!repairChat(item) }));
 }
 
 /**
  * The first Get of an app downloads its source and tools. This line replaces the card's own
- * description while that runs, so the card never changes size. Null for every other state.
+ * description while that runs, so the card never changes size. It says only what this Mac has
+ * measured: a first build has no history to quote, a later one quotes the last build.
+ * Null for every other state.
  */
-export function firstSetupNote(item: ReviewedMod, gt: ReturnType<typeof useGT>, stage?: GetStage) {
+export function firstSetupNote(
+  item: ReviewedMod,
+  gt: ReturnType<typeof useGT>,
+  stage?: GetStage,
+  timing?: BuildTiming,
+) {
   const installing = item.operation === undefined || item.operation === "install";
   const running = item.phase === "preparing" || item.phase === "building" || !!item.submitting;
-  if (!running || !item.setupGB || item.installed || !installing) return undefined;
+  if (
+    item.stopping ||
+    item.adaptationChat ||
+    !running ||
+    !item.setupGB ||
+    item.installed ||
+    !installing
+  )
+    return undefined;
   // The host names what it is doing. Without a report, the installer's own phase decides.
   const building = stage === "building" || (!stage && item.phase === "building");
-  if (stage === "installing") return gt("Installing tools…");
-  if (building) return gt("Integrating… This can take a few minutes.");
-  return gt("Downloading source and tools. This can take a few minutes.");
+  if (stage === "installing") return gt("Setting up build tools. Happens once.");
+  if (building) {
+    if (timing && !timing.cold && timing.lastMs !== undefined)
+      return gt("Last build took {duration}.", {
+        duration: roughDuration(gt, timing.lastMs),
+      });
+    if (timing?.cold) return gt("Slowest the first time. Then seconds.");
+    return gt("Building the app.");
+  }
+  return gt("Downloading app files. Happens once.");
+}
+/** While an agent combines this mod with one already installed, say what happens and in what order. */
+function repairNote(item: ReviewedMod, gt: ReturnType<typeof useGT>) {
+  const running = item.phase === "preparing" || item.phase === "building";
+  if (!item.adaptationChat || !running || item.installed || item.stopping) return undefined;
+  return gt("Overlap found.");
 }
 export function useFirstSetupNote(item: ReviewedMod) {
-  return firstSetupNote(item, useGT(), useGetStage(item.appId)?.stage);
+  const gt = useGT();
+  const stage = useGetStage(item.appId)?.stage;
+  const timing = useBuildTiming(item.appId, item.phase === "building" || stage === "building");
+  return firstSetupNote(item, gt, stage, timing) ?? repairNote(item, gt);
+}
+
+const ACTIVE_BLOCKER_PHASES = new Set(["preparing", "building"]);
+/** The mod this one is waiting behind, so a queued row says what it waits for. */
+function blockerName(item: ReviewedMod) {
+  for (const [id, entry] of getQueueSnapshot()) {
+    if (id !== item.id && entry.item.appId === item.appId && ACTIVE_BLOCKER_PHASES.has(entry.phase))
+      return entry.item.name;
+  }
+  return undefined;
+}
+
+function stepLabel(
+  gt: ReturnType<typeof useGT>,
+  stage: GetStage | undefined,
+  fallback: string,
+  phase: ReviewedMod["phase"],
+) {
+  switch (stage) {
+    case "approval":
+      return gt("Waiting for approval");
+    case "downloading":
+      return gt("Downloading");
+    case "installing":
+      return gt("Setting up tools");
+    case "building":
+      return gt("Building app");
+    case "opening":
+      return gt("Opening");
+    default:
+      return phase === "building"
+        ? gt("Building app")
+        : phase === "preparing"
+          ? gt("Applying mod")
+          : fallback;
+  }
 }
 
 interface ModActionState {
+  remove?: { label: string; onSelect: () => void };
+  undoError?: string;
+  rollback?: { label: string; onSelect: () => void };
   label: string;
   run?: () => void;
   pending?: boolean;
@@ -80,6 +160,8 @@ interface ModActionState {
   chat?: ReviewedMod["adaptationChat"];
   queued?: boolean;
   ready?: boolean;
+  retry?: boolean;
+  update?: boolean;
   reopen?: boolean;
   adapt?: boolean;
   connectAI?: boolean | undefined;
@@ -88,11 +170,56 @@ interface ModActionState {
 export function useReviewedAction(
   item?: ReviewedMod,
   controller?: ReviewedMods,
+  management = false,
 ): ModActionState | undefined {
   const gt = useGT();
   const refreshing = useLocalModRefresh((pending) => !!item && !!pending?.has(item.id));
   if (!item || !controller) return;
+  return modActionState(item, controller, gt, refreshing, management);
+}
+
+function modActionState(
+  item: ReviewedMod,
+  controller: ReviewedMods,
+  gt: ReturnType<typeof useGT>,
+  refreshing: boolean,
+  management = false,
+): ModActionState {
+  const action = primaryAction(item, controller, gt, refreshing);
+  if (
+    action.pending ||
+    action.adapt ||
+    action.connectAI ||
+    (action.retry && !item.installed) ||
+    controller.error
+  )
+    return action;
+  const singleUndo =
+    (management || item.appId !== "t3") &&
+    item.canUndo &&
+    !controller.items.some(
+      (other) => other.appId === item.appId && other.id !== item.id && other.canUndo,
+    );
+  return {
+    ...action,
+    ...(singleUndo && {
+      ...(item.undoError && { undoError: item.undoError }),
+      rollback: { label: gt("Roll back"), onSelect: () => void controller.undo(item.appId) },
+    }),
+    ...(item.installed && {
+      remove: { label: gt("Remove"), onSelect: () => void controller.remove(item.id) },
+    }),
+  };
+}
+
+function primaryAction(
+  item: ReviewedMod,
+  controller: ReviewedMods,
+  gt: ReturnType<typeof useGT>,
+  refreshing: boolean,
+): ModActionState {
   const { id, phase } = item;
+  if (item.stopping) return { label: gt("Stopping…"), pending: true };
   if (item.submitting) return { label: gt("Preparing…"), pending: true };
   if (phase === "preparing" || phase === "waiting" || phase === "building") {
     const progress = {
@@ -110,72 +237,132 @@ export function useReviewedAction(
     };
   }
   if (controller.error && !controller.busy) return { label: gt("Could not load mods.") };
-  if (item.canAdapt && !item.connectAI)
+  if (item.canAdapt && !item.installed && !item.connectAI)
     return { label: gt("Get"), adapt: true, run: () => void controller.install([id]) };
+  if (undoUnavailable(item)) return { label: "" };
   if (phase === "failed" || phase === "cancelled")
-    return { label: gt("Retry"), connectAI: item.connectAI, run: () => void controller.retry(id) };
+    return {
+      label: gt("Retry"),
+      retry: true,
+      update: item.operation === "update",
+      connectAI: item.connectAI,
+      run: () => void controller.retry(id),
+    };
   if (item.reopenRequired && refreshing) return { label: gt("Refreshing…"), pending: true };
   if (item.reopenRequired) return { label: gt("Reopen to finish updating"), reopen: true };
   if (item.installed && item.updateAvailable)
-    return { label: gt("Update"), run: () => void controller.update(id) };
+    return { label: gt("Update"), update: true, run: () => void controller.update(id) };
   if (item.installed) return { label: gt("Installed"), ready: true };
   return { label: gt("Get"), run: () => void controller.install([id]) };
 }
 
+// After reload there is no in-memory queue. A mod ID alone could point at a
+// different install, so require the host's exact attempt and newest local job.
+function savedRepair(item: ReviewedMod & { attempt?: { id: string } }) {
+  if (
+    !item.attempt?.id ||
+    item.installed ||
+    item.phase === "cancelled" ||
+    (item.operation && item.operation !== "install") ||
+    getQueueSnapshot().has(item.id)
+  )
+    return;
+  const job = modJobStore.latestInstall(item);
+  if (
+    !job?.asked ||
+    !job.thread ||
+    !job.repairMessageId ||
+    !job.repairRequestId ||
+    (job.status !== "failed" && job.status !== "running")
+  )
+    return;
+  const row = job.items.find((row) => row.id === item.id && row.appId === item.appId);
+  if (row && "attemptId" in row && row.attemptId === item.attempt.id)
+    return job.thread as ScopedThreadRef;
+}
+
+function ViewChat({ chat, primary }: { chat: ScopedThreadRef; primary?: boolean }) {
+  const router = useRouter();
+  const gt = useGT();
+  const open = () => void openModChat(router, chat);
+  if (primary)
+    return (
+      <StoreActionButton installed={false} onClick={open}>
+        {gt("Continue in chat")}
+      </StoreActionButton>
+    );
+  return <InlineButton onClick={open}>{gt("View chat")}</InlineButton>;
+}
+
 export function ReviewedButton({ action, item }: { action: ModActionState; item: ReviewedMod }) {
   const gt = useGT();
-  if (action.pending) return <PendingAction action={action} name={item.name} appId={item.appId} />;
-  if (!action.run) return <span>{action.label}</span>;
-  return (
-    <>
-      {action.connectAI && (
-        <InlineButton
-          onClick={() =>
+  const chat = action.chat ?? repairChat(item);
+  if (action.pending) return <PendingAction action={action} item={item} chat={chat} />;
+  if (chat && !item.connectAI && item.phase !== "cancelled")
+    return <ViewChat chat={chat} primary />;
+  if (!action.run) return action.label ? <span>{action.label}</span> : null;
+  if (action.connectAI)
+    return (
+      <StoreActionButton
+        installed={false}
+        onClick={
+          getQueueSnapshot().get(item.id)?.connectAI ??
+          (() =>
             requestConnectAi({
               context: gt("Connect AI to finish installing {name}", { name: item.name }),
               onConnected: action.run,
-            })
-          }
-        >
-          {gt("Connect AI")}
-        </InlineButton>
-      )}
-      <StoreActionButton
-        installed={false}
-        className="min-w-14 shrink-0"
-        aria-label={gt("{action} {name}", { action: action.label, name: item.name })}
-        disabled={!action.adapt && !!item.disabledReason}
-        onClick={action.run}
+            }))
+        }
       >
-        {action.label}
+        {gt("Connect AI")}
       </StoreActionButton>
-    </>
+    );
+  return (
+    <StoreActionButton
+      installed={false}
+      className="min-w-14 shrink-0"
+      aria-label={gt("{action} {name}", { action: action.label, name: item.name })}
+      disabled={!action.adapt && !!item.disabledReason}
+      onClick={action.run}
+    >
+      {action.label}
+    </StoreActionButton>
   );
 }
 
 function PendingAction({
   action,
-  name,
-  appId,
+  item,
+  chat,
 }: {
   action: ModActionState;
-  name: string;
-  appId: string;
+  item: ReviewedMod;
+  chat: ScopedThreadRef | undefined;
 }) {
-  const router = useRouter();
   const gt = useGT();
-  const startedAt = useGetStage(appId)?.startedAt;
-  const chat = action.chat;
+  const entry = useGetStage(item.appId);
+  const startedAt = entry?.startedAt;
+  const phase = useRepairPhase(chat, !!item.applying || item.phase === "building");
+  const installing =
+    (item.operation === undefined || item.operation === "install") &&
+    !item.stopping &&
+    !item.submitting;
+  const waiting = action.queued
+    ? (() => {
+        const blocker = blockerName(item);
+        return blocker ? gt("After {name} finishes", { name: blocker }) : gt("Next in line");
+      })()
+    : undefined;
+  const text =
+    phase ??
+    waiting ??
+    (installing ? stepLabel(gt, entry?.stage, action.label, item.phase) : action.label);
   return (
     <span className="inline-flex flex-wrap items-center gap-1 text-xs font-medium">
-      <ReviewedProgress label={action.label} name={name} onCancel={action.cancel} />
-      {action.queued && <span>{action.label}</span>}
-      {!action.queued && <Elapsed startedAt={startedAt} />}
-      {chat && (
-        <InlineButton onClick={() => void openModChat(router, chat)}>
-          {gt("See progress")}
-        </InlineButton>
-      )}
+      <ReviewedProgress label={phase ?? action.label} name={item.name} onCancel={action.cancel} />
+      <span className="min-w-0 text-pretty">{text}</span>
+      {!action.queued && <Elapsed startedAt={chat ? undefined : startedAt} />}
+      {chat && <ViewChat chat={chat} />}
     </span>
   );
 }
@@ -228,42 +415,44 @@ export function ReviewedAction({
   management?: boolean;
 }) {
   const gt = useGT();
-  const action = useReviewedAction(item, controller)!;
-  const singleUndo =
-    (management || item.appId !== "t3") &&
-    item.canUndo &&
-    !controller.items.some((i) => i.appId === item.appId && i.canUndo && i.id !== item.id);
+  const action = useReviewedAction(item, controller, management)!;
   const disabled = controller.busy || !!item.disabledReason;
+  const menuAction =
+    management && item.installed && action.run && !action.connectAI
+      ? {
+          label: action.label,
+          onSelect: action.run,
+          disabled: action.update ? !!item.disabledReason : disabled,
+        }
+      : undefined;
+  const menuItems = [
+    ...(menuAction ? [menuAction] : []),
+    ...(action.rollback ? [{ ...action.rollback, disabled }] : []),
+    ...(action.remove ? [{ ...action.remove, disabled }] : []),
+  ];
+  const hasRepairChat = item.phase === "failed" && !!repairChat(item);
   const failure = useReviewedError(item);
   const error =
     action.pending || action.adapt
       ? undefined
-      : (failure ??
-        (singleUndo ? item.undoError : undefined) ??
-        (controller.error && gt("Could not load mods.")));
+      : (failure ?? action.undoError ?? (controller.error && gt("Could not load mods.")));
   return (
     <div
-      className={`flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground empty:hidden ${error ? "basis-full" : "justify-end"}`}
+      className={`flex min-w-0 items-center gap-2 text-xs text-muted-foreground empty:hidden ${menuAction && !hasRepairChat ? "" : "flex-wrap"} ${error ? "basis-full" : "justify-end"}`}
       role="status"
     >
       {error ? <span className="wrap-anywhere text-destructive">{error}</span> : null}
-      {(!management || item.installed || item.phase !== "idle") &&
+      {(!menuAction || hasRepairChat) &&
+      (!management || item.installed || item.phase !== "idle") &&
       !(item.installed && !item.updateAvailable && action.ready) ? (
         <ReviewedButton action={action} item={item} />
       ) : null}
-      {(item.installed || singleUndo) && !action.pending && !action.adapt && !action.connectAI ? (
+      {menuItems.length > 0 ? (
         <ModManageMenu
           name={item.name}
           installed={item.installed}
-          disabled={disabled}
-          items={[
-            ...(singleUndo
-              ? [{ label: gt("Undo"), onSelect: () => void controller.undo(item.appId) }]
-              : []),
-            ...(item.installed
-              ? [{ label: gt("Remove"), onSelect: () => void controller.remove(item.id) }]
-              : []),
-          ]}
+          disabled={menuItems.every((entry) => entry.disabled)}
+          items={menuItems}
         />
       ) : null}
     </div>

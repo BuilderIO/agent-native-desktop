@@ -21,6 +21,25 @@ The base patch and reviewed mods in this folder are licensed under the Apache Li
     adds a searchable list of everyday formulas that fills in your selected cells and
     adds the formula below them on request. It only checks whether the one cell it
     would write to is empty and never overwrites anything.
+- [Agent mentions](univer-agent-mentions/README.md) brings local agents into cell comment threads.
+- [Audit formulas](univer-formula-auditor/README.md)
+  ships as a source package. It uses Univer’s local calculation engine and temporary
+  selection highlights to trace a formula without editing the workbook.
+- [Unpivot columns](univer-unpivot-columns/README.md) ships as a source package. It adds
+  `Unpivot columns` to the range and column-header context menus, keeping identifier
+  columns attached while melting selected header and value columns onto a new sheet in a
+  single undoable step without modifying the source sheet.
+- [Match names](univer-match-names/README.md) ships as a source package. It adds
+  `Match names` to the range context menu with Univer’s native cross-sheet range picker,
+  normalizes punctuation and corporate suffixes to pair fuzzy name matches onto a new
+  `Matched Names` sheet, flags ties for review, and undoes in one step.
+- [Compare sheets](univer-compare-sheets/README.md) ships as a source package. It compares
+  two sheets by a chosen column or row number and lists changes on a new sheet.
+- [Quick pivot](univer-quick-pivot/README.md) summarizes a selected table on a new sheet by region and month.
+- [Keep latest](univer-keep-latest/README.md) keeps the newest record per exact ID and copies ambiguous and older rows onto separate sheets.
+- [Highlight duplicates](univer-highlight-duplicates/README.md) finds repeated values or rows and copies cleaned data to a new sheet.
+- [Split rows](univer-split-rows/README.md) ships as a source package. It expands lists
+  separated by commas, semicolons or line breaks and copies sibling values to each new row.
 
 Agent Native does not redistribute a prebuilt Univer. Get fetches the pinned upstream
 revision, applies `001-local.patch`, builds the sheet on your computer and keeps the

@@ -17,10 +17,24 @@ const mocks = vi.hoisted(() => ({
   ),
   openModChat: vi.fn(async () => {}),
   applyReviewedGet: vi.fn(async () => {}),
+  waitForModAccount: vi.fn(async () => true),
+  diagnoseReviewedGet: vi.fn(async () => {}),
   captureChat: vi.fn((ref: unknown) => (ref ? { ref } : null)),
   connected: vi.fn(() => true),
+  primary: vi.fn(() => "local"),
+  createThread: vi.fn(
+    async (): Promise<{ environmentId: string; threadId: string } | null> => null,
+  ),
+  sendTurn: vi.fn(),
 }));
 
+vi.mock("~/state/environments", async (original) => ({
+  ...(await original<typeof import("~/state/environments")>()),
+  readPrimaryEnvironmentId: mocks.primary,
+}));
+vi.mock("./modJobGateway", () => ({
+  modJobGateway: { createThread: mocks.createThread, sendTurn: mocks.sendTurn },
+}));
 vi.mock("./library", () => ({
   acquireForMod: mocks.acquireForMod,
   activeEditor: mocks.activeEditor,
@@ -36,8 +50,10 @@ vi.mock("./modAppChat", () => ({
 }));
 vi.mock("./reviewedGet", () => ({
   applyReviewedGet: mocks.applyReviewedGet,
+  diagnoseReviewedGet: mocks.diagnoseReviewedGet,
   captureChat: mocks.captureChat,
   connected: mocks.connected,
+  waitForModAccount: mocks.waitForModAccount,
 }));
 
 const router = {} as AnyRouter;
@@ -152,6 +168,120 @@ it("runs the deterministic installer first and escalates a conflict in its own c
   expect(installConflict).toHaveBeenCalledTimes(1);
   expect(mocks.applyReviewedGet).toHaveBeenCalledTimes(1);
   expect(mocks.openModChat).not.toHaveBeenCalled();
+});
+
+it.each(["app", "fresh", "store", "tool", "left", "environment"])(
+  "opens the repair once only on the initiating surface (%s)",
+  async (surface) => {
+    const store = surface === "store" || surface === "tool" || surface === "left";
+    const { enqueueGet, getQueueSnapshot, getRow } = await import("./reviewedGetQueue");
+    const item: ReviewedMod = {
+      id: "figcraft:repair-" + surface,
+      appId: "figcraft",
+      name: "Code window",
+      description: "",
+      installed: false,
+      canUndo: false,
+      phase: "failed",
+      canAdapt: true,
+    };
+    const ref = {
+      environmentId: EnvironmentId.make("local"),
+      threadId: ThreadId.make("repair-" + surface),
+    };
+    mocks.activeEditor.mockReturnValue(store ? null : item.appId);
+    mocks.openModChat.mockClear();
+    mocks.applyReviewedGet.mockImplementationOnce(async (...args: unknown[]) => {
+      const bind = args[4] as (thread: typeof ref) => void;
+      if (surface === "left") threadSelection.current = "local:unrelated";
+      if (surface === "environment") mocks.primary.mockReturnValue("elsewhere");
+      bind(ref);
+      (args[5] as () => void)();
+      bind(ref);
+      throw new Error("The requested edit did not finish.");
+    });
+    if (surface === "app") {
+      threadSelection.current = "local:unchanged";
+      showThreadTab("local:unchanged", "editor:figcraft", false);
+    }
+    try {
+      await enqueueGet({
+        item,
+        appId: store ? undefined : item.appId,
+        background: surface === "tool",
+        router,
+        host,
+        catalog: [item],
+        install: vi.fn(),
+        refresh: vi.fn(),
+        latest: () => item,
+      });
+      if (surface === "tool" || surface === "left" || surface === "environment")
+        expect(mocks.openModChat).not.toHaveBeenCalled();
+      else expect(mocks.openModChat).toHaveBeenCalledExactlyOnceWith(router, ref);
+      if (surface === "fresh" || surface === "store")
+        expect(useLauncherThreads.getState().get("local:repair-" + surface)).toMatchObject({
+          active: "editor:figcraft",
+          chat: true,
+        });
+      expect(getRow(item, getQueueSnapshot())).toMatchObject({
+        phase: "failed",
+        adaptationChat: ref,
+      });
+      expect(modJobStore.forThread(ref.environmentId, ref.threadId)).toMatchObject({
+        status: "failed",
+        asked: true,
+        thread: ref,
+      });
+    } finally {
+      threadSelection.current = null;
+      mocks.primary.mockReturnValue("local");
+      mocks.activeEditor.mockReturnValue(null);
+    }
+  },
+);
+
+it("shows a missing provider beside the initiating app without dispatching a turn", async () => {
+  const { enqueueGet, getQueueSnapshot, getRow } = await import("./reviewedGetQueue");
+  const item: ReviewedMod = {
+    id: "figcraft:offline",
+    appId: "figcraft",
+    name: "Fixed Dark Mode",
+    canAdapt: true,
+    description: "",
+    installed: false,
+    canUndo: false,
+    phase: "failed",
+  };
+  mocks.createThread.mockClear();
+  mocks.activeEditor.mockReturnValue(item.appId);
+  mocks.connected.mockReturnValueOnce(false);
+
+  mocks.openModChat.mockClear();
+  threadSelection.current = "local:blocked-owner";
+  showThreadTab("local:blocked-owner", "editor:figcraft", false);
+  try {
+    await enqueueGet({
+      item,
+      appId: item.appId,
+      router,
+      host,
+      catalog: [item],
+      install: vi.fn(),
+      refresh: vi.fn(),
+      latest: () => item,
+    });
+    expect(mocks.openModChat).not.toHaveBeenCalled();
+    expect(getRow(item, getQueueSnapshot())).toMatchObject({
+      phase: "failed",
+      connectAI: true,
+    });
+    expect(mocks.createThread).not.toHaveBeenCalled();
+    expect(mocks.sendTurn).not.toHaveBeenCalled();
+  } finally {
+    threadSelection.current = null;
+    mocks.activeEditor.mockReturnValue(null);
+  }
 });
 
 it("keeps a late-cancelled install as succeeded when the installer finishes committing", async () => {
@@ -399,4 +529,582 @@ it("does not reject an unsubmitted Get on a stale idle poll, and isolates submis
   const blockedJob = modJobStore.list().find((j) => j.items.some((i) => i.id === blocked.id));
   expect(blockedJob?.status).toBe("failed");
   expect(blockedJob?.detail).toContain("Could not download FigCraft");
+});
+
+function burst(label: string, canBatch = true) {
+  const rows = Array.from({ length: 5 }, (_, i): ReviewedMod => ({
+    id: "t3:" + label + i,
+    appId: "t3",
+    name: label + i,
+    description: label,
+    installed: false,
+    phase: "idle",
+    canUndo: false,
+    canBatch,
+  }));
+  const sent: string[] = [];
+  const submit = async (id: string) => {
+    sent.push(id);
+  };
+  return {
+    rows,
+    sent,
+    options: (item: ReviewedMod) => ({
+      item,
+      router,
+      host,
+      catalog: rows,
+      install: submit,
+      latest: () => rows.find((row) => row.id === item.id),
+      refresh: async () => {},
+    }),
+  };
+}
+
+it.each([true, false])(
+  "overlaps five warm stock requests only on a capable host (%s)",
+  async (canBatch) => {
+    const { enqueueGet, observeGets, cancelGet } = await import("./reviewedGetQueue");
+    const { rows, sent, options } = burst("warm" + canBatch, canBatch);
+    const submitted = rows.map(() => Promise.withResolvers<void>());
+    const jobs = rows.map((row, index) => {
+      const input = options(row);
+      return enqueueGet({
+        ...input,
+        install: async (id) => {
+          await input.install(id);
+          submitted[index]!.resolve();
+        },
+      });
+    });
+    await submitted[canBatch ? rows.length - 1 : 0]!.promise;
+    const firstBurst = [...sent];
+    const cancellations = cancelGet(rows[1]!.id);
+    const items = rows.map((row, i): ReviewedMod =>
+      i === 0
+        ? { ...row, phase: "failed", error: "Not enough free space" }
+        : i === 1
+          ? { ...row, phase: "cancelled" }
+          : { ...row, phase: "installed", installed: true },
+    );
+    for (let i = 0; i < rows.length; i++) {
+      if (i !== 1 || !cancellations) await submitted[i]!.promise;
+      modJobStore.observe(observeGets({ busy: false, canRetry: true, items }));
+      await jobs[i];
+    }
+    expect(firstBurst).toEqual(rows.slice(0, canBatch ? 5 : 1).map((row) => row.id));
+    expect(cancellations).toBe(!canBatch);
+    const outcomes = rows.map(
+      (row) => modJobStore.list().find((job) => job.items[0]?.id === row.id)?.status,
+    );
+    expect(outcomes).toEqual(["failed", "cancelled", "succeeded", "succeeded", "succeeded"]);
+  },
+);
+
+it("reconciles an acknowledged idle reply once and never starts an agent for a different app", async () => {
+  const { enqueueGet, observeGets, markGetSubmitted } = await import("./reviewedGetQueue");
+  for (const scenario of ["wrong-app", "unattributed", "matching"]) {
+    const { rows, options } = burst("gap" + scenario);
+    const row = rows[0]!;
+    mocks.applyReviewedGet.mockClear();
+    const refresh = vi.fn(async () => {
+      rows[0] = {
+        ...row,
+        appId: scenario === "wrong-app" ? "figcraft" : "t3",
+        canAdapt: true,
+        phase: "failed",
+        ...(scenario !== "unattributed" && {
+          attempt: {
+            id: "attempt",
+            requestedId: row.id,
+            operation: "install" as const,
+            phase: "failed" as const,
+          },
+        }),
+      };
+    });
+    vi.stubGlobal("window", new EventTarget());
+    try {
+      await enqueueGet({
+        ...options(row),
+        refresh,
+        install: async () => {
+          markGetSubmitted(row.id, scenario === "unattributed" ? undefined : "attempt");
+          observeGets({ items: [row], busy: false, canRetry: false });
+        },
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(refresh).toHaveBeenCalledTimes(scenario === "matching" ? 2 : 1);
+    expect(mocks.applyReviewedGet).toHaveBeenCalledTimes(scenario === "matching" ? 1 : 0);
+  }
+});
+
+it.each(["confirmed", "superseded", "cancelled", "disk", "ambiguous", "committed"])(
+  "adapts only an attributed prepublication failure (%s)",
+  async (outcome) => {
+    const { enqueueGet, observeGets, markGetSubmitted } = await import("./reviewedGetQueue");
+    const { rows, options } = burst("diagnosis-" + outcome);
+    const item = rows[0]!;
+    mocks.applyReviewedGet.mockClear();
+    mocks.diagnoseReviewedGet.mockClear();
+    const attempt = {
+      id: "attempt",
+      requestedId: item.id,
+      operation: "install" as const,
+      phase: "failed" as const,
+    };
+    const failed: ReviewedMod = { ...item, attempt, phase: "failed", failure: { kind: "unknown" } };
+    const install = vi.fn(async () => {
+      markGetSubmitted(item.id, attempt.id);
+      rows[0] = failed;
+      observeGets({ busy: false, canRetry: true, items: [failed] });
+    });
+    const refresh = vi.fn(async () => {
+      rows[0] = {
+        ...failed,
+        canDiagnose: outcome !== "ambiguous",
+        attempt: { ...attempt, id: outcome === "superseded" ? "other" : attempt.id },
+        phase:
+          outcome === "cancelled" ? "cancelled" : outcome === "committed" ? "installed" : "failed",
+        installed: outcome === "committed",
+        failure: { kind: outcome === "disk" ? "disk-space" : "unknown" },
+      };
+    });
+    await enqueueGet({ ...options(item), install, refresh });
+    expect(install).toHaveBeenCalledTimes(1);
+    expect(refresh).toHaveBeenCalledTimes(outcome === "confirmed" ? 2 : 1);
+    expect(mocks.diagnoseReviewedGet).not.toHaveBeenCalled();
+    expect(mocks.applyReviewedGet).toHaveBeenCalledTimes(outcome === "confirmed" ? 1 : 0);
+    expect(modJobStore.list().find((j) => j.items[0]?.id === item.id)?.status).toBe(
+      outcome === "committed" ? "succeeded" : "failed",
+    );
+  },
+);
+
+it("tracks per-app batch progress and outcomes while keeping item-level cancellation", async () => {
+  const { cancelGet, clearModBatch, enqueueGet, getModBatch, markGetSubmitted, observeGets } =
+    await import("./reviewedGetQueue");
+  const rows: ReviewedMod[] = ["First", "Second", "Third"].map((name, i) => ({
+    id: `figcraft:batch-${i}`,
+    appId: "figcraft",
+    name,
+    description: name,
+    installed: false,
+    canUndo: false,
+    phase: "idle",
+  }));
+  const gates = rows.map(() => Promise.withResolvers<void>());
+  const started = rows.map(() => Promise.withResolvers<void>());
+  const liveItems = rows.map((r) => ({ ...r }));
+  const jobs = rows.map((row, index) =>
+    enqueueGet({
+      item: row,
+      router,
+      host,
+      catalog: rows,
+      install: async () => {
+        started[index]!.resolve();
+        await gates[index]!.promise;
+        markGetSubmitted(row.id);
+        if (index === 0) {
+          liveItems[0] = { ...row, installed: true, phase: "installed" };
+        } else {
+          liveItems[index] = {
+            ...row,
+            phase: "failed",
+            failure: { kind: "disk-space" },
+            error: "Not enough free space",
+          };
+        }
+        observeGets({ busy: false, canRetry: false, items: liveItems });
+      },
+      refresh: async () => {},
+      latest: () => liveItems[index],
+    }),
+  );
+  try {
+    await started[0]!.promise;
+    expect(getModBatch("figcraft")?.items.map((entry) => entry.state)).toEqual([
+      "installing",
+      "pending",
+      "pending",
+    ]);
+    // Cancel the third queued item independently without stopping the first two.
+    expect(cancelGet(rows[2]!.id)).toBe(true);
+    expect(getModBatch("figcraft")?.items.map((entry) => entry.state)).toEqual([
+      "installing",
+      "pending",
+      "cancelled",
+    ]);
+    gates[0]!.resolve();
+    await started[1]!.promise;
+    expect(getModBatch("figcraft")?.items.map((entry) => entry.state)).toEqual([
+      "installed",
+      "installing",
+      "cancelled",
+    ]);
+    gates[1]!.resolve();
+    await Promise.all(jobs);
+    expect(getModBatch("figcraft")?.items.map((entry) => entry.state)).toEqual([
+      "installed",
+      "attention",
+      "cancelled",
+    ]);
+  } finally {
+    for (const gate of gates) gate.resolve();
+    clearModBatch("figcraft");
+  }
+});
+
+it("resumes after a connection without an explicit model using fresh settings, once", async () => {
+  const { enqueueGet } = await import("./reviewedGetQueue");
+  const { completeConnectAi, readConnectAi } = await import("~/lib/connectAi");
+  const { rows, options } = burst("connect");
+  const item = { ...rows[0]!, canAdapt: true };
+  rows[0] = item;
+  mocks.connected.mockReturnValueOnce(false);
+  mocks.applyReviewedGet.mockClear();
+  const config = {
+    settings: {},
+    providers: [
+      {
+        driver: "claudeAgent",
+        instanceId: "wrong",
+        auth: { status: "authenticated" },
+        enabled: true,
+      },
+      { driver: "codex", instanceId: "right", auth: { status: "authenticated" }, enabled: true },
+    ],
+  };
+  const input = {
+    ...options(item),
+    host: { currentConfig: () => config } as unknown as typeof host,
+  };
+  await enqueueGet(input);
+  const request = readConnectAi();
+  expect(request).toBeTruthy();
+  vi.stubGlobal("window", new EventTarget());
+  try {
+    completeConnectAi("chatgpt", null, request);
+    completeConnectAi("chatgpt", null, request);
+    await enqueueGet(input);
+    expect(mocks.applyReviewedGet).toHaveBeenCalledTimes(1);
+    expect(mocks.applyReviewedGet.mock.calls[0]?.at(0)).toMatchObject({ config });
+    expect(mocks.applyReviewedGet.mock.calls[0]?.at(7)).toBe("right");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("admits a sibling Get while an agent owns a private copy", async () => {
+  const { enqueueGet, observeGets } = await import("./reviewedGetQueue");
+  const { rows, options } = burst("late");
+  const first = rows[0]!;
+  const second = rows[1]!;
+  const ack = Promise.withResolvers<void>();
+  const acquired = Promise.withResolvers<boolean>();
+  const acquiring = Promise.withResolvers<void>();
+  const repairing = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  const sent = vi.fn(async () => {
+    observeGets({
+      busy: false,
+      canRetry: false,
+      items: [{ ...second, installed: true, phase: "installed" }],
+    });
+  });
+  mocks.applyReviewedGet.mockImplementationOnce(async () => {
+    repairing.resolve();
+    await finish.promise;
+  });
+  vi.stubGlobal("window", new EventTarget());
+  try {
+    const a = enqueueGet({ ...options(first), install: async () => ack.resolve() });
+    await ack.promise;
+    mocks.acquireForMod.mockImplementationOnce(() => {
+      acquiring.resolve();
+      return acquired.promise;
+    });
+    const b = enqueueGet({ ...options(second), install: sent });
+    await acquiring.promise;
+    rows[0] = { ...first, canAdapt: true, phase: "failed" };
+    observeGets({ busy: false, canRetry: true, items: rows });
+    await repairing.promise;
+    acquired.resolve(true);
+    await b;
+    expect(sent).toHaveBeenCalledTimes(1);
+    finish.resolve();
+    await Promise.all([a, b]);
+    expect(sent).toHaveBeenCalledTimes(1);
+  } finally {
+    finish.resolve();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("keeps an explicit account that is still loading its models and ignores a stale completion", async () => {
+  const { enqueueGet, getQueueSnapshot } = await import("./reviewedGetQueue");
+  const { readConnectAi, completeConnectAi } = await import("~/lib/connectAi");
+  const { ProviderInstanceId } = await import("@t3tools/contracts");
+  const { rows, options } = burst("pinned");
+  const item = { ...rows[0]!, canAdapt: true };
+  rows[0] = item;
+  mocks.connected.mockReturnValueOnce(false).mockReturnValueOnce(false);
+  mocks.applyReviewedGet.mockClear();
+  const ready = Promise.withResolvers<boolean>();
+  mocks.waitForModAccount.mockImplementationOnce(() => ready.promise);
+  const input = {
+    ...options(item),
+    host: {
+      currentConfig: () => ({
+        providers: [
+          {
+            driver: "codex",
+            instanceId: "other",
+            auth: { status: "authenticated" },
+            enabled: true,
+          },
+        ],
+      }),
+    } as unknown as typeof host,
+  };
+  await enqueueGet(input);
+  completeConnectAi("chatgpt", null, readConnectAi(), ProviderInstanceId.make("selected"));
+  expect(mocks.waitForModAccount).toHaveBeenCalledWith(
+    input.host,
+    "selected",
+    expect.any(AbortSignal),
+  );
+  expect(mocks.applyReviewedGet).not.toHaveBeenCalled();
+  vi.stubGlobal("window", new EventTarget());
+  try {
+    const blocked = getQueueSnapshot().get(item.id);
+    blocked?.connectAI?.();
+    expect(readConnectAi()).toBeTruthy();
+    ready.resolve(true);
+    await ready.promise;
+    expect(mocks.applyReviewedGet).not.toHaveBeenCalled();
+    expect(getQueueSnapshot().get(item.id)?.phase).toBe("failed");
+    completeConnectAi("chatgpt", null, readConnectAi(), ProviderInstanceId.make("chosen"));
+    await enqueueGet(input);
+    expect(mocks.applyReviewedGet).toHaveBeenCalledTimes(1);
+    expect(mocks.applyReviewedGet.mock.calls[0]?.at(7)).toBe("chosen");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("routes an explicit Retry after reload to the retained job without submitting another install", async () => {
+  const { enqueueGet, hasGet } = await import("./reviewedGetQueue");
+  const { rows, options } = burst("resuming");
+  const item = rows[0]!;
+  const job = modJobStore.begin([item.id], [item])!;
+  const thread = { environmentId: "local", threadId: "source-repair" };
+  modJobStore.patch(job.id, (j) => ({
+    ...j,
+    status: "failed",
+    asked: true,
+    thread,
+    chat: "ready",
+    repairRequestId: "copy-id",
+    repairMessageId: "turn-id",
+    items: j.items.map((row) => ({ ...row, phase: "failed", attemptId: "original" })),
+  }));
+  rows[0] = {
+    ...item,
+    phase: "failed",
+    operation: "install",
+    failure: { kind: "conflict" },
+    canAdapt: true,
+    attempt: { operation: "install", requestedId: item.id, id: "original", phase: "failed" },
+  };
+  expect(hasGet(item.id)).toBe(true);
+  const install = vi.fn(async () => {});
+  mocks.applyReviewedGet.mockClear();
+  vi.stubGlobal("window", new EventTarget());
+  try {
+    await enqueueGet({ ...options(item), install });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+  expect(install).not.toHaveBeenCalled();
+  expect(mocks.applyReviewedGet).toHaveBeenCalledTimes(1);
+  expect(mocks.applyReviewedGet.mock.calls[0]?.at(6)).toMatchObject({
+    ref: thread,
+    messageId: "turn-id",
+    requestId: "copy-id",
+  });
+  expect(modJobStore.get(job.id)?.items[0]?.attemptId).toBe("original");
+  expect(modJobStore.get(job.id)?.status).toBe("succeeded");
+});
+
+it("never opens empty conversations for unattributed edit races", async () => {
+  const { enqueueGet, observeGets } = await import("./reviewedGetQueue");
+  const { rows, options, sent } = burst("draft-race");
+  mocks.createThread.mockClear();
+  mocks.sendTurn.mockClear();
+  const failBatch = async (items: ReviewedMod[]) => {
+    const sentAll = Promise.withResolvers<void>();
+    const jobs = items.map((item) => {
+      const input = options(item);
+      return enqueueGet({
+        ...input,
+        install: async (id) => {
+          await input.install(id);
+          if (sent.length === items.length) sentAll.resolve();
+        },
+      });
+    });
+    await sentAll.promise;
+    expect(sent.splice(0)).toEqual(items.map((item) => item.id));
+    observeGets({
+      busy: false,
+      canRetry: true,
+      items: items.map((item) => ({
+        ...item,
+        phase: "failed",
+        failure: { kind: "draft-changed" },
+      })),
+    });
+    await Promise.all(jobs);
+    for (const item of items) expect(modJobStore.latestInstall(item)?.status).toBe("failed");
+  };
+  await failBatch(rows.slice(0, 3));
+  await failBatch(rows.slice(3, 4));
+  expect(mocks.createThread).not.toHaveBeenCalled();
+  expect(mocks.sendTurn).not.toHaveBeenCalled();
+});
+
+it("stops an active repair when another window replaces the exact failed attempt", async () => {
+  const { enqueueGet, observeGets } = await import("./reviewedGetQueue");
+  const { rows, options } = burst("newer-attempt");
+  const first = rows[0]!;
+  const item: ReviewedMod = {
+    ...first,
+    canAdapt: true,
+    phase: "failed",
+    operation: "install",
+    failure: { kind: "conflict" },
+    attempt: { id: "old", requestedId: first.id, operation: "install", phase: "failed" },
+  };
+  rows[0] = item;
+  const ready = Promise.withResolvers<AbortSignal>();
+  const release = Promise.withResolvers<void>();
+  mocks.applyReviewedGet.mockImplementationOnce(async (...args: unknown[]) => {
+    const signal = args[3] as AbortSignal;
+    ready.resolve(signal);
+    await release.promise;
+    signal.throwIfAborted();
+  });
+  const done = enqueueGet(options(item));
+  const signal = await ready.promise;
+  try {
+    observeGets({ busy: false, canRetry: true, items: [item] });
+    expect(signal.aborted).toBe(false);
+    observeGets({
+      busy: false,
+      canRetry: true,
+      items: [{ ...item, attempt: { ...item.attempt!, id: "new" } }],
+    });
+    expect(signal.aborted).toBe(true);
+  } finally {
+    release.resolve();
+    await done;
+  }
+  expect(modJobStore.latestInstall(item)?.status).toBe("cancelled");
+});
+
+it("cancels a waiting ticket without letting its callback claim a replacement", async () => {
+  const { enqueueUpdate, cancelUpdate } = await import("./reviewedGetQueue");
+  const build = Promise.withResolvers<void>();
+  const idle = async () => {};
+  const first = enqueueUpdate("A", idle, () => build.promise);
+  const original = vi.fn(async () => {});
+  const replacement = vi.fn(async () => {});
+  const cancelled = enqueueUpdate("B", idle, original);
+  expect(cancelUpdate("B")).toBe(true);
+  const next = enqueueUpdate("B", idle, replacement);
+  const duplicate = enqueueUpdate("B", idle, original);
+  build.resolve();
+  await Promise.all([first, cancelled, next, duplicate]);
+  expect(original).not.toHaveBeenCalled();
+  expect(replacement).toHaveBeenCalledTimes(1);
+  expect(duplicate).toBe(next);
+});
+
+it("can cancel the first update while an unrelated host operation is busy", async () => {
+  const { enqueueUpdate, cancelUpdate } = await import("./reviewedGetQueue");
+  const busy = Promise.withResolvers<void>();
+  const run = vi.fn(async () => {});
+  const first = enqueueUpdate("first", () => busy.promise, run);
+  const cancelled = cancelUpdate("first");
+  busy.resolve();
+  await first;
+  expect(cancelled).toBe(true);
+  expect(run).not.toHaveBeenCalled();
+});
+
+it("offers account recovery when the provider disconnects before turn creation", async () => {
+  const { enqueueGet, getQueueSnapshot, getRow } = await import("./reviewedGetQueue");
+  const item: ReviewedMod = {
+    id: "t3:disconnected",
+    appId: "t3",
+    name: "Sidebar",
+    canAdapt: true,
+    description: "",
+    installed: false,
+    canUndo: false,
+    phase: "failed",
+  };
+  mocks.connected.mockReturnValueOnce(true);
+  mocks.applyReviewedGet.mockRejectedValueOnce(
+    new Error("The connected model changed. Choose the account again."),
+  );
+  await enqueueGet({
+    item,
+    router,
+    host,
+    catalog: [item],
+    install: vi.fn(),
+    refresh: vi.fn(),
+    latest: () => item,
+  });
+  expect(getRow(item, getQueueSnapshot())).toMatchObject({ phase: "failed", connectAI: true });
+  expect(modJobStore.latestInstall(item)?.repair).toEqual({ phase: "needs-account" });
+});
+
+it("clears a failed PDFCraft Retry when its parent is uninstalled and keeps other apps intact", async () => {
+  const queue = await import("./reviewedGetQueue");
+  const item: ReviewedMod = {
+    id: "pdfcraft:ocr",
+    appId: "pdfcraft",
+    name: "OCR",
+    description: "",
+    installed: false,
+    canUndo: false,
+    phase: "idle",
+  };
+  mocks.activeEditor.mockReturnValue(item.appId);
+  await queue.enqueueGet({
+    item,
+    appId: item.appId,
+    host,
+    router,
+    catalog: [item],
+    latest: () => item,
+    refresh: async () => {},
+    install: async (id) => queue.rejectGetSubmission(id, "Build failed"),
+  });
+  const failed = modJobStore.latestInstall(item)!;
+  expect(queue.getRow(item, queue.getQueueSnapshot()).phase).toBe("failed");
+  queue.forgetAppGets("photocraft");
+  expect(queue.hasGet(item.id)).toBe(true);
+  queue.forgetAppGets(item.appId);
+  expect(queue.hasGet(item.id)).toBe(false);
+  expect(queue.getRow(item, queue.getQueueSnapshot())).toEqual(item);
+  expect(queue.getModBatch(item.appId)).toBeUndefined();
+  expect(modJobStore.get(failed.id)?.superseded).toBe(true);
+  expect(modJobStore.resume([item.id], failed.id)).toBeUndefined();
 });

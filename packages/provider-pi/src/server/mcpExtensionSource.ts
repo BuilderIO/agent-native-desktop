@@ -204,12 +204,13 @@ function summarizeAgentNativeApproval(toolName: string, input: unknown): string 
     const app = typeof record.app === "string" && record.app.trim() ? clip(record.app, 50) : "";
     return app ? "Open " + app + "." : "Open an app.";
   }
-  if (short === "agent_native_app_get") {
+  if (short === "agent_native_app_get" || short === "agent_native_app_pin_to_dock") {
     const app = typeof record.query === "string" && record.query.trim()
       ? clip(record.query, 60)
       : typeof record.app === "string" && record.app.trim()
         ? clip(record.app, 60)
         : "";
+    if (short === "agent_native_app_pin_to_dock") return "Pin " + (app || "an app") + " to the Dock.";
     const verb = record.action === "open" ? "Open" : "Install";
     return app ? verb + " " + app + "." : verb + " an app.";
   }
@@ -221,9 +222,15 @@ function summarizeAgentNativeApproval(toolName: string, input: unknown): string 
         : "";
     return repo ? "Import " + repo + " from GitHub." : "Import an app from GitHub.";
   }
+  if (short === "agent_native_app_verify_import") return "Verify the imported local app preview.";
   if (short === "agent_native_app_open_recent") {
     const query = typeof record.query === "string" && record.query.trim() ? clip(record.query, 60) : "";
     return query ? 'Open recent item "' + query + '".' : "Open a recent item.";
+  }
+  if (short === "agent_native_manage_app") {
+    const target = record.target === "mac_app" ? "the Mac app" : record.target === "t3" ? "T3" : "Desktop";
+    const verb = record.action === "install" ? "Install" : record.action === "update" ? "Update" : "Check for updates to";
+    return verb + " " + target + ".";
   }
   if (short === "agent_native_dbeaver_script") return "Write a SQL script in DBeaver.";
   if (short === "agent_native_tabs") return "Manage open app tabs.";
@@ -665,7 +672,6 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     "agent_native_set_canvas_background",
     "agent_native_read_elements",
     "agent_native_screenshot",
-    "agent_native_git_context",
     "agent_native_selected_chart",
   ]);
   const ALIAS_PREFIX = "mcp__t3_code__";
@@ -787,27 +793,30 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     // window it crowds out the task, so small-context models keep discovery.
     const window = ctx.model?.contextWindow;
     const fitsContext = typeof window !== "number" || window <= 0 || JSON.stringify(catalog).length / 4 <= window / 4;
-    const eager = ctx.model?.api === "openai-completions" && !(hasToolSearch && ctx.model.provider === "ollama") &&
+    const eagerSchemas = ctx.model?.api === "openai-completions" && !(hasToolSearch && ctx.model.provider === "ollama") &&
       (fitsContext || !hasToolSearch);
     const required = [
       // Pi leaves these inactive by default. Source chats can inspect the checkout
       // without requesting shell access for each directory listing or text search.
       ...(SOURCE_WORKSPACE ? SOURCE_SEARCH_TOOLS.filter(hasBuiltin) : []),
       ...(hasToolSearch ? ["tool_search"] : []),
-      ...(eager ? catalog.map((tool) => "mcp__t3-code__" + tool.name) : []),
+      ...(eagerSchemas ? catalog.map((tool) => "mcp__t3-code__" + tool.name) : []),
     ];
     const current = pi.getActiveTools();
     const missing = required.filter((name) => !current.includes(name));
     if (missing.length > 0) pi.setActiveTools([...current, ...missing]);
     // An alias is callable only while active, and Pi records every active
     // declaration in the transcript, hidden or not. Calls to the alias of an
-    // active public tool are renamed at message_end instead.
+    // active public tool are renamed at message_end instead. Once tool_search
+    // loads a deferred tool, its alias is already in the transcript: dropping it
+    // re-declares it in the prompt head, so the next request misses the cache.
     const registered = new Set(pi.getAllTools().map((tool) => tool.name));
     const loaded = pi.getActiveTools();
     const aliases = catalog
       .filter((tool) => registered.has(ALIAS_PREFIX + tool.name) &&
         followsPublicTool(tool.name, registered, loaded) &&
-        !loaded.includes("mcp__t3-code__" + tool.name))
+        (!loaded.includes("mcp__t3-code__" + tool.name) ||
+          (!eagerSchemas && isDeferred(tool.name) && loaded.includes(ALIAS_PREFIX + tool.name))))
       .map((tool) => ALIAS_PREFIX + tool.name);
     const kept = loaded.filter((name) => !name.startsWith(ALIAS_PREFIX) || aliases.includes(name));
     const added = aliases.filter((name) => !loaded.includes(name));

@@ -62,15 +62,22 @@ export function ModAction({
                 : { label: gt("Resume"), onSelect: () => onChange(true) },
             ]
           : []),
-        ...(remove ? [{ label: gt("Remove"), onSelect: remove }] : []),
+        ...(remove ? [{ label: gt("Uninstall mod"), onSelect: remove }] : []),
       ]}
     />
   );
 }
 
+export function ModAppLabel({ app }: { app: string }) {
+  const gt = useGT();
+  return <span className="font-medium text-foreground/70">{gt("for {app}", { app })}</span>;
+}
+
 export function ModListing({
   name,
   summary,
+  app,
+  setupNote,
   icon,
   action,
   onSelect,
@@ -78,6 +85,8 @@ export function ModListing({
 }: {
   name: string;
   summary: string | undefined;
+  app?: string | undefined;
+  setupNote?: string | undefined;
   icon: ReactNode;
   action: ReactNode;
   onSelect: () => void;
@@ -88,7 +97,7 @@ export function ModListing({
       aria-label={name}
       className={cn(
         "flex min-w-0 flex-wrap items-center gap-2",
-        summary === undefined ? "py-1" : "py-3.5",
+        summary === undefined && !app ? "py-1" : "py-3.5",
       )}
     >
       <button
@@ -103,9 +112,11 @@ export function ModListing({
           <StoreTitle className="text-sm leading-tight font-semibold tracking-tight group-hover:text-foreground/80">
             {name}
           </StoreTitle>
-          {summary && (
+          {(app || summary) && (
             <span className="mt-1 block truncate text-xs leading-4 text-muted-foreground">
-              {summary}
+              {!setupNote && app && <ModAppLabel app={app} />}
+              {!setupNote && app && summary ? " · " : null}
+              {setupNote ? <span role="status">{setupNote}</span> : summary}
             </span>
           )}
         </span>

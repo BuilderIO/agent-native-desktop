@@ -15,6 +15,7 @@ import {
   getDefaultProviderInstanceModel,
   isProviderInstancePickerReady,
   resolveDefaultProviderModelSelection,
+  resolveProjectDefaultProviderModelSelection,
   resolveSelectableProviderInstance,
   shouldShowInstanceBadge,
 } from "./providerInstances";
@@ -556,6 +557,55 @@ describe("resolveDefaultProviderModelSelection", () => {
           model: "gpt-5.6",
         }),
       ).toEqual({ instanceId: "claudeAgent", model: "claude-opus-4-8" });
+    },
+  );
+
+  it.each(["ready", "warning"] as const)(
+    "ignores a signed-out saved provider even when its status is %s",
+    (status) => {
+      const providers: ServerProvider[] = [
+        {
+          ...provider({
+            provider: ProviderDriverKind.make("codex"),
+            instanceId: "codex",
+            status,
+            models: [model("gpt-5.6", false, true)],
+          }),
+          auth: { status: "unauthenticated" },
+        },
+        provider({
+          provider: ProviderDriverKind.make("claudeAgent"),
+          instanceId: "claudeAgent",
+          status: "ready",
+          models: [model("claude-opus-4-8", false, true)],
+        }),
+      ];
+
+      const settings = {
+        providerInstances: {
+          codex: {
+            driver: ProviderDriverKind.make("codex"),
+            enabled: true,
+            config: { setupMode: "managed" },
+          },
+          claudeAgent: { driver: ProviderDriverKind.make("claudeAgent"), enabled: true },
+        },
+        projectSettingsOverrides: {},
+      } as never;
+      const signedOut = { instanceId: ProviderInstanceId.make("codex"), model: "saved-gpt" };
+      const signedIn = {
+        instanceId: ProviderInstanceId.make("claudeAgent"),
+        model: "saved-claude",
+      };
+      expect(
+        resolveProjectDefaultProviderModelSelection(providers, settings, null, [signedOut]),
+      ).toEqual({ instanceId: "claudeAgent", model: "claude-opus-4-8" });
+      expect(
+        resolveProjectDefaultProviderModelSelection(providers, settings, null, [
+          signedOut,
+          signedIn,
+        ]),
+      ).toEqual(signedIn);
     },
   );
 

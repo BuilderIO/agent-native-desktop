@@ -3,14 +3,17 @@ import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
 import { EditorFrame } from "./FigcraftTabs";
 
-const shown = vi.hoisted(() => [] as string[]);
+const shown = vi.hoisted(() => [] as Array<{ url: string; content: string }>);
 vi.mock("./library", async (importOriginal) => {
   const library = await importOriginal<typeof import("./library")>();
   return {
     ...library,
     noteFramePainted: vi.fn((appId: string, url: string) => {
       const frame = document.querySelector<HTMLIFrameElement>("iframe[data-launcher-app-frame]");
-      shown.push(frame?.contentDocument?.getElementById("root")?.textContent ?? "");
+      shown.push({
+        url,
+        content: frame?.contentDocument?.getElementById("root")?.textContent ?? "",
+      });
       library.noteFramePainted(appId, url);
     }),
   };
@@ -94,6 +97,7 @@ it("reopens a rebuilt edition at the page its guest last reported", async () => 
   {
     await using screen = await render(editor(guest + "/"));
     const frame = screen.container.querySelector("iframe")!;
+    expect(frame.getAttribute("allow")).toBe("fullscreen 'src'");
     expect(frame.getAttribute("src")).toBe(guest + "/?control");
     report(frame, "/project/1/dashboard/7?control&tab=a#panel");
     report(frame, "//elsewhere.test/");
@@ -107,6 +111,7 @@ it("reopens a rebuilt edition at the page its guest last reported", async () => 
     );
   }
   await using screen = await render(editor("https://us.posthog.com/"));
+  expect(screen.container.querySelector("iframe")!.hasAttribute("allow")).toBe(false);
   expect(screen.container.querySelector("iframe")!.getAttribute("src")).toBe(
     "https://us.posthog.com/?control",
   );
@@ -129,8 +134,9 @@ it("counts a reloaded editor as painted only once its delayed hydration shows co
       visible
     />,
   );
-  await vi.waitFor(() => expect(shown).toHaveLength(1), { timeout: 5000 });
-  expect(shown[0]).toBe("Hydrated editor");
+  const paints = () => shown.filter((paint) => paint.url === url);
+  await vi.waitFor(() => expect(paints()).toHaveLength(1), { timeout: 5000 });
+  expect(paints()[0]?.content).toBe("Hydrated editor");
   URL.revokeObjectURL(url);
 });
 

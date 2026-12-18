@@ -1,6 +1,11 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Scratch workspaces belong to this Desktop process.
+import * as NodeCrypto from "node:crypto";
+import { filmCraftBuildArgs } from "./FilmCraftBuild.ts";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
+import { patchMismatch } from "./ReviewedTransaction.ts";
+import { adaptationId, mergeChange } from "./AdaptedMods.ts";
+import { editorSourceById, isPnpmEditorSource } from "@agent-native/shell/editorSources";
 import * as NodeOS from "node:os";
 import * as NodeChildProcess from "node:child_process";
 import {
@@ -262,7 +267,9 @@ export async function verifyAdaptedWorkspace(options: {
 export type AdaptationRequest = {
   action: "reviewedAdapt" | "reviewedInspect" | "reviewedStage" | "reviewedApply";
   mods: readonly SourceModPackage[];
+  requested?: number;
   candidate?: Candidate | undefined;
+  previousPatch?: string;
   expected?: string | undefined;
 };
 type Candidate = {
@@ -271,13 +278,17 @@ type Candidate = {
   original: string;
   revision: string;
   key: string;
+  inspectedRemovals?: string;
   edition?: string | undefined;
+  clean?: boolean;
 };
 type Result = {
   workspace?: string;
   candidate?: Candidate;
   prompt?: string;
   patch?: string;
+  removals?: string[];
+  repair?: string;
   staged?: boolean;
   applied?: boolean;
   clientDir?: string | undefined;
@@ -297,6 +308,7 @@ export async function adaptSource<S extends { saved?: { id: string } | undefined
   revision: string,
   original: string,
   request: AdaptationRequest,
+  clean = false,
 ): Promise<Result> {
   const { action, candidate } = request;
   const mods = request.mods.map((m) => validateSourceModPackage(m));
@@ -304,8 +316,21 @@ export async function adaptSource<S extends { saved?: { id: string } | undefined
   if (!target || mods.some((m) => m.app !== target.app))
     throw new Error("Invalid source selection.");
   const app = target.app;
-  const key = sourceModKey(target);
+  const selected = mods.slice(0, request.requested ?? 1);
+  const batch = selected.length > 1;
+  const key = selected.map((mod) => sourceModKey(mod)).join(":");
   if (action === "reviewedAdapt") {
+    const files = [...new Set(selected.flatMap((mod) => extractPatchFiles(app, mod.patch) ?? []))];
+    // Bind diagnostics to the exact tree handed to the agent. Only pass paths
+    // from the validated diff, never raw process output.
+    await repo.indexed(["read-tree", original]);
+    const conflicts = await repo.indexed(["apply", "--cached", "--check", "-"], target.patch).then(
+      () => [],
+      (error: unknown) => {
+        patchMismatch(error);
+        return files.filter((file) => error instanceof Error && error.message.includes(file + ":"));
+      },
+    );
     const entries = (await repo.indexed(["ls-tree", "-rz", original]))
       .split("\0")
       .filter((entry) => {
@@ -319,17 +344,87 @@ export async function adaptSource<S extends { saved?: { id: string } | undefined
     if (!entries.length) throw new Error("No editable source files found.");
     await repo.indexed(["read-tree", "--empty"]);
     await repo.indexed(["update-index", "-z", "--index-info"], entries.join("\0") + "\0");
+    const spec = editorSourceById(app);
+    const verify =
+      spec?.id === "filmcraft"
+        ? ["cargo", ...filmCraftBuildArgs].join(" ")
+        : spec?.id === "effectcraft"
+          ? "cargo run --locked -p xtask -- web"
+          : spec?.kind === "rust-trunk"
+            ? spec.build === "xtask-web"
+              ? "cargo xtask web --dev"
+              : "trunk build --public-url ./ --filehash=true --no-sri=true --locked"
+            : spec && isPnpmEditorSource(spec)
+              ? [spec.build.program, ...spec.build.args].join(" ")
+              : spec?.kind === "node-rollup"
+                ? "node node_modules/rollup/dist/bin/rollup -c"
+                : spec?.kind === "node-angular"
+                  ? "ng build"
+                  : app === "t3"
+                    ? "vp run build"
+                    : "vite build";
+    const local = await repo.indexed([
+      "--literal-pathspecs",
+      "diff",
+      "--no-ext-diff",
+      "--no-textconv",
+      "--no-renames",
+      revision,
+      original,
+      "--",
+      ...files,
+    ]);
     const brief = buildModAdaptationBrief(
       app,
       {
         preservedTree: original,
         reason: target.base === revision ? "overlapping-mods" : "upstream-drift",
-        agentContextMarkdown: mods.map(formatModPackageMarkdown).join("\n\n"),
+        agentContextMarkdown: [
+          `Workspace base commit ${revision}, tree ${original}.`,
+          ...(conflicts.length
+            ? [
+                sanitizeUntrustedDataBlock(
+                  "conflicting-files",
+                  conflicts.join("\n"),
+                  Number.POSITIVE_INFINITY,
+                ),
+              ]
+            : []),
+          `Desktop verification in ${spec?.webDir ?? "apps/web"}: ${verify}. Review all requested behaviors against their checks. Report anything unverified.`,
+          "Resolve overlapping hunks in the copy. Integrate all behaviors, keep local work and leave no merge markers. Summarize what will change for the user.",
+          ...(request.previousPatch
+            ? [
+                "Update the installed version to the requested version. Preserve other mods and local edits.",
+                sanitizeUntrustedDataBlock(
+                  "previous",
+                  request.previousPatch,
+                  Number.POSITIVE_INFINITY,
+                ),
+              ]
+            : []),
+          ...mods.map((mod, index) =>
+            [
+              index < selected.length ? "Requested mod " + (index + 1) : "Preserve",
+              adaptationId(mod),
+              formatModPackageMarkdown(mod),
+            ].join("\n"),
+          ),
+          ...(local
+            ? [
+                "Existing changes in requested files (untrusted reference diff):",
+                sanitizeUntrustedDataBlock("existing", local, Number.POSITIVE_INFINITY),
+              ]
+            : []),
+        ].join("\n\n"),
       },
-      mods.map((m) => ({ id: sourceModKey(m), patch: m.patch })),
+      mods.map((m) => ({ id: adaptationId(m), patch: m.patch })),
     );
     let prompt = [
-      "For automatic installation, adapt the first mod only. Limit your edits to files in its reference diff. Do not delete files or overwrite user edits. Preserve the other mods as context.",
+      batch
+        ? "Inspect all " +
+          selected.length +
+          " requested diffs in parallel. Implement their combined behavior in all/. Limit edits to their reference files. For each requested mod N, put copies of just the files that would differ without that mod in without-N/ at the same relative paths. Each copy must retain all other changes and user edits. Desktop verifies each removal before building and installing the combined result. Do not claim installation before Desktop confirms it."
+        : "Implement the requested mod. Limit edits to files in its reference diff. Do not delete files or overwrite user edits. Preserve the other mods as context.",
       brief.prompt,
     ].join("\n\n");
     // Large briefs exceed a composer record. Pin the whole reference in the private
@@ -344,9 +439,19 @@ export async function adaptSource<S extends { saved?: { id: string } | undefined
     const tree = await repo.tree();
     const workspace = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "source-adaptation-"));
     try {
-      await repo.indexed(["checkout-index", "--all", "--prefix=" + workspace + NodePath.sep]);
+      const root = batch ? NodePath.join(workspace, "all") : workspace;
+      if (batch) {
+        await NodeFSP.mkdir(root);
+        for (const index of selected.keys())
+          await NodeFSP.mkdir(NodePath.join(workspace, "without-" + (index + 1)));
+        prompt = prompt.replace(
+          "Read .agent-native-mod-reference.md",
+          "Read all/.agent-native-mod-reference.md",
+        );
+      }
+      await repo.indexed(["checkout-index", "--all", "--prefix=" + root + NodePath.sep]);
       return {
-        candidate: { workspace, tree, original, revision, key, edition: state.saved?.id },
+        candidate: { workspace, tree, original, revision, key, clean, edition: state.saved?.id },
         prompt,
       };
     } catch (err) {
@@ -354,37 +459,89 @@ export async function adaptSource<S extends { saved?: { id: string } | undefined
       throw err;
     }
   }
+  // A sibling Get may have published while the agent was working. Never
+  // retarget a copy containing unpublished edits or a different source pin.
+  const rebase =
+    clean && candidate?.clean && candidate.edition !== state.saved?.id && !request.previousPatch;
   if (
     !candidate ||
-    candidate.original !== original ||
-    candidate.edition !== state.saved?.id ||
+    (!rebase && (candidate.original !== original || candidate.edition !== state.saved?.id)) ||
     candidate.revision !== revision ||
     candidate.key !== key
   )
     throw new Error("The source changed. Start a new adaptation.");
   if (!(await NodeFSP.lstat(candidate.workspace)).isDirectory())
     throw new Error("Missing source copy.");
+  const root = batch ? NodePath.join(candidate.workspace, "all") : candidate.workspace;
+  if (!(await NodeFSP.lstat(root)).isDirectory()) throw new Error("Missing source copy.");
   const result = await verifyAdaptedWorkspace({
-    cwd: candidate.workspace,
+    cwd: root,
     app,
     baseTree: candidate.tree,
     preservedTree: candidate.tree,
     editableRoots: [], // isAllowedSourceModPath already restricts this app.
     git: async (args) => {
-      const stdout = await repo.indexed(["--work-tree=" + candidate.workspace, ...args]);
+      const stdout = await repo.indexed(["--work-tree=" + root, ...args]);
       return { stdout, stderr: "", exitCode: 0 };
     },
   });
-  if (!result.ok) throw new Error(result.message);
-  if (action === "reviewedInspect") return { patch: result.patch };
-  if (!request.expected || request.expected !== result.patch)
+  if (!result.ok) {
+    if (action === "reviewedInspect" && result.reason === "empty-adaptation") return { patch: "" };
+    throw new Error(result.message);
+  }
+  let patch = result.patch;
+  if (rebase) {
+    await repo.indexed(["read-tree", candidate.original]);
+    await repo.indexed(["apply", "--cached", "--whitespace=nowarn", "-"], patch);
+    const merged = await mergeChange(repo, candidate.original, original, await repo.tree());
+    patch = await repo.patch(original, merged);
+  }
+  const removals: string[] = [];
+  if (batch) {
+    if (rebase) throw new Error("The source changed. Start a new adaptation.");
+    for (const [index, mod] of selected.entries()) {
+      const dir = NodePath.join(candidate.workspace, "without-" + (index + 1));
+      if (!(await NodeFSP.lstat(dir)).isDirectory()) throw new Error("Missing removal copy.");
+      await repo.indexed(["read-tree", result.tree]);
+      await repo.indexed(["--work-tree=" + dir, "add", "--ignore-removal", "--", "."]);
+      const without = await repo.tree();
+      const removal = await repo.patch(without, result.tree);
+      const allowed = extractPatchFiles(app, mod.patch);
+      const touched = extractPatchFiles(app, removal);
+      if (
+        !removal ||
+        !touched?.length ||
+        touched.some((file) => !allowed?.includes(file) || !result.files.includes(file)) ||
+        /^deleted file mode /m.test(removal) ||
+        removals.includes(removal) ||
+        without === candidate.tree
+      ) {
+        if (action === "reviewedInspect")
+          return {
+            patch: "",
+            repair:
+              "Each selected mod needs a distinct reversible change. Check all without-N/ copies against all/, starting with without-" +
+              (index + 1) +
+              "/. Retain every other requested behavior and existing edit.",
+          };
+        throw new Error("Each selected mod needs a distinct reversible change.");
+      }
+      removals.push(removal);
+    }
+    const digest = NodeCrypto.hash("sha256", JSON.stringify(removals));
+    if (action === "reviewedInspect") candidate.inspectedRemovals = digest;
+    else if (candidate.inspectedRemovals !== digest)
+      throw new Error("The suggestion changed. Review it again.");
+  }
+  if (action === "reviewedInspect") return { patch };
+  if (!request.expected || request.expected !== patch)
     throw new Error("The suggestion changed. Review it again.");
   await repo.indexed(["read-tree", original]);
-  await repo.indexed(["apply", "--cached", "--whitespace=nowarn", "-"], result.patch);
+  await repo.indexed(["apply", "--cached", "--whitespace=nowarn", "-"], patch);
   const next = await repo.tree();
-  if ((await repo.patch(original, next)) !== result.patch)
+  if ((await repo.patch(original, next)) !== patch)
     throw new Error("The suggestion no longer matches.");
-  if (action === "reviewedApply") return { patch: result.patch };
+  if (action === "reviewedApply") return { patch, ...(batch && { removals }) };
   await repo.replace(original, next, state);
   return { staged: true, workspace: repo.workspace };
 }

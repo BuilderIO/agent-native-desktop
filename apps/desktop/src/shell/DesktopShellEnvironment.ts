@@ -794,6 +794,19 @@ export const make = Effect.gen(function* () {
   );
   const installIntoProcess = yield* Effect.cached(
     Effect.gen(function* () {
+      // Finder and desktop sessions may launch before rustup's shell setup is loaded.
+      if (environment.platform !== "win32") {
+        const bins = [path.join(environment.homeDirectory, ".cargo", "bin")];
+        if (isIsolatedLaunch() && environment.platform === "darwin")
+          bins.push("/opt/homebrew/bin", "/usr/local/bin");
+        for (const bin of bins) {
+          const info = yield* fileSystem.stat(bin).pipe(Effect.option);
+          if (Option.isSome(info) && info.value.type === "Directory" && !bin.includes(":")) {
+            inherited.PATH = mergePathValues(inherited.PATH, bin, environment.platform);
+            env.PATH = inherited.PATH;
+          }
+        }
+      }
       if (isIsolatedLaunch()) {
         yield* publish(
           Object.fromEntries(

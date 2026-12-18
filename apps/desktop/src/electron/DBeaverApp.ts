@@ -9,6 +9,10 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeStreamPromises from "node:stream/promises";
 import * as NodeUtil from "node:util";
+import {
+  dbeaverComparePatchSha256,
+  dbeaverMermaidPatchSha256,
+} from "@agent-native/shell/editorSources";
 import { readModPackage, type ModPackage } from "../../../../agent-native/modPackage.ts";
 
 const execFileAsync = NodeUtil.promisify(NodeChildProcess.execFile);
@@ -27,6 +31,7 @@ export const DBEAVER_RELEASE = {
 
 /** The reviewed Agent Native bundle built from agent-native/mods/dbeaver/dbeaver-assistant (`native/dbeaver-assistant/build.ts --check` proves it). */
 export const DBEAVER_ASSISTANT = {
+  jarName: "assistant",
   id: "com.agentnative.dbeaver.assistant",
   version: "1.1.0",
   jarSha256: "80cae38db7ae78cce359cb9b5263c6714127e3adeadb10bb005be28bae71085f",
@@ -34,31 +39,125 @@ export const DBEAVER_ASSISTANT = {
   packageDigest: "cc8ca69e5b3a4945f84bbec8064fde5e9729e96ac97bb613588475e7bfe66494",
 } as const;
 
-export function readDBeaverAssistantPackage(
-  packageDir: string,
-  expectedDigest: string | undefined = DBEAVER_ASSISTANT.packageDigest,
-): ModPackage {
+export const DBEAVER_MERMAID = {
+  jarName: "mermaid",
+  id: "com.agentnative.dbeaver.mermaid",
+  version: "1.0.0",
+  jarSha256: "a3fa443d115a877f3119f4870864247435be48c7dbda8fc47087ccdc26b98b77",
+  packageId: "dbeaver-copy-mermaid",
+  packageDigest: "bfb031a757ee87de8fdf2e162173cb5092824e235d255a3a1a96d0d88f820963",
+} as const;
+
+export const DBEAVER_COMPARE = {
+  jarName: "compare",
+  id: "com.agentnative.dbeaver.compare",
+  version: "1.0.0",
+  jarSha256: "6c17f1b5d8242bef4e907cc8901089599e84a3da9553ff392686d7c16d348a63",
+  packageId: "dbeaver-compare-results",
+  packageDigest: "24b53d9f9c7d307f480ceedae499c1b560ce0e2927a526abff2835f0998d9b6c",
+} as const;
+
+const DBEAVER_QUERY_STUDIO = { id: "dbeaver-query-studio" } as const;
+
+// DBeaver ignores toolbar visibility unless the matching isSet flag is present.
+const hiddenRowCommands = Object.fromEntries(
+  ["edit", "add", "copy", "delete", "first", "previous", "next", "last"].flatMap((command) => {
+    const item = `org.jkiss.dbeaver.toolBarConfiguration.toolbars.[resultsetViewer.bottom].items.[org.jkiss.dbeaver.core.resultset.row.${command}]`;
+    return [
+      [`${item}.isSet`, "true"],
+      [`${item}.visibility`, "false"],
+    ];
+  }),
+);
+
+/**
+ * Workspace preferences the query studio mod owns, by Eclipse preference node. Disabling the mod
+ * restores each value it replaced and deletes each key it added, so it stacks with the assistant.
+ */
+const DBEAVER_QUERY_STUDIO_PREFS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  "org.jkiss.dbeaver.core": {
+    ...hiddenRowCommands,
+    "ui.statusBar.show.statusLine": "false",
+    "resultset.show.filterPanel": "false",
+    "resultset.show.attIcons": "false",
+    "resultset.show.oddRows": "true",
+    "resultset.show.colorizeDataTypes": "false",
+    "resultset.show.rightJustifyNumbers": "true",
+    "resultset.show.cellIcons": "false",
+    "resultset.show.columnHeaderExtra": "NOTHING",
+    "resultset.highlight.selectedRows": "true",
+    "SQLEditor.Folding.enabled": "false",
+    "SQLEditor.markOccurrences": "true",
+  },
+  "org.eclipse.ui.workbench": {
+    "org.eclipse.jface.textfont": "1|Menlo|13.0|0|COCOA|1|",
+    "org.jkiss.dbeaver.sql.resultset.font": "1|Menlo|12.0|0|COCOA|1|",
+  },
+  "org.eclipse.ui.editors": {
+    lineNumberRuler: "true",
+    currentLine: "true",
+    printMargin: "false",
+  },
+};
+
+interface ManagedPrefRecord {
+  readonly value: string;
+  readonly hadPrevious: boolean;
+  readonly previous?: string | undefined;
+}
+
+type ManagedPrefs = Record<string, Record<string, ManagedPrefRecord>>;
+
+function parsePrefsFile(raw: string) {
+  const entries = new Map<string, string>();
+  for (const line of raw.split(/\r?\n/)) {
+    if (!line || line.startsWith("#") || line.startsWith("!")) continue;
+    const at = line.indexOf("=");
+    if (at > 0) entries.set(line.slice(0, at), line.slice(at + 1));
+  }
+  return entries;
+}
+
+function renderPrefsFile(entries: ReadonlyMap<string, string>) {
+  return `${[...entries].map(([key, value]) => `${key}=${value}`).join("\n")}\n`;
+}
+
+type Bundle = typeof DBEAVER_ASSISTANT | typeof DBEAVER_MERMAID | typeof DBEAVER_COMPARE;
+
+export function readDBeaverPackage(packageDir: string, bundle: Bundle): ModPackage {
   const pkg = readModPackage(packageDir);
   if (
     pkg.manifest.app !== "dbeaver" ||
-    pkg.manifest.id !== DBEAVER_ASSISTANT.packageId ||
+    pkg.manifest.id !== bundle.packageId ||
     pkg.manifest.kind !== "compiled" ||
     pkg.manifest.defaultOn
   ) {
-    throw new Error("The DBeaver assistant package identity is invalid.");
+    throw new Error("The DBeaver mod package identity is invalid.");
   }
   if (pkg.manifest.base !== DBEAVER_RELEASE.sha256) {
-    throw new Error("The DBeaver assistant package does not match the pinned DBeaver release.");
+    throw new Error("The DBeaver mod package does not match the pinned DBeaver release.");
   }
   if (
-    pkg.manifest.metadata?.bundleId !== DBEAVER_ASSISTANT.id ||
-    pkg.manifest.metadata?.bundleVersion !== DBEAVER_ASSISTANT.version ||
-    pkg.manifest.metadata?.jarSha256 !== DBEAVER_ASSISTANT.jarSha256
+    pkg.manifest.metadata?.bundleId !== bundle.id ||
+    pkg.manifest.metadata?.bundleVersion !== bundle.version ||
+    pkg.manifest.metadata?.jarSha256 !== bundle.jarSha256
   ) {
-    throw new Error("The DBeaver assistant package metadata does not match the reviewed bundle.");
+    throw new Error("The DBeaver mod package metadata does not match the reviewed bundle.");
   }
-  if (expectedDigest !== undefined && pkg.digest !== expectedDigest) {
-    throw new Error("The DBeaver assistant package does not match its reviewed checksum.");
+  if (pkg.digest !== bundle.packageDigest) {
+    throw new Error("The DBeaver mod package does not match its reviewed checksum.");
+  }
+  if (
+    bundle === DBEAVER_MERMAID &&
+    NodeCrypto.hash("sha256", pkg.patch) !== dbeaverMermaidPatchSha256
+  ) {
+    throw new Error("Copy Mermaid does not match its reviewed source.");
+  }
+  if (
+    bundle === DBEAVER_COMPARE &&
+    NodeCrypto.hash("sha256", pkg.patch) !== dbeaverComparePatchSha256
+  ) {
+    throw new Error("Compare results does not match its reviewed source.");
   }
   return pkg;
 }
@@ -108,12 +207,21 @@ export interface DBeaverStatus {
   readonly teamId: string | null;
   readonly assistantEnabled: boolean;
   readonly assistantId: string;
+  readonly studioEnabled: boolean;
+  readonly studioId: string;
+  readonly mermaidEnabled: boolean;
+  readonly compareEnabled: boolean;
+  readonly studioRestartRequired: boolean;
   readonly running: boolean;
   readonly bridge: DBeaverBridgeContext | null;
 }
 
 interface StoredState {
   assistantEnabled: boolean;
+  mermaidEnabled?: boolean | undefined;
+  compareEnabled?: boolean | undefined;
+  studioEnabled?: boolean | undefined;
+  managedPrefs?: ManagedPrefs | undefined;
   installedAt?: number | undefined;
   source?: "managed" | "system" | undefined;
   version?: string | undefined;
@@ -138,10 +246,7 @@ export interface DBeaverRunner {
   ) => { readonly pid?: number | undefined };
   readonly fetchImpl: typeof fetch;
   readonly systemSearchPaths: readonly string[];
-  /** Reads the bundled, reviewed assistant jar. */
-  readonly readAssistantJar: () => Promise<Buffer>;
-  /** The bundled unified mod package directory (`agent-native/mods/dbeaver/dbeaver-assistant`). */
-  readonly assistantPackageDir?: (() => string | undefined) | undefined;
+  readonly modsDir: () => string | undefined;
   /** A kept source build, when the user has one. */
   readonly edition?: (() => Promise<DBeaverEdition | null>) | undefined;
   /** A built but unsaved source edition, for a trial launch before Keep. */
@@ -152,7 +257,7 @@ export interface DBeaverRunner {
   readonly settleStartup?: (() => Promise<void>) | undefined;
 }
 
-const defaultRunner: Omit<DBeaverRunner, "readAssistantJar"> = {
+const defaultRunner: Omit<DBeaverRunner, "modsDir"> = {
   execFile: (file, args) =>
     execFileAsync(file, [...args], { maxBuffer: 4 * 1024 * 1024, timeout: 120_000 }),
   spawn: (file, args, env) => {
@@ -168,12 +273,11 @@ const defaultRunner: Omit<DBeaverRunner, "readAssistantJar"> = {
 };
 
 export function defaultDBeaverRunner(
-  readAssistantJar: DBeaverRunner["readAssistantJar"],
+  modsDir: DBeaverRunner["modsDir"],
   edition?: DBeaverRunner["edition"],
   previewEdition?: DBeaverRunner["previewEdition"],
-  assistantPackageDir?: DBeaverRunner["assistantPackageDir"],
 ): DBeaverRunner {
-  return { ...defaultRunner, readAssistantJar, assistantPackageDir, edition, previewEdition };
+  return { ...defaultRunner, modsDir, edition, previewEdition };
 }
 
 function parsePlistValue(plist: string, key: string): string | null {
@@ -245,6 +349,13 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
   // DBeaver resolves its global data folder (secure storage, settings, drivers) from DBEAVER_DATA.
   const dataRootDir = NodePath.join(profileDir, "data");
   const secureDir = NodePath.join(dataRootDir, "DBeaverData", "secure");
+  const prefsDir = NodePath.join(
+    workspaceDir,
+    ".metadata",
+    ".plugins",
+    "org.eclipse.core.runtime",
+    ".settings",
+  );
   const bridgeFilePath = NodePath.join(runtimeDir, "bridge.json");
   const launchedFilePath = NodePath.join(runtimeDir, "launched.json");
   const signatureCache = new Map<
@@ -271,6 +382,10 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
       const parsed = JSON.parse(await NodeFSP.readFile(statePath, "utf8")) as Partial<StoredState>;
       return {
         assistantEnabled: parsed.assistantEnabled === true,
+        mermaidEnabled: parsed.mermaidEnabled === true,
+        compareEnabled: parsed.compareEnabled === true,
+        studioEnabled: parsed.studioEnabled === true,
+        managedPrefs: parsed.managedPrefs,
         installedAt: parsed.installedAt,
         source: parsed.source,
         version: parsed.version,
@@ -364,6 +479,7 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
 
   /** The DBeaver this app started and that is still running on the private workspace, if any. */
   async function readRunningLaunch(): Promise<{
+    readonly pid: number;
     readonly execPath: string;
     readonly assistant: boolean;
   } | null> {
@@ -382,7 +498,7 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
         "command=",
       ]);
       return stdout.includes(workspaceDir)
-        ? { execPath: parsed.execPath, assistant: parsed.assistant === true }
+        ? { pid: parsed.pid, execPath: parsed.execPath, assistant: parsed.assistant === true }
         : null;
     } catch {
       return null;
@@ -448,6 +564,11 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
       teamId: detected?.teamId ?? null,
       assistantEnabled: state.assistantEnabled,
       assistantId: DBEAVER_ASSISTANT.id,
+      studioEnabled: state.studioEnabled === true,
+      studioId: DBEAVER_QUERY_STUDIO.id,
+      mermaidEnabled: state.mermaidEnabled === true,
+      compareEnabled: state.compareEnabled === true,
+      studioRestartRequired: (state.studioEnabled === true) !== Boolean(state.managedPrefs),
       running,
       bridge: running ? (health as unknown as DBeaverBridgeContext) : null,
     };
@@ -557,7 +678,7 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
 
         signatureCache.delete(managedAppPath);
         await writeState({
-          assistantEnabled: state.assistantEnabled,
+          ...state,
           source: "managed",
           version: DBEAVER_RELEASE.version,
           installedAt: Date.now(),
@@ -587,23 +708,123 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
   }
 
   /**
+   * Brings the isolated workspace preferences in line with the saved query studio choice. A value
+   * the person changed since is left alone; one the mod replaced comes back when it turns off.
+   */
+  async function syncStudioPrefs(): Promise<void> {
+    const state = await readState();
+    const wanted = state.studioEnabled === true ? DBEAVER_QUERY_STUDIO_PREFS : {};
+    const previous = state.managedPrefs ?? {};
+    const next: ManagedPrefs = {};
+    for (const node of new Set([...Object.keys(previous), ...Object.keys(wanted)])) {
+      // Older installs forced dark mode. Defer restoring their theme until removal because
+      // Eclipse caches theme colors separately and a live upgrade can leave a mixed palette.
+      if (state.studioEnabled && node === "org.eclipse.e4.ui.css.swt.theme" && previous[node]) {
+        next[node] = previous[node];
+        continue;
+      }
+      const file = NodePath.join(prefsDir, `${node}.prefs`);
+      let raw: string | undefined;
+      try {
+        raw = await NodeFSP.readFile(file, "utf8");
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
+      const entries = parsePrefsFile(raw ?? "");
+      const records: Record<string, ManagedPrefRecord> = {};
+      for (const [key, record] of Object.entries(previous[node] ?? {})) {
+        if (Object.hasOwn(wanted[node] ?? {}, key)) {
+          records[key] = record;
+        } else if (entries.get(key) === record.value) {
+          if (record.hadPrevious && record.previous !== undefined) {
+            entries.set(key, record.previous);
+          } else {
+            entries.delete(key);
+          }
+        }
+      }
+      for (const [key, value] of Object.entries(wanted[node] ?? {})) {
+        const existing = records[key];
+        if (existing) {
+          // The person edited it since; keep their value and the saved way back.
+          if (entries.get(key) === existing.value) entries.set(key, value);
+          records[key] = { ...existing, value };
+        } else {
+          const had = entries.get(key);
+          records[key] =
+            had === undefined
+              ? { value, hadPrevious: false }
+              : { value, hadPrevious: true, previous: had };
+          entries.set(key, value);
+        }
+      }
+      if (Object.keys(records).length > 0) next[node] = records;
+      entries.set("eclipse.preferences.version", entries.get("eclipse.preferences.version") ?? "1");
+      const onlyVersion = entries.size === 1;
+      if (onlyVersion && raw === undefined) continue;
+      if (onlyVersion && Object.keys(previous[node] ?? {}).length > 0 && raw !== undefined) {
+        await NodeFSP.rm(file, { force: true });
+        continue;
+      }
+      await NodeFSP.mkdir(prefsDir, { recursive: true, mode: 0o700 });
+      await NodeFSP.writeFile(file, renderPrefsFile(entries), { mode: 0o600 });
+    }
+    const persisted = await readState();
+    await writeState({
+      ...persisted,
+      managedPrefs: Object.keys(next).length > 0 ? next : undefined,
+    });
+  }
+
+  async function setMermaid(enabled: boolean): Promise<DBeaverStatus> {
+    if (!supported) throw new Error("DBeaver requires an Apple silicon Mac.");
+    return serialize(async () => {
+      await writeState({ ...(await readState()), mermaidEnabled: enabled });
+      return statusImpl();
+    });
+  }
+
+  async function setCompare(enabled: boolean): Promise<DBeaverStatus> {
+    if (!supported) throw new Error("DBeaver requires an Apple silicon Mac.");
+    return serialize(async () => {
+      await writeState({ ...(await readState()), compareEnabled: enabled });
+      return statusImpl();
+    });
+  }
+
+  async function setStudio(enabled: boolean): Promise<DBeaverStatus> {
+    if (!supported) throw new Error("DBeaver requires an Apple silicon Mac.");
+    return serialize(async () => {
+      const state = await readState();
+      await writeState({ ...state, studioEnabled: enabled });
+      // A running DBeaver rewrites its preferences on exit, so those changes wait for the next launch.
+      if (!(await readRunningLaunch())) await syncStudioPrefs();
+      return statusImpl();
+    });
+  }
+
+  /**
    * Writes a private configuration area next to the isolated workspace. The app bundle is never
    * modified, so its Developer ID signature stays valid and DBeaver's own data folder is not read.
    */
-  async function prepareProfile(appPath: string, withAssistant: boolean) {
-    let verifiedJar: { readonly bytes: Buffer; readonly digest: string } | null = null;
-    if (withAssistant) {
-      if (runner.assistantPackageDir) {
-        const pkgDir = runner.assistantPackageDir();
-        if (!pkgDir) throw new Error("The DBeaver assistant package is missing from this build.");
-        readDBeaverAssistantPackage(pkgDir);
+  async function prepareProfile(appPath: string, enabled: Bundle[]) {
+    const verified = [];
+    for (const bundle of enabled) {
+      const dir = runner.modsDir();
+      if (!dir) throw new Error("The DBeaver mod package is missing from this build.");
+      readDBeaverPackage(NodePath.join(dir, bundle.packageId), bundle);
+      const name = bundle.jarName;
+      const bytes = await NodeFSP.readFile(NodePath.join(dir, name + ".jar"));
+      if (NodeCrypto.hash("sha256", bytes) !== bundle.jarSha256) {
+        throw new Error("The bundled DBeaver mod did not match its reviewed version.");
       }
-      const jar = await runner.readAssistantJar();
-      const digest = NodeCrypto.createHash("sha256").update(jar).digest("hex");
-      if (digest !== DBEAVER_ASSISTANT.jarSha256) {
-        throw new Error("The bundled DBeaver assistant did not match its reviewed version.");
-      }
-      verifiedJar = { bytes: jar, digest };
+      verified.push({ bundle, name, bytes });
+    }
+    if (!enabled.includes(DBEAVER_COMPARE)) {
+      await NodeFSP.rm(
+        NodePath.join(pluginDir, `compare-${DBEAVER_COMPARE.jarSha256.slice(0, 12)}.jar`),
+        { force: true },
+      );
     }
     const installConfig = NodePath.join(appPath, "Contents", "Eclipse", "configuration");
     const bundlesDir = NodePath.join(configDir, "org.eclipse.equinox.simpleconfigurator");
@@ -618,12 +839,12 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
       NodePath.join(installConfig, "org.eclipse.equinox.simpleconfigurator", "bundles.info"),
       "utf8",
     );
-    if (verifiedJar) {
+    for (const { bundle, name, bytes } of verified) {
       await NodeFSP.mkdir(pluginDir, { recursive: true, mode: 0o700 });
-      const jarPath = NodePath.join(pluginDir, `assistant-${verifiedJar.digest.slice(0, 12)}.jar`);
-      await NodeFSP.writeFile(jarPath, verifiedJar.bytes, { mode: 0o600 });
+      const jarPath = NodePath.join(pluginDir, `${name}-${bundle.jarSha256.slice(0, 12)}.jar`);
+      await NodeFSP.writeFile(jarPath, bytes, { mode: 0o600 });
       if (!bundles.endsWith("\n")) bundles += "\n";
-      bundles += `${DBEAVER_ASSISTANT.id},${DBEAVER_ASSISTANT.version},${fileUrlForBundles(jarPath)},4,true\n`;
+      bundles += `${bundle.id},${bundle.version},${fileUrlForBundles(jarPath)},4,${bundle === DBEAVER_ASSISTANT}\n`;
     }
     await NodeFSP.writeFile(NodePath.join(bundlesDir, "bundles.info"), bundles, { mode: 0o600 });
   }
@@ -694,8 +915,13 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
 
       await NodeFSP.mkdir(runtimeDir, { recursive: true, mode: 0o700 });
       await NodeFSP.rm(bridgeFilePath, { force: true }).catch(() => {});
-      await prepareProfile(detected.appPath, assistantEnabled);
+      const bundles: Bundle[] = [];
+      if (assistantEnabled) bundles.push(DBEAVER_ASSISTANT);
+      if (state.mermaidEnabled) bundles.push(DBEAVER_MERMAID);
+      if (state.compareEnabled) bundles.push(DBEAVER_COMPARE);
+      await prepareProfile(detected.appPath, bundles);
       await prepareDataRoot();
+      await syncStudioPrefs();
 
       const env: NodeJS.ProcessEnv = { ...process.env, DBEAVER_DATA: dataRootDir };
       delete env.DBEAVER_WORKSPACE;
@@ -824,6 +1050,10 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
     return serialize(async () => {
       // The workspace and data root hold the user's connections, scripts and saved passwords; only the app and its wiring go.
       await setBridgeEnabled(false);
+      if (!(await readRunningLaunch())) {
+        await writeState({ ...(await readState()), studioEnabled: false });
+        await syncStudioPrefs().catch(() => {});
+      }
       await NodeFSP.rm(runtimeDir, { recursive: true, force: true }).catch(() => {});
       await NodeFSP.rm(configDir, { recursive: true, force: true }).catch(() => {});
       await NodeFSP.rm(pluginDir, { recursive: true, force: true }).catch(() => {});
@@ -834,5 +1064,28 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
     });
   }
 
-  return { status: statusImpl, install, launch, setAssistant, action, remove, workspaceDir };
+  return {
+    status: statusImpl,
+    install,
+    launch,
+    setAssistant,
+    setStudio,
+    setMermaid,
+    setCompare,
+    action,
+    remove,
+    workspaceDir,
+    runningPid: async () => (await readRunningLaunch())?.pid,
+    /** Changes when a setting that DBeaver reads only at start changes. */
+    reloadFingerprint: async () => {
+      const state = await readState();
+      return JSON.stringify([
+        state.assistantEnabled,
+        state.studioEnabled === true,
+        state.mermaidEnabled === true,
+        state.compareEnabled === true,
+        Boolean(state.managedPrefs),
+      ]);
+    },
+  };
 }

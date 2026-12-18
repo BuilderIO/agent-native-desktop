@@ -1,0 +1,471 @@
+// @effect-diagnostics globalTimers:off -- These functions run in the browser page, outside any Effect runtime.
+import type { LocalWebMod } from "../LocalWebManifest.ts";
+
+// Both mods read Plannotator's own page and API. They run only when the page is the pinned 0.29.29
+// bundle, so a different release shows no extra controls instead of a broken one.
+export const plannotatorBundle = "/assets/index-DIFo67Wm.js";
+
+export interface DraftAnnotation {
+  readonly id: string;
+  readonly blockId?: string;
+  readonly startOffset?: number;
+  readonly endOffset?: number;
+  readonly type?: string;
+}
+
+// Two marks on the same words conflict when one deletes text the other still comments on, or when
+// two deletions cut overlapping words. Comments may overlap each other freely.
+export function annotationConflicts(annotations: readonly DraftAnnotation[]): string[][] {
+  const spans = annotations.filter(
+    (a) =>
+      typeof a.blockId === "string" &&
+      Number.isInteger(a.startOffset) &&
+      Number.isInteger(a.endOffset) &&
+      a.startOffset! < a.endOffset! &&
+      (a.type === "DELETION" || a.type === "COMMENT"),
+  );
+  const order = (id: string) => Number(/^block-(\d+)$/.exec(id)?.[1] ?? Number.MAX_SAFE_INTEGER);
+  const pairs: { ids: string[]; block: number; start: number }[] = [];
+  for (let i = 0; i < spans.length; i++)
+    for (let j = i + 1; j < spans.length; j++) {
+      const a = spans[i]!;
+      const b = spans[j]!;
+      if (a.blockId !== b.blockId || (a.type !== "DELETION" && b.type !== "DELETION")) continue;
+      if (a.startOffset! >= b.endOffset! || b.startOffset! >= a.endOffset!) continue;
+      pairs.push({
+        ids: [a.id, b.id],
+        block: order(a.blockId!),
+        start: Math.min(a.startOffset!, b.startOffset!),
+      });
+    }
+  return pairs.sort((x, y) => x.block - y.block || x.start - y.start).map((pair) => pair.ids);
+}
+
+export interface MarkdownLink {
+  readonly target: string;
+  readonly start: number;
+  readonly end: number;
+}
+
+// Source offsets of every link target outside code. Inline links and reference definitions both
+// count, and the offsets index the Markdown the editor shows.
+export function markdownLinks(source: string): MarkdownLink[] {
+  const links: MarkdownLink[] = [];
+  let fence = "";
+  let offset = 0;
+  for (const line of source.split("\n")) {
+    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (fence) {
+      if (marker?.[1]?.startsWith(fence) && !marker[2]?.trim()) fence = "";
+    } else if (marker && !(marker[1]![0] === "`" && marker[2]!.includes("`"))) {
+      fence = marker[1]!;
+    } else {
+      const plain = line.replace(/(`+)[^`]*?\1/g, (code) => " ".repeat(code.length));
+      const inline =
+        /!?\[[^\]\n]*\]\(\s*<?([^()\s>]+(?:\([^()\s]*\)[^()\s>]*)*)>?(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/g;
+      for (let hit = inline.exec(plain); hit; hit = inline.exec(plain)) {
+        const target = hit[1]!;
+        const from = offset + plain.indexOf(target, hit.index + hit[0].indexOf("](") + 2);
+        links.push({ target, start: from, end: from + target.length });
+      }
+      const reference = /^ {0,3}\[[^\]\n]+\]:\s*<?(\S+?)>?(?:\s|$)/.exec(plain);
+      if (reference) {
+        const from = offset + plain.indexOf(reference[1]!, reference[0].indexOf("]:") + 2);
+        links.push({ target: reference[1]!, start: from, end: from + reference[1]!.length });
+      }
+    }
+    offset += line.length + 1;
+  }
+  return links;
+}
+
+// GitHub-style heading ids, which is what an author means by `#some-heading`.
+export function headingSlugs(source: string): Set<string> {
+  const slugs = new Set<string>();
+  const seen = new Map<string, number>();
+  let fence = "";
+  for (const line of source.split("\n")) {
+    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (fence) {
+      if (marker?.[1]?.startsWith(fence) && !marker[2]?.trim()) fence = "";
+      continue;
+    }
+    if (marker && !(marker[1]![0] === "`" && marker[2]!.includes("`"))) {
+      fence = marker[1]!;
+      continue;
+    }
+    const heading = /^ {0,3}#{1,6}\s+(.*?)(?:\s+#+)?\s*$/.exec(line);
+    if (!heading) continue;
+    const base = heading[1]!
+      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+      .replace(/[`*_~]/g, "")
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}\s-]/gu, "")
+      .trim()
+      .replace(/\s/g, "-");
+    const count = seen.get(base) ?? 0;
+    seen.set(base, count + 1);
+    slugs.add(count ? base + "-" + count : base);
+  }
+  return slugs;
+}
+
+export interface DeadLink extends MarkdownLink {
+  readonly kind: "anchor" | "file";
+}
+
+// Local targets only: a `#heading` that no heading produces, and a relative file path. The page
+// asks Plannotator whether each file exists, so this returns the paths still to check.
+export function localLinks(source: string): {
+  dead: DeadLink[];
+  files: { path: string; link: MarkdownLink }[];
+} {
+  const slugs = headingSlugs(source);
+  const dead: DeadLink[] = [];
+  const files: { path: string; link: MarkdownLink }[] = [];
+  for (const link of markdownLinks(source)) {
+    if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(link.target)) continue;
+    if (link.target.startsWith("#")) {
+      let id = link.target.slice(1);
+      try {
+        id = decodeURIComponent(id);
+      } catch {
+        // An undecodable id cannot match a heading.
+      }
+      if (id && !slugs.has(id.toLowerCase())) dead.push({ ...link, kind: "anchor" });
+    } else {
+      const path = link.target.replace(/[?#].*$/, "");
+      if (path && !path.startsWith("/")) files.push({ path, link });
+    }
+  }
+  return { dead, files };
+}
+
+interface PageCore {
+  readonly asset: string;
+  readonly conflicts: typeof annotationConflicts;
+  readonly local: typeof localLinks;
+}
+
+// The gateway serves these functions in Plannotator's page, outside Electron's module scope, so
+// each carries everything it needs. They return a function that removes every handler.
+function installOverlaps(doc: Document, win: Window, core: PageCore) {
+  if (!doc.querySelector('script[src="' + core.asset + '"]')) return () => {};
+  const mark = "data-anw-overlap";
+  let pairs: string[][] = [];
+  let at = -1;
+  let button: HTMLButtonElement | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let gone = false;
+
+  async function read() {
+    try {
+      const reply = await win.fetch("/api/draft");
+      if (!reply.ok || reply.status === 204) return [];
+      const draft = await reply.json();
+      return core.conflicts(Array.isArray(draft?.annotations) ? draft.annotations : []);
+    } catch {
+      return pairs;
+    }
+  }
+
+  function clear() {
+    for (const node of Array.from(doc.querySelectorAll("[" + mark + "]")))
+      node.removeAttribute(mark);
+  }
+
+  function paint() {
+    if (gone) return;
+    const heading = doc.querySelector("aside[data-annotation-panel] h2");
+    const header = heading?.closest(".justify-between") ?? heading?.parentElement?.parentElement;
+    if (!pairs.length || !header) {
+      button?.remove();
+      button = undefined;
+      at = -1;
+      return;
+    }
+    if (!button?.isConnected) {
+      button = doc.createElement("button");
+      button.type = "button";
+      button.setAttribute("data-anw-overlap-check", "");
+      button.addEventListener("click", jump);
+      header.append(button);
+    }
+    const label = "Check overlaps · " + pairs.length;
+    if (button.textContent !== label) button.textContent = label;
+    button.title = "Jump between edits to the same words";
+  }
+
+  async function refresh() {
+    pairs = await read();
+    paint();
+  }
+
+  async function jump() {
+    pairs = await read();
+    paint();
+    if (!pairs.length || gone) return;
+    at = (at + 1) % pairs.length;
+    clear();
+    let first: Element | undefined;
+    for (const id of pairs[at]!) {
+      const marks = doc.querySelectorAll(
+        'mark[data-highlight-id="' + id + '"], mark[data-highlight-id-extra="' + id + '"]',
+      );
+      marks.forEach((node) => node.setAttribute(mark, ""));
+      first ??= marks[0];
+      doc.querySelector('[data-annotation-id="' + id + '"]')?.setAttribute(mark, "");
+    }
+    first?.scrollIntoView({
+      block: "center",
+      behavior: win.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+    });
+  }
+
+  function onKey(event: KeyboardEvent) {
+    if (event.key === "Escape") clear();
+  }
+
+  function later() {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = setTimeout(refresh, 900);
+  }
+
+  const observer = new MutationObserver((records) => {
+    if (
+      records.some(
+        (record) =>
+          !button ||
+          !(
+            record.target === button ||
+            button.contains(record.target) ||
+            [...record.addedNodes, ...record.removedNodes].includes(button)
+          ),
+      )
+    )
+      later();
+  });
+  observer.observe(doc.body, { childList: true, subtree: true });
+  doc.addEventListener("keydown", onKey, true);
+  later();
+  return () => {
+    gone = true;
+    if (timer !== undefined) clearTimeout(timer);
+    observer.disconnect();
+    doc.removeEventListener("keydown", onKey, true);
+    clear();
+    button?.remove();
+  };
+}
+
+function installAnchors(doc: Document, win: Window, core: PageCore) {
+  if (!doc.querySelector('script[src="' + core.asset + '"]')) return () => {};
+  let dead: DeadLink[] = [];
+  // Set while a jump is on screen. Opened is true when the jump had to switch to the editor, so
+  // Escape can put the reading view back.
+  let marked = false;
+  let opened = false;
+  let at = -1;
+  let button: HTMLButtonElement | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let gone = false;
+
+  interface EditorView {
+    state: { doc: { toString(): string } };
+    dispatch(spec: unknown): void;
+    focus(): void;
+  }
+  function editor() {
+    const content = doc.querySelector(".cm-content") as
+      | (Element & { cmTile?: { root?: { view?: EditorView } } })
+      | null;
+    return content?.cmTile?.root?.view;
+  }
+
+  async function source() {
+    const view = editor();
+    if (view) return view.state.doc.toString();
+    try {
+      const reply = await win.fetch("/api/plan");
+      const plan = reply.ok ? await reply.json() : undefined;
+      return typeof plan?.plan === "string" ? (plan.plan as string) : "";
+    } catch {
+      return "";
+    }
+  }
+
+  async function read() {
+    const { dead: anchors, files } = core.local(await source());
+    const found = [...anchors];
+    if (files.length) {
+      try {
+        const reply = await win.fetch("/api/doc/exists", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ paths: [...new Set(files.map((file) => file.path))] }),
+        });
+        const results = reply.ok ? (await reply.json())?.results : undefined;
+        for (const file of files)
+          if (results?.[file.path]?.status === "missing")
+            found.push({ ...file.link, kind: "file" });
+      } catch {
+        // A failed check reports nothing rather than guessing.
+      }
+    }
+    return found.sort((a, b) => a.start - b.start);
+  }
+
+  function paint() {
+    if (gone) return;
+    const row = doc.querySelector("[data-sticky-actions]");
+    if (!dead.length || !row) {
+      button?.remove();
+      button = undefined;
+      at = -1;
+      return;
+    }
+    if (!button?.isConnected) {
+      button = doc.createElement("button");
+      button.type = "button";
+      button.className = row.querySelector("button")?.className ?? "";
+      button.setAttribute("data-anw-anchor-check", "");
+      button.addEventListener("click", jump);
+      row.append(button);
+    }
+    const label = "Check anchors · " + dead.length;
+    if (button.textContent !== label) button.textContent = label;
+    button.title = "Jump to a link that goes nowhere";
+  }
+
+  async function refresh() {
+    dead = await read();
+    paint();
+  }
+
+  async function jump() {
+    dead = await read();
+    paint();
+    if (!dead.length || gone) return;
+    if (!editor()) {
+      Array.from(doc.querySelectorAll("button"))
+        .find((node) => node.textContent?.trim() === "Edit")
+        ?.click();
+      for (let wait = 0; wait < 20 && !editor(); wait++)
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      opened = !!editor();
+    }
+    const view = editor();
+    if (!view || gone) return;
+    dead = await read();
+    paint();
+    if (!dead.length) return;
+    at = (at + 1) % dead.length;
+    const link = dead[at]!;
+    view.dispatch({ selection: { anchor: link.start, head: link.end }, scrollIntoView: true });
+    view.focus();
+    marked = true;
+  }
+
+  // The view switch has its own Done button, beside Wide and Focus. The header's Done sends the
+  // review, so it is never the one clicked.
+  function leave() {
+    if (!marked) return;
+    marked = false;
+    if (!opened) return;
+    opened = false;
+    const modes = Array.from(doc.querySelectorAll("button")).find(
+      (node) => node.textContent?.trim() === "Wide",
+    )?.parentElement;
+    Array.from(modes?.querySelectorAll("button") ?? [])
+      .find((node) => node.textContent?.trim() === "Done")
+      ?.click();
+  }
+
+  function onKey(event: KeyboardEvent) {
+    if (event.key === "Escape") leave();
+  }
+
+  function later() {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = setTimeout(refresh, 1200);
+  }
+
+  const observer = new MutationObserver((records) => {
+    if (
+      records.some(
+        (record) =>
+          !button ||
+          !(
+            record.target === button ||
+            button.contains(record.target) ||
+            [...record.addedNodes, ...record.removedNodes].includes(button)
+          ),
+      )
+    )
+      later();
+  });
+  observer.observe(doc.body, { childList: true, subtree: true });
+  doc.addEventListener("keydown", onKey, true);
+  doc.addEventListener("input", later, true);
+  later();
+  return () => {
+    gone = true;
+    if (timer !== undefined) clearTimeout(timer);
+    observer.disconnect();
+    doc.removeEventListener("keydown", onKey, true);
+    doc.removeEventListener("input", later, true);
+    marked = false;
+    button?.remove();
+  };
+}
+
+const style = String.raw`
+[data-anw-overlap-check] {
+  margin-inline-start: auto;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  line-height: 18px;
+  color: var(--muted-foreground);
+  background: transparent;
+  cursor: pointer;
+}
+[data-anw-overlap-check]:hover, [data-anw-overlap-check]:focus-visible {
+  color: var(--foreground);
+  background: var(--muted);
+}
+[data-anw-overlap-check]:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+mark[data-anw-overlap], [data-annotation-id][data-anw-overlap] {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+`;
+
+// The helpers are plain declarations, so one wrapper lets each installer call them by name.
+const helpers = [annotationConflicts, markdownLinks, headingSlugs, localLinks]
+  .map((fn) => fn.toString())
+  .join("\n");
+
+function script(install: (doc: Document, win: Window, core: PageCore) => () => void) {
+  const core = `{asset:${JSON.stringify(plannotatorBundle)},conflicts:annotationConflicts,local:localLinks}`;
+  return `(function(){${helpers}\nreturn (${install})(document,window,${core});})();`;
+}
+
+export const plannotatorMods: readonly LocalWebMod[] = [
+  {
+    id: "check-overlaps",
+    name: "Check overlaps",
+    description: "Jump between edits that touch the same words before you send feedback.",
+    style,
+    script: script(installOverlaps),
+  },
+  {
+    id: "check-anchors",
+    name: "Check anchors",
+    description: "Jump from a link that goes nowhere to its place in the Markdown.",
+    script: script(installAnchors),
+  },
+];

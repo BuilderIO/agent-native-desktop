@@ -4,7 +4,7 @@ export function macCliBins(home: string, inherited = "") {
   return [
     ...new Set([
       ...inherited.split(":").filter((entry) => entry.startsWith("/")),
-      ...[".local/bin", ".bun/bin", ".volta/bin"].map((dir) => home + "/" + dir),
+      ...[".local/bin", ".bun/bin", ".volta/bin", ".cargo/bin"].map((dir) => home + "/" + dir),
       "/opt/homebrew/bin",
       "/usr/local/bin",
       "/usr/bin",

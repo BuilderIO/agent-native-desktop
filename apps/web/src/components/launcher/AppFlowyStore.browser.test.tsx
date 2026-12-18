@@ -68,6 +68,15 @@ it("offers Get on the card and the detail page, and says it is built here", asyn
     .getByRole("button", { name: "Ask an assistant about selected text", exact: true })
     .click();
   await expect.element(screen.getByRole("button", { name: "Back to mods" })).toBeVisible();
+  await screen.getByRole("button", { name: "Back to mods" }).click();
+  await screen.getByRole("button", { name: "Agent mentions", exact: true }).click();
+  await expect.element(screen.getByRole("button", { name: "Get Agent mentions" })).toBeVisible();
+  await expect.element(screen.getByText(/Tag @Claude or @ChatGPT in a note/).first()).toBeVisible();
+  expect(actions()).not.toContain("appflowySetMentions");
+  await screen.getByRole("button", { name: "Back to mods" }).click();
+  await screen.getByRole("button", { name: "Export Markdown", exact: true }).click();
+  await expect.element(screen.getByRole("button", { name: "Get Export Markdown" })).toBeVisible();
+  expect(actions()).not.toContain("appflowySetMarkdown");
   expect(actions()).not.toContain("appflowySourcePrepare");
   expect(actions()).not.toContain("open");
   expect(actions()).not.toContain("appflowyLaunch");

@@ -8,6 +8,9 @@ export const LOCAL_WEB_TOKEN_HEADER = "x-agent-native-launch";
 const LOCAL_WEB_MOD_PREFIX = "/__local-web/";
 
 export interface LocalWebGatewayOptions {
+  readonly staticFile?: (
+    pathname: string,
+  ) => Promise<{ type: string; data: Uint8Array } | undefined>;
   readonly socket?: string;
   readonly upstreamPort?: number;
   // Authorizes every request and socket. The host adds it outside the page, so no other local process can reach the app.
@@ -17,6 +20,7 @@ export interface LocalWebGatewayOptions {
   readonly websockets?: boolean;
   // Cookies the gateway owns: the page neither sends nor receives them.
   readonly hiddenCookies?: readonly string[];
+  readonly onCodeEvent?: (selection: string, action: "inline" | "theme") => boolean;
   // Read on every page load, so turning a mod on or off applies at the next reload.
   readonly mods?: () => readonly LocalWebMod[];
 }
@@ -53,7 +57,8 @@ export async function startLocalWebGateway(
   if (!options.token) throw new Error("Invalid gateway token.");
   const hasSocket = typeof options.socket === "string" && options.socket.length > 0;
   const hasPort = options.upstreamPort !== undefined;
-  if (hasSocket === hasPort) throw new Error("Choose either a private socket or a loopback port.");
+  if (options.staticFile ? hasSocket || hasPort || options.websockets : hasSocket === hasPort)
+    throw new Error("Choose either a private socket or a loopback port.");
   if (
     hasPort &&
     (!Number.isInteger(options.upstreamPort) ||
@@ -124,6 +129,28 @@ export async function startLocalWebGateway(
   function reply(res: NodeHttp.ServerResponse, status: number, body: string) {
     res.writeHead(status, text);
     res.end(body);
+  }
+
+  function receiveCodeEvent(
+    action: "inline" | "theme",
+    req: NodeHttp.IncomingMessage,
+    res: NodeHttp.ServerResponse,
+  ) {
+    const accept = options.onCodeEvent;
+    if (!accept) return reply(res, 404, "not found");
+    if (req.method !== "POST") return reply(res, 405, "method not allowed");
+    if (req.headers.origin !== origin || req.headers["content-type"] !== "application/json")
+      return reply(res, 403, "forbidden");
+    let body = "";
+    req.setEncoding("utf8");
+    req.on("data", (chunk: string) => {
+      if (res.writableEnded) return;
+      if (body.length + chunk.length > 8000) return reply(res, 413, "too large");
+      body += chunk;
+    });
+    req.on("end", () => {
+      if (!res.writableEnded) reply(res, body && accept(body, action) ? 204 : 409, "");
+    });
   }
 
   function serveMod(res: NodeHttp.ServerResponse, pathname: string, method: string) {
@@ -210,8 +237,38 @@ export async function startLocalWebGateway(
       if (!allowed(req)) return reply(res, 403, "forbidden");
       if (req.url?.startsWith("//")) return reply(res, 404, "not found");
       const pathname = new URL(req.url ?? "/", origin).pathname;
+      if (pathname === LOCAL_WEB_MOD_PREFIX + "code-draft")
+        return receiveCodeEvent("inline", req, res);
+      if (pathname === LOCAL_WEB_MOD_PREFIX + "code-theme")
+        return receiveCodeEvent("theme", req, res);
       if (pathname.startsWith(LOCAL_WEB_MOD_PREFIX))
         return serveMod(res, pathname, req.method ?? "GET");
+      if (options.staticFile) {
+        if (req.method !== "GET" && req.method !== "HEAD")
+          return reply(res, 405, "method not allowed");
+        if (req.headers["service-worker"]) return reply(res, 403, "forbidden");
+        void options
+          .staticFile(pathname)
+          .then((file) => {
+            if (!file) return reply(res, 404, "not found");
+            res.writeHead(200, {
+              "Content-Type": file.type,
+              "Cache-Control": "no-store",
+              "X-Content-Type-Options": "nosniff",
+              "Content-Security-Policy":
+                "default-src 'self' blob: data:; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' blob: data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+            });
+            res.end(
+              req.method === "HEAD"
+                ? undefined
+                : file.type.startsWith("text/html")
+                  ? injectMods(Buffer.from(file.data).toString("utf8"), options.mods?.() ?? [])
+                  : file.data,
+            );
+          })
+          .catch(() => reply(res, 500, "could not read editor"));
+        return;
+      }
       proxy(req, res);
     } catch {
       if (!res.headersSent) res.writeHead(500, text);

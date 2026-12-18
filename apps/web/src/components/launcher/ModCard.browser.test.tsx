@@ -4,15 +4,30 @@ import { GTProvider } from "gt-react";
 import { expect, it, onTestFinished, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
 import { page, userEvent } from "vite-plus/test/browser";
-import german from "../../i18n/translations/de.json";
 import { applyThemeColorPreview, getDefaultThemeColors } from "~/themePalette";
 import { refreshTheme } from "~/hooks/useTheme";
-import { CommentPreview } from "./CommentPreview";
 import { modImages } from "./ModArtwork";
 import { ModCard } from "./ModCard";
 import { galleryImages, ScreenshotGallery } from "./StoreGallery";
-import thread from "./mod-promo/photocraft-comments-2.webp";
 import "~/index.css";
+
+it("shows distinct, readable Pireel artwork for the editor and each caption mod", async () => {
+  const studio = galleryImages("pireel") ?? [];
+  const imported = modImages("pireel-import-captions");
+  const corrected = modImages("pireel-correct-all");
+  expect(modImages("pireel")).toEqual(imported);
+  expect(studio).toHaveLength(3);
+  expect(imported).toHaveLength(2);
+  expect(corrected).toHaveLength(2);
+  const images = new Set([...studio, ...imported, ...corrected]);
+  expect(images.size).toBe(7);
+  for (const url of images) {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    expect(image.naturalWidth).toBeGreaterThanOrEqual(640);
+  }
+});
 
 it("keeps Get, cancellation and removal separate from opening a mod", async () => {
   const get = vi.fn();
@@ -54,45 +69,82 @@ it("keeps Get, cancellation and removal separate from opening a mod", async () =
   await button("Get Compact rows").click();
   await screen.rerender(view(false, true));
   await button("Manage Compact rows").click();
-  await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
   expect(get).toHaveBeenCalledTimes(2);
   expect(remove).toHaveBeenCalledTimes(1);
-});
-
-it("shows the selected layer’s thread before the empty composer and enlarges the original", async () => {
-  await using screen = await render(
-    <GTProvider translations={{ en: {} }} locale="en">
-      <CommentPreview />
-    </GTProvider>,
-  );
-  const lead = screen.container.querySelector<HTMLImageElement>(
-    "[data-mod-card] img:not([width])",
-  )!;
-  await lead.decode();
-  expect(lead.getAttribute("src")).toBe(thread);
-  await screen.getByRole("button", { name: "Layer comments" }).click();
-  const group = screen.getByRole("group", { name: "Screenshots" });
-  await expect.element(group.getByText("Leave a note on the selected layer.")).toBeVisible();
-  await group.getByRole("button", { name: /Enlarge .*1 of 2/ }).click();
-  const dialog = page.getByRole("dialog", { name: "Layer comments" });
-  await expect.element(dialog.getByRole("img")).toHaveAttribute("src", thread);
-  await dialog.getByRole("button", { name: "Next screenshot" }).click();
-  await expect
-    .element(dialog.getByRole("img"))
-    .toHaveAttribute("src", galleryImages("photocraft-comments")![0]!);
-  await userEvent.keyboard("{Escape}");
-  await screen.getByRole("button", { name: "Back to mods" }).click();
-  await expect.element(screen.getByRole("button", { name: "Layer comments" })).toHaveFocus();
 });
 
 it("keeps local drafts in their own galleries and omits unrelated setup views", () => {
   const images = new Set<string>();
   for (const id of [
-    "photocraft-comments",
     "photocraft:agent-mentions",
     "figcraft:agent-mentions",
+    "figcraft-simulate-colorblindness",
+    "excalidraw-agent-mentions",
     "local-assistant-mentions",
+    "posthog-pin-baseline",
+    "opendaw-select-alternates",
+    "univer-agent-mentions",
+    "univer-compare-sheets",
+    "univer-split-rows",
+    "univer-quick-pivot",
+    "univer-highlight-duplicates",
+    "univer-formula-auditor",
+    "univer-unpivot-columns",
+    "univer-match-names",
+    "openpencil-remap-fonts",
+    "pdfcraft-find-blanks",
+    "deckcraft-estimate-pacing",
+    "deckcraft-flag-overflow",
+    "wordcraft-find-repeats",
+    "wordcraft-check-acronyms",
+    "designcraft-size-cover",
+    "designcraft-weigh-copies",
+    "cadcraft-total-paths",
+    "cadcraft-group-circles",
+    "filmcraft-copy-chapters",
+    "filmcraft-zoom-clicks",
+    "soundcraft-select-alternates",
+    "soundcraft-strum-chords",
+    "materialcraft-find-dead-ends",
+    "materialcraft-trace-impact",
+    "effectcraft-find-gaps",
+    "effectcraft-find-busy-frames",
+    "gridcraft-unpivot-columns",
+    "gridcraft-compare-sheets",
+    "notecraft-show-backlinks",
+    "notecraft-find-broken-links",
+    "mailcraft-split-inbox",
+    "mailcraft-check-audience",
+    "vectorcraft-compare-gaps",
+    "vectorcraft-flag-fractional-edges",
+    "lightcraft-focus-peaking",
+    "lightcraft-blink-compare",
+    "solidcraft-check-bed-fit",
+    "solidcraft-compare-blanks",
+    "texturecraft-check-seams",
+    "texturecraft-budget-maps",
     "calendar-focus-blocks",
+    "code-server:route-comments",
+    "code-server:modern-workbench",
+    "code-server:vertical-tabs",
+    "brave:ask-my-tabs",
+    "zen:smart-history",
+    "memos:carry-unfinished",
+    "memos:split-headings",
+    "comfyui:trace-inputs",
+    "comfyui:compare-workflows",
+    "open-webui:compare-answers",
+    "open-webui:collect-code",
+    "openclaw:prompt-preflight",
+    "openclaw:session-brief-export",
+    "svgedit:select-matching-paint",
+    "svgedit:merge-shades",
+    "graphviz:trace-branch",
+    "graphviz:shortest-route",
+    "jsoncrack:create-patch",
+    "jsoncrack:find-outliers",
+    "dbeaver:query-studio",
     "mail-priority-inbox",
     "mail-split-pane",
     "mail-compose-dock",
@@ -104,43 +156,65 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
       images.add(frame);
     }
   }
+  expect(modImages("univer-formula-auditor")).toEqual(galleryImages("univer-formula-auditor"));
+  expect(modImages("univer-unpivot-columns")).toEqual(galleryImages("univer-unpivot-columns"));
+  expect(modImages("univer-match-names")).toEqual(galleryImages("univer-match-names"));
+  expect(modImages("openpencil-remap-fonts")).toEqual(galleryImages("openpencil-remap-fonts"));
+  expect(modImages("pdfcraft-find-blanks")).toEqual(galleryImages("pdfcraft-find-blanks"));
+  expect(modImages("deckcraft-estimate-pacing")).toEqual(
+    galleryImages("deckcraft-estimate-pacing"),
+  );
+  expect(modImages("deckcraft-flag-overflow")).toEqual(galleryImages("deckcraft-flag-overflow"));
+  expect(modImages("wordcraft-find-repeats")).toEqual(galleryImages("wordcraft-find-repeats"));
+  expect(modImages("wordcraft-check-acronyms")).toEqual(galleryImages("wordcraft-check-acronyms"));
+  expect(modImages("designcraft-size-cover")).toEqual(galleryImages("designcraft-size-cover"));
+  expect(modImages("designcraft-weigh-copies")).toEqual(galleryImages("designcraft-weigh-copies"));
+  expect(modImages("cadcraft-total-paths")).toEqual(galleryImages("cadcraft-total-paths"));
+  expect(modImages("cadcraft-group-circles")).toEqual(galleryImages("cadcraft-group-circles"));
+  expect(modImages("filmcraft-copy-chapters")).toEqual(galleryImages("filmcraft-copy-chapters"));
+  expect(modImages("filmcraft-zoom-clicks")).toEqual(galleryImages("filmcraft-zoom-clicks"));
+  expect(modImages("soundcraft-select-alternates")).toEqual(
+    galleryImages("soundcraft-select-alternates"),
+  );
+  expect(modImages("soundcraft-strum-chords")).toEqual(galleryImages("soundcraft-strum-chords"));
+  expect(modImages("materialcraft-find-dead-ends")).toEqual(
+    galleryImages("materialcraft-find-dead-ends"),
+  );
+  expect(modImages("materialcraft-trace-impact")).toEqual(
+    galleryImages("materialcraft-trace-impact"),
+  );
+  expect(modImages("effectcraft-find-gaps")).toEqual(galleryImages("effectcraft-find-gaps"));
+  expect(modImages("effectcraft-find-busy-frames")).toEqual(
+    galleryImages("effectcraft-find-busy-frames"),
+  );
+  expect(modImages("gridcraft-unpivot-columns")).toEqual(
+    galleryImages("gridcraft-unpivot-columns"),
+  );
+  expect(modImages("gridcraft-compare-sheets")).toEqual(galleryImages("gridcraft-compare-sheets"));
+  for (const id of [
+    "notecraft-show-backlinks",
+    "notecraft-find-broken-links",
+    "mailcraft-split-inbox",
+    "mailcraft-check-audience",
+    "vectorcraft-compare-gaps",
+    "vectorcraft-flag-fractional-edges",
+    "lightcraft-focus-peaking",
+    "lightcraft-blink-compare",
+  ]) {
+    expect(modImages(id)).toEqual(galleryImages(id));
+  }
+  expect(modImages("solidcraft-check-bed-fit")).toEqual(galleryImages("solidcraft-check-bed-fit"));
+  expect(modImages("solidcraft-compare-blanks")).toEqual(
+    galleryImages("solidcraft-compare-blanks"),
+  );
+  expect(modImages("texturecraft-check-seams")).toEqual(galleryImages("texturecraft-check-seams"));
+  expect(modImages("texturecraft-budget-maps")).toEqual(galleryImages("texturecraft-budget-maps"));
   expect(modImages("calendar-meeting-briefs")).toHaveLength(1);
   expect(modImages("photocraft:agent-mentions")).toEqual(galleryImages("photocraft-mentions"));
   expect(modImages("figcraft:agent-mentions")).toEqual(galleryImages("figcraft-mentions"));
   expect(modImages("pdfcraft:agent-mentions")).toEqual([]);
   expect(modImages("mail-compose-dock")).not.toContain(galleryImages("mail-compose-dock")![0]);
 });
-
-const de = Object.fromEntries(
-  Object.entries(german).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
-);
-
-it.each([390, 640])(
-  "fits the German layer title and its landscape preview at %i px",
-  async (width) => {
-    await page.viewport(width + 40, 680);
-    await using screen = await render(
-      <GTProvider translations={{ en: {}, de }} locale="de">
-        <div style={{ width }}>
-          <CommentPreview />
-        </div>
-      </GTProvider>,
-    );
-    const title = screen.getByRole("button", { name: "Ebenenkommentare" }).element();
-    const card = screen.container.querySelector<HTMLElement>("[data-mod-card]")!;
-    const image = card.querySelector<HTMLImageElement>("img:not([width])")!;
-    await image.decode();
-    await document.fonts.ready;
-    const rect = title.getBoundingClientRect();
-    const preview = image.parentElement!.getBoundingClientRect();
-    expect(rect.height).toBeLessThan(
-      2 * parseFloat(getComputedStyle(title.firstElementChild!).lineHeight),
-    );
-    expect(rect.bottom <= preview.top || rect.right <= preview.left).toBe(true);
-    expect(card.scrollWidth).toBeLessThanOrEqual(width);
-    await page.screenshot({ element: card, path: `test-results/layer-title-${width}.png` });
-  },
-);
 
 it.each([
   ["calendar-focus-blocks", "Focus Blocks", "Block focus time", "calendar-2"],
@@ -338,4 +412,28 @@ it("keeps installed mods compact and puts sidebar actions below the title", asyn
       path: `test-results/sidebar-${width}.png`,
     });
   }
+});
+
+it("loads two distinct 16:10 previews for each local diagram and writing command", async () => {
+  const seen = new Set<string>();
+  for (const id of [
+    "drawdb:copy-join",
+    "drawdb:find-unindexed-keys",
+    "stackedit:paste-table",
+    "stackedit:check-anchors",
+    "mermaid:rename-node",
+    "mermaid:number-edges",
+  ]) {
+    const images = modImages(id);
+    expect(images, id).toHaveLength(2);
+    for (const url of images) {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      expect(image.naturalWidth * 10).toBe(image.naturalHeight * 16);
+      expect(image.naturalWidth).toBeGreaterThanOrEqual(1280);
+      seen.add(url);
+    }
+  }
+  expect(seen.size).toBe(12);
 });

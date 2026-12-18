@@ -1,5 +1,21 @@
 import { sourcePackages } from "./sourcePackages.ts";
+import { jspaintSource } from "@agent-native/shell/jspaintSource";
 import { skylineRelease, skylineSource } from "@agent-native/shell/skylineSource";
+
+export const dbeaverComparePatchSha256 =
+  "9c0679df7a823c67ebe8d731db943cda23ba2516b75294eb4df566237263bacb";
+export const dbeaverMermaidPatchSha256 =
+  "daa1a2b489f76565591b611173532d0bc7dfb4d6afa5c781057f36d60b6dbda1";
+export const photoCraftCommentsSha256 =
+  "3f1fba2bfe68d77c2d25791408edd5d2a6a8e60f342f7dbbfdaace22afc62c26";
+export const splitInboxPatchSha256 =
+  "3bfd6cf6e3517aeef7b46b70eb4a12705fbaa97726d8d3c6fa05d96a210198d8";
+export const checkRecipientsPatchSha256 =
+  "b39a09f5035b9de4429d48a1e3c14539aef5f1442fe69ecf7841223900b7d614";
+export const appFlowyMentionsSha256 =
+  "fbe58eb78d421ce1d953bf8b7514d27502218289c442727b21c2e2bfadb5ce6f";
+export const appFlowyMarkdownSha256 =
+  "f8aa82eedfb68e8724a56140454dd56f05ecde3b4b4885a428148eba147d6e66";
 
 interface EditorCapabilities {
   readonly extraExtensions?: readonly string[];
@@ -11,17 +27,39 @@ interface EditorCapabilities {
   readonly finalize?: "localFonts" | "offlineAssets" | "skyline";
 }
 
-export const drawingCapabilities = {
+const localEdition = {
   isolate: true,
   allowDraft: true,
   requiresLocalEdition: true,
+} as const satisfies EditorCapabilities;
+
+export const drawingCapabilities = {
+  ...localEdition,
   repairDependencies: true,
   finalize: "localFonts",
 } as const satisfies EditorCapabilities;
 
 export interface RustTrunkEditorSourceSpec {
   readonly kind: "rust-trunk";
-  readonly id: "figcraft" | "photocraft" | "pdfcraft";
+  readonly id:
+    | "figcraft"
+    | "photocraft"
+    | "pdfcraft"
+    | "designcraft"
+    | "cadcraft"
+    | "materialcraft"
+    | "effectcraft"
+    | "gridcraft"
+    | "deckcraft"
+    | "wordcraft"
+    | "notecraft"
+    | "mailcraft"
+    | "vectorcraft"
+    | "lightcraft"
+    | "filmcraft"
+    | "soundcraft"
+    | "solidcraft"
+    | "texturecraft";
   readonly name: string;
   readonly source: string;
   readonly version: string;
@@ -30,6 +68,8 @@ export interface RustTrunkEditorSourceSpec {
   readonly cargoBin: string;
   readonly cargoProfile: string;
   readonly cargoFeatures?: readonly string[];
+  /** Defaults to `trunk build`. `xtask-web` runs the repository's own `cargo xtask web --dev` bundler. */
+  readonly build?: "xtask-web";
   readonly wasmBindgen: "0.2.129" | "0.2.130";
   readonly minRustMinor: number;
   readonly fontsSource: string;
@@ -120,7 +160,7 @@ export interface PnpmEsbuildEditorSourceSpec extends PnpmWorkspaceEditorSourceSp
 
 export interface PnpmViteEditorSourceSpec extends PnpmWorkspaceEditorSourceSpec {
   readonly kind: "pnpm-vite";
-  readonly id: "univer" | "openslide";
+  readonly id: "univer" | "openslide" | "pireel";
 }
 
 interface PnpmNextEditorSourceSpec extends PnpmWorkspaceEditorSourceSpec {
@@ -182,6 +222,28 @@ interface StandaloneNextSourceSpec {
   readonly baseOnlyPaths: readonly string[];
 }
 
+export interface NpmWasmEditorSourceSpec extends Omit<
+  NodeViteEditorSourceSpec,
+  "kind" | "id" | "nodeMajor" | "yarnVersion"
+> {
+  readonly kind: "npm-wasm";
+  readonly id: "opendaw";
+  readonly nodeMajor: 23;
+}
+
+export interface StaticEditorSourceSpec {
+  readonly kind: "static";
+  readonly id: "jspaint";
+  readonly name: string;
+  readonly source: string;
+  readonly version: string;
+  readonly revision: string;
+  readonly webDir: string;
+  readonly files: readonly string[];
+  readonly entryMarker: string;
+  readonly editableRoots: readonly string[];
+}
+
 export type EditorSourceSpec = (
   | StandaloneNextSourceSpec
   | RustTrunkEditorSourceSpec
@@ -189,8 +251,10 @@ export type EditorSourceSpec = (
   | NodeRollupEditorSourceSpec
   | NodeAngularEditorSourceSpec
   | BunViteEditorSourceSpec
+  | NpmWasmEditorSourceSpec
   | PnpmEditorSourceSpec
   | NpmViteEditorSourceSpec
+  | StaticEditorSourceSpec
 ) &
   EditorCapabilities & {
     // A production build of the pinned source, published by release CI and fetched on Get.
@@ -203,6 +267,7 @@ export type EditorSourceSpec = (
       readonly name: string;
       readonly description: string;
       readonly sha256: string;
+      readonly previousPatchIds?: readonly string[];
     }[];
   };
 
@@ -226,9 +291,6 @@ export const skylineEditorSpec: NpmViteEditorSourceSpec = {
     "src/assets/localization/fallback.strings",
   ],
 };
-
-// Univer stays out of the Store until its checks pass on a signed build.
-export const univerStoreEnabled: boolean = false;
 
 export const univerEditorSpec: PnpmViteEditorSourceSpec & EditorSourceSpec = {
   kind: "pnpm-vite",
@@ -270,10 +332,79 @@ export const univerEditorSpec: PnpmViteEditorSourceSpec & EditorSourceSpec = {
         "Search everyday formulas and add one below your selected cells, filled in for you. It never reads what is in your cells.",
       sha256: "bcce61c65082b90a82d7eea6c2844767278bd030ef92e71f87acb27e55992086",
     },
+    {
+      name: sourcePackages["univer-formula-auditor"].manifest.title,
+      description: sourcePackages["univer-formula-auditor"].manifest.description,
+      sha256: sourcePackages["univer-formula-auditor"].patchId,
+      previousPatchIds: sourcePackages["univer-formula-auditor"].previousPatchIds,
+    },
+    {
+      name: sourcePackages["univer-unpivot-columns"].manifest.title,
+      description: sourcePackages["univer-unpivot-columns"].manifest.description,
+      sha256: sourcePackages["univer-unpivot-columns"].patchId,
+    },
+    {
+      name: sourcePackages["univer-match-names"].manifest.title,
+      description: sourcePackages["univer-match-names"].manifest.description,
+      sha256: sourcePackages["univer-match-names"].patchId,
+    },
+    {
+      name: sourcePackages["univer-agent-mentions"].manifest.title,
+      description: sourcePackages["univer-agent-mentions"].manifest.description,
+      sha256: sourcePackages["univer-agent-mentions"].patchId,
+    },
+    {
+      name: sourcePackages["univer-compare-sheets"].manifest.title,
+      description: sourcePackages["univer-compare-sheets"].manifest.description,
+      sha256: sourcePackages["univer-compare-sheets"].patchId,
+    },
+    {
+      name: sourcePackages["univer-split-rows"].manifest.title,
+      description: sourcePackages["univer-split-rows"].manifest.description,
+      sha256: sourcePackages["univer-split-rows"].patchId,
+    },
+    {
+      name: sourcePackages["univer-quick-pivot"].manifest.title,
+      description: sourcePackages["univer-quick-pivot"].manifest.description,
+      sha256: sourcePackages["univer-quick-pivot"].patchId,
+    },
+    {
+      name: sourcePackages["univer-keep-latest"].manifest.title,
+      description: sourcePackages["univer-keep-latest"].manifest.description,
+      sha256: sourcePackages["univer-keep-latest"].patchId,
+    },
+    {
+      name: sourcePackages["univer-highlight-duplicates"].manifest.title,
+      description: sourcePackages["univer-highlight-duplicates"].manifest.description,
+      sha256: sourcePackages["univer-highlight-duplicates"].patchId,
+    },
   ],
 };
 
 export const editorSourceSpecs: readonly EditorSourceSpec[] = [
+  {
+    ...localEdition,
+    kind: "npm-wasm",
+    id: "opendaw",
+    name: "openDAW",
+    source: "https://github.com/andremichelle/openDAW",
+    version: "0.5.2",
+    revision: "8984bf5adf302d12e2da3a00200fc24e086d946e",
+    reviewedPatchSha256: sourcePackages["opendaw-strip-silence"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["opendaw-select-alternates"].manifest.title,
+        description: sourcePackages["opendaw-select-alternates"].manifest.description,
+        sha256: sourcePackages["opendaw-select-alternates"].patchId,
+      },
+    ],
+    webDir: "packages/app/studio",
+    nodeMajor: 23,
+    entryMarker: "openDAW Studio",
+    editableRoots: ["packages/app/studio/src/"],
+    extraExtensions: [".sass"],
+    baseOnlyPaths: ["packages/app/studio/src/boot.ts", "packages/lib/dom/src/css-utils.ts"],
+  },
   {
     kind: "rust-trunk",
     id: "figcraft",
@@ -283,6 +414,45 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     revision: "7caa0f2a188a0ce83e7d50562dfff50d81705d20",
     reviewedPatchSha256: sourcePackages["figcraft-classic"].patchId,
     previousReviewedPatchSha256: sourcePackages["figcraft-classic"].previousPatchIds,
+    additionalReviewedPatches: [
+      {
+        name: "Pinned Swatches",
+        description: sourcePackages["figcraft-swatch-pinning"].manifest.description,
+        sha256: sourcePackages["figcraft-swatch-pinning"].patchId,
+        previousPatchIds: sourcePackages["figcraft-swatch-pinning"].previousPatchIds,
+      },
+      {
+        name: sourcePackages["figcraft-export-presets"].manifest.title,
+        description: sourcePackages["figcraft-export-presets"].manifest.description,
+        sha256: sourcePackages["figcraft-export-presets"].patchId,
+        previousPatchIds: sourcePackages["figcraft-export-presets"].previousPatchIds,
+      },
+      {
+        name: "Merge shades",
+        description: sourcePackages["figcraft-merge-shades"].manifest.description,
+        sha256: sourcePackages["figcraft-merge-shades"].patchId,
+      },
+      {
+        name: "Compare gaps",
+        description: sourcePackages["figcraft-compare-gaps"].manifest.description,
+        sha256: sourcePackages["figcraft-compare-gaps"].patchId,
+      },
+      {
+        name: "Stress test text",
+        description: sourcePackages["figcraft-stress-test-text"].manifest.description,
+        sha256: sourcePackages["figcraft-stress-test-text"].patchId,
+      },
+      {
+        name: sourcePackages["figcraft-simulate-colorblindness"].manifest.title,
+        description: sourcePackages["figcraft-simulate-colorblindness"].manifest.description,
+        sha256: sourcePackages["figcraft-simulate-colorblindness"].patchId,
+      },
+      {
+        name: sourcePackages["figcraft-check-tap-zones"].manifest.title,
+        description: sourcePackages["figcraft-check-tap-zones"].manifest.description,
+        sha256: sourcePackages["figcraft-check-tap-zones"].patchId,
+      },
+    ],
     webDir: "apps/figcraft-web",
     cargoBin: "figcraft-web",
     cargoProfile: "web-release",
@@ -314,7 +484,17 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         name: "Darkroom Layout",
         description:
           "Edge-to-edge canvas under a compact dark header, translucent info bar, floating frosted Layers and Color Adjustments cards, and a separate far-right tool rail.",
-        sha256: "6b6e4f1a4538a1d0352a1af85724a1191f608b3443d7bc4f82927f112a860cf4",
+        sha256: "ba3550b99850438fc8c00ebf0ae41ba035b07a67be2d74eff78221f603653e7b",
+      },
+      {
+        name: sourcePackages["photocraft-separate-texture"].manifest.title,
+        description: sourcePackages["photocraft-separate-texture"].manifest.description,
+        sha256: sourcePackages["photocraft-separate-texture"].patchId,
+      },
+      {
+        name: sourcePackages["photocraft-check-fringes"].manifest.title,
+        description: sourcePackages["photocraft-check-fringes"].manifest.description,
+        sha256: sourcePackages["photocraft-check-fringes"].patchId,
       },
     ],
     canvasId: "photocraft_canvas",
@@ -328,6 +508,29 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     version: "0.23.2",
     revision: "1955e5635f37405e001a086eb00f06762d3296a7",
     reviewedPatchSha256: sourcePackages["pdfcraft-ocr"].patchId,
+    previousReviewedPatchSha256: sourcePackages["pdfcraft-ocr"].previousPatchIds,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["pdfcraft-agent-mentions"].manifest.title,
+        description: sourcePackages["pdfcraft-agent-mentions"].manifest.description,
+        sha256: sourcePackages["pdfcraft-agent-mentions"].patchId,
+      },
+      {
+        name: sourcePackages["pdfcraft-find-blanks"].manifest.title,
+        description: sourcePackages["pdfcraft-find-blanks"].manifest.description,
+        sha256: sourcePackages["pdfcraft-find-blanks"].patchId,
+      },
+      {
+        name: sourcePackages["pdfcraft-interleave-scans"].manifest.title,
+        description: sourcePackages["pdfcraft-interleave-scans"].manifest.description,
+        sha256: sourcePackages["pdfcraft-interleave-scans"].patchId,
+      },
+      {
+        name: sourcePackages["pdfcraft-split-spreads"].manifest.title,
+        description: sourcePackages["pdfcraft-split-spreads"].manifest.description,
+        sha256: sourcePackages["pdfcraft-split-spreads"].patchId,
+      },
+    ],
     webDir: "apps/pdfcraft-web",
     cargoBin: "pdfcraft-web",
     cargoProfile: "release",
@@ -337,6 +540,394 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
     canvasId: "pdfcraft",
     editableRoots: ["apps/pdfcraft-web/", "crates/"],
+  },
+  {
+    kind: "rust-trunk",
+    id: "deckcraft",
+    name: "DeckCraft",
+    source: "https://github.com/storytold/deckcraft",
+    version: "0.20.0",
+    revision: "99f845c691382f9d6e38d224cd19b617ac49096d",
+    reviewedPatchSha256: sourcePackages["deckcraft-estimate-pacing"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["deckcraft-flag-overflow"].manifest.title,
+        description: sourcePackages["deckcraft-flag-overflow"].manifest.description,
+        sha256: sourcePackages["deckcraft-flag-overflow"].patchId,
+      },
+    ],
+    webDir: "apps/deckcraft-web",
+    cargoBin: "deckcraft-web",
+    cargoProfile: "release",
+    wasmBindgen: "0.2.129",
+    minRustMinor: 95,
+    fontsSource: "https://github.com/storytold/craft-fonts",
+    fontsRevision: "37827adc41fd165f9a9234ac40f94dbad353aa69",
+    canvasId: "deckcraft_canvas",
+    editableRoots: ["apps/deckcraft-web/", "crates/"],
+  },
+  {
+    kind: "rust-trunk",
+    id: "wordcraft",
+    name: "WordCraft",
+    source: "https://github.com/storytold/wordcraft",
+    version: "0.21.0",
+    revision: "261c6192c03d90fe6de6ca2ccd4beae37f865159",
+    reviewedPatchSha256: sourcePackages["wordcraft-find-repeats"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["wordcraft-check-acronyms"].manifest.title,
+        description: sourcePackages["wordcraft-check-acronyms"].manifest.description,
+        sha256: sourcePackages["wordcraft-check-acronyms"].patchId,
+      },
+    ],
+    webDir: "apps/wordcraft-web",
+    cargoBin: "wordcraft-web",
+    cargoProfile: "release",
+    wasmBindgen: "0.2.129",
+    minRustMinor: 95,
+    fontsSource: "https://github.com/storytold/craft-fonts",
+    fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
+    canvasId: "wordcraft_canvas",
+    editableRoots: ["apps/wordcraft-web/", "crates/"],
+  },
+  {
+    kind: "rust-trunk",
+    id: "designcraft",
+    name: "DesignCraft",
+    source: "https://github.com/storytold/designcraft",
+    version: "0.22.0",
+    revision: "d1cedf0989c950dabd1204e6e343b40510f42feb",
+    reviewedPatchSha256: sourcePackages["designcraft-size-cover"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["designcraft-weigh-copies"].manifest.title,
+        description: sourcePackages["designcraft-weigh-copies"].manifest.description,
+        sha256: sourcePackages["designcraft-weigh-copies"].patchId,
+      },
+    ],
+    webDir: "apps/designcraft-web",
+    cargoBin: "designcraft-web",
+    cargoProfile: "release",
+    wasmBindgen: "0.2.129",
+    minRustMinor: 95,
+    fontsSource: "https://github.com/storytold/craft-fonts",
+    fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
+    canvasId: "designcraft_canvas",
+    editableRoots: ["apps/designcraft-web/", "crates/"],
+  },
+  {
+    kind: "rust-trunk",
+    id: "cadcraft",
+    name: "CADCraft",
+    source: "https://github.com/storytold/cadcraft",
+    version: "0.21.0",
+    revision: "8c0f7658a3cadea9c9b303bd1cc80b5108328bc6",
+    reviewedPatchSha256: sourcePackages["cadcraft-total-paths"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["cadcraft-group-circles"].manifest.title,
+        description: sourcePackages["cadcraft-group-circles"].manifest.description,
+        sha256: sourcePackages["cadcraft-group-circles"].patchId,
+      },
+    ],
+    webDir: "apps/cadcraft-web",
+    cargoBin: "cadcraft-web",
+    cargoProfile: "release",
+    wasmBindgen: "0.2.129",
+    minRustMinor: 95,
+    fontsSource: "https://github.com/storytold/craft-fonts",
+    fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
+    canvasId: "cadcraft_canvas",
+    editableRoots: ["apps/cadcraft-web/", "crates/"],
+  },
+  {
+    kind: "rust-trunk",
+    id: "filmcraft",
+    name: "FilmCraft",
+    source: "https://github.com/storytold/filmcraft",
+    version: "0.21.1",
+    revision: "b2853f13f27f3bafdaf96666f9c5f121bf98f7df",
+    reviewedPatchSha256: sourcePackages["filmcraft-copy-chapters"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["filmcraft-zoom-clicks"].manifest.title,
+        description: sourcePackages["filmcraft-zoom-clicks"].manifest.description,
+        sha256: sourcePackages["filmcraft-zoom-clicks"].patchId,
+      },
+    ],
+    webDir: "apps/filmcraft-web/web",
+    cargoBin: "filmcraft-web",
+    cargoProfile: "debug",
+    wasmBindgen: "0.2.129",
+    minRustMinor: 95,
+    fontsSource: "https://github.com/storytold/craft-fonts",
+    fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
+    canvasId: "filmcraft_canvas",
+    editableRoots: ["apps/filmcraft-web/", "crates/"],
+  },
+  {
+    kind: "rust-trunk",
+    id: "soundcraft",
+    name: "SoundCraft",
+    source: "https://github.com/storytold/soundcraft",
+    version: "0.21.0",
+    revision: "8e700934fd37f74377b21d8625329ac517012e54",
+    reviewedPatchSha256: sourcePackages["soundcraft-select-alternates"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["soundcraft-strum-chords"].manifest.title,
+        description: sourcePackages["soundcraft-strum-chords"].manifest.description,
+        sha256: sourcePackages["soundcraft-strum-chords"].patchId,
+      },
+    ],
+    webDir: "apps/soundcraft-web",
+    cargoBin: "soundcraft-web",
+    cargoProfile: "debug",
+    wasmBindgen: "0.2.129",
+    minRustMinor: 95,
+    fontsSource: "https://github.com/storytold/craft-fonts",
+    fontsRevision: "cc9269cd8d8258785dac603fba3122e5d2556795",
+    canvasId: "soundcraft_canvas",
+    editableRoots: ["apps/soundcraft-web/", "crates/"],
+  },
+  {
+    kind: "rust-trunk",
+    id: "materialcraft",
+    name: "MaterialCraft",
+    source: "https://github.com/storytold/materialcraft",
+    version: "0.5.0",
+    revision: "c913d46dd0d04061be13b885212dc366e6a89123",
+    reviewedPatchSha256: sourcePackages["materialcraft-find-dead-ends"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["materialcraft-trace-impact"].manifest.title,
+        description: sourcePackages["materialcraft-trace-impact"].manifest.description,
+        sha256: sourcePackages["materialcraft-trace-impact"].patchId,
+      },
+    ],
+    webDir: "apps/materialcraft-web",
+    cargoBin: "materialcraft-web",
+    cargoProfile: "wasm-release",
+    wasmBindgen: "0.2.130",
+    minRustMinor: 95,
+    fontsSource: "https://github.com/storytold/craft-fonts",
+    fontsRevision: "c1db6d1a8ed772191241c3d185e2104be84d8691",
+    canvasId: "materialcraft_canvas",
+    editableRoots: ["apps/materialcraft-web/", "crates/"],
+  },
+  {
+    kind: "rust-trunk",
+    id: "effectcraft",
+    name: "EffectCraft",
+    source: "https://github.com/storytold/effectcraft",
+    version: "0.26.0",
+    revision: "c9339144c4ed1c5fc58292273b1c2c81c6116b58",
+    reviewedPatchSha256: sourcePackages["effectcraft-find-gaps"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["effectcraft-find-busy-frames"].manifest.title,
+        description: sourcePackages["effectcraft-find-busy-frames"].manifest.description,
+        sha256: sourcePackages["effectcraft-find-busy-frames"].patchId,
+      },
+    ],
+    webDir: "apps/effectcraft-web/web",
+    cargoBin: "effectcraft-web",
+    cargoProfile: "release",
+    wasmBindgen: "0.2.129",
+    minRustMinor: 95,
+    fontsSource: "https://github.com/storytold/craft-fonts",
+    fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
+    canvasId: "effectcraft_canvas",
+    editableRoots: ["apps/effectcraft-web/", "crates/"],
+  },
+  {
+    kind: "rust-trunk",
+    id: "gridcraft",
+    name: "GridCraft",
+    source: "https://github.com/storytold/gridcraft",
+    version: "0.20.0",
+    revision: "fc9fd456b70041e7beced6d295085b83349c3ea3",
+    reviewedPatchSha256: sourcePackages["gridcraft-unpivot-columns"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["gridcraft-compare-sheets"].manifest.title,
+        description: sourcePackages["gridcraft-compare-sheets"].manifest.description,
+        sha256: sourcePackages["gridcraft-compare-sheets"].patchId,
+      },
+    ],
+    webDir: "apps/gridcraft-web",
+    cargoBin: "gridcraft-web",
+    cargoProfile: "release",
+    wasmBindgen: "0.2.129",
+    minRustMinor: 95,
+    fontsSource: "https://github.com/storytold/craft-fonts",
+    fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
+    canvasId: "gridcraft_canvas",
+    editableRoots: ["apps/gridcraft-web/", "crates/"],
+  },
+  {
+    kind: "rust-trunk",
+    id: "notecraft",
+    name: "NoteCraft",
+    source: "https://github.com/AlienTechSoftware/notecraft",
+    version: "0.0.34",
+    revision: "f3b267d4c2e13ea82058001ad140839b9d851b0e",
+    reviewedPatchSha256: sourcePackages["notecraft-show-backlinks"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["notecraft-find-broken-links"].manifest.title,
+        description: sourcePackages["notecraft-find-broken-links"].manifest.description,
+        sha256: sourcePackages["notecraft-find-broken-links"].patchId,
+      },
+    ],
+    webDir: "apps/notecraft-web",
+    cargoBin: "notecraft-web",
+    cargoProfile: "release",
+    wasmBindgen: "0.2.129",
+    minRustMinor: 95,
+    fontsSource: "https://github.com/storytold/craft-fonts",
+    fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
+    canvasId: "notecraft_canvas",
+    editableRoots: ["apps/notecraft-web/", "crates/"],
+    baseOnlyPaths: [
+      "Cargo.lock",
+      "Cargo.toml",
+      "apps/notecraft-web/Cargo.toml",
+      "apps/notecraft-web/Trunk.toml",
+      "crates/model/Cargo.toml",
+      "crates/ocr/Cargo.toml",
+      "crates/ui-egui/Cargo.toml",
+      "rust-toolchain.toml",
+      "vendor/eframe/src/web/events.rs",
+      "vendor/eframe/src/web/input.rs",
+    ],
+  },
+  {
+    kind: "rust-trunk",
+    id: "mailcraft",
+    name: "MailCraft",
+    source: "https://github.com/UCSLabs/mailcraft",
+    version: "0.17.1",
+    revision: "6fb3439400eccf50ff2627dd4f4383fc1e433c46",
+    reviewedPatchSha256: sourcePackages["mailcraft-split-inbox"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["mailcraft-check-audience"].manifest.title,
+        description: sourcePackages["mailcraft-check-audience"].manifest.description,
+        sha256: sourcePackages["mailcraft-check-audience"].patchId,
+      },
+    ],
+    webDir: "apps/mailcraft-web",
+    cargoBin: "mailcraft-web",
+    cargoProfile: "release",
+    wasmBindgen: "0.2.129",
+    minRustMinor: 95,
+    fontsSource: "https://github.com/storytold/craft-fonts",
+    fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
+    canvasId: "mailcraft_canvas",
+    editableRoots: ["apps/mailcraft-web/", "crates/"],
+  },
+  {
+    kind: "rust-trunk",
+    id: "vectorcraft",
+    name: "VectorCraft",
+    source: "https://github.com/storytold/vectorcraft",
+    version: "0.25.3",
+    revision: "c390b247d77ec5ee50ac5e2bde6acb41c7fa8b9d",
+    reviewedPatchSha256: sourcePackages["vectorcraft-compare-gaps"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["vectorcraft-flag-fractional-edges"].manifest.title,
+        description: sourcePackages["vectorcraft-flag-fractional-edges"].manifest.description,
+        sha256: sourcePackages["vectorcraft-flag-fractional-edges"].patchId,
+      },
+    ],
+    webDir: "apps/vectorcraft-web",
+    cargoBin: "vectorcraft-web",
+    cargoProfile: "debug",
+    wasmBindgen: "0.2.129",
+    minRustMinor: 95,
+    fontsSource: "https://github.com/storytold/craft-fonts",
+    fontsRevision: "16bbfc3d451fad51971ca3f2a28c1e69e279b67c",
+    canvasId: "vectorcraft_canvas",
+    editableRoots: ["apps/vectorcraft-web/", "crates/"],
+  },
+  {
+    kind: "rust-trunk",
+    id: "lightcraft",
+    name: "LightCraft",
+    source: "https://github.com/storytold/lightcraft",
+    version: "0.22.0",
+    revision: "84fad67b66816941bd8b35adf86f60ec5155413c",
+    reviewedPatchSha256: sourcePackages["lightcraft-focus-peaking"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["lightcraft-blink-compare"].manifest.title,
+        description: sourcePackages["lightcraft-blink-compare"].manifest.description,
+        sha256: sourcePackages["lightcraft-blink-compare"].patchId,
+      },
+    ],
+    webDir: "apps/lightcraft-web",
+    cargoBin: "lightcraft-web",
+    cargoProfile: "debug",
+    build: "xtask-web",
+    wasmBindgen: "0.2.129",
+    minRustMinor: 95,
+    fontsSource: "https://github.com/storytold/craft-fonts",
+    fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
+    canvasId: "lightcraft_canvas",
+    editableRoots: ["apps/lightcraft-web/", "crates/"],
+  },
+  {
+    kind: "rust-trunk",
+    id: "solidcraft",
+    name: "SolidCraft",
+    source: "https://github.com/tangency-labs/solidcraft",
+    version: "0.62.0",
+    revision: "dd93d97dabb9425838c3523bcd2a2a827ea37c09",
+    reviewedPatchSha256: sourcePackages["solidcraft-check-bed-fit"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["solidcraft-compare-blanks"].manifest.title,
+        description: sourcePackages["solidcraft-compare-blanks"].manifest.description,
+        sha256: sourcePackages["solidcraft-compare-blanks"].patchId,
+      },
+    ],
+    webDir: "apps/solidcraft-web",
+    cargoBin: "solidcraft-web",
+    cargoProfile: "web-release",
+    wasmBindgen: "0.2.129",
+    minRustMinor: 95,
+    fontsSource: "https://github.com/storytold/craft-fonts",
+    fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
+    canvasId: "solidcraft_canvas",
+    editableRoots: ["apps/solidcraft-web/", "crates/"],
+  },
+  {
+    kind: "rust-trunk",
+    id: "texturecraft",
+    name: "TextureCraft",
+    source: "https://github.com/storytold/texturecraft",
+    version: "0.7.3",
+    revision: "ba453860ff28cca2a571b95cebbe19753a8713e5",
+    reviewedPatchSha256: sourcePackages["texturecraft-check-seams"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["texturecraft-budget-maps"].manifest.title,
+        description: sourcePackages["texturecraft-budget-maps"].manifest.description,
+        sha256: sourcePackages["texturecraft-budget-maps"].patchId,
+      },
+    ],
+    webDir: "apps/texturecraft-web",
+    cargoBin: "texturecraft-web",
+    cargoProfile: "wasm-release",
+    wasmBindgen: "0.2.129",
+    minRustMinor: 95,
+    fontsSource: "https://github.com/storytold/craft-fonts",
+    fontsRevision: "aced4137c022f1f587624d48e81ec77e1914a9cc",
+    canvasId: "texturecraft_canvas",
+    editableRoots: ["apps/texturecraft-web/", "crates/"],
   },
   {
     kind: "node-vite",
@@ -356,9 +947,45 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         sha256: sourcePackages["excalidraw-dark"].patchId,
       },
       {
-        name: "Slides sidebar",
+        name: sourcePackages["excalidraw-slides"].manifest.title,
         description: sourcePackages["excalidraw-slides"].manifest.description,
         sha256: sourcePackages["excalidraw-slides"].patchId,
+        previousPatchIds: sourcePackages["excalidraw-slides"].previousPatchIds,
+      },
+      {
+        name: sourcePackages["excalidraw-paste-table"].manifest.title,
+        description: sourcePackages["excalidraw-paste-table"].manifest.description,
+        sha256: sourcePackages["excalidraw-paste-table"].patchId,
+      },
+      {
+        name: sourcePackages["excalidraw-insert-equation"].manifest.title,
+        description: sourcePackages["excalidraw-insert-equation"].manifest.description,
+        sha256: sourcePackages["excalidraw-insert-equation"].patchId,
+      },
+      {
+        name: "Export grid",
+        description: sourcePackages["excalidraw-export-grid"].manifest.description,
+        sha256: sourcePackages["excalidraw-export-grid"].patchId,
+      },
+      {
+        name: "Highlight words",
+        description: sourcePackages["excalidraw-highlight-words"].manifest.description,
+        sha256: sourcePackages["excalidraw-highlight-words"].patchId,
+      },
+      {
+        name: "Select branch",
+        description: sourcePackages["excalidraw-select-branch"].manifest.description,
+        sha256: sourcePackages["excalidraw-select-branch"].patchId,
+      },
+      {
+        name: "Tidy diagram",
+        description: sourcePackages["excalidraw-tidy-diagram"].manifest.description,
+        sha256: sourcePackages["excalidraw-tidy-diagram"].patchId,
+      },
+      {
+        name: "Agent mentions",
+        description: sourcePackages["excalidraw-agent-mentions"].manifest.description,
+        sha256: sourcePackages["excalidraw-agent-mentions"].patchId,
       },
     ],
     webDir: "excalidraw-app",
@@ -376,6 +1003,30 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     version: "2.0.0-e8d35e0",
     revision: "e8d35e0fb66eb16eff6fe8fc773eabcbb7128de3",
     reviewedPatchSha256: sourcePackages["squoosh-batch"].patchId,
+    previousReviewedPatchSha256: sourcePackages["squoosh-batch"].previousPatchIds,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["squoosh-presets"].manifest.title,
+        description: sourcePackages["squoosh-presets"].manifest.description,
+        sha256: sourcePackages["squoosh-presets"].patchId,
+        previousPatchIds: sourcePackages["squoosh-presets"].previousPatchIds,
+      },
+      {
+        name: sourcePackages["squoosh-crop-freely"].manifest.title,
+        description: sourcePackages["squoosh-crop-freely"].manifest.description,
+        sha256: sourcePackages["squoosh-crop-freely"].patchId,
+      },
+      {
+        name: sourcePackages["squoosh-choose-background"].manifest.title,
+        description: sourcePackages["squoosh-choose-background"].manifest.description,
+        sha256: sourcePackages["squoosh-choose-background"].patchId,
+      },
+      {
+        name: sourcePackages["squoosh-limit-size"].manifest.title,
+        description: sourcePackages["squoosh-limit-size"].manifest.description,
+        sha256: sourcePackages["squoosh-limit-size"].patchId,
+      },
+    ],
     webDir: ".",
     nodeMajor: 22,
     entryMarker: "squoosh",
@@ -389,18 +1040,17 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     version: "20.3.2",
     revision: "6b023e11b87c2e5087950ac203eea941e4d79ade",
     reviewedPatchSha256: sourcePackages["super-productivity-focus3"].patchId,
+    previousReviewedPatchSha256: sourcePackages["super-productivity-focus3"].previousPatchIds,
     additionalReviewedPatches: [
       {
-        name: "All Tasks",
-        description:
-          "See every task across Inbox, projects and backlog in one filterable master list.",
-        sha256: sourcePackages["super-productivity-alltasks"].patchId,
+        name: "Reschedule overdue tasks",
+        description: "Move missed plans together without changing deadlines.",
+        sha256: sourcePackages["super-productivity-freshstart"].patchId,
       },
       {
-        name: "Overdue Fresh Start",
-        description:
-          "Reschedule soft-planned overdue tasks with explicit selection and Undo while leaving deadlines, times, reminders and repeats untouched.",
-        sha256: sourcePackages["super-productivity-freshstart"].patchId,
+        name: sourcePackages["super-productivity-quick-capture"].manifest.title,
+        description: sourcePackages["super-productivity-quick-capture"].manifest.description,
+        sha256: sourcePackages["super-productivity-quick-capture"].patchId,
       },
     ],
     webDir: ".",
@@ -416,6 +1066,20 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     version: "0.10.42",
     revision: "929059f380980ee733dcf44edc1784ac25eabab1",
     reviewedPatchSha256: sourcePackages["hyperframes-narration"].patchId,
+    previousReviewedPatchSha256: sourcePackages["hyperframes-narration"].previousPatchIds,
+    additionalReviewedPatches: [
+      {
+        name: "Copy chapters",
+        description:
+          "Paste a finished list of chapter titles and timestamps straight into a video description.",
+        sha256: sourcePackages["hyperframes-copy-chapters"].patchId,
+      },
+      {
+        name: sourcePackages["hyperframes-zoom-clicks"].manifest.title,
+        description: sourcePackages["hyperframes-zoom-clicks"].manifest.description,
+        sha256: sourcePackages["hyperframes-zoom-clicks"].patchId,
+      },
+    ],
     webDir: "packages/studio",
     nodeMajor: 22,
     bunVersion: "1.4.5",
@@ -434,12 +1098,24 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     source: "https://github.com/PostHog/posthog",
     version: "2026-12-15",
     revision: "91bf421c3992a75773e7b2a5194978f76b57fa22",
-    reviewedPatchSha256: sourcePackages["posthog-dense"].patchId,
+    reviewedPatchSha256: sourcePackages["posthog-pin-baseline"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["posthog-rotate-dashboards"].manifest.title,
+        description: sourcePackages["posthog-rotate-dashboards"].manifest.summary,
+        sha256: sourcePackages["posthog-rotate-dashboards"].patchId,
+      },
+    ],
     webDir: "frontend",
     nodeMajor: 26,
     pnpmVersion: "11.28.5",
     entryMarker: "root",
-    editableRoots: ["frontend/src/", "frontend/build.mjs", "products/dashboards/frontend/"],
+    editableRoots: [
+      "frontend/src/",
+      "frontend/build.mjs",
+      "products/dashboards/frontend/",
+      "products/product_analytics/frontend/insights/shared/BoldNumber/BoldNumber.tsx",
+    ],
     installFilters: ["@posthog/frontend..."],
     build: { program: "node", args: ["build.mjs"] },
     distDir: "dist",
@@ -474,6 +1150,14 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     version: "2.5.1",
     revision: "d98c6c183c72d0f9aa66108721b2a27c04936df2",
     reviewedPatchSha256: sourcePackages["opencode-review"].patchId,
+    previousReviewedPatchSha256: sourcePackages["opencode-review"].previousPatchIds,
+    additionalReviewedPatches: [
+      {
+        name: "Diff bookmarks",
+        description: sourcePackages["opencode-diff-bookmarks"].manifest.description,
+        sha256: sourcePackages["opencode-diff-bookmarks"].patchId,
+      },
+    ],
     webDir: "packages/app",
     nodeMajor: 22,
     bunVersion: "1.4.5",
@@ -490,7 +1174,46 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     source: "https://github.com/open-pencil/open-pencil",
     version: "0.19.0-beta.1",
     revision: "c67206c77864d0c4cf45d5852e217cc20943f676",
-    reviewedPatchSha256: sourcePackages["openpencil-comments"].patchId,
+    reviewedPatchSha256: sourcePackages["openpencil-agent-mentions"].patchId,
+    previousReviewedPatchSha256: sourcePackages["openpencil-agent-mentions"].previousPatchIds,
+    additionalReviewedPatches: [
+      {
+        name: "Compare gaps",
+        description: sourcePackages["openpencil-spacing-guides"].manifest.description,
+        sha256: sourcePackages["openpencil-spacing-guides"].patchId,
+        previousPatchIds: sourcePackages["openpencil-spacing-guides"].previousPatchIds,
+      },
+      {
+        name: "Remap fonts",
+        description: sourcePackages["openpencil-remap-fonts"].manifest.description,
+        sha256: sourcePackages["openpencil-remap-fonts"].patchId,
+      },
+      {
+        name: "Stress test text",
+        description: sourcePackages["openpencil-stress-test-text"].manifest.description,
+        sha256: sourcePackages["openpencil-stress-test-text"].patchId,
+      },
+      {
+        name: "Preview breakpoints",
+        description: sourcePackages["openpencil-preview-breakpoints"].manifest.description,
+        sha256: sourcePackages["openpencil-preview-breakpoints"].patchId,
+      },
+      {
+        name: "Simulate colorblindness",
+        description: sourcePackages["openpencil-simulate-colorblindness"].manifest.description,
+        sha256: sourcePackages["openpencil-simulate-colorblindness"].patchId,
+      },
+      {
+        name: "Export sets",
+        description: sourcePackages["openpencil-export-sets"].manifest.description,
+        sha256: sourcePackages["openpencil-export-sets"].patchId,
+      },
+      {
+        name: "Merge shades",
+        description: sourcePackages["openpencil-merge-shades"].manifest.description,
+        sha256: sourcePackages["openpencil-merge-shades"].patchId,
+      },
+    ],
     webDir: ".",
     nodeMajor: 22,
     bunVersion: "1.4.5",
@@ -531,7 +1254,35 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     source: "https://github.com/open-slide/open-slide",
     version: "2.6.0",
     revision: "94bd950352398dff9066ef6962dc7b26428fdf9b",
-    reviewedPatchSha256: sourcePackages["openslide-comments"].patchId,
+    reviewedPatchSha256: sourcePackages["openslide-agent-mentions"].patchId,
+    previousReviewedPatchSha256: sourcePackages["openslide-agent-mentions"].previousPatchIds,
+    additionalReviewedPatches: [
+      {
+        name: "Skip slides",
+        description: sourcePackages["openslide-skip-slides"].manifest.description,
+        sha256: sourcePackages["openslide-skip-slides"].patchId,
+      },
+      {
+        name: "Rehearse slide timing",
+        description: sourcePackages["openslide-speaker-notes"].manifest.description,
+        sha256: sourcePackages["openslide-speaker-notes"].patchId,
+      },
+      {
+        name: sourcePackages["openslide-print-handouts"].manifest.title,
+        description: sourcePackages["openslide-print-handouts"].manifest.description,
+        sha256: sourcePackages["openslide-print-handouts"].patchId,
+      },
+      {
+        name: sourcePackages["openslide-loop-slides"].manifest.title,
+        description: sourcePackages["openslide-loop-slides"].manifest.description,
+        sha256: sourcePackages["openslide-loop-slides"].patchId,
+      },
+      {
+        name: sourcePackages["openslide-speaker-teleprompter"].manifest.title,
+        description: sourcePackages["openslide-speaker-teleprompter"].manifest.description,
+        sha256: sourcePackages["openslide-speaker-teleprompter"].patchId,
+      },
+    ],
     webDir: "apps/demo",
     nodeMajor: 26,
     pnpmVersion: "10.17.0",
@@ -563,9 +1314,60 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     ],
     baseOnlyPaths: ["servers/nextjs/next.config.mjs", "servers/nextjs/lib/agentNativeBridge.ts"],
   },
+  {
+    ...localEdition,
+    kind: "pnpm-vite",
+    id: "pireel",
+    name: "Pireel",
+    source: "https://github.com/pireel/pireel",
+    version: "0.1.0",
+    revision: "f5a06e00da77573c52b324864a3742f5ca706aa5",
+    reviewedPatchSha256: sourcePackages["pireel-import-captions"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["pireel-correct-all"].manifest.title,
+        description: sourcePackages["pireel-correct-all"].manifest.description,
+        sha256: sourcePackages["pireel-correct-all"].patchId,
+      },
+    ],
+    webDir: "apps/studio-oss",
+    nodeMajor: 26,
+    pnpmVersion: "9.12.0",
+    entryMarker: "Pireel Studio",
+    editableRoots: ["packages/studio-ui/src/", "apps/studio-oss/src/"],
+    baseOnlyPaths: ["packages/studio-engine/src/caption-word-edit.ts"],
+    installFilters: [],
+    workspacePrereqs: [],
+    build: { program: "pnpm", args: ["exec", "vite", "build"] },
+    distDir: "dist",
+  },
+  {
+    ...localEdition,
+    kind: "static",
+    id: jspaintSource.id,
+    name: "JS Paint",
+    source: jspaintSource.upstream,
+    version: jspaintSource.version,
+    revision: jspaintSource.revision,
+    reviewedPatchSha256: sourcePackages["jspaint-mirror-brush"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["jspaint-tile-preview"].manifest.title,
+        description: sourcePackages["jspaint-tile-preview"].manifest.description,
+        sha256: sourcePackages["jspaint-tile-preview"].patchId,
+      },
+    ],
+    webDir: ".",
+    files: jspaintSource.files,
+    entryMarker: "JS Paint",
+    editableRoots: ["index.html", "src/", "styles/"],
+  },
   ...(skylineRelease ? [skylineEditorSpec] : []),
-  ...(univerStoreEnabled ? [univerEditorSpec] : []),
+  univerEditorSpec,
 ];
+
+// These curated editors run in dedicated cross-origin-isolated WebContentsView tabs.
+export const isolatedSourceTabs: ReadonlySet<string> = new Set(["opendaw", "pireel"]);
 
 export function editorSourceById(id: string): EditorSourceSpec | undefined {
   return editorSourceSpecs.find((spec) => spec.id === id);
@@ -577,18 +1379,36 @@ export function isSourceEditableEditor(id: string): id is EditorSourceSpec["id"]
 
 // Shared by the editable idea and the matching pinned patch when adapting it.
 export const editorPatchIntents = {
+  posthog: sourcePackages["posthog-pin-baseline"].manifest.metadata.intent,
+  pireel: sourcePackages["pireel-import-captions"].manifest.metadata.intent,
+  opendaw: sourcePackages["opendaw-strip-silence"].manifest.metadata.intent,
   figcraft: sourcePackages["figcraft-classic"].manifest.metadata.intent,
   photocraft: sourcePackages["photocraft-history"].manifest.metadata.intent,
   pdfcraft: sourcePackages["pdfcraft-ocr"].manifest.metadata.intent,
+  deckcraft: sourcePackages["deckcraft-estimate-pacing"].manifest.metadata.intent,
+  wordcraft: sourcePackages["wordcraft-find-repeats"].manifest.metadata.intent,
+  designcraft: sourcePackages["designcraft-size-cover"].manifest.metadata.intent,
+  cadcraft: sourcePackages["cadcraft-total-paths"].manifest.metadata.intent,
+  filmcraft: sourcePackages["filmcraft-copy-chapters"].manifest.metadata.intent,
+  soundcraft: sourcePackages["soundcraft-select-alternates"].manifest.metadata.intent,
+  materialcraft: sourcePackages["materialcraft-find-dead-ends"].manifest.metadata.intent,
+  effectcraft: sourcePackages["effectcraft-find-gaps"].manifest.metadata.intent,
+  gridcraft: sourcePackages["gridcraft-unpivot-columns"].manifest.metadata.intent,
+  notecraft: sourcePackages["notecraft-show-backlinks"].manifest.metadata.intent,
+  mailcraft: sourcePackages["mailcraft-split-inbox"].manifest.metadata.intent,
+  vectorcraft: sourcePackages["vectorcraft-compare-gaps"].manifest.metadata.intent,
+  lightcraft: sourcePackages["lightcraft-focus-peaking"].manifest.metadata.intent,
+  solidcraft: sourcePackages["solidcraft-check-bed-fit"].manifest.metadata.intent,
+  texturecraft: sourcePackages["texturecraft-check-seams"].manifest.metadata.intent,
   hyperframes: sourcePackages["hyperframes-narration"].manifest.metadata.intent,
   opencode: sourcePackages["opencode-review"].manifest.metadata.intent,
   squoosh: sourcePackages["squoosh-batch"].manifest.metadata.intent,
   excalidraw: sourcePackages["excalidraw-code"].manifest.metadata.intent,
   "super-productivity": sourcePackages["super-productivity-focus3"].manifest.metadata.intent,
-  posthog: sourcePackages["posthog-dense"].manifest.metadata.intent,
-  openslide: sourcePackages["openslide-comments"].manifest.metadata.intent,
+  openslide: sourcePackages["openslide-agent-mentions"].manifest.metadata.intent,
+  openpencil: sourcePackages["openpencil-agent-mentions"].manifest.metadata.intent,
+  jspaint: sourcePackages["jspaint-mirror-brush"].manifest.metadata.intent,
   presenton: sourcePackages["presenton-comments"].manifest.metadata.intent,
-  openpencil: sourcePackages["openpencil-comments"].manifest.metadata.intent,
   opendesign: sourcePackages["opendesign-comments"].manifest.metadata.intent,
   univer:
     "Add an Ask button that shows the exact cells I selected, then asks one of my local agents about only those cells. Show what will be sent before I press Ask, send nothing until I do, and show the answer in the same window. Verify that closing the window shares nothing and that my sheet is unchanged.",

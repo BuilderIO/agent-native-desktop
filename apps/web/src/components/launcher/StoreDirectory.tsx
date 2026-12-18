@@ -3,13 +3,14 @@ import { useEffect, useState } from "react";
 import { Button } from "../ui/button";
 import { source } from "./sourceClient";
 
-export function useStoreDirectory(action: "communityList" | "modDirectory") {
+export function useStoreDirectory(action: "communityList" | "modDirectory", enabled = true) {
   const gt = useGT();
   const [data, setData] = useState<Awaited<ReturnType<typeof source>>>();
   const [attempt, setAttempt] = useState(0);
   const [failedAttempt, setFailedAttempt] = useState<number>();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read the approved directory on mount and explicit retries, ignoring a departed page.
   useEffect(() => {
+    if (!enabled) return;
     let live = true;
     void source({ action }).then(
       (reply) => {
@@ -22,7 +23,7 @@ export function useStoreDirectory(action: "communityList" | "modDirectory") {
     return () => {
       live = false;
     };
-  }, [action, attempt]);
+  }, [action, attempt, enabled]);
 
   // Keep the focused button and its space while offline, even at the end of a long catalog.
   const pending = failedAttempt !== attempt;

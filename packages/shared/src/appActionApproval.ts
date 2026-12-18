@@ -745,8 +745,7 @@ export function describeAppTool(
   return { appName, title, outcome };
 }
 
-const agentNativeToolPattern =
-  /(?:^|[._/]|__)(agent_native_(?:create_content|edit_selection|update_elements|set_canvas_background|app_call|app_open|app_get|app_import_github|app_open_recent|apply_source|prepare_source|dbeaver_script|tabs))$/;
+const agentNativeToolPattern = /(?:^|[._/]|__)(agent_native_[a-z0-9_]+)$/;
 
 const pluralize = (count: number, singular: string, plural = `${singular}s`) =>
   `${count} ${count === 1 ? singular : plural}`;
@@ -845,6 +844,7 @@ export function summarizeAgentNativeToolCall(toolName: string, input: unknown): 
       const described = describeAppTool("agent_native_app_open", record, undefined, "running");
       return described?.title ?? "Open an app.";
     }
+    case "agent_native_app_pin_to_dock":
     case "agent_native_app_get": {
       const app =
         typeof record.query === "string" && record.query.trim()
@@ -852,6 +852,8 @@ export function summarizeAgentNativeToolCall(toolName: string, input: unknown): 
           : typeof record.app === "string" && record.app.trim()
             ? shortText(record.app, 60)
             : "";
+      if (canonical === "agent_native_app_pin_to_dock")
+        return `Pin ${app || "an app"} to the Dock.`;
       const action = record.action === "open" ? "Open" : "Install";
       return app ? `${action} ${app}.` : `${action} an app.`;
     }
@@ -864,10 +866,23 @@ export function summarizeAgentNativeToolCall(toolName: string, input: unknown): 
             : "";
       return repo ? `Import ${repo} from GitHub.` : "Import an app from GitHub.";
     }
+    case "agent_native_app_verify_import":
+      return "Verify the imported local app preview.";
     case "agent_native_app_open_recent": {
       const query =
         typeof record.query === "string" && record.query.trim() ? shortText(record.query, 60) : "";
       return query ? `Open recent item "${query}".` : "Open a recent item.";
+    }
+    case "agent_native_manage_app": {
+      const target =
+        record.target === "mac_app" ? "the Mac app" : record.target === "t3" ? "T3" : "Desktop";
+      const verb =
+        record.action === "install"
+          ? "Install"
+          : record.action === "update"
+            ? "Update"
+            : "Check for updates to";
+      return `${verb} ${target}.`;
     }
     case "agent_native_apply_source":
       return "Build and apply your source edits to the open app.";

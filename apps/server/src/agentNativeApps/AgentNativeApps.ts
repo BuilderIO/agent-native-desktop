@@ -538,8 +538,9 @@ const make = Effect.gen(function* () {
   // Keep the exact encoded revision only while writes overlap. A late write must restore the
   // newest bytes without minting a second revision for the same approval.
   const mutations = new Map<string, { pending: number; latest: string | undefined }>();
-  const connectionChanged = () =>
+  const connectionChanged = (outcomeUnknown = false) =>
     new AgentNativeAppError({
+      ...(outcomeUnknown ? { outcomeUnknown } : {}),
       kind: "unavailable",
       message:
         "The workspace app connection changed. Check the current account and whether the action completed before retrying.",
@@ -750,8 +751,8 @@ const make = Effect.gen(function* () {
     const epoch = connectionEpoch(entry, connection);
     if (epoch !== credentialEpoch(entry)) return yield* connectionChanged();
     const result = yield* Effect.result(request(run));
-    // A late 401 must not disconnect a newer sign-in.
-    if (epoch !== credentialEpoch(entry)) return yield* connectionChanged();
+    // A late response cannot change a newer sign-in or prove a write never ran.
+    if (epoch !== credentialEpoch(entry)) return yield* connectionChanged(true);
     if (result._tag === "Failure") {
       if (result.failure.kind === "unauthorized") yield* changeConnection(entry);
       return yield* result.failure;

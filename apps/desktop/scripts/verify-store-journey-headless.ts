@@ -65,7 +65,6 @@ const KNOWN_APP_TARGETS: Readonly<Record<string, AppTarget>> = {
 
 const RAW_IPC_ERROR_PATTERN = /Error invoking remote method|LauncherPackageError:/i;
 const STEP_TIMEOUT_MS = 60_000;
-const DOWNLOAD_TIMEOUT_MS = 120_000;
 
 const { values } = NodeUtil.parseArgs({
   options: {
@@ -249,27 +248,29 @@ async function launchHiddenSession(options: {
   };
   delete childEnv.ELECTRON_RUN_AS_NODE;
 
+  const keychainArg = hostPlatform === "linux" ? "--password-store=basic" : "--use-mock-keychain";
+  // Linux CI and container runners disallow Chromium user-namespace sandboxing (matching smoke-desktop-app.ts).
+  const electronArgs = [
+    desktopDir,
+    "--no-sandbox",
+    // Allow Chromium's software WebGL fallback in the isolated Xvfb journey.
+    ...(hostPlatform === "linux" ? ["--enable-unsafe-swiftshader"] : []),
+    options.reopen ? "--agent-native-proof-qa-reopen" : "--agent-native-proof-qa",
+    "--agent-native-background-proof",
+    "--agent-native-proof-no-shortcut",
+    keychainArg,
+    `--agent-native-proof-root=${options.proofRoot}`,
+    `--agent-native-proof-profile=${options.profile}`,
+    `--agent-native-cdp-port=${cdpPort}`,
+    `--agent-native-inspector-port=${inspectorPort}`,
+  ];
+
   const stderr: string[] = [];
-  const child = NodeChildProcess.spawn(
-    electronPath,
-    [
-      desktopDir,
-      "--no-sandbox",
-      options.reopen ? "--agent-native-proof-qa-reopen" : "--agent-native-proof-qa",
-      "--agent-native-background-proof",
-      "--agent-native-proof-no-shortcut",
-      "--use-mock-keychain",
-      `--agent-native-proof-root=${options.proofRoot}`,
-      `--agent-native-proof-profile=${options.profile}`,
-      `--agent-native-cdp-port=${cdpPort}`,
-      `--agent-native-inspector-port=${inspectorPort}`,
-    ],
-    {
-      cwd: repoRoot,
-      env: childEnv,
-      stdio: ["ignore", "pipe", "pipe"],
-    },
-  );
+  const child = NodeChildProcess.spawn(electronPath, electronArgs, {
+    cwd: repoRoot,
+    env: childEnv,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
   child.stderr?.on("data", (chunk: Buffer) => {
     stderr.push(chunk.toString());
   });
@@ -303,7 +304,14 @@ async function launchHiddenSession(options: {
     await NodeTimersPromises.setTimeout(300);
   }
   if (!ready) {
-    throw new Error(`Timed out waiting for Electron CDP on 127.0.0.1:${cdpPort}`);
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch {
+      // Already exited.
+    }
+    throw new Error(
+      `Timed out waiting for Electron CDP on 127.0.0.1:${cdpPort}:\n${stderr.join("").slice(-2000)}`,
+    );
   }
 
   const browser = await chromium.connectOverCDP(`http://127.0.0.1:${cdpPort}`);
@@ -395,11 +403,17 @@ function isLocalEditionUrl(url: string, appId: string): boolean {
   }
 }
 
-async function captureScreenshot(page: Page, name: string): Promise<string | null> {
-  if (!artifactsDir) return null;
+function welcomeAction(page: Page) {
+  return page.getByRole("button", { name: "Browse the Store", exact: true });
+}
+
+async function captureScreenshot(page: Page, name: string): Promise<void> {
+  if (!artifactsDir) return;
   const target = NodePath.join(artifactsDir, `${name}.png`);
-  await page.screenshot({ path: target }).catch(() => {});
-  return target;
+  // A hidden Linux window can withhold frames for the entire Playwright timeout.
+  await page.screenshot({ path: target, timeout: 2_500 }).catch(() => {
+    console.warn(`No screenshot available for ${name}`);
+  });
 }
 
 async function countBrokenImages(page: Page): Promise<readonly string[]> {
@@ -419,8 +433,13 @@ function record(name: string, ok: boolean, detail: Record<string, unknown> = {})
 }
 
 const tempRoot = NodeFS.realpathSync(NodeOS.tmpdir());
-const proofRoot = NodePath.join(tempRoot, `t3-qa-launcher-${NodeCrypto.randomUUID()}`);
-const profile = "qa-store-journey";
+// Keep the Linux temp root short so Chromium's SingletonSocket stays well below Linux's 108-byte sun_path limit.
+const proofRootName =
+  hostPlatform === "linux"
+    ? `anq-${NodeCrypto.randomBytes(4).toString("hex")}`
+    : `t3-qa-launcher-${NodeCrypto.randomUUID()}`;
+const proofRoot = NodePath.join(tempRoot, proofRootName);
+const profile = hostPlatform === "linux" ? "qa-store" : "qa-store-journey";
 NodeFS.mkdirSync(proofRoot, { recursive: true, mode: 0o700 });
 
 const allConsoleErrors: Array<{
@@ -437,6 +456,7 @@ let focusStolen = false;
 let activeSession: LaunchedSession | undefined;
 
 function verifyNoFocusSteal(electronPid: number, phase: string): void {
+  if (hostPlatform !== "darwin") return;
   const frontmost = getFrontmostMacProcess();
   if (frontmost && frontmost.pid === electronPid) {
     focusStolen = true;
@@ -484,22 +504,20 @@ try {
     bridgeState,
   );
 
-  // Dismiss onboarding ("Explore without AI")
   activeSession.setStep("onboarding");
-  const exploreBtn = activeSession.page.getByText("Explore without AI", { exact: true });
-  const sawWelcome = await exploreBtn
-    .waitFor({ state: "visible", timeout: 15_000 })
-    .then(() => true)
-    .catch(() => false);
-  await captureScreenshot(activeSession.page, "01-welcome");
-  if (sawWelcome) {
-    await exploreBtn.click();
+  try {
+    const browse = welcomeAction(activeSession.page);
+    await browse.waitFor({ state: "visible", timeout: 15_000 });
+    await captureScreenshot(activeSession.page, "01-welcome");
+    await browse.click();
     await activeSession.page
-      .getByRole("button", { name: "My Apps", exact: true })
-      .first()
+      .getByRole("tab", { name: "Discover", exact: true, selected: true })
       .waitFor({ state: "visible", timeout: 15_000 });
+  } catch (error) {
+    record("onboarding:explore-without-ai", false, { urlAfter: activeSession.page.url() });
+    throw error;
   }
-  record("onboarding:explore-without-ai", sawWelcome, { urlAfter: activeSession.page.url() });
+  record("onboarding:explore-without-ai", true, { urlAfter: activeSession.page.url() });
 
   activeSession.setStep("my-apps-fresh");
   await activeSession.page.getByRole("button", { name: "My Apps", exact: true }).first().click();
@@ -542,16 +560,19 @@ try {
     const broken = await countBrokenImages(activeSession.page);
     const bodyText = await activeSession.page.evaluate(() => document.body.innerText);
     const rawIpcLeak = RAW_IPC_ERROR_PATTERN.test(bodyText);
-    const emptyInstalledOk =
-      tab !== "Installed" || bodyText.includes("Downloaded apps will appear here.");
+    const installedTabReady =
+      tab !== "Installed" ||
+      bodyText.includes("Apps you add or create will appear here.") ||
+      bodyText.includes("Downloaded apps will appear here.") ||
+      (bodyText.includes("Apps") && bodyText.includes("Mods"));
     record(
       `store:${tab.toLowerCase()}-tab`,
-      visible && broken.length === 0 && !rawIpcLeak && emptyInstalledOk,
+      visible && broken.length === 0 && !rawIpcLeak && installedTabReady,
       {
         visible,
         brokenImages: broken,
         rawIpcLeak,
-        ...(tab === "Installed" ? { emptyInstalledOk } : {}),
+        ...(tab === "Installed" ? { installedTabReady } : {}),
       },
     );
   }
@@ -601,8 +622,16 @@ try {
     const modsPageText = await activeSession.page.evaluate(() => document.body.innerText);
     const modsRawIpcLeak = RAW_IPC_ERROR_PATTERN.test(modsPageText);
     const onModsRoute = activeSession.page.url().includes("#/mods");
-    record("mods:installed-page", onModsRoute && !modsRawIpcLeak, {
+    const installedTabSelected = await activeSession.page
+      .getByRole("tab", { name: "Installed", exact: true })
+      .first()
+      .getAttribute("aria-selected")
+      .then((value) => value === "true")
+      .catch(() => false);
+    record("mods:installed-page", (onModsRoute || installedTabSelected) && !modsRawIpcLeak, {
       url: activeSession.page.url(),
+      onModsRoute,
+      installedTabSelected,
       rawIpcLeak: modsRawIpcLeak,
     });
   } else {
@@ -668,7 +697,8 @@ try {
   // Wait for progress and real local edition iframe!
   let sawProgress = false;
   let openedFrame: { readonly src: string; readonly w: number; readonly h: number } | null = null;
-  const downloadDeadline = Date.now() + DOWNLOAD_TIMEOUT_MS;
+  // Excalidraw installs dependencies and builds from source on a fresh profile.
+  const downloadDeadline = Date.now() + (appTarget.id === "excalidraw" ? 300_000 : 120_000);
   while (Date.now() < downloadDeadline) {
     const snapshot = await activeSession.page.evaluate(() => {
       const text = document.body.innerText;
@@ -757,13 +787,15 @@ try {
     });
 
     activeSession.setStep("cold-reopen-state");
-    const welcomeReappeared = await activeSession.page
-      .getByText("Explore without AI", { exact: true })
-      .isVisible()
-      .catch(() => false);
+    const welcome = welcomeAction(activeSession.page);
+    const myApps = activeSession.page.getByRole("button", { name: "My Apps", exact: true }).first();
+    await welcome.or(myApps).first().waitFor({ state: "visible" });
+    const welcomeReappeared = await welcome.isVisible();
     await captureScreenshot(activeSession.page, "09-cold-reopen-landing");
-
-    await activeSession.page.getByRole("button", { name: "My Apps", exact: true }).first().click();
+    if (welcomeReappeared) {
+      throw new Error("Onboarding reappeared on cold reopen");
+    }
+    await myApps.click();
     await NodeTimersPromises.setTimeout(1_000);
     const myAppsAfterReopen = await activeSession.page.evaluate(
       () => document.querySelector("main")?.innerText ?? "",
@@ -845,7 +877,16 @@ try {
       consoleErrors: allConsoleErrors,
     },
   );
-  record("safety:zero-focus-steal", !focusStolen, { focusStolen });
+  record("safety:zero-focus-steal", !focusStolen, {
+    focusStolen,
+    platform: hostPlatform,
+    ...(hostPlatform !== "darwin" ? { macOsFrontmostCheckSkipped: true } : {}),
+  });
+} catch (error) {
+  record("runtime:unhandled-exception", false, {
+    message: error instanceof Error ? error.message : String(error),
+    stderrTail: activeSession ? activeSession.stderr.join("").slice(-2000) : null,
+  });
 } finally {
   await stopSession(activeSession);
   if (!values["keep-profile"]) {

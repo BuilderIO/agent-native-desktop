@@ -155,13 +155,8 @@ it("omits stock controls and never borrows screenshots for unknown mods", () => 
     "simple-sidebar",
     "figcraft-classic",
     "photocraft-history",
-    "pdfcraft-ocr",
     "squoosh-batch",
     "excalidraw-code",
-    "hyperframes-narration",
-    "super-productivity-focus3",
-    "super-productivity-freshstart",
-    "super-productivity-alltasks",
     "mail-unanswered-questions",
     "mail-compose-dock",
     "mail-priority-inbox",
@@ -172,6 +167,18 @@ it("omits stock controls and never borrows screenshots for unknown mods", () => 
     expect(frames).toHaveLength(2);
     expect(modScreenshots(id)).toEqual([frames[1]]);
   }
+  expect(modScreenshots("hyperframes-narration")).toEqual(galleryImages("hyperframes-narration"));
+  for (const id of [
+    "pdfcraft-ocr",
+    "squoosh-presets",
+    "super-productivity-focus3",
+    "super-productivity-quick-capture",
+  ]) {
+    expect(modScreenshots(id)).toHaveLength(2);
+  }
+  const plans = galleryImages("super-productivity-freshstart");
+  expect(plans).toHaveLength(2);
+  expect(modScreenshots("super-productivity-freshstart")).toEqual(plans);
   expect(modScreenshots("t3")).toEqual([]);
   const mentions = galleryImages("local-assistant-mentions");
   expect(mentions).toHaveLength(1);
@@ -199,18 +206,20 @@ it("enlarges a single mod with no toggles or unrelated navigation", async () => 
   await userEvent.keyboard("{Escape}");
 });
 
-it("keeps Git and Calendar descriptions on the page without tinted panels or obsolete navigation", async () => {
+it("keeps Plannotator and Calendar descriptions on the page without tinted panels or obsolete navigation", async () => {
   const details = (id: string, name: string) => (
     <GTProvider translations={{ en: {} }} locale="en">
       <StoreGallery id={id} name={name} />
     </GTProvider>
   );
-  await using screen = await render(details("agent-native-git", "GitHub Desktop"));
-  await expect.element(screen.getByRole("heading", { name: "Ask Agent" })).toBeVisible();
+  await using screen = await render(details("plannotator", "Plannotator"));
+  await expect
+    .element(screen.getByText("Inline comments anchored to specific passages"))
+    .toBeVisible();
   expect(screen.container.textContent).not.toContain("Agents tab");
   function checkDescription() {
     const about = screen.container.querySelector("section")!;
-    expect(about.querySelectorAll("h3")).toHaveLength(3);
+    expect(about.querySelectorAll("h3")).toHaveLength(0);
     for (const block of about.querySelectorAll("div, dt, dd, p, li")) {
       const style = getComputedStyle(block);
       expect(style.backgroundColor).toBe("rgba(0, 0, 0, 0)");

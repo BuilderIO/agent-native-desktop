@@ -196,6 +196,7 @@ it.each([370, 1280])(
     await using screen = await render(store(entries));
     const shelf = screen.getByRole("region", { name: "Productivity", exact: true });
     await expect.element(shelf).toHaveLength(1);
+    const creative = screen.getByRole("region", { name: "Creative tools", exact: true });
     const glyph = screen
       .getByRole("button", { name: "Import", exact: true })
       .element()
@@ -210,7 +211,7 @@ it.each([370, 1280])(
       row.compareDocumentPosition(loading.element()) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth + 1);
-    const promos = row.querySelectorAll("article [data-art]");
+    const promos = creative.element().querySelectorAll("article [data-art]");
     expect(promos.length).toBeGreaterThanOrEqual(2);
     const first = promos[0]!;
     const img = first.querySelector("img")!;
@@ -226,7 +227,7 @@ it.each([370, 1280])(
       .element(calendar.getByText("Fully customizable calendar that syncs with Google Calendar."))
       .toBeVisible();
     expect(calendar.element().textContent).not.toContain("Framework");
-    expect(calendar.element().textContent).toContain("GitHub stars");
+    expect(calendar.element().textContent).not.toContain("GitHub stars");
     const top = row.getBoundingClientRect().top;
     pending.resolve({ mods: [] });
     await expect.element(loading).not.toBeInTheDocument();
@@ -300,6 +301,37 @@ it("copies the public listing by button or shortcut and leaves editable text alo
   expect(write).toHaveBeenLastCalledWith(
     "https://www.agent-native.com/apps/?tab=apps&q=photo+%26+art",
   );
+});
+
+it.each([
+  ["mailspring", "Mailspring"],
+  ["markmap", "Markmap"],
+  ["worldmonitor", "World Monitor"],
+  ["mail", "Agent-Native Mail"],
+])("keeps an unavailable public %s link shareable until Back", async (app, name) => {
+  await page.viewport(370, 650);
+  directory(async () => ({ mods: [] }));
+  ensure.mockClear();
+  using write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  requestStoreDetail({ tab: "apps", app });
+  await using screen = await render(store());
+  expect(screen.container.querySelector("main h1")?.textContent ?? null).toBe(name);
+  await expect.element(screen.getByRole("heading", { name, exact: true })).toBeVisible();
+  await expect.element(screen.getByText("This app isn’t available on this device.")).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: /^(Get|Open|Import)\b/ }))
+    .not.toBeInTheDocument();
+  expect(ensure).not.toHaveBeenCalled();
+  const link = "https://www.agent-native.com/apps/store/" + app + "/";
+  await screen.getByRole("button", { name: "Share", exact: true }).click();
+  await userEvent.keyboard("{Meta>}l{/Meta}");
+  expect(write.mock.calls).toEqual([[link], [link]]);
+  await screen.getByRole("button", { name: "Back", exact: true }).click();
+  await expect
+    .element(screen.getByRole("tab", { name: "Apps" }))
+    .toHaveAttribute("aria-selected", "true");
+  await userEvent.keyboard("{Meta>}l{/Meta}");
+  expect(write).toHaveBeenLastCalledWith("https://www.agent-native.com/apps/?tab=apps");
 });
 
 it("opens a linked mod without getting it and copies its URL until Back", async () => {

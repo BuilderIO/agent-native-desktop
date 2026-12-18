@@ -8,8 +8,109 @@ import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { Dialog, DialogPopup, DialogTitle, DialogTrigger } from "../ui/dialog";
 import { descriptionFor } from "./storeDescriptions";
+import remapDetail from "../../../../../agent-native/mods/openpencil/openpencil-remap-fonts/assets/preview-1.webp";
+import remapPage from "../../../../../agent-native/mods/openpencil/openpencil-remap-fonts/assets/preview-2.webp";
+import mentionReply from "../../../../../agent-native/mods/univer/univer-agent-mentions/assets/preview-1.webp";
+import mentionQuestion from "../../../../../agent-native/mods/univer/univer-agent-mentions/assets/preview-2.webp";
+import auditorDetail from "../../../../../agent-native/mods/univer/univer-formula-auditor/assets/preview-1.webp";
+import auditorSheet from "../../../../../agent-native/mods/univer/univer-formula-auditor/assets/preview-2.webp";
+import zoomClicks1 from "../../../../../agent-native/mods/hyperframes/hyperframes-zoom-clicks/assets/preview-1.webp";
+import zoomClicks2 from "../../../../../agent-native/mods/hyperframes/hyperframes-zoom-clicks/assets/preview-2.webp";
+import chapters1 from "../../../../../agent-native/mods/hyperframes/hyperframes-copy-chapters/assets/preview-1.webp";
+import chapters2 from "../../../../../agent-native/mods/hyperframes/hyperframes-copy-chapters/assets/preview-2.webp";
+import narrationDetail from "../../../../../agent-native/mods/hyperframes/hyperframes-narration/assets/preview-1.webp";
+import narrationStudio from "../../../../../agent-native/mods/hyperframes/hyperframes-narration/assets/preview-2.webp";
+import unpivotDetail from "../../../../../agent-native/mods/univer/univer-unpivot-columns/assets/preview-1.webp";
+import unpivotSheet from "../../../../../agent-native/mods/univer/univer-unpivot-columns/assets/preview-2.webp";
+import matchNamesDetail from "../../../../../agent-native/mods/univer/univer-match-names/assets/preview-1.webp";
+import matchNamesSheet from "../../../../../agent-native/mods/univer/univer-match-names/assets/preview-2.webp";
+import univerCompareSheets1 from "../../../../../agent-native/mods/univer/univer-compare-sheets/assets/preview-1.webp";
+import univerCompareSheets2 from "../../../../../agent-native/mods/univer/univer-compare-sheets/assets/preview-2.webp";
+import univerSplitRows1 from "../../../../../agent-native/mods/univer/univer-split-rows/assets/preview-1.webp";
+import univerQuickPivot1 from "../../../../../agent-native/mods/univer/univer-quick-pivot/assets/preview-1.webp";
+import univerKeepLatest1 from "../../../../../agent-native/mods/univer/univer-keep-latest/assets/preview-1.webp";
+import univerSplitRows2 from "../../../../../agent-native/mods/univer/univer-split-rows/assets/preview-2.webp";
+import univerQuickPivot2 from "../../../../../agent-native/mods/univer/univer-quick-pivot/assets/preview-2.webp";
+import univerKeepLatest2 from "../../../../../agent-native/mods/univer/univer-keep-latest/assets/preview-2.webp";
+import univerHighlightDuplicates1 from "../../../../../agent-native/mods/univer/univer-highlight-duplicates/assets/preview-1.webp";
+import univerHighlightDuplicates2 from "../../../../../agent-native/mods/univer/univer-highlight-duplicates/assets/preview-2.webp";
+import queryGrid from "./mod-promo/dbeaver-query-studio/preview-1.webp";
+import queryWorkspace from "./mod-promo/dbeaver-query-studio/preview-2.webp";
+import blanksMenu from "../../../../../agent-native/mods/pdfcraft/pdfcraft-find-blanks/assets/preview-1.webp";
+import blanksSelection from "../../../../../agent-native/mods/pdfcraft/pdfcraft-find-blanks/assets/preview-2.webp";
+import interleaveDialog from "../../../../../agent-native/mods/pdfcraft/pdfcraft-interleave-scans/assets/preview-1.webp";
+import interleaveMenu from "../../../../../agent-native/mods/pdfcraft/pdfcraft-interleave-scans/assets/preview-2.webp";
+import splitSpreadsDialog from "../../../../../agent-native/mods/pdfcraft/pdfcraft-split-spreads/assets/preview-1.webp";
+import splitSpreadsResult from "../../../../../agent-native/mods/pdfcraft/pdfcraft-split-spreads/assets/preview-2.webp";
+import jspaintMirrorBrush1 from "../../../../../agent-native/mods/jspaint/jspaint-mirror-brush/assets/preview-1.webp";
+import jspaintMirrorBrush2 from "../../../../../agent-native/mods/jspaint/jspaint-mirror-brush/assets/preview-2.webp";
+import jspaintTilePreview1 from "../../../../../agent-native/mods/jspaint/jspaint-tile-preview/assets/preview-1.webp";
+import jspaintTilePreview2 from "../../../../../agent-native/mods/jspaint/jspaint-tile-preview/assets/preview-2.webp";
+import deckcraftEstimatePacing1 from "../../../../../agent-native/mods/deckcraft/deckcraft-estimate-pacing/assets/preview-1.webp";
+import deckcraftEstimatePacing2 from "../../../../../agent-native/mods/deckcraft/deckcraft-estimate-pacing/assets/preview-2.webp";
+import deckcraftFlagOverflow1 from "../../../../../agent-native/mods/deckcraft/deckcraft-flag-overflow/assets/preview-1.webp";
+import deckcraftFlagOverflow2 from "../../../../../agent-native/mods/deckcraft/deckcraft-flag-overflow/assets/preview-2.webp";
+import wordcraftFindRepeats1 from "../../../../../agent-native/mods/wordcraft/wordcraft-find-repeats/assets/preview-1.webp";
+import wordcraftFindRepeats2 from "../../../../../agent-native/mods/wordcraft/wordcraft-find-repeats/assets/preview-2.webp";
+import wordcraftCheckAcronyms1 from "../../../../../agent-native/mods/wordcraft/wordcraft-check-acronyms/assets/preview-1.webp";
+import wordcraftCheckAcronyms2 from "../../../../../agent-native/mods/wordcraft/wordcraft-check-acronyms/assets/preview-2.webp";
+import designcraftSizeCover1 from "../../../../../agent-native/mods/designcraft/designcraft-size-cover/assets/preview-1.webp";
+import designcraftSizeCover2 from "../../../../../agent-native/mods/designcraft/designcraft-size-cover/assets/preview-2.webp";
+import designcraftWeighCopies1 from "../../../../../agent-native/mods/designcraft/designcraft-weigh-copies/assets/preview-1.webp";
+import designcraftWeighCopies2 from "../../../../../agent-native/mods/designcraft/designcraft-weigh-copies/assets/preview-2.webp";
+import cadcraftTotalPaths1 from "../../../../../agent-native/mods/cadcraft/cadcraft-total-paths/assets/preview-1.webp";
+import cadcraftTotalPaths2 from "../../../../../agent-native/mods/cadcraft/cadcraft-total-paths/assets/preview-2.webp";
+import cadcraftGroupCircles1 from "../../../../../agent-native/mods/cadcraft/cadcraft-group-circles/assets/preview-1.webp";
+import cadcraftGroupCircles2 from "../../../../../agent-native/mods/cadcraft/cadcraft-group-circles/assets/preview-2.webp";
+import filmcraftCopyChapters1 from "../../../../../agent-native/mods/filmcraft/filmcraft-copy-chapters/assets/preview-1.webp";
+import filmcraftCopyChapters2 from "../../../../../agent-native/mods/filmcraft/filmcraft-copy-chapters/assets/preview-2.webp";
+import filmcraftZoomClicks1 from "../../../../../agent-native/mods/filmcraft/filmcraft-zoom-clicks/assets/preview-1.webp";
+import filmcraftZoomClicks2 from "../../../../../agent-native/mods/filmcraft/filmcraft-zoom-clicks/assets/preview-2.webp";
+import soundcraftSelectAlternates1 from "../../../../../agent-native/mods/soundcraft/soundcraft-select-alternates/assets/preview-1.webp";
+import soundcraftSelectAlternates2 from "../../../../../agent-native/mods/soundcraft/soundcraft-select-alternates/assets/preview-2.webp";
+import soundcraftStrumChords1 from "../../../../../agent-native/mods/soundcraft/soundcraft-strum-chords/assets/preview-1.webp";
+import soundcraftStrumChords2 from "../../../../../agent-native/mods/soundcraft/soundcraft-strum-chords/assets/preview-2.webp";
+import materialcraftFindDeadEnds1 from "../../../../../agent-native/mods/materialcraft/materialcraft-find-dead-ends/assets/preview-1.webp";
+import materialcraftFindDeadEnds2 from "../../../../../agent-native/mods/materialcraft/materialcraft-find-dead-ends/assets/preview-2.webp";
+import materialcraftTraceImpact1 from "../../../../../agent-native/mods/materialcraft/materialcraft-trace-impact/assets/preview-1.webp";
+import materialcraftTraceImpact2 from "../../../../../agent-native/mods/materialcraft/materialcraft-trace-impact/assets/preview-2.webp";
+import effectcraftFindGaps1 from "../../../../../agent-native/mods/effectcraft/effectcraft-find-gaps/assets/preview-1.webp";
+import effectcraftFindGaps2 from "../../../../../agent-native/mods/effectcraft/effectcraft-find-gaps/assets/preview-2.webp";
+import effectcraftFindBusyFrames1 from "../../../../../agent-native/mods/effectcraft/effectcraft-find-busy-frames/assets/preview-1.webp";
+import effectcraftFindBusyFrames2 from "../../../../../agent-native/mods/effectcraft/effectcraft-find-busy-frames/assets/preview-2.webp";
+import gridcraftUnpivot1 from "../../../../../agent-native/mods/gridcraft/gridcraft-unpivot-columns/assets/preview-1.webp";
+import gridcraftUnpivot2 from "../../../../../agent-native/mods/gridcraft/gridcraft-unpivot-columns/assets/preview-2.webp";
+import gridcraftCompare1 from "../../../../../agent-native/mods/gridcraft/gridcraft-compare-sheets/assets/preview-1.webp";
+import gridcraftCompare2 from "../../../../../agent-native/mods/gridcraft/gridcraft-compare-sheets/assets/preview-2.webp";
+import notecraftBacklinks1 from "../../../../../agent-native/mods/notecraft/notecraft-show-backlinks/assets/preview-1.webp";
+import notecraftBacklinks2 from "../../../../../agent-native/mods/notecraft/notecraft-show-backlinks/assets/preview-2.webp";
+import notecraftBroken1 from "../../../../../agent-native/mods/notecraft/notecraft-find-broken-links/assets/preview-1.webp";
+import notecraftBroken2 from "../../../../../agent-native/mods/notecraft/notecraft-find-broken-links/assets/preview-2.webp";
+import mailcraftSplit1 from "../../../../../agent-native/mods/mailcraft/mailcraft-split-inbox/assets/preview-1.webp";
+import mailcraftSplit2 from "../../../../../agent-native/mods/mailcraft/mailcraft-split-inbox/assets/preview-2.webp";
+import mailcraftAudience1 from "../../../../../agent-native/mods/mailcraft/mailcraft-check-audience/assets/preview-1.webp";
+import mailcraftAudience2 from "../../../../../agent-native/mods/mailcraft/mailcraft-check-audience/assets/preview-2.webp";
+import vectorCompareGaps1 from "../../../../../agent-native/mods/vectorcraft/vectorcraft-compare-gaps/assets/preview-1.webp";
+import vectorCompareGaps2 from "../../../../../agent-native/mods/vectorcraft/vectorcraft-compare-gaps/assets/preview-2.webp";
+import vectorFractionalEdges1 from "../../../../../agent-native/mods/vectorcraft/vectorcraft-flag-fractional-edges/assets/preview-1.webp";
+import vectorFractionalEdges2 from "../../../../../agent-native/mods/vectorcraft/vectorcraft-flag-fractional-edges/assets/preview-2.webp";
+import lightFocusPeaking1 from "../../../../../agent-native/mods/lightcraft/lightcraft-focus-peaking/assets/preview-1.webp";
+import lightFocusPeaking2 from "../../../../../agent-native/mods/lightcraft/lightcraft-focus-peaking/assets/preview-2.webp";
+import lightBlinkCompare1 from "../../../../../agent-native/mods/lightcraft/lightcraft-blink-compare/assets/preview-1.webp";
+import lightBlinkCompare2 from "../../../../../agent-native/mods/lightcraft/lightcraft-blink-compare/assets/preview-2.webp";
+import solidcraftBedFit1 from "../../../../../agent-native/mods/solidcraft/solidcraft-check-bed-fit/assets/preview-1.webp";
+import solidcraftBedFit2 from "../../../../../agent-native/mods/solidcraft/solidcraft-check-bed-fit/assets/preview-2.webp";
+import solidcraftBlanks1 from "../../../../../agent-native/mods/solidcraft/solidcraft-compare-blanks/assets/preview-1.webp";
+import solidcraftBlanks2 from "../../../../../agent-native/mods/solidcraft/solidcraft-compare-blanks/assets/preview-2.webp";
+import texturecraftSeams1 from "../../../../../agent-native/mods/texturecraft/texturecraft-check-seams/assets/preview-1.webp";
+import texturecraftSeams2 from "../../../../../agent-native/mods/texturecraft/texturecraft-check-seams/assets/preview-2.webp";
+import texturecraftBudget1 from "../../../../../agent-native/mods/texturecraft/texturecraft-budget-maps/assets/preview-1.webp";
+import texturecraftBudget2 from "../../../../../agent-native/mods/texturecraft/texturecraft-budget-maps/assets/preview-2.webp";
 import markmap from "./previews/markmap.png";
 import opencut from "./previews/opencut.png";
+
+import missedPlans from "../../../../../agent-native/mods/super-productivity/super-productivity-freshstart/assets/preview-1.webp";
+import movedPlans from "../../../../../agent-native/mods/super-productivity/super-productivity-freshstart/assets/preview-2.webp";
 
 const captures = import.meta.glob<string>("./gallery/*.webp", {
   eager: true,
@@ -17,6 +118,56 @@ const captures = import.meta.glob<string>("./gallery/*.webp", {
   import: "default",
 });
 const galleries = new Map<string, string[]>([
+  ["openpencil-remap-fonts", [remapDetail, remapPage]],
+  ["univer-agent-mentions", [mentionReply, mentionQuestion]],
+  ["univer-formula-auditor", [auditorDetail, auditorSheet]],
+  ["hyperframes-zoom-clicks", [zoomClicks1, zoomClicks2]],
+  ["hyperframes-copy-chapters", [chapters1, chapters2]],
+  ["hyperframes-narration", [narrationDetail, narrationStudio]],
+  ["pdfcraft-find-blanks", [blanksMenu, blanksSelection]],
+  ["pdfcraft-interleave-scans", [interleaveDialog, interleaveMenu]],
+  ["pdfcraft-split-spreads", [splitSpreadsDialog, splitSpreadsResult]],
+  ["jspaint-mirror-brush", [jspaintMirrorBrush1, jspaintMirrorBrush2]],
+  ["jspaint-tile-preview", [jspaintTilePreview1, jspaintTilePreview2]],
+  ["deckcraft-estimate-pacing", [deckcraftEstimatePacing1, deckcraftEstimatePacing2]],
+  ["deckcraft-flag-overflow", [deckcraftFlagOverflow1, deckcraftFlagOverflow2]],
+  ["wordcraft-find-repeats", [wordcraftFindRepeats1, wordcraftFindRepeats2]],
+  ["wordcraft-check-acronyms", [wordcraftCheckAcronyms1, wordcraftCheckAcronyms2]],
+  ["designcraft-size-cover", [designcraftSizeCover1, designcraftSizeCover2]],
+  ["designcraft-weigh-copies", [designcraftWeighCopies1, designcraftWeighCopies2]],
+  ["cadcraft-total-paths", [cadcraftTotalPaths1, cadcraftTotalPaths2]],
+  ["cadcraft-group-circles", [cadcraftGroupCircles1, cadcraftGroupCircles2]],
+  ["filmcraft-copy-chapters", [filmcraftCopyChapters1, filmcraftCopyChapters2]],
+  ["filmcraft-zoom-clicks", [filmcraftZoomClicks1, filmcraftZoomClicks2]],
+  ["soundcraft-select-alternates", [soundcraftSelectAlternates1, soundcraftSelectAlternates2]],
+  ["soundcraft-strum-chords", [soundcraftStrumChords1, soundcraftStrumChords2]],
+  ["materialcraft-find-dead-ends", [materialcraftFindDeadEnds1, materialcraftFindDeadEnds2]],
+  ["materialcraft-trace-impact", [materialcraftTraceImpact1, materialcraftTraceImpact2]],
+  ["effectcraft-find-gaps", [effectcraftFindGaps1, effectcraftFindGaps2]],
+  ["effectcraft-find-busy-frames", [effectcraftFindBusyFrames1, effectcraftFindBusyFrames2]],
+  ["gridcraft-unpivot-columns", [gridcraftUnpivot1, gridcraftUnpivot2]],
+  ["gridcraft-compare-sheets", [gridcraftCompare1, gridcraftCompare2]],
+  ["notecraft-show-backlinks", [notecraftBacklinks1, notecraftBacklinks2]],
+  ["notecraft-find-broken-links", [notecraftBroken1, notecraftBroken2]],
+  ["mailcraft-split-inbox", [mailcraftSplit1, mailcraftSplit2]],
+  ["mailcraft-check-audience", [mailcraftAudience1, mailcraftAudience2]],
+  ["vectorcraft-compare-gaps", [vectorCompareGaps1, vectorCompareGaps2]],
+  ["vectorcraft-flag-fractional-edges", [vectorFractionalEdges1, vectorFractionalEdges2]],
+  ["lightcraft-focus-peaking", [lightFocusPeaking1, lightFocusPeaking2]],
+  ["lightcraft-blink-compare", [lightBlinkCompare1, lightBlinkCompare2]],
+  ["solidcraft-check-bed-fit", [solidcraftBedFit1, solidcraftBedFit2]],
+  ["solidcraft-compare-blanks", [solidcraftBlanks1, solidcraftBlanks2]],
+  ["texturecraft-check-seams", [texturecraftSeams1, texturecraftSeams2]],
+  ["texturecraft-budget-maps", [texturecraftBudget1, texturecraftBudget2]],
+  ["univer-unpivot-columns", [unpivotDetail, unpivotSheet]],
+  ["univer-match-names", [matchNamesDetail, matchNamesSheet]],
+  ["univer-compare-sheets", [univerCompareSheets1, univerCompareSheets2]],
+  ["univer-split-rows", [univerSplitRows1, univerSplitRows2]],
+  ["univer-quick-pivot", [univerQuickPivot1, univerQuickPivot2]],
+  ["univer-keep-latest", [univerKeepLatest1, univerKeepLatest2]],
+  ["univer-highlight-duplicates", [univerHighlightDuplicates1, univerHighlightDuplicates2]],
+  ["super-productivity-freshstart", [missedPlans, movedPlans]],
+  ["dbeaver-query-studio", [queryGrid, queryWorkspace]],
   ["markmap", [markmap]],
   ["opencut", [opencut]],
 ]);
@@ -116,8 +267,11 @@ export function ScreenshotGallery({
       role="group"
       aria-label={gt("Screenshots")}
     >
-      <h2 className="text-lg font-semibold tracking-tight text-balance">
+      <h2 className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-lg font-semibold tracking-tight text-balance">
         <StoreTitle>{heading ?? gt("Screenshots")}</StoreTitle>
+        <span className="text-sm font-normal whitespace-nowrap text-muted-foreground tabular-nums">
+          {heading && gt("Screenshots")} ({images.length})
+        </span>
       </h2>
       <Dialog>
         <div
@@ -199,18 +353,18 @@ export function ScreenshotGallery({
 type Focus = readonly [zoom: number, x: number, y: number];
 const focus = new Map<string, Focus>([
   ["figcraft-classic", [1.6, 50, 96]],
+  ["figcraft-swatch-pinning", [1.5, 92, 96]],
+  ["figcraft-export-presets", [1.85, 100, 92]],
+  ["figcraft-merge-shades", [1.55, 82, 62]],
   ["photocraft-history", [1.55, 36, 27]],
   ["excalidraw-code", [1.8, 50, 47]],
   ["excalidraw-dark", [1.12, 50, 38]],
-  ["photocraft-comments", [2.15, 91, 47]],
+  ["excalidraw-agent-mentions", [2.35, 77, 84]],
   ["figcraft:agent-mentions", [2, 60, 49]],
-  ["photocraft:agent-mentions", [2.85, 44, 77]],
-  ["squoosh-batch", [1.35, 15, 0]],
-  ["hyperframes-narration", [2, 100, 19]],
+  ["photocraft:agent-mentions", [1.85, 100, 88]],
+  ["squoosh-presets", [1.65, 100, 74]],
   ["pdfcraft-ocr", [1.95, 100, 0]],
   ["super-productivity-focus3", [1.32, 65, 5]],
-  ["super-productivity-alltasks", [1.38, 66, 0]],
-  ["super-productivity-freshstart", [1.34, 65, 12]],
   ["mail-priority-inbox", [1.75, 0, 0]],
   ["mail-split-pane", [1.14, 0, 0]],
   ["mail-compose-dock", [2, 100, 100]],
@@ -220,8 +374,17 @@ const focus = new Map<string, Focus>([
   ["calendar-conflict-preview", [1.6, 100, 40]],
   ["content-promise-checklist", [1.6, 50, 15]],
   ["merge-review-draft-tray", [1.8, 100, 0]],
+  ["posthog-rotate-dashboards", [1, 50, 50]],
   ["opencode-review", [1, 100, 0]],
-  ["mailspring:keyboard-palette", [2, 50, 50]],
+  ["opencode-diff-bookmarks", [1, 50, 50]],
+  ["mailspring:keyboard-palette", [1, 50, 50]],
+  ["mailspring-palette", [1, 50, 50]],
+  ["mailspring-smart-followups", [1, 50, 50]],
+  ["mailspring:mailspring-smart-followups", [1, 50, 50]],
+  ["mailspring-split-inbox", [1, 50, 50]],
+  ["mailspring-check-recipients", [1, 50, 50]],
+  ["mailspring:split-inbox", [1, 50, 50]],
+  ["mailspring:check-recipients", [1, 50, 50]],
   ["figcraft:original-tabs", [2, 0, 0]],
   ["inbox", [2.4, 50, 50]],
   ["sidebar", [3, 0, 0]],
@@ -249,7 +412,10 @@ export function StoreScreenshot({
           alt={alt}
           className={cn(
             "size-full",
-            modId && modId !== "local-assistant-mentions" && modId !== "browser-element-picker"
+            modId &&
+              modId !== "super-productivity-freshstart" &&
+              modId !== "local-assistant-mentions" &&
+              modId !== "browser-element-picker"
               ? "object-cover"
               : "object-contain",
           )}

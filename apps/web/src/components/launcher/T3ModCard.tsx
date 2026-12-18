@@ -1,3 +1,4 @@
+import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { t3Artwork } from "@agent-native/shell/sourcePackages";
 import { ReviewedProgress } from "./ReviewedProgress";
 import { useGT } from "gt-react";
@@ -210,6 +211,7 @@ export function T3ModCard({
   onDetail,
   pending,
   onCancel,
+  actionsDisabled,
 }: {
   readonly mod: SourceMod;
   readonly kind?: Artwork;
@@ -220,6 +222,7 @@ export function T3ModCard({
   readonly onDetail?: (() => void) | undefined;
   readonly pending?: boolean | undefined;
   readonly onCancel?: (() => void) | undefined;
+  readonly actionsDisabled?: boolean | undefined;
 }) {
   const gt = useGT();
   const summary = summaryFor(kind) ?? mod.intent ?? mod.instructions;
@@ -239,6 +242,9 @@ export function T3ModCard({
       icon={<T3ModArtwork kind={kind} />}
       onDetail={onDetail}
       appId="t3"
+      appName={T3_APP_NAME}
+      grouped
+      actionsDisabled={actionsDisabled}
       promoId={guestCrops.has(kind) || kind === "last-project" ? kind : undefined}
       compact={
         !featured || installed || !!current?.installed || !!reopen || !!action?.pending || !!pending

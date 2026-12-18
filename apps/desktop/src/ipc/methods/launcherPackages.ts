@@ -25,6 +25,10 @@ import {
   type LauncherPackageHooks,
 } from "../../electron/LauncherPackages.ts";
 import type { AppViewCaptureSources } from "../../electron/AppViewCapture.ts";
+import * as DesktopBackendPool from "../../backend/DesktopBackendPool.ts";
+import * as DesktopLocalEnvironmentAuth from "../../backend/DesktopLocalEnvironmentAuth.ts";
+import * as DesktopWebLinks from "../../app/DesktopWebLinks.ts";
+import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import * as PreviewManager from "../../preview/Manager.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 import * as Channels from "../channels.ts";
@@ -95,6 +99,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
 ) {
   const ipc = yield* DesktopIpc.DesktopIpc;
   let resolveEditorEdition: LauncherPackageHooks["resolveEdition"];
+  let beforeEditorRemove: LauncherPackageHooks["onBeforeRemove"];
   let beforeEditorUpgrade: LauncherPackageHooks["onBeforeUpgrade"];
   let beforeEditorRollback:
     | ((context: {
@@ -171,6 +176,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
     posthogHost: createPosthogHost(posthogAuth, { gate: posthogRequestGate }),
     resolveEdition: (id, packageVersion) =>
       resolveEditorEdition?.(id, packageVersion) ?? Promise.resolve(undefined),
+    onBeforeRemove: async (id) => beforeEditorRemove?.(id),
     onBeforeUpgrade: (context) => beforeEditorUpgrade?.(context) ?? Promise.resolve(),
     onBeforeRollback: (context) => beforeEditorRollback?.(context) ?? Promise.resolve(undefined),
     reconcileRollback: (context) =>
@@ -272,7 +278,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
       );
       yield* Effect.addFinalizer(() => Effect.sync(() => detachDownloadBridge()));
     }
-    const { createSourceLauncher, sourceRequest } = yield* Effect.promise(
+    const { createSourceLauncher, sourceRequest, decodeEditionSwitch } = yield* Effect.promise(
       () => import("../../electron/SourceLauncher.ts"),
     );
     const t3Supported =
@@ -280,20 +286,59 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
     // Team mods read the signed-in Labs session in the Dispatch partition, when the preview
     // manager exists (it does in the app, not in bare IPC tests).
     const previewManager = yield* Effect.serviceOption(PreviewManager.PreviewManager);
+    const backendPool = yield* Effect.serviceOption(DesktopBackendPool.DesktopBackendPool);
+    const localAuth = yield* Effect.serviceOption(
+      DesktopLocalEnvironmentAuth.DesktopLocalEnvironmentAuth,
+    );
+    const desktopWebLinks = yield* Effect.serviceOption(DesktopWebLinks.DesktopWebLinks);
+    const electronWindow = yield* Effect.serviceOption(ElectronWindow.ElectronWindow);
     const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
     const [
       { createLabsTeamTransport },
       { createHttpTeamService },
+      { createLoopbackGhosttyHudBackendBridge },
       appProfile,
       { resolvePartitionScope },
     ] = yield* Effect.promise(() =>
       Promise.all([
         import("../../electron/TeamModTransport.ts"),
         import("../../electron/TeamModClient.ts"),
+        import("../../electron/GhosttyHud.ts"),
         import("@agent-native/shell/appProfile"),
         import("./preview.ts"),
       ]),
     );
+    const ghosttyHudBackend =
+      Option.isSome(backendPool) && Option.isSome(localAuth)
+        ? createLoopbackGhosttyHudBackendBridge({
+            getServerAuth: () =>
+              runPromise(
+                Effect.gen(function* () {
+                  const primary = yield* backendPool.value.primary;
+                  const config = yield* primary.currentConfig;
+                  if (Option.isNone(config)) return null;
+                  const token = yield* localAuth.value.getBearerTokenFor(primary);
+                  return { httpBaseUrl: config.value.httpBaseUrl.href, token };
+                }).pipe(Effect.orElseSucceed(() => null)),
+              ),
+            openConnectProvider: (provider) =>
+              runPromise(
+                Effect.gen(function* () {
+                  if (Option.isSome(desktopWebLinks)) {
+                    yield* desktopWebLinks.value.receive(
+                      `t3code://ghostty-connect?provider=${provider}`,
+                    );
+                  }
+                  if (Option.isSome(electronWindow)) {
+                    const mainWin = yield* electronWindow.value.currentMainOrFirst;
+                    if (Option.isSome(mainWin)) {
+                      yield* electronWindow.value.reveal(mainWin.value);
+                    }
+                  }
+                }).pipe(Effect.orElseSucceed(() => undefined)),
+              ),
+          })
+        : undefined;
     const { WebContentsView } = Electron;
     const teamServiceFor = Option.isSome(previewManager)
       ? (environmentId: string | undefined) => {
@@ -326,11 +371,14 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
       packages.version,
       t3Supported,
       undefined,
-      (id) => packages.ensure(id, "manual"),
+      (id, transfer) => packages.ensure(id, "manual", transfer),
       transport,
       teamServiceFor,
+      undefined,
+      ghosttyHudBackend,
     );
     resolveEditorEdition = launcher.editorEdition;
+    beforeEditorRemove = launcher.beforeEditorRemove;
     beforeEditorUpgrade = launcher.beforeEditorUpgrade;
     beforeEditorRollback = launcher.beforeEditorRollback;
     reconcileEditorRollback = launcher.reconcileEditorRollback;
@@ -356,33 +404,29 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
             const sender = event?.sender as Electron.WebContents | undefined;
             const scope = () =>
               editionScope(Electron.webContents.getAllWebContents(), request.id!, sender?.id);
-            // The user agreed to reload a set of frames. If any opened, closed or moved by the time
-            // the version flips, switch nothing; the menu asks again over what is open now.
-            // The renderer let its views go without an answer: that switch must not happen now.
-            if (request.action === "editorViewOriginal" && request.cancel === true)
-              return await cancelEditionSwitch(request.switchId);
-            // Before asking, the renderer has every other window hold the editor's views still.
-            if (request.action === "editorViewOriginal" && request.hold === true && request.id)
+            const command = decodeEditionSwitch(request);
+            if (command?.tag === "Cancel") return await cancelEditionSwitch(command.switchId);
+            if (command?.tag === "Hold")
               return {
                 held: await holdEdition(
-                  { ...request, id: request.id },
+                  command,
                   () => Electron.webContents.getAllWebContents(),
                   editionNotice(
                     () => Electron.webContents.getAllWebContents(),
-                    request.id,
+                    command.id,
                     sender?.id,
                   ),
                   sender?.id,
                 ),
               };
-            if (request.action === "editorViewOriginal" && request.id)
+            if (command?.tag === "Commit")
               return await switchEdition(
-                { ...request, id: request.id },
+                command,
                 () => Electron.webContents.getAllWebContents(),
                 (enabled, commit) => launcher.handle({ ...request, enabled }, sender, commit),
                 async () => ({
                   ...((await launcher.handle(
-                    { action: "editorStatus", id: request.id },
+                    { action: "editorStatus", id: command.id },
                     sender,
                   )) as object),
                   frames: scope(),

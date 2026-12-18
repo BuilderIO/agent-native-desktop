@@ -284,14 +284,23 @@ export function resolveProjectDefaultProviderModelSelection(
   providers: ReadonlyArray<ServerProvider>,
   settings: ServerSettings,
   projectId: ProjectId | null,
+  preferences: readonly (ModelSelection | null | undefined)[] = [],
 ): ModelSelection | null {
   const entries = providerInstanceEntriesFor(providers, settings, projectId);
-  // Matches resolveComposerProviderSelection: the first driver group wins before any other.
-  const entry =
-    resolveSelectableProviderInstanceEntry(
-      entries.filter((candidate) => candidate.driverKind === entries[0]?.driverKind),
-      undefined,
-    ) ?? resolveSelectableProviderInstanceEntry(entries, undefined);
+  const connected = entries.filter(
+    (entry) =>
+      entry.installed &&
+      entry.snapshot.auth.status === "authenticated" &&
+      isProviderInstancePickerReady(entry),
+  );
+  for (const selection of preferences) {
+    if (selection && connected.some((entry) => entry.instanceId === selection.instanceId))
+      return selection;
+  }
+  const entry = resolveSelectableProviderInstanceEntry(
+    connected.length ? connected : entries,
+    undefined,
+  );
   const model = entry ? getDefaultProviderInstanceModel(providers, entry.instanceId) : undefined;
   return entry && model ? { instanceId: entry.instanceId, model } : null;
 }

@@ -9,6 +9,8 @@ import { createPortal } from "react-dom";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
+import { recordPositiveMoment } from "../GitHubStarPrompt";
+import { readPrimaryEnvironmentId } from "~/state/environments";
 import { ReviewedProgress } from "./ReviewedProgress";
 import { ModIcon } from "./ModListing";
 import { ModIntent, type IntentDetails } from "../customApps/ModTransfer";
@@ -18,6 +20,7 @@ import { formatLauncherError, unsupportedSourceChange } from "./launcherError";
 import { setEditor, showModsDrawer } from "./library";
 import { formatElapsed } from "./getProgress";
 import { source, type SourceStatus } from "./sourceClient";
+import { useModRequest } from "./useModRequest";
 import { useSourceChat } from "./useSourceChat";
 
 export type EditionSwitchPending = {
@@ -261,34 +264,19 @@ function SourceSession({
     updateSession(appId, { busy: "", busyKind: null, busyStartedAt: null });
   }
 
-  // Publishing never diverts to an unsaved draft: the agent is told to leave unsaved edits out.
-  function edit(prompt = "", publish = false) {
-    void run(
-      gt("Preparing {name} source…", { name }),
+  useModRequest(appId, edit);
+
+  function edit() {
+    return run(
+      gt("Preparing {name}…", { name }),
       "prepare",
       async () => {
         const reply = await source({ action: "editorPrepare", id: appId }, () => {
           updateSession(appId, { busyStartedAt: Date.now() });
         });
         if (setupInterrupted(reply)) return;
-        if (!reply.workspace) {
-          updateSession(appId, {
-            error: gt("Could not prepare {name} source. Try again.", { name }),
-          });
-          return;
-        }
-        if (prompt && !publish) {
-          const current = await source({ action: "editorReview", id: appId });
-          if (setupInterrupted(current)) return;
-          if (current.patch) {
-            updateSession(appId, {
-              reviewPatch: current.patch,
-              status: { ...readSession(appId).status, prepared: true },
-            });
-            return;
-          }
-        }
-        await chat(reply.workspace, prompt);
+        if (!reply.workspace) throw new Error("Missing workspace");
+        await chat(reply.workspace, "");
         updateSession(appId, {
           reviewPatch: null,
           status: { ...readSession(appId).status, prepared: true },
@@ -409,7 +397,10 @@ function SourceSession({
           action,
           outcome: "succeeded",
         });
-        if (action === "editorSave") markStoreStep("customization-kept");
+        if (action === "editorSave") {
+          markStoreStep("customization-kept");
+          void recordPositiveMoment(readPrimaryEnvironmentId());
+        }
         updateSession(appId, {
           status: reply,
           reviewPatch: null,

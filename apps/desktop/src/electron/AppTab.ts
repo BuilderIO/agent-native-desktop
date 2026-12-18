@@ -21,6 +21,7 @@ interface LocalServer {
   version: string;
   // The guest keeps its browser storage here and presents this token on every request.
   guest?: LocalGuest;
+  reviewReply?: (id: string, answer: string) => boolean;
   exited: Promise<void | string>;
   stop(): Promise<void>;
 }
@@ -33,10 +34,22 @@ type TabApp =
     }
   | {
       id: LocalWebId;
+      originalProfile?: () => Promise<string | undefined>;
       name: string;
       actions?: readonly LocalWebAssistantAction[];
-      start: (signal: AbortSignal) => Promise<LocalServer>;
+      start: (
+        signal: AbortSignal,
+        forward: (selection: string, action: "inline" | "theme" | "route-comment") => boolean,
+      ) => Promise<LocalServer>;
       remove: () => Promise<void>;
+    }
+  | {
+      id: "opendaw" | "pireel";
+      version?: string;
+      remove?: () => Promise<void>;
+      name: string;
+      createView: (signal: AbortSignal) => ReturnType<typeof createLocalTab>;
+      url: string;
     }
   | { id: "worldmonitor" }
   | { id: "drawdb"; profile: string };
@@ -85,16 +98,41 @@ export function createAppTab(app: TabApp) {
   async function launch(session: TabSession, recovery?: GuestRecovery) {
     const { signal } = session.controller;
     signal.throwIfAborted();
-    const server = "start" in app ? await app.start(signal) : undefined;
+    function forward(selection: string, action: "inline" | "theme" | "route-comment") {
+      if (
+        app.id !== "code-server" ||
+        current !== session ||
+        (action !== "theme" && (!session.loaded || !session.rect || session.hidden)) ||
+        session.owner.isDestroyed()
+      )
+        return false;
+      // The workbench publishes its colors during startup, before it has visible bounds.
+      session.owner.send(LAUNCHER_LOCAL_WEB_SELECTION_CHANNEL, {
+        id: app.id,
+        action,
+        selection,
+      });
+      return true;
+    }
+    const original =
+      "profile" in app
+        ? app.profile
+        : "originalProfile" in app
+          ? await app.originalProfile?.()
+          : undefined;
+    const server = !original && "start" in app ? await app.start(signal, forward) : undefined;
     if (server) session.server = server;
     signal.throwIfAborted();
-    const tab = server
-      ? server.guest
-        ? createLocalTab(server.origin, undefined, server.guest)
-        : createLocalTab(server.origin)
-      : app.id === "drawdb"
-        ? createDrawDBTab(app.profile)
-        : createWorldMonitorTab();
+    const tab =
+      "createView" in app
+        ? app.createView(signal)
+        : server
+          ? server.guest
+            ? createLocalTab(server.origin, undefined, server.guest)
+            : createLocalTab(server.origin)
+          : original
+            ? createDrawDBTab(original)
+            : createWorldMonitorTab();
     session.tab = tab;
     const contents = tab.view.webContents;
     function stopped(feedback?: string) {
@@ -153,12 +191,16 @@ export function createAppTab(app: TabApp) {
     if (server) {
       await loadLocalGuest(contents, server.url, { signal, ...(recovery && { recovery }) });
     } else {
-      await contents.loadURL(app.id === "drawdb" ? drawDBUrl : worldMonitorUrl);
+      await contents.loadURL(
+        "createView" in app ? app.url : app.id === "drawdb" ? drawDBUrl : worldMonitorUrl,
+      );
     }
     signal.throwIfAborted();
     session.loaded = true;
     if (session.rect) layout(session);
-    return { version: server?.version ?? "web" };
+    return {
+      version: server?.version ?? ("createView" in app ? app.version : undefined) ?? "web",
+    };
   }
 
   return {
@@ -204,6 +246,9 @@ export function createAppTab(app: TabApp) {
       current.rect = rect;
       layout(current);
     },
+    reviewReply(owner: Electron.WebContents, id: string, answer: string) {
+      return current?.owner === owner && current.server?.reviewReply?.(id, answer);
+    },
     capture(owner: Electron.WebContents): Electron.WebContents | undefined {
       if (!current || current.owner !== owner || current.hidden) return undefined;
       const window = !owner.isDestroyed() && Electron.BrowserWindow.fromWebContents(owner);
@@ -213,7 +258,8 @@ export function createAppTab(app: TabApp) {
     },
     close,
     remove() {
-      if (!("remove" in app)) throw new Error("This website has no runtime to remove.");
+      if (!("remove" in app) || !app.remove)
+        throw new Error("This website has no runtime to remove.");
       if (current) throw new Error("Close the app before removing it.");
       const removal = closing.then(app.remove);
       closing = removal.catch(() => {});

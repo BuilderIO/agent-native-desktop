@@ -125,6 +125,15 @@ export function SidebarSectionHeader(props: {
   isDropTarget?: boolean;
   toggle: { expanded: boolean; onToggle: () => void };
 }) {
+  // Keep the sortable boundary so the first chat can still be dragged into Settled.
+  if (props.count === 0) {
+    return (
+      <SortableSidebarMarker
+        marker={props.marker}
+        className={cn(props.className, props.dragging ? "h-8" : "-mb-px h-0")}
+      />
+    );
+  }
   const shelf = props.marker === "snoozed-header" ? "snoozed" : "settled";
   return (
     <SortableSidebarMarker

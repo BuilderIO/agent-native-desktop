@@ -65,6 +65,14 @@ function enableLauncher(stack: DisposableStack) {
   });
 }
 
+function mockServerConfig() {
+  vi.mocked(useServerConfigs).mockReturnValue(
+    new Map([
+      [project.environmentId, { scratchWorkspaceRoot: null, shellThreadFamilies: false }],
+    ]) as unknown as ReturnType<typeof useServerConfigs>,
+  );
+}
+
 function renderSidebar(
   stack: DisposableStack,
   count: number,
@@ -147,7 +155,7 @@ describe("sidebar apps section", () => {
     const header = screen.getByRole("button", { name: "Apps", exact: true });
     await expect.element(header).toHaveAttribute("aria-expanded", "true");
     const docsApp = screen.getByRole("button", { name: "Agent-Native Docs", exact: true });
-    const designApp = screen.getByRole("button", { name: "Agent-Native Studio", exact: true });
+    const designApp = screen.getByRole("button", { name: "Agent-Native Design", exact: true });
     const catalog = screen.container.querySelector<HTMLElement>('[data-slot="app-catalog"]')!;
     const chatViewport = screen.container.querySelector<HTMLElement>(
       '[data-slot="scroll-area-viewport"]',
@@ -200,11 +208,7 @@ describe("sidebar apps section", () => {
       });
     };
     vi.mocked(useEnvironmentScope).mockReturnValue(true);
-    vi.mocked(useServerConfigs).mockReturnValue(
-      new Map([
-        [environmentId, { scratchWorkspaceRoot: null, shellThreadFamilies: false }],
-      ]) as unknown as ReturnType<typeof useServerConfigs>,
-    );
+    mockServerConfig();
     const rows = [
       { ...make("Calendar", 4), originApp: shellAppKey(entry) },
       { ...make("PhotoCraft", 2), title: "Crop the banner" },
@@ -279,6 +283,31 @@ describe("sidebar apps section", () => {
     expect(order()).toHaveLength(6);
   });
 
+  it("shows the Settled shelf only while there are settled chats", async () => {
+    using stack = new DisposableStack();
+    enableLauncher(stack);
+    mockServerConfig();
+    const thread = makeThreadFixture({
+      environmentId: project.environmentId,
+      projectId: project.id,
+      title: "Edit a photo",
+    });
+    await using screen = await renderSidebar(stack, 0, false, project.title, [thread]);
+    const toggle = screen.getByTestId("sidebar-settled-shelf-toggle");
+    await expect.element(screen.getByRole("button", { name: /Edit a photo/ })).toBeVisible();
+    await expect.element(toggle).not.toBeInTheDocument();
+
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      { ...thread, settledOverride: "settled", settledAt: project.createdAt },
+    ]);
+    await screen.rerender(sidebarTree());
+    await expect.element(toggle.getByText("1", { exact: true })).toBeVisible();
+
+    vi.mocked(useQuietThreadShells).mockReturnValue([thread]);
+    await screen.rerender(sidebarTree());
+    await expect.element(toggle).not.toBeInTheDocument();
+  });
+
   it("keeps Working and Done in the chat name while showing only the status icon", async () => {
     using stack = new DisposableStack();
     enableLauncher(stack);
@@ -336,11 +365,7 @@ describe("sidebar apps section", () => {
     vi.mocked(useEnvironmentScope).mockReturnValue(true);
     vi.mocked(readEnvironmentScope).mockReturnValue(true);
     vi.mocked(readEnvironmentServerConfigLoaded).mockReturnValue(true);
-    vi.mocked(useServerConfigs).mockReturnValue(
-      new Map([
-        [environmentId, { scratchWorkspaceRoot: null, shellThreadFamilies: false }],
-      ]) as unknown as ReturnType<typeof useServerConfigs>,
-    );
+    mockServerConfig();
     const pin = vi.fn().mockResolvedValue({ _tag: "Success" });
     const unpin = vi.fn().mockResolvedValue({ _tag: "Success" });
     const other = vi.fn().mockResolvedValue({ _tag: "Success" });

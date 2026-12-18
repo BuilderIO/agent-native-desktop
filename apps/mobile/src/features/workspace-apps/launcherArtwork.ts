@@ -25,6 +25,7 @@ import artmarkmap from "../../../assets/launcher/markmap.png";
 import artmail from "../../../assets/launcher/mail.png";
 import artjsoncrack from "../../../assets/launcher/jsoncrack.png";
 import arthyperframes from "../../../assets/launcher/hyperframes.png";
+import artopendaw from "../../../assets/launcher/opendaw.png";
 import artgraphviz from "../../../assets/launcher/graphviz.png";
 import artforms from "../../../assets/launcher/forms.png";
 import artdocs from "../../../assets/launcher/docs.png";
@@ -42,6 +43,10 @@ import artghostty from "../../../assets/launcher/ghostty.png";
 import artzen from "../../../assets/launcher/zen.png";
 import artbrave from "../../../assets/launcher/brave.png";
 import artzed from "../../../assets/launcher/zed.png";
+import artmusescore from "../../../assets/launcher/musescore.png";
+import arthelio from "../../../assets/launcher/helio.png";
+import artaudacity from "../../../assets/launcher/audacity.png";
+import artmixxx from "../../../assets/launcher/mixxx.png";
 import artanalytics from "../../../assets/launcher/analytics.png";
 import anicraft from "../../../assets/launcher/anicraft.png";
 import cadcraft from "../../../assets/launcher/cadcraft.png";
@@ -105,11 +110,16 @@ export const launcherArtwork: Readonly<Record<string, string | number>> = {
   brave: artbrave,
   zed: artzed,
   ghostty: artghostty,
+  musescore: artmusescore,
+  helio: arthelio,
+  audacity: artaudacity,
+  mixxx: artmixxx,
   decks: artdecks,
   dictation: artdictation,
   docs: artdocs,
   graphviz: artgraphviz,
   hyperframes: arthyperframes,
+  opendaw: artopendaw,
   jsoncrack: artjsoncrack,
   markmap: artmarkmap,
   meetings: artmeetings,

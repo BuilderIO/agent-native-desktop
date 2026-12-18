@@ -357,3 +357,31 @@ it.skipIf(!localJdk && process.env.RUNNER_OS !== "Linux")(
     expect(await inspectAssistantJar(first)).toEqual(await inspectAssistantJar(reviewed));
   },
 );
+
+it.skipIf(!localJdk && process.env.RUNNER_OS !== "Linux")(
+  "runs Copy Mermaid schema cases from the package against source and the bundled classes",
+  async () => {
+    if (!localJdk) throw new Error("DBeaver package verification requires JDK 21 or newer.");
+    await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mermaid-"));
+    const cwd = tmp.path;
+    const patch = NodePath.join(mods, "dbeaver-copy-mermaid", "changes.patch");
+    NodeChildProcess.execFileSync("git", ["apply", patch], { cwd });
+    const javac = NodePath.join(localJdk, "bin/javac");
+    const java = NodePath.join(localJdk, "bin/java");
+    const diagram = "com/agentnative/dbeaver/mermaid/Diagram";
+    NodeChildProcess.execFileSync(
+      javac,
+      ["--release", "21", "-d", "classes", "src/" + diagram + ".java", "test/DiagramTest.java"],
+      { cwd },
+    );
+    const run = (classpath: string) =>
+      NodeChildProcess.execFileSync(
+        java,
+        ["-cp", classpath, "com.agentnative.dbeaver.mermaid.DiagramTest"],
+        { cwd, encoding: "utf8" },
+      );
+    const expected = run("classes");
+    expect(run(NodePath.join(mods, "mermaid.jar") + NodePath.delimiter + "classes")).toBe(expected);
+    NodeChildProcess.execFileSync("git", ["apply", "--reverse", patch], { cwd });
+  },
+);

@@ -3,7 +3,25 @@ import * as Schema from "effect/Schema";
 export class ReviewedConflict extends Schema.TaggedError<ReviewedConflict>()("ReviewedConflict", {
   message: Schema.String,
   cause: Schema.Unknown,
+  modId: Schema.optionalKey(Schema.String),
+  sourceBuild: Schema.optionalKey(Schema.Boolean),
+  retryAlone: Schema.optionalKey(Schema.Boolean),
 }) {}
+export const isReviewedConflict = Schema.is(ReviewedConflict);
+
+// A failed git process alone is not evidence of a source conflict. In particular
+// an index lock, permission error or full disk must never start an automatic edit.
+export function patchMismatch(cause: unknown) {
+  if (
+    cause instanceof Error &&
+    /patch does not apply|applied patch .* with conflicts|^U .+|already exists in (?:the )?index|does not exist in (?:the )?index|does not match index/im.test(
+      cause.message,
+    )
+  )
+    return undefined;
+  throw cause;
+}
+
 // The draft changed while a reviewed change was built, and the draft was left as it is.
 export class ReviewedDraftChanged extends Schema.TaggedError<ReviewedDraftChanged>()(
   "ReviewedDraftChanged",
@@ -24,6 +42,7 @@ export interface ReviewedChange {
   }[];
   signal: AbortSignal;
   beforePublish?: () => void;
+  combinedIds?: readonly string[];
 }
 
 interface Repo<E> {
@@ -31,20 +50,6 @@ interface Repo<E> {
   tree(): Promise<string>;
   snapshot(): Promise<string>;
   savedTree(saved?: E): Promise<string>;
-}
-
-export async function matchesReviewed<E>(repo: Repo<E>, saved: E, patches: readonly string[]) {
-  const found = new Set<string>();
-  await repo.savedTree(saved);
-  for (const patch of patches) {
-    try {
-      await repo.indexed(["apply", "--cached", "--reverse", "--check", "-"], patch);
-      found.add(patch);
-    } catch {
-      // Not present, or modified since install. Never remove a partial match.
-    }
-  }
-  return found;
 }
 
 // The live pointer stays on the last verified build until the whole change commits.
@@ -132,13 +137,15 @@ export async function commitReviewed<
     } else {
       await repo.indexed(["read-tree", before]);
     }
-    for (const { name, patch, replacement } of changes) {
+    for (const { id, name, patch, replacement } of changes) {
       try {
         await apply(patch, removing);
         if (operation === "update" && replacement)
           await repo.indexed(["apply", "--cached", "--reverse", "--check", "-"], replacement.patch);
       } catch (cause) {
+        if (operation === "install" || operation === "update") patchMismatch(cause);
         throw new ReviewedConflict({
+          modId: id,
           message:
             operation === "update"
               ? `${name} overlaps your saved changes. Your current version was kept. Review the changes before updating.`
@@ -188,7 +195,7 @@ export async function commitReviewed<
       saved: undo ? current.previous : candidate,
       previous: undo ? undefined : current.saved,
       prior: undefined,
-      reviewedUndo: undo ? undefined : changes.map((p) => p.id),
+      reviewedUndo: undo ? undefined : (change.combinedIds ?? changes.map((p) => p.id)),
       pendingTree: undefined,
     });
   } catch (error) {

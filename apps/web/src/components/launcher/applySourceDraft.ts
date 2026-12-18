@@ -3,6 +3,8 @@ import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { randomUUID } from "~/lib/utils";
 import { toastManager } from "../ui/toast";
+import { recordPositiveMoment, recordStarPromptFriction } from "../GitHubStarPrompt";
+import { readPrimaryEnvironmentId } from "~/state/environments";
 import { noteModChanges } from "./library";
 import { source } from "./sourceClient";
 import { noteSourceSuccess } from "./sourceRecovery";
@@ -46,12 +48,14 @@ async function saveSourceDraft(
     // A lost race kept the newer change: it is no build failure to recover from.
     if (rejected) noteSourceOutcome(owner, "rejected");
     else onFailure?.(error);
-    toastManager.add({
-      type: "error",
-      title: rejected
-        ? m(msg("Not saved: the source changed while this edit was building."))
-        : m(msg("Could not build this preview. Check your changes with your agent and try again.")),
-    });
+    recordStarPromptFriction();
+    if (rejected || !owner)
+      toastManager.add({
+        type: "error",
+        title: rejected
+          ? m(msg("Your newer changes were kept."))
+          : m(msg("Couldn’t apply the changes. Try again.")),
+      });
     return { rejected, detail };
   }
   noteSourceOutcome(owner, "saved");
@@ -60,6 +64,7 @@ async function saveSourceDraft(
   noteSourceSuccess(id, workspace, changeId);
   noteModChanges([{ appId: id, id: changeId }]);
   window.dispatchEvent(new Event("launcher-source-updated"));
+  void recordPositiveMoment(readPrimaryEnvironmentId());
   return { changeId };
 }
 

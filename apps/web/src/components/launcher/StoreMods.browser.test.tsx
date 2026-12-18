@@ -35,7 +35,8 @@ vi.mock("./library", async (original) => ({
 vi.mock("./sourceClient", () => ({ hasT3: true, hasSource: true, source }));
 vi.unstubAllGlobals();
 
-const removeFromMenu = () => page.getByRole("menuitem", { name: "Remove", exact: true }).click();
+const removeFromMenu = () =>
+  page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
 
 it("fills Discover from eligible revisions and retains only the current visit’s live controls", () => {
   const ranked = Array.from({ length: 9 }, (_, index) => ({
@@ -113,13 +114,13 @@ it("keeps refresh available when a search misses a newly reviewed mod", async ()
   await expect.element(screen.getByText("Canvas tools")).not.toBeInTheDocument();
   const empty = screen.getByText("No results found.");
   await expect.element(empty).toBeVisible();
-  await screen.rerender(store("compare ocr"));
+  await screen.rerender(store("compare scanned text"));
   await expect
-    .element(screen.getByRole("button", { name: "Open PdfCraft for Compare OCR" }))
+    .element(screen.getByRole("button", { name: "Open PdfCraft for Compare scanned text" }))
     .toBeVisible();
-  await screen.rerender(store("batch compression"));
+  await screen.rerender(store("compress multiple images"));
   await expect
-    .element(screen.getByRole("button", { name: "Open Squoosh for Batch compression" }))
+    .element(screen.getByRole("button", { name: "Open Squoosh for Compress multiple images" }))
     .toBeVisible();
   await screen.rerender(store("code window"));
   await expect
@@ -155,8 +156,8 @@ it("loads the same artwork on Store cards and tabs and decodes the hosted previe
     </>,
   );
   for (const row of screen.container.querySelectorAll("[data-app]")) {
-    expect(row.querySelectorAll("section ul")).toHaveLength(3);
-    expect(row.querySelectorAll("li").length).toBeGreaterThanOrEqual(6);
+    expect(row.querySelectorAll("section ul")).toHaveLength(1);
+    expect(row.querySelectorAll("li").length).toBeGreaterThanOrEqual(4);
     const images = Array.from(row.querySelectorAll("img"));
     expect(images.length).toBeGreaterThanOrEqual(2);
     await Promise.all(images.map((image) => image.decode()));
@@ -211,7 +212,7 @@ it("adds two T3 Code mods and an editor without blocking the next card, and reco
       id: "t3:" + bytesToHex(sha256(new TextEncoder().encode(base + mod.patch))),
       name: mod.name,
     })),
-    { appId: "squoosh", id: "squoosh:second", name: "Batch compression" },
+    { appId: "squoosh", id: "squoosh:second", name: "Compress multiple images" },
   ];
   const started = new Set<string>();
   let finished = false;
@@ -247,6 +248,7 @@ it("adds two T3 Code mods and an editor without blocking the next card, and reco
   for (const item of items) {
     const add = screen.getByRole("button", { name: "Get " + item.name });
     await expect.element(add).toBeEnabled();
+    expect(screen.getByText("Installs T3 Code").query()).toBeNull();
     await add.click();
   }
   await vi.waitFor(() => expect([...started]).toEqual([items[0]!.id, items[2]!.id]));
@@ -263,13 +265,15 @@ it("adds two T3 Code mods and an editor without blocking the next card, and reco
   await expect.element(screen.getByRole("button", { name: "Manage Compact rows" })).toBeVisible();
   const group = screen.getByRole("button", { name: "Undo last change" });
   await expect.element(group).not.toBeInTheDocument();
-  await screen.getByRole("button", { name: "Manage Batch compression" }).click();
-  await expect.element(page.getByRole("menuitem", { name: "Undo", exact: true })).toBeEnabled();
+  await screen.getByRole("button", { name: "Manage Compress multiple images" }).click();
+  await expect
+    .element(page.getByRole("menuitem", { name: "Undo last change", exact: true }))
+    .toBeEnabled();
   await userEvent.keyboard("{Escape}");
   await page.viewport(400, 740);
   await screen.rerender(view("compact"));
   await expect
-    .element(screen.getByRole("button", { name: "Manage Batch compression" }))
+    .element(screen.getByRole("button", { name: "Manage Compress multiple images" }))
     .not.toBeInTheDocument();
   await expect.element(group).not.toBeInTheDocument();
   await expect.element(screen.getByText("Compact rows, Duplicate titles")).not.toBeInTheDocument();
@@ -353,7 +357,7 @@ it.each([
       <StoreMods query="code window" onManage={vi.fn()} />
     </GTProvider>,
   );
-  const note = screen.getByText("Integrating… This can take a few minutes.");
+  const note = screen.getByText("Building the app.");
   await expect.element(screen.getByRole("progressbar")).toBeVisible();
   if (cold) await expect.element(note).toBeVisible();
   else await expect.element(note).not.toBeInTheDocument();
@@ -373,10 +377,10 @@ it("narrows the Store to one source app from the app dropdown without syncing", 
   await page.getByRole("option", { name: "Squoosh", exact: true }).click();
   await expect.element(filter).toHaveTextContent("Squoosh");
   await expect
-    .element(screen.getByRole("button", { name: "Open Squoosh for Batch compression" }))
+    .element(screen.getByRole("button", { name: "Open Squoosh for Compress multiple images" }))
     .toBeVisible();
   await expect.element(screen.getByText("Welcome question")).not.toBeInTheDocument();
-  await expect.element(screen.getByText("Compare OCR")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Compare scanned text")).not.toBeInTheDocument();
   await filter.click();
   await page.getByRole("option", { name: "All apps", exact: true }).click();
   await expect.element(screen.getByRole("button", { name: "Get Welcome question" })).toBeVisible();
@@ -406,8 +410,8 @@ it("places installed apps before other downloads without starting setup", async 
     const more = screen.getByRole("heading", { name: "Discover more mods" });
     await expect.element(mine).toBeVisible();
     await expect.element(more).toBeVisible();
-    expect(mine.element().closest("section")?.textContent).toContain("Batch compression");
-    expect(more.element().closest("section")?.textContent).toContain("Compare OCR");
+    expect(mine.element().closest("section")?.textContent).toContain("Compress multiple images");
+    expect(more.element().closest("section")?.textContent).toContain("Compare scanned text");
     expect(more.element().closest("section")?.textContent).toContain("Welcome question");
     expect(
       source.mock.calls.every(
@@ -472,7 +476,7 @@ it("shows removal and keeps the reopen instruction on a stale T3 tab until undo 
     const undoFromManagement = async () => {
       await screen.rerender(managementView());
       await screen.getByRole("button", { name: "Manage Inbox" }).click();
-      await page.getByRole("menuitem", { name: "Undo", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Undo last change", exact: true }).click();
       await expect
         .element(screen.getByRole("progressbar", { name: "Undoing… Inbox" }))
         .toBeVisible();
@@ -524,7 +528,7 @@ it("only flags an open editor whose build changed and clears the warning when it
   const item = {
     appId: app.id,
     id: "squoosh:batch",
-    name: "Batch compression",
+    name: "Compress multiple images",
     description: "Batch",
   };
   let installed = false;
@@ -556,9 +560,9 @@ it("only flags an open editor whose build changed and clears the warning when it
       </GTProvider>,
     );
     const notice = screen.getByText(/Updates applied\. Reopen Squoosh to use them\./);
-    await screen.getByRole("button", { name: "Get Batch compression" }).click();
+    await screen.getByRole("button", { name: "Get Compress multiple images" }).click();
     await expect.element(notice).toBeVisible();
-    const remove = screen.getByRole("button", { name: "Manage Batch compression" });
+    const remove = screen.getByRole("button", { name: "Manage Compress multiple images" });
     expect(notice.element().getBoundingClientRect().top).toBeGreaterThanOrEqual(
       remove.element().getBoundingClientRect().bottom,
     );
@@ -566,7 +570,7 @@ it("only flags an open editor whose build changed and clears the warning when it
     await act(() => setTabEdition(app.id, "t3code://squoosh.artcraft.invalid/"));
     await expect.element(notice).not.toBeInTheDocument();
     await expect
-      .element(screen.getByRole("button", { name: "Manage Batch compression" }))
+      .element(screen.getByRole("button", { name: "Manage Compress multiple images" }))
       .toBeVisible();
   } finally {
     closeEditor(t3App.id);
@@ -637,7 +641,9 @@ it("recovers reviewed mod polling after a transient reviewedList error during an
 
 it("manages installed local mods alongside workspace selections without installing anything", async () => {
   let installed = true;
+  let offline = false;
   source.mockReset().mockImplementation(async ({ action, ids }) => {
+    if (offline && action === "reviewedList") throw new Error("Unavailable");
     if (action === "reviewedRemove" && ids[0] === "excalidraw:code") installed = false;
     return {
       reviewedStatus: {
@@ -656,7 +662,7 @@ it("manages installed local mods alongside workspace selections without installi
           {
             id: "squoosh:second",
             appId: "squoosh",
-            name: "Batch compression",
+            name: "Compress multiple images",
             description: "Compress",
             installed: false,
             canUndo: false,
@@ -676,29 +682,41 @@ it("manages installed local mods alongside workspace selections without installi
       />
     </GTProvider>,
   );
+  // Background retries must see the same outage until the user clicks Retry.
+  async function retry() {
+    const button = screen.getByRole("button", { name: "Retry" });
+    button.element().addEventListener(
+      "click",
+      () => {
+        offline = false;
+      },
+      { once: true },
+    );
+    await button.click();
+  }
   const remove = screen.getByRole("button", { name: "Manage Code window" });
   await expect.element(screen.getByRole("button", { name: "Priority Inbox" })).toBeVisible();
   await expect.element(remove).toBeEnabled();
-  source.mockRejectedValueOnce(new Error("Unavailable"));
+  offline = true;
   window.dispatchEvent(new Event("launcher-source-updated"));
   await expect.element(screen.getByRole("alert")).toBeVisible();
   await expect.element(remove).not.toBeInTheDocument();
   await expect.element(screen.getByRole("button", { name: "Priority Inbox" })).toBeVisible();
-  await screen.getByRole("button", { name: "Retry" }).click();
+  await retry();
   await expect.element(remove).toBeEnabled();
-  await expect.element(screen.getByText("Batch compression")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Compress multiple images")).not.toBeInTheDocument();
   const filter = screen.getByRole("combobox", { name: "Filter by app" });
   await filter.click();
   await page.getByRole("option", { name: "Excalidraw", exact: true }).click();
   await expect.element(screen.getByText("Priority Inbox")).not.toBeInTheDocument();
-  source.mockRejectedValueOnce(new Error("Unavailable"));
+  offline = true;
   window.dispatchEvent(new Event("launcher-source-updated"));
   await expect.element(screen.getByRole("alert")).toBeVisible();
   await expect.element(filter).toHaveTextContent("Excalidraw");
   await expect.element(screen.getByText("Code window")).toBeVisible();
   await expect.element(remove).not.toBeInTheDocument();
   await expect.element(screen.getByRole("button", { name: "Undo" })).not.toBeInTheDocument();
-  await screen.getByRole("button", { name: "Retry" }).click();
+  await retry();
   await expect.element(filter).toHaveTextContent("Excalidraw");
   await remove.click();
   await removeFromMenu();

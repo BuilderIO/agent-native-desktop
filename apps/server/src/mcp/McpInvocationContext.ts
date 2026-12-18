@@ -22,8 +22,8 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import { McpSchema } from "effect/ai";
+import type { McpToolExposureMode } from "@t3tools/provider-core/server/mcpSession";
 import { formatThreadLink, hostedThreadLink } from "@t3tools/shared/threadLinks";
-import { gitReviewConversation } from "./GitReviewThreads.ts";
 
 export const toolRequestMetadata = Effect.gen(function* () {
   const request = Option.getOrUndefined(yield* Effect.serviceOption(McpSchema.McpRequestContext));
@@ -195,6 +195,8 @@ export interface McpInvocationScope {
   readonly origin?: string | undefined;
   /** False when the calling thread's project is on no forge T3 reads; `/mcp` reads it per request. */
   readonly forge?: boolean;
+  /** Set from `t3-tool-exposure` when an ACP client defers optional T3 MCP tools. */
+  readonly toolExposure?: McpToolExposureMode | undefined;
 }
 
 /**
@@ -238,17 +240,6 @@ export const hiddenFromOutsideClients = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
   return scope === undefined || scope.thread !== undefined;
-};
-
-/** Only the discussion thread a Git review was shared with sees the read tool; no other chat does. */
-export const hiddenUnlessGitReview = (): boolean => {
-  const fiber = Fiber.getCurrent();
-  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
-  return (
-    scope?.thread !== undefined &&
-    scope.thread.subagent !== true &&
-    gitReviewConversation(scope.thread.threadId) !== undefined
-  );
 };
 
 export const mainAssistantOnly = (): boolean => {

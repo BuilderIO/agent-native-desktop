@@ -35,6 +35,8 @@ export interface AppFlowyStatus {
   readonly teamId: string | null;
   /** An official copy an earlier version downloaded; it cannot be opened privately and can be removed. */
   readonly legacyManaged: boolean;
+  readonly mentionsEnabled?: boolean;
+  readonly markdownEnabled?: boolean;
   readonly assistantEnabled: boolean;
   readonly assistantAvailable: boolean;
   readonly workspaceDir: string;
@@ -63,6 +65,8 @@ async function status(
     | "appflowyLaunch"
     | "appflowyLaunchPreview"
     | "appflowySetAssistant"
+    | "appflowySetMentions"
+    | "appflowySetMarkdown"
     | "appflowyRemove",
   enabled?: boolean,
 ): Promise<AppFlowyStatus> {
@@ -72,7 +76,10 @@ async function status(
 }
 
 export const appflowyStatus = () => status("appflowyStatus");
-let pending: { requestId: string; result: Promise<string | null> } | undefined;
+type AppFlowyMod = "export-markdown" | "agent-mentions";
+let pending:
+  | { mod: AppFlowyMod | undefined; requestId: string; result: Promise<string | null> }
+  | undefined;
 const listeners = new Set<() => void>();
 function subscribe(listener: () => void) {
   listeners.add(listener);
@@ -94,15 +101,23 @@ export async function appflowyEditionVersion() {
   return state.version;
 }
 
-// The Store and assistant mod share one acquisition. Only an explicit app open
-// launches the edition, and enabling the assistant is a separate user choice.
-export function ensureAppFlowy(signal?: AbortSignal) {
-  if (pending) return pending.result;
+// Different mod requests must build in sequence.
+export function ensureAppFlowy(signal?: AbortSignal, mod?: AppFlowyMod): Promise<string | null> {
+  if (pending) {
+    if (!mod || pending.mod === mod) return pending.result;
+    return pending.result.then((version) => version && ensureAppFlowy(signal, mod));
+  }
   const requestId = randomUUID();
   signal?.throwIfAborted();
   const cancel = () => void cancelAppFlowyInstall(requestId).catch(() => undefined);
   signal?.addEventListener("abort", cancel, { once: true });
-  const result = source({ action: "open", id: "appflowy", background: true, requestId })
+  const result = source({
+    action: "open",
+    id: "appflowy",
+    background: true,
+    requestId,
+    ...(mod ? { appflowyAction: mod } : {}),
+  })
     .then(async (reply) => {
       if (reply.setupIssue === "cancelled") return null;
       if (reply.setupIssue || !reply.version || reply.version !== (await appflowyEditionVersion()))
@@ -114,7 +129,7 @@ export function ensureAppFlowy(signal?: AbortSignal) {
       pending = undefined;
       for (const listener of listeners) listener();
     });
-  pending = { requestId, result };
+  pending = { requestId, result, mod };
   for (const listener of listeners) listener();
   return result;
 }
@@ -123,6 +138,8 @@ export const appflowyLaunch = (assistantEnabled?: boolean) =>
   status("appflowyLaunch", assistantEnabled);
 export const appflowyLaunchPreview = () => status("appflowyLaunchPreview");
 export const appflowyRemove = () => status("appflowyRemove");
+export const appflowySetMentions = (enabled: boolean) => status("appflowySetMentions", enabled);
+export const appflowySetMarkdown = (enabled: boolean) => status("appflowySetMarkdown", enabled);
 export const appflowySetAssistant = (enabled: boolean) => status("appflowySetAssistant", enabled);
 
 export async function appflowyAction(

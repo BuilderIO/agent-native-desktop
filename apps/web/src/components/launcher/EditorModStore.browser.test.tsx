@@ -115,9 +115,9 @@ it("keeps a prepared workspace separate while searching, installing and undoing 
   const row = screen.getByRole("article", { name: "Classic UI" });
   await expect.element(row.getByText("Installed", { exact: true })).toBeVisible();
   expect(row.element().querySelector("img:not([width])")).toBeNull();
-  expect(button("Undo").query()).toBeNull();
+  expect(button("Roll back").query()).toBeNull();
   await button("Classic UI").click();
-  await button("Undo").click();
+  await button("Roll back").click();
   await button("Back to mods").click();
   expect(source).toHaveBeenCalledWith({ action: "reviewedUndo", ids: ["figcraft"] });
   await expect.element(button("Get Classic UI")).toBeVisible();
@@ -216,7 +216,7 @@ it("queues another T3 Get while the first is building and retries only the faile
   await expect.element(button("Undo last change")).not.toBeInTheDocument();
   await button("Short titles").click();
   await expect.element(button("Remove Short titles")).toBeEnabled();
-  expect(button("Undo").query()).toBeNull();
+  expect(button("Roll back").query()).toBeNull();
   expect(button("Undo last change").query()).toBeNull();
   expect(
     source.mock.calls.some(([request]) =>
@@ -268,7 +268,7 @@ it.each(["sidebar", "details", "featured", "listing"])(
           {surface === "sidebar" ? (
             <SidebarModCard listing={sidebarListing(item)} mods={mods} onSelect={select} />
           ) : surface === "details" ? (
-            <ReviewedCard item={item} mods={mods} singleUndo />
+            <ReviewedCard item={item} mods={mods} />
           ) : (
             <T3ModCard
               mod={mod}
@@ -287,7 +287,7 @@ it.each(["sidebar", "details", "featured", "listing"])(
     await updateButton.click();
     expect(update).toHaveBeenCalledExactlyOnceWith(id);
     expect(select).not.toHaveBeenCalled();
-    expect(button("Undo").query()).toBeNull();
+    expect(button("Roll back").query()).toBeNull();
     await screen.rerender(view({ phase: "building", operation: "update", reopenRequired: true }));
     await expect
       .element(screen.getByRole("progressbar", { name: "Updating… Browser Element Picker" }))
@@ -418,36 +418,6 @@ it.each([
   await expect.element(button("Update " + neighbor.name)).toBeEnabled();
 });
 
-it("keeps Layer comments searchable in PhotoCraft without a second install", async () => {
-  source
-    .mockReset()
-    .mockImplementation(async ({ action }) =>
-      action === "editorStatus"
-        ? { prepared: true, hasReviewedPatch: true }
-        : { reviewedStatus: { items: [patch("photocraft")], busy: false, canRetry: false } },
-    );
-  await using screen = await render(<Drawer id="photocraft" />);
-  const comments = screen.getByRole("article", { name: "Layer comments" });
-  await expect.element(button("Get History wipe")).toBeVisible();
-  await screen.getByRole("searchbox").fill("comments");
-  await button("Layer comments").click();
-  await expect
-    .element(
-      comments.getByText(
-        "Open Layers → Layer comments to leave a note on the selected layer. Comments last for this session.",
-        { exact: true },
-      ),
-    )
-    .toBeVisible();
-  expect(comments.element().textContent).not.toMatch(/Get|Included|Install/);
-  expect(button("Get History wipe").query()).toBeNull();
-  await button("Back to mods").click();
-  await screen.getByRole("searchbox").fill("Slide across");
-  await expect.element(comments).not.toBeInTheDocument();
-  await expect.element(button("Get History wipe")).toBeEnabled();
-  expect(source.mock.calls.some(([request]) => request.action === "reviewedInstall")).toBe(false);
-});
-
 it("updates a saved Excalidraw edition once and retains both mods and rollback", async () => {
   const updated = vi.fn();
   const code = {
@@ -523,7 +493,7 @@ it("updates a saved Excalidraw edition once and retains both mods and rollback",
   }
   await expect.element(update).not.toBeInTheDocument();
   await button("Code window").click();
-  await expect.element(button("Undo")).toBeEnabled();
+  await expect.element(button("Roll back")).toBeEnabled();
   await button("Back to mods").click();
   await button("Custom mods").click();
   await lent("excalidraw", "restore");
@@ -568,7 +538,7 @@ it("shows both installed mods and one preview notice without exposing either upd
       : { reviewedStatus: { items, busy: false, canRetry: false } },
   );
   await using screen = await render(<Drawer id="excalidraw" />);
-  const notice = screen.getByText("Review your unsaved changes in Custom mods.");
+  const notice = screen.getByText("Save or discard your unsaved edits in Custom mods first.");
   await expect.element(notice).toHaveLength(1);
   for (const name of ["Code window", "Fixed Dark Mode"]) {
     const card = screen.getByRole("article", { name, exact: true });
@@ -576,10 +546,10 @@ it("shows both installed mods and one preview notice without exposing either upd
   }
   expect(screen.getByText(disabledReason).query()).toBeNull();
   expect(screen.getByRole("alert").query()).toBeNull();
-  expect(button("Undo").query()).toBeNull();
+  expect(button("Roll back").query()).toBeNull();
   await page.screenshot({ path: "test-results/choice-preview-lock.png" });
   await button("Code window").click();
-  await expect.element(button("Undo")).toBeDisabled();
+  await expect.element(button("Roll back")).toBeDisabled();
   await expect.element(button("Remove Code window")).toBeDisabled();
   expect(screen.getByText(disabledReason).query()).toBeNull();
   await button("Back to mods").click();
@@ -664,12 +634,13 @@ it("shows a single Code window ring through Get, failure, retry and success", as
 });
 
 it.each([
-  ["openpencil", "Canvas comments"],
   ["opendesign", "Design feedback"],
-  ["openslide", "Slide comments"],
   ["presenton", "Deck feedback"],
+  ["openpencil", "Agent mentions"],
+  ["openslide", "Agent mentions"],
+  ["posthog", "Pin baseline"],
 ] as const)(
-  "lets the user install and undo the %s comment mod from its own card",
+  "lets the user install and undo the %s dashboard or comment mod from its own card",
   async (id, title) => {
     const item = patch(id);
     expect(item.id).toMatch(/:[a-f0-9]{64}$/);
@@ -686,7 +657,7 @@ it.each([
     await button(title).click();
     await get.click();
     expect(source).toHaveBeenCalledWith({ action: "reviewedInstall", ids: [item.id] });
-    await button("Undo").click();
+    await button("Roll back").click();
     expect(source).toHaveBeenCalledWith({ action: "reviewedUndo", ids: [id] });
     await expect.element(get).toBeVisible();
   },

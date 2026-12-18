@@ -80,26 +80,62 @@ function MailspringCards({
     ? [
         {
           id: "keyboard-palette",
-          name: gt("Keyboard palette"),
-          screenshotName: gt("Mailspring's keyboard palette listing mail commands"),
-          summary: gt(
-            "Press Cmd+Shift+P in Mailspring to find any mail command and run it. Turn it off to return to stock Mailspring.",
-          ),
+          name: gt("Mail commands"),
+          screenshotName: gt("Mailspring's Mail commands palette listing mail actions"),
+          summary: gt("Type an action and apply it to the selected message."),
           installed: state.modEnabled,
           unavailable: state.installed ? undefined : gt("Mailspring is not installed."),
           get: () => run("mod", () => mailspringSetMod(true)),
           remove: () => run("mod", () => mailspringSetMod(false)),
         },
         {
+          id: "mailspring-smart-followups",
+          name: gt("Follow-up nudges"),
+          screenshotName: gt("Mailspring sent threads with inline follow-up nudges"),
+          summary: gt(
+            "Flag sent threads still awaiting a reply with one-click snooze or follow-up draft.",
+          ),
+          installed: state.smartFollowupsEnabled === true,
+          unavailable: state.installed ? undefined : gt("Mailspring is not installed."),
+          get: () =>
+            run("smart-followups", () => mailspringSetMod(true, "mailspring-smart-followups")),
+          remove: () =>
+            run("smart-followups", () => mailspringSetMod(false, "mailspring-smart-followups")),
+        },
+        {
+          id: "split-inbox",
+          name: gt("Split inbox"),
+          screenshotName: gt("Split inbox"),
+          summary: gt(
+            "Switch from a crowded inbox to conversations with people while newsletters wait in their own view.",
+          ),
+          installed: state.splitInboxEnabled === true,
+          unavailable: state.installed ? undefined : gt("Mailspring is not installed."),
+          get: () => run("split-inbox", () => mailspringSetMod(true, "mailspring-split-inbox")),
+          remove: () => run("split-inbox", () => mailspringSetMod(false, "mailspring-split-inbox")),
+        },
+        {
+          id: "check-recipients",
+          name: gt("Check recipients"),
+          screenshotName: gt("Reply recipients in Mailspring"),
+          summary: gt(
+            "Catch a reply headed to the whole group and switch to the sender before sending.",
+          ),
+          installed: state.checkRecipientsEnabled === true,
+          unavailable: state.installed ? undefined : gt("Mailspring is not installed."),
+          get: () =>
+            run("check-recipients", () => mailspringSetMod(true, "mailspring-check-recipients")),
+          remove: () =>
+            run("check-recipients", () => mailspringSetMod(false, "mailspring-check-recipients")),
+        },
+        {
           id: "local-agents",
-          name: gt("Local agents"),
+          name: gt("Read-only mail assistant"),
           status: state.agentsConnected
-            ? gt(
-                "Connected. Agent Native's agents can search and read your mail while Mailspring is open. Turn it off to disconnect right away.",
-              )
+            ? gt("Connected. Clear the selection and close the thread to stop sharing.")
             : undefined,
           summary: gt(
-            "Let Agent Native's agents on this Mac read your mail through Mailspring's own local MCP server. They can search and read but never send, move or delete.",
+            "Ask about selected threads only. The assistant can’t search, send, move or delete mail.",
           ),
           installed: state.agentsEnabled,
           unavailable: !state.installed
@@ -108,7 +144,7 @@ function MailspringCards({
               ? gt("Close Mailspring to turn this on, then open it again.")
               : undefined,
           consent: gt(
-            "Let Agent Native's agents on this Mac read your mail through Mailspring? They can search and read but never send, move or delete.",
+            "Allow assistants to read the open thread or up to 20 selected threads in Mailspring? They can’t search, send, move or delete mail.",
           ),
           get: () => run("agents", () => mailspringSetAgents(true)),
           remove: () => run("agents", () => mailspringSetAgents(false)),

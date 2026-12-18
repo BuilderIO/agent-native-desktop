@@ -22,6 +22,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { fromYaml } from "@t3tools/shared/schemaYaml";
+import { loadModAuthoringSkill } from "@t3tools/shared/modAuthoringSkill";
 
 import {
   AGENT_DESKTOP_EXTRA_RESOURCE,
@@ -643,13 +644,17 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     }),
   );
 
-  it.effect("stages both editor trees where electron-builder resolves extraResources", () =>
+  it.effect("stages editor trees and create-mod for electron-builder", () =>
     Effect.scoped(
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const root = yield* fs.makeTempDirectoryScoped();
         const stage = `${root}/stage/app`;
         const defaults = "apps/desktop/prod-resources/editor-defaults";
+        const skill = "skills/create-mod";
+        const source = NodePath.resolve(import.meta.dirname, "..", skill);
+        yield* fs.makeDirectory(`${root}/skills`);
+        yield* fs.copy(source, `${root}/${skill}`);
         for (const id of ["figcraft", "photocraft"]) {
           for (const [folder, name] of [
             ["agent-native/mods", "001-native.patch"],
@@ -673,8 +678,25 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
           false,
           resources,
         );
-        assert.deepInclude(config.extraResources, { from: "agent-native/mods", to: "editor-mods" });
+        assert.deepInclude(config.extraResources, {
+          from: "agent-native/mods",
+          to: "editor-mods",
+        });
         assert.deepInclude(config.extraResources, { from: defaults, to: "editor-defaults" });
+        assert.deepInclude(config.extraResources, { from: skill, to: skill });
+        const packaged = `${root}/Resources`;
+        yield* fs.makeDirectory(`${packaged}/skills`, { recursive: true });
+        yield* fs.copy(`${stage}/${skill}`, `${packaged}/${skill}`);
+        const expected = yield* fs.readFileString(`${source}/SKILL.md`);
+        assert.match(expected, /^---\r?\nname: create-mod\r?\ndescription: .+/);
+        for (const entry of [
+          "app.asar/apps/desktop/dist-electron",
+          "app.asar/apps/server/dist",
+          "server.asar/apps/server/dist",
+        ]) {
+          assert.equal(loadModAuthoringSkill(`${packaged}/${entry}`), expected.trim());
+        }
+        assert.equal(loadModAuthoringSkill(`${packaged}/node_modules/t3/dist`), "");
         for (const id of ["figcraft", "photocraft"]) {
           assert.equal(
             yield* fs.readFileString(`${stage}/agent-native/mods/${id}/001-native.patch`),
@@ -950,6 +972,34 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       );
 
       assert.nestedPropertyVal(linux, "linux.desktop.entry.StartupWMClass", "com.t3tools.T3Code");
+    }),
+  );
+
+  it.effect("packages every platform with Node inspector flags off and run-as-Node left on", () =>
+    Effect.gen(function* () {
+      const fuses = (platform: "mac" | "linux" | "win", target: string, signed: boolean) =>
+        createBuildConfig(platform, target, "0.0.33", signed, false, undefined, undefined).pipe(
+          Effect.map((config) => config.electronFuses),
+        );
+
+      // The desktop app starts its server and the `t3` shim by running its own binary as Node.
+      assert.deepEqual(yield* fuses("linux", "AppImage", false), {
+        enableNodeCliInspectArguments: false,
+        resetAdHocDarwinSignature: false,
+      });
+      assert.deepEqual(yield* fuses("win", "nsis", false), {
+        enableNodeCliInspectArguments: false,
+        resetAdHocDarwinSignature: false,
+      });
+      // Nothing signs an unsigned macOS build after the flip, so the flip re-signs it ad hoc.
+      assert.deepEqual(yield* fuses("mac", "dmg", false), {
+        enableNodeCliInspectArguments: false,
+        resetAdHocDarwinSignature: true,
+      });
+      assert.deepEqual(yield* fuses("mac", "dmg", true), {
+        enableNodeCliInspectArguments: false,
+        resetAdHocDarwinSignature: false,
+      });
     }),
   );
 

@@ -48,18 +48,6 @@ const mocks = vi.hoisted(() => ({
   authChecks: 0,
 }));
 
-// No app is public until its template lands in the public repo, so the public path is tested with a
-// stand-in id list.
-vi.mock(import("@t3tools/contracts"), async (original) => {
-  const contracts = await original();
-  const publicIds = ["mail-2", "calendar-2"];
-  return {
-    ...contracts,
-    PUBLIC_CUSTOM_APP_IDS: publicIds,
-    customAppUsesLabs: (appId: string, record?: { readonly source?: "labs" | "public" }) =>
-      record ? record.source !== "public" : !publicIds.includes(appId),
-  };
-});
 vi.mock(import("~/env"), async (original) => ({ ...(await original()), isElectron: true }));
 vi.mock(import("~/hooks/useSettings"), async (original) => ({
   ...(await original()),
@@ -763,21 +751,30 @@ it("explains missing private repository access and offers a retry", async () => 
   expect(page.getByText(privateCopy).query()).toBeNull();
 });
 
-it("offers local editing for a public app while signed out, with no sign-in prompt or access check", async () => {
-  setup({});
-  mocks.github = { signedIn: false, labsAccess: "denied" };
-  await using _screen = await renderMenu(entry(LABS_WORKSPACE_ID, "mail-2", "Mail"));
-  await expect.element(page.getByText("Prepare local editing")).toBeVisible();
-  await expect.element(page.getByRole("menuitemradio", { name: "My version" })).toBeVisible();
-  expect(page.getByText("Sign in to GitHub", { exact: false }).query()).toBeNull();
-  expect(page.getByText("Could not verify app repository access").query()).toBeNull();
-  expect(mocks.authChecks).toBe(0);
-});
+it.each([
+  ["design", "Design"],
+  ["clips", "Clips"],
+])(
+  "offers local editing for %s while signed out, with no sign-in prompt or access check",
+  async (appId, name) => {
+    setup({});
+    mocks.github = { signedIn: false, labsAccess: "denied" };
+    await using _screen = await renderMenu(entry(LABS_WORKSPACE_ID, appId, name));
+    await expect.element(page.getByText("Prepare local editing")).toBeVisible();
+    await expect.element(page.getByRole("menuitemradio", { name: "My version" })).toBeVisible();
+    expect(page.getByText("Sign in to GitHub", { exact: false }).query()).toBeNull();
+    expect(page.getByText("Could not verify app repository access").query()).toBeNull();
+    expect(mocks.authChecks).toBe(0);
+  },
+);
 
-it("keeps asking a signed-out person to sign in for a Labs-only app", async () => {
+it.each([
+  ["mail-2", "Mail"],
+  ["calendar-2", "Calendar"],
+])("asks a signed-out person to sign in for %s", async (appId, name) => {
   setup({});
   mocks.github = { signedIn: false, labsAccess: "denied" };
-  await using _screen = await renderMenu(entry(LABS_WORKSPACE_ID, "tasks-2", "Tasks"));
+  await using _screen = await renderMenu(entry(LABS_WORKSPACE_ID, appId, name));
   await vi.waitFor(() => expect(mocks.authChecks).toBeGreaterThan(0));
   expect(page.getByText("Prepare local editing").query()).toBeNull();
 });

@@ -1,15 +1,20 @@
-import type { LocalWebId } from "@t3tools/shared/localWebApps";
 import { useLayoutEffect, useRef } from "react";
 import { observeResize } from "~/lib/observeResize";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { isAppRestarting, onAppRestarted } from "./appRestarts";
 import { source } from "./sourceClient";
 
+const placements = new Map<string, Promise<boolean>>();
+
+export function localTabPlaced(id: string) {
+  return placements.get(id) ?? false;
+}
+
 export function useLocalTab(
   visible: boolean,
   onFailure: () => void,
   appearance: "light" | "dark" | null,
-  id?: "hyperframes" | "worldmonitor" | "plannotator" | "drawdb" | "opencode" | LocalWebId,
+  id?: string,
 ) {
   const slot = useRef<HTMLDivElement>(null);
   const failed = useStableCallback(onFailure);
@@ -28,15 +33,22 @@ export function useLocalTab(
     const place = (rect: { x: number; y: number; width: number; height: number } | null) => {
       shown = rect !== null;
       const restarting = id !== undefined && isAppRestarting(id);
-      return source({ action: "bounds", ...target, rect, theme: appearance }).catch(() => {
-        // A restart answers "App is closed." Report only a real stop, and place the view again
-        // once the restart ends.
-        if (restarting || (id !== undefined && isAppRestarting(id))) {
-          previous = "";
-          return;
-        }
-        failed();
-      });
+      const placed = source({ action: "bounds", ...target, rect, theme: appearance }).then(
+        () => true,
+        () => {
+          // A restart answers "App is closed." Report only a real stop, and place the view again
+          // once the restart ends.
+          if (restarting || (id !== undefined && isAppRestarting(id))) {
+            previous = "";
+            return false;
+          }
+          failed();
+          return false;
+        },
+      );
+      if (rect) placements.set(id ?? "t3", placed);
+      else placements.delete(id ?? "t3");
+      return placed;
     };
     const layout = () => {
       const { x, y, width, height } = node.getBoundingClientRect();
@@ -92,6 +104,7 @@ export function useLocalTab(
       stopRestarts();
       stopResize();
       overlays.disconnect();
+      placements.delete(id ?? "t3");
       void source({ action: "bounds", ...target, rect: null }).catch(() => {});
     };
   }, [visible, id, appearance, failed]);

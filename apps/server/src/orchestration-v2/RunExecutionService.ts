@@ -1,6 +1,7 @@
 import * as Option from "effect/Option";
 import * as AgentNativeApps from "../agentNativeApps/AgentNativeApps.ts";
 import { withReplicaSkill } from "../agentNativeApps/replicaSkill.ts";
+import { withModAuthoringSkill } from "../agentNativeApps/modAuthoringSkill.ts";
 import { makeAssistantStreamingFilter } from "./assistantStreaming.ts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
@@ -11,6 +12,7 @@ import {
   type ModelSelection,
   type NodeId,
   type OrchestrationV2AppThread,
+  type OrchestrationV2ConversationMessage,
   type OrchestrationV2CheckpointScope,
   type OrchestrationV2ContextHandoff,
   type OrchestrationV2DomainEvent,
@@ -679,7 +681,22 @@ export interface RunExecutionServiceV2StartRootRunInput {
     threadId: ThreadId,
     nodeIds: ReadonlyArray<NodeId>,
   ) => Effect.Effect<UnsettledWork, ProjectionStoreV2Error>;
+  /**
+   * Runs the turn in a fresh native session when its start found the native session gone,
+   * returning that session's thread, or undefined to let the start fail.
+   */
+  readonly recoverLostNativeSession?: (
+    turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
+    error: ProviderAdapter.ProviderAdapterV2Error,
+  ) => Effect.Effect<
+    OrchestrationV2ProviderThread | undefined,
+    ProviderAdapter.ProviderAdapterV2Error
+  >;
   readonly message: ProviderAdapter.ProviderAdapterV2TurnMessage;
+  readonly originalMessage?: Pick<
+    OrchestrationV2ConversationMessage,
+    "text" | "context" | "createdBy"
+  >;
   readonly modelSelection: ModelSelection;
   readonly runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
 }
@@ -687,7 +704,7 @@ export interface RunExecutionServiceV2StartRootRunInput {
 type RunBaselineInput = Pick<
   RunExecutionServiceV2StartRootRunInput,
   "appThread" | "run" | "checkpointScope"
->;
+> & { readonly sourceOrdinalWithinScope?: number | undefined };
 
 export interface RunExecutionServiceV2Shape {
   readonly startRootRun: (
@@ -1101,6 +1118,7 @@ export const layer: Layer.Layer<
         .captureBaseline({
           scope: input.checkpointScope,
           ordinalWithinScope: Math.max(0, input.run.ordinal - 1),
+          sourceOrdinalWithinScope: input.sourceOrdinalWithinScope,
           thread: input.appThread,
         })
         .pipe(
@@ -1109,7 +1127,7 @@ export const layer: Layer.Layer<
               ? Effect.interrupt
               : Effect.logWarning(
                   "orchestration V2 checkpoint baseline capture failed; starting provider without a baseline",
-                  { runId: input.run.id },
+                  { runId: input.run.id, cause },
                 ),
           ),
         );
@@ -2307,10 +2325,12 @@ export const layer: Layer.Layer<
           message: input.message,
           modelSelection: input.modelSelection,
           runtimePolicy: input.runtimePolicy,
-          workspaceApps:
+          workspaceApps: withModAuthoringSkill(
             input.message.createdBy === "user"
               ? withReplicaSkill(appGuide, input.message.text, input.runtimePolicy.cwd)
               : appGuide,
+            input.originalMessage ?? input.message,
+          ),
           ...(appContext.length === 0 ? {} : { appContext }),
         };
         // Check after the context read: ingestion can settle the run while
@@ -2357,7 +2377,23 @@ export const layer: Layer.Layer<
                     }),
                   }),
                 ))
-              : input.session.startTurn(turnInput);
+              : input.session
+                  .startTurn(turnInput)
+                  .pipe(
+                    Effect.catch((error) =>
+                      input.recoverLostNativeSession === undefined
+                        ? Effect.fail(error)
+                        : input
+                            .recoverLostNativeSession(turnInput, error)
+                            .pipe(
+                              Effect.flatMap((recovered) =>
+                                recovered === undefined
+                                  ? Effect.fail(error)
+                                  : Ref.set(latestProviderThread, recovered),
+                              ),
+                            ),
+                    ),
+                  );
         yield* Effect.andThen(shouldStart, startTurn).pipe(
           // Wait for acceptance so abandoned startup cannot leave a refresher
           // on the already-detached ingestion fiber.

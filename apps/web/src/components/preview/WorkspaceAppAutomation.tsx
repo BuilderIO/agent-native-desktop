@@ -32,19 +32,25 @@ import { buildSourceEdits } from "../launcher/applySourceDraft";
 import { ChatGitHubImport } from "../launcher/CommunityApps";
 import { reopenRecentApp } from "../launcher/reopenRecent";
 import { prepareAttachedSource } from "../launcher/prepareAttachedSource";
+import { acquireFromChat } from "../launcher/installChat";
 import {
-  acquireById,
+  stageVerifiedLocalPreview,
   visibleChatEditor,
   visibleSourceWorkspace,
   waitForModLoaded,
 } from "../launcher/library";
+import { hasSource, source } from "../launcher/sourceClient";
+import { readProject, readThreadShell } from "~/state/entities";
 import {
   latestSourceTurn,
   preparedSourceCheckout,
   settledSourceTurns,
 } from "../launcher/sourceTurn";
 import { writeDBeaverScript } from "../launcher/dbeaverClient";
-import { readSharedGit } from "../launcher/gitReviewShare";
+import { appControl } from "../launcher/liveAppState";
+import { useAdaptationHost } from "../launcher/useAdaptationHost";
+import { reviewedModsForAgent } from "../launcher/useReviewedMods";
+import { manageApp } from "../launcher/manageApp";
 import {
   createVisibleContent,
   editVisibleSelection,
@@ -55,9 +61,12 @@ import {
 } from "../launcher/editorBridge";
 import {
   AppAcquireRequest,
+  AppControlRequest,
   AppRecentRequest,
   ChatTabsRequest,
   AppImportRequest,
+  AppManageRequest,
+  AppVerifyImportRequest,
   DBeaverScriptRequest,
   EditorApplySourceRequest,
   EditorPrepareSourceRequest,
@@ -68,7 +77,6 @@ import {
   EditorSceneReadRequest,
   EditorSceneUpdateRequest,
   EditorSelectionRequest,
-  GitContextRequest,
   WorkspaceAppPaneInput,
   type EnvironmentId,
 } from "@t3tools/contracts";
@@ -85,16 +93,18 @@ import { previewEnvironment } from "~/state/preview";
 const decodeInput = Schema.decodeUnknownSync(
   Schema.Union([
     AppAcquireRequest,
+    AppControlRequest,
     AppRecentRequest,
     ChatTabsRequest,
     AppImportRequest,
+    AppManageRequest,
+    AppVerifyImportRequest,
     DBeaverScriptRequest,
     EditorContentRequest,
     EditorSelectionRequest,
     EditorSceneUpdateRequest,
     EditorBackgroundRequest,
     EditorSceneReadRequest,
-    GitContextRequest,
     EditorChartReadRequest,
     EditorApplySourceRequest,
     EditorPrepareSourceRequest,
@@ -137,6 +147,10 @@ export function WorkspaceAppAutomation({
   const openThread = useEffectEvent((params: { environmentId: EnvironmentId; threadId: string }) =>
     router.navigate({ to: "/$environmentId/$threadId", params }),
   );
+  const host = useAdaptationHost(null);
+  const installReviewed = useEffectEvent((ids: readonly string[]) =>
+    reviewedModsForAgent.install(ids, { router, host }),
+  );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the desktop's visible guest with the server's existing preview broker
   useEffect(() => {
     if (!window.desktopBridge || environmentId === null) return;
@@ -175,10 +189,6 @@ export function WorkspaceAppAutomation({
                 environmentId,
                 () => !disposed && isVisible(request.threadId),
               );
-            } else if (input.operation === "gitContext") {
-              // Bound to the shared diff's conversation, not to the visible thread: the server only
-              // asks for the conversation it bound to the calling discussion.
-              response = await readSharedGit(input.conversationId);
             } else if (input.operation === "prepareSource") {
               response = await prepareAttachedSource(
                 { environmentId, threadId: ThreadId.make(request.threadId) },
@@ -245,10 +255,23 @@ export function WorkspaceAppAutomation({
                   () => !disposed && isVisible(request.threadId),
                 ),
               };
+            } else if (input.operation === "appControl") {
+              // App state and controls belong to the app, not to a chat on screen, so a hidden or
+              // background chat reaches them too.
+              response = await appControl(input, {
+                threadId: request.threadId,
+                threadKey: scopedThreadKey(
+                  scopeThreadRef(environmentId, request.threadId as ThreadId),
+                ),
+                installReviewed,
+              });
             } else if (input.operation === "acquireApp") {
-              response = isVisible(request.threadId)
-                ? await acquireById(input.app, input.action)
-                : { status: "unavailable" };
+              response = await acquireFromChat(
+                scopeThreadRef(environmentId, ThreadId.make(request.threadId)),
+                input.app,
+                input.action,
+                () => !disposed && isVisible(request.threadId),
+              );
             } else if (input.operation === "openRecentApp") {
               response =
                 isVisible(request.threadId) && environmentId
@@ -258,6 +281,14 @@ export function WorkspaceAppAutomation({
               response = isVisible(request.threadId)
                 ? await writeDBeaverScript(input.sql, input.name)
                 : { status: "unavailable" };
+            } else if (input.operation === "manageApp") {
+              response = isVisible(request.threadId)
+                ? await manageApp(input)
+                : {
+                    status: "unavailable",
+                    // oxlint-disable-next-line t3code/no-untranslated-copy -- tool result read by the agent
+                    message: "This chat is not visible.",
+                  };
             } else if (input.operation === "tabs") {
               response = isVisible(request.threadId)
                 ? await runChatTabAction(
@@ -271,6 +302,52 @@ export function WorkspaceAppAutomation({
                     activeId: null,
                     tabs: [],
                   };
+            } else if (input.operation === "verifyImport") {
+              const ref = { environmentId, threadId: ThreadId.make(request.threadId) };
+              const thread = readThreadShell(ref);
+              const workspace =
+                hasSource && thread?.projectId === input.projectId
+                  ? readProject({ environmentId, projectId: input.projectId })?.workspaceRoot
+                  : undefined;
+              if (!workspace) {
+                response = {
+                  status: "unavailable" as const,
+                  // oxlint-disable-next-line t3code/no-untranslated-copy -- tool result read by the agent
+                  message: "No local app workspace is attached to this thread on this desktop.",
+                };
+              } else {
+                try {
+                  const { verification } = await source({
+                    action: "localVerify",
+                    workspace,
+                    ...(input.waitMs === undefined ? {} : { waitMs: input.waitMs }),
+                  });
+                  if (verification?.appId) {
+                    // An empty url withdraws any readiness an earlier attempt staged.
+                    const url =
+                      verification.status === "ready" ? (verification.previewUrl ?? "") : "";
+                    stageVerifiedLocalPreview({
+                      id: verification.appId,
+                      url,
+                      crossOriginIsolated: !!url && verification.crossOriginIsolated === true,
+                    });
+                  }
+                  response = verification ?? {
+                    status: "unavailable" as const,
+                    // oxlint-disable-next-line t3code/no-untranslated-copy -- tool result read by the agent
+                    message: "Local app verification returned no result.",
+                  };
+                } catch (error) {
+                  response = {
+                    status: "unavailable" as const,
+                    message:
+                      error instanceof Error && error.message
+                        ? error.message
+                        : // oxlint-disable-next-line t3code/no-untranslated-copy -- tool result read by the agent
+                          "Could not verify this local app workspace.",
+                  };
+                }
+              }
             } else if (input.operation === "importGithubApp") {
               response = isVisible(request.threadId)
                 ? await new Promise((settle) => {

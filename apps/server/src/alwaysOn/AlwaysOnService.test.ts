@@ -21,7 +21,6 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
-import { clearGitReviewThreads, gitReviewConversation } from "../mcp/GitReviewThreads.ts";
 import { liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
@@ -321,6 +320,7 @@ it.effect("uses approval-required assistant chats scoped to each app discussion"
       } as const;
       for (const invalid of [
         { ...editor, app: "mail" },
+        { ...editor, app: "code-server", senderIsOwner: false },
         { ...editor, senderIsOwner: false },
         { ...editor, handle: "editor-claude" },
         { ...editor, editorProvider: ProviderInstanceId.make("removed") },
@@ -336,6 +336,13 @@ it.effect("uses approval-required assistant chats scoped to each app discussion"
         yield* assistants.receiveMention({ ...editor, app: "photocraft" }),
         discussion,
       );
+      const code = yield* assistants.receiveMention({
+        ...editor,
+        app: "code-server",
+        source: { conversationId: "code-server:atlas", label: "VS Code (Open Source)" },
+        text: "Review this selection in route.ts:24",
+      });
+      assert.notStrictEqual(code, discussion);
       // Only a PostHog chart mention's chat carries the app in its id, which scopes the chart tool.
       const chart = yield* assistants.receiveMention({ ...editor, app: "posthog" });
       assert.match(chart, /^assistant-discussion-posthog-[0-9a-f]{64}$/);
@@ -355,7 +362,7 @@ it.effect("uses approval-required assistant chats scoped to each app discussion"
         }),
       );
       assert.lengthOf((yield* assistants.state).bots, 0);
-      assert.lengthOf(yield* Ref.get(launches), 3);
+      assert.lengthOf(yield* Ref.get(launches), 4);
       for (const launch of yield* Ref.get(launches)) {
         assert.strictEqual(launch.runtimeMode, "approval-required");
         assert.deepEqual(launch.modelSelection, {
@@ -363,7 +370,7 @@ it.effect("uses approval-required assistant chats scoped to each app discussion"
           model: "local",
         });
       }
-      assert.lengthOf(yield* Ref.get(sends), 5);
+      assert.lengthOf(yield* Ref.get(sends), 6);
       yield* Ref.set(launches, []);
       yield* Ref.set(sends, []);
       const bot = yield* assistants.upsertBot({
@@ -406,31 +413,6 @@ it.effect("uses approval-required assistant chats scoped to each app discussion"
       assert.strictEqual(opened[0]?.title, "Claude · Launch feedback");
       assert.lengthOf(yield* Ref.get(sends), 3);
       assert.strictEqual((yield* store.getBot(bot.id))?.threadId, THREAD);
-
-      // Only the owner's desktop sharing a Git diff binds a discussion to the read tool.
-      clearGitReviewThreads();
-      const git = {
-        ...input,
-        app: "agent-native-git",
-        deliveryId: "git-1",
-        source: { label: "Agent Native Git", conversationId: "git:req-1" },
-      } as const;
-      const gitThread = yield* assistants.receiveMention(git);
-      assert.strictEqual(gitReviewConversation(gitThread), "git:req-1");
-      const elsewhere = yield* assistants.receiveMention({
-        ...git,
-        deliveryId: "git-2",
-        source: { label: "Agent Native Git", conversationId: "session:2" },
-      });
-      assert.isUndefined(gitReviewConversation(elsewhere));
-      const otherApp = yield* assistants.receiveMention({ ...git, app: "content-2" });
-      assert.isUndefined(gitReviewConversation(otherApp));
-      assert.strictEqual(
-        (yield* Effect.flip(assistants.receiveMention({ ...git, senderIsOwner: false }))).code,
-        "notFound",
-      );
-      assert.strictEqual(gitReviewConversation(gitThread), "git:req-1");
-      clearGitReviewThreads();
     }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(dependencies))));
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );

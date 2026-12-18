@@ -40,10 +40,18 @@ export const MAILSPRING_RELEASE: MailspringRelease = {
   syncRepo: "https://github.com/Foundry376/Mailspring-Sync",
   syncCommit: "5396658b17cf45ec5ab14a62c51527ea894f2c5e",
   syncBinarySha256: "670392314c26428412dd81132154c71ae60ff076604a1434e2ac386be06b3d9a",
-  basePatchSha256: "d48540b09d96d070eb1a06a10111696c234326c98c626239ae006968e498f2f9",
-  supersededPatchSha256: ["a776f35533742e7d536ad2ecc5f0b6b8236199bd6654b8c5c5cdf289064b2b00"],
-  modPackageDigest: "9679a64205f8f2e2ec28573550099495da4d1ec5855d024029955860378be9c4",
+  basePatchSha256: "6c3fb28f35ddf59a20e0388335553ed9f94ff1b501698d5a298d958d49cc89b6",
+  supersededPatchSha256: [
+    "7d378a5ec64ad3360d3259fcaf76842ccf8ddb034daa185b195cc720aa4661fc",
+    "a776f35533742e7d536ad2ecc5f0b6b8236199bd6654b8c5c5cdf289064b2b00",
+  ],
+  modPackageDigest: "532ace563395bf6a7344a2e05a58d9671c7bbf2ec2e53aede38839f8091b3e5c",
+  smartFollowupsPackageDigest: "240b1e9d32cbdd66f5571694d8c7b54badcf21e74f2429110fb4b8411f1dbb1d",
+  splitInboxPackageDigest: "70a39c05d68063d74fb6cb4896bcb7263df073b3cfa193c733f71f440ad2678a",
+  checkRecipientsPackageDigest: "d83a8b42f36bb1b6f5af2af21cc4cb3df542a0c30139f84f8304d7fb70185257",
 } as const;
+
+type MailspringModId = keyof typeof modSettings;
 
 export interface MailspringRelease {
   readonly version: string;
@@ -59,6 +67,10 @@ export interface MailspringRelease {
   readonly supersededPatchSha256: readonly string[];
   /** Canonical digest of the reviewed keyboard-triage unified mod package (`agent-native/modPackage.ts`). */
   readonly modPackageDigest?: string | undefined;
+  /** Canonical digest of the reviewed mailspring-smart-followups unified mod package. */
+  readonly smartFollowupsPackageDigest?: string | undefined;
+  readonly splitInboxPackageDigest?: string | undefined;
+  readonly checkRecipientsPackageDigest?: string | undefined;
 }
 
 /** Mailspring runs on Node 22. Desktop downloads this exact build only when none is installed. */
@@ -70,28 +82,58 @@ const NODE_RELEASE = {
 } as const;
 
 const MOD_PACKAGE = "keyboard-triage";
+const SMART_FOLLOWUPS_PACKAGE = "mailspring-smart-followups";
+const SPLIT_INBOX_PACKAGE = "mailspring-split-inbox";
+const CHECK_RECIPIENTS_PACKAGE = "mailspring-check-recipients";
+const modSettings = {
+  [MOD_PACKAGE]: "modEnabled",
+  [SMART_FOLLOWUPS_PACKAGE]: "smartFollowupsEnabled",
+  [SPLIT_INBOX_PACKAGE]: "splitInboxEnabled",
+  [CHECK_RECIPIENTS_PACKAGE]: "checkRecipientsEnabled",
+} as const;
 const BASE_PATCH = "001-standalone.patch";
+
+export function readMailspringModPackage(
+  packageDir: string,
+  modId: MailspringModId,
+  release: Pick<
+    MailspringRelease,
+    | "commit"
+    | "modPackageDigest"
+    | "smartFollowupsPackageDigest"
+    | "splitInboxPackageDigest"
+    | "checkRecipientsPackageDigest"
+  > = MAILSPRING_RELEASE,
+): ModPackage {
+  const pkg = readModPackage(packageDir);
+  if (
+    pkg.manifest.app !== "mailspring" ||
+    pkg.manifest.id !== modId ||
+    pkg.manifest.kind !== "extension" ||
+    pkg.manifest.defaultOn
+  ) {
+    throw new Error(`The ${modId} mod package identity is invalid.`);
+  }
+  if (pkg.manifest.base !== release.commit) {
+    throw new Error(`The ${modId} mod does not match the pinned Mailspring commit.`);
+  }
+  const expectedDigest = {
+    [MOD_PACKAGE]: release.modPackageDigest,
+    [SMART_FOLLOWUPS_PACKAGE]: release.smartFollowupsPackageDigest,
+    [SPLIT_INBOX_PACKAGE]: release.splitInboxPackageDigest,
+    [CHECK_RECIPIENTS_PACKAGE]: release.checkRecipientsPackageDigest,
+  }[modId];
+  if (expectedDigest !== undefined && pkg.digest !== expectedDigest) {
+    throw new Error(`The ${modId} mod does not match its reviewed checksum.`);
+  }
+  return pkg;
+}
 
 export function readMailspringKeyboardModPackage(
   packageDir: string,
   release: Pick<MailspringRelease, "commit" | "modPackageDigest"> = MAILSPRING_RELEASE,
 ): ModPackage {
-  const pkg = readModPackage(packageDir);
-  if (
-    pkg.manifest.app !== "mailspring" ||
-    pkg.manifest.id !== MOD_PACKAGE ||
-    pkg.manifest.kind !== "extension" ||
-    pkg.manifest.defaultOn
-  ) {
-    throw new Error("The keyboard mod package identity is invalid.");
-  }
-  if (pkg.manifest.base !== release.commit) {
-    throw new Error("The keyboard mod does not match the pinned Mailspring commit.");
-  }
-  if (release.modPackageDigest !== undefined && pkg.digest !== release.modPackageDigest) {
-    throw new Error("The keyboard mod does not match its reviewed checksum.");
-  }
-  return pkg;
+  return readMailspringModPackage(packageDir, MOD_PACKAGE, release);
 }
 
 export interface MailspringStatus {
@@ -105,6 +147,9 @@ export interface MailspringStatus {
   readonly running: boolean;
   readonly engineVerified: boolean;
   readonly modEnabled: boolean;
+  readonly smartFollowupsEnabled?: boolean;
+  readonly splitInboxEnabled?: boolean;
+  readonly checkRecipientsEnabled?: boolean;
   readonly modVersion: string;
   /** The user's choice. Mailspring's own config can disagree after its Preferences change it. */
   readonly agentsEnabled: boolean;
@@ -119,10 +164,21 @@ export interface MailspringStatus {
 interface StoredState {
   installedAt?: number | undefined;
   modEnabled: boolean;
+  smartFollowupsEnabled?: boolean | undefined;
+  splitInboxEnabled?: boolean | undefined;
+  checkRecipientsEnabled?: boolean | undefined;
   /** Only Desktop writes this, so Mailspring rewriting its config can never switch agents back on. */
   agentsEnabled?: boolean | undefined;
   /** The mod or agent state the running process was started with. */
-  launchedWith?: { readonly mod: boolean; readonly agents: boolean } | undefined;
+  launchedWith?:
+    | {
+        readonly mod: boolean;
+        readonly smartFollowups?: boolean | undefined;
+        readonly splitInbox?: boolean | undefined;
+        readonly checkRecipients?: boolean | undefined;
+        readonly agents: boolean;
+      }
+    | undefined;
   pid?: number | undefined;
 }
 
@@ -144,7 +200,7 @@ export interface MailspringRunner {
   readonly fetchImpl: typeof fetch;
   /** Node 22 directories (containing bin/node and bin/npm) found on this Mac, best first. */
   readonly nodeSearch: () => Promise<readonly string[]>;
-  /** The bundled mod directory: 001-standalone.patch and keyboard-triage/ unified mod package. */
+  /** The bundled mod directory: 001-standalone.patch and extension packages. */
   readonly modsDir: () => string | undefined;
   readonly freePort: () => Promise<number>;
   readonly settleMs?: number | undefined;
@@ -250,7 +306,7 @@ export function createMailspringApp(
   const profileDir = NodePath.join(base, "profile");
   const statePath = NodePath.join(base, "state.json");
   const configPath = NodePath.join(profileDir, "config.json");
-  const modTarget = NodePath.join(profileDir, "packages", MOD_PACKAGE);
+  const targetForMod = (modId: MailspringModId) => NodePath.join(profileDir, "packages", modId);
   const nodeDir = NodePath.join(base, `tool-node-${NODE_RELEASE.version}`);
   let busy: Promise<unknown> | null = null;
   let cachedModVersion: { readonly dir: string; readonly version: string } | null = null;
@@ -306,6 +362,9 @@ export function createMailspringApp(
       const parsed = JSON.parse(await NodeFSP.readFile(statePath, "utf8")) as Partial<StoredState>;
       return {
         modEnabled: parsed.modEnabled === true,
+        smartFollowupsEnabled: parsed.smartFollowupsEnabled === true,
+        splitInboxEnabled: parsed.splitInboxEnabled === true,
+        checkRecipientsEnabled: parsed.checkRecipientsEnabled === true,
         agentsEnabled: parsed.agentsEnabled === true,
         installedAt: parsed.installedAt,
         launchedWith: parsed.launchedWith,
@@ -465,7 +524,13 @@ export function createMailspringApp(
     const installed = supported && (await installedSource());
     const running = await isRunning(state);
     const agentsOn = state.agentsEnabled === true;
-    const modPresent = await exists(modTarget);
+    const [modPresent, smartFollowupsPresent, splitInboxPresent, checkRecipientsPresent] =
+      await Promise.all([
+        exists(targetForMod(MOD_PACKAGE)),
+        exists(targetForMod(SMART_FOLLOWUPS_PACKAGE)),
+        exists(targetForMod(SPLIT_INBOX_PACKAGE)),
+        exists(targetForMod(CHECK_RECIPIENTS_PACKAGE)),
+      ]);
     const launched = state.launchedWith;
     return {
       supported,
@@ -478,6 +543,9 @@ export function createMailspringApp(
       running,
       engineVerified: installed ? await engineVerified() : false,
       modEnabled: modPresent,
+      smartFollowupsEnabled: smartFollowupsPresent,
+      splitInboxEnabled: splitInboxPresent,
+      checkRecipientsEnabled: checkRecipientsPresent,
       modVersion: readModVersion(),
       agentsEnabled: agentsOn,
       agentsPort: agentsOn ? await agentsPort() : null,
@@ -485,7 +553,11 @@ export function createMailspringApp(
       restartNeeded:
         running &&
         launched !== undefined &&
-        (launched.mod !== modPresent || launched.agents !== agentsOn),
+        (launched.mod !== modPresent ||
+          (launched.smartFollowups ?? false) !== smartFollowupsPresent ||
+          (launched.splitInbox ?? false) !== splitInboxPresent ||
+          (launched.checkRecipients ?? false) !== checkRecipientsPresent ||
+          launched.agents !== agentsOn),
       sourceChanged: installed ? await sourceChanged() : false,
     };
   }
@@ -637,16 +709,17 @@ export function createMailspringApp(
     });
   }
 
-  async function writeMod(enabled: boolean) {
+  async function writeMod(enabled: boolean, modId: MailspringModId = MOD_PACKAGE) {
+    const target = targetForMod(modId);
     if (!enabled) {
-      await removeTree(modTarget);
+      await removeTree(target);
       return;
     }
     const dir = runner.modsDir();
-    const from = dir ? NodePath.join(dir, MOD_PACKAGE) : undefined;
+    const from = dir ? NodePath.join(dir, modId) : undefined;
     if (!from || !(await exists(from)))
-      throw new Error("The keyboard mod is missing from this build.");
-    const pkg = readMailspringKeyboardModPackage(from, release);
+      throw new Error(`The ${modId} mod is missing from this build.`);
+    const pkg = readMailspringModPackage(from, modId, release);
     const version =
       typeof pkg.manifest.metadata?.packageVersion === "string"
         ? pkg.manifest.metadata.packageVersion
@@ -660,23 +733,26 @@ export function createMailspringApp(
       await run("git", ["apply", "--check", patchPath], { cwd: stage, env });
       await run("git", ["apply", patchPath], { cwd: stage, env });
       if (!(await exists(NodePath.join(stage, "package.json")))) {
-        throw new Error("The keyboard mod did not materialize a Mailspring package.");
+        throw new Error(`The ${modId} mod did not materialize a Mailspring package.`);
       }
-      await removeTree(modTarget);
-      await NodeFSP.mkdir(NodePath.dirname(modTarget), { recursive: true, mode: 0o700 });
-      await NodeFSP.rename(stage, modTarget);
-      cachedModVersion = { dir: dir!, version };
+      await removeTree(target);
+      await NodeFSP.mkdir(NodePath.dirname(target), { recursive: true, mode: 0o700 });
+      await NodeFSP.rename(stage, target);
+      if (modId === MOD_PACKAGE) cachedModVersion = { dir: dir!, version };
     } finally {
       await removeTree(stage).catch(() => {});
     }
   }
 
-  async function setMod(enabled: boolean): Promise<MailspringStatus> {
+  async function setMod(
+    enabled: boolean,
+    modId: MailspringModId = MOD_PACKAGE,
+  ): Promise<MailspringStatus> {
     requireSupported();
     return serialize(async () => {
-      await writeMod(enabled);
+      await writeMod(enabled, modId);
       const state = await readState();
-      await writeState({ ...state, modEnabled: enabled });
+      await writeState({ ...state, [modSettings[modId]]: enabled });
       return status();
     });
   }
@@ -687,7 +763,9 @@ export function createMailspringApp(
       const state = await readState();
       // Turning off applies at once. Turning on needs a launch to start the server read-only.
       if (enabled && (await isRunning(state))) {
-        throw new Error("Close Mailspring before turning on local agents, then open it again.");
+        throw new Error(
+          "Close Mailspring before turning on Read-only mail assistant, then open it again.",
+        );
       }
       await writeState({ ...state, agentsEnabled: enabled });
       await applyAgentConfig(enabled);
@@ -703,7 +781,13 @@ export function createMailspringApp(
       if (await isRunning(state)) return status();
       if (await runsSupersededPatch()) await restoreReviewedSource();
       const mod = options.modEnabled ?? state.modEnabled;
-      await writeMod(mod);
+      await writeMod(mod, MOD_PACKAGE);
+      const smartFollowups = state.smartFollowupsEnabled === true;
+      await writeMod(smartFollowups, SMART_FOLLOWUPS_PACKAGE);
+      const splitInbox = state.splitInboxEnabled === true;
+      const checkRecipients = state.checkRecipientsEnabled === true;
+      await writeMod(splitInbox, SPLIT_INBOX_PACKAGE);
+      await writeMod(checkRecipients, CHECK_RECIPIENTS_PACKAGE);
       const agentsOn = state.agentsEnabled === true;
       await applyAgentConfig(agentsOn);
       const electron = NodePath.join(
@@ -728,8 +812,11 @@ export function createMailspringApp(
       await writeState({
         ...state,
         modEnabled: mod,
+        smartFollowupsEnabled: smartFollowups,
+        splitInboxEnabled: splitInbox,
+        checkRecipientsEnabled: checkRecipients,
         pid,
-        launchedWith: { mod, agents: agentsOn },
+        launchedWith: { mod, smartFollowups, splitInbox, checkRecipients, agents: agentsOn },
       });
       return status();
     });

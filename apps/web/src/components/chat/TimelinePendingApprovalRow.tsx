@@ -1,6 +1,8 @@
 import {
   FULL_ACCESS_OVERRIDE_QUESTION,
   fullAccessOverrideExplanation,
+  PUSH_HOOKS_APPROVAL_LABEL,
+  PUSH_HOOKS_APPROVAL_QUESTION,
 } from "@t3tools/client-runtime/state/thread-requests";
 import { splitApprovalSummaryDetail } from "@t3tools/shared/appActionApproval";
 import { msg, T, useMessages } from "gt-react";
@@ -10,10 +12,12 @@ import { LauncherSideChatContext } from "~/lib/appLauncher";
 import { type PendingApproval } from "../../session-logic";
 import { InlineButton } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { ApprovalText } from "./ApprovalText";
 import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions";
+import { PushHooksApprovalDetails } from "./PushHooksApprovalDetails";
 import { ToolActivityIconView, type WorkEntryIconName } from "./TimelineToolActivityIcon";
 import { TimelineRowCtx } from "./timelineRowContext";
-import { launcherApprovalPaths } from "../launcher/approvalPaths";
+import { launcherApprovalPaths, modCommandSummary } from "../launcher/approvalPaths";
 import {
   TimelineApprovalRow,
   TimelineApprovalBody,
@@ -60,28 +64,41 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
     docked && approval.requestKind === "file-change"
       ? launcherApprovalPaths(approval.detail, workspaceRoot)
       : undefined;
-  const parsedSummary = relative ? null : splitApprovalSummaryDetail(approval.detail);
+  const m = useMessages();
+  const inspection =
+    approval.requestKind === "command" && modCommandSummary(approval.detail, workspaceRoot, m);
+  const parsedSummary = inspection
+    ? { summary: inspection, rawDetail: approval.detail }
+    : relative
+      ? null
+      : splitApprovalSummaryDetail(approval.detail);
   const hasCollapsibleDetail = Boolean(relative || parsedSummary);
   const [expanded, setExpanded] = useState(false);
-  const m = useMessages();
   const presentation = APPROVAL_PRESENTATION[approval.requestKind];
+  // Agent-Native's own question reads as the app asking: a plain sentence, then what it names.
+  const { pushHooks } = approval;
+  const label = pushHooks ? PUSH_HOOKS_APPROVAL_LABEL : presentation.label;
   const canRespond = approval.responseCapability === "live";
   return (
     <TimelineApprovalRow
       role="group"
-      aria-label={m(presentation.label)}
+      aria-label={m(label)}
       data-v2-item-type="approval_request"
       wrapLabel
       icon={
         <ToolActivityIconView
           icon={undefined}
-          fallbackName={presentation.icon}
+          fallbackName={pushHooks ? "terminal" : presentation.icon}
           className="block size-4 shrink-0 stroke-2 text-icon-muted"
           muted
         />
       }
       label={
-        parsedSummary ? (
+        pushHooks ? (
+          <span className="block min-w-0 text-foreground select-text! wrap-anywhere">
+            {m(PUSH_HOOKS_APPROVAL_QUESTION)}
+          </span>
+        ) : parsedSummary ? (
           <div className="min-w-0">
             <TimelineApprovalTitle
               aria-label={m(presentation.detailLabel)}
@@ -98,20 +115,26 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
               </code>
             ) : null}
           </div>
-        ) : (
+        ) : relative && !expanded ? (
           <code
             aria-label={m(presentation.detailLabel)}
             className="block max-h-40 min-w-0 overflow-auto whitespace-pre-wrap font-mono text-xs leading-5 text-foreground select-text! wrap-anywhere [scrollbar-width:thin] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
-            data-approval-detail={relative && !expanded ? "relative" : "complete"}
+            data-approval-detail="relative"
             tabIndex={0}
           >
-            {relative && !expanded ? relative : approval.detail || m(presentation.label)}
+            {relative}
           </code>
+        ) : (
+          <ApprovalText
+            text={approval.detail || m(presentation.label)}
+            label={m(presentation.detailLabel)}
+          />
         )
       }
     >
       <TimelineApprovalBody>
-        {hasCollapsibleDetail ? (
+        {pushHooks ? <PushHooksApprovalDetails pushHooks={pushHooks} /> : null}
+        {!pushHooks && hasCollapsibleDetail ? (
           <InlineButton
             tone="muted"
             className="self-start"

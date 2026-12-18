@@ -582,6 +582,7 @@ it("lends Advanced actions to the ... menu before the Mods drawer is ever opened
 });
 
 it("keeps the editor chat pane resizable by keyboard within its limits and remembers the width", async () => {
+  await page.viewport(1180, 800);
   vi.clearAllMocks();
   const key = "agent-native:launcher-chat-width:v1";
   const previous = localStorage.getItem(key);
@@ -693,8 +694,9 @@ it.each([true, false])(
       await requestListing("two");
       title = "Focus panel";
       await screen.rerender(view("two"));
-      await expect.element(screen.getByText("Focus panel", { exact: true })).toBeVisible();
-      await expect.element(screen.getByText("🔎")).toBeVisible();
+      const listing = screen.getByRole("article", { name: "Focus panel" });
+      await expect.element(listing.getByText("Focus panel", { exact: true })).toBeVisible();
+      await expect.element(listing).toMatchTextContent("🔎");
       const reopen = screen.getByRole("button", { name: "Review mod listing" });
       expect(reopen.query()).toBeNull();
       await expect
@@ -866,7 +868,7 @@ it.each([
   },
 );
 
-it("keeps the Code OSS pane when a second folder is picked while the first restart is still starting", async () => {
+it("keeps the VS Code (Open Source) pane when a second folder is picked while the first restart is still starting", async () => {
   vi.clearAllMocks();
   const codeServer = editors.find((app) => app.id === "code-server")!;
   // Mirrors the host: closing an app aborts a start that is still in flight.
@@ -906,7 +908,7 @@ it("keeps the Code OSS pane when a second folder is picked while the first resta
           if (settled) return;
           settled = true;
           aborted += 1;
-          reject(new Error("Could not start Code OSS. Try again."));
+          reject(new Error("Could not start VS Code (Open Source). Try again."));
         };
       });
       const start = { promise, release, abort };
@@ -946,7 +948,7 @@ it("keeps the Code OSS pane when a second folder is picked while the first resta
   }
 });
 
-it("keeps the Code OSS pane when a bounds update fails with App is closed during a restart", async () => {
+it("keeps the VS Code (Open Source) pane when a bounds update fails with App is closed during a restart", async () => {
   vi.clearAllMocks();
   const codeServer = editors.find((app) => app.id === "code-server")!;
   let live = false;

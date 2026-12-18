@@ -14,9 +14,11 @@ import { act, render } from "../../../test/render";
 import { applyThemeColorPreview, getDefaultThemeColors } from "~/themePalette";
 import { refreshTheme } from "~/hooks/useTheme";
 import { TooltipProvider } from "../ui/tooltip";
+import { source } from "./sourceClient";
 import { LauncherHome } from "./LauncherHome";
 import {
   acquire,
+  acquireById,
   activeEditor,
   closeEditor,
   editors,
@@ -24,23 +26,26 @@ import {
   selectLauncherPage,
 } from "./library";
 
-const { ensure, localList } = vi.hoisted(() => {
+const { ensure, localList, create, chat } = vi.hoisted(() => {
   const ensure = vi.fn();
   vi.stubGlobal("launcherPackages", { ensure, remove: vi.fn() });
-  return { ensure, localList: vi.fn() };
+  return { ensure, localList: vi.fn(), create: vi.fn(), chat: vi.fn() };
 });
 vi.mock("./sourceClient", () => ({
   subscribeToT3Update: vi.fn(),
   hasT3: true,
   hasSource: true,
   source: vi.fn(async ({ action }) => {
+    if (action === "create") return create();
     if (action === "localList") return localList();
+    if (action === "localOpen") return { url: "t3code://app.localapp.invalid/" };
+    if (action === "cliOpen") return { opened: true };
     if (action === "catalog") return { mods: [], base: "test", editorPatches: [] };
     if (action === "communityList") return { listings: [] };
     return { reviewedStatus: { items: [], busy: false, canRetry: false } };
   }),
 }));
-vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
+vi.mock("./useSourceChat", () => ({ useSourceChat: () => chat }));
 vi.unstubAllGlobals();
 
 const { entries } = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST);
@@ -63,7 +68,7 @@ it("starts empty despite the bundled catalog and returns from Get with just the 
   onTestFinished(() => refreshTheme());
   await using screen = await render(view());
   const button = (name: string) => screen.getByRole("button", { name, exact: true });
-  const empty = screen.getByRole("heading", { name: "No apps yet" });
+  const empty = screen.getByRole("heading", { name: "Add your first app to My Apps" });
   await expect.element(screen.getByRole("status", { name: "Loading apps…" })).toBeVisible();
   expect(empty.query()).toBeNull();
   await act(() => apps.resolve({ apps: [] }));
@@ -78,7 +83,14 @@ it("starts empty despite the bundled catalog and returns from Get with just the 
       await expect.element(button("Import")).toBeEnabled();
       await expect.element(button("Browse Store")).toBeEnabled();
       expect(main.querySelectorAll("[data-art], button[aria-busy], article")).toHaveLength(0);
-      expect(screen.getByRole("button", { name: /^Get / }).query()).toBeNull();
+      // Store apps appear only in the separate Recommended apps section below the empty state.
+      const recommended = screen.getByRole("region", { name: "Recommended apps" });
+      await expect.element(recommended).toBeVisible();
+      for (const get of screen.getByRole("button", { name: /^Get / }).elements())
+        expect(recommended.element().contains(get)).toBe(true);
+      expect(empty.element().compareDocumentPosition(recommended.element())).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
       expect(main.scrollWidth).toBeLessThanOrEqual(main.clientWidth + 1);
       await page.screenshot({
         element: main,
@@ -87,11 +99,12 @@ it("starts empty despite the bundled catalog and returns from Get with just the 
     }
   }
   const search = screen.getByRole("searchbox");
-  for (const query of ["Mail", "FigCraft"]) {
+  for (const query of ["Mail", "FigCraft", "photoshop", "excalidrw", "compress png"]) {
     await search.fill(query);
     await expect.element(screen.getByText("No apps found.")).toBeVisible();
     expect(empty.query()).toBeNull();
     expect(button("Browse Store").query()).toBeNull();
+    expect(screen.getByRole("region", { name: "Recommended apps" }).query()).toBeNull();
   }
   await search.fill("");
   await button("Browse Store").click();
@@ -121,6 +134,11 @@ it("starts empty despite the bundled catalog and returns from Get with just the 
     await search.fill("FigCraft");
     await expect.element(button("Open FigCraft")).toBeVisible();
     await search.fill("");
+    await act(() => selectLauncherPage("store"));
+    await screen.getByRole("tab", { name: "Installed" }).click();
+    await expect.element(button("Open FigCraft")).toBeVisible();
+    expect(button("Open PhotoCraft").query()).toBeNull();
+    await act(() => selectLauncherPage("home"));
   } finally {
     await act(() => removeEditor(app));
   }
@@ -149,6 +167,59 @@ it("shows local projects and pins without including other discovered apps", asyn
   expect(tile.query()).toBeNull();
 });
 
+it("opens a saved Desktop project from its shortcut ID only after it is saved", async () => {
+  const id = "app-" + "b".repeat(24);
+  const item = { id, name: "Planner" };
+  localList.mockResolvedValue({ apps: [{ ...item, draft: true }] });
+  expect((await acquireById(id, "open")).status).toBe("unavailable");
+  localList.mockResolvedValue({ apps: [item] });
+  expect((await acquireById(id, "open")).status).toBe("opened");
+  expect(activeEditor()).toBe("local:" + id);
+  closeEditor("local:" + id);
+});
+
+it("opens CLI copies by registry ID and refreshes their installed mods on focus", async () => {
+  const id = "cli-" + "a".repeat(64);
+  const app = { id, name: "Canvas", cliMods: [{ id: "grid", name: "Snap to grid" }] };
+  localList.mockResolvedValue({ apps: [app] });
+  selectLauncherPage("home");
+  await using screen = await render(view());
+  const tile = screen.getByRole("button", { name: "Canvas (an-mod)", exact: true });
+  await expect.element(tile).toBeVisible();
+  await loadStoreFont();
+  onTestFinished(() => refreshTheme());
+  async function capture(view: string) {
+    for (const width of [360, 1160]) {
+      await page.viewport(width, 760);
+      for (const theme of ["light", "dark"] as const) {
+        applyThemeColorPreview(getDefaultThemeColors(theme), theme);
+        const main = screen.getByRole("main").element();
+        expect(main.scrollWidth).toBeLessThanOrEqual(main.clientWidth + 1);
+        await page.screenshot({
+          element: main,
+          path: "test-results/an-mod-" + view + "-" + width + "-" + theme + ".png",
+        });
+      }
+    }
+  }
+  await capture("home");
+  expect((await acquireById(id, "open")).status).toBe("unavailable");
+  expect(source).not.toHaveBeenCalledWith({ action: "cliOpen", id });
+  await tile.click();
+  expect(source).toHaveBeenCalledWith({ action: "cliOpen", id });
+  expect(activeEditor()).toBeNull();
+  await act(() => selectLauncherPage("store"));
+  await screen.getByRole("tab", { name: "Installed" }).click();
+  await expect.element(screen.getByText("Snap to grid")).toBeVisible();
+  await capture("installed");
+  localList.mockResolvedValue({ apps: [{ ...app, cliMods: [] }] });
+  await act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await expect.element(screen.getByText("Snap to grid")).not.toBeInTheDocument();
+  await act(() => selectLauncherPage("home"));
+});
+
 it("adds a workspace app only after a successful open and only for its profile", async () => {
   localList.mockResolvedValue({ apps: [] });
   const open = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
@@ -169,7 +240,8 @@ it("adds a workspace app only after a successful open and only for its profile",
       .click();
     expect(open).toHaveBeenLastCalledWith(mail);
     await act(() => selectLauncherPage("home"));
-    if (!success) await expect.element(screen.getByText("No apps yet")).toBeVisible();
+    if (!success)
+      await expect.element(screen.getByText("Add your first app to My Apps")).toBeVisible();
     else await expect.element(tile).toBeVisible();
     expect(screen.getByRole("button", { name: /Other Mail/ }).query()).toBeNull();
   }
@@ -193,4 +265,25 @@ it("adds a workspace app only after a successful open and only for its profile",
   await act(() => selectLauncherPage("home"));
   await expect.element(tile).toBeVisible();
   expect(screen.getByRole("button", { name: "FigCraft", exact: true }).query()).toBeNull();
+});
+
+it("retries the editing chat for the same new app after the launcher remounts", async () => {
+  localList.mockResolvedValue({ apps: [] });
+  create.mockResolvedValue({ id: "app-one", workspace: "/projects/app-one/workspace" });
+  chat.mockRejectedValueOnce(new Error("Disconnected")).mockResolvedValueOnce("draft-one");
+  selectLauncherPage("home");
+  {
+    await using screen = await render(view());
+    await screen.getByRole("button", { name: "Create new app" }).click();
+    await expect.element(screen.getByRole("alert")).toHaveTextContent("Could not open the chat.");
+  }
+  await using screen = await render(view());
+  await screen.getByRole("button", { name: "Retry" }).click();
+  await vi.waitFor(() => expect(activeEditor()).toBe("local:app-one"));
+  closeEditor("local:app-one");
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(chat.mock.calls.map(([workspace]) => workspace)).toEqual([
+    "/projects/app-one/workspace",
+    "/projects/app-one/workspace",
+  ]);
 });

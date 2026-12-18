@@ -1,3 +1,4 @@
+import { rankStore } from "@t3tools/shared/storeSearch";
 import { StoreActionButton } from "./StoreActionButton";
 import { ModCard } from "./ModCard";
 import { ScreenshotGallery } from "./StoreGallery";
@@ -15,7 +16,7 @@ import { source, type PublishedMod } from "./sourceClient";
 export function ReviewMod({ id, workspace }: { id: string; workspace: string }) {
   return <StoreListingPane id={id} workspace={workspace} close={() => showModListing(workspace)} />;
 }
-function reviewTarget({ mod }: PublishedMod) {
+export function reviewTarget({ mod }: Pick<PublishedMod, "mod">) {
   const id = mod.app;
   const pin = id === "t3" ? t3Guest.revision : editorSourceById(id)?.revision;
   if (!pin || pin !== mod.base) return;
@@ -60,10 +61,14 @@ export function CommunityMods({ query, active = "all" }: { query: string; active
   const rows = useRef(new Map<string, HTMLDivElement>());
   const [preparing, setPreparing] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ digest: string; text: string } | null>(null);
-  const matches = mods.filter(
-    (m) =>
-      (active === "all" || m.mod.app === active) &&
-      [m.mod.app, m.listing.title, m.listing.summary].some((s) => s.toLowerCase().includes(query)),
+  const matches = rankStore(
+    mods.filter((m) => (active === "all" || m.mod.app === active) && (!query || reviewTarget(m))),
+    query,
+    (m) => ({
+      name: m.listing.title,
+      modFor: m.mod.app,
+      text: m.mod.app + " " + m.listing.summary,
+    }),
   );
   if (!matches.length && !failure) return null;
   return (
@@ -82,6 +87,7 @@ export function CommunityMods({ query, active = "all" }: { query: string; active
           >
             <ModCard
               name={m.listing.title}
+              appName={editors.find((app) => app.id === m.mod.app)?.name}
               summary={m.listing.summary}
               fallbackGallery={
                 <ScreenshotGallery name={m.listing.title} images={m.listing.screenshots} />

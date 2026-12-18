@@ -9,7 +9,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { StrictMode } from "react";
 import { RegistryContext } from "@effect/atom-react";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
 import { WorkspaceAppAutomation } from "../preview/WorkspaceAppAutomation";
 import { act, render, stubGlobal } from "../../../test/render";
 import { ConfirmDialogHost } from "../ConfirmDialogHost";
@@ -33,10 +33,15 @@ import icon from "./icons/figcraft.png";
 import first from "./gallery/figcraft-1.webp";
 import second from "./gallery/figcraft-2.webp";
 
+// Exercise the GitHub fallback on hosts without the managed editor installers.
+vi.hoisted(() => {
+  vi.stubGlobal("launcherPackages", { macToolsSupported: false });
+});
 const { source, nav } = vi.hoisted(() => ({
   source: vi.fn(),
   nav: vi.fn(),
 }));
+vi.unstubAllGlobals();
 vi.mock("./useAdaptationHost", () => ({ useAdaptationHost: vi.fn() }));
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
 vi.mock("./sourceClient", async (original) => ({
@@ -76,7 +81,7 @@ const listing = {
 };
 function setup(
   model: string | null = "claude-sonnet-5-5",
-  withChatGpt = false,
+  additional: "chatgpt" | { work: "ready" | "empty" | "legacy" } | null = null,
   provider = { instanceId: "claude", driver: "claudeAgent", displayName: "Claude" },
 ) {
   source.mockReset().mockImplementation(async ({ action }) => {
@@ -98,9 +103,10 @@ function setup(
     slashCommands: [],
     skills: [],
   };
+  const work = additional && additional !== "chatgpt" ? additional.work : null;
   const config = {
     providers: [
-      ...(withChatGpt
+      ...(additional === "chatgpt"
         ? [
             {
               ...account,
@@ -112,10 +118,25 @@ function setup(
           ]
         : []),
       ...(model ? [account] : []),
+      ...(work
+        ? [
+            {
+              ...account,
+              instanceId: "claude-work",
+              displayName: "Claude Work",
+              auth: { ...account.auth, profileId: "work" },
+              models:
+                work === "empty"
+                  ? []
+                  : account.models.map((entry) => ({ ...entry, isLegacy: work === "legacy" })),
+            },
+          ]
+        : []),
     ],
     settings: {
       providerInstances: {
         [account.instanceId]: { driver: account.driver, enabled: true, config: {} },
+        ...(work ? { "claude-work": { driver: account.driver, enabled: true, config: {} } } : {}),
       },
       projectSettingsOverrides: {},
     },
@@ -213,9 +234,14 @@ it("offers a GitHub import for an unmatched app and keeps a pasted repository UR
   await using screen = await render(<Store />);
   const search = screen.getByRole("searchbox", { name: "Search" });
   await search.fill("ardour");
-  await expect.element(screen.getByText("No apps found.")).toBeVisible();
+  await expect.element(screen.getByText("No apps found matching your search")).toBeVisible();
   const action = screen.getByRole("button", { name: "Import from GitHub" });
   await expect.element(action).toBeVisible();
+  expect(action.element().querySelector("svg.tabler-icon-brand-github")).toBeTruthy();
+  await screen.getByRole("button", { name: "Clear search" }).click();
+  await expect.element(search).toHaveValue("");
+  await expect.element(action).not.toBeInTheDocument();
+  await search.fill("ardour");
   await action.click();
   const url = page.getByRole("textbox", { name: "GitHub repository URL" });
   await expect.element(url).toHaveValue("");
@@ -233,6 +259,30 @@ it("offers a GitHub import for an unmatched app and keeps a pasted repository UR
   await page.getByRole("button", { name: "Cancel" }).click();
   await search.fill("Excalidraw");
   await expect.element(action).not.toBeInTheDocument();
+});
+
+it("puts Import mod in the Mods tab and keeps a pasted mod link", async () => {
+  setup("claude-opus-5-5");
+  await page.viewport(1120, 740);
+  await using screen = await render(<Store />);
+  await screen.getByRole("tab", { name: "Mods", exact: true }).click();
+  const header = screen.getByRole("button", { name: "Import mod", exact: true });
+  await expect.element(header).toBeVisible();
+  expect(screen.getByRole("button", { name: "Import", exact: true }).query()).toBeNull();
+  const search = screen.getByRole("searchbox", { name: "Search" });
+  const link = "https://github.com/example/focus-mod";
+  await search.fill(link);
+  await expect.element(screen.getByText("You can add a mod using its GitHub URL.")).toBeVisible();
+  await screen.getByRole("button", { name: "Import mod from GitHub" }).click();
+  await expect.element(page.getByRole("textbox", { name: "GitHub mod URL" })).toHaveValue(link);
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await search.fill("no such mod");
+  await screen.getByRole("button", { name: "Import mod from GitHub" }).click();
+  await expect.element(page.getByRole("textbox", { name: "GitHub mod URL" })).toHaveValue("");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await search.fill("");
+  await screen.getByRole("tab", { name: "Apps", exact: true }).click();
+  await expect.element(screen.getByRole("button", { name: "Import", exact: true })).toBeVisible();
 });
 
 it("keeps the URL and shows a missing model instead of looping after Continue", async () => {
@@ -269,7 +319,7 @@ it("continues GitHub import with a newly connected Claude without requiring Sonn
     await url.fill(repo);
     await dialog.getByRole("button", { name: "Connect AI" }).click();
     expect(readConnectAi()).not.toBeNull();
-    const start = setup("claude-opus-5-5", true);
+    const start = setup("claude-opus-5-5", "chatgpt");
     await act(async () => completeConnectAi("claude"));
     await expect.element(url).toHaveValue(repo);
     await dialog.getByRole("button", { name: "Import", exact: true }).click();
@@ -288,6 +338,54 @@ it("continues GitHub import with a newly connected Claude without requiring Sonn
     selectLauncherPage("home");
   }
 });
+
+it.each(["ready", "empty", "legacy"] as const)(
+  "keeps the second Claude account from Connect AI with %s models",
+  async (work) => {
+    setup(null);
+    await using screen = await render(<Store />);
+    try {
+      await screen.getByRole("button", { name: "Import", exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: "Import from GitHub" });
+      const url = dialog.getByRole("textbox", { name: "GitHub repository URL" });
+      const submit = dialog.getByRole("button", { name: "Import", exact: true });
+      const instanceId = ProviderInstanceId.make("claude-work");
+      const model = "claude-opus-5-5";
+      await url.fill("example/studio");
+      await dialog.getByRole("button", { name: "Connect AI" }).click();
+      const request = readConnectAi();
+      const initial = setup(model, { work });
+      const selection = work === "ready" ? { instanceId, model } : null;
+      await act(() => completeConnectAi("claude", selection, request, instanceId));
+
+      if (selection) {
+        await expect.element(dialog.getByText("Claude Work", { exact: true })).toBeVisible();
+      }
+      // The chosen account either disappeared or has no usable models. The first is still ready.
+      const unavailable = selection ? setup(model) : initial;
+      await url.fill("example/studio.git");
+      await expect.element(submit).toBeDisabled();
+      await userEvent.keyboard("{Enter}");
+      expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "githubImport" }));
+      expect(unavailable).not.toHaveBeenCalled();
+
+      const start = setup(model, { work: "ready" });
+      await url.fill("example/studio");
+      await expect.element(submit).toBeEnabled();
+      await submit.click();
+      await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+      expect(start).toHaveBeenCalledWith(
+        expect.objectContaining({
+          input: expect.objectContaining({ modelSelection: { instanceId, model } }),
+        }),
+      );
+    } finally {
+      closeConnectAi();
+      closeEditor("local:studio");
+      selectLauncherPage("home");
+    }
+  },
+);
 
 it.each(["My Apps", "Store"])(
   "imports from %s through the shared GitHub dialog",
@@ -529,7 +627,7 @@ it("submits only on explicit confirmation and shows pending review", async () =>
   );
   await expect.element(screen.getByRole("region", { name: "Store listing" })).toBeVisible();
   expect(screen.getByRole("textbox").query()).toBeNull();
-  const submit = page.getByRole("button", { name: "Publish draft" });
+  const submit = page.getByRole("button", { name: "Submit for review" });
   await expect.element(submit).toBeEnabled();
   expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "communityPublish" }));
   source.mockRejectedValueOnce(
@@ -542,6 +640,46 @@ it("submits only on explicit confirmation and shows pending review", async () =>
   await submit.click();
   await expect.element(page.getByText("Submitted for review")).toBeVisible();
   await expect.element(screen.getByRole("button", { name: "Withdraw" })).not.toBeInTheDocument();
+});
+
+it("shows both public listing screenshots and explains who receives them before submission", async () => {
+  const modDraft = {
+    mod: { app: "figcraft", base: listing.revision, patch: "+ Show selected panel" },
+    listing: {
+      title: "Focus mode",
+      summary: "Keep the current panel in view.",
+      screenshots: listing.tiles,
+      extras: { icon: "🎯" },
+    },
+  };
+  source.mockReset().mockResolvedValue({ modDraft, proposalDigest: "a".repeat(64) });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ReviewMod id="figcraft" workspace="/local/studio" />
+    </GTProvider>,
+  );
+  const preview = screen.getByRole("article", { name: "Focus mode" });
+  await expect.element(preview.getByText("for FigCraft")).toBeVisible();
+  await expect.element(preview.getByText(modDraft.listing.summary)).toBeVisible();
+  const secondShot = preview.getByRole("button", {
+    name: "Enlarge Focus mode screenshot 2 of 2",
+  });
+  await secondShot.click();
+  const dialog = page.getByRole("dialog", { name: "Focus mode" });
+  await expect
+    .element(dialog.getByRole("img", { name: "Focus mode screenshot 2 of 2" }))
+    .toHaveAttribute("src", second);
+  await userEvent.keyboard("{Escape}");
+  const submit = screen.getByRole("button", { name: "Submit for review" });
+  await expect.element(submit).toBeEnabled();
+  await expect
+    .element(screen.getByText("Only reviewers receive your mod, listing and screenshots."))
+    .toBeVisible();
+  expect(source).toHaveBeenCalledExactlyOnceWith({
+    action: "modProposal",
+    id: "figcraft",
+    workspace: "/local/studio",
+  });
 });
 
 it("keeps a submitted draft visible without Submit while its status cannot be read", async () => {
@@ -568,19 +706,16 @@ it("keeps a submitted draft visible without Submit while its status cannot be re
   );
   await expect.element(screen.getByText("Keep the current panel in view.")).toBeVisible();
   await expect.element(page.getByRole("alert")).toHaveTextContent("Could not reach mod review.");
-  expect(page.getByRole("button", { name: "Publish draft" }).query()).toBeNull();
+  expect(page.getByRole("button", { name: "Submit for review" }).query()).toBeNull();
   // The disclosure stays readable: what is private, and what would be shared.
   await expect
-    .element(
-      page.getByText(
-        "Only reviewers will receive this draft. Publishing on GitHub is a separate step.",
-      ),
-    )
+    .element(page.getByText("Only reviewers receive your mod, listing and screenshots."))
     .toBeVisible();
-  await page.getByText("What will be shared").click();
-  expect(document.querySelector("details[open] pre")?.textContent).toContain(
-    "+ Show selected panel",
-  );
+  const files = page.getByRole("button", { name: "View files" });
+  await files.click();
+  await expect.element(page.getByRole("dialog").getByText("+ Show selected panel")).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(files).toHaveFocus();
   await page.getByRole("button", { name: "Refresh" }).click();
   await expect.element(page.getByText("Submitted for review")).toBeVisible();
   expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "modSubmit" }));
@@ -613,7 +748,7 @@ it("requires review of the selected change and shows a blocked submission", asyn
   );
   await expect.element(screen.getByRole("region", { name: "Store listing" })).toBeVisible();
   expect(screen.getByRole("textbox").query()).toBeNull();
-  const submit = page.getByRole("button", { name: "Publish draft" });
+  const submit = page.getByRole("button", { name: "Submit for review" });
   await expect.element(submit).toBeEnabled();
   expect(source).toHaveBeenCalledTimes(1);
   expect(page.getByRole("button", { name: "Share with team" }).query()).toBeNull();
@@ -671,7 +806,7 @@ it("saves local details, then submits exactly the updated mod once for private r
     </GTProvider>,
   );
   await screen.getByRole("button", { name: "Edit details" }).click();
-  const publish = screen.getByRole("button", { name: "Publish draft" });
+  const publish = screen.getByRole("button", { name: "Submit for review" });
   expect(publish.query()).toBeNull();
   await screen.getByRole("textbox", { name: "Name" }).fill(listingEdit.title);
   await screen.getByRole("textbox", { name: "Icon" }).fill(listingEdit.icon);
@@ -694,7 +829,12 @@ it("saves local details, then submits exactly the updated mod once for private r
     workspace,
     reviewedDigest,
   });
-  await expect.element(screen.getByText(/review-001/)).toBeVisible();
+  expect(screen.getByText(/review-001/).query()).toBeNull();
+  await screen.getByRole("button", { name: "View files" }).click();
+  const files = page.getByRole("dialog", { name: listingEdit.title });
+  await expect.element(files.getByText(/review-001/)).toBeVisible();
+  await expect.element(files.getByText("+ Use flat buttons")).toBeVisible();
+  await userEvent.keyboard("{Escape}");
   expect(screen.getByRole("button", { name: "Publish on GitHub" }).query()).toBeNull();
   expect(publish.query()).toBeNull();
 });
@@ -745,7 +885,7 @@ it("withdraws the displayed Store receipt only after confirmation and allows fre
     receiptId: "one",
   });
   await expect.element(screen.getByRole("link")).not.toBeInTheDocument();
-  await screen.getByRole("button", { name: "Publish draft" }).click();
+  await screen.getByRole("button", { name: "Submit for review" }).click();
   await expect.element(screen.getByText("Submitted for review")).toBeVisible();
   await withdraw.click();
   await expect
@@ -774,7 +914,11 @@ it("keeps local drafts private until approval and a separate explicit GitHub act
       <AppListingPane id="studio" close={vi.fn()} />
     </GTProvider>,
   );
-  await screen.getByRole("button", { name: "Publish draft" }).click();
+  await expect.element(screen.getByText(/Only reviewers receive your app files/)).toBeVisible();
+  await screen.getByRole("button", { name: "View files" }).click();
+  await expect.element(page.getByRole("dialog").getByText(listing.recipe)).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await screen.getByRole("button", { name: "Submit for review" }).click();
   expect(source).toHaveBeenLastCalledWith({
     id: "studio",
     action: "communityDraft",
@@ -782,12 +926,18 @@ it("keeps local drafts private until approval and a separate explicit GitHub act
   });
   await screen.getByRole("button", { name: "Check review status" }).click();
   expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "communityPublish" }));
-  await screen.getByRole("button", { name: "Create public GitHub repo" }).click();
+  await expect.element(screen.getByText(/stay public if you withdraw/)).toBeVisible();
+  await screen.getByRole("button", { name: "Publish on GitHub" }).click();
   expect(source).toHaveBeenLastCalledWith(expect.objectContaining({ action: "communityPublish" }));
+  await expect
+    .element(screen.getByRole("link", { name: /View source on GitHub/ }))
+    .toHaveAttribute("href", "https://github.com/example/studio");
+  expect(screen.getByRole("button", { name: "Check review status" }).query()).toBeNull();
+  expect(screen.getByRole("button", { name: "Publish on GitHub" }).query()).toBeNull();
 });
 
 it("gets a catalog repository with a connected Builder.io account without asking for a URL", async () => {
-  const start = setup("builder/test-model", false, {
+  const start = setup("builder/test-model", null, {
     instanceId: "builder",
     driver: "pi",
     displayName: "Builder.io",
@@ -820,11 +970,7 @@ it("gets a catalog repository with a connected Builder.io account without asking
 it.each([
   ["drawDB", "drawdb-io/drawdb"],
   ["Mermaid Live Editor", "mermaid-js/mermaid-live-editor"],
-  ["JSON Crack", "AykutSarac/jsoncrack.com"],
   ["StackEdit", "benweet/stackedit"],
-  ["SVG-Edit", "SVG-Edit/svgedit"],
-  // JS Paint opens its website with no import: StoreInstall covers it.
-  ["Graphviz Online", "dreampuf/GraphvizOnline"],
 ] as const)(
   "offers the %s repository from Store details and waits for confirmation",
   async (name, repo) => {
@@ -875,7 +1021,17 @@ it("requires a separate public action for approved mods and links the pinned sou
   const publish = page.getByRole("button", { name: "Publish on GitHub" });
   await expect.element(publish).toBeEnabled();
   expect(source).toHaveBeenCalledTimes(1);
-  await expect.element(page.getByText(/screenshots public on GitHub/)).toBeVisible();
+  await expect.element(page.getByText(/mod, listing and screenshots go public/)).toBeVisible();
+  const files = page.getByRole("button", { name: "View files" });
+  files.element().focus();
+  await userEvent.keyboard("{Enter}");
+  const dialog = page.getByRole("dialog", { name: modDraft.listing.title });
+  await dialog.getByRole("button", { name: "Patch and metadata" }).click();
+  expect(dialog.element().querySelector("pre")?.textContent).toBe(modDraft.mod.patch);
+  expect(dialog.element().textContent).toContain(listing.revision);
+  await userEvent.keyboard("{Escape}");
+  await expect.element(files).toHaveFocus();
+  expect(source).toHaveBeenCalledTimes(1);
   await publish.click();
   expect(source).toHaveBeenLastCalledWith({
     action: "modPublish",
@@ -887,6 +1043,11 @@ it("requires a separate public action for approved mods and links the pinned sou
   const url = "https://github.com/designer/focus/tree/" + listing.revision;
   await expect.element(link).toHaveAttribute("href", url);
   await expect.element(publish).not.toBeInTheDocument();
+  await expect.element(page.getByText(/Store → Import mod/)).toBeVisible();
+  using write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  await page.getByRole("button", { name: "Copy GitHub link" }).click();
+  expect(write).toHaveBeenCalledExactlyOnceWith("https://github.com/designer/focus");
+  await expect.element(page.getByRole("button", { name: "Copied" })).toBeVisible();
   source.mockResolvedValueOnce({
     publicMods: [
       { ...modDraft, digest, ...github },
@@ -916,7 +1077,7 @@ it("keeps failed Community search retryable and shows the empty state only for n
   await page.viewport(540, 780);
   await using screen = await render(<Store />);
   const search = screen.getByRole("searchbox", { name: "Search" });
-  const empty = screen.getByText("No apps found.");
+  const empty = screen.getByText("No apps found matching your search");
   const main = screen.getByRole("main").element();
   expect(main.scrollWidth).toBeLessThanOrEqual(main.clientWidth);
   await search.fill("example/studio");

@@ -163,6 +163,31 @@ const TelemetryEnvConfig = Config.all({
   wslDistroName: Config.String("WSL_DISTRO_NAME").pipe(Config.option),
 });
 
+// Users name or import their own distros, so only well-known families are reported.
+const WSL_DISTRO_FAMILIES = [
+  ["ubuntu", "Ubuntu"],
+  ["debian", "Debian"],
+  ["kali", "Kali"],
+  ["opensuse", "openSUSE"],
+  ["suse", "SUSE"],
+  ["sles", "SUSE"],
+  ["oraclelinux", "OracleLinux"],
+  ["almalinux", "AlmaLinux"],
+  ["rockylinux", "RockyLinux"],
+  ["fedora", "Fedora"],
+  ["archlinux", "Arch"],
+  ["alpine", "Alpine"],
+  ["nixos", "NixOS"],
+  ["pengwin", "Pengwin"],
+  ["docker-desktop", "docker-desktop"],
+] as const;
+
+export const wslDistroFamily = (distroName: string): string | undefined => {
+  const name = distroName.trim().toLowerCase();
+  if (name === "") return undefined;
+  return WSL_DISTRO_FAMILIES.find(([prefix]) => name.startsWith(prefix))?.[1] ?? "other";
+};
+
 export class AnalyticsService extends Context.Service<
   AnalyticsService,
   {
@@ -339,7 +364,9 @@ export const make = Effect.gen(function* () {
   const hostPlatform = yield* HostProcess.Platform;
   const hostArchitecture = yield* HostProcess.Architecture;
   const serverOs = serverOsFromNodePlatform(hostPlatform);
-  const wslDistroName = Option.getOrUndefined(telemetryConfig.wslDistroName);
+  const wslDistro = Option.getOrUndefined(
+    Option.flatMapNullishOr(telemetryConfig.wslDistroName, wslDistroFamily),
+  );
 
   // Server-originated events carry no client connection; a connection's own surface and platform
   // arrive in `event.properties` and win over these fallbacks.
@@ -362,13 +389,13 @@ export const make = Effect.gen(function* () {
       : {
           ...(installId === null ? {} : { installId }),
           platform: hostPlatform,
-          wsl: wslDistroName,
+          wsl: wslDistro,
           arch: hostArchitecture,
           t3CodeVersion: packageJson.version,
           clientType,
           serverOs,
           serverArch: hostArchitecture,
-          serverWslDistro: wslDistroName,
+          serverWslDistro: wslDistro,
           serverAppVersion: packageJson.version,
           serverMode: serverConfig.mode,
         }),

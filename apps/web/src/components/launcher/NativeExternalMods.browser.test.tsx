@@ -29,8 +29,9 @@ function makeStatus(
       ? [
           {
             id: "agent-tasks",
-            name: "Assistant handoff & Git tasks",
-            summary: "Adds assistant handoff and Git tasks.",
+            name: "Ask from Zed",
+            summary:
+              "Save selected code with its file name and line number from Zed’s task runner.",
             enabled: enabled.has("agent-tasks"),
           },
           {
@@ -41,6 +42,12 @@ function makeStatus(
           },
         ]
       : [
+          {
+            id: "toggle-tabs",
+            name: "Toggle tabs",
+            summary: "Switch between tabs.",
+            enabled: enabled.has("toggle-tabs"),
+          },
           {
             id: "assistant-handoff",
             name: "Assistant scrollback & screen handoff",
@@ -123,7 +130,7 @@ it("installs Zed on first mod Get, toggles starter mods and runs reversible prom
   expect(rememberNativeInstall).toHaveBeenCalledWith("zed", "1.33.0");
 
   await screen.getByRole("button", { name: "Manage Focused editor defaults" }).click();
-  await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
   await expect.element(getMod).toBeEnabled();
 
   await screen.getByRole("button", { name: "Customize with a prompt" }).click();
@@ -225,6 +232,7 @@ it.each([
             id,
             installed,
             supported: true,
+            editableWorkspace: workspace,
             canRollbackEdit,
             mods: [{ id: slug, enabled }],
           },
@@ -249,3 +257,124 @@ it.each([
     await expect.element(screen.getByRole("button", { name: "Manage " + label })).toBeEnabled();
   },
 );
+
+it("renders custom icons, 2-image 16:10 galleries and independent toggles for all new Zen and Brave browser mods", async () => {
+  await page.viewport(1200, 900);
+  for (const [appId, appName, expectedMods] of [
+    [
+      "zen",
+      "Zen Browser",
+      [
+        ["agent-split-view", "Agent Split View"],
+        ["ask-my-tabs", "Ask across tabs"],
+        ["website-redesign", "Site reading styles"],
+        ["tab-cleanup", "Archive idle tabs"],
+        ["snooze-tabs", "Snooze tabs"],
+        ["link-scrolling", "Link scrolling"],
+        ["smart-history", "Find a past visit"],
+      ],
+    ],
+    ["brave", "Brave Browser", [["ask-my-tabs", "Compare selected tabs"]]],
+  ] as const) {
+    source.mockReset();
+    const enabled = new Set<string>();
+    source.mockImplementation(
+      async (req: { action: string; id: string; slug?: string; enabled?: boolean }) => {
+        if (req.action === "nativeExternalSetMod" && req.slug) {
+          if (req.enabled) enabled.add(req.slug);
+          else enabled.delete(req.slug);
+        }
+        return {
+          nativeExternal: {
+            id: appId,
+            installed: true,
+            supported: true,
+            canRollbackEdit: false,
+            enabledMods: [...enabled],
+            mods: expectedMods.map(([id, name]) => ({
+              id,
+              name,
+              summary: name,
+              enabled: enabled.has(id),
+            })),
+          },
+        };
+      },
+    );
+
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <div className="bg-background text-foreground p-6">
+          <NativeExternalDetailMods appId={appId} appName={appName} />
+        </div>
+      </GTProvider>,
+    );
+
+    // Every mod renders a real featured cover card with decoded icon and primary 16:10 screenshot
+    for (const [modId, modName] of expectedMods) {
+      const card = screen.container.querySelector<HTMLElement>(
+        `[data-mod-card="${appId}:${modId}"]`,
+      );
+      expect(card, `${appId}:${modId}`).toBeTruthy();
+      const imgs = Array.from(card!.querySelectorAll("img"));
+      expect(imgs.length, `${appId}:${modId} images`).toBeGreaterThanOrEqual(2);
+      await Promise.all(imgs.map((img) => img.decode()));
+      await expect.element(screen.getByRole("button", { name: `Get ${modName}` })).toBeEnabled();
+    }
+
+    // Independent selection: enable only the first mod; all others remain unselected
+    const [[firstId, firstName], ...remainingMods] = expectedMods;
+    await screen.getByRole("button", { name: `Get ${firstName}` }).click();
+    await expect.element(screen.getByRole("button", { name: `Manage ${firstName}` })).toBeEnabled();
+    for (const [, name] of remainingMods) {
+      await expect.element(screen.getByRole("button", { name: `Get ${name}` })).toBeEnabled();
+    }
+    expect(source).toHaveBeenCalledWith({
+      action: "nativeExternalSetMod",
+      id: appId,
+      slug: firstId,
+      enabled: true,
+    });
+  }
+});
+
+it("explains Ghostty Accessibility access before enabling the last-tab shortcut", async () => {
+  source.mockReset();
+  confirm.mockReset().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  source.mockImplementation(async (request: { enabled?: boolean }) => ({
+    nativeExternal: makeStatus("ghostty", {
+      installed: true,
+      enabledMods: request.enabled ? ["toggle-tabs"] : [],
+    }),
+  }));
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <NativeExternalDetailMods appId="ghostty" appName="Ghostty" />
+    </GTProvider>,
+  );
+  const get = screen.getByRole("button", { name: "Get Toggle tabs" });
+  await expect
+    .element(
+      screen.getByText(
+        "Jump straight between logs and a shell even when six other tabs sit between them.",
+      ),
+    )
+    .toBeVisible();
+  const card = screen.container.querySelector('[data-mod-card="ghostty:toggle-tabs"]');
+  const images = Array.from(card?.querySelectorAll("img") ?? []);
+  await Promise.all(images.map((image) => image.decode()));
+  expect(images.some((image) => image.naturalWidth * 10 === image.naturalHeight * 16)).toBe(true);
+  await get.click();
+  expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/Accessibility.*⌘B/));
+  expect(source).not.toHaveBeenCalledWith(
+    expect.objectContaining({ action: "nativeExternalSetMod" }),
+  );
+  await get.click();
+  await expect.element(screen.getByRole("button", { name: "Manage Toggle tabs" })).toBeEnabled();
+  expect(source).toHaveBeenLastCalledWith({
+    action: "nativeExternalSetMod",
+    id: "ghostty",
+    slug: "toggle-tabs",
+    enabled: true,
+  });
+});

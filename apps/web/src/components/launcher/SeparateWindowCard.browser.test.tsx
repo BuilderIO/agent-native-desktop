@@ -47,7 +47,9 @@ it("says where the app is and that chat still works", async () => {
   await using _view = await setup();
   await expect.element(page.getByText("T3 Code is open in a separate window")).toBeVisible();
   await expect.element(page.getByText("You can still chat with it here.")).toBeVisible();
-  await expect.element(page.getByRole("button", { name: "Open here" })).not.toBeInTheDocument();
+  await page.getByRole("button", { name: "App options" }).click();
+  await expect.element(page.getByRole("menuitem", { name: "Bring to front" })).toBeVisible();
+  await expect.element(page.getByRole("menuitem", { name: "Open here" })).not.toBeInTheDocument();
 });
 
 it("shrinks to chat: opens chat, hides the pane, narrows the window, then restores it", async () => {
@@ -70,9 +72,11 @@ it("shrinks to chat: opens chat, hides the pane, narrows the window, then restor
 it("brings the window to the front and offers Open here when the app can embed", async () => {
   const onOpenHere = vi.fn();
   await using _view = await setup({ onOpenHere });
-  await page.getByRole("button", { name: "Bring to front" }).click();
+  await page.getByRole("button", { name: "App options" }).click();
+  await page.getByRole("menuitem", { name: "Bring to front" }).click();
   expect(mocks.call).toHaveBeenCalledWith({ action: "pop" });
-  await page.getByRole("button", { name: "Open here" }).click();
+  await page.getByRole("button", { name: "App options" }).click();
+  await page.getByRole("menuitem", { name: "Open here" }).click();
   expect(onOpenHere).toHaveBeenCalledOnce();
 });
 
@@ -82,7 +86,6 @@ it("brings the selected native app forward without opening T3", async () => {
     nativeWindowMode: "off",
     appflowy: { running: true },
     dbeaver: { running: true },
-    git: { running: true },
   }));
   const card = (id: string) => (
     <GTProvider translations={{ en: {} }} locale="en">
@@ -93,11 +96,39 @@ it("brings the selected native app forward without opening T3", async () => {
   for (const [id, action] of [
     ["appflowy", "appflowyLaunch"],
     ["dbeaver", "dbeaverLaunch"],
-    ["agent-native-git", "gitLaunch"],
   ] as const) {
     await view.rerender(card(id));
-    await page.getByRole("button", { name: "Bring to front" }).click();
+    await page.getByRole("button", { name: "App options" }).click();
+    await page.getByRole("menuitem", { name: "Bring to front" }).click();
     expect(mocks.call).toHaveBeenLastCalledWith({ action });
   }
   expect(mocks.call).not.toHaveBeenCalledWith(expect.objectContaining({ action: "open" }));
+});
+
+it("makes Reload the primary action once changes are ready, and keeps Auto-reload in the menu", async () => {
+  vi.clearAllMocks();
+  let auto = false;
+  mocks.call.mockImplementation(
+    async ({ action, enabled }: { action: string; enabled?: boolean }) => {
+      if (action === "nativeReloadAuto") auto = enabled === true;
+      return {
+        nativeReload: { running: true, changesPending: true, autoReload: auto, changeToken: "b" },
+      };
+    },
+  );
+  const app = editors.find((entry) => entry.id === "dbeaver")!;
+  await using _view = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <SeparateWindowCard app={app} onBringToFront={async () => {}} />
+    </GTProvider>,
+  );
+  await expect.element(page.getByRole("button", { name: "Reload DBeaver" })).toBeVisible();
+  expect(mocks.call.mock.calls.some(([r]) => r.action === "nativeReload")).toBe(false);
+  await page.getByRole("button", { name: "App options" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Auto-reload" }).click();
+  expect(mocks.call).toHaveBeenCalledWith({
+    action: "nativeReloadAuto",
+    id: "dbeaver",
+    enabled: true,
+  });
 });

@@ -3,7 +3,19 @@ import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { source } from "./sourceClient";
 
-export type NativeExternalAppId = "zed" | "ghostty" | "zen" | "brave";
+export type NativeExternalAppId =
+  | "zed"
+  | "ghostty"
+  | "zen"
+  | "brave"
+  | "lapce"
+  | "codeedit"
+  | "compositor"
+  | "rustyfiles"
+  | "musescore"
+  | "helio"
+  | "audacity"
+  | "mixxx";
 
 export interface NativeExternalModStatus {
   readonly id: string;
@@ -49,7 +61,91 @@ export interface NativeExternalListing {
   readonly mods: readonly NativeExternalModCopy[];
 }
 
+const largerControls = {
+  id: "large-controls",
+  name: msg("Larger controls"),
+  summary: msg("Make text and controls 25% larger, or choose a size that suits you."),
+};
+
 const nativeExternalListings: readonly NativeExternalListing[] = [
+  {
+    id: "musescore",
+    name: "MuseScore Studio",
+    version: "4.7.8",
+    source: "https://github.com/musescore/MuseScore",
+    website: "https://musescore.org/",
+    summary: msg(
+      "Write sheet music, arrange full scores and audition parts on an Apple silicon Mac.",
+    ),
+    category: msg("Audio"),
+    storeEnabled: true,
+    mods: [
+      {
+        id: "find-parallels",
+        name: msg("Find parallels"),
+        summary: msg(
+          "Step through parallel 5ths and octaves between two parts using native selection.",
+        ),
+      },
+      {
+        id: "check-page-turns",
+        name: msg("Check page turns"),
+        summary: msg("Jump to part page breaks with too little rest to turn the page."),
+      },
+    ],
+  },
+  {
+    id: "helio",
+    name: "Helio",
+    version: "3.18",
+    source: "https://github.com/helio-fm/helio-sequencer",
+    website: "https://helio.fm/",
+    summary: msg(
+      "Sketch melodies and arrange music in a piano roll sequencer on an Apple silicon Mac.",
+    ),
+    category: msg("Audio"),
+    storeEnabled: true,
+    mods: [
+      {
+        id: "custom-scale",
+        name: msg("Custom scale"),
+        summary: msg(
+          "Add a blues scale you can edit. Use this if you haven’t added custom scales yet.",
+        ),
+      },
+    ],
+  },
+  {
+    id: "audacity",
+    name: "Audacity",
+    version: "4.0.2",
+    source: "https://github.com/audacity/audacity",
+    website: "https://www.audacityteam.org/",
+    summary: msg("Edit multitrack audio offline in an isolated workspace on an Apple silicon Mac."),
+    category: msg("Audio"),
+    storeEnabled: true,
+    mods: [],
+  },
+  {
+    id: "mixxx",
+    name: "Mixxx",
+    version: "2.5.6",
+    source: "https://github.com/mixxxdj/mixxx",
+    website: "https://mixxx.org/",
+    summary: msg(
+      "Mix tracks in an isolated DJ library with dual decks and beat sync on Apple silicon.",
+    ),
+    category: msg("Audio"),
+    storeEnabled: false,
+    mods: [
+      {
+        id: "classic-meters",
+        name: msg("Classic meters"),
+        summary: msg("Show audio levels with the mixer’s classic VU meters."),
+      },
+      largerControls,
+    ],
+  },
   {
     id: "zen",
     name: "Zen Browser",
@@ -57,9 +153,46 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     source: "https://github.com/zen-browser/desktop",
     website: "https://zen-browser.app/",
     summary: msg("Browse in workspaces with vertical tabs and split views."),
-    category: msg("Productivity"),
+    category: msg("Browser"),
     storeEnabled: true,
     mods: [
+      {
+        id: "agent-split-view",
+        name: msg("Agent Split View"),
+        summary: msg("Open Zen beside your full Agent Native chat window with one click."),
+      },
+      {
+        id: "ask-my-tabs",
+        name: msg("Ask across tabs"),
+        summary: msg("Choose pages and edit exactly what goes to your assistant."),
+      },
+      {
+        id: "website-redesign",
+        name: msg("Site reading styles"),
+        summary: msg("Save a type size and contrast setting for one site."),
+      },
+      {
+        id: "tab-cleanup",
+        name: msg("Archive idle tabs"),
+        summary: msg("Close duplicate and idle tabs in one pass and restore them later."),
+      },
+      {
+        id: "smart-history",
+        name: msg("Find a past visit"),
+        summary: msg("Search a site within a date range from your keyboard."),
+      },
+      {
+        id: "snooze-tabs",
+        name: msg("Snooze tabs"),
+        summary: msg(
+          "Send a research tab away until tomorrow morning and have it reopen in its workspace.",
+        ),
+      },
+      {
+        id: "link-scrolling",
+        name: msg("Link scrolling"),
+        summary: msg("Scroll two versions of a document together in split view."),
+      },
       {
         id: "compact-sidebar",
         name: msg("Compact sidebar"),
@@ -75,6 +208,13 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
         name: msg("Separate address bar"),
         summary: msg("Give the full address its own toolbar above the page."),
       },
+      {
+        id: "arc-command-chrome",
+        name: msg("Arc-style command bar"),
+        summary: msg(
+          "Float the address bar over a full-bleed page and tuck the sidebar away until you reach for it.",
+        ),
+      },
     ],
   },
   {
@@ -84,9 +224,14 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     source: "https://github.com/brave/brave-browser",
     website: "https://brave.com/",
     summary: msg("Block trackers and ask Leo about the page you’re reading."),
-    category: msg("Productivity"),
+    category: msg("Browser"),
     storeEnabled: true,
     mods: [
+      {
+        id: "ask-my-tabs",
+        name: msg("Compare selected tabs"),
+        summary: msg("Check the sources and wording before sharing a question."),
+      },
       {
         id: "vertical-tabs",
         name: msg("Vertical tabs"),
@@ -114,13 +259,32 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     website: "https://zed.dev/",
     summary: msg("Edit code in a native GPU-accelerated editor with an isolated profile."),
     category: msg("Developer tools"),
-    storeEnabled: false,
+    storeEnabled: true,
     mods: [
       {
-        id: "agent-tasks",
-        name: msg("Assistant handoff & Git tasks"),
+        id: "cursor-mode",
+        name: msg("Cursor mode"),
         summary: msg(
-          "Adds selection/file assistant handoff and Git status tasks to Zed's task runner in its isolated profile.",
+          "Style Zed in matte Cursor Dark Midnight and Light with VS Code and Cursor keybindings.",
+        ),
+      },
+      {
+        id: "compare-syntax",
+        name: msg("Compare syntax"),
+        summary: msg("See the one expression that changed inside a file full of formatting edits."),
+      },
+      {
+        id: "open-workspace",
+        name: msg("Open workspace"),
+        summary: msg(
+          "Open a VS Code workspace file and watch every local project folder appear together in Zed.",
+        ),
+      },
+      {
+        id: "agent-tasks",
+        name: msg("Ask from Zed"),
+        summary: msg(
+          "Save selected code with its file name and line number from Zed’s task runner.",
         ),
       },
       {
@@ -128,6 +292,13 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
         name: msg("Focused editor defaults"),
         summary: msg(
           "Turns off telemetry, hides the minimap and enables autosave, format on save and Git tab status in Zed's isolated profile.",
+        ),
+      },
+      {
+        id: "minimal-focus",
+        name: msg("Minimal focus workspace"),
+        summary: msg(
+          "Hides the tab bar, breadcrumbs, scrollbars, gutter icons and extra panel buttons, and opens up text spacing in Zed's isolated profile.",
         ),
       },
     ],
@@ -140,8 +311,29 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     website: "https://ghostty.org/",
     summary: msg("Run a fast native macOS terminal with an isolated Agent-Native config."),
     category: msg("Developer tools"),
-    storeEnabled: false,
+    storeEnabled: true,
     mods: [
+      {
+        id: "fix-this-error",
+        name: msg("Fix errors"),
+        summary: msg(
+          "Select an error and press ⇧⌘I to open a floating fix overlay powered by your connected AI.",
+        ),
+      },
+      {
+        id: "natural-language-terminal",
+        name: msg("Suggest commands"),
+        summary: msg(
+          "Press ⌘I to describe what you want in a floating overlay and insert a shell command.",
+        ),
+      },
+      {
+        id: "toggle-tabs",
+        name: msg("Toggle tabs"),
+        summary: msg(
+          "Jump straight between logs and a shell even when six other tabs sit between them.",
+        ),
+      },
       {
         id: "assistant-handoff",
         name: msg("Assistant scrollback & screen handoff"),
@@ -155,6 +347,114 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
         summary: msg(
           "Sets Option as Alt, copy-on-select, balanced padding, subtle opacity and the Ctrl+` drop-down terminal in Ghostty's isolated config.",
         ),
+      },
+    ],
+  },
+  {
+    id: "lapce",
+    name: "Lapce",
+    version: "0.4.6",
+    source: "https://github.com/lapce/lapce",
+    website: "https://lap.dev/",
+    summary: msg(
+      "Write code with built-in Vim controls and language server support on Apple silicon Macs.",
+    ),
+    category: msg("Developer tools"),
+    storeEnabled: true,
+    mods: [
+      {
+        id: "focused-defaults",
+        name: msg("Focused editor defaults"),
+        summary: msg(
+          "Enable autosave, format on save, colored bracket pairs and whitespace guides.",
+        ),
+      },
+      {
+        id: "modal-editing",
+        name: msg("Vim controls"),
+        summary: msg("Switch between normal and insert modes with Vim keybindings."),
+      },
+      {
+        id: "minimal-chrome",
+        name: msg("Quiet workspace"),
+        summary: msg("Hide breadcrumbs, sticky headers and the open editors list."),
+      },
+    ],
+  },
+  {
+    id: "codeedit",
+    name: "CodeEdit",
+    version: "0.3.6",
+    source: "https://github.com/CodeEditApp/CodeEdit",
+    website: "https://www.codeedit.app/",
+    summary: msg(
+      "Edit projects in a Swift editor on Apple silicon Macs. Other CodeEdit installs can share recent projects and some macOS preferences.",
+    ),
+    category: msg("Developer tools"),
+    storeEnabled: true,
+    mods: [
+      {
+        id: "focused-defaults",
+        name: msg("Focused editor defaults"),
+        summary: msg("Hide the minimap, dim inactive splits and show an 80-column guide."),
+      },
+      {
+        id: "minimal-chrome",
+        name: msg("Quiet workspace"),
+        summary: msg("Hide the jump bar and use compact navigation with monochrome icons."),
+      },
+      {
+        id: "terminal-comfort",
+        name: msg("Option as Meta"),
+        summary: msg("Use Option as Meta in the terminal and keep autosave on."),
+      },
+    ],
+  },
+  {
+    id: "compositor",
+    name: "Compositor",
+    version: "1.9.5",
+    source: "https://github.com/robbietilton/Compositor",
+    website: "https://github.com/robbietilton/Compositor",
+    summary: msg(
+      "Edit images on a zoomable canvas. Requires an Apple silicon Mac with macOS 26 or later. Recent files can be shared across copies.",
+    ),
+    category: msg("Design"),
+    storeEnabled: true,
+    mods: [
+      {
+        id: "follow-system",
+        name: msg("Match Mac appearance"),
+        summary: msg("Switch the editor between light and dark with macOS."),
+      },
+      {
+        id: "navigator",
+        name: msg("Show Navigator"),
+        summary: msg("Show a map of the canvas at 300% zoom or higher."),
+      },
+    ],
+  },
+  {
+    id: "rustyfiles",
+    name: "RustyFiles",
+    version: "1.3.0",
+    source: "https://github.com/gelenmedya/rustyfiles",
+    website: "https://github.com/gelenmedya/rustyfiles",
+    summary: msg(
+      "Browse and organize files on an Apple silicon Mac with macOS 26 or later. This beta leaves nearby sharing and automatic organization off.",
+    ),
+    category: msg("Productivity"),
+    storeEnabled: true,
+    mods: [
+      {
+        id: "solid-surface",
+        name: msg("Solid windows"),
+        summary: msg("Use an opaque window background for better contrast."),
+      },
+      {
+        id: "adaptive-layout",
+        name: msg("Media folders as tiles"),
+        summary: msg("Switch to tiles in folders that mostly contain photos or videos."),
       },
     ],
   },

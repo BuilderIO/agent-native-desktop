@@ -1,9 +1,12 @@
 import { LABS_WORKSPACE_ID, LABS_WORKSPACE_NAME, type ShellAppEntry } from "./appProfile.ts";
 
-export const T3_APP_NAME = "T3 Code";
+// The desktop stage rebrands literal product names in host bundles. The guest keeps its own name.
+export const T3_APP_ID = "t3";
+export const T3_APP_NAME = `${T3_APP_ID.toLocaleUpperCase("en-US")} Code`;
 
 const productNames = new Map([
-  ["design", "Studio"],
+  ["design", "Design"],
+  ["clips", "Clips"],
   ["studio", "Studio"],
   ["mail-2", "Mail"],
   ["calendar-2", "Calendar"],
@@ -25,6 +28,7 @@ export function firstPartyAppName(catalogId: string | undefined, displayName: st
   return "Agent-Native " + name.replace(/^Agent[ -]Native /, "");
 }
 
+// Home screen tiles sit inside Agent-Native, so the product prefix is redundant there.
 export function compactAppName(name: string, workspaceId?: string) {
-  return workspaceId === LABS_WORKSPACE_ID ? name.replace(/^Agent-Native /, "AN ") : name;
+  return workspaceId === LABS_WORKSPACE_ID ? name.replace(/^Agent-Native /, "") : name;
 }

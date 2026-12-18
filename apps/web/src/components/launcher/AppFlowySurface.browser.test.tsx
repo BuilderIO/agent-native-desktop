@@ -10,8 +10,16 @@ const { source, confirm } = vi.hoisted(() => ({ source: vi.fn(), confirm: vi.fn(
 const rememberNativeInstall = vi.hoisted(() => vi.fn());
 vi.mock("./library", () => ({ rememberNativeInstall, pendingAppSetup: () => undefined }));
 vi.mock("./sourceClient", () => ({ hasT3: true, hasSource: true, source }));
+vi.mock("./nativeReloadClient", () => ({
+  useNativeReload: () => ({
+    status: null,
+    busy: false,
+    blocked: false,
+    reload: vi.fn(),
+    setAutoReload: vi.fn(),
+  }),
+}));
 vi.mock("~/confirmDialog", () => ({ requestConfirmDialog: confirm }));
-vi.mock("@agent-native/shell", () => ({ registerAppCaptureTarget: () => () => {} }));
 
 const none: AppFlowyStatus = {
   supported: true,
@@ -46,7 +54,13 @@ function serve(appflowy: AppFlowyStatus, sourceStatus: AppFlowySourceStatus) {
   source.mockReset();
   confirm.mockReset();
   const current = { appflowy, sourceStatus };
-  source.mockImplementation(async ({ action }: { action: string }) => {
+  source.mockImplementation(async ({ action, enabled }: { action: string; enabled?: boolean }) => {
+    if (action === "appflowySetMentions") {
+      current.appflowy = { ...current.appflowy, mentionsEnabled: enabled === true };
+    }
+    if (action === "appflowySetMarkdown") {
+      current.appflowy = { ...current.appflowy, markdownEnabled: enabled === true };
+    }
     if (action === "appflowySourceStatus") return { appflowySource: current.sourceStatus };
     if (action === "appflowySourcePrepare")
       return { appflowySource: { ...current.sourceStatus, prepared: true } };
@@ -184,8 +198,9 @@ it("gets the local AppFlowy edition first and never builds user edits", async ()
       <AppFlowyDetailMods />
     </GTProvider>,
   );
-  await expect.element(screen.getByText("Installs AppFlowy first")).toBeVisible();
   const get = screen.getByRole("button", { name: "Get Ask an assistant about selected text" });
+  await expect.element(get).toBeVisible();
+  expect(screen.container.textContent).not.toMatch(/Installs AppFlowy first/);
   source.mockResolvedValueOnce({ setupIssue: "cancelled" });
   await get.click();
   await expect.element(get).toBeEnabled();
@@ -204,6 +219,57 @@ it("gets the local AppFlowy edition first and never builds user edits", async ()
   expect(actions()).not.toContain("appflowyLaunch");
   expect(actions()).not.toContain("appflowySourcePreview");
   expect(rememberNativeInstall).toHaveBeenCalledWith("appflowy", "0.15.3");
+});
+
+it("gets and removes Agent mentions independently of the toolbar and exporter", async () => {
+  serve(
+    { ...none, installed: true, source: "edition", version: "0.15.3", assistantAvailable: true },
+    ready,
+  );
+  await using screen = await surface();
+  const get = screen.getByRole("button", { name: "Get Agent mentions" });
+  await expect.element(get).toBeEnabled();
+  source.mockResolvedValueOnce({ version: "0.15.3" });
+  await get.click();
+  await screen.getByRole("button", { name: "Manage Agent mentions" }).click();
+  expect(source).toHaveBeenCalledWith(
+    expect.objectContaining({ action: "open", appflowyAction: "agent-mentions" }),
+  );
+  await screen.getByRole("menuitem", { name: "Uninstall mod" }).click();
+  await expect.element(get).toBeEnabled();
+  expect(source).toHaveBeenCalledWith({ action: "appflowySetMentions", enabled: false });
+  expect(actions()).not.toContain("appflowySetAssistant");
+  expect(actions()).not.toContain("appflowySetMarkdown");
+});
+
+it("gets and uninstalls Export Markdown without connecting the assistant or launching AppFlowy", async () => {
+  serve(
+    { ...none, installed: true, source: "edition", version: "0.15.3", assistantAvailable: true },
+    ready,
+  );
+  await using screen = await surface();
+  const get = screen.getByRole("button", { name: "Get Export Markdown" });
+  await expect.element(get).toBeEnabled();
+  source.mockResolvedValueOnce({ setupIssue: "cancelled" });
+  await get.click();
+  await expect.element(get).toBeEnabled();
+  expect(actions()).not.toContain("appflowySetMarkdown");
+  source.mockResolvedValueOnce({ version: "0.15.3" });
+  await get.click();
+  await screen.getByRole("button", { name: "Manage Export Markdown" }).click();
+  expect(source).toHaveBeenCalledWith(
+    expect.objectContaining({
+      action: "open",
+      id: "appflowy",
+      background: true,
+      appflowyAction: "export-markdown",
+    }),
+  );
+  await screen.getByRole("menuitem", { name: "Uninstall mod" }).click();
+  await expect.element(get).toBeEnabled();
+  expect(source).toHaveBeenCalledWith({ action: "appflowySetMarkdown", enabled: false });
+  expect(actions()).not.toContain("appflowySetAssistant");
+  expect(actions()).not.toContain("appflowyLaunch");
 });
 
 it("turns the assistant on and off from a Store card once a built AppFlowy exists", async () => {

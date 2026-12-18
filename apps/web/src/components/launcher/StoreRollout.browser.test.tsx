@@ -1,0 +1,282 @@
+import "~/index.css";
+import { sourcePackages } from "@agent-native/shell/sourcePackages";
+import { GTProvider } from "gt-react";
+import { expect, it, vi } from "vite-plus/test";
+import { render } from "../../../test/render";
+import { TooltipProvider } from "../ui/tooltip";
+import { page } from "vite-plus/test/browser";
+import { LocalWebDetailMods } from "./LocalWebMods";
+import { LauncherHome } from "./LauncherHome";
+import { activeEditor, closeEditor, editors, removeEditor, requestStoreDetail } from "./library";
+
+const { source } = vi.hoisted(() => {
+  const source = vi.fn().mockResolvedValue({ apps: [] });
+  vi.stubGlobal("launcherPackages", {
+    ensure: vi.fn(),
+    remove: vi.fn(),
+    source,
+    t3Supported: true,
+    macToolsSupported: true,
+  });
+  return { source };
+});
+vi.mock("./sourceClient", () => ({
+  subscribeToT3Update: vi.fn(),
+  hasT3: true,
+  hasSource: true,
+  source,
+}));
+vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
+vi.unstubAllGlobals();
+
+const renderStore = () =>
+  render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TooltipProvider>
+        <LauncherHome entries={[]} initialPage="store" onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
+      </TooltipProvider>
+    </GTProvider>,
+  );
+
+it("finds VS Code (Open Source) via VS Code aliases and installs it from Store search", async () => {
+  source.mockImplementation(async (request: { action: string; id?: string }) =>
+    request.action === "open" && request.id === "code-server"
+      ? { version: "4.150.0" }
+      : { apps: [] },
+  );
+  const app = editors.find((entry) => entry.id === "code-server")!;
+  try {
+    await using screen = await renderStore();
+    const search = screen.getByRole("searchbox", { name: "Search" });
+    for (const alias of ["VS Code", "vscode", "Visual Studio Code", "Code OSS"]) {
+      await search.fill(alias);
+      await expect
+        .element(
+          screen.getByRole("button", { name: "Get VS Code (Open Source)", exact: true }).first(),
+        )
+        .toBeVisible();
+    }
+    await screen
+      .getByRole("button", { name: "Get VS Code (Open Source)", exact: true })
+      .first()
+      .click();
+    await vi.waitFor(() => expect(activeEditor()).toBe("code-server"));
+    expect(source).toHaveBeenCalledWith({ action: "open", id: "code-server" });
+  } finally {
+    closeEditor(app.id);
+    await removeEditor(app);
+    source.mockResolvedValue({ apps: [] });
+  }
+});
+
+it.each([
+  ["drawdb", "copy-join", "Copy join", "find-unindexed-keys", "Find unindexed keys"],
+  ["stackedit", "paste-table", "Paste table", "check-anchors", "Check anchors"],
+  ["mermaid", "rename-node", "Rename node", "number-edges", "Number edges"],
+  ["memos", "carry-unfinished", "Carry unfinished", "split-headings", "Split headings"],
+  ["comfyui", "trace-inputs", "Trace inputs", "compare-workflows", "Compare workflows"],
+  ["open-webui", "compare-answers", "Compare answers", "collect-code", "Collect code"],
+  ["code-server", "modern-workbench", "Modern Workbench", "vertical-tabs", "Vertical Tabs"],
+  ["syncthing", "sync-help", "Copy a sync report", "test-ignores", "Test ignores"],
+  ["code-server", "route-comments", "Route comments", "ask-selection", "Ask about selected code"],
+  [
+    "openclaw",
+    "prompt-preflight",
+    "Check before sending",
+    "session-brief-export",
+    "Copy a handoff",
+  ],
+  ["svgedit", "select-matching-paint", "Select matching paint", "merge-shades", "Merge shades"],
+  ["graphviz", "trace-branch", "Trace branch", "shortest-route", "Shortest route"],
+  ["jsoncrack", "create-patch", "Create patch", "find-outliers", "Find outliers"],
+] as const)(
+  "lets %s add and remove one mod without changing the other",
+  async (appId, first, firstName, second, secondName) => {
+    const mods = [first, second].map((id) => ({
+      id,
+      name: id,
+      description: id,
+      enabled: id === first,
+    }));
+    source.mockImplementation(
+      async (request: { action: string; id?: string; modId?: string; enabled?: boolean }) => {
+        if (request.id !== appId) return { apps: [] };
+        if (request.action === "localWebSetMod") {
+          const mod = mods.find((entry) => entry.id === request.modId)!;
+          mod.enabled = !!request.enabled;
+        }
+        return { localWebMods: mods.map((mod) => ({ ...mod })) };
+      },
+    );
+    try {
+      await using screen = await render(
+        <GTProvider translations={{ en: {} }} locale="en">
+          <TooltipProvider>
+            <LocalWebDetailMods appId={appId} />
+          </TooltipProvider>
+        </GTProvider>,
+      );
+      const button = (name: string) => screen.getByRole("button", { name, exact: true });
+      const appName = editors.find((app) => app.id === appId)!.name;
+      await expect.element(button(`Get ${secondName}`)).toBeVisible();
+      expect(screen.container.textContent).not.toContain(`Installs ${appName} first`);
+      await button(`Get ${secondName}`).click();
+      await button(`Manage ${secondName}`).click();
+      await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
+      await expect.element(button(`Get ${secondName}`)).toBeVisible();
+      await expect.element(button(`Manage ${firstName}`)).toBeVisible();
+      expect(mods.map((mod) => mod.enabled)).toEqual([true, false]);
+    } finally {
+      source.mockResolvedValue({ apps: [] });
+    }
+  },
+);
+
+it.each([
+  { id: "zed", name: "Zed", kind: "native", version: "1.33.0" },
+  { id: "ghostty", name: "Ghostty", kind: "native", version: "1.4.0" },
+  { id: "univer", name: "Univer Sheets", kind: "localBuild", version: "1.6.3" },
+  { id: "drawdb", name: "drawDB", kind: "localWeb", version: "8eb1a425b59b" },
+  { id: "stackedit", name: "StackEdit", kind: "localWeb", version: "f4f33d3882d2" },
+  { id: "mermaid", name: "Mermaid Live Editor", kind: "localWeb", version: "aa3dd4f7d1c8" },
+  { id: "memos", name: "Memos", kind: "localWeb", version: "26.11.3" },
+  { id: "syncthing", name: "Syncthing", kind: "localWeb", version: "2.2.0" },
+  { id: "openclaw", name: "OpenClaw", kind: "localWeb", version: "2026.12.13" },
+  { id: "open-webui", name: "Open WebUI", kind: "localWeb", version: "0.14.0" },
+  { id: "comfyui", name: "ComfyUI", kind: "localWeb", version: "0.49.0" },
+  { id: "svgedit", name: "SVG-Edit", kind: "localWeb", version: "7.5.0" },
+  { id: "graphviz", name: "Graphviz Online", kind: "localWeb", version: "1.0.0" },
+  { id: "jsoncrack", name: "JSON Crack", kind: "localWeb", version: "5.0.0" },
+] as const)("searches and gets $name in the Store", async ({ id, name, kind, version }) => {
+  source.mockImplementation(async (request: { action: string; id?: string }) => {
+    if (kind === "native" && request.id === id) {
+      return {
+        nativeExternal: {
+          id,
+          supported: true,
+          installed: true,
+          version,
+          pinnedVersion: version,
+        },
+      };
+    }
+    if (kind === "localBuild" && request.id === id) {
+      if (request.action === "editorInstall" || request.action === "editorStatus") {
+        return { editionUrl: `t3code://${id}.artcraft.invalid/`, activeVersion: version };
+      }
+      return {};
+    }
+    if (kind === "localWeb" && request.action === "open" && request.id === id) {
+      return { version };
+    }
+    return { apps: [] };
+  });
+  const app = editors.find((entry) => entry.id === id)!;
+  try {
+    await using screen = await renderStore();
+    await screen.getByRole("searchbox", { name: "Search" }).fill(name);
+    const get = screen.getByRole("button", { name: `Get ${name}`, exact: true }).first();
+    await expect.element(get).toBeVisible();
+    if (kind === "localWeb") {
+      await screen
+        .getByRole("button", { name: new RegExp(`^${name} `) })
+        .first()
+        .click();
+      await expect
+        .element(screen.getByText("Source only", { exact: true }))
+        .not.toBeInTheDocument();
+      await expect.element(screen.getByText("Local app", { exact: true })).toBeVisible();
+      await screen.getByRole("button", { name: `Get ${name}`, exact: true }).click();
+    } else {
+      await get.click();
+    }
+    if (kind === "native") {
+      await vi.waitFor(() =>
+        expect(source).toHaveBeenCalledWith({ action: "nativeExternalInstall", id }),
+      );
+      await vi.waitFor(() =>
+        expect(source).toHaveBeenCalledWith({ action: "nativeExternalLaunch", id }),
+      );
+      await expect
+        .element(screen.getByRole("button", { name: `Open ${name}`, exact: true }).first())
+        .toBeVisible();
+    } else if (kind === "localBuild") {
+      await vi.waitFor(() => expect(activeEditor()).toBe(id));
+      expect(source).toHaveBeenCalledWith({ action: "editorInstall", id, authorized: true });
+    } else {
+      await vi.waitFor(() => expect(activeEditor()).toBe(id));
+      expect(source).toHaveBeenCalledWith({ action: "open", id });
+    }
+  } finally {
+    closeEditor(app.id);
+    await removeEditor(app);
+    source.mockResolvedValue({ apps: [] });
+  }
+});
+
+it("opens Test ignores from its Store link with the saved toggle", async () => {
+  source.mockImplementation(async ({ action, id }) =>
+    action === "localWebMods" && id === "syncthing"
+      ? { localWebMods: [{ id: "test-ignores", enabled: true }] }
+      : { apps: [] },
+  );
+  requestStoreDetail({ tab: "mods", mod: "syncthing-test-ignores" });
+  try {
+    await using screen = await renderStore();
+    await expect.element(page.getByRole("heading", { name: "Test ignores" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Manage Test ignores" })).toBeVisible();
+    await expect
+      .element(screen.getByRole("tab", { name: "Mods" }))
+      .toHaveAttribute("aria-selected", "true");
+  } finally {
+    requestStoreDetail(null);
+    source.mockResolvedValue({ apps: [] });
+  }
+});
+
+it.each([
+  ["filmcraft-copy-chapters", "Copy chapters", "FilmCraft"],
+  ["filmcraft-zoom-clicks", "Zoom clicks", "FilmCraft"],
+  ["soundcraft-select-alternates", "Select alternates", "SoundCraft"],
+  ["soundcraft-strum-chords", "Strum chords", "SoundCraft"],
+  ["materialcraft-find-dead-ends", "Find dead ends", "MaterialCraft"],
+  ["materialcraft-trace-impact", "Trace impact", "MaterialCraft"],
+  ["effectcraft-find-gaps", "Find gaps", "EffectCraft"],
+  ["effectcraft-find-busy-frames", "Find busy frames", "EffectCraft"],
+  ["deckcraft-estimate-pacing", "Estimate pacing", "DeckCraft"],
+  ["deckcraft-flag-overflow", "Flag overflow", "DeckCraft"],
+  ["wordcraft-find-repeats", "Find repeats", "WordCraft"],
+  ["wordcraft-check-acronyms", "Check acronyms", "WordCraft"],
+] as const)("opens %s from a Store link without installing it", async (mod, title, app) => {
+  const { manifest, patchId } = sourcePackages[mod];
+  const item = {
+    appId: manifest.app,
+    id: manifest.app + ":" + patchId,
+    name: manifest.title,
+    description: manifest.description,
+    installed: false,
+    canUndo: false,
+    phase: "idle",
+  };
+  source.mockClear();
+  source.mockImplementation(async ({ action }) =>
+    action === "reviewedList"
+      ? { reviewedStatus: { items: [item], busy: false, canRetry: false } }
+      : { apps: [], base: manifest.base, mods: [], editorPatches: [manifest.app] },
+  );
+  requestStoreDetail({ tab: "mods", mod });
+  try {
+    await using screen = await renderStore();
+    const card = page.getByRole("article", { name: title, exact: true });
+    await expect.element(card.getByRole("heading", { name: title })).toBeVisible();
+    await expect.element(card.getByText("for " + app)).toBeVisible();
+    await expect.element(card.getByRole("button", { name: "Get " + title })).toBeEnabled();
+    await expect
+      .element(screen.getByRole("tab", { name: "Mods" }))
+      .toHaveAttribute("aria-selected", "true");
+    expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "editorInstall" }));
+  } finally {
+    requestStoreDetail(null);
+    source.mockResolvedValue({ apps: [] });
+  }
+});

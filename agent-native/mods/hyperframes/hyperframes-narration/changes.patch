@@ -20,6 +20,16 @@ index f0fbf0d..05a6423 100644
        <Dock.Panel id="slideshow">
          <SlideshowPanel
            scenes={slideshowScenes}
+diff --git a/packages/studio/src/components/dock/Dock.test.tsx b/packages/studio/src/components/dock/Dock.test.tsx
+index fb1fd53..e02b7cd 100644
+--- a/packages/studio/src/components/dock/Dock.test.tsx
++++ b/packages/studio/src/components/dock/Dock.test.tsx
+@@ -111,4 +111,4 @@ afterEach(() => {
+-const DEFAULT_OPEN = PANEL_IDS.filter((id) => id !== "slideshow");
++const DEFAULT_OPEN = PANEL_IDS.filter((id) => id !== "slideshow" && id !== "narration");
+ const DEFAULT_VISIBLE = ["preview", "timeline", "compositions", "design"];
+ 
+ describe("Dock on React 19", () => {
 diff --git a/packages/studio/src/components/dock/DockTab.tsx b/packages/studio/src/components/dock/DockTab.tsx
 index 6380578..21ad7c0 100644
 --- a/packages/studio/src/components/dock/DockTab.tsx
@@ -38,21 +48,8 @@ index 6380578..21ad7c0 100644
    motionBlur: Aperture,
 +  narration: Microphone,
  };
-
+ 
  /**
-diff --git a/packages/studio/src/components/dock/dockLayout.ts b/packages/studio/src/components/dock/dockLayout.ts
-index 94886d9..0341855 100644
---- a/packages/studio/src/components/dock/dockLayout.ts
-+++ b/packages/studio/src/components/dock/dockLayout.ts
-@@ -9,7 +9,7 @@ const MIN_SIDE_W = 200;
- const MIN_SIDE_W_FLOOR = 120;
- const DEFAULT_TIMELINE_H = 360;
- const DEFAULT_LEFT = ["compositions", "assets", "code", "catalog"] as const;
--const DEFAULT_RIGHT = ["design", "layers", "renders", "variables", "motionBlur"] as const;
-+const DEFAULT_RIGHT = ["design", "narration", "layers", "renders", "variables", "motionBlur"] as const;
-
- /** Preferred side widths; when they overflow the preview's floor the right yields first, then the left. */
- export function defaultSideWidths(viewportWidth: number) {
 diff --git a/packages/studio/src/components/dock/panelRegistry.ts b/packages/studio/src/components/dock/panelRegistry.ts
 index f532fc4..566c439 100644
 --- a/packages/studio/src/components/dock/panelRegistry.ts
@@ -63,7 +60,7 @@ index f532fc4..566c439 100644
    "motionBlur",
 +  "narration",
  ] as const;
-
+ 
  export type PanelId = (typeof PANEL_IDS)[number];
 @@ -62,6 +63,11 @@ export const PANEL_DEFINITIONS = {
      zone: "right",
@@ -75,14 +72,14 @@ index f532fc4..566c439 100644
 +    reopen: { near: "design", direction: "within" },
 +  },
  } as const satisfies Record<PanelId, PanelDefinition>;
-
+ 
  export function isPanelId(value: unknown): value is PanelId {
 diff --git a/packages/studio/src/components/panels/LinkedNarrationPanel.tsx b/packages/studio/src/components/panels/LinkedNarrationPanel.tsx
 new file mode 100644
-index 0000000..798f5c2
+index 0000000..6bb0b5e
 --- /dev/null
 +++ b/packages/studio/src/components/panels/LinkedNarrationPanel.tsx
-@@ -0,0 +1,676 @@
+@@ -0,0 +1,558 @@
 +import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 +import { encodeUrlPath } from "@hyperframes/parsers";
 +import { useStudioPlaybackContext, useStudioShellContext } from "../../contexts/StudioContext";
@@ -96,18 +93,17 @@ index 0000000..798f5c2
 +import {
 +  NarrationAssetConflictError,
 +  NarrationLiveOverrunError,
-+  applyValidatedLinkedNarrationReplacementToHtml,
++  narrationFileTransforms,
 +  checkNarrationOverrun,
 +  estimateProportionalWordTimings,
 +  parseLinkedNarrationFromHtml,
 +  parseWavDurationSeconds,
 +  sha256Hex,
-+  updateNarrationManifestJson,
 +  uploadContentAddressedNarrationAsset,
 +  type LinkedNarrationCue,
-+  type LinkedNarrationWord,
 +} from "../../utils/linkedNarration";
-+import { Button, cn, fieldBase } from "../ui";
++import { ArrowsLeftRight, CaretRight, Play, Stop, Warning, X } from "@phosphor-icons/react";
++import { Button, IconButton, Tooltip, cn, fieldBase } from "../ui";
 +
 +export interface LinkedNarrationPanelProps {
 +  reloadPreview: () => void;
@@ -144,7 +140,7 @@ index 0000000..798f5c2
 +}
 +
 +function formatSeconds(value: number): string {
-+  return `${value.toFixed(2)}s`;
++  return `${value.toFixed(3).replace(/0$/, "")}s`;
 +}
 +
 +export const LinkedNarrationPanel = memo(function LinkedNarrationPanel({
@@ -168,9 +164,9 @@ index 0000000..798f5c2
 +  const [draftText, setDraftText] = useState("");
 +  const [stagedTake, setStagedTake] = useState<StagedTake | null>(null);
 +  const [auditioning, setAuditioning] = useState<"old" | "new" | null>(null);
-+  const [lastAuditioned, setLastAuditioned] = useState<string | null>(null);
++  const [reading, setReading] = useState(false);
 +  const [applying, setApplying] = useState(false);
-+  const [loadError, setLoadError] = useState<string | null>(null);
++  const [loadError, setLoadError] = useState(false);
 +  const [applyError, setApplyError] = useState<string | null>(null);
 +
 +  const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -186,25 +182,18 @@ index 0000000..798f5c2
 +  }, []);
 +
 +  const clearStagedTake = useCallback(() => {
++    stopAudition();
 +    setApplyError(null);
-+    setStagedTake((prev) => {
-+      if (prev) URL.revokeObjectURL(prev.blobUrl);
-+      return null;
-+    });
-+  }, []);
++    setStagedTake(null);
++  }, [stopAudition]);
 +
 +  useEffect(
 +    () => () => {
 +      stopAudition();
-+    },
-+    [stopAudition],
-+  );
-+
-+  useEffect(() => {
-+    return () => {
 +      if (stagedTake) URL.revokeObjectURL(stagedTake.blobUrl);
-+    };
-+  }, [stagedTake]);
++    },
++    [stagedTake, stopAudition],
++  );
 +
 +  const loadCues = useCallback(async () => {
 +    if (!compPath) {
@@ -215,13 +204,13 @@ index 0000000..798f5c2
 +      const html = await readProjectFile(compPath);
 +      const parsed = parseLinkedNarrationFromHtml(html);
 +      setCues(parsed.cues);
-+      setLoadError(null);
++      setLoadError(false);
 +      setSelectedCueId((current) => {
 +        if (current && parsed.cues.some((c) => c.id === current)) return current;
 +        return parsed.cues[0]?.id ?? null;
 +      });
-+    } catch (error) {
-+      setLoadError(error instanceof Error ? error.message : String(error));
++    } catch {
++      setLoadError(true);
 +    }
 +  }, [compPath, readProjectFile]);
 +
@@ -234,10 +223,10 @@ index 0000000..798f5c2
 +    const selId = domEditSelection?.id;
 +    if (!selId) return;
 +    const match = cues.find((c) => c.audioElementId === selId || c.captionElementId === selId);
-+    if (match && match.id !== selectedCueId) {
++    if (match) {
 +      setSelectedCueId(match.id);
 +    }
-+  }, [domEditSelection?.id, cues, selectedCueId]);
++  }, [domEditSelection?.id, cues]);
 +
 +  const selectedCue = useMemo(
 +    () => cues.find((c) => c.id === selectedCueId) ?? null,
@@ -246,14 +235,12 @@ index 0000000..798f5c2
 +
 +  // Reset draft & staged audio when switching cues or after reload updates the cue's text/src.
 +  const selectedCueSignature = selectedCue
-+    ? `${selectedCue.id}|${selectedCue.audioSrc}|${selectedCue.text}`
++    ? `${compPath}|${selectedCue.id}|${selectedCue.audioSrc}|${selectedCue.text}`
 +    : "";
 +  useEffect(() => {
-+    stopAudition();
 +    clearStagedTake();
 +    setDraftText(selectedCue?.text ?? "");
-+    // eslint-disable-next-line react-hooks/exhaustive-deps
-+  }, [selectedCueSignature]);
++  }, [selectedCueSignature, selectedCue?.text, clearStagedTake]);
 +
 +  const handleSelectCue = useCallback((cue: LinkedNarrationCue) => {
 +    setApplyError(null);
@@ -261,10 +248,13 @@ index 0000000..798f5c2
 +    usePlayerStore.getState().requestSeek(Math.min(cue.maxEnd, cue.start + 0.08));
 +  }, []);
 +
-+  const previewWords: LinkedNarrationWord[] = useMemo(() => {
++  const previewWords = useMemo(() => {
 +    if (!selectedCue) return [];
 +    if (!stagedTake) return selectedCue.words;
-+    return estimateProportionalWordTimings(draftText || selectedCue.text, stagedTake.durationSeconds);
++    return estimateProportionalWordTimings(
++      draftText || selectedCue.text,
++      stagedTake.durationSeconds,
++    );
 +  }, [selectedCue, stagedTake, draftText]);
 +
 +  const overrunCheck = useMemo(() => {
@@ -277,28 +267,25 @@ index 0000000..798f5c2
 +      const file = event.target.files?.[0];
 +      event.target.value = "";
 +      if (!file) return;
++      stopAudition();
++      setReading(true);
++      setApplyError(null);
 +      try {
-+        stopAudition();
-+        setApplyError(null);
-+        const arrayBuffer = await file.arrayBuffer();
-+        const bytes = new Uint8Array(arrayBuffer);
++        const bytes = new Uint8Array(await file.arrayBuffer());
 +        const durationSeconds = await decodeBrowserAudioDuration(bytes);
-+        const blobUrl = URL.createObjectURL(new Blob([bytes], { type: file.type || "audio/wav" }));
-+        setStagedTake((prev) => {
-+          if (prev) URL.revokeObjectURL(prev.blobUrl);
-+          return {
-+            fileName: file.name,
-+            mimeType: file.type || "audio/wav",
-+            bytes,
-+            durationSeconds,
-+            blobUrl,
-+          };
++        if (!durationSeconds) throw new Error();
++        if (fileInputRef.current !== event.target) return;
++        setStagedTake({
++          fileName: file.name,
++          mimeType: file.type || "audio/wav",
++          bytes,
++          durationSeconds,
++          blobUrl: URL.createObjectURL(file),
 +        });
-+      } catch (error) {
-+        showToast(
-+          error instanceof Error ? error.message : "Could not read replacement audio file.",
-+          "error",
-+        );
++      } catch {
++        showToast("Couldn’t read this audio file. Choose another take.", "error");
++      } finally {
++        setReading(false);
 +      }
 +    },
 +    [showToast, stopAudition],
@@ -322,23 +309,15 @@ index 0000000..798f5c2
 +      audioRef.current = audio;
 +      setAuditioning(kind);
 +      audio.onended = () => {
-+        setAuditioning((cur) => (cur === kind ? null : cur));
-+        if (audioRef.current === audio) audioRef.current = null;
++        if (audioRef.current === audio) stopAudition();
 +      };
-+      audio.onerror = () => {
-+        setAuditioning(null);
-+        showToast(`Could not play ${kind} narration take.`, "error");
++      const onError = () => {
++        if (audioRef.current !== audio) return;
++        stopAudition();
++        showToast("Couldn’t play this take.", "error");
 +      };
-+      try {
-+        await audio.play();
-+        setLastAuditioned(`${kind}:${selectedCue.id}`);
-+      } catch (error) {
-+        setAuditioning(null);
-+        showToast(
-+          error instanceof Error ? error.message : `Could not play ${kind} take.`,
-+          "error",
-+        );
-+      }
++      audio.onerror = onError;
++      await audio.play().catch(onError);
 +    },
 +    [auditioning, projectId, selectedCue, showToast, stagedTake, stopAudition],
 +  );
@@ -346,22 +325,7 @@ index 0000000..798f5c2
 +  const handleApply = useCallback(async () => {
 +    if (!compPath || !selectedCue || !stagedTake) return;
 +    const trimmedText = draftText.trim();
-+    if (!trimmedText) {
-+      showToast("Enter replacement sentence text before applying.", "error");
-+      return;
-+    }
-+    const uiGuard = checkNarrationOverrun(selectedCue, stagedTake.durationSeconds);
-+    if (!uiGuard.ok) {
-+      showToast(
-+        `Blocked: replacement overruns ${uiGuard.blockingCueId ?? "slot end"} by +${formatSeconds(uiGuard.overrunSeconds)}.`,
-+        "error",
-+      );
-+      return;
-+    }
-+    if (writeBlockedReason) {
-+      showToast(writeBlockedReason, "error");
-+      return;
-+    }
++    if (!trimmedText || !overrunCheck?.ok || writeBlockedReason) return;
 +
 +    setApplying(true);
 +    setApplyError(null);
@@ -371,21 +335,16 @@ index 0000000..798f5c2
 +      // Revalidate against live on-disk HTML BEFORE uploading any asset so a concurrent edit
 +      // moving the next cue earlier never leaves an orphaned audio file or overwrites edits.
 +      const preflightHtml = await readProjectFile(compPath);
-+      const preflightParsed = parseLinkedNarrationFromHtml(preflightHtml);
-+      const preflightCue = preflightParsed.cues.find((c) => c.id === selectedCue.id);
++      const preflightCue = parseLinkedNarrationFromHtml(preflightHtml).cues.find(
++        (cue) => cue.id === selectedCue.id,
++      );
 +      if (!preflightCue) {
-+        throw new Error(`Linked narration cue "${selectedCue.id}" no longer exists in ${compPath}.`);
++        await loadCues();
++        showToast("This cue was removed.", "error");
++        return;
 +      }
-+      const preflightGuard = checkNarrationOverrun(preflightCue, stagedTake.durationSeconds);
-+      if (!preflightGuard.ok) {
-+        const blocker = preflightGuard.blockingCueId
-+          ? `next cue "${preflightGuard.blockingCueText}" at ${formatSeconds(preflightGuard.maxEnd)}`
-+          : `composition end at ${formatSeconds(preflightGuard.maxEnd)}`;
-+        throw new NarrationLiveOverrunError(
-+          `Blocked against live file: replacement (${formatSeconds(preflightGuard.candidateDuration)}) now overruns ${blocker} by +${formatSeconds(preflightGuard.overrunSeconds)}. External edits preserved.`,
-+          preflightGuard,
-+        );
-+      }
++      const guard = checkNarrationOverrun(preflightCue, stagedTake.durationSeconds);
++      if (!guard.ok) throw new NarrationLiveOverrunError(guard);
 +
 +      const hash = await sha256Hex(stagedTake.bytes);
 +      const uploaded = await uploadContentAddressedNarrationAsset(
@@ -423,33 +382,17 @@ index 0000000..798f5c2
 +      const words = estimateProportionalWordTimings(trimmedText, stagedTake.durationSeconds);
 +      const manifestRaw = await readOptionalProjectFile("narration.json");
 +
-+      const fileTransforms: Record<string, (before: string) => string> = {
-+        [compPath]: (liveHtmlInsideQueue) =>
-+          applyValidatedLinkedNarrationReplacementToHtml(liveHtmlInsideQueue, {
-+            cueId: selectedCue.id,
-+            newText: trimmedText,
-+            newAudioSrc: uploaded.path,
-+            newDurationSeconds: stagedTake.durationSeconds,
-+            words,
-+            audioSha256: hash,
-+          }),
-+      };
-+      if (manifestRaw !== null) {
-+        fileTransforms["narration.json"] = (before) =>
-+          updateNarrationManifestJson(before, {
-+            cueId: selectedCue.id,
-+            newText: trimmedText,
-+            newAudioSrc: uploaded.path,
-+            newDurationSeconds: stagedTake.durationSeconds,
-+            words,
-+            audioSha256: hash,
-+          });
-+      }
-+
 +      await saveProjectFilesWithHistory({
 +        projectId,
-+        label: `Replace narration: ${selectedCue.id}`,
-+        files: fileTransforms,
++        label: "Replace narration",
++        files: narrationFileTransforms(compPath, manifestRaw, {
++          cueId: selectedCue.id,
++          newText: trimmedText,
++          newAudioSrc: uploaded.path,
++          newDurationSeconds: stagedTake.durationSeconds,
++          words,
++          audioSha256: hash,
++        }),
 +        readFile: readProjectFile,
 +        writeFile: writeProjectFile,
 +        recordEdit,
@@ -459,15 +402,20 @@ index 0000000..798f5c2
 +      await refreshFileTree();
 +      reloadPreview();
 +      await loadCues();
-+      usePlayerStore.getState().requestSeek(Math.min(preflightCue.maxEnd, preflightCue.start + 0.08));
-+      showToast(`Replaced "${selectedCue.id}" audio and linked captions. Undo reverts both.`, "info");
++      usePlayerStore
++        .getState()
++        .requestSeek(Math.min(preflightCue.maxEnd, preflightCue.start + 0.08));
++      showToast("Narration replaced.", "info");
 +    } catch (error) {
-+      const message = error instanceof Error ? error.message : String(error);
-+      setApplyError(message);
-+      if (error instanceof NarrationLiveOverrunError || error instanceof NarrationAssetConflictError) {
++      if (error instanceof NarrationLiveOverrunError) {
 +        await loadCues();
++      } else {
++        setApplyError(
++          error instanceof NarrationAssetConflictError
++            ? "This audio file conflicts with an existing take. Choose another file."
++            : "Couldn’t replace narration. Check the project and try again.",
++        );
 +      }
-+      showToast(message, "error");
 +    } finally {
 +      setApplying(false);
 +    }
@@ -476,6 +424,7 @@ index 0000000..798f5c2
 +    compPath,
 +    draftText,
 +    loadCues,
++    overrunCheck,
 +    projectId,
 +    readOptionalProjectFile,
 +    readProjectFile,
@@ -490,277 +439,207 @@ index 0000000..798f5c2
 +    writeProjectFile,
 +  ]);
 +
-+  if (!compPath) {
++  if (!compPath || loadError || !selectedCue) {
 +    return (
-+      <p className="p-3 text-[11px] leading-relaxed text-text-muted">
-+        Open a composition to edit linked narration cues.
++      <p className="p-3 text-step-12 leading-relaxed text-text-muted">
++        {!compPath
++          ? "Open a composition to replace narration."
++          : loadError
++            ? "Couldn’t load narration for this composition."
++            : "No captions are linked to narration in this composition."}
 +      </p>
 +    );
 +  }
 +
++  const chooseFile = () => fileInputRef.current?.click();
++  const playButton = (kind: "old" | "new") => {
++    const playing = auditioning === kind;
++    const label = `${playing ? "Stop" : "Play"} ${kind === "old" ? "original" : "new take"}`;
++    return (
++      <Tooltip label={label}>
++        <IconButton
++          size="sm"
++          aria-label={label}
++          data-testid={`narration-audition-${kind}`}
++          icon={playing ? <Stop size={14} weight="fill" /> : <Play size={14} weight="fill" />}
++          variant={playing ? "primary" : "ghost"}
++          onClick={() => void playAudition(kind)}
++          disabled={applying}
++        />
++      </Tooltip>
++    );
++  };
++
 +  return (
 +    <div
 +      data-testid="linked-narration-panel"
-+      className="flex h-full flex-col gap-3 overflow-y-auto p-3 text-[11px] text-text-2"
++      className="flex h-full flex-col overflow-y-auto text-step-12 text-text-2"
 +    >
-+      <div className="flex items-center justify-between gap-2">
-+        <span className="text-[12px] font-semibold text-text-0">Linked Narration</span>
-+        <span className="rounded bg-hover px-1.5 py-0.5 text-[10px] font-medium text-text-muted">
-+          {cues.length} {cues.length === 1 ? "sentence" : "sentences"}
-+        </span>
++      <div
++        role="group"
++        aria-label="Narration cues"
++        className="max-h-40 shrink-0 overflow-y-auto border-b border-border p-2"
++      >
++        {cues.map((cue) => {
++          const selected = cue.id === selectedCue.id;
++          return (
++            <Button
++              key={cue.id}
++              variant="ghost"
++              aria-pressed={selected}
++              data-narration-cue-row={cue.id}
++              disabled={applying}
++              onClick={() => handleSelectCue(cue)}
++              className={cn(
++                "w-full justify-start gap-3 px-2",
++                selected && "bg-on text-text-0 enabled:hover:bg-on-hover",
++              )}
++            >
++              <span
++                className={cn(
++                  "font-mono text-step-11 tabular-nums",
++                  selected ? "text-accent-ink" : "text-text-muted",
++                )}
++              >
++                {formatSeconds(cue.start)}
++              </span>
++              <span className="truncate">{cue.text}</span>
++            </Button>
++          );
++        })}
 +      </div>
++      <div className="flex flex-col gap-3 p-3">
++        <label className="flex flex-col gap-1.5">
++          <span className="flex flex-wrap items-baseline justify-between gap-x-2">
++            <span className="font-medium text-text-0">Caption</span>
++            <span className="text-step-11 tabular-nums text-text-muted">
++              {formatSeconds(selectedCue.availableSeconds)} available
++            </span>
++          </span>
++          <textarea
++            aria-label="Caption"
++            data-testid="narration-draft-text"
++            rows={2}
++            value={draftText}
++            disabled={applying}
++            onChange={(event) => setDraftText(event.target.value)}
++            className={cn(fieldBase, "h-auto resize-y py-1.5 text-step-12 leading-normal")}
++          />
++        </label>
 +
-+      {loadError ? (
-+        <p className="rounded-md border border-danger/40 bg-danger/10 p-2 text-[10px] text-danger">
-+          {loadError}
-+        </p>
-+      ) : null}
++        <input
++          key={selectedCueSignature}
++          ref={fileInputRef}
++          data-testid="narration-audio-file-input"
++          type="file"
++          accept="audio/*,.wav,.mp3,.m4a,.ogg,.webm"
++          className="hidden"
++          onChange={handleChooseFile}
++        />
 +
-+      {cues.length === 0 ? (
-+        <p className="rounded-md border border-border bg-surface p-2.5 text-[11px] leading-relaxed text-text-muted">
-+          No linked narration cues found in {compPath}. Add audio elements with
-+          <code className="mx-1 font-mono text-[10px] text-text-0">data-narration-id</code>
-+          and matching caption blocks with
-+          <code className="mx-1 font-mono text-[10px] text-text-0">data-narration-caption</code>.
-+        </p>
-+      ) : (
-+        <>
-+          <div role="listbox" aria-label="Narration sentences" className="flex flex-col gap-1.5">
-+            {cues.map((cue) => {
-+              const isSelected = cue.id === selectedCue?.id;
-+              return (
-+                <button
-+                  key={cue.id}
-+                  type="button"
-+                  role="option"
-+                  aria-selected={isSelected}
-+                  data-narration-cue-row={cue.id}
-+                  onClick={() => handleSelectCue(cue)}
-+                  className={cn(
-+                    "flex w-full cursor-pointer flex-col gap-1 rounded-lg border px-2.5 py-2 text-left transition-colors",
-+                    isSelected
-+                      ? "border-accent bg-on text-text-0"
-+                      : "border-border bg-surface text-text-2 hover:border-border-strong hover:bg-hover",
-+                  )}
-+                >
-+                  <div className="flex items-center justify-between gap-2 text-[10px]">
-+                    <span className="font-mono font-semibold text-accent-ink">
-+                      {formatSeconds(cue.start)}
-+                    </span>
-+                    <span className="font-mono text-text-muted">
-+                      {formatSeconds(cue.duration)} / {formatSeconds(cue.availableSeconds)} slot
-+                    </span>
-+                  </div>
-+                  <div className="text-[11px] font-medium leading-snug text-text-0">
-+                    {cue.text}
-+                  </div>
-+                </button>
-+              );
-+            })}
++        <div className="flex flex-col gap-1">
++          <div className="flex items-center gap-2">
++            {playButton("old")}
++            <span className="flex-1 truncate" title={selectedCue.audioSrc}>
++              Original
++            </span>
++            <span className="font-mono text-step-11 text-text-muted">
++              {formatSeconds(selectedCue.duration)}
++            </span>
 +          </div>
-+
-+          {selectedCue ? (
-+            <div className="flex flex-col gap-2.5 border-t border-border pt-3">
-+              <div className="flex items-center justify-between gap-2">
-+                <span className="text-[11px] font-semibold text-text-0">
-+                  Sentence at {formatSeconds(selectedCue.start)} ({selectedCue.id})
-+                </span>
-+                <Button
++          {stagedTake && (
++            <div className="flex items-center gap-2" data-testid="narration-staged-info">
++              {playButton("new")}
++              <span
++                className="min-w-0 flex-1 truncate font-medium text-text-0"
++                title={stagedTake.fileName}
++              >
++                {stagedTake.fileName}
++              </span>
++              <Tooltip label="Choose another take">
++                <IconButton
++                  aria-label="Choose another take"
++                  icon={<ArrowsLeftRight size={15} />}
 +                  size="sm"
-+                  variant="ghost"
-+                  onClick={() =>
-+                    usePlayerStore
-+                      .getState()
-+                      .requestSeek(Math.min(selectedCue.maxEnd, selectedCue.start + 0.08))
-+                  }
-+                >
-+                  Seek
-+                </Button>
-+              </div>
-+
-+              <div className="rounded-md border border-border bg-surface px-2.5 py-2 text-[10px] text-text-muted">
-+                <div>
-+                  Slot:{" "}
-+                  <span className="font-mono text-text-0">{formatSeconds(selectedCue.start)}</span>{" "}
-+                  to{" "}
-+                  <span className="font-mono text-text-0">{formatSeconds(selectedCue.maxEnd)}</span>{" "}
-+                  ({formatSeconds(selectedCue.availableSeconds)} max)
-+                </div>
-+                <div className="mt-0.5 truncate">
-+                  Current audio:{" "}
-+                  <span className="font-mono text-text-0">{selectedCue.audioSrc}</span> (
-+                  {formatSeconds(selectedCue.duration)})
-+                </div>
-+              </div>
-+
-+              <label className="flex flex-col gap-1">
-+                <span className="text-[10px] font-medium text-text-muted">
-+                  Linked caption text
-+                </span>
-+                <textarea
-+                  aria-label="Replacement sentence text"
-+                  data-testid="narration-draft-text"
-+                  rows={2}
-+                  value={draftText}
-+                  onChange={(e) => setDraftText(e.target.value)}
-+                  className={cn(fieldBase, "h-auto min-h-[54px] py-1.5 text-[11px] leading-snug")}
-+                />
-+              </label>
-+
-+              <div className="flex flex-col gap-1.5">
-+                <span className="text-[10px] font-medium text-text-muted">
-+                  Replacement speech audio
-+                </span>
-+                <input
-+                  ref={fileInputRef}
-+                  data-testid="narration-audio-file-input"
-+                  type="file"
-+                  accept="audio/*,.wav,.mp3,.m4a,.ogg,.webm"
-+                  className="hidden"
-+                  onChange={(e) => void handleChooseFile(e)}
-+                />
-+                <Button
-+                  size="sm"
-+                  variant="secondary"
-+                  className="w-full"
 +                  data-testid="narration-choose-file"
-+                  onClick={() => fileInputRef.current?.click()}
-+                >
-+                  Choose audio file (.wav, .mp3, .m4a, .ogg)
-+                </Button>
-+                {stagedTake ? (
-+                  <div
-+                    data-testid="narration-staged-info"
-+                    className="rounded-md border border-border bg-surface px-2.5 py-1.5 text-[10px] text-text-2"
-+                  >
-+                    Staged: <span className="font-mono text-text-0">{stagedTake.fileName}</span> (
-+                    <span className="font-mono text-text-0">
-+                      {formatSeconds(stagedTake.durationSeconds)}
-+                    </span>
-+                    )
-+                  </div>
-+                ) : null}
-+              </div>
-+
-+              {applyError ? (
-+                <div
-+                  role="alert"
-+                  data-testid="narration-apply-error"
-+                  className="rounded-md border border-danger/50 bg-danger/10 px-2.5 py-2 text-[10px] leading-relaxed text-danger"
-+                >
-+                  {applyError}
-+                </div>
-+              ) : null}
-+
-+              {overrunCheck ? (
-+                overrunCheck.ok ? (
-+                  <div
-+                    data-testid="narration-fit-status"
-+                    className="rounded-md border border-accent/40 bg-on px-2.5 py-2 text-[10px] text-accent-ink"
-+                  >
-+                    Fits slot ({formatSeconds(overrunCheck.candidateDuration)} in{" "}
-+                    {formatSeconds(overrunCheck.availableSeconds)} available,{" "}
-+                    {formatSeconds(overrunCheck.spareSeconds)} spare). Neighboring cues stay fixed.
-+                  </div>
-+                ) : (
-+                  <div
-+                    role="alert"
-+                    data-testid="narration-overrun-alert"
-+                    className="rounded-md border border-danger/50 bg-danger/10 px-2.5 py-2 text-[10px] leading-relaxed text-danger"
-+                  >
-+                    <strong>Overrun blocked:</strong> this take (
-+                    {formatSeconds(overrunCheck.candidateDuration)}) overruns{" "}
-+                    {overrunCheck.blockingCueId
-+                      ? `next cue "${overrunCheck.blockingCueText}" at ${formatSeconds(overrunCheck.maxEnd)}`
-+                      : `composition end at ${formatSeconds(overrunCheck.maxEnd)}`}{" "}
-+                    by <strong>+{formatSeconds(overrunCheck.overrunSeconds)}</strong>. Neighboring
-+                    cues are preserved; shorten the line or pick a shorter take.
-+                  </div>
-+                )
-+              ) : null}
-+
-+              <div className="flex flex-col gap-1.5">
-+                <span className="text-[10px] font-medium text-text-muted">
-+                  Audition old vs new
-+                  {lastAuditioned ? ` (checked: ${lastAuditioned.split(":")[0]})` : ""}
-+                </span>
-+                <div className="flex gap-1.5">
-+                  <Button
-+                    size="sm"
-+                    variant={auditioning === "old" ? "primary" : "secondary"}
-+                    className="flex-1"
-+                    data-testid="narration-audition-old"
-+                    onClick={() => void playAudition("old")}
-+                  >
-+                    {auditioning === "old" ? "Stop old" : "Listen old"}
-+                  </Button>
-+                  <Button
-+                    size="sm"
-+                    variant={auditioning === "new" ? "primary" : "secondary"}
-+                    className="flex-1"
-+                    data-testid="narration-audition-new"
-+                    disabled={!stagedTake}
-+                    onClick={() => void playAudition("new")}
-+                  >
-+                    {auditioning === "new" ? "Stop new" : "Listen new"}
-+                  </Button>
-+                </div>
-+              </div>
-+
-+              {previewWords.length > 0 ? (
-+                <div className="flex flex-col gap-1">
-+                  <span className="text-[10px] font-medium text-text-muted">
-+                    {stagedTake
-+                      ? "Estimated word timings (proportional)"
-+                      : "Current word timings (estimated)"}
-+                  </span>
-+                  <div className="flex flex-wrap gap-1" data-testid="narration-word-timings">
-+                    {previewWords.map((w, idx) => (
-+                      <span
-+                        key={`${w.word}-${idx}`}
-+                        className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[10px] text-text-2"
-+                      >
-+                        <strong className="font-sans font-medium text-text-0">{w.word}</strong>{" "}
-+                        {w.start.toFixed(2)}-{w.end.toFixed(2)}s
-+                      </span>
-+                    ))}
-+                  </div>
-+                </div>
-+              ) : null}
-+
-+              <div className="flex gap-1.5 pt-1">
-+                <Button
-+                  size="md"
-+                  variant="primary"
-+                  className="flex-1"
-+                  data-testid="narration-apply"
-+                  loading={applying}
-+                  disabled={
-+                    applying ||
-+                    !stagedTake ||
-+                    !draftText.trim() ||
-+                    (overrunCheck !== null && !overrunCheck.ok) ||
-+                    writeBlockedReason !== null
-+                  }
-+                  onClick={() => void handleApply()}
-+                >
-+                  Apply replacement
-+                </Button>
-+                {stagedTake ? (
-+                  <Button size="md" variant="ghost" onClick={clearStagedTake}>
-+                    Clear
-+                  </Button>
-+                ) : null}
-+              </div>
++                  disabled={reading || applying}
++                  onClick={chooseFile}
++                />
++              </Tooltip>
++              <span className="font-mono text-step-11 text-text-muted">
++                {formatSeconds(stagedTake.durationSeconds)}
++              </span>
 +            </div>
-+          ) : null}
-+        </>
-+      )}
++          )}
++          {overrunCheck && overrunCheck.overrunSeconds > 0 && (
++            <p
++              role="alert"
++              data-testid="narration-overrun-alert"
++              className="flex items-start gap-1.5 text-step-11 font-medium text-danger-ink"
++            >
++              <Warning size={14} className="shrink-0" aria-hidden />
++              {formatSeconds(overrunCheck.overrunSeconds)} too long. Choose a shorter take.
++            </p>
++          )}
++        </div>
++
++        {(applyError || writeBlockedReason) && (
++          <p role="alert" className="text-step-11 text-danger-ink">
++            {applyError || writeBlockedReason}
++          </p>
++        )}
++
++        {stagedTake ? (
++          <div className="flex gap-1.5">
++            <Button
++              variant="primary"
++              className="min-w-0 flex-1"
++              data-testid="narration-apply"
++              loading={applying}
++              disabled={reading || !draftText.trim() || !overrunCheck?.ok || !!writeBlockedReason}
++              onClick={handleApply}
++            >
++              <span className="truncate">Replace narration</span>
++            </Button>
++            <Tooltip label="Remove take">
++              <IconButton
++                aria-label="Remove take"
++                icon={<X size={15} />}
++                disabled={applying || reading}
++                onClick={clearStagedTake}
++              />
++            </Tooltip>
++          </div>
++        ) : (
++          <Button data-testid="narration-choose-file" loading={reading} onClick={chooseFile}>
++            Choose audio
++          </Button>
++        )}
++
++        {previewWords.length > 0 && (
++          <details className="group text-step-11 text-text-muted">
++            <summary className="flex cursor-pointer items-center gap-1 hover:text-text-0 focus-visible:outline-accent">
++              <CaretRight size={12} className="group-open:rotate-90" aria-hidden />
++              Estimated word timings
++            </summary>
++            <dl className="mt-1.5" data-testid="narration-word-timings">
++              {previewWords.map((word, index) => (
++                <div key={index} className="flex flex-wrap justify-between gap-x-2 py-0.5">
++                  <dt className="min-w-0 truncate text-text-2">{word.word}</dt>
++                  <dd className="tabular-nums">
++                    {formatSeconds(word.start)} to {formatSeconds(word.end)}
++                  </dd>
++                </div>
++              ))}
++            </dl>
++          </details>
++        )}
++      </div>
 +    </div>
 +  );
 +});
 diff --git a/packages/studio/src/hooks/usePanelLayout.test.ts b/packages/studio/src/hooks/usePanelLayout.test.ts
-index 30390f5..a899291 100644
+index 30390f5..90f4f14 100644
 --- a/packages/studio/src/hooks/usePanelLayout.test.ts
 +++ b/packages/studio/src/hooks/usePanelLayout.test.ts
 @@ -105,7 +105,7 @@ describe("usePanelLayout over the dock", () => {
@@ -772,12 +651,40 @@ index 30390f5..a899291 100644
      );
      expect(hidden.every(([, visible]) => visible === false)).toBe(true);
    });
+@@ -124,6 +124,14 @@ describe("usePanelLayout over the dock", () => {
+     expect(controller.activate).toHaveBeenCalledWith("design");
+   });
+ 
++  it("opens narration from a direct link even when absent from the default dock", () => {
++    const controller = showDock(["preview", "design"]);
++    useDockLayoutStore.setState({ openPanels: new Set<PanelId>(["preview", "design"]) });
++    const view = renderLayout({ rightPanelTab: "narration" });
++    expect(controller.activate).toHaveBeenCalledWith("narration");
++    view.unmount();
++  });
++
+   it("applies the URL's tab and collapse state once, when the dock attaches", () => {
+     useDockLayoutStore.setState({ controller: null, openPanels: new Set(PANEL_IDS) });
+     const view = renderLayout({ rightPanelTab: "variables", rightCollapsed: true });
+diff --git a/packages/studio/src/hooks/usePanelLayout.ts b/packages/studio/src/hooks/usePanelLayout.ts
+index 3e83f0f..bddd510 100644
+--- a/packages/studio/src/hooks/usePanelLayout.ts
++++ b/packages/studio/src/hooks/usePanelLayout.ts
+@@ -33,7 +33,7 @@ export function usePanelLayout(initialState?: InitialPanelLayoutState) {
+     const store = useDockLayoutStore.getState();
+     const wanted = rightPanelTab ? panelForTab(rightPanelTab) : null;
+     let unsubscribe = () => {};
+-    if (wanted && store.openPanels.has(wanted)) {
++    if (wanted && (wanted === "narration" || store.openPanels.has(wanted))) {
+       store.activatePanel(wanted);
+     } else if (wanted === "slideshow") {
+       // The slideshow panel only opens once the composition loads and turns out to be one.
 diff --git a/packages/studio/src/utils/linkedNarration.test.ts b/packages/studio/src/utils/linkedNarration.test.ts
 new file mode 100644
-index 0000000..dd0984f
+index 0000000..fd684c7
 --- /dev/null
 +++ b/packages/studio/src/utils/linkedNarration.test.ts
-@@ -0,0 +1,231 @@
+@@ -0,0 +1,236 @@
 +import { describe, expect, it } from "vitest";
 +import {
 +  NarrationAssetConflictError,
@@ -790,7 +697,7 @@ index 0000000..dd0984f
 +  parseLinkedNarrationFromHtml,
 +  parseWavDurationSeconds,
 +  sha256Hex,
-+  updateNarrationManifestJson,
++  narrationFileTransforms,
 +  uploadContentAddressedNarrationAsset,
 +} from "./linkedNarration";
 +
@@ -850,6 +757,9 @@ index 0000000..dd0984f
 +  it("blocks replacement takes that overrun the next cue and allows fitting takes", () => {
 +    const { cues } = parseLinkedNarrationFromHtml(SAMPLE_HTML);
 +    const route = cues[1]!;
++
++    expect(checkNarrationOverrun(route, 2.8).ok).toBe(true);
++    expect(checkNarrationOverrun(route, 2.801).ok).toBe(false);
 +
 +    const fit = checkNarrationOverrun(route, 1.391);
 +    expect(fit.ok).toBe(true);
@@ -994,16 +904,18 @@ index 0000000..dd0984f
 +      ],
 +    });
 +    const words = estimateProportionalWordTimings("Cross the stone bridge.", 1.391);
-+    const updated = JSON.parse(
-+      updateNarrationManifestJson(raw, {
-+        cueId: "route",
-+        newText: "Cross the stone bridge.",
-+        newAudioSrc: "assets/narration-route-0123456789abcdef.wav",
-+        newDurationSeconds: 1.391,
-+        words,
-+        audioSha256: "0123456789abcdef",
-+      }),
-+    );
++    const replacement = {
++      cueId: "route",
++      newText: "Cross the stone bridge.",
++      newAudioSrc: "assets/narration-route-0123456789abcdef.wav",
++      newDurationSeconds: 1.391,
++      words,
++      audioSha256: "0123456789abcdef",
++    };
++    const withoutManifest = narrationFileTransforms("index.html", "", replacement);
++    expect(Object.keys(withoutManifest)).toEqual(["index.html"]);
++    const files = narrationFileTransforms("index.html", raw, replacement);
++    const updated = JSON.parse(files["narration.json"]!(raw));
 +    expect(updated.cues[0].text).toBe("Start from the harbor.");
 +    expect(updated.cues[1].wordTimingMethod).toBe("proportional-estimate");
 +    expect(updated.cues[1].words).toHaveLength(4);
@@ -1011,10 +923,10 @@ index 0000000..dd0984f
 +});
 diff --git a/packages/studio/src/utils/linkedNarration.ts b/packages/studio/src/utils/linkedNarration.ts
 new file mode 100644
-index 0000000..7e432db
+index 0000000..37718e4
 --- /dev/null
 +++ b/packages/studio/src/utils/linkedNarration.ts
-@@ -0,0 +1,493 @@
+@@ -0,0 +1,500 @@
 +export interface LinkedNarrationWord {
 +  word: string;
 +  start: number;
@@ -1060,8 +972,8 @@ index 0000000..7e432db
 +export class NarrationLiveOverrunError extends Error {
 +  readonly overrun: NarrationOverrunResult;
 +
-+  constructor(message: string, overrun: NarrationOverrunResult) {
-+    super(message);
++  constructor(overrun: NarrationOverrunResult) {
++    super("The take is longer than the available time.");
 +    this.name = "NarrationLiveOverrunError";
 +    this.overrun = overrun;
 +  }
@@ -1077,7 +989,6 @@ index 0000000..7e432db
 +  }
 +}
 +
-+const OVERRUN_EPSILON_S = 0.001;
 +const HASH_PREFIX_LENGTH = 16;
 +
 +function round3(value: number): number {
@@ -1284,7 +1195,7 @@ index 0000000..7e432db
 +  const availableSeconds = round3(Math.max(0, cue.maxEnd - cue.start));
 +  const candidateDuration = round3(Math.max(0, candidateDurationSeconds));
 +  const delta = round3(candidateDuration - availableSeconds);
-+  const ok = candidateDuration > 0 && delta <= OVERRUN_EPSILON_S;
++  const ok = candidateDuration > 0 && delta <= 0;
 +  return {
 +    ok,
 +    cueStart: cue.start,
@@ -1425,18 +1336,26 @@ index 0000000..7e432db
 +  }
 +  const guard = checkNarrationOverrun(liveCue, params.newDurationSeconds);
 +  if (!guard.ok) {
-+    const blocker = guard.blockingCueId
-+      ? `next cue "${guard.blockingCueText}" at ${guard.maxEnd.toFixed(2)}s`
-+      : `composition end at ${guard.maxEnd.toFixed(2)}s`;
-+    throw new NarrationLiveOverrunError(
-+      `Blocked against live file: replacement (${guard.candidateDuration.toFixed(2)}s) now overruns ${blocker} by +${guard.overrunSeconds.toFixed(2)}s. External edits preserved.`,
-+      guard,
-+    );
++    throw new NarrationLiveOverrunError(guard);
 +  }
 +  return applyLinkedNarrationReplacementToHtml(liveHtml, params);
 +}
 +
-+export function updateNarrationManifestJson(
++export function narrationFileTransforms(
++  compPath: string,
++  manifest: string,
++  params: ApplyLinkedNarrationParams,
++) {
++  const files: Record<string, (before: string) => string> = {
++    [compPath]: (html) => applyValidatedLinkedNarrationReplacementToHtml(html, params),
++  };
++  if (manifest.trim()) {
++    files["narration.json"] = (json) => updateNarrationManifestJson(json, params);
++  }
++  return files;
++}
++
++function updateNarrationManifestJson(
 +  rawJson: string,
 +  params: ApplyLinkedNarrationParams,
 +): string {
@@ -1532,5 +1451,5 @@ index a991aa8..7297f28 100644
    "motionBlur",
 +  "narration",
  ];
-
+ 
  /**

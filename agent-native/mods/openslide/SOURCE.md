@@ -12,12 +12,16 @@ The base patch and reviewed mod in this folder are licensed under the MIT Licens
 - Pinned release: `2.6.0` (`@open-slide/core@2.6.0`)
 - Pinned revision: `94bd950352398dff9066ef6962dc7b26428fdf9b`
 - Base patch: `001-local.patch`
-- Reviewed mod (under `openslide-comments/`):
-  - `@Claude comments` (`changes.patch`): adds available
-    local Agent Native assistants (such as `@Claude`) to OpenSlide's comment `@` mention
+- Reviewed mods:
+  - `Agent mentions` (`openslide-agent-mentions/changes.patch`): adds available
+    local Agent Native assistants (such as `@Claude` or `@ChatGPT`) to OpenSlide's comment `@` mention
     picker over the desktop shell's `editorBridge.ts` MessagePort. Nothing is sent until you
     explicitly post a comment or reply that names an available assistant, and each reply lands
     strictly in that exact comment thread and deck.
+  - `Skip slides` (`openslide-skip-slides/changes.patch`): keep slides in the deck
+    while leaving them out of playback and the Presenter view's next slide.
+  - `Rehearse slide timing` (`openslide-speaker-notes/changes.patch`): set a target
+    for each slide in Presenter view and see when a slide runs long.
 
 Agent Native does not redistribute a prebuilt open-slide. Get fetches the pinned upstream
 revision, installs `demo...` workspace dependencies with `--frozen-lockfile --ignore-scripts`,

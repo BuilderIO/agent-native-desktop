@@ -1,9 +1,12 @@
-import { SavedDraft, SourceDraftReview } from "./SourceDraftReview";
+import { createPortal } from "react-dom";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import type { ScopedThreadRef } from "@t3tools/contracts";
+import { SavedDraft, SourceDraftReview, FixRequest, modAppName } from "./SourceDraftReview";
 import { buildSourceEdits, runningSourceBuild, type SourceBuild } from "./applySourceDraft";
 import { Button } from "../ui/button";
 import { source } from "./sourceClient";
 import { useGT } from "gt-react";
-import { FileDiffIcon, InfoIcon } from "lucide-react";
+
 import { useEffect, useState } from "react";
 import { showModListing, useLibrary } from "./library";
 import { formatLauncherError, unsupportedSourceChange } from "./launcherError";
@@ -20,6 +23,37 @@ type Baseline = NonNullable<ReturnType<typeof sourceBaseline>>;
 
 // One automatic build per turn baseline, kept across remounts.
 const builds = new WeakMap<Baseline, Promise<SourceBuild>>();
+
+function summarizeTurnText(text: string | undefined, maxLength: number) {
+  const cleaned = text
+    ?.replace(/```[\s\S]*?```/g, " ")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return undefined;
+  if (cleaned.length <= maxLength) return cleaned;
+  const clipped = cleaned.slice(0, maxLength);
+  const stop = clipped.lastIndexOf(" ");
+  return (stop > maxLength * 0.6 ? clipped.slice(0, stop) : clipped) + "…";
+}
+
+function reviewContext(turn: SourceTurn | undefined, messageId: string) {
+  if (!turn) return undefined;
+  const messages = turn.projection.messages;
+  if (!messages?.length) return undefined;
+  const userMessage =
+    messages.findLast((message) => message.id === messageId && message.role === "user") ??
+    messages.findLast(
+      (message) => message.id === turn.run.userMessageId && message.role === "user",
+    );
+  const assistantMessage = messages.findLast(
+    (message) => message.runId === turn.run.id && message.role === "assistant",
+  );
+  const request = summarizeTurnText(userMessage?.text, 220);
+  const summary = summarizeTurnText(assistantMessage?.text, 260);
+  if (!request && !summary) return undefined;
+  return { request, summary };
+}
 
 // Auto turns build their own edits. Approval-required turns keep explicit review.
 function autoTurn(turn: SourceTurn | undefined, messageId: string) {
@@ -42,6 +76,8 @@ function autoTurn(turn: SourceTurn | undefined, messageId: string) {
 
 type Props = {
   turn?: SourceTurn | undefined;
+  thread?: ScopedThreadRef | undefined;
+  target?: HTMLDivElement | null;
   workspace: string;
   messageId: string;
   messageIds?: readonly string[] | undefined;
@@ -73,23 +109,28 @@ export function SourceTurnStatus(props: Props) {
       ? styleWorkspace
       : null;
   if (!workspace) return null;
+  const place = (line: React.ReactNode) => (props.target ? createPortal(line, props.target) : line);
   if (props.pending)
-    return (
+    return place(
       <div role="status" className="mb-2 text-xs text-muted-foreground">
         {gt("Waiting for approval")}
-      </div>
+      </div>,
     );
   if (!props.settled) return null;
-  return (
+  return place(
     <SourceResult
       key={JSON.stringify([active, props.workspace, messageId])}
       listingVisible={panel === "chat" && proposalWorkspace === workspace}
       ordinaryChat={!styleWorkspace && !sourceChat}
       id={active}
       {...props}
+      thread={
+        props.thread ??
+        (props.turn && scopeThreadRef(props.turn.environmentId, props.turn.run.threadId))
+      }
       messageId={messageId}
       workspace={workspace}
-    />
+    />,
   );
 }
 
@@ -101,6 +142,7 @@ function SourceResult({
   completed,
   ordinaryChat,
   listingVisible,
+  thread,
   turn,
 }: Props & { id: string; ordinaryChat: boolean; listingVisible: boolean }) {
   const gt = useGT();
@@ -164,70 +206,74 @@ function SourceResult({
     turn
       ? requestedSourceEdit(turn, messageId)
       : undefined;
+  const context = canReview ? reviewContext(turn, messageId) : undefined;
   if (listingOnly && listingVisible) return null;
-  const Icon = after ? FileDiffIcon : InfoIcon;
+  const name = modAppName(id);
   const label =
     after === undefined
-      ? gt("Checking source changes…")
+      ? gt("Checking changes to {name}…", { name })
       : after === null
         ? (unsupportedSourceChange(check?.detail ?? "", gt) ??
-          gt("Could not check source changes."))
-        : !after
-          ? completed && !failed && baseline && sourceOutcome(messageId) === "saved"
-            ? gt("Saved")
-            : sourceOutcome(messageId) === "rejected"
-              ? gt(
-                  "Not saved: the source changed while this edit was building, so the newer change was kept. Ask again to redo this edit.",
-                )
-              : before
-                ? gt("Earlier edits were cleared. No source changes remain.")
-                : gt("No source changes found.")
-          : before === null
-            ? gt("Source edits available for review.")
-            : before === after
-              ? gt("No new source changes. Earlier edits remain.")
-              : gt("Source changes detected. Review before building.");
+          gt("Couldn’t check changes to {name}.", { name }))
+        : after
+          ? before === after
+            ? gt("Earlier edits are still here.")
+            : gt("Changes to {name} are ready.", { name })
+          : sourceOutcome(messageId) === "rejected"
+            ? gt("Your newer changes were kept.")
+            : before
+              ? gt("Earlier edits were cleared.")
+              : gt("No changes found.");
   return (
-    <div role="status" className="mb-2 flex items-start gap-2 text-xs leading-5">
-      <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-      <div className="flex min-w-0 flex-col items-start gap-1 wrap-anywhere">
-        {!listingOnly && (!canReview || (!build && before !== "")) && (
-          <span>
-            {failed && <strong>{gt("Turn failed.")} </strong>}
-            {label}
-          </span>
-        )}
-        {canReview && after && build && (
-          <AutoBuild
-            id={id}
-            workspace={workspace}
-            digest={after}
-            baseline={build}
-            owner={messageId}
-            record={edit && turn ? { environmentId: turn.environmentId, edit } : undefined}
-          />
-        )}
-        {canReview && after && !build && (
-          <SourceDraftReview
-            id={id}
-            workspace={workspace}
-            digest={after}
-            owner={messageId}
-            record={edit && turn ? { environmentId: turn.environmentId, edit } : undefined}
-          />
-        )}
-        {proposal && !listingVisible && (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() =>
-              showModListing(workspace, messageId, baseline?.prepared ? id : undefined)
-            }
-          >
-            {gt("Review mod listing")}
-          </Button>
-        )}
-      </div>
+    <div
+      role="status"
+      className="mt-1.5 flex flex-wrap items-center justify-end gap-2 text-xs leading-5 text-muted-foreground wrap-anywhere"
+    >
+      {failed || (after === null && !unsupportedSourceChange(check?.detail ?? "", gt)) ? (
+        <FixRequest id={id} thread={thread} />
+      ) : (
+        !listingOnly &&
+        !canReview &&
+        (completed && !after && baseline && sourceOutcome(messageId) === "saved" ? (
+          <SavedDraft id={id} />
+        ) : (
+          <span>{label}</span>
+        ))
+      )}
+      {canReview && after && build && (
+        <AutoBuild
+          id={id}
+          workspace={workspace}
+          digest={after}
+          baseline={build}
+          thread={thread}
+          owner={messageId}
+          request={context?.request}
+          summary={context?.summary}
+          record={edit && turn ? { environmentId: turn.environmentId, edit } : undefined}
+        />
+      )}
+      {canReview && after && !build && (
+        <SourceDraftReview
+          id={id}
+          workspace={workspace}
+          digest={after}
+          thread={thread}
+          owner={messageId}
+          request={context?.request}
+          summary={context?.summary}
+          record={edit && turn ? { environmentId: turn.environmentId, edit } : undefined}
+        />
+      )}
+      {!failed && proposal && !listingVisible && (
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => showModListing(workspace, messageId, baseline?.prepared ? id : undefined)}
+        >
+          {gt("Review mod listing")}
+        </Button>
+      )}
     </div>
   );
 }
@@ -239,12 +285,18 @@ function AutoBuild({
   baseline,
   owner,
   record,
+  thread,
+  request,
+  summary,
 }: {
+  thread?: ScopedThreadRef | undefined;
   id: string;
   workspace: string;
   digest: string;
   baseline: Baseline;
   owner: string;
+  request?: string | undefined;
+  summary?: string | undefined;
   record: Parameters<typeof SourceDraftReview>[0]["record"];
 }) {
   const gt = useGT();
@@ -264,26 +316,26 @@ function AutoBuild({
       current = false;
     };
   }, [id, workspace, digest, baseline, owner]);
-  if (!result) return <span>{gt("Building preview…")}</span>;
+  if (!result) return <span>{gt("Applying to {name}…", { name: modAppName(id) })}</span>;
   // A turn that joined another turn's build saved nothing of its own.
   if (result.applied && result.owner === owner)
     return <SavedDraft id={id} changeId={result.changeId} />;
   if (!result.applied && result.reason === "rejected")
+    return <span>{gt("Your newer changes were kept.")}</span>;
+  if (result.applied || result.reason === "clean") return <span>{gt("No changes found.")}</span>;
+  if (result.reason === "failed")
     return (
-      <span>
-        {gt(
-          "Not saved: the source changed while this edit was building, so the newer change was kept. Ask again to redo this edit.",
-        )}
-      </span>
+      <FixRequest id={id} thread={thread} failure={{ workspace, digest, detail: result.detail }} />
     );
-  if (result.applied || result.reason === "clean")
-    return <span>{gt("No source changes found.")}</span>;
   return (
     <SourceDraftReview
       id={id}
       workspace={workspace}
       digest={digest}
       owner={owner}
+      thread={thread}
+      request={request}
+      summary={summary}
       record={record}
     />
   );

@@ -12,7 +12,7 @@ import type {
 import { exposeClerkBridge } from "@clerk/electron/preload";
 import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 
-import { isLocalWebId, type LocalWebId } from "@t3tools/shared/localWebApps";
+import { isLocalWebId, supportsImmich, type LocalWebId } from "@t3tools/shared/localWebApps";
 import * as IpcChannels from "./ipc/channels.ts";
 import { mergeLegacyLocalStorage } from "./legacyLocalStorageMerge.ts";
 
@@ -59,6 +59,7 @@ if (process.isMainFrame && process.argv.includes(`--launcher-url=${location.orig
       operation?.action === "shortcutPreference" ||
       ((operation?.action === "shortcut" ||
         operation?.action === "desktopShortcut" ||
+        operation?.action === "macAppPin" ||
         operation?.action === "macAppStatus" ||
         operation?.action === "macAppInstall" ||
         operation?.action === "macAppRemove" ||
@@ -78,6 +79,8 @@ if (process.isMainFrame && process.argv.includes(`--launcher-url=${location.orig
     t3Supported: process.platform === "darwin" && process.arch === "arm64",
     // oxlint-disable-next-line t3code/no-global-process-runtime -- The sandboxed renderer needs the launcher's native tool capability.
     macToolsSupported: process.platform === "darwin" && ["arm64", "x64"].includes(process.arch),
+    // oxlint-disable-next-line t3code/no-global-process-runtime -- The sandboxed renderer needs the Immich platform capability.
+    immichSupported: supportsImmich(process.platform, process.arch),
     source: async (request: unknown, onPreparing?: () => void) => {
       if (
         typeof onPreparing !== "function" ||
@@ -181,6 +184,8 @@ if (process.isMainFrame && process.argv.includes(`--launcher-url=${location.orig
     },
     ensure: (id: string, frequency: "weekly" | "daily" | "manual" | "now") =>
       invokeLauncher(IpcChannels.LAUNCHER_ENSURE_CHANNEL, { id, frequency }),
+    appOpened: (id: string) =>
+      invokeLauncher(IpcChannels.LAUNCHER_SOURCE_CHANNEL, { action: "appOpened", id }),
     status: (id: string) => invokeLauncher(IpcChannels.LAUNCHER_STATUS_CHANNEL, id),
     rollback: (id: string) => invokeLauncher(IpcChannels.LAUNCHER_ROLLBACK_CHANNEL, id),
     remove: (id: string) => invokeLauncher(IpcChannels.LAUNCHER_REMOVE_CHANNEL, id),
@@ -405,6 +410,7 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   getPathForFile: (file: File) => webUtils.getPathForFile(file),
   getClientPlatform: () => clientPlatform,
   restartAudioService: () => ipcRenderer.invoke(IpcChannels.RESTART_AUDIO_SERVICE_CHANNEL),
+  exportDiagnostics: () => ipcRenderer.invoke(IpcChannels.EXPORT_DIAGNOSTICS_CHANNEL),
   setNotificationBadge: (badge) =>
     ipcRenderer.invoke(IpcChannels.SET_NOTIFICATION_BADGE_CHANNEL, badge),
   onNotificationBadgeClear: (listener) => {

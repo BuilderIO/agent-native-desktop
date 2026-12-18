@@ -1,10 +1,13 @@
 import { editorSourceById } from "@agent-native/shell/editorSources";
+import { sourcePackages } from "@agent-native/shell/sourcePackages";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import "~/index.css";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
+import { acquireFromChat } from "./installChat";
 import { LauncherLanding } from "./LauncherLanding";
 import { LauncherSurface } from "./LauncherSurface";
 import {
@@ -14,7 +17,9 @@ import {
   rememberNativeInstall,
   removeEditor,
   selectLauncherPage,
+  setAppPaneHidden,
   setEditor,
+  setPickerOpen,
 } from "./library";
 
 const source = vi.hoisted(() => {
@@ -34,6 +39,76 @@ vi.mock("~/lib/appLauncher", async (load) => ({
 }));
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
 vi.mock("~/hooks/useScratchProject", () => ({ useScratchProject: () => ({}) }));
+
+const thread = { environmentId: EnvironmentId.make("local"), threadId: ThreadId.make("chat") };
+
+it("opens the guest beside the requesting chat and preserves its draft", async () => {
+  const bounds: (DOMRectReadOnly | null)[] = [];
+  source.mockImplementation(async ({ action, rect }) => {
+    if (action === "bounds") bounds.push(rect);
+    return { saved: true, version: "1" };
+  });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TooltipProvider>
+        <div className="h-screen">
+          <LauncherSurface>
+            <input aria-label="Draft" />
+          </LauncherSurface>
+        </div>
+      </TooltipProvider>
+    </GTProvider>,
+    { router: "/local/chat" },
+  );
+  try {
+    const draft = screen.getByLabelText("Draft");
+    await draft.fill("keep this");
+    for (const action of ["get", "open", "get"] as const) {
+      const result = await acquireFromChat(thread, "opendaw", action, () => true);
+      expect(result.status).toBe("opened");
+      expect(bounds.at(-1)?.width).toBeGreaterThan(0);
+      expect(bounds.at(-1)?.height).toBeGreaterThan(0);
+      await expect.element(draft).toBeVisible();
+      await expect.element(draft).toHaveValue("keep this");
+      await act(() => setAppPaneHidden(true));
+      expect(bounds.at(-1)).toBeNull();
+    }
+    const placing = Promise.withResolvers<void>();
+    const placed = Promise.withResolvers<void>();
+    source.mockImplementation(async ({ action, rect }) => {
+      if (action === "bounds" && rect) {
+        placing.resolve();
+        await placed.promise;
+      }
+      return {};
+    });
+    const opening = acquireFromChat(thread, "opendaw", "open", () => true);
+    await placing.promise;
+    await act(() => setAppPaneHidden(true));
+    placed.resolve();
+    expect((await opening).status).toBe("superseded");
+    await expect.element(draft).toHaveValue("keep this");
+  } finally {
+    closeEditor("opendaw");
+  }
+});
+
+it("leaves the app picker open when a chat install finishes after a new selection", async () => {
+  const build = Promise.withResolvers<{ saved: boolean }>();
+  source.mockImplementation(async ({ action }) =>
+    action === "editorInstall" ? build.promise : { version: "1" },
+  );
+  const installing = acquireFromChat(thread, "opendaw", "get", () => true);
+  try {
+    setPickerOpen(true);
+    build.resolve({ saved: true });
+    expect((await installing).status).toBe("superseded");
+    expect(activeEditor()).toBeNull();
+  } finally {
+    setPickerOpen(false);
+    closeEditor("opendaw");
+  }
+});
 
 it.each([
   ["hyperframes", "HyperFrames", "0.10.42"],
@@ -153,19 +228,25 @@ it.each([
   async (appId, name, offersMods) => {
     await page.viewport(1024, 520);
     const app = editors.find((entry) => entry.id === appId)!;
+    const mod =
+      appId === "excalidraw"
+        ? sourcePackages["excalidraw-code"]
+        : sourcePackages["super-productivity-freshstart"];
     source.mockImplementation(async ({ id, action }) => {
       if (id === appId && action === "open") return { version: "0.10.42" };
       if (action === "editorStock" && appId === "excalidraw")
         return { version: "0.18.1", editionUrl: "t3code://excalidraw.artcraft.invalid/" };
       if (action === "editorPrepare") return { workspace: `/workspace/${appId}` };
+      if (action === "editorInstall")
+        return { version: "1", editionUrl: `t3code://${appId}.artcraft.invalid/` };
       if (action === "editorStatus")
         return { prepared: true, version: "1", editionUrl: `t3code://${appId}.artcraft.invalid/` };
       const items = offersMods
         ? [
             {
-              id: `${appId}:968e3d506a0742875fb12c54e8b189af58acc323cc51ee49b1aaa3b88159e692`,
+              id: `${appId}:${mod.patchId}`,
               appId,
-              name: appId === "excalidraw" ? "Code window" : "All Tasks",
+              name: mod.manifest.title,
               description: "",
               installed: false,
               canUndo: false,
@@ -212,7 +293,7 @@ it.each([
         await expect
           .element(
             screen.getByRole("button", {
-              name: appId === "excalidraw" ? "Get Code window" : "Get All Tasks",
+              name: `Get ${mod.manifest.title}`,
               exact: true,
             }),
           )
@@ -248,6 +329,7 @@ it.each(["select", "finish", "dismiss"])(
     const stock = Promise.withResolvers<void>();
     const build = Promise.withResolvers<void>();
     const installed: string[] = [];
+    let backgroundJobs = false;
     const items = [spec.reviewedPatchSha256, spec.additionalReviewedPatches![0]!.sha256].map(
       (digest, index) => ({
         id: app.id + ":" + digest,
@@ -275,10 +357,14 @@ it.each(["select", "finish", "dismiss"])(
         listings: [],
         mods: [],
         reviewedStatus: {
-          items: items.map((item) =>
-            installed.includes(item.id) ? { ...item, installed: true, phase: "installed" } : item,
-          ),
-          busy: false,
+          items: backgroundJobs
+            ? items.map((item, index) => ({ ...item, phase: index ? "building" : "waiting" }))
+            : items.map((item) =>
+                installed.includes(item.id)
+                  ? { ...item, installed: true, phase: "installed" }
+                  : item,
+              ),
+          busy: backgroundJobs,
           canRetry: false,
         },
       };
@@ -317,6 +403,7 @@ it.each(["select", "finish", "dismiss"])(
           .toBeVisible();
         await expect.element(screen.getByText("Reopen to finish updating")).not.toBeInTheDocument();
         const pane = screen.container.querySelector('[data-style-tab="excalidraw"]')!;
+        expect(pane).toBeVisible();
         await expect.element(button("Reopen")).not.toBeInTheDocument();
         if (choice === "finish") {
           await act(() => build.resolve());
@@ -325,15 +412,46 @@ it.each(["select", "finish", "dismiss"])(
             .element(screen.getByText("Reopen to finish updating"))
             .not.toBeInTheDocument();
         }
-        await button("Go to app").click();
+        await expect.element(button("Go to app")).not.toBeInTheDocument();
+        await button("Close mods").click();
         expect(pane.isConnected).toBe(true);
-        expect(pane.parentElement!.contains(document.activeElement)).toBe(true);
+        expect(pane).toBeVisible();
         if (choice === "select") {
           expect(installed).toEqual([items[0]!.id]);
           await act(() => build.resolve());
         }
         await vi.waitFor(() => expect(installed).toEqual(items.map((item) => item.id)));
-      } else expect(installed).toEqual([]);
+      } else {
+        expect(installed).toEqual([]);
+        await expect.element(button("Close mods")).not.toBeInTheDocument();
+        backgroundJobs = true;
+        await button("Mods").click();
+        await act(() => {
+          window.dispatchEvent(new Event("launcher-mods-changed"));
+        });
+        const progress = (name: string) => screen.getByRole("progressbar", { name });
+        await expect.element(progress("Queued Code window")).toBeVisible();
+        await expect.element(progress("Installing… Fixed Dark Mode")).toBeVisible();
+        await expect.element(button("Custom mods")).toBeVisible();
+        await expect.element(button("Go to app")).not.toBeInTheDocument();
+        const custom = button("Custom mods").element();
+        const drawer = custom.closest("aside")!;
+        expect(drawer.lastElementChild?.contains(custom)).toBe(true);
+        expect(
+          drawer.getBoundingClientRect().bottom - custom.getBoundingClientRect().bottom,
+        ).toBeLessThan(20);
+        await button("Fixed Dark Mode").click();
+        await expect.element(button("Back to mods")).toBeVisible();
+        await expect.element(button("Go to app")).not.toBeInTheDocument();
+        await button("Back to mods").click();
+        await button("Custom mods").click();
+        await expect.element(button("Go to app")).not.toBeInTheDocument();
+        await button("Close mods").click();
+        backgroundJobs = false;
+        await act(() => {
+          window.dispatchEvent(new Event("launcher-mods-changed"));
+        });
+      }
       await expect.element(button("Close mods")).not.toBeInTheDocument();
       expect(activeEditor()).toBe(app.id);
       const actions = source.mock.calls.map(([request]) => request.action);

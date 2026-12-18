@@ -7,7 +7,8 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { createLocalWebApp, localWebEnv, seedProfileFiles } from "../LocalWebApp.ts";
 import { createLocalWebApps } from "./index.ts";
-import { helpScript, privateConfig, summaryScript, syncthing } from "./syncthing.ts";
+import { ignoreMatcher, ignoreScript } from "./syncthingIgnores.ts";
+import { helpScript, privateConfig, syncthing } from "./syncthing.ts";
 
 vi.mock("../AppTab.ts", () => ({ createAppTab: (app: unknown) => app }));
 
@@ -68,137 +69,81 @@ it("starts with discovery, relays, port mapping and reporting off and no folder 
   expect(privateConfig).not.toContain("<device");
 });
 
-it("registers a manifest id the launcher knows, with Get hidden until it can be edited", () => {
+it("registers a manifest id the launcher knows, with prompt editing closed", () => {
+  expect(syncthing.mods?.map((mod) => mod.id)).toEqual(["sync-help", "test-ignores"]);
   expect(isLocalWebId(syncthing.id)).toBe(true);
   expect(isLocalWebEditable(syncthing.id)).toBe(false);
 });
 
-it("ships two starter mods that only add to the page", () => {
-  expect(syncthing.mods?.map((mod) => mod.id)).toEqual(["sync-summary", "sync-help"]);
-  expect(syncthing.mods?.[0]?.script).toBe(summaryScript);
-  expect(syncthing.mods?.[1]?.script).toBe(helpScript);
-  for (const script of [summaryScript, helpScript]) {
-    expect(script).not.toMatch(/https?:\/\//);
-    expect(script).not.toContain("innerHTML");
-    expect(script).not.toMatch(/method:\s*["']/);
-  }
+it("ships a report mod that only adds to the page", () => {
+  expect(syncthing.mods?.[1]?.script).toBe(ignoreScript);
+  expect(syncthing.mods?.[0]?.script).toBe(helpScript);
+  expect(helpScript).not.toMatch(/https?:\/\//);
+  expect(helpScript).not.toContain("innerHTML");
+  expect(helpScript).not.toMatch(/method:\s*["']/);
   expect(syncthing.mods?.every((mod) => mod.style === undefined)).toBe(true);
 });
 
-async function summary(states: Record<string, string>, fail = false) {
-  const line: {
-    textContent: string;
-    isConnected: boolean;
-    setAttribute: () => void;
-    style: object;
-  } = {
-    textContent: "",
-    isConnected: false,
-    setAttribute: () => {},
-    style: {},
-  };
-  const requests: string[] = [];
-  const document = {
-    hidden: false,
-    readyState: "complete",
-    body: {
-      firstChild: null,
-      insertBefore: (node: typeof line) => {
-        node.isConnected = true;
-      },
-    },
-    createElement: () => line,
-    addEventListener: () => {},
-  };
-  const fetch = async (path: string) => {
-    requests.push(path);
-    if (fail) return { ok: false, json: async () => ({}) };
-    if (path === "/rest/config/folders")
-      return { ok: true, json: async () => Object.keys(states).map((id) => ({ id })) };
-    const id = decodeURIComponent(path.split("folder=")[1] ?? "");
-    return { ok: true, json: async () => ({ state: states[id] }) };
-  };
-  NodeVM.runInNewContext(summaryScript, {
-    document,
-    fetch,
-    Promise,
-    Set,
-    Error,
-    String,
-    encodeURIComponent,
-    decodeURIComponent,
-    setInterval: () => 0,
-  });
-  for (let turn = 0; turn < 50; turn++) await Promise.resolve();
-  return { line, requests };
-}
-
-it("summarizes folder health with read-only requests to its own origin", async () => {
-  const { line, requests } = await summary({ a: "idle", b: "syncing", c: "error", d: "idle" });
-  expect(line.textContent).toBe("4 folders: 2 up to date, 1 working, 1 need attention.");
-  expect(requests.every((path) => path.startsWith("/rest/"))).toBe(true);
-});
-
-it("says so when nothing is shared or the status cannot be read", async () => {
-  expect((await summary({})).line.textContent).toBe("No folders are shared yet.");
-  expect((await summary({ a: "idle" }, true)).line.textContent).toBe(
-    "Sync status is not available right now.",
-  );
-});
-
-it("copies a count-only status for an assistant only when the button is clicked", async () => {
-  let click: () => Promise<void> = async () => {};
-  let copied = "";
-  const button = {
-    type: "",
-    textContent: "",
-    style: {},
-    addEventListener: (_: string, handler: () => Promise<void>) => {
-      click = handler;
-    },
-  };
-  const requests: string[] = [];
-  const document = {
-    readyState: "complete",
-    createElement: () => button,
-    body: { appendChild: () => {} },
-    addEventListener: () => {},
-  };
+it("previews only safe states and counts, then copies that exact snapshot on demand", async () => {
   const answers: Record<string, unknown> = {
-    "/rest/config/folders": [{ id: "secret-folder-id", label: "Taxes", path: "/Users/x/Taxes" }],
-    "/rest/db/status?folder=secret-folder-id": {
+    "/rest/config/folders": [
+      { id: "private", label: "Taxes", path: "/Users/x/Taxes" },
+      { id: "other" },
+    ],
+    "/rest/db/status?folder=private": {
       state: "idle",
       needFiles: 2,
       errors: 1,
       error: "/Users/x/Taxes/a.pdf",
     },
+    "/rest/db/status?folder=other": { state: "/Users", needFiles: "Taxes", errors: "ABCDEFG" },
     "/rest/system/connections": {
       connections: { ABCDEFG: { connected: true }, HIJKLMN: { connected: false } },
     },
     "/rest/system/error": { errors: [{ message: "/Users/x/Taxes failed" }] },
   };
-  const fetch = async (path: string) => {
-    requests.push(path);
-    return { ok: path in answers, json: async () => answers[path] };
+  const fetch = vi.fn(async (path: string) => ({
+    ok: path in answers,
+    json: async () => answers[path],
+  }));
+  const writeText = vi.fn();
+  const preview = { value: "", isConnected: true, classList: { remove: vi.fn() } };
+  const click = vi.fn();
+  const copy = { prop: () => copy, on: click, text: vi.fn() };
+  const open = vi.fn();
+  const modal = {
+    one: vi.fn(),
+    appendTo: () => modal,
+    modal: vi.fn(),
+    find: (selector: string) => (selector === "textarea" ? [preview] : copy),
+  };
+  const support = {};
+  const jQuery = (element: unknown) => {
+    if (element === support) return { closest: () => ({ after: vi.fn() }) };
+    if (element === "<li>") return { append: vi.fn() };
+    return String(element).startsWith("<a ") ? { on: open } : modal;
   };
   NodeVM.runInNewContext(helpScript, {
-    document,
+    document: { readyState: "complete", querySelector: () => support, getElementById: () => null },
+    window: { jQuery },
     fetch,
-    navigator: { clipboard: { writeText: async (text: string) => (copied = text) } },
-    Promise,
-    Error,
-    String,
-    Object,
-    encodeURIComponent,
+    navigator: { clipboard: { writeText } },
   });
-  expect(requests).toEqual([]);
-  await click();
-  expect(copied).toBe(
-    "Syncthing status for sync help:\nFolder 1: idle, 2 files to sync, 1 errors\nOther devices: 2 listed, 1 connected.\nRecent system errors: 1.",
+  expect(fetch).not.toHaveBeenCalled();
+  await open.mock.calls[0]![1]({ preventDefault() {} });
+  expect(writeText).not.toHaveBeenCalled();
+  expect(preview.value).toBe(
+    [
+      "Syncthing sync report",
+      "Folder 1: idle | Files to sync: 2 | Errors: 1",
+      "Folder 2: unknown | Files to sync: unknown | Errors: unknown",
+      "Devices connected: 1 of 2",
+      "Recent system errors: 1",
+    ].join("\n"),
   );
-  for (const private_ of ["Taxes", "secret-folder-id", "ABCDEFG", "/Users"])
-    expect(copied).not.toContain(private_);
-  expect(button.textContent).toBe("Copied. Paste it into the assistant chat.");
+  answers["/rest/config/folders"] = [];
+  await click.mock.calls[0]![1]();
+  expect(writeText).toHaveBeenCalledExactlyOnceWith(preview.value);
 });
 
 it("passes only the launch's own ST variables and none inherited from the person's shell", () => {
@@ -282,4 +227,34 @@ it("changes the page with styles only: a script is refused when published and ig
   } finally {
     await NodeFSP.rm(root, { recursive: true, force: true });
   }
+});
+
+it.each([
+  [
+    "// keep covers\n!(?i)/art/Cover.png\n*.png",
+    "art/cover.png",
+    "Included",
+    "!(?i)/art/Cover.png",
+  ],
+  ["*.png\n!logo.png", "icons/logo.png", "Ignored", "*.png"],
+  ["/cache/", "nested/cache/item", "Included", "No match"],
+  ["/cache/", "cache", "Included", "No match"],
+  ["/cache/", "cache/item", "Ignored", "/cache/"],
+  ["a/*.txt", "a/b/c.txt", "Included", "No match"],
+  ["a/**/c.txt", "a/b/d/c.txt", "Ignored", "a/**/c.txt"],
+  ["c/**/x.log", "c/x.log", "Ignored", "c/**/x.log"],
+  ["c/**/x.log", "z/c/x.log", "Included", "No match"],
+  ["**/notes", "notes/file", "Ignored", "**/notes"],
+  ["(?d)(?i)*.tmp", "one/A.TMP", "Ignored", "(?d)(?i)*.tmp"],
+  ["*.tmp", "A.TMP", "Included", "No match"],
+  ["!keep\n#include more\n*", "keep", "Included", "!keep"],
+  ["!keep\n#include more\n*", "other", "Unknown", "#include more"],
+])("tests %s against %s in file order", (patterns, path, status, line) => {
+  const match = NodeVM.runInNewContext(ignoreMatcher)(patterns, "Linux");
+  expect(match(path)).toEqual({ status, line });
+});
+
+it("uses Syncthing's default case folding and normalization on macOS", () => {
+  const match = NodeVM.runInNewContext(ignoreMatcher)("Café", "MacIntel");
+  expect(match("CAFE\u0301")).toEqual({ status: "Ignored", line: "Café" });
 });

@@ -79,7 +79,7 @@ it("keeps source setup for an app with no release build", async () => {
   const actions = desktop(false);
   try {
     await act(() => acquire(app, "get").catch(() => undefined));
-    expect(actions).toContain("editorPrepare");
+    expect(actions).toContain("editorInstall");
   } finally {
     closeEditor(app.id);
     await removeEditor(app);
@@ -159,6 +159,8 @@ it.each([true, "fails"] as const)(
           </TooltipProvider>
         </GTProvider>,
       );
+      // Discover can feature Squoosh in a card. The Apps tab always lists its row and Get.
+      await screen.getByRole("tab", { name: "Apps" }).click();
       await screen.getByRole("button", { name: "Get Squoosh", exact: true }).first().click();
       await vi.waitFor(() => expect(actions).toContain("editorStock"));
       const state = () => JSON.parse(screen.getByTestId("library").element().textContent!);

@@ -1,5 +1,7 @@
 import "../../index.css";
 import { StrictMode } from "react";
+import { applyThemeColorPreview, getDefaultThemeColors } from "~/themePalette";
+import { refreshTheme } from "~/hooks/useTheme";
 import { setDesktopEventTransportForTest } from "../../lib/analytics";
 import { page, userEvent } from "vite-plus/test/browser";
 import { WelcomeSettingsDialog } from "../settings/WelcomeSettingsDialog";
@@ -13,6 +15,7 @@ import {
   ProviderSetupError,
   type DesktopPreviewAccount,
   type ProviderAuthState,
+  type ProviderInstallState,
   type ServerProvider,
   type TelemetryTrackInput,
 } from "@t3tools/contracts";
@@ -28,6 +31,7 @@ import {
   syncDocumentElectronPlatformClasses,
   syncDocumentWindowFullscreenAttribute,
 } from "../../lib/windowControlsOverlay";
+import { useComposerDraftStore } from "../../composerDraftStore";
 import { SimpleOnboardingPage } from "./SimpleOnboardingPage";
 
 const mocks = vi.hoisted(() => ({
@@ -35,6 +39,18 @@ const mocks = vi.hoisted(() => ({
   start: vi.fn(),
   complete: vi.fn(),
   cancel: vi.fn(),
+  update: vi.fn(),
+  updateSettings: vi.fn(),
+  refresh: vi.fn(),
+  install: vi.fn(),
+  installation: null as ProviderInstallState | null,
+  canManage: true,
+}));
+
+vi.mock(import("../../state/session"), async (original) => ({
+  ...(await original()),
+  useEnvironmentScope: () => mocks.canManage,
+  readEnvironmentScope: () => mocks.canManage,
 }));
 
 vi.mock(import("../../state/server"), async (original) => {
@@ -47,6 +63,11 @@ vi.mock(import("../../state/server"), async (original) => {
       startProviderAuth: mocks.start as never,
       completeProviderAuth: mocks.complete as never,
       cancelProviderAuth: mocks.cancel as never,
+      updateProvider: mocks.update as never,
+      updateSettings: mocks.updateSettings as never,
+      refreshProviders: mocks.refresh as never,
+      startProviderInstall: mocks.install as never,
+      providerInstallState: (() => "installation") as never,
     },
   };
 });
@@ -58,8 +79,8 @@ vi.mock(import("../../state/use-atom-command"), async (original) => ({
 
 vi.mock(import("../../state/query"), async (original) => ({
   ...(await original()),
-  useEnvironmentQuery: (() => ({
-    data: null,
+  useEnvironmentQuery: ((query: unknown) => ({
+    data: query === "installation" ? mocks.installation : null,
     error: null,
     refresh: vi.fn(),
     isPending: false,
@@ -110,6 +131,11 @@ function captureOnboarding() {
 }
 
 function setup() {
+  mocks.canManage = true;
+  mocks.installation = null;
+  mocks.update.mockReset();
+  mocks.refresh.mockReset();
+  mocks.install.mockReset();
   const codex = provider(codexId, "codex");
   const claude = provider(claudeId, "claudeAgent");
   const providers = Atom.make<ReadonlyArray<ServerProvider>>([codex, claude]);
@@ -144,6 +170,275 @@ function setup() {
     cancelProviderAuthCallback: vi.fn(async () => {}),
   };
 }
+
+function claudeSetup() {
+  const bridge = setup();
+  const instanceId = ProviderInstanceId.make("work");
+  const old: ServerProvider = {
+    ...provider(instanceId, "claudeAgent"),
+    status: "ready",
+    version: "2.1.185",
+    auth: { status: "authenticated", workspaceId: "work" },
+    compatibilityAdvisory: {
+      status: "graceful",
+      message: null,
+      recommendedVersion: null,
+      recommendedRange: null,
+    },
+    models: [
+      {
+        slug: "claude-fable-5",
+        name: "Claude Fable 5",
+        isLegacy: true,
+        isCustom: false,
+        capabilities: null,
+      },
+    ],
+    updateRequiredModels: [
+      { slug: "claude-opus-5-5", name: "Claude Opus 5.5", minVersion: "2.1.280" },
+    ],
+    versionAdvisory: {
+      status: "behind_latest",
+      currentVersion: "2.1.185",
+      latestVersion: "2.1.332",
+      checkedAt: null,
+      canUpdate: true,
+      updateCommand: "claude update",
+      message: null,
+    },
+  };
+  const ready: ServerProvider = {
+    ...old,
+    version: "2.1.332",
+    updateRequiredModels: [],
+    models: [
+      { slug: "claude-opus-5-5", name: "Claude Opus 5.5", isCustom: false, capabilities: null },
+    ],
+    updateState: {
+      status: "succeeded",
+      startedAt: null,
+      finishedAt: null,
+      message: null,
+      output: null,
+    },
+  };
+  const other = { ...ready, instanceId: claudeId };
+  const show = (...values: ServerProvider[]) => appAtomRegistry.set(bridge.providers, values);
+  const result = (...providers: ServerProvider[]) => ({ _tag: "Success", value: { providers } });
+  show(old);
+  mocks.update.mockResolvedValue(result(other, ready));
+  mocks.refresh.mockImplementation(async () => {
+    show(other, ready);
+    return result(other, ready);
+  });
+  const onDone = vi.fn();
+  const view = (
+    <StrictMode>
+      <AppAtomRegistryProvider>
+        <SimpleOnboardingPage environmentId={environmentId} onDone={onDone} embedded />
+      </AppAtomRegistryProvider>
+    </StrictMode>
+  );
+  return { view, instanceId, old, ready, other, show, result, onDone };
+}
+
+it("updates only the selected Claude and continues once without another sign-in", async ({
+  onTestFinished,
+}) => {
+  const f = claudeSetup();
+  onTestFinished(() => refreshTheme());
+  await using screen = await render(f.view);
+  await screen.getByRole("button", { name: /Claude Code needs an update/ }).click();
+  const update = screen.getByRole("button", { name: "Update and continue" });
+  await expect.element(update).toBeVisible();
+  expect(mocks.update).not.toHaveBeenCalled();
+  expect(mocks.start).not.toHaveBeenCalled();
+  for (const [width, theme] of [
+    [360, "light"],
+    [360, "dark"],
+    [640, "light"],
+  ] as const) {
+    await page.viewport(width, 600);
+    applyThemeColorPreview(getDefaultThemeColors(theme), theme);
+    const button = update.element();
+    expect(button.getBoundingClientRect().right).toBeLessThanOrEqual(width);
+    expect(button.scrollWidth).toBeLessThanOrEqual(button.clientWidth);
+  }
+  const pending = Promise.withResolvers<ReturnType<typeof f.result>>();
+  mocks.update.mockReturnValueOnce(pending.promise);
+  await update.click();
+  await act(() => f.show(f.other, f.ready));
+  expect(f.onDone).not.toHaveBeenCalled();
+  await act(() => pending.resolve(f.result(f.other, f.ready)));
+  expect(mocks.update).toHaveBeenCalledExactlyOnceWith({
+    environmentId,
+    input: { provider: "claudeAgent", instanceId: f.instanceId },
+  });
+  expect(mocks.refresh).toHaveBeenCalledExactlyOnceWith({
+    environmentId,
+    input: { instanceId: f.instanceId, fresh: true },
+  });
+  expect(f.onDone).toHaveBeenCalledExactlyOnceWith({
+    plan: "claude",
+    instanceId: f.instanceId,
+    selection: { instanceId: f.instanceId, model: "claude-opus-5-5" },
+  });
+  expect(mocks.install).not.toHaveBeenCalled();
+  expect(mocks.start).not.toHaveBeenCalled();
+});
+
+it("opens Claude sign-in once only after a fresh check says it is needed", async () => {
+  const f = claudeSetup();
+  f.show({ ...f.old, status: "warning", auth: { status: "unknown" } });
+  const signedOut: ServerProvider = {
+    ...f.ready,
+    status: "error",
+    auth: { status: "unauthenticated" },
+  };
+  mocks.refresh.mockImplementationOnce(async () => {
+    f.show(f.other, signedOut);
+    return f.result(f.other, signedOut);
+  });
+  await using screen = await render(f.view);
+  await screen.getByRole("button", { name: /Claude Code needs an update/ }).click();
+  expect(mocks.start).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "Update and continue" }).click();
+  await expect.element(screen.getByRole("heading", { name: "Sign in with Claude" })).toBeVisible();
+  expect(mocks.start).toHaveBeenCalledExactlyOnceWith({
+    environmentId,
+    input: { instanceId: f.instanceId },
+  });
+  await act(() => f.show(f.other, f.ready));
+  await vi.waitFor(() => expect(f.onDone).toHaveBeenCalledOnce(), { timeout: 3500 });
+  expect(mocks.start).toHaveBeenCalledOnce();
+});
+
+it.each(["missing", "managed"] as const)(
+  "installs a %s Claude copy and verifies it before continuing",
+  async (source) => {
+    const f = claudeSetup();
+    f.show({
+      ...f.old,
+      installed: source === "managed",
+      setup: { canInstall: true, canAuthenticate: true },
+    });
+    const install: ProviderInstallState = {
+      driver: f.old.driver,
+      operationId: null,
+      phase: "idle",
+      version: f.ready.version,
+      installedVersion: source === "managed" ? f.old.version : null,
+      canRemove: true,
+      downloadedBytes: 0,
+      totalBytes: null,
+      message: null,
+      source: source === "managed" ? "managed" : null,
+    };
+    mocks.installation = install;
+    mocks.install.mockResolvedValue({
+      _tag: "Success",
+      value: { ...install, phase: "succeeded", installedVersion: f.ready.version },
+    });
+    await using screen = await render(f.view);
+    await screen.getByRole("button", { name: /^Claude/ }).click();
+    if (source === "managed")
+      await screen.getByRole("button", { name: "Update and continue" }).click();
+    await vi.waitFor(() => expect(f.onDone).toHaveBeenCalledOnce());
+    expect(mocks.install).toHaveBeenCalledExactlyOnceWith({
+      environmentId,
+      input: { instanceId: f.instanceId },
+    });
+    expect(mocks.update).not.toHaveBeenCalled();
+    expect(mocks.start).not.toHaveBeenCalled();
+  },
+);
+
+it("keeps failed, stale and wrong-account replies blocked until a verified retry", async () => {
+  const f = claudeSetup();
+  mocks.update
+    .mockResolvedValueOnce(
+      f.result({ ...f.old, updateState: { ...f.ready.updateState!, status: "failed" } }),
+    )
+    .mockResolvedValueOnce(
+      f.result({ ...f.old, updateState: { ...f.ready.updateState!, status: "unchanged" } }),
+    );
+  mocks.refresh
+    .mockResolvedValueOnce(f.result(f.old))
+    .mockResolvedValueOnce(f.result(f.other))
+    .mockResolvedValueOnce(
+      f.result({ ...f.ready, auth: { status: "authenticated", workspaceId: "different" } }),
+    );
+  await using screen = await render(f.view);
+  await screen.getByRole("button", { name: /Claude Code needs an update/ }).click();
+  const update = screen.getByRole("button", { name: "Update and continue" });
+  for (let i = 0; i < 4; i++) {
+    await update.click();
+    await expect.element(screen.getByRole("alert")).toBeVisible();
+    expect(f.onDone).not.toHaveBeenCalled();
+    expect(mocks.start).not.toHaveBeenCalled();
+  }
+  await update.click();
+  expect(f.onDone).toHaveBeenCalledOnce();
+});
+
+it("rechecks offline and restricted installs without running a manual command", async () => {
+  const f = claudeSetup();
+  f.show({ ...f.old, versionAdvisory: { ...f.old.versionAdvisory!, canUpdate: false } });
+  mocks.refresh.mockResolvedValueOnce({ _tag: "Failure", cause: Cause.fail("offline") });
+  await using screen = await render(f.view);
+  await screen.getByRole("button", { name: /Claude Code needs an update/ }).click();
+  const check = screen.getByRole("button", { name: "Check again" });
+  await check.click();
+  await expect
+    .element(screen.getByRole("alert"))
+    .toHaveTextContent("Could not check Claude Code. Check your connection and try again.");
+  await check.click();
+  expect(f.onDone).toHaveBeenCalledOnce();
+  expect(mocks.install).not.toHaveBeenCalled();
+  expect(mocks.update).not.toHaveBeenCalled();
+});
+
+it("only offers an update after the account has permission and a reachable version", async () => {
+  const f = claudeSetup();
+  mocks.canManage = false;
+  await using screen = await render(f.view);
+  await screen.getByRole("button", { name: /Claude Code needs an update/ }).click();
+  const check = screen.getByRole("button", { name: "Check again" });
+  await expect.element(check).toBeVisible();
+  mocks.canManage = true;
+  await act(() =>
+    f.show({
+      ...f.old,
+      versionAdvisory: { ...f.old.versionAdvisory!, status: "unknown", latestVersion: null },
+    }),
+  );
+  mocks.refresh.mockImplementationOnce(async () => {
+    f.show(f.old);
+    return f.result(f.old);
+  });
+  await check.click();
+  expect(mocks.update).not.toHaveBeenCalled();
+  mocks.update.mockResolvedValueOnce(
+    f.result({ ...f.ready, updateState: { ...f.ready.updateState!, status: "unchanged" } }),
+  );
+  await screen.getByRole("button", { name: "Update and continue" }).click();
+  expect(f.onDone).toHaveBeenCalledOnce();
+  expect(mocks.start).not.toHaveBeenCalled();
+});
+
+it("ignores a late Claude update after Cancel", async () => {
+  const f = claudeSetup();
+  const pending = Promise.withResolvers<ReturnType<typeof f.result>>();
+  mocks.update.mockReturnValueOnce(pending.promise);
+  await using screen = await render(f.view);
+  await screen.getByRole("button", { name: /Claude Code needs an update/ }).click();
+  await screen.getByRole("button", { name: "Update and continue" }).click();
+  await screen.getByRole("button", { name: "Cancel" }).click();
+  await act(() => pending.resolve(f.result(f.ready)));
+  expect(mocks.refresh).not.toHaveBeenCalled();
+  expect(f.onDone).not.toHaveBeenCalled();
+  expect(mocks.start).not.toHaveBeenCalled();
+});
 
 it("preserves pending ChatGPT sign-in across Back and while setting up Claude", async () => {
   const bridge = setup();
@@ -546,7 +841,7 @@ it("opens the desktop store without checking an account or requesting permission
     .toBeVisible();
   const intro = screen.getByText(/Connect an account to start chatting/).element() as HTMLElement;
   expect(intro.innerText).toBe(
-    "Connect an account to start chatting.\nYou can connect more than one.",
+    "Connect an account to start chatting.\nCustomize apps by telling the agent what to change.",
   );
   await expect.element(screen.getByText("ChatGPT", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("Claude", { exact: true })).toBeVisible();
@@ -680,7 +975,11 @@ it.each([
     await expect.element(claude).toHaveFocus();
   }
   await userEvent.keyboard(key);
-  expect(onDone).toHaveBeenCalledExactlyOnceWith({ plan, selection: null });
+  expect(onDone).toHaveBeenCalledExactlyOnceWith({
+    plan,
+    instanceId: plan === "claude" ? claudeId : codexId,
+    selection: null,
+  });
   await expect.element(chatgpt).toBeDisabled();
   await expect.element(claude).toBeDisabled();
   expect(mocks.start).not.toHaveBeenCalled();
@@ -717,7 +1016,12 @@ it("opens the store once after connecting ChatGPT without a second sign-in", asy
 
   await act(() => bridge.callback.resolve(callbackUrl));
   await vi.waitFor(
-    () => expect(onDone).toHaveBeenCalledExactlyOnceWith({ plan: "chatgpt", selection: null }),
+    () =>
+      expect(onDone).toHaveBeenCalledExactlyOnceWith({
+        plan: "chatgpt",
+        instanceId: codexId,
+        selection: null,
+      }),
     {
       timeout: 3500,
     },
@@ -771,4 +1075,114 @@ it("clears the macOS traffic-light inset on the Welcome header in fullscreen and
   // Leaving fullscreen restores the traffic-light inset.
   listener?.(false);
   expect(settingsButton.element().getBoundingClientRect().left).toBeGreaterThanOrEqual(89.9);
+});
+
+it("advances immediately when Continue is clicked in You're all set after connecting Claude and retries if still open", async () => {
+  const bridge = setup();
+  using _bridge = stubGlobal("desktopBridge", bridge);
+  const onDone = vi.fn();
+  const onExit = vi.fn();
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage
+        environmentId={environmentId}
+        embedded
+        onDone={onDone}
+        onExit={onExit}
+      />
+    </AppAtomRegistryProvider>,
+  );
+
+  await screen.getByRole("button", { name: /^Claude Use your/ }).click();
+  await expect.element(screen.getByRole("heading", { name: "Sign in with Claude" })).toBeVisible();
+
+  await act(() =>
+    appAtomRegistry.set(bridge.providers, [
+      provider(codexId, "codex"),
+      {
+        ...provider(claudeId, "claudeAgent"),
+        status: "ready",
+        auth: { status: "authenticated", email: "bhargavi@builder.io" },
+        models: [
+          { slug: "claude-opus-5-5", name: "Claude Opus 5.5", isCustom: false, capabilities: null },
+        ],
+      },
+    ]),
+  );
+
+  await expect.element(screen.getByRole("heading", { name: "You're all set" })).toBeVisible();
+  await expect.element(screen.getByText("Signed in as bhargavi@builder.io.")).toBeVisible();
+
+  const continueButton = screen.getByRole("button", { name: "Continue", exact: true });
+  await continueButton.click();
+  expect(onDone).toHaveBeenCalledExactlyOnceWith({
+    plan: "claude",
+    instanceId: claudeId,
+    selection: { instanceId: claudeId, model: "claude-opus-5-5" },
+  });
+  expect(onExit).not.toHaveBeenCalled();
+
+  // If the host stayed open after the first completion, clicking Continue again must still dismiss.
+  await continueButton.click();
+  expect(onDone).toHaveBeenCalledTimes(2);
+  expect(onExit).toHaveBeenCalledOnce();
+});
+
+it("persists Claude as the active default when continuing with Claude from WelcomeSettingsDialog after leaving ChatGPT mid-way", async ({
+  onTestFinished,
+}) => {
+  const previousDrafts = useComposerDraftStore.getState();
+  onTestFinished(() => {
+    useComposerDraftStore.setState(previousDrafts, true);
+    useComposerDraftStore.persist.clearStorage();
+  });
+
+  const bridge = setup();
+  mocks.updateSettings.mockReset().mockResolvedValue({ _tag: "Success", value: {} });
+  appAtomRegistry.set(bridge.providers, [
+    provider(codexId, "codex"),
+    {
+      ...provider(claudeId, "claudeAgent"),
+      status: "ready",
+      auth: { status: "authenticated", email: "suallen@builder.io" },
+      models: [
+        {
+          slug: "claude-opus-5-5",
+          name: "Claude Opus 5.5",
+          isDefault: true,
+          isCustom: false,
+          capabilities: null,
+        },
+      ],
+    },
+  ]);
+  using _bridge = stubGlobal("desktopBridge", bridge);
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <WelcomeSettingsDialog environmentId={environmentId} />
+    </AppAtomRegistryProvider>,
+  );
+
+  const dialog = page.getByRole("dialog", { name: "Welcome page" });
+  await screen.getByRole("button", { name: "Open", exact: true }).click();
+  await expect.element(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: /^ChatGPT Use your/ }).click();
+  await expect.element(dialog.getByRole("button", { name: "Open sign-in page" })).toBeVisible();
+  await dialog.getByRole("button", { name: "Settings", exact: true }).click();
+  await expect.element(dialog).not.toBeInTheDocument();
+
+  await screen.getByRole("button", { name: "Open", exact: true }).click();
+  await expect.element(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: /^Claude Connected.*Continue/ }).click();
+  await expect.element(dialog).not.toBeInTheDocument();
+
+  expect(mocks.updateSettings).toHaveBeenCalledWith({
+    environmentId,
+    input: {
+      patch: {
+        defaultModelSelection: { instanceId: claudeId, model: "claude-opus-5-5" },
+      },
+    },
+  });
+  expect(useComposerDraftStore.getState().stickyActiveProvider).toBe(claudeId);
 });

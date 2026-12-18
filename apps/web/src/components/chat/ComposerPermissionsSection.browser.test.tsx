@@ -51,7 +51,9 @@ it("reaches Permissions with arrow keys, previews, and picks with Enter", async 
   await expect.element(supervised).toHaveFocus();
   await expect
     .element(supervised)
-    .toHaveAccessibleDescription("Ask before commands and file changes.");
+    .toHaveAccessibleDescription(
+      "Ask before running commands or changing files. Review mods before applying them.",
+    );
 
   await userEvent.keyboard("{ArrowRight}");
   await expect
@@ -205,6 +207,8 @@ function ContextPermissions() {
       environmentId={null}
       runtimeMode={mode}
       supportedRuntimeModes={["approval-required", "full-access"]}
+      instanceId={undefined}
+      cwd={null}
       onRuntimeModeChange={setMode}
     />
   );

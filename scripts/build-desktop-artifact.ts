@@ -19,6 +19,7 @@ import {
 } from "@electron/asar";
 
 import { fromYaml } from "@t3tools/shared/schemaYaml";
+import { MOD_AUTHORING_SKILL_DIR } from "@t3tools/shared/modAuthoringSkill";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { clerkFrontendApiHostnameFromPublishableKey } from "@t3tools/shared/relayAuth";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
@@ -1015,6 +1016,7 @@ interface StagePackageJson {
 export const STAGE_INSTALL_ARGS = ["install", "--prod"] as const;
 export const DESKTOP_ELECTRON_LANGUAGES = ["en-US"] as const;
 const editorResources = [
+  { from: MOD_AUTHORING_SKILL_DIR, to: MOD_AUTHORING_SKILL_DIR },
   { from: "agent-native/mods", to: "editor-mods" },
   { from: "apps/desktop/prod-resources/editor-defaults", to: "editor-defaults" },
 ] as const;
@@ -2903,10 +2905,15 @@ export const stageEditorResources = Effect.fn("stageEditorResources")(function* 
   const staged: Array<EditorResource> = [];
   for (const resource of editorResources) {
     const source = path.join(repoRoot, resource.from);
-    if (!(yield* fs.exists(source))) continue;
     const target = path.join(stageAppDir, resource.from);
-    yield* fs.makeDirectory(path.dirname(target), { recursive: true });
-    yield* fs.copy(source, target);
+    if (resource.from === MOD_AUTHORING_SKILL_DIR) {
+      yield* fs.makeDirectory(target, { recursive: true });
+      yield* fs.copyFile(path.join(source, "SKILL.md"), path.join(target, "SKILL.md"));
+    } else {
+      if (!(yield* fs.exists(source))) continue;
+      yield* fs.makeDirectory(path.dirname(target), { recursive: true });
+      yield* fs.copy(source, target);
+    }
     staged.push(resource);
   }
   return staged;
@@ -2947,6 +2954,13 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     extraMetadata: { productName: "Agent-Native" },
     artifactName: "Agent-Native-${version}-${arch}.${ext}",
     electronLanguages: [...DESKTOP_ELECTRON_LANGUAGES],
+    // runAsNode stays on: the app starts its server, helpers and the `t3` shim by running this
+    // binary as Node, and that mode still accepts inspector flags.
+    electronFuses: {
+      enableNodeCliInspectArguments: false,
+      // Nothing signs an unsigned macOS build after the flip, which voids its ad hoc signature.
+      resetAdHocDarwinSignature: platform === "mac" && !signed,
+    },
     files: [
       ...DESKTOP_FILE_EXCLUSIONS,
       ...(platform === "mac"

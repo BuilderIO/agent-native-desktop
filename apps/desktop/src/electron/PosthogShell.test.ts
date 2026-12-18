@@ -1,5 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Reads the committed patches and hashes them.
-import * as NodeCrypto from "node:crypto";
+// @effect-diagnostics nodeBuiltinImport:off -- Reads the committed base patches.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import { editorSourceById } from "@agent-native/shell/editorSources";
@@ -83,13 +82,10 @@ describe("PostHog pinned source and patches", () => {
     expect(spec.editableRoots.some((root) => root.startsWith("ee/"))).toBe(false);
   });
 
-  it("accepts every base patch and the reviewed density patch", () => {
+  it("accepts every base patch", () => {
     for (const name of NodeFS.readdirSync(mods).filter((file) => file.endsWith(".patch"))) {
       expect(validEditorPatch(spec, read(name), "base"), name).toBe(true);
     }
-    const reviewed = read("posthog-dense", "changes.patch");
-    expect(NodeCrypto.hash("sha256", reviewed)).toBe(spec.reviewedPatchSha256);
-    expect(validEditorPatch(spec, reviewed)).toBe(true);
   });
 
   it("does not add a PostHog first-party OAuth client id", () => {

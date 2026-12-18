@@ -37,14 +37,29 @@ export interface LocalWebMod {
   readonly id: string;
   readonly name: string;
   readonly description: string;
+  readonly prepare?: (profile: string, enabled: boolean) => Promise<void>;
   // Served from the gateway and added to the app's HTML pages while the mod is on.
   readonly style?: string;
   readonly script?: string;
+  readonly downloadFilename?: string;
 }
 
 export interface LocalWebAssistantAction {
   readonly id: string;
   readonly label: string;
+}
+
+export interface LocalWebStaticSite {
+  // Folder inside the unpacked runtime served over the private socket.
+  readonly root: string;
+  // Optional pnpm workspace export when upstream ships source instead of a prebuilt bundle.
+  readonly build?: {
+    readonly sourceRoot: string;
+    readonly prereqFilters?: readonly string[];
+    readonly buildFilter: string;
+    readonly outputDir: string;
+    readonly env?: Readonly<Record<string, string>>;
+  };
 }
 
 export interface LocalWebManifest {
@@ -60,6 +75,8 @@ export interface LocalWebManifest {
   // For a Python app, `release` is the pinned interpreter and these two files are everything pip
   // installs on top of it, by hash. The interpreter is the entry that runs.
   readonly python?: LocalWebPythonPackages;
+  // For a static client-side web app, the launcher serves `root` directly over the private socket.
+  readonly staticSite?: LocalWebStaticSite;
   readonly run: {
     // Defaults to a private Unix socket. Opt into "loopback" only when the upstream app cannot
     // listen on a Unix socket; loopback apps must authenticate upstream requests per launch.
@@ -99,6 +116,7 @@ export interface LocalWebManifest {
   // Actions the host offers in the tab's context menu on a text selection. Choosing one tells the
   // shell, which shows the person what would be sent and only sends after they confirm.
   readonly assistant?: { readonly actions: readonly LocalWebAssistantAction[] };
+  // Built-in mods toggle independently; each enabled entry contributes its own gateway assets. stylesOnly applies to custom edits.
   readonly mods?: readonly LocalWebMod[];
   // What the assistant needs to know to restyle or extend this app, such as its page structure.
   readonly promptHint?: string;

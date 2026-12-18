@@ -1,6 +1,7 @@
 import { useGT } from "gt-react";
 import { useSyncExternalStore } from "react";
 
+import { useComposerDraftStore } from "../composerDraftStore";
 import {
   closeConnectAi,
   completeConnectAi,
@@ -33,9 +34,17 @@ export function ConnectAiDialogHost() {
             environmentId={environmentId}
             context={request.context}
             onExit={closeConnectAi}
-            onDone={(choice) =>
-              choice ? completeConnectAi(choice.plan, choice.selection, request) : closeConnectAi()
-            }
+            onDone={(choice) => {
+              if (!choice) {
+                closeConnectAi();
+                return;
+              }
+              if (choice.selection) {
+                useComposerDraftStore.getState().setStickyModelSelection(choice.selection);
+              }
+              completeConnectAi(choice.plan, choice.selection, request, choice.instanceId);
+              if (readConnectAi() === request) closeConnectAi();
+            }}
           />
         ) : null}
       </DialogPopup>

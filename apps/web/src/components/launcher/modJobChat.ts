@@ -1,5 +1,6 @@
-import type { OrchestrationMessageContext } from "@t3tools/contracts";
+import type { ModelSelection, OrchestrationMessageContext } from "@t3tools/contracts";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
+import type { captureAgentChatOrigin } from "~/chatSidebarTabs";
 import { modContext } from "~/lib/appViewContext";
 import { jobPrompt, modJobTitle, type ModJobStore, type ModJobThread } from "./modJobs";
 
@@ -9,7 +10,11 @@ import { jobPrompt, modJobTitle, type ModJobStore, type ModJobThread } from "./m
  */
 export type ModJobGateway = {
   /** Creates an empty thread: no message, no model turn. Null when the workspace is unavailable. */
-  createThread(title: string): Promise<ModJobThread | null>;
+  createThread(
+    title: string,
+    origin?: ReturnType<typeof captureAgentChatOrigin>,
+    install?: { modelSelection: ModelSelection; environmentId: string; signal: AbortSignal },
+  ): Promise<ModJobThread | null>;
   /** A model turn. Only called after the user asked. */
   sendTurn(
     thread: ModJobThread,
@@ -53,7 +58,7 @@ export function attachModJobChat(
   store: ModJobStore,
   jobId: string,
   gateway: ModJobGateway,
-  trigger: "background" | "user" = "background",
+  trigger: "background" | "user" | "get" = "background",
 ): Promise<ModJobThread | null> {
   const job = store.get(jobId);
   if (!job) return Promise.resolve(null);
@@ -61,13 +66,20 @@ export function attachModJobChat(
   if (job.chat !== "pending" && trigger === "background") return Promise.resolve(null);
   const pending = inFlight.get(jobId);
   if (pending) return pending;
-  const attach = gateway
-    .createThread(modJobTitle(job))
+  // Get binds the initiating app itself, even if another tab is now active.
+  const title = modJobTitle(job);
+  const creation =
+    trigger === "get" ? gateway.createThread(title, null) : gateway.createThread(title);
+  const attach = creation
     .catch(() => null)
     .then((thread) => {
       // Adaptation may have bound its real conversation while scratch creation was pending.
       store.patch(jobId, (current) => {
-        if (current.thread) return current;
+        if (
+          current.thread ||
+          (trigger === "get" && job.status === "failed" && current.status !== "failed")
+        )
+          return current;
         return thread ? { ...current, chat: "ready", thread } : { ...current, chat: "unavailable" };
       });
       return store.get(jobId)?.thread ?? null;

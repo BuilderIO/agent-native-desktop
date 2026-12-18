@@ -1,4 +1,4 @@
-import type { EnvironmentId, ModelSelection } from "@t3tools/contracts";
+import type { EnvironmentId, ModelSelection, ProviderInstanceId } from "@t3tools/contracts";
 import type { OnboardingPlanId } from "../onboarding/simpleOnboarding.logic";
 
 export interface ConnectAiRequest {
@@ -7,7 +7,11 @@ export interface ConnectAiRequest {
   readonly context?: string | undefined;
   /** Runs once, after the user connects an AI account. Skipped when they dismiss. */
   readonly onConnected?:
-    | ((plan: OnboardingPlanId, selection: ModelSelection | null) => void)
+    | ((
+        plan: OnboardingPlanId,
+        selection: ModelSelection | null,
+        instanceIdWithoutModel?: ProviderInstanceId,
+      ) => void)
     | undefined;
 }
 
@@ -34,10 +38,13 @@ export function completeConnectAi(
   plan: OnboardingPlanId,
   selection: ModelSelection | null = null,
   request = current,
+  instanceId?: ProviderInstanceId,
 ) {
   if (!request || request !== current) return;
   set(null);
-  request.onConnected?.(plan, selection);
+  // The account can be ready before its models arrive.
+  if (!selection && instanceId) request.onConnected?.(plan, null, instanceId);
+  else request.onConnected?.(plan, selection);
 }
 
 export function subscribeConnectAi(listener: () => void) {

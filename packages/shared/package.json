@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./storeSearch": "./src/storeSearch.ts",
     "./storeLink": {
       "types": "./src/storeLink.ts",
       "import": "./src/storeLink.ts"
@@ -30,6 +31,10 @@
     "./modPrivacy": {
       "types": "./src/modPrivacy.ts",
       "import": "./src/modPrivacy.ts"
+    },
+    "./modAuthoringSkill": {
+      "types": "./src/modAuthoringSkill.ts",
+      "import": "./src/modAuthoringSkill.ts"
     },
     "./pullRequestAnchor": {
       "types": "./src/pullRequestAnchor.ts",
@@ -198,6 +203,10 @@
     "./terminalOutput": {
       "types": "./src/terminalOutput.ts",
       "import": "./src/terminalOutput.ts"
+    },
+    "./notebookOutput": {
+      "types": "./src/notebookOutput.ts",
+      "import": "./src/notebookOutput.ts"
     },
     "./toolOutput": {
       "types": "./src/toolOutput.ts",

@@ -19,6 +19,9 @@ import {
   dbeaverLaunch,
   dbeaverLaunchPreview,
   dbeaverSetAssistant,
+  dbeaverSetStudio,
+  dbeaverSetMermaid,
+  dbeaverSetCompare,
   dbeaverSourceDiscard,
   dbeaverSourcePrepare,
   dbeaverSourcePreview,
@@ -235,7 +238,7 @@ function DBeaverCards({
   assistants?: readonly { readonly name: string }[];
 }) {
   const gt = useGT();
-  async function set(enabled: boolean) {
+  async function set(toggle: typeof dbeaverSetAssistant, enabled: boolean, signal?: AbortSignal) {
     let current = state;
     if (enabled && !current?.installed) {
       current = await dbeaverInstall();
@@ -243,7 +246,8 @@ function DBeaverCards({
       if (!current.installed) throw new Error(gt("Could not install DBeaver. Try again."));
       rememberNativeInstall("dbeaver", current.version ?? DBEAVER_VERSION);
     }
-    setState(await dbeaverSetAssistant(enabled));
+    signal?.throwIfAborted();
+    setState(await toggle(enabled));
   }
   const note = assistantNote(gt, "DBeaver", state, assistants);
   const mods: NativeMod[] = state
@@ -256,9 +260,48 @@ function DBeaverCards({
           ),
           installed: state.assistantEnabled,
           requiresApp: !state.installed ? "DBeaver" : undefined,
-          get: () => set(true),
-          remove: () => set(false),
+          abortable: true,
+          get: (signal) => set(dbeaverSetAssistant, true, signal),
+          remove: () => set(dbeaverSetAssistant, false),
           detail: note ? <p className="text-sm text-muted-foreground">{note}</p> : null,
+        },
+        {
+          id: "copy-mermaid",
+          name: gt("Copy Mermaid"),
+          summary: gt("Paste an editable database relationship diagram straight into a README."),
+          installed: state.mermaidEnabled,
+          requiresApp: !state.installed ? "DBeaver" : undefined,
+          status: state.mermaidEnabled
+            ? gt("Select tables, then right-click and choose Copy Mermaid.")
+            : undefined,
+          abortable: true,
+          get: (signal) => set(dbeaverSetMermaid, true, signal),
+          remove: () => set(dbeaverSetMermaid, false),
+        },
+        {
+          id: "compare-results",
+          name: gt("Compare results"),
+          summary: gt("Find added, removed and changed cells across two open SQL results."),
+          installed: state.compareEnabled,
+          requiresApp: !state.installed ? "DBeaver" : undefined,
+          status: state.compareEnabled
+            ? gt("Right-click a results grid and choose Compare results.")
+            : undefined,
+          abortable: true,
+          get: (signal) => set(dbeaverSetCompare, true, signal),
+          remove: () => set(dbeaverSetCompare, false),
+        },
+        {
+          id: "query-studio",
+          name: gt("Query studio"),
+          summary: gt(
+            "See more of your SQL and results with fewer toolbar buttons and compact, striped rows.",
+          ),
+          installed: state.studioEnabled,
+          requiresApp: !state.installed ? "DBeaver" : undefined,
+          abortable: true,
+          get: (signal) => set(dbeaverSetStudio, true, signal),
+          remove: () => set(dbeaverSetStudio, false),
         },
       ]
     : [];

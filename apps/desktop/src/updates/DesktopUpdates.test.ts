@@ -1212,6 +1212,51 @@ describe("DesktopUpdates", () => {
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
 
+  it.effect.each([
+    { feed: "the staged release", newer: false },
+    { feed: "a newer release", newer: true },
+  ])("checks the feed before install without autoDownload when it serves $feed", ({ newer }) => {
+    // On M5 a feed that still served the staged 0.2.1570 made electron-updater download it again
+    // during the pre-install check, and Squirrel.Mac deleted the staged bundle 190ms before the
+    // install ran.
+    let published = "1.2.5";
+    const harness = makeHarness({
+      checkForUpdates: Effect.sync(() => {
+        harness.emit("update-available", { version: published });
+        // electron-updater downloads by itself only while autoDownload is on.
+        if (harness.checkAutoDownload.at(-1)) {
+          harness.emit("update-downloaded", { version: published });
+        }
+      }),
+      downloadUpdate: Effect.sync(() => harness.emit("update-downloaded", { version: published })),
+    });
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        yield* updates.check("poll");
+        yield* updates.download;
+        yield* flushCallbacks;
+        const checksBefore = harness.checkCount();
+        const downloadsBefore = harness.downloadCount();
+        if (newer) published = "1.2.6";
+
+        const result = yield* updates.installPrepared("1.2.5");
+        assert.isTrue(result.accepted);
+        assert.equal(harness.checkCount(), checksBefore + 1);
+        assert.isFalse(harness.checkAutoDownload.at(-1), "the freshness check must not download");
+        assert.deepEqual(harness.autoDownloadValues().slice(-2), [false, true]);
+        assert.equal(
+          harness.downloadCount(),
+          downloadsBefore + (newer ? 1 : 0),
+          newer ? "a strictly newer release is downloaded once" : "the staged release stays put",
+        );
+        assert.equal(harness.quitAndInstalls(), 1);
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
   it.effect("downloads again when the downloaded update file was deleted before install", () => {
     const downloadedFile = "/cache/pending/T3-Code-1.2.4-arm64.zip";
     let installedFileExists: boolean | undefined;
@@ -2096,6 +2141,15 @@ describe("describeUpdateErrorCause", () => {
     cyclic.cause = cyclic;
     assert.include(DesktopUpdates.describeUpdateErrorCause(cyclic), "[truncated cause]");
     assert.isAtMost(DesktopUpdates.describeUpdateErrorCause(cyclic).length, 1024);
+
+    const describeCause = (outer: string, inner: string) =>
+      DesktopUpdates.describeUpdateErrorCause(
+        Object.assign(new Error(outer), { cause: new Error(inner) }),
+      );
+    const a = "a".repeat(512);
+    const b = "b".repeat(485);
+    assert.equal(describeCause(`${a.slice(1)}🚀`, "b"), `Error: ${a.slice(1)}; caused by Error: b`);
+    assert.equal(describeCause(a, `${b}🚀`), `Error: ${a}; caused by Error: ${b}`);
   });
 
   it("does not serialize arbitrary payloads or let unreadable errors break logging", () => {

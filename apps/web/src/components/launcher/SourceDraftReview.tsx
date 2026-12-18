@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import { turnItemDetailRevision } from "@t3tools/client-runtime/work-log/item-detail";
 import { useTurnItemDetail } from "~/state/queries";
 import { T, useGT } from "gt-react";
@@ -15,14 +15,20 @@ import {
 } from "../ui/dialog";
 import { applySourceDraft, readReview } from "./applySourceDraft";
 import { formatLauncherError, unsupportedSourceChange } from "./launcherError";
-import { activeEditorChat, useLibrary } from "./library";
+import {
+  activeEditorChat,
+  useLibrary,
+  editors,
+  setAppPaneHidden,
+  toggleEditorChat,
+} from "./library";
 import { ModReopenNotice } from "./ModReopenNotice";
 import { matchesRequestedEdit, type FileEdit } from "./requestedSourceEdit";
-import { ModPatchReview, ModPatchSummary } from "./ModPatchReview";
+import { ModPatchDisclosure, ModPatchSummary } from "./ModPatchReview";
 import { source } from "./sourceClient";
-import { scopeError, sourceRecoveryBrief, withRecoveryBrief } from "./sourceRecovery";
+import { scopeError, sourceRecoveryBrief } from "./sourceRecovery";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { useComposerDraftStore } from "~/composerDraftStore";
+import { reviewModFix } from "./modAppChat";
 
 type RecordRef = { environmentId: EnvironmentId; edit: FileEdit };
 
@@ -85,14 +91,68 @@ function useRequestedPatch(id: string, workspace: string, digest: string, record
     : undefined;
 }
 
-export function SavedDraft({ id, changeId }: { id: string; changeId: string }) {
+export function modAppName(id: string) {
+  return editors.find((app) => app.id === id)?.name ?? id;
+}
+
+export function SavedDraft({ id, changeId }: { id: string; changeId?: string | undefined }) {
   const gt = useGT();
-  const { tabs } = useLibrary();
-  if (!tabs.some((tab) => tab.pendingMods?.has(changeId))) return <span>{gt("Installed")}</span>;
+  const { tabs, appPaneHidden } = useLibrary();
+  const tab = tabs.find((tab) => tab.app.id === id);
+  if (!tab) return <span>{changeId ? gt("Installed") : gt("Saved")}</span>;
+  if (changeId ? tab.pendingMods?.has(changeId) : tab.pendingMods?.size)
+    return <ModReopenNotice appId={id} fromChat />;
+  return (
+    <Button
+      size="sm"
+      variant="outline"
+      onClick={() => (appPaneHidden ? setAppPaneHidden(false) : toggleEditorChat())}
+    >
+      {gt("Open {name}", { name: tab.app.name })}
+    </Button>
+  );
+}
+
+type FixProps = {
+  id: string;
+  thread?: ScopedThreadRef | undefined;
+  failure?: { workspace: string; digest: string; detail: unknown } | undefined;
+};
+
+export function FixRequest({ id, thread, failure }: FixProps) {
+  const gt = useGT();
+  const name = modAppName(id);
+  async function review(ref: ScopedThreadRef) {
+    const prompt = gt("Fix the last change to {name} and check that it works.", { name });
+    if (!failure) return reviewModFix(id, ref, prompt);
+    const { workspace, digest, detail } = failure;
+    const now = await source({ action: "sourceDraft", id, workspace }).catch(() => null);
+    reviewModFix(
+      id,
+      ref,
+      prompt,
+      () =>
+        sourceRecoveryBrief(
+          { app: id, workspace, editDigest: digest, error: scopeError(detail, workspace) },
+          now?.draftDigest ?? null,
+        ).text,
+    );
+  }
   return (
     <>
-      <span>{gt("Saved")}</span>
-      <ModReopenNotice appId={id} />
+      <span className={thread ? "sr-only" : undefined}>
+        {gt("Couldn’t update {name}", { name })}
+      </span>
+      {thread && (
+        <Button
+          size="sm"
+          variant="outline"
+          title={gt("Couldn’t update {name}", { name })}
+          onClick={() => void review(thread)}
+        >
+          {gt("Review fix request")}
+        </Button>
+      )}
     </>
   );
 }
@@ -104,104 +164,119 @@ export function SourceDraftReview({
   record,
   owner,
   onSaved,
+  thread,
+  request,
+  summary,
 }: {
+  thread?: ScopedThreadRef | undefined;
   onSaved?: () => void;
   // The chat message whose turn made these edits, credited when they save.
   owner?: string | undefined;
   record?: RecordRef | undefined;
+  request?: string | undefined;
+  summary?: string | undefined;
   id: string;
   workspace: string;
   digest: string;
 }) {
   const gt = useGT();
   const [patch, setPatch] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [showCode, setShowCode] = useState(false);
+  const [busy, setBusy] = useState<"review" | "apply">();
   const [error, setError] = useState("");
   const [changeId, setChangeId] = useState<string>();
+  const [failure, setFailure] = useState<FixProps["failure"]>();
   const [fullReview, setFullReview] = useState(false);
   const requested = useRequestedPatch(id, workspace, digest, fullReview ? undefined : record);
   const controls = useRef<HTMLDivElement>(null);
+  const appName = modAppName(id);
   async function review() {
     setFullReview(true);
-    setBusy(true);
+    setBusy("review");
     setError("");
     try {
       const checked = await readReview(id, workspace, digest);
-      if (!checked) setError(gt("Your edits changed. Review them again before building."));
-      else setPatch(checked);
+      if (!checked) setError(gt("Your edits changed. Review them again before applying."));
+      else {
+        setShowCode(false);
+        setPatch(checked);
+      }
     } catch (error) {
       setError(
         unsupportedSourceChange(formatLauncherError(error, ""), gt) ??
-          gt("Could not check source changes."),
+          gt("Couldn’t check changes to {name}.", { name: appName }),
       );
     }
-    setBusy(false);
-  }
-  // Hand the failure to the same chat as a structured brief instead of a bare error.
-  async function recover(failure: unknown) {
-    const now = await source({ action: "sourceDraft", id, workspace }).catch(() => null);
-    const brief = sourceRecoveryBrief(
-      { app: id, workspace, editDigest: digest, error: scopeError(failure, workspace) },
-      now ? (now.draftDigest ?? "") : null,
-    );
-    if (record) {
-      const store = useComposerDraftStore.getState();
-      const ref = scopeThreadRef(record.environmentId, record.edit.threadId);
-      store.setPrompt(
-        ref,
-        withRecoveryBrief(store.getComposerDraft(ref)?.prompt ?? "", brief.text),
-      );
-    }
-    setError(gt("Could not build this change. Send the prepared message to your agent to fix it."));
+    setBusy(undefined);
   }
   async function apply() {
     const reviewed = patch || requested;
     if (!reviewed || busy) return;
     const target = controls.current;
-    setBusy(true);
+    setBusy("apply");
     setPatch("");
+    setShowCode(false);
     setError("");
     if (requested) {
       const fresh = await source({ action: "sourceDraft", id, workspace }).catch(() => null);
       // The controls unmount when the message, editor or permission context changes.
       if (!target || target !== controls.current || activeEditorChat() !== id) {
-        setBusy(false);
+        setBusy(undefined);
         return;
       }
       if (!fresh || fresh.draftDigest !== digest || fresh.hasProposal || fresh.proposalStamp) {
         setFullReview(true);
         setError(
           fresh
-            ? gt("Your edits changed. Review them again before building.")
-            : gt("Could not check source changes."),
+            ? gt("Your edits changed. Review them again before applying.")
+            : gt("Couldn’t check changes to {name}.", { name: appName }),
         );
-        setBusy(false);
+        setBusy(undefined);
         return;
       }
     }
-    let failure: unknown;
+    let detail: unknown;
     const saved = await applySourceDraft(id, workspace, reviewed, owner, undefined, (error) => {
-      failure = error;
-    }).finally(() => setBusy(false));
-    if (!saved && failure !== undefined && record) await recover(failure);
+      detail = error;
+    });
+    if (!saved && detail !== undefined) setFailure({ workspace, digest, detail });
+    setBusy(undefined);
     if (saved) onSaved?.();
     setChangeId(saved);
   }
+  if (failure)
+    return (
+      <FixRequest
+        id={id}
+        thread={thread ?? (record && scopeThreadRef(record.environmentId, record.edit.threadId))}
+        failure={failure}
+      />
+    );
+  if (busy === "apply" && !requested)
+    return <span>{gt("Applying to {name}…", { name: appName })}</span>;
   if (changeId) return <SavedDraft id={id} changeId={changeId} />;
   return (
     <>
       {requested && !error ? (
         <div key={record?.edit.id} ref={controls} className="flex flex-wrap items-center gap-2">
-          <Button size="sm" disabled={busy} onClick={() => void apply()}>
+          <Button size="sm" disabled={!!busy} onClick={() => void apply()}>
             {busy ? gt("Working…") : gt("Apply")}
           </Button>
-          <Button size="sm" variant="ghost" disabled={busy} onClick={() => setPatch(requested)}>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={!!busy}
+            onClick={() => {
+              setShowCode(true);
+              setPatch(requested);
+            }}
+          >
             {gt("View code")}
           </Button>
           <ModPatchSummary patch={requested} />
         </div>
       ) : (
-        <Button size="sm" variant="outline" disabled={busy} onClick={() => void review()}>
+        <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void review()}>
           {busy ? gt("Working…") : gt("Review changes")}
         </Button>
       )}
@@ -209,26 +284,67 @@ export function SourceDraftReview({
       <Dialog
         open={!!patch}
         onOpenChange={(open) => {
-          if (!open) setPatch("");
+          if (!open) {
+            setPatch("");
+            setShowCode(false);
+          }
         }}
       >
         <DialogPopup>
           <DialogHeader>
-            <DialogTitle>{gt("Review changes")}</DialogTitle>
+            <DialogTitle>{gt("Apply changes to {name}?", { name: appName })}</DialogTitle>
             <DialogDescription>
-              {requested ? (
-                gt("Code changes")
-              ) : (
-                <T>This package contains runnable code. Only install mods from people you trust.</T>
-              )}
+              {request || summary
+                ? gt("Proposed behavior is described as requested and not independently verified.")
+                : gt("Review the requested change before applying it to {name}.", {
+                    name: appName,
+                  })}
             </DialogDescription>
           </DialogHeader>
-          <DialogPanel>{patch && <ModPatchReview patch={patch} />}</DialogPanel>
+          <DialogPanel>
+            <div className="space-y-3">
+              {request && (
+                <div className="rounded-lg bg-muted/50 px-3.5 py-2.5 text-sm text-foreground">
+                  <span className="font-medium text-muted-foreground">{gt("Requested:")} </span>
+                  {request}
+                </div>
+              )}
+              {summary && (
+                <p className="text-sm leading-relaxed text-foreground">
+                  <span className="font-medium text-muted-foreground">
+                    {gt("Proposed change (as requested):")}{" "}
+                  </span>
+                  {summary}
+                </p>
+              )}
+              {patch && (
+                <ModPatchDisclosure
+                  patch={patch}
+                  open={showCode}
+                  onOpenChange={setShowCode}
+                  trustWarning={
+                    !requested ? (
+                      <T>
+                        This package contains runnable code. Only install mods from people you
+                        trust.
+                      </T>
+                    ) : undefined
+                  }
+                />
+              )}
+            </div>
+          </DialogPanel>
           <DialogFooter>
-            <Button variant="ghost" onClick={() => setPatch("")}>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setPatch("");
+                setShowCode(false);
+              }}
+            >
               {gt("Cancel")}
             </Button>
-            <Button disabled={busy || !patch} onClick={() => void apply()}>
+            <Button disabled={!!busy || !patch} onClick={() => void apply()}>
               {gt("Apply")}
             </Button>
           </DialogFooter>

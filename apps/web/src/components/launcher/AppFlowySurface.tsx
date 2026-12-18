@@ -12,6 +12,8 @@ import {
   appflowyLaunchPreview,
   appflowyRemove,
   appflowySetAssistant,
+  appflowySetMentions,
+  appflowySetMarkdown,
   appflowySourceDiscard,
   ensureAppFlowy,
   appflowySourcePreview,
@@ -234,15 +236,26 @@ function AppFlowyCards({
   assistants?: readonly { readonly name: string }[];
 }) {
   const gt = useGT();
-  async function enable() {
-    if (!state?.assistantAvailable) {
-      const version = await ensureAppFlowy();
+  async function enable(signal: AbortSignal, mod?: "agent-mentions" | "export-markdown") {
+    if (mod || !state?.assistantAvailable) {
+      const version = await ensureAppFlowy(signal, mod);
       if (!version) return "cancelled" as const;
       rememberNativeInstall("appflowy", version);
     }
-    setState(await appflowySetAssistant(true));
+    signal.throwIfAborted();
+    setState(
+      await (mod === "agent-mentions"
+        ? appflowySetMentions(true)
+        : mod
+          ? appflowySetMarkdown(true)
+          : appflowySetAssistant(true)),
+    );
   }
   const note = assistantNote(gt, "AppFlowy", state, assistants);
+  const availability = {
+    requiresApp: !state?.assistantAvailable && state?.supported ? "AppFlowy" : undefined,
+    unavailable: state?.supported ? undefined : gt("AppFlowy needs an Apple silicon Mac."),
+  };
   const mods: NativeMod[] = state
     ? [
         {
@@ -252,11 +265,40 @@ function AppFlowyCards({
             "Select text in a page and press the assistant button in the toolbar. Only that selection and your question are sent. Other pages and your workspace stay in AppFlowy, and nothing is changed for you.",
           ),
           installed: state.assistantEnabled,
-          requiresApp: !state.assistantAvailable && state.supported ? "AppFlowy" : undefined,
-          unavailable: state.supported ? undefined : gt("AppFlowy needs an Apple silicon Mac."),
+          ...availability,
           detail: note ? <p className="text-sm text-muted-foreground">{note}</p> : null,
-          get: enable,
+          abortable: true,
+          get: (signal) => enable(signal),
           remove: async () => setState(await appflowySetAssistant(false)),
+        },
+        {
+          id: "agent-mentions",
+          name: gt("Agent mentions"),
+          summary: gt(
+            "Tag @Claude or @ChatGPT in a note or comment on selected text. Press Command + Return to review and send.",
+          ),
+          ...availability,
+          installed: !!state.mentionsEnabled,
+          abortable: true,
+          get: (signal) => enable(signal, "agent-mentions"),
+          remove: async () => setState(await appflowySetMentions(false)),
+        },
+        {
+          id: "export-markdown",
+          name: gt("Export Markdown"),
+          summary: gt(
+            "Turn a folder of notes into readable Markdown files without opening each page.",
+          ),
+          ...availability,
+          installed: !!state.markdownEnabled,
+          status: state.markdownEnabled
+            ? gt(
+                "Choose Export Markdown beside a page or space, or in Manage data for the whole workspace.",
+              )
+            : undefined,
+          abortable: true,
+          get: (signal) => enable(signal, "export-markdown"),
+          remove: async () => setState(await appflowySetMarkdown(false)),
         },
       ]
     : [];

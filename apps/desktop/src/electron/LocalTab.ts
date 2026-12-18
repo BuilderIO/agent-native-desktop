@@ -1,5 +1,6 @@
 import * as Electron from "electron";
 import { localAppOrigin } from "../preview/customAppOrigin.ts";
+import type { LocalAppCapabilities, LocalAppPermission } from "./LocalApps.ts";
 
 export const webPreferences = {
   sandbox: true,
@@ -16,6 +17,8 @@ let nextPartition = 0;
 export interface LocalGuest {
   readonly storage: string;
   readonly headers: Readonly<Record<string, string>>;
+  readonly downloadFilenames?: readonly string[];
+  readonly exportExtensions?: readonly string[];
   readonly blobUrls?: boolean;
   readonly allowedReadOrigins?: readonly string[];
 }
@@ -53,7 +56,21 @@ export function createLocalTab(origin: string, preload?: string, guest?: LocalGu
     preload,
     guest && {
       session: Electron.session.fromPath(guest.storage),
-      download: blockDownload,
+      download(event, item) {
+        const url = URL.parse(item.getURL());
+        if (
+          url?.protocol !== "blob:" ||
+          url.origin !== origin ||
+          (!guest.downloadFilenames?.includes(item.getFilename()) &&
+            !guest.exportExtensions?.some((ext) =>
+              item
+                .getFilename()
+                .toLowerCase()
+                .endsWith("." + ext),
+            ))
+        )
+          blockDownload(event);
+      },
       stamp: { origins: new Set([origin, socketOrigin]), headers: guest.headers },
     },
   );
@@ -136,11 +153,142 @@ export function createDrawDBTab(profile: string) {
   );
 }
 
+function originKey(url: string) {
+  const parsed = URL.parse(url);
+  if (!parsed || !parsed.host || parsed.username || parsed.password) return undefined;
+  return `${parsed.protocol}//${parsed.host}`;
+}
+
+export function isLocalAppPermissionAllowed(
+  permission: string,
+  requestingOrigin: string,
+  expectedOrigin: string,
+  capabilities?: LocalAppCapabilities,
+  mediaTypes?: readonly string[],
+): boolean {
+  const granted = capabilities?.permissions;
+  if (!granted?.length) return false;
+  if (originKey(requestingOrigin) !== expectedOrigin) return false;
+  const set = new Set<LocalAppPermission>(granted);
+  switch (permission) {
+    case "midi":
+    case "midiSysex":
+      return set.has("midi");
+    case "media": {
+      if (!mediaTypes?.length) return set.has("microphone") || set.has("camera");
+      return mediaTypes.every((kind) =>
+        kind === "audio" ? set.has("microphone") : kind === "video" ? set.has("camera") : false,
+      );
+    }
+    case "clipboard-read":
+      return set.has("clipboard-read");
+    case "clipboard-sanitized-write":
+      return set.has("clipboard-write");
+    case "fullscreen":
+      return set.has("fullscreen");
+    case "screen-wake-lock":
+      return set.has("screen-wake-lock");
+    default:
+      return false;
+  }
+}
+
+const localAppHostPattern = /^(app-[a-f0-9]{24})-(saved|v[a-f0-9]{24})\.localapp\.invalid$/;
+
+export interface LocalAppViewOptions {
+  readonly url: string;
+  readonly serve: (request: Request) => Promise<Response>;
+  readonly capabilities?: LocalAppCapabilities | undefined;
+  readonly storage?: string | undefined;
+}
+
+export function createLocalAppView(options: LocalAppViewOptions) {
+  const target = URL.parse(options.url);
+  if (!target || !localAppHostPattern.test(target.host) || target.username || target.password) {
+    throw new Error("Expected a local app URL.");
+  }
+  const scheme = target.protocol.slice(0, -1);
+  const expectedOrigin = `${target.protocol}//${target.host}`;
+  const connectOrigins = new Set(
+    (options.capabilities?.connect ?? []).flatMap((entry) => {
+      const parsed = URL.parse(entry);
+      return parsed && parsed.protocol === "https:" && !parsed.username && !parsed.password
+        ? [parsed.origin]
+        : [];
+    }),
+  );
+  const allowBlob = (url: URL) =>
+    url.protocol === "blob:" &&
+    (url.origin === expectedOrigin || url.pathname.startsWith(`${expectedOrigin}/`));
+  const allowSameOrigin = (url: URL) =>
+    url.protocol === target.protocol && url.host === target.host && !url.username && !url.password;
+  const allowDownload = (event: Electron.Event, item: Electron.DownloadItem) => {
+    if (options.capabilities?.downloads !== true) {
+      event.preventDefault();
+      return;
+    }
+    const parsed = URL.parse(item.getURL());
+    if (!parsed || (!allowBlob(parsed) && !allowSameOrigin(parsed))) {
+      event.preventDefault();
+    }
+  };
+  return isolatedView(
+    (url) => {
+      const parsed = URL.parse(url);
+      return Boolean(parsed && allowSameOrigin(parsed));
+    },
+    (url, method) => {
+      if (url.protocol === "data:") return true;
+      if (allowBlob(url)) return true;
+      if (allowSameOrigin(url)) return method === "GET" || method === "HEAD";
+      return (
+        connectOrigins.size > 0 &&
+        url.protocol === "https:" &&
+        !url.username &&
+        !url.password &&
+        connectOrigins.has(url.origin)
+      );
+    },
+    undefined,
+    {
+      session: options.storage
+        ? Electron.session.fromPath(options.storage)
+        : Electron.session.fromPartition(`local-app-${++nextPartition}`),
+      download: allowDownload,
+      protocol: { scheme, serve: options.serve },
+      permissions: {
+        check: (permission, requestingOrigin, mediaType) =>
+          isLocalAppPermissionAllowed(
+            permission,
+            requestingOrigin,
+            expectedOrigin,
+            options.capabilities,
+            mediaType ? [mediaType] : undefined,
+          ),
+        request: (permission, requestingOrigin, mediaTypes) =>
+          isLocalAppPermissionAllowed(
+            permission,
+            requestingOrigin,
+            expectedOrigin,
+            options.capabilities,
+            mediaTypes,
+          ),
+      },
+      clearCache: Boolean(options.storage),
+    },
+  );
+}
+
 function blockDownload(event: Electron.Event) {
   event.preventDefault();
 }
 
-function isolatedView(
+const sessionDownloads = new WeakMap<
+  Electron.Session,
+  (event: Electron.Event, item: Electron.DownloadItem) => void
+>();
+
+export function isolatedView(
   canNavigate: (url: string) => boolean,
   allow: (url: URL, method: string) => boolean,
   preload?: string,
@@ -148,16 +296,58 @@ function isolatedView(
     session: Electron.Session;
     download: typeof saveDrawDBExport;
     stamp?: { origins: ReadonlySet<string>; headers: Readonly<Record<string, string>> };
+    protocol?: { scheme: string; serve: (request: Request) => Promise<Response> };
+    permissions?: {
+      check: (permission: string, requestingOrigin: string, mediaType?: string) => boolean;
+      request: (
+        permission: string,
+        requestingOrigin: string,
+        mediaTypes?: readonly string[],
+      ) => boolean;
+    };
+    clearCache?: boolean;
   },
 ) {
   // Cookies ignore ports. A replacement server must never receive its predecessor's cookie.
   const session =
     website?.session ?? Electron.session.fromPartition(`local-tab-${++nextPartition}`);
+  if (website?.protocol) {
+    const { scheme, serve } = website.protocol;
+    if (session.protocol.isProtocolHandled(scheme)) session.protocol.unhandle(scheme);
+    session.protocol.handle(scheme, serve);
+  }
   const download = website?.download ?? blockDownload;
-  session.setPermissionCheckHandler(() => false);
-  session.setPermissionRequestHandler((_contents, _permission, answer) => answer(false));
+  if (website?.permissions) {
+    const { check, request } = website.permissions;
+    session.setPermissionCheckHandler((_contents, permission, requestingOrigin, details) =>
+      check(
+        permission,
+        requestingOrigin,
+        typeof details?.mediaType === "string" ? details.mediaType : undefined,
+      ),
+    );
+    session.setPermissionRequestHandler((contents, permission, answer, details) => {
+      const origin =
+        typeof details?.requestingUrl === "string" && details.requestingUrl
+          ? details.requestingUrl
+          : contents.getURL();
+      const mediaTypes =
+        details && "mediaTypes" in details && Array.isArray(details.mediaTypes)
+          ? (details.mediaTypes as readonly string[])
+          : undefined;
+      answer(request(permission, origin, mediaTypes));
+    });
+  } else {
+    session.setPermissionCheckHandler(() => false);
+    session.setPermissionRequestHandler((_contents, _permission, answer) => answer(false));
+  }
   // Only a reused website profile can have a handler from an earlier tab.
-  website?.session.off("will-download", download);
+  if (website?.session) {
+    const previousDownload = sessionDownloads.get(website.session);
+    if (previousDownload) website.session.off("will-download", previousDownload);
+    website.session.off("will-download", download);
+    sessionDownloads.set(website.session, download);
+  }
   session.on("will-download", download);
   session.webRequest.onBeforeRequest(({ url, method, resourceType }, answer) => {
     const target = URL.parse(url);
@@ -178,7 +368,7 @@ function isolatedView(
       });
     });
   // A kept or rolled-back edition must not be served from the previous launch's cached files.
-  const ready = stamp ? session.clearCache() : Promise.resolve();
+  const ready = stamp || website?.clearCache ? session.clearCache() : Promise.resolve();
 
   const view = new Electron.WebContentsView({
     webPreferences: {
@@ -188,6 +378,10 @@ function isolatedView(
     },
   });
   const contents = view.webContents;
+  contents.once("destroyed", () => {
+    session.off("will-download", download);
+    if (sessionDownloads.get(session) === download) sessionDownloads.delete(session);
+  });
   contents.on("will-navigate", (event) => {
     if (!canNavigate(event.url)) event.preventDefault();
   });

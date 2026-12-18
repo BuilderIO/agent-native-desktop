@@ -1,10 +1,10 @@
 # Review progress
 
-Mark a changed file as reviewed and move to the next diff. Use the marks to see which files still need a look.
+Mark a file as reviewed to jump to the next unreviewed file. New edits clear its mark.
 
 ## Behavior and checks
 
-In the review panel, let me mark each file the agent changed as reviewed. Show how many of the changed files I have reviewed. Marking a file moves to the next unreviewed file. Keep my marks for each session across restarts, and clear a file's mark when the agent changes it again. Leave the diff, comments and file tree as they are.
+In the review panel, let me mark each file the agent changed as reviewed. Show progress after the first mark, counting only files in the current list. Marking a file moves to the next unreviewed file. Keep my marks for each session across restarts, and clear a file's mark when the agent changes it again. Leave the diff, comments and file tree as they are.
 
 ## Source and adaptation
 

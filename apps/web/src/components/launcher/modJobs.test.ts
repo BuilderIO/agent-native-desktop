@@ -15,6 +15,7 @@ import {
   createModJobStore,
   jobPrompt,
   jobSummary,
+  modFailureMessage,
   observe,
   type InstallerItem,
 } from "./modJobs";
@@ -29,6 +30,11 @@ const item = (over: Partial<InstallerItem> & { id: string }): InstallerItem => (
 const memory = () => {
   const data = new Map<string, string>();
   return {
+    get length() {
+      return data.size;
+    },
+    key: (index: number) => [...data.keys()][index] ?? null,
+    removeItem: (key: string) => void data.delete(key),
     getItem: (key: string) => data.get(key) ?? null,
     setItem: (key: string, value: string) => void data.set(key, value),
   };
@@ -42,6 +48,59 @@ const gateway = (over: Partial<ModJobGateway> = {}): ModJobGateway => ({
 });
 
 describe("mod jobs", () => {
+  it("reattaches to the same attempt after reload and keeps the chat across a retry", () => {
+    const storage = memory();
+    const store = createModJobStore(storage);
+    const row = item({ id: "t3:attempt" });
+    const job = store.begin([row.id], [row])!;
+    const attempt = { id: "first", requestedId: row.id, operation: "install" } as const;
+    store.observe({
+      busy: true,
+      items: [{ ...row, phase: "building", attempt: { ...attempt, phase: "pending" } }],
+    });
+    const restored = createModJobStore(storage);
+    expect(restored.get(job.id)?.items[0]?.attemptId).toBe("first");
+    restored.observe({
+      busy: false,
+      items: [{ ...row, phase: "failed", attempt: { ...attempt, phase: "failed" } }],
+    });
+    expect(restored.resume([row.id])?.id).toBe(job.id);
+    restored.observe({
+      busy: false,
+      items: [
+        {
+          ...row,
+          installed: true,
+          phase: "installed",
+          reopenRequired: true,
+          attempt: { ...attempt, id: "second", phase: "committed" },
+        },
+      ],
+    });
+    expect(restored.get(job.id)).toMatchObject({
+      status: "succeeded",
+      items: [{ attemptId: "second", savedForReopen: true }],
+    });
+    const stale = createModJobStore(storage);
+    stale.observe({
+      busy: false,
+      items: [
+        {
+          ...row,
+          installed: true,
+          phase: "installed",
+          attempt: { ...attempt, id: "second", phase: "activated" },
+        },
+      ],
+    });
+    expect(stale.get(job.id)?.items[0]?.savedForReopen).toBe(false);
+    stale.observe({
+      busy: false,
+      items: [{ ...row, phase: "failed", attempt: { ...attempt, phase: "failed" } }],
+    });
+    expect(stale.get(job.id)?.status).toBe("succeeded");
+  });
+
   it("uses the typed host failure even when diagnostic text suggests a different cause", () => {
     const store = createModJobStore(memory());
     const row = item({ id: "t3:typed" });
@@ -424,6 +483,25 @@ describe("mod job conversation", () => {
     expect(api.sendTurn).toHaveBeenCalledOnce();
   });
 
+  it("restores a repair only with the original conversation and both identifiers", () => {
+    const storage = memory();
+    const store = createModJobStore(storage);
+    const row = item({ id: "excalidraw:slides" });
+    const job = store.begin([row.id], [row])!;
+    const repair = {
+      thread: { environmentId: "local", threadId: "slides" },
+      repairMessageId: "turn",
+      repairRequestId: "copy",
+      asked: true,
+    };
+    store.patch(job.id, (value) => ({ ...value, ...repair, chat: "ready" }));
+    store.observe({ busy: false, items: [{ ...row, phase: "failed" }] });
+    const restored = createModJobStore(storage);
+    expect(restored.resume([row.id], job.id)).toMatchObject(repair);
+    restored.patch(job.id, (value) => ({ ...value, repairRequestId: "" }));
+    expect(createModJobStore(storage).get(job.id)?.repairMessageId).toBeUndefined();
+  });
+
   it("restores an on-demand job without a scratch chat and still handles explicit Ask", async () => {
     const storage = memory();
     const store = createModJobStore(storage);
@@ -514,15 +592,15 @@ describe("mod job conversation", () => {
   it("classifies disk-space and network failures with actionable toast summaries", () => {
     const store = createModJobStore(memory());
     const diskJob = store.begin(
-      ["posthog:dense"],
-      [item({ id: "posthog:dense", name: "Dense dashboards" })],
+      ["opendaw:strip"],
+      [item({ id: "opendaw:strip", name: "Strip silence" })],
     )!;
     store.observe({
       busy: false,
       items: [
         item({
-          id: "posthog:dense",
-          name: "Dense dashboards",
+          id: "opendaw:strip",
+          name: "Strip silence",
           phase: "failed",
           error: "Not enough free space. Free space and retry this install.",
         }),
@@ -549,4 +627,58 @@ describe("mod job conversation", () => {
     expect(store.get(netJob.id)?.failure).toBe("network");
     expect(jobSummary(store.get(netJob.id)!)).toContain("Check your connection and try again.");
   });
+});
+
+it("retains a live repair across a stale window write, 21 completions and reload", () => {
+  const storage = memory();
+  const owner = createModJobStore(storage);
+  const row = item({ id: "t3:repair" });
+  const job = owner.begin([row.id], [row])!;
+  const other = createModJobStore(storage);
+  owner.patch(job.id, (current) => ({
+    ...current,
+    asked: true,
+    thread: { environmentId: "env", threadId: "chat" },
+    repairRequestId: "request",
+    repairMessageId: "message",
+    repair: { phase: "repairing" },
+  }));
+  other.observe({
+    busy: false,
+    items: [{ ...row, phase: "failed", failure: { kind: "conflict" } }],
+  });
+  for (let index = 0; index < 22; index++) {
+    const next = item({ id: "t3:" + index });
+    const writer = index === 21 ? other : owner;
+    const newer = writer.begin([next.id], [next])!;
+    writer.patch(newer.id, (current) => ({ ...current, status: "succeeded" }));
+  }
+  expect(owner.get(job.id)?.status).toBe("running");
+  const reopened = createModJobStore(storage);
+  reopened.observe({
+    busy: false,
+    items: [{ ...row, phase: "failed", failure: { kind: "conflict" } }],
+  });
+  expect(reopened.get(job.id)).toMatchObject({
+    status: "running",
+    repairRequestId: "request",
+    repairMessageId: "message",
+    repair: { phase: "repairing" },
+  });
+  expect(reopened.list()).toHaveLength(21);
+});
+
+it("derives failure recovery copy from whether a repair chat owns recovery", () => {
+  expect(modFailureMessage("conflict", undefined, { hasChat: true })).toBe(
+    "This conflicts with another change",
+  );
+  expect(modFailureMessage("conflict", undefined, { hasChat: false })).toContain(
+    "Retry to have an agent combine them",
+  );
+  expect(modFailureMessage("operation-unavailable", undefined, { hasChat: false })).toBe(
+    "This change can no longer be undone.",
+  );
+  expect(
+    modFailureMessage(undefined, "The requested edit did not finish.", { hasChat: true }),
+  ).not.toMatch(/retry/i);
 });

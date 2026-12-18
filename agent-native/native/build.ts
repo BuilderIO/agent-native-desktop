@@ -32,6 +32,26 @@ await NodeFSP.cp(extensionOutput, NodePath.join(output, "../chrome-extension"), 
 NodeChildProcess.execFileSync(
   "/usr/bin/swiftc",
   [
+    NodePath.join(root, "agent-native/mods/ghostty/mods/toggle-tabs/ToggleTabs.swift"),
+    "-O",
+    "-o",
+    NodePath.join(output, "agent-native-ghostty-tabs"),
+  ],
+  { stdio: "inherit" },
+);
+NodeChildProcess.execFileSync(
+  "/usr/bin/swiftc",
+  [
+    NodePath.join(root, "agent-native/mods/ghostty/mods/floating-hud/GhosttyHudHelper.swift"),
+    "-O",
+    "-o",
+    NodePath.join(output, "agent-native-ghostty-hud"),
+  ],
+  { stdio: "inherit" },
+);
+NodeChildProcess.execFileSync(
+  "/usr/bin/swiftc",
+  [
     NodePath.join(root, "agent-native/native/audio/Input.swift"),
     "-O",
     "-o",
@@ -144,6 +164,7 @@ for (const file of [
   "agent-native-input-helper",
   "agent-native-capture-helper",
   "agent-native-observe-helper",
+  "agent-native-ghostty-hud",
 ])
   await NodeFSP.chmod(NodePath.join(output, file), 0o755);
 console.log("Native helpers staged");

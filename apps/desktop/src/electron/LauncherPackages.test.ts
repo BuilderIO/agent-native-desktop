@@ -9,6 +9,10 @@ import { expect, it, vi } from "vite-plus/test";
 import { presentonRequestGate, PRESENTON_FRAME_HEADER } from "./PosthogRequestGate.ts";
 import { createLauncherPackages } from "./LauncherPackages.ts";
 
+vi.mock("node:fs/promises", async (original) => ({
+  ...(await original<typeof import("node:fs/promises")>()),
+}));
+
 function zip(files: Record<string, string>) {
   const records: Buffer[] = [];
   const directory: Buffer[] = [];
@@ -967,37 +971,18 @@ it("recovers cleanly from mid-commit failures, package write failures, and inter
 
   let sourceVersion = "0.20.0";
   let failCommit = true;
-  let blockFinalWrite = false;
   let finalizeCount = 0;
-  let revertCount = 0;
-  let reconcileOutcome: "completed" | "reverted" = "reverted";
-  const pkgDir = NodePath.join(cache.path, "figcraft");
-
   const packages = createLauncherPackages(cache.path, origin, [app], () => now, {
-    onBeforeRollback: async ({ to }) => {
-      const before = sourceVersion;
-      return {
-        commit: async () => {
-          if (failCommit) throw new Error("Simulated source commit failure");
-          sourceVersion = to.version;
-          if (blockFinalWrite) {
-            // Force Phase 3 writeMetadata() to fail on real disk before package metadata advances.
-            await NodeFSP.chmod(pkgDir, 0o500);
-          }
-        },
-        revert: async () => {
-          revertCount += 1;
-          sourceVersion = before;
-          if (blockFinalWrite) {
-            await NodeFSP.chmod(pkgDir, 0o700);
-          }
-        },
-        finalize: async () => {
-          finalizeCount += 1;
-        },
-      };
-    },
-    reconcileRollback: async () => reconcileOutcome,
+    onBeforeRollback: ({ to }) => ({
+      commit: () => {
+        if (failCommit) throw new Error("Simulated source commit failure");
+        sourceVersion = to.version;
+      },
+      finalize: () => {
+        finalizeCount += 1;
+      },
+    }),
+    reconcileRollback: ({ to }) => (sourceVersion === to.version ? "completed" : "reverted"),
   });
 
   using _download = vi
@@ -1015,90 +1000,46 @@ it("recovers cleanly from mid-commit failures, package write failures, and inter
     const v1ZipPath = NodePath.join(cache.path, "figcraft", v1Pin.sha256 + ".zip");
     const v2ZipPath = NodePath.join(cache.path, "figcraft", v2Pin.sha256 + ".zip");
 
-    // 1. Mid-commit failure leaves both package metadata and source on 0.20.0, clears pendingRollback, and keeps both ZIPs.
+    const pending = { version: v1Pin.version, sha256: v1Pin.sha256 };
+    const readIndex = async () =>
+      JSON.parse(await NodeFSP.readFile(metaPath, "utf8")) as Record<string, unknown>;
     await expect(packages.rollback("figcraft")).rejects.toThrow("Simulated source commit failure");
-    const afterCommitFail = JSON.parse(await NodeFSP.readFile(metaPath, "utf8")) as Record<
-      string,
-      unknown
-    >;
-    expect(afterCommitFail.version).toBe("0.20.0");
-    expect(afterCommitFail.pendingRollback).toBeUndefined();
-    expect(afterCommitFail.previous).toEqual({ version: "0.19.0", sha256: v1Pin.sha256 });
-    expect(sourceVersion).toBe("0.20.0");
-    expect(finalizeCount).toBe(0);
-    await expect(NodeFSP.stat(v1ZipPath)).resolves.toBeTruthy();
-    await expect(NodeFSP.stat(v2ZipPath)).resolves.toBeTruthy();
-
-    // 2. Failure on final package writeMetadata AFTER source commit calls revert(), keeps both ZIPs, and leaves both sides on 0.20.0.
-    failCommit = false;
-    blockFinalWrite = true;
-    try {
-      await expect(packages.rollback("figcraft")).rejects.toThrow();
-    } finally {
-      blockFinalWrite = false;
-      await NodeFSP.chmod(pkgDir, 0o700).catch(() => {});
-    }
-    expect(revertCount).toBe(1);
-    expect(finalizeCount).toBe(0);
-    expect(sourceVersion).toBe("0.20.0");
-    const afterFinalFail = JSON.parse(await NodeFSP.readFile(metaPath, "utf8")) as Record<
-      string,
-      unknown
-    >;
-    expect(afterFinalFail.version).toBe("0.20.0");
-    expect(afterFinalFail.pendingRollback).toBeUndefined();
-    expect(afterFinalFail.previous).toEqual({ version: "0.19.0", sha256: v1Pin.sha256 });
-    await expect(NodeFSP.stat(v1ZipPath)).resolves.toBeTruthy();
-    await expect(NodeFSP.stat(v2ZipPath)).resolves.toBeTruthy();
-
-    // 3. Interrupted restore (crash after writing pendingRollback, before source committed): reconcileRollback="reverted" keeps 0.20.0 + previous 0.19.0 intact.
-    packages.close();
-    await NodeFSP.writeFile(
-      metaPath,
-      JSON.stringify({
-        version: "0.20.0",
-        sha256: v2Pin.sha256,
-        checkedAt: now,
-        previous: { version: "0.19.0", sha256: v1Pin.sha256 },
-        pendingRollback: { version: "0.19.0", sha256: v1Pin.sha256 },
-      }),
-    );
-    reconcileOutcome = "reverted";
+    expect((await readIndex()).pendingRollback).toEqual(pending);
     expect(await packages.status("figcraft")).toEqual({
-      version: "0.20.0",
-      previousVersion: "0.19.0",
+      version: v2Pin.version,
+      previousVersion: v1Pin.version,
       canRollback: true,
     });
-    const afterRevertedReconcile = JSON.parse(await NodeFSP.readFile(metaPath, "utf8")) as Record<
-      string,
-      unknown
-    >;
-    expect(afterRevertedReconcile.pendingRollback).toBeUndefined();
-    expect(afterRevertedReconcile.version).toBe("0.20.0");
-    await expect(NodeFSP.stat(v1ZipPath)).resolves.toBeTruthy();
-    await expect(NodeFSP.stat(v2ZipPath)).resolves.toBeTruthy();
+    expect((await readIndex()).pendingRollback).toBeUndefined();
 
-    // 4. Interrupted restore (crash AFTER source committed 0.19.0, before package final rename): reconcileRollback="completed" finishes package rollback to 0.19.0.
-    await NodeFSP.writeFile(
-      metaPath,
-      JSON.stringify({
-        version: "0.20.0",
-        sha256: v2Pin.sha256,
-        checkedAt: now,
-        previous: { version: "0.19.0", sha256: v1Pin.sha256 },
-        pendingRollback: { version: "0.19.0", sha256: v1Pin.sha256 },
-      }),
-    );
-    reconcileOutcome = "completed";
+    failCommit = false;
+    const rename = NodeFSP.rename;
+    {
+      using _failPublication = vi.spyOn(NodeFSP, "rename").mockImplementation(async (from, to) => {
+        if (to === metaPath && sourceVersion === v1Pin.version) throw new Error("rename failed");
+        await rename(from, to);
+      });
+      await expect(packages.rollback("figcraft")).rejects.toThrow("rename failed");
+      expect(sourceVersion).toBe(v1Pin.version);
+      expect(finalizeCount).toBe(0);
+      packages.close();
+      await expect(packages.status("figcraft")).rejects.toThrow("rename failed");
+      expect((await readIndex()).pendingRollback).toEqual(pending);
+      expect(await NodeFSP.readFile(v1ZipPath)).toEqual(v1);
+      expect(await NodeFSP.readFile(v2ZipPath)).toEqual(v2);
+    }
+
+    await NodeFSP.rename(v1ZipPath, v1ZipPath + ".offline");
+    await expect(packages.ensure("figcraft", "now")).rejects.toThrow();
+    expect((await readIndex()).pendingRollback).toEqual(pending);
+    expect(await NodeFSP.readFile(v2ZipPath)).toEqual(v2);
+    await NodeFSP.rename(v1ZipPath + ".offline", v1ZipPath);
     expect(await packages.status("figcraft")).toEqual({
       version: "0.19.0",
       canRollback: false,
       skippedSha256: v2Pin.sha256,
     });
-    const afterCompletedReconcile = JSON.parse(await NodeFSP.readFile(metaPath, "utf8")) as Record<
-      string,
-      unknown
-    >;
+    const afterCompletedReconcile = await readIndex();
     expect(afterCompletedReconcile).toMatchObject({
       version: "0.19.0",
       sha256: v1Pin.sha256,

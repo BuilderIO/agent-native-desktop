@@ -1,3 +1,6 @@
+import { useAtomValue } from "@effect/atom-react";
+import { shortcutLabelForCommand } from "~/keybindings";
+import { primaryServerKeybindingsAtom } from "~/state/server";
 import { observeResize } from "~/lib/observeResize";
 import {
   showThreadTab,
@@ -8,6 +11,11 @@ import {
 } from "~/launcherThreadTabs";
 import { restoreThreadTab } from "./ThreadTabs";
 import { workspaceAppName } from "@agent-native/shell/appNames";
+import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
+import { MenuItem, MenuSeparator } from "../ui/menu";
+import { toastManager } from "../ui/toast";
+import { appLink } from "./storeLinks";
+import { canUninstall, uninstallApp } from "./uninstall";
 import { ManagedAppMenu } from "./ManagedAppMenu";
 import { WindowModeMenu } from "./WindowModeMenu";
 import { hasT3Shortcut } from "./sourceClient";
@@ -27,7 +35,14 @@ import { readLocalApi } from "~/localApi";
 import type { ContextMenuItem } from "@t3tools/contracts";
 import { useLocation, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { MessageCircleIcon, PlusIcon, PuzzleIcon, XIcon } from "lucide-react";
+import {
+  MessageCircleIcon,
+  PanelRightCloseIcon,
+  PlusIcon,
+  PuzzleIcon,
+  ShareIcon,
+  Trash2Icon,
+} from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, type Ref } from "react";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { isLauncherIndex } from "~/lib/appLauncher";
@@ -47,12 +62,14 @@ import {
   setAppPaneHidden,
   setEditor,
   setPickerOpen,
+  showModsDrawer,
   toggleDrawer,
   useLibrary,
 } from "./library";
 import { hasSource } from "./sourceClient";
 import { restoreWindowWidth } from "./windowWidth";
 import { useEditorChat } from "./useEditorChat";
+import { PaneTab, paneTabTriggerClass } from "./PaneTab";
 import { AppTile } from "./StoreArt";
 import { WorkspaceModsButton } from "./WorkspaceAppDetail";
 import { WorkspaceAppNavButtons } from "./WorkspaceAppNavButtons";
@@ -60,19 +77,22 @@ import { AppHistory, AppMoreMenu } from "./CheckpointPopover";
 
 /**
  * The header over the right pane only: the open apps as tabs, the + that opens My Apps in this pane,
- * Mods and the pane's close X. The chat column and the sidebar own their own headers, so this never
+ * Mods and the pane toggle. The chat column and the sidebar own their own headers, so this never
  * spans the window. It is mounted wherever the app pane is visible (`LauncherSurface` for editors,
  * the app column in `_chat` for workspace apps), never in both.
  */
 export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDivElement> }) {
   const gt = useGT();
-  const { panel, modsBesideChat, sideChat, styleWorkspace, pickerOpen } = useLibrary();
+  const { panel, modsBesideChat, sideChat, styleWorkspace, pickerOpen, library } = useLibrary();
   const { thread, owner, owned, selected, activeTab, current, selectedKey, figcraft, ordered } =
     useLauncherTabOrder();
   const router = useRouter();
   const path = useLocation({ select: (location) => location.pathname });
   const index = useLocation({ select: isLauncherIndex });
   const appMode = useWorkspaceAppMode();
+  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const tabShortcut = shortcutLabelForCommand(keybindings, "workspaceApp.newTab");
+  const hideShortcut = shortcutLabelForCommand(keybindings, "rightPanel.toggle");
   const activeDocument =
     selectedKey === "figcraft" ? figcraft?.documents.find((doc) => doc.active)?.id : undefined;
   const selectedTab = activeDocument ?? selectedKey;
@@ -94,24 +114,46 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
   function newTab() {
     setPickerOpen(true);
   }
+  function hidePane() {
+    setPickerOpen(false);
+    if (owner) hideThreadTabs(owner);
+    if (selected) hideWorkspaceApp();
+    else if (current) {
+      if (!sideChat) toggleChat();
+      setAppPaneHidden(true);
+    }
+  }
   function bindShortcuts(node: HTMLElement | null) {
     if (!node) return;
-    const unregister = registerCommands({
-      "workspaceApp.newTab": (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        if (!event.repeat) newTab();
+    const unregister = registerCommands(
+      {
+        "rightPanel.toggle": (event) => {
+          if (!canHidePane) return false;
+          event.preventDefault();
+          event.stopPropagation();
+          if (!event.repeat) hidePane();
+        },
+        "workspaceApp.newTab": (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (!event.repeat) newTab();
+        },
       },
-    });
+      { capture: true },
+    );
     const unsubscribe = registerMenuAction("workspaceApp.newTab", newTab);
     return () => {
       unregister();
       unsubscribe();
     };
   }
-  const chatVisible = selected ? appMode === "panel" : isChatShown({ panel, modsBesideChat });
+  const emptyPane = pickerOpen && !selected && !current;
+  const chatVisible = selected
+    ? appMode === "panel"
+    : emptyPane || isChatShown({ panel, modsBesideChat });
   const chatLabel = chatVisible ? gt("Hide chat") : gt("Chat");
   const supportsChat = current !== undefined && !isLocalApp(current);
+  const canHidePane = emptyPane || !!selected || sideChat || supportsChat;
   const supportsMods =
     supportsChat &&
     activeTab &&
@@ -122,6 +164,8 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
       (current.web &&
         (hasSource || current.id === "figcraft") &&
         activeTab.url === window.location.protocol + "//" + current.id + ".artcraft.invalid/"));
+  const storeApp =
+    current && !isLocalApp(current) && library.installed[current.id] ? current : null;
   const drawer = panel === "mods";
   const toggleChat = useEditorChat(current?.id, activeDocument);
   function switchTo(app: ArtcraftApp | ShellAppEntry) {
@@ -286,7 +330,7 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
         onKeyDown={openContextMenuFromKeyboard}
         data-launcher-tab-target=""
         aria-current={focused ? "page" : undefined}
-        className="flex h-full items-center gap-2 rounded-md px-1.5 text-ui font-medium"
+        className={paneTabTriggerClass}
       >
         <AppTile app={app} small />
         <span className="max-w-52 truncate">{name}</span>
@@ -300,35 +344,20 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
       </button>
     );
     return (
-      <div
-        onContextMenu={(event) => void showMenu(event, item)}
+      <PaneTab
         key={doc ? `${id}-${doc.id}` : id}
-        className={cn(
-          "group/tab flex h-8 shrink-0 items-center rounded-lg border border-transparent px-1 text-sm",
-          focused
-            ? "border-border/70 bg-background shadow-xs"
-            : "text-muted-foreground hover:bg-hover hover:text-foreground",
-        )}
+        name={name}
+        active={focused}
+        className="shrink-0"
+        onContextMenu={(event) => void showMenu(event, item)}
+        onClose={!doc || focused ? () => void closeTab(item) : undefined}
       >
         {workspace && focused ? (
           <AppPaneMoreMenu entry={app} mode={appMode} tab={trigger} />
         ) : (
           trigger
         )}
-        {!doc || focused ? (
-          <span className="flex pointer-fine:opacity-0 group-hover/tab:opacity-100 has-[:focus-visible]:opacity-100">
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              aria-label={gt("Close {name}", { name })}
-              className="size-5"
-              onClick={() => void closeTab(item)}
-            >
-              <XIcon className="size-3.5" />
-            </Button>
-          </span>
-        ) : null}
-      </div>
+      </PaneTab>
     );
   }
   return (
@@ -364,22 +393,27 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
       >
         {ordered.map(tab)}
       </div>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              variant={pickerOpen ? "secondary" : "ghost"}
-              size="icon-sm"
-              aria-label={gt("New tab")}
-              aria-expanded={pickerOpen}
-              onClick={newTab}
-            />
-          }
-        >
-          <PlusIcon />
-        </TooltipTrigger>
-        <TooltipPopup>{gt("New tab")}</TooltipPopup>
-      </Tooltip>
+      {!emptyPane && (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                variant={pickerOpen ? "secondary" : "ghost"}
+                size="icon-sm"
+                aria-label={gt("New tab")}
+                aria-expanded={pickerOpen}
+                onClick={newTab}
+              />
+            }
+          >
+            <PlusIcon />
+          </TooltipTrigger>
+          <TooltipPopup>
+            {gt("New tab")}
+            {tabShortcut ? ` · ${tabShortcut}` : null}
+          </TooltipPopup>
+        </Tooltip>
+      )}
       <div className="min-w-3 flex-1 [-webkit-app-region:drag]" />
       <AppHistory
         current={current}
@@ -415,6 +449,9 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
               <ManagedAppMenu
                 key={current.id}
                 appId={current.id}
+                storeActions={
+                  storeApp && <StoreAppActions app={storeApp} supportsMods={!!supportsMods} />
+                }
                 showMacActions={current.id === "t3" && hasT3Shortcut}
                 history={history}
               />
@@ -426,32 +463,60 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
       {current && (isLocalApp(current) || current.id === "code-server") && !pickerOpen && (
         <div ref={localAppActions} className="contents" />
       )}
-      {(selected || sideChat || supportsChat) && (
+      {canHidePane && (
         <Tooltip>
           <TooltipTrigger
             render={
               <Button
                 size="icon-sm"
                 variant="ghost"
-                aria-label={gt("Close app pane")}
-                onClick={() => {
-                  setPickerOpen(false);
-                  if (owner) hideThreadTabs(owner);
-                  // Tabs stay mounted; the chat takes the whole window until the pane is reopened.
-                  if (selected) hideWorkspaceApp();
-                  else {
-                    if (!sideChat) toggleChat();
-                    setAppPaneHidden(true);
-                  }
-                }}
+                aria-label={gt("Hide app pane")}
+                onClick={hidePane}
               />
             }
           >
-            <XIcon />
+            <PanelRightCloseIcon />
           </TooltipTrigger>
-          <TooltipPopup>{gt("Close app pane")}</TooltipPopup>
+          <TooltipPopup>
+            {gt("Hide app pane")}
+            {hideShortcut ? ` · ${hideShortcut}` : null}
+          </TooltipPopup>
         </Tooltip>
       )}
     </nav>
+  );
+}
+
+function StoreAppActions({ app, supportsMods }: { app: ArtcraftApp; supportsMods: boolean }) {
+  const gt = useGT();
+  const link = appLink(app.id);
+  const { copyToClipboard } = useCopyToClipboard({
+    onCopy: () => toastManager.add({ type: "success", title: gt("URL copied") }),
+    onError: () => toastManager.add({ type: "error", title: gt("Could not copy") }),
+  });
+  return (
+    <>
+      {supportsMods && (
+        <MenuItem onClick={showModsDrawer}>
+          <PuzzleIcon />
+          {gt("Mods")}
+        </MenuItem>
+      )}
+      {link && (
+        <MenuItem onClick={() => copyToClipboard(link, undefined)}>
+          <ShareIcon />
+          {gt("Share")}
+        </MenuItem>
+      )}
+      {canUninstall(app, true) && (
+        <>
+          {(supportsMods || link) && <MenuSeparator />}
+          <MenuItem variant="destructive" onClick={() => void uninstallApp(app, gt)}>
+            <Trash2Icon />
+            {gt("Uninstall…")}
+          </MenuItem>
+        </>
+      )}
+    </>
   );
 }

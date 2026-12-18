@@ -264,6 +264,11 @@ async function renderLauncher() {
     expect(dispatchedCommands().some((command) => command.type === "message.dispatch")).toBe(false);
     expect(launch).not.toHaveBeenCalled();
   }
+  const tabs = () =>
+    Array.from(app.container.querySelectorAll("[data-launcher-tab-target]"), (node) => [
+      node.textContent,
+      node.hasAttribute("aria-current"),
+    ]);
   const resources = stack.move();
   return {
     app,
@@ -279,12 +284,32 @@ async function renderLauncher() {
     shareDocsTab,
     showChat,
     openFromHome,
+    tabs,
     selectRecent,
     restoreDrafts,
     expectNoSends,
     [Symbol.asyncDispose]: () => resources.disposeAsync(),
   };
 }
+
+it("appends a second My Apps launch and keeps the first Recent independent", async () => {
+  await using launcher = await renderLauncher();
+  const { tabs, openFromHome, clickRecent } = launcher;
+  const calendar = await openFromHome("Calendar");
+  const docs = await openFromHome("Docs");
+  expect(tabs()).toEqual([
+    ["Agent-Native Calendar", false],
+    ["Agent-Native Docs", true],
+  ]);
+  await clickRecent(calendar);
+  expect(tabs()).toEqual([["Agent-Native Calendar", true]]);
+  await clickRecent(docs);
+  expect(tabs()).toEqual([
+    ["Agent-Native Calendar", false],
+    ["Agent-Native Docs", true],
+  ]);
+  launcher.expectNoSends();
+});
 
 it("creates only one Mail Recent on three opens before typing", async () => {
   await using launcher = await renderLauncher();
@@ -487,12 +512,7 @@ it("switches between Calendar, Docs and an ordinary chat through Recent without 
 
 it("restores each Recent's selected tabs, closed pane and chat after losing window-local state", async () => {
   await using launcher = await renderLauncher();
-  const { clickRecent, editor, openFromHome, typePrompt, shareDocsTab, app } = launcher;
-  const tabs = () =>
-    Array.from(app.container.querySelectorAll("[data-launcher-tab-target]"), (node) => [
-      node.textContent,
-      node.hasAttribute("aria-current"),
-    ]);
+  const { clickRecent, editor, openFromHome, typePrompt, shareDocsTab, tabs } = launcher;
   const button = (name: string) =>
     page.getByRole("navigation", { name: "Open apps" }).getByRole("button", { name, exact: true });
   const calendar = await openFromHome("Calendar");
@@ -517,7 +537,7 @@ it("restores each Recent's selected tabs, closed pane and chat after losing wind
   expect(tabs()).toEqual([["Agent-Native Docs", true]]);
   await expect.element(editor).toBeVisible();
   await expect.element(editor).toHaveTextContent("violet");
-  await button("Close app pane").click();
+  await button("Hide app pane").click();
   await clickRecent(calendar);
   await button("Agent-Native Calendar").click();
   await button("Close Agent-Native Docs").click();

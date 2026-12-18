@@ -14,7 +14,7 @@ import { T, useGT } from "gt-react";
 import { isElectron } from "~/env";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
 import { ensureLocalApi } from "~/localApi";
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useEffect, useEffectEvent, useState } from "react";
 import { useAllEnvironmentShellsBootstrapped } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
@@ -26,6 +26,7 @@ import { useScratchProject } from "~/hooks/useScratchProject";
 import { readThreadLayout } from "~/appChatStore";
 import {
   showThreadTab,
+  threadSelection,
   useLauncherThreads,
   visitThreadTabs,
   type LauncherTabKey,
@@ -40,11 +41,13 @@ import { LauncherHome } from "./LauncherHome";
 export function LauncherLanding() {
   const entries = useWorkspaceAppEntries();
   const activeApp = useWorkspaceApp();
-  const { active, tabs, appPaneHidden, sideChat } = useLibrary();
+  const { active, tabs, appPaneHidden, sideChat, composeMod } = useLibrary();
   const router = useRouter();
   const hash = useLocation({ select: (location) => location.hash });
   const gt = useGT();
 
+  // The mod composer opens its own project. A scratch Recent would race that navigation.
+  if (composeMod) return null;
   if (activeApp) {
     const key = shellAppKey(activeApp);
     // Keep the saved launch name in sync with the initial title used by the first prompt.
@@ -116,6 +119,7 @@ function AppRecent({
   const router = useRouter();
   const gt = useGT();
   const mode = useWorkspaceAppMode();
+  const { page } = useLibrary();
   const scratch = useScratchProject();
   const environment = usePrimaryEnvironmentId();
   const ready = useAllEnvironmentShellsBootstrapped();
@@ -126,7 +130,7 @@ function AppRecent({
     const project = bound?.project ?? (await scratch.openScratchProject(environment));
     if (signal.aborted || !isLauncherIndex(router.state.location)) return;
     if (!project) return null;
-    const ref = await appThread(project, tab, name, entry);
+    const ref = await appThread(project, tab, name, entry, bound?.project.id);
     if (signal.aborted || !isLauncherIndex(router.state.location)) return;
     const key = scopedThreadKey(ref);
     if (bound?.workspace && tab.startsWith("editor:") && takeFreshAppThread(ref)) {
@@ -138,7 +142,21 @@ function AppRecent({
       (openingJobs && bindOpeningModJobs(modJobStore, openingJobs, ref)) ||
       (useLauncherThreads.getState().get(key)?.chat ??
         (!!entry && currentWorkspaceAppMode() === "panel"));
-    showThreadTab(key, tab, chat, name);
+    // Only a new app opened via My Apps inherits the live strip. Reopening a
+    // tab from another conversation must restore that app's independent layout.
+    const from = threadSelection.fromHome;
+    const previous =
+      from &&
+      page === "home" &&
+      !router.state.location.hash &&
+      parseScopedThreadKey(from)?.environmentId === ref.environmentId
+        ? useLauncherThreads.getState().get(from)
+        : undefined;
+    const initialTabs =
+      previous?.active && !previous.tabs.includes(tab) && !tab.startsWith("editor:photo-copy-")
+        ? previous.tabs.filter((item) => !item.startsWith("editor:photo-copy-"))
+        : undefined;
+    showThreadTab(key, tab, chat, name, initialTabs);
     await router.navigate({ to: "/$environmentId/$threadId", params: ref });
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancel navigation when the user leaves this app or selects a conversation

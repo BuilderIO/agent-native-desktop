@@ -1,5 +1,9 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Editor source builds probe local toolchains and unpack pinned archives without system-wide installs.
-import { isPnpmEditorSource, type EditorSourceSpec } from "@agent-native/shell/editorSources";
+import {
+  isPnpmEditorSource,
+  type EditorSourceSpec,
+  type RustTrunkEditorSourceSpec,
+} from "@agent-native/shell/editorSources";
 import { createT3BuildTools } from "./T3BuildTools.ts";
 import { gitRelease, intelMac } from "./MacToolReleases.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -11,6 +15,14 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeStreamPromises from "node:stream/promises";
 import * as NodeUtil from "node:util";
+
+// @effect-diagnostics-next-line extendsNativeError:off -- Thrown by the imperative build tool check and converted to a setupError at the launcher boundary.
+export class EditorPrerequisiteError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "EditorPrerequisiteError";
+  }
+}
 
 export interface EditorSetupPlan {
   readonly appId: string;
@@ -231,6 +243,10 @@ function compatibleRust(version: string, minMinor: number) {
   );
 }
 
+function requiresTrunk(spec: RustTrunkEditorSourceSpec) {
+  return spec.build !== "xtask-web" && spec.id !== "effectcraft" && spec.id !== "filmcraft";
+}
+
 function compatibleTrunk(version: string) {
   const match = /^trunk (\d+)\.(\d+)\./.exec(version);
   return !!match && (Number(match[1]) > 0 || Number(match[2]) >= 21);
@@ -306,37 +322,6 @@ async function installNode22(root: string, destination: string, includeNpm = fal
   } finally {
     await NodeFSP.rm(stage, { recursive: true, force: true });
   }
-}
-
-/**
- * A hash-pinned Node.js 22 with npm for builds that find no suitable Node on this Mac. Returns the
- * bin directory; it also holds an `npm` link because build scripts spawn `npm` by name.
- */
-export async function ensureManagedNode22(root: string) {
-  const dir = NodePath.join(
-    root,
-    `tool-node-${node22Release.version}-${node22Release.hash.slice(0, 12)}-npm`,
-  );
-  const bin = NodePath.join(dir, "bin");
-  const node = NodePath.join(bin, "node");
-  const cli = NodePath.join(dir, "lib/node_modules/npm/bin/npm-cli.js");
-  const intact = async () => {
-    try {
-      await verifyHash(node, node22Release.executable);
-      return !!(await exists(cli))?.isFile();
-    } catch {
-      return false;
-    }
-  };
-  if (!(await intact())) {
-    await NodeFSP.mkdir(root, { recursive: true, mode: 0o700 });
-    await installNode22(root, dir, true);
-  }
-  const link = NodePath.join(bin, "npm");
-  if (!(await NodeFSP.lstat(link).catch(() => null))) {
-    await NodeFSP.symlink("../lib/node_modules/npm/bin/npm-cli.js", link);
-  }
-  return bin;
 }
 
 async function installYarn(root: string, destination: string) {
@@ -706,7 +691,9 @@ export function createEditorBuildTools(
     );
   const pnpmTools = { 24: workspaceTools(24), 26: workspaceTools(26) };
 
-  async function findNpmNode(minMinor: number) {
+  async function findNpmNode(
+    spec: Extract<EditorSourceSpec, { kind: "npm-vite" | "npm-next-standalone" | "npm-wasm" }>,
+  ) {
     const nvmRoot = NodePath.join(NodeOS.homedir(), ".nvm/versions/node");
     const nvmBins: string[] = [];
     if ((await exists(nvmRoot))?.isDirectory()) {
@@ -718,16 +705,62 @@ export function createEditorBuildTools(
       const file = NodePath.join(bin, "node");
       try {
         await NodeFSP.access(file, NodeFS.constants.X_OK);
-        if (
-          compatibleSkylineNode(await probeExec(file, ["-v"]), minMinor) &&
-          (await exists(npmCli(file)))?.isFile()
-        )
+        const version = await probeExec(file, ["-v"]);
+        if (!(await exists(npmCli(file)))?.isFile()) continue;
+        if (spec.kind === "npm-vite" || spec.kind === "npm-next-standalone") {
+          if (compatibleSkylineNode(version, spec.nodeMinMinor)) return file;
+        } else if (
+          Number(/^v(\d+)\./.exec(version)?.[1]) >= spec.nodeMajor &&
+          /^11\.\d+\.\d+$/.test(await probeExec(file, [npmCli(file), "--version"]))
+        ) {
           return file;
+        }
       } catch {
         continue;
       }
     }
-    return undefined;
+    const version =
+      spec.kind === "npm-vite" || spec.kind === "npm-next-standalone"
+        ? `${spec.nodeMajor}.${spec.nodeMinMinor} or newer`
+        : `${spec.nodeMajor} or newer with npm 11`;
+    throw new EditorPrerequisiteError(`Install Node.js ${version} to edit ${spec.name} source.`);
+  }
+
+  async function openDawRust() {
+    // The build uses cargo +nightly. Probe the existing rustup installation without
+    // allowing the proxy to install a new toolchain or use the user's Cargo home.
+    const rust = {
+      RUSTUP_HOME:
+        env.RUSTUP_HOME ?? process.env.RUSTUP_HOME ?? NodePath.join(NodeOS.homedir(), ".rustup"),
+      RUSTUP_AUTO_INSTALL: "0",
+      RUSTUP_TOOLCHAIN: "nightly",
+      CARGO_HOME: env.CARGO_HOME ?? NodePath.join(root, "cargo-home"),
+    };
+    const probe = { ...env, ...rust };
+    for (const bin of search) {
+      try {
+        const rustup = NodePath.join(bin, "rustup");
+        await NodeFSP.access(rustup, NodeFS.constants.X_OK);
+        const [components, cargo, compiler] = await Promise.all([
+          probeExec(rustup, ["component", "list", "--installed", "--toolchain", "nightly"], probe),
+          probeExec(NodePath.join(bin, "cargo"), ["+nightly", "--version"], probe),
+          probeExec(NodePath.join(bin, "rustc"), ["+nightly", "--version"], probe),
+        ]);
+        if (
+          /^rust-src$/m.test(components) &&
+          /^rust-std-wasm32-unknown-unknown$/m.test(components) &&
+          cargo.includes("nightly") &&
+          compiler.includes("nightly")
+        ) {
+          return { bin, rust };
+        }
+      } catch {
+        continue;
+      }
+    }
+    throw new EditorPrerequisiteError(
+      "openDAW needs Rust nightly through rustup with rust-src and the wasm32-unknown-unknown target.",
+    );
   }
 
   async function pinnedYarn(dir: string) {
@@ -821,24 +854,45 @@ export function createEditorBuildTools(
     confirm: (plan: EditorSetupPlan) => Promise<boolean>,
   ) {
     await NodeFSP.mkdir(root, { recursive: true, mode: 0o700 });
-    if (spec.kind === "npm-vite" || spec.kind === "npm-next-standalone") {
-      const [git, node] = await Promise.all([findGit(), findNpmNode(spec.nodeMinMinor)]);
-      if (!node)
-        throw new Error(
-          `Install Node.js ${spec.nodeMajor}.${spec.nodeMinMinor} or newer to edit ${spec.name} source.`,
-        );
-      if (git) return;
-      if (!canAutoInstall())
+    if (spec.kind === "static") {
+      const git = await findGit();
+      if (git && !checkout) return;
+      if (!git && !canAutoInstall())
         throw new Error(`Install git to edit ${spec.name} source on this platform.`);
       const approved = await confirm({
         appId: spec.id,
         appName: spec.name,
-        tools: [gitRelease.title],
-        downloadBytes: gitRelease.bytes,
+        tools: git ? [] : [gitRelease.title],
+        downloadBytes: git ? 0 : gitRelease.bytes,
         checkout,
       });
       if (!approved) throw new Error(`${spec.name} source setup was cancelled.`);
-      await installGit(root, gitDir());
+      if (!git) await installGit(root, gitDir());
+      return;
+    }
+
+    if (
+      spec.kind === "npm-vite" ||
+      spec.kind === "npm-next-standalone" ||
+      spec.kind === "npm-wasm"
+    ) {
+      const [git] = await Promise.all([
+        findGit(),
+        findNpmNode(spec),
+        spec.kind === "npm-wasm" ? openDawRust() : undefined,
+      ]);
+      if (git && (!checkout || spec.kind === "npm-vite")) return;
+      if (!git && !canAutoInstall())
+        throw new Error(`Install git to edit ${spec.name} source on this platform.`);
+      const approved = await confirm({
+        appId: spec.id,
+        appName: spec.name,
+        tools: git ? [] : [gitRelease.title],
+        downloadBytes: git ? 0 : gitRelease.bytes,
+        checkout,
+      });
+      if (!approved) throw new Error(`${spec.name} source setup was cancelled.`);
+      if (!git) await installGit(root, gitDir());
       return;
     }
 
@@ -949,21 +1003,22 @@ export function createEditorBuildTools(
       return;
     }
 
+    const needsTrunk = requiresTrunk(spec);
     const [git, rust, trunk, bindgen] = await Promise.all([
       findGit(),
       findRust(spec.minRustMinor),
-      findTrunk(),
+      needsTrunk ? findTrunk() : Promise.resolve(undefined),
       findWasmBindgen(spec.wasmBindgen),
     ]);
     const missing: Array<"git" | "rust" | "trunk" | "wasm-bindgen"> = [];
     if (!git) missing.push("git");
     if (!rust) missing.push("rust");
-    if (!trunk) missing.push("trunk");
+    if (needsTrunk && !trunk) missing.push("trunk");
     if (!bindgen) missing.push("wasm-bindgen");
     if (!missing.length && !checkout) return;
     if (missing.length && !canAutoInstall()) {
       throw new Error(
-        `Install ${missing.join(", ")} (Rust with wasm32-unknown-unknown target, trunk, and wasm-bindgen ${spec.wasmBindgen}) to edit ${spec.name} source on this platform.`,
+        `Install ${missing.join(", ")} (Rust with wasm32-unknown-unknown target and wasm-bindgen ${spec.wasmBindgen}) to edit ${spec.name} source on this platform.`,
       );
     }
     const wbSpec = wasmBindgenReleases[spec.wasmBindgen];
@@ -1007,7 +1062,7 @@ export function createEditorBuildTools(
 
   async function command(
     spec: EditorSourceSpec,
-    program: "git" | "trunk" | "node" | "yarn" | "bun" | "npm" | "pnpm",
+    program: "git" | "cargo" | "wasm-bindgen" | "trunk" | "node" | "yarn" | "bun" | "npm" | "pnpm",
   ): Promise<{
     readonly program: string;
     readonly prefixArgs?: readonly string[];
@@ -1028,20 +1083,20 @@ export function createEditorBuildTools(
       };
     }
     if (
-      (spec.kind === "npm-vite" || spec.kind === "npm-next-standalone") &&
+      (spec.kind === "npm-vite" ||
+        spec.kind === "npm-next-standalone" ||
+        spec.kind === "npm-wasm") &&
       (program === "npm" || program === "node")
     ) {
-      const node = await findNpmNode(spec.nodeMinMinor);
-      if (!node)
-        throw new Error(
-          `Install Node.js ${spec.nodeMajor}.${spec.nodeMinMinor} or newer to edit ${spec.name} source.`,
-        );
+      const node = await findNpmNode(spec);
+      const nightly = spec.kind === "npm-wasm" ? await openDawRust() : undefined;
       return {
         program: node,
         ...(program === "npm" ? { prefixArgs: [npmCli(node)] } : {}),
         env: {
           ...env,
-          PATH: [NodePath.dirname(node), NodePath.dirname(git), env.PATH]
+          ...(nightly ? { ...nightly.rust, CI: undefined } : {}),
+          PATH: [NodePath.dirname(node), nightly?.bin, NodePath.dirname(git), env.PATH]
             .filter(Boolean)
             .join(NodePath.delimiter),
         },
@@ -1153,17 +1208,18 @@ export function createEditorBuildTools(
     if (spec.kind !== "rust-trunk") {
       throw new Error(`trunk is not used for ${spec.name}.`);
     }
+    const needsTrunk = requiresTrunk(spec);
     const [rust, trunk, bindgen] = await Promise.all([
       findRust(spec.minRustMinor),
-      findTrunk(),
+      needsTrunk ? findTrunk() : Promise.resolve(undefined),
       findWasmBindgen(spec.wasmBindgen),
     ]);
-    if (!rust || !trunk || !bindgen) {
+    if (!rust || (needsTrunk && !trunk) || !bindgen || (program === "trunk" && !trunk)) {
       throw new Error(`Set up ${spec.name} source editing to finish installing build tools.`);
     }
     const path = [
       NodePath.dirname(bindgen),
-      NodePath.dirname(trunk),
+      trunk && NodePath.dirname(trunk),
       NodePath.dirname(rust.rustc),
       NodePath.dirname(git),
       env.PATH,
@@ -1171,7 +1227,7 @@ export function createEditorBuildTools(
       .filter(Boolean)
       .join(NodePath.delimiter);
     return {
-      program: trunk,
+      program: program === "cargo" ? rust.cargo : program === "wasm-bindgen" ? bindgen : trunk!,
       env: {
         ...env,
         PATH: path,

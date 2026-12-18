@@ -3,6 +3,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
 import * as NodeUtil from "node:util";
 import type {
   ManagedJsonKeyRecord,
@@ -25,6 +26,49 @@ export interface ResolvedNativeExternalLaunchOptions {
 
 const ZEN_MANAGED_BEGIN = "// BEGIN AGENT NATIVE MANAGED LAYOUT";
 const ZEN_MANAGED_END = "// END AGENT NATIVE MANAGED LAYOUT";
+const ZEN_SITE_STYLES_BEGIN = "/* BEGIN AGENT NATIVE MANAGED SITE STYLES */";
+const ZEN_SITE_STYLES_END = "/* END AGENT NATIVE MANAGED SITE STYLES */";
+
+const ZEN_EXTENSION_MOD_IDS = new Set([
+  "ask-my-tabs",
+  "website-redesign",
+  "tab-cleanup",
+  "snooze-tabs",
+  "link-scrolling",
+  "smart-history",
+]);
+
+const BRAVE_EXTENSION_MOD_IDS = new Set(["ask-my-tabs"]);
+
+// Deterministic RSA-2048 SPKI DER public key for Brave unpacked staging (matches browser-tools/scripts/build.ts).
+const CHROMIUM_BROWSER_TOOLS_PUBLIC_KEY =
+  "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA0P6CZlj5dU/QZpvkwgrb" +
+  "AqVU6qmHmkXcSFtO+0B5viB6YppkexM5kvKXl7AGa66QKNFVdAIS+xNNEbesxP7d" +
+  "/5ou5+2zMfDCXhbzwHZEKyV2+nIrrYqDdYTkILABJI7OOI1C3EnM1vEYt90WBrKB" +
+  "u2k+RJGyAsKXQ5nTVfX5Q8YRuhdHBiyoaqG16XIXOLLJvU9Iz0MMp52NdheHesps" +
+  "LMsE1KWVvjh9jFR3ngLewQYYB9LVJ+wOL/EVURUVfvxeSWZhra4AijZCVPAI/2T0" +
+  "FENGPTZTTlEv2mqEIkFh7tfbGrjls/oogmvhG7grs1WorzdJlTxenzTWW5VTMkMrbwIDAQAB";
+
+const BROWSER_TOOLS_SHARED_FILES = [
+  "background.js",
+  "init.js",
+  "popup.html",
+  "popup.css",
+  "popup.js",
+  "ask.js",
+  "redesign.js",
+  "redesign-content.js",
+] as const;
+
+const BROWSER_TOOLS_ZEN_FILES = [
+  "little.js",
+  "organize.js",
+  "tab-tools.js",
+  "snooze.js",
+  "link-scrolling.js",
+  "lasso.js",
+  "panel.html",
+] as const;
 
 export interface ZenLayoutSettings {
   readonly compactSidebar?: boolean | undefined;
@@ -35,6 +79,9 @@ export interface ZenLayoutSettings {
   readonly sidebarMaxWidth?: number | undefined;
   readonly contentSeparation?: number | undefined;
   readonly compactAnimateSidebar?: boolean | undefined;
+  readonly compactHideToolbar?: boolean | undefined;
+  readonly urlbarBehavior?: "default" | "floating-on-type" | "float" | undefined;
+  readonly borderRadius?: number | undefined;
 }
 
 export interface BraveLayoutSettings {
@@ -57,6 +104,7 @@ export interface BraveLayoutSettings {
 
 type LayoutFieldRule =
   | { readonly type: "boolean" }
+  | { readonly type: "enum"; readonly values: readonly string[] }
   | { readonly type: "integer"; readonly min: number; readonly max: number };
 
 const ZEN_LAYOUT_ALLOWLIST: Readonly<Record<keyof ZenLayoutSettings, LayoutFieldRule>> = {
@@ -68,6 +116,9 @@ const ZEN_LAYOUT_ALLOWLIST: Readonly<Record<keyof ZenLayoutSettings, LayoutField
   sidebarMaxWidth: { type: "integer", min: 200, max: 600 },
   contentSeparation: { type: "integer", min: 0, max: 24 },
   compactAnimateSidebar: { type: "boolean" },
+  compactHideToolbar: { type: "boolean" },
+  urlbarBehavior: { type: "enum", values: ["default", "floating-on-type", "float"] },
+  borderRadius: { type: "integer", min: 0, max: 24 },
 };
 
 const BRAVE_LAYOUT_ALLOWLIST: Readonly<Record<keyof BraveLayoutSettings, LayoutFieldRule>> = {
@@ -90,6 +141,41 @@ const BRAVE_LAYOUT_ALLOWLIST: Readonly<Record<keyof BraveLayoutSettings, LayoutF
 
 const ZEN_MOD_SPECS: readonly NativeExternalModSpec[] = [
   {
+    id: "agent-split-view",
+    name: "Agent Split View",
+    summary: "Open Zen beside your full Agent Native chat. Requires macOS window control.",
+  },
+  {
+    id: "ask-my-tabs",
+    name: "Ask across tabs",
+    summary: "Choose pages and edit exactly what goes to your assistant.",
+  },
+  {
+    id: "website-redesign",
+    name: "Site reading styles",
+    summary: "Save a type size and contrast setting for one site.",
+  },
+  {
+    id: "tab-cleanup",
+    name: "Archive idle tabs",
+    summary: "Close duplicate and idle tabs in one pass and restore them later.",
+  },
+  {
+    id: "smart-history",
+    name: "Find a past visit",
+    summary: "Search a site within a date range from your keyboard.",
+  },
+  {
+    id: "snooze-tabs",
+    name: "Snooze tabs",
+    summary: "Send a research tab away until tomorrow morning and have it reopen in its workspace.",
+  },
+  {
+    id: "link-scrolling",
+    name: "Link scrolling",
+    summary: "Scroll two versions of a document together in split view.",
+  },
+  {
     id: "compact-sidebar",
     name: "Compact sidebar",
     summary:
@@ -106,7 +192,34 @@ const ZEN_MOD_SPECS: readonly NativeExternalModSpec[] = [
     summary:
       "Uses a dedicated top navigation toolbar showing full URLs instead of Zen's single-toolbar layout.",
   },
+  {
+    id: "arc-command-chrome",
+    name: "Arc-style command bar chrome",
+    summary:
+      "Floats the address bar as a Cmd+L command palette, hides the sidebar and toolbar until hover, and rounds the page into a spaced card in your isolated Zen profile.",
+  },
 ];
+
+const ZEN_MOD_EXTRA_PREFS: Readonly<
+  Record<string, Readonly<Record<string, boolean | number | string>>>
+> = {
+  "website-redesign": {
+    "zen.boosts.enabled": true,
+    "zen.boosts.dissolve-on-zap": true,
+    "zen.boosts.custom-fonts": true,
+    "toolkit.legacyUserProfileCustomizations.stylesheets": true,
+  },
+  "tab-cleanup": {
+    "zen.view.show-clear-tabs-button": true,
+    "zen.tabs.select-recently-used-on-close": true,
+    "zen.tabs.close-on-back-with-no-history": true,
+  },
+  "smart-history": {
+    "browser.urlbar.suggest.history": true,
+    "browser.urlbar.suggest.openpage": true,
+    "browser.urlbar.shortcuts.history": true,
+  },
+};
 
 const ZEN_MOD_LAYOUTS: Readonly<Record<string, ZenLayoutSettings>> = {
   "compact-sidebar": {
@@ -120,9 +233,23 @@ const ZEN_MOD_LAYOUTS: Readonly<Record<string, ZenLayoutSettings>> = {
     singleToolbar: false,
     showFullUrl: true,
   },
+  "arc-command-chrome": {
+    urlbarBehavior: "float",
+    singleToolbar: true,
+    compactSidebar: true,
+    compactHideToolbar: true,
+    compactAnimateSidebar: true,
+    contentSeparation: 12,
+    borderRadius: 14,
+  },
 };
 
 const BRAVE_MOD_SPECS: readonly NativeExternalModSpec[] = [
+  {
+    id: "ask-my-tabs",
+    name: "Compare selected tabs",
+    summary: "Check the sources and wording before sharing a question.",
+  },
   {
     id: "vertical-tabs",
     name: "Vertical tabs",
@@ -403,6 +530,12 @@ function parseAllowlistedLayoutJson<T extends object>(
       if (typeof value !== "boolean") {
         throw new Error(`${appName} layout.json key ${JSON.stringify(key)} must be a boolean.`);
       }
+    } else if (rule.type === "enum") {
+      if (typeof value !== "string" || !rule.values.includes(value)) {
+        throw new Error(
+          `${appName} layout.json key ${JSON.stringify(key)} must be one of ${rule.values.join(", ")}.`,
+        );
+      }
     } else if (
       typeof value !== "number" ||
       !Number.isInteger(value) ||
@@ -586,7 +719,7 @@ function expandZenLayoutToPrefs(layout: ZenLayoutSettings): Map<string, boolean 
   const desired = new Map<string, boolean | number | string>();
   if (layout.compactSidebar !== undefined) {
     desired.set("zen.view.compact.enable-at-startup", layout.compactSidebar);
-    desired.set("zen.view.compact.hide-toolbar", false);
+    desired.set("zen.view.compact.hide-toolbar", layout.compactHideToolbar ?? false);
     if (layout.compactSidebar) {
       desired.set("zen.view.compact.hide-tabbar", true);
       desired.set("zen.view.compact.show-sidebar-and-toolbar-on-hover", true);
@@ -613,6 +746,12 @@ function expandZenLayoutToPrefs(layout: ZenLayoutSettings): Map<string, boolean 
   }
   if (layout.contentSeparation !== undefined) {
     desired.set("zen.theme.content-element-separation", layout.contentSeparation);
+  }
+  if (layout.urlbarBehavior !== undefined) {
+    desired.set("zen.urlbar.behavior", layout.urlbarBehavior);
+  }
+  if (layout.borderRadius !== undefined) {
+    desired.set("zen.theme.border-radius", layout.borderRadius);
   }
   return desired;
 }
@@ -850,6 +989,181 @@ async function applyZenLayoutPrefs(
   };
 }
 
+function resolveBrowserToolsSourceDir(): string | null {
+  const candidates = [
+    NodePath.resolve(
+      NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)),
+      "../../../../agent-native/mods/browser-tools",
+    ),
+    ...(typeof process.resourcesPath === "string" && process.resourcesPath
+      ? [NodePath.join(process.resourcesPath, "agent-native", "mods", "browser-tools")]
+      : []),
+  ];
+  for (const candidate of candidates) {
+    if (NodeFS.existsSync(NodePath.join(candidate, "manifest.json"))) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+function browserToolsStagedDir(profileDir: string): string {
+  return NodePath.join(profileDir, "extensions", "browser-tools");
+}
+
+async function syncBrowserToolsExtension(
+  profileDir: string,
+  target: "firefox" | "chromium",
+  enabledMods: ReadonlySet<string>,
+): Promise<void> {
+  const activeSet = target === "firefox" ? ZEN_EXTENSION_MOD_IDS : BRAVE_EXTENSION_MOD_IDS;
+  const anyEnabled = [...enabledMods].some((id) => activeSet.has(id));
+  const outDir = browserToolsStagedDir(profileDir);
+  if (!anyEnabled) {
+    await NodeFSP.rm(outDir, { recursive: true, force: true }).catch(() => {});
+    return;
+  }
+  const sourceDir = resolveBrowserToolsSourceDir();
+  if (!sourceDir) return;
+
+  const stagedTmp = `${outDir}.stage-${NodeCrypto.randomUUID()}`;
+  await NodeFSP.mkdir(NodePath.join(stagedTmp, "icons"), { recursive: true, mode: 0o700 });
+  try {
+    const files =
+      target === "firefox"
+        ? [...BROWSER_TOOLS_SHARED_FILES, ...BROWSER_TOOLS_ZEN_FILES]
+        : [...BROWSER_TOOLS_SHARED_FILES];
+    for (const file of files) {
+      const src = NodePath.join(sourceDir, file);
+      if (!NodeFS.existsSync(src)) continue;
+      if (target === "chromium" && file === "popup.html") {
+        const html = (await NodeFSP.readFile(src, "utf8")).replace(
+          /\s*<script src="(little|organize|tab-tools|lasso|handle)\.js"><\/script>\n?/g,
+          "\n",
+        );
+        await NodeFSP.writeFile(NodePath.join(stagedTmp, file), html, { mode: 0o600 });
+      } else {
+        await NodeFSP.copyFile(src, NodePath.join(stagedTmp, file));
+      }
+    }
+    const iconsDir = NodePath.join(sourceDir, "icons");
+    if (NodeFS.existsSync(iconsDir)) {
+      for (const size of [32, 48, 128] as const) {
+        const iconSrc = NodePath.join(iconsDir, `icon-${size}.png`);
+        if (NodeFS.existsSync(iconSrc)) {
+          await NodeFSP.copyFile(iconSrc, NodePath.join(stagedTmp, "icons", `icon-${size}.png`));
+        }
+      }
+    }
+    const enabledConfig =
+      target === "firefox"
+        ? {
+            commandCenter: false,
+            ask: enabledMods.has("ask-my-tabs"),
+            redesign: enabledMods.has("website-redesign"),
+            little: false,
+            cleanup: enabledMods.has("tab-cleanup"),
+            snooze: enabledMods.has("snooze-tabs"),
+            linkScrolling: enabledMods.has("link-scrolling"),
+            history: enabledMods.has("smart-history"),
+            splitView: enabledMods.has("agent-split-view"),
+            lasso: false,
+            handle: false,
+          }
+        : {
+            commandCenter: false,
+            ask: enabledMods.has("ask-my-tabs"),
+            redesign: false,
+          };
+    await NodeFSP.writeFile(
+      NodePath.join(stagedTmp, "enabled-mods.js"),
+      `globalThis.browserToolsEnabled = ${JSON.stringify(enabledConfig)};\n`,
+      { mode: 0o600 },
+    );
+
+    const baseManifest = JSON.parse(
+      await NodeFSP.readFile(NodePath.join(sourceDir, "manifest.json"), "utf8"),
+    ) as Record<string, unknown>;
+    if (target === "chromium" || !enabledMods.has("snooze-tabs")) {
+      baseManifest.permissions = (baseManifest.permissions as string[]).filter(
+        (permission) => permission !== "alarms" && permission !== "sessions",
+      );
+    }
+    const manifest =
+      target === "firefox"
+        ? baseManifest
+        : {
+            manifest_version: 3,
+            name: "Agent Native for Brave",
+            version: baseManifest.version ?? "1.0.0",
+            description:
+              "Search tabs, compare selected pages, and send chosen context to Agent Native.",
+            key: CHROMIUM_BROWSER_TOOLS_PUBLIC_KEY,
+            icons: baseManifest.icons,
+            action: baseManifest.action,
+            commands: baseManifest.commands,
+            permissions: baseManifest.permissions,
+            optional_host_permissions: baseManifest.optional_host_permissions,
+            background: { service_worker: "background.js" },
+          };
+    await NodeFSP.writeFile(
+      NodePath.join(stagedTmp, "manifest.json"),
+      `${JSON.stringify(manifest, null, 2)}\n`,
+      { mode: 0o600 },
+    );
+
+    await NodeFSP.mkdir(NodePath.dirname(outDir), { recursive: true, mode: 0o700 });
+    await NodeFSP.rm(outDir, { recursive: true, force: true }).catch(() => {});
+    await NodeFSP.rename(stagedTmp, outDir);
+  } catch (error) {
+    await NodeFSP.rm(stagedTmp, { recursive: true, force: true }).catch(() => {});
+    throw error;
+  }
+}
+
+async function syncZenUserContentCss(profileDir: string, enabled: boolean): Promise<void> {
+  const chromeDir = NodePath.join(profileDir, "zen-profile", "chrome");
+  const cssPath = NodePath.join(chromeDir, "userContent.css");
+  const existing = await NodeFSP.readFile(cssPath, "utf8").catch((error) => {
+    if ((error as NodeJS.ErrnoException | null)?.code === "ENOENT") return undefined;
+    throw error;
+  });
+  const stripManaged = (raw: string): string => {
+    const start = raw.indexOf(ZEN_SITE_STYLES_BEGIN);
+    if (start === -1) return raw;
+    const end = raw.indexOf(ZEN_SITE_STYLES_END, start);
+    if (end === -1) return raw;
+    const before = raw.slice(0, start).replace(/\n*$/, "");
+    const after = raw.slice(end + ZEN_SITE_STYLES_END.length).replace(/^\n*/, "");
+    if (!before) return after;
+    if (!after) return before;
+    return `${before}\n\n${after}`;
+  };
+
+  const userRemainder = existing !== undefined ? stripManaged(existing).trim() : "";
+  if (!enabled) {
+    if (existing === undefined) return;
+    if (!userRemainder && existing.includes(ZEN_SITE_STYLES_BEGIN)) {
+      await NodeFSP.rm(cssPath, { force: true }).catch(() => {});
+    } else if (existing.includes(ZEN_SITE_STYLES_BEGIN)) {
+      await writeFileIfChanged(cssPath, `${userRemainder}\n`);
+    }
+    return;
+  }
+
+  const siteStylesPath = NodePath.join(layoutDirPath(profileDir), "site-styles.css");
+  const customRules = (await NodeFSP.readFile(siteStylesPath, "utf8").catch(() => "")).trim();
+  const managedBlock = [
+    ZEN_SITE_STYLES_BEGIN,
+    "/* Reversible per-domain site styles managed by Agent Native Website Redesign. */",
+    customRules ||
+      "/* Add @-moz-document domain(...) rules in layout/site-styles.css or via the extension. */",
+    ZEN_SITE_STYLES_END,
+  ].join("\n");
+  const next = userRemainder ? `${managedBlock}\n\n${userRemainder}\n` : `${managedBlock}\n`;
+  await writeFileIfChanged(cssPath, next);
+}
+
 async function syncZenProfile(
   profileDir: string,
   enabledMods: ReadonlySet<string>,
@@ -877,6 +1191,17 @@ async function syncZenProfile(
   );
   Object.assign(merged, overrides);
   const desired = expandZenLayoutToPrefs(merged as ZenLayoutSettings);
+  for (const modId of enabledMods) {
+    const extraPrefs = ZEN_MOD_EXTRA_PREFS[modId];
+    if (!extraPrefs) continue;
+    for (const [prefKey, prefVal] of Object.entries(extraPrefs)) {
+      desired.set(prefKey, prefVal);
+    }
+  }
+  await Promise.all([
+    syncBrowserToolsExtension(profileDir, "firefox", enabledMods),
+    syncZenUserContentCss(profileDir, enabledMods.has("website-redesign")),
+  ]);
   return applyZenLayoutPrefs(profileDir, desired, state);
 }
 
@@ -885,6 +1210,10 @@ async function cleanupZenProfile(
   state: NativeExternalStoredState,
 ): Promise<NativeExternalProfileCleanupResult> {
   try {
+    await Promise.all([
+      syncBrowserToolsExtension(profileDir, "firefox", new Set()),
+      syncZenUserContentCss(profileDir, false),
+    ]);
     const cleaned = await applyZenLayoutPrefs(profileDir, new Map(), { ...state, enabledMods: [] });
     return {
       state: {
@@ -1095,6 +1424,7 @@ async function syncBraveProfile(
   );
   Object.assign(merged, overrides);
   const desired = expandBraveLayoutToPrefs(merged as BraveLayoutSettings);
+  await syncBrowserToolsExtension(profileDir, "chromium", enabledMods);
   return applyBraveLayoutPrefs(profileDir, desired, state);
 }
 
@@ -1103,6 +1433,7 @@ async function cleanupBraveProfile(
   state: NativeExternalStoredState,
 ): Promise<NativeExternalProfileCleanupResult> {
   try {
+    await syncBrowserToolsExtension(profileDir, "chromium", new Set());
     const cleaned = await applyBraveLayoutPrefs(profileDir, new Map(), {
       ...state,
       enabledMods: [],
@@ -1217,15 +1548,27 @@ export const NATIVE_BROWSER_MANIFESTS: Readonly<
     mods: BRAVE_MOD_SPECS,
     syncProfile: syncBraveProfile,
     cleanupProfile: cleanupBraveProfile,
-    buildLaunch: (profileDir, baseEnv, options) => {
+    buildLaunch: (profileDir, baseEnv, options, enabledMods) => {
       const args = [
         `--user-data-dir=${NodePath.join(profileDir, "user-data")}`,
         `--disk-cache-dir=${NodePath.join(profileDir, "cache")}`,
         "--no-first-run",
         "--no-default-browser-check",
       ];
+      const extensionDirs: string[] = [];
+      const anyBraveToolEnabled =
+        enabledMods && [...enabledMods].some((id) => BRAVE_EXTENSION_MOD_IDS.has(id));
+      const staged = browserToolsStagedDir(profileDir);
+      if (anyBraveToolEnabled && NodeFS.existsSync(NodePath.join(staged, "manifest.json"))) {
+        extensionDirs.push(staged);
+      }
       if (options?.localExtensionDirs && options.localExtensionDirs.length > 0) {
-        args.push(`--load-extension=${options.localExtensionDirs.join(",")}`);
+        for (const dir of options.localExtensionDirs) {
+          if (!extensionDirs.includes(dir)) extensionDirs.push(dir);
+        }
+      }
+      if (extensionDirs.length > 0) {
+        args.push(`--load-extension=${extensionDirs.join(",")}`);
       }
       return {
         args,

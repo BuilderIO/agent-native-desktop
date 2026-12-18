@@ -675,18 +675,126 @@ export const EditorBackgroundRequest = Schema.Struct({
 export const AppAcquireRequest = Schema.Struct({
   operation: Schema.Literal("acquireApp"),
   app: Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9._-]{1,80}$/)),
-  action: Schema.Literals(["get", "open"]),
+  action: Schema.Literals(["get", "open", "pin_to_dock"]),
 });
 /** Imports a GitHub repository through the launcher's own import dialog. */
 export const AppImportRequest = Schema.Struct({
   operation: Schema.Literal("importGithubApp"),
   repo: Schema.String.check(Schema.isPattern(/^[a-z\d][a-z\d-]{0,38}\/[\w.-]{1,100}$/i)),
 });
+/** Snapshots and verifies the thread's imported local app workspace in a disposable Electron view. */
+export const AppVerifyImportRequest = Schema.Struct({
+  operation: Schema.Literal("verifyImport"),
+  projectId: ProjectId,
+  waitMs: Schema.optionalKey(
+    Schema.Number.check(
+      Schema.isInt(),
+      Schema.isGreaterThanOrEqualTo(500),
+      Schema.isLessThanOrEqualTo(15_000),
+    ),
+  ),
+});
+export type AppVerifyImportRequest = typeof AppVerifyImportRequest.Type;
+export const AppVerifyImportResult = Schema.Struct({
+  status: Schema.Literals(["ready", "repairable", "blocked", "unavailable"]),
+  message: Schema.String,
+  appId: Schema.optionalKey(Schema.String),
+  previewUrl: Schema.optionalKey(Schema.String),
+  snapshotError: Schema.optionalKey(Schema.String),
+  crossOriginIsolated: Schema.optionalKey(Schema.Boolean),
+  hasSharedArrayBuffer: Schema.optionalKey(Schema.Boolean),
+  blank: Schema.optionalKey(Schema.Boolean),
+  consoleErrors: Schema.optionalKey(Schema.Array(Schema.String)),
+  pageErrors: Schema.optionalKey(Schema.Array(Schema.String)),
+  failedRequests: Schema.optionalKey(Schema.Array(Schema.String)),
+  cspViolations: Schema.optionalKey(Schema.Array(Schema.String)),
+  screenshotPath: Schema.optionalKey(Schema.String),
+});
+export type AppVerifyImportResult = typeof AppVerifyImportResult.Type;
 export const AppRecentRequest = Schema.Struct({
   operation: Schema.Literal("openRecentApp"),
   query: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(120))),
   id: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(300))),
 });
+/** Runs the launcher's own Mac app, T3 edition and Desktop update actions. */
+export const AppManageRequest = Schema.Struct({
+  operation: Schema.Literal("manageApp"),
+  target: Schema.Literals(["mac_app", "t3", "desktop"]),
+  action: Schema.Literals(["status", "check", "install", "update"]),
+});
+export const AppManageResult = Schema.Struct({
+  status: Schema.Literals(["ok", "declined", "busy", "unavailable", "failed"]),
+  message: Schema.String,
+  installed: Schema.optionalKey(Schema.Boolean),
+  updateAvailable: Schema.optionalKey(Schema.Boolean),
+  version: Schema.optionalKey(Schema.String),
+  reopenBlocked: Schema.optionalKey(Schema.Boolean),
+  updateReady: Schema.optionalKey(Schema.Boolean),
+});
+/** One in-flight install, update, build, restart, setup or conflict resolution for an app. */
+export const LiveAppJob = Schema.Struct({
+  kind: Schema.Literals(["install", "update", "remove", "build", "restart", "setup", "conflict"]),
+  title: Schema.String,
+  stage: Schema.String,
+  elapsedSeconds: Schema.Number,
+});
+export type LiveAppJob = typeof LiveAppJob.Type;
+export const LiveAppMod = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  installed: Schema.Boolean,
+  enabled: Schema.Boolean,
+});
+export type LiveAppMod = typeof LiveAppMod.Type;
+/** The desktop's live view of one Store or launcher app, read fresh for each turn and tool call. */
+export const LiveAppState = Schema.Struct({
+  appId: Schema.String,
+  displayName: Schema.String,
+  kind: Schema.Literals(["stock-prebuilt", "local-source-dev", "native-external"]),
+  running: Schema.Boolean,
+  mode: Schema.Literals(["stock", "dev"]),
+  devServer: Schema.NullOr(
+    Schema.Struct({
+      url: Schema.String,
+      port: Schema.NullOr(Schema.Number),
+      healthy: Schema.Boolean,
+    }),
+  ),
+  workspace: Schema.NullOr(Schema.String),
+  activeJobs: Schema.Array(LiveAppJob),
+  installedMods: Schema.Array(LiveAppMod),
+  availableModsCount: Schema.Number,
+  lastError: Schema.NullOr(Schema.String),
+});
+export type LiveAppState = typeof LiveAppState.Type;
+export const LiveAppModIds = Schema.Array(
+  Schema.String.check(Schema.isPattern(/^[\w.:@/-]{1,200}$/)),
+).check(Schema.isMinLength(1), Schema.isMaxLength(10));
+/** Reads or changes one app through the launcher's own mod, build, edition and listing actions. */
+export const AppControlRequest = Schema.Struct({
+  operation: Schema.Literal("appControl"),
+  /** Omitted: the app whose tab is active in the calling chat. */
+  app: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9._-]{1,80}$/))),
+  action: Schema.Literals([
+    "state",
+    "listMods",
+    "installMod",
+    "removeMod",
+    "rebuild",
+    "dev",
+    "publish",
+  ]),
+  mods: Schema.optionalKey(LiveAppModIds),
+});
+export type AppControlRequest = typeof AppControlRequest.Type;
+export const AppControlResult = Schema.Struct({
+  status: Schema.Literals(["ok", "busy", "unavailable", "failed", "needs_listing"]),
+  message: Schema.String,
+  state: Schema.optionalKey(LiveAppState),
+  mods: Schema.optionalKey(Schema.Array(LiveAppMod)),
+  workspace: Schema.optionalKey(Schema.String),
+});
+export type AppControlResult = typeof AppControlResult.Type;
 /** Writes a SQL script into the managed DBeaver workspace and opens it there. Never runs SQL. */
 export const DBeaverScriptRequest = Schema.Struct({
   operation: Schema.Literal("dbeaverScript"),
@@ -695,6 +803,7 @@ export const DBeaverScriptRequest = Schema.Struct({
 });
 export const AppAcquireResult = Schema.Struct({
   status: Schema.Literals([
+    "pinned",
     "opened",
     "busy",
     "unavailable",
@@ -726,28 +835,3 @@ export const ChatTabsResult = Schema.Struct({
 export const EditorSceneReadRequest = Schema.Struct({
   operation: Schema.Literal("readElements"),
 });
-
-/** Asks the desktop for the one Git diff a person shared with this discussion; names no repository. */
-export const GitContextRequest = Schema.Struct({
-  operation: Schema.Literal("gitContext"),
-  conversationId: Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9._:-]{1,200}$/)),
-});
-export type GitContextRequest = typeof GitContextRequest.Type;
-
-export const GitContextText = Schema.String.check(Schema.isMaxLength(64_000));
-export const GitContextResult = Schema.Union([
-  Schema.Struct({
-    status: Schema.Literal("shared"),
-    kind: Schema.Literals(["hunk", "line", "review"]),
-    repository: Schema.String.check(Schema.isMaxLength(200)),
-    branch: Schema.NullOr(Schema.String.check(Schema.isMaxLength(200))),
-    headSha: Schema.NullOr(Schema.String.check(Schema.isMaxLength(64))),
-    commitSha: Schema.NullOr(Schema.String.check(Schema.isMaxLength(64))),
-    file: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(1024))),
-    lines: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(40))),
-    truncated: Schema.Boolean,
-    text: GitContextText,
-  }),
-  Schema.Struct({ status: Schema.Literal("revoked") }),
-]);
-export type GitContextResult = typeof GitContextResult.Type;

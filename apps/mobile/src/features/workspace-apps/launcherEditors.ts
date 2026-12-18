@@ -3,7 +3,6 @@ import { msg } from "gt-react-native";
 import { m } from "../../i18n/messages";
 import { DESKTOP_ORIGIN_ALLOWLIST } from "@agent-native/shell/appProfile";
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
-import { isLocalWebEditable, isLocalWebId } from "@t3tools/shared/localWebApps";
 import type { Preferences } from "../../persistence/mobile-preferences";
 
 export type LauncherApps = NonNullable<Preferences["launcherApps"]>;
@@ -76,7 +75,14 @@ export function updateEditor(
 const touchIds = new Set(editors.map(({ id }) => id));
 
 /** Shared catalog entries with no mobile launch URL. They are listed for discovery only. */
-const desktopTools = [
+const desktopTools: readonly {
+  readonly id: string;
+  readonly name: string;
+  readonly category: string;
+  readonly summary: string;
+  readonly source: string;
+  readonly aliases?: readonly string[];
+}[] = [
   {
     id: "t3",
     name: T3_APP_NAME,
@@ -85,6 +91,24 @@ const desktopTools = [
       return m(msg("Customize the code editor and agent workspace."));
     },
     source: "https://github.com/pingdotgg/t3code",
+  },
+  {
+    id: "zed",
+    name: "Zed",
+    category: "Developer tools",
+    get summary() {
+      return m(msg("Edit code in a native GPU-accelerated editor with an isolated profile."));
+    },
+    source: "https://github.com/zed-industries/zed",
+  },
+  {
+    id: "ghostty",
+    name: "Ghostty",
+    category: "Developer tools",
+    get summary() {
+      return m(msg("Run a fast native macOS terminal with an isolated Agent-Native config."));
+    },
+    source: "https://github.com/ghostty-org/ghostty",
   },
   {
     id: "appflowy",
@@ -109,9 +133,59 @@ const desktopTools = [
     name: "HyperFrames",
     category: "Video",
     get summary() {
-      return m(msg("Edit a video on a timeline and preview it locally."));
+      return m(msg("Edit video on a timeline and play it back on your device."));
     },
     source: "https://github.com/heygen-com/hyperframes",
+  },
+  {
+    id: "opendaw",
+    name: "openDAW",
+    category: "Music",
+    get summary() {
+      return m(
+        msg(
+          "Compose, sequence and mix music in a free open-source multitrack digital audio workstation.",
+        ),
+      );
+    },
+    source: "https://github.com/andremichelle/openDAW",
+    aliases: ["DAW", "Ableton", "Ableton Live", "Logic Pro", "GarageBand"],
+  },
+  {
+    id: "musescore",
+    name: "MuseScore Studio",
+    category: "Audio",
+    get summary() {
+      return m(
+        msg("Write sheet music, arrange full scores and audition parts on an Apple silicon Mac."),
+      );
+    },
+    source: "https://github.com/musescore/MuseScore",
+    aliases: ["Sibelius", "Finale", "Dorico", "sheet music", "notation"],
+  },
+  {
+    id: "helio",
+    name: "Helio",
+    category: "Audio",
+    get summary() {
+      return m(
+        msg("Sketch melodies and arrange music in a piano roll sequencer on an Apple silicon Mac."),
+      );
+    },
+    source: "https://github.com/helio-fm/helio-sequencer",
+    aliases: ["FL Studio", "piano roll", "MIDI sequencer"],
+  },
+  {
+    id: "audacity",
+    name: "Audacity",
+    category: "Audio",
+    get summary() {
+      return m(
+        msg("Edit multitrack audio offline in an isolated workspace on an Apple silicon Mac."),
+      );
+    },
+    source: "https://github.com/audacity/audacity",
+    aliases: ["Adobe Audition", "GarageBand", "audio editor", "podcast"],
   },
   {
     id: "plannotator",
@@ -142,14 +216,26 @@ const desktopTools = [
   },
   {
     id: "code-server",
-    name: "Code OSS",
+    name: "VS Code (Open Source)",
     category: "Developer tools",
     get summary() {
       return m(
-        msg("Edit a local project in Code OSS with Open VSX extensions and a private profile."),
+        msg("Open-source VS Code editor with a built-in terminal, Git and Open VSX extensions."),
       );
     },
     source: "https://github.com/coder/code-server",
+    aliases: ["VS Code", "vscode", "Visual Studio Code", "Code OSS"],
+  },
+  {
+    id: "univer",
+    name: "Univer Sheets",
+    category: "Spreadsheets",
+    get summary() {
+      return m(
+        msg("Build spreadsheets that save on this Mac and ask your agent about selected cells."),
+      );
+    },
+    source: "https://github.com/dream-num/univer",
   },
   {
     id: "openclaw",
@@ -282,8 +368,6 @@ const desktopTools = [
     source: "https://github.com/dreampuf/GraphvizOnline",
   },
 ];
-// A local web app is advertised only once the desktop can Get it, so Memos stays out of this list
-// until prompt editing enables it.
 export const desktopOnlyApps = [...desktopTools, ...artcraftCatalog].filter(
-  ({ id }) => !touchIds.has(id) && (!isLocalWebId(id) || isLocalWebEditable(id)),
+  ({ id }) => !touchIds.has(id),
 );

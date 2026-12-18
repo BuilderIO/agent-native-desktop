@@ -1,10 +1,10 @@
-# Compare OCR
+# Compare scanned text
 
-Compare a fresh scan with the text already in your PDF. Replace only the regions that read better in the new scan.
+Check what changed and replace only the words you choose.
 
 ## Behavior and checks
 
-In OCR Verify, let me compare a scan’s embedded text with fresh local OCR. Highlight each mismatch without covering the scan. Show both readings side by side and let me keep or replace each region. Apply the selected replacements in one undoable edit. On a synthetic scan, keep one region, replace another, then save and reopen. Check that the image stays intact and search finds each word only once.
+In OCR Verify, let me compare a scan’s embedded text with fresh local OCR. Highlight each mismatch without covering the scan. Show one selectable before/after row per change with a zoomed change inspector and native checkbox to keep or replace each region. Apply the selected replacements in one undoable edit with a single apply count. On a synthetic scan, keep one region, replace another, then save and reopen. Check that the image stays intact and search finds each word only once.
 
 ## Source and adaptation
 
@@ -27,4 +27,4 @@ Start with the pinned pdfcraft source and read the hunks in `changes.patch` alon
 
 ## Verify and undo
 
-Build with the host adapter. Check “Choose which scanned words to replace.” in the running app, reopen the document or workspace and verify neighboring controls still work. Compare the staged diff before accepting it. Discard a failed preview. Use Undo to restore the previous edition and verify its behavior and saved content.
+Build with the host adapter. Check “Check what changed and replace only the words you choose.” in the running app, reopen the document or workspace and verify neighboring controls still work. Compare the staged diff before accepting it. Discard a failed preview. Use Undo to restore the previous edition and verify its behavior and saved content.

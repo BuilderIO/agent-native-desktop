@@ -2,18 +2,18 @@
   "schemaVersion": 1,
   "id": "pdfcraft-ocr",
   "app": "pdfcraft",
-  "title": "Compare OCR",
-  "description": "Compare a fresh scan with the text already in your PDF. Replace only the regions that read better in the new scan.",
-  "summary": "Choose which scanned words to replace.",
+  "title": "Compare scanned text",
+  "description": "Check what changed and replace only the words you choose.",
+  "summary": "Check what changed and replace only the words you choose.",
   "base": "1955e5635f37405e001a086eb00f06762d3296a7",
   "version": 1,
   "defaultOn": false,
   "icon": "assets/icon.svg",
-  "promoTile": "assets/promo.png",
+  "promoTile": "assets/preview-1.webp",
   "screenshots": ["assets/preview-1.webp", "assets/preview-2.webp"],
   "author": "Agent Native",
   "kind": "source",
   "metadata": {
-    "intent": "In OCR Verify, let me compare a scan’s embedded text with fresh local OCR. Highlight each mismatch without covering the scan. Show both readings side by side and let me keep or replace each region. Apply the selected replacements in one undoable edit. On a synthetic scan, keep one region, replace another, then save and reopen. Check that the image stays intact and search finds each word only once."
+    "intent": "In OCR Verify, let me compare a scan’s embedded text with fresh local OCR. Highlight each mismatch without covering the scan. Show one selectable before/after row per change with a zoomed change inspector and native checkbox to keep or replace each region. Apply the selected replacements in one undoable edit with a single apply count. On a synthetic scan, keep one region, replace another, then save and reopen. Check that the image stays intact and search finds each word only once."
   }
 }

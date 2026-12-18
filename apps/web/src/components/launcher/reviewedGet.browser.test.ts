@@ -74,7 +74,9 @@ function fixture(defaultRuntimeMode?: string, projectMode?: string) {
     if (action === "reviewedApply") return { applied: true };
     return {};
   });
+  const confirm = vi.fn(async () => true);
   const host = {
+    requestConfirmDialog: confirm,
     config,
     localId: environmentId,
     currentConfig: () => config,
@@ -93,7 +95,7 @@ function fixture(defaultRuntimeMode?: string, projectMode?: string) {
   const running = Promise.withResolvers<void>();
   const finish = Promise.withResolvers<void>();
   wait.mockImplementation(async ({ predicate }: { predicate: (value: unknown) => boolean }) => {
-    const turn = start.mock.calls[0]?.[0] as
+    const turn = start.mock.calls.at(-1)?.[0] as
       | { input: { message: { messageId: string } } }
       | undefined;
     if (!turn) return true;
@@ -107,6 +109,8 @@ function fixture(defaultRuntimeMode?: string, projectMode?: string) {
   });
   return {
     host,
+    confirm,
+    config,
     start,
     source,
     running,
@@ -135,6 +139,7 @@ it.each([
     expect(connected(f.host, null)).toBe(true);
     f.finish.resolve();
     await f.run(false);
+    expect(f.confirm).toHaveBeenCalledTimes(expected === "approval-required" ? 1 : 0);
     expect(f.start).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         input: expect.objectContaining({
@@ -187,3 +192,131 @@ it("keeps a cancelled turn's copy until the original chat stops writing", async 
   expect(f.source).toHaveBeenCalledTimes(2);
   expect(f.source).toHaveBeenLastCalledWith({ action: "reviewedDiscard", id: item.id, workspace });
 });
+
+it("does not substitute an eligible account for the connected account without a source model", () => {
+  const { config, host } = fixture();
+  const selected = config.providers[0]!;
+  const other = ProviderInstanceId.make("other");
+  config.providers.push({ ...selected, instanceId: other });
+  Object.assign(config.settings.providerInstances, {
+    other: config.settings.providerInstances.selected,
+  });
+  selected.models = selected.models.filter((model) => model.slug === "current");
+  expect(connected(host, null)).toBe(false);
+  expect(connected(host, null, other)).toBe(true);
+});
+
+it("sends a verification correction to the exact source thread without another bootstrap", async () => {
+  const f = fixture("approval-required");
+  const modelSelection = { instanceId, model: "gpt-6.3-sol" };
+  shell.mockReturnValue({
+    projectId,
+    modelSelection,
+    interactionMode: "default",
+    runtimeMode: "approval-required",
+  });
+  const repair = { applied: false, repair: "Fix the missing import." };
+  f.source
+    .mockResolvedValueOnce({ workspace, prompt: "Restore classic tools" })
+    .mockResolvedValueOnce({ patch: "wrong" })
+    .mockResolvedValueOnce(repair);
+  f.finish.resolve();
+  await f.run(false);
+  expect(f.start).toHaveBeenCalledTimes(2);
+  const first = f.start.mock.calls[0]![0] as {
+    input: { threadId: string; message: { messageId: string } };
+  };
+  expect(f.start.mock.calls[1]![0]).toMatchObject({
+    environmentId,
+    input: {
+      threadId: first.input.threadId,
+      runtimeMode: "approval-required",
+      modelSelection,
+      message: {
+        messageId: expect.not.stringMatching(first.input.message.messageId),
+        context: {
+          records: [
+            expect.objectContaining({
+              payload: {
+                mod: true,
+                instructions: expect.stringContaining("Fix the missing import."),
+              },
+            }),
+          ],
+        },
+      },
+    },
+  });
+  expect(f.start.mock.calls[1]![0]).not.toHaveProperty("input.bootstrap");
+  expect(f.source).toHaveBeenLastCalledWith({
+    action: "reviewedApply",
+    id: item.id,
+    workspace,
+    reviewedPatch: "exact patch",
+  });
+});
+
+it("requires an account when the provider disconnects before turn creation", async () => {
+  const f = fixture();
+  expect(connected(f.host, null)).toBe(true);
+  f.host.currentConfig = () => undefined;
+  await expect(f.run(false)).rejects.toMatchObject({ kind: "needs-account" });
+  expect(f.start).not.toHaveBeenCalled();
+  expect(f.source).toHaveBeenLastCalledWith({ action: "reviewedDiscard", id: item.id, workspace });
+});
+
+it("leaves the working edition unchanged when supervised installation is declined", async () => {
+  const f = fixture("approval-required");
+  f.confirm.mockResolvedValueOnce(false);
+  f.finish.resolve();
+  await expect(f.run(false)).rejects.toThrow();
+  expect(f.confirm.mock.calls[0]?.join(" ")).toContain("Classic UI");
+  expect(f.source.mock.calls.map(([request]) => request.action)).toEqual([
+    "reviewedAdapt",
+    "reviewedInspect",
+    "reviewedDiscard",
+  ]);
+});
+
+it.each([true, false])(
+  "sends an update repair only after claiming its exact failure (%s)",
+  async (claimed) => {
+    const f = fixture("auto");
+    const claim = vi.fn(async () => claimed);
+    f.finish.resolve();
+    const run = applyReviewedGet(
+      f.host,
+      {
+        ...item,
+        installed: true,
+        updateAvailable: true,
+        operation: "update",
+        attempt: { id: "attempt", requestedId: item.id, operation: "update", phase: "failed" },
+      },
+      null,
+      f.controller.signal,
+      vi.fn(),
+      vi.fn(),
+      undefined,
+      undefined,
+      claim,
+    );
+    if (claimed) {
+      await run;
+      expect(f.start).toHaveBeenCalledOnce();
+      expect(f.source).toHaveBeenLastCalledWith(
+        expect.objectContaining({ action: "reviewedApply" }),
+      );
+    } else {
+      await expect(run).rejects.toThrow();
+      expect(f.start).not.toHaveBeenCalled();
+      expect(f.source).not.toHaveBeenCalledWith(
+        expect.objectContaining({ action: "reviewedApply" }),
+      );
+    }
+    expect(claim).toHaveBeenCalledOnce();
+    expect(f.source).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "reviewedAdapt", attemptId: "attempt" }),
+    );
+  },
+);

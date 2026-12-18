@@ -189,7 +189,7 @@ async function proveGraph(app: OpenApp, base: string, evidence: string) {
 
 // oxlint-disable-next-line t3code/no-test-timeout-or-unreasoned-skip -- A real download and install takes minutes and only runs when asked for.
 it.skipIf(!enabled)(
-  "installs, runs a model-free graph on a private socket, adds the starter mods and undoes them",
+  "installs, runs a model-free graph on a private socket, preserves changes to the starter workflow",
   { timeout: 1_500_000 },
   async () => {
     const output = await NodeFSP.mkdtemp(
@@ -197,14 +197,12 @@ it.skipIf(!enabled)(
     );
     await runLocalWebE2e(
       comfyui,
-      async ({ open, setMod, base, log }) => {
+      async ({ open, base, log }) => {
         let app = await open();
         let client = gatewayClient(app);
         const stock = await client.get("/");
         expect(stock.status).toBe(200);
         expect(stock.text).toContain("/__local-web/app-fix.js");
-        for (const mod of comfyui.mods ?? [])
-          expect(stock.text).not.toContain(`/__local-web/${mod.id}.`);
         expect((await fetch(app.origin + "/system_stats")).status).toBe(403);
         const proof = await proveGraph(app, NodePath.join(base, comfyui.id), output);
         log.step("ran EmptyImage to ImageInvert to PreviewImage on the CPU", {
@@ -228,30 +226,18 @@ it.skipIf(!enabled)(
         await NodeFSP.writeFile(mine, `${starterWorkflow}\n`);
         log.step("the model-free starter workflow is listed in the person's Workflows");
 
-        const starters = comfyui.mods ?? [];
-        const toggle = async (on: boolean) => {
-          await app.stop();
-          for (const mod of starters) await setMod(mod.id, on);
-          app = await open();
-          client = gatewayClient(app);
-        };
-        await toggle(true);
-        const modded = await client.get("/");
-        for (const mod of starters) {
-          expect(modded.text).toContain(`/__local-web/${mod.id}.js`);
-          expect((await client.get(`/__local-web/${mod.id}.js`)).text).toBe(mod.script);
-        }
+        await app.stop();
+        app = await open();
+        client = gatewayClient(app);
         expect((await client.get(saved)).text).toBe(`${starterWorkflow}\n`);
-        await toggle(false);
-        const off = (await client.get("/")).text;
-        for (const mod of starters) expect(off).not.toContain(`/__local-web/${mod.id}.`);
+
         // Deleting the starter is final: it does not come back on the next launch.
         await NodeFSP.rm(mine);
         await app.stop();
         app = await open();
         client = gatewayClient(app);
         expect((await client.get(saved)).status).toBe(404);
-        log.step("both starter mods served, then removed");
+        log.step("the starter workflow stayed deleted after reopening");
       },
       output,
     );

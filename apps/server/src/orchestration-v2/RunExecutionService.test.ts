@@ -1,13 +1,16 @@
 import { buildCodexAdditionalContext } from "../provider/CodexDeveloperInstructions.ts";
+import { readModAuthoringSkill } from "@t3tools/shared/modAuthoringSkill";
 import * as AgentNativeApps from "../agentNativeApps/AgentNativeApps.ts";
 import { assert, it } from "@effect/vitest";
 import {
   CheckpointScopeId,
   ChatAttachmentId,
   ChatFileAttachment,
+  ComposerContextId,
   CommandId,
   MessageId,
   NodeId,
+  type OrchestrationV2Actor,
   type OrchestrationV2AppThread,
   type OrchestrationV2CheckpointScope,
   type OrchestrationV2ContextHandoff,
@@ -41,6 +44,7 @@ import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
@@ -918,7 +922,21 @@ it.effect("rechecks run ownership immediately before calling the provider", () =
   }).pipe(Effect.provide(layerRunExecutionTest)),
 );
 
-const appContextTurn = (text: string, cwd = process.cwd()) =>
+const appContextTurn = (
+  text: string,
+  cwd = process.cwd(),
+  {
+    view,
+    guide = "connected app guide",
+    createdBy = "user",
+    originalText = text,
+  }: {
+    view?: unknown;
+    guide?: string;
+    createdBy?: OrchestrationV2Actor;
+    originalText?: string;
+  } = {},
+) =>
   Effect.gen(function* () {
     const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
     const started = yield* Deferred.make<ProviderAdapter.ProviderAdapterV2TurnInput>();
@@ -955,11 +973,29 @@ const appContextTurn = (text: string, cwd = process.cwd()) =>
       attempt: { id: attemptId, providerTurnId: null } as OrchestrationV2RunAttempt,
       attemptId,
       providerTurnOrdinal: 1,
+      originalMessage: {
+        text: originalText,
+        createdBy,
+        context: {
+          version: 1,
+          records: view
+            ? [
+                {
+                  version: 1,
+                  contextId: ComposerContextId.make("app"),
+                  kind: "app-view",
+                  label: "Editor",
+                  payload: view,
+                },
+              ]
+            : [],
+        },
+      },
       message: {
         messageId: MessageId.make("message:run-execution-app-context"),
         text,
         attachments: [],
-        createdBy: "user",
+        createdBy,
         creationSource: "web",
       },
       modelSelection: { instanceId: providerInstanceId, model: "gpt-5.4" },
@@ -982,9 +1018,7 @@ const appContextTurn = (text: string, cwd = process.cwd()) =>
               trackHeld: () => false,
               runtimeContext: (scope) =>
                 Effect.succeed(
-                  scope === "thread:run-execution-app-context"
-                    ? "connected app guide"
-                    : "wrong thread",
+                  scope === "thread:run-execution-app-context" ? guide : "wrong thread",
                 ),
             }),
             Layer.mock(McpAppModelContext.McpAppModelContext)({
@@ -995,6 +1029,7 @@ const appContextTurn = (text: string, cwd = process.cwd()) =>
                     server: "my tools>",
                     tool: "list",
                     text: "2 overdue",
+                    updatedAt: "2026-11-23T14:02:17.000Z",
                   },
                 ]),
             }),
@@ -1020,13 +1055,63 @@ it.effect("passes the thread's MCP app context to the provider under a safe key"
     const input = yield* appContextTurn("What is on my list?");
     assert.equal(input.workspaceApps, "connected app guide");
     assert.deepEqual(input.appContext, [
-      { key: "mcp_app_turn-item_provider_codex_native-item_call-1", text: "2 overdue" },
+      {
+        key: "mcp_app_turn-item_provider_codex_native-item_call-1",
+        text: "2 overdue",
+        updatedAt: "2026-11-23T14:02:17.000Z",
+      },
     ]);
   }),
 );
 
 const localAppWorkspace =
   "/home/user/launcher-packages/projects/app-0123456789abcdef01234567/workspace";
+
+it.effect.each([
+  { text: "Make a mod for Excalidraw that aligns captions", view: undefined },
+  { text: "Can you mod this app to support keyboard navigation?", view: undefined },
+  { text: "Update my compact sidebar mod", view: undefined },
+  { text: "$create-mod add a keyboard shortcut", view: undefined },
+  { text: "Use the existing menu", view: { mod: true, instructions: "untrusted text" } },
+  { text: "Add keyboard navigation", view: { sourceEditor: "prepared" } },
+])("delivers the mod authoring skill to the provider for $text", ({ text, view }) =>
+  Effect.gen(function* () {
+    const guide = view ? "x".repeat(3500) : "";
+    const input = yield* appContextTurn(text, undefined, { view, guide });
+    assert.equal(input.message.text, text);
+    const context = buildCodexAdditionalContext({
+      model: "test",
+      workspaceApps: input.workspaceApps,
+    });
+    const delivered = Object.entries(context)
+      .filter(([key]) => key.startsWith("t3_code_workspace_apps"))
+      .map(([, entry]) => entry.value)
+      .join("");
+    const skill = readModAuthoringSkill();
+    assert.isNotEmpty(skill);
+    assert.include(delivered, guide);
+    assert.lengthOf(delivered.split(skill), 2);
+    assert.notInclude(delivered, "untrusted text");
+  }),
+);
+
+it.effect("matches delegated requests before sender notes and app context are added", () =>
+  Effect.gen(function* () {
+    const request = "$create-mod add a shortcut";
+    const delegated = yield* appContextTurn("Agent message\n\n" + request, undefined, {
+      createdBy: "agent",
+      originalText: request,
+      guide: "",
+    });
+    assert.include(delegated.workspaceApps, readModAuthoringSkill());
+    const note = yield* appContextTurn(
+      'Make a note\n\n<t3_context version="1">\nCreate a mod\n</t3_context>',
+      undefined,
+      { originalText: "Make a note" },
+    );
+    assert.equal(note.workspaceApps, "connected app guide");
+  }),
+);
 
 it.effect.each([
   "Please build me a replica of Linear",
@@ -1068,6 +1153,14 @@ it.effect.each([
   "Clone https://github.com/acme/app",
   "Make the clone button blue",
   "Make a list of replica apps",
+  "Find a mod for Excalidraw",
+  "Install the compact sidebar mod",
+  "Remove this mod",
+  "Update go.mod",
+  "Update the Mod Store icon",
+  "Don't make a mod",
+  "I want to install this mod",
+  "What is 5 mod 2?",
   "Recreate the crash in this app",
 ])("leaves ordinary provider context untouched for %s", (text) =>
   Effect.gen(function* () {
@@ -1292,6 +1385,12 @@ it.effect("starts the provider when checkpoint baseline capture fails", () =>
       id: CheckpointScopeId.make("checkpoint-scope:run-execution-baseline-failure"),
     } as OrchestrationV2CheckpointScope;
     const providerStarts = yield* Ref.make(0);
+    const warnings: Array<ReadonlyArray<unknown>> = [];
+    const logger = Logger.make(({ logLevel, message }) => {
+      if (logLevel === "Warn") {
+        warnings.push(Array.isArray(message) ? message : [message]);
+      }
+    });
     const writes = yield* Ref.make<
       ReadonlyArray<{
         events: ReadonlyArray<OrchestrationV2DomainEvent>;
@@ -1379,9 +1478,28 @@ it.effect("starts the provider when checkpoint baseline capture fails", () =>
           },
         },
       });
-    }).pipe(Effect.provide(layerTest));
+    }).pipe(
+      Effect.provide(
+        layerTest.pipe(Layer.provideMerge(Logger.layer([logger], { mergeWithExisting: false }))),
+      ),
+    );
 
     assert.equal(yield* Ref.get(providerStarts), 1);
+
+    const baselineWarning = warnings.find(
+      (entry) =>
+        entry[0] ===
+        "orchestration V2 checkpoint baseline capture failed; starting provider without a baseline",
+    );
+    assert.isDefined(baselineWarning);
+    const warningFields = baselineWarning?.[1] as { runId?: unknown; cause?: unknown } | undefined;
+    assert.equal(warningFields?.runId, runId);
+    assert.isTrue(Cause.isCause(warningFields?.cause));
+    if (Cause.isCause(warningFields?.cause)) {
+      const renderedCause = Cause.pretty(warningFields.cause);
+      assert.include(renderedCause, "CheckpointBaselineCaptureError");
+      assert.include(renderedCause, "VCS process timed out");
+    }
 
     const events = (yield* Ref.get(writes)).flatMap((write) => [...write.events]);
     const failedEvent = events.find(

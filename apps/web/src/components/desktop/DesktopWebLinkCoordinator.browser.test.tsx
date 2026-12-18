@@ -6,13 +6,18 @@ import { expect, it, vi } from "vite-plus/test";
 
 import { act, render, stubGlobal } from "../../../test/render";
 
+const { acquireById } = vi.hoisted(() => ({
+  acquireById: vi.fn(async (_id: string, _action: string) => ({ status: "opened" as const })),
+}));
 const state = vi.hoisted(() => ({
   projects: [] as EnvironmentProject[],
   routeParams: {} as Record<string, string>,
   preview: vi.fn(),
   openLink: vi.fn(async () => undefined),
   navigate: vi.fn(async (): Promise<void> => undefined),
-  openScratchProject: vi.fn(async () => null),
+  openScratchProject: vi.fn(async (): Promise<EnvironmentProject | null> => null),
+  terminalDraft: vi.fn(),
+  openDraft: vi.fn(),
   confirm: vi.fn(async (_message: string) => true),
   connectPairing: vi.fn(async (_input: { pairingUrl: string }) => ({ _tag: "Success" })),
   localEnvironmentDisabled: false,
@@ -77,6 +82,10 @@ vi.mock(import("../../hooks/useScratchProject"), async (original) => ({
   })) as never,
 }));
 
+vi.mock("../launcher/sourceClient", () => ({ source: state.terminalDraft }));
+
+vi.mock("../../hooks/useHandleNewThread", () => ({ useNewThreadHandler: () => state.openDraft }));
+
 vi.mock(import("../../browser/browserController"), async (original) => ({
   ...(await original()),
   readAiBrowserSettings: () => ({
@@ -88,6 +97,10 @@ vi.mock(import("../../browser/browserController"), async (original) => ({
 }));
 vi.mock("../../state/use-atom-query-runner", () => ({
   useAtomQueryRunner: () => state.preview,
+}));
+vi.mock("../launcher/library", async (original) => ({
+  ...(await original<typeof import("../launcher/library")>()),
+  acquireById,
 }));
 vi.mock("../../browser/useOpenLink", () => ({ useOpenLink: () => state.openLink }));
 vi.mock(import("../../confirmDialog"), async (original) => ({
@@ -109,6 +122,7 @@ vi.mock(import("../../state/use-atom-command"), async (original) => {
   };
 });
 
+import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../../rpc/atomRegistry";
 import { allReachableShellsLiveAtom } from "../../state/shell";
 import { selectThreadDiffPanelSelection, useDiffPanelStore } from "../../diffPanelStore";
@@ -197,6 +211,29 @@ async function mount(...urls: string[]) {
   );
   return stack.move();
 }
+
+it("opens a Ghostty request as an unsent draft without routing terminal content through a URL", async () => {
+  setup();
+  const slug = "abcdef0123456789abcdef0123456789";
+  state.terminalDraft.mockResolvedValueOnce({ ghosttyPrompt: "Explain this build error." });
+  state.openScratchProject.mockResolvedValueOnce(project);
+  const draftId = DraftId.make("new-terminal-draft");
+  state.openDraft.mockResolvedValueOnce({ draftId });
+  await using _coordinator = await mount(`t3code://ghostty-draft?id=${slug}`);
+  await vi.waitFor(() =>
+    expect(useComposerDraftStore.getState().getComposerDraft(draftId)?.prompt).toBe(
+      "Explain this build error.",
+    ),
+  );
+  useComposerDraftStore.getState().clearDraftThread(draftId);
+  expect(state.terminalDraft).toHaveBeenCalledWith({
+    action: "nativeExternalConsumeGhosttyDraft",
+    id: "ghostty",
+    slug,
+  });
+  expect(state.navigate).not.toHaveBeenCalled();
+  expect(state.openBrowser).not.toHaveBeenCalled();
+});
 
 it("holds a launch PR link until project discovery settles, then opens the PR view", async () => {
   setup();
@@ -381,4 +418,15 @@ it("routes a Store link to the launcher without opening a guest, conversation, o
   expect(state.openLink).not.toHaveBeenCalled();
   expect(state.openScratchProject).not.toHaveBeenCalled();
   expect(state.confirm).not.toHaveBeenCalled();
+});
+
+it("opens a Store app from its Mac app shortcut in the launcher", async () => {
+  setup();
+  await using _coordinator = await mount(
+    "agent-native-shortcut:open?href=" + encodeURIComponent("agentnative-app://open/figcraft"),
+  );
+  await vi.waitFor(() => expect(acquireById).toHaveBeenCalledExactlyOnceWith("figcraft", "open"));
+  expect(state.navigate).toHaveBeenCalledWith({ to: "/", search: {}, hash: "" });
+  expect(state.openBrowser).not.toHaveBeenCalled();
+  expect(state.openLink).not.toHaveBeenCalled();
 });

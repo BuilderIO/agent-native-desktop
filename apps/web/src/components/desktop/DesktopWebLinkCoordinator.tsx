@@ -8,10 +8,12 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
-import { readAppShortcutLink } from "@t3tools/shared/appShortcutLink";
+import { readAppShortcutLink, readEditorShortcutHref } from "@t3tools/shared/appShortcutLink";
 import { readDesktopOnboardingResume } from "@t3tools/shared/labsDesktopOnboarding";
 import { readStoreLink } from "@t3tools/shared/storeLink";
-import { promptLinkAppPath } from "@t3tools/shared/promptLinks";
+import { source } from "../launcher/sourceClient";
+import { placeLinkedPrompt } from "../promptLinks/linkedPrompt";
+import { promptLinkAppPath, sanitizeLinkedPrompt } from "@t3tools/shared/promptLinks";
 import { readPairingAppLink, resolveRemotePairingTarget } from "@t3tools/shared/remote";
 import { useRouter } from "@tanstack/react-router";
 import * as Effect from "effect/Effect";
@@ -30,7 +32,7 @@ import { isLocalEnvironmentDisabled } from "../../localEnvironment";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
 import { useNavigateToLauncher } from "../../hooks/useNavigateToLauncher";
-import { requestStoreDetail } from "../launcher/library";
+import { acquireById, requestStoreDetail } from "../launcher/library";
 import { useScratchProject } from "../../hooks/useScratchProject";
 import { useClientSettings } from "../../hooks/useSettings";
 import { useOpenChangeRequestLink } from "../../lib/openPullRequestLink";
@@ -224,6 +226,42 @@ export function DesktopWebLinkCoordinator() {
 
   const navigateToLauncher = useNavigateToLauncher();
   const openLink = useEffectEvent(async (url: string) => {
+    const connectProvider =
+      /^(?:t3code(?:-dev)?|agent-native-proof):\/\/ghostty-connect\/?\?provider=(claude|chatgpt)$/.exec(
+        url,
+      );
+    if (connectProvider?.[1]) {
+      await router.navigate({ to: "/settings/providers" });
+      return;
+    }
+    const draft =
+      /^(?:t3code(?:-dev)?|agent-native-proof):\/\/ghostty-draft\/?\?id=([a-f0-9]{32})$/.exec(url);
+    if (draft?.[1]) {
+      const failed = () => {
+        toastManager.add({
+          type: "error",
+          title: gt("Couldn’t open the draft. Try again in Ghostty."),
+        });
+      };
+      try {
+        const { ghosttyPrompt } = await source({
+          action: "nativeExternalConsumeGhosttyDraft",
+          id: "ghostty",
+          slug: draft[1],
+        });
+        if (!ghosttyPrompt) return failed();
+        const environmentId = scratchEnvironmentId(primaryEnvironment?.environmentId ?? null);
+        const project =
+          environmentId && (await openScratchProject(environmentId, gt("Could not open the link")));
+        if (!project) return failed();
+        const opened = await openThread(scopeProjectRef(project.environmentId, project.id));
+        if (!opened) return failed();
+        placeLinkedPrompt(opened.draftId, sanitizeLinkedPrompt(ghosttyPrompt));
+      } catch {
+        failed();
+      }
+      return;
+    }
     const store = readStoreLink(url);
     if (store) {
       await navigateToLauncher("store");
@@ -237,7 +275,17 @@ export function DesktopWebLinkCoordinator() {
     }
     const shortcutApp = readAppShortcutLink(url);
     if (shortcutApp !== null) {
-      if (!openWorkspaceAppLink(shortcutApp)) reportFailure(shortcutApp);
+      const editor = readEditorShortcutHref(shortcutApp);
+      if (editor !== null) {
+        await navigateToLauncher();
+        const result = await acquireById(editor, "open");
+        if (
+          result.status === "unavailable" ||
+          result.status === "busy" ||
+          result.status === "failed"
+        )
+          reportFailure(editor, "detail" in result ? result.detail : editor);
+      } else if (!openWorkspaceAppLink(shortcutApp)) reportFailure(shortcutApp);
       return;
     }
     const pairingUrl = readPairingAppLink(url);

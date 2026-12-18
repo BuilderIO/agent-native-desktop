@@ -29,6 +29,7 @@ import * as DesktopBackendPortSelection from "../backend/DesktopBackendPortSelec
 import * as DesktopHomeOwner from "../backend/DesktopHomeOwner.ts";
 import * as DesktopLocalEnvironmentAuth from "../backend/DesktopLocalEnvironmentAuth.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
+import * as DesktopLegacyAppPrompt from "./DesktopLegacyAppPrompt.ts";
 import * as DesktopLegacyLocalStorage from "./DesktopLegacyLocalStorage.ts";
 import * as DesktopLifecycle from "./DesktopLifecycle.ts";
 import * as DesktopLinuxUrlHandler from "./DesktopLinuxUrlHandler.ts";
@@ -211,12 +212,13 @@ const startLocalBackend = Effect.gen(function* () {
       platform: environment.platform,
     });
   }
+  let waitlistOrigin: URL | undefined;
   yield* electronProtocol.registerDesktopProtocol({
     ...(servePackage ? { servePackage } : {}),
     scheme: ElectronProtocol.getDesktopScheme(environment.isDevelopment),
     ...(environment.isDevelopment
       ? { targetOrigin: Option.getOrThrow(environment.devServerUrl) }
-      : { assetDirectory: environment.clientAssetsDir }),
+      : { assetDirectory: environment.clientAssetsDir, waitlistOrigin: () => waitlistOrigin }),
     clerkFrontendApiHostname: DesktopClerk.desktopClerkFrontendApiHostname,
   });
   yield* installDesktopIpcHandlers();
@@ -281,6 +283,7 @@ const startLocalBackend = Effect.gen(function* () {
   }
   const serverExposureState = yield* serverExposure.configureFromSettings({ port: backendPort });
   const backendConfig = yield* serverExposure.backendConfig;
+  waitlistOrigin = backendConfig.httpBaseUrl;
   yield* logBootstrapInfo("bootstrap resolved backend endpoint", {
     baseUrl: backendConfig.httpBaseUrl.href,
   });
@@ -370,6 +373,7 @@ const bootstrap = Effect.fn("desktop.bootstrap")(function* (backendStarted: bool
     }
     // `t3 <dir>` still reaches the renderer, which opens it on this machine's connected service.
     yield* startAppActivation;
+    yield* Effect.forkScoped(DesktopLegacyAppPrompt.run);
     return;
   }
 
@@ -383,6 +387,7 @@ const bootstrap = Effect.fn("desktop.bootstrap")(function* (backendStarted: bool
     yield* desktopWindow.ensureMain;
   }
   yield* startAppActivation;
+  yield* Effect.forkScoped(DesktopLegacyAppPrompt.run);
   yield* Effect.forkScoped((yield* DesktopWslBackend.DesktopWslBackend).reconcile);
 });
 

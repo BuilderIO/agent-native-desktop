@@ -1,5 +1,10 @@
 import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 import { cancelForcedQuit, prepareForcedQuit } from "../app/QuitConfirmation.ts";
+import {
+  confirmUnsavedEditorsQuit,
+  flushWatchedEditors,
+  hasWatchedEditorWindows,
+} from "../window/UnsavedEditors.ts";
 import { localModWorkActive } from "../electron/LocalModActivity.ts";
 import * as DesktopUpdateSafety from "./DesktopUpdateSafety.ts";
 import { shouldAutoApplyUpdate } from "./autoApply.ts";
@@ -263,7 +268,8 @@ function redactMessage(message: string): string {
       /\b[\w-]*(?:token|password|secret|credential|api[_-]?key)[\w-]*\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi,
       "[redacted credential]",
     )
-    .slice(0, 512);
+    .slice(0, 512)
+    .replace(/\p{Surrogate}$/u, "");
 }
 
 function summarizeCause(cause: unknown, depth: number): string {
@@ -300,7 +306,9 @@ function summarizeCause(cause: unknown, depth: number): string {
 
 export function describeUpdateErrorCause(cause: unknown): string {
   try {
-    return summarizeCause(cause, 0).slice(0, 1024);
+    return summarizeCause(cause, 0)
+      .slice(0, 1024)
+      .replace(/\p{Surrogate}$/u, "");
   } catch {
     return "UnknownError";
   }
@@ -658,11 +666,21 @@ export const make = Effect.gen(function* () {
   // The flag is shared updater state, so callers flip it only while holding a reservation.
   const runUpdaterCheck = Effect.fn("desktop.updates.runUpdaterCheck")(function* (
     allowDowngrade: boolean,
+    holdDownload: boolean,
   ) {
     const restoreDowngrade = yield* electronUpdater.allowDowngrade;
+    const restoreAutoDownload = yield* electronUpdater.autoDownload;
     if (allowDowngrade) yield* electronUpdater.setAllowDowngrade(true);
+    // With autoDownload on, a feed that still serves the staged version makes electron-updater
+    // download it again, and Squirrel.Mac deletes the staged bundle before the install runs.
+    if (holdDownload) yield* electronUpdater.setAutoDownload(false);
     return yield* electronUpdater.checkForUpdates.pipe(
-      Effect.ensuring(electronUpdater.setAllowDowngrade(restoreDowngrade).pipe(Effect.ignore)),
+      Effect.ensuring(
+        Effect.all([
+          electronUpdater.setAllowDowngrade(restoreDowngrade),
+          holdDownload ? electronUpdater.setAutoDownload(restoreAutoDownload) : Effect.void,
+        ]).pipe(Effect.ignore),
+      ),
     );
   });
 
@@ -670,6 +688,7 @@ export const make = Effect.gen(function* () {
     reason: string,
     actionReservation: "acquire" | "held" = "acquire",
     allowDowngrade = false,
+    holdDownload = false,
   ) {
     yield* Effect.annotateCurrentSpan({ reason });
     if (yield* Ref.get(desktopState.quitting)) return false;
@@ -695,7 +714,7 @@ export const make = Effect.gen(function* () {
       }
       yield* logUpdaterInfo("checking for updates", { reason });
 
-      return yield* runUpdaterCheck(allowDowngrade).pipe(
+      return yield* runUpdaterCheck(allowDowngrade, holdDownload).pipe(
         Effect.as(true),
         Effect.catchTags({
           ElectronUpdaterCheckForUpdatesError: Effect.fn(
@@ -759,6 +778,7 @@ export const make = Effect.gen(function* () {
         yield* logUpdaterInfo("checking for updates", { reason: "download" });
         yield* runUpdaterCheck(
           offered.channel !== desktopUpdateChannelOf(environment.appVersion),
+          false,
         ).pipe(
           // A failed check keeps electron-updater's earlier result, so the known offer still downloads.
           Effect.catchTags({
@@ -1039,6 +1059,18 @@ export const make = Effect.gen(function* () {
           return { accepted: false, completed: false, failed: false };
         }
 
+        if (hasWatchedEditorWindows()) {
+          const editorsReady = yield* Effect.promise(() =>
+            automatic
+              ? flushWatchedEditors()
+              : (confirmUnsavedEditorsQuit() ?? Promise.resolve(true)),
+          );
+          if (!editorsReady) {
+            yield* recoverInstall();
+            return { accepted: false, completed: false, failed: false };
+          }
+        }
+
         yield* Ref.set(desktopState.quitting, true);
         yield* Ref.set(installRunningBackendsRef, []);
 
@@ -1213,6 +1245,7 @@ export const make = Effect.gen(function* () {
         "install",
         "acquire",
         retained.channel !== desktopUpdateChannelOf(environment.appVersion),
+        true,
       )) &&
       (yield* Ref.get(updateStateRef)).status === "available"
     ) {

@@ -50,3 +50,32 @@ it("asks to reopen with a short line and a primary button once the batch has set
   expect(screen.container.textContent).not.toContain("Save your work");
   await expect.element(screen.getByRole("button", { name: "Reopen" })).toBeVisible();
 });
+
+it("shows unified batch progress during work and mixed outcomes with an expandable list and one Reopen at rest", async () => {
+  const first: ReviewedMod = {
+    ...mod("a", "installed"),
+    name: "Code window",
+    reopenRequired: true,
+  };
+  const second: ReviewedMod = { ...mod("b", "building"), name: "Fixed Dark Mode" };
+  const third: ReviewedMod = { ...mod("c", "waiting"), name: "Grid Snap" };
+  await using screen = await render(view([first, second, third]));
+  await expect.element(screen.getByText("Installing 2 of 3")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Reopen" }).query()).toBeNull();
+
+  await screen.rerender(
+    view([
+      first,
+      { ...second, installed: true, phase: "installed", reopenRequired: true },
+      { ...third, phase: "failed", failure: { kind: "conflict" } },
+    ]),
+  );
+  await expect.element(screen.getByText("2 installed · 1 needs attention")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Reopen" }).elements()).toHaveLength(1);
+  expect(screen.getByText("Grid Snap").query()).toBeNull();
+  await screen.getByRole("button", { name: "Show mods" }).click();
+  await expect.element(screen.getByText("Code window")).toBeVisible();
+  await expect.element(screen.getByText("Fixed Dark Mode")).toBeVisible();
+  await expect.element(screen.getByText("Grid Snap")).toBeVisible();
+  await expect.element(screen.getByText("Needs attention")).toBeVisible();
+});

@@ -73,14 +73,12 @@ it("offers only a completed clean-start turn, checks the patch again, and keeps 
     const review = screen.getByRole("button", { name: "Review changes" });
     expect(review.query()).toBeNull();
     await screen.rerender(view(false));
-    await expect
-      .element(screen.getByText("Source changes detected. Review before building."))
-      .toBeVisible();
+    await expect.element(screen.getByText("Changes to FigCraft are ready.")).toBeVisible();
     expect(review.query()).toBeNull();
     await screen.rerender(view(true));
     await expect.element(review).toBeEnabled();
     expect(source).toHaveBeenCalledTimes(2);
-    expect(screen.getByText("Source changes detected. Review before building.").query()).toBeNull();
+    expect(screen.getByText("Changes to FigCraft are ready.").query()).toBeNull();
     await review.click();
     await expect.element(screen.getByRole("alert")).toBeVisible();
     expect(screen.getByRole("alert").element().textContent).toContain(file);
@@ -88,7 +86,7 @@ it("offers only a completed clean-start turn, checks the patch again, and keeps 
     await review.click();
     await expect
       .element(screen.getByRole("alert"))
-      .toHaveTextContent("Your edits changed. Review them again before building.");
+      .toHaveTextContent("Your edits changed. Review them again before applying.");
     expect(page.getByRole("dialog").query()).toBeNull();
     await review.click();
     await page.getByRole("button", { name: "Apply", exact: true }).click();
@@ -128,16 +126,16 @@ it("keeps a saved change pending until the open FigCraft tab activates it", asyn
     );
     await screen.getByRole("button", { name: "Review changes" }).click();
     await page.getByRole("button", { name: "Apply", exact: true }).click();
-    await expect.element(screen.getByText("Saved", { exact: true })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Open FigCraft" })).toBeVisible();
     expect(toast).not.toHaveBeenCalled();
-    expect(screen.container.textContent).toContain("Updates applied. Reopen FigCraft to use them.");
+    expect(screen.container.querySelectorAll("button")).toHaveLength(1);
     expect(screen.container.textContent).not.toContain("Installed");
     expect(source).toHaveBeenCalledTimes(2);
     await act(() => {
       setTabEdition(id, "about:blank");
       noteModChanges([{ appId: id, id: "another-change" }]);
     });
-    await expect.element(screen.getByText("Installed")).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Open FigCraft" })).toBeVisible();
     expect(screen.container.textContent).not.toContain("reopen");
   } finally {
     closeEditor(id);
@@ -275,7 +273,7 @@ it("offers Apply only for this Auto turn’s exact edit and rechecks the target 
     await button.click();
     await expect
       .element(screen.getByRole("alert"))
-      .toHaveTextContent("Your edits changed. Review them again before building.");
+      .toHaveTextContent("Your edits changed. Review them again before applying.");
     expect(apply).not.toHaveBeenCalled();
     expect(button.query()).toBeNull();
     await screen.rerender(<div />);
@@ -345,17 +343,17 @@ it("keeps a successful OpenCode review receipt when the same conversation reopen
     await using screen = await render(view("tips"));
     await screen.getByRole("button", { name: "Review changes" }).click();
     await page.getByRole("button", { name: "Apply", exact: true }).click();
-    await expect.element(screen.getByText("Saved", { exact: true })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Open OpenCode" })).toBeVisible();
     await screen.rerender(<></>);
     closeEditor(id);
     await acquire(app, "open");
     setEditor(id, true);
     await screen.rerender(view("tips"));
-    await expect.element(screen.getByText("Saved", { exact: true })).toBeVisible();
-    expect(screen.container.textContent).not.toContain("No source changes found");
+    await expect.element(screen.getByRole("button", { name: "Open OpenCode" })).toBeVisible();
+    expect(screen.container.textContent).not.toContain("No changes found");
     await rememberSourceDraft(workspace, "next", id);
     await screen.rerender(view("next"));
-    await expect.element(screen.getByText("No source changes found.")).toBeVisible();
+    await expect.element(screen.getByText("No changes found.")).toBeVisible();
     expect(source.mock.calls.filter(([r]) => r.action === "editorApplyDraft")).toHaveLength(1);
     expect(source.mock.calls.filter(([r]) => r.action === "open")).toHaveLength(2);
   } finally {
@@ -380,4 +378,43 @@ it("records a lost same-line race as rejected without preparing a build-failure 
     applySourceDraft("figcraft", "/managed/figcraft", "patch", "turn", broken, onFailure),
   ).resolves.toBeUndefined();
   expect(onFailure).toHaveBeenCalledExactlyOnceWith(new Error("vite build failed"));
+});
+
+it("leads supervised review with the request and proposed behavior and keeps code behind View code", async () => {
+  const id = "figcraft";
+  const patch =
+    "diff --git a/web.ts b/web.ts\n--- a/web.ts\n+++ b/web.ts\n@@ -1 +1 @@\n-old\n+new\n";
+  const digest = Hex.encode(
+    new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(patch))),
+  );
+  source.mockReset().mockResolvedValueOnce({ patch });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <SourceDraftReview
+        id={id}
+        workspace="/managed/figcraft"
+        digest={digest}
+        request="Add a keyboard shortcut to toggle the ruler overlay"
+        summary="Adds Cmd+R to toggle the canvas ruler overlay in FigCraft."
+      />
+    </GTProvider>,
+  );
+  await screen.getByRole("button", { name: "Review changes" }).click();
+  const dialog = page.getByRole("dialog", { name: "Apply changes to FigCraft?" });
+  await expect.element(dialog).toBeVisible();
+  await expect
+    .element(dialog.getByText(/Add a keyboard shortcut to toggle the ruler overlay/))
+    .toBeVisible();
+  await expect
+    .element(dialog.getByText(/Adds Cmd\+R to toggle the canvas ruler overlay in FigCraft\./))
+    .toBeVisible();
+  await expect.element(dialog.getByText(/Proposed change \(as requested\):/)).toBeVisible();
+  expect(dialog.getByText(/This package contains runnable code/).query()).toBeNull();
+  expect(dialog.getByText("1 file changed").query()).toBeNull();
+  await dialog.getByRole("button", { name: "View code" }).click();
+  await expect.element(dialog.getByText(/This package contains runnable code/)).toBeVisible();
+  await expect.element(dialog.getByText("1 file changed")).toBeVisible();
+  await expect.element(dialog.getByText("web.ts")).toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect.element(dialog).not.toBeInTheDocument();
 });

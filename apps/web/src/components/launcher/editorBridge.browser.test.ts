@@ -385,7 +385,7 @@ it("offers local agents in a PhotoCraft copy opened from FigCraft before PhotoCr
   }
 });
 
-it.each(["openpencil", "opendesign", "openslide", "presenton"])(
+it.each(["openpencil", "openslide", "univer", "excalidraw", "opendesign", "presenton"])(
   "routes a %s comment to Claude and replies to that comment only",
   async (id) => {
     const deliver = vi.fn(
@@ -415,12 +415,14 @@ it.each(["openpencil", "opendesign", "openslide", "presenton"])(
     });
     let port!: MessagePort;
     const received: unknown[] = [];
-    const guest = {
-      postMessage(_msg: unknown, _origin: string, ports: MessagePort[]) {
-        port = ports[0]!;
-        port.onmessage = ({ data }) => received.push(data);
-      },
-    } as unknown as Window;
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    const guest = frame.contentWindow!;
+    guest.postMessage = (_msg: unknown, _origin?: unknown, ports?: Transferable[]) => {
+      if (!(ports?.[0] instanceof MessagePort)) return;
+      port = ports[0];
+      port.onmessage = ({ data }) => received.push(data);
+    };
     const origin = location.protocol + "//" + id + ".artcraft.invalid/";
     expect(attachEditorBridge(guest, id, id, origin + "untrusted")).toBeUndefined();
     const detach = attachEditorBridge(guest, id, id, origin)!;
@@ -432,6 +434,18 @@ it.each(["openpencil", "opendesign", "openslide", "presenton"])(
     };
     try {
       setEditor(id);
+      if (id === "excalidraw") {
+        window.dispatchEvent(
+          new MessageEvent("message", {
+            origin: origin.slice(0, -1),
+            source: guest,
+            data: { channel: "excalidraw:ready" },
+          }),
+        );
+        port.postMessage({ type: "mention", id: 0, mention });
+        await vi.waitFor(() => expect(received).toEqual([{ type: "result", id: 0, ok: false }]));
+        port.postMessage({ type: "commentsReady" });
+      }
       await vi.waitFor(() =>
         expect(received).toContainEqual({
           type: "assistants",
@@ -458,7 +472,8 @@ it.each(["openpencil", "opendesign", "openslide", "presenton"])(
       detach();
       stop();
       setEditor(null);
-      port.close();
+      frame.remove();
+      port?.close();
     }
   },
 );

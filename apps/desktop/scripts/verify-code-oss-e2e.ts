@@ -17,7 +17,13 @@ import {
 } from "../src/electron/LocalWebProcess.ts";
 import { intelMac } from "../src/electron/MacToolReleases.ts";
 import { unpackPinnedTool, verifyTool } from "../src/electron/T3BuildTools.ts";
-import { CODE_SERVER_SESSION_COOKIE, codeServer } from "../src/electron/localWeb/codeServer.ts";
+import {
+  CODE_SERVER_SESSION_COOKIE,
+  codeServer,
+  prepareAskSelection,
+  prepareRouteComments,
+} from "../src/electron/localWeb/codeServer.ts";
+import { startCodeReviews } from "../src/electron/localWeb/codeServerReviews.ts";
 import { validateProjectFolder } from "../src/electron/localWeb/codeServerProject.ts";
 
 const { values } = NodeUtil.parseArgs({
@@ -107,6 +113,7 @@ async function main() {
   const socketPath = NodePath.join(socketDir, "s");
 
   let serverProcess: ManagedLocalWebProcess | undefined;
+  let reviews: Awaited<ReturnType<typeof startCodeReviews>> | undefined;
   let gatewayClose: (() => Promise<void>) | undefined;
 
   async function record<T>(
@@ -137,7 +144,17 @@ async function main() {
     const project = await mkdirPrivate(NodePath.join(scratch, "synthetic-project"));
     const validatedProject = await validateProjectFolder(project, scratch);
     const sampleFile = NodePath.join(validatedProject, "hello.ts");
-    await NodeFSP.writeFile(sampleFile, "export const greeting = 'hello';\n", "utf8");
+    const reviewBlock = [
+      "export function total(price: number) {",
+      "  // @Claude Clamp negative totals.",
+      "  return price;",
+      "}",
+    ].join("\n");
+    await NodeFSP.writeFile(
+      sampleFile,
+      "export const greeting = 'hello';\n\n" + reviewBlock + "\n",
+      "utf8",
+    );
     await NodeFSP.writeFile(
       NodePath.join(validatedProject, "README.md"),
       "# Synthetic Code OSS Project\n",
@@ -171,6 +188,10 @@ async function main() {
       ].map(mkdirPrivate),
     );
 
+    await prepareAskSelection(profile, withBrowser);
+    await prepareRouteComments(profile, withBrowser);
+    const routes: string[] = [];
+    let onReview: ((body: string) => void) | undefined;
     const secret = NodeCrypto.randomBytes(32).toString("base64url");
     const context = {
       socket: socketPath,
@@ -180,6 +201,8 @@ async function main() {
       project: validatedProject,
     };
     const token = NodeCrypto.randomBytes(32).toString("base64url");
+    const drafts: string[] = [];
+    const themes: string[] = [];
     let activeMods: readonly LocalWebMod[] = [];
 
     let stderrTail = "";
@@ -192,10 +215,22 @@ async function main() {
         secret,
         project: validatedProject,
       };
+      const reviewSocket = NodePath.join(currentSocketDir, "r");
+      if (withBrowser) {
+        reviews = await startCodeReviews(reviewSocket, (body) => {
+          routes.push(body);
+          onReview?.(body);
+          return true;
+        });
+      }
       const proc = spawnLocalWebProcess(entry, [...codeServer.run.args(currentContext)], {
         cwd: profile,
         stderr: "pipe",
-        env: { ...baseEnv, ...codeServer.run.env?.(currentContext) },
+        env: {
+          ...baseEnv,
+          ...codeServer.run.env?.(currentContext),
+          AGENT_NATIVE_REVIEW_SOCKET: reviewSocket,
+        },
       });
       proc.stderr?.on("data", (chunk: Buffer) => {
         stderrTail = (stderrTail + chunk.toString("utf8")).slice(-4_000);
@@ -215,6 +250,12 @@ async function main() {
         websockets: true,
         hiddenCookies: codeServer.run.hiddenCookies ?? [],
         mods: () => activeMods,
+        onCodeEvent: (body, action) => {
+          if (!activeMods.some((mod) => mod.id === "modern-workbench")) return false;
+          if (action === "theme") themes.push(body);
+          else drafts.push(body);
+          return true;
+        },
       });
       console.error(
         JSON.stringify({
@@ -277,20 +318,18 @@ async function main() {
       const res = await fetchPage();
       const html = await res.text();
       for (const mod of activeMods) {
-        if (
-          !html.includes(`/__local-web/${mod.id}.css`) ||
-          !html.includes(`/__local-web/${mod.id}.js`)
-        )
-          throw new Error(`Missing injected tags for starter mod ${mod.id}`);
-        const cssRes = await fetch(`${gateway.origin}/__local-web/${mod.id}.css`, {
-          headers: { [LOCAL_WEB_TOKEN_HEADER]: token },
-        });
-        const jsRes = await fetch(`${gateway.origin}/__local-web/${mod.id}.js`, {
-          headers: { [LOCAL_WEB_TOKEN_HEADER]: token },
-        });
-        if (cssRes.status !== 200 || jsRes.status !== 200)
-          throw new Error(`Starter mod asset fetch failed for ${mod.id}`);
-        await Promise.all([cssRes.body?.cancel(), jsRes.body?.cancel()]);
+        for (const ext of ["css", "js"]) {
+          const content = ext === "css" ? mod.style : mod.script;
+          const path = `/__local-web/${mod.id}.${ext}`;
+          if (html.includes(path) !== Boolean(content))
+            throw new Error(`Incorrect starter mod tag for ${path}`);
+          if (!content) continue;
+          const asset = await fetch(gateway.origin + path, {
+            headers: { [LOCAL_WEB_TOKEN_HEADER]: token },
+          });
+          if (!asset.ok || (await asset.text()) !== content)
+            throw new Error(`Starter mod asset mismatch for ${path}`);
+        }
       }
       return { result: true, detail: { mods: activeMods.map((m) => m.id) } };
     });
@@ -400,8 +439,11 @@ async function main() {
               .locator(".part.statusbar")
               .evaluate((element) => getComputedStyle(element).backgroundColor);
           const stockColor = await statusColor();
+          const stockWidth = await page
+            .locator(".part.editor")
+            .evaluate((editor) => editor.clientWidth);
 
-          // Enable both starter mods + custom CSS, reload, verify both mods live in DOM and screenshot.
+          // Check all starter mods together with the user's CSS.
           activeMods = [
             ...(codeServer.mods ?? []),
             { id: "custom", name: "Your changes", description: "Synthetic", style: CUSTOM_MARKER },
@@ -410,7 +452,7 @@ async function main() {
             origin: gateway.origin,
           });
           await page.reload({ waitUntil: "domcontentloaded", timeout: 45_000 });
-          await page.locator(".an-code-ask-btn").waitFor({ state: "visible", timeout: 30_000 });
+          await page.locator(".part.statusbar").waitFor({ state: "visible" });
           if ((await statusColor()) !== CUSTOM_COLOR)
             throw new Error("Custom mod did not visibly change the status bar");
 
@@ -420,8 +462,7 @@ async function main() {
             .locator(".editor-instance .view-line")
             .filter({ hasText: "greeting" });
           await firstLine.waitFor({ state: "visible", timeout: 20_000 });
-          const expectSelectionCopied = async (trigger: () => Promise<void>) => {
-            await page.evaluate(() => navigator.clipboard.writeText("untouched"));
+          const selectGreeting = async () => {
             await firstLine.click();
             await page.keyboard.press("Home");
             await page.keyboard.press("Shift+End");
@@ -430,30 +471,193 @@ async function main() {
               .locator(".editor-instance .selected-text")
               .first()
               .waitFor({ state: "attached" });
-            await trigger();
-            await page.locator(".an-code-ask-toast").waitFor({ state: "visible", timeout: 5_000 });
-            if ((await lines.innerText()).includes("/*"))
-              throw new Error("Ask @Agent also block-commented the selection in the file");
-            const copied = await page.evaluate(() => navigator.clipboard.readText());
-            if (!copied.includes("export const greeting = 'hello';"))
-              throw new Error(`Ask @Agent did not copy the selection: ${JSON.stringify(copied)}`);
-            if (copied.includes(SAVE_MARKER))
-              throw new Error("Ask @Agent copied more than the selection");
           };
-          await expectSelectionCopied(() => page.keyboard.press("Alt+Shift+KeyA"));
-          await expectSelectionCopied(() => page.locator(".an-code-ask-btn").click());
+          const editorColor = await page
+            .locator(".monaco-workbench")
+            .first()
+            .evaluate((element) =>
+              getComputedStyle(element).getPropertyValue("--vscode-editor-background").trim(),
+            );
+          if (!editorColor || JSON.parse(themes.at(-1) ?? "{}").background !== editorColor)
+            throw new Error("The host did not receive the editor background");
+          const prompt = page.locator(".an-code-prompt input");
+          await selectGreeting();
+          await page.keyboard.press("ControlOrMeta+K");
+          await prompt.waitFor({ state: "visible", timeout: 5000 });
+          await page.keyboard.press("Escape");
+          if ((await prompt.isVisible()) || drafts.length)
+            throw new Error("Escape did not cancel the draft");
+          await page.keyboard.press("ControlOrMeta+K");
+          await prompt.fill("Check this greeting");
+          await page.keyboard.press("Enter");
+          await prompt.waitFor({ state: "hidden", timeout: 5000 });
+          if (
+            drafts.length !== 1 ||
+            drafts[0] !==
+              JSON.stringify({
+                location: "hello.ts:1",
+                code: "export const greeting = 'hello';",
+                question: "Check this greeting",
+              })
+          )
+            throw new Error("Expected only the selected greeting in the host draft");
+          await selectGreeting();
+          await page.keyboard.press("ControlOrMeta+K");
+          await page.keyboard.press("ControlOrMeta+C");
+          await firstLine.filter({ hasText: "//" }).waitFor({ state: "visible", timeout: 5000 });
+          await page.keyboard.press("ControlOrMeta+Z");
+          await firstLine.filter({ hasNotText: "//" }).waitFor({ state: "visible", timeout: 5000 });
+          const expectSelectionCopied = async (trigger: () => Promise<void>) => {
+            await page.evaluate(() => navigator.clipboard.writeText("untouched"));
+            await selectGreeting();
+            const feedback = page
+              .locator(".part.statusbar")
+              .getByText("Selection copied. Paste it in chat.", { exact: true });
+            await feedback.waitFor({ state: "hidden", timeout: 5_000 });
+            await trigger();
+            await feedback.waitFor({ state: "visible", timeout: 5_000 });
+            const copied = await page.evaluate(() => navigator.clipboard.readText());
+            if (
+              !copied.includes("hello.ts") ||
+              !copied.includes("export const greeting = 'hello';")
+            )
+              throw new Error(`Missing file or selection: ${JSON.stringify(copied)}`);
+            if (copied.includes(SAVE_MARKER) || copied.includes(validatedProject))
+              throw new Error("Copied more than the file name and selection");
+          };
+          await expectSelectionCopied(async () => {
+            await page.keyboard.press("F1");
+            await page.keyboard.type("Ask about selected code");
+            await page
+              .locator(".quick-input-list .monaco-list-row")
+              .filter({ hasText: "Ask about selected code" })
+              .first()
+              .click();
+          });
+          await expectSelectionCopied(async () => {
+            await firstLine.click({ button: "right", position: { x: 12, y: 6 } });
+            await page
+              .locator(".monaco-menu .action-label")
+              .filter({ hasText: "Ask about selected code" })
+              .hover();
+            await page.keyboard.press("Enter");
+          });
 
-          await page.keyboard.press("Alt+Shift+KeyZ");
-          const focusActive = await page.evaluate(() =>
-            document.documentElement.classList.contains("an-code-focus"),
-          );
-          if (!focusActive)
-            throw new Error("Focus Workbench starter mod did not toggle an-code-focus");
+          await page
+            .locator('html[data-an-vt-enabled="1"]')
+            .waitFor({ state: "attached", timeout: 10_000 });
+          await page
+            .locator(".part.sidebar > .header.has-composite-bar")
+            .waitFor({ state: "visible" });
+          const modernWidth = await page
+            .locator(".part.editor")
+            .evaluate((editor) => editor.clientWidth);
+          if (modernWidth <= stockWidth)
+            throw new Error("Modern Workbench did not reclaim the activity bar width");
+          const tabsFilter = page.locator('input[aria-label="Filter open tabs"]');
+          if (!(await tabsFilter.isVisible())) await page.keyboard.press("Alt+Shift+KeyV");
+          await tabsFilter.fill("hello.ts");
+          const selectedTab = page
+            .locator("[data-an-vt-key]")
+            .filter({ hasText: "hello.ts" })
+            .first();
+          await selectedTab.waitFor({ state: "visible", timeout: 5_000 });
+          await tabsFilter.fill("");
+          await selectedTab.click();
+          await firstLine.waitFor({ state: "visible", timeout: 5_000 });
+
+          const nativeStrip = page.locator(".part.editor .title.tabs .tabs-container").first();
+          const tabsVisible = () =>
+            nativeStrip.evaluate((element) =>
+              element.checkVisibility({ opacityProperty: true, visibilityProperty: true }),
+            );
+          if (await tabsVisible())
+            throw new Error("Native strip still visible behind vertical tabs");
+          await page.locator('[data-an-vt-action="close-rail"]').click();
+          if ((await tabsFilter.isVisible()) || !(await tabsVisible()))
+            throw new Error("Closing Vertical Tabs did not restore the native tab strip");
+          await page.keyboard.press("Alt+Shift+KeyV");
+          await tabsFilter.waitFor({ state: "visible" });
+          await page.keyboard.press("Alt+Shift+KeyV");
+          if (!(await tabsVisible()))
+            throw new Error("Shortcut did not restore the native tab strip");
+
+          if (routes.length) throw new Error("Opening or saving a note started a review");
+          const reviewLine = lines.locator(".view-line").filter({ hasText: "@Claude" });
+          const original = await NodeFSP.readFile(sampleFile, "utf8");
+          for (const [index, command] of ["Discard", "Apply", "Stale"].entries()) {
+            await reviewLine.click();
+            await page.keyboard.press("Home");
+            await page.keyboard.press("ArrowRight");
+            await page.keyboard.press("ControlOrMeta+.");
+            const action = page.getByText("Review with Claude", { exact: true }).first();
+            await action.waitFor({ state: "visible", timeout: 5000 });
+            if (routes.length !== index) throw new Error("Showing Quick Fix started a review");
+            const received = new Promise<string>((resolve) => {
+              onReview = resolve;
+            });
+            await action.click();
+            const draft = JSON.parse(
+              await Promise.race([
+                received,
+                new Promise<never>((_, reject) =>
+                  AbortSignal.timeout(5000).addEventListener("abort", () =>
+                    reject(new Error("Missing review request")),
+                  ),
+                ),
+              ]),
+            );
+            if (
+              draft.code !== reviewBlock ||
+              draft.provider !== "Claude" ||
+              draft.question !== "Clamp negative totals."
+            )
+              throw new Error("Wrong review scope or recipient");
+            const replacement = reviewBlock.replace(
+              "  // @Claude Clamp negative totals.\n  return price;",
+              "  return Math.max(price, 0);",
+            );
+            if (command === "Stale") {
+              await reviewLine.click();
+              await page.keyboard.press("End");
+              await page.keyboard.type("!");
+              await reviewLine.filter({ hasText: "totals.!" }).waitFor({ state: "visible" });
+            }
+            if (
+              !reviews?.reply(draft.requestId, replacement) ||
+              reviews.reply(draft.requestId, replacement)
+            )
+              throw new Error("Expected one response per request");
+            if (command === "Stale") {
+              await page
+                .getByText("The file changed. Run Quick Fix again.", { exact: true })
+                .first()
+                .waitFor({ state: "visible", timeout: 5000 });
+              await reviewLine.click();
+              await page.keyboard.press("ControlOrMeta+Z");
+              await page.keyboard.press("Escape");
+              continue;
+            }
+            const button = page.locator('[aria-label="' + command + ' reviewed edit"]').first();
+            await button.waitFor({ state: "visible", timeout: 10000 });
+            if ((await NodeFSP.readFile(sampleFile, "utf8")) !== original)
+              throw new Error("Diff preview wrote to the project");
+            await button.click();
+            await button.waitFor({ state: "hidden" });
+            if (command === "Apply") {
+              const changed = lines.locator(".view-line").filter({ hasText: "Math.max(price, 0)" });
+              await changed.waitFor({ state: "visible" });
+              await changed.click();
+              await page.keyboard.press("ControlOrMeta+Z");
+            }
+            await reviewLine.waitFor({ state: "visible" });
+          }
           await page.screenshot({ path: NodePath.join(evidenceDir, "02-mods-on.png") });
           await browserContext.close();
 
           // Cold reopen: shut down gateway + code-server supervisor completely, verify clean stop,
           // then start a fresh code-server + gateway + browser context on the same profile/project.
+          reviews?.close();
           await gatewayClose?.();
           gatewayClose = undefined;
           const coldStopped = serverProcess ? await serverProcess.stop() : false;
@@ -477,47 +681,91 @@ async function main() {
           await reopenedPage
             .locator(".monaco-workbench")
             .waitFor({ state: "visible", timeout: 45_000 });
-          await reopenedPage
-            .locator(".an-code-ask-btn")
-            .waitFor({ state: "visible", timeout: 30_000 });
+          await reopenedPage.locator(".part.statusbar").waitFor({ state: "visible" });
           const reopenedStatusColor = () =>
             reopenedPage
               .locator(".part.statusbar")
               .evaluate((element) => getComputedStyle(element).backgroundColor);
           if ((await reopenedStatusColor()) !== CUSTOM_COLOR)
             throw new Error("Custom mod color did not persist across cold reopen");
-          await reopenedPage.keyboard.press("ControlOrMeta+P");
-          await reopenedPage
-            .locator(".quick-input-box input")
-            .waitFor({ state: "visible", timeout: 15_000 });
-          await reopenedPage.keyboard.type("hello.ts");
-          await reopenedPage
-            .locator(".quick-input-list .monaco-list-row", { hasText: "hello.ts" })
-            .first()
-            .waitFor({ state: "visible", timeout: 20_000 });
-          await reopenedPage.keyboard.press("Enter");
           const reopenedLines = reopenedPage
             .locator(".editor-instance .view-lines")
             .filter({ hasText: SAVE_MARKER });
-          await reopenedLines.waitFor({ state: "visible", timeout: 20_000 });
+
+          const coldLine = reopenedLines
+            .locator(".view-line")
+            .filter({ hasText: "greeting" })
+            .first();
+          const coldPrompt = reopenedPage.locator(".an-code-prompt");
+          const coldShortcut = async () => {
+            await reopenedPage.keyboard.press("ControlOrMeta+P");
+            await reopenedPage
+              .locator(".quick-input-box input")
+              .waitFor({ state: "visible", timeout: 15_000 });
+            await reopenedPage.keyboard.type("hello.ts");
+            await reopenedPage
+              .locator(".quick-input-list .monaco-list-row", { hasText: "hello.ts" })
+              .first()
+              .waitFor({ state: "visible", timeout: 20_000 });
+            await reopenedPage.keyboard.press("Enter");
+            await reopenedLines.waitFor({ state: "visible", timeout: 20_000 });
+            await coldLine.click();
+            await reopenedPage.keyboard.press("Home");
+            await reopenedPage.keyboard.press("Shift+End");
+            await reopenedPage
+              .locator(".editor-instance .selected-text")
+              .first()
+              .waitFor({ state: "attached" });
+            await reopenedPage.keyboard.press("ControlOrMeta+K");
+          };
+          await coldShortcut();
+          await coldPrompt.waitFor({ state: "visible", timeout: 5000 });
+          await reopenedPage.keyboard.press("Escape");
+          await reopenedLines.locator(".view-line").filter({ hasText: "@Claude" }).click();
+          await reopenedPage.keyboard.press("ControlOrMeta+.");
+          await reopenedPage
+            .getByText("Review with Claude", { exact: true })
+            .first()
+            .waitFor({ state: "visible", timeout: 5000 });
+          await reopenedPage.keyboard.press("Escape");
           await reopenedPage.screenshot({
             path: NodePath.join(evidenceDir, "02b-cold-reopen.png"),
           });
 
-          // Undo all mods, reload, verify both starter mods are gone and stock is restored.
+          // Undo all mods and check that no workbench changes survive the reload.
           activeMods = [];
+          await prepareAskSelection(profile, false);
+          await prepareRouteComments(profile, false);
           await reopenedPage.reload({ waitUntil: "domcontentloaded", timeout: 45_000 });
           await reopenedPage
             .locator(".monaco-workbench")
             .waitFor({ state: "visible", timeout: 45_000 });
-          const remaining = await reopenedPage.locator(".an-code-ask-btn").count();
-          if (remaining !== 0) throw new Error("Ask @Agent button still present after undo");
-          const focusStillActive = await reopenedPage.evaluate(() =>
-            document.documentElement.classList.contains("an-code-focus"),
-          );
-          if (focusStillActive) throw new Error("Focus Workbench class persisted after undo");
-          if ((await reopenedStatusColor()) !== stockColor)
-            throw new Error("Custom status bar color persisted after undo");
+          await reopenedPage.locator(".part.activitybar").waitFor({ state: "visible" });
+          await reopenedPage.locator(".part.statusbar").waitFor({ state: "visible" });
+          await reopenedPage
+            .waitForFunction(
+              (stock) => {
+                const bar = document.querySelector(".part.statusbar");
+                return bar && getComputedStyle(bar).backgroundColor === stock;
+              },
+              stockColor,
+              { timeout: 10_000 },
+            )
+            .catch(async () => {
+              throw new Error(
+                `Status bar after undo: ${await reopenedStatusColor()}, expected ${stockColor}`,
+              );
+            });
+
+          await coldShortcut();
+          if (await coldPrompt.count()) throw new Error("Inline prompt survived undo");
+          await reopenedPage.keyboard.press("Escape");
+          if (
+            await reopenedPage
+              .locator('[data-an-vt-enabled], [data-an-vt-key], link[href*="/__local-web/"]')
+              .count()
+          )
+            throw new Error("Editor redesign still present after undo");
           await reopenedPage.screenshot({ path: NodePath.join(evidenceDir, "03-reverted.png") });
           await reopenedContext.close();
 
@@ -541,6 +789,7 @@ async function main() {
       });
     }
   } finally {
+    reviews?.close();
     await gatewayClose?.().catch(() => {});
     const stopped = serverProcess ? await serverProcess.stop().catch(() => false) : true;
     if (!stopped) {

@@ -44,10 +44,30 @@ Do not deploy, publish or push. Leave Preview and Save to the launcher.
 Only app.json and public/ are included in previews and version history.
 `;
 
+const LOCAL_APP_PERMISSIONS = [
+  "midi",
+  "microphone",
+  "camera",
+  "clipboard-read",
+  "clipboard-write",
+  "fullscreen",
+  "screen-wake-lock",
+] as const;
+
+export type LocalAppPermission = (typeof LOCAL_APP_PERMISSIONS)[number];
+
+export interface LocalAppCapabilities {
+  readonly crossOriginIsolated?: boolean | undefined;
+  readonly permissions?: readonly LocalAppPermission[] | undefined;
+  readonly connect?: readonly string[] | undefined;
+  readonly downloads?: boolean | undefined;
+}
+
 interface Edition {
   id: string;
   digest: string;
   name: string;
+  capabilities?: LocalAppCapabilities | undefined;
 }
 
 export interface GitHubImport {
@@ -63,6 +83,7 @@ export interface GitHubImport {
 }
 
 interface State {
+  displayName?: string | undefined;
   github?: GitHubImport | undefined;
   saved?: Edition | undefined;
   previous?: Edition | undefined;
@@ -78,7 +99,179 @@ const starterMetadata = '{"name":"Untitled app"}\n';
 const appId = /^app-[a-f0-9]{24}$/;
 const token = () => NodeCrypto.randomBytes(12).toString("hex");
 const maxFile = 64 * 1024 * 1024;
+const maxTotalBytes = 256 * 1024 * 1024;
+const maxEntries = 10_000;
+const maxConnectOrigins = 8;
+const allowedPermissionSet = new Set<string>(LOCAL_APP_PERMISSIONS);
+const capabilityKeys = new Set(["crossOriginIsolated", "permissions", "connect", "downloads"]);
 const join = NodePath.join;
+
+function toPosixPath(relPath: string) {
+  return relPath.split(NodePath.sep).join("/");
+}
+
+function formatMiB(bytes: number) {
+  const mib = bytes / (1024 * 1024);
+  return Number.isInteger(mib) ? String(mib) : mib.toFixed(1).replace(/\.0$/, "");
+}
+
+function formatSizeLimitError(label: string, size: number, fileLimit: number, totalLimit: number) {
+  if (size > fileLimit) {
+    if (fileLimit >= 1024 * 1024) {
+      return `${label} is ${formatMiB(size)} MiB (limit ${Math.round(fileLimit / (1024 * 1024))} MiB per file).`;
+    }
+    return `${label} is ${Math.ceil(size / 1024)} KiB (limit ${Math.round(fileLimit / 1024)} KiB).`;
+  }
+  return `${label} exceeds the ${Math.round(totalLimit / (1024 * 1024))} MiB total size limit for public/. Drop *.map and *.br files.`;
+}
+
+function parseCapabilities(value: unknown): LocalAppCapabilities | undefined {
+  if (value === undefined) return undefined;
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("app.json capabilities must be a JSON object.");
+  }
+  const record = value as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (!capabilityKeys.has(key)) {
+      throw new Error(`app.json capabilities has unsupported key "${key}".`);
+    }
+  }
+  let crossOriginIsolated: boolean | undefined;
+  if (record.crossOriginIsolated !== undefined) {
+    if (typeof record.crossOriginIsolated !== "boolean") {
+      throw new Error("app.json capabilities.crossOriginIsolated must be a boolean.");
+    }
+    if (record.crossOriginIsolated) crossOriginIsolated = true;
+  }
+  let downloads: boolean | undefined;
+  if (record.downloads !== undefined) {
+    if (typeof record.downloads !== "boolean") {
+      throw new Error("app.json capabilities.downloads must be a boolean.");
+    }
+    if (record.downloads) downloads = true;
+  }
+  let permissions: LocalAppPermission[] | undefined;
+  if (record.permissions !== undefined) {
+    if (!Array.isArray(record.permissions)) {
+      throw new Error("app.json capabilities.permissions must be an array.");
+    }
+    const seen = new Set<LocalAppPermission>();
+    for (const entry of record.permissions) {
+      if (typeof entry !== "string" || !allowedPermissionSet.has(entry)) {
+        throw new Error(
+          `app.json capabilities.permissions contains unsupported value "${String(entry)}".`,
+        );
+      }
+      seen.add(entry as LocalAppPermission);
+    }
+    if (seen.size > 0) permissions = [...seen];
+  }
+  let connect: string[] | undefined;
+  if (record.connect !== undefined) {
+    if (!Array.isArray(record.connect)) {
+      throw new Error("app.json capabilities.connect must be an array of https:// origins.");
+    }
+    if (record.connect.length > maxConnectOrigins) {
+      throw new Error(
+        `app.json capabilities.connect has ${record.connect.length} entries (limit ${maxConnectOrigins} origins).`,
+      );
+    }
+    const seen = new Set<string>();
+    for (const entry of record.connect) {
+      if (typeof entry !== "string" || entry.includes("*")) {
+        throw new Error(
+          `app.json capabilities.connect entry "${String(entry)}" must be an exact https:// origin without wildcards.`,
+        );
+      }
+      const trimmed = entry.trim();
+      const parsed = URL.parse(trimmed);
+      if (
+        !parsed ||
+        parsed.protocol !== "https:" ||
+        parsed.username ||
+        parsed.password ||
+        (parsed.pathname !== "/" && parsed.pathname !== "") ||
+        parsed.search ||
+        parsed.hash ||
+        trimmed !== parsed.origin
+      ) {
+        throw new Error(
+          `app.json capabilities.connect entry "${entry}" must be an exact https:// origin (for example "https://assets.example.com").`,
+        );
+      }
+      seen.add(parsed.origin);
+    }
+    if (seen.size > 0) connect = [...seen];
+  }
+  if (!crossOriginIsolated && !downloads && !permissions && !connect) return undefined;
+  return {
+    ...(crossOriginIsolated ? { crossOriginIsolated } : {}),
+    ...(permissions ? { permissions } : {}),
+    ...(connect ? { connect } : {}),
+    ...(downloads ? { downloads } : {}),
+  };
+}
+
+function buildHeaders(origin: string, capabilities?: LocalAppCapabilities) {
+  const coi = capabilities?.crossOriginIsolated === true;
+  const connectSources = ["'self'", "blob:", "data:", ...(capabilities?.connect ?? [])].join(" ");
+  const sandboxTokens = [
+    "allow-scripts",
+    "allow-same-origin",
+    "allow-forms",
+    "allow-modals",
+    ...(capabilities?.downloads ? ["allow-downloads"] : []),
+  ].join(" ");
+  const policy = [
+    "default-src 'self'",
+    "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:",
+    "style-src 'self' 'unsafe-inline'",
+    `connect-src ${connectSources}`,
+    "img-src 'self' blob: data:",
+    "worker-src 'self' blob:",
+    "media-src 'self' blob: data:",
+    "font-src 'self' data:",
+    "frame-src 'none'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    `frame-ancestors ${coi ? "'none'" : origin}`,
+    `sandbox ${sandboxTokens}`,
+  ].join("; ");
+
+  const granted = new Set<LocalAppPermission>(capabilities?.permissions ?? []);
+  const allowFeature = (name: LocalAppPermission) =>
+    `${name}=${granted.has(name) ? "(self)" : "()"}`;
+  const permissionsPolicy = [
+    ...(coi ? ["cross-origin-isolated=(self)"] : []),
+    allowFeature("camera"),
+    allowFeature("microphone"),
+    "geolocation=()",
+    "display-capture=()",
+    allowFeature("clipboard-read"),
+    allowFeature("clipboard-write"),
+    allowFeature("midi"),
+    allowFeature("fullscreen"),
+    allowFeature("screen-wake-lock"),
+    "usb=()",
+    "serial=()",
+    "hid=()",
+  ].join(", ");
+
+  return {
+    "Content-Security-Policy": policy,
+    "X-Content-Type-Options": "nosniff",
+    "Cache-Control": "no-store",
+    "Permissions-Policy": permissionsPolicy,
+    ...(coi
+      ? {
+          "Cross-Origin-Opener-Policy": "same-origin",
+          "Cross-Origin-Embedder-Policy": "require-corp",
+          "Cross-Origin-Resource-Policy": "same-origin",
+        }
+      : {}),
+  };
+}
 
 async function stat(path: string) {
   return NodeFSP.lstat(path).catch((error: NodeJS.ErrnoException) => {
@@ -92,10 +285,18 @@ async function directory(path: string) {
   return path;
 }
 
-async function readFile(path: string, limit = maxFile) {
+async function readFile(path: string, limit = maxFile, label?: string, fileLimit = limit) {
+  const display = label ?? NodePath.basename(path);
   const info = await NodeFSP.lstat(path);
-  if (!info.isFile() || info.nlink !== 1) throw new Error("Use regular files without links.");
-  if (info.size > limit) throw new Error("App file too large.");
+  if (info.isSymbolicLink()) {
+    throw new Error(`${display} is a symlink; copy regular files without links instead.`);
+  }
+  if (!info.isFile() || info.nlink !== 1) {
+    throw new Error(`${display} must be a regular file without links.`);
+  }
+  if (info.size > limit) {
+    throw new Error(formatSizeLimitError(display, info.size, fileLimit, maxTotalBytes));
+  }
   const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = NodeFSP.constants;
   await using file = await NodeFSP.open(path, O_RDONLY | (O_NOFOLLOW ?? 0) | (O_NONBLOCK ?? 0));
   const opened = await file.stat();
@@ -116,11 +317,12 @@ function appName(value: unknown) {
 async function snapshot(source: string, destination?: string) {
   await directory(source);
   const hash = NodeCrypto.createHash("sha256");
-  let remaining = 256 * 1024 * 1024;
+  let remaining = maxTotalBytes;
   let entries = 0;
   let hasIndex = false;
   async function capture(path: string, limit: number) {
-    const data = await readFile(join(source, path), Math.min(limit, remaining));
+    const posix = toPosixPath(path);
+    const data = await readFile(join(source, path), Math.min(limit, remaining), posix, limit);
     remaining -= data.length;
     hash.update(path).update("\0").update(NodeCrypto.hash("sha256", data));
     if (destination) await NodeFSP.writeFile(join(destination, path), data, { flag: "wx" });
@@ -131,25 +333,43 @@ async function snapshot(source: string, destination?: string) {
     if (destination) await NodeFSP.mkdir(join(destination, path));
     for (const name of (await NodeFSP.readdir(dir)).sort()) {
       if (name === ".DS_Store") continue;
-      if (++entries > 10_000) throw new Error("Too many files in public/.");
-      if (name.startsWith(".") || /[\\:]/.test(name))
-        throw new Error("Keep hidden files and reserved filenames out of public/.");
+      if (++entries > maxEntries) {
+        throw new Error(
+          `public/ has ${entries.toLocaleString("en-US")} entries (limit ${maxEntries.toLocaleString("en-US")}). Drop *.map and *.br files.`,
+        );
+      }
       const child = join(path, name);
+      const posix = toPosixPath(child);
+      if (name.startsWith(".")) {
+        throw new Error(`${posix}: hidden files are not served. Remove dotfiles when copying.`);
+      }
+      if (/[\\:]/.test(name)) {
+        throw new Error(`${posix}: reserved characters are not allowed in public/ filenames.`);
+      }
       const info = await stat(join(source, child));
+      if (info?.isSymbolicLink()) {
+        throw new Error(`${posix} is a symlink; copy regular files without links instead.`);
+      }
       if (info?.isDirectory()) await visit(child);
       else if (info?.isFile()) {
         const data = await capture(child, maxFile);
         if (child === join("public", "index.html")) hasIndex = data.length > 0;
-      } else throw new Error("Use regular files without links in public/.");
+      } else {
+        throw new Error(`${posix} must be a regular file without links.`);
+      }
     }
   }
 
   const metadata = await capture("app.json", 16 * 1024);
   const parsed = Option.getOrNull(Option.liftThrowable(() => JSON.parse(metadata.toString()))());
-  const name = appName(parsed?.name);
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("app.json must be a valid JSON object.");
+  }
+  const name = appName((parsed as { name?: unknown }).name);
+  const capabilities = parseCapabilities((parsed as { capabilities?: unknown }).capabilities);
   await visit("public");
   if (!hasIndex) throw new Error("Create public/index.html to preview this app.");
-  return { name, digest: hash.digest("hex") };
+  return { name, digest: hash.digest("hex"), ...(capabilities ? { capabilities } : {}) };
 }
 
 async function originalSource(workspace: string) {
@@ -176,6 +396,7 @@ async function readState(dir: string, file = "editions.json"): Promise<State> {
     if (source !== undefined && (typeof source !== "string" || !/^s[a-f0-9]{24}$/.test(source)))
       throw new Error("Invalid local app source snapshot.");
   }
+  if (state.displayName !== undefined) appName(state.displayName);
   for (const edition of [state.saved, state.previous, state.preview]) {
     if (!edition) continue;
     if (
@@ -185,6 +406,7 @@ async function readState(dir: string, file = "editions.json"): Promise<State> {
     )
       throw new Error("Invalid local app edition.");
     appName(edition.name);
+    if (edition.capabilities !== undefined) parseCapabilities(edition.capabilities);
   }
   return state;
 }
@@ -397,22 +619,6 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
   const base = NodePath.resolve(root);
   const scheme = new URL(origin).protocol;
   const url = (id: string, version: string) => `${scheme}//${id}-${version}.localapp.invalid/`;
-  const policy = [
-    "default-src 'self'",
-    "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'",
-    "style-src 'self' 'unsafe-inline'",
-    "connect-src 'self' blob:",
-    "img-src 'self' blob: data:",
-    "worker-src 'self' blob:",
-    "media-src 'self' blob: data:",
-    "font-src 'self' data:",
-    "frame-src 'none'",
-    "object-src 'none'",
-    "base-uri 'none'",
-    "form-action 'none'",
-    `frame-ancestors ${origin}`,
-    "sandbox allow-scripts allow-same-origin allow-forms",
-  ].join("; ");
 
   // Readers share first-open recovery and never unwind a live change in this launcher.
   const opened = new Map<string, Promise<void>>();
@@ -461,8 +667,8 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
       await NodeFSP.mkdir(base, { recursive: true, mode: 0o700 });
       const id = "app-" + token();
       const dir = join(await directory(base), id);
-      const workspace = join(dir, "workspace");
-      await NodeFSP.mkdir(dir, { mode: 0o700 });
+      const creating = await NodeFSP.mkdtemp(join(base, ".creating-"));
+      const workspace = join(creating, "workspace");
       try {
         if (source) {
           await NodeFSP.mkdir(workspace);
@@ -473,12 +679,16 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
         }
         await NodeFSP.writeFile(join(workspace, "AGENTS.md"), guide);
         await NodeFSP.writeFile(join(workspace, "CLAUDE.md"), "@AGENTS.md\n");
-        await NodeFSP.writeFile(join(dir, "editions.json"), JSON.stringify({ updatedAt: now() }));
-        return { id, workspace };
+        await NodeFSP.writeFile(
+          join(creating, "editions.json"),
+          JSON.stringify({ updatedAt: now() }),
+        );
+        await NodeFSP.rename(creating, dir);
       } catch (error) {
-        await NodeFSP.rm(dir, { recursive: true, force: true });
+        await NodeFSP.rm(creating, { recursive: true, force: true });
         throw error;
       }
+      return { id, workspace: join(dir, "workspace") };
     },
 
     async list() {
@@ -489,7 +699,12 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
         const item = await project(id).catch(() => undefined);
         if (item?.state.saved) {
           const { saved, updatedAt, previous } = item.state;
-          apps.push({ id, name: saved.name, updatedAt, canRollback: !!previous });
+          apps.push({
+            id,
+            name: item.state.displayName ?? saved.name,
+            updatedAt,
+            canRollback: !!previous,
+          });
         } else if (item) {
           const name = await draftName(item.dir, item.state).catch(() => undefined);
           if (name)
@@ -505,9 +720,36 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
       return apps.sort((a, b) => b.updatedAt - a.updatedAt);
     },
 
+    rename: change(async (dir, state, _id, name: string) => {
+      if (!state.saved) throw new Error("Save this app before renaming it.");
+      await publish(dir, state, { ...state, displayName: appName(name) });
+    }),
+
     async workspace(id: string) {
       const { dir } = await project(id);
       return directory(join(dir, "workspace"));
+    },
+
+    async findByWorkspace(workspacePath: string) {
+      const resolved = NodePath.resolve(workspacePath);
+      if (!(await stat(base))) return undefined;
+      for (const id of await NodeFSP.readdir(await directory(base))) {
+        if (!appId.test(id)) continue;
+        const expected = join(base, id, "workspace");
+        if (expected !== resolved) continue;
+        const item = await project(id).catch(() => undefined);
+        if (item) return id;
+      }
+      return undefined;
+    },
+
+    async capabilities(id: string, target: "saved" | "preview" | string = "saved") {
+      const { state } = await project(id);
+      if (target === "saved") return state.saved?.capabilities;
+      if (target === "preview") return state.preview?.capabilities;
+      if (target === url(id, "saved")) return state.saved?.capabilities;
+      if (state.preview && target === url(id, state.preview.id)) return state.preview.capabilities;
+      return undefined;
     },
 
     async github(id: string) {
@@ -593,6 +835,7 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
         dir,
         state,
         {
+          displayName: state.displayName,
           github: update?.pending
             ? {
                 ...update,
@@ -649,7 +892,7 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
           publish(
             dir,
             state,
-            { saved: previous, github, updatedAt: now() },
+            { saved: previous, displayName: state.displayName, github, updatedAt: now() },
             { restore: previous, source },
           );
         if (!state.rollbackRevision) return apply();
@@ -662,7 +905,7 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
     export: change(async (dir, state, _id, parent: string) => {
       const { saved } = state;
       if (!saved) throw new Error("Save this app before sharing it.");
-      const stem = saved.name
+      const stem = (state.displayName ?? saved.name)
         .toLowerCase()
         .replace(/[^\p{L}\p{N}]+/gu, "-")
         .replace(/^-+|-+$/g, "");
@@ -734,11 +977,7 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
         return new Response(request.method === "HEAD" ? null : new Uint8Array(data), {
           headers: {
             "Content-Type": Option.getOrElse(Mime.getType(file), () => "application/octet-stream"),
-            "Content-Security-Policy": policy,
-            "X-Content-Type-Options": "nosniff",
-            "Cache-Control": "no-store",
-            "Permissions-Policy":
-              "camera=(), microphone=(), geolocation=(), display-capture=(), clipboard-read=(), usb=(), serial=(), hid=()",
+            ...buildHeaders(origin, edition.capabilities),
           },
         });
       } catch {

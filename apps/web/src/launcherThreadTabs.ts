@@ -18,13 +18,19 @@ export type LauncherThread = {
 // Live references can include window-local documents, unlike the saved layout.
 export const useLauncherThreads = create<ReadonlyMap<string, LauncherThread>>(() => new Map());
 
-export function showThreadTab(key: string, tab: LauncherTabKey, chat: boolean, name?: string) {
+export function showThreadTab(
+  key: string,
+  tab: LauncherTabKey,
+  chat: boolean,
+  name?: string,
+  initialTabs: readonly LauncherTabKey[] = [],
+) {
   const threads = useLauncherThreads.getState();
   const previous = threads.get(key);
   const updateName =
     name && name !== previous?.name && (!previous?.name || previous.nameSource === tab);
   if (previous?.active === tab && previous.chat === chat && !updateName) return;
-  const tabs = previous?.tabs ?? [];
+  const tabs = previous?.tabs ?? initialTabs;
   useLauncherThreads.setState(
     new Map(threads).set(key, {
       ...previous,
@@ -44,14 +50,16 @@ export function showThreadTab(key: string, tab: LauncherTabKey, chat: boolean, n
 // Capture the strip at the click. The draft is created asynchronously.
 // A new chat gets the same open apps, but no messages or composer contents.
 export function copyTabsForNewChat(key: string | null, environmentId: EnvironmentId) {
-  const source = key && useLauncherThreads.getState().get(key);
-  if (!source || !source.active) return {};
+  if (!key) return {};
+  const source = useLauncherThreads.getState().get(key) ?? { tabs: [], active: null, chat: true };
   return {
     onFreshDraft(threadId: ThreadId) {
       const destination = scopedThreadKey({ environmentId, threadId });
-      const threads = useLauncherThreads.getState();
+      const threads = new Map(useLauncherThreads.getState());
+      // Even an empty strip owns its draft when the project's current draft changes.
+      if (!threads.has(key)) threads.set(key, source);
       useLauncherThreads.setState(
-        new Map(threads).set(destination, {
+        threads.set(destination, {
           ...source,
           visitedAt: Date.now(),
           tabs: [...source.tabs],
@@ -108,9 +116,11 @@ export function forgetThreadTab(key: string, tab: LauncherTabKey) {
 // The route lifecycle and lazy layout share one live selection across split modules.
 export const threadSelection: {
   current: string | null;
+  fromHome: string | null;
   shortcut: string | null;
   restore: string | null;
 } = {
+  fromHome: null,
   restore: null,
   current: null,
   shortcut: null,

@@ -33,6 +33,7 @@ const layerFor = (packageJson: object, isPackaged = true) =>
           platform: "darwin",
           isPackaged,
           appRoot: "/app",
+          dirname: "/dist",
           path: { join: (...parts: ReadonlyArray<string>) => parts.join("/") },
         } as DesktopEnvironment.DesktopEnvironment["Service"]),
       ),
@@ -311,6 +312,7 @@ describe("PreviewPasskeys", () => {
       const session = {
         on: (_event: string, listener: (...args: ReadonlyArray<unknown>) => void) =>
           listeners.push(listener),
+        registerPreloadScript: () => "",
       } as unknown as Electron.Session;
       passkeys.installSessionHandlers(session);
       passkeys.installSessionHandlers(session);
@@ -344,5 +346,40 @@ describe("PreviewPasskeys", () => {
       electron.showMessageBox.mockResolvedValueOnce({ response: 2 });
       assert.isUndefined(yield* select([alice, bob]));
     }).pipe(Effect.provide(layerFor({}))),
+  );
+
+  it.effect(
+    "fails passkey ceremonies at once in every guest of a Mac build without an authenticator",
+    () =>
+      Effect.gen(function* () {
+        const registered = (packageJson: object, isPackaged = true) =>
+          Effect.gen(function* () {
+            const passkeys = yield* PreviewPasskeys.PreviewPasskeys;
+            const registerPreloadScript = vi.fn(
+              (_script: Electron.PreloadScriptRegistration) => "",
+            );
+            const session = { on: () => {}, registerPreloadScript } as unknown as Electron.Session;
+            passkeys.installSessionHandlers(session);
+            passkeys.installSessionHandlers(session);
+            return registerPreloadScript.mock.calls.map(([script]) => script);
+          }).pipe(Effect.provide(layerFor(packageJson, isPackaged)));
+
+        const unavailable = [{ type: "frame", filePath: "/dist/passkeys-unavailable-preload.cjs" }];
+        assert.deepStrictEqual(yield* registered({}), unavailable);
+        assert.deepStrictEqual(
+          yield* registered({ t3codeWebAuthn: { browserPasskeys: true } }, false),
+          unavailable,
+        );
+        assert.deepStrictEqual(
+          yield* registered({ t3codeWebAuthn: { browserPasskeys: true } }),
+          [],
+        );
+        assert.deepStrictEqual(
+          yield* registered({
+            t3codeWebAuthn: { touchIdKeychainAccessGroup: "TEAM.app.webauthn" },
+          }),
+          [],
+        );
+      }),
   );
 });

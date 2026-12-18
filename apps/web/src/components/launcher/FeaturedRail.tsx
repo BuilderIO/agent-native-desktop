@@ -60,6 +60,7 @@ export function FeaturedRail({
   title,
   action,
   below,
+  hero = false,
   interval = ROTATE_MS,
 }: {
   readonly children: ReactNode;
@@ -67,27 +68,29 @@ export function FeaturedRail({
   readonly title?: ReactNode;
   readonly action?: ReactNode;
   readonly below?: ReactNode;
+  readonly hero?: boolean;
   readonly interval?: number;
 }) {
   const gt = useGT();
   const rail = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ first: true, last: false });
   const [paused, setPaused] = useState(false);
+  const count = Children.count(children);
   function scrollCards(direction: number) {
     if (rail.current) scrollBySlot(rail.current, direction);
   }
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The timer is an external clock that stops on hover, focus, hidden tabs and reduced motion.
   useEffect(() => {
-    if (paused || reducedMotion()) return;
+    if (count < 2 || paused || reducedMotion()) return;
     const timer = window.setInterval(() => {
       const track = rail.current;
-      if (!track || document.hidden) return;
+      if (!track?.clientWidth || document.hidden) return;
       const end = Math.abs(track.scrollLeft) + track.clientWidth >= track.scrollWidth - 1;
       if (end) track.scrollTo({ left: 0 });
       else scrollBySlot(track, 1);
     }, interval);
     return () => window.clearInterval(timer);
-  }, [paused, interval]);
+  }, [count, paused, interval]);
   return (
     <section
       aria-label={label ?? gt("Featured")}
@@ -103,7 +106,9 @@ export function FeaturedRail({
         <h2 className="text-lg font-semibold tracking-tight">{title ?? <T>Featured</T>}</h2>
         <div className="flex items-center gap-1">
           {action}
-          <div className={cn("flex gap-1", Children.count(children) <= 2 && "@3xl:hidden")}>
+          <div
+            className={cn("flex gap-1", hero ? count < 2 && "hidden" : count <= 2 && "@3xl:hidden")}
+          >
             <Button
               size="icon-sm"
               variant="ghost"
@@ -135,7 +140,10 @@ export function FeaturedRail({
           const last = Math.abs(scrollLeft) + clientWidth >= scrollWidth - 1;
           if (first !== edges.first || last !== edges.last) setEdges({ first, last });
         }}
-        className="grid grid-flow-col auto-cols-[92%] snap-x snap-mandatory gap-4 overflow-x-auto motion-safe:scroll-smooth @3xl:auto-cols-[calc(50%-8px)] [scrollbar-width:none]"
+        className={cn(
+          "grid grid-flow-col snap-x snap-mandatory gap-4 overflow-x-auto motion-safe:scroll-smooth [scrollbar-width:none]",
+          hero ? styles.hero : "auto-cols-[92%] @3xl:auto-cols-[calc(50%-8px)]",
+        )}
       >
         {children}
       </div>

@@ -51,7 +51,8 @@ export function EditorSuggestions({
     !isLocalApp(app) &&
     !!styleWorkspace &&
     styleWorkspace === workspaceRoot;
-  if (app && !isT3 && !isLocalApp(app) && !styling) return null;
+  const modding = !!app && sourceChat && !!workspaceRoot && workspaceRoot === styleWorkspace;
+  if (app && !isT3 && !isLocalApp(app) && !styling && !modding) return null;
   if ((styling || isT3) && last?.role === "assistant" && !last.streaming) {
     return (
       <Button size="sm-pill" className="mb-3" variant="outline" onClick={toggleDrawer}>
@@ -61,11 +62,17 @@ export function EditorSuggestions({
     );
   }
   if (last) return null;
-  const editing = app && isLocalApp(app) && app.saved;
+  const editing = app && !isT3 && (modding || (isLocalApp(app) && app.saved));
   const prompts = styling
     ? [
-        { Icon: ContrastIcon, label: gt("Increase canvas contrast") },
-        { Icon: PaletteIcon, label: gt("Show the canvas in grayscale") },
+        {
+          Icon: ContrastIcon,
+          label:
+            app.id === "filmcraft"
+              ? gt("Boost contrast in FilmCraft")
+              : gt("Increase canvas contrast"),
+        },
+        { Icon: PaletteIcon, label: gt("Show {name} in grayscale", { name: app.name }) },
         { Icon: SquareIcon, label: gt("Add a blue outline to the canvas") },
       ]
     : editing
@@ -99,7 +106,7 @@ export function EditorSuggestions({
       {!buildIdeas && (
         <p className="mb-1 text-sm font-medium">
           {styling
-            ? gt("How should the canvas look?")
+            ? gt("Make a mod for {name}", { name: app.name })
             : editing
               ? gt("What would you change in {name}?", { name: app.name })
               : isT3

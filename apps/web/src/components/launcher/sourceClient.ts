@@ -1,14 +1,14 @@
+import type { AppVerifyImportResult, ReviewedCommand, ScopedThreadRef } from "@t3tools/contracts";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import type { LocalWebId } from "@t3tools/shared/localWebApps";
 import type { ModListing } from "./submitListing";
 import type { AppFlowySourceStatus, AppFlowyStatus } from "./appflowyClient";
 import type { BlenderStatus } from "./blenderClient";
 import type { LocalWebEditState, LocalWebModState } from "./localWebClient";
-import type { GitDesktopStatus } from "./gitDesktopClient";
-import type { GitDesktopSourceStatus } from "./gitSourceClient";
 import type { MailspringStatus } from "./mailspringClient";
 import type { DBeaverSourceStatus, DBeaverStatus } from "./dbeaverClient";
 import type { NativeExternalAppStatus } from "./nativeExternalClient";
+import type { NativeReloadStatus } from "./nativeReloadClient";
 
 export type AppViewCaptureKind = "editor-frame" | "app-tab" | "t3-view" | "workspace-webview";
 
@@ -109,7 +109,7 @@ export type SourceStatus = {
   buildStartedAt?: number;
   coldBuild?: boolean;
   lastBuild?: {
-    outcome: "succeeded" | "failed";
+    outcome: "succeeded" | "failed" | "cancelled";
     durationMs: number;
     message?: string;
   };
@@ -127,6 +127,8 @@ type Request = {
   /** A Get, or a chat edit in Auto mode, prepares an editor's source without a setup prompt. */
   authorized?: boolean;
   requestId?: string;
+  attemptId?: string;
+  diagnosisThread?: ScopedThreadRef;
   deferMacAgents?: boolean;
   ids?: readonly string[];
   action:
@@ -137,32 +139,35 @@ type Request = {
     | "cancelOpen"
     | "cancelApproval"
     | "reviewedAdapt"
+    | "reviewedResume"
+    | "reviewedClaimDiagnosis"
     | "reviewedInspect"
     | "reviewedDiscard"
-    | "reviewedList"
-    | "reviewedInstall"
+    | ReviewedCommand
     | "reviewedApply"
-    | "reviewedUpdate"
-    | "reviewedRemove"
-    | "reviewedUndo"
-    | "reviewedCancel"
-    | "reviewedRetry"
     | "updates"
     | "localList"
+    | "cliOpen"
     | "localWorkspace"
     | "localPreview"
     | "localOpen"
     | "localSave"
+    | "localRename"
     | "localDiscard"
     | "localRollback"
     | "localRemove"
     | "localExport"
+    | "localViewOpen"
+    | "localViewBounds"
+    | "localViewClose"
+    | "localVerify"
     | "modProposal"
     | "modSubmit"
     | "modPublish"
     | "modWithdraw"
     | "modDirectory"
     | "modDownload"
+    | "modUrlPreview"
     | "githubImport"
     | "githubStatus"
     | "githubUpdate"
@@ -195,6 +200,7 @@ type Request = {
     | "editorCheckpoints"
     | "editorCheckpointSave"
     | "editorCheckpointRestore"
+    | "editorEnsureOriginal"
     | "editorViewOriginal"
     | "editorUpgrade"
     | "editorShare"
@@ -202,6 +208,7 @@ type Request = {
     | "editorImport"
     | "editorStageTeam"
     | "editorStageCommunity"
+    | "editorStageUrl"
     | "teamList"
     | "teamSubmit"
     | "teamInstall"
@@ -230,6 +237,7 @@ type Request = {
     | "dock"
     | "shortcut"
     | "desktopShortcut"
+    | "macAppPin"
     | "macAppStatus"
     | "macAppInstall"
     | "macAppRemove"
@@ -241,12 +249,14 @@ type Request = {
     | "studioRemove"
     | "reviewRemove"
     | "opencodeRemove"
+    | "developerToolRemove"
     | "localWebMods"
     | "localWebSetMod"
     | "localWebRemove"
     | "localWebEditWorkspace"
     | "localWebEditStatus"
     | "codeServerStatus"
+    | "codeServerReview"
     | "codeServerPickProject"
     | "codeServerClearProject"
     | "blenderStatus"
@@ -255,24 +265,12 @@ type Request = {
     | "blenderSetMod"
     | "blenderAction"
     | "blenderRemove"
-    | "gitStatus"
-    | "gitInstall"
-    | "gitLaunch"
-    | "gitAction"
-    | "gitRemove"
-    | "gitLaunchPreview"
-    | "gitSourceStatus"
-    | "gitSourcePrepare"
-    | "gitSourceReview"
-    | "gitSourceMod"
-    | "gitSourcePreview"
-    | "gitSourceSave"
-    | "gitSourceDiscard"
-    | "gitSourceRollback"
     | "appflowyStatus"
     | "appflowyLaunch"
     | "appflowyLaunchPreview"
     | "appflowySetAssistant"
+    | "appflowySetMentions"
+    | "appflowySetMarkdown"
     | "appflowyAction"
     | "appflowyRemove"
     | "appflowySourceStatus"
@@ -295,6 +293,9 @@ type Request = {
     | "dbeaverLaunch"
     | "dbeaverLaunchPreview"
     | "dbeaverSetAssistant"
+    | "dbeaverSetStudio"
+    | "dbeaverSetMermaid"
+    | "dbeaverSetCompare"
     | "dbeaverAction"
     | "dbeaverRemove"
     | "dbeaverSourceStatus"
@@ -304,9 +305,13 @@ type Request = {
     | "dbeaverSourceSave"
     | "dbeaverSourceDiscard"
     | "dbeaverSourceRollback"
+    | "nativeExternalConsumeGhosttyDraft"
     | "nativeExternalStatus"
     | "nativeExternalInstall"
     | "nativeExternalLaunch"
+    | "nativeReloadStatus"
+    | "nativeReload"
+    | "nativeReloadAuto"
     | "nativeExternalSetMod"
     | "nativeExternalPrepareEdit"
     | "nativeExternalRollbackEdit"
@@ -317,6 +322,7 @@ type Request = {
   frequency?: "daily" | "manual" | "weekly" | "now";
   page?: "next" | "previous";
   workspace?: string;
+  waitMs?: number;
   retryStartup?: boolean;
   reviewedPatch?: string;
   reviewedUrl?: string;
@@ -328,30 +334,22 @@ type Request = {
   revision?: string;
   editionId?: string;
   enabled?: boolean;
-  /** editorViewOriginal: the editorStatus `frames.key` the user agreed to reload. */
   frames?: string;
-  /** editorViewOriginal: the user confirmed that unsaved work in those frames may be lost. */
   consented?: boolean;
-  /** editorViewOriginal: names one switch, so `cancel` can drop it. */
   switchId?: string;
-  /** editorViewOriginal: from this time on the switch must not happen; its views take input again. */
   expiresAt?: number;
-  /** editorViewOriginal: drop the switch `switchId` if it has not happened yet. */
   cancel?: boolean;
-  /** editorViewOriginal: hold the editor's views in other windows still for `switchId`. */
   hold?: boolean;
+  displayName?: string;
   macApp?: { name: string; url: string; icon?: string };
   reviewedCss?: string;
   reviewedDigest?: string;
+  modUrl?: string;
   listingEdit?: { title: string; summary: string; icon: string };
   receiptId?: string;
   checkpointId?: string;
   blenderAction?: string;
   blenderParams?: Record<string, unknown>;
-  gitAction?: string;
-  gitParams?: Record<string, unknown>;
-  gitRepo?: string;
-  gitMod?: string;
   nativeWindowMode?: "side-by-side" | "off";
   nativeProcess?: string;
   windowWidth?: number;
@@ -392,6 +390,16 @@ export type ProposedMod = {
     extras: Record<string, string>;
   };
 };
+export type GitHubModPreview = {
+  digest: string;
+  mod: SourceMod;
+  title: string;
+  summary: string;
+  files: string[];
+  icon?: string;
+  author?: string;
+  source: { repo: string; url: string };
+};
 export type PublishedMod = ProposedMod & { digest: string; repo: string; revision: string };
 export type ReviewReceipt = {
   repo?: string;
@@ -416,6 +424,7 @@ type Reply = Partial<SourceStatus> & {
   /** A submitted draft whose review status could not be read. */
   receiptError?: string;
   publicMods?: PublishedMod[];
+  modUrl?: GitHubModPreview;
   downloaded?: boolean;
   macApp?: { supported: boolean; installed: boolean };
   github?: {
@@ -431,6 +440,8 @@ type Reply = Partial<SourceStatus> & {
   submission?: { repo: string; status: "pending" };
   prompt?: string;
   applied?: boolean;
+  claimed?: boolean;
+  repair?: string;
   reviewedStatus?: import("./useReviewedMods").ReviewedStatus;
   version?: string;
   available?: string | null;
@@ -443,7 +454,10 @@ type Reply = Partial<SourceStatus> & {
   previousPage?: boolean;
   nextPage?: boolean;
   id?: string;
+  name?: string;
+  opened?: boolean;
   apps?: Array<{
+    cliMods?: readonly { id: string; name: string }[];
     id: string;
     name: string;
     updatedAt: number;
@@ -451,6 +465,9 @@ type Reply = Partial<SourceStatus> & {
     draft?: boolean;
   }>;
   url?: string;
+  crossOriginIsolated?: boolean;
+  downloads?: boolean;
+  verification?: AppVerifyImportResult;
   editionUrl?: string;
   css?: string;
   draftDigest?: string;
@@ -473,9 +490,6 @@ type Reply = Partial<SourceStatus> & {
   localWebEdit?: LocalWebEditState;
   mailspring?: MailspringStatus;
   blenderResult?: Record<string, unknown>;
-  git?: GitDesktopStatus;
-  gitSource?: GitDesktopSourceStatus;
-  gitResult?: Record<string, unknown>;
   appflowy?: AppFlowyStatus;
   appflowySource?: AppFlowySourceStatus;
   appflowyResult?: Record<string, unknown>;
@@ -485,10 +499,13 @@ type Reply = Partial<SourceStatus> & {
   dbeaver?: DBeaverStatus;
   dbeaverSource?: DBeaverSourceStatus;
   dbeaverResult?: Record<string, unknown>;
+  ghosttyPrompt?: string | null;
   nativeExternal?: NativeExternalAppStatus;
+  nativeReload?: NativeReloadStatus;
   capture?: AppViewCaptureReply;
   team?: TeamReply;
   source?: "team";
+  recordPending?: boolean;
   checkpoints?: import("./CheckpointPopover").CheckpointEntry[];
   dirty?: boolean;
   /** The chosen version no longer fits the current app. */

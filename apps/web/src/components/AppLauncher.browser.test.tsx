@@ -218,7 +218,7 @@ it("keeps unsaved guest content and built-in mods alive across Chat, Apps and re
 
     const bar = screen.getByRole("navigation", { name: "Open apps" });
     const chat = screen.getByRole("button", { name: "Chat", exact: true });
-    const closePane = screen.getByRole("button", { name: "Close app pane", exact: true });
+    const closePane = screen.getByRole("button", { name: "Hide app pane", exact: true });
     const rightEdge = bar.element().getBoundingClientRect().right;
     const inset = Number.parseFloat(getComputedStyle(bar.element()).paddingRight);
     expect(closePane.element().getBoundingClientRect().right).toBeCloseTo(rightEdge - inset, 0);
@@ -257,10 +257,16 @@ it("keeps unsaved guest content and built-in mods alive across Chat, Apps and re
       setEditor(themed.id, true);
     });
     const modsButton = screen.getByRole("button", { name: "Mods", exact: true });
+    const options = bar.getByRole("button", { name: "App options", exact: true });
     const buttons = bar.element().querySelectorAll("button");
-    expect(buttons[buttons.length - 2]).toBe(modsButton.element());
+    expect(buttons[buttons.length - 3]).toBe(modsButton.element());
+    expect(buttons[buttons.length - 2]).toBe(options.element());
     expect(buttons[buttons.length - 1]).toBe(closePane.element());
     expect(modsButton.element().textContent).toBe("");
+    await options.click();
+    await expect.element(page.getByRole("menuitem", { name: "Mods", exact: true })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(options).toHaveFocus();
     await modsButton.click();
     const mods = screen.getByRole("complementary", { name: "Theme fixture mods" });
     await expect.element(mods).toBeVisible();
@@ -276,7 +282,7 @@ it("keeps unsaved guest content and built-in mods alive across Chat, Apps and re
     await expect.element(installedTheme).toBeVisible();
     await themeCard.click();
     await manageTheme.click();
-    await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
     await expect.element(getTheme).toBeEnabled();
     await back.click();
     await expect.element(installedTheme).not.toBeInTheDocument();

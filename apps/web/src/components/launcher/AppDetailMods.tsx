@@ -4,34 +4,29 @@ import { ModReopenNotice } from "./ModReopenNotice";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { useGT } from "gt-react";
 import { useState, type ReactNode } from "react";
-import { CheckIcon } from "lucide-react";
-import { CommentPreview } from "./CommentPreview";
 import { Button } from "../ui/button";
-import { ModCard, ModCollection } from "./ModCard";
+import { isPromoTile, ModCard, ModCollection, ModGrid } from "./ModCard";
 import { AppFlowyDetailMods } from "./AppFlowySurface";
-import { GitDesktopDetailMods } from "./GitDesktopMods";
 import { MailspringDetailMods } from "./MailspringSurface";
 import { LocalWebDetailMods } from "./LocalWebMods";
-import { isLocalWebId } from "@t3tools/shared/localWebApps";
+import { isDeveloperToolApp } from "./developerToolsCatalog";
 import { DBeaverDetailMods } from "./DBeaverSurface";
 import { NativeExternalDetailMods } from "./NativeExternalMods";
 import { isExternalNativeApp } from "./nativeExternalClient";
 import { sidebarListing, ReviewedModDetails } from "./SidebarModCard";
 import { artworkForDigest, artworkRank } from "./T3ModCard";
-import type { ReviewedMod, ReviewedMods } from "./useReviewedMods";
+import { isPending, type ReviewedMod, type ReviewedMods } from "./useReviewedMods";
 import { SourceMods, T3CatalogStatus } from "./StoreMods";
 import {
-  ReviewedButton,
-  useReviewedError,
+  ReviewedAction,
   ReviewedGroupUndo,
   ReviewedPreviewNotice,
   useFirstSetupNote,
-  useReviewedAction,
 } from "./ReviewedAction";
 import {
   canLaunch,
+  usesLocalWeb,
   canMatchTheme,
-  isGitDesktopApp,
   isNativeApp,
   localPackage,
   t3App,
@@ -79,7 +74,6 @@ function ReviewedCards({
 }) {
   const gt = useGT();
   const items = reviewedCardsForApp(mods, app);
-  const undoable = items.filter((item) => item.canUndo);
   return (
     <>
       {app.id === t3App.id && !mods.error && <T3CatalogStatus loading={!!mods.loading} />}
@@ -96,98 +90,40 @@ function ReviewedCards({
       {!children && !items.length && !mods.error && !mods.loading && (
         <p className="text-sm text-muted-foreground">{gt("No mods yet.")}</p>
       )}
-      <div className="grid gap-x-6 gap-y-7 empty:hidden @2xl:grid-cols-2">
-        {items.map((item) => (
-          <ReviewedCard key={item.id} item={item} mods={mods} singleUndo={undoable.length === 1} />
-        ))}
-        {children}
-      </div>
+      <ModGrid
+        items={[
+          ...items.map((item) => ({
+            key: item.id,
+            promo: isPromoTile(reviewedCardProps(item)),
+            node: <ReviewedCard item={item} mods={mods} />,
+          })),
+          ...(children ? [{ key: "included", promo: false, node: children }] : []),
+        ]}
+      />
       <ReviewedGroupUndo controller={mods} appId={app.id} />
     </>
   );
 }
 
-export function ReviewedCard({
-  onboarding = false,
-  onDetailChange,
-  item,
-  mods,
-  singleUndo,
-}: {
-  onboarding?: boolean;
-  onDetailChange?: (showing: boolean) => void;
-  item: ReviewedMod;
-  mods: ReviewedMods;
-  singleUndo: boolean;
-}) {
-  const gt = useGT();
-  const { id, appId, name, phase, installed, disabledReason } = item;
-  const action = useReviewedAction(item, mods)!;
-  const working = action.pending;
+function reviewedCardProps(item: ReviewedMod) {
+  return {
+    promoId: sidebarListing(item).promoId,
+    compact: item.installed || isPending(item) || !!item.reopenRequired,
+  };
+}
+
+export function ReviewedCard({ item, mods }: { item: ReviewedMod; mods: ReviewedMods }) {
   const listing = sidebarListing(item);
-  const error = useReviewedError(item);
   const setupNote = useFirstSetupNote(item);
-  const controls = (
-    <div
-      className={
-        onboarding
-          ? "flex shrink-0 flex-col-reverse items-end gap-1"
-          : "flex flex-wrap items-center gap-2"
-      }
-    >
-      <span
-        role="status"
-        className="flex items-center gap-1 text-xs font-medium text-muted-foreground"
-      >
-        {working || action.adapt ? null : phase === "cancelled" ? (
-          gt("Cancelled")
-        ) : phase === "failed" ? (
-          gt("Failed")
-        ) : action.reopen ? (
-          action.label
-        ) : action.ready ? (
-          <>
-            {!disabledReason && <CheckIcon className="size-4 text-success" />}
-            {action.label}
-          </>
-        ) : null}
-      </span>
-      {action.run || working ? (
-        <ReviewedButton item={item} action={action} />
-      ) : installed && !action.adapt && !working && !onboarding ? (
-        <Button
-          size="sm-pill"
-          variant="outline"
-          disabled={mods.busy || !!disabledReason}
-          aria-label={gt("Remove {name}", { name })}
-          onClick={() => void mods.remove(id)}
-        >
-          {gt("Remove")}
-        </Button>
-      ) : null}
-      {appId !== "t3" && singleUndo && item.canUndo && !working && !action.adapt && (
-        <Button
-          size="sm-pill"
-          variant="secondary"
-          disabled={mods.busy || !!disabledReason}
-          onClick={() => void mods.undo(appId)}
-        >
-          {gt("Undo")}
-        </Button>
-      )}
-    </div>
-  );
   return (
     <ModCard
-      onDetailChange={onDetailChange}
-      name={name}
+      name={item.name}
       summary={listing.summary}
       appId={item.appId}
       promoId={listing.promoId}
-      compact={item.installed || !!working || !!item.reopenRequired}
-      action={controls}
+      compact={reviewedCardProps(item).compact}
+      action={<ReviewedAction item={item} controller={mods} />}
       setupNote={setupNote}
-      error={error}
     >
       <ReviewedModDetails listing={listing} />
     </ModCard>
@@ -232,18 +168,20 @@ function AppModList({ app, reviewed }: { app: ArtcraftApp; reviewed: ReviewedMod
     );
   }
 
-  if (isLocalWebId(app.id) && canLaunch(app)) return <LocalWebDetailMods appId={app.id} />;
+  if (
+    (usesLocalWeb(app.id) || isDeveloperToolApp(app.id) || app.id === "plannotator") &&
+    canLaunch(app)
+  )
+    return <LocalWebDetailMods appId={app.id} />;
   if (isNativeApp(app) && canLaunch(app)) {
     if (isExternalNativeApp(app))
       return <NativeExternalDetailMods key={app.id} appId={app.id} appName={app.name} />;
-    if (isGitDesktopApp(app)) return <GitDesktopDetailMods />;
     if (app.id === "mailspring") return <MailspringDetailMods />;
     return app.id === "appflowy" ? <AppFlowyDetailMods /> : <DBeaverDetailMods />;
   }
   const included =
     fig || photo ? (
       <>
-        {photo && <CommentPreview />}
         <AgentMentionsMod appId={app.id} />
         {fig &&
           preference(

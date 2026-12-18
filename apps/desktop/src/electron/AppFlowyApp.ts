@@ -43,6 +43,8 @@ interface AppFlowyBridgeContext {
 }
 
 export interface AppFlowyEdition {
+  readonly mentions?: boolean;
+  readonly markdown?: boolean;
   readonly appPath: string;
 }
 
@@ -56,6 +58,8 @@ export interface AppFlowyStatus {
   readonly teamId: string | null;
   /** An official copy an earlier version put in this app's folder; Remove deletes it. Never launched. */
   readonly legacyManaged: boolean;
+  readonly mentionsEnabled: boolean;
+  readonly markdownEnabled: boolean;
   readonly assistantEnabled: boolean;
   /** Only a source edition carries the agent bridge. */
   readonly assistantAvailable: boolean;
@@ -65,6 +69,8 @@ export interface AppFlowyStatus {
 }
 
 interface StoredState {
+  mentionsEnabled: boolean;
+  markdownEnabled: boolean;
   assistantEnabled: boolean;
   installedAt?: number | undefined;
   source?: "managed" | "system" | undefined;
@@ -212,13 +218,15 @@ export function createAppFlowyApp(root: string, supported: boolean, runner: AppF
     try {
       const parsed = JSON.parse(await NodeFSP.readFile(statePath, "utf8")) as Partial<StoredState>;
       return {
+        mentionsEnabled: parsed.mentionsEnabled === true,
+        markdownEnabled: parsed.markdownEnabled === true,
         assistantEnabled: parsed.assistantEnabled === true,
         installedAt: parsed.installedAt,
         source: parsed.source,
         version: parsed.version,
       };
     } catch {
-      return { assistantEnabled: false };
+      return { assistantEnabled: false, mentionsEnabled: false, markdownEnabled: false };
     }
   }
 
@@ -246,6 +254,8 @@ export function createAppFlowyApp(root: string, supported: boolean, runner: AppF
       if (meta?.bundleId === APPFLOWY_EDITION_BUNDLE_ID) {
         return {
           source: "edition" as const,
+          mentions: edition.mentions,
+          markdown: edition.markdown,
           appPath: edition.appPath,
           execPath: meta.execPath,
           bundleId: APPFLOWY_EDITION_BUNDLE_ID,
@@ -337,7 +347,7 @@ export function createAppFlowyApp(root: string, supported: boolean, runner: AppF
     const [detected, legacy, health] = await Promise.all([
       supported ? detectInstall() : Promise.resolve(null),
       readAppMetadata(managedAppPath),
-      supported && state.assistantEnabled
+      supported && (state.assistantEnabled || state.mentionsEnabled)
         ? queryBridge("GET", "/health", undefined, 2_000)
         : Promise.resolve(null),
     ]);
@@ -351,6 +361,10 @@ export function createAppFlowyApp(root: string, supported: boolean, runner: AppF
       verified: detected?.verified ?? false,
       teamId: detected?.teamId ?? null,
       legacyManaged: legacy?.bundleId === APPFLOWY_RELEASE.bundleId,
+      mentionsEnabled:
+        state.mentionsEnabled && detected?.source === "edition" && !!detected.mentions,
+      markdownEnabled:
+        state.markdownEnabled && detected?.source === "edition" && !!detected.markdown,
       assistantEnabled: state.assistantEnabled,
       assistantAvailable: detected?.source === "edition",
       running,
@@ -359,12 +373,35 @@ export function createAppFlowyApp(root: string, supported: boolean, runner: AppF
     };
   }
 
+  async function setMentions(enabled: boolean) {
+    if (!supported) throw new Error("AppFlowy requires an Apple silicon Mac.");
+    return serialize(async () => {
+      if (enabled && !(await runner.edition?.())?.mentions)
+        throw new Error("Get Agent mentions before enabling it.");
+      const state = await readState();
+      await writeState({ ...state, mentionsEnabled: enabled });
+      if (!enabled && !state.assistantEnabled) await NodeFSP.rm(bridgeFilePath, { force: true });
+      return statusImpl();
+    });
+  }
+
+  async function setMarkdown(enabled: boolean) {
+    if (!supported) throw new Error("AppFlowy requires an Apple silicon Mac.");
+    return serialize(async () => {
+      if (enabled && !(await runner.edition?.())?.markdown)
+        throw new Error("Get Export Markdown before enabling it.");
+      await writeState({ ...(await readState()), markdownEnabled: enabled });
+      return statusImpl();
+    });
+  }
+
   async function setAssistant(enabled: boolean): Promise<AppFlowyStatus> {
     if (!supported) throw new Error("AppFlowy requires an Apple silicon Mac.");
     return serialize(async () => {
       const state = await readState();
       await writeState({ ...state, assistantEnabled: enabled });
-      if (!enabled) await NodeFSP.rm(bridgeFilePath, { force: true }).catch(() => {});
+      if (!enabled && !state.mentionsEnabled)
+        await NodeFSP.rm(bridgeFilePath, { force: true }).catch(() => {});
       return statusImpl();
     });
   }
@@ -448,9 +485,16 @@ export function createAppFlowyApp(root: string, supported: boolean, runner: AppF
       await NodeFSP.rm(bridgeFilePath, { force: true }).catch(() => {});
 
       const env: NodeJS.ProcessEnv = { ...process.env, CFFIXED_USER_HOME: homeDir };
+      const mentionsEnabled = state.mentionsEnabled && detected.mentions;
+      delete env.AGENT_NATIVE_APPFLOWY_MENTIONS;
+      delete env.AGENT_NATIVE_APPFLOWY_TOOLBAR;
+      if (mentionsEnabled) env.AGENT_NATIVE_APPFLOWY_MENTIONS = "1";
+      if (assistantEnabled && mentionsEnabled) env.AGENT_NATIVE_APPFLOWY_TOOLBAR = "1";
+      delete env.AGENT_NATIVE_APPFLOWY_MARKDOWN;
+      if (state.markdownEnabled && detected.markdown) env.AGENT_NATIVE_APPFLOWY_MARKDOWN = "1";
       delete env.AGENT_NATIVE_APPFLOWY_TOKEN;
       delete env.AGENT_NATIVE_APPFLOWY_BRIDGE_FILE;
-      if (assistantEnabled) {
+      if (assistantEnabled || mentionsEnabled) {
         env.AGENT_NATIVE_APPFLOWY_TOKEN = NodeCrypto.randomBytes(32).toString("hex");
         env.AGENT_NATIVE_APPFLOWY_BRIDGE_FILE = bridgeFilePath;
       }
@@ -458,7 +502,7 @@ export function createAppFlowyApp(root: string, supported: boolean, runner: AppF
       if (pid === undefined) throw new Error("AppFlowy did not start.");
       await NodeFSP.writeFile(pidFilePath, String(pid), { mode: 0o600 });
 
-      if (assistantEnabled) {
+      if (assistantEnabled || mentionsEnabled) {
         const deadline = Date.now() + (runner.readyTimeoutMs ?? 20_000);
         while (Date.now() < deadline) {
           if ((await queryBridge("GET", "/health", undefined, 1_000))?.ok) break;
@@ -496,5 +540,20 @@ export function createAppFlowyApp(root: string, supported: boolean, runner: AppF
     });
   }
 
-  return { status: statusImpl, launch, setAssistant, action, remove, homeDir };
+  return {
+    status: statusImpl,
+    launch,
+    setAssistant,
+    setMentions,
+    setMarkdown,
+    action,
+    remove,
+    homeDir,
+    runningPid,
+    /** Changes when a setting that AppFlowy reads only at start changes. */
+    reloadFingerprint: async () => {
+      const state = await readState();
+      return JSON.stringify([state.mentionsEnabled, state.markdownEnabled, state.assistantEnabled]);
+    },
+  };
 }

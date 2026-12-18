@@ -61,7 +61,6 @@
       "entry": [
         "src/bin.ts!",
         "src/claude-history-worker.ts!",
-        "src/process-launcher.ts!",
         "scripts/cli.ts",
         "scripts/fetch-expo-schema.ts",
         "scripts/probe-claude-fork-local-rollback-replay.ts",
@@ -116,10 +115,14 @@
         "src/native/clips/preload.ts!",
         "src/native/clips/ui/index.tsx!",
         "scripts/build-clips-ui.ts!",
+        "src/ghostty-hud-preload.ts!",
+        "src/electron/ghosttyHud/ui/index.tsx!",
+        "scripts/build-ghostty-hud-ui.ts!",
         "scripts/verify-code-oss-e2e.ts",
         "src/preview-pick-preload.ts!",
         "src/preview-pip-preload.ts!",
         "src/mac-permission-preload.ts!",
+        "src/passkeys-unavailable-preload.ts!",
         "src/meeting-recording-preload.ts!",
         "src/inline-app-preload.ts!",
         "src/t3-appearance-preload.ts!",
@@ -135,7 +138,7 @@
     "apps/web": {
       // Worktree setup (scripts/setup-worktree.ts) runs this directly, and evidence
       // fixtures run under node.
-      "entry": ["scripts/warm-dep-cache.ts", "test/fixtures/**/*.mjs"],
+      "entry": ["src/epubPreviewMain.tsx!", "scripts/warm-dep-cache.ts", "test/fixtures/**/*.mjs"],
       // UI component modules are copied and adapted as cohesive sets. Keep their
       // named subcomponents even before they have callers; the file audit still
       // reports an entire component module when nothing imports it.

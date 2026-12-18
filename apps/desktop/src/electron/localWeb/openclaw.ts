@@ -34,354 +34,263 @@ export const openclawEditHint =
   "Prefer semantic roles, ARIA labels, textarea/contenteditable elements and CSS variables " +
   "over generated class names, and never alter gateway WebSocket auth or stored session state.";
 
-// Starter mod 1: Prompt Preflight & Action Guard (Option+Shift+P).
-// Shows draft token estimates, highlights risky live-action phrasing before send, and offers
-// one-click AI prompt scaffolds without ever triggering a model turn automatically.
-const promptPreflightStyle = `
-.an-oc-preflight {
-  position: fixed;
-  right: 16px;
-  top: 96px;
-  z-index: 9998;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  max-width: 340px;
-  padding: 8px 10px;
-  border-radius: 10px;
-  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
-  background: color-mix(in srgb, Canvas 94%, transparent);
-  color: CanvasText;
-  font: 500 12px/1.35 -apple-system, BlinkMacSystemFont, sans-serif;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
-  backdrop-filter: blur(10px);
-}
-.an-oc-preflight[data-collapsed="true"] .an-oc-preflight-body {
-  display: none;
-}
-.an-oc-preflight-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.an-oc-preflight-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-weight: 600;
-}
-.an-oc-preflight-risk {
-  padding: 2px 6px;
-  border-radius: 999px;
-  background: rgba(217, 119, 6, 0.18);
-  color: #b45309;
-  font-size: 11px;
-}
-@media (prefers-color-scheme: dark) {
-  .an-oc-preflight-risk {
-    color: #fbbf24;
+// Each starter runs independently in the Control UI guest.
+const dialogScript = `
+  const element = (tag, className, text) => {
+    const node = document.createElement(tag);
+    node.className = className;
+    if (text) node.textContent = text;
+    return node;
+  };
+
+  function showDialog(kind, title, content, cancelLabel, actionLabel) {
+    const dialog = element("dialog", "an-oc-dialog " + kind);
+    dialog.setAttribute("aria-label", title);
+    const footer = element("footer", "");
+    const cancel = element("button", "btn", cancelLabel);
+    const action = element("button", "btn primary", actionLabel);
+    cancel.onclick = () => dialog.close();
+    footer.append(cancel, action);
+    dialog.append(element("h2", "", title), ...content, footer);
+    document.body.append(dialog);
+    dialog.onclose = () => dialog.remove();
+    dialog.showModal();
+    return { dialog, action };
   }
+`;
+
+// OpenClaw loads its modal stylesheet lazily, after the first built-in dialog opens.
+const dialogStyle = `
+dialog.an-oc-dialog {
+  width: min(var(--an-oc-dialog-width, 520px), 100vw - 32px);
+  max-height: calc(100dvh - 32px);
+  padding: var(--overlay-modal-padding);
+  border: 0;
+  border-radius: var(--overlay-modal-radius);
+  background: var(--overlay-modal-surface);
+  color: var(--text);
+  font: inherit;
+  box-shadow: var(--overlay-modal-shadow);
 }
-.an-oc-preflight-actions {
+.an-oc-dialog::backdrop {
+  background: var(--overlay-modal-backdrop);
+}
+.an-oc-dialog h2 {
+  font-size: var(--overlay-modal-title-size);
+  font-weight: 600;
+  margin: 0 0 var(--space-3);
+}
+.an-oc-dialog .description {
+  color: var(--muted);
+  line-height: 1.5;
+}
+.an-oc-dialog footer {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
-}
-.an-oc-preflight-btn {
-  padding: 3px 7px;
-  border-radius: 6px;
-  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-.an-oc-preflight-btn:hover {
-  background: color-mix(in srgb, currentColor 10%, transparent);
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--overlay-modal-padding);
 }
 `;
 
-export const promptPreflightScript = `(() => {
-  const RISK_PATTERNS = [
-    { label: "destructive shell", pattern: /\\b(rm\\s+-rf|sudo\\b|mkfs\\b|dd\\s+if=)/i },
-    { label: "force git", pattern: /\\bgit\\s+(push\\s+--force|reset\\s+--hard|clean\\s+-fd)/i },
-    { label: "external send", pattern: /\\b(send\\s+(an?\\s+)?email|post\\s+to\\s+slack|tweet|publish\\s+to\\s+npm)/i },
-    { label: "secret exposure", pattern: /\\b(print|echo|dump|share)\\b.{0,24}\\b(api\\s*key|token|password|secret)\\b/i },
+const promptPreflightStyle = `
+${dialogStyle}
+.an-oc-check { --an-oc-dialog-width: 420px; }
+`;
+
+export const promptPreflightScript = String.raw`(() => {
+  ${dialogScript}
+  const risks = [
+    [/\bgit\s+reset\s+--hard\b/i, "A hard reset can discard uncommitted changes."],
+    [/\bgit\s+clean\s+-\w*f/i, "Git clean can delete untracked files."],
+    [/\bgit\s+push\b[^\n]*(?:--force\b|\s-f\b)|\bforce[- ]push\b/i, "A force push can overwrite other people’s commits."],
+    [/\b(?:rm\s+-[\w -]*[rf]\b|mkfs\b|dd\s+if=|delete all files)\b/i, "This could permanently erase files."],
+    [/\bsudo\s+\S/i, "This command would run with administrator privileges."],
+    [/\b(?:send\s+(?:an?\s+)?email|post\s+to\s+slack|tweet|publish\s+to\s+npm|npm publish)\b/i, "This could share content outside this session."],
+    [/\b(?:print|echo|dump|share|send)\b.{0,32}\b(?:api[ _-]?key|token|password|secret)s?\b/i, "This could reveal a private credential."],
   ];
-  const SCAFFOLDS = [
-    { label: "Plan first", prefix: "Before making any changes, outline a short plan and list files or tools you would touch. Stop for my confirmation.\\n\\n" },
-    { label: "Read-only", prefix: "Read-only analysis only: inspect and explain without editing files or running side-effecting actions.\\n\\n" },
-    { label: "Minimal diff", prefix: "Keep changes minimal, reversible, and focused strictly on the root cause.\\n\\n" },
-  ];
 
-  const findComposer = () => {
-    const active = document.activeElement;
-    if (active && (active.tagName === "TEXTAREA" || active.isContentEditable)) return active;
-    const fields = Array.from(document.querySelectorAll('textarea, [contenteditable="true"]'));
-    return fields.find((el) => el.offsetParent !== null && !el.disabled && !el.readOnly) || fields[0] || null;
-  };
+  let confirmed;
+  function check(event) {
+    if (event.type === "keydown" && (event.key !== "Enter" || event.isComposing ||
+        event.shiftKey || event.altKey)) return;
+    const composer = event.target.closest?.(".agent-chat__input");
+    if (!composer) return;
+    const field = composer.querySelector("textarea");
+    const send = composer.querySelector(".chat-send-btn--send:not(.chat-send-btn--dictation-commit), .new-session-page__start-submit");
+    if (!field || !send || send.disabled || send.getAttribute("aria-disabled") === "true" || confirmed === send) return;
+    if (event.type === "keydown") {
+      if (event.target !== field || field.getAttribute("aria-activedescendant")) return;
+      const shortcuts = field.getAttribute("aria-keyshortcuts");
+      if (shortcuts && !shortcuts.split(" ").includes("Enter") && !event.ctrlKey && !event.metaKey) return;
+    } else if (!send.contains(event.target)) return;
 
-  const readText = (el) => {
-    if (!el) return "";
-    return el.tagName === "TEXTAREA" ? String(el.value || "") : String(el.textContent || "");
-  };
-
-  const writeText = (el, next) => {
-    if (!el) return;
-    if (el.tagName === "TEXTAREA") {
-      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
-      if (setter) setter.call(el, next);
-      else el.value = next;
-    } else {
-      el.textContent = next;
-    }
-    el.dispatchEvent(new Event("input", { bubbles: true }));
-    if (typeof el.focus === "function") el.focus();
-  };
-
-  const panel = document.createElement("aside");
-  panel.className = "an-oc-preflight";
-  panel.setAttribute("aria-label", "Prompt Preflight");
-  panel.dataset.collapsed = "false";
-
-  const head = document.createElement("div");
-  head.className = "an-oc-preflight-head";
-  const badge = document.createElement("span");
-  badge.className = "an-oc-preflight-badge";
-  badge.textContent = "Preflight · ~0 tok";
-  const toggle = document.createElement("button");
-  toggle.type = "button";
-  toggle.className = "an-oc-preflight-btn";
-  toggle.textContent = "Hide";
-  toggle.title = "Toggle Prompt Preflight (Option+Shift+P)";
-
-  const body = document.createElement("div");
-  body.className = "an-oc-preflight-body";
-  const riskLine = document.createElement("div");
-  riskLine.className = "an-oc-preflight-risk";
-  riskLine.style.display = "none";
-  const actions = document.createElement("div");
-  actions.className = "an-oc-preflight-actions";
-
-  for (const item of SCAFFOLDS) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "an-oc-preflight-btn";
-    btn.textContent = item.label;
-    btn.addEventListener("click", () => {
-      const el = findComposer();
-      if (!el) return;
-      const current = readText(el);
-      if (!current.startsWith(item.prefix)) writeText(el, item.prefix + current);
-      refresh();
-    });
-    actions.appendChild(btn);
-  }
-
-  const NARROW_WIDTH = 960;
-  const isNarrow = () =>
-    typeof window !== "undefined" &&
-    typeof window.innerWidth === "number" &&
-    window.innerWidth > 0 &&
-    window.innerWidth <= NARROW_WIDTH;
-  let userToggled = false;
-  const setCollapsed = (collapsed) => {
-    panel.dataset.collapsed = collapsed ? "true" : "false";
-    toggle.textContent = collapsed ? "Show" : "Hide";
-  };
-  setCollapsed(isNarrow());
-  toggle.addEventListener("click", () => {
-    userToggled = true;
-    setCollapsed(panel.dataset.collapsed !== "true");
-  });
-  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
-    window.addEventListener("resize", () => {
-      if (!userToggled) setCollapsed(isNarrow());
-    });
-  }
-
-  head.appendChild(badge);
-  head.appendChild(toggle);
-  body.appendChild(riskLine);
-  body.appendChild(actions);
-  panel.appendChild(head);
-  panel.appendChild(body);
-
-  const refresh = () => {
-    const text = readText(findComposer());
-    const tokens = text.trim() ? Math.ceil(text.length / 4) : 0;
-    badge.textContent = "Preflight · ~" + tokens + " tok";
-    const hits = RISK_PATTERNS.filter((entry) => entry.pattern.test(text)).map((entry) => entry.label);
-    if (hits.length) {
-      riskLine.textContent = "Check before send: " + hits.join(", ");
-      riskLine.style.display = "block";
-    } else {
-      riskLine.textContent = "";
-      riskLine.style.display = "none";
-    }
-  };
-
-  // Settings pages have no composer, so the panel stays out of their way there.
-  const place = () => {
-    const visible = Array.from(document.querySelectorAll('textarea, [contenteditable="true"]')).some(
-      (el) => el.offsetParent !== null && !panel.contains?.(el),
-    );
-    const display = visible ? "" : "none";
-    if (panel.style.display !== display) panel.style.display = display;
-  };
-
-  const mount = () => {
-    if (!panel.isConnected && document.body) document.body.appendChild(panel);
-    refresh();
-    place();
-    if (typeof MutationObserver === "function" && document.body)
-      new MutationObserver(place).observe(document.body, { childList: true, subtree: true });
-  };
-
-  document.addEventListener("input", refresh, true);
-  document.addEventListener("focusin", refresh, true);
-  document.addEventListener("keydown", (event) => {
-    if (event.code !== "KeyP" || !event.altKey || !event.shiftKey || event.metaKey || event.ctrlKey)
-      return;
+    const prompt = field.value;
+    const actions = prompt.split(/[.!?;\n]+/).filter(line =>
+      !/^\s*(?:please\s+)?(?:do not|don['’]t|never|explain|what (?:does|is)|how does)\b/i.test(line));
+    const warnings = risks.filter(([pattern]) => actions.some(line => pattern.test(line)));
+    if (!warnings.length) return;
     event.preventDefault();
-    userToggled = true;
-    setCollapsed(panel.dataset.collapsed !== "true");
-  });
-  document.addEventListener("DOMContentLoaded", mount);
-  if (document.readyState !== "loading") mount();
-})();
-`;
+    event.stopImmediatePropagation();
+    if (document.querySelector(".an-oc-check[open]")) return;
+    const { dialog, action } = showDialog("an-oc-check", "Check before sending",
+      warnings.map(([, message]) => element("div", "description", message)),
+      "Edit prompt", "Send anyway");
+    dialog.addEventListener("close", () => field.focus());
+    action.onclick = () => {
+      dialog.close();
+      if (!send.isConnected || !field.isConnected || field.value !== prompt || send.disabled) return;
+      confirmed = send;
+      try { send.click(); } finally { confirmed = null; }
+    };
+  }
+  document.addEventListener("keydown", check, true);
+  document.addEventListener("click", check, true);
+})();`;
 
-// Starter mod 2: Redacted Session Brief (Option+Shift+E).
-// Extracts visible OpenClaw conversation turns into a redacted Markdown brief ready to paste
-// into another Agent Native workspace or thread, with zero network calls or state edits.
 const sessionBriefStyle = `
-.an-oc-brief-btn {
-  position: fixed;
-  top: 56px;
-  right: 16px;
-  z-index: 9998;
-  padding: 5px 10px;
-  border-radius: 8px;
-  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
-  background: color-mix(in srgb, Canvas 92%, transparent);
-  color: CanvasText;
-  font: 500 12px/1.3 -apple-system, BlinkMacSystemFont, sans-serif;
-  cursor: pointer;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
-}
-.an-oc-brief-btn:hover {
-  background: color-mix(in srgb, Canvas 84%, currentColor 8%);
+${dialogStyle}
+.an-oc-handoff textarea {
+  width: 100%;
+  min-height: min(15rem, 44dvh);
+  resize: vertical;
+  font: inherit;
+  line-height: 1.5;
 }
 `;
 
-export const sessionBriefScript = `(() => {
-  const SECRET_PATTERNS = [
-    /\\b(sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{16,}|xox[baprs]-[A-Za-z0-9-]{12,})\\b/g,
-    /(Bearer\\s+)[A-Za-z0-9._~+/-]{12,}=*/gi,
-    /([?#&](?:token|api_key|key|secret)=)[^&#\\s]+/gi,
-  ];
+export const sessionBriefScript = String.raw`(() => {
+  ${dialogScript}
+  const redact = (value) => value
+    .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, "[REDACTED]")
+    .replace(/\b(?:sk-[\w-]{12,}|gh[pousr]_\w{16,}|github_pat_\w{12,}|xox[baprs]-[\w-]{12,})\b/g, "[REDACTED]")
+    .replace(/(Bearer\s+)[\w.~+\/-]+=*/gi, "$1[REDACTED]")
+    .replace(/(\b(?:[\w-]+[_-])?(?:token|api[_-]?key|key|secret|password)["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^&#\s]+)/gi, "$1[REDACTED]");
 
-  const redact = (value) => {
-    let out = String(value || "");
-    out = out.replace(SECRET_PATTERNS[0], "[REDACTED]");
-    out = out.replace(SECRET_PATTERNS[1], "$1[REDACTED]");
-    out = out.replace(SECRET_PATTERNS[2], "$1[REDACTED]");
-    return out;
-  };
-
-  // Control UI groups each turn in .chat-group and names the speaker in its classes. Only the
-  // message text is read, so sidebar, composer and footer chrome stay out of the brief.
-  const collectTurns = () => {
-    const lines = [];
-    for (const group of Array.from(document.querySelectorAll(".chat-group"))) {
-      const text = Array.from(group.querySelectorAll(".chat-text"))
-        .map((part) => (part.textContent || "").trim())
-        .filter(Boolean)
-        .join("\\n\\n");
-      if (!text) continue;
-      const role = ["user", "assistant", "tool"].find((name) => group.classList.contains(name));
-      lines.push("### " + (role || "entry") + "\\n\\n" + redact(text));
+  const turnSelector = ".chat-thread .chat-group:is(.user, .assistant) .chat-text";
+  function excerpt(pane) {
+    const groups = new Map();
+    for (const part of pane.querySelectorAll(turnSelector)) {
+      if (part.closest('[hidden], [inert], [aria-hidden="true"]')) continue;
+      const group = part.closest(".chat-group");
+      if (!groups.has(group)) groups.set(group, []);
+      groups.get(group).push(part);
     }
-    const title = redact(document.title || "OpenClaw Session");
-    return "# " + title + " - Session Brief\\n\\n" + (lines.join("\\n\\n") || "_No visible turns yet._") + "\\n";
-  };
+    const turns = Array.from(groups.keys());
+    const request = turns.find(group => group.classList.contains("user"));
+    const latest = turns.slice(-2);
+    if (request && !latest.includes(request)) latest.unshift(request);
+    return latest.map(group => {
+      const text = groups.get(group).map(part =>
+        (part.innerText ?? part.textContent).trim()).filter(Boolean).join("\n");
+      if (!text) return "";
+      const clean = redact(text);
+      const label = group === request ? "Request" : group.classList.contains("user") ? "Follow-up" : "OpenClaw";
+      return label + ": " + (clean.length > 600 ? clean.slice(0, 600).trimEnd() + "…" : clean);
+    }).filter(Boolean).join("\n\n");
+  }
 
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "an-oc-brief-btn";
-  button.textContent = "Copy Brief";
-  button.title = "Copy redacted Markdown session brief (Option+Shift+E)";
+  function edit(pane) {
+    if (!pane || document.querySelector(".an-oc-handoff[open]")) return;
+    const text = excerpt(pane);
+    if (!text) return;
+    const field = element("textarea", "input");
+    field.setAttribute("aria-label", "Session excerpt");
+    field.value = text;
+    const status = element("div", "description");
+    status.setAttribute("role", "status");
+    const { dialog, action } = showDialog("an-oc-handoff", "Copy a handoff",
+      [field, status], "Cancel", "Copy");
+    field.oninput = () => {
+      action.disabled = !field.value.trim();
+      status.textContent = "";
+    };
+    action.onclick = async () => {
+      field.value = redact(field.value.trim());
+      try {
+        await navigator.clipboard.writeText(field.value);
+      } catch {
+        // The Desktop guest can deny clipboard access. Keep the edited text selected for manual copy.
+        field.select();
+        status.textContent = "Copy the selected text with your keyboard.";
+        try {
+          if (!document.execCommand?.("copy")) return;
+        } catch {
+          return;
+        }
+      }
+      dialog.close();
+    };
+  }
 
-  const flash = (label) => {
-    button.textContent = label;
-    setTimeout(() => {
-      button.textContent = "Copy Brief";
-    }, 1800);
-  };
-
-  // The app tab denies clipboard permission and blocks downloads, so fall back to the copy
-  // command, which needs only the click or key press, and report success only when it ran.
-  const copyBySelection = (text) => {
-    const previous = document.activeElement;
-    const area = document.createElement("textarea");
-    area.value = text;
-    area.style.position = "fixed";
-    area.style.opacity = "0";
-    document.body.appendChild(area);
-    try {
-      area.select();
-      return document.execCommand("copy");
-    } catch {
-      return false;
-    } finally {
-      area.remove();
-      previous?.focus?.();
+  function addAction(menu) {
+    const pane = menu.closest("openclaw-chat-pane");
+    const link = menu.querySelector('[data-value="copy-session-link"]');
+    if (!link || menu.querySelector(".an-oc-copy") || !pane?.querySelector(turnSelector)) return;
+    const item = element("button", "oc-menu-item session-menu__item an-oc-copy");
+    item.type = "button";
+    item.tabIndex = -1;
+    item.setAttribute("role", "menuitem");
+    item.dataset.value = "copy-handoff";
+    const icon = element("span", "oc-menu-item__icon");
+    const svg = link.querySelector("svg")?.cloneNode(false);
+    if (svg) {
+      const path = document.createElementNS(svg.namespaceURI, "path");
+      path.setAttribute("d", "M9 5H5v16h14V5h-4M9 3h6v4H9zM9 12h6m-6 4h4");
+      svg.append(path);
+      icon.append(svg);
     }
-  };
+    item.append(icon, element("span", "oc-menu-item__label session-menu__text", "Copy a handoff"));
+    item.onclick = () => {
+      pane.querySelector(".chat-header-session-menu__trigger")?.click();
+      edit(pane);
+    };
+    link.after(item);
+  }
 
-  const exportBrief = async () => {
-    const markdown = collectTurns();
-    try {
-      if (navigator?.clipboard?.writeText) {
-        await navigator.clipboard.writeText(markdown);
-        flash("Brief copied");
+  // The popover opens before Solid loads its actions. Observe only the open menu.
+  document.addEventListener("beforetoggle", (event) => {
+    const menu = event.target;
+    if (event.newState !== "open" || !menu.matches(".chat-header-session-menu__panel")) return;
+    // Solid's menu navigation only knows about its own items.
+    function navigate(event) {
+      const item = menu.querySelector(".an-oc-copy");
+      if (!item) return;
+      if (event.target === item && (event.key === "Enter" || event.key === " ")) {
+        event.preventDefault();
+        event.stopPropagation();
+        item.click();
         return;
       }
-    } catch {
-      // Permission refused: use the copy command below.
+      if (!["ArrowUp", "ArrowDown"].includes(event.key)) return;
+      const rows = Array.from(menu.querySelectorAll('[role="menuitem"]:not(:disabled):not([aria-disabled="true"])'));
+      const next = rows[rows.indexOf(event.target) + (event.key === "ArrowDown" ? 1 : -1)];
+      if (!next || (next !== item && event.target !== item)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      next.focus();
     }
-    flash(copyBySelection(markdown) ? "Brief copied" : "Copy unavailable");
-  };
-
-  button.addEventListener("click", () => {
-    void exportBrief();
-  });
-
-  // Offer the brief only where there are turns to copy.
-  const place = () => {
-    const display = document.querySelectorAll(".chat-group").length ? "" : "none";
-    if (button.style.display !== display) button.style.display = display;
-  };
-
-  const mount = () => {
-    if (!button.isConnected && document.body) document.body.appendChild(button);
-    place();
-    if (typeof MutationObserver === "function" && document.body)
-      new MutationObserver(place).observe(document.body, { childList: true, subtree: true });
-  };
+    menu.addEventListener("keydown", navigate, true);
+    const observer = new MutationObserver(() => addAction(menu));
+    observer.observe(menu, { childList: true });
+    menu.addEventListener("beforetoggle", function close(event) {
+      if (event.newState !== "closed") return;
+      menu.removeEventListener("beforetoggle", close);
+      observer.disconnect();
+      menu.removeEventListener("keydown", navigate, true);
+      menu.querySelector(".an-oc-copy")?.remove();
+    });
+    addAction(menu);
+  }, true);
 
   document.addEventListener("keydown", (event) => {
-    if (event.code !== "KeyE" || !event.altKey || !event.shiftKey || event.metaKey || event.ctrlKey)
-      return;
+    if (event.code !== "KeyE" || !event.altKey || !event.shiftKey || event.metaKey || event.ctrlKey) return;
+    const pane = document.querySelector(".chat-pane-cache__pane--active");
+    if (!pane?.querySelector(turnSelector)) return;
     event.preventDefault();
-    void exportBrief();
+    edit(pane);
   });
-  document.addEventListener("DOMContentLoaded", mount);
-  if (document.readyState !== "loading") mount();
-})();
-`;
+})();`;
 
 // Official openclaw/openclaw v2026.12.13 macOS release archives (MIT). Only the self-contained
 // private runtime (bundled Bun, libsqlite3, openclaw.mjs and Control UI dist) is extracted.
@@ -457,17 +366,15 @@ export const openclaw: LocalWebManifest = {
   mods: [
     {
       id: "prompt-preflight",
-      name: "Prompt Preflight & Action Guard",
-      description:
-        "Show live token estimates, flag high-impact actions before sending, and insert plan-first or read-only prompt scaffolds (Option+Shift+P).",
+      name: "Check before sending",
+      description: "Spot a risky action in your prompt before it runs.",
       style: promptPreflightStyle,
       script: promptPreflightScript,
     },
     {
       id: "session-brief-export",
-      name: "Redacted Session Brief",
-      description:
-        "Copy visible turns as a secret-redacted Markdown brief for handing off to another Agent Native workspace (Option+Shift+E).",
+      name: "Copy a handoff",
+      description: "Take a clean summary of this session into another workspace.",
       style: sessionBriefStyle,
       script: sessionBriefScript,
     },

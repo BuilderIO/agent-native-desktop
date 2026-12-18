@@ -1019,10 +1019,20 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       const target = request.mods[0];
       if (!result.patch || !target || target.app !== "t3" || target.base !== pin)
         throw new Error("This adaptation no longer matches T3.");
-      const addition = await adaptationFor(target, result.patch, repo, original, original);
+      const addition = await adaptationFor(
+        target,
+        result.patch,
+        repo,
+        original,
+        original,
+        [],
+        request.mods.slice(0, request.requested ?? 1),
+        result.removals,
+      );
       const clientDir = await applyReviewed(
         {
           operation: "install",
+          ...(addition.members && { combinedIds: addition.members.map((mod) => mod.id) }),
           patches: [{ id: addition.id, name: target.name, patch: target.patch }],
           signal: new AbortController().signal,
         },

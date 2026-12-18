@@ -78,7 +78,7 @@ export async function renderLocalApp(saved?: FakeThread) {
   await waitForProject(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID));
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   const editor = page.getByTestId("composer-editor");
-  const close = button("Close app pane");
+  const close = button("Hide app pane");
   const options = button("App options");
   const item = (name: string) => page.getByRole("menuitem", { name, exact: true });
   const checkStrip = async () => {
@@ -90,7 +90,7 @@ export async function renderLocalApp(saved?: FakeThread) {
     expect(x.left - dots.right).toBeLessThan(12);
     expect(button("Hide chat").query()).toBeNull();
     expect(button("Preview").query()).toBeNull();
-    expect(button("Publish to Store").query()).toBeNull();
+    expect(button("Submit for review").query()).toBeNull();
   };
   const resources = stack.move();
   return {

@@ -2,7 +2,6 @@ import { msg } from "gt-react";
 
 import { canGet, canImportEditor, canLaunch, editors } from "./library";
 
-// The host remains available by direct link, outside the Store's promotions.
 export const emptyDiscoverIds = ["excalidraw", "photocraft", "hyperframes", "figcraft"] as const;
 
 const desktopPitches = {
@@ -21,6 +20,9 @@ const desktopPitches = {
   "open-webui": msg("Chat with models you run on your Mac."),
   presenton: msg("Shape a slide deck one page at a time."),
   zed: msg("Edit several files in a single view."),
+  musescore: msg("Start a new score and pick your instruments at launch."),
+  helio: msg("Sketch melodies with Studio Blues in your scale picker."),
+  audacity: msg("Edit and record multitrack audio offline."),
 };
 
 export const desktopPromoIds = Object.keys(desktopPitches);

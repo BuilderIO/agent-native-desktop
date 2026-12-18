@@ -8,9 +8,11 @@ import * as NodePath from "node:path";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
   DBEAVER_ASSISTANT,
+  DBEAVER_MERMAID,
+  DBEAVER_COMPARE,
   DBEAVER_RELEASE,
   createDBeaverApp,
-  readDBeaverAssistantPackage,
+  readDBeaverPackage,
   type DBeaverRunner,
 } from "./DBeaverApp.ts";
 
@@ -27,7 +29,7 @@ function sha256(data: Buffer | string) {
 }
 
 const cleanupDirs: string[] = [];
-const jarBytes = Buffer.from("reviewed jar");
+const modsDir = NodePath.dirname(REVIEWED_PACKAGE);
 
 async function makeTempDir() {
   const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "dbeaver-app-test-"));
@@ -83,7 +85,7 @@ function makeRunner(overrides: Partial<DBeaverRunner> = {}): DBeaverRunner {
     spawn: () => ({ pid: process.pid }),
     fetchImpl: async () => new Response("not mocked", { status: 500 }),
     systemSearchPaths: [],
-    readAssistantJar: async () => jarBytes,
+    modsDir: () => modsDir,
     readyTimeoutMs: 20,
     settleStartup: async () => {},
     ...overrides,
@@ -141,7 +143,7 @@ describe("DBeaverApp", () => {
     expect(DBEAVER_ASSISTANT.packageDigest).toMatch(/^[a-f0-9]{64}$/);
     expect(DBEAVER_RELEASE.sha256).toMatch(/^[a-f0-9]{64}$/);
 
-    const pkg = readDBeaverAssistantPackage(REVIEWED_PACKAGE);
+    const pkg = readDBeaverPackage(REVIEWED_PACKAGE, DBEAVER_ASSISTANT);
     expect(pkg.manifest).toMatchObject({
       schemaVersion: 1,
       id: "dbeaver-assistant",
@@ -568,10 +570,17 @@ describe("DBeaverApp", () => {
     ]);
     await expect(NodeFSP.readFile(configMarker, "utf8")).resolves.toContain("running DBeaver");
 
+    expect((await app.setStudio(true)).studioRestartRequired).toBe(true);
+    expect((await app.setStudio(false)).studioRestartRequired).toBe(false);
+    await app.setStudio(true);
+
     // Once that process is gone (or the pid belongs to something else) Launch starts a fresh one.
     alive = false;
     await app.launch({ assistantEnabled: false });
     expect(spawned).toHaveLength(2);
+    expect((await app.status()).studioRestartRequired).toBe(false);
+    alive = true;
+    expect((await app.setStudio(false)).studioRestartRequired).toBe(true);
   });
 
   it("will not swap editions under a running DBeaver", async () => {
@@ -613,28 +622,28 @@ describe("DBeaverApp", () => {
     const root = await makeTempDir();
     const systemApp = NodePath.join(root, "System", "DBeaver.app");
     await createFakeBundle(systemApp);
+    const dir = NodePath.join(root, "mods", "dbeaver");
+    await NodeFSP.cp(modsDir, dir, { recursive: true });
+    await NodeFSP.writeFile(NodePath.join(dir, "assistant.jar"), "tampered");
     const app = createDBeaverApp(
       NodePath.join(root, "data"),
       true,
       makeRunner({
         systemSearchPaths: [systemApp],
-        readAssistantJar: async () => Buffer.from("tampered"),
+        modsDir: () => dir,
       }),
     );
     await app.setAssistant(true);
     await expect(app.launch()).rejects.toThrow(/reviewed version/);
 
-    const tamperedPkgDir = NodePath.join(root, "mods", "dbeaver", "dbeaver-assistant");
-    await NodeFSP.cp(REVIEWED_PACKAGE, tamperedPkgDir, { recursive: true });
+    const tamperedPkgDir = NodePath.join(dir, "dbeaver-assistant");
     await NodeFSP.appendFile(NodePath.join(tamperedPkgDir, "README.md"), "\ntampered\n");
-    const realJar = await NodeFSP.readFile(REVIEWED_JAR);
     const tampered = createDBeaverApp(
       NodePath.join(root, "data-tampered"),
       true,
       makeRunner({
         systemSearchPaths: [systemApp],
-        readAssistantJar: async () => realJar,
-        assistantPackageDir: () => tamperedPkgDir,
+        modsDir: () => dir,
       }),
     );
     await tampered.setAssistant(true);
@@ -645,8 +654,7 @@ describe("DBeaverApp", () => {
       true,
       makeRunner({
         systemSearchPaths: [systemApp],
-        readAssistantJar: async () => realJar,
-        assistantPackageDir: () => undefined,
+        modsDir: () => undefined,
       }),
     );
     await missing.setAssistant(true);
@@ -658,14 +666,11 @@ describe("DBeaverApp", () => {
     const systemApp = NodePath.join(root, "System", "DBeaver.app");
     await createFakeBundle(systemApp);
     const spawned: Array<{ env: NodeJS.ProcessEnv }> = [];
-    const realJar = await NodeFSP.readFile(REVIEWED_JAR);
     const app = createDBeaverApp(
       NodePath.join(root, "data"),
       true,
       makeRunner({
         systemSearchPaths: [systemApp],
-        readAssistantJar: async () => realJar,
-        assistantPackageDir: () => REVIEWED_PACKAGE,
         spawn: (_file, _args, env) => {
           spawned.push({ env });
           return { pid: 1 };
@@ -692,6 +697,51 @@ describe("DBeaverApp", () => {
     );
     expect(bundles).toContain(`${DBEAVER_ASSISTANT.id},${DBEAVER_ASSISTANT.version},file:`);
     expect(bundles).toContain("com.google.gson");
+  });
+
+  it("loads Copy Mermaid independently, stacks with the assistant and removes only its own entry", async () => {
+    const root = await makeTempDir();
+    const systemApp = NodePath.join(root, "DBeaver.app");
+    await createFakeBundle(systemApp);
+    const runner = makeRunner({ systemSearchPaths: [systemApp], spawn: () => ({}) });
+    const app = createDBeaverApp(root, true, runner);
+    const bundles = () =>
+      NodeFSP.readFile(
+        NodePath.join(
+          root,
+          "profile",
+          "configuration",
+          "org.eclipse.equinox.simpleconfigurator",
+          "bundles.info",
+        ),
+        "utf8",
+      );
+    expect((await app.status()).mermaidEnabled).toBe(false);
+    await app.setMermaid(true);
+    expect((await createDBeaverApp(root, true, runner).launch()).mermaidEnabled).toBe(true);
+    expect(await bundles()).toContain(DBEAVER_MERMAID.id);
+    expect(await bundles()).not.toContain(DBEAVER_ASSISTANT.id);
+    await app.launch({ assistantEnabled: true });
+    expect(await bundles()).toContain(DBEAVER_MERMAID.id);
+    expect(await bundles()).toContain(DBEAVER_ASSISTANT.id);
+    expect((await app.status()).compareEnabled).toBe(false);
+    await app.setStudio(true);
+    await app.setCompare(true);
+    const stacked = await app.launch();
+    expect(stacked.compareEnabled).toBe(true);
+    expect(stacked.studioEnabled).toBe(true);
+    expect(await bundles()).toContain(DBEAVER_COMPARE.id);
+    expect(await bundles()).toContain(DBEAVER_MERMAID.id);
+    expect(await bundles()).toContain(DBEAVER_ASSISTANT.id);
+    await app.setCompare(false);
+    expect((await app.launch()).studioEnabled).toBe(true);
+    expect(await bundles()).not.toContain(DBEAVER_COMPARE.id);
+    expect(await bundles()).toContain(DBEAVER_MERMAID.id);
+    expect(await bundles()).toContain(DBEAVER_ASSISTANT.id);
+    await app.setMermaid(false);
+    await app.launch();
+    expect(await bundles()).not.toContain(DBEAVER_MERMAID.id);
+    expect(await bundles()).toContain(DBEAVER_ASSISTANT.id);
   });
 
   it("launches a kept source edition with its own Java runtime", async () => {
@@ -945,5 +995,128 @@ describe("DBeaverApp", () => {
         "utf8",
       ),
     ).toBe("select 1;");
+  });
+  describe("query studio", () => {
+    async function studioApp() {
+      const root = await makeTempDir();
+      const data = NodePath.join(root, "data");
+      await createFakeBundle(NodePath.join(data, "DBeaver.app"));
+      const settings = NodePath.join(
+        data,
+        "profile",
+        "workspace",
+        ".metadata",
+        ".plugins",
+        "org.eclipse.core.runtime",
+        ".settings",
+      );
+      return { app: createDBeaverApp(data, true, makeRunner()), settings, data };
+    }
+
+    it("keeps the workspace theme and removes the compact grid and editor settings on uninstall", async () => {
+      const { app, settings } = await studioApp();
+      await NodeFSP.mkdir(settings, { recursive: true });
+      const themeFile = NodePath.join(settings, "org.eclipse.e4.ui.css.swt.theme.prefs");
+      await NodeFSP.writeFile(
+        themeFile,
+        "eclipse.preferences.version=1\nthemeid=org.eclipse.e4.ui.css.theme.e4_default\n",
+      );
+      expect((await app.status()).studioEnabled).toBe(false);
+      expect((await app.setStudio(true)).studioEnabled).toBe(true);
+      const theme = await NodeFSP.readFile(themeFile, "utf8");
+      expect(theme).toBe(
+        "eclipse.preferences.version=1\nthemeid=org.eclipse.e4.ui.css.theme.e4_default\n",
+      );
+      const core = await NodeFSP.readFile(
+        NodePath.join(settings, "org.jkiss.dbeaver.core.prefs"),
+        "utf8",
+      );
+      expect(core).toContain("resultset.show.oddRows=true");
+      expect(core).toContain("resultset.show.filterPanel=false");
+      expect(core).toContain("resultset.show.rightJustifyNumbers=true");
+      expect(core).toContain("ui.statusBar.show.statusLine=false");
+      expect(core).not.toContain("resultset.automatic.row.count");
+      const fonts = await NodeFSP.readFile(
+        NodePath.join(settings, "org.eclipse.ui.workbench.prefs"),
+        "utf8",
+      );
+      expect(fonts).toContain("org.eclipse.jface.textfont=1|Menlo|13.0|0|COCOA|1|");
+      expect(fonts).toContain("org.jkiss.dbeaver.sql.resultset.font=1|Menlo|12.0|0|COCOA|1|");
+
+      expect((await app.setStudio(false)).studioEnabled).toBe(false);
+      expect(await NodeFSP.readFile(themeFile, "utf8")).toBe(
+        "eclipse.preferences.version=1\nthemeid=org.eclipse.e4.ui.css.theme.e4_default\n",
+      );
+      await expect(
+        NodeFSP.stat(NodePath.join(settings, "org.jkiss.dbeaver.core.prefs")),
+      ).rejects.toThrow();
+      await expect(
+        NodeFSP.stat(NodePath.join(settings, "org.eclipse.ui.workbench.prefs")),
+      ).rejects.toThrow();
+    });
+
+    it("retains an older studio theme until uninstall and releases automatic row counting", async () => {
+      const { app, settings, data } = await studioApp();
+      const node = "org.eclipse.e4.ui.css.swt.theme";
+      const theme = NodePath.join(settings, node + ".prefs");
+      const core = NodePath.join(settings, "org.jkiss.dbeaver.core.prefs");
+      const dark = "org.eclipse.e4.ui.css.theme.e4_dark";
+      const previous = "org.eclipse.e4.ui.css.theme.e4_default";
+      await NodeFSP.mkdir(settings, { recursive: true });
+      await NodeFSP.writeFile(theme, `themeid=${dark}\n`);
+      await NodeFSP.writeFile(core, "resultset.automatic.row.count=true\n");
+      await NodeFSP.writeFile(
+        NodePath.join(data, "state.json"),
+        JSON.stringify({
+          studioEnabled: true,
+          managedPrefs: {
+            [node]: { themeid: { value: dark, hadPrevious: true, previous } },
+            "org.jkiss.dbeaver.core": {
+              "resultset.automatic.row.count": { value: "true", hadPrevious: false },
+            },
+          },
+        }),
+      );
+      await app.launch();
+      expect(await NodeFSP.readFile(theme, "utf8")).toContain(`themeid=${dark}`);
+      expect(await NodeFSP.readFile(core, "utf8")).not.toContain("resultset.automatic.row.count");
+      await app.setStudio(false);
+      expect(await NodeFSP.readFile(theme, "utf8")).toContain(`themeid=${previous}`);
+    });
+
+    it("restores custom toolbar settings and keeps changes made while using the studio", async () => {
+      const { app, settings } = await studioApp();
+      await NodeFSP.mkdir(settings, { recursive: true });
+      const core = NodePath.join(settings, "org.jkiss.dbeaver.core.prefs");
+      const next =
+        "org.jkiss.dbeaver.toolBarConfiguration.toolbars.[resultsetViewer.bottom].items.[org.jkiss.dbeaver.core.resultset.row.next]";
+      const initial = `eclipse.preferences.version=1\n${next}.isSet=true\n${next}.visibility=true\n`;
+      await NodeFSP.writeFile(core, initial);
+      await app.setStudio(true);
+      const applied = await NodeFSP.readFile(core, "utf8");
+      expect(applied).toContain(`${next}.visibility=false`);
+      expect(applied).toContain("row.first].isSet=true");
+      await NodeFSP.writeFile(core, applied.replace("filterPanel=false", "filterPanel=true"));
+      await app.setStudio(true);
+      await app.setStudio(false);
+      expect(await NodeFSP.readFile(core, "utf8")).toBe(
+        initial + "resultset.show.filterPanel=true\n",
+      );
+    });
+
+    it("applies the choice at launch and leaves a value the person changed alone when it turns off", async () => {
+      const { app, settings } = await studioApp();
+      await app.setStudio(true);
+      const editors = NodePath.join(settings, "org.eclipse.ui.editors.prefs");
+      await NodeFSP.writeFile(
+        editors,
+        (await NodeFSP.readFile(editors, "utf8")).replace("printMargin=false", "printMargin=true"),
+      );
+      await app.launch();
+      await app.setStudio(false);
+      const after = await NodeFSP.readFile(editors, "utf8").catch(() => "");
+      expect(after).toContain("printMargin=true");
+      expect(after).not.toContain("lineNumberRuler");
+    });
   });
 });

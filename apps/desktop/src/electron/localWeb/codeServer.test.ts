@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Offline unit tests for the pinned Code OSS manifest and explicit project folder store.
+// @effect-diagnostics nodeBuiltinImport:off -- Offline unit tests for the pinned VS Code (Open Source) manifest and explicit project folder store.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -29,7 +29,7 @@ afterEach(async () => {
 describe("codeServer manifest", () => {
   it("pins upstream coder/code-server v4.150.0 with no Microsoft branding or Marketplace", () => {
     expect(codeServer.id).toBe("code-server");
-    expect(codeServer.name).toBe("Code OSS");
+    expect(codeServer.name).toBe("VS Code (Open Source)");
     expect(codeServer.version).toBe(CODE_SERVER_VERSION);
     expect(codeServer.repo).toBe("https://github.com/coder/code-server");
     expect(codeServer.license).toBe("MIT");
@@ -75,7 +75,7 @@ describe("codeServer manifest", () => {
     expect(args).toContain("--disable-proxy");
     expect(args).toContain("--ignore-last-opened");
     expect(args).toContain("--app-name");
-    expect(args).toContain("Code OSS");
+    expect(args).toContain("VS Code (Open Source)");
     expect(args.at(-1)).toBe(context.project);
 
     const env = codeServer.run.env?.(context);
@@ -116,23 +116,177 @@ describe("codeServer manifest", () => {
     });
   });
 
-  it("ships two reversible starter mods with gateway-safe ids and valid JS", () => {
-    expect(codeServer.mods).toHaveLength(2);
+  it("ships independent starter mods with gateway-safe ids and valid JS", () => {
+    expect(codeServer.mods?.map((mod) => mod.id)).toEqual([
+      "ask-selection",
+      "route-comments",
+      "modern-workbench",
+      "vertical-tabs",
+    ]);
     for (const mod of codeServer.mods ?? []) {
       expect(mod.id).toMatch(/^[a-z0-9-]+$/);
       expect(mod.name.length).toBeGreaterThan(0);
       expect(mod.description.length).toBeGreaterThan(0);
-      expect(mod.script || mod.style).toBeTruthy();
+      expect(mod.script || mod.style || mod.prepare).toBeTruthy();
       if (mod.script) {
         expect(() => new Function(mod.script!)).not.toThrow();
       }
     }
-    const askMod = codeServer.mods?.find((mod) => mod.id === "ask-selection");
-    expect(askMod?.script).toContain("stopImmediatePropagation()");
-    expect(askMod?.script).toContain(".selected-text");
-    expect(askMod?.script).toContain('addEventListener("mousedown"');
-    const focusMod = codeServer.mods?.find((mod) => mod.id === "focus-workbench");
-    expect(focusMod?.script).toContain("stopImmediatePropagation()");
+  });
+
+  it("adds a selection-only extension to the existing profile and removes only its own entry", async () => {
+    const profile = await makeTempDir("code-oss-");
+    const extensions = NodePath.join(profile, "extensions");
+    const index = NodePath.join(extensions, "extensions.json");
+    const dir = NodePath.join(extensions, "agent-native.ask-selection");
+    const other = { relativeLocation: "another-extension", metadata: { installedTimestamp: 1 } };
+    await NodeFSP.mkdir(extensions);
+    await NodeFSP.writeFile(index, JSON.stringify([other]));
+    const prepare = codeServer.mods?.find((mod) => mod.id === "ask-selection")?.prepare;
+    if (!prepare) throw new Error("Missing selection extension");
+    await prepare(profile, true);
+    await prepare(profile, true);
+    expect(JSON.parse(await NodeFSP.readFile(index, "utf8"))).toEqual([
+      other,
+      expect.objectContaining({ relativeLocation: "agent-native.ask-selection" }),
+    ]);
+    const { contributes } = JSON.parse(
+      await NodeFSP.readFile(NodePath.join(dir, "package.json"), "utf8"),
+    );
+    for (const menu of ["editor/context", "commandPalette"]) {
+      expect(contributes.menus[menu]).toMatchObject([
+        { command: contributes.commands[0].command, when: "editorHasSelection" },
+      ]);
+    }
+    const writeText = vi.fn();
+    const registerTextEditorCommand = vi.fn();
+    const vscode = {
+      commands: { registerTextEditorCommand },
+      env: { clipboard: { writeText } },
+      window: { setStatusBarMessage: vi.fn() },
+    };
+    const script = await NodeFSP.readFile(NodePath.join(dir, "extension.js"), "utf8");
+    new Function("require", "exports", script + "\nexports.activate({ subscriptions: [] });")(
+      (name: string) => (name === "vscode" ? vscode : NodePath),
+      {},
+    );
+    const run = registerTextEditorCommand.mock.calls[0]![1];
+    const document = {
+      fileName: "/private/src/a.ts",
+      getText: (range: { text: string }) => range.text,
+    };
+    await run({ document, selections: [{ isEmpty: true }] });
+    expect(writeText).not.toHaveBeenCalled();
+    await run({ document, selections: [{ text: "  const x = 2;" }, { text: "  return x;" }] });
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(
+      "In a.ts:\n\n```\n  const x = 2;\n  return x;\n```\n",
+    );
+    const route = codeServer.mods?.find((mod) => mod.id === "route-comments")?.prepare;
+    if (!route) throw new Error("Missing Route comments extension");
+    await route(profile, true);
+    await route(profile, true);
+    await prepare(profile, false);
+    expect(JSON.parse(await NodeFSP.readFile(index, "utf8"))).toEqual([
+      other,
+      expect.objectContaining({ relativeLocation: "agent-native.route-comments" }),
+    ]);
+    await route(profile, false);
+    await expect(
+      NodeFSP.stat(NodePath.join(extensions, "agent-native.route-comments")),
+    ).rejects.toMatchObject({ code: "ENOENT" });
+    expect(JSON.parse(await NodeFSP.readFile(index, "utf8"))).toEqual([other]);
+    await expect(NodeFSP.stat(dir)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+});
+
+describe("Vertical Tabs", () => {
+  afterEach(() => {
+    window.dispatchEvent(new Event("pagehide"));
+    document.body.replaceChildren();
+    localStorage.clear();
+  });
+
+  function mount() {
+    document.body.innerHTML = `
+      <div class="monaco-workbench vs">
+        <div class="part activitybar"><div class="content"><div class="composite-bar">
+          <button class="action-item checked">Explorer</button>
+        </div></div></div>
+        <div class="part sidebar"></div>
+        <div class="part editor">
+          ${["orbit.ts", "planets.ts"]
+            .map(
+              (file, index) => `
+            <div class="editor-group-container ${index === 0 ? "active" : ""}">
+              <div class="title tabs"><div class="tabs-and-actions-container">
+                <div class="monaco-scrollable-element"><div class="tabs-container">
+                  <div class="tab active" aria-selected="true">
+                    <span class="label-name">${file}</span>
+                    <div class="tab-actions"><button class="action-label">Close</button></div>
+                  </div>
+                </div></div>
+                <div class="editor-actions"></div>
+              </div></div>
+            </div>`,
+            )
+            .join("")}
+        </div>
+      </div>`;
+    for (const panel of document.querySelectorAll(".part.sidebar, .part.activitybar")) {
+      panel.getBoundingClientRect = () => new DOMRect(0, 0, 240, 720);
+    }
+    const script = codeServer.mods?.find((mod) => mod.id === "vertical-tabs")?.script;
+    if (!script) throw new Error("Missing Vertical Tabs");
+    new Function(script)();
+    return document.querySelector<HTMLElement>(".monaco-workbench .an-vt-rail")!;
+  }
+
+  it("filters across groups and delegates activation and close to the corresponding native tab", () => {
+    const rail = mount();
+    const nativeTabs = document.querySelectorAll(".tabs-container .tab");
+    const activate = vi.fn();
+    const close = vi.fn();
+    nativeTabs[1]!.addEventListener("mousedown", activate);
+    nativeTabs[1]!.querySelector("button")!.addEventListener("click", close);
+    const filter = rail.querySelector("input")!;
+    filter.value = "Planet";
+    filter.dispatchEvent(new Event("input"));
+    expect(rail.querySelectorAll('[role="tab"]')).toHaveLength(1);
+    rail.querySelector<HTMLElement>('[role="tab"]')!.click();
+    expect(activate).toHaveBeenCalledOnce();
+    rail.querySelector<HTMLButtonElement>(".an-vt-close-btn")!.click();
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it("restores horizontal tabs on dismissal, native navigation and teardown", () => {
+    const rail = mount();
+    const root = document.documentElement;
+    const toggle = () => {
+      const key = new KeyboardEvent("keydown", {
+        code: "KeyV",
+        altKey: true,
+        shiftKey: true,
+        cancelable: true,
+      });
+      window.dispatchEvent(key);
+      expect(key.defaultPrevented).toBe(true);
+    };
+    expect(root.dataset.anVtHideHorizontal).toBe("1");
+    rail.querySelector<HTMLButtonElement>('[data-an-vt-action="close-rail"]')!.click();
+    expect(rail.hidden).toBe(true);
+    expect(root.dataset.anVtHideHorizontal).toBeUndefined();
+    expect(document.querySelector(".an-vt-group-bar")).toBeNull();
+    toggle();
+    expect(rail.hidden).toBe(false);
+    expect(document.querySelectorAll(".an-vt-group-bar")).toHaveLength(2);
+    document.querySelector<HTMLButtonElement>(".composite-bar button")!.click();
+    expect(rail.hidden).toBe(true);
+    expect(root.dataset.anVtHideHorizontal).toBeUndefined();
+    toggle();
+    window.dispatchEvent(new Event("pagehide"));
+    expect(root.dataset.anVtHideHorizontal).toBeUndefined();
+    expect(document.querySelector(".an-vt-group-bar, .an-vt-activity-btn, .an-vt-rail")).toBeNull();
+    expect(document.querySelectorAll(".editor-actions")).toHaveLength(2);
   });
 });
 
@@ -230,5 +384,71 @@ describe("codeServerProject store", () => {
     // Clear removes the saved choice so next open asks again.
     await store.clear();
     expect(await store.current()).toBeUndefined();
+  });
+});
+
+describe("Route comments", () => {
+  it("registers only explicit Quick Fix actions for supported comment tags", async () => {
+    const { reviewScript } = await import("./codeServerRouteComments.ts");
+    const provide = vi.fn();
+    const command = vi.fn();
+    const api = {
+      CodeActionKind: { QuickFix: "quickfix" },
+      CodeActionTriggerKind: { Automatic: 2 },
+      CodeAction: class {
+        readonly title: string;
+        readonly kind: string;
+        constructor(title: string, kind: string) {
+          this.title = title;
+          this.kind = kind;
+        }
+      },
+      languages: { registerCodeActionsProvider: provide },
+      commands: { registerCommand: command },
+      workspace: { registerTextDocumentContentProvider: vi.fn() },
+      window: { tabGroups: { onDidChangeTabs: vi.fn() } },
+    };
+    const activate = new Function(
+      "process",
+      "require",
+      "exports",
+      reviewScript + "\nreturn exports.activate;",
+    )(
+      { env: { AGENT_NATIVE_REVIEW_SOCKET: "test" } },
+      (id: string) => (id === "vscode" ? api : {}),
+      {},
+    );
+    activate({ subscriptions: [] });
+    const provider = provide.mock.calls[0]![1];
+    const actions = (text: string, triggerKind = 1) =>
+      provider.provideCodeActions(
+        { uri: "file:///test", version: 2, lineAt: () => ({ text }) },
+        { start: { line: 4 } },
+        { triggerKind },
+      );
+    for (const [note, title] of [
+      ["// @Claude explain", "Claude"],
+      ["  # @ChatGPT: simplify", "ChatGPT"],
+      ["/* @claude fix this */", "Claude"],
+      ["x++; // @chatgpt check", "ChatGPT"],
+    ] as const) {
+      expect(actions(note, 2)).toBeUndefined();
+      expect(actions(note)).toMatchObject([
+        {
+          title: "Review with " + title,
+          kind: "quickfix",
+          command: { arguments: ["file:///test", 2, 4] },
+        },
+      ]);
+    }
+    for (const text of [
+      "@Claude text",
+      "// @ClaudeCode test",
+      "// @Claude",
+      "/* @Claude */",
+      "// @Someone fix",
+    ])
+      expect(actions(text)).toBeUndefined();
+    expect(command).toHaveBeenCalledTimes(3);
   });
 });

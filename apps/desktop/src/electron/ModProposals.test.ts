@@ -420,6 +420,11 @@ it("isolates a requested change from an earlier session's unrelated change", asy
     "utf8",
   );
   expect(guide).toContain("Ask the user");
+  const skill = await NodeFSP.readFile(
+    new URL("../../../../skills/create-mod/SKILL.md", import.meta.url),
+    "utf8",
+  );
+  expect(guide.split(skill.trim())).toHaveLength(2);
   expect(guide).toContain("Never publish");
   expect(guide).toContain("representative screenshots using a synthetic example");
 
@@ -849,7 +854,7 @@ it("rejects private details, bad tiles and bad listings", async () => {
   await write(b!.patch, [b!], { tiles: [png(1, [text]), png(2)] });
   await expect(read()).rejects.toThrow("tile-1.png carries a tEXt section");
   await write(b!.patch, [b!], { tiles: [png(3), png(3)] });
-  await expect(read()).rejects.toThrow("must differ");
+  await expect(read()).rejects.toThrow("two different screenshots");
   await write(b!.patch, [b!], { tiles: [Buffer.from("not a png"), png(2)] });
   await expect(read()).rejects.toThrow("tile-1.png is not a PNG");
   await write(b!.patch, [b!], {

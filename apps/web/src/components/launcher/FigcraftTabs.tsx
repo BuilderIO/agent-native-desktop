@@ -25,6 +25,44 @@ import { toastManager } from "../ui/toast";
 export type FigcraftDocument = { id: number; name: string; dirty: boolean; active: boolean };
 type Command = { action: "new" } | { action: "switch" | "close" | "duplicate"; id: number };
 let syncCount = 0;
+let sessionFlushCount = 0;
+
+function connectFigcraftSession(host: Window, guest: Window, origin: string) {
+  const waiting = new Map<number, () => void>();
+  const onMessage = (event: MessageEvent) => {
+    const data = event.data as { channel?: unknown; syncId?: unknown } | null;
+    if (
+      event.source !== guest ||
+      event.origin !== origin ||
+      data?.channel !== "figcraft:session" ||
+      typeof data.syncId !== "number"
+    )
+      return;
+    waiting.get(data.syncId)?.();
+  };
+  const onFlush = (event: Event) => {
+    const syncId = ++sessionFlushCount;
+    const promise = new Promise<boolean>((resolve) => {
+      const settle = () => {
+        clearTimeout(timer);
+        waiting.delete(syncId);
+        resolve(true);
+      };
+      const timer = setTimeout(settle, 800);
+      waiting.set(syncId, settle);
+      guest.postMessage({ channel: "figcraft:session", action: "flush", syncId }, origin);
+    });
+    (event as CustomEvent<{ pending: Promise<boolean>[] }>).detail.pending.push(promise);
+  };
+  host.addEventListener("message", onMessage);
+  host.addEventListener(FLUSH_EDITORS_EVENT, onFlush);
+  return () => {
+    host.removeEventListener("message", onMessage);
+    host.removeEventListener(FLUSH_EDITORS_EVENT, onFlush);
+    for (const settle of waiting.values()) settle();
+    waiting.clear();
+  };
+}
 type FigcraftSession = {
   documents: FigcraftDocument[];
   send: (command: Command) => void;
@@ -355,6 +393,12 @@ export function EditorFrame({
     if (!load || !guest || !local || !unified) return;
     return connectFigcraft(window, guest, origin, publish, declined, () => closeEditor(editorId));
   }, [load, local, origin, unified, editorId]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- flush FigCraft's IndexedDB session snapshot whenever the host flushes open editors before quit, close, or update.
+  useLayoutEffect(() => {
+    const guest = frame.current?.contentWindow;
+    if (!load || !guest || !local) return;
+    return connectFigcraftSession(window, guest, origin);
+  }, [load, local, origin]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- bind the dirty-state probe to an editor iframe that can report its state and detach it without reloading the editor
   useLayoutEffect(() => {
     const guestOrigin = originOf(url);
@@ -425,7 +469,10 @@ export function EditorFrame({
             (editorId === "figcraft" &&
               url === window.location.protocol + "//figcraft.artcraft.invalid/")
               ? "clipboard-write 'src'"
-              : undefined
+              : editorId === "posthog" &&
+                  url === window.location.protocol + "//posthog.artcraft.invalid/"
+                ? "fullscreen 'src'"
+                : undefined
           }
           referrerPolicy="no-referrer"
           src={

@@ -5,6 +5,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeZlib from "node:zlib";
+import { readModAuthoringSkill } from "@t3tools/shared/modAuthoringSkill";
 import { proposalHash } from "./CommunityModReview.ts";
 import { directory } from "./ModDirectory.ts";
 import {
@@ -361,6 +362,8 @@ export function modEditingGuide(extensions: string) {
     "- Trace the requested change to the code that renders or creates it. Check nearby elements and alternate states. Preserve unrelated work, including edits already in this checkout.",
     `- Edit only regular text files ending in ${extensions}. Skip snapshots (.snap), hidden files, dependencies and generated output. One unsupported file blocks the entire preview.`,
     "- Review only your changes. Do NOT run git commit, push, or manual deploys, and never write a standalone .patch file. The app builds and reloads your edit. If an agent_native_apply_source tool is in your toolset, call it once after your last edit and report its message when it does not apply; otherwise leave the build to the app. These prepared-source tools and this checkout are yours to use directly, whatever wording the request used.",
+    "",
+    readModAuthoringSkill(),
   ].join("\n");
 }
 
@@ -601,10 +604,9 @@ export async function readModProposal(
     readBounded(NodePath.join(folder, "tile-2.png"), maxTileBytes),
   ]).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT")
-      throw new Error(
-        "The proposal is incomplete. Write listing.json, tile-1.png and tile-2.png.",
-        { cause: error },
-      );
+      throw new Error("Add a listing summary and two screenshots before submitting this mod.", {
+        cause: error,
+      });
     throw error;
   });
 
@@ -622,7 +624,7 @@ export async function readModProposal(
     const problem = pngProblem(tile);
     if (problem) throw new Error(`tile-${index + 1}.png ${problem}.`);
   });
-  if (tile1.equals(tile2)) throw new Error("The two promo tiles must differ.");
+  if (tile1.equals(tile2)) throw new Error("Choose two different screenshots for your listing.");
 
   const history = await host.history.list();
   const selected = new Map<string, string>();
