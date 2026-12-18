@@ -800,27 +800,26 @@ it.each(["installed", "unverified", "reload", "review"] as const)(
 );
 
 it.each([
-  ["plannotator", "Review a local Markdown plan", "Jump from a link that goes nowhere"],
-  ["ghostty", "native macOS terminal", "Select an error"],
-] as const)(
-  "grounds %s suggestions in its actual workflow and available mods",
-  async (id, purpose, mod) => {
-    using _agent = setupAgent();
-    const thread = nextThread();
-    createThread.mockResolvedValueOnce(thread);
-    const app = startAppInstall(id, () => true);
-    const result = app.run();
-    await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
-    const instructions = sendTurn.mock.calls[0]![2].records[0].payload.instructions;
-    expect(instructions).toContain(purpose);
-    expect(instructions).toContain(mod);
-    expect(instructions).toContain("Never offer source edits");
-    expect(instructions).not.toContain("adding a control");
-    end(thread.threadId, "interrupted");
-    expect(await result).toBe(false);
-    expect(sendTurn).toHaveBeenCalledOnce();
-  },
-);
+  ["plannotator", "Jump from a link that goes nowhere"],
+  ["ghostty", "Select an error"],
+] as const)("grounds %s suggestions in its actual workflow and available mods", async (id, mod) => {
+  using _agent = setupAgent();
+  const thread = nextThread();
+  createThread.mockResolvedValueOnce(thread);
+  const app = startAppInstall(id, () => true);
+  const result = app.run();
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+  const instructions = sendTurn.mock.calls[0]![2].records[0].payload.instructions;
+  const summary = editors.find((entry) => entry.id === id)?.summary;
+  expect(summary).toBeTruthy();
+  expect(instructions).toContain("App purpose: " + JSON.stringify(summary));
+  expect(instructions).toContain(mod);
+  expect(instructions).toContain("Never offer source edits");
+  expect(instructions).not.toContain("adding a control");
+  end(thread.threadId, "interrupted");
+  expect(await result).toBe(false);
+  expect(sendTurn).toHaveBeenCalledOnce();
+});
 
 it("offers image work and a specific app change for an editable Squoosh install in one turn", async () => {
   using _agent = setupAgent();
