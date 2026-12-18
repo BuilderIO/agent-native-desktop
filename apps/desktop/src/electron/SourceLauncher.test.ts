@@ -656,6 +656,7 @@ it("requires the exact saved mod and a separate refresh to see approved changes"
       "openpencil",
       "openslide",
       "pireel",
+      "jspaint",
       "univer",
     ],
     installedPatches: [],

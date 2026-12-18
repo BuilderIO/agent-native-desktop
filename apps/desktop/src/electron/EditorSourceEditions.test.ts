@@ -5610,8 +5610,7 @@ it.each([
       fontsRevision,
       wasmBindgen: id === "materialcraft" ? "0.2.130" : "0.2.129",
       minRustMinor: 95,
-      webDir:
-        id === "filmcraft" || id === "effectcraft" ? `apps/${id}-web/web` : `apps/${id}-web`,
+      webDir: id === "filmcraft" || id === "effectcraft" ? `apps/${id}-web/web` : `apps/${id}-web`,
       cargoBin: `${id}-web`,
       canvasId: `${id}_canvas`,
     });
