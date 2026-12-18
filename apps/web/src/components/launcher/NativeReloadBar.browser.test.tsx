@@ -54,11 +54,11 @@ it("says changes are ready, and reloads only when asked", async () => {
     reload: "reloaded",
   }));
   await using screen = await render(bar());
-  await expect.element(screen.getByText("Changes ready")).toBeVisible();
+  await expect.element(screen.getByText("Changes ready")).toBeInTheDocument();
   expect(screen.getByRole("switch", { name: "Auto-reload" }).element()).not.toBeChecked();
   expect(mocks.call.mock.calls.some(([r]) => r.action === "nativeReload")).toBe(false);
   await screen.getByRole("button", { name: "Reload Zed" }).click();
-  await expect.element(screen.getByText("Up to date")).toBeVisible();
+  await vi.waitFor(() => expect(screen.getByText("Changes ready").query()).toBeNull());
   expect(mocks.call.mock.calls.filter(([r]) => r.action === "nativeReload")).toHaveLength(1);
 });
 

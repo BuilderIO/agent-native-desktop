@@ -63,7 +63,13 @@ export function SeparateWindowCard({
           </Button>
         ) : null}
       </div>
-      {canReloadNativeApp(app.id) ? <NativeReloadBar appId={app.id} appName={app.name} /> : null}
+      {canReloadNativeApp(app.id) ? (
+        <NativeReloadBar
+          appId={app.id}
+          appName={app.name}
+          className="mt-2 w-full max-w-xs border-t border-border/60 pt-4"
+        />
+      ) : null}
       {failed ? (
         <p role="alert" className="text-sm text-destructive">
           {gt("Could not change the window.")}

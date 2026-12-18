@@ -138,7 +138,9 @@ export function NativeMods({
 
   return (
     <ModCollection>
-      {canReloadNativeApp(appId) ? <NativeReloadBar appId={appId} /> : null}
+      {canReloadNativeApp(appId) ? (
+        <NativeReloadBar appId={appId} className="justify-start" />
+      ) : null}
       {error ? (
         <p role="alert" className="py-3 text-xs wrap-anywhere text-destructive">
           {error}
