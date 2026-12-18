@@ -1,10 +1,15 @@
 import { useGT } from "gt-react";
-import { useEffect, useSyncExternalStore } from "react";
+import { DownloadIcon, FileDiffIcon, RotateCcwIcon, SlidersHorizontalIcon } from "lucide-react";
+import { Children, useEffect, useSyncExternalStore, type ReactNode } from "react";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { MenuItem, MenuSub, MenuSubPopup, MenuSubTrigger } from "../ui/menu";
 
 export type AdvancedAction = "latest" | "review" | "restore";
-type Entry = { readonly action: AdvancedAction; readonly run: () => void };
+type Entry = {
+  readonly action: AdvancedAction;
+  readonly run: () => void;
+  readonly updating?: boolean;
+};
 
 const registry = new Map<string, readonly Entry[]>();
 const listeners = new Set<() => void>();
@@ -40,10 +45,23 @@ function subscribe(listener: () => void) {
   };
 }
 
-export function AdvancedMenuItems({ appId }: { readonly appId: string }) {
+export function useAdvancedActions(appId: string) {
+  return useSyncExternalStore(subscribe, () => registry.get(appId) ?? none);
+}
+
+const icons = { latest: DownloadIcon, review: FileDiffIcon, restore: RotateCcwIcon };
+
+export function AdvancedMenuItems({
+  appId,
+  children,
+}: {
+  readonly appId: string;
+  readonly children?: ReactNode;
+}) {
   const gt = useGT();
-  const entries = useSyncExternalStore(subscribe, () => registry.get(appId) ?? none);
-  if (!entries.length) return null;
+  const actions = useAdvancedActions(appId);
+  const entries = actions.filter(({ action }) => appId !== "t3" || action !== "latest");
+  if (!entries.length && !Children.toArray(children).length) return null;
   const labels: Record<AdvancedAction, string> = {
     latest: gt("Get latest version"),
     review: gt("Review changes"),
@@ -51,13 +69,21 @@ export function AdvancedMenuItems({ appId }: { readonly appId: string }) {
   };
   return (
     <MenuSub>
-      <MenuSubTrigger>{gt("Advanced")}</MenuSubTrigger>
+      <MenuSubTrigger>
+        <SlidersHorizontalIcon />
+        {gt("Advanced")}
+      </MenuSubTrigger>
       <MenuSubPopup>
-        {entries.map(({ action, run }) => (
-          <MenuItem key={action} onClick={run}>
-            {labels[action]}
-          </MenuItem>
-        ))}
+        {entries.map(({ action, run }) => {
+          const Icon = icons[action];
+          return (
+            <MenuItem key={action} onClick={run}>
+              <Icon />
+              {labels[action]}
+            </MenuItem>
+          );
+        })}
+        {children}
       </MenuSubPopup>
     </MenuSub>
   );

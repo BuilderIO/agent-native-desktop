@@ -260,6 +260,25 @@ export function createStockDownloads(
 
   return {
     resolve,
+    async remove(spec: EditorSourceSpec) {
+      if (running.has(spec.id)) throw new Error("Wait for the app download to finish.");
+      const dir = appDir(spec.id);
+      for (const path of [root, dir]) {
+        const stat = await NodeFSP.lstat(path).catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== "ENOENT") throw error;
+          return undefined;
+        });
+        if (!stat) return;
+        if (!stat.isDirectory()) throw new Error("Invalid editor download folder.");
+      }
+      const active = readActive(spec.id);
+      if (!active) return;
+      for (const digest of [active.sha256, active.previous]) {
+        if (digest) await NodeFSP.rm(NodePath.join(dir, digest), { recursive: true, force: true });
+      }
+      await NodeFSP.rm(pointer(spec.id), { force: true });
+      if (!(await NodeFSP.readdir(dir)).length) await NodeFSP.rmdir(dir);
+    },
     // Downloads and activates the pinned stock when it is not already in use. Returns
     // undefined when this release pins none. Concurrent Gets share one download.
     async ensure(spec: EditorSourceSpec): Promise<BundledStock | undefined> {
