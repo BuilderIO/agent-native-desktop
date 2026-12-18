@@ -1,4 +1,7 @@
 {
+  "963ae54428cf366b": "No matches in My Apps",
+  "685e6c2c05f5ad5e": "In the Store",
+  "d123c3b88f040aaa": "This removes the app from this device. Your data and chats are kept.",
   "03f6e25bef061e60": "Paste a range of spreadsheet cells into the editor to make a Markdown table.",
   "2ec0df90ad37e804": "Select two tables and choose Edit > Copy join to preview SQL through their foreign keys.",
   "499d7d02be340345": "Find unindexed keys",
@@ -338,7 +341,6 @@
   "05311e202483c5c6": "This is an unofficial edition of the open-source app.",
   "0533a41379803ede": "Terminal: Toggle",
   "05340d7dfcc34edf": "App",
-  "0535f59242d814fe": "No apps found.",
   "05384ec0bf89234e": "The available version changed. Check Updates again.",
   "053929f7cf1d1348": "Formulas, cell formatting, sorting and column filters",
   "0539452268ce2b8e": "Show the priority feed",
@@ -646,7 +648,6 @@
     }
   ],
   "0a9e4d44c145cd07": "Anyone with dictation access to {environment} can bill this key.",
-  "0aa25be359217e77": "Hidden from My Apps",
   "0aa5406ac4d7f7c7": "Guest links",
   "0ab0954cf9a31705": "{status, select, inProgress {Taking a screenshot of the device} completed {Took a screenshot of the device} failed {Failed to take a screenshot of the device} declined {Declined to take a screenshot of the device} stopped {Stopped taking a screenshot of the device} other {Taking a screenshot of the device}}",
   "0ab9086d50e83ca7": "Request",
@@ -998,6 +999,7 @@
   "107720b9e48556f4": "Revert {term, select, mr {merge request} cr {change request} other {pull request}} opened",
   "107a275bfcad0d72": "Claude",
   "107d86cd5cd32b9b": "Next chapter",
+  "4aa39cc350c5a707": "Search apps and mods",
   "107db06dcbe04633": "Search apps",
   "108fdb8929536c14": "Current thread",
   "1099ddfcd9af1b60": [
@@ -4544,7 +4546,6 @@
   "497c6dcfe55b312e": "Process already exited",
   "497d24b440a0a956": "Unfold device",
   "4980153720355790": "{count, plural, one {# changed file} other {# changed files}}",
-  "4987545ec2806283": "Hide from My Apps",
   "498cffa3fb4acee6": "Running a command",
   "49907227ef347b64": "This browser cannot decode the Android stream (WebCodecs unavailable).",
   "4992726431b2c2e8": "Print-ready sheet layouts and DXF export for CAD exchange",
@@ -5767,7 +5768,6 @@
   "5eab71314aec4467": "To",
   "5eaeacfa9f82051a": "report bug problem t3 team send feedback agents tools automatic when i ask",
   "5eb43f554a5b7a58": "The parent thread was deleted",
-  "5ed23507ce1b523b": "Show in My Apps",
   "5ed80fd96269f7e4": "Test",
   "5ed82191ac3b6445": "License entry {number} has an invalid shape.",
   "5eec1cf7045ad6ec": "Skill: {name}",

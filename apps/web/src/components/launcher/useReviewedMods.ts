@@ -1,4 +1,3 @@
-import { editorSourceById } from "@agent-native/shell/editorSources";
 import type {
   ReviewedAttempt,
   ReviewedCommand,
@@ -84,7 +83,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { msg, useMessages } from "gt-react";
 import { m as message } from "~/i18n/messages";
 import { didReloadT3, noteModChanges, useLibrary } from "./library";
-import { editorPatchIdea } from "./SourceModIdeas";
+import { reviewedEditorIdea } from "./reviewedEditorIdea";
 import { hasSource, source } from "./sourceClient";
 import { attachModJobChat } from "./modJobChat";
 import { modJobGateway, resumeModJobs } from "./modJobGateway";
@@ -756,11 +755,18 @@ async function installMods(
   );
 }
 
+function withStoreCopy(item: ReviewedMod, m: typeof message) {
+  const idea = reviewedEditorIdea(item.appId, item.id);
+  return idea
+    ? { ...item, name: m(idea.name), description: m(idea.patchSummary) ?? item.description }
+    : item;
+}
+
 /** The installer for agent tools: a fresh catalog, and the same Get queue and Remove as the Store. */
 export const reviewedModsForAgent = {
   async read(): Promise<ReviewedStatus> {
     if (!subscribers.size || contact.phase !== "live") await refresh();
-    return state;
+    return { ...state, items: state.items.map((item) => withStoreCopy(item, message)) };
   },
   /** Queues the Gets and returns at once; installs finish in the background like a Store Get. */
   install(ids: readonly string[], context: Omit<GetContext, "appId">) {
@@ -805,18 +811,7 @@ export function useReviewedMods(enabled = true, appId?: string): ReviewedMods {
             ...(stale && { reopenRequired: true }),
           }
         : saved;
-    const spec = editorSourceById(item.appId);
-    const pinned = spec?.reviewedPatchSha256;
-    const digest = item.id.startsWith(item.appId + ":") ? item.id.slice(item.appId.length + 1) : "";
-    const idea =
-      pinned && digest === pinned
-        ? editorPatchIdea(item.appId)
-        : spec?.additionalReviewedPatches?.some((p) => p.sha256 === digest)
-          ? editorPatchIdea(item.appId, digest)
-          : undefined;
-    return idea
-      ? { ...item, name: m(idea.name), description: m(idea.patchSummary) ?? item.description }
-      : item;
+    return withStoreCopy(item, m);
   });
   const install = (ids: readonly string[], retry = false) =>
     installMods(ids, items, { appId, router, host }, retry);

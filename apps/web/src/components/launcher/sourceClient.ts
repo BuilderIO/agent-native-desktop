@@ -122,6 +122,7 @@ export type SourceStatus = {
 type BuildCommand = "status" | "pause" | "resume" | "rebuild";
 type Request = {
   command?: BuildCommand;
+  waitForCommit?: boolean;
   /** A prerequisite Get stages the runtime without opening an app. */
   background?: boolean;
   /** A Get, or a chat edit in Auto mode, prepares an editor's source without a setup prompt. */
@@ -145,9 +146,11 @@ type Request = {
     | "reviewedDiscard"
     | ReviewedCommand
     | "reviewedApply"
+    | "verifyT3Stable"
     | "updates"
     | "localList"
     | "cliOpen"
+    | "cliRemoveMod"
     | "localWorkspace"
     | "localPreview"
     | "localOpen"

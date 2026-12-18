@@ -237,7 +237,7 @@ it.each([370, 1280])(
       .element(screen.getByRole("heading", { name: "Agent-Native Calendar", exact: true }))
       .toBeVisible();
     const open = screen
-      .getByRole("button", { name: "Open Agent-Native Calendar", exact: true })
+      .getByRole("button", { name: "Get Agent-Native Calendar", exact: true })
       .element();
     const heading = screen
       .getByRole("heading", { name: "Agent-Native Calendar", exact: true })

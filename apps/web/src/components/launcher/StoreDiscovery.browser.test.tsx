@@ -6,13 +6,16 @@ import {
 } from "@agent-native/shell";
 import { GTProvider } from "gt-react";
 import { expect, it, onTestFinished, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
+import { ConfirmDialogHost } from "../ConfirmDialogHost";
+import { applyThemeColorPreview, getDefaultThemeColors } from "~/themePalette";
+import { refreshTheme } from "~/hooks/useTheme";
 import { m } from "~/i18n/messages";
 import { act, render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { setGetStage } from "./getProgress";
 import { LauncherHome } from "./LauncherHome";
-import { editors, openEditorMods, recordLaunch, setAppHidden, t3App } from "./library";
+import { editors, openEditorMods, recordLaunch, setWorkspaceInstalled, t3App } from "./library";
 import { nativeExternalListing } from "./nativeExternalClient";
 import { StoreMods } from "./StoreMods";
 
@@ -47,7 +50,6 @@ const squooshItem = {
   canUndo: false,
   phase: "idle",
 };
-const libraryKey = "agent-native:launcher-library:v1";
 
 function serve({ installerDown = false } = {}) {
   source.mockReset().mockImplementation(async ({ action }: { action: string }) => {
@@ -67,6 +69,7 @@ function launcher(page: "home" | "store") {
     <GTProvider translations={{ en: {} }} locale="en">
       <TooltipProvider>
         <div style={{ height: 760 }}>
+          <ConfirmDialogHost />
           <LauncherHome
             entries={entries}
             initialPage={page}
@@ -84,7 +87,8 @@ async function setup(options?: { installerDown?: boolean }) {
   await page.viewport(1100, 760);
   onTestFinished(() => {
     setGetStage("squoosh", null);
-    setAppHidden(mail.profileId, false);
+    setWorkspaceInstalled(mail, false);
+    refreshTheme();
   });
 }
 
@@ -185,56 +189,115 @@ it("keeps My Apps personal and recommends only Store apps below it", async () =>
   );
 });
 
-// Keep this order: the library is module state, and the tests below add Mail to My Apps.
-it("shows short built-in names in My Apps, hides one and brings it back from Installed", async () => {
+it("installs from recommendations, uninstalls from the tile and Installed, and gets again from search", async () => {
   await setup();
-  recordLaunch(mail);
-  {
-    await using screen = await render(launcher("home"));
-    const tile = screen.getByRole("button", { name: "Agent-Native Mail", exact: true });
-    await expect.element(tile.getByText("Mail", { exact: true })).toBeVisible();
-    expect(screen.getByText("AN Mail").query()).toBeNull();
-    const recommended = screen.getByRole("region", { name: "Recommended apps" });
-    expect(recommended.getByText("Agent-Native Mail", { exact: true }).query()).toBeNull();
-    await screen.getByRole("searchbox", { name: "Search" }).fill("figcraft");
-    await expect.element(screen.getByText("No apps found.")).toBeVisible();
-    expect(screen.getByRole("region", { name: "Recommended apps" }).query()).toBeNull();
-    await screen.getByRole("searchbox", { name: "Search" }).fill("");
-    await tile.click({ button: "right" });
-    await screen.getByRole("menuitem", { name: "Hide", exact: true }).click();
-    await expect.element(tile).not.toBeInTheDocument();
-    await expect
-      .element(screen.getByRole("heading", { name: "Add your first app to My Apps" }))
-      .toBeVisible();
+  await using screen = await render(launcher("home"));
+  const button = (name: string) => screen.getByRole("button", { name, exact: true });
+  const tile = button("Agent-Native Mail");
+  const get = button("Get Agent-Native Mail");
+  const open = button("Open Agent-Native Mail");
+  async function capture(view: string) {
+    for (const theme of ["light", "dark"] as const) {
+      applyThemeColorPreview(getDefaultThemeColors(theme), theme);
+      await page.screenshot({
+        element: screen.getByRole("main").element(),
+        path: "test-results/workspace-" + view + "-" + theme + ".png",
+      });
+    }
   }
-  await using store = await render(launcher("store"));
-  await store.getByRole("tab", { name: "Installed" }).click();
-  await expect.element(store.getByRole("heading", { name: "Apps", exact: true })).toBeVisible();
-  await expect.element(store.getByRole("heading", { name: "Mods", exact: true })).toBeVisible();
-  // A hidden app stays listed here, so it can come back.
-  await expect.element(store.getByRole("button", { name: "Open Agent-Native Mail" })).toBeVisible();
-  await expect.element(store.getByText("Hidden from My Apps")).toBeVisible();
-  expect(JSON.parse(localStorage.getItem(libraryKey)!).hidden).toEqual([mail.profileId]);
-  await store.getByRole("button", { name: "Manage Agent-Native Mail" }).click();
-  await page.getByRole("menuitem", { name: "Show in My Apps" }).click();
-  await expect.element(store.getByText("Hidden from My Apps")).not.toBeInTheDocument();
-  expect(JSON.parse(localStorage.getItem(libraryKey)!).hidden).toEqual([]);
-  await store.getByRole("button", { name: "Manage Agent-Native Mail" }).click();
-  await page.getByRole("menuitem", { name: "Hide from My Apps" }).click();
-  await expect.element(store.getByText("Hidden from My Apps")).toBeVisible();
-  expect(JSON.parse(localStorage.getItem(libraryKey)!).hidden).toEqual([mail.profileId]);
+  const confirm = () =>
+    page.getByRole("alertdialog").getByRole("button", { name: "Uninstall" }).click();
+  await expect.element(get).toBeVisible();
+  await capture("empty");
+  await get.click();
+  await expect.element(tile.getByText("Mail", { exact: true })).toBeVisible();
+  expect(get.query()).toBeNull();
+  await capture("installed");
+  const search = screen.getByRole("searchbox");
+  await search.fill("mail");
+  await expect.element(open).toBeVisible();
+  await search.fill("");
+  await tile.click({ button: "right" });
+  expect(screen.getByRole("menuitem", { name: "Hide", exact: true }).query()).toBeNull();
+  await screen.getByRole("menuitem", { name: "Uninstall..." }).click();
+  await confirm();
+  await expect.element(tile).not.toBeInTheDocument();
+  await act(() => recordLaunch(mail));
+  await expect.element(get).toBeVisible();
+  await search.fill("mail");
+  await expect.element(screen.getByText("No matches in My Apps")).toBeVisible();
+  await get.click();
+  await expect.element(open).toBeVisible();
+  expect(get.query()).toBeNull();
+  await search.fill("");
+  await tile.click({ button: "right" });
+  await screen.getByRole("menuitem", { name: "Uninstall..." }).click();
+  await confirm();
+  await expect.element(tile).not.toBeInTheDocument();
+  await screen.rerender(launcher("store"));
+  await screen.getByRole("tab", { name: "Installed" }).click();
+  await expect.element(open).not.toBeInTheDocument();
+  await screen.getByRole("tab", { name: "Apps" }).click();
+  await search.fill("mail");
+  await screen
+    .getByRole("button", { name: /^Agent-Native Mail / })
+    .first()
+    .click();
+  await expect.element(get).toBeVisible();
+  await capture("detail");
+  await get.click();
+  await expect.element(open).toBeVisible();
+  await expect.element(button("Uninstall")).toBeVisible();
+  await button("Back").click();
+  await screen.getByRole("tab", { name: "Installed" }).click();
+  await expect.element(open).toBeVisible();
+  await button("Manage Agent-Native Mail").click();
+  await page.getByRole("menuitem", { name: "Uninstall" }).click();
+  await confirm();
+  await expect.element(open).not.toBeInTheDocument();
 });
 
-it("leaves a hidden built-in app out of My Apps and its recommendations", async () => {
+it("shows only matching Discover groups and restores the search after opening a result", async () => {
   await setup();
-  setAppHidden(mail.profileId, true);
-  await using screen = await render(launcher("home"));
+  await using screen = await render(launcher("store"));
+  const search = screen.getByRole("searchbox");
+  const apps = screen.getByRole("heading", { name: "Apps", exact: true });
+  const mods = screen.getByRole("heading", { name: "Mods", exact: true });
+  const clear = screen.getByRole("button", { name: "Clear search" });
+  await search.fill("JS Paint");
+  await expect.element(apps).toBeVisible();
+  await expect.element(mods).not.toBeInTheDocument();
+  await search.fill("priority inbox");
+  await expect.element(apps).not.toBeInTheDocument();
+  await expect.element(mods).toBeVisible();
+  await expect.element(clear).not.toBeInTheDocument();
+  await expect.element(screen.getByRole("button", { name: "Get Priority Inbox" })).toBeVisible();
+  await search.fill("t3 cod");
+  const app = screen.getByRole("button", { name: /^T3 Code / });
+  const mod = screen.getByRole("button", { name: t3Mod.name, exact: true });
+  await expect.element(app).toBeVisible();
+  await expect.element(mod).toBeVisible();
+  await expect.element(screen.getByText(/also match/)).not.toBeInTheDocument();
+  await app.click();
+  await screen.getByRole("button", { name: "Back", exact: true }).click();
+  await expect.element(app).toHaveFocus();
+  await expect.element(search).toHaveValue("t3 cod");
+  (mod.element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(screen.getByRole("button", { name: "Back to mods" })).toHaveFocus();
+  await expect.element(app).not.toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(mod).toHaveFocus();
+  await expect.element(search).toHaveValue("t3 cod");
+  await search.fill("no-such-result-99999");
+  await expect.element(screen.getByRole("heading", { name: "No results found." })).toBeVisible();
+  await expect.element(apps).not.toBeInTheDocument();
+  await expect.element(mods).not.toBeInTheDocument();
+  await clear.click();
+  await expect.element(search).toHaveValue("");
   await expect
-    .element(screen.getByRole("heading", { name: "Add your first app to My Apps" }))
-    .toBeVisible();
-  const recommended = screen.getByRole("region", { name: "Recommended apps" });
-  await expect.element(recommended).toBeVisible();
-  expect(recommended.getByText("Agent-Native Mail", { exact: true }).query()).toBeNull();
+    .element(screen.getByRole("tab", { name: "Discover" }))
+    .toHaveAttribute("aria-selected", "true");
 });
 
 it("shares semantic matches across Apps and Mods", async () => {
@@ -263,7 +326,7 @@ it("points a search to matches on the other Store tab", async () => {
   await screen.getByRole("searchbox", { name: "Search" }).fill("priority inbox");
   const viewMod = screen.getByRole("button", { name: "View 1 matching mod" });
   await expect.element(viewMod).toBeVisible();
-  expect(screen.getByText("No apps found.").query()).toBeNull();
+  expect(screen.getByText("No matches in My Apps").query()).toBeNull();
   expect(screen.getByText(/also matches/).query()).toBeNull();
   expect(screen.getByRole("button", { name: "Import from GitHub" }).query()).toBeNull();
   await viewMod.click();

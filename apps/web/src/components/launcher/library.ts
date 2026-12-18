@@ -1,7 +1,8 @@
 import { defaultMods, runtimeModEnabled, runtimeMods } from "./runtimeMods";
+import { LABS_ORIGIN, LABS_WORKSPACE_ID, type ShellAppEntry } from "@agent-native/shell/appProfile";
+import { firstPartyStoreApps, isDesktopHostId, type StoreLink } from "@t3tools/shared/storeLink";
 import { editorShortcutHref } from "@t3tools/shared/appShortcutLink";
 import { macAppIcon } from "./macAppIcon";
-import type { StoreLink } from "@t3tools/shared/storeLink";
 import { T3_APP_ID, T3_APP_NAME } from "@agent-native/shell/appNames";
 import { setGetStage } from "./getProgress";
 import type { DraftId } from "~/composerDraftStore";
@@ -415,7 +416,7 @@ export const editors = [
   comfyuiApp,
   ...openApps,
   ...artcraftCatalog.slice(2),
-];
+].filter((app) => !isDesktopHostId(app.id));
 export function usesLocalWeb(id: string) {
   return isLocalWebId(id) && (!isStaticEditor(id) || hasMacTools);
 }
@@ -454,8 +455,6 @@ export function canLaunch(app: ArtcraftApp) {
 export function localPackage(app: ArtcraftApp) {
   return Boolean(runtime && app.web);
 }
-// Get must put something on this device: a package, a native or guest app, or a managed
-// source checkout. A hosted site that only opens a URL is a bookmark and never gets Get.
 export function canGet(app: ArtcraftApp) {
   // Keep existing copies openable and removable while these apps are off the Store.
   if (
@@ -464,7 +463,7 @@ export function canGet(app: ArtcraftApp) {
     (isExternalNativeApp(app) && !isExternalNativeStoreEnabled(app.id))
   )
     return false;
-  if (localPackage(app)) return true;
+  if (localPackage(app) || opensWebsite(app)) return true;
   if (app.id === t3App.id || isNativeApp(app)) return hasT3;
   if (usesLocalWeb(app.id)) return canLaunch(app);
   if (isAppTab(app.id)) return app.id !== "worldmonitor" && app.id !== "drawdb" && hasMacTools;
@@ -474,7 +473,7 @@ export function canGet(app: ArtcraftApp) {
 // out of this path, even when they have a hosted demo.
 const githubEditors = new Set(["drawdb", "mermaid", "stackedit", "jspaint"]);
 export function canImportEditor(app: ArtcraftApp) {
-  return hasSource && githubEditors.has(app.id) && !canGet(app) && !opensWebsite(app);
+  return hasSource && githubEditors.has(app.id) && !canGet(app);
 }
 // JS Paint opens its website when desktop source editing is unavailable and no release package
 // is pinned. It must work with no AI connection, so it never goes through the GitHub import.
@@ -486,10 +485,7 @@ type Library = {
   installed: Record<string, Install>;
   recent: string[];
   pins: string[];
-  // Workspace launches don't install a package. Keep membership beyond the 16 recent slots.
-  workspaceProfiles: string[];
-  // Built-in apps hidden from My Apps. Store > Installed lists them and shows them again.
-  hidden: string[];
+  installedProfiles: string[];
 };
 export type LocalApp = ArtcraftApp & {
   localId: string;
@@ -521,10 +517,12 @@ function localApp(id: string, name: string, saved: boolean, canRollback = false)
 export async function readLocalApps() {
   const { apps } = await source({ action: "localList" });
   if (!apps) throw new Error("Missing local app list");
-  return apps.map((app) => {
-    const entry = localApp(app.id, app.name, !app.draft, app.canRollback);
-    return app.cliMods ? { ...entry, name: app.name + " (an-mod)", cliMods: app.cliMods } : entry;
-  });
+  return apps
+    .filter((app) => !isDesktopHostId(app.id))
+    .map((app) => {
+      const entry = localApp(app.id, app.name, !app.draft, app.canRollback);
+      return app.cliMods ? { ...entry, name: app.name + " (an-mod)", cliMods: app.cliMods } : entry;
+    });
 }
 
 type Tab = {
@@ -597,8 +595,7 @@ function loadLibrary(): Library {
     installed: {},
     recent: [],
     pins: [],
-    workspaceProfiles: [],
-    hidden: [],
+    installedProfiles: [],
   };
   try {
     const data = JSON.parse(localStorage.getItem(key) ?? "null");
@@ -609,6 +606,13 @@ function loadLibrary(): Library {
     for (const id of Object.keys(data.installed ?? {})) {
       if (!/^[a-z0-9-]+$/.test(id)) continue;
       const value = data.installed[id];
+      // The old website fallback recorded a visit as version "web", including JS Paint.
+      if (
+        value?.version === "web" &&
+        !value.mods?.length &&
+        editors.some((app) => app.id === id && app.url && !app.web && !isAppTab(id))
+      )
+        continue;
       if (
         typeof value?.version === "string" &&
         typeof value.checkedAt === "number" &&
@@ -617,16 +621,12 @@ function loadLibrary(): Library {
       )
         empty.installed[id] = value;
     }
-    const recent = strings(data.recent);
     return {
       ...empty,
       pins: strings(data.pins),
-      recent,
-      // Older libraries only recorded workspace profile IDs in recents.
-      workspaceProfiles: Array.isArray(data.workspaceProfiles)
-        ? strings(data.workspaceProfiles)
-        : recent.filter((id) => id.startsWith("anapp-")),
-      hidden: strings(data.hidden),
+      recent: strings(data.recent),
+      // Legacy workspaceProfiles included every launch. Only Get writes installedProfiles.
+      installedProfiles: strings(data.installedProfiles),
     };
   } catch {
     return empty;
@@ -665,6 +665,13 @@ function subscribe(fn: () => void) {
   return () => {
     subscribers.delete(fn);
   };
+}
+if (typeof window !== "undefined") {
+  window.addEventListener?.("storage", (event) => {
+    if (event.key !== key && event.key !== null) return;
+    session = { ...session, library: loadLibrary() };
+    for (const fn of subscribers) fn();
+  });
 }
 function snapshot() {
   return session;
@@ -1214,10 +1221,6 @@ export function recordLaunch(
     library: {
       ...library,
       recent: [id, ...library.recent.filter((v) => v !== id)].slice(0, 16),
-      workspaceProfiles:
-        typeof app === "string" || library.workspaceProfiles.includes(id)
-          ? library.workspaceProfiles
-          : [...library.workspaceProfiles, id],
     },
   });
 }
@@ -1236,17 +1239,52 @@ export function togglePin(id: string) {
     },
   });
 }
-export function setAppHidden(id: string, hidden: boolean) {
+// The installer talks to the built-in Labs workspace. A connected app can share its name.
+export function isWorkspaceApp(app: ShellAppEntry) {
+  return (
+    app.workspaceId === LABS_WORKSPACE_ID &&
+    app.catalogId &&
+    app.url === `${LABS_ORIGIN}/${app.catalogId}`
+  );
+}
+
+export function isLauncherApp(app: ShellAppEntry) {
+  return (
+    app.appId !== "browser" &&
+    !(app.workspaceId === LABS_WORKSPACE_ID && app.catalogId === "dispatch") &&
+    !isDesktopHostId(app.appId) &&
+    !isDesktopHostId(app.catalogId)
+  );
+}
+
+// Connected workspaces are explicitly linked by the user. The Labs catalog comes with every profile.
+export function useSidebarAppFilter() {
+  const { library } = useLibrary();
+  return (app: ShellAppEntry) =>
+    isLauncherApp(app) &&
+    (app.workspaceId !== LABS_WORKSPACE_ID || library.installedProfiles.includes(app.profileId));
+}
+
+function isWorkspaceInstalled(app: { readonly profileId: string }) {
+  return session.library.installedProfiles.includes(app.profileId);
+}
+export function setWorkspaceInstalled(
+  { profileId }: { readonly profileId: string },
+  installed: boolean,
+) {
   const library = session.library;
-  patch({
-    library: {
-      ...library,
-      hidden: hidden
-        ? [...library.hidden.filter((v) => v !== id), id]
-        : library.hidden.filter((v) => v !== id),
-      pins: hidden ? library.pins.filter((v) => v !== id) : library.pins,
-    },
-  });
+  if (isWorkspaceInstalled({ profileId }) === installed) return true;
+  const withoutApp = (ids: string[]) => ids.filter((id) => id !== profileId);
+  const next = installed
+    ? { ...library, installedProfiles: [...library.installedProfiles, profileId] }
+    : {
+        ...library,
+        installedProfiles: withoutApp(library.installedProfiles),
+        pins: withoutApp(library.pins),
+        recent: withoutApp(library.recent),
+      };
+  patch({ library: next, error: "" }, { requireSave: true });
+  return session.library === next;
 }
 export function preferences(id: string, change: Partial<Pick<Install, "mods" | "schedule">>) {
   const library = session.library,
@@ -1460,6 +1498,19 @@ export function pendingAppSetup(appId: string, jobId?: string) {
   return opening?.promise;
 }
 
+// Cancel only this mod's wait. The Store and other selections still need the same download.
+export async function waitForAppSetup(opening: Promise<boolean>, signal: AbortSignal) {
+  if (signal.aborted) return false;
+  const cancelled = Promise.withResolvers<false>();
+  const stop = () => cancelled.resolve(false);
+  signal.addEventListener("abort", stop, { once: true });
+  try {
+    return (await Promise.race([opening, cancelled.promise])) && !signal.aborted;
+  } finally {
+    signal.removeEventListener("abort", stop);
+  }
+}
+
 // The Store holds the exact mod selection. Preparing its prerequisite never
 // switches tabs, even if the original Store view unmounts during the download.
 export async function acquireForMod(app: ArtcraftApp, signal: AbortSignal): Promise<boolean> {
@@ -1467,17 +1518,7 @@ export async function acquireForMod(app: ArtcraftApp, signal: AbortSignal): Prom
   if (app.id === "worldmonitor" || (app.id === "drawdb" && !hasMacTools)) return true;
   if (session.library.installed[app.id]) return true;
   const opening = pendingAppSetup(app.id);
-  if (opening) {
-    // A cancelled mod stops waiting without cancelling the shared Store download.
-    const cancelled = Promise.withResolvers<false>();
-    const stop = () => cancelled.resolve(false);
-    signal.addEventListener("abort", stop, { once: true });
-    try {
-      return (await Promise.race([opening, cancelled.promise])) && !signal.aborted;
-    } finally {
-      signal.removeEventListener("abort", stop);
-    }
-  }
+  if (opening) return waitForAppSetup(opening, signal);
   if (appBusy(app.id)) {
     await new Promise<void>((resolve) => {
       const done = () => {
@@ -1548,6 +1589,25 @@ export async function acquireById(
   action: AppAcquireAction,
   visible: () => boolean = () => true,
 ) {
+  if ([...firstPartyStoreApps].some(([catalogId, slug]) => id === catalogId || id === slug)) {
+    const { workspaceAppEntries, openWorkspaceApp } = await import("@agent-native/shell");
+    const app = workspaceAppEntries().find(
+      (entry) =>
+        isWorkspaceApp(entry) &&
+        entry.catalogId &&
+        (entry.catalogId === id || firstPartyStoreApps.get(entry.catalogId) === id),
+    );
+    if (action === "pin_to_dock" || !app || (action === "open" && !isWorkspaceInstalled(app)))
+      return { status: "unavailable" as const };
+    if (action === "get" && !setWorkspaceInstalled(app, true))
+      return { status: "failed" as const, detail: session.error };
+    if (!visible()) return { status: "superseded" as const, detail: app.displayName };
+    const opened = await openWorkspaceApp(app, "panel", { persist: false }).catch(() => null);
+    if (!opened)
+      return { status: "failed" as const, detail: m(msg("Could not open this app. Try again.")) };
+    recordLaunch(app, "agent");
+    return { status: "opened" as const, detail: app.displayName };
+  }
   if (action === "open" && hasSource && /^app-[a-f0-9]{24}$/.test(id)) {
     const requestedFrom = selection;
     const projects = await readLocalApps().catch(() => []);
@@ -1560,6 +1620,33 @@ export async function acquireById(
     return session.active === project.id
       ? { status: "opened" as const, detail: project.name }
       : { status: "superseded" as const, detail: project.name };
+  }
+  if (action === "open" && hasSource && (id === "an-mod" || /^cli-[a-f0-9]{64}$/.test(id))) {
+    const requestedFrom = selection;
+    const projects = await readLocalApps().catch(() => null);
+    if (!projects) return { status: "failed" as const };
+    if (!visible()) return { status: "unavailable" as const };
+    if (id === "an-mod") {
+      const choices = projects
+        .filter((item) => item.saved && item.cliMods)
+        .map((item) => ({ id: item.localId, name: item.name }));
+      return { status: choices.length ? ("choose" as const) : ("none" as const), choices };
+    }
+    const project = projects.find((item) => item.localId === id && item.saved && item.cliMods);
+    if (!project) return { status: "unavailable" as const };
+    if (session.busy) return { status: "busy" as const };
+    if (selection !== requestedFrom) return { status: "superseded" as const, detail: project.name };
+    const opened = await openLocalApp(project);
+    if (session.error) return { status: "failed" as const, detail: session.error };
+    if (opened === undefined)
+      return {
+        status: "failed" as const,
+        // oxlint-disable-next-line t3code/no-untranslated-copy -- A tool response for the agent.
+        detail: "This an-mod project has no launch command. Its folder was revealed in Finder.",
+      };
+    return opened
+      ? { status: "opened" as const, detail: project.name, external: true }
+      : { status: "declined" as const, detail: project.name };
   }
   const app = editors.find((entry) => entry.id === id);
   return acquireCatalogApp(app, action, visible);
@@ -1673,6 +1760,11 @@ export async function acquire(
   const reopenAppFlowy = current && app.id === appflowyApp.id && action === "open";
   // A package update replaces the files behind a stable origin. Keep its open document intact.
   if (current && !reopenAppFlowy) {
+    if (action === "get" && opensWebsite(app)) {
+      rememberNativeInstall(app.id, "hosted");
+      if (isAppInstalled(app.id)) setEditor(app.id);
+      return;
+    }
     if (modId) toggleMod(app.id, modId, true);
     if (action !== "open" && app.id !== t3App.id && !chatRequest) return;
     rememberStore?.();
@@ -2024,7 +2116,21 @@ export async function acquire(
       )
         throw new Error(m(msg("Could not open this app. Try again.")));
     }
-    rememberInstall(app, result);
+    if (opensWebsite(app)) {
+      if (action === "get") {
+        rememberNativeInstall(app.id, "hosted");
+        if (!isAppInstalled(app.id)) return;
+      }
+    } else if (
+      old ||
+      action === "get" ||
+      result.url !== app.url ||
+      !app.url ||
+      modId ||
+      prerequisite
+    ) {
+      rememberInstall(app, result);
+    }
     if (action === "get") {
       trackDesktopEvent("desktop.app.installed", {
         appId: app.id,
@@ -2042,7 +2148,8 @@ export async function acquire(
       return "superseded" as const;
     }
     const openAfterGet =
-      action === "get" && (localPackage(app) || isNativeApp(app) || appTab || sourceEditable);
+      action === "get" &&
+      (localPackage(app) || opensWebsite(app) || isNativeApp(app) || appTab || sourceEditable);
     if (action === "open" || openAfterGet || app.id === t3App.id) {
       rememberStore?.();
       if (reopenAppFlowy) {

@@ -126,6 +126,9 @@ it.each([
       await expect.element(button(`Get ${secondName}`)).toBeVisible();
       await expect.element(button(`Manage ${firstName}`)).toBeVisible();
       expect(mods.map((mod) => mod.enabled)).toEqual([true, false]);
+      if (appId === "drawdb") {
+        expect(source).not.toHaveBeenCalledWith({ action: "close", id: appId });
+      }
     } finally {
       source.mockResolvedValue({ apps: [] });
     }

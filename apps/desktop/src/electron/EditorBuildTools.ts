@@ -4,7 +4,15 @@ import {
   type EditorSourceSpec,
   type RustTrunkEditorSourceSpec,
 } from "@agent-native/shell/editorSources";
-import { createT3BuildTools } from "./T3BuildTools.ts";
+import {
+  installRuntime,
+  managedLinker,
+  linkerRelease,
+  nightlyRelease,
+  prepareNightly,
+  verifyNightly,
+} from "./OpenDawTools.ts";
+import { createT3BuildTools, nodeWithNpm, downloadPinned, verifyTool } from "./T3BuildTools.ts";
 import { gitRelease, intelMac } from "./MacToolReleases.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeChildProcess from "node:child_process";
@@ -18,8 +26,8 @@ import * as NodeUtil from "node:util";
 
 // @effect-diagnostics-next-line extendsNativeError:off -- Thrown by the imperative build tool check and converted to a setupError at the launcher boundary.
 export class EditorPrerequisiteError extends Error {
-  constructor(message: string) {
-    super(message);
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
     this.name = "EditorPrerequisiteError";
   }
 }
@@ -372,12 +380,17 @@ async function installBun(root: string, destination: string) {
   }
 }
 
-async function installGit(root: string, destination: string) {
+async function installGit(
+  root: string,
+  destination: string,
+  signal = AbortSignal.timeout(300_000),
+) {
   const stage = await NodeFSP.mkdtemp(NodePath.join(root, "tool-git-"));
   try {
     const archive = NodePath.join(stage, "archive.tar.gz");
-    await downloadVerified(gitRelease.url, gitRelease.bytes, gitRelease.hash, archive);
+    await downloadPinned(gitRelease, archive, signal);
     await execFile("/usr/bin/tar", ["-xzf", archive, "-C", stage, ...gitRelease.entries], {
+      signal,
       env: { PATH: "/usr/bin:/bin" },
       timeout: 60_000,
     });
@@ -393,6 +406,7 @@ async function installGit(root: string, destination: string) {
       if (target === "git-remote-https") await verifyHash(file, gitRelease.helperHash);
       await NodeFSP.rename(file, NodePath.join(out, target));
     }
+    signal.throwIfAborted();
     await NodeFSP.rm(destination, { recursive: true, force: true });
     await NodeFSP.rename(out, destination);
   } finally {
@@ -428,18 +442,27 @@ async function installSingleBinary(
   }
 }
 
-async function installRust(root: string, destination: string) {
+async function installRust(
+  root: string,
+  destination: string,
+  release: typeof rustRelease | typeof nightlyRelease,
+  signal?: AbortSignal,
+) {
   const stage = await NodeFSP.mkdtemp(NodePath.join(root, "tool-rust-"));
   try {
     const out = NodePath.join(stage, "sysroot");
     await NodeFSP.mkdir(out, { mode: 0o700, recursive: true });
-    for (const [index, component] of rustRelease.components.entries()) {
+    for (const [index, component] of release.components.entries()) {
       const archive = NodePath.join(stage, `component-${index}.tar.xz`);
-      await downloadVerified(component.url, component.bytes, component.hash, archive);
+      await downloadPinned(
+        { title: release.title, ...component },
+        archive,
+        signal ?? AbortSignal.timeout(300_000),
+      );
       await execFile(
         "/usr/bin/tar",
         ["-xJf", archive, "--strip-components=2", "-C", out, ...component.entries],
-        { env: { PATH: "/usr/bin:/bin" }, timeout: 180_000 },
+        { env: { PATH: "/usr/bin:/bin" }, timeout: 180_000, signal },
       );
       await NodeFSP.rm(archive, { force: true });
     }
@@ -450,6 +473,8 @@ async function installRust(root: string, destination: string) {
     ) {
       throw new Error("Rust toolchain setup did not finish.");
     }
+    if (release === nightlyRelease) await prepareNightly(out, signal);
+    signal?.throwIfAborted();
     await NodeFSP.rm(destination, { recursive: true, force: true });
     await NodeFSP.rename(out, destination);
   } finally {
@@ -485,17 +510,22 @@ export function createEditorBuildTools(
       (HostProcess.Platform.defaultValue() === "darwin" &&
         HostProcess.Architecture.defaultValue() === "arm64"));
 
-  async function probeExec(file: string, args: string[], probeEnv = env) {
+  async function probeExec(file: string, args: string[], probeEnv = env, signal?: AbortSignal) {
     // Cold first-exec of freshly extracted macOS toolchains (e.g. rustc + librustc_driver)
     // can take several seconds under XProtect/dyld verification; avoid false re-download prompts.
-    const { stdout } = await execFile(file, args, { timeout: 30_000, cwd: root, env: probeEnv });
+    const { stdout } = await execFile(file, args, {
+      timeout: 30_000,
+      cwd: root,
+      env: probeEnv,
+      signal,
+    });
     return stdout.trim();
   }
 
   // A single preview can issue dozens of Git commands. Reuse only a successful
   // local version check, never a managed tool digest or an explicit setup probe.
   let checkedLocalGit: string | undefined;
-  async function findGit(usage: "probe" | "command" = "probe") {
+  async function findGit(usage: "probe" | "command" = "probe", signal?: AbortSignal) {
     if (usage === "probe") checkedLocalGit = undefined;
     const managed = NodePath.join(gitDir(), "git");
     if ((await exists(managed))?.isFile()) {
@@ -508,6 +538,7 @@ export function createEditorBuildTools(
       }
     }
     for (const bin of search) {
+      signal?.throwIfAborted();
       const file = NodePath.join(bin, "git");
       try {
         await NodeFSP.access(file, NodeFS.constants.X_OK);
@@ -515,15 +546,20 @@ export function createEditorBuildTools(
           HostProcess.Platform.defaultValue() === "darwin" &&
           (await NodeFSP.realpath(file)) === "/usr/bin/git"
         ) {
-          await execFile("/usr/bin/xcode-select", ["-p"], { timeout: 4_000, cwd: root, env });
+          await execFile("/usr/bin/xcode-select", ["-p"], {
+            timeout: 4_000,
+            cwd: root,
+            env,
+            signal,
+          });
           // This shim can point to a different toolchain without changing on disk.
-          if (compatibleGit(await probeExec(file, ["--version"]))) return file;
+          if (compatibleGit(await probeExec(file, ["--version"], env, signal))) return file;
           continue;
         }
         const { dev, ino, size, mtimeNs, ctimeNs } = await NodeFSP.stat(file, { bigint: true });
         const identity = `${file}:${dev}:${ino}:${size}:${mtimeNs}:${ctimeNs}`;
         if (checkedLocalGit === identity) return file;
-        if (compatibleGit(await probeExec(file, ["--version"]))) {
+        if (compatibleGit(await probeExec(file, ["--version"], env, signal))) {
           checkedLocalGit = identity;
           return file;
         }
@@ -691,8 +727,13 @@ export function createEditorBuildTools(
     );
   const pnpmTools = { 24: workspaceTools(24), 26: workspaceTools(26) };
 
+  const openDawNodeDir = NodePath.join(root, "tool-node-npm-" + nodeWithNpm.hash.slice(0, 12));
+  const nightlyDir = NodePath.join(root, nightlyRelease.directory);
+  const linkerDir = NodePath.join(root, "tool-zig-" + linkerRelease.hash.slice(0, 12));
+
   async function findNpmNode(
     spec: Extract<EditorSourceSpec, { kind: "npm-vite" | "npm-next-standalone" | "npm-wasm" }>,
+    signal?: AbortSignal,
   ) {
     const nvmRoot = NodePath.join(NodeOS.homedir(), ".nvm/versions/node");
     const nvmBins: string[] = [];
@@ -701,17 +742,26 @@ export function createEditorBuildTools(
       for (const entry of entries.sort().reverse())
         nvmBins.push(NodePath.join(nvmRoot, entry, "bin"));
     }
-    for (const bin of [...search, ...nvmBins]) {
+    const managed = NodePath.join(openDawNodeDir, "bin");
+    const bins =
+      spec.kind === "npm-wasm" ? [managed, ...search, ...nvmBins] : [...search, ...nvmBins];
+    for (const bin of bins) {
+      signal?.throwIfAborted();
       const file = NodePath.join(bin, "node");
       try {
         await NodeFSP.access(file, NodeFS.constants.X_OK);
-        const version = await probeExec(file, ["-v"]);
+        if (bin === managed) await verifyTool(file, nodeWithNpm.executable, signal);
+        if (spec.kind === "npm-wasm") {
+          await NodeFSP.access(NodePath.join(bin, "npm"), NodeFS.constants.X_OK);
+          await NodeFSP.access(NodePath.join(bin, "npx"), NodeFS.constants.X_OK);
+        }
+        const version = await probeExec(file, ["-v"], env, signal);
         if (!(await exists(npmCli(file)))?.isFile()) continue;
         if (spec.kind === "npm-vite" || spec.kind === "npm-next-standalone") {
           if (compatibleSkylineNode(version, spec.nodeMinMinor)) return file;
         } else if (
           Number(/^v(\d+)\./.exec(version)?.[1]) >= spec.nodeMajor &&
-          /^11\.\d+\.\d+$/.test(await probeExec(file, [npmCli(file), "--version"]))
+          /^11\.\d+\.\d+$/.test(await probeExec(file, [npmCli(file), "--version"], env, signal))
         ) {
           return file;
         }
@@ -719,14 +769,46 @@ export function createEditorBuildTools(
         continue;
       }
     }
-    const version =
-      spec.kind === "npm-vite" || spec.kind === "npm-next-standalone"
-        ? `${spec.nodeMajor}.${spec.nodeMinMinor} or newer`
-        : `${spec.nodeMajor} or newer with npm 11`;
-    throw new EditorPrerequisiteError(`Install Node.js ${version} to edit ${spec.name} source.`);
+    if (spec.kind === "npm-vite" || spec.kind === "npm-next-standalone")
+      throw new EditorPrerequisiteError(
+        `Install Node.js ${spec.nodeMajor}.${spec.nodeMinMinor} or newer to edit ${spec.name} source.`,
+      );
+    return undefined;
   }
 
-  async function openDawRust() {
+  async function openDawLinker(signal?: AbortSignal) {
+    // Rust runs native build scripts even for a WASM target. Avoid invoking Apple's
+    // cc shim without the command line tools, which would prompt for a global install.
+    if (HostProcess.Platform.defaultValue() !== "darwin") return {};
+    try {
+      const { stdout } = await execFile("/usr/bin/xcode-select", ["-p"], {
+        timeout: 4000,
+        env,
+        signal,
+      });
+      await NodeFSP.access(stdout.trim(), NodeFS.constants.X_OK);
+      return {};
+    } catch {
+      signal?.throwIfAborted();
+      return managedLinker(linkerDir, signal).catch(() => undefined);
+    }
+  }
+
+  async function openDawRust(signal?: AbortSignal) {
+    const cargoHome = env.CARGO_HOME ?? NodePath.join(root, "cargo-home");
+    const bin = await verifyNightly(nightlyDir, signal).catch(() => undefined);
+    signal?.throwIfAborted();
+    if (bin) {
+      return {
+        bin,
+        rust: {
+          CARGO_HOME: cargoHome,
+          RUSTUP_HOME: NodePath.join(root, "rustup-home"),
+          RUSTUP_AUTO_INSTALL: "0",
+          RUSTC: NodePath.join(bin, "rustc"),
+        },
+      };
+    }
     // The build uses cargo +nightly. Probe the existing rustup installation without
     // allowing the proxy to install a new toolchain or use the user's Cargo home.
     const rust = {
@@ -734,17 +816,28 @@ export function createEditorBuildTools(
         env.RUSTUP_HOME ?? process.env.RUSTUP_HOME ?? NodePath.join(NodeOS.homedir(), ".rustup"),
       RUSTUP_AUTO_INSTALL: "0",
       RUSTUP_TOOLCHAIN: "nightly",
-      CARGO_HOME: env.CARGO_HOME ?? NodePath.join(root, "cargo-home"),
+      CARGO_HOME: cargoHome,
     };
+    // An older rustup can install a missing toolchain while probing a proxy.
+    const installed = await NodeFSP.readdir(NodePath.join(rust.RUSTUP_HOME, "toolchains")).catch(
+      () => [],
+    );
+    if (!installed.some((name) => /^nightly-[a-z]/.test(name))) return undefined;
     const probe = { ...env, ...rust };
     for (const bin of search) {
+      signal?.throwIfAborted();
       try {
         const rustup = NodePath.join(bin, "rustup");
         await NodeFSP.access(rustup, NodeFS.constants.X_OK);
         const [components, cargo, compiler] = await Promise.all([
-          probeExec(rustup, ["component", "list", "--installed", "--toolchain", "nightly"], probe),
-          probeExec(NodePath.join(bin, "cargo"), ["+nightly", "--version"], probe),
-          probeExec(NodePath.join(bin, "rustc"), ["+nightly", "--version"], probe),
+          probeExec(
+            rustup,
+            ["component", "list", "--installed", "--toolchain", "nightly"],
+            probe,
+            signal,
+          ),
+          probeExec(NodePath.join(bin, "cargo"), ["+nightly", "--version"], probe, signal),
+          probeExec(NodePath.join(bin, "rustc"), ["+nightly", "--version"], probe, signal),
         ]);
         if (
           /^rust-src$/m.test(components) &&
@@ -758,9 +851,7 @@ export function createEditorBuildTools(
         continue;
       }
     }
-    throw new EditorPrerequisiteError(
-      "openDAW needs Rust nightly through rustup with rust-src and the wasm32-unknown-unknown target.",
-    );
+    return undefined;
   }
 
   async function pinnedYarn(dir: string) {
@@ -852,7 +943,9 @@ export function createEditorBuildTools(
     spec: EditorSourceSpec,
     checkout: boolean,
     confirm: (plan: EditorSetupPlan) => Promise<boolean>,
+    signal?: AbortSignal,
   ) {
+    signal?.throwIfAborted();
     await NodeFSP.mkdir(root, { recursive: true, mode: 0o700 });
     if (spec.kind === "static") {
       const git = await findGit();
@@ -876,23 +969,55 @@ export function createEditorBuildTools(
       spec.kind === "npm-next-standalone" ||
       spec.kind === "npm-wasm"
     ) {
-      const [git] = await Promise.all([
-        findGit(),
-        findNpmNode(spec),
-        spec.kind === "npm-wasm" ? openDawRust() : undefined,
+      const daw = spec.kind === "npm-wasm";
+      const [git, node, rust, linker] = await Promise.all([
+        findGit("probe", signal),
+        findNpmNode(spec, signal),
+        daw ? openDawRust(signal) : undefined,
+        daw ? openDawLinker(signal) : undefined,
       ]);
-      if (git && (!checkout || spec.kind === "npm-vite")) return;
-      if (!git && !canAutoInstall())
-        throw new Error(`Install git to edit ${spec.name} source on this platform.`);
+      signal?.throwIfAborted();
+      const missing = [];
+      if (!git) missing.push(gitRelease);
+      if (daw && !node) missing.push(nodeWithNpm);
+      if (daw && !rust) missing.push(nightlyRelease);
+      if (daw && !linker) missing.push(linkerRelease);
+      if (!missing.length && (!checkout || !daw)) return;
+      if (missing.length && !canAutoInstall())
+        throw new EditorPrerequisiteError(
+          `Install ${missing.map((item) => item.title).join(", ")} to edit ${spec.name} source on this platform.`,
+        );
       const approved = await confirm({
         appId: spec.id,
         appName: spec.name,
-        tools: git ? [] : [gitRelease.title],
-        downloadBytes: git ? 0 : gitRelease.bytes,
+        tools: missing.map((item) => item.title),
+        downloadBytes: missing.reduce((sum, item) => sum + item.bytes, 0),
         checkout,
       });
       if (!approved) throw new Error(`${spec.name} source setup was cancelled.`);
-      if (!git) await installGit(root, gitDir());
+      for (const item of missing) {
+        signal?.throwIfAborted();
+        const timeout = AbortSignal.timeout(300_000);
+        const stop = signal ? AbortSignal.any([signal, timeout]) : timeout;
+        try {
+          if (item === gitRelease) await installGit(root, gitDir(), stop);
+          else if (item === nightlyRelease)
+            await installRust(root, nightlyDir, nightlyRelease, stop);
+          else if (item === nodeWithNpm)
+            await installRuntime(root, openDawNodeDir, nodeWithNpm, stop);
+          else await installRuntime(root, linkerDir, linkerRelease, stop);
+        } catch (error) {
+          signal?.throwIfAborted();
+          if (!daw) throw error;
+          const hint =
+            error instanceof TypeError || stop.aborted
+              ? "Check your internet connection and try again."
+              : "Retry setup to download a verified copy.";
+          throw new EditorPrerequisiteError(`Could not set up ${item.title} for openDAW. ${hint}`, {
+            cause: error,
+          });
+        }
+      }
       return;
     }
 
@@ -1047,7 +1172,7 @@ export function createEditorBuildTools(
         case "git":
           return installGit(root, gitDir());
         case "rust":
-          return installRust(root, rustDir());
+          return installRust(root, rustDir(), rustRelease);
         case "trunk":
           return installSingleBinary(root, trunkRelease, "trunk", trunkDir());
         case "wasm-bindgen":
@@ -1089,14 +1214,21 @@ export function createEditorBuildTools(
       (program === "npm" || program === "node")
     ) {
       const node = await findNpmNode(spec);
+      if (!node) throw new EditorPrerequisiteError("Set up Node.js with npm 11 for openDAW.");
       const nightly = spec.kind === "npm-wasm" ? await openDawRust() : undefined;
+      if (spec.kind === "npm-wasm" && !nightly)
+        throw new EditorPrerequisiteError(
+          "Set up Rust nightly with rust-src and wasm32 for openDAW.",
+        );
+      const linker = nightly ? await openDawLinker() : {};
+      if (!linker) throw new EditorPrerequisiteError("Set up the Mac linker for openDAW.");
       return {
         program: node,
         ...(program === "npm" ? { prefixArgs: [npmCli(node)] } : {}),
         env: {
           ...env,
-          ...(nightly ? { ...nightly.rust, CI: undefined } : {}),
-          PATH: [NodePath.dirname(node), nightly?.bin, NodePath.dirname(git), env.PATH]
+          ...(nightly ? { ...nightly.rust, ...linker, CI: undefined } : {}),
+          PATH: [nightly?.bin, NodePath.dirname(node), NodePath.dirname(git), env.PATH]
             .filter(Boolean)
             .join(NodePath.delimiter),
         },
