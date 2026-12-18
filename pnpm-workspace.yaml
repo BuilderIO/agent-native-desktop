@@ -24,7 +24,7 @@ allowBuilds:
   node-pty: true
   # Ships N-API prebuilds; its install script only rebuilds from source.
   objc-js: false
-  "react-native-enriched-markdown@file:apps/mobile/deps/react-native-enriched-markdown-1.2.0-t3.19-3757a449.tgz": true
+  "react-native-enriched-markdown@file:apps/mobile/deps/react-native-enriched-markdown-1.2.0-t3.19-9a8bc858.tgz": true
   sharp: true
   utf-8-validate: false
   workerd: false
@@ -45,15 +45,15 @@ catalog:
   # Must match the version alchemy depends on: the relay overrides its
   # Cloudflare retry policy through this package's Retry service.
   "@distilled.cloud/cloudflare": 1.0.0-rc.18
-  "@effect/atom-react": 4.1.5
-  "@effect/graphql-generator": 4.1.5
-  "@effect/openapi-generator": 4.1.5
-  "@effect/platform-bun": 4.1.5
-  "@effect/platform-node": 4.1.5
-  "@effect/platform-node-shared": 4.1.5
-  "@effect/sql-pg": 4.1.5
-  "@effect/sql-sqlite-do": 4.1.5
-  "@effect/vitest": 4.1.5
+  "@effect/atom-react": 4.1.6
+  "@effect/graphql-generator": 4.1.6
+  "@effect/openapi-generator": 4.1.6
+  "@effect/platform-bun": 4.1.6
+  "@effect/platform-node": 4.1.6
+  "@effect/platform-node-shared": 4.1.6
+  "@effect/sql-pg": 4.1.6
+  "@effect/sql-sqlite-do": 4.1.6
+  "@effect/vitest": 4.1.6
   "@electron-webauthn/macos": 1.3.1
   "@legendapp/list": 3.9.0
   "@noble/curves": 1.9.1
@@ -70,7 +70,7 @@ catalog:
   "@types/react-dom": ~19.3.0
   "@types/ws": 8.18.2
   alchemy: 2.0.0-beta.85
-  effect: 4.1.5
+  effect: 4.1.6
   electron-webauthn: 1.3.1
   jose: 6.2.2
   lightningcss: 1.33.0
@@ -101,193 +101,6 @@ catalog:
   remark-rehype: 11.1.2
   unified: 11.0.5
 
-minimumReleaseAgeExclude:
-  - alchemy@2.0.0-beta.84
-  - "@alchemy.run/acme@2.0.0-beta.84"
-  - "@alchemy.run/axiom@2.0.0-beta.84"
-  - "@alchemy.run/cloudflare@2.0.0-beta.84"
-  - "@alchemy.run/cloudflare-runtime@2.0.0-beta.84"
-  - "@alchemy.run/docker@2.0.0-beta.84"
-  - "@alchemy.run/drizzle@2.0.0-beta.84"
-  - "@alchemy.run/node-utils@2.0.0-beta.84"
-  - "@alchemy.run/planetscale@2.0.0-beta.84"
-  - "@alchemy.run/sql@2.0.0-beta.84"
-  - "@distilled.cloud/acme@1.0.0-rc.17"
-  - "@distilled.cloud/aws4signer@1.0.0-rc.17"
-  - "@distilled.cloud/axiom@1.0.0-rc.17"
-  - "@distilled.cloud/cloudflare@1.0.0-rc.17"
-  - "@distilled.cloud/core@1.0.0-rc.17"
-  - "@distilled.cloud/iceberg@1.0.0-rc.17"
-  - "@distilled.cloud/planetscale@1.0.0-rc.17"
-  - "@tsc-rs/*"
-  - expo-glass-effect@58.0.4
-  - expo-blur@58.0.4
-  - expo-audio@58.0.9
-  - "@clerk/backend@3.25.0"
-  - "@clerk/clerk-js@6.40.0"
-  - "@clerk/electron@0.1.3"
-  - "@clerk/expo-native-components@0.4.0"
-  - "@clerk/expo@4.14.0"
-  - "@clerk/react@6.18.0"
-  - "@clerk/shared@4.41.0"
-  - "@effect/atom-react@4.0.5"
-  - "@effect/graphql-generator@4.0.5"
-  - "@effect/openapi-generator@4.0.5"
-  - "@effect/platform-node-shared@4.0.5"
-  - "@effect/platform-node@4.0.5"
-  - "@effect/sql-pg@4.0.5"
-  - "@effect/sql-sqlite-do@4.0.5"
-  - "@effect/vitest@4.0.5"
-  - effect@4.0.5
-  - "@legendapp/list@3.3.5"
-  - "@expo/cli@58.1.1 || 58.1.9 || 58.1.11"
-  - "@expo/env@2.5.1"
-  - "@expo/fingerprint@0.21.2"
-  - "@expo/metro-config@58.0.14"
-  - expo-constants@58.0.12
-  - expo-font@58.0.8
-  - expo-updates@58.0.17
-  - expo@58.0.14
-  - expo-widgets@58.0.20
-  - "@expo/config-plugins@58.0.9"
-  - "@expo/log-box@58.0.8"
-  - "@expo/metro-file-map@58.0.3"
-  - "@expo/metro-runtime@58.0.14"
-  - "@expo/metro@58.0.0-rc.0"
-  - "@expo/prebuild-config@58.0.7 || 58.0.14"
-  - "@expo/router-server@58.0.6 || 58.0.14"
-  - "@expo/ui@58.0.20"
-  - babel-preset-expo@58.0.17
-  - expo-asset@58.0.16
-  - expo-build-properties@58.0.11
-  - expo-dev-client@58.0.14
-  - expo-dev-launcher@58.0.10 || 58.0.14
-  - expo-dev-menu@58.0.10
-  - expo-image-manipulator@58.0.14
-  - expo-image-picker@58.0.10
-  - expo-image@58.0.15
-  - expo-linking@58.0.13
-  - expo-modules-autolinking@58.0.7
-  - expo-modules-core@58.0.11 || 58.0.19 || 58.0.22
-  - expo-modules-jsi@58.0.7 || 58.0.14 || 58.0.15
-  - expo-notifications@58.1.5
-  - expo-sharing@58.0.19
-  - expo-sqlite@58.0.13
-  - expo-symbols@58.0.4
-  - electron@44.10.0
-  - "@anthropic-ai/claude-agent-sdk@0.3.276"
-  - "@shadcn/lint@0.1.5"
-  - cn@0.3.2
-  - uniwind@1.13.0
-  - "@expo/dom-webview@58.0.2"
-  - "expo-auth-session@58.0.13"
-  - "expo-camera@58.0.10"
-  - "expo-clipboard@58.0.3"
-  - "expo-crypto@58.0.7"
-  - "expo-device@58.0.5"
-  - "expo-document-picker@58.0.4"
-  - "expo-file-system@58.0.9"
-  - "expo-haptics@58.0.7"
-  - "expo-keep-awake@58.0.3"
-  - "expo-network@58.0.3"
-  - "expo-secure-store@58.0.2"
-  - "expo-splash-screen@58.0.10"
-  - "expo-video@58.0.11"
-  - "expo-web-browser@58.0.6"
-  - "react@19.3.0"
-  - "react-dom@19.3.0"
-  - "react-native@0.88.0"
-  - "react-native-keyboard-controller@1.22.8"
-  - "react-native-worklets@0.13.0"
-  - "react-native-reanimated@4.7.1"
-  - "react-native-screens@4.28.0"
-  - "@expo/config-types@58.0.3"
-  - expo-application@58.0.3 || 58.1.2
-  - expo-eas-client@58.0.2
-  - expo-image-loader@58.0.3
-  - "@opencode/client@2.0.28"
-  - "@opencode/protocol@2.0.28"
-  - "@opencode/schema@2.0.28"
-  - "@muse-code/sdk@1.4.6"
-  - "@expo/package-manager@1.14.2"
-  - "@react-native/asset-utils@0.88.0"
-  - "@react-native/babel-plugin-codegen@0.88.0"
-  - "@react-native/babel-preset@0.88.0"
-  - "@react-native/codegen@0.88.0"
-  - "@react-native/community-cli-plugin@0.88.0"
-  - "@react-native/debugger-frontend@0.88.0"
-  - "@react-native/debugger-shell@0.88.0"
-  - "@react-native/dev-middleware@0.88.0"
-  - "@react-native/gradle-plugin@0.88.0"
-  - "@react-native/js-polyfills@0.88.0"
-  - "@react-native/metro-babel-transformer@0.88.0"
-  - "@react-native/metro-config@0.88.0"
-  - "@react-native/normalize-colors@0.88.0"
-  - "@react-native/virtualized-lists@0.88.0"
-  - react-native-svg@15.16.0
-  - "@expo/schema-utils@58.0.2"
-  - pele@1.8.0
-  - "@pierre/diffs@1.6.1"
-  - "@pierre/highlights@0.2.0"
-  - "@pierre/theming@1.0.2"
-  - agent-device@0.21.32
-  - "@mediapipe/tasks-vision@1.2.2"
-  - "@agent-native/agentkit@0.228.2"
-  - "@agent-native/core@0.228.2"
-  - "@agent-native/recap-cli@0.5.103"
-  - "@legendapp/list@3.7.2"
-  - "@effect/tsgo-darwin-arm64@0.67.1"
-  - "@effect/tsgo-darwin-x64@0.67.1"
-  - "@effect/tsgo-linux-arm64@0.67.1"
-  - "@effect/tsgo-linux-arm@0.67.1"
-  - "@effect/tsgo-linux-x64@0.67.1"
-  - "@effect/tsgo-win32-arm64@0.67.1"
-  - "@effect/tsgo-win32-x64@0.67.1"
-  - "@effect/tsgo@0.67.1"
-  - "@anthropic-ai/claude-agent-sdk@0.3.321"
-  - "@pierre/diffs@1.7.0-beta.3"
-  - "@pierre/diffs@1.7.0-beta.4"
-  - "@pierre/highlights@0.5.0"
-  - "@legendapp/list@3.7.3"
-  - "@cursor/sdk-darwin-arm64@1.5.0"
-  - "@cursor/sdk-darwin-x64@1.5.0"
-  - "@cursor/sdk-linux-arm64@1.5.0"
-  - "@cursor/sdk-linux-x64@1.5.0"
-  - "@cursor/sdk-win32-x64@1.5.0"
-  - "@cursor/sdk@1.5.0"
-  - "@effect/atom-react@4.1.5"
-  - "@effect/graphql-generator@4.1.5"
-  - "@effect/openapi-generator@4.1.5"
-  - "@effect/platform-bun@4.1.5"
-  - "@posthog/browser-common@0.16.8"
-  - "@posthog/core@1.73.6"
-  - "@posthog/types@1.429.3"
-  - posthog-js@1.464.0
-  - "@effect/platform-node-shared@4.1.5"
-  - "@effect/platform-node@4.1.5"
-  - "@effect/sql-pg@4.1.5"
-  - "@effect/sql-sqlite-do@4.1.5"
-  - "@effect/vitest@4.1.5"
-  - effect@4.1.5
-  - "@legendapp/list@3.9.0"
-  - "@voidzero-dev/vite-plus-core@8.3.8001"
-  - "@voidzero-dev/vite-plus-darwin-arm64@1.8.0"
-  - "@voidzero-dev/vite-plus-darwin-x64@1.8.0"
-  - "@voidzero-dev/vite-plus-linux-arm64-gnu@1.8.0"
-  - "@voidzero-dev/vite-plus-linux-arm64-musl@1.8.0"
-  - "@voidzero-dev/vite-plus-linux-x64-gnu@1.8.0"
-  - "@voidzero-dev/vite-plus-linux-x64-musl@1.8.0"
-  - "@voidzero-dev/vite-plus-win32-arm64-msvc@1.8.0"
-  - "@voidzero-dev/vite-plus-win32-x64-msvc@1.8.0"
-  - vite-plus@1.8.0
-  - "@clerk/backend@3.33.0"
-  - "@clerk/clerk-js@6.47.0"
-  - "@clerk/electron@0.1.20"
-  - "@clerk/expo-native-components@0.4.8"
-  - "@clerk/expo@4.17.6"
-  - "@clerk/react@6.19.6"
-  - "@clerk/shared@4.49.0"
-
 overrides:
   # Pin every patched package, including transitive dependencies, so lockfile-free
   # release installs cannot drift past the patch. Update these with patchedDependencies.
@@ -311,8 +124,10 @@ overrides:
   "@react-navigation/native-stack": 7.21.0
   dbus-next: 0.10.2
   node-pty: 1.2.0-beta.15
+  "@vitest/browser": 5.1.1
   react-native-gesture-handler: 3.5.0
   react-native-reanimated: 4.8.0
+  react-native-worklets: 0.14.0
   react-native-keyboard-controller: 1.23.0
   # 6.1.1 cannot build Android: it downloads PDFium from a release asset that was never published.
   react-native-pdf-jsi: 6.1.0
@@ -433,7 +248,7 @@ patchedDependencies:
   expo-network@58.0.5: patches/expo-network@58.0.5.patch
   "@clerk/expo-native-components@0.4.8": patches/@clerk__expo-native-components@0.4.8.patch
   "@alchemy.run/test@2.0.0-beta.85": patches/@alchemy.run__test@2.0.0-beta.85.patch
-  "@effect/vitest@4.1.5": patches/@effect__vitest@4.1.5.patch
+  "@effect/vitest@4.1.6": patches/@effect__vitest@4.1.6.patch
   expo-sharing@58.0.23: patches/expo-sharing@58.0.23.patch
   expo-widgets@58.0.29: patches/expo-widgets@58.0.29.patch
   # Android: an RNHostView without a scrolling descendant (an app bar's buttons) is no longer the
@@ -452,6 +267,9 @@ patchedDependencies:
   # Screens v5 stack, split and tab screens leave at once, like legacy screens. Exiting animations
   # inside one otherwise hold its removal for a later mount, after its stack has moved on.
   react-native-reanimated@4.8.0: patches/react-native-reanimated@4.8.0.patch
+  # iOS: the frame queue's display link stays running through a few idle frames, so mappers fed by
+  # scroll events no longer toggle it every vsync and halve ProMotion scrolling to 30 Hz.
+  react-native-worklets@0.14.0: patches/react-native-worklets@0.14.0.patch
   react-native-keyboard-controller@1.23.0: patches/react-native-keyboard-controller@1.23.0.patch
   # Android: a nested WebView hands a vertical drag to its scrolling parent at the page's edge.
   react-native-webview@14.0.1: patches/react-native-webview@14.0.1.patch
@@ -463,7 +281,7 @@ patchedDependencies:
   app-builder-lib@26.16.1: patches/app-builder-lib@26.16.1.patch
   # The spawner takes an injected spawn function (and uses it for taskkill) so Windows launches
   # can run on worker threads: apps/server/src/process/SpawnWorker.ts.
-  "@effect/platform-node-shared@4.1.5": patches/@effect__platform-node-shared@4.1.5.patch
+  "@effect/platform-node-shared@4.1.6": patches/@effect__platform-node-shared@4.1.6.patch
   # Electron net requests never emit "socket", so upstream's idle timeout never fires and a
   # stalled update download hangs forever.
   electron-updater@6.8.9: patches/electron-updater@6.8.9.patch
@@ -480,9 +298,15 @@ patchedDependencies:
   # before the async native write lands.
   gt-react-native@11.4.18: patches/gt-react-native@11.4.18.patch
   # The MCP Events extension (SEP-3415) on effect/ai, until Effect ships it.
-  effect@4.1.5: patches/effect@4.1.5.patch
+  effect@4.1.6: patches/effect@4.1.6.patch
   "@generaltranslation/format@0.1.9": patches/@generaltranslation__format@0.1.9.patch
   gt-i18n@1.0.40: patches/gt-i18n@1.0.40.patch
+  # A browser test's first tester socket can close before opening on a busy runner; the
+  # reconnect then opens but the tester keeps waiting on the dead attempt and fails after 60s.
+  # https://github.com/vitest-dev/vitest/issues/10166
+  "@vitest/browser@5.1.1": patches/@vitest__browser@5.1.1.patch
+  # Hermes cannot parse the computed import for optional external codecs. Built-in ZIP codecs still work.
+  "@zip.js/zip.js@2.25.0": patches/@zip.js__zip.js@2.25.0.patch
 
 # Unmet peers fail resolution, so a pin outside a dependency's peer range is
 # caught when the lockfile changes instead of scrolling past as a warning.
@@ -514,3 +338,57 @@ permissions:
 # pnpm keeps optional deps inside the virtual store, so hoist it to the root.
 publicHoistPattern:
   - "@cursor/sdk-*"
+
+minimumReleaseAgeExclude:
+  - "@agent-native/agentkit@0.228.2"
+  - "@agent-native/core@0.228.2"
+  - "@agent-native/recap-cli@0.5.103"
+  - "@posthog/browser-common@0.16.8"
+  - "@posthog/core@1.73.6"
+  - "@posthog/types@1.429.3"
+  - posthog-js@1.464.0
+  - "@legendapp/list@3.9.0"
+  - "@effect/tsgo-darwin-arm64@0.67.1"
+  - "@effect/tsgo-darwin-x64@0.67.1"
+  - "@effect/tsgo-linux-arm64@0.67.1"
+  - "@effect/tsgo-linux-arm@0.67.1"
+  - "@effect/tsgo-linux-x64@0.67.1"
+  - "@effect/tsgo-win32-arm64@0.67.1"
+  - "@effect/tsgo-win32-x64@0.67.1"
+  - "@effect/tsgo@0.67.1"
+  - "@anthropic-ai/claude-agent-sdk@0.3.321"
+  - "@pierre/diffs@1.7.0-beta.4"
+  - "@pierre/highlights@0.5.0"
+  - "@cursor/sdk-darwin-arm64@1.5.0"
+  - "@cursor/sdk-darwin-x64@1.5.0"
+  - "@cursor/sdk-linux-arm64@1.5.0"
+  - "@cursor/sdk-linux-x64@1.5.0"
+  - "@cursor/sdk-win32-x64@1.5.0"
+  - "@cursor/sdk@1.5.0"
+  - "@effect/atom-react@4.1.6"
+  - "@effect/graphql-generator@4.1.6"
+  - "@effect/openapi-generator@4.1.6"
+  - "@effect/platform-bun@4.1.6"
+  - "@effect/platform-node-shared@4.1.6"
+  - "@effect/platform-node@4.1.6"
+  - "@effect/sql-pg@4.1.6"
+  - "@effect/sql-sqlite-do@4.1.6"
+  - "@effect/vitest@4.1.6"
+  - effect@4.1.6
+  - "@voidzero-dev/vite-plus-core@8.3.8001"
+  - "@voidzero-dev/vite-plus-darwin-arm64@1.8.0"
+  - "@voidzero-dev/vite-plus-darwin-x64@1.8.0"
+  - "@voidzero-dev/vite-plus-linux-arm64-gnu@1.8.0"
+  - "@voidzero-dev/vite-plus-linux-arm64-musl@1.8.0"
+  - "@voidzero-dev/vite-plus-linux-x64-gnu@1.8.0"
+  - "@voidzero-dev/vite-plus-linux-x64-musl@1.8.0"
+  - "@voidzero-dev/vite-plus-win32-arm64-msvc@1.8.0"
+  - "@voidzero-dev/vite-plus-win32-x64-msvc@1.8.0"
+  - vite-plus@1.8.0
+  - "@clerk/backend@3.33.0"
+  - "@clerk/clerk-js@6.47.0"
+  - "@clerk/electron@0.1.20"
+  - "@clerk/expo-native-components@0.4.8"
+  - "@clerk/expo@4.17.6"
+  - "@clerk/react@6.19.6"
+  - "@clerk/shared@4.49.0"
