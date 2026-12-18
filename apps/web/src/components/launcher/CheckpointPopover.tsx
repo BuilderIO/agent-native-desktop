@@ -29,6 +29,7 @@ import { switchEdition } from "./editionSwitch";
 import { noteModChanges, setEditor } from "./library";
 import { hasSource, hasT3, source } from "./sourceClient";
 import type { HistorySlot } from "./historySlot";
+import { PublishMod } from "./PublishMod";
 import { useSourceChat } from "./useSourceChat";
 
 export type CheckpointEntry = {
@@ -38,7 +39,11 @@ export type CheckpointEntry = {
   readonly at?: number;
   readonly current: boolean;
 };
-export type CheckpointList = { readonly checkpoints: readonly CheckpointEntry[]; dirty: boolean };
+export type CheckpointList = {
+  publication?: { id: string; digest: string };
+  readonly checkpoints: readonly CheckpointEntry[];
+  dirty: boolean;
+};
 
 /** One app's version history. Every action is forward-only: a restore can itself be restored. */
 export type CheckpointHistory = {
@@ -172,7 +177,7 @@ export function CheckpointHistoryHost({
           padding="none"
           align="end"
           anchor={trigger}
-          className="w-100"
+          width="lg"
           aria-label={gt("History")}
         >
           <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
@@ -233,6 +238,9 @@ export function CheckpointHistoryHost({
                         : gt("Where you started")}
                   </span>
                 </span>
+                {entry.current && entry.id !== "original" && list.publication && (
+                  <PublishMod {...list.publication} onStart={() => setOpen(false)} />
+                )}
                 {!entry.current && (
                   <span className="flex shrink-0 items-center gap-1 overflow-hidden pointer-fine:max-w-0 group-hover/checkpoint:max-w-none has-[:focus-visible]:max-w-none">
                     {entry.id !== "original" && (
@@ -284,7 +292,11 @@ function SourceHistory({
   const history: CheckpointHistory = {
     load: async () => {
       const reply = await source({ action: t3 ? "checkpoints" : "editorCheckpoints", id: app.id });
-      return { checkpoints: reply.checkpoints ?? [], dirty: reply.dirty === true };
+      return {
+        checkpoints: reply.checkpoints ?? [],
+        dirty: reply.dirty === true,
+        ...(reply.savedDigest ? { publication: { id: app.id, digest: reply.savedDigest } } : {}),
+      };
     },
     save: async () => {
       await source({ action: t3 ? "checkpointSave" : "editorCheckpointSave", id: app.id });

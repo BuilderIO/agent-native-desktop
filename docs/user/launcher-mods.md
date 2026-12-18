@@ -35,9 +35,11 @@ Styles never load files or addresses from the network (`@import` and remote `url
 
 ## Publish a community mod in the Store
 
-Keep local changes private for as long as you like. Check the name, description and both screenshots in the Store listing, and open **Details** to check the code. **Submit for review** sends the code, listing and both screenshots to Store reviewers. The draft stays private after approval.
+Choose **Publish mod** beside your saved change in chat or beside the current change in **History**. If you skipped AI setup, connect when prompted. The agent opens the app’s chat and prepares the listing locally. You can also ask it to prepare a saved change or update the listing.
 
-Choose **Publish on GitHub** to create a public repository using the account signed in to GitHub CLI. Only the reviewed package, listing, patch, images and accompanying metadata are included. The Store checks the files against the approved draft before listing the mod. If the connection drops after the upload, retry with the same account and unchanged draft.
+Check the Store account, name, description and both screenshots. Choose **View files** to inspect the code. **Submit for review** sends this version to Store reviewers privately. You can refresh the review status without uploading the files again.
+
+After approval, check the GitHub account and repository shown in the listing. **Publish on GitHub** makes the approved package, listing, patch, screenshots and metadata public. The Store checks the files against that version. If the account or files change, open the listing again. Withdrawing the listing leaves the GitHub repository public.
 
 Choose **View source on GitHub** to inspect the listed commit before downloading. Source availability lets you inspect a change. Review the patch before applying it.
 

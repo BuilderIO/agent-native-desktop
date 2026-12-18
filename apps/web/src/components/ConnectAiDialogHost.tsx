@@ -33,6 +33,7 @@ export function ConnectAiDialogHost() {
             embedded
             environmentId={environmentId}
             context={request.context}
+            onMoreProviders={request.onMoreProviders}
             onExit={closeConnectAi}
             onDone={(choice) => {
               if (!choice) {

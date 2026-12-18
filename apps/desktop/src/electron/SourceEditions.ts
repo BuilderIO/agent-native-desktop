@@ -879,7 +879,11 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       return "";
     }
   }
-  async function checkpoints(): Promise<{ checkpoints: CheckpointEntry[]; dirty: boolean }> {
+  async function checkpoints(): Promise<{
+    checkpoints: CheckpointEntry[];
+    dirty: boolean;
+    savedDigest?: string | undefined;
+  }> {
     const state = await read();
     const repo = checkout(state.active);
     const baseTree = await repo.savedTree().catch(() => undefined);
@@ -889,6 +893,9 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     return {
       checkpoints: await createCheckpoints(repo.git).entries(saved, baseTree),
       dirty: draft !== saved,
+      savedDigest: state.saved
+        ? await history.authoredDigest(delta(state.saved)).catch(() => undefined)
+        : undefined,
     };
   }
   async function saveCheckpoint() {

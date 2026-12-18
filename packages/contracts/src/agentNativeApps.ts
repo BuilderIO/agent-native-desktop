@@ -796,6 +796,7 @@ export const AppControlRequest = Schema.Struct({
     "publish",
   ]),
   mods: Schema.optionalKey(LiveAppModIds),
+  confirmation: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(128))),
 });
 export type AppControlRequest = typeof AppControlRequest.Type;
 export const AppControlResult = Schema.Struct({

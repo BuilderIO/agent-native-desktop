@@ -8,7 +8,7 @@ import { DesktopAppActivationPlatform } from "@t3tools/contracts";
 import { runBackgroundAction } from "./backgroundAction";
 import { BackgroundChat } from "./BackgroundChat";
 import { toastManager } from "../ui/toast";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
 import { IconBrandGithub } from "@tabler/icons-react";
@@ -33,7 +33,8 @@ import { canGet, editors, setEditor, startLocalApp } from "./library";
 import { source, type AppListing, type CommunityListing } from "./sourceClient";
 import { formatLauncherError } from "./launcherError";
 import { recordStarPromptFriction } from "../GitHubStarPrompt";
-import { choices, startSourceAgent } from "./sourceAgent";
+import { sessionForThread, startAppInstall } from "./installSession";
+import { choices, preferredAppChoice, startSourceAgent } from "./sourceAgent";
 import { useAdaptationHost } from "./useAdaptationHost";
 import { requestConnectAi } from "~/lib/connectAi";
 import {
@@ -111,6 +112,7 @@ function AgentSetup({
   const gt = useGT();
   const host = useAdaptationHost(null);
   const nav = useNavigate();
+  const router = useRouter();
   const options = choices(host.config, "app");
   const [plan, setPlan] = useState<OnboardingPlanId>();
   const [picked, setAccount] = useState("");
@@ -124,7 +126,8 @@ function AgentSetup({
         ).instanceId
       : "");
   const selected =
-    options.find((o) => o.selection.instanceId === account) ?? (!account ? options[0] : undefined);
+    options.find((o) => o.selection.instanceId === account) ??
+    (!account ? preferredAppChoice(host.config) : undefined);
   const urlHint = useId();
   const [url, setUrl] = useState(initialUrl ?? "");
   const [busy, setBusy] = useState(false);
@@ -165,7 +168,43 @@ function AgentSetup({
   }
   async function run() {
     if (managed) return chooseInstaller();
-    if (signal?.aborted || !selected || busy || !valid) return;
+    if (signal?.aborted || busy || !valid) return;
+    // Tool-originated imports are already authorized by their calling agent. A Store
+    // selection must first dispatch its own scoped tool in an authenticated chat.
+    if (task.action === "githubImport" && !signal) {
+      if (options.length && !selected) return;
+      setBusy(true);
+      const location = router.state.location;
+      const name = app?.name ?? catalog?.name ?? repo;
+      const install = startAppInstall(
+        "github:" + repo.toLowerCase() + "@" + (app?.revision ?? "HEAD"),
+        () => router.state.location === location,
+        {
+          router,
+          name,
+          provider: selected?.selection.instanceId,
+          repository: { repo, ...(app && { revision: app.revision }) },
+        },
+      );
+      const thread = await install.thread;
+      if (!thread) {
+        setBusy(false);
+        install.finish("cancelled");
+        return;
+      }
+      close();
+      const claimed = await install.run();
+      const imported = sessionForThread(thread)?.imported;
+      install.finish(
+        install.signal.aborted
+          ? "cancelled"
+          : claimed && imported?.preview
+            ? "review"
+            : "unverified",
+      );
+      return;
+    }
+    if (!selected) return;
     setBusy(true);
     setError("");
     try {
@@ -334,6 +373,10 @@ function AgentSetup({
                 : task.action === "githubImport"
                   ? gt("Import")
                   : gt("Continue")}
+            </Button>
+          ) : task.action === "githubImport" && !signal && valid ? (
+            <Button disabled={busy} onClick={() => void run()}>
+              {gt("Connect AI")}
             </Button>
           ) : (
             <Button

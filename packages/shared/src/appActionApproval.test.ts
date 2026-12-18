@@ -384,6 +384,10 @@ describe("summarizeAgentNativeToolCall and splitApprovalSummaryDetail", () => {
       ],
       [{ target: "mac_app", action: "install" }, "Install the Mac app."],
       [{ target: "t3", action: "update" }, "Update T3."],
+      [{ target: "mac_app", action: "open" }, "Open the Mac app."],
+      [{ target: "t3_mods", action: "update" }, "Update T3 mods."],
+      [{ target: "t3_build", action: "update" }, "Update the T3 build."],
+      [{ target: "t3_upstream", action: "status" }, "Check the status of T3 from upstream."],
       [{ target: "desktop", action: "check" }, "Check for updates to Desktop."],
     ] as const)
       expect(summarizeAgentNativeToolCall("mcp__t3-code__agent_native_manage_app", input)).toBe(

@@ -508,7 +508,7 @@ const TabsTool = Tool.make("agent_native_tabs", {
 const AppImportGithubTool = Tool.make("agent_native_app_import_github", {
   ...shared,
   description:
-    "Import a GitHub repository as a local app, exactly like Import from GitHub in the launcher: same agent setup, progress, retry and error text. Use when asked to import, add or build an app from a GitHub repo (owner/repo). For catalog apps use agent_native_app_get. Reports opened (the import agent started), unavailable or failed with the dialog's own error; on failed the dialog stays open with Retry.",
+    "Import a GitHub repository as a local app (owner/repo). For catalog apps use agent_native_app_get. For an authorized Store import, follow the returned workspace instructions in this chat and call agent_native_app_verify_import. Otherwise the launcher handles confirmation and setup. An opened result alone does not mean the app is installed.",
   parameters: Schema.Struct({ repo: AppImportRequest.fields.repo }),
   success: AppAcquireResult,
 })
@@ -607,7 +607,7 @@ const appTool = <const Name extends string, Parameters extends Schema.Struct.Fie
     .annotate(Tool.Title, title)
     .annotate(Tool.Readonly, readonly)
     .annotate(Tool.Destructive, !readonly)
-    .annotate(Tool.OpenWorld, false)
+    .annotate(Tool.OpenWorld, name === "app_open_publish_mod")
     .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 // Store and launcher apps (FigCraft, Excalidraw, Zed, Ghostty, DBeaver...) through the launcher's
@@ -649,9 +649,12 @@ const AppRebuildTool = appTool(
 );
 const AppPublishModTool = appTool(
   "app_open_publish_mod",
-  "Open mod listing",
-  "Open this chat's saved change as a mod listing for the person to review and submit. needs_listing: write .agent-native-proposal/ in workspace first. Never submit yourself.",
-  { app: LauncherApp },
+  "Check or publish a mod",
+  "Review a saved mod in Desktop. To submit privately or publish, pass only the confirmation from this turn's Desktop button.",
+  {
+    app: LauncherApp,
+    confirmation: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(128))),
+  },
   false,
 );
 const AppDevModeTool = Tool.make("app_switch_to_dev_mode", {

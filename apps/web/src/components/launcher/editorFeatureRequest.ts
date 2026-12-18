@@ -17,11 +17,13 @@ export function sourceEditor(id: string) {
 function listingIntent(prompt: string, open: boolean) {
   if (open) return "refine" as const;
   const text = prompt.trim().replace(/\s+/g, " ");
+  if (/^(?:please )?(?:edit|update|refine) (?:this |my |the )?mod listing\b/i.test(text))
+    return "refine" as const;
   if (
-    /^(?:please )?publish (?:this |my |a )?(?:custom )?mod(?:[.!]?$| (?:for|with|called|named) )/i.test(
+    /^(?:please )?(?:publish|share) (?:this |my |a )?(?:custom )?mod(?:[.!]?$| (?:for|with|called|named) )/i.test(
       text,
     ) ||
-    /^(?:please )?publish (?:(?:this|that)(?: change)?|my (?:last )?change) as (?:a )?(?:custom )?mod[.!]?$/i.test(
+    /^(?:please )?(?:publish|share) (?:(?:this|that)(?: change)?|my (?:last )?change) as (?:a )?(?:custom )?mod[.!]?$/i.test(
       text,
     )
   )

@@ -163,13 +163,17 @@ export function forgetDeliveredPaneStates(): void {
   deliveredPaneStates.clear();
 }
 
-export function modContext(label: string, instructions: string): UnknownContextRecord {
+export function modContext(
+  label: string,
+  instructions: string,
+  installAppId?: string,
+): UnknownContextRecord {
   const record = {
     version: 1 as const,
     kind: APP_VIEW_CONTEXT_KIND,
     contextId: toKindScopedComposerContextId(APP_VIEW_CONTEXT_KIND, randomUUID()),
     label: sanitizeComposerContextLabel(label, "Mod"),
-    payload: { mod: true, instructions },
+    payload: { mod: true, instructions, ...(installAppId && { installAppId }) },
   };
   if (JSON.stringify(record.payload).length > 64_000) throw new Error("Mod context is too large.");
   return record;

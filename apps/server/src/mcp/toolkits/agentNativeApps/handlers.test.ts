@@ -1160,6 +1160,24 @@ describe("agent_native_app_open", () => {
     ),
   );
 
+  it.effect("returns scoped import instructions to the requesting agent without another chat", () =>
+    run(
+      ["preview"],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_app_import_github", { repo: "acme/widgets" });
+          expect(result.structuredContent).toMatchObject({
+            status: "opened",
+            message: "Use the prepared workspace.",
+          });
+          expect(invocations).toHaveLength(1);
+        }),
+      [],
+      undefined,
+      { paneResponse: () => ({ status: "opened", setup: "Use the prepared workspace." }) },
+    ),
+  );
+
   it.effect("routes GitHub import to the launcher dialog and refuses it in plan mode", () =>
     run(
       ["preview"],
@@ -1316,6 +1334,11 @@ describe("agent_native_app_open", () => {
               ["app_remove_mod", { mods: ["figcraft:aaa"] }, { action: "removeMod" }],
               ["app_rebuild_and_reload", {}, { action: "rebuild" }],
               ["app_open_publish_mod", {}, { action: "publish" }],
+              [
+                "app_open_publish_mod",
+                { app: "figcraft", confirmation: "msg-1" },
+                { action: "publish", app: "figcraft", confirmation: "msg-1" },
+              ],
             ] as const;
             for (const [tool, args, expected] of cases) {
               const index = invocations.length;

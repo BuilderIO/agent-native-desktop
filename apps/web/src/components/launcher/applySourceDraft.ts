@@ -18,11 +18,20 @@ export async function applySourceDraft(
   id: string,
   workspace: string,
   reviewedPatch: string,
+  digest: string,
   owner?: string,
   request = source,
   onFailure?: (error: unknown) => void,
 ) {
-  const saved = await saveSourceDraft(id, workspace, reviewedPatch, owner, request, onFailure);
+  const saved = await saveSourceDraft(
+    id,
+    workspace,
+    reviewedPatch,
+    digest,
+    owner,
+    request,
+    onFailure,
+  );
   return "changeId" in saved ? saved.changeId : undefined;
 }
 
@@ -30,6 +39,7 @@ async function saveSourceDraft(
   id: string,
   workspace: string,
   reviewedPatch: string,
+  digest: string,
   owner?: string,
   request = source,
   onFailure?: (error: unknown) => void,
@@ -58,7 +68,7 @@ async function saveSourceDraft(
       });
     return { rejected, detail };
   }
-  noteSourceOutcome(owner, "saved");
+  noteSourceOutcome(owner, "saved", digest);
   // Preserve live documents and conversations. The existing reopen notice names affected tabs.
   const changeId = randomUUID();
   noteSourceSuccess(id, workspace, changeId);
@@ -118,7 +128,7 @@ export async function buildSourceEdits(
       return { applied: false, reason: "changed" };
     const patch = await readReview(id, workspace, current).catch(() => undefined);
     if (!patch) return { applied: false, reason: "changed" };
-    const saved = await saveSourceDraft(id, workspace, patch, owner);
+    const saved = await saveSourceDraft(id, workspace, patch, current, owner);
     if ("changeId" in saved) return { applied: true, changeId: saved.changeId, owner };
     return saved.rejected
       ? { applied: false, reason: "rejected" }

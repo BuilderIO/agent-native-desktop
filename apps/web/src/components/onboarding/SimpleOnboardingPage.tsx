@@ -27,7 +27,7 @@ import {
   ChevronRightIcon,
   ExternalLinkIcon,
 } from "lucide-react";
-import { useNavigate } from "@tanstack/react-router";
+import { useRouter, type AnyRouter } from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from "react";
 
 import { isElectron } from "../../env";
@@ -154,6 +154,7 @@ interface SimpleOnboardingPageProps {
   /** Names the action that will resume after sign-in. */
   readonly context?: string | undefined;
   readonly environmentId: EnvironmentId;
+  readonly onMoreProviders?: ((router: AnyRouter) => void) | undefined;
   readonly onExit?: (() => void | Promise<void>) | undefined;
   readonly onDone: (choice?: OnboardingChoice) => void | Promise<void>;
 }
@@ -162,11 +163,12 @@ export function SimpleOnboardingPage({
   environmentId,
   onDone,
   onExit,
+  onMoreProviders,
   embedded = false,
   context,
 }: SimpleOnboardingPageProps) {
   const gt = useGT();
-  const navigate = useNavigate();
+  const router = useRouter();
   const contentArea = workspaceAreaProps("welcome", 1, gt("Get started"));
   const providers =
     useAtomValue(providersIgnoringCheckedAtAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS;
@@ -337,8 +339,9 @@ export function SimpleOnboardingPage({
                       { plan: "more_providers", alreadyConnected: false },
                       environmentId,
                     );
+                    if (onMoreProviders) return onMoreProviders(router);
                     onExit?.();
-                    void navigate({ to: "/settings/providers" });
+                    void router.navigate({ to: "/settings/providers" });
                   }}
                 >
                   <T>More providers</T>

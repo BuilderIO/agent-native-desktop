@@ -34,6 +34,7 @@ import { reopenRecentApp } from "../launcher/reopenRecent";
 import { prepareAttachedSource } from "../launcher/prepareAttachedSource";
 import { acquireAppForMessage } from "../chat/composerApps";
 import { environmentThreadDetails } from "~/state/threads";
+import { importForInstall, sessionForThread } from "../launcher/installSession";
 import {
   stageVerifiedLocalPreview,
   visibleChatEditor,
@@ -333,9 +334,11 @@ export function WorkspaceAppAutomation({
             } else if (input.operation === "verifyImport") {
               const ref = { environmentId, threadId: ThreadId.make(request.threadId) };
               const thread = readThreadShell(ref);
+              const imported = sessionForThread(ref)?.imported;
               const workspace =
                 hasSource && thread?.projectId === input.projectId
-                  ? readProject({ environmentId, projectId: input.projectId })?.workspaceRoot
+                  ? (imported?.workspace ??
+                    readProject({ environmentId, projectId: input.projectId })?.workspaceRoot)
                   : undefined;
               if (!workspace) {
                 response = {
@@ -350,6 +353,16 @@ export function WorkspaceAppAutomation({
                     workspace,
                     ...(input.waitMs === undefined ? {} : { waitMs: input.waitMs }),
                   });
+                  if (imported)
+                    imported.preview =
+                      verification?.appId === imported.id &&
+                      verification.status === "ready" &&
+                      verification.previewUrl
+                        ? {
+                            url: verification.previewUrl,
+                            crossOriginIsolated: verification.crossOriginIsolated === true,
+                          }
+                        : undefined;
                   if (verification?.appId) {
                     // An empty url withdraws any readiness an earlier attempt staged.
                     const url =
@@ -377,32 +390,35 @@ export function WorkspaceAppAutomation({
                 }
               }
             } else if (input.operation === "importGithubApp") {
-              response = isVisible(request.threadId)
-                ? await new Promise((settle) => {
-                    cancelImport?.();
-                    const controller = new AbortController();
-                    let opened = false;
-                    const cancel = () => {
-                      controller.abort();
-                      settle({ status: "failed" });
-                    };
-                    cancelImport = cancel;
-                    setGithubImport({
-                      requestId: request.requestId,
-                      environmentId,
-                      threadId: request.threadId,
-                      repo: input.repo,
-                      signal: controller.signal,
-                      cancelIfPending() {
-                        if (!opened) cancel();
-                      },
-                      settle(result) {
-                        if (result.status === "opened") opened = true;
-                        settle(result);
-                      },
-                    });
-                  })
-                : { status: "unavailable" };
+              const origin = { environmentId, threadId: ThreadId.make(request.threadId) };
+              response = sessionForThread(origin)
+                ? await importForInstall(origin, input.repo)
+                : isVisible(request.threadId)
+                  ? await new Promise((settle) => {
+                      cancelImport?.();
+                      const controller = new AbortController();
+                      let opened = false;
+                      const cancel = () => {
+                        controller.abort();
+                        settle({ status: "failed" });
+                      };
+                      cancelImport = cancel;
+                      setGithubImport({
+                        requestId: request.requestId,
+                        environmentId,
+                        threadId: request.threadId,
+                        repo: input.repo,
+                        signal: controller.signal,
+                        cancelIfPending() {
+                          if (!opened) cancel();
+                        },
+                        settle(result) {
+                          if (result.status === "opened") opened = true;
+                          settle(result);
+                        },
+                      });
+                    })
+                  : { status: "unavailable" };
             } else if (input.operation === "readElements") {
               response = await readVisibleScene(() => !disposed && isVisible(request.threadId));
             } else if (input.operation === "liveContext") {

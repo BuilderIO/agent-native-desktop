@@ -1353,7 +1353,9 @@ const launcherRequest = Effect.fn("AgentNativeApps.launcherRequest")(function* (
         ? "Nothing in Recent matches. Say so; never list files or ask for a link."
         : status === "opened"
           ? importing
-            ? "The import agent started in a new chat. Say it is importing; do not claim it finished."
+            ? typeof record?.setup === "string"
+              ? record.setup
+              : "The import agent started in a new chat. Say it is importing; do not claim it finished."
             : `${detail || "The app"} is open.`
           : status === "busy"
             ? "Another app is installing. Try again shortly."
@@ -1515,7 +1517,7 @@ const APP_CONTROL_TIMEOUT_MS = {
   dev: 600_000,
   // A rebuild compiles the app's saved changes before it reloads.
   rebuild: 600_000,
-  publish: 30_000,
+  publish: 120_000,
 } as const;
 
 /**
@@ -1526,7 +1528,9 @@ const appControl = Effect.fn("AgentNativeApps.appControl")(function* ({
   app,
   action,
   mods,
+  confirmation,
 }: {
+  readonly confirmation?: string | undefined;
   readonly app?: string | undefined;
   readonly action: AppControlRequest["action"];
   readonly mods?: AppControlRequest["mods"] | undefined;
@@ -1536,6 +1540,7 @@ const appControl = Effect.fn("AgentNativeApps.appControl")(function* ({
     action,
     ...(app === undefined ? {} : { app }),
     ...(mods === undefined ? {} : { mods }),
+    ...(confirmation === undefined ? {} : { confirmation }),
   };
   const failure = openFailure({ name: app ?? "App", url: "desktop launcher" });
   const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(

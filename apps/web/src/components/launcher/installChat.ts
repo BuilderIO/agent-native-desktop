@@ -5,6 +5,8 @@ import {
   acquireById,
   activeEditor,
   currentSelection,
+  isAppInstalled,
+  editors,
   isAppTab,
   revealEditorChat,
   visibleChatEditor,
@@ -28,7 +30,12 @@ export async function acquireFromChat(
   visible: () => boolean,
 ) {
   const claim = action === "get" ? claimInstallApp(thread, app) : undefined;
-  if (!claim && action === "get" && isInstallThread(thread))
+  if (
+    !claim &&
+    isInstallThread(thread) &&
+    (action === "get" ||
+      (action === "open" && editors.some((entry) => entry.id === app) && !isAppInstalled(app)))
+  )
     return { status: "unavailable" as const };
   if (!claim && !visible()) return { status: "unavailable" as const };
   const result = claim ? await claim(visible) : await acquireById(app, action, visible);

@@ -261,18 +261,34 @@ it.each([370, 1280])(
   },
 );
 
-it("keeps two fixed Mods picks above the complete grid and restores the rows on filter", async () => {
+it("returns to an inline mod tile and restores regular rows on filter", async () => {
   await page.viewport(1280, 850);
   directory(async () => ({ mods: [] }));
   await using screen = await render(store());
   await screen.getByRole("tab", { name: "Mods", exact: true }).click();
   await expect.element(screen.getByRole("heading", { name: "Discover more mods" })).toBeVisible();
-  expect(screen.container.querySelectorAll("article [data-mod]")).toHaveLength(2);
+  // oracle-change(apps/web/src/components/launcher/StoreReturn.browser.test.tsx): only the header is limited to two picks.
+  const featured = screen.getByRole("region", { name: "Featured" });
+  expect(featured.element().querySelectorAll("article [data-mod]")).toHaveLength(2);
+  const tile = screen.getByRole("button", { name: /Trace inputs View mod/ });
+  await expect.element(tile).toBeVisible();
+  await expect
+    .element(screen.getByRole("article", { name: "Trace inputs" }))
+    .not.toBeInTheDocument();
+  tile.element().scrollIntoView({ block: "center", behavior: "instant" });
+  const main = screen.getByRole("main").element();
+  const top = main.scrollTop;
+  await tile.click();
+  await expect.element(screen.getByRole("button", { name: "Get Trace inputs" })).toBeEnabled();
+  await screen.getByRole("button", { name: "Back to mods" }).click();
+  await expect.element(tile).toHaveFocus();
+  expect(main.scrollTop).toBe(top);
   expect(screen.container.querySelector(".snap-x")).toBeNull();
   const filter = screen.getByRole("combobox", { name: "Filter by app" });
   await filter.click();
   await page.getByRole("option", { name: "Zen Browser", exact: true }).click();
   await expect.element(screen.getByRole("region", { name: "Featured" })).not.toBeInTheDocument();
+  await expect.element(tile).not.toBeInTheDocument();
   await expect.element(screen.getByRole("article", { name: "Agent Split View" })).toBeVisible();
 });
 

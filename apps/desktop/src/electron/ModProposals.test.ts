@@ -430,7 +430,17 @@ it("isolates a requested change from an earlier session's unrelated change", asy
   expect(guide).toContain("representative screenshots using a synthetic example");
 
   await write(b!.patch, [b!]);
-  const proposal = await read();
+  expect((await later.checkpoints("figcraft")).savedDigest).toBe(b!.sha256);
+  await expect(
+    readModProposal(workspace, "figcraft", harness.revision, undefined, a!.sha256),
+  ).rejects.toThrow("different saved change");
+  const proposal = await readModProposal(
+    workspace,
+    "figcraft",
+    harness.revision,
+    undefined,
+    b!.sha256,
+  );
   expect(proposal?.mod).toMatchObject({
     version: 1,
     app: "figcraft",
