@@ -1594,6 +1594,7 @@
   "1a98f1561561e94a": "Demasiadas copias de \"{label}\".",
   "1a9c1eb5bd7f301b": "Archiva los boletines de mi bandeja de entrada",
   "1a9e9c759210ce78": "Añadir esta página a marcadores",
+  "1ab8194928906b58": "Dale a Zed el estilo mate Cursor Dark Midnight y Light con atajos de VS Code y Cursor.",
   "1ab98e8059875ed1": "Quitando runtime",
   "1abd7aca52cae1ad": "Cerrando...",
   "1abe7fdace9bed26": "Añadir filtro",
@@ -2351,6 +2352,7 @@
   "2686e86a255edb3f": "Se revocó 1 cliente más",
   "268904f54e904eb3": "No se pudo abrir el menú del contenido",
   "269b6955dc7a9828": "Pestañas verticales",
+  "269cc470b99e401c": "Haz que Zed se sienta familiar al instante al cambiar desde Cursor. Instala los temas Cursor Dark Midnight en obsidiana mate y Cursor Light que siguen automáticamente el aspecto de macOS, ajusta pestañas, guías de sangría y espaciado del editor, cambia base_keymap a VSCode y configura Cmd+Shift+P, Cmd+P, Cmd+B, Cmd+J, Cmd+L, Cmd+I y Cmd+K para la paleta de comandos, apertura rápida, barra lateral, terminal, panel de agente y asistente en línea. Desactívalo en cualquier momento para restaurar limpiamente tu tema, atajos y ajustes anteriores.",
   "269ee22d7bdcdddb": "Página siguiente",
   "26a705651a36f7f4": "Esperando el feed del asistente…",
   "26aee5d4e97bfb28": "Imagen no disponible. Puede que el archivo se haya movido o eliminado.",
@@ -2595,6 +2597,7 @@
   "2ac142f34e5dabc2": "Repositorios en el nuevo worktree: {selection}",
   "2ac2459672385a04": "Tema añadido, pero no se pudo seleccionar. Inténtalo de nuevo.",
   "2ac809c51fe3e984": "Desconectado localmente, pero T3 Connect no confirmó que eliminó este entorno",
+  "2adcf394a9cf84b0": "Modo Cursor",
   "2ae374dd9a808904": [
     "Ver la pila #",
     {
