@@ -741,6 +741,18 @@ function CliPlanConnectStep({
     }
   };
 
+  const cancelledFlowRef = useRef<string | null>(null);
+  const cancelLiveAuth = (flow: ProviderAuthState | null) => {
+    if (
+      flow?.flowId &&
+      cancelledFlowRef.current !== flow.flowId &&
+      (flow.phase === "starting" || flow.phase === "waiting" || flow.phase === "verifying")
+    ) {
+      cancelledFlowRef.current = flow.flowId;
+      void cancelAuth({ environmentId, input: { instanceId, flowId: flow.flowId } });
+    }
+  };
+
   const launchSignIn = async (signal: AbortSignal) => {
     setStep("signing-in");
     const returnUrl = new URL(window.location.href);
@@ -749,23 +761,25 @@ function CliPlanConnectStep({
     const useClientCallback =
       plan === "chatgpt" && prefersClientCallback(callbackMode === "server");
 
-    const started = await runCommand(
-      () =>
-        startAuth({
-          environmentId,
-          input:
-            plan === "chatgpt"
-              ? {
-                  instanceId,
-                  methodId: "chatgpt",
-                  returnUrl: returnUrl.toString(),
-                  callbackMode: useClientCallback ? "client" : "server",
-                }
-              : { instanceId, callbackMode },
-        }),
-      gt("Could not start sign-in. Please try again."),
-    );
-    if (!started || signal.aborted) return;
+    // A dismissed step still owns the server process created by a late start reply.
+    const result = await startAuth({
+      environmentId,
+      input:
+        plan === "chatgpt"
+          ? {
+              instanceId,
+              methodId: "chatgpt",
+              returnUrl: returnUrl.toString(),
+              callbackMode: useClientCallback ? "client" : "server",
+            }
+          : { instanceId, callbackMode },
+    });
+    if (result._tag !== "Success") {
+      if (!signal.aborted) setupFailed(gt("Could not start sign-in. Please try again."));
+      return;
+    }
+    const started = result.value;
+    if (signal.aborted) return cancelLiveAuth(started);
     setStartedAuth(started);
 
     if (started.flowId !== null && !(useClientCallback && !window.desktopBridge)) {
@@ -1016,31 +1030,21 @@ function CliPlanConnectStep({
     };
   }, [clientCallback, authUrl]);
 
-  const cancelledFlowRef = useRef<string | null>(null);
-  const cancelLiveAuth = useEffectEvent(() => {
-    if (
-      auth?.flowId &&
-      cancelledFlowRef.current !== auth.flowId &&
-      (auth.phase === "starting" || auth.phase === "waiting" || auth.phase === "verifying")
-    ) {
-      cancelledFlowRef.current = auth.flowId;
-      void cancelAuth({ environmentId, input: { instanceId, flowId: auth.flowId } });
-    }
-  });
+  const cancelOnUnmount = useEffectEvent(() => cancelLiveAuth(auth));
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels active desktop bridge callbacks, local abort controllers and the server sign-in process on unmount, so dismissing the modal never leaves a login running
   useEffect(() => {
     return () => {
       operationRef.current?.abort();
       receivingCallbackRef.current?.cancel();
-      cancelLiveAuth();
+      cancelOnUnmount();
     };
   }, []);
 
   const handleCancel = () => {
     operationRef.current?.abort();
     receivingCallbackRef.current?.cancel();
-    cancelLiveAuth();
+    cancelLiveAuth(auth);
     onCancel();
   };
 
