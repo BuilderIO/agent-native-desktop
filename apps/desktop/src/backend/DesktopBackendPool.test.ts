@@ -115,6 +115,7 @@ function layerPool(
   options: {
     readonly config?: DesktopBackendStartConfig;
     readonly resolvePrimary?: Effect.Effect<DesktopBackendStartConfig>;
+    readonly port?: Ref.Ref<number>;
     readonly onMainContentsCommand?: (
       command: DesktopWindow.MainWindowContentsCommand,
     ) => Effect.Effect<void>;
@@ -131,7 +132,8 @@ function layerPool(
         DesktopEnvironment.layer({
           dirname: "/repo/apps/desktop/src",
           homeDirectory: "/test-home",
-          platform: "linux",
+          // Fake child PIDs must never be passed to a native process recovery worker.
+          platform: "win32",
           processArch: "x64",
           appVersion: "1.2.3",
           appPath: "/repo",
@@ -163,11 +165,13 @@ function layerPool(
                   ),
             ),
         ),
-        // The pool re-selects a port after a start that never became ready; these tests never do.
         Layer.succeed(DesktopServerExposure.DesktopServerExposure, {
           getState: Effect.die("unexpected exposure state read"),
-          backendConfig: Effect.die("unexpected backend config read"),
-          configureFromSettings: () => Effect.die("unexpected exposure change"),
+          backendConfig: options.port
+            ? Ref.get(options.port).pipe(Effect.map((port) => ({ port })))
+            : Effect.die("unexpected backend config read"),
+          configureFromSettings: ({ port }: { port: number }) =>
+            options.port ? Ref.set(options.port, port) : Effect.die("unexpected exposure change"),
           setMode: () => Effect.die("unexpected exposure change"),
           setTailscaleServeEnabled: () => Effect.die("unexpected exposure change"),
           getAdvertisedEndpoints: Effect.die("unexpected exposure read"),
@@ -512,33 +516,44 @@ describe("DesktopBackendPool", () => {
     }).pipe(Effect.provide(layerPool(Ref.makeUnsafe("Windows")))),
   );
 
-  it.effect("reloads a main window that read the WSL endpoint before the Windows fallback", () =>
+  const startup = it.effect.each(["WSL fallback", "port change", "same port"] as const);
+  startup("reloads only a stale startup window (%s)", (scenario) =>
     Effect.gen(function* () {
       const events: string[] = [];
+      const port = yield* Ref.make(scenario === "same port" ? 3773 : runningConfig.bootstrap.port);
       let resolves = 0;
-      const resolvePrimary = Effect.sync(() =>
-        resolves++ === 0
-          ? {
-              ...runningConfig,
-              preflightFailure: Option.some({
-                reason: "WSL still unavailable",
-                fatal: false,
-                retryLimit: 1,
-              }),
-            }
-          : runningConfig,
+      const resolvePrimary = Ref.get(port).pipe(
+        Effect.map((current) =>
+          ++resolves === 1 && scenario === "WSL fallback"
+            ? {
+                ...runningConfig,
+                preflightFailure: Option.some({
+                  reason: "WSL still unavailable",
+                  fatal: false,
+                  retryLimit: 1,
+                }),
+              }
+            : {
+                ...runningConfig,
+                bootstrap: { ...runningConfig.bootstrap, port: current },
+                httpBaseUrl: new URL("http://127.0.0.1:" + current),
+              },
+        ),
       );
+      const firstExit = yield* Deferred.make<void>();
       const ready = yield* Deferred.make<void>();
       yield* Effect.gen(function* () {
         const primary = yield* (yield* DesktopBackendPool.DesktopBackendPool).primary;
         yield* primary.start;
+        if (scenario !== "WSL fallback") yield* Deferred.await(firstExit);
         yield* TestClock.adjust(Duration.seconds(1));
         yield* Deferred.await(ready);
 
-        assert.deepEqual(events, ["reload", "ready"]);
+        assert.deepEqual(events, scenario === "same port" ? ["ready"] : ["reload", "ready"]);
       }).pipe(
         Effect.provide(
           layerPool(Ref.makeUnsafe("WSL"), {
+            port,
             resolvePrimary,
             spawner: ChildProcessSpawner.make(() =>
               Effect.gen(function* () {
@@ -546,6 +561,10 @@ describe("DesktopBackendPool", () => {
                 const exit = Deferred.succeed(exited, ChildProcessSpawner.ExitCode(0)).pipe(
                   Effect.asVoid,
                 );
+                if (resolves === 1) {
+                  yield* Deferred.succeed(exited, ChildProcessSpawner.ExitCode(1));
+                  yield* Deferred.succeed(firstExit, undefined);
+                }
                 yield* Effect.addFinalizer(() => exit);
                 return ChildProcessSpawner.makeHandle({
                   pid: ChildProcessSpawner.ProcessId(123),
@@ -563,9 +582,11 @@ describe("DesktopBackendPool", () => {
               }),
             ),
             httpClient: HttpClient.make((request) =>
-              Effect.succeed(
-                HttpClientResponse.fromWeb(request, new Response(null, { status: 200 })),
-              ),
+              resolves === 1
+                ? Effect.never
+                : Effect.succeed(
+                    HttpClientResponse.fromWeb(request, new Response(null, { status: 200 })),
+                  ),
             ),
             onMainContentsCommand: (command) => Effect.sync(() => void events.push(command)),
             onReady: Effect.sync(() => void events.push("ready")).pipe(

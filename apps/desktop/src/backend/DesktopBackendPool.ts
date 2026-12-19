@@ -200,8 +200,8 @@ export const layer = Layer.effect(
     // One wait at a time: each run's shutdown or readiness ends the previous run's wait.
     const updateMarkerWait = yield* FiberHandle.make<void>();
 
-    // The main window loads during startup and reads the primary endpoint once; a Windows fallback
-    // before the first readiness replaces the WSL endpoint it read.
+    // The main window can read the startup endpoint before a port change or WSL fallback.
+    // Only refresh it on first readiness, while there is no active session to interrupt.
     let primaryWasReady = false;
     let reloadMainOnReady = false;
     const reloadStaleMain = Effect.suspend(() => {
@@ -261,6 +261,7 @@ export const layer = Layer.effect(
       ).pipe(Effect.provideService(NetService.NetService, net));
       if (Option.isNone(free) || free.value === current.port) return;
       yield* serverExposure.configureFromSettings({ port: free.value });
+      if (!primaryWasReady) reloadMainOnReady = true;
       yield* logBackendPoolWarning(
         "moved the primary backend to a free port after a failed start",
         {
