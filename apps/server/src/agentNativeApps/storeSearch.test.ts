@@ -6,13 +6,31 @@ import {
 import { GUEST_STARTER_APPS } from "@agent-native/shell/appProfile";
 import { describe, expect, it } from "vite-plus/test";
 
-import { searchGitHubApps, searchStoreApps, storeSearchCatalog } from "./storeSearch.ts";
+import {
+  searchGitHubApps,
+  searchStoreApps,
+  storeSearchCatalog,
+  suggestStoreMods,
+} from "./storeSearch.ts";
 
 const names = (query: string) => searchStoreApps(query, undefined).map((app) => app.name);
 const ids = (query?: string) => searchStoreApps(query, undefined).map((app) => app.id);
 
 describe("store search", () => {
+  it("keeps the suggested mod on its own host and respects category filters", () => {
+    const results = suggestStoreMods("mic pop finder", undefined);
+    expect(results).toHaveLength(1);
+    expect(results[0]?.id).toBe("audacity");
+    expect(results[0]?.mods).toEqual([expect.stringMatching(/^Detect plosives:/)]);
+    expect(suggestStoreMods("mic pop finder", "Drawing")).toEqual([]);
+    expect(suggestStoreMods("export my timeline captions as an SRT file", undefined)).toEqual([]);
+    expect(suggestStoreMods("snooze a T3 chat until tomorrow morning", undefined)).toEqual([]);
+  });
   it.each([
+    ["pivot table", "univer"],
+    ["latex", "excalidraw"],
+    ["double sided scans", "pdfcraft"],
+    ["acronym checker", "wordcraft"],
     ["t3", "t3"],
     ["t3 cod", "t3"],
     ["T3 Code", "t3"],

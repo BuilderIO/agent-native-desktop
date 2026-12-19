@@ -2068,6 +2068,13 @@ describe("agent_native_app_open", () => {
           expect(content.apps[0]?.id).toBe("photocraft");
           expect(content.apps[0]?.mods.join()).toContain("Darkroom Layout");
 
+          const related = yield* call("store_find_apps", { query: "mic pop finder" });
+          expect(related.structuredContent).toMatchObject({
+            relatedMods: true,
+            apps: [{ id: "audacity", mods: [expect.stringMatching(/^Detect plosives:/)] }],
+            note: expect.stringContaining("ask before installing"),
+          });
+
           const all = yield* call("store_find_apps", {});
           const allIds = (
             all.structuredContent as { apps: ReadonlyArray<{ id: string }> }
@@ -5715,11 +5722,23 @@ describe("task outcome analytics", () => {
     }),
   );
 
-  it.live("records nothing for a Store search that matched or only browsed", () =>
+  it.live("reports direct and related Store results without words or a completion claim", () =>
+    Effect.gen(function* () {
+      for (const [query, taskResult] of [
+        ["mic pop finder", "suggested"],
+        ["edit a PSD", "matched"],
+      ] as const) {
+        const event = yield* first(yield* record("store_find_apps", { query }, () => ({})));
+        expect(event.properties).toMatchObject({ taskIntent: "store_search", taskResult });
+        expect(JSON.stringify(event)).not.toMatch(/mic pop|plosives|audacity|edit a PSD/i);
+      }
+    }),
+  );
+  it.live("records nothing for category browsing or an empty query", () =>
     Effect.gen(function* () {
       const restore = stubGitHubDown();
       try {
-        for (const args of [{ query: "edit a PSD" }, {}, { category: "Design" }]) {
+        for (const args of [{ query: "   " }, {}, { category: "Design" }]) {
           const events = yield* record("store_find_apps", args, () => ({}));
           // Only the marker records, so what comes first is the marker.
           expect((yield* first(events)).properties).toMatchObject({
