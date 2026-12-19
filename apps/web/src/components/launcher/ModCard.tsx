@@ -165,7 +165,7 @@ export function ModCard(props: ModCardProps) {
     });
   const focusBack = useStableCallback((node: HTMLButtonElement | null) => {
     if (!node || !host) return;
-    node.focus({ preventScroll: true });
+    if (!node.closest("[inert], [aria-hidden=true]")) node.focus({ preventScroll: true });
     node.scrollIntoView({ block: "nearest" });
   });
   function back() {

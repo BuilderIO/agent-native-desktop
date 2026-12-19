@@ -10,6 +10,7 @@ import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
+import { Dialog, DialogPopup } from "../ui/dialog";
 import { TooltipProvider } from "../ui/tooltip";
 import { acquire, editors, requestStoreDetail } from "./library";
 import { LauncherHome } from "./LauncherHome";
@@ -346,6 +347,28 @@ it.each([
     .toHaveAttribute("aria-selected", "true");
   await userEvent.keyboard("{Meta>}l{/Meta}");
   expect(write).toHaveBeenLastCalledWith("https://www.agent-native.com/apps/?tab=apps");
+});
+
+it("keeps Escape in setup when a linked mod opens behind it", async () => {
+  directory(async () => ({ mods: [] }));
+  ensure.mockClear();
+  await using screen = await render(
+    <>
+      {store()}
+      <Dialog defaultOpen>
+        <DialogPopup aria-label="Connect AI" />
+      </Dialog>
+    </>,
+  );
+  const setup = page.getByRole("dialog", { name: "Connect AI" });
+  await expect.element(setup).toBeVisible();
+  await act(() => requestStoreDetail({ tab: "mods", mod: "figcraft-agent-mentions" }));
+  await expect.element(screen.getByText("Back to mods", { exact: true }).first()).toBeVisible();
+  expect(setup.element().contains(document.activeElement)).toBe(true);
+  await userEvent.keyboard("{Escape}");
+  await expect.element(setup).not.toBeInTheDocument();
+  await expect.element(screen.getByRole("button", { name: "Back to mods" })).toBeVisible();
+  expect(ensure).not.toHaveBeenCalled();
 });
 
 it("opens a linked mod without getting it and copies its URL until Back", async () => {
