@@ -32,6 +32,18 @@ await NodeFSP.cp(extensionOutput, NodePath.join(output, "../chrome-extension"), 
 NodeChildProcess.execFileSync(
   "/usr/bin/swiftc",
   [
+    ...["main", "CompareEdits", "CompareFolders", "ReviewChanges"].map((name) =>
+      NodePath.join(root, "native/StoreTools", name + ".swift"),
+    ),
+    "-O",
+    "-o",
+    NodePath.join(output, "agent-native-store-tools"),
+  ],
+  { stdio: "inherit" },
+);
+NodeChildProcess.execFileSync(
+  "/usr/bin/swiftc",
+  [
     NodePath.join(root, "agent-native/mods/ghostty/mods/toggle-tabs/ToggleTabs.swift"),
     "-O",
     "-o",

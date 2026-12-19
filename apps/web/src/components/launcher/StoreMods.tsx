@@ -56,7 +56,7 @@ import { AppFilterPicker } from "./AppFilterPicker";
 import { AppTile } from "./StoreArt";
 import { appInstalledByMod } from "./InstallsAppNote";
 import { MakeModButton } from "./MakeModButton";
-import { nativeExternalListing, type NativeExternalAppId } from "./nativeExternalClient";
+import { nativeExternalDiscoveryMods, type NativeExternalAppId } from "./nativeExternalClient";
 type LocalCatalog = Awaited<ReturnType<typeof source>>;
 // Window-local artwork and copy only. Never replay cached actions or installation state.
 let lastMods: LocalCatalog["mods"];
@@ -811,7 +811,7 @@ export function BuiltInMods({
       } else if (
         STORE_NATIVE_MOD_APPS.includes(app.id as NativeExternalAppId) &&
         canLaunch(app) &&
-        nativeExternalListing(app.id)?.mods.length
+        nativeExternalDiscoveryMods(app.id).length
       ) {
         apps.set(app.id, app.name);
         sourceApps.set(app.id, app);

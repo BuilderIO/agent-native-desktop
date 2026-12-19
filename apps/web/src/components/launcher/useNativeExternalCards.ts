@@ -1,7 +1,11 @@
 import { useGT, useMessages } from "gt-react";
 import { hostModActions } from "./hostMods";
 import type { NativeMod } from "./NativeMods";
-import { nativeExternalListing, type NativeExternalAppStatus } from "./nativeExternalClient";
+import {
+  isRetiredNativeMod,
+  nativeExternalListing,
+  type NativeExternalAppStatus,
+} from "./nativeExternalClient";
 
 export function useNativeExternalCards(appId: string, state: NativeExternalAppStatus | null) {
   const gt = useGT();
@@ -9,7 +13,11 @@ export function useNativeExternalCards(appId: string, state: NativeExternalAppSt
   const listing = nativeExternalListing(appId);
   const appName = listing?.name ?? appId;
   const copyById = new Map(listing?.mods.map((mod) => [mod.id, mod]) ?? []);
-  const mods: NativeMod[] = (state?.mods ?? []).map((mod) => {
+  // A retired offer stays manageable only where it is already on.
+  const visible = (state?.mods ?? []).filter(
+    (mod) => mod.enabled || !isRetiredNativeMod(appId, mod.id),
+  );
+  const mods: NativeMod[] = visible.map((mod) => {
     const copy = copyById.get(mod.id);
     const name = copy ? resolveMessage(copy.name) : mod.name;
     const summary = copy ? resolveMessage(copy.summary) : mod.summary;

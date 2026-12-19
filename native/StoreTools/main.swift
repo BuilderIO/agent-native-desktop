@@ -1,0 +1,89 @@
+import AppKit
+
+// Only expose the tool while its own Store-launched app or tool window is frontmost.
+@MainActor
+final class StoreTool: NSObject, NSApplicationDelegate {
+    let host: NSRunningApplication
+    let title: String
+    let symbol: String
+    let openTool: () -> Void
+    private var item: NSStatusItem?
+    private var ownerExit: DispatchSourceProcess?
+
+    init?(_ args: [String]) {
+        guard args.count == 5, let pid = pid_t(args[1]), pid > 0,
+              let host = NSRunningApplication(processIdentifier: pid),
+              host.bundleURL?.resolvingSymlinksInPath().path == URL(fileURLWithPath: args[2]).resolvingSymlinksInPath().path,
+              host.bundleIdentifier == args[3], !host.isTerminated else { return nil }
+        self.host = host
+        switch args[3] {
+        case "com.wonderassembly.compositor":
+            title = "Compare edits"
+            symbol = "rectangle.lefthalf.filled"
+            openTool = CompareEdits().show
+        case "com.rustyfiles.mac":
+            title = "Compare folders"
+            symbol = "folder.badge.questionmark"
+            openTool = CompareFolders().show
+        case "io.lapce", "app.codeedit.CodeEdit":
+            title = "Review changes"
+            symbol = "checklist"
+            let store = DefaultsReviewMarkStore(profile: args[4])
+            openTool = ReviewChanges(editor: host, store: store).show
+        default: return nil
+        }
+        super.init()
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let center = NSWorkspace.shared.notificationCenter
+        center.addObserver(self, selector: #selector(update), name: NSWorkspace.didActivateApplicationNotification, object: nil)
+        center.addObserver(self, selector: #selector(update), name: NSWorkspace.didTerminateApplicationNotification, object: nil)
+        let owner = getppid()
+        guard owner > 1, !host.isTerminated else { exit(1) }
+        let source = DispatchSource.makeProcessSource(identifier: owner, eventMask: .exit, queue: .main)
+        source.setEventHandler { exit(0) }
+        source.resume()
+        ownerExit = source
+        guard getppid() == owner else { exit(0) }
+        update()
+        FileHandle.standardOutput.write(Data("ready\n".utf8))
+    }
+
+    @objc private func update() {
+        if host.isTerminated { exit(0) }
+        if host.isActive || NSApp.isActive {
+            guard item == nil else { return }
+            let control = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+            let button = control.button
+            button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
+            button?.toolTip = title
+            button?.target = self
+            button?.action = #selector(show)
+            item = control
+        } else if let item {
+            NSStatusBar.system.removeStatusItem(item)
+            self.item = nil
+        }
+    }
+
+    @objc private func show() {
+        guard !host.isTerminated else { exit(0) }
+        openTool()
+    }
+}
+
+MainActor.assumeIsolated {
+    let app = NSApplication.shared
+    // The host process can be alive before Launch Services registers its bundle.
+    var candidate = StoreTool(CommandLine.arguments)
+    for _ in 0..<30 {
+        if candidate != nil { break }
+        Thread.sleep(forTimeInterval: 0.1)
+        candidate = StoreTool(CommandLine.arguments)
+    }
+    guard let tool = candidate else { exit(1) }
+    app.setActivationPolicy(.accessory)
+    app.delegate = tool
+    withExtendedLifetime(tool) { app.run() }
+}

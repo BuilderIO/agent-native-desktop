@@ -12,3 +12,7 @@ Quit and reopen the Store copy to apply changes. An explicit setting in `layout.
 The launcher uses a private home and temporary directory and opens the Home view. It supplies no path or selection, disables scripted state access, and leaves the default file manager unchanged. Upstream's [`RF_NOFERRY` mode](https://github.com/gelenmedya/rustyfiles/blob/v1.3.0/macos/Sources/RustyFiles/AppDelegate.swift) suppresses session writes, nearby sharing, automatic folder organization and [background update checks](https://github.com/gelenmedya/rustyfiles/blob/v1.3.0/macos/Sources/RustyFiles/Updater.swift).
 
 Mods use the process-local Cocoa argument domain. macOS can still share other app preferences by bundle ID. The launcher never edits the system preferences database. Removal preserves the profile, layout, user files and any independently installed copy.
+
+## Compare folders
+
+With the mod enabled, open Compare folders from the menu bar while the Store copy is active. Choose or drop two folders to see missing and changed files. Reveal a difference in Finder. The comparison reads file contents without copying or deleting anything.

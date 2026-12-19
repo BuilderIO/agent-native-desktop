@@ -43,6 +43,21 @@ export interface DeveloperToolControllerState {
   readonly activeStoryId?: string | undefined;
 }
 
+export interface DeveloperToolViewportCheckEntry {
+  readonly viewport: DeveloperToolViewportPreset;
+  /** Actual CSS pixel width the page was laid out at. */
+  readonly width: number;
+  /** Laid-out width of the main child frame (the Storybook story preview), when there is one. */
+  readonly frameWidth?: number | undefined;
+  /** Pixels the page or story scrolls sideways beyond that width; 0 means it fits. */
+  readonly overflowPx: number;
+  /** False when the content could not be measured; never treat that as a fit. */
+  readonly checked: boolean;
+  /** Plain-language reason when checked is false. */
+  readonly reason?: string | undefined;
+  readonly offenders: readonly { readonly selector: string; readonly overflowPx: number }[];
+}
+
 export interface DeveloperToolConnectPayload {
   readonly url: string;
   readonly dockMode?: DeveloperToolDockMode | undefined;
@@ -66,6 +81,10 @@ export interface DeveloperToolControllerHandlers {
     viewport: DeveloperToolViewportPreset,
   ) => Promise<DeveloperToolControllerState>;
   readonly onSelectStory?: (storyId: string) => Promise<DeveloperToolControllerState>;
+  readonly onViewportCheck?: () => Promise<{
+    readonly state: DeveloperToolControllerState;
+    readonly check: readonly DeveloperToolViewportCheckEntry[];
+  }>;
 }
 
 export interface DeveloperToolControllerServer {
@@ -258,6 +277,11 @@ export async function startDeveloperToolControllerServer(options: {
               body.viewport === "mobile" || body.viewport === "tablet" ? body.viewport : "desktop";
             const state = await options.handlers.onViewport(viewport);
             sendJson(response, 200, state);
+            return;
+          }
+          if (pathname === "/api/viewport-check" && options.handlers.onViewportCheck) {
+            const { state, check } = await options.handlers.onViewportCheck();
+            sendJson(response, 200, { ...state, check });
             return;
           }
           if (pathname === "/api/story" && options.handlers.onSelectStory) {

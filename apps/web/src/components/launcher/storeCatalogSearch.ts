@@ -7,6 +7,7 @@ import { hasLocalWebListings, localWebModListings } from "./developerToolsCatalo
 import { canGet, canImportEditor, canLaunch, editors, isLocalApp, isWorkspaceApp } from "./library";
 import {
   nativeExternalCatalog,
+  nativeExternalDiscoveryMods,
   nativeExternalListing,
   type NativeExternalAppId,
 } from "./nativeExternalClient";
@@ -56,7 +57,7 @@ export function useDescribeApp() {
     const mods = (
       id && !canImportEditor(app) && hasLocalWebListings(id)
         ? localWebModListings.filter((mod) => mod.appId === id)
-        : (id && nativeExternalListing(id)?.mods) || []
+        : (id && nativeExternalDiscoveryMods(id)) || []
     ).map((mod) => resolveMessage(mod.name));
     return {
       id,
@@ -76,7 +77,7 @@ export function useDescribeApp() {
 export const STORE_NATIVE_MOD_APPS: readonly NativeExternalAppId[] = nativeExternalCatalog.flatMap(
   ({ id }) => {
     const listing = nativeExternalListing(id);
-    return listing?.storeEnabled && listing.mods.length ? [listing.id] : [];
+    return listing?.storeEnabled && nativeExternalDiscoveryMods(id).length ? [listing.id] : [];
   },
 );
 
@@ -86,7 +87,7 @@ export function rankListingMods(query: string, m: ReturnType<typeof useMessages>
     const listing = nativeExternalListing(appId);
     const app = editors.find((entry) => entry.id === appId);
     if (!listing || !app || !canGet(app) || !canLaunch(app)) return [];
-    return listing.mods.map((mod) => ({
+    return nativeExternalDiscoveryMods(appId).map((mod) => ({
       app,
       modId: mod.id,
       name: m(mod.name),

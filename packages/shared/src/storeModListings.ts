@@ -161,9 +161,7 @@ export const localWebModListings: readonly LocalWebModListing[] = [
     appId: "chrome-devtools",
     promoId: "chrome-devtools-responsive-bar",
     name: msg("Responsive Viewport Bar"),
-    summary: msg(
-      "Switch the inspected page between 390px mobile, 768px tablet and full width in one click.",
-    ),
+    summary: msg("Find elements that push a local page past the edge of the viewport."),
   },
   {
     id: "quick-ports",
@@ -188,9 +186,7 @@ export const localWebModListings: readonly LocalWebModListing[] = [
     appId: "storybook",
     promoId: "storybook-viewport-bar",
     name: msg("Responsive Viewport Bar"),
-    summary: msg(
-      "Preview stories at 390px mobile, 768px tablet or full width right from the Storybook toolbar.",
-    ),
+    summary: msg("Check whether a story spills past the selected width."),
   },
   {
     id: "select-matching-paint",

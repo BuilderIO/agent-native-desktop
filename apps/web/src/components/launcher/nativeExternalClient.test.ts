@@ -1,7 +1,12 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Resolve the Electron manifest outside the web project.
 import * as NodePath from "node:path";
 import { expect, it, vi } from "vite-plus/test";
-import { nativeExternalCatalog, nativeExternalListing } from "./nativeExternalClient";
+import {
+  isRetiredNativeMod,
+  nativeExternalCatalog,
+  nativeExternalDiscoveryMods,
+  nativeExternalListing,
+} from "./nativeExternalClient";
 
 const source = vi.hoisted(() => vi.fn());
 vi.mock("./sourceClient", () => ({ source }));
@@ -44,4 +49,52 @@ it("matches all enabled native app and mod IDs to the desktop installer", async 
   expect(listing?.mods.map(({ id }) => id).sort()).toEqual(
     manifest.mods.map(({ id }) => id).sort(),
   );
+});
+
+const retired = [
+  "brave:clean-toolbar",
+  "brave:compact-chrome",
+  "brave:vertical-tabs",
+  "codeedit:focused-defaults",
+  "codeedit:minimal-chrome",
+  "codeedit:terminal-comfort",
+  "compositor:follow-system",
+  "compositor:navigator",
+  "ghostty:macos-comfort",
+  "lapce:focused-defaults",
+  "lapce:minimal-chrome",
+  "lapce:modal-editing",
+  "rustyfiles:adaptive-layout",
+  "rustyfiles:solid-surface",
+  "zed:minimal-focus",
+  "zed:quiet-defaults",
+  "zen:arc-command-chrome",
+  "zen:compact-sidebar",
+  "zen:dual-toolbar",
+  "zen:right-sidebar",
+];
+
+it("retires exactly the Settings-only offers from discovery and keeps them for management", () => {
+  const all = nativeExternalCatalog.flatMap(({ id }) =>
+    (nativeExternalListing(id)?.mods ?? []).map((mod) => id + ":" + mod.id),
+  );
+  expect(all.filter((key) => isRetiredNativeMod(...(key.split(":") as [string, string])))).toEqual(
+    expect.arrayContaining(retired),
+  );
+  expect(
+    all.filter((key) => isRetiredNativeMod(...(key.split(":") as [string, string]))),
+  ).toHaveLength(20);
+  for (const key of retired) {
+    const [app, mod] = key.split(":") as [string, string];
+    // Installed users still resolve localized copy and management for it.
+    expect(
+      nativeExternalListing(app)?.mods.map((item) => item.id),
+      key,
+    ).toContain(mod);
+    expect(
+      nativeExternalDiscoveryMods(app).map((item) => item.id),
+      key,
+    ).not.toContain(mod);
+  }
+  expect(nativeExternalDiscoveryMods("zed").map((mod) => mod.id)).toContain("cursor-mode");
 });
