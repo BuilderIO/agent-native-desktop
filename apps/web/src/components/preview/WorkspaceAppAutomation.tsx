@@ -302,15 +302,11 @@ export function WorkspaceAppAutomation({
             } else if (input.operation === "readSelection") {
               response = readSelectedChart(request.threadId);
             } else if (input.operation === "editSelection") {
-              response = {
-                applied: await editVisibleSelection(input, onScreen),
-              };
+              response = await editVisibleSelection(input, onScreen);
             } else if (input.operation === "updateElements") {
               response = await updateVisibleScene(input, onScreen);
             } else if (input.operation === "setBackground") {
-              response = {
-                applied: await setVisibleBackground(input, onScreen),
-              };
+              response = await setVisibleBackground(input, onScreen);
             } else if (input.operation === "appControl") {
               // App state and controls belong to the app, not to a chat on screen, so a hidden or
               // background chat reaches them too.

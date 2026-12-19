@@ -23,7 +23,7 @@ import {
   AppUpdateSuggestion,
   WorkspaceAppPaneResult,
 } from "@t3tools/contracts";
-import { OrchestratorMcpFailure } from "@t3tools/contracts";
+import { ApplySourceReason, CanvasCreateReason, OrchestratorMcpFailure } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 
@@ -363,6 +363,7 @@ export const ApplySourceTool = Tool.make("agent_native_apply_source", {
   parameters: Tool.EmptyParams,
   success: Schema.Struct({
     applied: Schema.Boolean,
+    reason: Schema.optional(ApplySourceReason),
     loaded: Schema.optional(Schema.Boolean),
     message: Schema.String,
     screenshot: Schema.optional(AppScreenshot),
@@ -387,7 +388,11 @@ const CreateContentTool = Tool.make("agent_native_create_content", {
   description:
     "Create editable objects in visible side chat. One ordered batch per current createTarget. At most 64 unframed or 63 layers per frame, 192 total. Never guess, retry, edit source or substitute files. Excalidraw adds to this board. Arrows use signed width,height deltas from x,y. Set placement anchor type and side to center beside a unique shape. Coordinates then arrange only the batch. Only FigCraft takes frames. Space them apart beside existing art. Use name,x,y,width,height,color then frame-local layers. Name frames and optionally their layers only. No arrows with frames. Frame rectangles and ellipses accept imageRef UUIDs from metadata.imageRefs. Unframed opens a new FigCraft or PhotoCraft document. WordCraft, DeckCraft and GridCraft take no new content. Rectangles, ellipses, diamonds, triangles (Excalidraw only) and text need positive sizes. Integer pixels in 4096×4096, #RRGGBB color. Use separate text (1-512 chars). For an editable code window (Excalidraw with the Code window mod only), create codeWindow {language,title?,code} with x,y,width, height 1 and color #000000 (ignored), one per call, alone in its batch, no placement, never as shapes. Success only on applied=true.",
   parameters: EditorContent,
-  success: Schema.Struct({ applied: Schema.Boolean, message: Schema.String }),
+  success: Schema.Struct({
+    applied: Schema.Boolean,
+    reason: Schema.optional(CanvasCreateReason),
+    message: Schema.String,
+  }),
 })
   .annotate(Tool.Title, "Create editable content")
   .annotate(Tool.Destructive, true)
@@ -399,7 +404,11 @@ const EditSelectionTool = Tool.make("agent_native_edit_selection", {
   description:
     "Edit the single selected FigCraft object or PhotoCraft layer in the visible side chat, only when requested. Copy target from the attached selection metadata.editTarget. Set name, opacity (0 to 1), or FigCraft solid fill (#RRGGBB) in one native undo step. No other edits. Only report success on applied=true. Never guess the target or retry after a selection change. For app source changes use the separate mod workspace.",
   parameters: EditorSelectionEdit,
-  success: Schema.Struct({ applied: Schema.Boolean, message: Schema.String }),
+  success: Schema.Struct({
+    applied: Schema.Boolean,
+    reason: Schema.optional(CanvasCreateReason),
+    message: Schema.String,
+  }),
 })
   .annotate(Tool.Title, "Edit selected layer")
   .annotate(Tool.Destructive, true)
@@ -428,7 +437,11 @@ const UpdateElementsTool = Tool.make("agent_native_update_elements", {
   description:
     "Change 1-50 existing elements of the visible Excalidraw board, WordCraft document, DeckCraft deck or GridCraft sheet in the side chat, only when requested. Get ids from agent_native_read_elements or the selection metadata. In a document an element is a block: pass its id, find (an exact passage that occurs once in the whole document) and text (its replacement); everything else stays. A deck element is a slide (s1...): find is text that occurs once in the whole deck, on that slide. A sheet element is a cell (B3): text is its new input, a number or a formula like =SUM(B1:B2); find, if given, must equal its current input. For Excalidraw text use its exact id (for a selected shape read the bound text id). Set fontSize in pixels (1-512, S 16, M 20, L 28, XL 36), textAlign (left, center, right) or verticalAlign (top, middle, bottom, bound labels only). Per Excalidraw element set any of text (text elements; add find, an exact passage that occurs once in that text, to replace only the passage and keep the rest, e.g. to rename inside a Code window), strokeColor, backgroundColor (#RRGGBB or transparent) and customData, which merges into the element's customData, e.g. the snippet of a Code window. Omitted fields stay. Text over 10,000 characters cannot be replaced (refused, nothing changes). One native undo step. Only report success on applied=true. Never guess ids or retry after the board changes.",
   parameters: Schema.Struct({ elements: EditorSceneUpdateRequest.fields.elements }),
-  success: Schema.Struct({ applied: Schema.Boolean, message: Schema.String }),
+  success: Schema.Struct({
+    applied: Schema.Boolean,
+    reason: Schema.optional(CanvasCreateReason),
+    message: Schema.String,
+  }),
 })
   .annotate(Tool.Title, "Update drawing elements")
   .annotate(Tool.Destructive, true)
@@ -440,7 +453,11 @@ const SetCanvasBackgroundTool = Tool.make("agent_native_set_canvas_background", 
   description:
     "Set the visible Excalidraw canvas background color (#RRGGBB or transparent) in the side chat, only when requested. One native undo step. Only report success on applied=true.",
   parameters: Schema.Struct({ color: EditorBackgroundRequest.fields.color }),
-  success: Schema.Struct({ applied: Schema.Boolean, message: Schema.String }),
+  success: Schema.Struct({
+    applied: Schema.Boolean,
+    reason: Schema.optional(CanvasCreateReason),
+    message: Schema.String,
+  }),
 })
   .annotate(Tool.Title, "Set canvas background")
   .annotate(Tool.Destructive, true)
