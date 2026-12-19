@@ -464,7 +464,27 @@ it("releases a stopped install chat without authorizing a later background Get",
   expect(source).not.toHaveBeenCalled();
 });
 
-it("cancels skipped setup permanently and reconnects a failed turn without losing notes", async () => {
+it.each(["failed turn", "rejected send"])(
+  "releases Get without reconnecting a signed-in account after a %s",
+  async (failure) => {
+    using _agent = setupAgent();
+    const thread = nextThread();
+    createThread.mockResolvedValueOnce(thread);
+    if (failure === "rejected send") sendTurn.mockRejectedValueOnce(new Error("offline"));
+    await using screen = await render(<View id="pireel" />);
+    const get = screen.getByRole("button", { name: "Get Pireel" });
+    await get.click();
+    await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+    if (failure === "failed turn") end(thread.threadId, "failed");
+    await expect.element(get).toBeEnabled();
+    expect(readConnectAi()).toBeFalsy();
+    expect(await resolveAppInstallThread("pireel")).toBeNull();
+    expect(source).not.toHaveBeenCalled();
+    expect(sendTurn).toHaveBeenCalledOnce();
+  },
+);
+
+it("cancels skipped setup permanently and reconnects a signed-out turn without losing notes", async () => {
   using _agent = setupAgent();
   const thread = nextThread();
   createThread.mockResolvedValue(thread);
@@ -485,9 +505,11 @@ it("cancels skipped setup permanently and reconnects a failed turn without losin
   drafts.setPrompt(thread, "Keep my notes");
   await screen.rerender(<Timeline thread={thread} />);
   expect(screen.container.querySelector("[role=status]")).toBeNull();
+  connected = false;
   end(thread.threadId, "failed");
   await screen.getByRole("button", { name: "Connect AI" }).click();
   await vi.waitFor(() => expect(readConnectAi()).toBeTruthy());
+  connected = true;
   completeConnectAi("chatgpt", model);
   await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledTimes(2));
   appAtomRegistry.set(controls.get(thread.threadId)!, {
@@ -801,30 +823,29 @@ it.each(["installed", "unverified", "reload", "review"] as const)(
 );
 
 it.each([
-  ["plannotator", "Review a local Markdown plan", "Jump from a link that goes nowhere"],
-  ["ghostty", "native macOS terminal", "Select an error"],
-] as const)(
-  "grounds %s suggestions in its actual workflow and available mods",
-  async (id, purpose, mod) => {
-    using _agent = setupAgent();
-    const thread = nextThread();
-    createThread.mockResolvedValueOnce(thread);
-    const app = startAppInstall(id, () => true);
-    const result = app.run();
-    await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
-    const instructions = sendTurn.mock.calls[0]![2].records[0].payload.instructions;
-    expect(instructions).toContain(purpose);
-    expect(instructions).toContain(mod);
-    expect(instructions).toContain("offer to install");
-    expect(instructions).toContain("without a request");
-    expect(instructions).not.toContain("or claim direct control");
-    expect(instructions).toContain("Never offer source edits");
-    expect(instructions).not.toContain("adding a control");
-    end(thread.threadId, "interrupted");
-    expect(await result).toBe(false);
-    expect(sendTurn).toHaveBeenCalledOnce();
-  },
-);
+  ["plannotator", "Jump from a link that goes nowhere"],
+  ["ghostty", "Select an error"],
+] as const)("grounds %s suggestions in its actual workflow and available mods", async (id, mod) => {
+  using _agent = setupAgent();
+  const thread = nextThread();
+  createThread.mockResolvedValueOnce(thread);
+  const app = startAppInstall(id, () => true);
+  const result = app.run();
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+  const instructions = sendTurn.mock.calls[0]![2].records[0].payload.instructions;
+  const summary = editors.find((entry) => entry.id === id)?.summary;
+  expect(summary).toBeTruthy();
+  expect(instructions).toContain("App purpose: " + JSON.stringify(summary));
+  expect(instructions).toContain(mod);
+  expect(instructions).toContain("offer to install");
+  expect(instructions).toContain("without a request");
+  expect(instructions).not.toContain("or claim direct control");
+  expect(instructions).toContain("Never offer source edits");
+  expect(instructions).not.toContain("adding a control");
+  end(thread.threadId, "interrupted");
+  expect(await result).toBe(false);
+  expect(sendTurn).toHaveBeenCalledOnce();
+});
 
 it("offers image work and a specific app change for an editable Squoosh install in one turn", async () => {
   using _agent = setupAgent();

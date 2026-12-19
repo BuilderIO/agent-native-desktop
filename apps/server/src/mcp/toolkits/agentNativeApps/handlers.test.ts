@@ -989,9 +989,20 @@ describe("agent_native_app_open", () => {
       (call, invocations) =>
         Effect.gen(function* () {
           const update = yield* call("agent_native_update_elements", {
-            elements: [{ id: "code", customData: { language: "py" }, backgroundColor: "#111111" }],
+            elements: [
+              { id: "code", customData: { language: "py" }, backgroundColor: "#111111" },
+              { id: "label", fontSize: 36, textAlign: "center", verticalAlign: "top" },
+            ],
           });
           expect(update.structuredContent).toMatchObject({ applied: true });
+          expect(invocations[0]).toMatchObject({
+            input: {
+              elements: [
+                expect.anything(),
+                { id: "label", fontSize: 36, textAlign: "center", verticalAlign: "top" },
+              ],
+            },
+          });
           const background = yield* call("agent_native_set_canvas_background", {
             color: "#101010",
           });

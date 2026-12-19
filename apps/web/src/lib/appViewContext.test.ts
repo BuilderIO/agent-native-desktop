@@ -376,11 +376,13 @@ it("separates feature requests from live drawing tools in the provider message",
   expect(canvas).toContain("local source");
   expect(canvas).toContain("agent_native_create_content");
   expect(canvas).toContain("board-1");
+  expect(canvas).toContain("fontSize (S 16, M 20, L 28, XL 36)");
+  expect(canvas).toContain("verticalAlign (bound labels only)");
   expect(canvas).not.toContain("Do not edit source,");
   const feature = project(true);
   expect(feature).toContain("local source");
   expect(feature).toContain(".agent-native-mod-guide.md");
-  expect(feature).not.toMatch(/board-1|createTarget|preview before Keep/);
+  expect(feature).not.toMatch(/board-1|createTarget|fontSize|preview before Keep/);
 });
 
 it.each([

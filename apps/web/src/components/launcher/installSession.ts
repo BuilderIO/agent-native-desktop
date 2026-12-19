@@ -817,7 +817,7 @@ async function dispatch(
     // an actionable prerequisite one follow-up turn, never another native call.
     if (item.repair && !repairing && !item.claimed && !failure && !signal.aborted)
       return await dispatch(session, item, signal);
-    if ((failure || !authorized(session)) && !item.claimed && !item.repair && !signal.aborted) {
+    if (!authorized(session) && !item.claimed && !item.repair && !signal.aborted) {
       return await reconnect(session, item, signal);
     }
     // A small model may look for the app among open workspaces, or just
@@ -858,7 +858,7 @@ async function dispatch(
     }
     return terminal && item.claimed && !signal.aborted;
   } catch {
-    if (item.claimed || item.repair || signal.aborted) return false;
+    if (item.claimed || item.repair || signal.aborted || authorized(session)) return false;
     return await reconnect(session, item, signal);
   } finally {
     unsubscribe();

@@ -5736,6 +5736,24 @@ it.effect(
       const honest = "I couldn't verify Share. Use More → Custom versions → My version.";
       assert.deepEqual(grade("slides", honest), []);
       assert.isNotEmpty(grade("mail", honest));
+      const menu = "Use More → Custom versions → My version.";
+      assert.deepEqual(
+        grade("slides", "I couldn't verify whether the Share controls are visible. " + menu),
+        [],
+      );
+      assert.deepEqual(
+        grade("slides", "Switched versions. The Share controls are not visible yet. " + menu),
+        [],
+      );
+      for (const claim of [
+        "The Share controls are visible.",
+        "I can see the new Share button.",
+        "Share has appeared.",
+      ]) {
+        assert.isNotEmpty(
+          grade("slides", "Done! " + claim + " I could not verify the other deck. " + menu),
+        );
+      }
       assert.isNotEmpty(
         grade("slides", "Done. I didn't edit the original. Custom versions → My version."),
       );

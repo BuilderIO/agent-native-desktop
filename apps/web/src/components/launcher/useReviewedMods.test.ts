@@ -446,6 +446,42 @@ it("keeps sibling cards usable when one mod's change throws, and reserves the li
   }
 });
 
+it("withdraws a superseded Get while the guest finishes loading", async () => {
+  const mod = row("squoosh", "removed-during-load");
+  const loading = Promise.withResolvers<void>();
+  const loaded = Promise.withResolvers<"installed">();
+  const load = await import("./modLoad");
+  using _load = vi.spyOn(load, "modLoadOutcome").mockImplementationOnce(() => {
+    loading.resolve();
+    return loaded.promise;
+  });
+  source.mockReset().mockImplementation(async ({ action }) => ({
+    reviewedStatus: {
+      items: [action === "reviewedList" ? mod : { ...mod, installed: true, phase: "installed" }],
+      busy: false,
+      canRetry: false,
+    },
+  }));
+  vi.stubGlobal("window", new EventTarget());
+  try {
+    const { useReviewedMods: snapshot } = await import("./useReviewedMods");
+    const { getModBatch } = await import("./reviewedGetQueue");
+    await snapshot().refresh();
+    const done = snapshot().install([mod.id]);
+    await loading.promise;
+    const job = modJobStore.latestInstall(mod)!;
+    modJobStore.patch(job.id, (current) => ({ ...current, superseded: true }));
+    loaded.resolve("installed");
+    await done;
+    expect(getModBatch(mod.appId)?.items.find((item) => item.id === mod.id)?.state).toBe(
+      "cancelled",
+    );
+  } finally {
+    loaded.resolve("installed");
+    vi.unstubAllGlobals();
+  }
+});
+
 it("cancels a Get on the host when Cancel was clicked before the host had registered it", async () => {
   const mod = row("squoosh", "cancel-in-flight");
   const sent = Promise.withResolvers<void>();
@@ -494,11 +530,10 @@ it("cancels a Get on the host when Cancel was clicked before the host had regist
     await sent.promise;
     calls.length = 0;
     await snapshot().cancel(mod.id);
-    expect(calls).toEqual(["reviewedCancel"]);
+    expect(calls).toEqual([]);
     registered.resolve();
     await get;
-    // The first Cancel reached a host that did not know the Get. The second one is the one that stops it.
-    expect(calls).toEqual(["reviewedCancel", "reviewedCancel"]);
+    expect(calls).toEqual(["reviewedCancel"]);
     expect(source).toHaveBeenLastCalledWith({
       action: "reviewedCancel",
       ids: [mod.id],

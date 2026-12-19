@@ -16,6 +16,7 @@ import { connectForAppPublication } from "./publicationChat";
 import { trackPublishIntent } from "~/lib/publishIntent";
 import { StoreActionButton } from "./StoreActionButton";
 import { useRouter } from "@tanstack/react-router";
+import { isAppModalPage } from "../sidebar/mainAppLocation";
 import { usePendingAppInstall, viewAppInstall } from "./AppGetProgress";
 import { AppGet } from "./AppGet";
 import { useStoreDirectory } from "./StoreDirectory";
@@ -161,7 +162,15 @@ type App = ArtcraftApp | ShellAppEntry;
 type StoreTab = "discover" | "apps" | "mods" | "installed";
 type StoreSort = "category" | "popular" | "name";
 type StorePosition = {
-  appId: string;
+  returnTo:
+    | { appId: string }
+    | {
+        visit: number;
+        page: import("./library").LauncherPage;
+        href: string;
+        detailId: string | undefined;
+        listingTop: number | undefined;
+      };
   seed: number | undefined;
   catalog: string;
   tab: StoreTab;
@@ -170,7 +179,7 @@ type StorePosition = {
   collection: string | null;
   top: number;
 };
-// Only the next Store visit in this window can resume a launch.
+// Restore only the browse position. The install session owns any pending Get.
 let storeReturn: StorePosition | undefined;
 function storeCatalog(environment: string | null, entries: Props["entries"]) {
   return JSON.stringify([
@@ -792,7 +801,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       ? cancelEditorGet.get(working)
       : undefined;
   const errorText = splitLauncherError(error ?? "");
-  const { page: chosenPage } = useLibrary();
+  const { page: chosenPage, visit } = useLibrary();
   const page = initialPage ?? chosenPage;
   const inStore = page !== "home";
   const storeListed = (app: ShellAppEntry) =>
@@ -809,21 +818,28 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const [discoverReturn, setDiscoverReturn] = useState<{ top: number; left: number; id: string }>();
   const appsAnchor = useRef<HTMLElement>(null);
   const seeAll = useRef<HTMLButtonElement>(null);
-  const [back] = useState(() =>
-    page === "store" &&
-    !requestedDetail &&
-    storeReturn?.catalog === storeCatalog(primaryEnvironment, entries) &&
-    library.installed[storeReturn.appId]
-      ? storeReturn
-      : undefined,
-  );
+  const router = useRouter();
+  const catalogKey = storeCatalog(primaryEnvironment, entries);
+  const [back] = useState(() => {
+    if (requestedDetail || storeReturn?.catalog !== catalogKey) return;
+    const target = storeReturn.returnTo;
+    if ("appId" in target)
+      return page === "store" && library.installed[target.appId] ? storeReturn : undefined;
+    if (
+      target.visit === visit &&
+      target.page === page &&
+      target.href === router.state.location.href
+    )
+      return storeReturn;
+  });
+  const modalReturn = back && "visit" in back.returnTo ? back.returnTo : undefined;
   const [tab, setTab] = useState<StoreTab>(
     destination.tab ??
       back?.tab ??
       (page === "mods" ? "mods" : page === "updates" ? "installed" : "discover"),
   );
   const [selection, setSelection] = useState<App | { id: string; unavailable: App } | null>(() => {
-    const id = destination.appId;
+    const id = destination.appId ?? modalReturn?.detailId;
     if (!id) return null;
     const editor = editors.find((app) => app.id === id);
     if (
@@ -917,7 +933,8 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     }
     connecting.current = false;
   }
-  const detailLink = detail ? appLink("appId" in detail ? detail.catalogId : detail.id) : undefined;
+  const detailId = detail ? ("appId" in detail ? detail.catalogId : detail.id) : undefined;
+  const detailLink = appLink(detailId);
   const copy = useStoreCopy(
     scroller,
     inStore && !active ? tab : null,
@@ -925,22 +942,50 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     search,
     collection,
   );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The app route unmounts the Store. Restore its listing before paint.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Restore the page and its Back destination before paint.
   useLayoutEffect(() => {
     if (back && scroller.current) scroller.current.scrollTop = back.top;
-    storeReturn = undefined;
-  }, [back, scroller]);
+    if (modalReturn?.listingTop !== undefined)
+      origin.current = { top: modalReturn.listingTop, trigger: null };
+    // Leaving /#store can briefly mount My Apps behind Settings. It isn't the return visit.
+    if (!router || !isAppModalPage(router.state.location.pathname)) storeReturn = undefined;
+  }, [back, modalReturn, scroller, origin, router]);
+  const listing = { catalog: catalogKey, tab, sort, search, collection, seed };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Modal routes unmount the launcher. Capture the visible page before leaving it.
+  useLayoutEffect(() => {
+    // A Settings redirect still reports the original Store as its source. Never
+    // let the temporary home mounted behind the modal overwrite that snapshot.
+    if (!router || isAppModalPage(router.state.location.pathname)) return;
+    return router.subscribe("onBeforeLoad", ({ fromLocation, toLocation }) => {
+      if (
+        !fromLocation ||
+        !isAppModalPage(toLocation.pathname) ||
+        isAppModalPage(fromLocation.pathname)
+      )
+        return;
+      storeReturn = {
+        ...listing,
+        top: scroller.current?.scrollTop ?? 0,
+        returnTo: {
+          visit,
+          page,
+          href: fromLocation.href,
+          detailId,
+          listingTop: origin.current?.top,
+        },
+      };
+    });
+  }, [router, page, visit, detailId, listing, origin, scroller]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read scroll before the loader hides the page, commit it only if the app opens.
   useLayoutEffect(() => {
     if (page !== "store") return;
     return onStoreOpen((appId) => {
       const top = origin.current?.top ?? scroller.current?.scrollTop ?? 0;
-      const catalog = storeCatalog(primaryEnvironment, entries);
       return () => {
-        storeReturn = { appId, catalog, tab, sort, search, collection, top, seed };
+        storeReturn = { ...listing, top, returnTo: { appId } };
       };
     });
-  }, [page, primaryEnvironment, entries, tab, sort, search, collection, origin, scroller, seed]);
+  }, [page, listing, origin, scroller]);
   // The Store browses only what Get can install. A saved website stays reachable in My Apps and search.
   const listed = editors.filter(
     (app) => canGet(app) || (canImportEditor(app) && !library.installed[app.id]),
@@ -967,7 +1012,6 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const inMyApps = (app: ShellAppEntry) => library.installedProfiles.includes(app.profileId);
   // Only surface existing installs when entering My Apps. Clicking a recommendation
   // must keep its progress in that same row.
-  const router = useRouter();
   const [onArrival] = useState(() => new Set(getting));
   const installing = (app: App) => {
     const id = storeId(app);
