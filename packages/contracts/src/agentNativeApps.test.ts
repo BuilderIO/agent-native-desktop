@@ -6,8 +6,25 @@ import {
   AppUpdateSuggestion,
   EditorContent,
   EditorContentRequest,
+  EditorSceneUpdate,
   WorkspaceAppTurnGrantResult,
 } from "./agentNativeApps.ts";
+
+it("accepts bounded Excalidraw text controls and rejects invalid values", () => {
+  const decode = Schema.decodeUnknownSync(EditorSceneUpdate);
+  const label = { id: "label", fontSize: 36, textAlign: "right", verticalAlign: "bottom" };
+  expect(decode(label)).toEqual(label);
+  for (const invalid of [
+    { fontSize: 0 },
+    { fontSize: 513 },
+    { fontSize: 13.5 },
+    { fontSize: "XL" },
+    { textAlign: "top" },
+    { verticalAlign: "left" },
+  ]) {
+    expect(() => decode({ ...label, ...invalid })).toThrow();
+  }
+});
 
 it("validates suggestion bounds and question labels without changing the request", () => {
   const decode = Schema.decodeUnknownSync(AppUpdateSuggestion);

@@ -292,7 +292,7 @@ export function externalChatApp(threadKey: string) {
 /** The state of the launcher app this chat belongs to: its attached editor, else its active app tab. */
 export function launcherAppStateForSend(threadKey: string, threadId: string, editorId?: string) {
   const appId = editorId ?? chatApp(threadKey);
-  return appId ? liveAppStateForSend(appId, threadId) : Promise.resolve(null);
+  return appId ? liveAppStateForSend(appId, threadId) : null;
 }
 
 const result = (
