@@ -171,7 +171,11 @@ async function reserveFreeLoopbackPort(): Promise<number> {
   });
 }
 
-async function inspectMainProcess(inspectorPort: number): Promise<MainProcessInspection | null> {
+function inspectMainProcess(inspectorPort: number) {
+  return readProof<MainProcessInspection>(inspectorPort, "inspect()");
+}
+
+async function readProof<T>(inspectorPort: number, request: string): Promise<T | null> {
   try {
     const response = await fetch(`http://127.0.0.1:${inspectorPort}/json`);
     if (!response.ok) return null;
@@ -179,7 +183,7 @@ async function inspectMainProcess(inspectorPort: number): Promise<MainProcessIns
     const wsUrl = targets[0]?.webSocketDebuggerUrl;
     if (!wsUrl) return null;
 
-    return await new Promise<MainProcessInspection | null>((resolve) => {
+    return await new Promise<T | null>((resolve) => {
       const ws = new WebSocket(wsUrl);
       const timer = setTimeout(() => {
         ws.close();
@@ -191,7 +195,8 @@ async function inspectMainProcess(inspectorPort: number): Promise<MainProcessIns
             id: 1,
             method: "Runtime.evaluate",
             params: {
-              expression: "JSON.stringify(globalThis.__agentNativeProof?.inspect?.() ?? null)",
+              expression: `(async () => JSON.stringify(await globalThis.__agentNativeProof?.${request} ?? null))()`,
+              awaitPromise: true,
               returnByValue: true,
             },
           }),
@@ -207,7 +212,7 @@ async function inspectMainProcess(inspectorPort: number): Promise<MainProcessIns
           clearTimeout(timer);
           ws.close();
           const raw = payload.result?.result?.value;
-          resolve(raw ? (JSON.parse(raw) as MainProcessInspection) : null);
+          resolve(raw ? (JSON.parse(raw) as T) : null);
         } catch {
           clearTimeout(timer);
           ws.close();
@@ -414,9 +419,19 @@ function welcomeAction(page: Page) {
 async function captureScreenshot(page: Page, name: string): Promise<void> {
   if (!artifactsDir) return;
   const target = NodePath.join(artifactsDir, `${name}.png`);
-  // A hidden Linux window can withhold frames for the entire Playwright timeout.
+  // Playwright waits for a compositor frame that a hidden Linux window may never send.
+  if (hostPlatform === "linux" && activeSession?.page === page) {
+    const png = await readProof<string>(
+      activeSession.inspectorPort,
+      `captureHiddenPage(${JSON.stringify(page.url())})`,
+    );
+    if (png) {
+      NodeFS.writeFileSync(target, png, "base64");
+      return;
+    }
+  }
   await page.screenshot({ path: target, timeout: 2_500 }).catch(() => {
-    console.warn(`No screenshot available for ${name}`);
+    skip(`screenshot:${name}`, "The hidden window did not return a frame.");
   });
 }
 

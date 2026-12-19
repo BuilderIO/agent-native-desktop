@@ -126,6 +126,19 @@ export function installMainHarness(): void {
     writable: false,
     value: Object.freeze({
       inspect,
+      async captureHiddenPage(url: string) {
+        const matches = BrowserWindow.getAllWindows().filter(
+          (win) =>
+            !win.isDestroyed() &&
+            !win.webContents.isDestroyed() &&
+            win.webContents.getURL() === url,
+        );
+        const [win] = matches;
+        if (matches.length !== 1 || !win || win.isVisible() || win.isFocused()) return null;
+        const image = await win.webContents.capturePage(undefined, { stayHidden: true });
+        if (image.isEmpty() || win.isDestroyed() || win.webContents.getURL() !== url) return null;
+        return image.toPNG().toString("base64");
+      },
       previewRelay: relayProof.previewRelay,
       ...(updateProof && { updates: updateProof.updates }),
       toggleOwnedWindow: (id: number) => toggle("direct", id),
