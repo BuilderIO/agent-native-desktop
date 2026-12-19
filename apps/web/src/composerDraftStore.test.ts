@@ -292,7 +292,7 @@ describe("composerDraftStore addImages", () => {
     expect(revokeSpy).toHaveBeenCalledWith("blob:b");
   });
 
-  it("replaces an edited image's bytes in place and drops its stale persisted copy", () => {
+  it("saves edited bytes in place without changing the first image", async () => {
     const store = useComposerDraftStore.getState();
     const first = makeImage({ id: "first", previewUrl: "blob:first" });
     const second = makeImage({ id: "second", previewUrl: "blob:second", sizeBytes: 6 });
@@ -315,15 +315,21 @@ describe("composerDraftStore addImages", () => {
     }));
     const edited = new File([new Uint8Array(12).fill(3)], "second.png", { type: "image/png" });
 
-    expect(store.replaceImageFile(threadRef, "second", edited)).toBe(true);
+    using _read = vi
+      .spyOn(await import("./lib/imageCompression"), "readFileAsDataUrl")
+      .mockResolvedValue("data:image/png;base64,AwMDAwMDAwMDAwMD");
+    expect(await store.replaceImageFile(threadRef, "second", edited)).toBe(true);
 
     const draft = store.getComposerDraft(threadRef);
     expect(draft?.images.map((image) => image.id)).toEqual(["first", "second"]);
     expect(draft?.images[1]).toMatchObject({ file: edited, sizeBytes: 12 });
     expect(draft?.images[1]?.previewUrl).not.toBe("blob:second");
-    expect(draft?.persistedAttachments.map((attachment) => attachment.id)).toEqual(["first"]);
+    expect(draft?.persistedAttachments).toMatchObject([
+      { id: "first", dataUrl: "data:image/png;base64,AA==" },
+      { id: "second", sizeBytes: 12, dataUrl: "data:image/png;base64,AwMDAwMDAwMDAwMD" },
+    ]);
     expect(revokeSpy).toHaveBeenCalledWith("blob:second");
-    expect(store.replaceImageFile(threadRef, "missing", edited)).toBe(false);
+    expect(await store.replaceImageFile(threadRef, "missing", edited)).toBe(false);
   });
 });
 
@@ -857,14 +863,20 @@ describe("composerDraftStore context persistence", () => {
       async (action) => {
         const uploader = (await openStore()).getState();
         await saveFirstImage(uploader);
+        const compression = await import("./lib/imageCompression");
         const editor = (await openStore()).getState();
         const replacement = { ...image, dataUrl: "data:image/png;base64,AQ==" };
         if (action === "remove") {
           uploader.removeImage(threadRef, image.id);
         } else {
           const edited = new File([new Uint8Array([1])], image.name, { type: image.mimeType });
-          expect(uploader.replaceImageFile(threadRef, image.id, edited)).toBe(true);
-          await uploader.syncPersistedAttachments(threadRef, [replacement]);
+          const bytes = Promise.withResolvers<string>();
+          using _read = vi.spyOn(compression, "readFileAsDataUrl").mockReturnValue(bytes.promise);
+          const saving = uploader.replaceImageFile(threadRef, image.id, edited);
+          await vi.advanceTimersByTimeAsync(300);
+          expect(savedDraft().attachments).toEqual([image]);
+          bytes.resolve(replacement.dataUrl);
+          expect(await saving).toBe(true);
         }
         await vi.advanceTimersByTimeAsync(300);
         const attachments = action === "remove" ? [] : [replacement];
@@ -872,6 +884,33 @@ describe("composerDraftStore context persistence", () => {
         editor.setPrompt(threadRef, "edited draft");
         await vi.advanceTimersByTimeAsync(300);
         expect(savedDraft()).toMatchObject({ prompt: "edited draft", attachments });
+      },
+    );
+
+    it.each(["read", "write", "remove"] as const)(
+      "keeps the correct draft when a replacement is interrupted (%s)",
+      async (action) => {
+        const uploader = (await openStore()).getState();
+        await saveFirstImage(uploader);
+        const edited = new File([new Uint8Array([1])], image.name, { type: image.mimeType });
+        const bytes = Promise.withResolvers<string>();
+        using _read = vi
+          .spyOn(await import("./lib/imageCompression"), "readFileAsDataUrl")
+          .mockReturnValue(bytes.promise);
+        const saving = uploader.replaceImageFile(threadRef, image.id, edited);
+        if (action === "remove") uploader.removeImage(threadRef, image.id);
+        if (action === "write") {
+          vi.spyOn(sharedStorage, "setItem").mockImplementationOnce(() => {
+            throw new DOMException("Storage full", "QuotaExceededError");
+          });
+        }
+        if (action === "read") bytes.reject(new Error("Read failed"));
+        else bytes.resolve("data:image/png;base64,AQ==");
+        expect(await saving).toBe(false);
+        await vi.advanceTimersByTimeAsync(300);
+        const expected = action === "remove" ? [] : [image];
+        expect(savedDraft().attachments).toEqual(expected);
+        expect(uploader.getComposerDraft(threadRef)?.persistedAttachments).toEqual(expected);
       },
     );
 
