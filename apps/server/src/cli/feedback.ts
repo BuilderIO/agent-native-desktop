@@ -98,8 +98,10 @@ const feedbackListCommand = Command.make("list", { ...authLocationFlags, json: j
           if (report.workaround) yield* Console.log(`  workaround: ${report.workaround}`);
           if (report.trace) {
             const { turns, textTurns, entries } = report.trace;
+            const turnLabel = turns === 1 ? "turn" : "turns";
+            const entryLabel = entries.length === 1 ? "entry" : "entries";
             yield* Console.log(
-              `  trace: outline of ${turns} turns (${entries.length} entries), text of ${textTurns}`,
+              `  trace: outline of ${turns} ${turnLabel} (${entries.length} ${entryLabel}), text of ${textTurns}`,
             );
           }
         }
@@ -134,7 +136,7 @@ export const feedbackCommand = Command.make("feedback", {
   ),
 }).pipe(
   Command.withDescription(
-    "Send feedback about T3 Code to the T3 team. Needs Agent feedback set to Automatic in Settings > Labs; to approve a report first, ask your agent in a thread.",
+    "Send feedback about T3 Code to the Agent-Native team. Needs Agent feedback set to Automatic in Settings > Labs; to approve a report first, ask your agent in a thread.",
   ),
   Command.withHandler(({ baseDir, kind, subject, expected, actual, workaround }) =>
     withThreadTools(

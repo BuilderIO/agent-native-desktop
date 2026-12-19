@@ -2,16 +2,17 @@ import { describe, expect, it } from "vite-plus/test";
 import { ProviderInstanceId, type ModelCapabilities } from "@t3tools/contracts";
 
 import {
-  isCurrentChatModel,
   applyClaudePromptEffortPrefix,
   buildExplicitProviderOptionSelectionsFromDescriptors,
   buildProviderOptionSelectionsFromDescriptors,
   createModelCapabilities,
   createModelSelection,
+  draftModelPickMatchesThread,
   DEFAULT_VARIANT_CHOICE_ID,
   getProviderOptionCurrentLabel,
   getProviderOptionCurrentValue,
   getProviderOptionDescriptors,
+  getModelSelectionStringOptionValue,
   readCustomModelEntries,
   modelSelectionsEqual,
   pickModelSelection,
@@ -102,6 +103,50 @@ describe("descriptor helpers", () => {
       }),
     ).toBe(false);
     expect(modelSelectionsEqual(left, { ...reordered, model: "gpt-5.5" })).toBe(false);
+  });
+
+  it("treats reordered repeated option ids as a change when the first value differs", () => {
+    const left = createModelSelection(ProviderInstanceId.make("codex"), "gpt-5.6", [
+      { id: "reasoningEffort", value: "low" },
+      { id: "reasoningEffort", value: "high" },
+    ]);
+    const right = createModelSelection(ProviderInstanceId.make("codex"), "gpt-5.6", [
+      { id: "reasoningEffort", value: "high" },
+      { id: "reasoningEffort", value: "low" },
+    ]);
+
+    expect(getModelSelectionStringOptionValue(left, "reasoningEffort")).toBe("low");
+    expect(getModelSelectionStringOptionValue(right, "reasoningEffort")).toBe("high");
+    expect(modelSelectionsEqual(left, right)).toBe(false);
+  });
+
+  it("ignores order between distinct option ids that collate equally", () => {
+    const composed = { id: "caf\u00e9", value: "a" };
+    const decomposed = { id: "cafe\u0301", value: "b" };
+    const codex = ProviderInstanceId.make("codex");
+
+    expect(
+      modelSelectionsEqual(
+        createModelSelection(codex, "gpt-5.6", [composed, decomposed]),
+        createModelSelection(codex, "gpt-5.6", [decomposed, composed]),
+      ),
+    ).toBe(true);
+  });
+
+  it("does not match a draft fast pick against a thread whose first fastMode is off", () => {
+    const codex = ProviderInstanceId.make("codex");
+    const thread = createModelSelection(codex, "gpt-5.6", [
+      { id: "fastMode", value: false },
+      { id: "fastMode", value: true },
+    ]);
+
+    expect(
+      draftModelPickMatchesThread(
+        createModelSelection(codex, "gpt-5.6", [{ id: "fastMode", value: true }]),
+        thread,
+      ),
+    ).toBe(false);
+    expect(draftModelPickMatchesThread(createModelSelection(codex, "gpt-5.6"), thread)).toBe(true);
   });
 
   it("keeps the options when the current model is picked again", () => {
@@ -283,36 +328,5 @@ describe("withImplicitFastModeDefault", () => {
     expect(withImplicitFastModeDefault(caps, [{ id: "fastMode", value: true }])).toEqual([
       { id: "fastMode", value: true },
     ]);
-  });
-});
-
-describe("chat model suggestions", () => {
-  it("leaves current and future provider models selectable without inventing options", () => {
-    const reported = [
-      "openai/gpt-5.5",
-      "gpt-6.1-sol",
-      "gpt-6.2-sol",
-      "gpt-6.3-astra",
-      "claude-opus-4-6",
-      "anthropic/claude-opus-5-5",
-      "claude-sonnet-5-5",
-      "claude-haiku-5-5",
-      "gpt-6.10",
-      "claude-opus-6",
-      "qwen3",
-    ];
-    expect(reported.filter((slug) => isCurrentChatModel(slug))).toEqual([
-      "gpt-6.2-sol",
-      "gpt-6.3-astra",
-      "anthropic/claude-opus-5-5",
-      "claude-sonnet-5-5",
-      "claude-haiku-5-5",
-      "gpt-6.10",
-      "claude-opus-6",
-      "qwen3",
-    ]);
-    expect(isCurrentChatModel("default", "Default (GPT-5.4)")).toBe(false);
-    expect(isCurrentChatModel("custom", "Claude Opus 4.6")).toBe(false);
-    expect(isCurrentChatModel("us.anthropic.claude-3-5-sonnet-20241022-v2:0")).toBe(false);
   });
 });

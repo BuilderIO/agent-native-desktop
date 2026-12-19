@@ -1,4 +1,10 @@
+import presentonFlagOverflow from "../mods/presenton/presenton-flag-overflow/mod.json" with { type: "json" };
+import opendesignCheckTapTargets from "../mods/opendesign/opendesign-check-tap-targets/mod.json" with { type: "json" };
+import presentonComments from "../mods/presenton/presenton-comments/mod.json" with { type: "json" };
+import opendesignComments from "../mods/opendesign/opendesign-comments/mod.json" with { type: "json" };
 import posthogPinBaseline from "../mods/posthog/posthog-pin-baseline/mod.json" with { type: "json" };
+import actualBalances from "../mods/actual-budget/actual-budget-check-balances/mod.json" with { type: "json" };
+import actualRepeats from "../mods/actual-budget/actual-budget-find-repeats/mod.json" with { type: "json" };
 import pireelImport from "../mods/pireel/pireel-import-captions/mod.json" with { type: "json" };
 import pireelCorrect from "../mods/pireel/pireel-correct-all/mod.json" with { type: "json" };
 import opendawSelectAlternates from "../mods/opendaw/opendaw-select-alternates/mod.json" with { type: "json" };
@@ -11,6 +17,7 @@ import openpencilPreviewBreakpoints from "../mods/openpencil/openpencil-preview-
 import openpencilSimulateColorblindness from "../mods/openpencil/openpencil-simulate-colorblindness/mod.json" with { type: "json" };
 import openpencilExportSets from "../mods/openpencil/openpencil-export-sets/mod.json" with { type: "json" };
 import openpencilMergeShades from "../mods/openpencil/openpencil-merge-shades/mod.json" with { type: "json" };
+import openpencilCopyAllText from "../mods/openpencil/openpencil-copy-all-text/mod.json" with { type: "json" };
 import openslideAgentMentions from "../mods/openslide/openslide-agent-mentions/mod.json" with { type: "json" };
 import openslideSkipSlides from "../mods/openslide/openslide-skip-slides/mod.json" with { type: "json" };
 import openslideSpeakerNotes from "../mods/openslide/openslide-speaker-notes/mod.json" with { type: "json" };
@@ -32,6 +39,7 @@ import agentInbox from "../mods/t3/agent-inbox/mod.json" with { type: "json" };
 import figcraftClassic from "../mods/figcraft/figcraft-classic/mod.json" with { type: "json" };
 import figcraftSwatchPinning from "../mods/figcraft/figcraft-swatch-pinning/mod.json" with { type: "json" };
 import figcraftExportPresets from "../mods/figcraft/figcraft-export-presets/mod.json" with { type: "json" };
+import figcraftPdfPageOrder from "../mods/figcraft/figcraft-pdf-page-order/mod.json" with { type: "json" };
 import figcraftMergeShades from "../mods/figcraft/figcraft-merge-shades/mod.json" with { type: "json" };
 import figcraftCompareGaps from "../mods/figcraft/figcraft-compare-gaps/mod.json" with { type: "json" };
 import figcraftStressTestText from "../mods/figcraft/figcraft-stress-test-text/mod.json" with { type: "json" };
@@ -43,6 +51,7 @@ import photocraftCheckFringes from "../mods/photocraft/photocraft-check-fringes/
 import pdfcraftAgentMentions from "../mods/pdfcraft/pdfcraft-agent-mentions/mod.json" with { type: "json" };
 import pdfcraftOcr from "../mods/pdfcraft/pdfcraft-ocr/mod.json" with { type: "json" };
 import pdfcraftFindBlanks from "../mods/pdfcraft/pdfcraft-find-blanks/mod.json" with { type: "json" };
+import pdfcraftFindDuplicates from "../mods/pdfcraft/pdfcraft-find-duplicates/mod.json" with { type: "json" };
 import pdfcraftInterleaveScans from "../mods/pdfcraft/pdfcraft-interleave-scans/mod.json" with { type: "json" };
 import pdfcraftSplitSpreads from "../mods/pdfcraft/pdfcraft-split-spreads/mod.json" with { type: "json" };
 import deckcraftEstimatePacing from "../mods/deckcraft/deckcraft-estimate-pacing/mod.json" with { type: "json" };
@@ -105,9 +114,33 @@ import lastProject from "../mods/t3/last-project/mod.json" with { type: "json" }
 
 // The installed identity remains SHA-256(base + patch) for T3 and SHA-256(patch) for editors.
 export const sourcePackages = {
+  "presenton-flag-overflow": {
+    manifest: presentonFlagOverflow,
+    patchId: "d25021c5621aaff22dc0de286b1698bb341f28e8896ebe39facbdf298eb93ab8",
+  },
+  "opendesign-check-tap-targets": {
+    manifest: opendesignCheckTapTargets,
+    patchId: "07bb9072b7a78825102819ab0631bfa4e57f72a88927081ce3d48f7dcab76910",
+  },
+  "presenton-comments": {
+    manifest: presentonComments,
+    patchId: "e71d3b1ef4c3815797f6c328e6673715b823f939881836191b150aa16078deb0",
+  },
+  "opendesign-comments": {
+    manifest: opendesignComments,
+    patchId: "4858f0acf774145eba6f3fa052471195c1e3664993f9abdd1ec3ee669447b562",
+  },
   "posthog-pin-baseline": {
     manifest: posthogPinBaseline,
     patchId: "c0bf3b2cc66cce6614f5a8297dba2c780c9254a6375b98bd25bcb0cc32ec30bf",
+  },
+  "actual-budget-check-balances": {
+    manifest: actualBalances,
+    patchId: "c42a80178c1620773e8999547eb90455bbbfa1d30ea64eb1c543aaf62f4ee528",
+  },
+  "actual-budget-find-repeats": {
+    manifest: actualRepeats,
+    patchId: "5cd5d1f24c7e41a5e26d9ac0f2ebc981f10f4576ab6d547863b1d616d5d47ca0",
   },
   "pireel-import-captions": {
     manifest: pireelImport,
@@ -161,6 +194,10 @@ export const sourcePackages = {
   "openpencil-merge-shades": {
     manifest: openpencilMergeShades,
     patchId: "e887a7ec447170201511411b2eaa72264e1341f562459f5938b7287dcb651149",
+  },
+  "openpencil-copy-all-text": {
+    manifest: openpencilCopyAllText,
+    patchId: "ecba6ccebccfedf70ed1946152e846a12fe8fe76e8becb01838f6177094b1b9f",
   },
   "openslide-agent-mentions": {
     manifest: openslideAgentMentions,
@@ -229,7 +266,7 @@ export const sourcePackages = {
   },
   "simple-sidebar": {
     manifest: simpleSidebar,
-    patchId: "623903d11baca80b1fc1acdb049c0db9ea7070af897854a8fe101dc93b21bd32",
+    patchId: "b7aff61ae760dd7f48dd74d313e4b6fafa6a615e53dbf4de93a029f6ef1b1a35",
   },
   "browser-element-picker": {
     manifest: browserElementPicker,
@@ -237,7 +274,7 @@ export const sourcePackages = {
   },
   "agent-inbox": {
     manifest: agentInbox,
-    patchId: "37a7b7b552b864251388300755d495f8671b76d1e678b359936ad3fa1272a343",
+    patchId: "e414efec6ab3ff0022750ddadf931df1277d75e6597d541c4a1ec8af1cdb804c",
   },
   "figcraft-classic": {
     manifest: figcraftClassic,
@@ -261,6 +298,10 @@ export const sourcePackages = {
     manifest: figcraftExportPresets,
     patchId: "a446f1223163035ff6acd6970cb93e8473a899ca8d8637dffb5234fbce1a80d6",
     previousPatchIds: ["686f52b2c3646d99ad0992a943d0d0aa92c121ee67009c9415972f5d3c385d98"],
+  },
+  "figcraft-pdf-page-order": {
+    manifest: figcraftPdfPageOrder,
+    patchId: "ec8f0689b34dd70cbaa0157d7cd5b5ce481a394214efd8fc1662b307d3d70a8f",
   },
   "figcraft-merge-shades": {
     manifest: figcraftMergeShades,
@@ -306,6 +347,10 @@ export const sourcePackages = {
   "pdfcraft-find-blanks": {
     manifest: pdfcraftFindBlanks,
     patchId: "eb832618d879fbe08bbfefb0589389af28b59149058cefd9608d6775ef74acd3",
+  },
+  "pdfcraft-find-duplicates": {
+    manifest: pdfcraftFindDuplicates,
+    patchId: "c425043513ea890093539fddb28cc6c7f9efe514aa1574359f3a8d472cb35e11",
   },
   "pdfcraft-interleave-scans": {
     manifest: pdfcraftInterleaveScans,
@@ -401,7 +446,7 @@ export const sourcePackages = {
   },
   "mailcraft-check-audience": {
     manifest: mailcraftCheckAudience,
-    patchId: "be4b805c0934307f5affab6c80afb87e9755dc55b4d0102690f990f473171e24",
+    patchId: "332f89dcd75643c08f70398079746a92cd14ae80710f41bf676f0c0214faf0c7",
   },
   "vectorcraft-compare-gaps": {
     manifest: vectorcraftCompareGaps,
@@ -413,7 +458,7 @@ export const sourcePackages = {
   },
   "lightcraft-focus-peaking": {
     manifest: lightcraftFocusPeaking,
-    patchId: "626ca74dcf678de137c876b5c301abd1c59b538c6fda2df5235e9f5749ad26d3",
+    patchId: "5490a578300b71b280a6384ccfc5a199dbd8b10ca4131952bedbe45cc6241b7e",
   },
   "lightcraft-blink-compare": {
     manifest: lightcraftBlinkCompare,
@@ -513,7 +558,8 @@ export const sourcePackages = {
   },
   "excalidraw-agent-mentions": {
     manifest: excalidrawAgentMentions,
-    patchId: "6aae98bfdeae30973bf82d9fd13f176ade698b5c1d52ddb10793b143bd7157aa",
+    patchId: "cdaaef48629c99ece1f6e3bbaba7f23084ee6dd32bf9cc4849ef5977aaae9277",
+    previousPatchIds: ["6aae98bfdeae30973bf82d9fd13f176ade698b5c1d52ddb10793b143bd7157aa"],
   },
   "excalidraw-paste-table": {
     manifest: excalidrawPasteTable,
@@ -521,7 +567,8 @@ export const sourcePackages = {
   },
   "excalidraw-insert-equation": {
     manifest: excalidrawInsertEquation,
-    patchId: "0ad59bb14189faafda700a3ef62c739b9f5f12da54ed4ae67b48df0b29b5e3e7",
+    patchId: "3155e3b96aead1bc350787ba771f52a4e8cc6ade0c997d1c3a163223d7c3a9ad",
+    previousPatchIds: ["0ad59bb14189faafda700a3ef62c739b9f5f12da54ed4ae67b48df0b29b5e3e7"],
   },
   "excalidraw-export-grid": {
     manifest: excalidrawExportGrid,
@@ -529,7 +576,8 @@ export const sourcePackages = {
   },
   "excalidraw-highlight-words": {
     manifest: excalidrawHighlightWords,
-    patchId: "b809c326e8b0b632cb34bc8686fee14eef3cd514cdf3dc6f773e917cc4ec6647",
+    patchId: "636db399009625cbdc5b23f1759d65846d4667ffad30442dbe1fb60a72dce583",
+    previousPatchIds: ["b809c326e8b0b632cb34bc8686fee14eef3cd514cdf3dc6f773e917cc4ec6647"],
   },
   "excalidraw-select-branch": {
     manifest: excalidrawSelectBranch,
@@ -584,10 +632,12 @@ export const t3Artwork = new Map<string, string>([
   ["3dad47ac443b0444f35c45e2302421cedbfd9d9eb905e0ac316e413db911058a", "simple-sidebar"],
   ["ae2616955742685b8c1e6b2f76efc7a8b5b2cf3fdcd23899cdd4a98995da1434", "simple-sidebar"],
   ["6afcb261248ac0e5a4338a2bac37258a489d715cd6595dd61d423e4d61d600ad", "simple-sidebar"],
+  ["623903d11baca80b1fc1acdb049c0db9ea7070af897854a8fe101dc93b21bd32", "simple-sidebar"],
   ["24e1274390c094a7db7a6eb95ba3ca67735a281471f3ee89b9f4ea7cce0e3c91", "simple-sidebar"],
   ["3adcd452d74a45e6d3a9bb069ca6b8f90212ecf4aa179420bcd1d485d41e38f6", "browser-element-picker"],
   ["57a3836e85f6d1005a863a98b1a67f89d836ad830435542c656729834d70474a", "sidebar"],
   ["0477981dc5bb9634adf132433970d060f6a91578048128a6ef85ba41b8d61db4", "inbox"],
+  ["37a7b7b552b864251388300755d495f8671b76d1e678b359936ad3fa1272a343", "agent-inbox"],
   ["a4122f8d558fa30dbdc1ab822c26e81aaf8f19d029a7fdc7dd5e1943cbdfe5e0", "agent-inbox"],
   ["dc35d30fe5ef2fc18b3c6039b8ca224edc5ae21f58c09d5cc1add6c3829aba2b", "agent-inbox"],
   ["c603bf14c779b3005975557ed8e4d046879ad2dc1ca8fcb2fc4f8bf72a06eff2", "rows"],

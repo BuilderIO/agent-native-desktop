@@ -270,12 +270,46 @@ describe("workspace area focus", () => {
     const control = document.createElement("button");
     control.id = "pending-request";
     control.textContent = "Submit";
-    area.element.append(control);
+    if (source === "conversation") {
+      // Timeline prompts sit in the scrolling timeline among other controls.
+      const timeline = conversationScroller(50);
+      const other = document.createElement("button");
+      other.style.cssText = "display: block; height: 100px";
+      timeline.append(control, other);
+      area.element.append(timeline);
+    } else area.element.append(control);
     control.focus();
     if (change === "disabled") control.disabled = true;
     else control.remove();
     const expected = destination === "composer" ? composer.button : area.button;
     await vi.waitFor(() => expect(document.activeElement).toBe(expected));
+  });
+
+  it("recovers focus from a removed list row to its neighbour without scrolling the list", async () => {
+    using fixture = setup();
+    fixture.area("composer", 2);
+    const panel = fixture.area("panel", 3);
+    const content = document.createElement("div");
+    content.setAttribute("data-right-panel-surface-content", "");
+    const list = document.createElement("div");
+    list.style.cssText = "height: 100px; overflow-y: auto";
+    const rows = Array.from({ length: 20 }, (_, index) => {
+      const row = document.createElement("button");
+      row.textContent = `Row ${index}`;
+      row.style.cssText = "display: block; height: 30px";
+      list.append(row);
+      return row;
+    });
+    content.append(list);
+    panel.element.append(content);
+    list.scrollTop = list.scrollHeight;
+    const removed = rows[18]!;
+    removed.focus({ preventScroll: true });
+    removed.remove();
+    const scrolled = list.scrollTop;
+    await vi.waitFor(() => expect(document.activeElement).not.toBe(document.body));
+    expect(list.scrollTop).toBe(scrolled);
+    expect([rows[17], rows[19]]).toContain(document.activeElement);
   });
 
   it("falls back to the main content when the whole area disappears", async () => {
@@ -413,4 +447,23 @@ describe("workspace area focus", () => {
     expect(document.activeElement).toBe(home);
     expect(outline(), "F6 onto the only, already focused area shows no ring").toBe("solid");
   });
+});
+
+it("focuses the visible launcher frame when the palette switches apps beside a composer", async () => {
+  using fixture = setup();
+  const composer = fixture.area("composer", 2);
+  composer.button.focus();
+  fixture.append('<iframe data-editor-id="excalidraw" inert></iframe>');
+  const palette = fixture.append("<div data-command-palette></div>");
+  fixture.controller.request({
+    area: "launcher-app",
+    selector: 'iframe[data-editor-id="excalidraw"]',
+  });
+  const frame = fixture.append('<iframe data-editor-id="excalidraw"></iframe>');
+  expect(
+    fixture.controller.focus("launcher-app", false, 'iframe[data-editor-id="excalidraw"]'),
+  ).toBe(false);
+  expect(document.activeElement).toBe(composer.button);
+  palette.remove();
+  await expect.poll(() => document.activeElement).toBe(frame);
 });

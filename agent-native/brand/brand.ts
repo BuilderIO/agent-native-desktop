@@ -14,6 +14,11 @@ export const adHocProductName = `${brand.name} Dev`;
 // Only product copy is replaced. Protocols, storage keys, package names and cloud
 // endpoints have independent semantics and cannot safely be relabelled.
 export const replacements: readonly (readonly [string, string])[] = [
+  // The upstream CLI uses this hint for both missing previews and missing archives.
+  [
+    "your GitHub token has access to pingdotgg/t3code",
+    "your GitHub token can read the release repository",
+  ],
   ["Agent-Native T3 Proof", brand.name],
   ["T3 Code Nightly", "Agent-Native Nightly"],
   ["T3 Code Beta", "Agent-Native Beta"],

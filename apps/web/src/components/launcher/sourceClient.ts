@@ -1,4 +1,9 @@
-import type { AppVerifyImportResult, ReviewedCommand, ScopedThreadRef } from "@t3tools/contracts";
+import type {
+  AppSetting,
+  AppVerifyImportResult,
+  ReviewedCommand,
+  ScopedThreadRef,
+} from "@t3tools/contracts";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import type { LocalWebId } from "@t3tools/shared/localWebApps";
 import type { ModListing } from "./submitListing";
@@ -122,6 +127,7 @@ export type SourceStatus = {
 type BuildCommand = "status" | "pause" | "resume" | "rebuild";
 type Request = {
   command?: BuildCommand;
+  waitForCommit?: boolean;
   /** A prerequisite Get stages the runtime without opening an app. */
   background?: boolean;
   /** A Get, or a chat edit in Auto mode, prepares an editor's source without a setup prompt. */
@@ -145,9 +151,11 @@ type Request = {
     | "reviewedDiscard"
     | ReviewedCommand
     | "reviewedApply"
+    | "verifyT3Stable"
     | "updates"
     | "localList"
     | "cliOpen"
+    | "cliRemoveMod"
     | "localWorkspace"
     | "localPreview"
     | "localOpen"
@@ -247,11 +255,14 @@ type Request = {
     | "catalog"
     | "bounds"
     | "studioRemove"
+    | "t3Remove"
     | "reviewRemove"
     | "opencodeRemove"
     | "developerToolRemove"
     | "localWebMods"
+    | "localWebHealth"
     | "localWebSetMod"
+    | "setAppSetting"
     | "localWebRemove"
     | "localWebEditWorkspace"
     | "localWebEditStatus"
@@ -273,6 +284,7 @@ type Request = {
     | "appflowySetMarkdown"
     | "appflowyAction"
     | "appflowyRemove"
+    | "appflowyRemoveLegacy"
     | "appflowySourceStatus"
     | "appflowySourcePrepare"
     | "appflowySourceReview"
@@ -317,6 +329,7 @@ type Request = {
     | "nativeExternalRollbackEdit"
     | "nativeExternalRemove"
     | "captureView";
+  change?: AppSetting;
   captureKind?: AppViewCaptureKind;
   guestWebContentsId?: number;
   frequency?: "daily" | "manual" | "weekly" | "now";
@@ -344,9 +357,13 @@ type Request = {
   macApp?: { name: string; url: string; icon?: string };
   reviewedCss?: string;
   reviewedDigest?: string;
+  account?: string;
+  includeDestination?: boolean;
+  selectedChange?: string;
   modUrl?: string;
   listingEdit?: { title: string; summary: string; icon: string };
   receiptId?: string;
+  profileEditId?: string;
   checkpointId?: string;
   blenderAction?: string;
   blenderParams?: Record<string, unknown>;
@@ -420,7 +437,11 @@ type Reply = Partial<SourceStatus> & {
   changed?: boolean;
   modDraft?: ProposedMod;
   proposalDigest?: string;
+  savedDigest?: string;
+  destination?: { account: string; name?: string; repo?: string };
+  files?: string[];
   receipt?: ReviewReceipt;
+  signInRequired?: "store" | "github";
   /** A submitted draft whose review status could not be read. */
   receiptError?: string;
   publicMods?: PublishedMod[];
@@ -457,6 +478,7 @@ type Reply = Partial<SourceStatus> & {
   name?: string;
   opened?: boolean;
   apps?: Array<{
+    isPrivate?: boolean;
     cliMods?: readonly { id: string; name: string }[];
     id: string;
     name: string;
@@ -468,6 +490,7 @@ type Reply = Partial<SourceStatus> & {
   crossOriginIsolated?: boolean;
   downloads?: boolean;
   verification?: AppVerifyImportResult;
+  editionId?: string;
   editionUrl?: string;
   css?: string;
   draftDigest?: string;
@@ -487,6 +510,8 @@ type Reply = Partial<SourceStatus> & {
   share?: { patch: string; base: string } | null;
   blender?: BlenderStatus;
   localWebMods?: readonly LocalWebModState[];
+  /** The guest's own server answered ("up"), did not ("down"), or cannot be asked ("unknown"). */
+  localWebHealth?: "up" | "down" | "unknown";
   localWebEdit?: LocalWebEditState;
   mailspring?: MailspringStatus;
   blenderResult?: Record<string, unknown>;
@@ -532,7 +557,11 @@ const bridge = (
       onLocalWebSelection?: (
         listener: (event: { id: LocalWebId; action: string; selection: string }) => void,
       ) => () => void;
-      onT3Update?: (listener: (phase: "running" | "succeeded" | "failed") => void) => () => void;
+      onT3Update?: (
+        listener: (
+          phase: "running" | "succeeded" | "failed" | "automatic" | "confirmed" | "mac",
+        ) => void,
+      ) => () => void;
       onT3WindowChange?: (listener: (separate: boolean) => void) => () => void;
     };
   }
@@ -548,7 +577,9 @@ export function onLocalWebSelection(
 ) {
   return bridge?.onLocalWebSelection?.(listener);
 }
-export function subscribeToT3Update(listener: (phase: "running" | "succeeded" | "failed") => void) {
+export function subscribeToT3Update(
+  listener: (phase: "running" | "succeeded" | "failed" | "automatic" | "confirmed" | "mac") => void,
+) {
   return bridge?.onT3Update?.(listener);
 }
 export function subscribeToT3Window(listener: (separate: boolean) => void) {

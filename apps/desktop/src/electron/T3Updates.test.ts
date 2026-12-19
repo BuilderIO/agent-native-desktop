@@ -33,6 +33,23 @@ async function fixture() {
   };
 }
 
+it("accepts only verified source containing the latest stable release", async () => {
+  await using test = await fixture();
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-verify-"));
+  const stable = createT3Updates(root.path, () => now, "0.1.16");
+  test.request.mockResolvedValueOnce(Response.json(release("0.1.17")));
+  await expect(stable.verifyStable()).rejects.toThrow("0.1.17");
+  test.request
+    .mockResolvedValueOnce(Response.json(release("0.1.16")))
+    .mockResolvedValueOnce(Response.json({ status: "diverged" }));
+  await expect(stable.verifyStable()).rejects.toThrow("verify");
+  test.request
+    .mockResolvedValueOnce(Response.json(release("0.1.16")))
+    .mockResolvedValueOnce(Response.json({ status: "ahead" }));
+  await expect(stable.verifyStable()).resolves.toBe("0.1.16");
+  expect(test.request.mock.calls[0]?.[0]).toMatch(/releases\/latest$/);
+});
+
 it("coalesces checks while keeping status and settings responsive", async () => {
   await using test = await fixture();
   const response = Promise.withResolvers<Response>();

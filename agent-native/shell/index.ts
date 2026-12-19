@@ -8,7 +8,6 @@ export {
   type AppMarkSize,
 } from "./AppIcon";
 export { ICON_STROKE, ShellIcon } from "./icons";
-export { AppsLauncher, type AppsLauncherProps } from "./AppsLauncher";
 export * from "./appProfile";
 export * from "./appUserStyles";
 export * from "./connectedWorkspaces";
@@ -22,7 +21,6 @@ export * from "./useWorkspaceAppEntries";
 export * from "./workspaceAccount";
 export * from "./workspaceAppSync.logic";
 export {
-  GUEST_STARTER_APPS,
   DISPATCH_STARTER_SETUP_APPS,
   DISPATCH_STARTER_SETUP_IDS,
   isDispatchStarterSetupId,
@@ -31,18 +29,6 @@ export {
   type DispatchStarterSetupOverrides,
 } from "./workspaceAppStarterSetup";
 
-export {
-  RAIL_BUTTON_CLASS,
-  WorkspaceAppRail,
-  type RailChatsDot,
-  type WorkspaceAppRailLabels,
-} from "./AppRail";
-export {
-  MenuItemText,
-  SidebarApps,
-  type SidebarAppsLabels,
-  type SidebarAppsProps,
-} from "./SidebarApps";
 export { SIDEBAR_SECTION_ADD_TRIGGER_CLASS, SidebarSectionTitle } from "./SidebarSectionTitle";
 export * from "./workspaceAppGroups";
 export {

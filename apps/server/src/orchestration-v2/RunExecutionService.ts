@@ -1,7 +1,4 @@
-import * as Option from "effect/Option";
 import * as AgentNativeApps from "../agentNativeApps/AgentNativeApps.ts";
-import { withReplicaSkill } from "../agentNativeApps/replicaSkill.ts";
-import { withModAuthoringSkill } from "../agentNativeApps/modAuthoringSkill.ts";
 import { makeAssistantStreamingFilter } from "./assistantStreaming.ts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
@@ -743,7 +740,7 @@ export const layer: Layer.Layer<
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
     const providerEventIngestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
     const serverSettings = yield* ServerSettings.ServerSettingsService;
-    const workspaceApps = yield* Effect.serviceOption(AgentNativeApps.AgentNativeApps);
+    const appTurnContext = yield* AgentNativeApps.makeTurnContext;
     const mcpAppModelContext = yield* McpAppModelContext.McpAppModelContext;
     const previewAgentActivity = yield* PreviewAgentActivity.PreviewAgentActivity;
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
@@ -1248,6 +1245,7 @@ export const layer: Layer.Layer<
         let firstRootProviderTurnId: ProviderTurnId | undefined;
         const analyticsContext = {
           runId: input.run.id,
+          threadId: input.run.threadId,
           modelSelection: input.modelSelection,
           runtimeMode: input.runtimePolicy.runtimeMode,
           interactionMode: input.runtimePolicy.interactionMode,
@@ -2298,13 +2296,13 @@ export const layer: Layer.Layer<
           mcpAppModelContext,
           input.run.threadId,
         );
-        const appGuide = Option.isSome(workspaceApps)
-          ? yield* workspaceApps.value.runtimeContext(
-              input.run.threadId,
-              input.session.driver === "pi" ? "mcp__t3-code__" : "",
-              input.runtimePolicy,
-            )
-          : "";
+        const workspaceApps = yield* appTurnContext({
+          threadId: input.run.threadId,
+          driver: input.session.driver,
+          runtimePolicy: input.runtimePolicy,
+          message: input.message,
+          originalMessage: input.originalMessage,
+        });
         const turnInput = {
           appThread: input.appThread,
           threadId: input.run.threadId,
@@ -2325,12 +2323,7 @@ export const layer: Layer.Layer<
           message: input.message,
           modelSelection: input.modelSelection,
           runtimePolicy: input.runtimePolicy,
-          workspaceApps: withModAuthoringSkill(
-            input.message.createdBy === "user"
-              ? withReplicaSkill(appGuide, input.message.text, input.runtimePolicy.cwd)
-              : appGuide,
-            input.originalMessage ?? input.message,
-          ),
+          workspaceApps,
           ...(appContext.length === 0 ? {} : { appContext }),
         };
         // Check after the context read: ingestion can settle the run while
@@ -2456,9 +2449,3 @@ export const layer: Layer.Layer<
     } satisfies RunExecutionServiceV2Shape);
   }),
 );
-
-/**
- * Clients send Stop without a reason; server callers acting for an agent
- * always set one, so a missing reason means a person stopped the run.
- */
-export const USER_STOP_REASON = "Stopped by user";

@@ -192,9 +192,13 @@ function timestamp(date: Date) {
 
 // Saved changes outlive editions, workspaces and chats. Only the private app data folder keeps them.
 export function createModHistory(dir: string, identity: { app: string; version: string }) {
-  async function list(): Promise<ModHistoryEntry[]> {
+  async function list(digest?: string): Promise<ModHistoryEntry[]> {
     const names = ((await missing(NodeFSP.readdir(dir))) ?? [])
-      .filter((name) => name.endsWith(".json") && entryName.test(name.slice(0, -5)))
+      .filter(
+        (name) =>
+          name.endsWith(digest ? "-" + digest.slice(0, 12) + ".json" : ".json") &&
+          entryName.test(name.slice(0, -5)),
+      )
       .sort();
     const entries: ModHistoryEntry[] = [];
     for (const name of names) {
@@ -234,6 +238,11 @@ export function createModHistory(dir: string, identity: { app: string; version: 
 
   return {
     list,
+    async authoredDigest(file: string) {
+      const digest = sha(await NodeFSP.readFile(file, "utf8"));
+      const entry = (await list(digest)).findLast((item) => item.sha256 === digest);
+      return entry?.kind === "edit" ? digest : undefined;
+    },
     // A draft that came from a bundled or imported mod is never the user's own change.
     async stage() {
       await NodeFSP.mkdir(dir, { recursive: true, mode: 0o700 });
@@ -574,6 +583,7 @@ export async function readModProposal(
   app: string,
   base: string,
   edit?: { reviewedDigest: string; title: string; summary: string; icon: string },
+  selectedChange?: string,
 ): Promise<{ mod: SourceModPackage; listing: ModListing } | undefined> {
   if (!NodePath.isAbsolute(workspace) || !commit.test(base))
     throw new Error("Invalid source workspace.");
@@ -619,6 +629,11 @@ export async function readModProposal(
   if (supplied?.screenshots !== undefined)
     throw new Error("Put promo images in tile-1.png and tile-2.png, not in mod.json.");
   const listing = parseListing(rawListing);
+  if (
+    selectedChange &&
+    (listing.entries.length !== 1 || listing.entries[0]?.sha256 !== selectedChange)
+  )
+    throw stale("this listing belongs to a different saved change. Keep it separate.");
   const tiles = [tile1, tile2];
   tiles.forEach((tile, index) => {
     const problem = pngProblem(tile);

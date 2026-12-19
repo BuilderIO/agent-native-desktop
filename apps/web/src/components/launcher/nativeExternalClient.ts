@@ -1,3 +1,4 @@
+import { nativeToolListings } from "@t3tools/shared/storeModListings";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
@@ -10,7 +11,9 @@ export type NativeExternalAppId =
   | "brave"
   | "lapce"
   | "codeedit"
+  | "drawio"
   | "compositor"
+  | "bruno"
   | "rustyfiles"
   | "musescore"
   | "helio"
@@ -38,6 +41,8 @@ export interface NativeExternalAppStatus {
   readonly profileDir: string;
   readonly editableWorkspace: string;
   readonly canRollbackEdit: boolean;
+  readonly profileEditId?: string;
+  readonly restoredEditId?: string;
   readonly enabledMods: readonly string[];
   readonly mods: readonly NativeExternalModStatus[];
 }
@@ -113,6 +118,11 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
           "Add a blues scale you can edit. Use this if you haven’t added custom scales yet.",
         ),
       },
+      {
+        id: "arpeggio-patterns",
+        name: msg("Arpeggio patterns"),
+        summary: msg("Try five arpeggio patterns on selected chords."),
+      },
     ],
   },
   {
@@ -124,7 +134,18 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     summary: msg("Edit multitrack audio offline in an isolated workspace on an Apple silicon Mac."),
     category: msg("Audio"),
     storeEnabled: true,
-    mods: [],
+    mods: [
+      {
+        id: "detect-plosives",
+        name: msg("Detect plosives"),
+        summary: msg("Label the pops and thumps in a voice recording so you can fix each one."),
+      },
+      {
+        id: "tame-sibilance",
+        name: msg("Tame sibilance"),
+        summary: msg("Soften harsh S and SH sounds in a voice recording."),
+      },
+    ],
   },
   {
     id: "mixxx",
@@ -152,7 +173,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     version: "1.26b",
     source: "https://github.com/zen-browser/desktop",
     website: "https://zen-browser.app/",
-    summary: msg("Browse in workspaces with vertical tabs and split views."),
+    summary: msg("A Firefox-based browser with workspaces and split views."),
     category: msg("Browser"),
     storeEnabled: true,
     mods: [
@@ -223,7 +244,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     version: "1.101.66",
     source: "https://github.com/brave/brave-browser",
     website: "https://brave.com/",
-    summary: msg("Block trackers and ask Leo about the page you’re reading."),
+    summary: msg("Block ads and trackers for faster, more private browsing."),
     category: msg("Browser"),
     storeEnabled: true,
     mods: [
@@ -257,7 +278,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     version: "1.33.0",
     source: "https://github.com/zed-industries/zed",
     website: "https://zed.dev/",
-    summary: msg("Edit code in a native GPU-accelerated editor with an isolated profile."),
+    summary: msg("Edit code in a high-performance editor with an isolated profile."),
     category: msg("Developer tools"),
     storeEnabled: true,
     mods: [
@@ -309,7 +330,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     version: "1.4.0",
     source: "https://github.com/ghostty-org/ghostty",
     website: "https://ghostty.org/",
-    summary: msg("Run a fast native macOS terminal with an isolated Agent-Native config."),
+    summary: msg("A fast, GPU-accelerated terminal with a native interface."),
     category: msg("Developer tools"),
     storeEnabled: true,
     mods: [
@@ -362,6 +383,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     category: msg("Developer tools"),
     storeEnabled: true,
     mods: [
+      ...nativeToolListings.filter((mod) => mod.appId === "lapce"),
       {
         id: "focused-defaults",
         name: msg("Focused editor defaults"),
@@ -393,6 +415,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     category: msg("Developer tools"),
     storeEnabled: true,
     mods: [
+      ...nativeToolListings.filter((mod) => mod.appId === "codeedit"),
       {
         id: "focused-defaults",
         name: msg("Focused editor defaults"),
@@ -411,6 +434,17 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     ],
   },
   {
+    id: "drawio",
+    name: "draw.io Desktop",
+    version: "32.8.8",
+    source: "https://github.com/jgraph/drawio-desktop",
+    website: "https://www.drawio.com/",
+    summary: msg("Draw flowcharts offline and import Visio (.vsdx) files on an Apple silicon Mac."),
+    category: msg("Design"),
+    storeEnabled: true,
+    mods: nativeToolListings.filter((mod) => mod.appId === "drawio"),
+  },
+  {
     id: "compositor",
     name: "Compositor",
     version: "1.9.5",
@@ -422,6 +456,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     category: msg("Design"),
     storeEnabled: true,
     mods: [
+      ...nativeToolListings.filter((mod) => mod.appId === "compositor"),
       {
         id: "follow-system",
         name: msg("Match Mac appearance"),
@@ -435,6 +470,17 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     ],
   },
   {
+    id: "bruno",
+    name: "Bruno",
+    version: "4.4.0",
+    source: "https://github.com/usebruno/bruno",
+    website: "https://www.usebruno.com/",
+    summary: msg("Test APIs and keep collections in local files alongside your code."),
+    category: msg("Developer tools"),
+    storeEnabled: true,
+    mods: nativeToolListings.filter((mod) => mod.appId === "bruno"),
+  },
+  {
     id: "rustyfiles",
     name: "RustyFiles",
     version: "1.3.0",
@@ -446,6 +492,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     category: msg("Productivity"),
     storeEnabled: true,
     mods: [
+      ...nativeToolListings.filter((mod) => mod.appId === "rustyfiles"),
       {
         id: "solid-surface",
         name: msg("Solid windows"),
@@ -479,6 +526,12 @@ export const nativeExternalCatalog: readonly ArtcraftApp[] = nativeExternalListi
   }),
 );
 
+export const nativeAccessibility = {
+  granted: async () =>
+    (await window.desktopBridge?.getComputerUsePermissions())?.accessibility === true,
+  request: async () => window.desktopBridge?.requestComputerUsePermission("accessibility"),
+};
+
 export function isExternalNativeApp(app: { readonly id: string }): app is {
   readonly id: NativeExternalAppId;
 } {
@@ -494,27 +547,26 @@ export function isExternalNativeStoreEnabled(id: string): boolean {
 }
 
 async function request(
-  action:
-    | "nativeExternalStatus"
-    | "nativeExternalInstall"
-    | "nativeExternalSetMod"
-    | "nativeExternalRollbackEdit",
+  action: "nativeExternalStatus" | "nativeExternalSetMod" | "nativeExternalRollbackEdit",
   id: NativeExternalAppId,
-  extra?: { readonly slug?: string; readonly enabled?: boolean },
+  extra?: { readonly slug?: string; readonly enabled?: boolean; readonly profileEditId?: string },
 ): Promise<NativeExternalAppStatus> {
   const reply = await source({ action, id, ...extra });
-  if (!reply.nativeExternal) throw new Error(`Missing status for ${id}.`);
+  if (reply.nativeExternal?.id !== id) throw new Error(`Missing status for ${id}.`);
   return reply.nativeExternal;
 }
 
 export const nativeExternalStatus = (id: NativeExternalAppId) =>
   request("nativeExternalStatus", id);
-export const nativeExternalInstall = (id: NativeExternalAppId) =>
-  request("nativeExternalInstall", id);
-export const nativeExternalSetMod = (id: NativeExternalAppId, modId: string, enabled: boolean) =>
-  request("nativeExternalSetMod", id, { slug: modId, enabled });
-export const nativeExternalRollbackEdit = (id: NativeExternalAppId) =>
-  request("nativeExternalRollbackEdit", id);
+export async function nativeExternalSetMod(
+  id: NativeExternalAppId,
+  modId: string,
+  enabled: boolean,
+) {
+  return request("nativeExternalSetMod", id, { slug: modId, enabled });
+}
+export const nativeExternalRollbackEdit = (id: NativeExternalAppId, profileEditId?: string) =>
+  request("nativeExternalRollbackEdit", id, profileEditId ? { profileEditId } : {});
 
 export async function nativeExternalPrepareEdit(id: NativeExternalAppId): Promise<{
   readonly status: NativeExternalAppStatus;
@@ -522,7 +574,7 @@ export async function nativeExternalPrepareEdit(id: NativeExternalAppId): Promis
   readonly prompt: string;
 }> {
   const reply = await source({ action: "nativeExternalPrepareEdit", id });
-  if (!reply.nativeExternal || !reply.workspace || !reply.prompt) {
+  if (reply.nativeExternal?.id !== id || !reply.workspace || !reply.prompt) {
     throw new Error(`Could not open ${id} profile customization.`);
   }
   return {
@@ -530,4 +582,27 @@ export async function nativeExternalPrepareEdit(id: NativeExternalAppId): Promis
     workspace: reply.workspace,
     prompt: reply.prompt,
   };
+}
+
+/** Settings-only offers no longer shown to new users. Installed users keep management, undo and support. */
+const retiredNativeMods: ReadonlyMap<NativeExternalAppId, ReadonlySet<string>> = new Map([
+  ["brave", new Set(["clean-toolbar", "compact-chrome", "vertical-tabs"])],
+  ["codeedit", new Set(["focused-defaults", "minimal-chrome", "terminal-comfort"])],
+  ["compositor", new Set(["follow-system", "navigator"])],
+  ["ghostty", new Set(["macos-comfort"])],
+  ["lapce", new Set(["focused-defaults", "minimal-chrome", "modal-editing"])],
+  ["rustyfiles", new Set(["adaptive-layout", "solid-surface"])],
+  ["zed", new Set(["minimal-focus", "quiet-defaults"])],
+  ["zen", new Set(["arc-command-chrome", "compact-sidebar", "dual-toolbar", "right-sidebar"])],
+]);
+
+export function isRetiredNativeMod(appId: string, modId: string): boolean {
+  return (
+    (retiredNativeMods as ReadonlyMap<string, ReadonlySet<string>>).get(appId)?.has(modId) === true
+  );
+}
+
+/** Mods a new user can find and Get. Use `nativeExternalListing` to manage what is installed. */
+export function nativeExternalDiscoveryMods(id: string): readonly NativeExternalModCopy[] {
+  return (listingById.get(id)?.mods ?? []).filter((mod) => !isRetiredNativeMod(id, mod.id));
 }

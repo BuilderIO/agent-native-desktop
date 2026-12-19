@@ -1,3 +1,8 @@
+import type { StoreMod } from "../launcher/storeModCatalog";
+import type { OrchestrationV2ConversationMessage } from "@t3tools/contracts";
+import { requestMentionedMod } from "../chat/composerMods";
+import { requestStoreGet } from "../launcher/storeGet";
+import { useNavigateToLauncher } from "../../hooks/useNavigateToLauncher";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { randomUUID } from "~/lib/utils";
@@ -28,32 +33,35 @@ import {
   setWorkspaceAppEnvironment,
 } from "@agent-native/shell";
 import { captureVisibleApp } from "./captureVisibleApp";
-import { buildSourceEdits } from "../launcher/applySourceDraft";
+import { applyVisibleSource } from "./applyVisibleSource";
+import { createShownChats, holdForShownChat } from "./shownChats";
 import { ChatGitHubImport } from "../launcher/CommunityApps";
+import { GithubSearchConsent } from "../launcher/GithubSearchConsent";
 import { reopenRecentApp } from "../launcher/reopenRecent";
-import { prepareAttachedSource } from "../launcher/prepareAttachedSource";
-import { acquireFromChat } from "../launcher/installChat";
+import { prepareAttachedSource, setVisibleAppSetting } from "../launcher/prepareAttachedSource";
+import { acquireAppForMessage } from "../chat/composerApps";
+import { environmentThreadDetails } from "~/state/threads";
 import {
-  stageVerifiedLocalPreview,
-  visibleChatEditor,
-  visibleSourceWorkspace,
-  waitForModLoaded,
-} from "../launcher/library";
+  importForInstall,
+  isInstallThread,
+  sessionForThread,
+  matchesInstallRun,
+  hasQueuedInstall,
+} from "../launcher/installSession";
+import { stageVerifiedLocalPreview } from "../launcher/library";
 import { hasSource, source } from "../launcher/sourceClient";
 import { readProject, readThreadShell } from "~/state/entities";
-import {
-  latestSourceTurn,
-  preparedSourceCheckout,
-  settledSourceTurns,
-} from "../launcher/sourceTurn";
 import { writeDBeaverScript } from "../launcher/dbeaverClient";
+import { claimModTool } from "../launcher/modInstall";
 import { appControl } from "../launcher/liveAppState";
 import { useAdaptationHost } from "../launcher/useAdaptationHost";
 import { reviewedModsForAgent } from "../launcher/useReviewedMods";
+import { manageInstalledApp, permitsBackgroundTool } from "../launcher/backgroundAction";
 import { manageApp } from "../launcher/manageApp";
 import {
   createVisibleContent,
   editVisibleSelection,
+  editorScene,
   readSelectedChart,
   readVisibleScene,
   setVisibleBackground,
@@ -62,8 +70,11 @@ import {
 import {
   AppAcquireRequest,
   AppControlRequest,
+  AppSettingRequest,
   AppRecentRequest,
   ChatTabsRequest,
+  type AppGithubSearchAnswer,
+  AppGithubSearchRequest,
   AppImportRequest,
   AppManageRequest,
   AppVerifyImportRequest,
@@ -94,8 +105,10 @@ const decodeInput = Schema.decodeUnknownSync(
   Schema.Union([
     AppAcquireRequest,
     AppControlRequest,
+    AppSettingRequest,
     AppRecentRequest,
     ChatTabsRequest,
+    AppGithubSearchRequest,
     AppImportRequest,
     AppManageRequest,
     AppVerifyImportRequest,
@@ -121,6 +134,21 @@ const decodeInput = Schema.decodeUnknownSync(
   ]),
 );
 
+// Each does nothing until its chat is on screen, so it can safely wait for the person to return.
+const CANVAS_OPERATIONS = new Set<string | undefined>([
+  "createContent",
+  "editSelection",
+  "updateElements",
+  "setBackground",
+  "readElements",
+]);
+
+function previousUser(messages: readonly OrchestrationV2ConversationMessage[] | undefined) {
+  if (!messages) return;
+  const last = messages.findLastIndex((message) => message.role === "user");
+  return messages.findLast((message, index) => index < last && message.role === "user");
+}
+
 export function WorkspaceAppAutomation({
   environmentId,
   visibleThreadId,
@@ -137,17 +165,40 @@ export function WorkspaceAppAutomation({
     repo: string;
     settle: (result: { status: "opened" | "failed"; detail?: string }) => void;
   } | null>(null);
+  const [githubSearch, setGithubSearch] = useState<{
+    requestId: string;
+    environmentId: EnvironmentId;
+    threadId: string;
+    suggested: string;
+    controller: AbortController;
+    answer: (answer: typeof AppGithubSearchAnswer.Type) => void;
+  } | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A pending search prompt is declined when its originating chat is no longer visible.
+  useEffect(() => {
+    if (githubSearch && githubSearch.threadId !== visibleThreadId) githubSearch.controller.abort();
+  }, [githubSearch, visibleThreadId]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Stop a pending desktop request when its originating chat is no longer visible.
   useEffect(() => {
     if (githubImport && githubImport.threadId !== visibleThreadId) githubImport.cancelIfPending();
   }, [githubImport, visibleThreadId]);
   const isVisible = useEffectEvent((threadId: string) => visibleThreadId === threadId);
+  const [chats] = useState(createShownChats);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- releases desktop requests waiting for the person to return to their chat
+  useEffect(() => {
+    chats.show(
+      environmentId && visibleThreadId
+        ? scopeThreadRef(environmentId, ThreadId.make(visibleThreadId))
+        : null,
+    );
+  }, [chats, environmentId, visibleThreadId]);
   const registry = useContext(RegistryContext);
   const router = useRouter();
-  const openThread = useEffectEvent((params: { environmentId: EnvironmentId; threadId: string }) =>
-    router.navigate({ to: "/$environmentId/$threadId", params }),
-  );
   const host = useAdaptationHost(null);
+  const navigate = useNavigateToLauncher();
+  const getMod = useEffectEvent(async (mod: StoreMod) => {
+    await navigate("store");
+    requestStoreGet("mods", mod.name, mod.id, mod.modFor);
+  });
   const installReviewed = useEffectEvent((ids: readonly string[]) =>
     reviewedModsForAgent.install(ids, { router, host }),
   );
@@ -160,7 +211,9 @@ export function WorkspaceAppAutomation({
     const atom = previewEnvironment.workspaceAppRequests({ environmentId, input: { clientId } });
     let disposed = false;
     let cancelImport: (() => void) | undefined;
+    let cancelGithubSearch: (() => void) | undefined;
     const handled = new Set<string>();
+    const closed = new AbortController();
     const unsubscribe = registry.subscribe(
       atom,
       (result) => {
@@ -172,7 +225,43 @@ export function WorkspaceAppAutomation({
           let response;
           try {
             const input = decodeInput(request.input);
-            const visibleThread = isVisible(request.threadId);
+            const installThread = scopeThreadRef(environmentId, ThreadId.make(request.threadId));
+            const allowed = permitsBackgroundTool(installThread, input);
+            let gaveUp = false;
+            let scene: symbol | undefined;
+            const onScreen = () =>
+              !gaveUp &&
+              !disposed &&
+              isVisible(request.threadId) &&
+              (scene === undefined || scene === editorScene());
+            if (
+              allowed &&
+              ((input.operation === "acquireApp" && !isInstallThread(installThread)) ||
+                // Setup starts only with its chat and editor on screen; leaving within the first
+                // seconds must defer it to the return, not fail it.
+                input.operation === "prepareSource" ||
+                CANVAS_OPERATIONS.has(input.operation))
+            ) {
+              const held = holdForShownChat({
+                chats,
+                registry,
+                thread: installThread,
+                isShown: () => isVisible(request.threadId),
+                timeoutMs: request.timeoutMs,
+                connection: atom,
+                connectionId,
+                signal: closed.signal,
+              });
+              // A request that gave up is refused below as hidden, even if the chat is back.
+              if (held) {
+                const editing =
+                  input.operation === "updateElements" || input.operation === "setBackground";
+                if (editing) scene = chats.whenLeft(installThread)?.scene;
+                gaveUp = !(await held) || (editing && !scene);
+              }
+              if (disposed) return;
+            }
+            const visibleThread = allowed && onScreen();
             if (
               visibleThread &&
               (input.operation === "liveContext"
@@ -180,115 +269,131 @@ export function WorkspaceAppAutomation({
                 : input.operation === undefined && peekWorkspaceAppView()?.appId !== input.app)
             )
               cancelWorkspaceAppRouting();
-            if (input.operation === "captureVisibleApp") {
-              response = await captureVisibleApp(() => !disposed && isVisible(request.threadId));
+            if (!allowed) {
+              response = {
+                status: "unavailable",
+                message: m(msg("The pane request was invalid.")),
+              };
+            } else if (
+              ((input.operation === "acquireApp" && input.action === "get") ||
+                (input.operation === "appControl" && input.action === "installMod") ||
+                input.operation === "importGithubApp") &&
+              (!(await matchesInstallRun(installThread, input.installRunId)) || disposed)
+            ) {
+              response = {
+                status: "unavailable",
+                // oxlint-disable-next-line t3code/no-untranslated-copy -- Private tool result for the agent.
+                message: "This selection belongs to another turn.",
+              };
+            } else if (input.operation === "captureVisibleApp") {
+              response = await captureVisibleApp(onScreen);
             } else if (input.operation === "createContent") {
               response = await createVisibleContent(
                 input,
                 request.threadId,
                 environmentId,
-                () => !disposed && isVisible(request.threadId),
+                onScreen,
               );
+            } else if (input.operation === "setAppSetting") {
+              response = {
+                applied: await setVisibleAppSetting(installThread, input, onScreen),
+              };
             } else if (input.operation === "prepareSource") {
               response = await prepareAttachedSource(
                 { environmentId, threadId: ThreadId.make(request.threadId) },
                 input,
-                () => !disposed && isVisible(request.threadId),
+                onScreen,
               );
             } else if (input.operation === "applySource") {
-              // Builds the visible side chat's checkout only when this chat's latest turn started
-              // clean; earlier unsaved edits fall back to Review. The owner is read again after
-              // waiting, so a closed or switched chat never builds, and a build another turn
-              // started reports no changes of its own.
-              const owner = () => {
-                const app = !disposed && isVisible(request.threadId) ? visibleChatEditor() : null;
-                const checkout =
-                  app &&
-                  (visibleSourceWorkspace() ?? preparedSourceCheckout(app, request.threadId));
-                return app && checkout ? { app, checkout } : null;
-              };
-              const before = visibleThread ? owner() : null;
-              if (before) await settledSourceTurns(before.app, before.checkout, request.threadId);
-              const after = before && owner();
-              const id = after?.app === before?.app ? (after?.app ?? null) : null;
-              const workspace =
-                after?.checkout === before?.checkout ? (after?.checkout ?? null) : null;
-              const turn =
-                id && workspace ? latestSourceTurn(id, workspace, request.threadId) : null;
-              const built =
-                id && workspace && turn?.digest === ""
-                  ? await buildSourceEdits(id, workspace, undefined, turn.messageId)
-                  : null;
-              response =
-                !id || !workspace
-                  ? { applied: false, reason: "failed" }
-                  : !built
-                    ? { applied: false, reason: "changed" }
-                    : built.applied
-                      ? built.owner === turn?.messageId
-                        ? {
-                            applied: true,
-                            // Saved is not loaded: report whether the open app reloaded the new
-                            // build, so the agent checks the screen before claiming success.
-                            loaded: await waitForModLoaded(built.changeId, 15_000),
-                          }
-                        : { applied: false, reason: "clean" }
-                      : built;
+              response = await applyVisibleSource(
+                installThread,
+                input,
+                () =>
+                  !disposed &&
+                  isVisible(request.threadId) &&
+                  registry
+                    .get(environmentThreadDetails.quietThreadAtom(installThread))
+                    ?.projection.messages.findLast((message) => message.role === "user")?.id ===
+                    input.messageId,
+              );
             } else if (input.operation === "readSelection") {
               response = readSelectedChart(request.threadId);
             } else if (input.operation === "editSelection") {
-              response = {
-                applied: await editVisibleSelection(
-                  input,
-                  () => !disposed && isVisible(request.threadId),
-                ),
-              };
+              response = await editVisibleSelection(input, onScreen);
             } else if (input.operation === "updateElements") {
-              response = await updateVisibleScene(
-                input,
-                () => !disposed && isVisible(request.threadId),
-              );
+              response = await updateVisibleScene(input, onScreen);
             } else if (input.operation === "setBackground") {
-              response = {
-                applied: await setVisibleBackground(
-                  input,
-                  () => !disposed && isVisible(request.threadId),
-                ),
-              };
+              response = await setVisibleBackground(input, onScreen);
             } else if (input.operation === "appControl") {
               // App state and controls belong to the app, not to a chat on screen, so a hidden or
               // background chat reaches them too.
-              response = await appControl(input, {
-                threadId: request.threadId,
-                threadKey: scopedThreadKey(
-                  scopeThreadRef(environmentId, request.threadId as ThreadId),
-                ),
-                installReviewed,
-              });
+              const messages = () =>
+                registry.get(environmentThreadDetails.quietThreadAtom(installThread))?.projection
+                  .messages;
+              const lastUser = () =>
+                (messages() ?? []).findLast((message) => message.role === "user");
+              const previous = input.action === "installMod" ? previousUser(messages()) : undefined;
+              response = await (claimModTool(installThread, input) ??
+                requestMentionedMod(input, lastUser, onScreen, getMod, previous, () =>
+                  matchesInstallRun(installThread, input.installRunId),
+                ) ??
+                appControl(input, {
+                  threadId: request.threadId,
+                  threadKey: scopedThreadKey(installThread),
+                  current: () =>
+                    !disposed &&
+                    !!input.runId &&
+                    !!input.messageId &&
+                    readThreadShell(installThread)?.runtime?.activeRunId === input.runId &&
+                    lastUser()?.id === input.messageId,
+                  installReviewed,
+                }));
+              if (
+                (input.action === "installMod" || input.action === "state") &&
+                response.status === "ok" &&
+                hasQueuedInstall(installThread)
+              )
+                response = {
+                  ...response,
+                  message:
+                    response.message +
+                    " More selections are queued. Give a brief update without asking what’s next.",
+                };
             } else if (input.operation === "acquireApp") {
-              response = await acquireFromChat(
-                scopeThreadRef(environmentId, ThreadId.make(request.threadId)),
-                input.app,
-                input.action,
-                () => !disposed && isVisible(request.threadId),
+              response = await acquireAppForMessage(installThread, input, onScreen, () =>
+                registry
+                  .get(environmentThreadDetails.quietThreadAtom(installThread))
+                  ?.projection.messages.findLast((message) => message.role === "user"),
               );
+              if (input.action === "get" && hasQueuedInstall(installThread))
+                response = { ...response, morePending: true };
             } else if (input.operation === "openRecentApp") {
               response =
                 isVisible(request.threadId) && environmentId
-                  ? await reopenRecentApp(input, environmentId, openThread)
+                  ? await reopenRecentApp(input, environmentId, router, onScreen)
                   : { status: "unavailable" };
             } else if (input.operation === "dbeaverScript") {
               response = isVisible(request.threadId)
                 ? await writeDBeaverScript(input.sql, input.name)
                 : { status: "unavailable" };
             } else if (input.operation === "manageApp") {
-              response = isVisible(request.threadId)
-                ? await manageApp(input)
-                : {
-                    status: "unavailable",
-                    // oxlint-disable-next-line t3code/no-untranslated-copy -- tool result read by the agent
-                    message: "This chat is not visible.",
-                  };
+              response =
+                input.target === "installed"
+                  ? await manageInstalledApp(
+                      scopeThreadRef(environmentId, ThreadId.make(request.threadId)),
+                      input,
+                      onScreen,
+                    )
+                  : isVisible(request.threadId)
+                    ? await manageApp({
+                        ...input,
+                        thread: scopeThreadRef(environmentId, ThreadId.make(request.threadId)),
+                      })
+                    : {
+                        status: "unavailable",
+                        // oxlint-disable-next-line t3code/no-untranslated-copy -- tool result read by the agent
+                        message: "This chat is not visible.",
+                      };
             } else if (input.operation === "tabs") {
               response = isVisible(request.threadId)
                 ? await runChatTabAction(
@@ -305,9 +410,11 @@ export function WorkspaceAppAutomation({
             } else if (input.operation === "verifyImport") {
               const ref = { environmentId, threadId: ThreadId.make(request.threadId) };
               const thread = readThreadShell(ref);
+              const imported = sessionForThread(ref)?.imported;
               const workspace =
                 hasSource && thread?.projectId === input.projectId
-                  ? readProject({ environmentId, projectId: input.projectId })?.workspaceRoot
+                  ? (imported?.workspace ??
+                    readProject({ environmentId, projectId: input.projectId })?.workspaceRoot)
                   : undefined;
               if (!workspace) {
                 response = {
@@ -322,6 +429,16 @@ export function WorkspaceAppAutomation({
                     workspace,
                     ...(input.waitMs === undefined ? {} : { waitMs: input.waitMs }),
                   });
+                  if (imported)
+                    imported.preview =
+                      verification?.appId === imported.id &&
+                      verification.status === "ready" &&
+                      verification.previewUrl
+                        ? {
+                            url: verification.previewUrl,
+                            crossOriginIsolated: verification.crossOriginIsolated === true,
+                          }
+                        : undefined;
                   if (verification?.appId) {
                     // An empty url withdraws any readiness an earlier attempt staged.
                     const url =
@@ -348,35 +465,69 @@ export function WorkspaceAppAutomation({
                   };
                 }
               }
-            } else if (input.operation === "importGithubApp") {
+            } else if (input.operation === "searchGithubApps") {
+              // Consent is a visible choice in the originating chat; anywhere else nothing is sent.
               response = isVisible(request.threadId)
-                ? await new Promise((settle) => {
-                    cancelImport?.();
+                ? await new Promise<typeof AppGithubSearchAnswer.Type>((settle) => {
+                    cancelGithubSearch?.();
                     const controller = new AbortController();
-                    let opened = false;
-                    const cancel = () => {
-                      controller.abort();
-                      settle({ status: "failed" });
+                    const answer = (result: typeof AppGithubSearchAnswer.Type) => {
+                      if (controller.signal.aborted && result.status === "approved") return;
+                      cancelGithubSearch = undefined;
+                      settle(result);
+                      setGithubSearch((current) =>
+                        current?.controller === controller ? null : current,
+                      );
                     };
-                    cancelImport = cancel;
-                    setGithubImport({
+                    // Leaving the chat or a newer request declines this one: it never authorizes.
+                    controller.signal.addEventListener(
+                      "abort",
+                      () => answer({ status: "declined" }),
+                      { once: true },
+                    );
+                    cancelGithubSearch = () => controller.abort();
+                    setGithubSearch({
                       requestId: request.requestId,
                       environmentId,
                       threadId: request.threadId,
-                      repo: input.repo,
-                      signal: controller.signal,
-                      cancelIfPending() {
-                        if (!opened) cancel();
-                      },
-                      settle(result) {
-                        if (result.status === "opened") opened = true;
-                        settle(result);
-                      },
+                      suggested: input.terms,
+                      controller,
+                      answer,
                     });
                   })
                 : { status: "unavailable" };
+            } else if (input.operation === "importGithubApp") {
+              const origin = { environmentId, threadId: ThreadId.make(request.threadId) };
+              response = isInstallThread(origin)
+                ? await importForInstall(origin, input.repo)
+                : isVisible(request.threadId)
+                  ? await new Promise((settle) => {
+                      cancelImport?.();
+                      const controller = new AbortController();
+                      let opened = false;
+                      const cancel = () => {
+                        controller.abort();
+                        settle({ status: "failed" });
+                      };
+                      cancelImport = cancel;
+                      setGithubImport({
+                        requestId: request.requestId,
+                        environmentId,
+                        threadId: request.threadId,
+                        repo: input.repo,
+                        signal: controller.signal,
+                        cancelIfPending() {
+                          if (!opened) cancel();
+                        },
+                        settle(result) {
+                          if (result.status === "opened") opened = true;
+                          settle(result);
+                        },
+                      });
+                    })
+                  : { status: "unavailable" };
             } else if (input.operation === "readElements") {
-              response = await readVisibleScene(() => !disposed && isVisible(request.threadId));
+              response = await readVisibleScene(onScreen);
             } else if (input.operation === "liveContext") {
               const visiblePane = () =>
                 effectiveWorkspaceAppMode() === "panel" ? peekWorkspaceAppView() : null;
@@ -500,24 +651,42 @@ export function WorkspaceAppAutomation({
     const stopSync = onWorkspaceAppGuestReady(sync);
     return () => {
       disposed = true;
+      closed.abort();
       cancelImport?.();
+      cancelGithubSearch?.();
       unsubscribe();
       stopSync();
       sync.dispose();
       stopAccountChanges();
       stopPreferences();
     };
-  }, [registry, environmentId]);
-  return githubImport &&
-    githubImport.environmentId === environmentId &&
-    githubImport.threadId === visibleThreadId &&
-    !githubImport.signal.aborted ? (
-    <ChatGitHubImport
-      key={githubImport.requestId}
-      signal={githubImport.signal}
-      repo={githubImport.repo}
-      onSettled={githubImport.settle}
-      close={() => setGithubImport((current) => (current === githubImport ? null : current))}
-    />
-  ) : null;
+  }, [registry, environmentId, router, chats]);
+  const searching =
+    githubSearch &&
+    githubSearch.environmentId === environmentId &&
+    githubSearch.threadId === visibleThreadId &&
+    !githubSearch.controller.signal.aborted;
+  return (
+    <>
+      {searching ? (
+        <GithubSearchConsent
+          key={githubSearch.requestId}
+          suggested={githubSearch.suggested}
+          onAnswer={githubSearch.answer}
+        />
+      ) : null}
+      {githubImport &&
+      githubImport.environmentId === environmentId &&
+      githubImport.threadId === visibleThreadId &&
+      !githubImport.signal.aborted ? (
+        <ChatGitHubImport
+          key={githubImport.requestId}
+          signal={githubImport.signal}
+          repo={githubImport.repo}
+          onSettled={githubImport.settle}
+          close={() => setGithubImport((current) => (current === githubImport ? null : current))}
+        />
+      ) : null}
+    </>
+  );
 }

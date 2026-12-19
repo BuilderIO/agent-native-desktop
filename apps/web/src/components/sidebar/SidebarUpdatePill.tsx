@@ -29,6 +29,7 @@ import {
   shouldToastDesktopUpdateActionResult,
 } from "../desktopUpdate.logic";
 import {
+  checkLocalUpdate,
   confirmDesktopAction,
   desktopUpdateTooltip,
   showDesktopUpdateDownloadedToast,
@@ -362,36 +363,14 @@ function SidebarUpdateControl() {
       setIsCheckAnimationLatched(true);
       setCheckAnimationKey((key) => key + 1);
     }
-    const appCheck = bridge
-      .checkForUpdate()
-      .then((result) => {
-        if (result.checked) return;
-        toastManager.add(
-          stackedThreadToast({
-            type: "error",
-            title: gt("Could not check for updates"),
-            description:
-              updatesDenial ??
-              result.state.message ??
-              gt("Automatic updates are not available in this build."),
-          }),
-        );
-      })
-      .catch((error) => {
-        toastManager.add(
-          stackedThreadToast({
-            type: "error",
-            title: gt("Could not check for updates"),
-            description: thrownErrorMessage(error, m) ?? gt("Update check failed."),
-          }),
-        );
-      });
+    const appCheck = checkLocalUpdate(bridge, updatesDenial);
     setProviderCheck("button");
     const providersChecked = checkProviderUpdates().finally(() => setProviderCheck(null));
     void Promise.allSettled([appCheck, providersChecked]).then(() => setIsActionPending(false));
   };
 
   const runEverything = async () => {
+    if (!everything.hasUpdates && localUpdateVersion === null) return;
     const bridge = window.desktopBridge;
     setIsActionPending(true);
     const result = await settlePromise(() =>

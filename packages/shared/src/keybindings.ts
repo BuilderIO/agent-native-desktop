@@ -69,6 +69,7 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   { key: "mod+.", command: "workspaceApp.toggleChat" },
   { key: "mod+\\", command: "workspaceApp.toggleChat" },
   { key: "mod+alt+c", command: "browser.open" },
+  { key: "mod+alt+e", command: "rightPanel.toggleMaximized" },
   { key: "mod+shift+b", command: "threadPanel.toggle", when: "!terminalFocus" },
   { key: "mod+t", command: "workspaceApp.newTab", when: "!rightPanelOpen && !terminalFocus" },
   { key: "mod+t", command: "rightPanel.new", when: "rightPanelOpen && !terminalFocus" },
@@ -216,7 +217,7 @@ export function parseKeybindingShortcut(value: string): KeybindingShortcut | nul
         modKey = true;
         break;
       default: {
-        if (key !== null) return null;
+        if (key !== null || /\s/.test(token)) return null;
         key = normalizeKeyToken(token);
       }
     }
@@ -420,4 +421,16 @@ export function mergeWithDefaultKeybindings(
   }
 
   return merged.slice(-MAX_KEYBINDINGS_COUNT);
+}
+
+export function isLauncherPaletteShortcut(
+  event: import("./keybindingMatching.ts").ShortcutEventLike,
+) {
+  return (
+    event.metaKey &&
+    !event.altKey &&
+    !event.shiftKey &&
+    !event.ctrlKey &&
+    /^[kip]$/i.test(event.key)
+  );
 }

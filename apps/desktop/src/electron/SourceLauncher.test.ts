@@ -15,11 +15,13 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { editorSourceById, type EditorSourceSpec } from "@agent-native/shell/editorSources";
+import { LOCAL_WEB_IDS } from "@t3tools/shared/localWebApps";
 import lock from "./hyperframes.lock.json" with { type: "json" };
 import { intelMac } from "./MacToolReleases.ts";
 import pickerV1 from "./reviewed-t3/browser-element-picker-v1.json" with { type: "json" };
 import previousInbox from "./reviewed-t3/inbox-v1.json" with { type: "json" };
 import inboxV2 from "./reviewed-t3/inbox-v2.json" with { type: "json" };
+import inboxV3 from "./reviewed-t3/inbox-v3.json" with { type: "json" };
 import previousSidebar from "./reviewed-t3/simple-sidebar-v1.json" with { type: "json" };
 import sidebarV2 from "./reviewed-t3/simple-sidebar-v2.json" with { type: "json" };
 import sidebarV3 from "./reviewed-t3/simple-sidebar-v3.json" with { type: "json" };
@@ -59,6 +61,7 @@ const desktop = vi.hoisted(() => ({
   showOpenDialog: vi.fn(async () => ({ canceled: true, filePaths: [] as string[] })),
   showSaveDialog: vi.fn(async () => ({ canceled: true, filePath: "" })),
   showMessageBox: vi.fn(async () => ({ response: 0 })),
+  removeRuntime: vi.fn(async () => {}),
   stop: vi.fn(async () => {}),
   load: vi.fn(async (_url: string, _expectedClient?: string) => {}),
   bounds: vi.fn(),
@@ -178,9 +181,38 @@ vi.mock("./EditorSourceEditions.ts", async (importOriginal) => {
     },
   };
 });
+const localWebHooks = vi.hoisted(() => ({
+  openTab: undefined as
+    | ((id: string, owner: Electron.WebContents, project?: string) => Promise<{ version: string }>)
+    | undefined,
+}));
+vi.mock("./localWeb/index.ts", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./localWeb/index.ts")>();
+  return {
+    ...real,
+    createLocalWebApps: (...args: Parameters<typeof real.createLocalWebApps>) => {
+      const apps = real.createLocalWebApps(...args);
+      const options = args[1];
+      if (!localWebHooks.openTab) return apps;
+      const openTab = localWebHooks.openTab;
+      const tabs = new Map(
+        [...apps.tabs].map(([id, tab]) => [
+          id,
+          {
+            ...tab,
+            open: async (owner: Electron.WebContents) =>
+              openTab(id, owner, await options?.[id]?.project?.()),
+          },
+        ]),
+      );
+      return { ...apps, tabs };
+    },
+  };
+});
 beforeEach(() => {
   vi.clearAllMocks();
   editorHooks.wrap = undefined;
+  localWebHooks.openTab = undefined;
 });
 async function fixture(openExternal?: (url: string) => Promise<void>) {
   const root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "launcher-test-"));
@@ -206,6 +238,47 @@ function windowOwner() {
     send: vi.fn(),
   }) as unknown as Electron.WebContents;
 }
+
+it.each([
+  ["plannotator", "plannotator"],
+  ["chrome-devtools", "developer-tools/chrome-devtools"],
+  ["storybook", "developer-tools/storybook"],
+  ["memos", "memos"],
+])("reading %s health never closes or removes its runtime", async (id, folder) => {
+  await using app = await fixture();
+  const marker = NodePath.join(app.root, folder, "runtime", "keep");
+  await NodeFSP.mkdir(NodePath.dirname(marker), { recursive: true });
+  await NodeFSP.writeFile(marker, "installed");
+  for (const action of ["localWebHealth", "localWebMods"] as const)
+    await app.handle({ action, id });
+  expect(await app.handle({ action: "localWebHealth", id })).toEqual({
+    localWebHealth: "unknown",
+  });
+  expect(await NodeFSP.readFile(marker, "utf8")).toBe("installed");
+});
+
+it("removes a developer tool's runtime only for an explicit removal request", async () => {
+  await using app = await fixture();
+  const marker = NodePath.join(app.root, "plannotator", "runtime", "keep");
+  await NodeFSP.mkdir(NodePath.dirname(marker), { recursive: true });
+  await NodeFSP.writeFile(marker, "installed");
+  await app.handle({ action: "localWebRemove", id: "plannotator" });
+  await expect(NodeFSP.stat(marker)).rejects.toThrow();
+});
+
+it("keeps a standalone T3 runtime and refuses to uninstall a reopened guest", async () => {
+  await using app = await fixture();
+  const remove = Schema.decodeSync(sourceRequest)({ action: "t3Remove" });
+  desktop.macExists.mockResolvedValueOnce(true);
+  await app.handle(remove);
+  expect(desktop.removeRuntime).not.toHaveBeenCalled();
+  await app.handle({ action: "open" });
+  await expect(app.handle(remove)).rejects.toThrow();
+  expect(desktop.removeRuntime).not.toHaveBeenCalled();
+  await app.handle({ action: "close" });
+  await app.handle(remove);
+  expect(desktop.removeRuntime).toHaveBeenCalledOnce();
+});
 
 it("tells the window that asked for a Get which stage the setup is in", async () => {
   await using app = await fixture();
@@ -251,8 +324,12 @@ it("does not let a rejected duplicate background Get hijack stage updates from t
   await expect(
     app.handle(decode({ action: "open", background: true, requestId: "second" }), bystander),
   ).rejects.toThrow(/already in progress/);
-  await app.handle(decode({ action: "status" }), bystander);
-  finish.resolve();
+  try {
+    await expect(app.handle(decode({ action: "t3Remove" }), bystander)).rejects.toThrow();
+    await app.handle(decode({ action: "status" }), bystander);
+  } finally {
+    finish.resolve();
+  }
   expect(await pending).toEqual({ version: "1.0" });
   expect(
     vi.mocked(asker.send).mock.calls.map(([channel, update]) => [channel, update.stage]),
@@ -605,11 +682,20 @@ it("can recover an interrupted checkout before checking for an unsaved draft", a
 
 it("reports automatic replay failures without prompting, so the schedule can retry", async () => {
   await using app = await fixture();
-  await app.handle({ action: "open" });
+  const owner = windowOwner();
+  await app.handle({ action: "open" }, owner);
   const run = desktop.onOpen.mock.calls[0]![0];
   desktop.status.mockResolvedValueOnce({ saved: true, updatePending: true });
   desktop.upgrade.mockRejectedValueOnce(new Error("build failed"));
   await expect(run()).resolves.toBe(false);
+  expect(desktop.upgrade).not.toHaveBeenCalled();
+  expect(owner.send).toHaveBeenCalledWith("desktop:launcher-t3-update", "automatic");
+  desktop.status
+    .mockResolvedValueOnce({ saved: true, updatePending: false })
+    .mockResolvedValueOnce({ saved: true, updatePending: true });
+  await expect(app.handle({ action: "upgrade", background: true }, owner)).resolves.toMatchObject({
+    applied: false,
+  });
   expect(desktop.upgrade).toHaveBeenCalledWith(true);
   expect(desktop.ensureTools).not.toHaveBeenCalled();
   expect(desktop.stop).not.toHaveBeenCalled();
@@ -670,6 +756,7 @@ it("requires the exact saved mod and a separate refresh to see approved changes"
     base: starter.base,
     mods: [...result.mods, mod],
     editorPatches: [
+      "actual-budget",
       "opendaw",
       "figcraft",
       "photocraft",
@@ -696,7 +783,9 @@ it("requires the exact saved mod and a separate refresh to see approved changes"
       "posthog",
       "opencode",
       "openpencil",
+      "opendesign",
       "openslide",
+      "presenton",
       "pireel",
       "jspaint",
       "univer",
@@ -975,17 +1064,27 @@ it("exports a saved app into a chosen folder and imports a chosen folder as a dr
 
 it("keeps live conversations open when replaying an approved update in the background", async () => {
   await using app = await fixture();
-  const replay = Promise.withResolvers<void>();
+  const owner = windowOwner();
   desktop.status.mockResolvedValueOnce({ saved: true, updatePending: true });
-  desktop.upgrade.mockImplementationOnce(async () => {
-    replay.resolve();
-  });
-  await app.handle({ action: "open" });
+  await app.handle({ action: "open" }, owner);
   const due = desktop.onOpen.mock.calls[0]?.[0];
   expect(typeof due).toBe("function");
   if (!due) throw new Error("Missing on-open replay");
-  due();
-  await replay.promise;
+  await due();
+  expect(desktop.upgrade).not.toHaveBeenCalled();
+  await expect(
+    app.handle({ action: "upgrade", background: true }, windowOwner()),
+  ).resolves.toMatchObject({ applied: false });
+  desktop.status
+    .mockResolvedValueOnce({ saved: true, updatePending: false })
+    .mockResolvedValueOnce({ saved: true, updatePending: true });
+  await expect(app.handle({ action: "upgrade", background: true }, owner)).resolves.toMatchObject({
+    applied: true,
+  });
+  await expect(app.handle({ action: "upgrade", background: true }, owner)).resolves.toMatchObject({
+    applied: false,
+  });
+  expect(desktop.upgrade).toHaveBeenCalledExactlyOnceWith(true);
   expect(desktop.load).toHaveBeenCalledOnce();
   expect(desktop.stop).not.toHaveBeenCalled();
 });
@@ -996,9 +1095,15 @@ it("retries a missed standalone replacement when the source update already finis
   await app.handle({ action: "open" }, owner);
   const due = desktop.onOpen.mock.calls[0]![0];
   desktop.status.mockResolvedValueOnce({ saved: true, updatePending: false });
-  desktop.current.mockResolvedValueOnce("combined");
-  desktop.macExists.mockResolvedValueOnce(true);
-  await expect(due()).resolves.toBe(true);
+  desktop.current.mockResolvedValueOnce("combined").mockResolvedValueOnce("combined");
+  desktop.macExists.mockResolvedValueOnce(true).mockResolvedValueOnce(true);
+  desktop.macPending.mockResolvedValueOnce(true);
+  await expect(due()).resolves.toBe(false);
+  expect(desktop.buildMac).not.toHaveBeenCalled();
+  desktop.status
+    .mockResolvedValueOnce({ saved: true, updatePending: false })
+    .mockResolvedValueOnce({ saved: true, updatePending: false });
+  await app.handle({ action: "upgrade", background: true }, owner);
   expect(desktop.upgrade).not.toHaveBeenCalled();
   expect(desktop.buildMac.mock.calls[0]![0].native.clientDir).toBe("combined");
   expect(desktop.load).toHaveBeenCalledOnce();
@@ -1019,6 +1124,10 @@ it("emits no T3 replay success when automatic upgrade is skipped after rollback"
   desktop.status.mockResolvedValueOnce({ saved: true, updatePending: true });
   desktop.upgrade.mockResolvedValueOnce("skipped");
   await due();
+  desktop.status
+    .mockResolvedValueOnce({ saved: true, updatePending: false })
+    .mockResolvedValueOnce({ saved: true, updatePending: true });
+  await app.handle({ action: "upgrade", background: true }, owner);
   expect(desktop.upgrade).toHaveBeenCalledWith(true);
   expect(owner.send).not.toHaveBeenCalledWith("desktop:launcher-t3-update", "succeeded");
 });
@@ -1368,6 +1477,17 @@ it("skips a reload for an unchanged edition and reports a denied setup", async (
   expect(desktop.stop).not.toHaveBeenCalled();
 });
 
+it("checks a Squoosh follow-up through the read-only editor diff and returns only its digest", async () => {
+  const diff = vi.fn(async () => "private WebP change");
+  editorHooks.wrap = (editions) => ({ ...editions, diff });
+  await using app = await fixture();
+  const request = { action: "sourceDraft", id: "squoosh", workspace: app.root } as const;
+  await expect(app.handle(request)).resolves.toEqual({
+    draftDigest: expect.stringMatching(/^[a-f0-9]{64}$/),
+  });
+  expect(diff).toHaveBeenCalledExactlyOnceWith("squoosh", app.root);
+});
+
 it("checks source drafts without setup, approval, or preview and never returns file contents", async () => {
   await using app = await fixture();
   const request = { action: "sourceDraft", id: "t3", workspace: "managed" } as const;
@@ -1435,6 +1555,11 @@ it("repairs a stale native edition without its sidecar and does not double-open 
   desktop.buildMac.mockResolvedValueOnce({ relaunched: true });
   await clickUpdate();
   await vi.waitFor(() =>
+    expect(owner.send).toHaveBeenCalledWith("desktop:launcher-t3-update", "mac"),
+  );
+  expect(desktop.buildMac).not.toHaveBeenCalled();
+  await app.handle({ action: "standaloneOpen", background: true }, owner);
+  await vi.waitFor(() =>
     expect(desktop.syncMac).toHaveBeenCalledWith(data.path, { clientDir: "saved" }),
   );
   expect(desktop.check).not.toHaveBeenCalled();
@@ -1457,6 +1582,11 @@ it("uses the approved upgrade flow from the sidebar and defers a newly active co
   });
   try {
     await clickUpdate();
+    await vi.waitFor(() =>
+      expect(owner.send).toHaveBeenCalledWith("desktop:launcher-t3-update", "confirmed"),
+    );
+    expect(desktop.upgrade).not.toHaveBeenCalled();
+    await app.handle({ action: "upgrade" }, owner);
     await vi.waitFor(() => expect(desktop.syncMac).toHaveBeenCalledOnce());
     expect(desktop.upgrade).toHaveBeenCalledExactlyOnceWith(false);
     expect(desktop.buildMac.mock.calls[0]![0].native.canRelaunch?.()).toBe(true);
@@ -1557,7 +1687,7 @@ it.each([false, true])(
       installed: old,
       id: old
         ? "t3:dc35d30fe5ef2fc18b3c6039b8ca224edc5ae21f58c09d5cc1add6c3829aba2b"
-        : "t3:37a7b7b552b864251388300755d495f8671b76d1e678b359936ad3fa1272a343",
+        : "t3:e414efec6ab3ff0022750ddadf931df1277d75e6597d541c4a1ec8af1cdb804c",
     });
   },
 );
@@ -1580,7 +1710,7 @@ it.each([
       previous === sidebarV2
         ? "t3:878d7507a9f958ad1d98c7b4e3b11baba91004f1d6bf306e889c6f1b3c44d60e"
         : "t3:4a3008eb62bf76e4f0ca95a1c4abf3e26062bbca679b81e6251fa34243dca5e6";
-    const newId = "t3:623903d11baca80b1fc1acdb049c0db9ea7070af897854a8fe101dc93b21bd32";
+    const newId = "t3:b7aff61ae760dd7f48dd74d313e4b6fafa6a615e53dbf4de93a029f6ef1b1a35";
     desktop.cached.mockResolvedValueOnce(cached.map((item) => validate(item)));
     await using app = await fixture();
     const owner = { isDestroyed: () => false } as Electron.WebContents;
@@ -1822,6 +1952,7 @@ it.each([
   [sidebarV3, sidebar],
   [previousSidebar, sidebar],
   [sidebarV2, sidebar],
+  [inboxV3, inbox],
   [inboxV2, inbox],
   [previousInbox, inbox],
   [pickerV1, picker],
@@ -1861,6 +1992,35 @@ it.each([
   );
   expect(desktop.buildMac.mock.calls[0]![0].native.canRelaunch?.()).toBe(true);
   expect(desktop.openPath).not.toHaveBeenCalled();
+});
+
+it("waits for the requested T3 replacement and verifies the installed revision", async () => {
+  desktop.cached.mockResolvedValueOnce([validate(sidebar)]);
+  desktop.installedPatches
+    .mockResolvedValueOnce([sidebarV6.patch])
+    .mockResolvedValueOnce([sidebarV6.patch])
+    .mockResolvedValueOnce([sidebar.patch]);
+  desktop.applyReviewed.mockResolvedValueOnce("updated");
+  await using app = await fixture();
+  const owner = windowOwner();
+  const list = await app.handle({ action: "reviewedList" }, owner);
+  if (!("reviewedStatus" in list)) throw Error("Expected reviewed mods");
+  const old = list.reviewedStatus.items.find((row) => row.updateAvailable)!;
+  const completed = await app.handle(
+    Schema.decodeSync(sourceRequest)({
+      action: "reviewedUpdate",
+      ids: [old.id],
+      waitForCommit: true,
+    }),
+    owner,
+  );
+  if (!("reviewedStatus" in completed)) throw Error("Expected an update receipt");
+  expect(
+    completed.reviewedStatus.items.find((row) => row.attempt?.requestedId === old.id),
+  ).toMatchObject({
+    installed: true,
+    attempt: { operation: "update", phase: "committed" },
+  });
 });
 
 it("serves T3 progress and the last verified patches while the saved workspace is locked", async () => {
@@ -3405,6 +3565,7 @@ it("keeps a private mod draft through an offline Refresh and reconnect", async (
     );
 
   let online = true;
+  let signedIn = false;
   const calls: string[] = [];
   const launcher = createSourceLauncher(
     dir.path,
@@ -3413,7 +3574,10 @@ it("keeps a private mod draft through an offline Refresh and reconnect", async (
     true,
     undefined,
     undefined,
-    async ({ method }) => {
+    async ({ method, path }) => {
+      if (!signedIn) return { status: 401, json: {} };
+      if (path.endsWith("?account=1"))
+        return { status: 200, json: { account: "b".repeat(64), name: "Designer" } };
       calls.push(`${method} ${online ? "online" : "offline"}`);
       if (!online) throw new Error("net::ERR_INTERNET_DISCONNECTED");
       return { status: 200, json: { id: "one", status: "pending" } };
@@ -3422,7 +3586,10 @@ it("keeps a private mod draft through an offline Refresh and reconnect", async (
   const owner = { isDestroyed: () => false } as Parameters<typeof launcher.handle>[1];
   const open = () => launcher.handle({ action: "modProposal", id: "t3", workspace });
   const submit = (reviewedDigest: string) =>
-    launcher.handle({ action: "modSubmit", id: "t3", workspace, reviewedDigest }, owner);
+    launcher.handle(
+      { action: "modSubmit", id: "t3", workspace, reviewedDigest, account: "b".repeat(64) },
+      owner,
+    );
   try {
     const first = (await open()) as { proposalDigest: string };
     const listingEdit = { title: "New name", icon: "✨", summary: "Synthetic edit" };
@@ -3447,6 +3614,30 @@ it("keeps a private mod draft through an offline Refresh and reconnect", async (
         owner,
       ),
     ).rejects.toThrow("Open the listing");
+    expect(calls).toEqual([]);
+    await expect(
+      launcher.handle({ action: "modProposal", includeDestination: true, id: "t3", workspace }),
+    ).resolves.toMatchObject({
+      proposalDigest: first.proposalDigest,
+      signInRequired: "store",
+      receiptError: expect.stringContaining("Sign in to Agent Native"),
+    });
+    signedIn = true;
+    await expect(
+      launcher.handle({ action: "modProposal", includeDestination: true, id: "t3", workspace }),
+    ).resolves.toMatchObject({ destination: { name: "Designer", account: "b".repeat(64) } });
+    await expect(
+      launcher.handle(
+        {
+          action: "modSubmit",
+          id: "t3",
+          workspace,
+          reviewedDigest: first.proposalDigest,
+          account: "a".repeat(64),
+        },
+        owner,
+      ),
+    ).rejects.toThrow("account changed");
     expect(calls).toEqual([]);
     await submit(first.proposalDigest);
     expect(calls).toEqual(["POST online"]);
@@ -3691,6 +3882,10 @@ it("drives missing app listing generation, malformed recovery, delayed previews 
     undefined,
     undefined,
     async (req) => {
+      if (req.path.endsWith("?account=1"))
+        return { status: 200, json: { account: "b".repeat(64) } };
+      if (req.method === "POST")
+        expect(req.headers?.["X-Agent-Native-Store-Account"]).toBe("b".repeat(64));
       requests.push({ method: req.method, path: req.path, body: req.body });
       transportTurn++;
       if (transportTurn === 1) return { status: 200, json: { id: "", status: "pending" } };
@@ -3781,7 +3976,12 @@ it("drives missing app listing generation, malformed recovery, delayed previews 
     // 5. Stale digest rejected with zero uploads; entered unsaved workspace changes remain intact.
     await expect(
       launcher.handle(
-        { action: "communityDraft", id, reviewedDigest: first.proposalDigest },
+        {
+          action: "communityDraft",
+          id,
+          account: "b".repeat(64),
+          reviewedDigest: first.proposalDigest,
+        },
         owner,
       ),
     ).rejects.toThrow("Your app changed");
@@ -3794,12 +3994,22 @@ it("drives missing app listing generation, malformed recovery, delayed previews 
     // sending only the saved edition (never the entered unsaved draft).
     await expect(
       launcher.handle(
-        { action: "communityDraft", id, reviewedDigest: concurrentA.proposalDigest },
+        {
+          action: "communityDraft",
+          id,
+          account: "b".repeat(64),
+          reviewedDigest: concurrentA.proposalDigest,
+        },
         owner,
       ),
     ).rejects.toThrow("Could not confirm review");
     const submitted = launcher.handle(
-      { action: "communityDraft", id, reviewedDigest: concurrentA.proposalDigest },
+      {
+        action: "communityDraft",
+        id,
+        account: "b".repeat(64),
+        reviewedDigest: concurrentA.proposalDigest,
+      },
       owner,
     );
     delayed.resolve({ status: 200, json: { id: "review-1", status: "pending" } });
@@ -3812,6 +4022,16 @@ it("drives missing app listing generation, malformed recovery, delayed previews 
     expect(await NodeFSP.readFile(NodePath.join(workspace, "public/index.html"), "utf8")).toBe(
       enteredDraft,
     );
+
+    await expect(launcher.handle({ action: "communityPreview", id })).resolves.toMatchObject({
+      receipt: { id: "review-1", status: "pending" },
+      proposalDigest: concurrentA.proposalDigest,
+    });
+    expect(requests[2]).toEqual({
+      method: "GET",
+      path: "/_agent-native/community-apps?id=review-1",
+      body: undefined,
+    });
 
     // An imported app can rewrite these same files during an ordinary edit.
     const apps = createLocalApps(NodePath.join(dir.path, "projects"));
@@ -3828,7 +4048,7 @@ it("drives missing app listing generation, malformed recovery, delayed previews 
     expect(await launcher.handle({ action: "communityPreview", id })).toMatchObject({
       listing: { repo, revision, recipe: "build: npm run build\n" },
     });
-    expect(requests).toHaveLength(2);
+    expect(requests).toHaveLength(3);
   } finally {
     await launcher.dispose();
   }
@@ -4126,6 +4346,28 @@ it("reports whether T3 has a saved edition that a rebuild could republish", asyn
   await expect(app.handle(status)).resolves.toMatchObject({ rebuildable: false });
 });
 
+it("reports a T3 rebuild without waiting behind the saved checkout and clears it when done", async () => {
+  await using app = await fixture();
+  const started = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<string>();
+  desktop.status
+    .mockResolvedValueOnce({ saved: true, updatePending: false })
+    .mockResolvedValueOnce({ saved: true, updatePending: false });
+  desktop.rebuild.mockImplementationOnce(() => {
+    started.resolve();
+    return resume.promise;
+  });
+  const task = app.handle({ action: "productionBuild", id: "t3", command: "rebuild" });
+  await Promise.race([task, started.promise]);
+  try {
+    await expect(app.handle({ action: "status" })).resolves.toMatchObject({ building: true });
+  } finally {
+    resume.resolve("rebuilt");
+    await task;
+  }
+  expect(await app.handle({ action: "status" })).not.toHaveProperty("building", true);
+});
+
 it("refuses a T3 rebuild with nothing saved without failing", async () => {
   await using app = await fixture();
   desktop.status.mockResolvedValueOnce({ saved: false, updatePending: false });
@@ -4204,6 +4446,7 @@ describe("source setup the user already authorized", () => {
     return {
       app,
       owner: windowOwner(),
+      tmp,
       dispose: async () => {
         vi.mocked(BrowserWindow.fromWebContents).mockReset();
         desktop.showMessageBox.mockReset();
@@ -4225,6 +4468,67 @@ describe("source setup the user already authorized", () => {
       const reply = await app.handle({ ...request, id: "squoosh" }, owner);
       expect(desktop.showMessageBox).not.toHaveBeenCalled();
       expect(reply).not.toHaveProperty("setupIssue");
+    } finally {
+      await dispose();
+    }
+  });
+
+  it.each([
+    ["git", "fetch"],
+    ["node", "*/npm-cli.js"],
+  ])("drains an ordinary Get during %s, leaves no edition and retries", async (tool, command) => {
+    const { app, owner, tmp, dispose } = await launcher();
+    const id = "squoosh";
+    const request = { action: "editorInstall", id, authorized: true, requestId: "first" } as const;
+    const cancel = { action: "cancelOpen", requestId: request.requestId } as const;
+    try {
+      const executable = NodePath.join(tmp, "bin", tool);
+      const original = await NodeFSP.readFile(executable, "utf8");
+      const pidFile = NodePath.join(tmp, "pending");
+      await NodeFSP.writeFile(
+        executable,
+        `#!/bin/sh
+case "$1" in
+  ${command})
+    /bin/sleep 60 &
+    echo "$$ $!" > "${pidFile}"
+    wait ;;
+esac
+${original}`,
+      );
+      const pending = app.handle(request, owner);
+      await vi.waitFor(
+        async () => expect(await NodeFSP.readFile(pidFile, "utf8")).toMatch(/^\d+ \d+/),
+        { timeout: 10000 },
+      );
+      expect(await app.handle(cancel, windowOwner())).toEqual({ cancelled: false });
+      expect(await app.handle(cancel, owner)).toEqual({ cancelled: true });
+      await expect(pending).resolves.toMatchObject({ setupIssue: "cancelled" });
+      for (const pid of (await NodeFSP.readFile(pidFile, "utf8")).trim().split(" ")) {
+        await vi.waitFor(() => expect(() => process.kill(Number(pid), 0)).toThrow());
+      }
+      const status = await app.handle({ action: "editorStatus", id }, owner);
+      expect(status).toMatchObject({ saved: false });
+      expect(status).not.toHaveProperty("editionUrl");
+      await NodeFSP.writeFile(executable, original);
+      await expect(app.handle({ ...request, requestId: "retry" }, owner)).resolves.toMatchObject({
+        saved: true,
+        editionUrl: expect.any(String),
+      });
+    } finally {
+      await dispose();
+    }
+  });
+
+  it("stops a background repair before setup that would foreground a consent dialog", async () => {
+    const { app, owner, dispose } = await launcher();
+    try {
+      const reply = await app.handle(
+        { action: "editorPreview", id: "squoosh", reviewedPatch: "pending", background: true },
+        owner,
+      );
+      expect(reply).toMatchObject({ setupIssue: "failed" });
+      expect(desktop.showMessageBox).not.toHaveBeenCalled();
     } finally {
       await dispose();
     }
@@ -4265,6 +4569,10 @@ describe("source setup the user already authorized", () => {
       expect(mods).toHaveProperty("localWebMods");
       const editStatus = await app.handle({ action: "localWebEditStatus", id: "memos" });
       expect(editStatus).toHaveProperty("localWebEdit");
+      // Nothing is open here, so there is no launched server to ask: unknown, never a probe.
+      expect(await app.handle({ action: "localWebHealth", id: "memos" })).toEqual({
+        localWebHealth: "unknown",
+      });
     } finally {
       await dispose();
     }
@@ -4301,10 +4609,110 @@ describe("source setup the user already authorized", () => {
       expect(opened.crossOriginIsolated).toBe(true);
       expect(opened.downloads).toBe(true);
       await expect(
+        app.handle({
+          action: "localVerify",
+          workspace: created.workspace,
+          id: "other",
+          background: true,
+        }),
+      ).rejects.toThrow("No local app matches this workspace.");
+      await expect(
         app.handle({ action: "localVerify", workspace: "/nonexistent/unrelated/workspace" }),
       ).rejects.toThrow("No local app matches this workspace.");
     } finally {
       await dispose();
     }
+  });
+
+  it("opens VS Code (OSS) and every localWeb app without forcing a folder picker, while keeping explicit Open folder working", async () => {
+    const opened: Array<{ id: string; project: string | undefined }> = [];
+    localWebHooks.openTab = async (id, _owner, project) => {
+      opened.push({ id, project });
+      return { version: "4.150.0" };
+    };
+    const { app, owner, dispose } = await launcher();
+    const projectDir = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "code-oss-explicit-folder-"),
+    );
+    try {
+      // Generic open for code-server and every macOS localWeb app must never trigger an OS folder picker.
+      const macLocalWebIds = LOCAL_WEB_IDS.filter((id) => id !== "immich");
+      for (const id of macLocalWebIds) {
+        const reply = await app.handle({ action: "open", id }, owner);
+        expect(reply).toEqual({ version: "4.150.0" });
+      }
+      expect(desktop.showOpenDialog).not.toHaveBeenCalled();
+      expect(opened.find((entry) => entry.id === "code-server")).toEqual({
+        id: "code-server",
+        project: undefined,
+      });
+      expect(await app.handle({ action: "codeServerStatus" })).toEqual({ path: undefined });
+
+      // Explicit Open folder uses the OS picker with the VS Code (OSS) label and validates the folder.
+      desktop.showOpenDialog.mockResolvedValueOnce({ canceled: true, filePaths: [] });
+      expect(await app.handle({ action: "codeServerPickProject" }, owner)).toEqual({
+        cancelled: true,
+        path: undefined,
+      });
+      expect(desktop.showOpenDialog).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          title: "Choose a project folder for VS Code (OSS)",
+          buttonLabel: "Open Folder",
+        }),
+      );
+      expect(await app.handle({ action: "codeServerStatus" })).toEqual({ path: undefined });
+
+      // Selecting the home directory is still rejected.
+      desktop.showOpenDialog.mockResolvedValueOnce({
+        canceled: false,
+        filePaths: [NodeOS.homedir()],
+      });
+      await expect(app.handle({ action: "codeServerPickProject" }, owner)).rejects.toThrow(
+        /specific project folder/i,
+      );
+      expect(await app.handle({ action: "codeServerStatus" })).toEqual({ path: undefined });
+
+      // Picking a valid project folder persists it for subsequent opens without re-prompting.
+      const realProject = await NodeFSP.realpath(projectDir.path);
+      desktop.showOpenDialog.mockResolvedValueOnce({
+        canceled: false,
+        filePaths: [projectDir.path],
+      });
+      expect(await app.handle({ action: "codeServerPickProject" }, owner)).toEqual({
+        cancelled: false,
+        path: realProject,
+      });
+      expect(await app.handle({ action: "codeServerStatus" })).toEqual({ path: realProject });
+
+      desktop.showOpenDialog.mockClear();
+      expect(await app.handle({ action: "open", id: "code-server" }, owner)).toEqual({
+        version: "4.150.0",
+      });
+      expect(desktop.showOpenDialog).not.toHaveBeenCalled();
+      expect(opened.at(-1)).toEqual({ id: "code-server", project: realProject });
+
+      // Clearing the chosen folder returns to no-folder open without forcing a picker.
+      await app.handle({ action: "codeServerClearProject" });
+      expect(await app.handle({ action: "codeServerStatus" })).toEqual({ path: undefined });
+      expect(await app.handle({ action: "open", id: "code-server" }, owner)).toEqual({
+        version: "4.150.0",
+      });
+      expect(desktop.showOpenDialog).not.toHaveBeenCalled();
+      expect(opened.at(-1)).toEqual({ id: "code-server", project: undefined });
+    } finally {
+      await projectDir.remove();
+      await dispose();
+    }
+  });
+});
+
+it("never offers to quit Ghostty to reload it, and leaves other native apps restartable", async () => {
+  await using app = await fixture();
+  expect(await app.handle({ action: "nativeReloadStatus", id: "ghostty" })).toMatchObject({
+    nativeReload: { running: false, applyMode: "manual" },
+  });
+  expect(await app.handle({ action: "nativeReloadStatus", id: "zed" })).toMatchObject({
+    nativeReload: { applyMode: "restart" },
   });
 });

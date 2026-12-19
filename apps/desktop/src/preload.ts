@@ -150,9 +150,21 @@ if (process.isMainFrame && process.argv.includes(`--launcher-url=${location.orig
       return () =>
         ipcRenderer.removeListener(IpcChannels.LAUNCHER_LOCAL_WEB_SELECTION_CHANNEL, handler);
     },
-    onT3Update: (listener: (phase: "running" | "succeeded" | "failed") => void) => {
+    onT3Update: (
+      listener: (
+        phase: "running" | "succeeded" | "failed" | "automatic" | "confirmed" | "mac",
+      ) => void,
+    ) => {
       const handler = (_event: Electron.IpcRendererEvent, phase: unknown) => {
-        if (phase === "running" || phase === "succeeded" || phase === "failed") listener(phase);
+        if (
+          phase === "running" ||
+          phase === "succeeded" ||
+          phase === "failed" ||
+          phase === "confirmed" ||
+          phase === "automatic" ||
+          phase === "mac"
+        )
+          listener(phase);
       };
       ipcRenderer.on(IpcChannels.LAUNCHER_T3_UPDATE_CHANNEL, handler);
       return () => ipcRenderer.removeListener(IpcChannels.LAUNCHER_T3_UPDATE_CHANNEL, handler);
@@ -182,12 +194,16 @@ if (process.isMainFrame && process.argv.includes(`--launcher-url=${location.orig
       ipcRenderer.on(IpcChannels.LAUNCHER_T3_WINDOW_CHANNEL, handler);
       return () => ipcRenderer.removeListener(IpcChannels.LAUNCHER_T3_WINDOW_CHANNEL, handler);
     },
-    ensure: (id: string, frequency: "weekly" | "daily" | "manual" | "now") =>
-      invokeLauncher(IpcChannels.LAUNCHER_ENSURE_CHANNEL, { id, frequency }),
+    ensure: (
+      id: string,
+      frequency: "weekly" | "daily" | "manual" | "now",
+      closedVersion?: string,
+    ) => invokeLauncher(IpcChannels.LAUNCHER_ENSURE_CHANNEL, { id, frequency, closedVersion }),
     appOpened: (id: string) =>
       invokeLauncher(IpcChannels.LAUNCHER_SOURCE_CHANNEL, { action: "appOpened", id }),
     status: (id: string) => invokeLauncher(IpcChannels.LAUNCHER_STATUS_CHANNEL, id),
-    rollback: (id: string) => invokeLauncher(IpcChannels.LAUNCHER_ROLLBACK_CHANNEL, id),
+    rollback: (id: string, expectedVersion: string) =>
+      invokeLauncher(IpcChannels.LAUNCHER_ROLLBACK_CHANNEL, { id, expectedVersion }),
     remove: (id: string) => invokeLauncher(IpcChannels.LAUNCHER_REMOVE_CHANNEL, id),
   });
 }
@@ -411,6 +427,16 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   getClientPlatform: () => clientPlatform,
   restartAudioService: () => ipcRenderer.invoke(IpcChannels.RESTART_AUDIO_SERVICE_CHANNEL),
   exportDiagnostics: () => ipcRenderer.invoke(IpcChannels.EXPORT_DIAGNOSTICS_CHANNEL),
+  onProcessExits: (listener) => {
+    const drain = () =>
+      void ipcRenderer
+        .invoke(IpcChannels.DRAIN_PROCESS_EXITS_CHANNEL)
+        .then((exits) => (Array.isArray(exits) && exits.length > 0 ? listener(exits) : undefined))
+        .catch(() => undefined);
+    ipcRenderer.on(IpcChannels.PROCESS_EXITS_RECORDED_CHANNEL, drain);
+    drain();
+    return () => ipcRenderer.removeListener(IpcChannels.PROCESS_EXITS_RECORDED_CHANNEL, drain);
+  },
   setNotificationBadge: (badge) =>
     ipcRenderer.invoke(IpcChannels.SET_NOTIFICATION_BADGE_CHANNEL, badge),
   onNotificationBadgeClear: (listener) => {
@@ -481,8 +507,11 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     ipcRenderer.invoke(IpcChannels.DISMISS_SNAP_SHOT_ANIMATION_CHANNEL, id),
   acknowledgeSnapShot: (id) => ipcRenderer.invoke(IpcChannels.ACKNOWLEDGE_SNAP_SHOT_CHANNEL, id),
   getConnectionCatalog: () => ipcRenderer.invoke(IpcChannels.GET_CONNECTION_CATALOG_CHANNEL),
-  setConnectionCatalog: (catalog) =>
-    ipcRenderer.invoke(IpcChannels.SET_CONNECTION_CATALOG_CHANNEL, catalog),
+  setConnectionCatalog: (catalog, sshTunnelClaim) =>
+    ipcRenderer.invoke(
+      IpcChannels.SET_CONNECTION_CATALOG_CHANNEL,
+      sshTunnelClaim === undefined ? catalog : { catalog, sshTunnelClaim },
+    ),
   discoverSshHosts: () => ipcRenderer.invoke(IpcChannels.DISCOVER_SSH_HOSTS_CHANNEL),
   resolveSshHost: (alias) => ipcRenderer.invoke(IpcChannels.RESOLVE_SSH_HOST_CHANNEL, alias),
   ensureSshEnvironment: async (target, options) =>
@@ -492,6 +521,8 @@ contextBridge.exposeInMainWorld("desktopBridge", {
         ...(options === undefined ? {} : { options }),
       }),
     ),
+  releaseSshTunnelClaim: (claim) =>
+    ipcRenderer.invoke(IpcChannels.RELEASE_SSH_TUNNEL_CLAIM_CHANNEL, claim),
   disconnectSshEnvironment: (target) =>
     ipcRenderer.invoke(IpcChannels.DISCONNECT_SSH_ENVIRONMENT_CHANNEL, target),
   fetchSshEnvironmentDescriptor: (httpBaseUrl) =>
@@ -812,6 +843,8 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       ipcRenderer.invoke(IpcChannels.PREVIEW_REVEAL_ARTIFACT_CHANNEL, { path }),
     copyArtifactToClipboard: (path) =>
       ipcRenderer.invoke(IpcChannels.PREVIEW_COPY_ARTIFACT_CHANNEL, { path }),
+    readArtifact: (artifactId, maxBytes) =>
+      ipcRenderer.invoke(IpcChannels.PREVIEW_READ_ARTIFACT_CHANNEL, { artifactId, maxBytes }),
     pictureInPicture: {
       open: (tabId) =>
         ipcRenderer.invoke(IpcChannels.PREVIEW_PICTURE_IN_PICTURE_OPEN_CHANNEL, { tabId }),

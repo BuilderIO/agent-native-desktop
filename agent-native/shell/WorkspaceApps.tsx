@@ -35,7 +35,7 @@ import {
 } from "react";
 
 import { AppMark } from "./AppIcon";
-import { FLUSH_EDITORS_EVENT, protectedEditors } from "./unsavedEditors";
+import { FLUSH_EDITORS_EVENT, protectedEditors, reloadEditorFrame } from "./unsavedEditors";
 import { appUserStyleAppliesTo, useAppUserStyle } from "./appUserStyles";
 import { runAppIntentRoute, type AppRouteCall, type AppRouteRecord } from "./appIntentRoute";
 import {
@@ -1098,7 +1098,7 @@ function reloadLauncherFrame(): boolean {
       )
     )
       return;
-    frame.contentWindow?.location.replace(src);
+    reloadEditorFrame(frame);
   });
   return true;
 }
@@ -1150,6 +1150,16 @@ const VIEW_SELECTION_SCRIPT = `(() => {
   return clean(marked && (["data-mail-thread-id", "data-thread-id", "data-event-id"].map(attr => marked.hasAttribute(attr) ? attr + "=" + marked.getAttribute(attr) : "").filter(Boolean).join(" ") + " " + marked.innerText)).slice(0, ${VIEW_SELECTION_LIMIT});
 })()`;
 
+function belongsToDeployment(entry: ShellAppEntry, url: string) {
+  if (!/^https?:\/\//.test(url)) return false;
+  try {
+    resolveWorkspaceAppPath(entry.url, url);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** The open app and its page, without asking the page anything. Null when no app is open or attached. */
 export function peekWorkspaceAppView(): WorkspaceAppView | null {
   const entry = selected;
@@ -1157,8 +1167,7 @@ export function peekWorkspaceAppView(): WorkspaceAppView | null {
   if (!entry || !guest?.getURL) return null;
   try {
     const url = guest.getURL();
-    resolveWorkspaceAppPath(entry.url, url);
-    if (!url.startsWith("https://") && !url.startsWith("http://")) return null;
+    if (!belongsToDeployment(entry, url)) return null;
     const live = liveWorkspaceViews.get(guest);
     return {
       appKey: shellAppKey(entry),
@@ -1297,14 +1306,46 @@ function executeDispatchStarterSetup(
   ) as Promise<DispatchStarterSetupReply>;
 }
 
+async function readDispatchStarterSetup(
+  guest: WorkspaceAppGuest,
+): Promise<DispatchStarterSetupReply> {
+  // A sign-in redirect can destroy the document before its script (including its fetch timeout) replies.
+  let interrupt!: (reply: DispatchStarterSetupReply) => void;
+  const interrupted = new Promise<DispatchStarterSetupReply>((resolve) => {
+    interrupt = resolve;
+  });
+  const navigated = (event: Event) => {
+    const page = URL.parse((event as Event & { url: string }).url);
+    if (page?.origin === LABS_ORIGIN && page.pathname === "/dispatch/sign-in")
+      interrupt({ status: "sign-in-required" });
+    else if (event.type === "did-navigate") interrupt({ status: "unavailable" });
+  };
+  guest.addEventListener("did-navigate", navigated);
+  guest.addEventListener("did-navigate-in-page", navigated);
+  const timer = setTimeout(
+    () => interrupt({ status: "unavailable" }),
+    DISPATCH_STARTER_SETUP_LOAD_MS,
+  );
+  try {
+    return await Promise.race([
+      executeDispatchStarterSetup(guest, { operation: "read" }),
+      interrupted,
+    ]);
+  } finally {
+    clearTimeout(timer);
+    guest.removeEventListener("did-navigate", navigated);
+    guest.removeEventListener("did-navigate-in-page", navigated);
+  }
+}
+
 export async function readWorkspaceStarterSetups(
   environmentId: EnvironmentId,
 ): Promise<DispatchStarterSetupReply> {
   try {
     return (
-      (await withDispatchStarterSetupGuest(environmentId, (guest) =>
-        executeDispatchStarterSetup(guest, { operation: "read" }),
-      )) ?? { status: "unavailable" }
+      (await withDispatchStarterSetupGuest(environmentId, readDispatchStarterSetup)) ?? {
+        status: "unavailable",
+      }
     );
   } catch {
     return { status: "unavailable" };
@@ -2123,21 +2164,20 @@ export async function showWorkspaceAppBesideChat(
     finishNavigation();
     return false;
   }
-  if (!target) return true;
-  const targetUrl = target;
   const guest = guestFor(entry);
+  if (!target && (!guest || !brokenGuests.has(guest))) return true;
   if (!guest) {
     finishNavigation();
     return true;
   }
+  const isCurrent = () =>
+    receipt.generation === selectionRequest &&
+    navigationRequest === appNavigationRequest &&
+    canCommit?.() !== false &&
+    guestFor(entry) === guest;
   const navigate = async (): Promise<boolean> => {
     await workspaceAppCapabilitySettled(guest, 4000);
-    if (
-      receipt.generation !== selectionRequest ||
-      navigationRequest !== appNavigationRequest ||
-      canCommit?.() === false
-    )
-      return false;
+    if (!isCurrent()) return false;
     try {
       let current: string | undefined;
       try {
@@ -2163,40 +2203,87 @@ export async function showWorkspaceAppBesideChat(
         !(page.pathname === mount || page.pathname.startsWith(`${mount}/`))
       )
         return true;
-      if (/\/(?:sign-in|sign-up|login)(?:\/|$)/.test(page.pathname)) return true;
+      if (/\/(?:sign-in|signin|sign-up|login|oauth|callback)(?:\/|$)/i.test(page.pathname))
+        return false;
       const broken = brokenGuests.has(guest);
+      if (!target && !broken) return true;
       const destination = new URL(
-        workspaceAppDestination(current, workspaceAppNavigationUrl(entry.url, current, targetUrl)),
+        workspaceAppDestination(
+          current,
+          workspaceAppNavigationUrl(entry.url, current, target ?? entry.url),
+        ),
       );
       if (!broken && sameWorkspaceAppView(current, destination.href)) return true;
       // Only the server can answer the open route; the app's router has no such page.
-      if (broken || destination.pathname === `${mount}/_agent-native/open`) {
+      if (destination.pathname === `${mount}/_agent-native/open`) {
         await reloadWorkspaceAppGuest(guest, destination.href);
         return true;
       }
       // These apps use React Router, so the page changes in place unless the loaded document crashed.
       const settleStarted = performance.now();
-      const navStatus = await guest.executeJavaScript?.(
-        `(async () => {
+      if (!guest.executeJavaScript) return false;
+      const navStatus = broken
+        ? "server_error"
+        : await guest
+            .executeJavaScript(
+              `(async () => {
           (${trackWorkspaceAppRequests.toString()})(${JSON.stringify(entry.url)});
           const snapshot = () => (${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, ${WORKSPACE_APP_SCREEN_LIMIT});
           const before = snapshot();
+          if (before.signIn) return "sign_in";
           if (before.serverError) return "server_error";
           return (${waitForWorkspaceAppScreen.toString()})(snapshot, before.contentKey, ${WORKSPACE_APP_SHOW_SETTLE_MS}, 150, false, { url: ${JSON.stringify(destination.href)}, begin: () => { ${inDocumentNavigation(destination.href)} } });
         })()`,
-      );
-      if (navStatus === "server_error") {
-        await reloadWorkspaceAppGuest(guest, destination.href);
-      } else if (navStatus === "ack" || navStatus === "dom-settled" || navStatus === "timeout") {
+            )
+            .catch(() => "interrupted");
+      if (!isCurrent()) return false;
+      if (navStatus === "sign_in") return false;
+      if (navStatus === "ack" || navStatus === "dom-settled" || navStatus === "timeout")
         onSettle?.(navStatus, performance.now() - settleStarted);
+      if (navStatus !== "server_error" && navStatus !== "interrupted" && navStatus !== "timeout")
+        return !brokenGuests.has(guest);
+
+      // A rejected script can have changed history already. Never replay a server action or
+      // replace a page the person navigated to while the old request was settling.
+      const atDestination = () =>
+        isCurrent() &&
+        !brokenGuests.has(guest) &&
+        workspaceAppLocationMatches(destination.href, guest.getURL?.() ?? "");
+      if (navStatus === "server_error" || !atDestination()) {
+        const beforeReload = guest.getURL?.();
+        if (beforeReload !== current && beforeReload !== destination.href) return false;
+        if (navStatus !== "server_error" && !brokenGuests.has(guest)) {
+          if ((await guest.executeJavaScript(UNSAVED_CHANGES_PROBE)) !== false) return false;
+          if (!isCurrent() || guest.getURL?.() !== beforeReload) return false;
+        }
+        await reloadWorkspaceAppGuest(guest, destination.href);
+        await workspaceAppCapabilitySettled(guest, 4000);
+        if (!atDestination()) return false;
       }
+      const rendered = (await guest.executeJavaScript(
+        `(async () => {
+          const snapshot = () => (${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, ${WORKSPACE_APP_SCREEN_LIMIT});
+          await (${waitForWorkspaceAppScreen.toString()})(snapshot, undefined, ${WORKSPACE_APP_LOAD_WAIT_MS});
+          return snapshot();
+        })()`,
+      )) as ReturnType<typeof workspaceAppScreen>;
+      return (
+        atDestination() &&
+        workspaceAppLocationMatches(destination.href, rendered.url) &&
+        !rendered.busy &&
+        !rendered.conversationUnavailable &&
+        workspaceAppContentRendered(rendered)
+      );
     } catch {
-      reportWorkspaceAppError(`Could not open ${entry.displayName}. Retry opening it.`);
       return false;
     }
-    return true;
   };
-  return navigate().finally(finishNavigation);
+  const result = await navigate().finally(finishNavigation);
+  if (!result && isCurrent()) {
+    retryPaneRead = null;
+    reportPaneReadError(`Could not open ${entry.displayName}.`);
+  }
+  return result;
 }
 
 /** Opens a link into an installed app beside the chat. False leaves the link to the browser. */
@@ -2405,10 +2492,12 @@ export async function readWorkspaceAppPane(
   const onScreen = entry !== undefined && selectedWorkspaceAppKey() === shellAppKey(entry);
   // A read made elsewhere leaves an app already showing that route alone, without reading it.
   if (entry && input.follow && onScreen && desktopNative()) {
-    const url = guestFor(entry)?.getURL?.();
+    const guest = guestFor(entry);
+    const url = guest && !brokenGuests.has(guest) ? guest.getURL?.() : undefined;
     try {
       if (
         url &&
+        belongsToDeployment(entry, url) &&
         (input.path === undefined ||
           workspaceAppLocationMatches(resolveWorkspaceAppPath(entry.url, input.path), url))
       )
@@ -2562,7 +2651,11 @@ export async function readWorkspaceAppPane(
   }
   retryPaneRead = () => readWorkspaceAppPane(input);
   reportWorkspaceAppError(null);
-  if (selectedWorkspaceAppKey() !== shellAppKey(entry) || currentWorkspaceAppMode() !== "panel") {
+  if (
+    selectedWorkspaceAppKey() !== shellAppKey(entry) ||
+    currentWorkspaceAppMode() !== "panel" ||
+    (input.show && input.path !== undefined && !input.toolDone)
+  ) {
     if (
       !(await showWorkspaceAppBesideChat(
         entry,
@@ -2585,6 +2678,7 @@ export async function readWorkspaceAppPane(
     selectedAtRead === selectionRequest &&
     navigationAtRead === appNavigationRequest &&
     selectedWorkspaceAppKey() === shellAppKey(entry) &&
+    selected?.url === entry.url &&
     guest === guestFor(entry);
   await workspaceAppCapabilitySettled(guest);
   if (!isCurrentPane()) return superseded();
@@ -2617,6 +2711,8 @@ export async function readWorkspaceAppPane(
       `(${trackWorkspaceAppRequests.toString()})(${JSON.stringify(entry.url)})`,
     );
     let current = await snapshot();
+    if (!current.signIn && !current.serverError && !belongsToDeployment(entry, current.url))
+      return fail("navigation_failed", "The pane has not loaded the selected app version yet.");
     if (input.toolDone && input.path !== undefined) {
       target = preserveViewModeOnWrite(current.url, target, entry.url);
     }
@@ -2808,7 +2904,13 @@ export async function readWorkspaceAppPane(
     const context = (await guest.executeJavaScript(
       `(${workspaceAppContext.toString()})()`,
     )) as ReturnType<typeof workspaceAppContext>;
-    if (!isCurrentPane() || wrongAccount()) return superseded();
+    if (
+      !isCurrentPane() ||
+      wrongAccount() ||
+      !belongsToDeployment(entry, current.url) ||
+      !belongsToDeployment(entry, guest.getURL?.() ?? current.url)
+    )
+      return superseded();
     return {
       app: input.app,
       url: current.url,

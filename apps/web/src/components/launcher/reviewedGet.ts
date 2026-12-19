@@ -4,6 +4,7 @@ import {
   EnvironmentId,
   ThreadId,
   type MessageId,
+  type OrchestrationV2Run,
   type ProviderInstanceId,
   type RunId,
   type ScopedThreadRef,
@@ -22,7 +23,7 @@ import { readProject, readThreadShell } from "~/state/entities";
 import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
 import { waitForAtomValue } from "~/state/waitForAtomValue";
 import {
-  choices,
+  preferredAppChoice,
   startBoundSourceTurn,
   startSourceAgent,
   type SourceChatTarget,
@@ -52,42 +53,10 @@ export function captureChat(ref: ScopedThreadRef): SourceChatTarget | null {
 }
 
 function storeChoice(host: Host, provider?: ProviderInstanceId) {
-  const preferred =
-    provider ??
-    useComposerDraftStore.getState().stickyActiveProvider ??
-    host.config?.settings.defaultModelSelection?.instanceId;
-  const available = choices(host.config);
-  return preferred
-    ? available.find((c) => c.selection.instanceId === preferred)
-    : available.length === 1
-      ? available[0]
-      : undefined;
+  return preferredAppChoice(host.config, { instanceId: provider, purpose: "mod" });
 }
 
-export async function openInstallChat(
-  host: Host,
-  title: string,
-  signal: AbortSignal,
-  provider?: ProviderInstanceId,
-) {
-  const choice = storeChoice(host, provider);
-  if (!host.localId || !host.local.ready || !choice) return;
-  const { modJobGateway } = await import("./modJobGateway");
-  const thread = await modJobGateway.createThread(title, null, {
-    modelSelection: choice.selection,
-    environmentId: host.localId,
-    signal,
-  });
-  if (!thread || thread.environmentId !== host.localId) return;
-  return { environmentId: host.localId, threadId: ThreadId.make(thread.threadId) };
-}
-
-export async function installTarget(
-  host: Host,
-  ref: ScopedThreadRef,
-  signal: AbortSignal,
-  provider?: ProviderInstanceId,
-) {
+export async function installTarget(host: Host, ref: ScopedThreadRef, signal: AbortSignal) {
   if (
     !(await waitForAtomValue({
       registry: appAtomRegistry,
@@ -100,15 +69,7 @@ export async function installTarget(
     throw new RepairError({ kind: "stopped" });
   signal.throwIfAborted();
   const target = captureChat(ref);
-  const choice = storeChoice(host, provider);
-  if (
-    !target ||
-    !choice ||
-    ref.environmentId !== host.localId ||
-    target.modelSelection.model !== choice.selection.model ||
-    target.modelSelection.instanceId !== choice.selection.instanceId ||
-    readThreadShell(ref)?.latestRun
-  )
+  if (!target || !connected(host, target) || !idleChat(ref))
     throw new RepairError({ kind: "stopped" });
   return target;
 }
@@ -158,7 +119,12 @@ export async function waitForModAccount(
 
 // A thread holds new runs after a provider failure or a Stop until someone resumes it in the
 // chat. A held run waits there, so it is reported instead of waited on.
-async function completed(ref: ScopedThreadRef, messageId: MessageId, resume = false) {
+async function completed(
+  ref: ScopedThreadRef,
+  messageId: MessageId,
+  owner?: { host: Host; signal: AbortSignal },
+) {
+  const resume = !owner;
   let done: RunId | undefined;
   let held: RunId | undefined;
   let superseded = false;
@@ -175,6 +141,29 @@ async function completed(ref: ScopedThreadRef, messageId: MessageId, resume = fa
     }))
   )
     return undefined;
+  // Cancellation can precede projection or race promotion of a queued repair.
+  // Keep watching until the exact writer settles, even after Stop is accepted.
+  let writer: OrchestrationV2Run | undefined;
+  let withdrawn = false;
+  let interrupted = false;
+  const stop = () => {
+    if (!owner || !writer) return;
+    const command = {
+      environmentId: ref.environmentId,
+      input: { threadId: ref.threadId, runId: writer.id },
+    };
+    if (writer.status === "queued" && !withdrawn) {
+      withdrawn = true;
+      void owner.host.cancelQueued(command);
+    } else if (
+      !interrupted &&
+      ["preparing", "starting", "running", "waiting"].includes(writer.status)
+    ) {
+      interrupted = true;
+      void owner.host.interrupt(command);
+    }
+  };
+  owner?.signal.addEventListener("abort", stop, { once: true });
   const terminal = await waitForAtomValue({
     registry: appAtomRegistry,
     atom,
@@ -189,6 +178,8 @@ async function completed(ref: ScopedThreadRef, messageId: MessageId, resume = fa
         held = run.id;
         return true;
       }
+      writer = run;
+      if (owner?.signal.aborted) stop();
       if (
         !resume &&
         !["completed", "failed", "cancelled", "interrupted", "rolled_back"].includes(run.status)
@@ -219,7 +210,7 @@ async function completed(ref: ScopedThreadRef, messageId: MessageId, resume = fa
       if (!denied) done = relevant.at(-1)?.id;
       return true;
     },
-  });
+  }).finally(() => owner?.signal.removeEventListener("abort", stop));
   if (held) return { held };
   if (!terminal || superseded) return undefined;
   if (done && !idleChat(ref, done))
@@ -284,8 +275,17 @@ export async function diagnoseReviewedGet(
   signal.throwIfAborted();
   if (!ready || !idleChat(ref) || readPrimaryEnvironmentId() !== host.localId)
     throw new RepairError({ kind: "paused" });
-  const choice = storeChoice(host, provider);
-  if (!choice) throw new RepairError({ kind: "needs-account" });
+  // Keep an existing chat pinned. A new diagnostic turn is ordinary app
+  // assistance and can use the selected provider's saved project model.
+  const shell = readThreadShell(ref);
+  const modelSelection =
+    shell?.modelSelection ??
+    preferredAppChoice(host.config, {
+      instanceId: provider,
+      projectId: shell?.projectId ?? null,
+    })?.selection;
+  if (!modelSelection || (provider && modelSelection.instanceId !== provider))
+    throw new RepairError({ kind: "needs-account" });
   const preserved = catalog
     .filter((row) => row.appId === item.appId && row.installed)
     .map((row) => row.name);
@@ -297,7 +297,9 @@ export async function diagnoseReviewedGet(
           (item.failure?.kind === "conflict"
             ? "The host reported a source conflict."
             : "The exact cause is unknown.")
-        : "The install failed while applying the mod before publication. The mod is not installed. Existing changes were preserved. The exact cause is unknown.",
+        : item.failure?.kind === "stale-revision"
+          ? "The selected revision is no longer current. A fresh catalog read did not verify it. Explain how to choose the current listing without substituting a revision."
+          : "A fresh catalog read could not verify this selection. Preserve the last working version. Do not assume that other selections failed.",
       "Explain the blocker and a safe next step in text only. Do not use tools, make changes, retry, or claim success.",
       "Catalog data only: " + JSON.stringify({ app: item.appId, mod: item.name, preserved }),
     ].join("\n"),
@@ -309,7 +311,7 @@ export async function diagnoseReviewedGet(
   }
   await startBoundSourceTurn(
     host,
-    { ref, modelSelection: choice.selection, runtimeMode: "approval-required" },
+    { ref, modelSelection, runtimeMode: "approval-required" },
     item.name,
     formatComposerContextReference(record),
     { version: 1, records: [record] },
@@ -367,7 +369,7 @@ export async function applyReviewedGet(
       { version: 1, records: [record] },
       messageId,
     );
-    const run = await completed(target.ref, messageId);
+    const run = await completed(target.ref, messageId, { host, signal });
     if (typeof run === "object") {
       await host.cancelQueued({
         environmentId: target.ref.environmentId,
@@ -425,7 +427,7 @@ export async function applyReviewedGet(
       )
         throw new RepairError({ kind: "stopped" });
       started(resume.ref, resume.messageId, requestId);
-      const result = await completed(resume.ref, resume.messageId, true);
+      const result = await completed(resume.ref, resume.messageId);
       if (!result || typeof result === "object") throw new RepairError({ kind: "stopped" });
       turn = result;
       discard = true;
@@ -481,7 +483,7 @@ export async function applyReviewedGet(
         });
       }
       // After dispatch, neither cancellation nor a timeout proves the writer stopped.
-      const result = await completed(ref, messageId);
+      const result = await completed(ref, messageId, { host, signal });
       if (typeof result === "object") {
         const cancel = await host.cancelQueued({
           environmentId: ref.environmentId,
@@ -533,6 +535,7 @@ export async function applyReviewedGet(
           if (!approved || !idleChat(chat.ref, turn)) throw new RepairError({ kind: "stopped" });
         }
         building();
+        signal.throwIfAborted();
         const reply = await host.source({
           action: "reviewedApply",
           id,

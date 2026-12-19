@@ -7,11 +7,64 @@ import type { CommunityDraft, CommunityTransport } from "./CommunityApps.ts";
 import type { createLocalApps } from "./LocalApps.ts";
 
 const limit = 2.5 * 1024 * 1024;
+const path = "/_agent-native/community-apps";
+function readReceipt(result: Awaited<ReturnType<CommunityTransport>>) {
+  const { id: receipt, status, reason, message } = (result.json ?? {}) as Record<string, unknown>;
+  if (result.status === 401) throw new Error("Sign in to Agent Native to submit a draft.");
+  if (
+    result.status !== 200 ||
+    typeof receipt !== "string" ||
+    !receipt.trim() ||
+    receipt.length > 128 ||
+    typeof status !== "string" ||
+    !["pending", "approved", "blocked", "rejected"].includes(status)
+  )
+    throw new Error(typeof message === "string" ? message : "Could not confirm review. Try again.");
+  return { id: receipt, status, reason: typeof reason === "string" ? reason : undefined };
+}
 export function privateAppDrafts(
+  root: string,
   apps: Pick<ReturnType<typeof createLocalApps>, "export">,
   transport?: CommunityTransport,
 ) {
-  const approvals = new Map<string, string>();
+  const receiptFile = (digest: string) => {
+    if (!/^[a-f0-9]{64}$/.test(digest)) throw new Error("Invalid review digest.");
+    return NodePath.join(root, digest);
+  };
+  async function load(digest: string) {
+    try {
+      const data: unknown = JSON.parse(await NodeFSP.readFile(receiptFile(digest), "utf8"));
+      if (
+        !data ||
+        typeof data !== "object" ||
+        !("id" in data) ||
+        typeof data.id !== "string" ||
+        !data.id
+      )
+        throw new Error("Invalid review receipt.");
+      const repo = "repo" in data ? data.repo : undefined;
+      if (
+        repo !== undefined &&
+        (typeof repo !== "string" || !/^[a-z0-9-]+\/[a-z0-9._-]+$/i.test(repo))
+      )
+        throw new Error("Invalid publication receipt.");
+      return { id: data.id, repo };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      return undefined;
+    }
+  }
+  async function status(digest: string) {
+    const saved = await load(digest);
+    if (!saved) return;
+    if (saved.repo) return { id: saved.id, repo: saved.repo, status: "pending" };
+    if (!transport) throw new Error("Sign in to Agent Native to check review.");
+    const receipt = readReceipt(
+      await transport({ method: "GET", path: path + "?id=" + encodeURIComponent(saved.id) }),
+    );
+    if (receipt.id !== saved.id) throw new Error("The review receipt changed.");
+    return receipt;
+  }
   const submitting = new Set<string>();
   async function snapshot(id: string, listing: CommunityDraft) {
     if (listing.repo) return { digest: NodeCrypto.hash("sha256", JSON.stringify(listing)) };
@@ -40,7 +93,8 @@ export function privateAppDrafts(
   }
   return {
     snapshot,
-    async submit(id: string, listing: CommunityDraft, expected: string) {
+    status,
+    async submit(id: string, listing: CommunityDraft, expected: string, account?: string) {
       if (submitting.has(id)) throw new Error("This app is already being submitted.");
       submitting.add(id);
       using _submission = { [Symbol.dispose]: () => submitting.delete(id) };
@@ -48,38 +102,41 @@ export function privateAppDrafts(
       if (!body || digest !== expected)
         throw new Error("Your app changed. Review the current listing first.");
       if (!transport) throw new Error("Sign in to Agent Native before submitting.");
+      if (await load(digest)) return status(digest);
       const result = await transport({
-        path: "/_agent-native/community-apps",
+        path,
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Agent-Native-CSRF": "1" },
+        headers: {
+          "Content-Type": "application/json",
+          "X-Agent-Native-CSRF": "1",
+          ...(account ? { "X-Agent-Native-Store-Account": account } : {}),
+        },
         body,
       });
-      const {
-        id: receipt,
-        status,
-        reason,
-        message,
-      } = (result.json ?? {}) as Record<string, unknown>;
-      if (result.status === 401) throw new Error("Sign in to Agent Native to submit a draft.");
-      if (
-        result.status !== 200 ||
-        typeof receipt !== "string" ||
-        !receipt.trim() ||
-        receipt.length > 128 ||
-        typeof status !== "string" ||
-        !["pending", "approved", "blocked", "rejected"].includes(status)
-      )
-        throw new Error(
-          typeof message === "string" ? message : "Could not confirm review. Try again.",
-        );
-      if (status === "approved") approvals.set(id, digest);
-      else approvals.delete(id);
-      return { id: receipt, status, reason: typeof reason === "string" ? reason : undefined };
+      const receipt = readReceipt(result);
+      await NodeFSP.mkdir(root, { recursive: true, mode: 0o700 });
+      await NodeFSP.writeFile(receiptFile(digest), JSON.stringify({ id: receipt.id }), {
+        mode: 0o600,
+      });
+      return receipt;
     },
-    async verify(id: string, listing: CommunityDraft, expected: string) {
+    async published(digest: string, repo: string, imported = false) {
+      const receipt = imported ? { id: repo } : await load(digest);
+      if (!receipt) throw new Error("Missing app review receipt.");
+      if (imported) await NodeFSP.mkdir(root, { recursive: true, mode: 0o700 });
+      await NodeFSP.writeFile(receiptFile(digest), JSON.stringify({ ...receipt, repo }), {
+        mode: 0o600,
+      });
+    },
+    async verify(id: string, listing: CommunityDraft, expected: string, receiptId?: string) {
       const { digest } = await snapshot(id, listing);
       if (digest !== expected) throw new Error("The listing changed. Review it again.");
-      if (!listing.repo && approvals.get(id) !== digest)
+      if (listing.repo) {
+        if (await load(digest)) throw new Error("This listing was already submitted for review.");
+        return;
+      }
+      const review = await status(digest);
+      if (review?.status !== "approved" || (receiptId && review.id !== receiptId))
         throw new Error("Submit your saved app for private review first.");
     },
   };

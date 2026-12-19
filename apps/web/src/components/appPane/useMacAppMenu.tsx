@@ -1,17 +1,16 @@
-import { ShellIcon, type ShellAppEntry, workspaceAppArtwork } from "@agent-native/shell";
-import { Menu } from "@base-ui/react/menu";
-import { IconAppWindow, IconTrash } from "@tabler/icons-react";
+import { type ShellAppEntry, workspaceAppArtwork } from "@agent-native/shell";
+import { MenuItem } from "../ui/menu";
+import { LinkIcon, UnlinkIcon } from "lucide-react";
 import { useGT } from "gt-react";
 import { nativeLauncher } from "../launcher/nativeWindowClient";
-import { useMacAppShortcut } from "./useMacAppShortcut";
+import { useMacAppShortcut, type MacAppSpec } from "./useMacAppShortcut";
 
 /** Native Mac apps and T3 already have their own Mac app; every other app gets a Dock shortcut. */
 const supportsMacAppShortcut = (entry: ShellAppEntry) =>
   entry.appId !== "t3" && !nativeLauncher(entry.appId);
 
 export function useMacAppMenu(entry: ShellAppEntry) {
-  const gt = useGT();
-  const shortcut = useMacAppShortcut(
+  return useMacShortcutMenu(
     supportsMacAppShortcut(entry)
       ? {
           name: entry.displayName,
@@ -20,16 +19,24 @@ export function useMacAppMenu(entry: ShellAppEntry) {
         }
       : null,
   );
+}
+export function useMacShortcutMenu(spec: MacAppSpec | null) {
+  const gt = useGT();
+  const shortcut = useMacAppShortcut(spec);
   if (!shortcut) return null;
   return {
     onOpenChange: shortcut.refresh,
     items: (
-      <Menu.Item className="menu-item" disabled={shortcut.disabled} onClick={shortcut.toggle}>
-        <span className="menu-item-leading">
-          <ShellIcon icon={shortcut.installed ? IconTrash : IconAppWindow} />
-        </span>
-        {shortcut.installed ? gt("Remove Mac app") : gt("Install as Mac app")}
-      </Menu.Item>
+      <MenuItem disabled={shortcut.disabled} onClick={shortcut.toggle}>
+        {shortcut.installed ? <UnlinkIcon /> : <LinkIcon />}
+        {shortcut.installed === undefined
+          ? gt("Checking Mac shortcut…")
+          : shortcut.installed === null
+            ? gt("Mac shortcut unavailable")
+            : shortcut.installed
+              ? gt("Remove Mac shortcut")
+              : gt("Add Mac shortcut")}
+      </MenuItem>
     ),
   };
 }

@@ -16,6 +16,7 @@ import {
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -26,7 +27,9 @@ import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
+import { storeSearchCatalog } from "../agentNativeApps/storeSearch.ts";
 import { liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
+import * as ToolFailures from "../mcp/ToolFailures.ts";
 import * as Threads from "../orchestration-v2/ThreadManagementService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as Projects from "../project/ProjectService.ts";
@@ -42,6 +45,7 @@ import { listFeedbackReports } from "./FeedbackList.ts";
 import * as Feedback from "./FeedbackService.ts";
 import { buildFeedbackTrace } from "./FeedbackTrace.ts";
 import * as Store from "./FeedbackStore.ts";
+import * as ModIdea from "./modIdea.ts";
 
 const threadId = ThreadId.make("thread:feedback");
 const instanceId = ProviderInstanceId.make("work-codex");
@@ -322,6 +326,7 @@ const harness = Effect.gen(function* () {
           ]),
         }),
         SecureRandom.layerWebCrypto,
+        ToolFailures.layer,
       ),
     ),
     Layer.provideMerge(SqlitePersistence.layerMemory),
@@ -496,13 +501,62 @@ it.effect("scrubs the caller's private values and sends only the event contract"
           threadId,
         })),
       ).toEqual([
-        { subject: "t3_thread_read", userRequested: false, sent: true, threadId: null },
-        { subject: "t3_thread_read", userRequested: false, sent: true, threadId: null },
+        // The same problem again within a day stays on this machine.
+        { subject: "t3_thread_read", userRequested: false, sent: false, threadId: null },
+        { subject: "t3_thread_read", userRequested: false, sent: false, threadId: null },
         { subject: "t3_thread_read", userRequested: false, sent: true, threadId },
         { subject: "general", userRequested: false, sent: true, threadId: null },
         { subject: "t3 thread show", userRequested: false, sent: true, threadId },
         { subject: "t3_thread_read", userRequested: true, sent: false, threadId },
       ]);
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
+it.effect("names the failed call a report follows, and sends each problem once a day", () =>
+  Effect.gen(function* () {
+    const { runId, events, cards, layer } = yield* harness;
+    yield* Effect.gen(function* () {
+      const feedback = yield* Feedback.FeedbackService;
+      const failures = yield* ToolFailures.ToolFailures;
+      const sentCodes = Ref.get(events).pipe(
+        Effect.map((rows) =>
+          rows.map(([, properties]) => (properties as { errorCode?: string }).errorCode),
+        ),
+      );
+      const report = feedback
+        .submit(input, fromThread)
+        .pipe(Effect.map((stored) => "sent" in stored && stored.sent));
+
+      failures.note(threadId, "t3_thread_read", "thread_not_found", 0);
+      expect(yield* report).toBe(true);
+      // The agent's kind does not make a new problem, and neither does a new turn.
+      expect(yield* feedback.submit({ ...input, kind: "confusing" }, fromThread)).toMatchObject({
+        sent: false,
+      });
+      yield* Ref.set(runId, RunId.make("run:2"));
+      expect(yield* report).toBe(false);
+      expect(yield* sentCodes).toEqual(["thread_not_found"]);
+
+      // Another failure of the same tool is another problem.
+      failures.note(threadId, "t3_thread_read", "invalid_request", 0);
+      expect(yield* report).toBe(true);
+      // A failure too long ago is not what the report is about, and no failure is a problem too.
+      yield* TestClock.adjust(ToolFailures.TOOL_FAILURE_REPORT_WINDOW_MS + 1);
+      expect(yield* report).toBe(true);
+      expect(yield* sentCodes).toEqual(["thread_not_found", "invalid_request", undefined]);
+      yield* Ref.set(runId, RunId.make("run:3"));
+      expect(yield* report).toBe(false);
+
+      // A report the user approves is always sent, and carries no code.
+      yield* approved(cards, requested);
+      expect((yield* Ref.get(events)).at(-1)?.[1]).not.toHaveProperty("errorCode");
+
+      // A day on, each problem is sent again, so a fix shows as reports that stop.
+      yield* TestClock.adjust("24 hours");
+      yield* Ref.set(runId, RunId.make("run:4"));
+      expect(yield* report).toBe(true);
+      expect(yield* listFeedbackReports).toHaveLength(8);
     }).pipe(Effect.provide(layer));
   }),
 );
@@ -1035,5 +1089,212 @@ it.effect("a mode switch under way when a report is stored wins", () =>
       });
       yield* nothingKept;
     }).pipe(Effect.provide(layer));
+  }),
+);
+
+const publicApp = storeSearchCatalog[0]!;
+const IDEA_MARKER = "SYNTH-IDEA-MARKER-5c1e";
+const idea = (overrides: Partial<{ requestId: string; appId: string; idea: string }> = {}) => ({
+  requestId: "form-1",
+  appId: publicApp.id,
+  idea: `Let me ${IDEA_MARKER}`,
+  ...overrides,
+});
+
+it.effect("sends a mod idea the person wrote with no thread, run or trace, once", () =>
+  Effect.gen(function* () {
+    const { events, cards, layer } = yield* harness;
+    yield* Effect.gen(function* () {
+      expect(yield* ModIdea.submitModIdea(idea())).toEqual({ sent: true, duplicate: false });
+      expect(yield* Ref.get(events)).toEqual([
+        [
+          "agent.feedback",
+          {
+            kind: "missing_capability",
+            subject: "general",
+            expected: `${publicApp.name}: Let me ${IDEA_MARKER}`,
+            actual: "",
+            workaround: "",
+            trace: null,
+            userRequested: true,
+            source: "user",
+          },
+        ],
+      ]);
+      const [stored] = yield* listFeedbackReports;
+      expect(stored).toMatchObject({ threadId: null, source: "user", sent: true, trace: null });
+      expect(yield* Queue.size(cards)).toBe(0);
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
+it.effect("a repeated or concurrent submit of one form sends nothing more", () =>
+  Effect.gen(function* () {
+    const { events, layer } = yield* harness;
+    yield* Effect.gen(function* () {
+      const results = yield* Effect.all(
+        [ModIdea.submitModIdea(idea()), ModIdea.submitModIdea(idea())],
+        {
+          concurrency: "unbounded",
+        },
+      );
+      expect(results.filter((result) => result.duplicate)).toHaveLength(1);
+      expect(yield* ModIdea.submitModIdea(idea())).toEqual({ sent: true, duplicate: true });
+      expect(yield* Ref.get(events)).toHaveLength(1);
+      expect(yield* listFeedbackReports).toHaveLength(1);
+      // A new form is a new idea.
+      yield* ModIdea.submitModIdea(idea({ requestId: "form-2" }));
+      expect(yield* Ref.get(events)).toHaveLength(2);
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
+it.effect("honours the setting: Off stores and sends nothing, the other modes send", () =>
+  Effect.gen(function* () {
+    const { mode, events, layer } = yield* harness;
+    yield* Effect.gen(function* () {
+      yield* Ref.set(mode, "off");
+      expect((yield* Effect.flip(ModIdea.submitModIdea(idea())))._tag).toBe("FeedbackOffError");
+      expect(yield* Ref.get(events)).toEqual([]);
+      yield* Ref.set(mode, "on-request");
+      expect((yield* ModIdea.submitModIdea(idea())).sent).toBe(true);
+      yield* Ref.set(mode, "auto");
+      expect((yield* ModIdea.submitModIdea(idea({ requestId: "form-2" }))).sent).toBe(true);
+    }).pipe(Effect.provide(layer));
+    // Off before a stored row would otherwise be reused: the first refusal left no row behind.
+    expect(yield* Ref.get(events)).toHaveLength(2);
+  }),
+);
+
+it.effect(
+  "refuses private apps, unknown apps, empty ideas and ideas that scrubbing would change",
+  () =>
+    Effect.gen(function* () {
+      const { events, layer } = yield* harness;
+      yield* Effect.gen(function* () {
+        const refused = (input: ReturnType<typeof idea>) =>
+          Effect.flip(ModIdea.submitModIdea(input)).pipe(
+            Effect.map((error) =>
+              error._tag === "FeedbackIdeaRefusedError" ? error.reason : error._tag,
+            ),
+          );
+        expect(yield* refused(idea({ appId: "acme-internal-private" }))).toBe("unknown_app");
+        expect(yield* refused(idea({ appId: "" }))).toBe("unknown_app");
+        expect(yield* refused(idea({ idea: "   " }))).toBe("invalid_idea");
+        expect(yield* refused(idea({ idea: "x".repeat(400) }))).toBe("invalid_idea");
+        expect(yield* refused(idea({ requestId: " " }))).toBe("invalid_idea");
+        expect(yield* refused(idea({ idea: `Open ${NodeOS.homedir()}/notes` }))).toBe(
+          "private_details",
+        );
+        expect(yield* refused(idea({ idea: "key sk-proj-abcdefghij1234567890" }))).toBe(
+          "private_details",
+        );
+        expect(yield* Ref.get(events)).toEqual([]);
+        expect(yield* listFeedbackReports).toEqual([]);
+      }).pipe(Effect.provide(layer));
+    }),
+);
+
+it.effect("keeps an idea on this machine, unsent, when telemetry refuses it", () =>
+  Effect.gen(function* () {
+    const { telemetry, events, layer } = yield* harness;
+    yield* Ref.set(telemetry, false);
+    yield* Effect.gen(function* () {
+      expect(yield* ModIdea.submitModIdea(idea())).toEqual({ sent: false, duplicate: false });
+      const [stored] = yield* listFeedbackReports;
+      expect(stored).toMatchObject({ source: "user", sent: false });
+      // Turning telemetry on does not resend a form already answered.
+      yield* Ref.set(telemetry, true);
+      expect(yield* ModIdea.submitModIdea(idea())).toEqual({ sent: false, duplicate: true });
+    }).pipe(Effect.provide(layer));
+    expect(yield* Ref.get(events)).toEqual([]);
+  }),
+);
+
+const pilot = (on: boolean) =>
+  ConfigProvider.layer(ConfigProvider.fromUnknown(on ? { T3CODE_MOD_IDEA_PILOT: "true" } : {}));
+const gapInput = (runId: string, threadId = "thread-gap") => ({
+  runId: RunId.make(runId),
+  threadId: ThreadId.make(threadId),
+});
+const send = (runId: string, overrides: Partial<{ requestId: string; idea: string }> = {}) => ({
+  ...gapInput(runId),
+  offer: { appId: publicApp.id, appName: publicApp.name },
+  requestId: "form-1",
+  idea: `Let me ${IDEA_MARKER}`,
+  ...overrides,
+});
+const refusal = <A, E extends { readonly _tag: string }, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.flip(effect).pipe(Effect.map((error) => ("reason" in error ? error.reason : error._tag)));
+
+it.effect("the pilot is off unless switched on, even for a direct send after a real refusal", () =>
+  Effect.gen(function* () {
+    const { events, layer } = yield* harness;
+    ModIdea.recordModIdeaGap(RunId.make("run-off"), ThreadId.make("thread-gap"), publicApp.id);
+    yield* Effect.gen(function* () {
+      expect(yield* ModIdea.modIdeaOffer(gapInput("run-off"))).toBeNull();
+      expect(yield* refusal(ModIdea.sendModIdea(send("run-off")))).toBe("unavailable");
+      expect(yield* listFeedbackReports).toEqual([]);
+    }).pipe(Effect.provide(Layer.merge(layer, pilot(false))));
+    expect(yield* Ref.get(events)).toEqual([]);
+  }),
+);
+
+it.effect("offers and sends only for the thread, run and public app this server refused", () =>
+  Effect.gen(function* () {
+    const { mode, events, layer } = yield* harness;
+    ModIdea.recordModIdeaGap(RunId.make("run-on"), ThreadId.make("thread-gap"), publicApp.id);
+    ModIdea.recordModIdeaGap(
+      RunId.make("run-private"),
+      ThreadId.make("thread-gap"),
+      "acme-private",
+    );
+    yield* Effect.gen(function* () {
+      for (const other of [
+        gapInput("run-on", "another-thread"),
+        gapInput("run-never"),
+        gapInput("run-private"),
+      ]) {
+        expect(yield* ModIdea.modIdeaOffer(other)).toBeNull();
+        expect(yield* refusal(ModIdea.sendModIdea({ ...send("run-on"), ...other }))).toBe(
+          "unavailable",
+        );
+      }
+      expect(yield* ModIdea.modIdeaOffer(gapInput("run-on"))).toEqual({
+        appId: publicApp.id,
+        appName: publicApp.name,
+      });
+      expect(yield* Ref.get(events)).toEqual([]);
+
+      yield* Ref.set(mode, "off");
+      expect(yield* ModIdea.modIdeaOffer(gapInput("run-on"))).toBeNull();
+      expect(yield* refusal(ModIdea.sendModIdea(send("run-on")))).toBe("unavailable");
+      yield* Ref.set(mode, "on-request");
+
+      expect(yield* ModIdea.sendModIdea(send("run-on"))).toEqual({ sent: true, duplicate: false });
+      expect(yield* ModIdea.sendModIdea(send("run-on"))).toEqual({ sent: true, duplicate: true });
+      expect(yield* refusal(ModIdea.sendModIdea(send("run-on", { idea: "Something else" })))).toBe(
+        "changed_draft",
+      );
+    }).pipe(Effect.provide(Layer.merge(layer, pilot(true))));
+    expect(yield* Ref.get(events)).toHaveLength(1);
+  }),
+);
+
+it.effect("refuses an idea if the app changed after the preview in the same run", () =>
+  Effect.gen(function* () {
+    const { events, layer } = yield* harness;
+    const input = send("run-changed-target");
+    const other = storeSearchCatalog.find((app) => app.id !== publicApp.id)!;
+    yield* Effect.gen(function* () {
+      ModIdea.recordModIdeaGap(input.runId, input.threadId, publicApp.id);
+      expect(yield* ModIdea.modIdeaOffer(input)).toEqual(input.offer);
+      ModIdea.recordModIdeaGap(input.runId, input.threadId, other.id);
+      expect(yield* refusal(ModIdea.sendModIdea(input))).toBe("unavailable");
+      const renamed = { ...input, offer: { appId: other.id, appName: publicApp.name } };
+      expect(yield* refusal(ModIdea.sendModIdea(renamed))).toBe("unavailable");
+      expect(yield* listFeedbackReports).toEqual([]);
+    }).pipe(Effect.provide(Layer.merge(layer, pilot(true))));
+    expect(yield* Ref.get(events)).toEqual([]);
   }),
 );

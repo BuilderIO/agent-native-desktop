@@ -4,12 +4,7 @@ import { layoutStorage } from "@agent-native/shell/layoutPreferences";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { useComposerDraftStore } from "./composerDraftStore";
-import {
-  copyTabsForNewChat,
-  threadSelection,
-  useLauncherThreads,
-  visitThreadTabs,
-} from "./launcherThreadTabs";
+import { threadSelection, useLauncherThreads, visitThreadTabs } from "./launcherThreadTabs";
 
 type ChatSidebarTabsState = {
   /** Chats open as tabs in one sidebar, in order, keyed by the first chat's thread key. */
@@ -78,6 +73,15 @@ export function closeChatSidebarTab(key: string) {
   useChatSidebarTabs.setState({ groups: { ...groups, [nextId]: rest }, sideChats });
 }
 
+// A Store Get may reuse a sidebar tab. Make its conversation reachable from
+// Recent without selecting it or changing the other tabs in the group.
+export function showChatInRecents(key: string) {
+  const state = useChatSidebarTabs.getState();
+  if (!state.sideChats[key]) return;
+  const { [key]: _shown, ...sideChats } = state.sideChats;
+  useChatSidebarTabs.setState({ sideChats });
+}
+
 export function readSideChatKeys(): ReadonlySet<string> {
   return new Set(Object.keys(useChatSidebarTabs.getState().sideChats));
 }
@@ -98,17 +102,6 @@ export function chatTabRoute(ref: ScopedThreadRef):
   return {
     to: "/$environmentId/$threadId",
     params: { environmentId: ref.environmentId, threadId: ref.threadId },
-  };
-}
-
-/** New-chat options for a chat beside an app: it keeps the app tabs and joins the chat tabs. */
-export function newSideChatOptions(fromKey: string | null, environmentId: EnvironmentId) {
-  const copy = copyTabsForNewChat(fromKey, environmentId);
-  return {
-    onFreshDraft(threadId: ThreadId) {
-      if ("onFreshDraft" in copy) copy.onFreshDraft(threadId);
-      if (fromKey) addChatSidebarTab(fromKey, scopedThreadKey({ environmentId, threadId }));
-    },
   };
 }
 

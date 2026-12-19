@@ -614,7 +614,12 @@ describe("AppFlowyApp", () => {
     // The edition is what Launch opens; the old copy is still reported so it can be removed.
     expect(await app.status()).toMatchObject({ source: "edition", legacyManaged: true });
 
-    await app.remove();
+    const settings = NodePath.join(data, "state.json");
+    await NodeFSP.writeFile(settings, JSON.stringify({ assistantEnabled: true }));
+    await app.removeLegacy();
+    expect(await NodeFSP.readFile(settings, "utf8")).toBe(
+      JSON.stringify({ assistantEnabled: true }),
+    );
     expect(await app.status()).toMatchObject({ source: "edition", legacyManaged: false });
     await expect(NodeFSP.stat(NodePath.join(data, "AppFlowy.app"))).rejects.toThrow();
     expect(await NodeFSP.stat(edition).then(() => true)).toBe(true);

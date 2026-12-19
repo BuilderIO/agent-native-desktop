@@ -6,11 +6,13 @@ For T3, **Share mod** offers the latest independently applicable change. A secon
 
 ## Add reviewed changes
 
-In the Store, choose **Add** on each source patch you want. The first Add prepares a private checkout and downloads local build tools if needed. Allow about 6 GB for T3 or 5 GB per editor during setup. You can leave the Store and keep working. Changes selected for the same app before compilation starts share a build.
+Browse the Store or open installed apps without connecting AI. Choose **Get** for an app or **Add** for a mod. The first build can download tools and take several minutes. Allow about 6 GB for T3 Code or 5 GB per editor. You can leave the Store and keep working.
+
+**Installation in chat is in development.** Earlier builds may start setup directly. In builds with this flow, **Connect AI** keeps your selections while you connect. Connecting continues the installation automatically. Dismiss the prompt to cancel the request. Mods for the same app queue in one chat, where you can follow progress and cancel individual items.
 
 **Ready** means the change is saved. If the app was already running, save your document and reopen the app to load the change. **Remove** takes out just that patch. **Undo** restores the app’s previous edition, including all changes from that build. If the selection conflicts, the previous edition stays available. Keep or discard any open source draft before retrying.
 
-Imports, changed packages and new edits still go through review. An exact reviewed install runs locally without sending code to a model.
+Imports, changed packages and new edits still go through review. Desktop applies a compatible reviewed patch as supplied.
 
 If the source version has changed or patches overlap, choose **Adapt with** on the mod. Confirm the account and model before sharing an editable copy of the app source and the mod details. This uses an available GPT Sol model on ChatGPT or Sonnet on Claude. Your normal chat preferences stay the same.
 
@@ -33,9 +35,11 @@ Styles never load files or addresses from the network (`@import` and remote `url
 
 ## Publish a community mod in the Store
 
-Keep local changes private for as long as you like. Check the name, description and both screenshots in the Store listing, and open **Details** to check the code. **Submit for review** sends the code, listing and both screenshots to Store reviewers. The draft stays private after approval.
+Choose **Publish mod** beside your saved change in chat or beside the current change in **History**. If you skipped AI setup, connect when prompted. The agent opens the app’s chat and prepares the listing locally. You can also ask it to prepare a saved change or update the listing.
 
-Choose **Publish on GitHub** to create a public repository using the account signed in to GitHub CLI. Only the reviewed package, listing, patch, images and accompanying metadata are included. The Store checks the files against the approved draft before listing the mod. If the connection drops after the upload, retry with the same account and unchanged draft.
+Check the Store account, name, description and both screenshots. Choose **View files** to inspect the code. **Submit for review** sends this version to Store reviewers privately. You can refresh the review status without uploading the files again.
+
+After approval, check the GitHub account and repository shown in the listing. **Publish on GitHub** makes the approved package, listing, patch, screenshots and metadata public. The Store checks the files against that version. If the account or files change, open the listing again. Withdrawing the listing leaves the GitHub repository public.
 
 Choose **View source on GitHub** to inspect the listed commit before downloading. Source availability lets you inspect a change. Review the patch before applying it.
 
@@ -47,7 +51,7 @@ Anyone can propose a mod. No team account, token or GitHub CLI is needed, and th
 2. Save the `.t3mod.json` file when the save dialog opens. Cancel to send nothing.
 3. GitHub opens the upload page for [`BuilderIO/agent-native`](https://github.com/BuilderIO/agent-native) at `community-mods/t3/<base>`. Drop the saved file in and choose **Propose changes**. GitHub forks the repository under your own account and opens a pull request.
 
-Open **App Store → T3 → Mods** before installing T3. A new public profile can browse Simple Sidebar and Inbox offline. Browser Element Picker appears on compatible hosts. Desktop includes these reviewed patches from the [public manifest](https://github.com/BuilderIO/agent-native/blob/49ec10287caa7ebaaea593bb4ee27a5d447a917e/community-mods/t3/manifest.json). Browsing makes no catalog request. Adding a mod for the first time can require downloads.
+Open **App Store → T3 → Mods** before installing T3. A new public profile can browse Simple Sidebar and Inbox offline. Browser Element Picker appears on compatible hosts. Desktop includes these reviewed patches from the [public manifest](https://github.com/BuilderIO/agent-native/blob/49ec10287caa7ebaaea593bb4ee27a5d447a917e/community-mods/t3/manifest.json). Browsing makes no catalog request. The first build can require downloads.
 
 **Mod Store → Refresh T3 mods** replaces that snapshot with the current compatible listings, even when the new list is empty. Desktop reads the manifest and files anonymously from `raw.githubusercontent.com`, checks the listed sizes, Git blob IDs and mod format, and keeps the last successful page for offline use. The directory is owned by CODEOWNERS. Only changes reviewed and merged into `main` appear. Private and local catalogs stay separate.
 

@@ -229,6 +229,19 @@ export const usePromptStashStore = create<PromptStashStoreState>()((set, get) =>
   if (persisted) {
     usePromptStashStore.setState({ entries: persisted });
   }
+  // Storage events fire only for other tabs' writes; a null key means storage was cleared.
+  if (storageIsDurable && typeof window !== "undefined") {
+    window.addEventListener("storage", (event) => {
+      if (event.key !== PROMPT_STASH_STORAGE_KEY && event.key !== null) return;
+      usePromptStashStore.setState((state) => ({ entries: latestEntries(state.entries) }));
+    });
+  }
+}
+
+export function readPromptStashEntry(entryId: string) {
+  return latestEntries(usePromptStashStore.getState().entries).find(
+    (entry) => entry.id === entryId,
+  );
 }
 
 export function writePromptStashStorageForTest(raw: string): void {

@@ -54,7 +54,7 @@ export const DBEAVER_COMPARE = {
   version: "1.0.0",
   jarSha256: "6c17f1b5d8242bef4e907cc8901089599e84a3da9553ff392686d7c16d348a63",
   packageId: "dbeaver-compare-results",
-  packageDigest: "24b53d9f9c7d307f480ceedae499c1b560ce0e2927a526abff2835f0998d9b6c",
+  packageDigest: "47c48fc24be3ae523decf41065ecf28bf2e62a965afe8f8dd8148446b9535c31",
 } as const;
 
 const DBEAVER_QUERY_STUDIO = { id: "dbeaver-query-studio" } as const;
@@ -1054,11 +1054,11 @@ export function createDBeaverApp(root: string, supported: boolean, runner: DBeav
         await writeState({ ...(await readState()), studioEnabled: false });
         await syncStudioPrefs().catch(() => {});
       }
-      await NodeFSP.rm(runtimeDir, { recursive: true, force: true }).catch(() => {});
-      await NodeFSP.rm(configDir, { recursive: true, force: true }).catch(() => {});
-      await NodeFSP.rm(pluginDir, { recursive: true, force: true }).catch(() => {});
-      await NodeFSP.rm(managedAppPath, { recursive: true, force: true }).catch(() => {});
-      await NodeFSP.rm(statePath, { force: true }).catch(() => {});
+      await NodeFSP.rm(runtimeDir, { recursive: true, force: true });
+      await NodeFSP.rm(configDir, { recursive: true, force: true });
+      await NodeFSP.rm(pluginDir, { recursive: true, force: true });
+      await NodeFSP.rm(managedAppPath, { recursive: true, force: true });
+      await NodeFSP.rm(statePath, { force: true });
       signatureCache.clear();
       return statusImpl();
     });

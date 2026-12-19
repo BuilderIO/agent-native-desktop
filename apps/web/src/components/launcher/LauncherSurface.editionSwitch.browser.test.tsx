@@ -36,7 +36,6 @@ vi.mock("~/hooks/useTheme", async (original) => ({
 vi.mock("~/lib/appLauncher", async (original) => ({
   ...(await original<typeof import("~/lib/appLauncher")>()),
   isLauncherIndex: () => true,
-  useLauncherPreview: () => true,
   LauncherSideChatContext: ({ children }: { children: React.ReactNode }) => children,
 }));
 vi.mock("../ui/toast", async (original) => ({
@@ -58,6 +57,15 @@ vi.mock("./EditorModStore", async (original) => ({
   EditorModStore: ({ tab }: { tab: { app: { id: string } } }) => (
     <aside data-style-controls={tab.app.id} />
   ),
+}));
+// The test frames are about:blank and cannot run the guest paint reporter. Let them answer it,
+// as a real guest does; a silent guest settles unverified (see framePaint.test.ts).
+vi.mock("@t3tools/shared/framePaint", async (original) => ({
+  ...(await original<typeof import("@t3tools/shared/framePaint")>()),
+  onFramePainted: (_frame: HTMLIFrameElement, _origin: string, painted: (ok: boolean) => void) => {
+    const timer = setTimeout(() => painted(true), 0);
+    return () => clearTimeout(timer);
+  },
 }));
 vi.mock("./FigcraftTabs", async (original) => {
   const actual = await original<typeof import("./FigcraftTabs")>();
@@ -94,11 +102,15 @@ import {
   acquire,
   closeEditor,
   editors,
+  framePainted,
+  liveTab,
+  noteGuestVerified,
   restoreEditorTab,
   toggleDrawer,
   setEditor,
   t3App,
 } from "./library";
+import { reloadApp } from "./appRestarts";
 import { LauncherSurface } from "./LauncherSurface";
 
 const samplePatch = [
@@ -181,9 +193,11 @@ it("retires a pending drawing when New tab covers the board and accepts a fresh 
     await screen.getByRole("button", { name: "New tab", exact: true }).click();
     const picker = screen.getByTestId("app-pane-picker");
     await expect.element(picker).toBeVisible();
+    await expect.element(picker.getByRole("textbox")).toHaveFocus();
     expect(prepare()).toBeUndefined();
     await userEvent.keyboard("{Escape}");
     await expect.element(picker).not.toBeInTheDocument();
+    await expect.element(screen.getByTitle("Excalidraw", { exact: true })).toHaveFocus();
     decision.resolve(true);
     expect(await pending).toBe(false);
     expect(await draw(stale)).toBe(false);
@@ -197,6 +211,109 @@ it("retires a pending drawing when New tab covers the board and accepts a fresh 
     decision.resolve(false);
     detach();
     port?.close();
+    closeEditor(app.id);
+  }
+});
+
+it("keeps a drawing on failed status, declined reopen and a late answer for a replaced tab", async () => {
+  vi.clearAllMocks();
+  mocks.source.mockResolvedValue({});
+  const app = editors.find((entry) => entry.id === "excalidraw")!;
+  await acquire(app, "open");
+  setEditor(app.id, true);
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <div className="h-screen">
+        <LauncherSurface>
+          <div>home</div>
+        </LauncherSurface>
+      </div>
+    </GTProvider>,
+  );
+  const board = screen.getByLabelText("excalidraw unsaved board");
+  const reload = () => reloadApp(app.id, () => true);
+  try {
+    await board.fill("unsaved sketch");
+    let fail = true;
+    let local = false;
+    mocks.source.mockImplementation(async ({ action }) => {
+      if (action !== "editorStatus") return {};
+      if (fail) throw new Error("offline");
+      return local ? { editionUrl: "t3code://excalidraw.artcraft.invalid/" } : {};
+    });
+    expect(await reload()).toBe("failed");
+    fail = false;
+    const frame = screen.container.querySelector<HTMLIFrameElement>(
+      'iframe[data-editor-id="excalidraw"]',
+    )!;
+    // The guest that is on screen answered that it painted.
+    const shown = liveTab(app.id)!.url;
+    noteGuestVerified(app.id, shown);
+    frame.dataset.unsavedChanges = "true";
+    mocks.confirm.mockResolvedValue(false);
+    expect(await reload()).toBe("declined");
+    frame.removeAttribute("data-unsaved-changes");
+    expect(await reload()).toBe("declined");
+    local = true;
+    expect(await reload()).toBe("declined");
+    // A reload that was declined or blocked left that same guest running, still verified.
+    expect(framePainted(app.id, shown)).toBe(true);
+    await expect.element(board).toHaveValue("unsaved sketch");
+    const answer = Promise.withResolvers<boolean>();
+    mocks.confirm.mockReturnValueOnce(answer.promise);
+    const request = reload();
+    await vi.waitFor(() => expect(mocks.confirm).toHaveBeenCalledTimes(4));
+    closeEditor(app.id);
+    mocks.source.mockResolvedValue({});
+    await acquire(app, "open");
+    setEditor(app.id, true);
+    await board.fill("replacement drawing");
+    answer.resolve(true);
+    expect(await request).toBe("blocked");
+    await expect.element(board).toHaveValue("replacement drawing");
+    mocks.confirm.mockResolvedValueOnce(true);
+    mocks.source.mockImplementation(async ({ action }) =>
+      action === "editorStatus" ? { editionUrl: "t3code://excalidraw.artcraft.invalid/" } : {},
+    );
+    const approved = reload();
+    await expect.element(board).toHaveValue("");
+    // The test frame uses about:blank. Deliver its load explicitly after the edition switch.
+    const next = screen.container.querySelector('[data-testid="frame-excalidraw"] iframe')!;
+    expect(next).not.toBe(frame);
+    next.dispatchEvent(new Event("load"));
+    expect(await approved).toBe("reopened");
+  } finally {
+    mocks.confirm.mockResolvedValue(true);
+    closeEditor(app.id);
+  }
+});
+
+it("reports a placed app tab and propagates a failed host open", async () => {
+  vi.clearAllMocks();
+  const app = editors.find((entry) => entry.id === "hyperframes")!;
+  let fail = "";
+  mocks.source.mockImplementation(async ({ action }) => {
+    if (action === fail) throw new Error("host failure");
+    if (action !== "open") return {};
+    return { version: "1" };
+  });
+  await acquire(app, "open");
+  await using _screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <div className="h-screen">
+        <LauncherSurface>
+          <div>home</div>
+        </LauncherSurface>
+      </div>
+    </GTProvider>,
+  );
+  try {
+    expect(await reloadApp(app.id, () => true)).toBe("reopened");
+    fail = "close";
+    expect(await reloadApp(app.id, () => true)).toBe("failed");
+    fail = "open";
+    expect(await reloadApp(app.id, () => true)).toBe("failed");
+  } finally {
     closeEditor(app.id);
   }
 });
@@ -295,16 +412,17 @@ it("preserves the live Excalidraw board across status errors, declined origin sw
     }
   });
 
-  // Open sibling tab first, then Excalidraw on hosted fallback, and open Mods drawer.
+  // Open sibling tab first, then Excalidraw on hosted fallback.
   await acquire(sibling, "open");
   await acquire(excalidraw, "open");
-  toggleDrawer();
 
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
-      <LauncherSurface>
-        <div>home</div>
-      </LauncherSurface>
+      <div className="h-screen">
+        <LauncherSurface>
+          <div>home</div>
+        </LauncherSurface>
+      </div>
     </GTProvider>,
   );
 
@@ -324,8 +442,10 @@ it("preserves the live Excalidraw board across status errors, declined origin sw
     failNextReloadStatus = true;
     await button("Build preview").click();
     await vi.waitFor(() => expect(previewCalls).toBe(1));
+    await button("Mods").click();
     await boardInput.fill("two squares drawn during build");
     build.resolve();
+    await button("Mods").click();
     await expect.element(button("Retry switch")).toBeVisible();
     expect(previewCalls).toBe(1);
     expect(mocks.mountCount.excalidraw).toBe(1);
@@ -362,6 +482,7 @@ it("preserves the live Excalidraw board across status errors, declined origin sw
     expect(mocks.mountCount.excalidraw).toBe(2);
     expect(mocks.mountCount[sibling.id]).toBe(1);
 
+    await button("Mods").click();
     await boardInput.fill("local edits");
     await chooseEdition("Website drawing");
     await expect.element(boardInput).toHaveValue("two squares drawn during build");
@@ -371,17 +492,20 @@ it("preserves the live Excalidraw board across status errors, declined origin sw
     expect(previewCalls).toBe(1);
 
     // Keep the local build (same origin -> no prompt, updates cleanly).
+    await button("Mods").click();
     await button("Keep").click();
     await lent("excalidraw", "restore");
     const mountsAfterKeep = mocks.mountCount.excalidraw!;
 
     // Type unsaved content on the live local Excalidraw board.
+    await button("Mods").click();
     const localInput = page.getByLabelText("excalidraw unsaved board");
     await localInput.fill("unsaved local code window");
     await expect.element(localInput).toHaveValue("unsaved local code window");
 
     // 4. Roll back on backend (confirm rollback = true), then DECLINE switching back to website.
     // Live local board MUST remain mounted with unsaved text intact, and "Switch to website" appears.
+    await button("Mods").click();
     mocks.confirm.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
     await advanced("excalidraw", "restore");
     await expect.element(button("Switch to website")).toBeVisible();
@@ -404,6 +528,7 @@ it("preserves the live Excalidraw board across status errors, declined origin sw
     );
     expect(previewCalls).toBe(1);
     expect(mocks.mountCount[sibling.id]).toBe(1);
+    await button("Mods").click();
     await expect.element(boardInput).toHaveValue("two squares drawn during build");
   } finally {
     build.resolve();
@@ -517,9 +642,11 @@ it("reloads HyperFrames Studio via close/open AppTab lifecycle without a website
 
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
-      <LauncherSurface>
-        <div>home</div>
-      </LauncherSurface>
+      <div className="h-screen">
+        <LauncherSurface>
+          <div>home</div>
+        </LauncherSurface>
+      </div>
     </GTProvider>,
   );
 
@@ -612,6 +739,10 @@ it("keeps the editor chat pane resizable by keyboard within its limits and remem
     expect(start).toBeGreaterThanOrEqual(300);
     expect(start).toBeLessThanOrEqual(limit());
 
+    // Opening the editor focuses its frame on the next paint. Let that handoff finish
+    // before moving the keyboard to the divider.
+    const frame = screen.container.querySelector('[data-testid="frame-excalidraw"] iframe')!;
+    await expect.poll(() => document.activeElement).toBe(frame);
     handle.element().focus();
     await userEvent.keyboard("{ArrowRight}");
     await vi.waitFor(() => expect(width()).toBe(Math.min(start + 16, limit())));
@@ -868,7 +999,38 @@ it.each([
   },
 );
 
-it("keeps the VS Code (Open Source) pane when a second folder is picked while the first restart is still starting", async () => {
+it("combines VS Code editing and Store actions in one options menu", async () => {
+  vi.clearAllMocks();
+  const app = editors.find((entry) => entry.id === "code-server")!;
+  mocks.source.mockImplementation(async ({ action }) =>
+    action === "open" ? { version: "1" } : {},
+  );
+  await acquire(app, "open");
+  await using _screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <div className="h-screen">
+        <LauncherSurface>
+          <div>home</div>
+        </LauncherSurface>
+      </div>
+    </GTProvider>,
+  );
+  try {
+    await expect.element(page.getByRole("button", { name: /Open folder|Folder:/ })).toBeVisible();
+    const options = page.getByRole("button", { name: "App options", exact: true });
+    expect(options.elements()).toHaveLength(1);
+    await options.click();
+    await expect
+      .element(page.getByRole("menuitem", { name: /Edit with agent|Hide chat/ }))
+      .toBeVisible();
+    await expect.element(page.getByRole("menuitem", { name: /Uninstall/ })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+  } finally {
+    closeEditor("code-server");
+  }
+});
+
+it("keeps the VS Code (OSS) pane when a second folder is picked while the first restart is still starting", async () => {
   vi.clearAllMocks();
   const codeServer = editors.find((app) => app.id === "code-server")!;
   // Mirrors the host: closing an app aborts a start that is still in flight.
@@ -908,7 +1070,7 @@ it("keeps the VS Code (Open Source) pane when a second folder is picked while th
           if (settled) return;
           settled = true;
           aborted += 1;
-          reject(new Error("Could not start VS Code (Open Source). Try again."));
+          reject(new Error("Could not start VS Code (OSS). Try again."));
         };
       });
       const start = { promise, release, abort };
@@ -930,7 +1092,7 @@ it("keeps the VS Code (Open Source) pane when a second folder is picked while th
     </GTProvider>,
   );
   try {
-    const folder = () => page.getByRole("button", { name: /Switch folder|Folder:/ });
+    const folder = () => page.getByRole("button", { name: /Open folder|Folder:/ });
     await expect.element(folder()).toBeVisible();
     hold = true;
     await folder().click();
@@ -948,7 +1110,7 @@ it("keeps the VS Code (Open Source) pane when a second folder is picked while th
   }
 });
 
-it("keeps the VS Code (Open Source) pane when a bounds update fails with App is closed during a restart", async () => {
+it("keeps the VS Code (OSS) pane when a bounds update fails with App is closed during a restart", async () => {
   vi.clearAllMocks();
   const codeServer = editors.find((app) => app.id === "code-server")!;
   let live = false;
@@ -988,7 +1150,7 @@ it("keeps the VS Code (Open Source) pane when a bounds update fails with App is 
       </div>
     </GTProvider>,
   );
-  const folder = () => page.getByRole("button", { name: /Switch folder|Folder:/ });
+  const folder = () => page.getByRole("button", { name: /Open folder|Folder:/ });
   try {
     await expect.element(folder()).toBeVisible();
     await vi.waitFor(() => expect(live).toBe(true));
@@ -1078,9 +1240,11 @@ it("does not prompt again or hide Retry when two switches start close together",
   toggleDrawer();
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
-      <LauncherSurface>
-        <div>home</div>
-      </LauncherSurface>
+      <div className="h-screen">
+        <LauncherSurface>
+          <div>home</div>
+        </LauncherSurface>
+      </div>
     </GTProvider>,
   );
   const frameUrl = () =>

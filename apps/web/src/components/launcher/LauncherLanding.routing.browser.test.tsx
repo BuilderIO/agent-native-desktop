@@ -8,7 +8,7 @@ import * as Effect from "effect/Effect";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
-import { enableLauncherPreview } from "~/lib/appLauncher";
+import { addChatSidebarTab, useChatSidebarTabs } from "~/chatSidebarTabs";
 import { useLauncherThreads } from "~/launcherThreadTabs";
 import {
   currentWorkspaceAppMode,
@@ -40,7 +40,7 @@ import {
 } from "../../../test/fakeEnvironment";
 import { provideEditableAppProject } from "~/lib/editableAppProject";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import { acquire, closeEditor, recordLaunch } from "./library";
+import { acquire, closeEditor, revealEditorChat, setWorkspaceInstalled } from "./library";
 import { act, render } from "../../../test/render";
 
 // Exercise the production launcher, routing and composer with a fake socket and controlled scratch creation.
@@ -96,7 +96,6 @@ async function renderLauncher() {
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
-  enableLauncherPreview();
   const store = useComposerDraftStore.getState();
   const created = () => dispatchedCommands().filter((command) => command.type === "thread.create");
   const ref = (threadId: ThreadId) => ({ environmentId: ENVIRONMENT_ID, threadId });
@@ -104,7 +103,6 @@ async function renderLauncher() {
     for (const command of created()) store.clearDraftThread(ref(command.threadId));
     hideWorkspaceApp();
     applyDispatchCatalog(null);
-    localStorage.removeItem("agent-native:launcher-preview");
     useLauncherThreads.setState(new Map(), true);
     // Unmounting AppRoot leaves the fake environment's thread shells alive.
     appAtomRegistry.reset();
@@ -112,7 +110,8 @@ async function renderLauncher() {
   applyDispatchCatalog(catalog);
   // These routing scenarios reopen apps already added to My Apps.
   for (const entry of workspaceAppEntries()) {
-    if (["Mail", "Calendar", "Docs", "Clips"].includes(entry.displayName)) recordLaunch(entry);
+    if (["Mail", "Calendar", "Docs", "Clips"].includes(entry.displayName))
+      setWorkspaceInstalled(entry, true);
   }
   const router = getRouter(createMemoryHistory({ initialEntries: ["/"] }));
   await router.load();
@@ -553,4 +552,100 @@ it("restores each Recent's selected tabs, closed pane and chat after losing wind
   await launcher.showChat();
   await expect.element(editor).toHaveTextContent("amber");
   launcher.expectNoSends();
+});
+
+it("restores each sibling chat's selected editor and draft from the chat tabs and Recent", async () => {
+  await using launcher = await renderLauncher();
+  const { app, typePrompt, editor, expectThread, clickRecent } = launcher;
+  const key = (threadId: ThreadId) => scopedThreadKey({ environmentId: ENVIRONMENT_ID, threadId });
+  const previous = useChatSidebarTabs.getState();
+  try {
+    const photo = await openEditor(launcher, "photocraft", "PhotoCraft");
+    await clickRecent(photo);
+    await act(() => revealEditorChat());
+    await vi.waitFor(() => expect(useLauncherThreads.getState().get(key(photo))?.chat).toBe(true));
+    await expect.element(editor).toBeVisible();
+    await typePrompt(photo, "Keep my photo");
+    const draw = await openEditor(launcher, "excalidraw", "Excalidraw");
+    await clickRecent(draw);
+    await act(() => revealEditorChat());
+    await expect.element(editor).toBeVisible();
+    await typePrompt(draw, "Keep my drawing");
+    const frame = () =>
+      app.container.querySelector<HTMLIFrameElement>('[data-style-tab="excalidraw"] iframe')!;
+    const document = frame().contentDocument!;
+    document.body.dataset.unsaved = "ink";
+    await act(() => addChatSidebarTab(key(photo), key(draw)));
+    for (const [id, name, text] of [
+      [photo, "PhotoCraft", "Keep my photo"],
+      [draw, "Excalidraw", "Keep my drawing"],
+    ] as const) {
+      const other = app.container.querySelector<HTMLButtonElement>(
+        "[data-chat-sidebar-tab]:not([aria-current])",
+      )!;
+      await page.elementLocator(other).click();
+      await vi.waitFor(() => expectThread(id));
+      await expect.element(editor).toHaveTextContent(text);
+      await expect
+        .element(
+          page
+            .getByRole("navigation", { name: "Open apps" })
+            .getByRole("button", { name, exact: true }),
+        )
+        .toHaveAttribute("aria-current", "page");
+    }
+    await clickRecent(photo);
+    await expect.element(editor).toHaveTextContent("Keep my photo");
+    await clickRecent(draw);
+    await expect.element(editor).toHaveTextContent("Keep my drawing");
+    expect(frame()).toBeVisible();
+    expect(frame().contentDocument).toBe(document);
+    expect(document.body.dataset.unsaved).toBe("ink");
+    launcher.expectNoSends();
+  } finally {
+    await act(() => {
+      useChatSidebarTabs.setState(previous, true);
+      closeEditor("photocraft");
+      closeEditor("excalidraw");
+    });
+  }
+});
+
+it("opens this chat's permission picker and local editing setting without changing either", async () => {
+  const thread = threadWithHistory("mod-controls", 1);
+  const items = thread.items.map((item) =>
+    item.type === "assistant_message"
+      ? {
+          ...item,
+          text: "[Grant access](#an-permissions) or [Apply](#an-local-app-editing). [Unknown](#an-permissions?chat=other)",
+        }
+      : item,
+  );
+  using _environment = installFakeEnvironment([{ ...thread, items, runtimeMode: "auto" }]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const path = "/" + ENVIRONMENT_ID + "/" + thread.id;
+  const router = getRouter(createMemoryHistory({ initialEntries: [path] }));
+  await router.load();
+  await page.viewport(1240, 800);
+  await using _app = await render(<AppRoot router={router} />, { router: false }); // AppRoot owns its router.
+  const permissions = page.getByRole("button", { name: "Permissions", exact: true });
+  await expect.element(permissions).toBeVisible();
+  await expect.element(page.getByText("Grant access")).not.toBeInTheDocument();
+  await expect.element(page.getByRole("button", { name: "Unknown" })).not.toBeInTheDocument();
+  const auto = page.getByRole("menuitemradio", { name: "Auto", exact: true });
+  await expect.element(auto).not.toBeInTheDocument();
+  expect(router.state.location.pathname).toBe(path);
+  await userEvent.click(permissions);
+  await expect.element(auto).toHaveAttribute("aria-checked", "true");
+  await expect.element(page.getByRole("menuitemradio", { name: "Full access" })).toBeVisible();
+  await userEvent.keyboard("{Escape}{Escape}");
+  await userEvent.click(page.getByRole("button", { name: "Local app editing", exact: true }));
+  const editing = page.getByRole("switch", { name: "Local app editing" });
+  await expect.element(editing).toBeVisible();
+  await expect.element(editing).toHaveAttribute("aria-checked", "false");
+  expect(router.state.location.pathname).toBe("/settings/labs");
+  expect(router.state.location.search.machine).toBe(ENVIRONMENT_ID);
 });

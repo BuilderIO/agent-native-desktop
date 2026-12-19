@@ -100,6 +100,7 @@ import { isCommandPaletteOpen } from "~/commandPaletteBus";
 import { isElectron } from "~/env";
 import { resolveShortcutCommand, shortcutLabelForCommand } from "~/keybindings";
 import { registerCommands } from "~/shortcuts/dispatcher";
+import { isRightPanelShortcutBlockedByContextMenu } from "~/shortcuts/rightPanelShortcuts";
 import { isTerminalFocused } from "~/lib/terminalFocus";
 import { PanelLayoutControls, RightPanelMaximizeControl } from "../chat/PanelLayoutControls";
 import { Button } from "../ui/button";
@@ -140,6 +141,7 @@ import {
 } from "./pullRequestProjectAssignment.logic";
 
 import { changeRequestTermKind } from "./changeRequestTerm";
+import { TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR } from "../chat/composerFocusRedirect";
 
 function getShortcutContext() {
   return {
@@ -1124,9 +1126,16 @@ export function PullRequestsPage() {
   const rightPanelMaximized = rightPanelState.isOpen && maximized;
   if (!rightPanelState.isOpen && guideMaximized) setGuideMaximized(false);
   const toggleRightPanelMaximized = () => {
-    if (!rightPanelState.isOpen || rightPanelRef === null) return;
+    if (rightPanelRef === null) return;
     setGuideMaximized(false);
-    useRightPanelStore.getState().setMaximized(rightPanelRef, !maximized);
+    if (rightPanelState.isOpen) {
+      useRightPanelStore.getState().setMaximized(rightPanelRef, !maximized);
+      return;
+    }
+    // A closed panel opens straight into maximized.
+    if (!rightPanelAvailable) return;
+    toggleRightPanel();
+    useRightPanelStore.getState().setMaximized(rightPanelRef, true);
   };
   const onGuideShown = () => setGuideMaximized(true);
   // updateSearch leaves selectedUrl out, so a reload does not reveal the link again.
@@ -1249,6 +1258,7 @@ export function PullRequestsPage() {
         <RightPanelMaximizeControl
           maximized={rightPanelMaximized}
           onToggle={toggleRightPanelMaximized}
+          shortcutLabel={shortcutLabelForCommand(keybindings, "rightPanel.toggleMaximized")}
         />
       ) : null}
       {panelToggleControls}
@@ -1566,7 +1576,7 @@ export function PullRequestsPage() {
     if (!event.repeat) toggleRightPanel();
   });
   const toggleRightPanelMaximizedFromShortcut = useEffectEvent((event: KeyboardEvent) => {
-    if (!rightPanelState.isOpen) return;
+    if (!rightPanelState.isOpen && !rightPanelAvailable) return;
     event.preventDefault();
     event.stopPropagation();
     if (!event.repeat) toggleRightPanelMaximized();
@@ -1578,6 +1588,10 @@ export function PullRequestsPage() {
       const command = resolveShortcutCommand(event, keybindings, {
         context: getShortcutContext(),
       });
+      if (isRightPanelShortcutBlockedByContextMenu(command)) return;
+      const isCloseOrToggle = command === "rightPanel.close" || command === "rightPanel.toggle";
+      if (isCloseOrToggle && document.querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null)
+        return;
       if (command === "rightPanel.close") closeActiveSurfaceFromShortcut(event);
       if (command === "rightPanel.toggle") toggleRightPanelFromShortcut(event);
       if (command === "rightPanel.toggleMaximized") toggleRightPanelMaximizedFromShortcut(event);

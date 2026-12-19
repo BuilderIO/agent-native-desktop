@@ -27,6 +27,9 @@ const apps = new Map([
     "hyperframes",
     "univer",
     "opendaw",
+    "opendesign",
+    "presenton",
+    "actual-budget",
     "pireel",
     "posthog",
     "plannotator",
@@ -54,6 +57,7 @@ const apps = new Map([
     "open-webui",
     "worldmonitor",
     "musescore",
+    "audacity",
   ].map((id) => [id, id] as const),
   ...firstPartyStoreApps,
 ]);
@@ -103,6 +107,7 @@ const mods = new Map([
     "excalidraw-insert-equation",
     "figcraft-swatch-pinning",
     "figcraft-export-presets",
+    "figcraft-pdf-page-order",
     "figcraft-merge-shades",
     "figcraft-compare-gaps",
     "figcraft-stress-test-text",
@@ -126,6 +131,7 @@ const mods = new Map([
     "openpencil-simulate-colorblindness",
     "openpencil-export-sets",
     "openpencil-merge-shades",
+    "openpencil-copy-all-text",
     "univer-agent-mentions",
     "univer-compare-sheets",
     "univer-split-rows",
@@ -144,6 +150,7 @@ const mods = new Map([
     "hyperframes-zoom-clicks",
     "hyperframes-copy-chapters",
     "pdfcraft-find-blanks",
+    "pdfcraft-find-duplicates",
     "pdfcraft-interleave-scans",
     "pdfcraft-split-spreads",
     "jspaint-mirror-brush",
@@ -191,6 +198,12 @@ const mods = new Map([
     "super-productivity-quick-capture",
     "opendaw-select-alternates",
     "opendaw-strip-silence",
+    "opendesign-comments",
+    "opendesign-check-tap-targets",
+    "presenton-comments",
+    "presenton-flag-overflow",
+    "actual-budget-check-balances",
+    "actual-budget-find-repeats",
     "pireel-import-captions",
     "pireel-correct-all",
     "chrome-devtools:responsive-bar",
@@ -204,6 +217,8 @@ const mods = new Map([
     "zed:open-workspace",
     "musescore:find-parallels",
     "musescore:check-page-turns",
+    "audacity:detect-plosives",
+    "audacity:tame-sibilance",
   ].map((id) => [id, id.replace(":", "-")] as const),
   ["agent-inbox", "inbox"],
   ["figcraft-classic", "figcraft-classic-tools"],
@@ -229,9 +244,17 @@ function desktopId(mapping: Map<string, string>, slug: string) {
   return undefined;
 }
 
-export function storeDestination(request: string | StoreLink | null) {
+// Local mod selections can name an unpublished listing. Public links only resolve catalog slugs.
+export type StoreRequest = string | StoreLink | { tab: "mods"; localModId: string } | null;
+
+export function storeDestination(request: StoreRequest) {
   if (!request || typeof request === "string") return { appId: request };
-  const modId = "mod" in request ? desktopId(mods, request.mod) : undefined;
+  const modId =
+    "localModId" in request
+      ? request.localModId
+      : "mod" in request
+        ? desktopId(mods, request.mod)
+        : undefined;
   const filter = "filter" in request ? request.filter : null;
   return {
     tab: request.tab,

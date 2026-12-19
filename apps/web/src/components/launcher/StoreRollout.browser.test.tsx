@@ -1,3 +1,4 @@
+import "../../../test/storeAgent";
 import "~/index.css";
 import { sourcePackages } from "@agent-native/shell/sourcePackages";
 import { GTProvider } from "gt-react";
@@ -38,7 +39,7 @@ const renderStore = () =>
     </GTProvider>,
   );
 
-it("finds VS Code (Open Source) via VS Code aliases and installs it from Store search", async () => {
+it("finds VS Code (OSS) via VS Code aliases and installs it from Store search", async () => {
   source.mockImplementation(async (request: { action: string; id?: string }) =>
     request.action === "open" && request.id === "code-server"
       ? { version: "4.150.0" }
@@ -48,18 +49,13 @@ it("finds VS Code (Open Source) via VS Code aliases and installs it from Store s
   try {
     await using screen = await renderStore();
     const search = screen.getByRole("searchbox", { name: "Search" });
-    for (const alias of ["VS Code", "vscode", "Visual Studio Code", "Code OSS"]) {
+    for (const alias of ["VS Code", "vscode", "VS Code OSS", "Visual Studio Code", "Code OSS"]) {
       await search.fill(alias);
       await expect
-        .element(
-          screen.getByRole("button", { name: "Get VS Code (Open Source)", exact: true }).first(),
-        )
+        .element(screen.getByRole("button", { name: "Get VS Code (OSS)", exact: true }).first())
         .toBeVisible();
     }
-    await screen
-      .getByRole("button", { name: "Get VS Code (Open Source)", exact: true })
-      .first()
-      .click();
+    await screen.getByRole("button", { name: "Get VS Code (OSS)", exact: true }).first().click();
     await vi.waitFor(() => expect(activeEditor()).toBe("code-server"));
     expect(source).toHaveBeenCalledWith({ action: "open", id: "code-server" });
   } finally {
@@ -72,7 +68,7 @@ it("finds VS Code (Open Source) via VS Code aliases and installs it from Store s
 it.each([
   ["drawdb", "copy-join", "Copy join", "find-unindexed-keys", "Find unindexed keys"],
   ["stackedit", "paste-table", "Paste table", "check-anchors", "Check anchors"],
-  ["mermaid", "rename-node", "Rename node", "number-edges", "Number edges"],
+  ["mermaid", "rename-node", "Preview rename", "number-edges", "Number edges"],
   ["memos", "carry-unfinished", "Carry unfinished", "split-headings", "Split headings"],
   ["comfyui", "trace-inputs", "Trace inputs", "compare-workflows", "Compare workflows"],
   ["open-webui", "compare-answers", "Compare answers", "collect-code", "Collect code"],
@@ -101,6 +97,7 @@ it.each([
     source.mockImplementation(
       async (request: { action: string; id?: string; modId?: string; enabled?: boolean }) => {
         if (request.id !== appId) return { apps: [] };
+        if (request.action === "open") return { version: "1" };
         if (request.action === "localWebSetMod") {
           const mod = mods.find((entry) => entry.id === request.modId)!;
           mod.enabled = !!request.enabled;
@@ -126,13 +123,18 @@ it.each([
       await expect.element(button(`Get ${secondName}`)).toBeVisible();
       await expect.element(button(`Manage ${firstName}`)).toBeVisible();
       expect(mods.map((mod) => mod.enabled)).toEqual([true, false]);
+      if (appId === "drawdb") {
+        expect(source).not.toHaveBeenCalledWith({ action: "close", id: appId });
+      }
     } finally {
+      await removeEditor(editors.find((app) => app.id === appId)!);
       source.mockResolvedValue({ apps: [] });
     }
   },
 );
 
 it.each([
+  { id: "drawio", name: "draw.io Desktop", kind: "native", version: "32.8.8" },
   { id: "zed", name: "Zed", kind: "native", version: "1.33.0" },
   { id: "ghostty", name: "Ghostty", kind: "native", version: "1.4.0" },
   { id: "univer", name: "Univer Sheets", kind: "localBuild", version: "1.6.3" },
@@ -202,7 +204,12 @@ it.each([
         .toBeVisible();
     } else if (kind === "localBuild") {
       await vi.waitFor(() => expect(activeEditor()).toBe(id));
-      expect(source).toHaveBeenCalledWith({ action: "editorInstall", id, authorized: true });
+      expect(source).toHaveBeenCalledWith({
+        action: "editorInstall",
+        id,
+        authorized: true,
+        requestId: expect.any(String),
+      });
     } else {
       await vi.waitFor(() => expect(activeEditor()).toBe(id));
       expect(source).toHaveBeenCalledWith({ action: "open", id });

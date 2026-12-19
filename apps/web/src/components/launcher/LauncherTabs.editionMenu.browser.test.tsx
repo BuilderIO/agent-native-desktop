@@ -17,7 +17,7 @@ import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { TooltipProvider } from "../ui/tooltip";
 import { AppPanePicker } from "./AppPanePicker";
 import { LauncherTabs } from "./LauncherTabs";
-import { editors, setPickerOpen, useLibrary } from "./library";
+import { editors, setPickerOpen, setWorkspaceInstalled, useLibrary } from "./library";
 import { tabKey } from "./useLauncherTabOrder";
 
 const bridge = vi.hoisted(() => ({
@@ -25,11 +25,13 @@ const bridge = vi.hoisted(() => ({
   guests: [] as ShellAppEntry[],
   source: vi.fn(),
   change: vi.fn(),
+  close: vi.fn(),
   resolved: true,
 }));
 vi.mock("@agent-native/shell", async (original) => ({
   ...(await original<typeof import("@agent-native/shell")>()),
   useWorkspaceApp: () => bridge.selected,
+  closeWorkspaceAppTab: bridge.close,
   useWorkspaceAppMode: () => "panel",
   useWorkspaceAppCache: () => bridge.guests.map((entry) => ({ entry, lastUsed: 1 })),
   useWorkspaceAppEntries: () => entries,
@@ -38,6 +40,7 @@ vi.mock("@agent-native/shell", async (original) => ({
 vi.mock("./sourceClient", async (original) => ({
   ...(await original<typeof import("./sourceClient")>()),
   hasSource: true,
+  hasT3Shortcut: true,
   source: bridge.source,
 }));
 vi.mock("./modJobGateway", () => ({
@@ -60,10 +63,6 @@ vi.mock("../mods/useStarterModInstaller", () => ({
 vi.mock("~/hooks/useThreadRouteTarget", () => ({
   useThreadRouteTarget: () => ({ kind: "server", threadRef }),
 }));
-vi.mock("~/lib/appLauncher", async (original) => ({
-  ...(await original<typeof import("~/lib/appLauncher")>()),
-  useLauncherPreview: () => true,
-}));
 vi.mock("./sideTools", async (original) => ({
   ...(await original<typeof import("./sideTools")>()),
   useOfferedSideTools: () => ["browser", "terminal"],
@@ -79,7 +78,12 @@ vi.mock("./library", async (original) => {
         ...state,
         active: editor.id,
         tabs: [{ app: editor, url: editor.url, version: "1" }],
-        library: { installed: { excalidraw: {} }, pins: [], recent: [] },
+        library: {
+          installedProfiles: state.library.installedProfiles,
+          installed: { excalidraw: {} },
+          pins: [],
+          recent: [],
+        },
       };
     },
   };
@@ -171,7 +175,11 @@ it("opens History from the app's own ... menu and restores a version from it", a
   ];
   bridge.source.mockReset().mockImplementation(async ({ action }) => {
     if (action === "editorCheckpoints") return { checkpoints, dirty: false };
-    if (action === "editorCheckpointRestore") return { saved: true };
+    if (action === "editorCheckpointRestore") {
+      checkpoints[0]!.current = false;
+      checkpoints[1]!.current = true;
+      return { saved: true };
+    }
     return {};
   });
   setPickerOpen(false);
@@ -191,6 +199,7 @@ it("opens History from the app's own ... menu and restores a version from it", a
     id: editor.id,
     checkpointId: "original",
   });
+  await expect.element(page.getByRole("listitem").nth(1)).toHaveAttribute("data-current", "true");
 });
 
 it("keeps both tabs in order while managing the focused app", async () => {
@@ -219,4 +228,49 @@ it("keeps both tabs in order while managing the focused app", async () => {
   );
   await button("Cancel").click();
   expect(labels()).toEqual([workspaceAppName(mail), editor.name]);
+});
+
+it("offers one vertical options menu for Mail even without a history slot", async () => {
+  bridge.close.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  bridge.selected = mail;
+  setWorkspaceInstalled(mail, true);
+  bridge.guests = [mail];
+  bridge.source.mockReset().mockResolvedValue({ macApp: { supported: true, installed: false } });
+  setPickerOpen(false);
+  order(tabKey(mail));
+  try {
+    await using _ = await render(<Pane />);
+    const more = button("More");
+    await expect.element(more).toBeVisible();
+    expect(more.element().querySelector("svg.lucide-ellipsis-vertical")).not.toBeNull();
+    await more.click();
+    for (const name of ["Reload Mail", "Add Mac shortcut", /Uninstall/]) {
+      await expect.element(page.getByRole("menuitem", { name })).toBeVisible();
+    }
+    expect(bridge.source).toHaveBeenCalledWith({
+      action: "macAppStatus",
+      macApp: { name: mail.displayName, url: mail.url },
+    });
+    const uninstall = page.getByRole("menuitem", { name: /Uninstall/ });
+    const tabs = () => useLauncherThreads.getState().get(scopedThreadKey(threadRef))?.tabs;
+    await uninstall.click();
+    await button("Cancel").click();
+    expect(bridge.close).not.toHaveBeenCalled();
+    for (const attempt of [1, 2]) {
+      await more.click();
+      await uninstall.click();
+      await button("Uninstall").click();
+      expect(bridge.close).toHaveBeenCalledTimes(attempt);
+      expect(bridge.close).toHaveBeenLastCalledWith(mail);
+      if (attempt === 1) expect(tabs()).toContain(tabKey(mail));
+    }
+    await expect.poll(tabs).not.toContain(tabKey(mail));
+    await more.click();
+    await expect.element(uninstall).not.toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+  } finally {
+    setWorkspaceInstalled(mail, false);
+    bridge.selected = null;
+    bridge.guests = [];
+  }
 });

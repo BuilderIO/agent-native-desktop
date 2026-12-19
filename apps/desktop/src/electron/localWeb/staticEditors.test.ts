@@ -7,7 +7,14 @@ import { expect, it } from "vite-plus/test";
 import { LOCAL_WEB_TOKEN_HEADER, startLocalWebGateway } from "../LocalWebGateway.ts";
 import { createStaticEditor, editorFile } from "./staticRuntime.ts";
 import { connectEditor, staticEditors } from "./staticEditors.ts";
-import { diagramKeys, joinOptions, missingIndexes, mods as drawdb } from "./drawdbMods.ts";
+import {
+  diagramKeys,
+  joinOptions,
+  joinRoutes,
+  missingIndexes,
+  mods as drawdb,
+} from "./drawdbMods.ts";
+import { drawDBCopies } from "./drawdbStorage.ts";
 import { indexedEdges, mods as mermaid } from "./mermaidMods.ts";
 import { markdownTable, mods as stackedit } from "./stackeditMods.ts";
 
@@ -49,6 +56,18 @@ it("returns every tied shortest path, including parallel foreign keys, without w
   });
   expect(new Set(joinOptions(keys, tables[0]!, tables[2]!, "postgresql")).size).toBe(3);
   expect(joinOptions(keys, tables[1]!, tables[2]!, "postgresql")).toHaveLength(1);
+});
+it("labels tied paths by their foreign keys so the choices are distinguishable", () => {
+  const keys = diagramKeys({
+    ...diagram,
+    relationships: [
+      ...relationships,
+      { startTableId: 1, endTableId: 0, startFieldId: 1, endFieldId: 0 },
+    ],
+  });
+  const labels = joinRoutes(keys, tables[0]!, tables[1]!, "postgresql").map((route) => route.label);
+  expect(labels).toHaveLength(2);
+  expect(new Set(labels).size).toBe(2);
 });
 it("checks ordered prefixes, primary keys, single-column uniqueness and composite unique indexes", () => {
   const [multi, single] = diagramKeys(diagram);
@@ -97,6 +116,41 @@ it("orders parsed edges by source even when the renderer reorders a chain and re
   expect(indexedEdges(["A>B", "unknown"], (id) => refs.get(id))).toEqual([]);
 });
 
+it("navigates to the saved drawDB ID before populating a diagram that could autosave", () => {
+  const editor = staticEditors[0];
+  const restore = "re(`local`),i(e),Ke(`/editor/diagrams/${e.diagramId}`";
+  const source = editor.hooks.map(([anchor]) => (anchor === restore ? "" : anchor)).join("\n");
+  const bundle = connectEditor(editor, `(e=>{${restore},{replace:true})})\n/*${source}*/`);
+  const events: string[] = [];
+  const open = NodeVM.runInNewContext(bundle, {
+    re: () => {},
+    i: () => events.push("populate"),
+    Ke: (path: string) => events.push(path),
+  });
+  open({ diagramId: "saved" });
+  expect(events).toEqual(["/editor/diagrams/saved"]);
+});
+
+it("keeps both versions of a drawDB diagram and retries a committed import without duplicating it", () => {
+  const local = { id: 1, diagramId: "shared", name: "B" };
+  const legacy = [
+    { id: 1, diagramId: "shared", name: "A", lastModified: "2026-01-01T00:00:00.000Z" },
+    { id: 2, diagramId: "other", name: "Other" },
+  ];
+  const copies = drawDBCopies("diagramId", [local], legacy);
+  expect(copies).toEqual([
+    {
+      diagramId: expect.any(String),
+      name: "A",
+      lastModified: expect.any(Date),
+      importedDrawDBId: 1,
+    },
+    { diagramId: "other", name: "Other", importedDrawDBId: 2 },
+  ]);
+  expect(copies[0]?.diagramId).not.toBe(local.diagramId);
+  expect(drawDBCopies("diagramId", [local, ...copies], legacy)).toEqual([]);
+});
+
 it.each(staticEditors)(
   "keeps $name local with exact build hooks and independent, reversible mod choices",
   async (editor) => {
@@ -130,7 +184,7 @@ it.each(staticEditors)(
         expect((await get("/..%2Fmods.json")).status).toBe(404);
         const html = await (await get(editor.path)).text();
         const js = await (await get("/" + editor.bundle)).text();
-        expect(js).toBe(mask ? connectEditor(editor, bundle) : bundle);
+        expect(js).toBe(mask || editor.id === "drawdb" ? connectEditor(editor, bundle) : bundle);
         for (const [i, mod] of catalog.entries()) {
           const enabled = Boolean(mask & (1 << i));
           const asset = "/__local-web/" + mod.id + ".js";

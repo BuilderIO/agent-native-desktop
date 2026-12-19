@@ -996,10 +996,7 @@ describe("DesktopUpdates", () => {
         );
         assert.notProperty(loggedAnnotation, "error");
         assert.notInclude(Object.values(loggedAnnotation).map(String).join(" "), "secret");
-        assert.equal(
-          state.message,
-          "Electron updater failed to check for updates on channel default.",
-        );
+        assert.equal(state.message, "Check your internet connection or try again later.");
         assert.notInclude(state.message ?? "", "secret");
       }),
     ).pipe(
@@ -2207,6 +2204,32 @@ describe("DesktopUpdates under a managed policy", () => {
         assert.equal((yield* updates.getState).status, "idle");
         assert.deepEqual(harness.feedUrls(), [
           { provider: "generic", url: "https://updates.example.com/t3code" },
+        ]);
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
+  it.effect("shows the mirror's notes for a release name without its version", () => {
+    const harness = makeHarness({
+      policy: managed({ feedUrl: "https://updates.example.com/t3code" }),
+    });
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+
+        harness.emit("update-available", {
+          version: "1.2.4",
+          releaseName: "December rollout",
+          releaseNotes: "- Fix startup",
+        });
+        yield* flushCallbacks;
+
+        const state = yield* updates.getState;
+        assert.equal(state.availableVersion, "1.2.4");
+        assert.deepEqual(state.releaseNotes, [
+          { version: "1.2.4", items: ["Fix startup"], totalItems: 1 },
         ]);
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));

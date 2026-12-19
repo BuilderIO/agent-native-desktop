@@ -12,9 +12,12 @@ import {
   type AppConnectResult,
   type WorkspaceAppPaneContext,
   type ProviderInteractionMode,
+  type OrchestrationV2ConversationMessage,
+  type ProviderDriverKind,
   type RuntimeMode,
 } from "@t3tools/contracts";
 import {
+  sessionPaneWorkspace,
   DESKTOP_ORIGIN_ALLOWLIST,
   DESKTOP_WORKSPACES,
   LABS_ORIGIN,
@@ -57,9 +60,13 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import { appActionApprovalHeadline } from "@t3tools/shared/appActionApproval";
+import { firstPartyStoreApps } from "@t3tools/shared/storeLink";
 import * as AppActionApprovalState from "./AppActionApprovalState.ts";
 
 import { appGuideToolReadonly, buildAppGuideContext, WORKSPACE_OWN_CALENDAR } from "./appGuides.ts";
+import type { ProviderAdapterV2RuntimePolicy } from "@t3tools/provider-core/server/ProviderAdapter";
+import { withReplicaSkill } from "./replicaSkill.ts";
+import { withModAuthoringSkill } from "./modAuthoringSkill.ts";
 import { appDateContext } from "./appDateContext.ts";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -88,6 +95,7 @@ import * as Connection from "./connectionRevision.ts";
 import type { TurnGrant } from "./TurnGrants.ts";
 
 export interface AgentNativeAppEntry {
+  readonly sessionPane?: true;
   readonly app: string;
   readonly name: string;
   readonly workspaceName?: string;
@@ -302,10 +310,7 @@ export class AgentNativeApps extends Context.Service<
       app: string,
       workspace?: { readonly account: string | undefined },
     ) => AgentNativeAppEntry | undefined;
-    /**
-     * `find` for a pane open: also names Dispatch, which stays out of `list()` and `find()` because
-     * the agent never calls it, but whose /apps pane "show my apps" opens.
-     */
+    /** Also resolves Dispatch and live session panes, which have no app tool connection. */
     readonly findPane: (app: string) => AgentNativeAppEntry | undefined;
     readonly isConnected: (entry: AgentNativeAppEntry) => Effect.Effect<boolean>;
     /** Read an existing connection only; never start or wait for an approval flow. */
@@ -375,6 +380,34 @@ export class AgentNativeApps extends Context.Service<
     ) => boolean;
   }
 >()("t3/agentNativeApps/AgentNativeApps") {}
+
+type TurnMessage = Pick<OrchestrationV2ConversationMessage, "text" | "context" | "createdBy">;
+
+export const makeTurnContext = Effect.gen(function* () {
+  const apps = yield* Effect.serviceOption(AgentNativeApps);
+  return Effect.fnUntraced(function* (input: {
+    readonly threadId: ThreadId;
+    readonly driver: ProviderDriverKind;
+    readonly runtimePolicy: ProviderAdapterV2RuntimePolicy;
+    readonly message: TurnMessage;
+    readonly originalMessage: TurnMessage | undefined;
+  }) {
+    const guide = Option.isSome(apps)
+      ? yield* apps.value.runtimeContext(
+          input.threadId,
+          input.driver === "pi" ? "mcp__t3-code__" : "",
+          input.runtimePolicy,
+        )
+      : "";
+    // Match mod requests before sender notes and app context are added to the message.
+    return withModAuthoringSkill(
+      input.message.createdBy === "user"
+        ? withReplicaSkill(guide, input.message.text, input.runtimePolicy.cwd)
+        : guide,
+      input.originalMessage ?? input.message,
+    );
+  });
+});
 
 const isAgentNativeAppError = Schema.is(AgentNativeAppError);
 
@@ -485,6 +518,7 @@ const make = Effect.gen(function* () {
     : { apps: [] };
   let workspaces = parseCatalogInput(catalog);
   let entries: ReadonlyArray<AgentNativeAppEntry> = toEntries(workspaces);
+  let sessionPanes: readonly AgentNativeAppEntry[] = [];
   const workspaceKeyForEntry = (entry: AgentNativeAppEntry) =>
     entry.app.includes(":") ? entry.app.slice(0, entry.app.indexOf(":")) : LABS_WORKSPACE_ID;
   const knownEntries = new Map<string, Map<string, AgentNativeAppEntry>>();
@@ -765,6 +799,7 @@ const make = Effect.gen(function* () {
     entry: AgentNativeAppEntry,
     headers?: Readonly<Record<string, string>>,
   ) {
+    if (entry.sessionPane) return undefined;
     const resolvedHeaders =
       headers ??
       Option.map(yield* stored(entry), (connection) => connection.headers).pipe(
@@ -1155,6 +1190,11 @@ const make = Effect.gen(function* () {
     const apps = entries.filter((entry) => !entry.app.endsWith(":dispatch"));
     const exact = apps.find((entry) => entry.app === key);
     if (exact) return exact;
+    // store_find_apps names a first-party app by its Store id (mail-2); the chat tools list it as mail.
+    const storeApp = firstPartyStoreApps.get(key);
+    const byStoreId =
+      storeApp === undefined ? undefined : apps.find((entry) => entry.app === storeApp);
+    if (byStoreId) return byStoreId;
     const byAppId = apps.filter((entry) => entry.app.split(":").at(-1) === key);
     if (byAppId.length === 1) return byAppId[0];
     const matches = apps.filter((entry) => entry.name.toLowerCase() === key);
@@ -1203,13 +1243,17 @@ const make = Effect.gen(function* () {
     ),
     runtimeContext: Effect.fn("AgentNativeApps.runtimeContext")(function* (scope, prefix, policy) {
       const localEditing =
-        policy?.runtimeMode === "full-access" &&
-        policy.interactionMode === "default" &&
-        Option.isSome(serverSettings) &&
-        (yield* serverSettings.value.getSettings.pipe(
-          Effect.map((settings) => settings.localAppEditingEnabled),
-          Effect.orElseSucceed(() => false),
-        ));
+        policy && Option.isSome(serverSettings)
+          ? yield* serverSettings.value.getSettings.pipe(
+              Effect.map(({ localAppEditingEnabled }) => ({
+                runtimeMode: policy.runtimeMode,
+                interactionMode: policy.interactionMode,
+                localAppEditingEnabled,
+                managedPolicy: serverSettings.value.managedPolicy,
+              })),
+              Effect.orElseSucceed(() => undefined),
+            )
+          : undefined;
       const apps = yield* registrations();
       const context = buildAppGuideContext(
         apps
@@ -1249,6 +1293,13 @@ const make = Effect.gen(function* () {
       const previousLabsAccount = catalog.account;
       const nextLabsAccount = input.account !== undefined ? input.account : previousLabsAccount;
       const labsSwitched = accountChanged(previousLabsAccount, input.account);
+      const paths = input.account && !labsSwitched ? input.sessionPanePaths : undefined;
+      const panes = paths?.length ? toEntries([sessionPaneWorkspace(paths)]) : [];
+      for (const entry of sessionPanes) {
+        if (!panes.some((pane) => pane.app === entry.app))
+          credentialEpochs.set(entry.profileId, credentialEpoch(entry) + 1);
+      }
+      sessionPanes = panes.map((pane) => ({ ...pane, sessionPane: true }));
       const previousWorkspaceAccounts = new Map(
         (catalog.workspaces ?? []).map((ws) => [ws.workspaceId, ws.account] as const),
       );
@@ -1391,7 +1442,14 @@ const make = Effect.gen(function* () {
       const key = normalizeAppKey(app);
       if (key === "dispatch") return dispatchEntry;
       if (key.endsWith(":dispatch")) return entries.find((entry) => entry.app === key);
-      return findEntry(key);
+      return (
+        sessionPanes.find(
+          (pane) =>
+            pane.app === key ||
+            pane.name.toLowerCase() === key ||
+            pane.url === `${LABS_ORIGIN}/${key}`,
+        ) ?? findEntry(key)
+      );
     },
     isConnected: Effect.fn("AgentNativeApps.isConnected")(function* (entry) {
       return Option.isSome(yield* stored(entry));

@@ -30,7 +30,6 @@ export interface PersistedUiState {
   sidebarProjectScopeKey?: string | null;
   sidebarProjectScopeKeys?: string[];
   pullRequestMergeMethod?: string;
-  appsSectionCollapsed?: boolean;
   chatsSectionCollapsed?: boolean;
   agentsSectionCollapsed?: boolean;
 }
@@ -54,7 +53,6 @@ export interface UiPullRequestState {
 }
 
 export interface UiSidebarState {
-  appsSectionCollapsed: boolean;
   chatsSectionCollapsed: boolean;
   agentsSectionCollapsed: boolean;
 }
@@ -69,7 +67,6 @@ const initialState: UiState = {
   threadLastVisitedAtById: {},
   defaultAdvertisedEndpointKey: null,
   pullRequestMergeMethod: "merge",
-  appsSectionCollapsed: false,
   chatsSectionCollapsed: false,
   agentsSectionCollapsed: false,
 };
@@ -160,7 +157,6 @@ export function parsePersistedState(parsed: PersistedUiState): UiState {
     pullRequestMergeMethod: isPullRequestMergeMethod(parsed.pullRequestMergeMethod)
       ? parsed.pullRequestMergeMethod
       : initialState.pullRequestMergeMethod,
-    appsSectionCollapsed: parsed.appsSectionCollapsed === true,
     chatsSectionCollapsed: parsed.chatsSectionCollapsed === true,
     agentsSectionCollapsed: parsed.agentsSectionCollapsed === true,
   };
@@ -207,7 +203,6 @@ export function persistState(state: UiState): void {
             ? (state.sidebarProjectScopeKeys[0] ?? null)
             : null,
         pullRequestMergeMethod: state.pullRequestMergeMethod,
-        appsSectionCollapsed: state.appsSectionCollapsed,
         chatsSectionCollapsed: state.chatsSectionCollapsed,
         agentsSectionCollapsed: state.agentsSectionCollapsed,
       } satisfies PersistedUiState),
@@ -300,12 +295,6 @@ function setPullRequestMergeMethod(state: UiState, method: PullRequestMergeMetho
   return state.pullRequestMergeMethod === method
     ? state
     : { ...state, pullRequestMergeMethod: method };
-}
-
-function setAppsSectionCollapsed(state: UiState, collapsed: boolean): UiState {
-  return state.appsSectionCollapsed === collapsed
-    ? state
-    : { ...state, appsSectionCollapsed: collapsed };
 }
 
 function setAgentsSectionCollapsed(state: UiState, collapsed: boolean): UiState {
@@ -403,7 +392,6 @@ interface UiStateStore extends UiState {
   setDefaultAdvertisedEndpointKey: (key: string | null) => void;
   setSidebarProjectScopeKeys: (projectKeys: readonly string[]) => void;
   setPullRequestMergeMethod: (method: PullRequestMergeMethod) => void;
-  setAppsSectionCollapsed: (collapsed: boolean) => void;
   setChatsSectionCollapsed: (collapsed: boolean) => void;
   setAgentsSectionCollapsed: (collapsed: boolean) => void;
   setProjectExpanded: (projectIds: string | readonly string[], expanded: boolean) => void;
@@ -425,7 +413,6 @@ export const useUiStateStore = create<UiStateStore>((set) => ({
   setSidebarProjectScopeKeys: (projectKeys) =>
     set((state) => setSidebarProjectScopeKeys(state, projectKeys)),
   setPullRequestMergeMethod: (method) => set((state) => setPullRequestMergeMethod(state, method)),
-  setAppsSectionCollapsed: (collapsed) => set((state) => setAppsSectionCollapsed(state, collapsed)),
   setChatsSectionCollapsed: (collapsed) =>
     set((state) => setChatsSectionCollapsed(state, collapsed)),
   setAgentsSectionCollapsed: (collapsed) =>
@@ -439,11 +426,7 @@ export const useUiStateStore = create<UiStateStore>((set) => ({
 }));
 
 useUiStateStore.subscribe((state, previous) => {
-  if (state.appsSectionCollapsed !== previous.appsSectionCollapsed) {
-    debouncedPersistState.cancel();
-    debouncedPersistState.reset();
-    persistState(state);
-  } else if (
+  if (
     state.chatsSectionCollapsed !== previous.chatsSectionCollapsed ||
     state.agentsSectionCollapsed !== previous.agentsSectionCollapsed
   ) {

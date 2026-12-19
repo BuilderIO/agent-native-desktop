@@ -1,5 +1,3 @@
-import { selectedWorkspaceAppKey } from "@agent-native/shell";
-import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { addAgentChatTab, captureAgentChatOrigin } from "~/chatSidebarTabs";
 import {
   EnvironmentId,
@@ -11,10 +9,8 @@ import {
 import type { AnyRouter } from "@tanstack/react-router";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
-import { readPrimaryEnvironmentId } from "~/state/environments";
-import { showThreadTab, threadSelection } from "~/launcherThreadTabs";
-import { isEditableFocused } from "~/lib/editableFocus";
-import { openModChat } from "./modAppChat";
+import { modLoadOutcome } from "./modLoad";
+import { startModInstall } from "./modInstall";
 import { requestConnectAi } from "~/lib/connectAi";
 import {
   acquireForMod,
@@ -23,15 +19,15 @@ import {
   editors,
   noteModChanges,
   pendingAppSetup,
+  waitForAppSetup,
   syncInstalledSourceApp,
-  restoreEditorTab,
 } from "./library";
 import {
   MOD_JOB_FAILURE_TEXT,
   classifyFailure,
+  failureEvidence,
   errorDetail,
   modJobStore,
-  modJobTitle,
   repairFailure,
   RepairError,
   isRepairError,
@@ -40,9 +36,9 @@ import {
 } from "./modJobs";
 import {
   applyReviewedGet,
+  diagnoseReviewedGet,
   connected,
   waitForModAccount,
-  openInstallChat,
   installTarget,
 } from "./reviewedGet";
 import type { useAdaptationHost } from "./useAdaptationHost";
@@ -66,7 +62,10 @@ type Entry = {
   submitted?: PromiseWithResolvers<void>;
   latest: () => ReviewedMod | undefined;
   shared?: Promise<void>;
-  openingChat?: Promise<ScopedThreadRef | undefined>;
+  verified?: boolean;
+  reload?: boolean;
+  diagnosis?: { started: boolean };
+  session?: ReturnType<typeof startModInstall>;
   bind: (
     thread: ScopedThreadRef,
     asked: boolean,
@@ -92,6 +91,8 @@ const entries = new Map<string, Entry>();
 // A cancelled turn can still be finishing in its private copy. Serialize
 // subsequent work until the writer has settled, even if the user retries.
 const active = new Set<Entry>();
+// The newest raw host status, so completion can record an Undo that landed while this queue was busy.
+let lastHostStatus: ReviewedStatus | undefined;
 const batches = new Map<string, ModBatch>();
 const listeners = new Set<() => void>();
 // Render from a snapshot, not the mutable queue. A failure or cancellation
@@ -155,6 +156,19 @@ export function getModBatch(appId: string): ModBatch | undefined {
 export function clearModBatch(appId: string) {
   if (batches.delete(appId)) notify();
 }
+// Forget only the verified removal. Other selections in the same Get remain live.
+export function forgetModGet(appId: string, id: string) {
+  const entry = entries.get(id);
+  if (entry && pending(entry)) return;
+  if (entry?.item.appId === appId) entries.delete(id);
+  const batch = batches.get(appId);
+  if (batch?.items.some((item) => item.id === id)) {
+    const items = batch.items.filter((item) => item.id !== id);
+    if (items.length) batches.set(appId, { appId, items });
+    else batches.delete(appId);
+  }
+  notify();
+}
 // The host has removed the app and its mod receipts. Drop local Retry overlays,
 // retaining chat history without offering a retry against a deleted checkout.
 export function forgetAppGets(appId: string) {
@@ -182,7 +196,11 @@ function accepted(entry: Readonly<Entry>) {
   return entry.attempt?.phase !== "submitting" ? entry.attempt : undefined;
 }
 
-function pending(entry: Entry) {
+export function isStoppingGet(entry: Readonly<Entry>) {
+  return pending(entry) && entry.controller.signal.aborted && !entry.publishing;
+}
+
+function pending(entry: Readonly<Entry>) {
   return entry.phase !== "failed" && entry.phase !== "cancelled";
 }
 
@@ -272,15 +290,17 @@ export function getRow(item: ReviewedMod, queue: typeof snapshot): ReviewedMod {
     return available;
   }
   const { error: _error, failure: _failure, disabledReason: _disabled, attempt, ...base } = item;
+
   return {
     ...base,
+    ...(entry.session && { installChat: true }),
     ...(accepted(entry) && attempt && { attempt }),
     phase:
       entry.native && (item.phase === "waiting" || item.phase === "building")
         ? item.phase
         : entry.phase,
     ...((entry.publishing || (entry.phase === "building" && !entry.native)) && { applying: true }),
-    ...(entry.native && entry.controller.signal.aborted && !entry.publishing && { stopping: true }),
+    ...(isStoppingGet(entry) && { stopping: true }),
     operation: entry.item.installed ? "update" : "install",
     canAdapt: false,
     ...(entry.chat && (entry.asked || entry.phase === "failed") && { adaptationChat: entry.chat }),
@@ -337,9 +357,31 @@ export function observeGetCancel(id: string, status: ReviewedStatus) {
   }
 }
 
+function undoneSinceSuccess(except: string) {
+  const rows = lastHostStatus?.items ?? [];
+  return modJobStore
+    .list()
+    .some(
+      (job) =>
+        job.id !== except &&
+        job.status === "succeeded" &&
+        !job.superseded &&
+        job.items.some((item) =>
+          rows.some(
+            (row) =>
+              row.appId === item.appId &&
+              row.id === item.id &&
+              row.phase === "idle" &&
+              row.installed === false,
+          ),
+        ),
+    );
+}
+
 // The installer reports conflicts asynchronously. Continue only an explicit
 // click from this renderer, never a historical failure or a card mounting.
 export function observeGets(status: ReviewedStatus) {
+  lastHostStatus = status;
   for (const entry of entries.values()) {
     const attempt = accepted(entry);
     if (status.snapshot && !attempt) continue;
@@ -387,7 +429,9 @@ export function observeGets(status: ReviewedStatus) {
   }
   return {
     ...status,
-    items: status.items.map((item) => getRow(item, entries)),
+    items: status.items
+      .filter((item) => !status.snapshot || entries.get(item.id)?.attempt?.phase !== "submitting")
+      .map((item) => getRow(item, entries)),
     busy: status.busy || [...entries.values()].some(pending),
   };
 }
@@ -405,6 +449,8 @@ function fail(entry: Entry) {
       ? (entry.hostFailure?.kind ?? classifyFailure(entry.failure))
       : undefined;
   const detail = phase === "failed" ? errorDetail(repair?.message ?? entry.failure) : undefined;
+  // A repair failure has its own reason; the host's step belongs only to the host's failure.
+  const evidence = !repair && phase === "failed" ? failureEvidence(entry.hostFailure) : undefined;
   modJobStore.patch(entry.jobId, (j) => ({
     ...j,
     status: phase,
@@ -420,6 +466,7 @@ function fail(entry: Entry) {
       ...row,
       phase,
       ...(failure ? { failure } : {}),
+      ...(evidence ? { failureEvidence: evidence } : {}),
       ...(detail ? { detail } : {}),
     })),
   }));
@@ -440,7 +487,8 @@ export function cancelGet(id: string) {
   }
   if (entry.phase === "building") return true;
   entry.controller.abort();
-  fail(entry);
+  if (entry.shared) notify();
+  else fail(entry);
   return true;
 }
 
@@ -475,6 +523,8 @@ type GetInput = {
   item: ReviewedMod;
   /** An app tool keeps the originating conversation in front. */
   background?: boolean;
+  /** Supplied by Store and in-app Get. Agent tools already hold their own authorization. */
+  cancelNative?: () => void;
   appId?: string | undefined;
   router: AnyRouter;
   host: ReturnType<typeof useAdaptationHost>;
@@ -486,7 +536,11 @@ type GetInput = {
 } & (
   | { install: (id: string, jobId: string) => Promise<void>; update?: never }
   | {
-      update: { job: ModJob; claim: (thread: ScopedThreadRef) => Promise<boolean> };
+      update: {
+        job: ModJob;
+        thread?: ScopedThreadRef;
+        claim: (thread: ScopedThreadRef) => Promise<boolean>;
+      };
       install?: never;
     }
 );
@@ -588,23 +642,10 @@ export function enqueueGet(input: GetInput) {
   if (existing && pending(existing)) return existing.done;
   const inApp = input.appId === appId && activeEditor() === appId;
   const origin = inApp ? captureAgentChatOrigin(appId) : null;
-  const location = input.router.state?.location;
-  const editor = activeEditor();
-  const sourceThread = threadSelection.current;
-  const sourceApp = selectedWorkspaceAppKey();
-  const fresh = !input.appId || (!sourceThread && !sourceApp && inApp);
-  const environment = origin
-    ? parseScopedThreadKey(origin.from)?.environmentId
-    : fresh
-      ? readPrimaryEnvironmentId()
-      : null;
-  const focus = typeof document === "undefined" ? null : document.activeElement;
-  const surface = focus?.closest("main");
-  // A Get never joins the conversation the user is in. Its recovery work gets a chat of its own.
   // The opening tab may still be resolving its thread when the user retries
   // from the Store. Keep its exact job, even after setup has been dismissed.
   // Cancelled attempts can still be draining and always need a new identity.
-  const prior = input.update ? undefined : latestRepair(id);
+  const prior = input.update || input.cancelNative ? undefined : latestRepair(id);
   if (prior && prior.job.items[0]?.appId !== appId) return Promise.resolve();
   const last = modJobStore.latestInstall(item);
   const connecting =
@@ -617,13 +658,19 @@ export function enqueueGet(input: GetInput) {
     input.diagnosisAttempt ??
     connecting?.items[0]?.attemptId;
   if (previousAttempt && input.latest()?.attempt?.id !== previousAttempt) return Promise.resolve();
+  const retryJob =
+    input.cancelNative && last?.status === "failed" && !last.superseded ? last : undefined;
   const retry = input.update
     ? undefined
-    : prior?.job.status === "running"
-      ? prior.job
-      : existing?.phase === "failed" || prior || connecting
-        ? modJobStore.resume([id], prior?.job.id ?? connecting?.id ?? existing?.jobId)
-        : undefined;
+    : retryJob
+      ? modJobStore.resume([id], retryJob.id)
+      : prior?.job.status === "running"
+        ? prior.job
+        : existing?.phase === "failed" || prior || connecting
+          ? modJobStore.resume([id], prior?.job.id ?? connecting?.id ?? existing?.jobId)
+          : undefined;
+  // A stale Retry must not fall through to a new Get after another window settled it.
+  if (!input.update && retryJob && !retry) return input.refresh();
   const job = input.update?.job ?? retry ?? modJobStore.begin([id], input.catalog);
   if (!job) return Promise.resolve();
   const opening = pendingAppSetup(appId, input.appId === appId ? job.id : undefined);
@@ -645,35 +692,6 @@ export function enqueueGet(input: GetInput) {
   entries.set(id, entry);
   active.add(entry);
   recordBatchItem(appId, item, "pending");
-  const reveal = (thread: ScopedThreadRef) => {
-    if (
-      thread.environmentId !== environment ||
-      readPrimaryEnvironmentId() !== environment ||
-      activeEditor() !== editor ||
-      input.router.state?.location !== location ||
-      surface?.isConnected === false
-    )
-      return;
-    if (origin) {
-      if (!inApp || captureAgentChatOrigin(appId)?.from !== origin.from) return;
-    } else if (
-      !fresh ||
-      threadSelection.current !== sourceThread ||
-      selectedWorkspaceAppKey() !== sourceApp
-    )
-      return;
-    if (
-      typeof document !== "undefined" &&
-      (document.hidden ||
-        isEditableFocused() ||
-        (document.activeElement !== document.body && document.activeElement !== focus))
-    )
-      return;
-    // A fresh editor has no strip to copy. Keep its canvas beside the first conversation.
-    if (!origin && (inApp || !input.appId))
-      showThreadTab(scopedThreadKey(thread), `editor:${appId}`, true);
-    return openModChat(input.router, thread).catch(() => {});
-  };
   function bind(
     thread: ScopedThreadRef,
     asked: boolean,
@@ -688,7 +706,8 @@ export function enqueueGet(input: GetInput) {
       entry.asked = true;
       entry.phase = "preparing";
     }
-    if (firstTurn && !sibling && !input.background) addAgentChatTab(thread, origin);
+    if (firstTurn && !sibling && !input.background && !entry.session)
+      addAgentChatTab(thread, origin);
     modJobStore.patch(entry.jobId, (j) => ({
       ...j,
       thread,
@@ -700,9 +719,6 @@ export function enqueueGet(input: GetInput) {
       ...(repairRequestId && { repair: { phase: "repairing" as const } }),
     }));
     notify();
-    // Watch the first repair only while the originating app is still in front.
-    // A follow-up in the same chat must never reopen a tab the person left.
-    if (firstTurn && !sibling && !input.background) return reveal(thread);
   }
   // Keep the legacy cold checkout optimization. Warm overlap requires explicit
   // host support for per-item outcomes and cancellation within a shared build.
@@ -713,28 +729,25 @@ export function enqueueGet(input: GetInput) {
     (item.canBatch || (appId === "excalidraw" && item.setupGB))
   )
     entry.submitted = Promise.withResolvers<void>();
-  if (
-    !opening &&
-    !input.update &&
-    !prior &&
-    host.localId &&
-    host.local?.ready &&
-    connected(host, null, input.provider)
-  ) {
-    const sibling = previous.find(
-      (other) => other.openingChat && !other.asked && !other.controller.signal.aborted,
-    );
-    const chat =
-      sibling?.openingChat ??
-      openInstallChat(host, modJobTitle(job), signal, input.provider).catch(() => undefined);
-    entry.openingChat = chat.then(async (ref) => {
-      if (!ref || signal.aborted) return;
-      await bind(ref, false, undefined, undefined, !!sibling);
-      return ref;
+  if (input.cancelNative) {
+    const cancel = () => {
+      if (entries.get(id) === entry && pending(entry) && !cancelGet(id)) input.cancelNative?.();
+    };
+    entry.session = startModInstall(appId, id, item.name, input.router, {
+      fromEditor: inApp,
+      sourceMod: true,
+      batchable: !!entry.submitted && item.canBatch === true && !input.update,
+      cancel,
+      signal,
+    });
+    void entry.session.thread.then((ref) => {
+      if (ref && !signal.aborted) bind(ref, false, undefined, undefined, true);
     });
   }
+  const session = entry.session;
   modJobStore.patch(job.id, (value) => ({
     ...value,
+    ...(session && { installChat: true }),
     ...(input.update && {
       status: "running" as const,
       repair: { phase: "repairing" as const },
@@ -746,24 +759,40 @@ export function enqueueGet(input: GetInput) {
       items: value.items.map((row) => ({
         ...row,
         attemptId: previousAttempt,
-        ...(input.update && { phase: "preparing" as const, failure: undefined, detail: undefined }),
+        ...(input.update && {
+          phase: "preparing" as const,
+          failure: undefined,
+          failureEvidence: undefined,
+          detail: undefined,
+        }),
       })),
     }),
   }));
   notify();
-  function attachReadyApp() {
-    if (
-      !input.background &&
-      !input.appId &&
-      entry.chat &&
-      threadSelection.current === scopedThreadKey(entry.chat) &&
-      !activeEditor()
-    ) {
-      restoreEditorTab(appId, true);
-    }
+  function verified(member: Entry) {
+    const row = member.latest();
+    const attemptId = accepted(member)?.attemptId;
+    return (
+      !!row?.installed &&
+      row.id === member.item.id &&
+      row.appId === appId &&
+      (!attemptId || !row.attempt || matchesInstall(member, row))
+    );
   }
   async function execute() {
-    if (item.canAdapt && !prior && !connected(host, null, input.provider))
+    if (session) {
+      const reply = await session.claimed;
+      if (session.signal.aborted) controller.abort();
+      signal.throwIfAborted();
+      if (!reply) throw new RepairError({ kind: "stopped" });
+    }
+    if (
+      !session &&
+      !input.update?.thread &&
+      item.canAdapt &&
+      !prior &&
+      !connected(host, null, input.provider)
+    )
       throw new RepairError({ kind: "needs-account" });
     await Promise.all(
       previous.map(async (other) => {
@@ -779,14 +808,18 @@ export function enqueueGet(input: GetInput) {
     recordBatchItem(appId, item, "installing");
     notify();
     if (!inApp && !input.update) {
-      const app = editors.find((candidate) => candidate.id === appId);
-      if (!app || !(await (opening ?? acquireForMod(app, signal)))) {
-        const reason = consumePrerequisiteError(appId);
-        if (reason) entry.failure = reason;
-        throw new Error(reason ?? "The app is not ready.");
+      if (opening) {
+        // The Store owns setup errors. Mods that never reached the installer can be retried.
+        if (!(await waitForAppSetup(opening, signal))) controller.abort();
+      } else {
+        const app = editors.find((candidate) => candidate.id === appId);
+        if (!app || !(await acquireForMod(app, signal, { authorized: true }))) {
+          const reason = consumePrerequisiteError(appId);
+          if (reason) entry.failure = reason;
+          throw new Error(reason ?? "The app is not ready.");
+        }
       }
       signal.throwIfAborted();
-      attachReadyApp();
     }
     signal.throwIfAborted();
     const current = input.latest();
@@ -799,8 +832,6 @@ export function enqueueGet(input: GetInput) {
       if (row.id !== id || row.appId !== appId) throw new Error("The selection changed.");
       if (row.installed) {
         await syncInstalledSourceApp(appId);
-        await entry.openingChat;
-        attachReadyApp();
         return;
       }
       if (row.phase === "cancelled") controller.abort();
@@ -820,7 +851,8 @@ export function enqueueGet(input: GetInput) {
     }
     // Only agent copies depend on the previous repair. A native Get can run
     // while a private copy waits for a provider or user approval.
-    const available = !!prior || connected(host, null, input.provider);
+    const available =
+      !!session || !!input.update?.thread || !!prior || connected(host, null, input.provider);
     if (entry.submitted && previous.length && available)
       await Promise.all(
         previous.filter((other) => !other.controller.signal.aborted).map((other) => other.done),
@@ -903,10 +935,18 @@ export function enqueueGet(input: GetInput) {
     const installSelection = async () => {
       for (const member of selected)
         modJobStore.patch(member.jobId, (j) => ({ ...j, repair: { phase: "repairing" } }));
-      const ref = await entry.openingChat;
-      const target = ref ? await installTarget(host, ref, combined, input.provider) : null;
+      if (session && !(await session.continueInChat())) throw new RepairError({ kind: "stopped" });
+      combined.throwIfAborted();
+      const liveHost =
+        session || input.update?.thread ? { ...host, config: host.currentConfig() } : host;
+      const bound = input.update?.thread;
+      const ref = bound ?? (await session?.thread);
+      if (session && !ref) throw new RepairError({ kind: "stopped" });
+      const target = ref ? await installTarget(liveHost, ref, combined) : null;
+      if (bound && !(await input.update!.claim(bound))) throw new RepairError({ kind: "stopped" });
+      combined.throwIfAborted();
       await applyReviewedGet(
-        host,
+        liveHost,
         {
           ...latest,
           name: names,
@@ -935,36 +975,125 @@ export function enqueueGet(input: GetInput) {
       ).catch((error: unknown) => {
         throw repairFailure(error);
       });
+      combined.throwIfAborted();
       await input.refresh();
-      if ((diagnosis || latest.selection) && selected.some((member) => !member.latest()?.installed))
-        throw new RepairError({ kind: "unapplied" });
+      if (bound) {
+        const updated = input.latest();
+        if (!updated?.installed || updated.updateAvailable || updated.appId !== appId)
+          throw new RepairError({ kind: "unapplied" });
+      }
+      // A shared build can publish some items before another one fails.
+      // Verify each exact receipt independently, including a late catalog update.
+      const check = !input.update && (session || diagnosis || latest.selection);
+      if (check && session && selected.some((member) => !verified(member))) await input.refresh();
+      const applied = check ? selected.filter(verified) : selected;
+      for (const member of selected) member.verified = applied.includes(member);
+      if (!applied.length) return;
       if (!inApp && !input.update) {
         await syncInstalledSourceApp(appId);
-        attachReadyApp();
       }
-      noteModChanges(input.update ? [{ ...item, update: true }] : selected.map((e) => e.item));
+      noteModChanges(input.update ? [{ ...item, update: true }] : applied.map((e) => e.item));
       window.dispatchEvent(new Event("launcher-source-updated"));
     };
     const shared = installSelection();
-    for (const member of selected) member.shared = shared;
+    const report = { started: false };
+    for (const member of selected) {
+      member.shared = shared;
+      member.diagnosis = report;
+    }
     return shared;
   }
   entry.done = execute()
+    .then(() => {
+      if (entry.verified === false) throw new RepairError({ kind: "unapplied" });
+    })
+    .catch(async (error: unknown) => {
+      if (!session || signal.aborted || entries.get(id) !== entry) throw error;
+      // Missing acknowledgements and stale catalog revisions never authorize a
+      // second write. Reconcile against the host before asking for a diagnosis.
+      if (
+        !entry.shared &&
+        (input.latest()?.phase !== "failed" || input.latest()?.failure?.kind === "stale-revision")
+      ) {
+        await input.refresh();
+        if (!signal.aborted && verified(entry)) {
+          await syncInstalledSourceApp(appId);
+          return;
+        }
+      }
+      const latest = input.latest();
+      if (
+        !latest ||
+        latest.appId !== appId ||
+        latest.id !== id ||
+        latest.installed ||
+        latest.phase === "cancelled" ||
+        (accepted(entry)?.attemptId && !matchesInstall(entry, latest))
+      )
+        throw error;
+      fail(entry);
+      if (
+        !entry.chat ||
+        !(await session.continueInChat()) ||
+        signal.aborted ||
+        entries.get(id) !== entry
+      )
+        throw error;
+      const thread = entry.chat;
+      const job = modJobStore.get(entry.jobId);
+      if (
+        job?.thread?.threadId !== thread.threadId ||
+        job.thread.environmentId !== thread.environmentId
+      )
+        throw error;
+      if (entry.diagnosis?.started) throw error;
+      if (entry.diagnosis) entry.diagnosis.started = true;
+      await diagnoseReviewedGet(
+        { ...host, config: host.currentConfig() },
+        latest,
+        input.catalog,
+        entry.jobId,
+        signal,
+        () => modJobStore.patch(entry.jobId, (value) => ({ ...value, asked: true })),
+        undefined,
+        async (ref) =>
+          entries.get(id) === entry &&
+          !input.latest()?.installed &&
+          ref.threadId === thread.threadId &&
+          ref.environmentId === thread.environmentId,
+      );
+      throw error;
+    })
     .then(
-      () => {
+      async () => {
+        if (session)
+          entry.reload = (await modLoadOutcome(appId, id).catch(() => "reload")) === "reload";
         if (entries.get(id) !== entry) return;
         entries.delete(id);
-        recordBatchItem(appId, item, "installed");
-        modJobStore.patch(job.id, (j) => ({
-          ...j,
-          status: "succeeded",
-          updatedAt: Date.now(),
-          repair: j.repair ? { phase: "installed" } : undefined,
-          items: j.items.map((row) => ({ ...row, phase: "installed" })),
-        }));
+        // A removal may have settled in another window while the guest was loading.
+        const removed = session && !input.update && input.latest()?.installed === false;
+        modJobStore.patch(job.id, (j) => {
+          if (j.superseded || removed) {
+            entry.phase = "cancelled";
+            if (j.superseded) return j;
+            return {
+              ...j,
+              status: j.status === "running" ? "cancelled" : j.status,
+              superseded: true,
+            };
+          }
+          return {
+            ...j,
+            status: "succeeded",
+            updatedAt: Date.now(),
+            repair: j.repair ? { phase: "installed" } : undefined,
+            items: j.items.map((row) => ({ ...row, phase: "installed" })),
+          };
+        });
+        recordBatchItem(appId, item, entry.phase === "cancelled" ? "cancelled" : "installed");
       },
       (error: unknown) => {
-        if (isRepairError(error) && !signal.aborted) {
+        if (!session && isRepairError(error) && !signal.aborted) {
           entry.repairError = error;
           if (error.kind === "needs-account" && !entry.connectAI) {
             connectForGet(input, entry, accepted(entry)?.attemptId);
@@ -975,8 +1104,20 @@ export function enqueueGet(input: GetInput) {
     )
     .finally(() => {
       entry.submitted?.resolve();
+      session?.finish(
+        entry.phase === "cancelled"
+          ? "cancelled"
+          : entry.phase === "failed"
+            ? "unverified"
+            : entry.reload
+              ? "reload"
+              : "installed",
+      );
       active.delete(entry);
       notify();
+      // Busy is global, so an Undo that landed during this add was deferred. Observe the host once the queue is idle.
+      if (![...entries.values()].some(pending) && undoneSinceSuccess(entry.jobId))
+        void Promise.resolve(input.refresh()).catch(() => {});
     });
   return entry.done;
 }

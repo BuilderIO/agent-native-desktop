@@ -352,6 +352,108 @@ it.effect("takes a hub's reset for an unreset usage_limit, then refreshes the sn
   }),
 );
 
+it.effect("reports a stored turn item to analytics under the item's own run and thread", () => {
+  const observed: Array<ProviderUsageAnalytics.TurnItemObservation> = [];
+  const layerAnalytics = Layer.succeed(ProviderUsageAnalytics.ProviderTurnAnalytics, {
+    runStarted: () => Effect.void,
+    turnCompleted: () => Effect.void,
+    turnItemObserved: (observation) =>
+      Effect.sync(() => {
+        observed.push(observation);
+      }),
+    runSettled: () => Effect.void,
+  });
+  return Effect.gen(function* () {
+    const now = yield* DateTime.now;
+    const eventSink = yield* EventSink.EventSinkV2;
+    const ingestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
+    const idAllocator = yield* IdAllocator.IdAllocatorV2;
+    const threadEvent = yield* threadCreatedEvent(now);
+    yield* eventSink.write({ events: [threadEvent] });
+    const providerSessionId = yield* idAllocator.allocate.providerSession({
+      providerInstanceId: modelSelection.instanceId,
+      threadId: threadEvent.threadId,
+    });
+    const turnItem: OrchestrationV2TurnItem = {
+      id: TurnItemId.make("turn-item:private-tool"),
+      threadId: threadEvent.threadId,
+      runId: RunId.make("run-that-owns-the-item"),
+      nodeId: null,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: 1,
+      status: "completed",
+      title: "private title",
+      startedAt: now,
+      completedAt: now,
+      updatedAt: now,
+      type: "dynamic_tool",
+      toolName: "private-tool-name",
+      input: { path: "/Users/someone/private.txt" },
+      output: "private output",
+    };
+    const input = {
+      providerSessionId,
+      providerInstanceId: modelSelection.instanceId,
+      threadId: threadEvent.threadId,
+      runId: RunId.make("run-whose-stream-delivered-it"),
+      event: { type: "turn_item.updated" as const, driver: CODEX_DRIVER, turnItem },
+    };
+    // A write the store rejects because the run is no longer current leaves nothing to count.
+    const rejected = yield* ingestor.ingestNormalized({
+      ...input,
+      writeIfRunCurrent: {
+        runId: RunId.make("missing-run"),
+        activeAttemptId: RunAttemptId.make("stale-attempt"),
+        expectedStatus: "running",
+      },
+    });
+    assert.isEmpty(rejected);
+    assert.isEmpty(observed);
+
+    // A non-item event stores without reporting an item.
+    yield* ingestor.ingestNormalized({
+      ...input,
+      event: {
+        type: "message.updated" as const,
+        driver: CODEX_DRIVER,
+        message: {
+          createdBy: "agent",
+          creationSource: "provider",
+          id: MessageId.make("message:no-item"),
+          threadId: threadEvent.threadId,
+          runId: null,
+          nodeId: null,
+          role: "assistant",
+          text: "private reply",
+          attachments: [],
+          streaming: false,
+          createdAt: now,
+          updatedAt: now,
+        },
+      },
+    });
+    assert.isEmpty(observed);
+
+    yield* ingestor.ingestNormalized(input);
+    // Only the closed shape reaches analytics: no title, tool name, input, or output.
+    assert.deepEqual(observed, [
+      {
+        threadId: threadEvent.threadId,
+        deliveredRunId: RunId.make("run-whose-stream-delivered-it"),
+        item: {
+          id: turnItem.id,
+          type: "dynamic_tool",
+          runId: RunId.make("run-that-owns-the-item"),
+          threadId: threadEvent.threadId,
+        },
+      },
+    ]);
+  }).pipe(Effect.provide(layerTest.pipe(Layer.provide(layerAnalytics))));
+});
+
 it.effect("records accepted billed turn usage once without billing the context window", () => {
   const recorded: Array<ProviderUsageAnalytics.ProviderTurnReport> = [];
   const layerAnalytics = Layer.succeed(ProviderUsageAnalytics.ProviderTurnAnalytics, {
@@ -360,6 +462,7 @@ it.effect("records accepted billed turn usage once without billing the context w
       Effect.sync(() => {
         recorded.push(report);
       }),
+    turnItemObserved: () => Effect.void,
     runSettled: () => Effect.void,
   });
   return Effect.gen(function* () {
@@ -1743,7 +1846,7 @@ layer("ProviderEventIngestorV2", (it) => {
     }),
   );
 
-  it.effect("keeps a steered message pending until the provider reports it read", () =>
+  it.effect.each([false, true])("orders a pending steer when read (%s)", (atPromptStart) =>
     Effect.gen(function* () {
       const now = yield* DateTime.now;
       const eventSink = yield* EventSink.EventSinkV2;
@@ -1800,13 +1903,46 @@ layer("ProviderEventIngestorV2", (it) => {
           runId,
           messageId,
           status,
+          ...(atPromptStart && status === "completed" ? { atPromptStart: true } : {}),
         });
 
       yield* ingest({ type: "turn_item.updated", driver: CODEX_DRIVER, turnItem: steer });
       yield* steerUpdated("pending");
       assert.deepInclude(yield* projected, { status: "pending", completedAt: null });
+      const firstPosition = (yield* projected)!.ordinal;
+      const answer: OrchestrationV2TurnItem = {
+        id: TurnItemId.make("turn-item:answer-before-steer"),
+        threadId: steer.threadId,
+        runId,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 0,
+        status: "completed",
+        title: null,
+        startedAt: now,
+        completedAt: now,
+        updatedAt: now,
+        type: "assistant_message",
+        messageId: MessageId.make("message:answer-before-steer"),
+        text: "Answer to the original prompt.",
+        streaming: false,
+        phase: "final_answer",
+      };
+      yield* ingest({ type: "turn_item.updated", driver: CODEX_DRIVER, turnItem: answer });
+      const answerPosition = (yield* projectionStore.getTurnItem({
+        threadId: steer.threadId,
+        itemId: answer.id,
+      }))!.ordinal;
+      assert.isAbove(answerPosition, firstPosition);
       yield* steerUpdated("completed");
-      assert.equal((yield* projected)?.status, "completed");
+      const readSteer = yield* projected;
+      assert.equal(readSteer?.status, "completed");
+      assert.equal(readSteer?.ordinal, atPromptStart ? answerPosition + 1 : firstPosition);
+      yield* steerUpdated("completed");
+      assert.equal((yield* projected)?.ordinal, readSteer?.ordinal);
     }),
   );
 

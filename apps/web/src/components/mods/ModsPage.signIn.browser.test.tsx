@@ -30,7 +30,7 @@ it("shows no page-level sign-in box, keeps built-in rows as unverified and offer
   );
   await expect.element(screen.getByRole("button", { name: "Priority Inbox" })).toBeVisible();
   await expect.element(screen.getByText("Not verified")).toBeVisible();
-  await expect.element(screen.getByText(/Sign in to a built-in app/)).not.toBeInTheDocument();
+  await expect.element(screen.getByText(/Sign in to the app/)).not.toBeInTheDocument();
   const retries = screen.getByRole("button", { name: "Retry", exact: true });
   await expect.element(retries).toBeVisible();
   await retries.click();

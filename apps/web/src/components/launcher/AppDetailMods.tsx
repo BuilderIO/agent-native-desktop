@@ -1,11 +1,13 @@
 import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { AgentMentionsMod } from "./AgentMentionsMod";
+import { runtimeModActions } from "./hostMods";
+import { NativeModCard } from "./NativeMods";
 import { ModReopenNotice } from "./ModReopenNotice";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { useGT } from "gt-react";
 import { useState, type ReactNode } from "react";
 import { Button } from "../ui/button";
-import { isPromoTile, ModCard, ModCollection, ModGrid } from "./ModCard";
+import { isPromoTile, ModCollection, ModGrid } from "./ModCard";
 import { AppFlowyDetailMods } from "./AppFlowySurface";
 import { MailspringDetailMods } from "./MailspringSurface";
 import { LocalWebDetailMods } from "./LocalWebMods";
@@ -13,16 +15,11 @@ import { isDeveloperToolApp } from "./developerToolsCatalog";
 import { DBeaverDetailMods } from "./DBeaverSurface";
 import { NativeExternalDetailMods } from "./NativeExternalMods";
 import { isExternalNativeApp } from "./nativeExternalClient";
-import { sidebarListing, ReviewedModDetails } from "./SidebarModCard";
+import { ReviewedCard, reviewedCardProps } from "./SidebarModCard";
 import { artworkForDigest, artworkRank } from "./T3ModCard";
-import { isPending, type ReviewedMod, type ReviewedMods } from "./useReviewedMods";
+import type { ReviewedMods } from "./useReviewedMods";
 import { SourceMods, T3CatalogStatus } from "./StoreMods";
-import {
-  ReviewedAction,
-  ReviewedGroupUndo,
-  ReviewedPreviewNotice,
-  useFirstSetupNote,
-} from "./ReviewedAction";
+import { ReviewedGroupUndo, ReviewedPreviewNotice } from "./ReviewedAction";
 import {
   canLaunch,
   usesLocalWeb,
@@ -30,7 +27,6 @@ import {
   isNativeApp,
   localPackage,
   t3App,
-  toggleMod,
   useLibrary,
 } from "./library";
 
@@ -77,7 +73,11 @@ function ReviewedCards({
   return (
     <>
       {app.id === t3App.id && !mods.error && <T3CatalogStatus loading={!!mods.loading} />}
-      <ModReopenNotice appId={app.id} items={items} />
+      <ModReopenNotice
+        appId={app.id}
+        controller={mods}
+        undo={<ReviewedGroupUndo controller={mods} appId={app.id} />}
+      />
       <ReviewedPreviewNotice items={items} />
       {mods.error && (
         <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
@@ -100,35 +100,11 @@ function ReviewedCards({
           ...(children ? [{ key: "included", promo: false, node: children }] : []),
         ]}
       />
-      <ReviewedGroupUndo controller={mods} appId={app.id} />
     </>
   );
 }
 
-function reviewedCardProps(item: ReviewedMod) {
-  return {
-    promoId: sidebarListing(item).promoId,
-    compact: item.installed || isPending(item) || !!item.reopenRequired,
-  };
-}
-
-export function ReviewedCard({ item, mods }: { item: ReviewedMod; mods: ReviewedMods }) {
-  const listing = sidebarListing(item);
-  const setupNote = useFirstSetupNote(item);
-  return (
-    <ModCard
-      name={item.name}
-      summary={listing.summary}
-      appId={item.appId}
-      promoId={listing.promoId}
-      compact={reviewedCardProps(item).compact}
-      action={<ReviewedAction item={item} controller={mods} />}
-      setupNote={setupNote}
-    >
-      <ReviewedModDetails listing={listing} />
-    </ModCard>
-  );
-}
+export { ReviewedCard } from "./SidebarModCard";
 
 export function AppDetailMods(props: { app: ArtcraftApp; reviewed: ReviewedMods | undefined }) {
   return (
@@ -155,15 +131,16 @@ function AppModList({ app, reviewed }: { app: ArtcraftApp; reviewed: ReviewedMod
 
   function preference(id: "original-tabs" | "independent-theme", name: string, summary: string) {
     return (
-      <ModCard
-        name={name}
-        summary={summary}
+      <NativeModCard
         appId={app.id}
-        promoId={app.id + ":" + id}
-        installed={!!installed && !installed.mods.includes(id)}
-        disabled={!installed}
-        onGet={() => toggleMod(app.id, id, false)}
-        onRemove={() => toggleMod(app.id, id, true)}
+        mod={{
+          id,
+          name,
+          summary,
+          installed: !!installed && !installed.mods.includes(id),
+          requiresApp: installed ? undefined : app.name,
+          ...runtimeModActions(app.id, id),
+        }}
       />
     );
   }

@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- A real HTTP fixture on an ephemeral loopback port.
 // @effect-diagnostics globalFetchInEffect:off -- The pane stub approves the fixture's device page over loopback.
+import { ManagedProjectFolders } from "../project/ManagedProjectFolders.ts";
 import * as NodeHttp from "node:http";
 import * as NodeNet from "node:net";
 
@@ -249,6 +250,7 @@ const approvingPane = Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker
 
 const harness = McpHttpServer.layerAgentNativeAppsToolkit.pipe(
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+  Layer.provide(Layer.mock(ManagedProjectFolders)({ namedProjectsRoot: "/projects" })),
   Layer.provideMerge(AgentNativeApps.layer),
   Layer.provideMerge(approvingPane),
   Layer.provideMerge(

@@ -6,8 +6,25 @@ import {
   AppUpdateSuggestion,
   EditorContent,
   EditorContentRequest,
+  EditorSceneUpdate,
   WorkspaceAppTurnGrantResult,
 } from "./agentNativeApps.ts";
+
+it("accepts bounded Excalidraw text controls and rejects invalid values", () => {
+  const decode = Schema.decodeUnknownSync(EditorSceneUpdate);
+  const label = { id: "label", fontSize: 36, textAlign: "right", verticalAlign: "bottom" };
+  expect(decode(label)).toEqual(label);
+  for (const invalid of [
+    { fontSize: 0 },
+    { fontSize: 513 },
+    { fontSize: 13.5 },
+    { fontSize: "XL" },
+    { textAlign: "top" },
+    { verticalAlign: "left" },
+  ]) {
+    expect(() => decode({ ...label, ...invalid })).toThrow();
+  }
+});
 
 it("validates suggestion bounds and question labels without changing the request", () => {
   const decode = Schema.decodeUnknownSync(AppUpdateSuggestion);
@@ -193,7 +210,7 @@ const decodeManageResult = Schema.decodeUnknownSync(AppManageResult);
 
 it("accepts only the Mac app, T3 and Desktop update targets and their actions", () => {
   const decode = decodeManageRequest;
-  for (const target of ["mac_app", "t3", "desktop"])
+  for (const target of ["mac_app", "t3", "t3_build", "t3_mods", "t3_upstream", "desktop"])
     for (const action of ["status", "check", "install", "update"])
       expect(decode({ operation: "manageApp", target, action })).toEqual({
         operation: "manageApp",

@@ -339,7 +339,7 @@ it.effect("uses approval-required assistant chats scoped to each app discussion"
       const code = yield* assistants.receiveMention({
         ...editor,
         app: "code-server",
-        source: { conversationId: "code-server:atlas", label: "VS Code (Open Source)" },
+        source: { conversationId: "code-server:atlas", label: "VS Code (OSS)" },
         text: "Review this selection in route.ts:24",
       });
       assert.notStrictEqual(code, discussion);

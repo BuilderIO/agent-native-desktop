@@ -1,3 +1,4 @@
+import type { StoreMod } from "../launcher/storeModCatalog";
 import { AppTagMenuHeader, AppTagMenuLabel, type AppTagMatch } from "@agent-native/shell";
 import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
 import type { ComposerPathSearchTarget } from "@t3tools/client-runtime/state/threads";
@@ -17,6 +18,7 @@ import {
   type ServerProviderSlashCommand,
 } from "@t3tools/contracts";
 import {
+  PuzzleIcon,
   BlocksIcon,
   FolderIcon,
   MessagesSquareIcon,
@@ -26,7 +28,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { msg, useGT, useMessages } from "gt-react";
-import { Fragment, memo, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { type ComposerSlashCommand, type ComposerTriggerKind } from "../../composer-logic";
 import { cn } from "~/lib/utils";
@@ -108,11 +110,27 @@ export type ComposerCommandItem =
     }
   | {
       id: string;
+      type: "mod";
+      mod: StoreMod;
+      label: string;
+      description: string;
+    }
+  | {
+      id: string;
       type: "app";
       match: AppTagMatch;
       label: string;
       description: string;
     };
+
+const HIDDEN_BY_MODAL = '[aria-hidden="true"], [inert]';
+
+function isOwnFocusTarget(list: HTMLElement, listId: string, node: EventTarget | null) {
+  return (
+    node instanceof Element &&
+    (list.contains(node) || node.closest(`[aria-controls="${CSS.escape(listId)}"]`) !== null)
+  );
+}
 
 export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
   listId: string;
@@ -129,6 +147,7 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
   const m = useMessages();
   const listRef = useRef<HTMLDivElement>(null);
   const highlightScrollTopRef = useRef<number | null>(null);
+  const previousActiveItemIdRef = useRef(props.activeItemId);
   const [descriptionDismissed, setDescriptionDismissed] = useState(false);
   const [highlightedItemId, setHighlightedItemId] = useState(props.activeItemId);
   if (highlightedItemId !== props.activeItemId) {
@@ -147,6 +166,49 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
       el?.closest('[data-slot="scroll-area-viewport"]')?.scrollTop ?? null;
   }, [props.activeItemId]);
 
+  // Passive so the editor has published aria-controls for the new highlight in its own layout effect.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a highlight that arrives while focus is elsewhere keeps its tooltip closed
+  useEffect(() => {
+    const list = listRef.current;
+    const arrived = previousActiveItemIdRef.current === null;
+    previousActiveItemIdRef.current = props.activeItemId;
+    if (!arrived || !props.activeItemId || !list) return;
+    if (!isOwnFocusTarget(list, props.listId, list.ownerDocument.activeElement)) {
+      setDescriptionDismissed(true);
+    }
+  }, [props.activeItemId, props.listId]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a modal or outside focus must close the portaled tooltip too
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const doc = list.ownerDocument;
+    const isOwn = (node: EventTarget | null) => isOwnFocusTarget(list, props.listId, node);
+    const ac = new AbortController();
+    const onFocusIn = (event: FocusEvent) => {
+      if (!isOwn(event.target) || list.closest(HIDDEN_BY_MODAL)) return;
+      const vp = list.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]');
+      if (!vp || vp.scrollTop === highlightScrollTopRef.current) setDescriptionDismissed(false);
+    };
+    const onFocusOut = (event: FocusEvent) => {
+      if (isOwn(event.target) && !isOwn(event.relatedTarget)) setDescriptionDismissed(true);
+    };
+    const observer = new MutationObserver(() => {
+      if (list.closest(HIDDEN_BY_MODAL)) setDescriptionDismissed(true);
+    });
+    observer.observe(doc.body, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["aria-hidden", "inert"],
+    });
+    doc.addEventListener("focusin", onFocusIn, { capture: true, signal: ac.signal });
+    doc.addEventListener("focusout", onFocusOut, { capture: true, signal: ac.signal });
+    return () => {
+      observer.disconnect();
+      ac.abort();
+    };
+  }, [props.listId]);
+
   return (
     <Command
       autoHighlight={false}
@@ -159,7 +221,7 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
     >
       <ComposerBanner.Surface
         ref={listRef}
-        className="flex min-h-0 w-full flex-col overflow-hidden pb-(--chat-composer-attachment-overlap) **:data-[slot=command-item]:rounded-lg **:data-[slot=scroll-area-scrollbar]:data-[orientation=vertical]:my-4"
+        className="flex min-h-0 w-full flex-col overflow-hidden pb-(--chat-composer-attachment-overlap) **:data-[slot=scroll-area-scrollbar]:data-[orientation=vertical]:my-4"
         data-composer-command-drawer="true"
         onScrollCapture={(event) => {
           // Keeping the highlighted row in view must not close the tooltip it just opened.
@@ -182,8 +244,11 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
             scrollAreaClassName="max-h-72"
           >
             <CommandGroup>
-              {props.items.map((item) => (
+              {props.items.map((item, index) => (
                 <Fragment key={item.id}>
+                  {item.type === "mod" && props.items[index - 1]?.type !== "mod" ? (
+                    <AppTagMenuHeader label={gt("Mods")} />
+                  ) : null}
                   {item.type === "app" && item.match.header ? (
                     <AppTagMenuHeader label={item.match.header} />
                   ) : null}
@@ -274,6 +339,9 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
           kind={props.item.pathKind}
           theme={props.resolvedTheme}
         />
+      ) : null}
+      {props.item.type === "mod" ? (
+        <PuzzleIcon aria-hidden="true" className="size-4 shrink-0 text-secondary-label" />
       ) : null}
       {props.item.type === "thread" ? (
         <MessagesSquareIcon aria-hidden="true" className="size-4 shrink-0 text-secondary-label" />

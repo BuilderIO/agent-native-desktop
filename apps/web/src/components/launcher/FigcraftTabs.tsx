@@ -2,10 +2,14 @@ import { focusGuestFrame, registerAppCaptureTarget } from "@agent-native/shell";
 import {
   activeEditor,
   closeEditor,
+  forgetFramePaint,
   noteFramePainted,
+  noteGuestVerified,
+  settleTabMods,
   setTabEdition,
   trackFramePaint,
 } from "./library";
+import { reportReloadPaint } from "./appRestarts";
 import { onFramePainted } from "@t3tools/shared/framePaint";
 import { flushSync } from "react-dom";
 import { hasPendingGets, subscribeToGets } from "./reviewedGetQueue";
@@ -13,8 +17,8 @@ import { trackLocalModRefresh } from "./localModRefresh";
 import { isClassicTools, refreshFigcraft } from "./figcraftRefresh";
 import { forgetEditorChats } from "./useEditorChat";
 import { attachEditorBridge, isDrawingFrame } from "./editorBridge";
-import { connectEditorDirty, dirtyChannel } from "./editorDirty";
-import { FLUSH_EDITORS_EVENT } from "@agent-native/shell/unsavedEditors";
+import { connectEditorDirty, dirtyChannel, refreshPhotoCraft } from "./editorDirty";
+import { FLUSH_EDITORS_EVENT, RELOAD_EDITOR_EVENT } from "@agent-native/shell/unsavedEditors";
 import { SKYLINE_ID, attachSkylineBridge } from "./skylineBridge";
 import { useEditionFrozen } from "./editionFreeze";
 import { msg } from "gt-react";
@@ -318,6 +322,41 @@ export function EditorFrame({
     subscribeToGets,
     () => !!pending?.size && hasPendingGets(editorId),
   );
+  const reloading = useRef<ReadonlySet<string> | undefined>(undefined);
+  const cancelPaint = useRef<(() => void) | undefined>(undefined);
+  const ready = load > 0;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keyboard reload and Reopen must acknowledge only the edition they requested.
+  useLayoutEffect(() => {
+    const target = frame.current;
+    if (!target || editorId !== "photocraft") return;
+    const capture = () => {
+      reloading.current = pending;
+    };
+    target.addEventListener(RELOAD_EDITOR_EVENT, capture);
+    return () => target.removeEventListener(RELOAD_EDITOR_EVENT, capture);
+  }, [editorId, pending]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a visible PhotoCraft can answer the document probe on its next animation frame.
+  useLayoutEffect(() => {
+    if (
+      editorId !== "photocraft" ||
+      !visible ||
+      !ready ||
+      suspended ||
+      !pending?.size ||
+      busy ||
+      frozen
+    )
+      return;
+    const finish = trackLocalModRefresh(pending, false);
+    let current = true;
+    void refreshPhotoCraft(() => current && !hasPendingGets(editorId)).then((started) => {
+      if (current && !started) finish();
+    });
+    return () => {
+      current = false;
+      finish();
+    };
+  }, [editorId, visible, ready, suspended, pending, busy, frozen]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the loaded guest, not the saved edition, owns document safety.
   useLayoutEffect(() => {
     const original = frame.current;
@@ -491,8 +530,20 @@ export function EditorFrame({
             setLoad((n) => n + 1);
             // A reload counts as loaded once the guest shows content, not when its load event fires.
             const loaded = event.currentTarget;
-            onFramePainted(loaded, originOf(url), () => {
-              if (loaded.isConnected && frame.current === loaded) noteFramePainted(editorId, url);
+            const requested = reloading.current;
+            reloading.current = undefined;
+            // A new document replaces the one a paint vouched for, and a check still waiting on
+            // the old one must never certify it.
+            cancelPaint.current?.();
+            forgetFramePaint(editorId);
+            cancelPaint.current = onFramePainted(loaded, originOf(url), (verified) => {
+              if (!loaded.isConnected || frame.current !== loaded) return;
+              noteFramePainted(editorId, url);
+              if (verified) {
+                noteGuestVerified(editorId, url);
+                reportReloadPaint(editorId, loaded);
+              }
+              if (requested?.size) settleTabMods(editorId, requested);
             });
           }}
         />

@@ -1,4 +1,4 @@
-import type { ModelSelection, OrchestrationMessageContext } from "@t3tools/contracts";
+import type { MessageId, ModelSelection, OrchestrationMessageContext } from "@t3tools/contracts";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import type { captureAgentChatOrigin } from "~/chatSidebarTabs";
 import { modContext } from "~/lib/appViewContext";
@@ -9,17 +9,23 @@ import { jobPrompt, modJobTitle, type ModJobStore, type ModJobThread } from "./m
  * and the web app supplies the real commands (see modJobGateway.ts). None of these navigates.
  */
 export type ModJobGateway = {
-  /** Creates an empty thread: no message, no model turn. Null when the workspace is unavailable. */
+  /** Resolves an install chat or creates an empty job thread without sending a turn. */
   createThread(
     title: string,
     origin?: ReturnType<typeof captureAgentChatOrigin>,
-    install?: { modelSelection: ModelSelection; environmentId: string; signal: AbortSignal },
+    install?: {
+      editor?: string;
+      modelSelection: ModelSelection;
+      environmentId: string;
+      signal: AbortSignal;
+    },
   ): Promise<ModJobThread | null>;
   /** A model turn. Only called after the user asked. */
   sendTurn(
     thread: ModJobThread,
     text: string,
     context?: OrchestrationMessageContext,
+    install?: { messageId: MessageId; modelSelection: ModelSelection; diagnostic?: boolean },
   ): Promise<void>;
   /** Answers a question the agent asked in the job's thread. */
   answer(thread: ModJobThread, requestId: string, answers: Record<string, unknown>): Promise<void>;
@@ -60,31 +66,42 @@ export function attachModJobChat(
   gateway: ModJobGateway,
   trigger: "background" | "user" | "get" = "background",
 ): Promise<ModJobThread | null> {
-  const job = store.get(jobId);
-  if (!job) return Promise.resolve(null);
-  if (job.thread) return Promise.resolve(job.thread);
-  if (job.chat !== "pending" && trigger === "background") return Promise.resolve(null);
+  const current = store.get(jobId);
+  if (!current) return Promise.resolve(null);
+  if (current.thread) return Promise.resolve(current.thread);
+  if (trigger === "background" && current.chat !== "pending") return Promise.resolve(null);
   const pending = inFlight.get(jobId);
   if (pending) return pending;
-  // Get binds the initiating app itself, even if another tab is now active.
-  const title = modJobTitle(job);
-  const creation =
-    trigger === "get" ? gateway.createThread(title, null) : gateway.createThread(title);
-  const attach = creation
-    .catch(() => null)
-    .then((thread) => {
-      // Adaptation may have bound its real conversation while scratch creation was pending.
-      store.patch(jobId, (current) => {
-        if (
-          current.thread ||
-          (trigger === "get" && job.status === "failed" && current.status !== "failed")
-        )
-          return current;
-        return thread ? { ...current, chat: "ready", thread } : { ...current, chat: "unavailable" };
-      });
-      return store.get(jobId)?.thread ?? null;
-    })
-    .finally(() => void inFlight.delete(jobId));
+  const bind = async () => {
+    // A different renderer may have bound this job while we waited for its creation.
+    store.patch(jobId, (current) => current);
+    const job = store.get(jobId);
+    if (!job) return null;
+    if (job.thread) return job.thread;
+    if (job.chat !== "pending" && trigger === "background") return null;
+
+    // Get binds the initiating app itself, even if another tab is now active.
+    const title = modJobTitle(job);
+    const creation =
+      trigger === "get" ? gateway.createThread(title, null) : gateway.createThread(title);
+    const thread = await creation.catch(() => null);
+    // Adaptation may have bound its real conversation while scratch creation was pending.
+    store.patch(jobId, (current) => {
+      if (
+        current.thread ||
+        (trigger === "get" && job.status === "failed" && current.status !== "failed")
+      )
+        return current;
+      return thread ? { ...current, chat: "ready", thread } : { ...current, chat: "unavailable" };
+    });
+    return store.get(jobId)?.thread ?? null;
+  };
+  // The promise map covers one renderer. Serialize the read/create/bind sequence across
+  // renderers sharing this origin, independently for each job.
+  const locks = globalThis.navigator?.locks;
+  const attach = (locks ? locks.request(`agent-native.mod-chat:${jobId}`, bind) : bind()).finally(
+    () => void inFlight.delete(jobId),
+  );
   inFlight.set(jobId, attach);
   return attach;
 }

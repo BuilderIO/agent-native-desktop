@@ -221,3 +221,26 @@ it("keeps Stop beside a collapsed follow-up and alone without one", async () => 
   await act(clickSend);
   expect(send).toHaveBeenCalledTimes(1);
 });
+
+it("previews Steer only for the modifier that sends the alternate action on macOS", async () => {
+  using _platform = (() => {
+    const spy = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+    return { [Symbol.dispose]: () => spy.mockRestore() };
+  })();
+  const props = { ...setup(), followUpBehavior: "queue" as const, hasSendableContent: true };
+  await using screen = await render(<ComposerPrimaryActions {...props} />);
+  const press = (type: "keydown" | "keyup", key: string) =>
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent(type, { key, bubbles: true }));
+    });
+  await expect.element(screen.getByRole("button", { name: "Queue message" })).toBeVisible();
+
+  await press("keydown", "Control");
+  // Ctrl+Enter resolves no binding on macOS, so it queues; the button must not promise Steer.
+  await expect.element(screen.getByRole("button", { name: "Queue message" })).toBeVisible();
+  await press("keyup", "Control");
+
+  await press("keydown", "Meta");
+  await expect.element(screen.getByRole("button", { name: "Steer message" })).toBeVisible();
+  await press("keyup", "Meta");
+});

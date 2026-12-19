@@ -7,21 +7,20 @@ import {
   createRootRoute,
   type ErrorComponentProps,
   useLocation,
-  useNavigate,
   useRouter,
   useRouterState,
 } from "@tanstack/react-router";
 import { useWorkspaceApp } from "@agent-native/shell";
 import { msg, T, useGT, Var } from "gt-react";
 import { CheckIcon, CopyIcon } from "lucide-react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 
 import { APP_DISPLAY_NAME, APP_VERSION } from "../branding";
-import { readLauncherPreview } from "../lib/appLauncher";
 import { AppSidebarLayout } from "../components/AppSidebarLayout";
 import { CommandPalette } from "../components/CommandPalette";
 import { CustomSnoozeDialogHost } from "../components/CustomSnoozeDialog";
 import { GuestShareDialogHost } from "../components/chat/GuestShareControls";
+import { ThreadHandoffDialogHost } from "../components/chat/ThreadHandoffDialog";
 import { UseInAnotherAppDialogHost } from "../components/mcp/UseInAnotherAppDialog";
 import { AddProjectToMachineDialogHost } from "../components/AddProjectToMachineDialog";
 import { ConfirmDialogHost } from "../components/ConfirmDialogHost";
@@ -68,13 +67,20 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { readPrimaryEnvironmentId } from "../state/environments";
 import {
   primaryServerConfigAtom,
+  primaryServerSettingsAtom,
   primaryServerWelcomeAtom,
   serverEnvironment,
 } from "../state/server";
 import { readProject } from "../state/entities";
 
 import { getDesktopSnapShotBridge } from "../lib/desktopSnapShot";
-import { configureDesktopAnalytics, trackDesktopError, trackScreenView } from "../lib/analytics";
+import {
+  configureDesktopAnalytics,
+  trackDesktopError,
+  trackDesktopProcessExit,
+  trackScreenView,
+  trackWindowError,
+} from "../lib/analytics";
 import { startSessionRecordingSync } from "../lib/sessionRecording";
 import { isChunkLoadError } from "../lib/chunkReloadGuard";
 import { shouldResumeSnapShotSetupOnStartup } from "../lib/snapShotSetupResume";
@@ -182,9 +188,7 @@ function RootRouteBranch() {
   const primaryEnvironmentAuthenticated = authGateState.status === "authenticated";
   // A sync IPC read; the setting only changes across a relaunch.
   const [localEnvironmentDisabled] = useState(isLocalEnvironmentDisabled);
-  // Once true, stays true: a visit to /welcome means the bootstrap already chose a route.
-  const [returningFromWelcome, setReturningFromWelcome] = useState(pathname === "/welcome");
-  if (pathname === "/welcome" && !returningFromWelcome) setReturningFromWelcome(true);
+
   const hostedPromptLinkLanding = useHostedPromptLinkLanding(
     authGateState.status === "hosted-static",
   );
@@ -203,17 +207,23 @@ function RootRouteBranch() {
       },
     });
     const onError = (event: ErrorEvent) => {
-      trackDesktopError("window_error", event.error ?? event.message);
+      trackWindowError(event);
     };
     const onUnhandledRejection = (event: PromiseRejectionEvent) => {
       trackDesktopError("unhandled_rejection", event.reason);
     };
-    window.addEventListener("error", onError);
+    // Main-process crash ledger; the server applies the telemetry opt-outs when it records these.
+    const stopProcessExits = window.desktopBridge?.onProcessExits?.((exits) => {
+      for (const exit of exits) trackDesktopProcessExit(exit);
+    });
+    // Capture phase, so failed script and stylesheet loads (which do not bubble) are seen too.
+    window.addEventListener("error", onError, true);
     window.addEventListener("unhandledrejection", onUnhandledRejection);
-    // Session recording is desktop only; the server decides whether it may run.
-    const stopSessionRecordingSync = isElectron
+    // Session recording is desktop only and opt-in; the server also checks every opt-out.
+    const sessionRecordingSync = isElectron
       ? startSessionRecordingSync({
           getEnvironmentId: readPrimaryEnvironmentId,
+          isOptedIn: () => appAtomRegistry.get(primaryServerSettingsAtom).sessionReplayOptIn,
           fetchConfig: async (environmentId) => {
             const result = await runAtomCommand(
               appAtomRegistry,
@@ -224,10 +234,21 @@ function RootRouteBranch() {
             return result._tag === "Success" ? result.value.recording : null;
           },
         })
+      : null;
+    // Start or stop recording as soon as the opt-in changes.
+    let optedIn = appAtomRegistry.get(primaryServerSettingsAtom).sessionReplayOptIn;
+    const stopOptInWatch = isElectron
+      ? appAtomRegistry.subscribe(primaryServerSettingsAtom, (settings) => {
+          if (settings.sessionReplayOptIn === optedIn) return;
+          optedIn = settings.sessionReplayOptIn;
+          sessionRecordingSync?.refresh();
+        })
       : undefined;
     return () => {
-      stopSessionRecordingSync?.();
-      window.removeEventListener("error", onError);
+      stopProcessExits?.();
+      stopOptInWatch?.();
+      sessionRecordingSync?.stop();
+      window.removeEventListener("error", onError, true);
       window.removeEventListener("unhandledrejection", onUnhandledRejection);
     };
   }, []);
@@ -276,6 +297,7 @@ function RootRouteBranch() {
       <WorktreeLayoutApprovalDialogHost />
       <CustomSnoozeDialogHost />
       <GuestShareDialogHost />
+      <ThreadHandoffDialogHost />
       <ProjectCloneToastCoordinator />
       <ConnectDeviceApprovalCoordinator />
       <AddProjectToMachineDialogHost />
@@ -306,9 +328,7 @@ function RootRouteBranch() {
           hostedStatic={authGateState.status === "hosted-static"}
         >
           {appHosts}
-          {primaryEnvironmentAuthenticated ? (
-            <EventRouter skipInitialBootstrapNavigation={returningFromWelcome} />
-          ) : null}
+          {primaryEnvironmentAuthenticated ? <EventRouter /> : null}
           {appShell}
         </FirstRunGate>
       )}
@@ -430,66 +450,31 @@ function errorReport(error: unknown, pathname: string): string {
   return lines.join("\n");
 }
 
-function EventRouter({
-  skipInitialBootstrapNavigation,
-}: {
-  readonly skipInitialBootstrapNavigation: boolean;
-}) {
-  const navigate = useNavigate();
-  const pathname = useLocation({ select: (loc) => loc.pathname });
+function EventRouter() {
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
   const serverConfig = useAtomValue(primaryServerConfigAtom);
   const serverWelcome = useAtomValue(primaryServerWelcomeAtom);
-  const readPathname = useEffectEvent(() => pathname);
-  const handledBootstrapThreadIdRef = useRef<string | null>(null);
-  const skipInitialBootstrapNavigationRef = useRef(skipInitialBootstrapNavigation);
-
   const handleWelcome = useEffectEvent((payload: ServerLifecycleWelcomePayload | null) => {
     if (!payload) return;
 
-    void (async () => {
-      if (!payload.bootstrapProjectId || !payload.bootstrapThreadId) {
-        return;
-      }
-      const bootstrapProject = readProject(
+    if (!payload.bootstrapProjectId || !payload.bootstrapThreadId) return;
+    const bootstrapProject = readProject(
+      scopeProjectRef(payload.environment.environmentId, payload.bootstrapProjectId),
+    );
+    const bootstrapProjectKey =
+      (bootstrapProject
+        ? deriveLogicalProjectKeyFromSettings(bootstrapProject, projectGroupingSettings)
+        : null) ??
+      (serverConfig?.cwd
+        ? derivePhysicalProjectKeyFromPath(payload.environment.environmentId, serverConfig.cwd)
+        : null) ??
+      scopedProjectKey(
         scopeProjectRef(payload.environment.environmentId, payload.bootstrapProjectId),
       );
-      const bootstrapProjectKey =
-        (bootstrapProject
-          ? deriveLogicalProjectKeyFromSettings(bootstrapProject, projectGroupingSettings)
-          : null) ??
-        (serverConfig?.cwd
-          ? derivePhysicalProjectKeyFromPath(payload.environment.environmentId, serverConfig.cwd)
-          : null) ??
-        scopedProjectKey(
-          scopeProjectRef(payload.environment.environmentId, payload.bootstrapProjectId),
-        );
-      useUiStateStore.getState().setProjectExpanded(bootstrapProjectKey, true);
-
-      if (readLauncherPreview() || readPathname() !== "/") {
-        return;
-      }
-      if (skipInitialBootstrapNavigationRef.current) {
-        skipInitialBootstrapNavigationRef.current = false;
-        handledBootstrapThreadIdRef.current = payload.bootstrapThreadId;
-        return;
-      }
-      if (handledBootstrapThreadIdRef.current === payload.bootstrapThreadId) {
-        return;
-      }
-      await navigate({
-        to: "/$environmentId/$threadId",
-        params: {
-          environmentId: payload.environment.environmentId,
-          threadId: payload.bootstrapThreadId,
-        },
-        replace: true,
-      });
-      handledBootstrapThreadIdRef.current = payload.bootstrapThreadId;
-    })().catch(() => undefined);
+    useUiStateStore.getState().setProjectExpanded(bootstrapProjectKey, true);
   });
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- expands the bootstrap project in the UI store and navigates the router on a server welcome
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- expands the bootstrap project in the UI store on a server welcome
   useEffect(() => {
     handleWelcome(serverWelcome);
   }, [serverWelcome]);

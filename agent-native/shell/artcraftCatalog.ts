@@ -1,7 +1,12 @@
+import { editorDownloads as teamPins } from "./editorDownloads.ts";
+
 export interface ArtcraftApp {
   readonly id: string;
   readonly name: string;
   readonly summary: string;
+  readonly alternative?: string;
+  /** A setting the user can change in this app, for grounded chat suggestions. */
+  readonly customizationHint?: string;
   readonly category: string;
   readonly source: string;
   /** Public editor only. A blank URL requires the packaged web build or a source link. */
@@ -15,11 +20,18 @@ export interface ArtcraftApp {
   };
 }
 
+// Keep the publisher pins literal for refresh-upstream-catalog. Team builds
+// override just the URL and digest, never the editor's compatibility version.
+export const editorDownloads: Partial<
+  Record<"figcraft" | "photocraft", Pick<NonNullable<ArtcraftApp["web"]>, "url" | "sha256">>
+> = teamPins;
+
 // Release pins are from the app publishers' GitHub release assets, including their SHA-256 digests.
 export const artcraftCatalog: readonly ArtcraftApp[] = [
   {
     id: "figcraft",
     name: "FigCraft",
+    alternative: "Figma",
     summary: "Design interfaces and interactive prototypes.",
     category: "Design",
     source: "https://github.com/storytold/figcraft",
@@ -28,12 +40,14 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
       version: "0.20.0",
       url: "https://github.com/storytold/figcraft/releases/download/v0.20.0/figcraft-web-0.20.0.zip",
       sha256: "cc35a8151ceaf5ebd8651069c8d02279d88e1f6d577175eddf48afd4b77577d8",
+      ...editorDownloads.figcraft,
       matchTheme: true,
     },
   },
   {
     id: "photocraft",
     name: "PhotoCraft",
+    alternative: "Adobe Photoshop",
     summary: "Edit photos and layered Photoshop (PSD) files.",
     category: "Photography",
     source: "https://github.com/storytold/photocraft",
@@ -42,11 +56,13 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
       version: "0.24.6",
       url: "https://github.com/storytold/photocraft/releases/download/v0.24.6/photocraft-web-0.24.6.zip",
       sha256: "70021a1f6c209a2aed6f408faa65baafe6c84981c2ad9200513ebeefaa9348d8",
+      ...editorDownloads.photocraft,
     },
   },
   {
     id: "vectorcraft",
     name: "VectorCraft",
+    alternative: "Adobe Illustrator",
     summary: "Draw vector illustrations and refine paths.",
     category: "Design",
     source: "https://github.com/storytold/vectorcraft",
@@ -61,6 +77,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
   {
     id: "filmcraft",
     name: "FilmCraft",
+    alternative: "Final Cut Pro",
     summary: "Cut video and adjust color and sound.",
     category: "Video",
     source: "https://github.com/storytold/filmcraft",
@@ -75,6 +92,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
   {
     id: "lightcraft",
     name: "LightCraft",
+    alternative: "Adobe Lightroom",
     summary: "Develop raw photos and fine-tune color and light.",
     category: "Photography",
     source: "https://github.com/storytold/lightcraft",
@@ -89,6 +107,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
   {
     id: "pdfcraft",
     name: "PdfCraft",
+    alternative: "Adobe Acrobat",
     summary: "Read, organize and protect PDFs.",
     category: "Documents",
     source: "https://github.com/storytold/pdfcraft",
@@ -103,6 +122,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
   {
     id: "effectcraft",
     name: "EffectCraft",
+    alternative: "Adobe After Effects",
     summary: "Compose motion graphics and visual effects.",
     category: "Video",
     source: "https://github.com/storytold/effectcraft",
@@ -117,6 +137,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
   {
     id: "designcraft",
     name: "DesignCraft",
+    alternative: "Adobe InDesign",
     summary: "Lay out pages for print and publishing.",
     category: "Design",
     source: "https://github.com/storytold/designcraft",
@@ -130,6 +151,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
   {
     id: "wordcraft",
     name: "WordCraft",
+    alternative: "Microsoft Word",
     summary: "Write and edit Microsoft Word (.docx) documents.",
     category: "Documents",
     source: "https://github.com/storytold/wordcraft",
@@ -144,6 +166,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
   {
     id: "soundcraft",
     name: "SoundCraft",
+    alternative: "Adobe Audition",
     summary: "Record and edit audio tracks.",
     category: "Audio",
     source: "https://github.com/storytold/soundcraft",
@@ -158,6 +181,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
   {
     id: "deckcraft",
     name: "DeckCraft",
+    alternative: "Microsoft PowerPoint",
     summary: "Build and edit PowerPoint (.pptx) presentations.",
     category: "Presentations",
     source: "https://github.com/storytold/deckcraft",
@@ -172,6 +196,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
   {
     id: "cadcraft",
     name: "CADCraft",
+    alternative: "AutoCAD",
     summary: "Draft technical drawings.",
     category: "Design",
     source: "https://github.com/storytold/cadcraft",
@@ -186,6 +211,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
   {
     id: "gridcraft",
     name: "GridCraft",
+    alternative: "Microsoft Excel",
     summary: "Build Excel (.xlsx) spreadsheets with formulas.",
     category: "Spreadsheets",
     source: "https://github.com/storytold/gridcraft",
@@ -200,6 +226,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
   {
     id: "texturecraft",
     name: "TextureCraft",
+    alternative: "Substance Painter",
     summary: "Paint textures directly onto 3D models.",
     category: "3D",
     source: "https://github.com/storytold/texturecraft",
@@ -213,6 +240,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
   {
     id: "materialcraft",
     name: "MaterialCraft",
+    alternative: "Substance Designer",
     summary: "Build procedural materials for 3D surfaces.",
     category: "3D",
     source: "https://github.com/storytold/materialcraft",
@@ -226,6 +254,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
   {
     id: "solidcraft",
     name: "SolidCraft",
+    alternative: "SolidWorks",
     summary: "Model 3D parts with parametric constraints.",
     category: "3D",
     source: "https://github.com/tangency-labs/solidcraft",
@@ -240,6 +269,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
   {
     id: "notecraft",
     name: "NoteCraft",
+    alternative: "Microsoft OneNote",
     summary: "Open and edit OneNote notebooks.",
     category: "Notes",
     source: "https://github.com/AlienTechSoftware/notecraft",
@@ -253,6 +283,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
   {
     id: "mailcraft",
     name: "MailCraft",
+    alternative: "Microsoft Outlook",
     summary: "Manage email, calendars and contacts offline.",
     category: "Mail",
     source: "https://github.com/UCSLabs/mailcraft",
@@ -266,6 +297,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
   {
     id: "anicraft",
     name: "AniCraft",
+    alternative: "Adobe Animate",
     summary: "Animate 2D vector artwork.",
     category: "Video",
     source: "https://github.com/storytold/anicraft",
@@ -274,6 +306,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
   {
     id: "fontcraft",
     name: "FontCraft",
+    alternative: "Typeface",
     summary: "Browse, compare and organize fonts.",
     category: "Design",
     source: "https://github.com/storytold/fontcraft",
@@ -282,6 +315,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
   {
     id: "loopcraft",
     name: "LoopCraft",
+    alternative: "Ableton Live",
     summary: "Sequence beats and arrange songs.",
     category: "Audio",
     source: "https://github.com/storytold/loopcraft",
@@ -290,6 +324,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
   {
     id: "stencilcraft",
     name: "StencilCraft",
+    alternative: "Cricut Design Space",
     summary: "Design stencils and prepare cuts.",
     category: "Design",
     source: "https://github.com/storytold/stencilcraft",

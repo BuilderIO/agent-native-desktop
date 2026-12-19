@@ -291,6 +291,16 @@ describe("createNativeExternalApps", () => {
     expect(spawned).toHaveLength(1);
     expect(spawned[0]!.file).toBe(NodePath.join(systemApp, "Contents", "MacOS", "zed"));
     expect(spawned[0]!.args).toEqual(["--user-data-dir", apps.profileDir("zed")]);
+    await apps.launch("zed");
+    expect(spawned).toHaveLength(1);
+    expect(
+      execCalls.some(
+        ({ file, args }) =>
+          file === "/usr/bin/osascript" &&
+          args.at(-1) === spawned[0]!.file &&
+          args.at(-2) === String(process.pid),
+      ),
+    ).toBe(true);
     // Never call `open -a` against a system bundle.
     expect(execCalls.some((c) => c.file === "/usr/bin/open")).toBe(false);
 
@@ -545,6 +555,131 @@ describe("createNativeExternalApps", () => {
     expect(await NodeFSP.readFile(settingsPath, "utf8")).toBe("{ broken json");
   });
 
+  it("acquires a separate Ghostty and reopens only the process launched with its profile", async () => {
+    const root = await makeTempDir();
+    const personal = NodePath.join(await makeTempDir(), "Ghostty.app");
+    await createFakeBundle(personal, "ghostty");
+    const managed = NodePath.join(root, "ghostty", "Ghostty.app");
+    const payload = Buffer.from("ghostty-dmg");
+    const runner = makeRunner("ghostty");
+    const spawn = vi.fn(runner.spawn);
+    const prepare = vi.fn(async () => ({ file: "/helper", args: [] }));
+    let wrongProfile = false;
+    const execFile = vi.fn<NativeExternalRunner["execFile"]>(async (file, args) => {
+      if (file === "/bin/ps") {
+        if (wrongProfile)
+          return { stdout: "S /Applications/Ghostty.app/Contents/MacOS/ghostty", stderr: "" };
+        const [exe, flags] = spawn.mock.calls[0]!;
+        return { stdout: "S " + [exe, ...flags].join(" "), stderr: "" };
+      }
+      return runner.execFile(file, args);
+    });
+    const apps = createNativeExternalApps(
+      root,
+      true,
+      {
+        ...runner,
+        spawn,
+        execFile,
+        ghosttyTabs: { prepare, start: vi.fn(), stop: vi.fn() },
+        systemSearchPaths: { ghostty: [personal] },
+        fetchImpl: async () => new Response(payload),
+      },
+      {
+        ...NATIVE_EXTERNAL_APP_MANIFESTS,
+        ghostty: {
+          ...NATIVE_EXTERNAL_APP_MANIFESTS.ghostty,
+          sha256: NodeCrypto.createHash("sha256").update(payload).digest("hex"),
+        },
+      },
+    );
+    expect((await apps.status("ghostty")).installed).toBe(false);
+    await expect(apps.setMod("ghostty", "toggle-tabs", true)).rejects.toThrow("Install Ghostty");
+    expect(prepare).not.toHaveBeenCalled();
+    expect(await apps.install("ghostty")).toMatchObject({
+      source: "managed",
+      appPath: managed,
+      enabledMods: [],
+    });
+    await apps.launch("ghostty");
+    await apps.launch("ghostty");
+    expect(spawn).toHaveBeenCalledOnce();
+    expect(spawn.mock.calls[0]![0]).toBe(NodePath.join(managed, "Contents/MacOS/ghostty"));
+    expect(execFile.mock.calls.some(([file]) => file === "/usr/bin/open")).toBe(false);
+    expect(
+      execFile.mock.calls.some(
+        ([file, args]) => file === "/usr/bin/osascript" && args.includes(String(process.pid)),
+      ),
+    ).toBe(true);
+    const read = vi.fn(async () => "synthetic error");
+    expect(await apps.ghosttySelection(read)).toBe("synthetic error");
+    expect(read).toHaveBeenCalledWith(process.pid, managed);
+    expect(
+      await apps.ghosttySelection(async () => {
+        wrongProfile = true;
+        return "selection from a closed instance";
+      }),
+    ).toBe("");
+    expect(await apps.ghosttySelection(read)).toBe("");
+    expect(read).toHaveBeenCalledOnce();
+    await apps.remove("ghostty");
+    expect((await apps.status("ghostty")).installed).toBe(false);
+    await NodeFSP.access(NodePath.join(personal, "Contents/MacOS/ghostty"));
+  });
+
+  it.each(["toggle-tabs", "natural-language-terminal", "fix-this-error"])(
+    "defers Accessibility for %s until Open, then retries on the same Ghostty process",
+    async (modId) => {
+      const root = await makeTempDir();
+      const app = NodePath.join(root, "ghostty", "Ghostty.app");
+      await createFakeBundle(app, "ghostty");
+      const runner = makeRunner("ghostty");
+      const spawn = vi.fn(runner.spawn);
+      const prepare = vi.fn(async () => ({ file: "/helper", args: [] }));
+      const start = vi.fn(async () => {});
+      const sync = vi.fn(async () => {});
+      const shortcuts: NativeExternalRunner = {
+        ...runner,
+        spawn,
+        ghosttyTabs: { prepare, start, stop: vi.fn() },
+        ghosttyHud: { prepare, sync, stop: vi.fn() },
+        execFile: async (file, args) => {
+          if (file !== "/bin/ps") return runner.execFile(file, args);
+          const [exe, flags] = spawn.mock.calls[0]!;
+          return { stdout: "S " + [exe, ...flags].join(" "), stderr: "" };
+        },
+      };
+
+      const apps = createNativeExternalApps(root, true, shortcuts);
+      const saved = await apps.setMod("ghostty", modId, true);
+      expect(saved).toMatchObject({ installed: true, running: false, enabledMods: [modId] });
+      expect(prepare).not.toHaveBeenCalled();
+      expect(spawn).not.toHaveBeenCalled();
+
+      const reopened = createNativeExternalApps(root, true, shortcuts);
+      prepare.mockRejectedValueOnce(new Error("Grant Accessibility access"));
+      await expect(reopened.launch("ghostty")).rejects.toThrow("Accessibility");
+      expect(start).not.toHaveBeenCalled();
+      expect(sync).not.toHaveBeenCalled();
+      expect(await reopened.status("ghostty")).toMatchObject({
+        running: true,
+        enabledMods: [modId],
+      });
+
+      await reopened.launch("ghostty");
+      expect(spawn).toHaveBeenCalledOnce();
+      expect(prepare).toHaveBeenCalledTimes(2);
+      if (modId === "toggle-tabs") expect(start).toHaveBeenCalledWith(process.pid, app);
+      else
+        expect(sync).toHaveBeenCalledWith(
+          process.pid,
+          app,
+          [modId],
+          reopened.profileDir("ghostty"),
+        );
+    },
+  );
+
   it("attaches Toggle tabs only to the isolated Ghostty process and detaches it on disable or removal", async () => {
     const root = await makeTempDir();
     const app = NodePath.join(root, "ghostty", "Ghostty.app");
@@ -577,8 +712,10 @@ describe("createNativeExternalApps", () => {
     expect(ghosttyTabs.start).toHaveBeenCalledWith(process.pid, app);
     await apps.setMod("ghostty", "toggle-tabs", false);
     expect(ghosttyTabs.stop).toHaveBeenCalledOnce();
+    ghosttyTabs.prepare.mockClear();
     command = "unrelated-process " + apps.profileDir("ghostty");
     await apps.setMod("ghostty", "toggle-tabs", true);
+    expect(ghosttyTabs.prepare).not.toHaveBeenCalled();
     expect(ghosttyTabs.start).toHaveBeenCalledTimes(1);
     await apps.launch("ghostty");
     expect(ghosttyTabs.start).toHaveBeenCalledTimes(2);
@@ -740,12 +877,17 @@ describe("createNativeExternalApps", () => {
     expect(session.workspace).toBe(apps.profileDir("ghostty"));
     expect(session.prompt).toContain("user.ghostty");
     expect(session.status.canRollbackEdit).toBe(true);
+    expect(session.status.profileEditId).toBeTruthy();
+    await expect(apps.rollbackEdit("ghostty", "older-edit")).rejects.toThrow(/changed/);
+    expect((await apps.status("ghostty")).canRollbackEdit).toBe(true);
 
     // Simulate agent prompt edit modifying user.ghostty
     await NodeFSP.writeFile(userConfig, "theme = catppuccin-mocha\nbackground-opacity = 0.92\n");
 
-    const restored = await apps.rollbackEdit("ghostty");
+    const restored = await apps.rollbackEdit("ghostty", session.status.profileEditId);
     expect(restored.canRollbackEdit).toBe(false);
+    const reopened = createNativeExternalApps(root, true, makeRunner("ghostty"));
+    expect((await reopened.status("ghostty")).restoredEditId).toBe(session.status.profileEditId);
     expect(await NodeFSP.readFile(userConfig, "utf8")).toBe("theme = dark\n");
   });
 
@@ -2236,7 +2378,7 @@ describe("createNativeExternalApps", () => {
       ).toBe(true);
     }
 
-    // Managed Zen Open-twice activates managed bundle via `open -a` without spawning or racing live profile.
+    // A second Open targets the isolated Zen process without spawning or racing live profile.
     const managedRoot = await makeTempDir();
     const managedZen = NodePath.join(managedRoot, "zen", "Zen.app");
     await createFakeBundle(managedZen, "zen", "1.26b");
@@ -2259,7 +2401,8 @@ describe("createNativeExternalApps", () => {
               stderr: `Identifier=${NATIVE_EXTERNAL_APP_MANIFESTS.zen.bundleId}\nTeamIdentifier=${NATIVE_EXTERNAL_APP_MANIFESTS.zen.teamId}\n`,
             };
           }
-          if (file === "/usr/bin/open") managedOpens.push([...args]);
+          if (file === "/usr/bin/open" || file === "/usr/bin/osascript")
+            managedOpens.push([file, ...args]);
           if (file === "/bin/ps" && managedRunning) {
             return {
               stdout: `S ${managedZen}/Contents/MacOS/zen --profile ${managedApps.profileDir("zen")}/zen-profile\n`,
@@ -2277,7 +2420,17 @@ describe("createNativeExternalApps", () => {
     );
     await managedApps.launch("zen");
     expect(managedSpawned).toHaveLength(1);
-    expect(managedOpens).toEqual([["-a", managedZen]]);
+    expect(managedOpens).toEqual([
+      [
+        "/usr/bin/osascript",
+        "-l",
+        "JavaScript",
+        "-e",
+        expect.any(String),
+        String(process.pid),
+        managedSpawned[0],
+      ],
+    ]);
     expect(
       await NodeFSP.stat(
         NodePath.join(managedApps.profileDir("zen"), "zen-profile", "user.js"),

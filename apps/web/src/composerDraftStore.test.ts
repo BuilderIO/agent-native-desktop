@@ -96,6 +96,7 @@ import {
   composerFileNeedsReattach,
   hydrateImagesFromPersisted,
   partializeComposerDraftStoreState,
+  queuedRunEditDraftId,
   useComposerDraftStore,
   DraftId,
 } from "./composerDraftStore";
@@ -112,6 +113,7 @@ import {
   rememberCopiedComposerAttachments,
 } from "./lib/copiedComposerAttachments";
 import { formatTerminalContextReference, type TerminalContextDraft } from "./lib/terminalContext";
+import { questionAttachmentDraftId } from "./questionAttachments";
 import { createDeferredStorage } from "./lib/storage";
 import { applyPreviewServerSnapshot, resetPreviewStateForTests } from "./previewStateStore";
 
@@ -176,6 +178,7 @@ function makeTerminalContext(input: {
 
 function resetComposerDraftStore() {
   useComposerDraftStore.setState({
+    sendingDraftsByThreadKey: {},
     rewindingThreadKeys: new Set(),
     draftsByThreadKey: {},
     draftThreadsByThreadKey: {},
@@ -287,6 +290,46 @@ describe("composerDraftStore addImages", () => {
     const draft = draftFor(threadId, TEST_ENVIRONMENT_ID);
     expect(draft?.images.map((image) => image.id)).toEqual(["img-a", "img-c"]);
     expect(revokeSpy).toHaveBeenCalledWith("blob:b");
+  });
+
+  it("saves edited bytes in place without changing the first image", async () => {
+    const store = useComposerDraftStore.getState();
+    const first = makeImage({ id: "first", previewUrl: "blob:first" });
+    const second = makeImage({ id: "second", previewUrl: "blob:second", sizeBytes: 6 });
+    store.addImages(threadRef, [first, second]);
+    const threadKey = threadKeyFor(threadId, TEST_ENVIRONMENT_ID);
+    useComposerDraftStore.setState((state) => ({
+      draftsByThreadKey: {
+        ...state.draftsByThreadKey,
+        [threadKey]: {
+          ...state.draftsByThreadKey[threadKey]!,
+          persistedAttachments: [first, second].map(({ id, name, mimeType, sizeBytes }) => ({
+            id,
+            name,
+            mimeType,
+            sizeBytes,
+            dataUrl: `data:${mimeType};base64,AA==`,
+          })),
+        },
+      },
+    }));
+    const edited = new File([new Uint8Array(12).fill(3)], "second.png", { type: "image/png" });
+
+    using _read = vi
+      .spyOn(await import("./lib/imageCompression"), "readFileAsDataUrl")
+      .mockResolvedValue("data:image/png;base64,AwMDAwMDAwMDAwMD");
+    expect(await store.replaceImageFile(threadRef, "second", edited)).toBe(true);
+
+    const draft = store.getComposerDraft(threadRef);
+    expect(draft?.images.map((image) => image.id)).toEqual(["first", "second"]);
+    expect(draft?.images[1]).toMatchObject({ file: edited, sizeBytes: 12 });
+    expect(draft?.images[1]?.previewUrl).not.toBe("blob:second");
+    expect(draft?.persistedAttachments).toMatchObject([
+      { id: "first", dataUrl: "data:image/png;base64,AA==" },
+      { id: "second", sizeBytes: 12, dataUrl: "data:image/png;base64,AwMDAwMDAwMDAwMD" },
+    ]);
+    expect(revokeSpy).toHaveBeenCalledWith("blob:second");
+    expect(await store.replaceImageFile(threadRef, "missing", edited)).toBe(false);
   });
 });
 
@@ -615,6 +658,31 @@ describe("composerDraftStore terminal contexts", () => {
     expect(draft?.terminalContexts.map((context) => context.id)).toEqual(["ctx-1"]);
   });
 
+  it("keeps two selections of the same terminal rows that hold different text", () => {
+    const first = makeTerminalContext({
+      id: "ctx-1",
+      lineStart: 7,
+      lineEnd: 7,
+      text: "error: foo",
+    });
+    const second = makeTerminalContext({
+      id: "ctx-2",
+      lineStart: 7,
+      lineEnd: 7,
+      text: "hint: bar",
+    });
+
+    const store = useComposerDraftStore.getState();
+    expect(store.insertTerminalContext(threadRef, "", first, 0)).toBe(true);
+    expect(store.insertTerminalContext(threadRef, "", second, 1)).toBe(true);
+
+    const draft = draftFor(threadId, TEST_ENVIRONMENT_ID);
+    expect(draft?.terminalContexts.map((context) => context.text)).toEqual([
+      "error: foo",
+      "hint: bar",
+    ]);
+  });
+
   it("inserts terminal contexts at the requested inline prompt position", () => {
     const first = makeTerminalContext({ id: "ctx-1" });
     const second = makeTerminalContext({
@@ -750,6 +818,222 @@ describe("composerDraftStore context persistence", () => {
       vi.unstubAllGlobals();
       vi.resetModules();
     }
+  });
+
+  describe("a draft open in two tabs", () => {
+    type DraftStore = typeof useComposerDraftStore;
+    type DraftActions = ReturnType<DraftStore["getState"]>;
+    const threadRef = scopeThreadRef(TEST_ENVIRONMENT_ID, ThreadId.make("two-tab-thread"));
+    const image = {
+      id: "first",
+      name: "image.png",
+      mimeType: "image/png",
+      sizeBytes: 1,
+      dataUrl: "data:image/png;base64,AA==",
+    };
+    let sharedStorage: ReturnType<typeof createMemoryStorage>;
+
+    beforeEach(() => {
+      sharedStorage = createMemoryStorage();
+      vi.stubGlobal("localStorage", sharedStorage);
+      vi.stubGlobal("window", Object.assign(new EventTarget(), { localStorage: sharedStorage }));
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    });
+
+    const openStore = async (): Promise<DraftStore> => {
+      vi.resetModules();
+      return (await import("./composerDraftStore")).useComposerDraftStore;
+    };
+    const savedDraft = () =>
+      JSON.parse(sharedStorage.getItem(COMPOSER_DRAFT_STORAGE_KEY) as string).state
+        .draftsByThreadKey[scopedThreadKey(threadRef)];
+    const saveFirstImage = async (uploader: DraftActions) => {
+      uploader.setPrompt(threadRef, "uploader draft");
+      uploader.addImages(threadRef, hydrateImagesFromPersisted([image]));
+      await uploader.syncPersistedAttachments(threadRef, [image]);
+      await vi.advanceTimersByTimeAsync(300);
+      expect(savedDraft()).toMatchObject({ prompt: "uploader draft", attachments: [image] });
+    };
+    /** Both tabs load what `seed` saved. */
+    const openTabs = async (seed: (uploader: DraftActions) => void) => {
+      const uploader = (await openStore()).getState();
+      seed(uploader);
+      await vi.advanceTimersByTimeAsync(300);
+      const editorStore = await openStore();
+      return { uploader, editor: editorStore.getState(), editorStore };
+    };
+    const openEditorBeforeUpload = async (seed: (uploader: DraftActions) => void) => {
+      const { uploader, editor } = await openTabs(seed);
+      await saveFirstImage(uploader);
+      return editor;
+    };
+    const seedText = (uploader: DraftActions) => uploader.setPrompt(threadRef, "draft");
+    const seedSettings = (uploader: DraftActions) =>
+      uploader.setRuntimeMode(threadRef, "approval-required");
+
+    it("keeps the first image the other tab saved when this tab edits the prompt", async () => {
+      const editor = await openEditorBeforeUpload(seedText);
+      editor.setPrompt(threadRef, "edited draft");
+      await vi.advanceTimersByTimeAsync(300);
+      expect(savedDraft()).toMatchObject({ prompt: "edited draft", attachments: [image] });
+    });
+
+    it.each(["remove", "replace"] as const)(
+      "does not restore stale image bytes after another tab chooses to %s the image",
+      async (action) => {
+        const uploader = (await openStore()).getState();
+        await saveFirstImage(uploader);
+        const compression = await import("./lib/imageCompression");
+        const editor = (await openStore()).getState();
+        const replacement = { ...image, dataUrl: "data:image/png;base64,AQ==" };
+        if (action === "remove") {
+          uploader.removeImage(threadRef, image.id);
+        } else {
+          const edited = new File([new Uint8Array([1])], image.name, { type: image.mimeType });
+          const bytes = Promise.withResolvers<string>();
+          using _read = vi.spyOn(compression, "readFileAsDataUrl").mockReturnValue(bytes.promise);
+          const saving = uploader.replaceImageFile(threadRef, image.id, edited);
+          await vi.advanceTimersByTimeAsync(300);
+          expect(savedDraft().attachments).toEqual([image]);
+          bytes.resolve(replacement.dataUrl);
+          expect(await saving).toBe(true);
+        }
+        const attachments = action === "remove" ? [] : [replacement];
+        expect(savedDraft().attachments).toEqual(attachments);
+        editor.setPrompt(threadRef, "edited draft");
+        await vi.advanceTimersByTimeAsync(300);
+        expect(savedDraft()).toMatchObject({ prompt: "edited draft", attachments });
+      },
+    );
+
+    it.each(["read", "write", "remove"] as const)(
+      "keeps the correct draft when a replacement is interrupted (%s)",
+      async (action) => {
+        const uploader = (await openStore()).getState();
+        await saveFirstImage(uploader);
+        const edited = new File([new Uint8Array([1])], image.name, { type: image.mimeType });
+        const bytes = Promise.withResolvers<string>();
+        using _read = vi
+          .spyOn(await import("./lib/imageCompression"), "readFileAsDataUrl")
+          .mockReturnValue(bytes.promise);
+        const saving = uploader.replaceImageFile(threadRef, image.id, edited);
+        if (action === "remove") uploader.removeImage(threadRef, image.id);
+        if (action === "write") {
+          vi.spyOn(sharedStorage, "setItem").mockImplementationOnce(() => {
+            throw new DOMException("Storage full", "QuotaExceededError");
+          });
+        }
+        if (action === "read") bytes.reject(new Error("Read failed"));
+        else bytes.resolve("data:image/png;base64,AQ==");
+        expect(await saving).toBe(false);
+        await vi.advanceTimersByTimeAsync(300);
+        const expected = action === "remove" ? [] : [image];
+        expect(savedDraft().attachments).toEqual(expected);
+        expect(uploader.getComposerDraft(threadRef)?.persistedAttachments).toEqual(expected);
+      },
+    );
+
+    it("keeps a saved image usable when removal cannot be written, then allows retry", async () => {
+      const uploader = (await openStore()).getState();
+      await saveFirstImage(uploader);
+      const original = uploader.getComposerDraft(threadRef);
+      vi.spyOn(sharedStorage, "setItem").mockImplementationOnce(() => {
+        throw new DOMException("Storage full", "QuotaExceededError");
+      });
+
+      uploader.removeImage(threadRef, image.id);
+      expect(uploader.getComposerDraft(threadRef)).toBe(original);
+      expect(savedDraft().attachments).toEqual([image]);
+
+      uploader.removeImage(threadRef, image.id);
+      expect(savedDraft()).toMatchObject({ prompt: "uploader draft", attachments: [] });
+    });
+
+    it("honors an explicit local removal even when another tab edited the prompt", async () => {
+      const uploader = (await openStore()).getState();
+      await saveFirstImage(uploader);
+      const editor = (await openStore()).getState();
+      uploader.setPrompt(threadRef, "other tab");
+      await vi.advanceTimersByTimeAsync(300);
+      editor.removeImage(threadRef, image.id);
+      await vi.advanceTimersByTimeAsync(300);
+      expect(savedDraft().attachments).toEqual([]);
+    });
+
+    it.each([
+      ["a saved draft", seedText, "follow-up"],
+      ["no saved draft", () => {}, "follow-up"],
+      ["only a runtime mode saved", seedSettings, "follow-up"],
+    ])(
+      "does not give the other tab's image to a follow-up typed right after a send: %s",
+      async (_name, seed, followUp) => {
+        const editor = await openEditorBeforeUpload(seed);
+        editor.setPrompt(threadRef, "sent message");
+        editor.clearComposerContent(threadRef);
+        editor.setPrompt(threadRef, followUp);
+        await vi.advanceTimersByTimeAsync(300);
+        expect(savedDraft()).toMatchObject({ prompt: followUp, attachments: [] });
+      },
+    );
+
+    it.each([
+      ["during", false],
+      ["after", true],
+    ])(
+      "does not give an image saved while a message uploads to a follow-up typed %s the upload",
+      async (_name, finishUpload) => {
+        const { uploader, editor } = await openTabs(seedText);
+        const upload = Promise.withResolvers<void>();
+        editor.clearComposerContent(threadRef, { keepSavedUntil: upload.promise });
+        await vi.advanceTimersByTimeAsync(300);
+        await saveFirstImage(uploader);
+        if (finishUpload) {
+          upload.resolve();
+          await upload.promise;
+        }
+        editor.setPrompt(threadRef, "follow-up");
+        await vi.advanceTimersByTimeAsync(300);
+        expect(savedDraft()).toMatchObject({ prompt: "follow-up", attachments: [] });
+      },
+    );
+
+    it("does not give the other tab's image to a follow-up typed after an upload finishes", async () => {
+      const editor = await openEditorBeforeUpload(seedText);
+      const upload = Promise.withResolvers<void>();
+      editor.clearComposerContent(threadRef, { keepSavedUntil: upload.promise });
+      await vi.advanceTimersByTimeAsync(300);
+      upload.resolve();
+      await upload.promise;
+      editor.setPrompt(threadRef, "follow-up");
+      await vi.advanceTimersByTimeAsync(300);
+      expect(savedDraft()).toMatchObject({ prompt: "follow-up", attachments: [] });
+    });
+
+    it("keeps the other tab's image when a discarded draft is restored before it is saved", async () => {
+      const { uploader, editor, editorStore } = await openTabs(seedText);
+      await saveFirstImage(uploader);
+      const key = scopedThreadKey(threadRef);
+      const discarded = editorStore.getState().draftsByThreadKey[key]!;
+      editor.clearComposerContent(threadRef);
+      editorStore.setState((state) => ({
+        draftsByThreadKey: { ...state.draftsByThreadKey, [key]: discarded },
+      }));
+      await vi.advanceTimersByTimeAsync(300);
+      expect(savedDraft()).toMatchObject({ prompt: "uploader draft", attachments: [image] });
+    });
+
+    it("leaves the other tab's draft alone after a send with no follow-up", async () => {
+      const editor = await openEditorBeforeUpload(seedSettings);
+      editor.setPrompt(threadRef, "sent message");
+      editor.clearComposerContent(threadRef);
+      await vi.advanceTimersByTimeAsync(300);
+      expect(savedDraft()).toMatchObject({ prompt: "uploader draft", attachments: [image] });
+    });
   });
 
   // regression: #35010 typing a draft in one tab erased drafts another tab saved after it loaded
@@ -936,6 +1220,8 @@ describe("composerDraftStore project draft thread mapping", () => {
     const store = useComposerDraftStore.getState();
     const localThreadRef = scopeThreadRef(TEST_ENVIRONMENT_ID, threadId);
     const remoteThreadRef = scopeThreadRef(OTHER_TEST_ENVIRONMENT_ID, otherThreadId);
+    const localQueuedEditDraftId = queuedRunEditDraftId(localThreadRef, "run:local");
+    const remoteQueuedEditDraftId = queuedRunEditDraftId(remoteThreadRef, "run:remote");
     const originalRevokeObjectUrl = URL.revokeObjectURL;
     const revokeSpy = vi.fn<(url: string) => void>();
     URL.revokeObjectURL = revokeSpy;
@@ -950,6 +1236,12 @@ describe("composerDraftStore project draft thread mapping", () => {
       store.addImage(localDraftId, makeImage({ id: "img-local", previewUrl: "blob:local-draft" }));
       store.setPrompt(localThreadRef, "local thread draft");
       store.setPrompt(remoteThreadRef, "remote thread draft");
+      store.setPrompt(localQueuedEditDraftId, "local queued edit");
+      store.addImage(
+        localQueuedEditDraftId,
+        makeImage({ id: "img-local-queued", previewUrl: "blob:local-queued-edit" }),
+      );
+      store.setPrompt(remoteQueuedEditDraftId, "remote queued edit");
       useComposerDraftStore.setState({
         rewindingThreadKeys: new Set([
           threadKeyFor(threadId, TEST_ENVIRONMENT_ID),
@@ -969,7 +1261,10 @@ describe("composerDraftStore project draft thread mapping", () => {
       expect(next.getComposerDraft(remoteDraftId)?.prompt).toBe("remote thread draft");
       expect(next.getComposerDraft(localThreadRef)).toBeNull();
       expect(next.getComposerDraft(remoteThreadRef)?.prompt).toBe("remote thread draft");
+      expect(next.getComposerDraft(localQueuedEditDraftId)).toBeNull();
+      expect(next.getComposerDraft(remoteQueuedEditDraftId)?.prompt).toBe("remote queued edit");
       expect(revokeSpy).toHaveBeenCalledWith("blob:local-draft");
+      expect(revokeSpy).toHaveBeenCalledWith("blob:local-queued-edit");
     } finally {
       URL.revokeObjectURL = originalRevokeObjectUrl;
     }
@@ -1267,6 +1562,102 @@ describe("composerDraftStore project draft thread mapping", () => {
     });
   });
 
+  it("restores a sent draft unpromoted when reloaded before its uploads finish", async () => {
+    const store = useComposerDraftStore.getState();
+    store.setProjectDraftThreadId(projectRef, draftId, { threadId });
+    store.setPrompt(draftId, "unsent message");
+    markPromotedDraftThreadByRef(scopeThreadRef(TEST_ENVIRONMENT_ID, threadId));
+    const upload = Promise.withResolvers<void>();
+    store.clearComposerContent(draftId, { keepSavedUntil: upload.promise });
+    const reload = () =>
+      useComposerDraftStore.persist.getOptions().merge!(
+        JSON.parse(
+          JSON.stringify(partializeComposerDraftStoreState(useComposerDraftStore.getState())),
+        ),
+        useComposerDraftStore.getInitialState(),
+      );
+
+    const duringUpload = reload();
+    expect(duringUpload.draftThreadsByThreadKey[draftId]?.promotedTo).toBeNull();
+    expect(duringUpload.draftsByThreadKey[draftId]?.prompt).toBe("unsent message");
+
+    upload.resolve();
+    await upload.promise;
+    expect(reload().draftThreadsByThreadKey[draftId]?.promotedTo).toEqual(
+      scopeThreadRef(TEST_ENVIRONMENT_ID, threadId),
+    );
+  });
+
+  it("clears an environment's question attachment drafts", () => {
+    const store = useComposerDraftStore.getState();
+    const localQuestionDraftId = questionAttachmentDraftId(
+      TEST_ENVIRONMENT_ID,
+      threadId,
+      "request-1",
+      "question-1",
+    );
+    const originalRevokeObjectUrl = URL.revokeObjectURL;
+    const revokeSpy = vi.fn<(url: string) => void>();
+    URL.revokeObjectURL = revokeSpy;
+
+    try {
+      store.setPrompt(localQuestionDraftId, "question answer");
+      store.addImages(localQuestionDraftId, [
+        makeImage({ id: "img-question", previewUrl: "blob:local-question" }),
+      ]);
+
+      clearComposerDraftsEnvironment(TEST_ENVIRONMENT_ID);
+
+      const next = useComposerDraftStore.getState();
+      expect(next.getComposerDraft(localQuestionDraftId)).toBeNull();
+      expect(partializeComposerDraftStoreState(next).draftsByThreadKey).not.toHaveProperty(
+        localQuestionDraftId,
+      );
+      expect(revokeSpy).toHaveBeenCalledWith("blob:local-question");
+    } finally {
+      URL.revokeObjectURL = originalRevokeObjectUrl;
+    }
+  });
+
+  it("does not save an environment's message that is still uploading after it is removed", () => {
+    const store = useComposerDraftStore.getState();
+    const localThreadRef = scopeThreadRef(TEST_ENVIRONMENT_ID, threadId);
+    const localThreadKey = scopedThreadKey(localThreadRef);
+    const upload = Promise.withResolvers<void>();
+    store.setPrompt(localThreadRef, "message being sent");
+    store.clearComposerContent(localThreadRef, { keepSavedUntil: upload.promise });
+    expect(useComposerDraftStore.getState().sendingDraftsByThreadKey).toHaveProperty(
+      localThreadKey,
+    );
+
+    clearComposerDraftsEnvironment(TEST_ENVIRONMENT_ID);
+
+    const next = useComposerDraftStore.getState();
+    expect(next.sendingDraftsByThreadKey).not.toHaveProperty(localThreadKey);
+    expect(partializeComposerDraftStoreState(next).draftsByThreadKey).not.toHaveProperty(
+      localThreadKey,
+    );
+    upload.resolve();
+  });
+
+  it("keeps the next draft if an earlier upload settles after more typing", async () => {
+    const store = useComposerDraftStore.getState();
+    const ref = scopeThreadRef(TEST_ENVIRONMENT_ID, threadId);
+    const key = scopedThreadKey(ref);
+    const saved = () =>
+      partializeComposerDraftStoreState(useComposerDraftStore.getState()).draftsByThreadKey[key]
+        ?.prompt;
+    const upload = Promise.withResolvers<void>();
+    store.setPrompt(ref, "first");
+    store.clearComposerContent(ref, { keepSavedUntil: upload.promise });
+    expect(saved()).toBe("first");
+    store.setPrompt(ref, "second");
+    expect(saved()).toBe("second");
+    upload.resolve();
+    await upload.promise;
+    expect(saved()).toBe("second");
+  });
+
   it("clears branch and worktree but keeps env mode when remapping a draft to another environment", () => {
     const store = useComposerDraftStore.getState();
     store.setProjectDraftThreadId(projectRef, draftId, {
@@ -1462,6 +1853,7 @@ function modelReconciliationHarness(
   );
   const shells = createEnvironmentThreadShellAtoms({
     catalogValueAtom,
+    connectionPhaseAtom: () => Atom.make("connected" as const),
     snapshotAtom: () => visibleSnapshotAtom,
     hiddenThreadTagsAtom: () => Atom.make(null),
   });
@@ -2749,8 +3141,14 @@ describe("composerDraftStore attachment references", () => {
       uploadedAttachmentId: "p",
       uploadEnvironmentId: TEST_ENVIRONMENT_ID,
     };
-    expect(store.addFiles(threadRef, [file])).toEqual(["file-1"]);
-    expect(store.addFiles(threadRef, [{ ...file, id: "file-2" }])).toEqual([]);
+    expect(store.addFiles(threadRef, [file])).toEqual({
+      addedIds: ["file-1"],
+      committedIds: ["file-1"],
+    });
+    expect(store.addFiles(threadRef, [{ ...file, id: "file-2" }])).toEqual({
+      addedIds: [],
+      committedIds: [],
+    });
     const image = makeImage({ id: "img-1", previewUrl: "blob:img-1", name: "shot.png" });
     expect(store.addImages(threadRef, [image])).toEqual(["img-1"]);
     expect(
@@ -2795,7 +3193,7 @@ describe("composerDraftStore attachment references", () => {
         file: null,
       },
     ]);
-    const acceptedIds = store.addFiles(threadRef, [
+    const added = store.addFiles(threadRef, [
       {
         type: "file",
         id: "fresh-1",
@@ -2806,7 +3204,7 @@ describe("composerDraftStore attachment references", () => {
       },
     ]);
     const draft = draftFor(threadId, TEST_ENVIRONMENT_ID);
-    expect(acceptedIds).toEqual([]);
+    expect(added).toEqual({ addedIds: [], committedIds: ["fresh-1"] });
     expect(draft?.files.map((file) => file.id)).toEqual(["fresh-1"]);
     expect(draft?.prompt).toBe("see [notes.txt](t3-context://v1/file/file_fresh-1) ok");
   });

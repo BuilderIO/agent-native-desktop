@@ -4,12 +4,12 @@ import { MessageId, RunId, type ScopedThreadRef } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { projectUserMessageForProvider } from "@t3tools/shared/composerContextReferences";
 import { expect, it, vi } from "vite-plus/test";
-import { cdp, page } from "vite-plus/test/browser";
+import { cdp, page, userEvent } from "vite-plus/test/browser";
 import { AppRoot } from "~/AppRoot";
 import "~/components/ChatView";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
-import { enableLauncherPreview, LauncherSideChatContext } from "~/lib/appLauncher";
+import { LauncherSideChatContext } from "~/lib/appLauncher";
 import { showThreadTab } from "~/launcherThreadTabs";
 import { getRouter } from "~/router";
 import { readThreadShell } from "~/state/entities";
@@ -22,6 +22,7 @@ import {
 } from "../../test/fakeEnvironment";
 import { act, render } from "../../test/render";
 import { setEditor, useLibrary } from "./launcher/library";
+import { launcherAppStateForSend } from "./launcher/liveAppState";
 import { prepareAttachedSource } from "./launcher/prepareAttachedSource";
 import { preparedSourceWorkspace } from "./launcher/sourceTurn";
 import type { ReactNode } from "react";
@@ -37,6 +38,7 @@ vi.mock("./launcher/sourceClient", async (original) => ({
   hasSource: true,
 }));
 
+vi.mock("./launcher/liveAppState", { spy: true });
 vi.mock("~/state/entities", { spy: true });
 
 // Render the real chat and composer in a synthetic editor pane. No guest or provider launches.
@@ -95,8 +97,6 @@ async function renderChat(app: "photocraft" | "excalidraw") {
   resources.defer(() => {
     vi.mocked(readThreadShell).mockRestore();
   });
-  const previousLauncherChoice = localStorage.getItem("agent-native:launcher-preview");
-  enableLauncherPreview();
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
@@ -130,8 +130,6 @@ async function renderChat(app: "photocraft" | "excalidraw") {
     setEditor(null);
     drafts.setPrompt(ref, "");
     drafts.setRuntimeMode(ref, null);
-    if (previousLauncherChoice === null) localStorage.removeItem("agent-native:launcher-preview");
-    else localStorage.setItem("agent-native:launcher-preview", previousLauncherChoice);
   });
   const router = getRouter(
     createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
@@ -163,6 +161,49 @@ async function renderChat(app: "photocraft" | "excalidraw") {
     [Symbol.asyncDispose]: () => activeResources.disposeAsync(),
   };
 }
+
+it("keeps edits made while the app state for a send is pending", async () => {
+  await using chat = await renderChat("photocraft");
+  const state = Promise.withResolvers<null>();
+  vi.mocked(launcherAppStateForSend).mockReturnValueOnce(state.promise);
+  await chat.send("Describe this image");
+  const composer = page.getByTestId("composer-editor");
+  await composer.click();
+  await userEvent.keyboard("{End}");
+  await cdp().send("Input.insertText", { text: " in detail" });
+  await expect.element(composer).toHaveTextContent("Describe this image in detail");
+  state.resolve(null);
+  const changed = page.getByText(
+    "Draft changed while preparing this message. Review it and send again.",
+  );
+  await vi.waitFor(() =>
+    expect(chat.dispatches().length > 0 || changed.query() !== null).toBe(true),
+  );
+  expect(chat.dispatches()).toEqual([]);
+  await expect.element(composer).toHaveTextContent("Describe this image in detail");
+  await page.getByRole("button", { name: "Submit message", exact: true }).click();
+  await vi.waitFor(() => expect(chat.dispatches()).toHaveLength(1));
+  expect(chat.dispatches()[0]?.text).toContain("Describe this image in detail");
+  expect(chat.dispatches()[0]?.context?.records.some((record) => record.kind === "app-view")).toBe(
+    true,
+  );
+});
+
+it("submits only once when Enter repeats while reading app state", async () => {
+  await using chat = await renderChat("photocraft");
+  const state = Promise.withResolvers<null>();
+  vi.mocked(launcherAppStateForSend).mockReturnValueOnce(state.promise);
+  await chat.send("Describe this image");
+  await page.getByTestId("composer-editor").click();
+  await userEvent.keyboard("{Enter}");
+  const busy = page.getByText("Still sending your previous message.");
+  await vi.waitFor(() => expect(chat.dispatches().length > 0 || busy.query() !== null).toBe(true));
+  const early = chat.dispatches();
+  state.resolve(null);
+  expect(early).toEqual([]);
+  await vi.waitFor(() => expect(chat.dispatches()).toHaveLength(1));
+  expect(chat.dispatches()[0]?.text).toContain("Describe this image");
+});
 
 it("delivers appearance paraphrases in the same PhotoCraft Auto chat with one prepared workspace", async () => {
   await using chat = await renderChat("photocraft");

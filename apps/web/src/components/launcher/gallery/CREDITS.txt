@@ -19,6 +19,17 @@ https://raw.githubusercontent.com/open-pencil/open-pencil/c67206c77864d0c4cf45d5
 Unofficial local build from upstream MIT source; not made or endorsed by OpenPencil's authors.
 The MIT license text appears below under "MIT License".
 
+OpenDesign (Apache-2.0), copyright 2026 Open Design contributors.
+OpenDesign is a trademark of its authors. No endorsement or trademark license is implied.
+The unmodified application icon identifies OpenDesign and is apps/web/public/app-icon.png at commit a23b2a34d55db8ffc1159d877993c630c1f55f5f:
+https://github.com/nexu-io/open-design/blob/a23b2a34d55db8ffc1159d877993c630c1f55f5f/apps/web/public/app-icon.png
+Screenshots 1 and 2 (converted to WebP) are official upstream Product Tour captures from commit a23b2a34d55db8ffc1159d877993c630c1f55f5f:
+https://raw.githubusercontent.com/nexu-io/open-design/a23b2a34d55db8ffc1159d877993c630c1f55f5f/docs/screenshots/product-tour/studio-prototype-2026.webp
+https://raw.githubusercontent.com/nexu-io/open-design/a23b2a34d55db8ffc1159d877993c630c1f55f5f/docs/screenshots/product-tour/studio-slides-2026.png
+Screenshot 3 shows the template gallery in our local build of OpenDesign at ed27ee546ea8a3a99e8842dbf118c4ecce8073e1.
+Unofficial local build from upstream Apache-2.0 source; not made or endorsed by OpenDesign's authors.
+The Apache License, Version 2.0 text appears below under "HyperFrames, StackEdit and JSON Crack".
+
 Open Slide (MIT), copyright (c) 2026 Yiwei Ho.
 Open Slide is a trademark of its authors. No endorsement or trademark license is implied.
 The unmodified application icon identifies Open Slide and is apps/web/public/open-slide.svg at commit 94bd950352398dff9066ef6962dc7b26428fdf9b:
@@ -30,11 +41,23 @@ https://raw.githubusercontent.com/open-slide/open-slide/94bd950352398dff9066ef69
 Unofficial local build from upstream MIT source; not made or endorsed by Open Slide's authors.
 The MIT license text appears below under "MIT License".
 
+Presenton (Apache-2.0), copyright 2025 presenton.
+Presenton is a trademark of its authors. No endorsement or trademark license is implied.
+The unmodified application icon identifies Presenton and is electron/build/icon.iconset/icon_256x256.png at commit 259ee3ad22195eb51f95b8ccb72d783457c14a4a:
+https://github.com/presenton/presenton/blob/259ee3ad22195eb51f95b8ccb72d783457c14a4a/electron/build/icon.iconset/icon_256x256.png
+Screenshots (converted to WebP) are official upstream captures from Presenton's documentation (https://docs.presenton.ai/user-guide/create-new-presentation):
+https://mintcdn.com/presenton-521d9e2f/a7GBkBOgfm-3ZeQM/images/cloud/editor.png
+https://mintcdn.com/presenton-521d9e2f/isevrd3o6JPIkznF/images/user-guide/creating-presentations/generation-workflow/open-source-generate-overview.png
+https://mintcdn.com/presenton-521d9e2f/isevrd3o6JPIkznF/images/user-guide/creating-presentations/cloud-closeups/outline-review.png
+Unofficial local build from upstream Apache-2.0 source (see upstream NOTICE for third-party dependency attributions); not made or endorsed by Presenton's authors.
+The Apache License, Version 2.0 text appears below under "HyperFrames, StackEdit and JSON Crack".
+
 openDAW (AGPL-3.0-or-later), copyright Andre Michelle and openDAW contributors.
 openDAW is a trademark of its authors. No endorsement or trademark license is implied.
 The application icon uses the unmodified vector mark from packages/app/studio/public/favicon.svg at commit 8984bf5adf302d12e2da3a00200fc24e086d946e on a dark studio tile:
 https://github.com/andremichelle/openDAW/blob/8984bf5adf302d12e2da3a00200fc24e086d946e/packages/app/studio/public/favicon.svg
-Screenshots are local Electron 44 captures of our local build of openDAW Studio 0.5.2 (8984bf5adf302d12e2da3a00200fc24e086d946e).
+Screenshots show our local build of openDAW Studio 0.5.2 (8984bf5adf302d12e2da3a00200fc24e086d946e).
+opendaw-1.webp and opendaw-2.webp show seeded audio and MIDI projects from the opendaw-strip-silence and opendaw-select-alternates mod previews. opendaw-3.webp shows the dashboard in Electron 44.
 Unofficial local build from upstream AGPL-3.0-or-later source; not made or endorsed by openDAW's authors.
 The GNU Affero General Public License v3 text appears below under "Readest and drawDB".
 
@@ -145,8 +168,9 @@ The logo identifies the listed software. No endorsement or trademark license is 
 Agent Native runs the OpenCode 2.5.1 release, source pinned at
 https://github.com/anomalyco/opencode/tree/d98c6c183c72d0f9aa66108721b2a27c04936df2
 
-Original blue code brackets for VS Code (Open Source), powered by coder/code-server.
-Unofficial edition. No affiliation with Microsoft or Coder.
+VS Code (OSS) runs the pinned official coder/code-server release (MIT, v4.150.0, https://github.com/coder/code-server).
+The application icon uses the unmodified Visual Studio Code ribbon mark from apps/web/src/components/Icons.tsx with no added background to identify the open-source VS Code editor powered by coder/code-server.
+Unofficial local edition powered by coder/code-server. Visual Studio Code is a trademark of Microsoft Corporation. No affiliation with or endorsement by Microsoft or Coder is implied.
 
 Original examples
 Agent Native workspaces and mod comparisons use synthetic documents and QA data.
@@ -377,6 +401,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 HyperFrames, StackEdit and JSON Crack
 JSON Crack Copyright 2025 Aykut Saraç
+OpenDesign Copyright 2026 Open Design contributors
+Presenton Copyright 2025 presenton
 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
@@ -1241,6 +1267,9 @@ https://creativecommons.org/licenses/by-sa/4.0/
 
 DBeaver (screenshot converted to WebP)
 Captured from DBeaver Community 26.3.0 (Apache-2.0) running locally with a synthetic SQLite database created for the screenshot.
+
+Plannotator mod previews (mod-promo/plannotator-check-anchors-*.webp and plannotator-check-overlaps-*.webp)
+Captured locally in Plannotator 0.29.29 with a synthetic Markdown document and annotations.
 
 Plannotator, annotate and guided-review from https://github.com/backnotprop/plannotator/tree/ce32bf3046a9ce0f835013e313f39c86193eb368/.github/assets
 MIT License
@@ -2119,10 +2148,23 @@ https://raw.githubusercontent.com/usememos/.github/main/assets/previews/timeline
 https://raw.githubusercontent.com/zed-industries/zed/main/assets/readme/screenshot.png
 https://raw.githubusercontent.com/dream-num/univer/main/docs/img/readme/workspace.webp
 
-Open WebUI (frame from the project demo)
-https://cdn.openwebui.com/open-webui-demo.gif
+Open WebUI (open-webui-1.webp)
+Official documentation screenshot of a chat with a Python code answer, converted to WebP with the original branding intact.
+https://github.com/open-webui/docs/blob/98acc6b12542946cec972a498e86e374cc45f172/static/images/features/chat/chat-code-answer.png
 
-OpenClaw 2026.12.13 (local Control UI capture, model settings)
+Lapce (Apache-2.0), copyright Lapce contributors.
+lapce-1.webp is the upstream v0.4.6 editor screenshot with the black backdrop trimmed, converted to WebP.
+https://github.com/lapce/lapce/blob/b012cef466741528f338879fa708355217fc40bd/extra/images/screenshot.png
+The Apache License, Version 2.0 text appears above under "HyperFrames, StackEdit and JSON Crack".
+
+RustyFiles (MIT), copyright (c) 2026 Ozer Guzel (gelenmedya).
+Local captures of the official RustyFiles 1.3.0 macOS release with sample folders in an isolated profile.
+rustyfiles-1.webp shows the Media folders as tiles mod with sample photos from picsum.photos (Unsplash).
+rustyfiles-2.webp shows the standard list view.
+https://github.com/gelenmedya/rustyfiles/tree/e8df0b4388445d16aad6bc0143b88ce3465b6105
+The MIT license text appears above under "MIT License".
+
+OpenClaw 2026.12.13 (local Control UI capture, chat with fictional session data)
 https://github.com/openclaw/openclaw
 
 Syncthing (Getting Started guide)
@@ -2173,6 +2215,10 @@ agent-native/mods/pdfcraft/pdfcraft-find-blanks/assets/preview-1.webp
 agent-native/mods/pdfcraft/pdfcraft-find-blanks/assets/preview-2.webp
   Local PDFCraft build with Find blanks enabled on a synthetic duplex scan of purchasing records.
 
+agent-native/mods/pdfcraft/pdfcraft-find-duplicates/assets/preview-1.webp
+agent-native/mods/pdfcraft/pdfcraft-find-duplicates/assets/preview-2.webp
+  Local PDFCraft build with Find duplicate pages enabled on a synthetic packet of Harbor Press invoices.
+
 agent-native/mods/pdfcraft/pdfcraft-interleave-scans/assets/preview-1.webp
 agent-native/mods/pdfcraft/pdfcraft-interleave-scans/assets/preview-2.webp
   Local PDFCraft build with Interleave scans enabled on synthetic front and reversed back scan stacks.
@@ -2210,7 +2256,10 @@ agent-native/mods/mailspring/mailspring-check-recipients/assets/preview-2.webp
   Captured in Mailspring with Check recipients and fictional mail.
 
 Zen Browser, https://zen-browser.app/
-zen-1.webp is a frame from /media/split-views/video.mp4.
+zen-1.webp is a local capture of Zen Browser 1.27b in split view with two sample pages.
+The Blue Marble (NASA / Apollo 17 crew) and Earthrise (NASA / Bill Anders):
+https://commons.wikimedia.org/wiki/File:The_Earth_seen_from_Apollo_17.jpg
+https://commons.wikimedia.org/wiki/File:NASA-Apollo8-Dec24-Earthrise.jpg
 zen-2.webp and zen-3.webp are /media/glance/poster.webp and /media/compact-mode/poster.webp.
 Zen icon from https://zen-browser.app/favicon.svg, rasterized at 256px.
 
@@ -2237,11 +2286,20 @@ agent-native/mods/musescore/musescore-check-page-turns/assets/{icon.svg,preview-
   from verified official Apple silicon MuseScore 4.app (4.7.8) running synthetic MusicXML
   fixtures inside an isolated Store profile.
 
+agent-native/mods/audacity/audacity-detect-plosives/assets/{icon.svg,preview-1.webp,preview-2.webp}
+agent-native/mods/audacity/audacity-tame-sibilance/assets/{icon.svg,preview-1.webp,preview-2.webp}
+  Original geometric SVG icon artwork under this repository's MIT license and real window
+  captures from verified official Apple silicon Audacity 4.0.2 running a synthetic generated
+  voice fixture (150 Hz harmonics, 60 Hz thumps, noise bursts) inside an isolated Store profile.
+
 Helio 3.18, https://github.com/helio-fm/helio-sequencer (GPL-3.0-only)
 helio-1.webp: Captured from the verified official Apple silicon Helio.app scale picker
   with the Custom scale mod enabled (Studio Blues scale in Documents/Helio/scales.json).
 helio-2.webp: Captured from Helio.app after applying Studio Blues to a synthetic piano
   roll project and reopening it from the isolated Store profile.
+../mod-promo/helio-arpeggio-patterns-{1,2}.webp: Close and full views of the native
+  arpeggiator playing Up on a synthetic four-chord progression in the isolated profile.
+  Captured at 2x with the Arpeggio patterns mod enabled.
 Helio icon extracted at 256px from Contents/Resources/Icon.icns of helio-3.18.dmg.
 
 Audacity 4.0.2, https://github.com/audacity/audacity (GPL-3.0-only)
@@ -2287,9 +2345,11 @@ agent-native/mods/lightcraft/lightcraft-focus-peaking/assets/preview-1.webp
 agent-native/mods/lightcraft/lightcraft-focus-peaking/assets/preview-2.webp
 agent-native/mods/lightcraft/lightcraft-blink-compare/assets/preview-1.webp
 agent-native/mods/lightcraft/lightcraft-blink-compare/assets/preview-2.webp
-Captured locally from the compiled LightCraft 0.22.0 WebAssembly build running the bundled
-synthetic demo photos with each source mod applied. Icon SVGs are original artwork under the MIT
-license of this repository.
+Captured locally in LightCraft 0.22.0 with each source mod applied. Focus peaking shows
+Ansel Adams, The Tetons and the Snake River (1942), U.S. National Archives, public domain.
+The photo was cropped from LightCraft's docs/images/hero-tetons.jpg and imported into the Loupe.
+Blink compare uses bundled demo photos. Icon SVGs are original artwork under the MIT license
+of this repository.
 
 DeckCraft 0.20.0, https://github.com/storytold/deckcraft (MIT OR Apache-2.0)
 WordCraft 0.21.0, https://github.com/storytold/wordcraft (MIT OR Apache-2.0)
@@ -2353,3 +2413,16 @@ agent-native/mods/texturecraft/texturecraft-budget-maps/assets/preview-2.webp
 Captured locally from the compiled TextureCraft 0.7.3 WebAssembly build running the bundled
 Material Ball sample project with each source mod applied. Icon SVGs are original artwork under the
 MIT license of this repository.
+
+Bruno gallery and app icon, MIT, © 2022 Anoop M D, Anusree P S and Contributors.
+https://github.com/usebruno/bruno/blob/v4.4.0/assets/images/landing-2-light.png
+https://github.com/usebruno/bruno/blob/v4.4.0/packages/bruno-electron/resources/icons/png/256x256.png
+See agent-native/mods/bruno/LICENSE.md.
+
+draw.io Desktop 32.8.8, https://github.com/jgraph/drawio-desktop/releases/tag/v32.8.8
+Local captures of the bundled editor in Chromium with our synthetic Northstar diagrams.
+Store and mod icons are original. No affiliation or endorsement is implied.
+
+Actual Budget v26.12.0, https://github.com/actualbudget/actual (MIT)
+The icon is the pinned web client's android-chrome-512x512.png. See agent-native/mods/actual-budget/LICENSE.
+The screenshots show the local web client with a fictional household based on Actual's YNAB demo fixture.

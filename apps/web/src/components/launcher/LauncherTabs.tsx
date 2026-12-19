@@ -16,6 +16,8 @@ import { MenuItem, MenuSeparator } from "../ui/menu";
 import { toastManager } from "../ui/toast";
 import { appLink } from "./storeLinks";
 import { canUninstall, uninstallApp } from "./uninstall";
+import { hasLocalWebMods } from "./LocalWebMods";
+import { LocalWebEditMenu } from "./LocalWebEditMenu";
 import { ManagedAppMenu } from "./ManagedAppMenu";
 import { WindowModeMenu } from "./WindowModeMenu";
 import { hasT3Shortcut } from "./sourceClient";
@@ -40,6 +42,7 @@ import {
   PanelRightCloseIcon,
   PlusIcon,
   PuzzleIcon,
+  LinkIcon,
   ShareIcon,
   Trash2Icon,
 } from "lucide-react";
@@ -73,7 +76,7 @@ import { PaneTab, paneTabTriggerClass } from "./PaneTab";
 import { AppTile } from "./StoreArt";
 import { WorkspaceModsButton } from "./WorkspaceAppDetail";
 import { WorkspaceAppNavButtons } from "./WorkspaceAppNavButtons";
-import { AppHistory, AppMoreMenu } from "./CheckpointPopover";
+import { AppHistory } from "./CheckpointPopover";
 
 /**
  * The header over the right pane only: the open apps as tabs, the + that opens My Apps in this pane,
@@ -81,7 +84,15 @@ import { AppHistory, AppMoreMenu } from "./CheckpointPopover";
  * spans the window. It is mounted wherever the app pane is visible (`LauncherSurface` for editors,
  * the app column in `_chat` for workspace apps), never in both.
  */
-export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDivElement> }) {
+export function LauncherTabs({
+  localAppActions,
+  reloadEdition,
+  preparing,
+}: {
+  preparing?: { app: ArtcraftApp; dismiss: () => void } | undefined;
+  localAppActions?: Ref<HTMLDivElement>;
+  reloadEdition?: (id: string) => Promise<void>;
+}) {
   const gt = useGT();
   const { panel, modsBesideChat, sideChat, styleWorkspace, pickerOpen, library } = useLibrary();
   const { thread, owner, owned, selected, activeTab, current, selectedKey, figcraft, ordered } =
@@ -95,7 +106,7 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
   const hideShortcut = shortcutLabelForCommand(keybindings, "rightPanel.toggle");
   const activeDocument =
     selectedKey === "figcraft" ? figcraft?.documents.find((doc) => doc.active)?.id : undefined;
-  const selectedTab = activeDocument ?? selectedKey;
+  const selectedTab = preparing?.app.id ?? activeDocument ?? selectedKey;
   const strip = useRef<HTMLDivElement>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A showing app pane gives back the width Shrink to chat took.
   useEffect(() => void restoreWindowWidth(), []);
@@ -112,9 +123,11 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
   }, [selectedTab]);
   // The + opens My Apps inside this pane; the sidebar and the chat stay as they are.
   function newTab() {
+    if (preparing) return;
     setPickerOpen(true);
   }
   function hidePane() {
+    if (preparing) return preparing.dismiss();
     setPickerOpen(false);
     if (owner) hideThreadTabs(owner);
     if (selected) hideWorkspaceApp();
@@ -150,17 +163,17 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
   const emptyPane = pickerOpen && !selected && !current;
   const chatVisible = selected
     ? appMode === "panel"
-    : emptyPane || isChatShown({ panel, modsBesideChat });
+    : !!preparing || emptyPane || isChatShown({ panel, modsBesideChat });
   const chatLabel = chatVisible ? gt("Hide chat") : gt("Chat");
   const supportsChat = current !== undefined && !isLocalApp(current);
-  const canHidePane = emptyPane || !!selected || sideChat || supportsChat;
+  const canHidePane = !!preparing || emptyPane || !!selected || sideChat || supportsChat;
   const supportsMods =
     supportsChat &&
     activeTab &&
     !activeTab.photo &&
     (current.id === "t3" ||
       canMatchTheme(activeTab) ||
-      (hasSource && isSourceEditableEditor(current.id)) ||
+      (hasSource && (isSourceEditableEditor(current.id) || hasLocalWebMods(current.id))) ||
       (current.web &&
         (hasSource || current.id === "figcraft") &&
         activeTab.url === window.location.protocol + "//" + current.id + ".artcraft.invalid/"));
@@ -316,13 +329,16 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
         ? doc.name
         : app.name;
     const id = workspace ? shellAppKey(app) : app.id;
-    const focused = !pickerOpen && selectedKey === id && (!doc || doc.active);
+    const focused =
+      !pickerOpen && (preparing?.app.id ?? selectedKey) === id && (!doc || doc.active);
     const trigger = (
       <button
         type="button"
         onClick={() => {
+          if (preparing) return;
           if (selectedKey !== id) switchTo(app);
           else if (pickerOpen) setPickerOpen(false);
+          else if (drawer) toggleDrawer();
           if (doc) figcraft?.send({ action: "switch", id: doc.id });
         }}
         aria-label={doc ? name : undefined}
@@ -349,14 +365,10 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
         name={name}
         active={focused}
         className="shrink-0"
-        onContextMenu={(event) => void showMenu(event, item)}
-        onClose={!doc || focused ? () => void closeTab(item) : undefined}
+        onContextMenu={preparing ? undefined : (event) => void showMenu(event, item)}
+        onClose={preparing?.dismiss ?? (!doc || focused ? () => void closeTab(item) : undefined)}
       >
-        {workspace && focused ? (
-          <AppPaneMoreMenu entry={app} mode={appMode} tab={trigger} />
-        ) : (
-          trigger
-        )}
+        {trigger}
       </PaneTab>
     );
   }
@@ -391,9 +403,9 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
         ref={strip}
         className="flex min-w-0 items-center gap-1 overflow-x-auto px-0.5 py-1 [scrollbar-width:none]"
       >
-        {ordered.map(tab)}
+        {(preparing ? [{ app: preparing.app }] : ordered).map(tab)}
       </div>
-      {!emptyPane && (
+      {!emptyPane && !preparing && (
         <Tooltip>
           <TooltipTrigger
             render={
@@ -433,10 +445,13 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
                   render={
                     <Button
                       size="icon-sm"
-                      variant={drawer ? "secondary" : "ghost"}
+                      variant={drawer && !pickerOpen ? "secondary" : "ghost"}
                       aria-label={gt("Mods")}
-                      aria-expanded={drawer}
-                      onClick={toggleDrawer}
+                      aria-expanded={drawer && !pickerOpen}
+                      onClick={() => {
+                        if (pickerOpen) showModsDrawer();
+                        else toggleDrawer();
+                      }}
                     />
                   }
                 >
@@ -445,18 +460,43 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
                 <TooltipPopup>{gt("Mods")}</TooltipPopup>
               </Tooltip>
             )}
-            {current && (current.id === "t3" || !pickerOpen) && (
-              <ManagedAppMenu
-                key={current.id}
-                appId={current.id}
-                storeActions={
-                  storeApp && <StoreAppActions app={storeApp} supportsMods={!!supportsMods} />
-                }
-                showMacActions={current.id === "t3" && hasT3Shortcut}
+            {current &&
+              (current.id === "t3" || !pickerOpen) &&
+              (current.id === "code-server" && reloadEdition ? (
+                <LocalWebEditMenu
+                  appId={current.id}
+                  name={current.name}
+                  history={history}
+                  storeActions={
+                    storeApp && <StoreAppActions app={storeApp} supportsMods={!!supportsMods} />
+                  }
+                  reload={() => reloadEdition(current.id)}
+                />
+              ) : (
+                <ManagedAppMenu
+                  key={current.id}
+                  appId={current.id}
+                  storeActions={
+                    storeApp && <StoreAppActions app={storeApp} supportsMods={!!supportsMods} />
+                  }
+                  showMacActions={current.id === "t3" && hasT3Shortcut}
+                  history={history}
+                />
+              ))}
+            {selected && !pickerOpen && (
+              <AppPaneMoreMenu
+                key={`options-${selectedKey}`}
+                entry={selected}
+                showAppSettings
+                mode={appMode}
                 history={history}
+                storeActions={
+                  library.installedProfiles.includes(selected.profileId) && (
+                    <StoreAppActions app={selected} supportsMods={false} />
+                  )
+                }
               />
             )}
-            {history && !current && <AppMoreMenu slot={history} />}
           </>
         )}
       </AppHistory>
@@ -487,16 +527,23 @@ export function LauncherTabs({ localAppActions }: { localAppActions?: Ref<HTMLDi
   );
 }
 
-function StoreAppActions({ app, supportsMods }: { app: ArtcraftApp; supportsMods: boolean }) {
+function StoreAppActions({
+  app,
+  supportsMods,
+}: {
+  app: ArtcraftApp | ShellAppEntry;
+  supportsMods: boolean;
+}) {
   const gt = useGT();
-  const link = appLink(app.id);
+  const link = appLink("appId" in app ? app.catalogId : app.id);
+  const t3 = "id" in app && app.id === "t3";
   const { copyToClipboard } = useCopyToClipboard({
     onCopy: () => toastManager.add({ type: "success", title: gt("URL copied") }),
     onError: () => toastManager.add({ type: "error", title: gt("Could not copy") }),
   });
   return (
     <>
-      {supportsMods && (
+      {supportsMods && !t3 && (
         <MenuItem onClick={showModsDrawer}>
           <PuzzleIcon />
           {gt("Mods")}
@@ -504,11 +551,11 @@ function StoreAppActions({ app, supportsMods }: { app: ArtcraftApp; supportsMods
       )}
       {link && (
         <MenuItem onClick={() => copyToClipboard(link, undefined)}>
-          <ShareIcon />
-          {gt("Share")}
+          {t3 ? <LinkIcon /> : <ShareIcon />}
+          {t3 ? gt("Copy link") : gt("Share")}
         </MenuItem>
       )}
-      {canUninstall(app, true) && (
+      {("appId" in app || canUninstall(app, true)) && (
         <>
           {(supportsMods || link) && <MenuSeparator />}
           <MenuItem variant="destructive" onClick={() => void uninstallApp(app, gt)}>

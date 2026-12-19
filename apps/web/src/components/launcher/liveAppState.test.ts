@@ -1,16 +1,19 @@
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
-import { showThreadTab, useLauncherThreads } from "~/launcherThreadTabs";
+import { threadSelection, showThreadTab, useLauncherThreads } from "~/launcherThreadTabs";
 import { trackAppRestart } from "./appRestarts";
 
 const host = vi.hoisted(() => ({
   source: vi.fn(),
   productionBuild: vi.fn(),
+  manage: vi.fn(),
   reviewed: { items: [] as Record<string, unknown>[] },
   remove: vi.fn(),
   native: null as Record<string, unknown> | null,
   setMod: vi.fn(),
   prepareEdit: vi.fn(),
-  tabs: new Map<string, { url: string }>(),
+  tabs: new Map<string, { url: string; loadingMods?: Set<string> }>(),
+  painted: new Set<string>(),
+  health: "unknown" as "up" | "down" | "unknown" | "throws",
   flags: [] as string[],
   toggle: vi.fn(),
   showListing: vi.fn(),
@@ -19,47 +22,74 @@ const host = vi.hoisted(() => ({
   stage: undefined as { stage: string; startedAt: number } | undefined,
   localWeb: [] as { id: string; name: string; description: string; enabled: boolean }[],
   changeLocalWeb: vi.fn(),
+  pending: vi.fn(),
+  acquire: vi.fn(),
   installed: true,
 }));
 
+vi.mock("./installSession", () => ({
+  isInstallThread: ({ threadId }: { threadId: string }) => threadId === "install",
+}));
+vi.mock("./manageApp", () => ({ manageApp: host.manage }));
 vi.mock("./sourceClient", () => ({
   hasSource: true,
-  source: host.source,
+  source: async (request: { action: string; id?: string; slug?: string; enabled?: boolean }) => {
+    if (request.action === "nativeExternalStatus") return { nativeExternal: host.native };
+    if (request.action === "nativeExternalSetMod")
+      return { nativeExternal: await host.setMod(request.id, request.slug, request.enabled) };
+    if (request.action === "nativeExternalPrepareEdit") {
+      const { status, workspace, prompt } = await host.prepareEdit(request.id);
+      return { nativeExternal: status, workspace, prompt };
+    }
+    return host.source(request);
+  },
   productionBuild: host.productionBuild,
   supportsProductionBuild: (id: string) => id === "figcraft",
 }));
 vi.mock("./editorFeatureRequest", () => ({
-  sourceEditor: (id: string) => (id === "figcraft" ? { id, name: "FigCraft" } : undefined),
+  sourceEditor: (id: string) => (id === "figcraft" || id === "t3" ? { id, name: id } : undefined),
 }));
 vi.mock("./getProgress", () => ({ readGetStage: () => host.stage }));
 vi.mock("./library", () => ({
   editors: [
     { id: "figcraft", name: "FigCraft" },
+    { id: "photocraft", name: "PhotoCraft" },
+    { id: "t3", name: "T3" },
     { id: "ghostty", name: "Ghostty" },
+    ...["zed", "dbeaver", "appflowy", "mailspring"].map((id) => ({ id, name: id })),
+    { id: "zen", name: "Zen" },
+    { id: "brave", name: "Brave" },
     { id: "plannotator", name: "Plannotator" },
   ],
-  isNativeApp: (app: { id: string }) => app.id === "ghostty",
+  isNativeApp: (app: { id: string }) =>
+    ["zed", "ghostty", "dbeaver", "appflowy", "mailspring"].includes(app.id),
   liveTab: (id: string) => host.tabs.get(id),
+  framePainted: (id: string, url: string) => host.painted.has(id + " " + url),
+  noteModChanges: host.pending,
+  settleTabMods: vi.fn(),
   appModFlags: () => host.flags,
   isAppInstalled: () => host.installed,
+  closeEditor: vi.fn(),
+  acquireForMod: host.acquire,
   toggleMod: host.toggle,
+  isLocalApp: (app: { localId?: string }) => !!app.localId,
+  canPublishApp: (app: { saved: boolean; isPrivate: boolean }) => app.saved && !app.isPrivate,
+  reviewAppListing: host.showListing,
   showModListing: host.showListing,
   visibleChatEditor: () => host.visible,
 }));
 vi.mock("./LocalWebMods", () => ({
   hasLocalWebMods: (id: string) => id === "plannotator",
-  changeLocalWebMod: host.changeLocalWeb,
 }));
-vi.mock("./localWebClient", () => ({ localWebMods: () => Promise.resolve(host.localWeb) }));
+vi.mock("./localWebClient", () => ({
+  setLocalWebMod: host.changeLocalWeb,
+  localWebMods: () => Promise.resolve(host.localWeb),
+  localWebHealth: () =>
+    host.health === "throws" ? Promise.reject(new Error("ipc")) : Promise.resolve(host.health),
+}));
 vi.mock("./modJobs", () => ({
   modJobStore: { list: () => [] },
   modFailureMessage: (_kind: string | undefined, detail?: string) => detail ?? "failed",
-}));
-vi.mock("./nativeExternalClient", () => ({
-  isExternalNativeApp: (app: { id: string }) => app.id === "ghostty",
-  nativeExternalStatus: () => Promise.resolve(host.native),
-  nativeExternalSetMod: host.setMod,
-  nativeExternalPrepareEdit: host.prepareEdit,
 }));
 vi.mock("./runtimeMods", () => ({
   runtimeMods: {
@@ -104,9 +134,16 @@ const mod = (id: string, overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 const NOW = Date.UTC(2026, 11, 18);
-const context = { threadId: "chat", threadKey: "local:chat", installReviewed: vi.fn() };
+const context = {
+  current: () => true,
+  threadId: "chat",
+  threadKey: "local:chat",
+  installReviewed: vi.fn(),
+};
 
 beforeEach(() => {
+  host.painted.clear();
+  host.health = "unknown";
   vi.setSystemTime(NOW);
   vi.clearAllMocks();
   host.reviewed = { items: [] };
@@ -118,6 +155,7 @@ beforeEach(() => {
   host.stage = undefined;
   host.localWeb = [];
   host.installed = true;
+  host.acquire.mockResolvedValue(true);
   useLauncherThreads.setState(new Map(), true);
   editorStatus({});
   host.toggle.mockImplementation((_app: string, id: string, on: boolean) => {
@@ -136,6 +174,7 @@ it("follows a stock app into dev mode and reports a rebuild as work in progress,
     appId: "figcraft",
     displayName: "FigCraft",
     kind: "stock-prebuilt",
+    supportsSourceEditing: true,
     running: true,
     mode: "stock",
     devServer: null,
@@ -178,12 +217,52 @@ it("follows a stock app into dev mode and reports a rebuild as work in progress,
   await restart;
   host.tabs.set("figcraft", { url: "https://figcraft.artcraft.invalid/" });
   editorStatus({ prepared: true, editionUrl: "https://figcraft.artcraft.invalid/" });
+  // The tab URL matches, but no frame has painted it yet: that is unknown, not healthy.
   expect(await readLiveAppState("figcraft", "chat")).toMatchObject({
     mode: "dev",
     running: true,
     activeJobs: [],
+    devServer: { healthy: null },
+  });
+  // A paint from some other guest (an earlier address) proves nothing about this one.
+  host.painted.add("figcraft https://old.artcraft.invalid/");
+  expect(await readLiveAppState("figcraft", "chat")).toMatchObject({
+    devServer: { healthy: null },
+  });
+  host.painted.add("figcraft https://figcraft.artcraft.invalid/");
+  expect(await readLiveAppState("figcraft", "chat")).toMatchObject({
     devServer: { healthy: true },
   });
+  // A reload forgets the receipt, so the next read is unknown again until the new frame paints.
+  host.painted.clear();
+  expect(await readLiveAppState("figcraft", "chat")).toMatchObject({
+    devServer: { healthy: null },
+  });
+});
+
+it("shows T3 replay progress and preserves a deferred Mac rebuild result", async () => {
+  host.reviewed = {
+    items: [mod("sidebar", { appId: "t3", installed: true, updateAvailable: true })],
+  };
+  const listed = await appControl({ action: "listMods", app: "T3" }, context);
+  expect(listed.mods?.find((item) => item.installed)).toMatchObject({ updateAvailable: true });
+  host.source.mockResolvedValueOnce({ updating: true, buildStartedAt: NOW - 8_000 });
+  expect((await readLiveAppState("t3"))?.activeJobs).toEqual([
+    { kind: "update", stage: "updating", title: "T3", elapsedSeconds: 8 },
+  ]);
+  host.manage.mockResolvedValueOnce({
+    status: "busy",
+    message: "Waiting for active work.",
+    reopenBlocked: true,
+  });
+  host.source
+    .mockResolvedValueOnce({ saved: true })
+    .mockResolvedValueOnce({ building: true, buildStartedAt: NOW - 1_000 });
+  expect(await appControl({ app: "t3", action: "rebuild" }, context)).toMatchObject({
+    status: "busy",
+    state: { activeJobs: [{ kind: "build", elapsedSeconds: 1 }] },
+  });
+  expect(host.productionBuild).not.toHaveBeenCalled();
 });
 
 it("reports a pending mod install, a local server and the last failure", async () => {
@@ -221,11 +300,14 @@ it("installs, stacks and removes mods through the Store's own actions", async ()
     state: { appId: "figcraft" },
   });
 
+  host.remove.mockImplementationOnce(async () => {
+    host.reviewed.items[2]!.installed = false;
+  });
   const removed = await appControl(
     { app: "figcraft", action: "removeMod", mods: ["figcraft:c", "original-tabs"] },
     context,
   );
-  expect(host.remove).toHaveBeenCalledWith("figcraft:c");
+  expect(host.remove).toHaveBeenCalledWith("figcraft:c", "figcraft");
   // original-tabs is inverted: turning it off stores its opt-out flag.
   expect(host.toggle).toHaveBeenCalledWith("figcraft", "original-tabs", true);
   expect(removed).toMatchObject({
@@ -240,7 +322,7 @@ it("installs, stacks and removes mods through the Store's own actions", async ()
     mods: [
       { id: "figcraft:a", installed: false },
       { id: "figcraft:b", installed: false },
-      { id: "figcraft:c", installed: true },
+      { id: "figcraft:c", installed: false },
       { id: "original-tabs", installed: true, enabled: false },
     ],
   });
@@ -253,6 +335,7 @@ it("lists Plannotator's enabled mods from the host, the same source as Installed
     { id: "check-overlaps", name: "Check overlaps", description: "", enabled: true },
   ];
   expect(await readLiveAppState("plannotator")).toMatchObject({
+    supportsSourceEditing: false,
     installedMods: [
       { id: "check-anchors", installed: true, enabled: true },
       { id: "check-overlaps", installed: true, enabled: true },
@@ -271,20 +354,336 @@ it("lists Plannotator's enabled mods from the host, the same source as Installed
     state: { installedMods: [{ id: "check-overlaps" }], availableModsCount: 1 },
   });
   expect(host.changeLocalWeb).toHaveBeenCalledWith("plannotator", "check-anchors", false);
-  // Adding a mod to an app that is not installed waits for the app: Get it first.
+  // A transient success without a saved parent must not enable the mod.
   host.installed = false;
   expect(
     await appControl(
       { app: "plannotator", action: "installMod", mods: ["check-anchors"] },
       context,
     ),
-  ).toMatchObject({ status: "busy" });
+  ).toMatchObject({ status: "failed" });
   expect(host.changeLocalWeb).toHaveBeenCalledOnce();
+  host.acquire.mockImplementationOnce(async () => (host.installed = true));
+  expect(
+    await appControl(
+      { app: "plannotator", action: "installMod", mods: ["check-anchors"] },
+      context,
+    ),
+  ).toMatchObject({ status: "ok" });
+  expect(host.changeLocalWeb).toHaveBeenLastCalledWith("plannotator", "check-anchors", true);
 });
 
-it("rebuilds and reloads an embedded app, and relaunches a native one", async () => {
+it("never redirects a listed browser mod to the active tab, or mutates for a stale run", async () => {
+  const shared = { id: "ask-my-tabs", name: "Ask My Tabs", enabled: true };
+  host.native = { id: "zen", installed: true, running: true, mods: [shared] };
+  showThreadTab(context.threadKey, "editor:zen", true);
+  const listed = await appControl({ action: "listMods" }, context);
+  expect(listed.mods?.[0]?.id).toBe(shared.id);
+  showThreadTab(context.threadKey, "editor:brave", true);
+  const remove = { action: "removeMod", mods: [shared.id] } as const;
+  expect((await appControl(remove, context)).status).not.toBe("ok");
+  let active = true;
+  const pending = appControl({ ...remove, app: "zen" }, { ...context, current: () => active });
+  active = false;
+  expect((await pending).status).not.toBe("ok");
+  expect(host.setMod).not.toHaveBeenCalled();
+  host.setMod.mockImplementationOnce(async () => {
+    host.native = { ...host.native, mods: [{ ...shared, enabled: false }] };
+    return host.native;
+  });
+  const explicit = await appControl({ ...remove, app: "zen" }, context);
+  expect(explicit).toMatchObject({ status: "ok", state: { appId: "zen", installedMods: [] } });
+  expect(host.setMod).toHaveBeenCalledExactlyOnceWith("zen", shared.id, false);
+});
+
+it("never remounts a replacement tab after a production build", async () => {
   const { handleAppReloads } = await import("./appRestarts");
-  const reload = vi.fn(() => Promise.resolve());
+  const reload = vi.fn(async () => "reopened" as const);
+  const stop = handleAppReloads(reload);
+  try {
+    const url = "https://figcraft.artcraft.invalid/";
+    host.tabs.set("figcraft", { url });
+    host.productionBuild
+      .mockResolvedValueOnce({ rebuildable: true })
+      .mockImplementationOnce(async () => {
+        host.tabs.set("figcraft", { url });
+      });
+    expect(await appControl({ app: "figcraft", action: "rebuild" }, context)).toMatchObject({
+      status: "busy",
+    });
+    expect(reload).not.toHaveBeenCalled();
+  } finally {
+    stop();
+  }
+});
+
+it.each(["declined", "failed", "blocked", "unverified"] as const)(
+  "does not report a %s reload as successful even after a successful build",
+  async (outcome) => {
+    const { handleAppReloads } = await import("./appRestarts");
+    const stop = handleAppReloads(async () => outcome);
+    try {
+      host.tabs.set("figcraft", { url: "https://figcraft.artcraft.invalid/" });
+      host.productionBuild.mockResolvedValue({ rebuildable: true });
+      const result = await appControl({ app: "figcraft", action: "rebuild" }, context);
+      expect(result.status).not.toBe("ok");
+      expect(result.message).toContain("Rebuilt FigCraft");
+      expect(result.message).not.toMatch(/reloaded/i);
+    } finally {
+      stop();
+    }
+  },
+);
+
+it("reports a blocked PhotoCraft reload without claiming the new version is active", async () => {
+  const { handleAppReloads } = await import("./appRestarts");
+  const stop = handleAppReloads(async () => "blocked");
+  try {
+    host.tabs.set("photocraft", { url: "https://photocraft.artcraft.invalid/" });
+    expect(await appControl({ app: "photocraft", action: "rebuild" }, context)).toMatchObject({
+      status: "busy",
+      message: expect.stringContaining("Save your changes"),
+    });
+  } finally {
+    stop();
+  }
+});
+
+it("keeps loopback health unknown without live proof, even after a successful build", async () => {
+  host.tabs.set("figcraft", {
+    url: "http://127.0.0.1:5173/board",
+    loadingMods: new Set(["figcraft:a"]),
+  });
+  host.reviewed = { items: [mod("a", { installed: true })] };
+  editorStatus({ prepared: true, lastBuild: { outcome: "succeeded", durationMs: 10 } });
+  expect(await readLiveAppState("figcraft")).toMatchObject({
+    devServer: { healthy: null, lastBuild: "succeeded" },
+    installedMods: [{ id: "figcraft:a", installed: true, enabled: false }, { id: "original-tabs" }],
+  });
+});
+
+function nativeFixture(app = "zed") {
+  host.native = {
+    id: app,
+    installed: true,
+    source: "managed",
+    verified: true,
+    running: true,
+    canRollbackEdit: true,
+    profileEditId: "backup",
+    editableWorkspace: "/profiles/" + app,
+    mods: [{ id: "contrast", name: "Contrast", enabled: true }],
+  };
+  const status = {
+    running: true,
+    changesPending: true,
+    autoReload: true,
+    applyMode: app === "ghostty" ? "manual" : "restart",
+    changeToken: "private",
+  };
+  const reload = vi.fn(async () => ({ ...status, changesPending: false, reload: "reloaded" }));
+  host.source.mockImplementation(async ({ action }) => {
+    if (action === "nativeReloadStatus") return { nativeReload: { ...status } };
+    if (action === "nativeReload") return { nativeReload: await reload() };
+    throw new Error("Unexpected action");
+  });
+  return { status, reload };
+}
+
+it("reads the native process and policy without treating saved settings as running mods", async () => {
+  const { status, reload } = nativeFixture();
+  const pending = await appControl({ action: "listMods", app: "zed" }, context);
+  expect(pending).toMatchObject({
+    state: {
+      running: true,
+      native: {
+        changesPending: true,
+        applyMode: "restart",
+        autoReload: true,
+        canRollbackEdit: true,
+      },
+    },
+    mods: [{ id: "contrast", installed: true, configured: true, enabled: null }],
+  });
+  expect(JSON.stringify(pending)).not.toContain("private");
+  status.running = false;
+  status.changesPending = false;
+  host.native = { ...host.native, running: false };
+  expect(await readLiveAppState("zed")).toMatchObject({
+    running: false,
+    installedMods: [{ installed: true, configured: true, enabled: false }],
+  });
+  expect(reload).not.toHaveBeenCalled();
+});
+
+it.each(["dbeaver", "appflowy", "mailspring"])(
+  "reads %s through its own client and preserves an unknown process",
+  async (app) => {
+    host.tabs.set(app, { url: "http://localhost:5000" });
+    host.source.mockImplementation(async ({ action }) =>
+      action === app + "Status" ? { [app]: { running: true } } : {},
+    );
+    expect(await readLiveAppState(app)).toMatchObject({ running: true, devServer: null });
+    host.source.mockRejectedValue(new Error("private"));
+    expect(await readLiveAppState(app)).toMatchObject({ running: null, devServer: null });
+    expect((await appControl({ action: "rebuild", app }, context)).status).toBe("unavailable");
+  },
+);
+
+it("does not clear DBeaver's restart requirement just because the reload baseline is new", async () => {
+  const dbeaver = {
+    running: true,
+    installed: true,
+    source: "managed",
+    verified: true,
+    studioRestartRequired: true,
+  };
+  const nativeReload = {
+    running: true,
+    changesPending: false,
+    applyMode: "restart",
+    autoReload: false,
+  };
+  host.source.mockImplementation(async ({ action }) =>
+    action === "dbeaverStatus"
+      ? { dbeaver }
+      : { nativeReload: { ...nativeReload, reload: "reloaded" } },
+  );
+  expect(await appControl({ app: "dbeaver", action: "rebuild" }, context)).toMatchObject({
+    status: "busy",
+    state: { native: { changesPending: true } },
+  });
+  dbeaver.studioRestartRequired = false;
+  expect(await appControl({ app: "dbeaver", action: "rebuild" }, context)).toMatchObject({
+    status: "ok",
+    state: { native: { changesPending: false } },
+  });
+});
+
+it("leaves an up-to-date native window alone instead of restarting it to show it", async () => {
+  const { status, reload } = nativeFixture();
+  status.changesPending = false;
+  const reply = await appControl({ app: "zed", action: "rebuild" }, context);
+  expect(reply).toMatchObject({
+    status: "unavailable",
+    state: { running: true, native: { changesPending: false } },
+  });
+  expect(reload).not.toHaveBeenCalled();
+});
+
+it("does not report an unreadable native mod catalog as empty", async () => {
+  nativeFixture();
+  host.native = null;
+  const reply = await appControl({ app: "zed", action: "listMods" }, context);
+  expect(reply).toMatchObject({ status: "unavailable", state: { running: null } });
+  expect(reply.mods).toBeUndefined();
+});
+
+it("refuses unknown reload state before sending a native quit request", async () => {
+  const { status, reload } = nativeFixture();
+  Reflect.deleteProperty(status, "changesPending");
+  const reply = await appControl({ app: "zed", action: "rebuild" }, context);
+  expect(reply.status).toBe("unavailable");
+  expect(reload).not.toHaveBeenCalled();
+});
+
+it.each([true, false])(
+  "leaves Ghostty manual even with a saved auto preference (running %s)",
+  async (running) => {
+    const { status } = nativeFixture("ghostty");
+    status.running = running;
+    status.changesPending = running;
+    host.native = { ...host.native, running };
+    const reply = await appControl({ app: "ghostty", action: "rebuild" }, context);
+    expect(reply).toMatchObject({
+      status: "busy",
+      message: expect.stringContaining("⌘⇧,"),
+      state: { running, native: { applyMode: "manual", autoReload: false } },
+    });
+    expect(host.source.mock.calls.map(([input]) => input.action)).toEqual(["nativeReloadStatus"]);
+  },
+);
+
+it.each([
+  "pending",
+  "pending reply",
+  "blocked",
+  "failed",
+  "stopped",
+  "missing",
+  "stale",
+  "unverified",
+  "fresh",
+  "opened",
+  "lost turn",
+  "moved profile",
+  "wrong app",
+])("checks fresh native state after a %s reload", async (scenario) => {
+  const { status, reload } = nativeFixture();
+  const target = { app: "zed", action: "rebuild" } as const;
+  let active = true;
+  host.tabs.set("zed", { url: "" });
+  if (scenario === "opened") {
+    status.running = false;
+    status.changesPending = false;
+    host.native = { ...host.native, running: false };
+  }
+  reload.mockImplementation(async () => {
+    if (scenario === "lost turn") active = false;
+    if (scenario === "wrong app") host.native = { ...host.native, id: "ghostty" };
+    if (scenario === "moved profile") host.native = { ...host.native, editableWorkspace: "/other" };
+    if (scenario === "stale") host.tabs.set("zed", { url: "" });
+    if (scenario === "failed") throw new Error("private");
+    if (scenario === "missing") host.source.mockResolvedValue({});
+    status.changesPending = scenario === "pending";
+    status.running = scenario !== "stopped";
+    host.native = { ...host.native, running: status.running, verified: scenario !== "unverified" };
+    return {
+      ...status,
+      running: true,
+      changesPending: false,
+      reload:
+        scenario === "pending reply"
+          ? "pending"
+          : scenario === "blocked"
+            ? "blocked"
+            : scenario === "opened"
+              ? "opened"
+              : "reloaded",
+    };
+  });
+  const reply = await appControl(target, { ...context, current: () => active });
+  expect(reload).toHaveBeenCalledOnce();
+  expect(JSON.stringify(reply)).not.toContain("private");
+  if (scenario === "fresh" || scenario === "opened") {
+    expect(reply).toMatchObject({
+      status: "ok",
+      message: expect.stringContaining(scenario === "opened" ? "Opened" : "Reloaded"),
+      state: { running: true, native: { changesPending: false } },
+    });
+  } else {
+    expect(reply.status).not.toBe("ok");
+    if (scenario === "pending") expect(reply.state?.native?.changesPending).toBe(true);
+    if (scenario === "failed") expect(reply.status).toBe("failed");
+    if (scenario === "stale" || scenario === "lost turn") expect(reply.state).toBeUndefined();
+  }
+});
+
+it("does not dispatch when the reload reader fails or the external status is missing", async () => {
+  nativeFixture();
+  host.source.mockResolvedValue({});
+  const target = { app: "zed", action: "rebuild" } as const;
+  expect((await appControl(target, context)).status).toBe("unavailable");
+  host.native = null;
+  expect((await appControl(target, context)).status).toBe("unavailable");
+  expect(host.source.mock.calls.every(([input]) => input.action === "nativeReloadStatus")).toBe(
+    true,
+  );
+});
+
+it("rebuilds and reloads an embedded app", async () => {
+  const { handleAppReloads } = await import("./appRestarts");
+  const reload = vi.fn(async () => "reopened" as const);
   const stop = handleAppReloads(reload);
   host.tabs.set("figcraft", { url: "https://figcraft.artcraft.invalid/" });
   host.productionBuild.mockImplementation((_id: string, command: string) =>
@@ -298,24 +697,35 @@ it("rebuilds and reloads an embedded app, and relaunches a native one", async ()
     ["figcraft", "status"],
     ["figcraft", "rebuild"],
   ]);
-  expect(reload).toHaveBeenCalledWith("figcraft");
+  expect(reload).toHaveBeenCalledWith("figcraft", expect.any(Function));
   stop();
+});
 
+it("keeps native profile instructions separate from source edits and starter mods", async () => {
+  nativeFixture("ghostty");
   host.native = {
-    id: "ghostty",
-    installed: true,
-    running: true,
-    canRollbackEdit: false,
-    editableWorkspace: "/profiles/ghostty",
-    mods: [{ id: "agent-split", name: "Agent split", summary: "", enabled: false }],
+    ...host.native,
+    mods: [{ id: "agent-split", name: "Agent split", enabled: false }],
   };
-  expect(await appControl({ app: "ghostty", action: "rebuild" }, context)).toMatchObject({
-    status: "ok",
-    state: { kind: "native-external", running: true, mode: "stock" },
+  host.setMod.mockImplementationOnce(async () => {
+    host.native = {
+      ...host.native,
+      mods: [{ id: "agent-split", name: "Agent split", enabled: true }],
+    };
+    return host.native;
   });
-  expect(host.source).toHaveBeenCalledWith({ action: "nativeExternalLaunch", id: "ghostty" });
-  await appControl({ app: "ghostty", action: "installMod", mods: ["agent-split"] }, context);
+  expect(
+    await appControl({ app: "ghostty", action: "installMod", mods: ["agent-split"] }, context),
+  ).toMatchObject({ status: "ok" });
   expect(host.setMod).toHaveBeenCalledWith("ghostty", "agent-split", true);
+  host.prepareEdit.mockResolvedValueOnce({
+    status: { ...host.native, profileEditId: "old" },
+    workspace: "/profiles/ghostty",
+    prompt: "Edit the config.",
+  });
+  const unverified = await appControl({ app: "ghostty", action: "dev" }, context);
+  expect(unverified.status).toBe("unavailable");
+  expect(unverified.workspace).toBeUndefined();
   host.prepareEdit.mockResolvedValue({
     status: host.native,
     workspace: "/profiles/ghostty",
@@ -323,7 +733,9 @@ it("rebuilds and reloads an embedded app, and relaunches a native one", async ()
   });
   expect(await appControl({ app: "ghostty", action: "dev" }, context)).toMatchObject({
     status: "ok",
+    message: expect.stringMatching(/⌘⇧,.*Undo prompt edits/),
     workspace: "/profiles/ghostty",
+    state: { installedMods: [{ id: "agent-split", configured: true, enabled: null }] },
   });
 });
 
@@ -337,9 +749,20 @@ it("opens the mod listing only once this chat's change has one", async () => {
     workspace: "/managed/figcraft",
   });
   expect(host.showListing).not.toHaveBeenCalled();
+  let signInRequired: "store" | "github" | undefined;
   host.source.mockImplementation(({ action }: { action: string }) =>
     Promise.resolve(
-      action === "sourceDraft" ? { proposalStamp: "saved" } : { prepared: true, saved: true },
+      action === "sourceDraft"
+        ? { proposalStamp: "saved" }
+        : action === "modProposal"
+          ? {
+              modDraft: {},
+              proposalDigest: "verified",
+              ...(signInRequired
+                ? { signInRequired, receiptError: "Do not relay raw errors" }
+                : { destination: { account: "private account" } }),
+            }
+          : { prepared: true, saved: true },
     ),
   );
   host.visible = "figcraft";
@@ -348,6 +771,19 @@ it("opens the mod listing only once this chat's change has one", async () => {
     message: expect.stringContaining("Only the person can submit it"),
   });
   expect(host.showListing).toHaveBeenCalledWith("/managed/figcraft", "message:edit", "figcraft");
+  expect(host.source).toHaveBeenCalledWith(
+    expect.objectContaining({ action: "modProposal", includeDestination: true }),
+  );
+  for (const service of ["store", "github"] as const) {
+    signInRequired = service;
+    const answer = await appControl({ app: "figcraft", action: "publish" }, context);
+    expect(answer.status).toBe("ok");
+    expect(answer.message).toContain(
+      service === "store" ? "sign in to Agent Native" : "sign in to GitHub CLI",
+    );
+    expect(answer.message).toContain("No confirmation button");
+    expect(answer.message).not.toContain("Do not relay raw errors");
+  }
 });
 
 it("uses the chat's own app tab when no app is named, and never guesses one", async () => {
@@ -372,4 +808,180 @@ it("reports a host failure as failed instead of an invalid request", async () =>
   expect(
     await appControl({ app: "figcraft", action: "removeMod", mods: ["figcraft:c"] }, context),
   ).toEqual({ status: "failed", message: "The installer is busy." });
+});
+
+it("rejects unclaimed and mixed install selections before inspecting or changing any app", async () => {
+  const scoped = { ...context, threadKey: "local:install" };
+  for (const mods of [["original-tabs"], ["figcraft:a", "original-tabs"]]) {
+    const result = await appControl({ action: "installMod", app: "figcraft", mods }, scoped);
+    expect(result.status).toBe("unavailable");
+  }
+  expect(host.source).not.toHaveBeenCalled();
+  expect(host.toggle).not.toHaveBeenCalled();
+  expect(context.installReviewed).not.toHaveBeenCalled();
+});
+
+it("reports a partially refused batch even when another item queues", async () => {
+  host.reviewed = { items: [mod("queued"), mod("working", { phase: "building" })] };
+  const result = await appControl(
+    { action: "installMod", app: "figcraft", mods: ["figcraft:queued", "figcraft:working"] },
+    context,
+  );
+  expect(result.status).toBe("busy");
+  expect(result.message).toContain("Not changed: figcraft:working");
+  expect(context.installReviewed).toHaveBeenCalledExactlyOnceWith(["figcraft:queued"]);
+});
+
+it("will not mistake default runtime flags for an installed app or a saved mod", async () => {
+  host.installed = false;
+  host.acquire.mockResolvedValueOnce(true);
+  const result = await appControl(
+    { action: "installMod", app: "figcraft", mods: ["original-tabs"] },
+    context,
+  );
+  expect(result.status).not.toBe("ok");
+  expect(host.toggle).not.toHaveBeenCalled();
+  const listed = await appControl({ action: "listMods", app: "figcraft" }, context);
+  expect(listed.mods).toContainEqual(
+    expect.objectContaining({ id: "original-tabs", installed: false, enabled: false }),
+  );
+});
+
+it("reports a saved local preference as pending when the guest did not acknowledge it", async () => {
+  host.tabs.set("plannotator", { url: "http://127.0.0.1:19432/" });
+  const row = { id: "check-anchors", name: "Check anchors", description: "", enabled: false };
+  host.localWeb = [row];
+  host.changeLocalWeb.mockImplementationOnce(async () => {
+    const pending = { ...row, enabled: true, active: false, reopenRequired: true };
+    host.localWeb = [pending];
+    return host.localWeb;
+  });
+  const reply = await appControl(
+    { app: "plannotator", action: "installMod", mods: [row.id] },
+    context,
+  );
+  expect(reply).toMatchObject({
+    status: "ok",
+    message: expect.stringMatching(/not active.*Reopen/),
+    state: { installedMods: [{ id: row.id, installed: true, enabled: false }] },
+  });
+  expect(host.pending).toHaveBeenCalledWith([
+    { appId: "plannotator", id: "host:check-anchors", update: true },
+  ]);
+});
+
+it("does not repeat or report an updated mod as active before its new frame paints", async () => {
+  const id = "figcraft:sidebar";
+  host.tabs.set("figcraft", {
+    url: "https://figcraft.artcraft.invalid/",
+    loadingMods: new Set([id]),
+  });
+  host.reviewed = { items: [mod("sidebar", { installed: true })] };
+  const reply = await appControl({ app: "figcraft", action: "installMod", mods: [id] }, context);
+  expect(reply.message).toContain("not active");
+  expect(context.installReviewed).not.toHaveBeenCalled();
+  expect(reply.state?.installedMods).toContainEqual(
+    expect.objectContaining({ id, enabled: false }),
+  );
+  host.tabs.get("figcraft")!.loadingMods!.clear();
+  const after = await appControl({ app: "figcraft", action: "listMods" }, context);
+  expect(after.mods).toContainEqual(expect.objectContaining({ id, enabled: true }));
+});
+
+it("prepares a saved app only in its active chat and stops at sign-in", async () => {
+  const id = "local:studio";
+  host.visible = id;
+  const tab = { url: "about:blank", app: { localId: "studio", saved: true, isPrivate: true } };
+  host.tabs.set(id, tab);
+  const check = () => appControl({ action: "publishApp" }, context);
+  threadSelection.current = "other";
+  try {
+    expect((await check()).status).toBe("unavailable");
+    threadSelection.current = context.threadKey;
+    expect((await check()).status).toBe("unavailable");
+    expect(host.source).not.toHaveBeenCalled();
+    tab.app.isPrivate = false;
+    host.source.mockImplementation(async ({ action }) =>
+      action === "communityGenerate"
+        ? { workspace: "/studio", prompt: "Prepare the two images." }
+        : {},
+    );
+    expect(await check()).toMatchObject({
+      status: "needs_listing",
+      workspace: "/studio",
+      message: "Prepare the two images.",
+    });
+    expect(host.showListing).not.toHaveBeenCalled();
+    host.source
+      .mockResolvedValueOnce({ workspace: "/studio", prompt: "Check." })
+      .mockResolvedValueOnce({ listing: {}, proposalDigest: "digest", signInRequired: "store" });
+    expect(await check()).toMatchObject({
+      status: "ok",
+      message: expect.stringContaining("sign in to Agent Native"),
+    });
+    expect(host.showListing).toHaveBeenCalledExactlyOnceWith(id, "digest");
+    expect(
+      (await appControl({ action: "publishApp", confirmation: "invented" }, context)).status,
+    ).toBe("unavailable");
+    expect(host.source.mock.calls.map(([input]) => input.action)).toEqual([
+      "communityGenerate",
+      "communityPreview",
+      "communityGenerate",
+      "communityPreview",
+    ]);
+  } finally {
+    threadSelection.current = null;
+  }
+});
+
+it("reads a loopback app's health from the host's own session, never from the tab address", async () => {
+  host.tabs.set("plannotator", { url: "http://127.0.0.1:41181/" });
+  // Nothing vouches for it yet, and an unreadable answer is not an outage either.
+  for (const health of ["unknown", "throws"] as const) {
+    host.health = health;
+    expect(await readLiveAppState("plannotator")).toMatchObject({
+      running: true,
+      lastError: null,
+      devServer: { port: 41181, healthy: null },
+    });
+  }
+  host.health = "up";
+  expect(await readLiveAppState("plannotator")).toMatchObject({
+    lastError: null,
+    devServer: { healthy: true },
+  });
+  // The page is still open, but its own server stopped answering.
+  host.health = "down";
+  expect(await readLiveAppState("plannotator")).toMatchObject({
+    running: true,
+    lastError: "Plannotator stopped answering. Reopen it to continue.",
+    devServer: { healthy: false },
+  });
+});
+
+it("reports host health for a loaded guest tab that has no address, without inventing a server URL", async () => {
+  // Production guest tabs are installed with url "": the desktop owns the address.
+  host.tabs.set("plannotator", { url: "" });
+  host.health = "up";
+  expect(await readLiveAppState("plannotator")).toMatchObject({
+    running: true,
+    health: "up",
+    lastError: null,
+    devServer: null,
+  });
+  host.health = "down";
+  const down = await readLiveAppState("plannotator");
+  expect(down).toMatchObject({
+    health: "down",
+    lastError: "Plannotator stopped answering. Reopen it to continue.",
+    devServer: null,
+  });
+  expect(JSON.stringify(down)).not.toMatch(/artcraft\.invalid|127\.0\.0\.1|socket/);
+  // Unknown and unreadable answers add nothing, so they cannot read as healthy or as an outage.
+  for (const health of ["unknown", "throws"] as const) {
+    host.health = health;
+    const state = await readLiveAppState("plannotator");
+    expect(state).not.toHaveProperty("health");
+    expect(state).toMatchObject({ lastError: null, devServer: null });
+  }
 });

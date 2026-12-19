@@ -1,10 +1,10 @@
+import { AppOptionsMenu } from "./AppOptionsMenu";
 import { AppPublishing, AppListingPane } from "./CommunityApps";
 import { registerAppCaptureTarget } from "@agent-native/shell";
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
 import { useRouter } from "@tanstack/react-router";
-import { useGT } from "gt-react";
+import { T, useGT } from "gt-react";
 import {
-  EllipsisIcon,
   FolderOutputIcon,
   EyeIcon,
   PanelLeftIcon,
@@ -22,10 +22,10 @@ import { requestConfirmDialog } from "~/confirmDialog";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useThreadRouteTarget } from "~/hooks/useThreadRouteTarget";
 import { observeResize } from "~/lib/observeResize";
-import { readPrimaryEnvironmentId } from "~/state/environments";
+import { readPrimaryEnvironmentId, usePrimaryEnvironmentId } from "~/state/environments";
 import { threadEnvironment } from "~/state/threads";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
-import { readThreadShell, useQuietThreadShell } from "~/state/entities";
+import { useProject, readThreadShell, useQuietThreadShell } from "~/state/entities";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { recordPositiveMoment, recordStarPromptFriction } from "../GitHubStarPrompt";
 import { toastManager } from "../ui/toast";
@@ -41,9 +41,11 @@ import {
 import { Input } from "../ui/input";
 import { Button } from "../ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
-import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
+import { MenuItem, MenuSeparator } from "../ui/menu";
 import {
-  closeEditor,
+  canPublishApp,
+  takeAppPublication,
+  reviewAppListing,
   forgetLocalApp,
   localAppEdition,
   liveTab,
@@ -57,8 +59,12 @@ import {
   type LocalApp,
   type LocalAppEdition,
 } from "./library";
+import { recoveryReceipt } from "./sourceRecovery";
+import { useSourceRecovery } from "./useSourceRecovery";
 import { formatLauncherError } from "./launcherError";
 import { source } from "./sourceClient";
+import { trackPublishIntent } from "~/lib/publishIntent";
+import { prepareAppListing } from "./publicationChat";
 import { useSourceChat } from "./useSourceChat";
 
 type Change = "localSave" | "localDiscard" | "localRollback" | "localRemove";
@@ -198,7 +204,7 @@ export function LocalAppEditor({
   const chat = useSourceChat();
   const router = useRouter();
   const target = useThreadRouteTarget();
-  const { active, sideChat } = useLibrary();
+  const { active, sideChat, appPublication } = useLibrary();
   const attached = active === app.id && sideChat;
   const [draft, setDraft] = useState(
     buildDraft ?? (chatVisible && target?.kind === "draft" ? target.draftId : null),
@@ -212,7 +218,6 @@ export function LocalAppEditor({
   const thread = useQuietThreadShell(threadRef);
   const updateMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata);
   const [rename, setRename] = useState<string | null>(null);
-  const [listing, showListing] = useState(false);
   const [preview, setPreview] = useState("");
   const [previewCoi, setPreviewCoi] = useState(false);
   const [previewDownloads, setPreviewDownloads] = useState(false);
@@ -220,8 +225,23 @@ export function LocalAppEditor({
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const writing = threadRuntimeIsActive(thread?.runtime);
+  const primary = usePrimaryEnvironmentId();
+  const project = useProject(
+    thread && threadRef
+      ? {
+          environmentId: threadRef.environmentId,
+          projectId: thread.projectId,
+        }
+      : null,
+  );
+  const writing = !project?.isScratch && threadRuntimeIsActive(thread?.runtime);
   const id = app.localId;
+  const recovery = useSourceRecovery(app.id, "local-edit");
+  const [checking, setChecking] = useState(false);
+  const generation = useRef(0);
+  const current = useStableCallback(
+    (attempt: number) => generation.current === attempt && liveTab(app.id)?.app === app && !writing,
+  );
 
   function syncTitle(name: string) {
     const current = threadRef && readThreadShell(threadRef);
@@ -253,37 +273,17 @@ export function LocalAppEditor({
     thread?.latestRun?.status === "completed"
       ? thread.latestRun.runId
       : null;
-  const requested = useRef<{ run: string; edition: Promise<LocalAppEdition> } | null>(null);
+  const requested = useRef<{
+    run: string;
+    recovering?: boolean;
+    edition: Promise<LocalAppEdition>;
+  } | null>(null);
   const [ready, setReady] = useState<{ run: string; edition: LocalAppEdition } | null>(null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Snapshot the local workspace once per settled build turn, even across route changes.
-  useEffect(() => {
-    if (!buildRun) return;
-    let current = true;
-    if (requested.current?.run !== buildRun)
-      requested.current = { run: buildRun, edition: localAppEdition("localPreview", id) };
-    void requested.current.edition.then(
-      (edition) => {
-        if (current) {
-          setError("");
-          setReady({ run: buildRun, edition });
-        }
-      },
-      (err) => {
-        if (!current) return;
-        const cleaned = safeLocalError(err, "");
-        // No index yet (e.g. a question or plan turn): wait for the next turn without alerting.
-        if (!cleaned || /Create public\/index\.html/i.test(cleaned)) return;
-        recordStarPromptFriction();
-        setError(cleaned);
-      },
-    );
-    return () => {
-      current = false;
-    };
-  }, [buildRun, id]);
-  const staged = buildDraft && ready?.run === buildRun ? ready.edition : null;
+  const initialOpen = useRef(false);
+  const [verified, setVerified] = useState<LocalAppEdition | null>(null);
   function acceptPreview(next: LocalAppEdition) {
     setError("");
+    setVerified(null);
     setPreview(next.url);
     setPreviewCoi(next.crossOriginIsolated);
     setPreviewDownloads(next.downloads);
@@ -303,10 +303,99 @@ export function LocalAppEditor({
       () => {},
     );
   }
+  const recoverBuild = useStableCallback(
+    async (failure: string, run: string | null = null, saving = false) => {
+      const attempt = ++generation.current;
+      recordStarPromptFriction();
+      setChecking(true);
+      setVerified(null);
+      setCanSave(false);
+      const result = await recovery
+        .recover(
+          saving
+            ? "Verify pending local edits after saving failed"
+            : "Verify local edits after the build failed",
+          async (signal) => {
+            const stale = () => signal.aborted || !current(attempt);
+            const stopped = recoveryReceipt("declined", "The app or edits changed.");
+            if (stale()) return stopped;
+            const { workspace } = await source({ action: "localWorkspace", id });
+            if (stale() || !workspace) return stopped;
+            const { verification, downloads } = await source({
+              action: "localVerify",
+              workspace,
+              id,
+              background: true,
+            });
+            if (stale()) return stopped;
+            if (
+              verification?.appId !== id ||
+              verification.status !== "ready" ||
+              !verification.previewUrl
+            ) {
+              const blocker = verification?.snapshotError
+                ? "The pending files could not be staged. Check the entry point and whether the edits changed."
+                : verification?.blank
+                  ? "The app launched with a blank page. Check the entry point and local assets."
+                  : "The pending edition did not pass launch verification. Check local assets and startup errors.";
+              return recoveryReceipt(
+                "failed",
+                blocker + " Preserve existing edits and the saved app.",
+              );
+            }
+            const edition = {
+              url: verification.previewUrl,
+              crossOriginIsolated: verification.crossOriginIsolated === true,
+              downloads: downloads === true,
+            };
+            setError("");
+            if (run) setReady({ run, edition });
+            else if (preview || url) setVerified(edition);
+            else acceptPreview(edition);
+            return recoveryReceipt(
+              "ok",
+              "The pending app launched and passed verification. It has not been saved. Leave it for review.",
+            );
+          },
+        )
+        .catch(() => undefined);
+      setChecking(false);
+      if (current(attempt) && result?.status !== "ok") setError(failure);
+    },
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Snapshot the local workspace once per settled build turn, even across route changes.
+  useEffect(() => {
+    if (!buildRun) return;
+    let current = true;
+    if (requested.current?.run !== buildRun)
+      requested.current = { run: buildRun, edition: localAppEdition("localPreview", id) };
+    void requested.current.edition.then(
+      (edition) => {
+        if (current) {
+          setError("");
+          setReady({ run: buildRun, edition });
+        }
+      },
+      (err) => {
+        if (!current) return;
+        const cleaned = safeLocalError(err, "");
+        // No index yet (e.g. a question or plan turn): wait for the next turn without alerting.
+        if (/Create public\/index\.html/i.test(formatLauncherError(err, ""))) return;
+        if (requested.current?.run !== buildRun || requested.current.recovering) return;
+        requested.current.recovering = true;
+        void recoverBuild(cleaned || gt("Build failed"), buildRun);
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [buildRun, id, gt, recoverBuild]);
+  const staged = buildDraft && ready?.run === buildRun ? ready.edition : null;
   const acceptVerifiedPreview = useStableCallback((next: LocalAppEdition) => {
     acceptPreview(next);
   });
   const withdrawVerifiedPreview = useStableCallback(() => {
+    setVerified(null);
     setPreview("");
     setPreviewCoi(false);
     setPreviewDownloads(false);
@@ -316,6 +405,8 @@ export function LocalAppEditor({
   useEffect(
     () =>
       subscribeVerifiedLocalPreview(id, (stagedPreview) => {
+        generation.current++;
+        setChecking(false);
         if (!stagedPreview.url) {
           withdrawVerifiedPreview();
           return;
@@ -336,7 +427,7 @@ export function LocalAppEditor({
   const lastListing = useRef<{ id: string; stamp: string } | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Check listing metadata when a local source turn settles, without reading app content.
   useEffect(() => {
-    if (!visible || !app.saved || !chatVisible || writing) return;
+    if (!visible || !app.saved || !chatVisible || writing || appPublication) return;
     let live = true;
     void source({ action: "communityStamp", id }).then(
       ({ proposalStamp }) => {
@@ -344,14 +435,14 @@ export function LocalAppEditor({
         const previous = lastListing.current;
         lastListing.current = { id, stamp: proposalStamp };
         if (previous?.id === id && proposalStamp && previous.stamp !== proposalStamp)
-          showListing(true);
+          reviewAppListing(app.id, proposalStamp);
       },
       () => {},
     );
     return () => {
       live = false;
     };
-  }, [id, visible, app.saved, chatVisible, writing]);
+  }, [id, visible, app.id, app.saved, chatVisible, writing, appPublication]);
 
   async function run(work: () => Promise<void>, failure: string) {
     if (busy) return;
@@ -387,47 +478,102 @@ export function LocalAppEditor({
     setEditor(app.id, true);
   }
 
+  const publish = useStableCallback((clicked: boolean) => {
+    if (!visible || !actionsHost || !canPublishApp(app) || busy || writing || preview) return;
+    if (clicked) trackPublishIntent("app", "app_chat");
+    void run(() => prepareAppListing(app.id, actionsHost), gt("Could not load the listing."));
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Consume the My Apps request after the editor joins its chat.
+  useEffect(() => {
+    if (!visible || appPublication !== "prepare" || !actionsHost || !attached) return;
+    // AppRecent owns the initial workspace and conversation. Starting a second one races project creation.
+    if (takeAppPublication(app.id)) publish(false);
+  }, [visible, appPublication, actionsHost, app.id, attached, publish]);
+
   function inspect() {
-    return run(
-      async () => {
-        setCanSave(false);
-        acceptPreview(await localAppEdition("localPreview", id));
-      },
-      preview
-        ? gt("Could not build this preview. Check your changes with your agent and try again.")
-        : gt("Could not preview this app. Ask the agent to check public/index.html and try again."),
-    );
+    return run(async () => {
+      const attempt = ++generation.current;
+      setVerified(null);
+      setCanSave(false);
+      const edition = await localAppEdition("localPreview", id).catch(async (err) => {
+        if (current(attempt)) await recoverBuild(safeLocalError(err, gt("Build failed")));
+      });
+      if (edition && current(attempt)) acceptPreview(edition);
+    }, gt("Build failed"));
   }
 
-  async function reopen() {
-    // The change is committed even if fetching the saved frame fails. Never offer to save it again.
-    const refreshed = await Promise.all([localAppEdition("localOpen", id), readLocalApps()]).catch(
-      () => null,
-    );
-    const saved = refreshed?.[1].find((item) => item.localId === id);
-    if (!refreshed || !saved?.saved) {
+  async function readSaved() {
+    const [edition, apps] = await Promise.all([localAppEdition("localOpen", id), readLocalApps()]);
+    const saved = apps.find((item) => item.localId === id && item.saved);
+    return saved && { saved, edition };
+  }
+
+  async function reopen(initial = false) {
+    const attempt = ++generation.current;
+    setVerified(null);
+    setCanSave(false);
+    let refreshed = initial ? undefined : await readSaved().catch(() => undefined);
+    if (!current(attempt)) return;
+    if (!refreshed) {
       recordStarPromptFriction();
-      closeEditor(app.id, gt("Could not reopen this app. Try again from My Apps."));
-      if (chatVisible) await router.navigate({ to: "/", search: {} });
-      return;
+      setChecking(true);
+      // The write already committed. Only read the saved edition, never replay the change.
+      await recovery
+        .recover("Reopen the saved local app after loading failed", async (signal) => {
+          if (signal.aborted || !current(attempt))
+            return recoveryReceipt("declined", "The app changed.");
+          const result = await readSaved().catch(() => undefined);
+          if (signal.aborted || !current(attempt))
+            return recoveryReceipt("declined", "The app changed.");
+          refreshed = result;
+          return result
+            ? recoveryReceipt("ok", "The saved app and its entry point are available again.")
+            : recoveryReceipt(
+                "failed",
+                "The saved edition could not be loaded. Keep the current app open and its files intact. Do not repeat the write.",
+              );
+        })
+        .catch(() => undefined);
+      setChecking(false);
+      if (!current(attempt)) return;
+      if (!refreshed) {
+        if (!app.saved) {
+          initialOpen.current = true;
+          updateLocalApp({ ...app, saved: true }, url);
+        }
+        setError(gt("Could not reopen this app. Try again from My Apps."));
+        return;
+      }
     }
-    updateLocalApp(saved, refreshed[0].url, {
-      crossOriginIsolated: refreshed[0].crossOriginIsolated,
-      downloads: refreshed[0].downloads,
-    });
+    const { saved, edition } = refreshed;
+    updateLocalApp(saved, edition.url, edition);
     syncTitle(saved.name);
+    setVerified(null);
     setPreview("");
     setPreviewCoi(false);
     setPreviewDownloads(false);
+    setCanSave(false);
+    setError("");
     setRevision((value) => value + 1);
     return saved;
   }
+
+  const recoverOpen = useStableCallback(reopen);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A restored tab has no URL if the desktop failed to open its saved edition.
+  useEffect(() => {
+    if (!app.saved || url || initialOpen.current || (project?.isScratch && recovery.open)) return;
+    initialOpen.current = true;
+    void recoverOpen(true);
+  }, [app.saved, url, recoverOpen, project?.isScratch, recovery.open]);
 
   // Like built-in apps, a saved app keeps what an auto-mode turn wrote: build it, save it
   // and reload only when the version changed. Stricter modes keep Preview and Save manual.
   const autoSave =
     !buildDraft &&
     app.saved &&
+    !!project &&
+    !project.isScratch &&
+    threadRef?.environmentId === primary &&
     (thread?.runtimeMode === "auto" || thread?.runtimeMode === "full-access");
   const latestRun = thread?.latestRun;
   const runKey =
@@ -441,13 +587,17 @@ export function LocalAppEditor({
     latestRun?.status === "completed";
   const pendingSave = useRef<string | null>(null);
   const attemptedSave = useRef<string | null>(null);
-  const reopenAfterSave = useStableCallback(reopen);
+  const maySave = useStableCallback(
+    (key: string) =>
+      autoSave && settledRun && runKey === key && primary === readPrimaryEnvironmentId(),
+  );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Resume the saved app's own Auto turn after the editor or renderer reloads.
   useEffect(() => {
     if (!autoSave || !runKey) return;
     const storageKey = `agent-native:local-app-auto-save:${id}`;
     if (writing) {
       if (pendingSave.current === runKey || attemptedSave.current === runKey) return;
+      generation.current++;
       pendingSave.current = runKey;
       try {
         sessionStorage.setItem(storageKey, runKey);
@@ -465,18 +615,26 @@ export function LocalAppEditor({
     }
     if (pending !== runKey) return;
     attemptedSave.current = runKey;
-    const failure = gt(
-      "Could not build this preview. Check your changes with your agent and try again.",
-    );
-    void localAppEdition("localPreview", id)
-      .then((edition) => source({ action: "localSave", id, reviewedUrl: edition.url }))
-      .then(
-        ({ changed }) => (changed ? reopenAfterSave() : undefined),
-        (err) => {
-          recordStarPromptFriction();
-          setError(safeLocalError(err, failure));
-        },
-      )
+    const attempt = ++generation.current;
+    void source({ action: "localWorkspace", id })
+      .then(async ({ workspace }) => {
+        if (
+          !workspace ||
+          project.workspaceRoot !== workspace ||
+          !current(attempt) ||
+          !maySave(runKey)
+        )
+          return;
+        const edition = await localAppEdition("localPreview", id);
+        if (!current(attempt) || !maySave(runKey)) return;
+        const { changed } = await source({ action: "localSave", id, reviewedUrl: edition.url });
+        if (changed === undefined) throw new Error("Unconfirmed save");
+        if (changed && current(attempt)) await recoverOpen();
+      })
+      .catch((err) => {
+        if (current(attempt) && maySave(runKey))
+          return recoverBuild(safeLocalError(err, gt("Could not save")), null, true);
+      })
       .finally(() => {
         if (pendingSave.current === runKey) pendingSave.current = null;
         try {
@@ -485,7 +643,19 @@ export function LocalAppEditor({
           // A storage failure does not affect an already completed save.
         }
       });
-  }, [writing, settledRun, autoSave, id, gt, reopenAfterSave, runKey]);
+  }, [
+    writing,
+    settledRun,
+    autoSave,
+    project,
+    id,
+    gt,
+    recoverOpen,
+    runKey,
+    recoverBuild,
+    current,
+    maySave,
+  ]);
 
   function renameApp() {
     const displayName = rename?.trim();
@@ -529,11 +699,26 @@ export function LocalAppEditor({
       async () => {
         if (action === "localSave") setCanSave(false);
         else if (!(await confirmChange(action))) return;
-        await source(
-          action === "localSave"
-            ? { action, id, reviewedUrl: preview }
-            : { action: action === "localDiscard" && !app.saved ? "localRemove" : action, id },
-        );
+        const attempt = ++generation.current;
+        let changed = false;
+        if (action === "localSave") {
+          const result = await source({ action, id, reviewedUrl: preview }).catch(() => undefined);
+          if (!current(attempt)) return;
+          if (result?.changed === undefined) {
+            await recoverBuild(
+              gt("Could not save this version. Preview your changes again."),
+              null,
+              true,
+            );
+            return;
+          }
+          changed = result.changed;
+        } else {
+          await source({
+            action: action === "localDiscard" && !app.saved ? "localRemove" : action,
+            id,
+          });
+        }
         if (action === "localRemove" || (action === "localDiscard" && !app.saved)) {
           if (forgetLocalApp(app)) await router.navigate({ to: "/", search: {} });
           return;
@@ -541,7 +726,8 @@ export function LocalAppEditor({
         const saved = await reopen();
         if (action === "localSave" && saved) {
           if (!app.saved) toastManager.add({ type: "success", title: gt("Saved to My Apps") });
-          void recordPositiveMoment(threadRef?.environmentId ?? readPrimaryEnvironmentId());
+          if (changed)
+            void recordPositiveMoment(threadRef?.environmentId ?? readPrimaryEnvironmentId());
         }
       },
       action === "localSave"
@@ -560,7 +746,7 @@ export function LocalAppEditor({
       : crossOriginIsolated;
   const activeDownloads = staged ? staged.downloads : preview ? previewDownloads : downloads;
   const showDraft = !app.saved && !!activeUrl;
-  const viewingListing = listing && chatVisible && !writing;
+  const viewingListing = chatVisible && typeof appPublication === "object";
   const emptyReason = gt("Preview the app before capturing its screen.");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- register live local app frame or truthful empty state for active-app capture.
   useLayoutEffect(() => {
@@ -605,75 +791,73 @@ export function LocalAppEditor({
   }
   function options(publishing?: ReactNode) {
     return (
-      <Menu>
-        <MenuTrigger
-          disabled={busy}
-          render={<Button size="icon-sm" variant="ghost" aria-label={gt("App options")} />}
-        >
-          <EllipsisIcon />
-        </MenuTrigger>
-        <MenuPopup align="end" width="content">
-          <MenuItem onClick={() => void run(toggleChat, gt("Could not open the app workspace."))}>
+      <AppOptionsMenu label={gt("App options")} busy={busy}>
+        <MenuItem onClick={() => void run(toggleChat, gt("Could not open the app workspace."))}>
+          <PanelLeftIcon />
+          {chatVisible ? gt("Hide chat") : gt("Edit with agent")}
+        </MenuItem>
+        {recovery.open && (
+          <MenuItem onClick={recovery.open}>
             <PanelLeftIcon />
-            {chatVisible ? gt("Hide chat") : gt("Edit with agent")}
+            {gt("Open repair chat")}
           </MenuItem>
-          {(!activeUrl || preview || chatVisible) && (
-            <MenuItem disabled={writing} onClick={() => void inspect()}>
-              <EyeIcon />
-              {activeUrl ? gt("Refresh preview") : gt("Preview")}
-            </MenuItem>
-          )}
-          {app.saved && preview && (
-            <MenuItem disabled={writing || !canSave} onClick={() => void change("localSave")}>
-              <SaveIcon />
-              {gt("Save changes")}
-            </MenuItem>
-          )}
-          {app.saved && (
-            <MenuItem disabled={writing} onClick={() => setRename(app.name)}>
-              <PencilIcon />
-              {gt("Rename…")}
-            </MenuItem>
-          )}
-          {publishing}
-          {!showDraft && <MenuSeparator />}
-          {!showDraft && (!app.saved || preview || chatVisible) && (
-            <MenuItem disabled={writing} onClick={() => void change("localDiscard")}>
-              <RotateCcwIcon />
-              {app.saved ? gt("Discard unsaved edits…") : gt("Discard draft")}
-            </MenuItem>
-          )}
-          {app.canRollback && !preview ? (
-            <MenuItem disabled={writing} onClick={() => void change("localRollback")}>
-              <RotateCcwIcon />
-              {gt("Undo last save")}
-            </MenuItem>
-          ) : null}
-          {app.saved ? (
-            <MenuItem
-              disabled={writing}
-              onClick={() =>
-                void run(async () => {
-                  await source({ action: "localExport", id });
-                }, gt("Could not export this app. Choose another folder and try again."))
-              }
-            >
-              <FolderOutputIcon />
-              {gt("Export source folder…")}
-            </MenuItem>
-          ) : null}
-          {app.saved ? (
-            <MenuItem
-              variant="destructive"
-              disabled={writing}
-              onClick={() => void change("localRemove")}
-            >
-              <Trash2Icon />
-              {gt("Remove from My Apps")}
-            </MenuItem>
-          ) : null}
-        </MenuPopup>
-      </Menu>
+        )}
+        {(!activeUrl || preview || chatVisible) && (
+          <MenuItem disabled={writing} onClick={() => void inspect()}>
+            <EyeIcon />
+            {activeUrl ? gt("Refresh preview") : gt("Preview")}
+          </MenuItem>
+        )}
+        {app.saved && preview && (
+          <MenuItem disabled={writing || !canSave} onClick={() => void change("localSave")}>
+            <SaveIcon />
+            {gt("Save changes")}
+          </MenuItem>
+        )}
+        {app.saved && (
+          <MenuItem disabled={writing} onClick={() => setRename(app.name)}>
+            <PencilIcon />
+            {gt("Rename…")}
+          </MenuItem>
+        )}
+        {publishing}
+        {!showDraft && <MenuSeparator />}
+        {!showDraft && (!app.saved || preview || chatVisible) && (
+          <MenuItem disabled={writing} onClick={() => void change("localDiscard")}>
+            <RotateCcwIcon />
+            {app.saved ? gt("Discard unsaved edits…") : gt("Discard draft")}
+          </MenuItem>
+        )}
+        {app.canRollback && !preview ? (
+          <MenuItem disabled={writing} onClick={() => void change("localRollback")}>
+            <RotateCcwIcon />
+            {gt("Undo last save")}
+          </MenuItem>
+        ) : null}
+        {app.saved ? (
+          <MenuItem
+            disabled={writing}
+            onClick={() =>
+              void run(async () => {
+                await source({ action: "localExport", id });
+              }, gt("Could not export this app. Choose another folder and try again."))
+            }
+          >
+            <FolderOutputIcon />
+            {gt("Export source folder…")}
+          </MenuItem>
+        ) : null}
+        {app.saved ? (
+          <MenuItem
+            variant="destructive"
+            disabled={writing}
+            onClick={() => void change("localRemove")}
+          >
+            <Trash2Icon />
+            {gt("Remove from My Apps")}
+          </MenuItem>
+        ) : null}
+      </AppOptionsMenu>
     );
   }
 
@@ -715,7 +899,17 @@ export function LocalAppEditor({
           </DialogFooter>
         </DialogPopup>
       </Dialog>
-      {viewingListing && <AppListingPane id={id} close={() => showListing(false)} />}
+      {viewingListing && (
+        <AppListingPane
+          key={appPublication.digest}
+          id={id}
+          preparing={writing || busy}
+          close={() => {
+            lastListing.current = null;
+            takeAppPublication(app.id);
+          }}
+        />
+      )}
       <div ref={bindChat} className={viewingListing ? "hidden" : "flex size-full min-w-0 flex-col"}>
         {visible &&
           !viewingListing &&
@@ -723,15 +917,10 @@ export function LocalAppEditor({
           createPortal(
             app.saved && !preview ? (
               <AppPublishing
-                onPublish={() =>
-                  void run(async () => {
-                    if (!chatVisible) await toggleChat();
-                    showListing(true);
-                  }, gt("Could not open the app workspace."))
-                }
+                onPublish={canPublishApp(app) ? () => publish(true) : undefined}
                 key={revision}
                 id={id}
-                disabled={busy || writing}
+                disabled={busy || writing || !attached}
               >
                 {options}
               </AppPublishing>
@@ -762,7 +951,39 @@ export function LocalAppEditor({
             ),
             actionsHost,
           )}
-        {error || (app.saved && !activeUrl) ? (
+        {verified && !checking && !writing && (
+          <div className="@container flex flex-wrap items-center gap-2 border-b p-2 text-sm">
+            <span className="hidden wrap-anywhere @xs:block">
+              {gt("Changes to {name} are ready.", { name: app.name })}
+            </span>
+            <Button
+              size="sm-multiline"
+              variant="outline"
+              className="max-w-full"
+              onClick={() => acceptPreview(verified)}
+            >
+              {gt("Review changes")}
+            </Button>
+          </div>
+        )}
+        {checking ? (
+          <div
+            role="status"
+            className="flex flex-wrap items-center gap-2 border-b p-2 text-sm wrap-anywhere text-muted-foreground"
+          >
+            <T>Checking your changes…</T>
+            {busy && recovery.open && (
+              <Button
+                size="sm-multiline"
+                variant="outline"
+                className="max-w-full"
+                onClick={recovery.open}
+              >
+                {gt("Open repair chat")}
+              </Button>
+            )}
+          </div>
+        ) : error || (app.saved && !activeUrl) ? (
           <p role="alert" className="border-b px-4 py-2 text-sm text-destructive">
             {error || gt("Could not reopen this app. Try again from My Apps.")}
           </p>
@@ -786,6 +1007,7 @@ export function LocalAppEditor({
               key={revision}
               title={app.name}
               data-launcher-app-frame=""
+              data-editor-id={app.id}
               className="min-h-0 w-full flex-1 border-0"
               sandbox={
                 activeDownloads

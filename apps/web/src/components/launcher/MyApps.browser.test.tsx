@@ -1,3 +1,5 @@
+import "../../../test/storeAgent";
+import { sourcePackages } from "@agent-native/shell/sourcePackages";
 import { loadStoreFont } from "./storeTestFont";
 import "~/index.css";
 import {
@@ -15,6 +17,9 @@ import { applyThemeColorPreview, getDefaultThemeColors } from "~/themePalette";
 import { refreshTheme } from "~/hooks/useTheme";
 import { TooltipProvider } from "../ui/tooltip";
 import { source } from "./sourceClient";
+import { appControl } from "./liveAppState";
+import { acquireFromChat } from "./installChat";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { LauncherHome } from "./LauncherHome";
 import {
   acquire,
@@ -22,27 +27,40 @@ import {
   activeEditor,
   closeEditor,
   editors,
+  rememberNativeInstall,
   removeEditor,
+  recordLaunch,
+  setWorkspaceInstalled,
   selectLauncherPage,
 } from "./library";
 
-const { ensure, localList, create, chat } = vi.hoisted(() => {
+const { ensure, localList, create, chat, cliAction, native, reviewed } = vi.hoisted(() => {
   const ensure = vi.fn();
   vi.stubGlobal("launcherPackages", { ensure, remove: vi.fn() });
-  return { ensure, localList: vi.fn(), create: vi.fn(), chat: vi.fn() };
+  return {
+    ensure,
+    reviewed: vi.fn().mockReturnValue([]),
+    cliAction: vi.fn(),
+    native: vi.fn(),
+    localList: vi.fn(),
+    create: vi.fn(),
+    chat: vi.fn(),
+  };
 });
 vi.mock("./sourceClient", () => ({
   subscribeToT3Update: vi.fn(),
   hasT3: true,
   hasSource: true,
-  source: vi.fn(async ({ action }) => {
+  source: vi.fn(async ({ action, enabled }) => {
     if (action === "create") return create();
     if (action === "localList") return localList();
     if (action === "localOpen") return { url: "t3code://app.localapp.invalid/" };
-    if (action === "cliOpen") return { opened: true };
+    if (action === "cliOpen" || action === "cliRemoveMod") return cliAction();
+    if (action === "nativeExternalStatus" || action === "nativeExternalSetMod")
+      return native(enabled);
     if (action === "catalog") return { mods: [], base: "test", editorPatches: [] };
     if (action === "communityList") return { listings: [] };
-    return { reviewedStatus: { items: [], busy: false, canRetry: false } };
+    return { reviewedStatus: { items: reviewed(), busy: false, canRetry: false } };
   }),
 }));
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => chat }));
@@ -60,7 +78,7 @@ const view = (open = vi.fn(), apps: readonly ShellAppEntry[] = entries) => (
   </GTProvider>
 );
 
-it("starts empty despite the bundled catalog and returns from Get with just the acquired app", async () => {
+it("keeps the bundled catalog out of empty My Apps and separates Store search results", async () => {
   const apps = Promise.withResolvers<{ apps: never[] }>();
   localList.mockResolvedValue({ apps: [] }).mockReturnValueOnce(apps.promise);
   selectLauncherPage("home");
@@ -77,12 +95,12 @@ it("starts empty despite the bundled catalog and returns from Get with just the 
   for (const width of [360, 1160]) {
     await page.viewport(width, 760);
     for (const theme of ["light", "dark"] as const) {
-      applyThemeColorPreview(getDefaultThemeColors(theme), theme);
+      applyThemeColorPreview(getDefaultThemeColors(theme), theme, undefined);
       await expect.element(empty).toBeVisible();
       await expect.element(button("Create new app")).toBeEnabled();
       await expect.element(button("Import")).toBeEnabled();
       await expect.element(button("Browse Store")).toBeEnabled();
-      expect(main.querySelectorAll("[data-art], button[aria-busy], article")).toHaveLength(0);
+      expect(main.querySelectorAll("[data-art]")).toHaveLength(8);
       // Store apps appear only in the separate Recommended apps section below the empty state.
       const recommended = screen.getByRole("region", { name: "Recommended apps" });
       await expect.element(recommended).toBeVisible();
@@ -99,14 +117,53 @@ it("starts empty despite the bundled catalog and returns from Get with just the 
     }
   }
   const search = screen.getByRole("searchbox");
+  const suggestions = screen.getByRole("region", { name: "In the Store" });
+  for (const width of [360, 1160]) {
+    await page.viewport(width, 760);
+    for (const theme of ["light", "dark"] as const) {
+      applyThemeColorPreview(getDefaultThemeColors(theme), theme, undefined);
+      await search.fill("t3 cod");
+      await expect
+        .element(suggestions.getByRole("button", { name: "Get T3 Code", exact: true }))
+        .toBeVisible();
+      expect(main.scrollWidth).toBeLessThanOrEqual(main.clientWidth + 1);
+      await page.screenshot({ element: main, path: `test-results/search-${width}-${theme}.png` });
+    }
+  }
+  await suggestions.getByRole("button", { name: /^T3 Code / }).click();
+  await screen.getByRole("button", { name: "Back", exact: true }).click();
+  await expect.element(search).toHaveValue("t3 cod");
+  await search.fill("qzzxyqzzxy");
+  await expect.element(screen.getByText("No matches in My Apps")).toBeVisible();
+  expect(suggestions.query()).toBeNull();
+  await page.screenshot({ element: main, path: "test-results/search-no-matches.png" });
+  await button("Clear search").click();
+  await expect.element(empty).toBeVisible();
   for (const query of ["Mail", "FigCraft", "photoshop", "excalidrw", "compress png"]) {
     await search.fill(query);
-    await expect.element(screen.getByText("No apps found.")).toBeVisible();
+    await expect.element(screen.getByText("No matches in My Apps")).toBeVisible();
     expect(empty.query()).toBeNull();
     expect(button("Browse Store").query()).toBeNull();
     expect(screen.getByRole("region", { name: "Recommended apps" }).query()).toBeNull();
   }
   await search.fill("");
+  await expect.element(empty).toBeVisible();
+});
+
+it("returns from Get with just the acquired app in My Apps and Installed", async () => {
+  localList.mockResolvedValue({ apps: [] });
+  selectLauncherPage("home");
+  await page.viewport(1160, 760);
+  onTestFinished(() => refreshTheme());
+  applyThemeColorPreview(getDefaultThemeColors("dark"), "dark", undefined);
+  await using screen = await render(view());
+  await loadStoreFont();
+  const button = (name: string) => screen.getByRole("button", { name, exact: true });
+  const empty = screen.getByRole("heading", { name: "Add your first app to My Apps" });
+  const search = screen.getByRole("searchbox");
+  const suggestions = screen.getByRole("region", { name: "In the Store" });
+  const main = screen.getByRole("main").element();
+  await expect.element(empty).toBeVisible();
   await button("Browse Store").click();
   await expect
     .element(screen.getByRole("tab", { name: "Discover" }))
@@ -131,8 +188,11 @@ it("starts empty despite the bundled catalog and returns from Get with just the 
       element: screen.getByRole("main").element(),
       path: "test-results/my-apps-after-get.png",
     });
-    await search.fill("FigCraft");
+    await search.fill("craft");
     await expect.element(button("Open FigCraft")).toBeVisible();
+    await expect.element(suggestions.getByText("PhotoCraft", { exact: true })).toBeVisible();
+    expect(suggestions.getByText("FigCraft", { exact: true }).query()).toBeNull();
+    await page.screenshot({ element: main, path: "test-results/search-mixed.png" });
     await search.fill("");
     await act(() => selectLauncherPage("store"));
     await screen.getByRole("tab", { name: "Installed" }).click();
@@ -145,9 +205,11 @@ it("starts empty despite the bundled catalog and returns from Get with just the 
   await expect.element(empty).toBeVisible();
 });
 
-it("shows local projects and pins without including other discovered apps", async () => {
+it("shows local projects without treating pins or recent opens as installs", async () => {
   localList.mockResolvedValue({
     apps: [
+      { id: "agent-native-desktop", name: "Host" },
+      { id: "same-name", name: "Agent-Native" },
       { id: "project", name: "My project", draft: true },
       { id: "repo", name: "Imported repo" },
     ],
@@ -157,10 +219,15 @@ it("shows local projects and pins without including other discovered apps", asyn
   const tile = screen.getByRole("button", { name: "Agent-Native Mail", exact: true });
   await expect.element(screen.getByRole("button", { name: "My project" })).toBeVisible();
   await expect.element(screen.getByRole("button", { name: "Imported repo" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Host", exact: true }).query()).toBeNull();
+  await expect
+    .element(screen.getByRole("button", { name: "Agent-Native", exact: true }))
+    .toBeVisible();
   expect(tile.query()).toBeNull();
   await act(() => togglePinnedApp(mail));
   try {
-    await expect.element(tile).toBeVisible();
+    await act(() => recordLaunch(mail));
+    expect(tile.query()).toBeNull();
   } finally {
     await act(() => togglePinnedApp(mail));
   }
@@ -178,6 +245,13 @@ it("opens a saved Desktop project from its shortcut ID only after it is saved", 
   closeEditor("local:" + id);
 });
 
+const context = {
+  threadId: "fixture",
+  threadKey: "local:fixture",
+  current: () => true,
+  installReviewed: vi.fn(),
+};
+
 it("opens CLI copies by registry ID and refreshes their installed mods on focus", async () => {
   const id = "cli-" + "a".repeat(64);
   const app = { id, name: "Canvas", cliMods: [{ id: "grid", name: "Snap to grid" }] };
@@ -192,7 +266,7 @@ it("opens CLI copies by registry ID and refreshes their installed mods on focus"
     for (const width of [360, 1160]) {
       await page.viewport(width, 760);
       for (const theme of ["light", "dark"] as const) {
-        applyThemeColorPreview(getDefaultThemeColors(theme), theme);
+        applyThemeColorPreview(getDefaultThemeColors(theme), theme, undefined);
         const main = screen.getByRole("main").element();
         expect(main.scrollWidth).toBeLessThanOrEqual(main.clientWidth + 1);
         await page.screenshot({
@@ -203,15 +277,56 @@ it("opens CLI copies by registry ID and refreshes their installed mods on focus"
     }
   }
   await capture("home");
-  expect((await acquireById(id, "open")).status).toBe("unavailable");
+  const thread = { environmentId: EnvironmentId.make("local"), threadId: ThreadId.make("fixture") };
+  const open = (key: string) => acquireFromChat(thread, key, "open", () => true);
+  expect(await open("an-mod")).toMatchObject({
+    status: "choose",
+    choices: [{ id, name: "Canvas (an-mod)" }],
+  });
+  expect((await open("cli-" + "b".repeat(64))).status).toBe("unavailable");
+  expect((await acquireById(id, "get")).status).toBe("unavailable");
+  expect((await acquireById(id, "pin_to_dock")).status).toBe("unavailable");
   expect(source).not.toHaveBeenCalledWith({ action: "cliOpen", id });
+  const visible = vi.fn().mockReturnValueOnce(true).mockReturnValue(false);
+  expect((await acquireFromChat(thread, id, "open", visible)).status).toBe("unavailable");
+  expect(cliAction).not.toHaveBeenCalled();
+  cliAction
+    .mockResolvedValue({ opened: true })
+    .mockResolvedValueOnce({})
+    .mockResolvedValueOnce({ opened: false });
+  expect((await open(id)).status).toBe("failed");
+  expect((await open(id)).status).toBe("declined");
+  expect((await open(id)).status).toBe("opened");
   await tile.click();
-  expect(source).toHaveBeenCalledWith({ action: "cliOpen", id });
+  expect(vi.mocked(source).mock.calls.filter(([request]) => request.action === "cliOpen")).toEqual(
+    Array.from({ length: 4 }, () => [{ action: "cliOpen", id }]),
+  );
   expect(activeEditor()).toBeNull();
   await act(() => selectLauncherPage("store"));
   await screen.getByRole("tab", { name: "Installed" }).click();
   await expect.element(screen.getByText("Snap to grid")).toBeVisible();
   await capture("installed");
+  const mods = () => appControl({ action: "listMods", app: id }, context);
+  expect(await mods()).toMatchObject({ status: "ok", mods: [{ id: "grid", installed: true }] });
+  const manage = screen.getByRole("button", { name: "Manage Snap to grid" });
+  await manage.click();
+  cliAction.mockResolvedValueOnce({ applied: false });
+  await page.getByRole("menuitem", { name: "Uninstall mod" }).click();
+  expect(source).toHaveBeenCalledWith({ action: "cliRemoveMod", id, ids: ["grid"] });
+  await expect.element(manage).toBeEnabled();
+  cliAction.mockImplementationOnce(() => {
+    localList.mockResolvedValue({ apps: [{ ...app, cliMods: [] }] });
+    return { applied: true };
+  });
+  expect((await appControl({ action: "removeMod", app: id, mods: ["grid"] }, context)).status).toBe(
+    "ok",
+  );
+  await expect.element(manage).not.toBeInTheDocument();
+  localList.mockResolvedValue({ apps: [app] });
+  await act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await expect.element(manage).toBeVisible();
   localList.mockResolvedValue({ apps: [{ ...app, cliMods: [] }] });
   await act(() => {
     window.dispatchEvent(new Event("focus"));
@@ -220,7 +335,7 @@ it("opens CLI copies by registry ID and refreshes their installed mods on focus"
   await act(() => selectLauncherPage("home"));
 });
 
-it("adds a workspace app only after a successful open and only for its profile", async () => {
+it("registers Get before opening, even if the first open fails, and only for that profile", async () => {
   localList.mockResolvedValue({ apps: [] });
   const open = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
   const other = {
@@ -232,17 +347,18 @@ it("adds a workspace app only after a successful open and only for its profile",
   selectLauncherPage("home");
   await using screen = await render(view(open, [...entries, other]));
   const tile = screen.getByRole("button", { name: "Agent-Native Mail", exact: true });
-  for (const success of [false, true]) {
-    await screen.getByRole("button", { name: "Browse Store" }).click();
+  onTestFinished(() => {
+    setWorkspaceInstalled(mail, false);
+  });
+  for (const action of ["Get", "Open"]) {
+    await act(() => selectLauncherPage("store"));
     await screen
-      .getByRole("button", { name: "Open Agent-Native Mail", exact: true })
+      .getByRole("button", { name: action + " Agent-Native Mail", exact: true })
       .first()
       .click();
     expect(open).toHaveBeenLastCalledWith(mail);
     await act(() => selectLauncherPage("home"));
-    if (!success)
-      await expect.element(screen.getByText("Add your first app to My Apps")).toBeVisible();
-    else await expect.element(tile).toBeVisible();
+    await expect.element(tile).toBeVisible();
     expect(screen.getByRole("button", { name: /Other Mail/ }).query()).toBeNull();
   }
 
@@ -286,4 +402,94 @@ it("retries the editing chat for the same new app after the launcher remounts", 
     "/projects/app-one/workspace",
     "/projects/app-one/workspace",
   ]);
+});
+
+it("uses Ghostty's saved Toggle tabs choice in Installed and chat", async () => {
+  let enabled = true;
+  native.mockImplementation((next?: boolean) => {
+    enabled = next ?? enabled;
+    return {
+      nativeExternal: {
+        id: "ghostty",
+        installed: true,
+        mods: [{ id: "toggle-tabs", name: "Toggle tabs", summary: "Switch tabs", enabled }],
+      },
+    };
+  });
+  localList.mockResolvedValue({ apps: [] });
+  rememberNativeInstall("ghostty", "1");
+  selectLauncherPage("store");
+  await using screen = await render(view());
+  await screen.getByRole("tab", { name: "Installed" }).click();
+  const row = screen.getByRole("button", { name: "Manage Toggle tabs" });
+  await expect.element(row).toBeVisible();
+  const mods = () => appControl({ action: "listMods", app: "ghostty" }, context);
+  expect((await mods()).mods).toContainEqual(
+    expect.objectContaining({ id: "toggle-tabs", installed: true }),
+  );
+  await row.click();
+  await page.getByRole("menuitem", { name: "Uninstall mod" }).click();
+  await expect.element(row).not.toBeInTheDocument();
+  expect((await mods()).mods).toContainEqual(
+    expect.objectContaining({ id: "toggle-tabs", installed: false }),
+  );
+  enabled = true;
+  await act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await expect.element(row).toBeVisible();
+  expect(
+    (await appControl({ action: "removeMod", app: "ghostty", mods: ["toggle-tabs"] }, context))
+      .status,
+  ).toBe("ok");
+  await expect.element(row).not.toBeInTheDocument();
+  await act(() => selectLauncherPage("home"));
+});
+
+it("reports the same Store mod titles to chat and Installed", async () => {
+  const rows = [
+    { appId: "excalidraw", name: "Excalidraw", key: "excalidraw-code", title: "Code window" },
+    { appId: "figcraft", name: "FigCraft", key: "figcraft-classic", title: "Classic UI" },
+  ] as const;
+  const saved = rows.map(({ appId, name, key }) => ({
+    appId,
+    name,
+    id: appId + ":" + sourcePackages[key].patchId,
+    installed: true,
+    description: "",
+    phase: "idle",
+    canUndo: false,
+  }));
+  reviewed.mockReturnValue(saved);
+  onTestFinished(() => {
+    reviewed.mockReturnValue([]);
+  });
+  for (const { appId, title } of rows) {
+    const result = await appControl({ action: "listMods", app: appId }, context);
+    expect(result.mods).toContainEqual(expect.objectContaining({ title, installed: true }));
+  }
+  selectLauncherPage("store");
+  await using screen = await render(view());
+  await screen.getByRole("tab", { name: "Installed" }).click();
+  for (const { title } of rows)
+    await expect.element(screen.getByText(title, { exact: true })).toBeVisible();
+  await act(() => selectLauncherPage("home"));
+});
+
+it("opens Discover from Recommended apps without restoring a previous Store search", async () => {
+  localList.mockResolvedValue({ apps: [] });
+  selectLauncherPage("home");
+  await using screen = await render(view());
+  const viewAll = screen
+    .getByRole("region", { name: "Recommended apps" })
+    .getByRole("button", { name: "See all" });
+  const discover = screen.getByRole("tab", { name: "Discover" });
+  await viewAll.click();
+  await expect.element(discover).toHaveAttribute("aria-selected", "true");
+  await screen.getByRole("tab", { name: "Apps", exact: true }).click();
+  await screen.getByRole("searchbox").fill("photocraft");
+  await act(() => selectLauncherPage("home"));
+  await viewAll.click();
+  await expect.element(discover).toHaveAttribute("aria-selected", "true");
+  await expect.element(screen.getByRole("searchbox")).toHaveValue("");
 });

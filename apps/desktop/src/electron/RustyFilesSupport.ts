@@ -35,6 +35,13 @@ export const RUSTYFILES_NATIVE_MANIFEST = cocoaManifest({
   },
   mods: [
     {
+      id: "compare-folders",
+      name: "Compare folders",
+      summary: "Find missing and changed files in two folders from the menu bar.",
+      menuBar: true,
+      defaults: {},
+    },
+    {
       id: "solid-surface",
       name: "Solid windows",
       summary: "Use an opaque window background for better contrast.",

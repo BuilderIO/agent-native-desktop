@@ -8,11 +8,7 @@ import {
   WorkspaceAppHost,
   WorkspaceAppSurface,
   WorkspaceAppLayout,
-  SidebarApps,
-  groupWorkspaceApps,
-  type SidebarAppsLabels,
   shellAppKey,
-  useWorkspaceApp,
   currentWorkspaceAppMode,
   currentAppSelection,
   peekWorkspaceAppView,
@@ -34,7 +30,8 @@ import {
 } from "@agent-native/shell";
 import { LAYOUT_PREFERENCES_KEY, layoutStorage } from "@agent-native/shell/layoutPreferences";
 import { GTProvider } from "gt-react";
-import { expect, it, vi } from "vite-plus/test";
+import { expect, it, onTestFinished, vi } from "vite-plus/test";
+import { setWorkspaceInstalled } from "../../launcher/library";
 import { userEvent } from "vite-plus/test/browser";
 
 import { resolveReopenAppChat } from "~/lib/appChat.logic";
@@ -371,56 +368,6 @@ it("keeps an existing guest wrapper in place when a warm switch reorders the ret
   expect(closeWorkspaceApp).not.toHaveBeenCalled();
 });
 
-const SIDEBAR_APPS_LABELS: SidebarAppsLabels = {
-  apps: "Apps",
-  pinned: "Pinned",
-  pinnedHint: "Apps you pinned, from any workspace",
-  pin: (entry) => `Pin ${entry.displayName}`,
-  unpin: (entry) => `Unpin ${entry.displayName}`,
-  pinTooltip: "Pin",
-  unpinTooltip: "Unpin",
-  manage: (workspace) => `Manage ${workspace}`,
-  manageTooltip: "Manage workspace",
-  noApps: "No apps in this workspace yet",
-};
-
-function SelectedCatalog() {
-  const selected = useWorkspaceApp();
-  return (
-    <SidebarApps
-      groups={groupWorkspaceApps(entries, [], [])}
-      labels={SIDEBAR_APPS_LABELS}
-      isPinned={() => false}
-      onTogglePin={() => undefined}
-      onManageWorkspace={() => undefined}
-      renderTooltip={(_label, control) => control}
-      onOpen={(entry) => void openWorkspaceApp(entry, "fullPage")}
-      selectedKey={selected ? shellAppKey(selected) : null}
-    />
-  );
-}
-
-it("opens sidebar apps full-page and highlights clicks and host selection changes", async () => {
-  installBridge();
-  await openWorkspaceApp(entries[0]!, "panel");
-  await using screen = await render(<SelectedCatalog />, { router: false });
-  const mail = screen.getByRole("button", { name: "Agent-Native Mail", exact: true });
-  await mail.click();
-  expect(currentWorkspaceAppMode()).toBe("fullPage");
-  await expect.element(mail).toHaveAttribute("aria-current", "page");
-  await expect.element(mail).toHaveClass("bg-sidebar-row-active");
-  const calendar = screen.getByRole("button", { name: "Agent-Native Calendar", exact: true });
-  await calendar.click();
-  expect(currentWorkspaceAppMode()).toBe("fullPage");
-  await expect.element(calendar).toHaveAttribute("aria-current", "page");
-  await expect.element(mail).not.toHaveAttribute("aria-current");
-  await act(async () => {
-    await openWorkspaceApp(entries[0]!);
-  });
-  await expect.element(mail).toHaveAttribute("aria-current", "page");
-  await expect.element(calendar).not.toHaveAttribute("aria-current");
-});
-
 it("renders an app with an older bridge without per-guest cache support", async () => {
   Object.defineProperty(window, "desktopBridge", {
     configurable: true,
@@ -641,6 +588,13 @@ it.each(["Clips", "Docs"])(
     installBridge();
     using _catalog = installBuilderCatalog();
     const app = entries.find((entry) => entry.displayName === name)!;
+    for (const entry of entries) {
+      if (!["clips", "design", "content-2"].includes(entry.catalogId ?? "")) continue;
+      setWorkspaceInstalled(entry, true);
+      onTestFinished(() => {
+        setWorkspaceInstalled(entry, false);
+      });
+    }
     const dismiss = vi.fn();
     const pane = (picker: boolean) => (
       <div className="relative h-96 w-full">
@@ -3113,4 +3067,50 @@ it("restores the same chat instead of creating a new one when closing and reopen
     setWorkspaceAppMode(previousMode);
     await closeSelectedWorkspaceApp();
   }
+});
+
+it("recovers an interrupted open in the original guest and waits for a usable page", async () => {
+  installBridge();
+  using _catalog = installBuilderCatalog();
+  const entry = entries.find((app) => app.catalogId === "clips")!;
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+    { router: false },
+  );
+  await act(async () => {
+    await openWorkspaceApp(entry, "panel");
+  });
+  const guest = loadedGuest(screen.container, entry);
+  const frame = document.createElement("iframe");
+  screen.container.append(frame);
+  const page = frame.contentDocument!;
+  const target = entry.url + "/recordings/recovered";
+  const loadURL = vi.fn((url: string) => {
+    guest.setAttribute("src", url);
+    dispatchNavigation(guest, url, 200);
+    page.body.innerHTML = "<main><h1>Team recording</h1><button>Open transcript</button></main>";
+    page.querySelector("button")!.onclick = () => {
+      page.querySelector("h1")!.textContent = "Transcript opened";
+    };
+  });
+  Object.assign(guest, { loadURL });
+  Object.defineProperty(guest, "executeJavaScript", {
+    configurable: true,
+    value: async (script: string) => {
+      if (script.includes("history.pushState")) throw new Error("interrupted");
+      if (!script.includes("beforeunload") && !script.includes("workspaceAppScreen")) return true;
+      const realm = frame.contentWindow as Window & typeof globalThis;
+      return new realm.Function("location", `return ${script}`)(
+        new URL(guest.getAttribute("src")!),
+      );
+    },
+  });
+  await act(async () => {
+    expect(await showWorkspaceAppBesideChat(entry, target)).toBe(true);
+  });
+  expect(loadURL).toHaveBeenCalledExactlyOnceWith(target);
+  expect(loadedGuest(screen.container, entry)).toBe(guest);
+  page.querySelector("button")!.click();
+  expect(page.querySelector("h1")?.textContent).toBe("Transcript opened");
+  expect(screen.container.querySelector('[role="alert"]')).toBeNull();
 });

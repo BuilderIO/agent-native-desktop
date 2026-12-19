@@ -259,7 +259,7 @@ it("updates only the selected Claude and continues once without another sign-in"
     [640, "light"],
   ] as const) {
     await page.viewport(width, 600);
-    applyThemeColorPreview(getDefaultThemeColors(theme), theme);
+    applyThemeColorPreview(getDefaultThemeColors(theme), theme, undefined);
     const button = update.element();
     expect(button.getBoundingClientRect().right).toBeLessThanOrEqual(width);
     expect(button.scrollWidth).toBeLessThanOrEqual(button.clientWidth);
@@ -306,7 +306,7 @@ it("opens Claude sign-in once only after a fresh check says it is needed", async
   await expect.element(screen.getByRole("heading", { name: "Sign in with Claude" })).toBeVisible();
   expect(mocks.start).toHaveBeenCalledExactlyOnceWith({
     environmentId,
-    input: { instanceId: f.instanceId },
+    input: { instanceId: f.instanceId, callbackMode: "client" },
   });
   await act(() => f.show(f.other, f.ready));
   await vi.waitFor(() => expect(f.onDone).toHaveBeenCalledOnce(), { timeout: 3500 });
@@ -497,6 +497,63 @@ it("cancels only the selected provider when Cancel is clicked", async () => {
   expect(bridge.cancelProviderAuthCallback).not.toHaveBeenCalled();
   await act(() => bridge.callback.resolve(callbackUrl));
   await expect.element(screen.getByRole("button", { name: /ChatGPT Connected/ })).toBeVisible();
+});
+
+it("cancels a sign-in whose start acknowledgement arrives after dismissal", async () => {
+  const bridge = setup();
+  const reply = Promise.withResolvers<unknown>();
+  mocks.start.mockReturnValueOnce(reply.promise);
+  using _bridge = stubGlobal("desktopBridge", bridge);
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage environmentId={environmentId} onDone={vi.fn()} embedded />
+    </AppAtomRegistryProvider>,
+  );
+  await screen.getByRole("button", { name: /Claude/ }).click();
+  await vi.waitFor(() => expect(mocks.start).toHaveBeenCalledOnce());
+  await screen.unmount();
+  expect(mocks.cancel).not.toHaveBeenCalled();
+  await act(async () => {
+    reply.resolve({
+      _tag: "Success",
+      value: {
+        instanceId: claudeId,
+        flowId: "late-flow",
+        phase: "waiting",
+        authorizationUrl: null,
+        expiresAt: null,
+        message: null,
+        interaction: null,
+        credentialOwner: "provider",
+      } satisfies ProviderAuthState,
+    });
+    await reply.promise;
+  });
+  expect(mocks.cancel).toHaveBeenCalledExactlyOnceWith({
+    environmentId,
+    input: { instanceId: claudeId, flowId: "late-flow" },
+  });
+});
+
+it("cancels a pending Claude sign-in when the Connect AI modal is dismissed without Cancel", async () => {
+  const bridge = setup();
+  using _bridge = stubGlobal("desktopBridge", bridge);
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage environmentId={environmentId} onDone={vi.fn()} embedded />
+    </AppAtomRegistryProvider>,
+  );
+
+  await screen.getByRole("button", { name: /Claude/ }).click();
+  await expect.element(screen.getByRole("button", { name: "Cancel" })).toBeVisible();
+  expect(mocks.cancel).not.toHaveBeenCalled();
+
+  await screen.unmount();
+
+  expect(mocks.cancel).toHaveBeenCalledExactlyOnceWith({
+    environmentId,
+    input: { instanceId: claudeId, flowId: claudeId },
+  });
 });
 
 it("reopens a failed ChatGPT handoff and ignores a late callback after cancellation", async () => {
@@ -691,6 +748,49 @@ it("keeps the ChatGPT paste box open after a rejected paste, then retires the li
   expect(mocks.complete).toHaveBeenCalledTimes(2);
 });
 
+it("opens Claude in the client and retries a failed browser launch without starting another login", async () => {
+  const bridge = setup();
+  const openExternal = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+  using _bridge = stubGlobal("desktopBridge", { ...bridge, openExternal });
+  const url = "https://claude.ai/oauth/authorize";
+  mocks.start.mockResolvedValueOnce({
+    _tag: "Success",
+    value: {
+      instanceId: claudeId,
+      flowId: "claude-local",
+      phase: "waiting",
+      authorizationUrl: url,
+      interaction: {
+        type: "browser",
+        id: "claude-local",
+        url,
+        requiresConsent: false,
+        callbackKind: "code",
+        acceptsCallback: false,
+      },
+      expiresAt: null,
+      message: null,
+      credentialOwner: "provider",
+    } satisfies ProviderAuthState,
+  });
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage environmentId={environmentId} onDone={vi.fn()} />
+    </AppAtomRegistryProvider>,
+  );
+  await screen.getByRole("button", { name: /Claude/ }).click();
+  await expect.element(screen.getByRole("alert")).toBeVisible();
+  expect(openExternal).toHaveBeenCalledExactlyOnceWith(url);
+  await expect
+    .element(screen.getByRole("button", { name: "Have a sign-in code?" }))
+    .not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Open sign-in page" }).click();
+  await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
+  expect(openExternal).toHaveBeenCalledTimes(2);
+  expect(mocks.start).toHaveBeenCalledOnce();
+  expect(bridge.receiveProviderAuthCallback).not.toHaveBeenCalled();
+});
+
 it("keeps the Claude code box open after a partial code and accepts the full one", async () => {
   const bridge = setup();
   mocks.complete.mockReset().mockResolvedValue({ _tag: "Success", value: {} });
@@ -861,6 +961,38 @@ it("opens the desktop store without checking an account or requesting permission
   expect(mocks.start).not.toHaveBeenCalled();
 });
 
+it.each([
+  ["welcome", false, false],
+  ["settings", false, true],
+  ["connect_ai", true, true],
+] as const)(
+  "attributes plan events to %s without forwarding request context",
+  async (source, embedded, canExit) => {
+    using analytics = captureOnboarding();
+    const { onDone, bridge } = renderWithAccount({ status: "signed-out" });
+    using _bridge = bridge;
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <SimpleOnboardingPage
+          environmentId={environmentId}
+          embedded={embedded}
+          context="private context"
+          onDone={onDone}
+          {...(canExit ? { onExit: vi.fn() } : {})}
+          onMoreProviders={vi.fn()}
+        />
+      </AppAtomRegistryProvider>,
+    );
+    await screen.getByRole("button", { name: "More providers" }).click();
+    expect(analytics.events.map(({ properties }) => properties?.source)).toEqual([
+      source,
+      source,
+      source,
+    ]);
+    expect(JSON.stringify(analytics.events)).not.toContain("private context");
+  },
+);
+
 it("hides Explore without AI in the Connect AI modal but keeps it on the full page", async () => {
   const { onDone, bridge } = renderWithAccount({ status: "signed-out" });
   using _bridge = bridge;
@@ -883,6 +1015,28 @@ it("hides Explore without AI in the Connect AI modal but keeps it on the full pa
   await expect.element(page_.getByRole("button", explore)).toBeVisible();
 });
 
+it("passes the current router to a pending Get when choosing More providers", async () => {
+  const { onDone, bridge } = renderWithAccount({ status: "signed-out" });
+  using _bridge = bridge;
+  const onExit = vi.fn();
+  const onMoreProviders = vi.fn();
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage
+        embedded
+        environmentId={environmentId}
+        onDone={onDone}
+        onExit={onExit}
+        onMoreProviders={onMoreProviders}
+      />
+    </AppAtomRegistryProvider>,
+  );
+  await screen.getByRole("button", { name: "More providers" }).click();
+  expect(onMoreProviders).toHaveBeenCalledExactlyOnceWith(screen.router);
+  expect(onExit).not.toHaveBeenCalled();
+  expect(onDone).not.toHaveBeenCalled();
+});
+
 it("hands other harnesses to the Settings provider setup without finishing onboarding", async () => {
   using analytics = captureOnboarding();
   const { onDone, bridge } = renderWithAccount({ status: "signed-out" });
@@ -901,7 +1055,7 @@ it("hands other harnesses to the Settings provider setup without finishing onboa
   expect(analytics.events.slice(2)).toEqual([
     {
       event: "onboarding.plan_selected",
-      properties: { plan: "more_providers", alreadyConnected: false },
+      properties: { plan: "more_providers", alreadyConnected: false, source: "welcome" },
     },
   ]);
 });
@@ -945,10 +1099,18 @@ it("shows Continue on both connected plans and retries a failed store transition
   await chatgpt.click();
   await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
   expect(onDone).toHaveBeenCalledTimes(2);
+  expect(
+    analytics.events.find(({ event }) => event === "onboarding.plan_failed")?.properties,
+  ).toEqual({
+    source: "welcome",
+    plan: "chatgpt",
+    stage: "finish",
+  });
   expect(analytics.events.map(({ event }) => event)).toEqual([
     "onboarding.started",
     "onboarding.stage_viewed",
     "onboarding.plan_selected",
+    "onboarding.plan_failed",
     "onboarding.plan_selected",
     "onboarding.plan_connected",
   ]);

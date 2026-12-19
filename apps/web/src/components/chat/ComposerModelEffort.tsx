@@ -11,7 +11,6 @@ import { msg, T, useGT, useMessages } from "gt-react";
 import { CheckIcon, ChevronRightIcon, ChevronUpIcon, WorkflowIcon } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, use, useRef, useState } from "react";
 
-import { IS_AGENT_NATIVE } from "~/branding";
 import { m, type MessageResolver } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
 import {
@@ -685,11 +684,14 @@ function PermissionsMenu(props: {
 }) {
   const gt = useGT();
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
   const current = props.options.find((option) => option.mode === props.runtimeMode);
   if (!current) return null;
   const CurrentIcon = current.icon;
   return (
     <Menu
+      open={menuOpen}
+      onOpenChange={setMenuOpen}
       onOpenChangeComplete={(open) => {
         if (open) focusCheckedPermission(triggerRef.current);
       }}
@@ -706,14 +708,32 @@ function PermissionsMenu(props: {
         }
       >
         <CurrentIcon aria-hidden="true" className="size-3.5" />
-        {!IS_AGENT_NATIVE && (
-          <>
-            {current.label}
-            <ChevronUpIcon aria-hidden="true" className="size-3" />
-          </>
-        )}
+        {current.label}
+        <ChevronUpIcon aria-hidden="true" className="size-3" />
       </MenuTrigger>
-      <MenuPopup side="top" align="end" {...composerFloatingLayerProps}>
+      <MenuPopup
+        side="top"
+        align="end"
+        {...composerFloatingLayerProps}
+        onBlur={(event) => {
+          // Base UI skips focus-out dismissal when focus returns to the pre-open trigger.
+          if (
+            event.relatedTarget instanceof Node &&
+            !event.currentTarget.contains(event.relatedTarget) &&
+            !triggerRef.current?.contains(event.relatedTarget)
+          ) {
+            setMenuOpen(false);
+          }
+        }}
+        onKeyDown={(event) => {
+          const modified = event.shiftKey || event.altKey || event.ctrlKey || event.metaKey;
+          if (event.key !== "Tab" || modified) return;
+          // Tab past the last footer item hits the popover's guard and focuses its trigger.
+          event.preventDefault();
+          setMenuOpen(false);
+          triggerRef.current?.focus();
+        }}
+      >
         <ComposerPermissionsSection
           runtimeMode={props.runtimeMode}
           runtimeModeOptions={props.options}

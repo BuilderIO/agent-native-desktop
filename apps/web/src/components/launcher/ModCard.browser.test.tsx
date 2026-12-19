@@ -6,28 +6,36 @@ import { render } from "../../../test/render";
 import { page, userEvent } from "vite-plus/test/browser";
 import { applyThemeColorPreview, getDefaultThemeColors } from "~/themePalette";
 import { refreshTheme } from "~/hooks/useTheme";
-import { modImages } from "./ModArtwork";
+import { sourcePackages } from "@agent-native/shell/sourcePackages";
+import pdfcraftIcon from "./icons/pdfcraft.png";
+import { modIcon, modImages } from "./ModArtwork";
 import { ModCard } from "./ModCard";
 import { galleryImages, ScreenshotGallery } from "./StoreGallery";
 import "~/index.css";
 
-it("shows distinct, readable Pireel artwork for the editor and each caption mod", async () => {
-  const studio = galleryImages("pireel") ?? [];
-  const imported = modImages("pireel-import-captions");
-  const corrected = modImages("pireel-correct-all");
-  expect(modImages("pireel")).toEqual(imported);
-  expect(studio).toHaveLength(3);
-  expect(imported).toHaveLength(2);
-  expect(corrected).toHaveLength(2);
-  const images = new Set([...studio, ...imported, ...corrected]);
-  expect(images.size).toBe(7);
-  for (const url of images) {
-    const image = new Image();
-    image.src = url;
-    await image.decode();
-    expect(image.naturalWidth).toBeGreaterThanOrEqual(640);
-  }
-});
+it.each([
+  ["pireel", "pireel-import-captions", "pireel-correct-all", 3],
+  ["actual-budget", "actual-budget-check-balances", "actual-budget-find-repeats", 2],
+] as const)(
+  "shows distinct, readable artwork for %s and its mods",
+  async (id, first, second, count) => {
+    const studio = galleryImages(id) ?? [];
+    const imported = modImages(first);
+    const corrected = modImages(second);
+    expect(modImages(id)).toEqual(imported);
+    expect(studio).toHaveLength(count);
+    expect(imported).toHaveLength(2);
+    expect(corrected).toHaveLength(2);
+    const images = new Set([...studio, ...imported, ...corrected]);
+    expect(images.size).toBe(count + 4);
+    for (const url of images) {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      expect(image.naturalWidth).toBeGreaterThanOrEqual(640);
+    }
+  },
+);
 
 it("keeps Get, cancellation and removal separate from opening a mod", async () => {
   const get = vi.fn();
@@ -75,6 +83,11 @@ it("keeps Get, cancellation and removal separate from opening a mod", async () =
 });
 
 it("keeps local drafts in their own galleries and omits unrelated setup views", () => {
+  const installed = "pdfcraft:" + sourcePackages["pdfcraft-find-duplicates"].patchId;
+  expect(modIcon(installed)).toBeTruthy();
+  expect(modIcon(installed)).toBe(modIcon("pdfcraft-find-duplicates"));
+  expect(modIcon(installed)).not.toBe(modIcon("pdfcraft-find-blanks"));
+  expect(modImages(installed)).toEqual(galleryImages("pdfcraft-find-duplicates"));
   const images = new Set<string>();
   for (const id of [
     "photocraft:agent-mentions",
@@ -94,6 +107,7 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
     "univer-match-names",
     "openpencil-remap-fonts",
     "pdfcraft-find-blanks",
+    "pdfcraft-find-duplicates",
     "deckcraft-estimate-pacing",
     "deckcraft-flag-overflow",
     "wordcraft-find-repeats",
@@ -217,6 +231,7 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
 });
 
 it.each([
+  ["pdfcraft-find-duplicates", "Find duplicate pages", "Spot repeats in a merged PDF.", "pdfcraft"],
   ["calendar-focus-blocks", "Focus Blocks", "Block focus time", "calendar-2"],
   ["mail-split-pane", "Split Reading Pane", "Read mail beside your inbox.", "mail-2"],
 ])(
@@ -244,7 +259,9 @@ it.each([
     await expect.element(screen.getByText(pitch)).toBeVisible();
     await page.screenshot({ element: card, path: `test-results/tile-${id}.png` });
     const appIcon = card.querySelector<HTMLImageElement>("[aria-hidden] img");
-    expect(appIcon?.getAttribute("src")).toBe(workspaceAppArtwork(appId));
+    expect(appIcon?.getAttribute("src")).toBe(
+      appId === "pdfcraft" ? pdfcraftIcon : workspaceAppArtwork(appId),
+    );
     await screen.getByRole("button", { name, exact: true }).click();
     const group = screen.getByRole("group", { name: "Screenshots" }).element();
     const frames = group.querySelectorAll<HTMLImageElement>('img:not([alt=""])');
@@ -262,7 +279,7 @@ it.each([320, 980])(
   async (width) => {
     await page.viewport(width + 40, 900);
     const theme = width === 320 ? "dark" : "light";
-    applyThemeColorPreview(getDefaultThemeColors(theme), theme);
+    applyThemeColorPreview(getDefaultThemeColors(theme), theme, undefined);
     onTestFinished(() => refreshTheme());
     const id = "browser-element-picker";
     const name = "Browser Element Picker";
@@ -323,7 +340,10 @@ it.each([320, 980])(
     for (const frame of frames) {
       const rect = frame.getBoundingClientRect();
       const img = frame.querySelector("img")!;
-      expect(frame.querySelector<HTMLImageElement>("[aria-hidden] img")?.src).toBe(badge.src);
+      // oracle-change: The app badge identifies the gallery once on its lead image.
+      expect(frame.querySelector<HTMLImageElement>("[aria-hidden] img")?.src).toBe(
+        frame === frames[0] ? badge.src : undefined,
+      );
       await img.decode();
       expect(rect.top).toBeCloseTo(frames[0]!.getBoundingClientRect().top);
       expect(rect.width / rect.height).toBeCloseTo(img.naturalWidth / img.naturalHeight, 2);
@@ -369,7 +389,7 @@ it("stacks sidebar screenshots and reveals the remaining frame without changing 
 });
 
 it("keeps installed mods compact and puts sidebar actions below the title", async () => {
-  applyThemeColorPreview(getDefaultThemeColors("dark"), "dark");
+  applyThemeColorPreview(getDefaultThemeColors("dark"), "dark", undefined);
   onTestFinished(() => refreshTheme());
   const name = "Split Reading Pane";
   const view = (width: number) => (
@@ -436,4 +456,55 @@ it("loads two distinct 16:10 previews for each local diagram and writing command
     }
   }
   expect(seen.size).toBe(12);
+});
+
+it("retains illustrated mods in the native app tab after installation", async () => {
+  const renderCard = (installed: boolean) => (
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ModCard
+        name="Cursor mode"
+        summary="Use familiar shortcuts."
+        appId="zed"
+        promoId="zed:cursor-mode"
+        sidebar
+        installed={installed}
+        onGet={vi.fn()}
+        onRemove={vi.fn()}
+      />
+    </GTProvider>
+  );
+  await using screen = await render(renderCard(false));
+  const card = screen.container.querySelector('[data-mod-card="zed:cursor-mode"]');
+  expect(card).toBeTruthy();
+  await screen.rerender(renderCard(true));
+  expect(screen.container.querySelector('[data-mod-card="zed:cursor-mode"]')).toBe(card);
+  await expect.element(screen.getByRole("button", { name: "Manage Cursor mode" })).toBeEnabled();
+});
+
+it("introduces Check tap zones once and keeps both screenshots accessible", async () => {
+  await page.viewport(1120, 760);
+  const summary = "Highlight small or overlapping touch targets.";
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ModCard
+        detailOnly
+        name="Check tap zones"
+        appName="Design"
+        appId="design"
+        promoId="design-check-tap-zones"
+        summary={summary}
+        installed={false}
+        onGet={vi.fn()}
+      />
+    </GTProvider>,
+  );
+  const group = screen.getByRole("group", { name: "Screenshots" });
+  expect(group.getByRole("button", { name: /Enlarge/ }).elements()).toHaveLength(2);
+  expect(group.element().textContent).not.toContain("Screenshots");
+  expect(screen.getByText(summary, { exact: true }).elements()).toHaveLength(1);
+  await Promise.all(Array.from(group.element().querySelectorAll("img"), (img) => img.decode()));
+  await page.screenshot({
+    element: screen.getByRole("article").element(),
+    path: "test-results/design-gallery.png",
+  });
 });

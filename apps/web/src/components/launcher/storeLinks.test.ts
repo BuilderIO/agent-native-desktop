@@ -63,7 +63,8 @@ it("resolves every public group against Desktop listings without granting Get", 
     expect(canGet(editor("openslide"))).toBe(true);
     expect(canGet(editor("mailspring"))).toBe(false);
     expect(canGet(editor("worldmonitor"))).toBe(false);
-    for (const id of ["drawdb", "stackedit", "mermaid"]) {
+    const githubEditors = ["drawdb", "stackedit", "mermaid", "svgedit", "graphviz", "jsoncrack"];
+    for (const id of githubEditors) {
       expect(canGet(editor(id))).toBe(true);
       expect(canImportEditor(editor(id))).toBe(false);
     }
@@ -71,8 +72,9 @@ it("resolves every public group against Desktop listings without granting Get", 
     vi.resetModules();
     vi.stubGlobal("launcherPackages", { source, t3Supported: false, macToolsSupported: false });
     const restricted = await import("./library");
-    for (const id of ["drawdb", "stackedit", "mermaid"]) {
+    for (const id of githubEditors) {
       const app = restricted.editors.find((entry) => entry.id === id)!;
+      expect(restricted.canLaunch(app), id).toBe(true);
       expect(restricted.canGet(app)).toBe(false);
       expect(restricted.canImportEditor(app)).toBe(true);
       expect(restricted.supportsStoreMods(id)).toBe(false);
@@ -152,9 +154,16 @@ it("round-trips public mod aliases and nested details", () => {
     "openpencil-agent-mentions",
     "posthog-rotate-dashboards",
     "opencode-review",
+    "opendesign-comments",
+    "opendesign-check-tap-targets",
+    "presenton-comments",
+    "presenton-flag-overflow",
+    "actual-budget-check-balances",
+    "actual-budget-find-repeats",
     "pireel-import-captions",
     "pireel-correct-all",
     "photocraft-darkroom",
+    "figcraft-pdf-page-order",
     "figcraft-simulate-colorblindness",
     "deckcraft-estimate-pacing",
     "deckcraft-flag-overflow",
@@ -205,6 +214,10 @@ it("keeps private IDs, unlisted destinations and actions out of public links", (
   expect(appLink("local:private")).toBeUndefined();
   expect(modLink("photocraft-comments")).toBeUndefined();
   expect(modLink("t3:custom")).toBeUndefined();
+  expect(storeDestination({ tab: "mods", localModId: "excalidraw-code" }).modId).toBe(
+    "excalidraw-code",
+  );
+  expect(storeDestination({ tab: "mods", localModId: "t3:custom" }).modId).toBe("t3:custom");
   expect(storeDestination({ tab: "apps", app: "skyline" }).appId).toBeUndefined();
   expect(storeDestination(readStoreLink(protocol + "app/mail-2")).appId).toBeUndefined();
   expect(storeDestination(readStoreLink(protocol + "mod/private")).modId).toBeUndefined();

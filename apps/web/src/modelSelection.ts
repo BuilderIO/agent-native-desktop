@@ -116,12 +116,8 @@ function readInstanceModelPreferences(
   settings: UnifiedSettings,
   instanceId: ProviderInstanceId,
 ): { readonly hiddenModels: ReadonlyArray<string>; readonly modelOrder: ReadonlyArray<string> } {
-  return (
-    settings.providerModelPreferences?.[instanceId] ?? {
-      hiddenModels: [],
-      modelOrder: [],
-    }
-  );
+  const preferences = settings.providerModelPreferences?.[instanceId];
+  return preferences?.hiddenModels ? preferences : { hiddenModels: [], modelOrder: [] };
 }
 
 function applyInstanceModelPreferences(
@@ -218,6 +214,7 @@ export function getAppModelOptionsForInstance(
   settings: UnifiedSettings,
   entry: ProviderInstanceEntry,
   selectedModel?: string | null,
+  listOptions?: { readonly includeLegacy?: boolean },
 ): AppModelOption[] {
   const options: AppModelOption[] = entry.models
     .filter((model) => !model.isCustom && (!model.isLegacy || model.slug === selectedModel))
@@ -250,6 +247,12 @@ export function getAppModelOptionsForInstance(
       isCustom: true,
       ...(shortName ? { shortName } : {}),
     });
+  }
+
+  if (listOptions?.includeLegacy) {
+    for (const model of legacyBuiltInBySlug.values()) {
+      if (!seen.has(model.slug)) options.push(toAppModelOption(model, entry.driverKind));
+    }
   }
 
   const preferences = readInstanceModelPreferences(settings, entry.instanceId);
@@ -422,6 +425,8 @@ export function selectsPlanAgent(options: ModelSelection["options"]): boolean {
 export function resolveAppModelSelectionState(
   settings: UnifiedSettings,
   providers: ReadonlyArray<ServerProvider>,
+  // Project-scoped entries; snapshots alone carry only the environment's enabled flag.
+  scopedEntries?: ReadonlyArray<ProviderInstanceEntry>,
 ): ModelSelection {
   const selection = settings.textGenerationModelSelection ?? {
     instanceId: DEFAULT_TEXT_GENERATION_INSTANCE_ID,
@@ -430,7 +435,11 @@ export function resolveAppModelSelectionState(
   const supportedProviders = providers.filter(
     (provider) => provider.supportsTextGeneration !== false,
   );
-  const entries = deriveProviderInstanceEntries(supportedProviders);
+  const entries = deriveProviderInstanceEntries(supportedProviders).filter(
+    (entry) =>
+      !scopedEntries ||
+      scopedEntries.some((scoped) => scoped.instanceId === entry.instanceId && scoped.enabled),
+  );
   const selectedEntry = entries.find(
     (entry) => entry.instanceId === selection.instanceId && entry.enabled && entry.isAvailable,
   );

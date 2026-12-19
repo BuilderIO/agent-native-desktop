@@ -67,6 +67,58 @@ describe("custom app origins", () => {
     expect(set).not.toHaveBeenCalled();
   });
 
+  it.each([
+    "/decks-2",
+    "/decks-2/",
+    "/decks-2/sign-in?c=return",
+    "/decks-2/@vite/client",
+    "/decks-2/__desktop_bootstrap.js",
+    "/decks-2/app/routes/index.tsx?t=1",
+    "/decks-2/icons/slides.svg",
+    "/@vite/client",
+  ])(
+    "skips session and registry reads for the public shell and local assets at %s",
+    async (path) => {
+      const get = vi.fn().mockResolvedValue([cookie]);
+      const mode = vi.fn().mockResolvedValue("labs");
+      const session = { cookies: { get } } as unknown as Pick<Session, "cookies">;
+      const headers = {
+        Cookie: "other=identity",
+        "X-Agent-Native-Labs-Session": "forged",
+        Accept: "*/*",
+      };
+      expect(
+        await localAppRequestHeaders(session, "http://127.0.0.1:4321" + path, headers, mode),
+      ).toEqual({ Accept: "*/*" });
+      expect(mode).not.toHaveBeenCalled();
+      expect(get).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps session handling for writes to the app root", async () => {
+    const get = vi.fn().mockResolvedValue([cookie]);
+    const session = { cookies: { get } } as unknown as Pick<Session, "cookies">;
+    expect(
+      await localAppRequestHeaders(
+        session,
+        "http://127.0.0.1:4321/decks-2",
+        {},
+        async () => "labs",
+        "POST",
+      ),
+    ).toHaveProperty("x-agent-native-labs-session");
+  });
+
+  it("keeps authenticated attachment reads and skips empty session headers", async () => {
+    const get = vi.fn().mockResolvedValueOnce([cookie]).mockResolvedValueOnce([]);
+    const session = { cookies: { get } } as unknown as Pick<Session, "cookies">;
+    const url = "http://127.0.0.1:4321/decks-2/api/files/slide.png";
+    expect(await localAppRequestHeaders(session, url, {}, async () => "labs")).toHaveProperty(
+      "x-agent-native-labs-session",
+    );
+    expect(await localAppRequestHeaders(session, url, {}, async () => "labs")).toEqual({});
+  });
+
   it("stores only the Labs UI capability a registered labs preview forwards", async () => {
     const set = vi.fn().mockResolvedValue(undefined);
     const browserSession = { cookies: { get: vi.fn(), set } } as unknown as Pick<

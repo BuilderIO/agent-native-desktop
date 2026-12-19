@@ -45,6 +45,8 @@ import * as DesktopObservability from "../app/DesktopObservability.ts";
 import * as DesktopState from "../app/DesktopState.ts";
 import * as ElectronUpdater from "../electron/ElectronUpdater.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
+import { msg } from "gt-i18n";
+import { m } from "../i18n/messages.ts";
 import * as IpcChannels from "../ipc/channels.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopSshEnvironment from "../ssh/DesktopSshEnvironment.ts";
@@ -722,7 +724,11 @@ export const make = Effect.gen(function* () {
           )(function* (error) {
             const failedAt = yield* currentIsoTimestamp;
             yield* updateState((current) =>
-              reduceDesktopUpdateStateOnCheckFailure(current, error.message, failedAt),
+              reduceDesktopUpdateStateOnCheckFailure(
+                current,
+                m(msg("Check your internet connection or try again later.")),
+                failedAt,
+              ),
             );
             yield* logUpdaterError(error.message, {
               errorTag: error._tag,
@@ -1367,7 +1373,8 @@ export const make = Effect.gen(function* () {
 
           const checkedAt = yield* currentIsoTimestamp;
           const { releaseNotes, omittedReleaseCount } = normalizeDesktopUpdateReleaseNotes(
-            releaseNotesOfOfferedVersion(info),
+            // A mirror's notes come from the offered version's own manifest, not a GitHub feed entry.
+            policy.feedUrl !== undefined ? info.releaseNotes : releaseNotesOfOfferedVersion(info),
             info.version,
             state.channel,
             info.releaseDate,
@@ -1432,7 +1439,15 @@ export const make = Effect.gen(function* () {
       return;
     }
 
-    if (Option.isNone(activeAction)) {
+    // Squirrel can reject an already downloaded ZIP. The download promise can
+    // report the same error again after the retry has become available.
+    if (ElectronUpdater.isMacStagingError(cause)) {
+      if ((yield* Ref.get(updateStateRef)).downloadedVersion !== null) {
+        yield* updateState((current) =>
+          reduceDesktopUpdateStateOnDownloadFailure(current, error.message),
+        );
+      }
+    } else if (Option.isNone(activeAction)) {
       const checkedAt = yield* currentIsoTimestamp;
       yield* updateState(({ trackMismatch: _trackMismatch, ...current }) => ({
         ...current,

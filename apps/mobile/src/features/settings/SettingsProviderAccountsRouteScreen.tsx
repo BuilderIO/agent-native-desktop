@@ -95,7 +95,7 @@ function EnvironmentProviders({
   readonly providers: ReadonlyArray<ServerProvider>;
 }) {
   const accounts = providers.filter(canManageProvider);
-  // Claude has no in-app sign-in; each account is its own instance on a signed-in config folder.
+  // Older hosts only support Claude accounts backed by a signed-in config folder.
   const claudeAccounts = providers.filter(
     (provider) => provider.driver === CLAUDE_DRIVER && !canManageProvider(provider),
   );
@@ -225,7 +225,12 @@ function ProviderAccount({
       }),
     );
   }
+  const callbackIsCode =
+    interaction?.type === "browser" && interaction.callbackKind !== undefined
+      ? interaction.callbackKind === "code"
+      : provider.driver === CLAUDE_DRIVER;
   function field(name: string, label: string, secret: boolean) {
+    const oneTimeCode = name === "callback" && callbackIsCode;
     return (
       <TextInput
         accessibilityLabel={label}
@@ -233,6 +238,9 @@ function ProviderAccount({
         placeholderTextColorClassName="accent-foreground-muted"
         placeholder={label}
         secureTextEntry={secret}
+        autoComplete={oneTimeCode ? "off" : undefined}
+        textContentType={oneTimeCode ? "none" : undefined}
+        importantForAutofill={oneTimeCode ? "no" : undefined}
         autoCapitalize="none"
         autoCorrect={false}
         editable={!disabled}
@@ -492,7 +500,9 @@ function ProviderAccount({
           ) : null}
           {showCallback ? (
             <>
-              {field("callback", gt("Final localhost URL"), false)}
+              {callbackIsCode
+                ? field("callback", gt("Paste sign-in code"), true)
+                : field("callback", gt("Final localhost URL"), false)}
               <SettingsActionRow
                 icon="arrow.right"
                 label={gt("Continue")}

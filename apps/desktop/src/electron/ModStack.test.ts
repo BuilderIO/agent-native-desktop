@@ -33,31 +33,7 @@ function preimages(patches: string[]) {
   return files;
 }
 
-const locales = [
-  "de-DE",
-  "en",
-  "es-ES",
-  "fr-FR",
-  "ja-JP",
-  "ko-KR",
-  "pt-BR",
-  "ru-RU",
-  "sv-SE",
-  "zh-CN",
-];
 const known: Record<string, string[]> = {
-  excalidraw: [
-    ...[
-      "agent-mentions excalidraw-highlight-words",
-      "agent-mentions excalidraw-slides",
-      "highlight-words excalidraw-slides",
-    ].flatMap((pair) =>
-      locales.map((lang) => `excalidraw-${pair} packages/excalidraw/locales/${lang}.json`),
-    ),
-    "excalidraw-code excalidraw-highlight-words packages/excalidraw/components/App.tsx",
-    "excalidraw-code excalidraw-insert-equation packages/excalidraw/components/Actions.tsx",
-    "excalidraw-insert-equation excalidraw-slides packages/excalidraw/types.ts",
-  ],
   openpencil: [
     "openpencil-remap-fonts openpencil-stress-test-text src/app/shell/menu/schema/text.ts",
   ],
@@ -68,6 +44,14 @@ const known: Record<string, string[]> = {
   ),
   squoosh: [
     "squoosh-choose-background squoosh-presets src/client/lazy-app/Compress/Options/style.css",
+  ],
+  opencode: [
+    "opencode-diff-bookmarks opencode-review packages/gui-plugins/src/review/i18n/en.ts",
+    "opencode-diff-bookmarks opencode-review packages/gui-plugins/src/review/panel.tsx",
+    "opencode-diff-bookmarks opencode-review packages/gui-plugins/src/review/renderer.tsx",
+  ],
+  posthog: [
+    "posthog-pin-baseline posthog-rotate-dashboards products/dashboards/frontend/DashboardSceneMenuBar.tsx",
   ],
   figcraft: [
     "figcraft-simulate-colorblindness figcraft-stress-test-text crates/engine/src/cmd/view.rs",
@@ -81,6 +65,8 @@ it.each([
   "materialcraft",
   "effectcraft",
   "squoosh",
+  "opencode",
+  "posthog",
   "figcraft",
   "pdfcraft",
   "notecraft",

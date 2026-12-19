@@ -1,6 +1,7 @@
+import { AUDACITY_MOD_SPECS, syncAudacityMods } from "./AudacityModsSupport.ts";
 import { musicManifest } from "./AudacityMixxxProfile.ts";
 
-export const AUDACITY_NATIVE_MANIFEST = musicManifest({
+const music = musicManifest({
   id: "audacity",
   name: "Audacity",
   version: "4.0.2",
@@ -20,3 +21,23 @@ export const AUDACITY_NATIVE_MANIFEST = musicManifest({
     env: { AU_ALLOW_MULTIPLE_PROCESSES: "1" },
   }),
 });
+
+// Mods are two Nyquist plug-ins in the private profile; the shared music launch stays as is.
+export const AUDACITY_NATIVE_MANIFEST: typeof music = {
+  ...music,
+  mods: AUDACITY_MOD_SPECS,
+  async syncProfile(profile, enabled, state) {
+    return syncAudacityMods(profile, enabled, await music.syncProfile(profile, enabled, state));
+  },
+  async cleanupProfile(profile, state) {
+    try {
+      const cleaned = await syncAudacityMods(profile, new Set(), state);
+      return { state: { ...cleaned, enabledMods: [] }, errors: [] };
+    } catch (error) {
+      return {
+        state,
+        errors: [error instanceof Error ? error.message : "Could not clean up Audacity plug-ins."],
+      };
+    }
+  },
+};

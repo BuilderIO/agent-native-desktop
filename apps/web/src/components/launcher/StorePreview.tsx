@@ -1,81 +1,157 @@
-import { StoreTitle } from "./StoreTitle";
 import { useGT, useMessages } from "gt-react";
-import { ChevronRightIcon } from "lucide-react";
-
+import type { ReactNode } from "react";
+import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { useNavigateToLauncher } from "~/hooks/useNavigateToLauncher";
 import { cn } from "~/lib/utils";
-import { Button } from "../ui/button";
-import { requestStoreDetail } from "./library";
+import type { ShellAppEntry } from "@agent-native/shell";
+import { StoreTitle } from "./StoreTitle";
+import { GitHubStars } from "./ProjectLinks";
+import styles from "./launcher-art.module.css";
+import { requestStoreDetail, editors } from "./library";
 import { AppTile, featureImage } from "./StoreArt";
-import { featuredPitch, featuredStoreApps } from "./storeFeatured";
+import { featuredCount, featuredPitch, featuredStoreApps, editorTagline } from "./storeFeatured";
+import { FeaturedRail, PromoCard, usePromoShuffle } from "./FeaturedRail";
+import { storePalettes, type StorePalette } from "./storePalette";
 
-/** A small Store window for the New chat page: the Store's own picks, each opening its page. */
+export function StoreAppPromo({
+  app,
+  palette,
+  onSelect,
+  action,
+}: {
+  readonly app: ArtcraftApp;
+  readonly palette: StorePalette | undefined;
+  readonly onSelect: (trigger: HTMLElement) => void;
+  readonly action?: ReactNode;
+}) {
+  const gt = useGT();
+  const resolve = useMessages();
+  const pitch = featuredPitch(app.id);
+  return (
+    <PromoCard
+      id={app.id}
+      name={app.name}
+      palette={palette}
+      image={featureImage(app.id)}
+      pitch={pitch ? resolve(pitch) : editorTagline(app, resolve)}
+      cta={gt("View app")}
+      ctaVisible={!action}
+      onSelect={onSelect}
+      action={action}
+    />
+  );
+}
+
+export function StoreAppRow({
+  app,
+  name,
+  badge,
+  summary,
+  onSelect,
+  children,
+}: {
+  readonly app: ArtcraftApp | ShellAppEntry;
+  readonly name: string;
+  readonly badge: ReactNode;
+  readonly summary: ReactNode;
+  readonly onSelect: (trigger: HTMLElement) => void;
+  readonly children?: ReactNode;
+}) {
+  return (
+    <div
+      className={cn(
+        styles.appRow,
+        "relative flex min-w-0 items-center gap-2 border-b border-border/65 py-3",
+      )}
+    >
+      <button
+        type="button"
+        onClick={(event) => onSelect(event.currentTarget)}
+        className="group flex min-w-0 flex-1 items-center gap-3 text-left"
+      >
+        <AppTile app={app} />
+        <span className="min-w-0 flex-1">
+          <span className="flex flex-wrap items-center gap-x-2">
+            <StoreTitle className="max-w-full text-balance font-semibold tracking-tight">
+              {name}
+            </StoreTitle>
+            {badge}
+          </span>
+          <span data-app-summary="" className="block truncate text-xs text-muted-foreground">
+            {summary}
+          </span>
+        </span>
+      </button>
+      {children}
+    </div>
+  );
+}
+
+export function AppShowcase({
+  title,
+  apps,
+  renderPromo,
+  renderRow,
+  onSeeAll,
+  className,
+}: {
+  readonly title: string;
+  readonly apps: readonly ArtcraftApp[];
+  readonly renderPromo: (app: ArtcraftApp, palette: StorePalette | undefined) => ReactNode;
+  readonly renderRow: (app: ArtcraftApp) => ReactNode;
+  readonly onSeeAll: () => void;
+  readonly className?: string | undefined;
+}) {
+  const highlights = apps.filter((app) => featureImage(app.id)).slice(0, featuredCount);
+  const rows = apps.filter((app) => !highlights.includes(app)).slice(0, 6);
+  const colors = storePalettes(highlights.map((app) => app.id));
+  return (
+    <div className={cn("@container min-w-0 w-full", className)}>
+      <FeaturedRail
+        title={title}
+        onSeeAll={onSeeAll}
+        rows={
+          <div className="mt-1 grid min-w-0 gap-x-7 @2xl:grid-cols-2 @5xl:grid-cols-3">
+            {rows.map(renderRow)}
+          </div>
+        }
+      >
+        {highlights.map((app, i) => renderPromo(app, colors[i]))}
+      </FeaturedRail>
+    </div>
+  );
+}
+
 export default function StorePreview({ className }: { readonly className?: string }) {
   const gt = useGT();
-  const resolveMessage = useMessages();
+  const resolve = useMessages();
   const store = useNavigateToLauncher();
-  const apps = featuredStoreApps();
-  if (apps.length === 0) return null;
+  const { seed } = usePromoShuffle();
+  const apps = featuredStoreApps(editors, seed).recommendations;
+  if (!apps.length) return null;
+  function open(id: string | null) {
+    requestStoreDetail(id);
+    void store();
+  }
   return (
-    <section
-      aria-label={gt("Featured apps")}
-      data-slot="store-preview"
-      className={cn("@container flex w-full flex-col gap-2", className)}
-    >
-      <div className="flex items-center justify-between gap-3 ps-2">
-        <h2 className="min-w-0 text-lg font-semibold tracking-tight text-foreground">
-          <StoreTitle>{gt("Featured apps")}</StoreTitle>
-        </h2>
-        <Button
-          size="xs"
-          variant="ghost-muted"
-          onClick={() => {
-            requestStoreDetail(null);
-            void store();
-          }}
-        >
-          {gt("Discover")}
-          <ChevronRightIcon />
-        </Button>
-      </div>
-      <ul className="grid grid-cols-2 gap-2 @2xl:grid-cols-4">
-        {apps.map((app) => {
-          const image = featureImage(app.id);
-          const pitch = featuredPitch(app.id);
-          return (
-            <li key={app.id} className="flex min-w-0">
-              <button
-                type="button"
-                aria-label={gt("View {name}", { name: app.name })}
-                onClick={() => {
-                  requestStoreDetail(app.id);
-                  void store();
-                }}
-                className="group flex w-full min-w-0 flex-col overflow-hidden rounded-xl border border-border/65 bg-card text-left shadow-xs/5 transition-colors hover:bg-accent/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
-              >
-                {image ? (
-                  <img
-                    alt=""
-                    src={image}
-                    className="hidden aspect-[16/9] w-full border-b border-border/65 object-cover object-top @2xl:[@media(min-height:50rem)]:block"
-                  />
-                ) : null}
-                <span className="flex w-full min-w-0 items-start gap-2.5 p-2.5">
-                  <AppTile app={app} small />
-                  <span className="min-w-0 flex-1">
-                    <StoreTitle className="text-sm font-semibold tracking-tight">
-                      {app.name}
-                    </StoreTitle>
-                    <span className="line-clamp-2 text-xs text-muted-foreground">
-                      {pitch ? resolveMessage(pitch) : app.summary}
-                    </span>
-                  </span>
-                </span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
+    <AppShowcase
+      className={className}
+      title={gt("Featured apps")}
+      apps={apps}
+      onSeeAll={() => open(null)}
+      renderPromo={(app, palette) => (
+        <StoreAppPromo key={app.id} app={app} palette={palette} onSelect={() => open(app.id)} />
+      )}
+      renderRow={(app) => (
+        <StoreAppRow
+          key={app.id}
+          app={app}
+          name={app.name}
+          badge={<GitHubStars app={app} />}
+          summary={editorTagline(app, resolve)}
+          onSelect={() => open(app.id)}
+        />
+      )}
+    />
   );
 }

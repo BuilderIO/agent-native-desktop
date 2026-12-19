@@ -874,14 +874,40 @@ export function summarizeAgentNativeToolCall(toolName: string, input: unknown): 
       return query ? `Open recent item "${query}".` : "Open a recent item.";
     }
     case "agent_native_manage_app": {
-      const target =
-        record.target === "mac_app" ? "the Mac app" : record.target === "t3" ? "T3" : "Desktop";
-      const verb =
-        record.action === "install"
-          ? "Install"
-          : record.action === "update"
-            ? "Update"
-            : "Check for updates to";
+      if (record.target === "installed") {
+        const verb =
+          record.action === "status"
+            ? "Check version history for"
+            : record.action === "uninstall"
+              ? "Uninstall"
+              : record.action === "restore"
+                ? "Restore"
+                : "Update";
+        return (
+          verb +
+          " " +
+          (typeof record.app === "string" ? shortText(record.app, 80) : "the installed app") +
+          (typeof record.modId === "string" ? " (" + shortText(record.modId, 80) + ")" : "") +
+          "."
+        );
+      }
+      const targets: Record<string, string> = {
+        mac_app: "the Mac app",
+        t3: "T3",
+        t3_build: "the T3 build",
+        t3_mods: "T3 mods",
+        t3_upstream: "T3 from upstream",
+        desktop: "Desktop",
+      };
+      const verbs: Record<string, string> = {
+        open: "Open",
+        status: "Check the status of",
+        install: "Install",
+        update: "Update",
+        check: "Check for updates to",
+      };
+      const target = targets[String(record.target)] ?? "the app";
+      const verb = verbs[String(record.action)] ?? "Manage";
       return `${verb} ${target}.`;
     }
     case "agent_native_apply_source":

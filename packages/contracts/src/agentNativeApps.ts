@@ -328,6 +328,10 @@ export const AppCatalogRow = Schema.Struct({
 export const AppCatalogAccount = Schema.NullOr(Schema.String.check(Schema.isMaxLength(64)));
 export const AppCatalogSetInput = Schema.Struct({
   apps: Schema.Array(AppCatalogRow).check(Schema.isMaxLength(200)),
+  /** Pane routes confirmed by the live Labs session. Never persist these as installed apps. */
+  sessionPanePaths: Schema.optional(
+    Schema.Array(Schema.String.check(Schema.isMaxLength(32))).check(Schema.isMaxLength(200)),
+  ),
   account: Schema.optional(AppCatalogAccount),
   workspaces: Schema.optional(
     Schema.Array(
@@ -599,9 +603,10 @@ export const EditorContentRequest = Schema.Struct({
 }).check(noCodeWindowPlacement);
 
 /**
- * Why a create or element update was not applied: renderer or `guest-*` frame reasons, `unknown`
- * for anything unlisted, `legacy` for none. Only `post-busy`, `guest-label-editing` and `guest-moving` change what
- * the model is told; the rest stay in the local trace.
+ * Why a create, selection edit or element update was not applied: renderer or `guest-*` frame
+ * reasons, `unknown` for anything unlisted, `legacy` for none. Only `post-busy`,
+ * `guest-label-editing` and `guest-moving` change what the model is told. Every tool that applies
+ * an edit also returns the closed reason, and `NotAppliedOutcome` is what it counts as.
  */
 export const CanvasCreateReason = Schema.Literals([
   "dialog-declined",
@@ -627,16 +632,75 @@ export const CanvasCreateReason = Schema.Literals([
 ]);
 export type CanvasCreateReason = typeof CanvasCreateReason.Type;
 
-/** Asks the visible side chat to build its edited source checkout and reload the running app. */
-export const EditorApplySourceRequest = Schema.Struct({ operation: Schema.Literal("applySource") });
+/** Why building and saving app source did not apply. */
+export const ApplySourceReason = Schema.Literals([
+  "needs-approval",
+  "no-editor",
+  "stale",
+  "baseline",
+  "clean",
+  "changed",
+  "rejected",
+  "build-failed",
+]);
+export type ApplySourceReason = typeof ApplySourceReason.Type;
 
-// The server resolves these identifiers from the current user turn. The tool accepts no target.
-export const EditorPrepareSourceRequest = Schema.Struct({
-  operation: Schema.Literal("prepareSource"),
+export const NotAppliedReason = Schema.Union([CanvasCreateReason, ApplySourceReason]);
+export type NotAppliedReason = typeof NotAppliedReason.Type;
+
+/** What a change that was not applied counts as, by its closed reason. */
+export type NotAppliedOutcome = "cancelled" | "blocked" | "failed" | "unknown";
+
+export const NOT_APPLIED_OUTCOME: Readonly<Record<NotAppliedReason, NotAppliedOutcome>> = {
+  // The person said no.
+  "dialog-declined": "cancelled",
+  // The target, frame, grant or editor was unavailable, busy, changed or refused the input.
+  "dialog-busy": "blocked",
+  "grant-revoked": "blocked",
+  "grant-expired": "blocked",
+  "capture-changed": "blocked",
+  "frame-hidden": "blocked",
+  "input-refused": "blocked",
+  "post-busy": "blocked",
+  "guest-stale-target": "blocked",
+  "guest-unavailable": "blocked",
+  "guest-pending": "blocked",
+  "guest-label-editing": "blocked",
+  "guest-moving": "blocked",
+  "guest-no-anchor": "blocked",
+  "guest-no-aim-modal": "blocked",
+  "guest-no-aim-not-canvas": "blocked",
+  "needs-approval": "blocked",
+  "no-editor": "blocked",
+  stale: "blocked",
+  baseline: "blocked",
+  changed: "blocked",
+  rejected: "blocked",
+  // The app tried and could not.
+  "guest-paste-unhandled": "failed",
+  "build-failed": "failed",
+  // No edit to attribute, or the result could not be confirmed.
+  clean: "unknown",
+  "post-timeout": "unknown",
+  unknown: "unknown",
+  legacy: "unknown",
+};
+
+// Only the server selects the originating user turn and editor.
+const editorTurn = {
   appId: TrimmedNonEmptyString,
   projectId: ProjectId,
   runId: RunId,
   messageId: MessageId,
+};
+export const EditorApplySourceRequest = Schema.Struct({
+  operation: Schema.Literal("applySource"),
+  ...editorTurn,
+});
+export type EditorApplySourceRequest = typeof EditorApplySourceRequest.Type;
+export const EditorPrepareSourceRequest = Schema.Struct({
+  operation: Schema.Literal("prepareSource"),
+  ...editorTurn,
 });
 export type EditorPrepareSourceRequest = typeof EditorPrepareSourceRequest.Type;
 const SceneColor = Schema.String.check(Schema.isPattern(/^(#[0-9a-fA-F]{6}|transparent)$/));
@@ -648,6 +712,10 @@ export const EditorSceneUpdate = Schema.Struct({
   /** Documents: the exact passage inside the block to replace with text. */
   find: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1_000))),
   text: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(10_000))),
+  /** Excalidraw text only. Font size is in scene pixels. */
+  fontSize: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 512 }))),
+  textAlign: Schema.optionalKey(Schema.Literals(["left", "center", "right"])),
+  verticalAlign: Schema.optionalKey(Schema.Literals(["top", "middle", "bottom"])),
   strokeColor: Schema.optionalKey(SceneColor),
   backgroundColor: Schema.optionalKey(SceneColor),
   /** Merged into the element's customData, e.g. a Code window's snippet. */
@@ -674,14 +742,35 @@ export const EditorBackgroundRequest = Schema.Struct({
 /** Gets or opens a catalog app through the launcher's own acquire path. */
 export const AppAcquireRequest = Schema.Struct({
   operation: Schema.Literal("acquireApp"),
+  /** Supplied by the server from the caller, never a model argument. */
+  installRunId: Schema.optionalKey(RunId),
   app: Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9._-]{1,80}$/)),
   action: Schema.Literals(["get", "open", "pin_to_dock"]),
 });
 /** Imports a GitHub repository through the launcher's own import dialog. */
 export const AppImportRequest = Schema.Struct({
   operation: Schema.Literal("importGithubApp"),
+  /** Supplied by the server from the caller, never a model argument. */
+  installRunId: Schema.optionalKey(RunId),
   repo: Schema.String.check(Schema.isPattern(/^[a-z\d][a-z\d-]{0,38}\/[\w.-]{1,100}$/i)),
 });
+/** Longest search the person can approve to send to GitHub. */
+export const GITHUB_SEARCH_TERMS_MAX = 120;
+/**
+ * Asks the person, in the visible chat, whether to search GitHub for open-source apps. `terms` is
+ * only the suggestion shown in an editable field; what may be sent is the `terms` in the answer.
+ */
+export const AppGithubSearchRequest = Schema.Struct({
+  operation: Schema.Literal("searchGithubApps"),
+  terms: Schema.String.check(Schema.isMaxLength(GITHUB_SEARCH_TERMS_MAX)),
+});
+export const AppGithubSearchAnswer = Schema.Union([
+  Schema.Struct({
+    status: Schema.Literal("approved"),
+    terms: Schema.String.check(Schema.isMaxLength(GITHUB_SEARCH_TERMS_MAX)),
+  }),
+  Schema.Struct({ status: Schema.Literals(["declined", "unavailable"]) }),
+]);
 /** Snapshots and verifies the thread's imported local app workspace in a disposable Electron view. */
 export const AppVerifyImportRequest = Schema.Struct({
   operation: Schema.Literal("verifyImport"),
@@ -719,8 +808,18 @@ export const AppRecentRequest = Schema.Struct({
 /** Runs the launcher's own Mac app, T3 edition and Desktop update actions. */
 export const AppManageRequest = Schema.Struct({
   operation: Schema.Literal("manageApp"),
-  target: Schema.Literals(["mac_app", "t3", "desktop"]),
-  action: Schema.Literals(["status", "check", "install", "update"]),
+  target: Schema.Literals([
+    "mac_app",
+    "t3",
+    "t3_build",
+    "t3_mods",
+    "t3_upstream",
+    "desktop",
+    "installed",
+  ]),
+  action: Schema.Literals(["status", "check", "install", "update", "open", "uninstall", "restore"]),
+  app: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[\w.:-]{1,120}$/))),
+  modId: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[\w.:@/-]{1,200}$/))),
 });
 export const AppManageResult = Schema.Struct({
   status: Schema.Literals(["ok", "declined", "busy", "unavailable", "failed"]),
@@ -740,10 +839,12 @@ export const LiveAppJob = Schema.Struct({
 });
 export type LiveAppJob = typeof LiveAppJob.Type;
 export const LiveAppMod = Schema.Struct({
+  updateAvailable: Schema.optionalKey(Schema.Boolean),
   id: Schema.String,
   title: Schema.String,
   installed: Schema.Boolean,
-  enabled: Schema.Boolean,
+  configured: Schema.optionalKey(Schema.Boolean),
+  enabled: Schema.NullOr(Schema.Boolean),
 });
 export type LiveAppMod = typeof LiveAppMod.Type;
 /** The desktop's live view of one Store or launcher app, read fresh for each turn and tool call. */
@@ -751,15 +852,29 @@ export const LiveAppState = Schema.Struct({
   appId: Schema.String,
   displayName: Schema.String,
   kind: Schema.Literals(["stock-prebuilt", "local-source-dev", "native-external"]),
-  running: Schema.Boolean,
+  /** Catalog support only. A turn still needs the attached editor and permission to use it. */
+  supportsSourceEditing: Schema.optionalKey(Schema.Boolean),
+  running: Schema.NullOr(Schema.Boolean),
+  native: Schema.optionalKey(
+    Schema.Struct({
+      changesPending: Schema.NullOr(Schema.Boolean),
+      applyMode: Schema.NullOr(Schema.Literals(["restart", "in-place", "manual"])),
+      autoReload: Schema.NullOr(Schema.Boolean),
+      canRollbackEdit: Schema.NullOr(Schema.Boolean),
+      nextStep: Schema.String,
+    }),
+  ),
   mode: Schema.Literals(["stock", "dev"]),
   devServer: Schema.NullOr(
     Schema.Struct({
       url: Schema.String,
       port: Schema.NullOr(Schema.Number),
-      healthy: Schema.Boolean,
+      healthy: Schema.NullOr(Schema.Boolean),
+      lastBuild: Schema.optionalKey(Schema.Literals(["succeeded", "failed", "cancelled"])),
     }),
   ),
+  /** The desktop's answer from the server it launched for this app, when it could be asked. No address. */
+  health: Schema.optionalKey(Schema.Literals(["up", "down"])),
   workspace: Schema.NullOr(Schema.String),
   activeJobs: Schema.Array(LiveAppJob),
   installedMods: Schema.Array(LiveAppMod),
@@ -773,7 +888,11 @@ export const LiveAppModIds = Schema.Array(
 /** Reads or changes one app through the launcher's own mod, build, edition and listing actions. */
 export const AppControlRequest = Schema.Struct({
   operation: Schema.Literal("appControl"),
-  /** Omitted: the app whose tab is active in the calling chat. */
+  /** Supplied by the server from the caller, never a model argument. */
+  installRunId: Schema.optionalKey(RunId),
+  /** Removal and reload require a resolved app and the server's current user turn. */
+  runId: Schema.optionalKey(RunId),
+  messageId: Schema.optionalKey(MessageId),
   app: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9._-]{1,80}$/))),
   action: Schema.Literals([
     "state",
@@ -783,8 +902,10 @@ export const AppControlRequest = Schema.Struct({
     "rebuild",
     "dev",
     "publish",
+    "publishApp",
   ]),
   mods: Schema.optionalKey(LiveAppModIds),
+  confirmation: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(128))),
 });
 export type AppControlRequest = typeof AppControlRequest.Type;
 export const AppControlResult = Schema.Struct({
@@ -795,6 +916,20 @@ export const AppControlResult = Schema.Struct({
   workspace: Schema.optionalKey(Schema.String),
 });
 export type AppControlResult = typeof AppControlResult.Type;
+
+/** Only app-owned controls with a readback. No arbitrary preference paths or values. */
+export const AppSetting = Schema.Struct({
+  app: Schema.Literal("plannotator"),
+  setting: Schema.Literal("textSize"),
+  value: Schema.Literals([13, 15, 17, 19, 21]),
+});
+export type AppSetting = typeof AppSetting.Type;
+export const AppSettingRequest = Schema.Struct({
+  operation: Schema.Literal("setAppSetting"),
+  runId: RunId,
+  change: AppSetting,
+});
+export type AppSettingRequest = typeof AppSettingRequest.Type;
 /** Writes a SQL script into the managed DBeaver workspace and opens it there. Never runs SQL. */
 export const DBeaverScriptRequest = Schema.Struct({
   operation: Schema.Literal("dbeaverScript"),
@@ -804,6 +939,7 @@ export const DBeaverScriptRequest = Schema.Struct({
 export const AppAcquireResult = Schema.Struct({
   status: Schema.Literals([
     "pinned",
+    "installed",
     "opened",
     "busy",
     "unavailable",

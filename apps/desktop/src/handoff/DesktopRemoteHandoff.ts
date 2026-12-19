@@ -623,7 +623,8 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
           yield* tryAsync(() => runtime.packages.status(app.id)).pipe(
             Effect.orElseSucceed(() => ({ canRollback: false })),
           );
-        if (!status.canRollback || status.rollbackBlockedReason) {
+        const expectedVersion = status.previousVersion;
+        if (!expectedVersion || !status.canRollback || status.rollbackBlockedReason) {
           yield* publishTerminal(
             makeState(app.name, "failed", {
               message:
@@ -644,7 +645,10 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
           ...(versionInfo ? { versionInfo } : {}),
         });
         execute = async () => {
-          const restored = await runtime.packages.rollback(app.id);
+          const restored = await runtime.packages.rollback(app.id, expectedVersion);
+          const after = await runtime.packages.status(app.id);
+          if (restored.version !== expectedVersion || after.version !== expectedVersion)
+            throw new Error("The restored package version could not be verified.");
           return {
             stage: "completed",
             message: `Rolled back ${app.name} to v${restored.version} on ${hostName}.`,

@@ -63,6 +63,7 @@ export interface DesktopLauncherHandoffRuntime {
       id: string,
       frequency: "daily" | "weekly" | "manual" | "now",
       request?: LauncherRequest,
+      closedVersion?: string,
     ) => Promise<{ readonly url: string; readonly version: string; readonly checkedAt: number }>;
     readonly status: (id: string) => Promise<{
       readonly version?: string;
@@ -74,6 +75,7 @@ export interface DesktopLauncherHandoffRuntime {
     }>;
     readonly rollback: (
       id: string,
+      expectedVersion: string,
     ) => Promise<{ readonly url: string; readonly version: string; readonly checkedAt: number }>;
   };
   readonly source?: {
@@ -176,7 +178,10 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
     posthogHost: createPosthogHost(posthogAuth, { gate: posthogRequestGate }),
     resolveEdition: (id, packageVersion) =>
       resolveEditorEdition?.(id, packageVersion) ?? Promise.resolve(undefined),
-    onBeforeRemove: async (id) => beforeEditorRemove?.(id),
+    onBeforeRemove: async (id) => {
+      if (!beforeEditorRemove) throw new Error("Editor cleanup is unavailable.");
+      await beforeEditorRemove(id);
+    },
     onBeforeUpgrade: (context) => beforeEditorUpgrade?.(context) ?? Promise.resolve(),
     onBeforeRollback: (context) => beforeEditorRollback?.(context) ?? Promise.resolve(undefined),
     reconcileRollback: (context) =>
@@ -214,13 +219,15 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
       payload: Schema.Struct({
         id: Schema.String,
         frequency: Schema.Literals(["daily", "weekly", "manual", "now"]),
+        closedVersion: Schema.optional(Schema.NonEmptyString),
       }),
       result: Schema.Struct({
         url: Schema.String,
         version: Schema.String,
         checkedAt: Schema.Number,
       }),
-      handler: ({ id, frequency }, event) => invoke(event, () => packages.ensure(id, frequency)),
+      handler: ({ id, frequency, closedVersion }, event) =>
+        invoke(event, () => packages.ensure(id, frequency, undefined, closedVersion)),
     }),
   );
   yield* ipc.handle(
@@ -241,13 +248,14 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
   yield* ipc.handle(
     DesktopIpc.makeIpcMethod({
       channel: Channels.LAUNCHER_ROLLBACK_CHANNEL,
-      payload: Schema.String,
+      payload: Schema.Struct({ id: Schema.String, expectedVersion: Schema.NonEmptyString }),
       result: Schema.Struct({
         url: Schema.String,
         version: Schema.String,
         checkedAt: Schema.Number,
       }),
-      handler: (id, event) => invoke(event, () => packages.rollback(id)),
+      handler: ({ id, expectedVersion }, event) =>
+        invoke(event, () => packages.rollback(id, expectedVersion)),
     }),
   );
   yield* ipc.handle(

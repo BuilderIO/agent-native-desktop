@@ -1,18 +1,48 @@
+import "../../../test/storeAgent";
 import "~/index.css";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
+import { isAppInstalled } from "./library";
+import { modIcon } from "./ModArtwork";
+import { nativeExternalCatalog, nativeExternalListing } from "./nativeExternalClient";
 import { NativeExternalDetailMods } from "./NativeExternalMods";
+
+const recovery = vi.hoisted(() => ({
+  hasBackgroundAction: vi.fn(() => false),
+  useBackgroundAction: () => ({ threadId: "restore" }),
+  openBackgroundAction: vi.fn(async () => true),
+  runBackgroundAction: vi.fn(
+    async (request: Parameters<typeof import("./backgroundAction").runBackgroundAction>[0]) => {
+      request.onThread?.({} as Parameters<NonNullable<typeof request.onThread>>[0]);
+      return request.execute(new AbortController().signal);
+    },
+  ),
+}));
+vi.mock("./backgroundAction", async (original) => ({
+  ...(await original<typeof import("./backgroundAction")>()),
+  ...recovery,
+}));
 
 const source = vi.hoisted(() => vi.fn());
 const confirm = vi.hoisted(() => vi.fn());
-const rememberNativeInstall = vi.hoisted(() => vi.fn());
+
+const openModChat = vi.hoisted(() => vi.fn());
+vi.mock("./modAppChat", async (original) => ({
+  ...(await original<typeof import("./modAppChat")>()),
+  openModChat,
+}));
+vi.mock("~/state/environments", async (original) => ({
+  ...(await original<typeof import("~/state/environments")>()),
+  readPrimaryEnvironmentId: () => "local",
+  usePrimaryEnvironmentId: () => "local",
+}));
 const openPromptChat = vi.hoisted(() => vi.fn());
 
 vi.mock("./sourceClient", () => ({ hasT3: true, hasSource: true, source }));
 vi.mock("~/confirmDialog", () => ({ requestConfirmDialog: confirm }));
-vi.mock("./library", () => ({ rememberNativeInstall, pendingAppSetup: () => undefined }));
+
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => openPromptChat }));
 
 function makeStatus(
@@ -33,12 +63,6 @@ function makeStatus(
             summary:
               "Save selected code with its file name and line number from Zed’s task runner.",
             enabled: enabled.has("agent-tasks"),
-          },
-          {
-            id: "quiet-defaults",
-            name: "Focused editor defaults",
-            summary: "Turns off telemetry and hides minimap.",
-            enabled: enabled.has("quiet-defaults"),
           },
         ]
       : [
@@ -83,7 +107,6 @@ function makeStatus(
 it("installs Zed on first mod Get, toggles starter mods and runs reversible prompt customization", async () => {
   source.mockReset();
   confirm.mockReset();
-  rememberNativeInstall.mockReset();
   openPromptChat.mockReset();
 
   let installed = false;
@@ -122,14 +145,12 @@ it("installs Zed on first mod Get, toggles starter mods and runs reversible prom
     </GTProvider>,
   );
 
-  const getMod = screen.getByRole("button", { name: "Get Focused editor defaults" });
+  const getMod = screen.getByRole("button", { name: "Get Ask from Zed" });
   await getMod.click();
-  await expect
-    .element(screen.getByRole("button", { name: "Manage Focused editor defaults" }))
-    .toBeEnabled();
-  expect(rememberNativeInstall).toHaveBeenCalledWith("zed", "1.33.0");
+  await expect.element(screen.getByRole("button", { name: "Manage Ask from Zed" })).toBeEnabled();
+  expect(isAppInstalled("zed")).toBe(true);
 
-  await screen.getByRole("button", { name: "Manage Focused editor defaults" }).click();
+  await screen.getByRole("button", { name: "Manage Ask from Zed" }).click();
   await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
   await expect.element(getMod).toBeEnabled();
 
@@ -141,13 +162,13 @@ it("installs Zed on first mod Get, toggles starter mods and runs reversible prom
 
   await screen.getByRole("button", { name: "Undo prompt edits" }).click();
   expect(confirm).toHaveBeenCalledOnce();
-  expect(source).toHaveBeenLastCalledWith({ action: "nativeExternalRollbackEdit", id: "zed" });
+  expect(source).toHaveBeenCalledWith({ action: "nativeExternalRollbackEdit", id: "zed" });
+  await expect.element(screen.getByText("Restored previous Zed profile files.")).toBeVisible();
 });
 
 it("clears busy state on prompt edit failure, rollback cancellation, and rollback failure", async () => {
   source.mockReset();
   confirm.mockReset();
-  rememberNativeInstall.mockReset();
   openPromptChat.mockReset();
 
   source.mockImplementation(async (req: { action: string }) => {
@@ -195,10 +216,18 @@ it("clears busy state on prompt edit failure, rollback cancellation, and rollbac
   await expect.element(undo).toBeEnabled();
   expect(source).not.toHaveBeenCalledWith({ action: "nativeExternalRollbackEdit", id: "zed" });
 
-  // Rejection during rollback shows error and re-enables buttons.
+  expect(recovery.runBackgroundAction).not.toHaveBeenCalled();
+  // Recovery never exposes the IPC error or replays a destructive transaction.
   confirm.mockResolvedValueOnce(true);
   await undo.click();
-  await expect.element(screen.getByText("Backup missing")).toBeVisible();
+  await expect.element(screen.getByText("Could not verify the restored profile.")).toBeVisible();
+  expect(document.body.textContent).not.toContain("Backup missing");
+  expect(
+    source.mock.calls.filter(([req]) => req.action === "nativeExternalRollbackEdit"),
+  ).toHaveLength(1);
+  expect(recovery.runBackgroundAction).toHaveBeenCalledOnce();
+  expect(recovery.openBackgroundAction).not.toHaveBeenCalled();
+  expect(openPromptChat).not.toHaveBeenCalled();
   await expect.element(undo).toBeEnabled();
   await expect.element(customize).toBeEnabled();
 });
@@ -207,13 +236,13 @@ it.each([
   ["zen", "Zen Browser", "compact-sidebar", "Compact sidebar"],
   ["brave", "Brave Browser", "vertical-tabs", "Vertical tabs"],
 ] as const)(
-  "installs %s, applies a layout and opens the separate layout workspace",
+  "keeps an installed retired %s layout manageable with prompt edits and undo",
   async (id, name, slug, label) => {
     source.mockReset();
     openPromptChat.mockReset();
     confirm.mockReset().mockResolvedValue(true);
-    let installed = false;
-    let enabled = false;
+    let installed = true;
+    let enabled = true;
     let canRollbackEdit = false;
     const workspace = "/isolated/" + id + "/layout";
     source.mockImplementation(
@@ -246,7 +275,6 @@ it.each([
         <NativeExternalDetailMods appId={id} appName={name} />
       </GTProvider>,
     );
-    await screen.getByRole("button", { name: "Get " + label }).click();
     await expect.element(screen.getByRole("button", { name: "Manage " + label })).toBeEnabled();
     await screen.getByRole("button", { name: "Customize with a prompt" }).click();
     await expect.poll(() => openPromptChat.mock.calls).toEqual([[workspace, "Customize layout"]]);
@@ -258,7 +286,51 @@ it.each([
   },
 );
 
-it("renders custom icons, 2-image 16:10 galleries and independent toggles for all new Zen and Brave browser mods", async () => {
+it.each([
+  ["zen", "Zen Browser", "compact-sidebar", "Compact sidebar", "Ask across tabs"],
+  ["brave", "Brave Browser", "vertical-tabs", "Vertical tabs", "Compare selected tabs"],
+] as const)(
+  "does not offer the retired %s layout to someone who has not turned it on",
+  async (id, name, slug, label, kept) => {
+    source.mockReset();
+    source.mockResolvedValue({
+      nativeExternal: {
+        id,
+        installed: true,
+        supported: true,
+        editableWorkspace: "/isolated/" + id,
+        canRollbackEdit: false,
+        mods: [
+          { id: slug, enabled: false },
+          { id: "ask-my-tabs", enabled: false },
+        ],
+      },
+    });
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <NativeExternalDetailMods appId={id} appName={name} />
+      </GTProvider>,
+    );
+    await expect.element(screen.getByRole("button", { name: "Get " + kept })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Get " + label }).query()).toBeNull();
+  },
+);
+
+it("resolves distinct native mod artwork for compact rows and catalog entries", () => {
+  const icons = new Set<string>();
+  for (const app of nativeExternalCatalog) {
+    for (const mod of nativeExternalListing(app.id)?.mods ?? []) {
+      const id = app.id + ":" + mod.id;
+      const icon = modIcon(id);
+      expect(icon, id).toBeTruthy();
+      expect(icon, id).toBe(modIcon(app.id + "-" + mod.id));
+      expect(icons.has(icon!), id).toBe(false);
+      icons.add(icon!);
+    }
+  }
+});
+
+it("renders custom icons, 2-image 16:10 galleries and independent toggles for native app mods", async () => {
   await page.viewport(1200, 900);
   for (const [appId, appName, expectedMods] of [
     [
@@ -274,7 +346,16 @@ it("renders custom icons, 2-image 16:10 galleries and independent toggles for al
         ["smart-history", "Find a past visit"],
       ],
     ],
+    [
+      "audacity",
+      "Audacity",
+      [
+        ["detect-plosives", "Detect plosives"],
+        ["tame-sibilance", "Tame sibilance"],
+      ],
+    ],
     ["brave", "Brave Browser", [["ask-my-tabs", "Compare selected tabs"]]],
+    ["helio", "Helio", [["arpeggio-patterns", "Arpeggio patterns"]]],
   ] as const) {
     source.mockReset();
     const enabled = new Set<string>();
@@ -365,7 +446,9 @@ it("explains Ghostty Accessibility access before enabling the last-tab shortcut"
   await Promise.all(images.map((image) => image.decode()));
   expect(images.some((image) => image.naturalWidth * 10 === image.naturalHeight * 16)).toBe(true);
   await get.click();
-  expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/Accessibility.*⌘B/));
+  await vi.waitFor(() =>
+    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/Accessibility.*⌘B/)),
+  );
   expect(source).not.toHaveBeenCalledWith(
     expect.objectContaining({ action: "nativeExternalSetMod" }),
   );
@@ -377,4 +460,147 @@ it("explains Ghostty Accessibility access before enabling the last-tab shortcut"
     slug: "toggle-tabs",
     enabled: true,
   });
+});
+
+it("does not start customization after a declined host installation", async () => {
+  source.mockReset().mockResolvedValue({ nativeExternal: makeStatus("zed", { installed: false }) });
+  openPromptChat.mockClear();
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <NativeExternalDetailMods appId="zed" appName="Zed" />
+    </GTProvider>,
+  );
+  const customize = screen.getByRole("button", { name: "Customize with a prompt" });
+  await customize.click();
+  await vi.waitFor(() =>
+    expect(source).toHaveBeenCalledWith({ action: "nativeExternalInstall", id: "zed" }),
+  );
+  await expect.element(customize).toBeEnabled();
+  expect(source).not.toHaveBeenCalledWith(
+    expect.objectContaining({ action: "nativeExternalPrepareEdit" }),
+  );
+  expect(openPromptChat).not.toHaveBeenCalled();
+});
+
+it.each([1100, 340])(
+  "keeps the Zed card, adjacent cards and Get position stable at %i px",
+  async (width) => {
+    openModChat.mockClear();
+    await page.viewport(1280, 960);
+    const save = Promise.withResolvers<void>();
+    let enabled = false;
+    source.mockReset().mockImplementation(async ({ action }) => {
+      if (action === "nativeReloadStatus")
+        return { nativeReload: { running: true, changesPending: true, autoReload: false } };
+      if (action === "nativeExternalSetMod") {
+        await save.promise;
+        enabled = true;
+      }
+      return {
+        nativeExternal: {
+          ...makeStatus("zed", { installed: true }),
+          mods: [
+            { id: "cursor-mode", name: "Cursor mode", summary: "Cursor mode", enabled },
+            { id: "agent-tasks", name: "Ask from Zed", summary: "Ask from Zed", enabled: false },
+          ],
+        },
+      };
+    });
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <div className="@container" style={{ width }}>
+          <NativeExternalDetailMods appId="zed" appName="Zed" />
+        </div>
+      </GTProvider>,
+    );
+    const button = screen.getByRole("button", { name: "Get Cursor mode" });
+    await expect.element(button).toBeEnabled();
+    const card = screen.container.querySelector('[data-mod-card="zed:cursor-mode"]')!;
+    const sibling = screen.getByRole("button", { name: "Get Ask from Zed" });
+    await Promise.all(Array.from(card.querySelectorAll("img"), (image) => image.decode()));
+    const top = sibling.element().getBoundingClientRect().top;
+    const center = (element: Element) => {
+      const rect = element.getBoundingClientRect();
+      return [Math.round(rect.left + rect.width / 2), Math.round(rect.top + rect.height / 2)];
+    };
+    const start = center(button.element());
+
+    try {
+      await button.click();
+      const spinner = screen.getByRole("progressbar", { name: /Cursor mode/ });
+      await expect.element(spinner).toBeVisible();
+      const progress = screen.getByRole("button", { name: "View progress" });
+      await expect.element(progress).toBeVisible();
+      expect(center(spinner.element())).toEqual(start);
+      expect(openModChat).not.toHaveBeenCalled();
+      await progress.click();
+      expect(openModChat).toHaveBeenCalledExactlyOnceWith(
+        screen.router,
+        {
+          environmentId: "local",
+          threadId: "install",
+        },
+        { progressFor: "zed" },
+      );
+      expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
+      await expect.element(sibling).toBeEnabled();
+    } finally {
+      save.resolve();
+    }
+    await expect.element(screen.getByRole("button", { name: "Manage Cursor mode" })).toBeEnabled();
+    expect(screen.container.querySelector('[data-mod-card="zed:cursor-mode"]')).toBe(card);
+    await expect.element(screen.getByRole("button", { name: "View chat" })).toBeVisible();
+    expect(sibling.element().getBoundingClientRect().top).toBe(top);
+    expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
+    expect(screen.getByText("Auto-reload").query()).toBeNull();
+    expect(
+      screen
+        .getByRole("button", { name: "Customize with a prompt" })
+        .element()
+        .getBoundingClientRect().top,
+    ).toBeGreaterThan(top);
+  },
+);
+
+it("reconciles a lost rollback reply only with the same persisted edit and unchanged mods", async () => {
+  vi.clearAllMocks();
+  confirm.mockResolvedValue(true);
+  let committed = false;
+  source.mockImplementation(async ({ action, profileEditId }) => {
+    if (action === "nativeExternalRollbackEdit") {
+      committed = profileEditId === "edit-1";
+      throw new Error("private diagnostics");
+    }
+    return {
+      nativeExternal: {
+        ...makeStatus("zed", {
+          installed: true,
+          canRollbackEdit: !committed,
+          enabledMods: ["agent-tasks"],
+        }),
+        ...(committed ? { restoredEditId: "edit-1" } : { profileEditId: "edit-1" }),
+      },
+    };
+  });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <NativeExternalDetailMods appId="zed" appName="Zed" />
+    </GTProvider>,
+  );
+  await screen.getByRole("button", { name: "Undo prompt edits" }).click();
+  await expect.element(screen.getByText("Restored previous Zed profile files.")).toBeVisible();
+  expect(
+    source.mock.calls.filter(([req]) => req.action === "nativeExternalRollbackEdit"),
+  ).toHaveLength(1);
+  expect(recovery.runBackgroundAction).toHaveBeenCalledWith(
+    expect.objectContaining({
+      action: "restore",
+      appId: "zed",
+      modId: "native-profile",
+      retryable: false,
+    }),
+  );
+  expect(openPromptChat).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "View restore chat" }).click();
+  expect(recovery.openBackgroundAction).toHaveBeenCalledOnce();
 });

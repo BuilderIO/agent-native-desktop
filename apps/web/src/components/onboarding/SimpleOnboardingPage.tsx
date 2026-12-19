@@ -17,7 +17,7 @@ import {
   ProviderSetupError,
   type ServerProvider,
 } from "@t3tools/contracts";
-import { isLoopbackHost } from "@t3tools/shared/preview";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { T, useGT, useMessages } from "gt-react";
 import {
@@ -27,7 +27,7 @@ import {
   ChevronRightIcon,
   ExternalLinkIcon,
 } from "lucide-react";
-import { useNavigate } from "@tanstack/react-router";
+import { useRouter, type AnyRouter } from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from "react";
 
 import { isElectron } from "../../env";
@@ -51,7 +51,6 @@ import {
   type OnboardingPlanSummary,
 } from "../../onboarding/simpleOnboarding.logic";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
-import { useEnvironmentHttpBaseUrl } from "../../state/environments";
 import { useEnvironmentQuery } from "../../state/query";
 import {
   EMPTY_SERVER_PROVIDERS,
@@ -60,7 +59,7 @@ import {
 } from "../../state/server";
 import {
   readEnvironmentScope,
-  readPreparedConnection,
+  usePreparedConnection,
   useEnvironmentScope,
 } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -80,15 +79,16 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { SidebarInset } from "../ui/sidebar";
 import { Spinner } from "../ui/spinner";
+import {
+  isLocalConnection,
+  prefersClientCallback,
+  readProviderAuthCallbackMode,
+} from "../settings/providerSignInRouting";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 
 const CODEX_DRIVER = ProviderDriverKind.make("codex");
 const PROVIDER_CHECK_TIMEOUT_MS = 30_000;
 const isProviderSetupError = Schema.is(ProviderSetupError);
-
-const isLoopbackUrl = (url: string | null) => url !== null && isLoopbackHost(new URL(url).hostname);
-
-const prefersClientCallback = (local: boolean) => !local || window.desktopBridge !== undefined;
 
 function PlanIcon({
   plan,
@@ -154,6 +154,7 @@ interface SimpleOnboardingPageProps {
   /** Names the action that will resume after sign-in. */
   readonly context?: string | undefined;
   readonly environmentId: EnvironmentId;
+  readonly onMoreProviders?: ((router: AnyRouter) => void) | undefined;
   readonly onExit?: (() => void | Promise<void>) | undefined;
   readonly onDone: (choice?: OnboardingChoice) => void | Promise<void>;
 }
@@ -162,11 +163,12 @@ export function SimpleOnboardingPage({
   environmentId,
   onDone,
   onExit,
+  onMoreProviders,
   embedded = false,
   context,
 }: SimpleOnboardingPageProps) {
   const gt = useGT();
-  const navigate = useNavigate();
+  const router = useRouter();
   const contentArea = workspaceAreaProps("welcome", 1, gt("Get started"));
   const providers =
     useAtomValue(providersIgnoringCheckedAtAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS;
@@ -177,15 +179,17 @@ export function SimpleOnboardingPage({
       defaultModelSelection: settings.defaultModelSelection,
     }),
   );
+  // The plan picker is shared. Opening Connect AI or revisiting Settings is not a new first run.
+  const source = embedded ? "connect_ai" : onExit ? "settings" : "welcome";
   const trackedStartRef = useRef<EnvironmentId | null>(null);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reports onboarding funnel progression to external analytics
   useEffect(() => {
     if (trackedStartRef.current === environmentId) return;
     trackedStartRef.current = environmentId;
-    trackDesktopEvent("onboarding.started", { stage: "plan" }, environmentId);
-    trackDesktopEvent("onboarding.stage_viewed", { stage: "plan" }, environmentId);
-  }, [environmentId]);
+    trackDesktopEvent("onboarding.started", { source, stage: "plan" }, environmentId);
+    trackDesktopEvent("onboarding.stage_viewed", { source, stage: "plan" }, environmentId);
+  }, [environmentId, source]);
   // Keep callback listeners and auth subscriptions mounted when the user leaves a plan.
   const [startedCliPlans, setStartedCliPlans] = useState<
     ReadonlyMap<OnboardingPlanId, ProviderInstanceId>
@@ -236,6 +240,15 @@ export function SimpleOnboardingPage({
       finishingRef.current = false;
       inFlightRef.current = false;
       setInFlight(false);
+      trackDesktopEvent(
+        "onboarding.plan_failed",
+        {
+          source,
+          stage: "finish",
+          ...(summary && { plan: summary.id }),
+        },
+        environmentId,
+      );
       setFinishStatus("failed");
       return;
     }
@@ -243,9 +256,9 @@ export function SimpleOnboardingPage({
     setInFlight(false);
     if (summary) {
       if (embedded) setExploringWithoutAI(false);
-      trackDesktopEvent("onboarding.plan_connected", { plan: summary.id }, environmentId);
+      trackDesktopEvent("onboarding.plan_connected", { source, plan: summary.id }, environmentId);
     } else {
-      trackDesktopEvent("onboarding.skipped", { stage: "plan" }, environmentId);
+      trackDesktopEvent("onboarding.skipped", { source, stage: "plan" }, environmentId);
     }
   };
 
@@ -253,6 +266,7 @@ export function SimpleOnboardingPage({
     trackDesktopEvent(
       "onboarding.plan_selected",
       {
+        source,
         plan: summary.id,
         alreadyConnected: summary.status === "connected",
       },
@@ -334,11 +348,12 @@ export function SimpleOnboardingPage({
                   onClick={() => {
                     trackDesktopEvent(
                       "onboarding.plan_selected",
-                      { plan: "more_providers", alreadyConnected: false },
+                      { source, plan: "more_providers", alreadyConnected: false },
                       environmentId,
                     );
+                    if (onMoreProviders) return onMoreProviders(router);
                     onExit?.();
-                    void navigate({ to: "/settings/providers" });
+                    void router.navigate({ to: "/settings/providers" });
                   }}
                 >
                   <T>More providers</T>
@@ -614,8 +629,7 @@ function CliPlanConnectStep({
   const target = { environmentId, input: { instanceId } };
 
   const persistInstance = usePersistEnvironmentProviderInstanceMutation(environmentId);
-  const httpBaseUrl = useEnvironmentHttpBaseUrl(environmentId);
-  const local = isLoopbackUrl(httpBaseUrl);
+  const local = isLocalConnection(Option.getOrNull(usePreparedConnection(environmentId)));
   const clientCallback = plan === "chatgpt" && prefersClientCallback(local);
   const remoteWeb = clientCallback && !window.desktopBridge;
 
@@ -739,47 +753,68 @@ function CliPlanConnectStep({
     }
   };
 
+  const cancelledFlowRef = useRef<string | null>(null);
+  const cancelLiveAuth = (flow: ProviderAuthState | null) => {
+    if (
+      flow?.flowId &&
+      cancelledFlowRef.current !== flow.flowId &&
+      (flow.phase === "starting" || flow.phase === "waiting" || flow.phase === "verifying")
+    ) {
+      cancelledFlowRef.current = flow.flowId;
+      void cancelAuth({ environmentId, input: { instanceId, flowId: flow.flowId } });
+    }
+  };
+
   const launchSignIn = async (signal: AbortSignal) => {
     setStep("signing-in");
     const returnUrl = new URL(window.location.href);
     returnUrl.hash = `agents:${environmentId}`;
-    const isLocal = isLoopbackUrl(readPreparedConnection(environmentId)?.httpBaseUrl ?? null);
-    const useClientCallback = plan === "chatgpt" && prefersClientCallback(isLocal);
+    const callbackMode = readProviderAuthCallbackMode(environmentId);
+    const useClientCallback =
+      plan === "chatgpt" && prefersClientCallback(callbackMode === "server");
 
-    const started = await runCommand(
-      () =>
-        startAuth({
-          environmentId,
-          input:
-            plan === "chatgpt"
-              ? {
-                  instanceId,
-                  methodId: "chatgpt",
-                  returnUrl: returnUrl.toString(),
-                  callbackMode: useClientCallback ? "client" : "server",
-                }
-              : { instanceId },
-        }),
-      gt("Could not start sign-in. Please try again."),
-    );
-    if (!started || signal.aborted) return;
+    // A dismissed step still owns the server process created by a late start reply.
+    const result = await startAuth({
+      environmentId,
+      input:
+        plan === "chatgpt"
+          ? {
+              instanceId,
+              methodId: "chatgpt",
+              returnUrl: returnUrl.toString(),
+              callbackMode: useClientCallback ? "client" : "server",
+            }
+          : { instanceId, callbackMode },
+    });
+    if (result._tag !== "Success") {
+      if (!signal.aborted) setupFailed(gt("Could not start sign-in. Please try again."));
+      return;
+    }
+    const started = result.value;
+    if (signal.aborted) return cancelLiveAuth(started);
     setStartedAuth(started);
 
-    // For Claude, `claude auth login` opens the system browser directly with its localhost callback.
-    // For ChatGPT, the client opens the browser URL returned by the auth flow.
-    if (
-      plan === "chatgpt" &&
-      started.flowId !== null &&
-      !(useClientCallback && !window.desktopBridge)
-    ) {
-      const immediateUrl = settleAuthorizationPage(started, started.flowId);
+    if (started.flowId !== null && !(useClientCallback && !window.desktopBridge)) {
+      const settlePage = (state: ProviderAuthState | null) => {
+        const page = settleAuthorizationPage(state, started.flowId);
+        // Older servers let Claude open its own browser, then print a separate fallback link.
+        if (
+          plan === "claude" &&
+          state?.phase === "waiting" &&
+          state.flowId === started.flowId &&
+          (state.interaction?.type !== "browser" || state.interaction.callbackKind !== "code")
+        )
+          return null;
+        return page;
+      };
+      const immediateUrl = settlePage(started);
       const page =
         immediateUrl !== undefined
           ? immediateUrl
           : await waitForQuerySettled({
               registry: appAtomRegistry,
               atom: serverEnvironment.providerAuthState(target),
-              settle: (state) => settleAuthorizationPage(state, started.flowId),
+              settle: settlePage,
               signal,
             });
       if (page && !signal.aborted) {
@@ -1007,23 +1042,21 @@ function CliPlanConnectStep({
     };
   }, [clientCallback, authUrl]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels active desktop bridge callbacks and local abort controllers on unmount
+  const cancelOnUnmount = useEffectEvent(() => cancelLiveAuth(auth));
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels active desktop bridge callbacks, local abort controllers and the server sign-in process on unmount, so dismissing the modal never leaves a login running
   useEffect(() => {
     return () => {
       operationRef.current?.abort();
       receivingCallbackRef.current?.cancel();
+      cancelOnUnmount();
     };
   }, []);
 
   const handleCancel = () => {
     operationRef.current?.abort();
     receivingCallbackRef.current?.cancel();
-    if (
-      auth?.flowId &&
-      (auth.phase === "starting" || auth.phase === "waiting" || auth.phase === "verifying")
-    ) {
-      void cancelAuth({ environmentId, input: { instanceId, flowId: auth.flowId } });
-    }
+    cancelLiveAuth(auth);
     onCancel();
   };
 
@@ -1225,7 +1258,9 @@ function CliPlanConnectStep({
 
           {auth?.flowId &&
           auth.phase === "waiting" &&
-          (plan === "claude" || authUrl || remoteWeb) ? (
+          (plan === "claude"
+            ? auth.interaction?.type !== "browser" || auth.interaction.acceptsCallback
+            : authUrl || remoteWeb) ? (
             <div className="mt-4 w-full border-t border-border/50 pt-3 text-left">
               <button
                 type="button"

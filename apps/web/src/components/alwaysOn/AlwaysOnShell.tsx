@@ -1,14 +1,7 @@
-import { IconCircle } from "@tabler/icons-react";
-import { useNavigate, useParams } from "@tanstack/react-router";
-import { alwaysOnBotDisplayName } from "@t3tools/shared/alwaysOnPolicy";
-import { useGT } from "gt-react";
-import { useEffect, useRef, type ReactElement, type ReactNode } from "react";
-import { ShellIcon, hideWorkspaceApp } from "@agent-native/shell";
-
-import { unreadCountForBot, useAlwaysOn } from "../../state/alwaysOn";
+import { useEffect, useRef } from "react";
+import { useAlwaysOn } from "../../state/alwaysOn";
 import { useSidebar } from "../ui/sidebar";
 import { agentIntroduced, markAgentIntroduced } from "./alwaysOnIntro";
-import { useOpenAlwaysOnBot } from "./useOpenAlwaysOnBot";
 
 /**
  * The first time this device runs a build with the Agent, open the sidebar so its Assistant row
@@ -36,64 +29,4 @@ export function AlwaysOnIntro() {
   }, [alwaysOn.enabled, defaultBot, isMobile, setOpen]);
 
   return null;
-}
-
-/** The Agent in the collapsed rail, so it stays one click away with the sidebar closed. */
-export function AlwaysOnRailButton({
-  renderTooltip,
-  className,
-}: {
-  readonly renderTooltip: (label: string, control: ReactElement) => ReactNode;
-  /** The host rail's button look. */
-  readonly className?: string;
-}) {
-  const gt = useGT();
-  const navigate = useNavigate();
-  const alwaysOn = useAlwaysOn();
-  const params = useParams({ strict: false });
-  const openBot = useOpenAlwaysOnBot(alwaysOn.environmentId);
-  const state = alwaysOn.state;
-  if (!alwaysOn.enabled) return null;
-
-  const bot = state?.bots.find((candidate) => candidate.isDefault);
-  const name = bot
-    ? alwaysOnBotDisplayName(bot, state?.bots.length ?? 1, {
-        assistant: gt("Assistant"),
-        mainAssistant: gt("Main assistant"),
-      })
-    : gt("Assistant");
-  const unread = state === null || bot === undefined ? 0 : unreadCountForBot(state, bot.id);
-  const active =
-    bot?.threadId != null &&
-    params.threadId === bot.threadId &&
-    params.environmentId === alwaysOn.environmentId;
-  return renderTooltip(
-    name,
-    <button
-      type="button"
-      aria-label={unread > 0 ? `${name} (${gt("{count} new", { count: unread })})` : name}
-      aria-current={active ? "page" : undefined}
-      data-testid="always-on-rail-button"
-      onClick={() => {
-        hideWorkspaceApp();
-        if (bot !== undefined) void openBot(bot);
-        else
-          void navigate({
-            to: alwaysOn.environmentId === null ? "/settings/connections" : "/settings/labs",
-          });
-      }}
-      className={
-        className ??
-        "relative flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-(--control-radius) text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-[current=page]:bg-sidebar-row-active aria-[current=page]:text-sidebar-foreground [-webkit-app-region:no-drag]"
-      }
-    >
-      <ShellIcon icon={IconCircle} size={17} />
-      {unread > 0 ? (
-        <span
-          aria-hidden="true"
-          className="absolute top-1 right-1 size-2 rounded-full bg-primary ring-2 ring-sidebar"
-        />
-      ) : null}
-    </button>,
-  );
 }

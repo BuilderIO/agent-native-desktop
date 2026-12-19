@@ -1135,6 +1135,37 @@ describe("PiAdapterV2", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
+  it.effect("sends an image with the media type its bytes have, not the declared one", () =>
+    Effect.gen(function* () {
+      const host = yield* ProviderHost.ProviderHost;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const attachment: ChatAttachment = {
+        id: ChatAttachmentId.make("mislabelled"),
+        type: "image",
+        name: "screenshot.jpg",
+        mimeType: "image/jpeg",
+        sizeBytes: 8,
+      };
+      const path = host.resolveAttachmentPath(attachment)!;
+      yield* fileSystem.writeFile(
+        path,
+        new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      );
+      const fake = yield* makeFakePi;
+      const { runtime } = yield* openRuntime(fake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      yield* startTurn(runtime, providerThread, "default", [attachment]);
+      const prompt = yield* fake.takeRequest("prompt");
+      assert.deepEqual(prompt["images"], [
+        { type: "image", data: "iVBORw0KGgo=", mimeType: "image/png" },
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
   it.effect("lists unavailable attachments alongside resolvable files in the native prompt", () =>
     Effect.gen(function* () {
       const host = yield* ProviderHost.ProviderHost;
@@ -6098,6 +6129,8 @@ describe("PiAdapterV2", () => {
         ["ui-write", "Allow write?", "file-change"],
         ["ui-canvas", "Allow mcp__t3-code__agent_native_create_content?", "permission"],
         ["ui-alias", "Allow mcp__t3_code__agent_native_edit_selection?", "permission"],
+        ["ui-mod", "Allow mcp__t3-code__app_install_mod?", "permission"],
+        ["ui-other", "Allow mcp__t3-code__app_install_mod_unknown?", "command"],
         ["ui-bash", "Allow bash?", "command"],
         ["ui-grep", "Allow grep?", "command"],
         ["ui-ext", "Deploy to staging?", "command"],

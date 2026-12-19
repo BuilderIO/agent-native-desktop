@@ -42,7 +42,7 @@ import {
   reviewedT3Item,
 } from "./T3ModCard";
 import { EditorModStore } from "./EditorModStore";
-import { GET_LATEST_EVENT, SourceUpdate } from "./SourceUpdate";
+import { SourceUpdateStatus, useSourceUpdate } from "./SourceUpdate";
 import { registerAdvancedActions } from "./customModAdvanced";
 import { ModListing } from "./ModListing";
 import { useModRequest } from "./useModRequest";
@@ -114,7 +114,7 @@ export function T3Editor({
     });
   }, [visible, separate, status.activeVersion, status.previewing, separateCaptureReason]);
   const slot = useLocalTab(
-    visible,
+    visible && !drawer,
     () => setError(gt("Could not display {appName}.", { appName: T3_APP_NAME })),
     appearance,
   );
@@ -365,6 +365,9 @@ export function T3Editor({
     void inspect();
   });
   const restorePrevious = useStableCallback(() => void change("rollback"));
+  const updater = useSourceUpdate();
+  const latest = useStableCallback(() => void updater.update());
+  const updating = updater.busy || !!status.updating;
   const canUpdate = !!status.updatePending && !status.previewing;
   const canReview = !!status.prepared || !!status.previewing;
   const canRestore = !!status.canRollback;
@@ -372,18 +375,11 @@ export function T3Editor({
   useEffect(() => {
     if (!visible) return;
     return registerAdvancedActions("t3", [
-      ...(canUpdate
-        ? [
-            {
-              action: "latest" as const,
-              run: () => void window.dispatchEvent(new Event(GET_LATEST_EVENT)),
-            },
-          ]
-        : []),
+      ...(canUpdate ? [{ action: "latest" as const, run: latest, updating }] : []),
       ...(canReview ? [{ action: "review" as const, run: reviewChanges }] : []),
       ...(canRestore ? [{ action: "restore" as const, run: restorePrevious }] : []),
     ]);
-  }, [visible, canUpdate, canReview, canRestore, reviewChanges, restorePrevious]);
+  }, [visible, canUpdate, canReview, canRestore, updating, latest, reviewChanges, restorePrevious]);
   const savedBadge = status.reopenRequired ? (
     <span className="text-sm text-muted-foreground">{gt("Saved version")}</span>
   ) : (
@@ -395,8 +391,13 @@ export function T3Editor({
     </p>
   );
   return (
-    <div className="absolute inset-0 flex">
-      <div ref={slot} data-t3-slot="" className="min-w-0 flex-1 overflow-auto">
+    <div className="absolute inset-0">
+      <div
+        ref={slot}
+        data-t3-slot=""
+        className="size-full overflow-auto"
+        inert={drawer || undefined}
+      >
         {visible && separate ? (
           <SeparateWindowCard
             app={t3App}
@@ -406,191 +407,202 @@ export function T3Editor({
         ) : null}
       </div>
       {visible && drawer ? (
-        <EditorModStore
-          t3={{
-            requested: requestedMod,
-            privateMod: false,
-            busy: !!busy,
-            reopenRequired: !!status.reopenRequired,
-            review: !!review,
-            back: () => choose(null),
-          }}
-          renderTools={(reviewed, stayInTools) => (
-            <>
-              {busy ? (
-                <p
-                  role="status"
-                  className="flex items-center gap-2 rounded-lg bg-muted p-3 text-xs font-medium"
-                >
-                  <LoaderCircleIcon className="size-4 animate-spin" />
-                  {busy}
-                </p>
-              ) : null}
-              {error ? (
-                <div role="alert" className="space-y-2 text-xs text-destructive">
-                  <p>{error}</p>
-                  <div className="text-muted-foreground">
-                    <LauncherErrorDetails
-                      summary={error}
-                      detail={startFailure.summary === error ? startFailure.detail : ""}
-                      subject={t3App.name}
-                    />
-                  </div>
-                </div>
-              ) : null}
-              {note ? (
-                <p role="status" className="text-xs text-muted-foreground">
-                  {note}
-                </p>
-              ) : null}
-              {catalog === "error" ? (
-                <div role="alert" className="space-y-2 text-xs text-muted-foreground">
-                  <p>
-                    {gt("Could not load {appName} mods. Refresh to try again.", {
-                      appName: T3_APP_NAME,
-                    })}
+        <div className="absolute inset-0 z-10 bg-background">
+          <EditorModStore
+            fullPane
+            t3={{
+              requested: requestedMod,
+              privateMod: false,
+              busy: !!busy,
+              reopenRequired: !!status.reopenRequired,
+              review: !!review,
+              back: () => choose(null),
+            }}
+            renderTools={(reviewed, stayInTools) => (
+              <>
+                {busy ? (
+                  <p
+                    role="status"
+                    className="flex items-center gap-2 rounded-lg bg-muted p-3 text-xs font-medium"
+                  >
+                    <LoaderCircleIcon className="size-4 animate-spin" />
+                    {busy}
                   </p>
-                  <Button variant="outline" size="sm" onClick={() => refresh()}>
-                    {gt("Retry")}
-                  </Button>
-                </div>
-              ) : !catalog ? (
-                <ModRowsSkeleton />
-              ) : (
-                <fieldset disabled={!!busy} className="min-w-0 space-y-4 disabled:opacity-60">
-                  {status.updatePending && !status.previewing && (!review || requestedMod) ? (
-                    <SourceUpdate menuOnly />
-                  ) : null}
-                  {requestedMod ? (
-                    <>
-                      <div className="flex items-center gap-3">
-                        <T3ModArtwork kind={art} />
-                        <h3 className="text-base font-semibold tracking-tight wrap-anywhere">
-                          {requestedMod.name}
-                        </h3>
-                      </div>
-                      {intentDetails ? (
-                        <ModIntent details={intentDetails} importing={false} />
-                      ) : (
-                        <p className="text-sm leading-relaxed wrap-anywhere text-muted-foreground">
-                          {requestedMod.instructions}
-                        </p>
-                      )}
-                      {guestCrops.has(art) ? (
-                        <StoreModArt key={art} modId={art} name={requestedMod.name} detail />
-                      ) : null}
-                      {art === "rows" ? <T3ModComparison name={requestedMod.name} /> : null}
-                      <ModCode patch={requestedMod.patch} />
-                      {incompatible ? (
-                        <p role="status" className="text-xs text-muted-foreground">
-                          {gt("This mod was made for another version of {appName}.", {
-                            appName: T3_APP_NAME,
-                          })}
-                        </p>
-                      ) : installed ? (
-                        savedBadge
-                      ) : (
-                        warning
-                      )}
-                      <div className="space-y-2">
-                        {!installed && !incompatible ? (
+                ) : null}
+                {error ? (
+                  <div role="alert" className="space-y-2 text-xs text-destructive">
+                    <p>{error}</p>
+                    <div className="text-muted-foreground">
+                      <LauncherErrorDetails
+                        summary={error}
+                        detail={startFailure.summary === error ? startFailure.detail : ""}
+                        subject={t3App.name}
+                      />
+                    </div>
+                  </div>
+                ) : null}
+                {note ? (
+                  <p role="status" className="text-xs text-muted-foreground">
+                    {note}
+                  </p>
+                ) : null}
+                {catalog === "error" ? (
+                  <div role="alert" className="space-y-2 text-xs text-muted-foreground">
+                    <p>
+                      {gt("Could not load {appName} mods. Refresh to try again.", {
+                        appName: T3_APP_NAME,
+                      })}
+                    </p>
+                    <Button variant="outline" size="sm" onClick={() => refresh()}>
+                      {gt("Retry")}
+                    </Button>
+                  </div>
+                ) : !catalog ? (
+                  <ModRowsSkeleton />
+                ) : (
+                  <fieldset disabled={!!busy} className="min-w-0 space-y-4 disabled:opacity-60">
+                    {status.updatePending && !status.previewing && (!review || requestedMod) ? (
+                      <SourceUpdateStatus
+                        status={status}
+                        busy={updater.busy}
+                        issue={updater.issue}
+                      />
+                    ) : null}
+                    {requestedMod ? (
+                      <>
+                        <div className="flex items-center gap-3">
+                          <T3ModArtwork kind={art} />
+                          <h3 className="text-base font-semibold tracking-tight wrap-anywhere">
+                            {requestedMod.name}
+                          </h3>
+                        </div>
+                        {intentDetails ? (
+                          <ModIntent details={intentDetails} importing={false} />
+                        ) : (
+                          <p className="text-sm leading-relaxed wrap-anywhere text-muted-foreground">
+                            {requestedMod.instructions}
+                          </p>
+                        )}
+                        {guestCrops.has(art) ? (
+                          <StoreModArt key={art} modId={art} name={requestedMod.name} detail />
+                        ) : null}
+                        {art === "rows" ? <T3ModComparison name={requestedMod.name} /> : null}
+                        <ModCode patch={requestedMod.patch} />
+                        {incompatible ? (
+                          <p role="status" className="text-xs text-muted-foreground">
+                            {gt("This mod was made for another version of {appName}.", {
+                              appName: T3_APP_NAME,
+                            })}
+                          </p>
+                        ) : installed ? (
+                          savedBadge
+                        ) : (
+                          warning
+                        )}
+                        <div className="space-y-2">
+                          {!installed && !incompatible ? (
+                            <Button
+                              className="w-full"
+                              disabled={status.updatePending}
+                              onClick={() => {
+                                // Direct Store selections clear when the patch becomes a draft.
+                                stayInTools();
+                                void build(requestedMod);
+                              }}
+                            >
+                              {gt("Build preview")}
+                            </Button>
+                          ) : null}
                           <Button
                             className="w-full"
-                            disabled={status.updatePending}
-                            onClick={() => {
-                              // Direct Store selections clear when the patch becomes a draft.
-                              stayInTools();
-                              void build(requestedMod);
-                            }}
+                            variant="outline"
+                            onClick={() => void edit(requestedMod)}
                           >
+                            <MessageSquareIcon />
+                            {gt("Adapt with agent")}
+                          </Button>
+                        </div>
+                        <StoreHighlights id={art} />
+                      </>
+                    ) : review ? (
+                      <>
+                        {busy ? null : <ModCode patch={review.patch} />}
+                        {warning}
+                        <div className="flex flex-wrap gap-2">
+                          <Button className="flex-1" onClick={() => void build()}>
                             {gt("Build preview")}
                           </Button>
-                        ) : null}
-                        <Button
-                          className="w-full"
-                          variant="outline"
-                          onClick={() => void edit(requestedMod)}
-                        >
-                          <MessageSquareIcon />
-                          {gt("Adapt with agent")}
-                        </Button>
-                      </div>
-                      <StoreHighlights id={art} />
-                    </>
-                  ) : review ? (
-                    <>
-                      {busy ? null : <ModCode patch={review.patch} />}
-                      {warning}
-                      <div className="flex flex-wrap gap-2">
-                        <Button className="flex-1" onClick={() => void build()}>
-                          {gt("Build preview")}
-                        </Button>
-                        <Button variant="outline" onClick={() => void change("discard")}>
-                          {gt("Discard")}
-                        </Button>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      {status.previewing ? (
-                        <div className="space-y-3 rounded-xl border bg-muted/40 p-3">
-                          <div className="flex flex-wrap items-center justify-between gap-1">
-                            <p className="font-medium">{gt("Preview")}</p>
-                          </div>
-                          <div className="flex flex-wrap gap-2">
-                            <Button className="flex-1" onClick={() => void change("save")}>
-                              <CheckIcon />
-                              {gt("Keep")}
-                            </Button>
-                            <Button
-                              className="flex-1"
-                              variant="outline"
-                              onClick={() => void change("discard")}
-                            >
-                              {gt("Discard")}
-                            </Button>
-                          </div>
-                        </div>
-                      ) : (
-                        <>
-                          <div className="divide-y divide-border/70">
-                            {orderedT3Mods(catalog.mods ?? [])
-                              .filter(({ mod }) => !reviewedT3Item(mod, reviewed))
-                              .map(({ mod, kind }) => (
-                                <ModListing
-                                  key={mod.name + mod.patch}
-                                  name={mod.name}
-                                  summary={mod.intent ?? mod.instructions}
-                                  icon={<T3ModArtwork kind={kind} />}
-                                  action={
-                                    catalog.installedPatches?.includes(mod.patch) ? (
-                                      savedBadge
-                                    ) : (
-                                      <ChevronRightIcon className="size-4 text-muted-foreground" />
-                                    )
-                                  }
-                                  onSelect={() => choose(mod)}
-                                />
-                              ))}
-                          </div>
-                          {!catalog.mods?.length && (
-                            <p role="status" className="py-2 text-sm text-muted-foreground">
-                              {gt("No custom mods yet.")}
-                            </p>
-                          )}
-                          <Button variant="outline" className="w-full" onClick={() => void edit()}>
-                            <PlusIcon />
-                            {gt("Create a mod")}
+                          <Button variant="outline" onClick={() => void change("discard")}>
+                            {gt("Discard")}
                           </Button>
-                        </>
-                      )}
-                    </>
-                  )}
-                </fieldset>
-              )}
-            </>
-          )}
-        />
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        {status.previewing ? (
+                          <div className="space-y-3 rounded-xl border bg-muted/40 p-3">
+                            <div className="flex flex-wrap items-center justify-between gap-1">
+                              <p className="font-medium">{gt("Preview")}</p>
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                              <Button className="flex-1" onClick={() => void change("save")}>
+                                <CheckIcon />
+                                {gt("Keep")}
+                              </Button>
+                              <Button
+                                className="flex-1"
+                                variant="outline"
+                                onClick={() => void change("discard")}
+                              >
+                                {gt("Discard")}
+                              </Button>
+                            </div>
+                          </div>
+                        ) : (
+                          <>
+                            <div className="divide-y divide-border/70">
+                              {orderedT3Mods(catalog.mods ?? [])
+                                .filter(({ mod }) => !reviewedT3Item(mod, reviewed))
+                                .map(({ mod, kind }) => (
+                                  <ModListing
+                                    key={mod.name + mod.patch}
+                                    name={mod.name}
+                                    summary={mod.intent ?? mod.instructions}
+                                    icon={<T3ModArtwork kind={kind} />}
+                                    action={
+                                      catalog.installedPatches?.includes(mod.patch) ? (
+                                        savedBadge
+                                      ) : (
+                                        <ChevronRightIcon className="size-4 text-muted-foreground" />
+                                      )
+                                    }
+                                    onSelect={() => choose(mod)}
+                                  />
+                                ))}
+                            </div>
+                            {!catalog.mods?.length && (
+                              <p role="status" className="py-2 text-sm text-muted-foreground">
+                                {gt("No custom mods yet.")}
+                              </p>
+                            )}
+                            <Button
+                              variant="outline"
+                              className="w-full"
+                              onClick={() => void edit()}
+                            >
+                              <PlusIcon />
+                              {gt("Create a mod")}
+                            </Button>
+                          </>
+                        )}
+                      </>
+                    )}
+                  </fieldset>
+                )}
+              </>
+            )}
+          />
+        </div>
       ) : null}
     </div>
   );

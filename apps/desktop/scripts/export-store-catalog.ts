@@ -44,9 +44,13 @@ interface StoreRegistries {
     apps: readonly ArtcraftApp[],
     workspace: readonly WorkspaceApp[],
   ) => { id: string; title: string; items: CatalogApp[] }[];
+  modLink: (id: string) => string | undefined;
+  storeDestination: (request: { tab: "mods"; mod: string }) => { modId?: string };
+  nativeExternalDiscoveryMods: (id: string) => readonly ModCopy[];
   nativeExternalListing: (
     id: string,
   ) => { version: string; website: string; mods: readonly ModCopy[] } | undefined;
+  localWebModListings: readonly (ModCopy & { appId: string; promoId: string })[];
   starterMods: readonly {
     id: string;
     title: string;
@@ -87,7 +91,7 @@ const readStoreRegistries = Effect.fn("StoreCatalog.readRegistries")(function* (
         resolve: { alias: { "~": path.join(web, "src") } },
         ssr: { noExternal: true },
         // Evaluate the Store with the capabilities of a fully supported Desktop install.
-        define: { "globalThis.launcherPackages": "({ source: true })" },
+        define: { "globalThis.launcherPackages": "({ source: true, immichSupported: true })" },
         plugins: [
           {
             name: "store-catalog",
@@ -97,9 +101,11 @@ const readStoreRegistries = Effect.fn("StoreCatalog.readRegistries")(function* (
               if (id === entry) {
                 return `
                   import { canGet, canImportEditor, canLaunch, opensWebsite } from "~/components/launcher/library.ts";
+                  export { modLink, storeDestination } from "~/components/launcher/storeLinks.ts";
+                  export { localWebModListings } from "~/components/launcher/developerToolsCatalog.ts";
                   export { editors } from "~/components/launcher/library.ts";
                   export { picks } from "~/components/launcher/storeModPromos.ts";
-                  export { nativeExternalListing } from "~/components/launcher/nativeExternalClient.ts";
+                  export { nativeExternalListing, nativeExternalDiscoveryMods } from "~/components/launcher/nativeExternalClient.ts";
                   export { descriptionFor } from "~/components/launcher/storeDescriptions.ts";
                   export { firstPartyStoreApps } from "@t3tools/shared/storeLink";
                   export { storeCollections } from "~/components/launcher/storeCollections.ts";
@@ -133,16 +139,7 @@ const readStoreRegistries = Effect.fn("StoreCatalog.readRegistries")(function* (
                 case launcher + "/openAppIcons.tsx":
                   return code + "\nexport { artwork as openAppIcons };";
                 case launcher + "/ModArtwork.tsx":
-                  return (
-                    code +
-                    `
-                    export { packaged };
-                    export function modIcon(id) {
-                      const key = keyFor(id);
-                      return key && artwork["./mod-promo/" + key.replace(":", "-") + ".svg"];
-                    }
-                  `
-                  );
+                  return code + "\nexport { packaged };";
                 case path.join(root, "agent-native/shell/AppIcon.tsx").replaceAll("\\", "/"):
                   return code.replaceAll(
                     "import.meta.url",
@@ -161,7 +158,8 @@ const readStoreRegistries = Effect.fn("StoreCatalog.readRegistries")(function* (
           rolldownOptions: {
             input: "store-catalog",
             treeshake: { moduleSideEffects: false },
-            output: { codeSplitting: false },
+            // The registry runs from a data URL, which createRequire(import.meta.url) cannot use.
+            output: { codeSplitting: false, polyfillRequire: false },
           },
         },
       });
@@ -266,9 +264,15 @@ const makeStoreCatalog = Effect.fn("StoreCatalog.make")(function* () {
     modCopy.set(id, { id, appId: mod.app, name: mod.title, summary: mod.summary });
   }
   for (const app of apps) {
-    for (const mod of data.nativeExternalListing(app.id)?.mods ?? []) {
+    if (!app.storeListed) continue;
+    for (const mod of data.nativeExternalDiscoveryMods(app.id)) {
       const id = `${app.id}-${mod.id}`;
       modCopy.set(id, { ...mod, id, appId: app.id });
+    }
+  }
+  for (const { promoId: id, appId, name, summary } of data.localWebModListings) {
+    if (apps.some((app) => app.id === appId && app.storeListed)) {
+      modCopy.set(id, { id, appId, name, summary });
     }
   }
   for (const mod of data.starterMods) {
@@ -300,9 +304,17 @@ const makeStoreCatalog = Effect.fn("StoreCatalog.make")(function* () {
       const assets = manifest && packageAssets(manifest);
       const images = data.modImages(id);
       const pick = picks.get(id);
+      // Packaged IDs can differ from published slugs. Only advertise a direct
+      // handoff when the renderer can resolve the public URL back to a mod.
+      const link = data.modLink(id);
+      const publicSlug = (link && new URL(link).searchParams.get("mod")) || id;
+      const direct = data.storeDestination({ tab: "mods", mod: publicSlug }).modId;
       return {
         id,
         appId,
+        publicSlug,
+        publicAppSlug: data.firstPartyStoreApps.get(appId) ?? appId,
+        directLink: !!direct,
         name: data.m(name),
         summary: data.modSummary(id) || data.m(summary) || undefined,
         description: data.modDescription(id),

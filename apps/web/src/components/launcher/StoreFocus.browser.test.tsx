@@ -1,3 +1,4 @@
+import "../../../test/storeAgent";
 import "~/index.css";
 import { createRef, useImperativeHandle } from "react";
 import { useStarterModInstaller } from "../mods/useStarterModInstaller";
@@ -9,7 +10,8 @@ import {
   resolveWorkspaceApps,
 } from "@agent-native/shell";
 import { GTProvider } from "gt-react";
-import { expect, it, vi } from "vite-plus/test";
+import { expect, it, onTestFinished, vi } from "vite-plus/test";
+import { setWorkspaceInstalled } from "./library";
 import { page, userEvent } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
@@ -137,6 +139,82 @@ it("keeps catalog rows steady and disabled during focus checks, dropping them on
 
 const catalog = { status: "ready", overrides: {}, available: DISPATCH_STARTER_SETUP_IDS };
 
+it("keeps the signed-out notice in place during a returning Mods check until recovery", async () => {
+  const denied = { status: "sign-in-required" };
+  const held = Promise.withResolvers<typeof denied>();
+  read.mockReset().mockResolvedValueOnce(denied).mockReturnValueOnce(held.promise);
+  onGuest.mockReturnValue(() => {});
+  const visit = () =>
+    render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <StoreMods query="Priority Inbox" onManage={vi.fn()} />
+        </TooltipProvider>
+      </GTProvider>,
+    );
+  const row = page.getByRole("button", { name: "Priority Inbox", exact: true });
+  let top: number;
+  {
+    await using first = await visit();
+    await expect.element(first.getByRole("status")).toBeVisible();
+    expect(first.getByRole("status").element().textContent).toContain("Sign in to the app");
+    top = row.element().getBoundingClientRect().top;
+  }
+  await using second = await visit();
+  try {
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(row.element().getBoundingClientRect().top).toBe(top);
+    await expect.element(second.getByRole("button", { name: "Retry", exact: true })).toBeDisabled();
+  } finally {
+    await act(async () => held.resolve(denied));
+  }
+  expect(row.element().getBoundingClientRect().top).toBe(top);
+  read.mockResolvedValueOnce(catalog);
+  const retry = page.getByRole("button", { name: "Retry", exact: true });
+  await expect.element(retry).toBeEnabled();
+  await act(() => window.dispatchEvent(new Event("focus")));
+  await expect.element(second.getByRole("status")).not.toBeInTheDocument();
+  await expect.element(second.getByRole("button", { name: "Get Priority Inbox" })).toBeEnabled();
+});
+
+it.each([
+  ["Check tap zones", "design-check-tap-zones", "sign-in-required"],
+  ["Copy chapters", "clips-copy-chapters", "unavailable"],
+])("installs %s locally while the hosted catalog is inaccessible", async (title, id, status) => {
+  const held = Promise.withResolvers<{ status: string }>();
+  read.mockReset().mockReturnValue(held.promise);
+  onGuest.mockReturnValue(() => {});
+  apply.mockReset();
+  persist
+    .mockReset()
+    .mockImplementation(async ({ input }) => ({ _tag: "Success", value: input.patch }));
+  using _config = vi.spyOn(appAtomRegistry, "get").mockReturnValue({
+    settings: { enabledStarterMods: ["mail-priority-inbox"], pausedStarterMods: [] },
+  });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TooltipProvider>
+        <StoreMods query={title} onManage={vi.fn()} />
+      </TooltipProvider>
+    </GTProvider>,
+  );
+  const get = screen.getByRole("button", { name: "Get " + title });
+  try {
+    await expect.element(get).toBeEnabled();
+    if (status === "unavailable") await get.click();
+  } finally {
+    await act(async () => held.resolve({ status }));
+  }
+  await expect.element(screen.getByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+  if (status === "sign-in-required") await get.click();
+  await vi.waitFor(() => expect(persist).toHaveBeenCalledOnce());
+  expect(persist.mock.calls[0]![0].input.patch.enabledStarterMods).toEqual([
+    "mail-priority-inbox",
+    id,
+  ]);
+  expect(apply).not.toHaveBeenCalled();
+});
+
 it("keeps an uninstall confirmed after a refresh starts when its stale reply arrives last", async () => {
   const id = "calendar-focus-blocks";
   const installed = { ...catalog, overrides: { [id]: true } };
@@ -216,6 +294,10 @@ it.each(["browse", "installed"])(
     read.mockResolvedValue({ ...catalog, overrides: { "mail-split-pane": true } });
     const { entries } = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST);
     const mail = entries.find((app) => app.catalogId === "mail-2")!;
+    setWorkspaceInstalled(mail, true);
+    onTestFinished(() => {
+      setWorkspaceInstalled(mail, false);
+    });
     const other = { ...mail, workspaceId: "other", profileId: "other-mail" };
     const open = vi.fn();
     await page.viewport(1000, 680);
@@ -250,7 +332,8 @@ it.each(["browse", "installed"])(
     const manage = button("Manage Split Reading Pane");
     const launch = button("Open in Mail");
     await expect.element(manage).toBeEnabled();
-    expect(screen.container.querySelector('article [data-mod="mail-priority-inbox"]')).toBeNull();
+    if (view === "browse") await expect.element(button("Get Priority Inbox")).toBeEnabled();
+    else expect(button("Priority Inbox").query()).toBeNull();
     expect(launch.query()).toBeNull();
     await button("Split Reading Pane").click();
     await expect.element(launch).toBeEnabled();
@@ -313,7 +396,9 @@ it.each([
       trigger.focus({ preventScroll: true });
       await userEvent.keyboard("{Enter}");
     } else await get.click();
-    expect(apply).toHaveBeenCalledExactlyOnceWith("focus-test", [{ id, enabled: true }]);
+    await vi.waitFor(() =>
+      expect(apply).toHaveBeenCalledExactlyOnceWith("focus-test", [{ id, enabled: true }]),
+    );
     const progress = screen.getByRole("progressbar", { name: "Installing… " + title });
     await expect.element(progress).toBeVisible();
     expect(row.contains(progress.element())).toBe(true);
@@ -347,12 +432,12 @@ it.each([
     }
     if (mode === "blocked" || mode === "interrupted") {
       expect(persist).not.toHaveBeenCalled();
-      const retry = screen.getByRole("button", { name: "Retry " + title });
+      const retry = screen.getByRole("button", { name: "Get " + title });
       await expect.element(retry).toBeEnabled();
       expect(main.scrollTop).toBe(top);
       apply.mockResolvedValueOnce([{ status: "applied", id, enabled: true }]);
       await retry.click();
-      expect(apply).toHaveBeenCalledTimes(2);
+      await vi.waitFor(() => expect(apply).toHaveBeenCalledTimes(2));
       expect(apply).toHaveBeenLastCalledWith("focus-test", [{ id, enabled: true }]);
     }
     const pause = screen.getByRole("button", { name: "Manage " + title });
@@ -461,10 +546,13 @@ it("reconciles every starter result, retries settings only and ignores an old se
   read.mockReset().mockResolvedValue(catalog);
   apply
     .mockReset()
-    .mockResolvedValueOnce([applied(last), { status: "unavailable" }, applied(first)])
+    .mockResolvedValueOnce([applied(first)])
+    .mockResolvedValueOnce([{ status: "unavailable" }])
+    .mockResolvedValueOnce([applied(last)])
     .mockReturnValueOnce(held.promise);
   persist
     .mockReset()
+    .mockResolvedValueOnce({ _tag: "Failure" })
     .mockResolvedValueOnce({ _tag: "Failure" })
     .mockImplementation(async ({ input }) => ({ _tag: "Success", value: input.patch }));
   using _config = vi
@@ -472,10 +560,15 @@ it("reconciles every starter result, retries settings only and ignores an old se
     .mockReturnValue({ settings: { enabledStarterMods: [], pausedStarterMods: [] } });
   await using _screen = await render(<Probe />);
   await vi.waitFor(() => expect(installer.current?.resolved).toBe(true));
+  expect(installer.current!.state.enabledStarterMods).toEqual([]);
   await act(async () => {
     expect(await installer.current!.apply([first, second, last])).toBe(false);
   });
-  expect(persist.mock.calls[0]?.[0].input.patch.enabledStarterMods).toEqual([first, last]);
+  expect(installer.current!.state.enabledStarterMods).toEqual([first, last]);
+  expect(persist.mock.calls.map(([request]) => request.input.patch.enabledStarterMods)).toEqual([
+    [first],
+    [last],
+  ]);
   expect(installer.current!.activity.map(({ id, phase }) => [id, phase])).toEqual([
     [first, "failed"],
     [second, "failed"],
@@ -484,8 +577,9 @@ it("reconciles every starter result, retries settings only and ignores an old se
   await act(async () => {
     expect(await installer.current!.apply([first, last])).toBe(true);
   });
-  expect(apply).toHaveBeenCalledTimes(1);
+  expect(apply).toHaveBeenCalledTimes(3);
   const old = installer.current!.change(second, "installed");
+  await vi.waitFor(() => expect(apply).toHaveBeenCalledTimes(4));
   await act(async () => {
     onGuest.mock.calls.at(-1)![0]({ url: LABS_ORIGIN + "/dispatch" });
   });
@@ -496,5 +590,5 @@ it("reconciles every starter result, retries settings only and ignores an old se
   });
   expect(installer.current!.state.enabledStarterMods).not.toContain(second);
   expect(installer.current!.activity).toEqual([]);
-  expect(persist).toHaveBeenCalledTimes(2);
+  expect(persist).toHaveBeenCalledTimes(4);
 });

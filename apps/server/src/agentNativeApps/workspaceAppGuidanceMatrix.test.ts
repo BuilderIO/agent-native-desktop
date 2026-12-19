@@ -1,3 +1,4 @@
+import { ManagedProjectFolders } from "../project/ManagedProjectFolders.ts";
 import * as ActionReceipts from "./ActionReceipts.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -1231,6 +1232,7 @@ describe("workspace app MCP 64-request matrix (no approvals + pane invariants)",
             agentNativeAppsHandlersLayer,
           ).pipe(
             Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+            Layer.provide(Layer.mock(ManagedProjectFolders)({ namedProjectsRoot: "/projects" })),
             Layer.provideMerge(McpToolAccessTestkit.liveThreadsLayer),
             Layer.provideMerge(appListLayer),
             Layer.provide(Layer.mock(TurnGrants.TurnGrants)({ prepare: () => Effect.undefined })),

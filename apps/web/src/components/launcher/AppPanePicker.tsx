@@ -3,13 +3,12 @@ import {
   hideWorkspaceApp,
   openWorkspaceApp,
   reportWorkspaceAppError,
-  useWorkspaceAppEntries,
   type ShellAppEntry,
 } from "@agent-native/shell";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { useLocation, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { Globe2, MessagesSquare, Smartphone, TerminalSquare, type LucideIcon } from "lucide-react";
+import { Globe2, PuzzleIcon, Smartphone, TerminalSquare, type LucideIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import { threadAppKeyForRoute } from "~/appChatStore";
 import { hideThreadTabs } from "~/launcherThreadTabs";
@@ -40,14 +39,12 @@ import { useWorkspaceApp, useWorkspaceAppMode } from "@agent-native/shell";
 type App = ArtcraftApp | ShellAppEntry;
 
 const INITIAL_COUNT = 8;
-const FIRST_APPS = ["clips", "design", "mail", "calendar"];
 const tile =
   "flex min-w-0 cursor-pointer flex-col items-center gap-2 rounded-(--control-radius) px-2 py-3 text-center text-sm text-foreground outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
 
 const SIDE_TOOL_ICONS: Record<SideToolId, LucideIcon> = {
   browser: Globe2,
   terminal: TerminalSquare,
-  "side-chat": MessagesSquare,
   device: Smartphone,
 };
 
@@ -59,19 +56,25 @@ export function AppPanePicker({
   onDismiss = () => undefined,
   installedApps,
   appsOnly,
+  modsAction,
 }:
-  | { readonly onDismiss: () => void; readonly installedApps?: never; readonly appsOnly?: boolean }
   | {
-      readonly installedApps: readonly ArtcraftApp[];
+      readonly onDismiss: () => void;
+      readonly installedApps?: never;
+      readonly appsOnly?: boolean;
+      readonly modsAction?: { readonly name: string; readonly open: () => void } | undefined;
+    }
+  | {
+      readonly installedApps: readonly App[];
       readonly onDismiss?: never;
       readonly appsOnly?: never;
+      readonly modsAction?: never;
     }) {
   const gt = useGT();
   const router = useRouter();
   const index = useLocation({ select: isLauncherIndex });
   const thread = useThreadRouteTarget();
   const sideTools = useOfferedSideTools();
-  const entries = useWorkspaceAppEntries();
   const { library, styleWorkspace, sideChat, panel, modsBesideChat, busy, error } = useLibrary();
   const workspace = useWorkspaceApp();
   const mode = useWorkspaceAppMode();
@@ -82,8 +85,8 @@ export function AppPanePicker({
   const search = useRef<HTMLInputElement>(null);
   const opener = useRef<Element | null>(null);
 
-  // Focus lands on the first app when the pane opens; Escape hands it back to where it came from.
-  const focusFirst = (node: HTMLButtonElement | null) => {
+  // An empty picker needs focus too, so Escape can return to the opener.
+  const focusFirst = (node: HTMLElement | null) => {
     if (!node || opener.current || installedApps) return;
     opener.current = document.activeElement;
     node.focus({ preventScroll: true });
@@ -94,12 +97,9 @@ export function AppPanePicker({
     if (pin >= 0) return pin;
     const recent = library.recent.indexOf(keyOf(app));
     if (recent >= 0) return 1000 + recent;
-    const first = "appId" in app ? FIRST_APPS.indexOf(app.appId) : -1;
-    return 2000 + (first < 0 ? FIRST_APPS.length : first);
+    return 2000;
   };
-  const apps: App[] = (
-    installedApps ?? [...paneApps, ...entries.filter((entry) => entry.appId !== "browser")]
-  ).toSorted((a, b) => rank(a) - rank(b));
+  const apps: App[] = (installedApps ?? paneApps).toSorted((a, b) => rank(a) - rank(b));
   const filter = query.trim().toLocaleLowerCase();
   const matches = (name: string) => name.toLocaleLowerCase().includes(filter);
   const shown = filter
@@ -163,13 +163,14 @@ export function AppPanePicker({
   const sideToolLabels: Record<SideToolId, string> = {
     browser: gt("Browser"),
     terminal: gt("Terminal"),
-    "side-chat": gt("Side chat"),
     device: gt("Device"),
   };
 
   const tools =
     installedApps || appsOnly ? [] : sideTools.filter((tool) => matches(sideToolLabels[tool]));
-  const hasResults = shown.length + tools.length > 0;
+  const modsLabel = modsAction ? gt("{name} mods", { name: modsAction.name }) : "";
+  const showModsAction = !installedApps && !appsOnly && !!modsAction && matches(modsLabel);
+  const hasResults = shown.length + tools.length + Number(showModsAction) > 0;
 
   return (
     <section
@@ -229,7 +230,10 @@ export function AppPanePicker({
             <Input
               unstyled
               nativeInput
-              ref={search}
+              ref={(node) => {
+                search.current = node;
+                if (shown.length + tools.length === 0) focusFirst(node);
+              }}
               aria-label={appsOnly ? gt("Search apps") : gt("Search apps and tools")}
               placeholder={gt("Open an app")}
               autoComplete="off"
@@ -297,12 +301,31 @@ export function AppPanePicker({
             ) : null}
           </div>
         ) : null}
-        {tools.length > 0 ? (
+        {showModsAction || tools.length > 0 ? (
           <ul
             role="list"
             aria-label={gt("Tools")}
             className="divide-y overflow-hidden rounded-(--control-radius) border"
           >
+            {showModsAction && modsAction ? (
+              <li>
+                <button
+                  type="button"
+                  data-tool-id="mods"
+                  className="flex w-full cursor-pointer items-center gap-3 px-3 py-2.5 text-left text-sm text-foreground outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                  onClick={() => {
+                    onDismiss();
+                    modsAction.open();
+                  }}
+                >
+                  <PuzzleIcon
+                    aria-hidden="true"
+                    className="size-4 shrink-0 text-muted-foreground"
+                  />
+                  <span className="min-w-0 flex-1 truncate">{modsLabel}</span>
+                </button>
+              </li>
+            ) : null}
             {tools.map((tool, position) => {
               const Icon = SIDE_TOOL_ICONS[tool];
               return (

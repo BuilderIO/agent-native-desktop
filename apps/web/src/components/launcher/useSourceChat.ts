@@ -6,7 +6,6 @@ import {
 } from "@t3tools/contracts";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { showThreadTab } from "~/launcherThreadTabs";
-import { readLauncherPreview } from "~/lib/appLauncher";
 import { isAbsolutePath } from "@t3tools/shared/path";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
@@ -78,8 +77,13 @@ export function useSourceChat(sourceMod = false) {
   const router = useRouter();
   const location = useLocation({ select: (l) => l.href });
   const { active, tabs, requestedMod } = useLibrary();
-  return async (workspacePath: string, prompt = ""): Promise<DraftId> => {
-    const current = () => activeEditor() === active && router.state.location.href === location;
+  return async (
+    workspacePath: string,
+    prompt = "",
+    afterInstall?: () => boolean,
+  ): Promise<DraftId> => {
+    const current =
+      afterInstall ?? (() => activeEditor() === active && router.state.location.href === location);
     if (!current()) throw new Error("The active chat changed.");
     const request = beginRequest();
     let opened: DraftId | undefined;
@@ -102,7 +106,7 @@ export function useSourceChat(sourceMod = false) {
       async (projectRef) => {
         if (request !== latestRequest || !current()) return null;
         const attachEditor = (threadId: ThreadId) => {
-          if (active && readLauncherPreview())
+          if (active)
             showThreadTab(
               scopedThreadKey({ environmentId: projectRef.environmentId, threadId }),
               `editor:${active}`,

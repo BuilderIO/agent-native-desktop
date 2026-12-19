@@ -1,4 +1,9 @@
-import { appTagMenuItems, useWorkspaceAppCatalogEntries } from "@agent-native/shell";
+import { localEnvironmentIdAtom } from "~/state/primaryEnvironment";
+import { visibleChatEditor } from "../launcher/library";
+import { useMentionMods } from "../launcher/storeModCatalog";
+import { composerModItems } from "./composerMods";
+import { composerAppItems } from "./composerApps";
+import { collectAppTags, useWorkspaceAppCatalogEntries } from "@agent-native/shell";
 import { useGT, useMessages } from "gt-react";
 import {
   legacyThreadPullRequestKey,
@@ -6,6 +11,7 @@ import {
 } from "@t3tools/client-runtime/thread-pull-requests";
 import {
   matchComposerEnvironmentItems,
+  matchComposerProjectItems,
   matchComposerThreadItems,
 } from "@t3tools/client-runtime/composerThreadItems";
 import { useAtomValue } from "@effect/atom-react";
@@ -35,7 +41,7 @@ import {
   getProviderSlashCommandsForSlashMenu,
 } from "@t3tools/client-runtime/providerSkills";
 import { searchProviderSkills } from "../../providerSkillSearch";
-import { useVisibleThreadShells } from "~/state/entities";
+import { useProjects, useVisibleThreadShells } from "~/state/entities";
 import { useEnvironmentIdentities, useEnvironmentMachines } from "~/state/environments";
 import { offersLinkedEnvironmentsAtom } from "~/state/peerLinks";
 import {
@@ -65,6 +71,7 @@ const EMPTY_PULL_REQUEST_LIST_TARGETS: ReadonlyArray<EnvironmentQueryTarget<Pull
 
 /** Builds the @, /, $ and # suggestion lists, running the searches each trigger needs. */
 export function useComposerMenuItems({
+  prompt,
   composerTrigger,
   environmentId,
   linkedEnvironments,
@@ -85,6 +92,7 @@ export function useComposerMenuItems({
   questionAttachmentTarget,
   modelMentions,
 }: {
+  readonly prompt: string;
   readonly composerTrigger: ComposerTrigger | null;
   readonly environmentId: EnvironmentId;
   readonly linkedEnvironments: ReadonlyMap<EnvironmentId, string>;
@@ -127,7 +135,11 @@ export function useComposerMenuItems({
   const settledPullRequestTextQuery =
     pullRequestTextQuery === debouncedPullRequestTextQuery ? pullRequestTextQuery : null;
   const isPathTrigger = composerTriggerKind === "path";
+  const local = useAtomValue(localEnvironmentIdAtom);
+  const offersMods = local === environmentId && questionAttachmentTarget === null;
+  const mods = useMentionMods(offersMods && isPathTrigger);
   const environmentThreadShells = useVisibleThreadShells(isPathTrigger);
+  const projects = useProjects();
   // Mounts older settled threads matching the mention, here and on linked machines, which shells
   // may leave out.
   useThreadSearch(
@@ -213,8 +225,18 @@ export function useComposerMenuItems({
   const items = ((): ComposerCommandItem[] => {
     if (!composerTrigger) return [];
     if (composerTrigger.kind === "path") {
+      const apps = composerAppItems(appEntries, composerTrigger.query, gt("Apps"));
+      const tagged = mods.length
+        ? collectAppTags(prompt.slice(0, composerTrigger.rangeStart)).at(-1)?.app
+        : undefined;
+      const matches = composerModItems(mods, composerTrigger.query, tagged ?? visibleChatEditor());
+      const query = composerTrigger.query.toLowerCase();
+      const preferMods =
+        query &&
+        matches[0]?.label.toLowerCase().startsWith(query) &&
+        !apps[0]?.label.toLowerCase().startsWith(query);
       return [
-        ...appTagMenuItems(appEntries, composerTrigger.query, gt("Apps")),
+        ...(preferMods ? [...matches, ...apps] : [...apps, ...matches]),
         ...matchComposerThreadItems(
           {
             shells: environmentThreadShells,
@@ -243,6 +265,15 @@ export function useComposerMenuItems({
           modelOptionsByInstance: modelMentions.modelOptionsByInstance,
           query: composerTrigger.query,
         }),
+        ...matchComposerProjectItems({
+          projects,
+          environmentId,
+          query: composerTrigger.query,
+        }).map((item) => ({
+          ...item,
+          pathKind: "directory" as const,
+          searchTarget: { environmentId, cwd: gitCwd, query: composerTrigger.query.trim() },
+        })),
         ...workspaceEntries.entries.map((entry) => ({
           id: `path:${entry.kind}:${entry.path}`,
           type: "path" as const,
@@ -265,6 +296,17 @@ export function useComposerMenuItems({
           label: "/model",
           description: gt("Switch response model for this thread"),
         },
+        ...(offersMods
+          ? ([
+              {
+                id: "slash:find-mods",
+                type: "slash-command",
+                command: "find-mods",
+                label: "/find-mods",
+                description: gt("Describe a workflow to find matching mods"),
+              },
+            ] as const)
+          : []),
         ...(sideChatAvailable
           ? ([
               {
@@ -447,6 +489,7 @@ export function useComposerMenuItems({
         ? gt("No pull request matches {query}.", { query: composerTrigger.query })
         : gt("No pull requests found in this repository.");
     }
+    if (composerTriggerKind === "path" && offersMods) return gt("No matches found.");
     return composerTriggerKind === "path"
       ? gt("No matching files or folders.")
       : gt("No matching command.");

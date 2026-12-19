@@ -57,13 +57,13 @@ it("hides Apple silicon only apps on Intel Macs while keeping Intel-supported ap
   const search = screen.getByRole("searchbox", { name: "Search" });
   for (const unsupported of ["Zed", "Ghostty", "ComfyUI"]) {
     await search.fill(unsupported);
-    await expect.element(screen.getByText("No apps found matching your search")).toBeVisible();
+    await expect.element(screen.getByText("No results found.")).toBeVisible();
     await expect
       .element(screen.getByRole("button", { name: `Get ${unsupported}`, exact: true }))
       .not.toBeInTheDocument();
   }
   for (const supported of [
-    "VS Code (Open Source)",
+    "VS Code (OSS)",
     "Memos",
     "Syncthing",
     "OpenClaw",

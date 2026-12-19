@@ -1,6 +1,7 @@
 import type * as DateTime from "effect/DateTime";
 import { msg } from "gt-react";
 import { useChatSidebarTabs } from "../chatSidebarTabs";
+import { delegatedChildIsWorking } from "@t3tools/client-runtime/state/models";
 import { useAtomValue } from "@effect/atom-react";
 import type {
   EnvironmentProject,
@@ -12,6 +13,7 @@ import type {
 } from "@t3tools/client-runtime/state/shell";
 import {
   EMPTY_THREAD_HISTORY_META,
+  threadFamilyRead,
   type EnvironmentThreadStatus,
   type ThreadHistoryMeta,
 } from "@t3tools/client-runtime/state/threads";
@@ -40,7 +42,7 @@ import {
   allEnvironmentProjectSnapshotsReadyAtom,
   allEnvironmentShellsBootstrappedAtom,
 } from "./shell";
-import { environmentThreadDetails, environmentThreadShells } from "./threads";
+import { environmentThreadDetails, environmentThreadShells, threadFamilies } from "./threads";
 import { waitForAtomValue } from "./waitForAtomValue";
 import { m } from "../i18n/messages";
 
@@ -369,6 +371,29 @@ export function readThreadShell(ref: ScopedThreadRef): EnvironmentThreadShell | 
   return appAtomRegistry.get(environmentThreadShells.threadShellAtom(ref));
 }
 
+/** Partial shells omit older conversations. Only a settled family can prove absence (null). */
+export async function resolveAppChatThread(ref: ScopedThreadRef) {
+  const existing = readThreadShell(ref);
+  if (existing) return existing;
+  const { environmentId, threadId } = ref;
+  const release = threadFamilies.mount(appAtomRegistry, environmentId, threadId);
+  try {
+    const atom = threadFamilies.familyAtom(environmentId, threadId);
+    await waitForAtomValue({
+      registry: appAtomRegistry,
+      atom,
+      predicate: (result) => threadFamilyRead(result) !== "pending",
+      timeoutMs: 5000,
+    });
+    return (
+      readThreadShell(ref) ??
+      (threadFamilyRead(appAtomRegistry.get(atom)) === "settled" ? null : undefined)
+    );
+  } finally {
+    release();
+  }
+}
+
 export function waitForThreadShell(ref: ScopedThreadRef, timeoutMs = 5_000): Promise<boolean> {
   return waitForAtomValue({
     registry: appAtomRegistry,
@@ -498,6 +523,35 @@ export function useThreadRelationshipShells(
   ref: ScopedThreadRef,
 ): ReadonlyArray<OrchestrationV2ThreadShell> {
   return useAtomValue(relationshipShellsAtomFamily(threadKey(ref)));
+}
+
+const reopenedRemoteTasksAtomFamily = Atom.family((key: string) => {
+  const ref = parseThreadKey(key);
+  return Atom.make((get) => {
+    const reopened = new Set<NodeId>();
+    const seen = new Set<string>();
+    const tasks = get(environmentThreadDetails.quietThreadAtom(ref))?.projection.subagents ?? [];
+    // Follow-ups share a child thread, so only its newest task shows the live work.
+    for (const task of tasks.toReversed()) {
+      const child = task.remoteChild;
+      if (child === undefined || seen.has(threadKey(child))) continue;
+      seen.add(threadKey(child));
+      const shell = get(environmentThreadShells.quietThreadShellAtom(child));
+      if (
+        task.completedAt !== null &&
+        shell?.connectionPhase === "connected" &&
+        delegatedChildIsWorking(shell.source)
+      ) {
+        reopened.add(task.id);
+      }
+    }
+    return reopened;
+  }).pipe(Atom.withLabel(`web-reopened-remote-tasks:${key}`));
+});
+
+/** Remote tasks that finished but whose thread on a connected environment is at work again. */
+export function useReopenedRemoteTasks(ref: ScopedThreadRef): ReadonlySet<NodeId> {
+  return useAtomValue(reopenedRemoteTasksAtomFamily(threadKey(ref)));
 }
 
 interface SubagentChild {

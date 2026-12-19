@@ -4,6 +4,7 @@ import {
   LABS_ORIGIN,
 } from "@agent-native/shell/appProfile";
 import type { CustomAppPreviewMode } from "@t3tools/contracts";
+import { isLocalPreviewAsset } from "@t3tools/shared/preview";
 import { isPrivateNetworkHost } from "@t3tools/shared/hostClassification";
 import type { Cookie, CookiesSetDetails, Session } from "electron";
 import { parseAppUrlOverrides } from "@agent-native/shell/appUrlOverrides";
@@ -38,6 +39,7 @@ export async function localAppRequestHeaders(
   url: string,
   requestHeaders: Record<string, string>,
   previewMode: (url: string) => Promise<CustomAppPreviewMode | null>,
+  method = "GET",
 ): Promise<Record<string, string>> {
   const headers = Object.fromEntries(
     Object.entries(requestHeaders).filter(
@@ -45,10 +47,23 @@ export async function localAppRequestHeaders(
         name.toLowerCase() !== "x-agent-native-labs-session" && name.toLowerCase() !== "cookie",
     ),
   );
-  // A local-server preview runs the app's own server and must never see the person's session.
-  if (!localAppOrigin(url) || (await previewMode(url)) !== "labs") return headers;
+  if (!localAppOrigin(url)) return headers;
   const source = new URL(url);
+  // The public shell loads identity after first paint. Local modules need neither the
+  // preview registry on disk nor a trip to Chromium’s cookie store.
+  const relative = source.pathname.replace(/^\/[^/]+/, "");
+  if (
+    method === "GET" &&
+    ((!source.search && (relative === "" || relative === "/")) ||
+      relative === "/sign-in" ||
+      isLocalPreviewAsset(relative) ||
+      source.pathname.startsWith("/@"))
+  )
+    return headers;
+  // Never send Labs identity to an app running its own server.
+  if ((await previewMode(url)) !== "labs") return headers;
   const cookies = await browserSession.cookies.get({ url: `${LABS_ORIGIN}${source.pathname}` });
+  if (cookies.length === 0) return headers;
   return {
     ...headers,
     "x-agent-native-labs-session": cookies

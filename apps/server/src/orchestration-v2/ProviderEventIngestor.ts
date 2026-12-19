@@ -659,6 +659,7 @@ export const layer: Layer.Layer<
               });
               if (
                 item?.type !== "user_message" ||
+                item.runId !== input.event.runId ||
                 item.status === input.event.status ||
                 (item.status !== "pending" && item.status !== "completed")
               ) {
@@ -800,10 +801,17 @@ export const layer: Layer.Layer<
               return ownerResult.storedEvents;
             }
             if (input.writeIfRunCurrent === undefined) {
+              const update = events[0];
               return yield* eventSink
                 .write({
                   guardPendingUserInputCancellations: true,
                   ...(input.commandId === undefined ? {} : { commandId: input.commandId }),
+                  ...(input.event.type === "steer.updated" &&
+                  input.event.status === "completed" &&
+                  input.event.atPromptStart &&
+                  update?.type === "turn-item.updated"
+                    ? { moveTurnItemToEnd: update.payload.id }
+                    : {}),
                   events,
                 })
                 .pipe(retryLockTimeout, Effect.mapError(mapWriteError));
@@ -915,6 +923,21 @@ export const layer: Layer.Layer<
                       : { context: input.analyticsContext }),
                   });
                 }),
+              ),
+              // Only an item the store accepted counts; a stale run's rejected write leaves no trace.
+              Effect.tap((storedEvents) =>
+                storedEvents.length === 0 || input.event.type !== "turn_item.updated"
+                  ? Effect.void
+                  : analytics.turnItemObserved({
+                      threadId: input.threadId,
+                      deliveredRunId: input.runId,
+                      item: {
+                        id: input.event.turnItem.id,
+                        type: input.event.turnItem.type,
+                        runId: input.event.turnItem.runId,
+                        threadId: input.event.turnItem.threadId,
+                      },
+                    }),
               ),
               (effect) =>
                 input.event.type === "app_thread.created"

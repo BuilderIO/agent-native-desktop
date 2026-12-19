@@ -14,7 +14,11 @@ import type {
   ThreadId,
 } from "@t3tools/contracts";
 import { create } from "zustand";
-import { DraftId, useComposerDraftStore } from "./composerDraftStore";
+import {
+  DraftId,
+  questionAttachmentDraftEnvironmentPrefix,
+  useComposerDraftStore,
+} from "./composerDraftStore";
 import {
   cancelPreparingComposerImages,
   countPreparingComposerImages,
@@ -36,7 +40,7 @@ export function questionAttachmentDraftPrefix(
   environmentId: EnvironmentId,
   threadId: ThreadId,
 ): string {
-  return `${encodeURIComponent(JSON.stringify(environmentId))}:question-${encodeURIComponent(JSON.stringify(threadId))}-`;
+  return `${questionAttachmentDraftEnvironmentPrefix(environmentId)}${encodeURIComponent(JSON.stringify(threadId))}-`;
 }
 
 export function questionAttachmentDraftId(
@@ -206,7 +210,7 @@ function returnUnsentAnswersToThreadDraft(
   store.addFiles(target, files);
   const moved = useComposerDraftStore.getState().getComposerDraft(target);
   const movedIds = new Set([...(moved?.images ?? []), ...(moved?.files ?? [])].map(({ id }) => id));
-  // Only a mounted composer re-serializes images, so carry their saved copies for a reload.
+  // Carry saved copies and finish any reads that started before the question closed.
   void store.appendPersistedAttachments(
     target,
     images,

@@ -42,6 +42,7 @@ import { IssuesScreen } from "../../issues/IssuesScreen";
 import {
   WorkspaceTabsContext,
   WorkspaceTabsProvider,
+  useWorkspaceTabControls,
   useWorkspaceTabs,
 } from "./WorkspaceTabsContext";
 import { WorkspaceToolbar } from "./WorkspaceToolbar";
@@ -128,6 +129,7 @@ function WorkspaceRootContent() {
   const appBackgroundColor = useActiveAppBackgroundColor(colorScheme);
   const keyboardHeight = useKeyboardState((keyboard) => keyboard.height);
   const workspace = useWorkspaceTabs()!;
+  const controls = useWorkspaceTabControls()!;
   const activeAgentNativeThread = useActiveAgentNativeThread();
   const hostedChat =
     useChatBackend() === "agent-native" &&
@@ -165,7 +167,7 @@ function WorkspaceRootContent() {
                 ? 80
                 : 16
               : WORKSPACE_DOCK.height + WORKSPACE_DOCK.bottomGap + 16);
-  const context = { ...workspace, bottomClearance };
+  const context = { ...controls, bottomClearance };
 
   return (
     <WorkspaceTabsContext value={context}>
@@ -267,7 +269,7 @@ function WorkspaceRootContent() {
 }
 
 export function WorkspaceRootScreen() {
-  const workspace = useWorkspaceTabs();
+  const workspace = useWorkspaceTabControls();
   return workspace ? (
     <WorkspaceRootContent />
   ) : (

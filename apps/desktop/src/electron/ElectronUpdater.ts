@@ -1,4 +1,7 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Runs the same shell command electron-updater would, without blocking.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeOS from "node:os";
+
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -7,7 +10,7 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 
 import * as Electron from "electron";
-import { AppImageUpdater, autoUpdater } from "electron-updater";
+import { AppImageUpdater, autoUpdater, DebUpdater } from "electron-updater";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
@@ -61,6 +64,12 @@ function pendingMacInstall(platform: NodeJS.Platform) {
   });
 }
 
+// MacUpdater forwards the same native error object through its general error channel.
+const stagingErrors = new WeakSet<Error>();
+export function isMacStagingError(cause: unknown) {
+  return cause instanceof Error && stagingErrors.has(cause);
+}
+
 // MacUpdater never clears squirrelDownloadedUpdate after the first download, so a later download
 // looks staged while Squirrel.Mac still replaces the old bundle and an install relaunches the old
 // version. Clear it when the file is handed to Squirrel; Squirrel's own event sets it again.
@@ -69,6 +78,7 @@ const trackSquirrelRestaging = Effect.acquireRelease(
   Effect.sync(() => {
     const mac = autoUpdater as unknown as {
       squirrelDownloadedUpdate?: boolean;
+      readonly nativeUpdater?: Electron.AutoUpdater;
       prependListener: (eventName: string, listener: () => void) => void;
       removeListener: (eventName: string, listener: () => void) => void;
     };
@@ -76,8 +86,15 @@ const trackSquirrelRestaging = Effect.acquireRelease(
     const restage = () => {
       mac.squirrelDownloadedUpdate = false;
     };
+    const failed = (error: Error) => {
+      if (!mac.squirrelDownloadedUpdate) stagingErrors.add(error);
+    };
+    mac.nativeUpdater?.prependListener("error", failed);
     mac.prependListener("update-downloaded", restage);
-    return () => mac.removeListener("update-downloaded", restage);
+    return () => {
+      mac.nativeUpdater?.removeListener("error", failed);
+      mac.removeListener("update-downloaded", restage);
+    };
   }),
   (release) => Effect.sync(() => release?.()),
 );
@@ -149,6 +166,107 @@ function applyQaUpdaterConfig(): QaUpdaterResult {
     originalConfigPath: `${qaParent}/Agent-Native.app/Contents/Resources/app-update.yml`,
   });
 }
+interface DebUpdaterInternals {
+  readonly installerPath: string | null;
+  readonly downloadedUpdateHelper: { readonly downloadedFileInfo: unknown } | null;
+  quitAndInstallCalled: boolean;
+  readonly app: { relaunch: () => void };
+  readonly _logger: {
+    info: (message: string) => void;
+    warn: (message: string) => void;
+    error: (message: string) => void;
+  };
+  hasCommand: (cmd: string) => boolean;
+  detectPackageManager: (pms: Array<string>) => string;
+  runCommandWithSudoIfNeeded: (commandWithArgs: Array<string>) => string;
+  spawnSyncLog: (cmd: string, args?: Array<string>, env?: object) => string;
+  sanitizeEnvPath: (envPath: string) => string;
+  doInstall: (options: { readonly isForceRunAfter: boolean }) => boolean;
+}
+
+// DebUpdater runs pkexec/sudo and dpkg through spawnSync, which freezes the main thread for the
+// whole polkit prompt and install. This resolves the exact command it would run (sudo choice,
+// quoting, PATH sanitizing) and runs it asynchronously instead.
+const runWithSudoInBackground = (updater: DebUpdaterInternals, commandWithArgs: Array<string>) => {
+  let resolved: { cmd: string; args: Array<string> } | undefined;
+  updater.spawnSyncLog = function (cmd, args = [], env) {
+    if (cmd === "command") return DebUpdater.prototype["spawnSyncLog"].call(this, cmd, args, env);
+    resolved = { cmd, args };
+    return "";
+  };
+  try {
+    updater.runCommandWithSudoIfNeeded(commandWithArgs);
+  } finally {
+    delete (updater as Partial<DebUpdaterInternals>).spawnSyncLog;
+  }
+  const { cmd, args } = resolved!;
+  updater._logger.info(`Executing: ${cmd} with args: ${args}`);
+  return new Promise<void>((resolve, reject) => {
+    const child = NodeChildProcess.spawn(cmd, args, {
+      env: { ...process.env, PATH: updater.sanitizeEnvPath(process.env.PATH ?? "") },
+      shell: true,
+      stdio: ["ignore", "ignore", "pipe"],
+    });
+    let stderr = "";
+    child.stderr?.on("data", (chunk) => {
+      stderr += String(chunk);
+    });
+    child.once("error", reject);
+    child.once("close", (status) => {
+      if (status === 0) return resolve();
+      updater._logger.error(stderr);
+      reject(new Error(`Command ${cmd} exited with code ${status}`));
+    });
+  });
+};
+
+const installDebInBackground = async (
+  updater: DebUpdaterInternals,
+  isSilent: boolean,
+  isForceRunAfter: boolean,
+) => {
+  if (updater.quitAndInstallCalled) return;
+  const installerPath = updater.installerPath;
+  if (installerPath === null || updater.downloadedUpdateHelper?.downloadedFileInfo == null) {
+    throw new Error("No update filepath provided, can't quit and install");
+  }
+  if (!updater.hasCommand("dpkg") && !updater.hasCommand("apt")) {
+    throw new Error("Neither dpkg nor apt command found. Cannot install .deb package.");
+  }
+  // Only the first command is recorded: the runner never throws, so upstream's fallback never runs.
+  let install: Array<string> | undefined;
+  DebUpdater.installWithCommandRunner(
+    updater.detectPackageManager(["dpkg", "apt"]) as "dpkg" | "apt",
+    installerPath,
+    (commandWithArgs) => {
+      install ??= commandWithArgs;
+    },
+    updater._logger,
+  );
+  updater.quitAndInstallCalled = true;
+  try {
+    await runWithSudoInBackground(updater, install!).catch((error) => {
+      if (install![0] !== "dpkg") throw error;
+      updater._logger.warn(String(error instanceof Error ? error.message : error));
+      updater._logger.warn(
+        "dpkg installation failed, trying to fix broken dependencies with apt-get",
+      );
+      return runWithSudoInBackground(updater, ["apt-get", "install", "-f", "-y"]);
+    });
+  } finally {
+    updater.quitAndInstallCalled = false;
+  }
+  // The package is installed; let electron-updater's own quitAndInstall relaunch and quit.
+  updater.doInstall = function ({ isForceRunAfter }) {
+    if (isForceRunAfter) this.app.relaunch();
+    return true;
+  };
+  try {
+    (updater as unknown as DebUpdater).quitAndInstall(isSilent, isForceRunAfter);
+  } finally {
+    delete (updater as Partial<DebUpdaterInternals>).doInstall;
+  }
+};
 
 export type ElectronUpdaterFeedUrl = Parameters<AutoUpdater["setFeedURL"]>[0];
 
@@ -310,8 +428,8 @@ export const make = ElectronUpdater.of({
     const platform = yield* HostProcess.Platform;
     const channel = autoUpdater.channel;
     yield* Effect.promise(drainT3Writes);
-    const { marked, pending } = yield* Effect.try({
-      try: () => {
+    const { marked, pending } = yield* Effect.tryPromise({
+      try: async () => {
         const applied = applyQaUpdaterConfig();
         // An isolated install may be relaunched by the platform installer, so it first marks its
         // own bundle. Only a written marker allows the install to run through the updater's
@@ -321,7 +439,17 @@ export const make = ElectronUpdater.of({
         if (autoUpdater instanceof AppImageUpdater)
           relaunchWithoutInheritedDescriptors(autoUpdater);
         const pending = marked ? pendingMacInstall(platform) : undefined;
-        if (!pending) autoUpdater.quitAndInstall(isSilent, isForceRunAfter);
+        if (!pending) {
+          if (autoUpdater instanceof DebUpdater) {
+            await installDebInBackground(
+              autoUpdater as unknown as DebUpdaterInternals,
+              isSilent,
+              isForceRunAfter,
+            );
+          } else {
+            autoUpdater.quitAndInstall(isSilent, isForceRunAfter);
+          }
+        }
         return { marked, pending };
       },
       catch: (cause) =>

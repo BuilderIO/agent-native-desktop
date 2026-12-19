@@ -1,5 +1,7 @@
+import { nativeDetailListing } from "./nativeDetailListings";
+import { nativeRemoval } from "./removalRecovery";
 import { registerAppCaptureTarget } from "@agent-native/shell";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { ExternalLinkIcon, RefreshCwIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { requestConfirmDialog } from "~/confirmDialog";
@@ -10,7 +12,7 @@ import { assistantNote, NativeMods, type NativeMod } from "./NativeMods";
 import {
   appflowyLaunch,
   appflowyLaunchPreview,
-  appflowyRemove,
+  appflowyRemoveLegacy,
   appflowySetAssistant,
   appflowySetMentions,
   appflowySetMarkdown,
@@ -199,15 +201,21 @@ function LegacySection({
   return null;
 }
 
-export function AppFlowyDetailMods() {
+export function useAppFlowyDetailMods(enabled: boolean) {
   const gt = useGT();
   const [state, setState] = useState<AppFlowyStatus | null>(null);
   const [error, setError] = useState("");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read native desktop AppFlowy installation state on mount.
   useEffect(() => {
+    if (!enabled) return;
     let live = true;
     void appflowyStatus().then(
-      (next) => live && setState(next),
+      (next) => {
+        if (live) {
+          setState(next);
+          setError("");
+        }
+      },
       (cause: unknown) =>
         live &&
         setError(cause instanceof Error ? cause.message : gt("Could not read AppFlowy status.")),
@@ -215,94 +223,100 @@ export function AppFlowyDetailMods() {
     return () => {
       live = false;
     };
-  }, [gt]);
-  return (
-    <>
-      {" "}
-      {error && <p role="alert">{error}</p>} <AppFlowyCards state={state} setState={setState} />
-    </>
-  );
+  }, [gt, enabled]);
+  return {
+    mods: useAppFlowyMods({ state: enabled ? state : null, setState, browse: !enabled }),
+    error: enabled ? error : "",
+  };
 }
 
-function AppFlowyCards({
+export function AppFlowyDetailMods() {
+  const { mods, error } = useAppFlowyDetailMods(true);
+  return <NativeMods appId="appflowy" mods={mods} error={error} />;
+}
+
+function useAppFlowyMods({
   state,
   setState,
-  busy,
+  browse = false,
   assistants,
 }: {
   state: AppFlowyStatus | null;
   setState: (next: AppFlowyStatus) => void;
-  busy?: boolean;
+  browse?: boolean;
   assistants?: readonly { readonly name: string }[];
 }) {
+  const m = useMessages();
   const gt = useGT();
   async function enable(signal: AbortSignal, mod?: "agent-mentions" | "export-markdown") {
     if (mod || !state?.assistantAvailable) {
       const version = await ensureAppFlowy(signal, mod);
-      if (!version) return "cancelled" as const;
+      if (!version || signal.aborted) return "cancelled" as const;
       rememberNativeInstall("appflowy", version);
     }
     signal.throwIfAborted();
-    setState(
-      await (mod === "agent-mentions"
-        ? appflowySetMentions(true)
+    const next = await (mod === "agent-mentions"
+      ? appflowySetMentions(true)
+      : mod
+        ? appflowySetMarkdown(true)
+        : appflowySetAssistant(true));
+    setState(next);
+    const saved =
+      mod === "agent-mentions"
+        ? next.mentionsEnabled
         : mod
-          ? appflowySetMarkdown(true)
-          : appflowySetAssistant(true)),
-    );
+          ? next.markdownEnabled
+          : next.assistantEnabled;
+    if (!next.installed || !saved) throw new Error(gt("Something went wrong. Try again."));
   }
   const note = assistantNote(gt, "AppFlowy", state, assistants);
   const availability = {
-    requiresApp: !state?.assistantAvailable && state?.supported ? "AppFlowy" : undefined,
-    unavailable: state?.supported ? undefined : gt("AppFlowy needs an Apple silicon Mac."),
+    requiresApp:
+      !state?.assistantAvailable && (browse || state?.supported) ? "AppFlowy" : undefined,
+    unavailable:
+      browse || state?.supported ? undefined : gt("AppFlowy needs an Apple silicon Mac."),
   };
-  const mods: NativeMod[] = state
-    ? [
-        {
-          id: "assistant",
-          name: gt("Ask an assistant about selected text"),
-          summary: gt(
-            "Select text in a page and press the assistant button in the toolbar. Only that selection and your question are sent. Other pages and your workspace stay in AppFlowy, and nothing is changed for you.",
-          ),
-          installed: state.assistantEnabled,
-          ...availability,
-          detail: note ? <p className="text-sm text-muted-foreground">{note}</p> : null,
-          abortable: true,
-          get: (signal) => enable(signal),
-          remove: async () => setState(await appflowySetAssistant(false)),
-        },
-        {
-          id: "agent-mentions",
-          name: gt("Agent mentions"),
-          summary: gt(
-            "Tag @Claude or @ChatGPT in a note or comment on selected text. Press Command + Return to review and send.",
-          ),
-          ...availability,
-          installed: !!state.mentionsEnabled,
-          abortable: true,
-          get: (signal) => enable(signal, "agent-mentions"),
-          remove: async () => setState(await appflowySetMentions(false)),
-        },
-        {
-          id: "export-markdown",
-          name: gt("Export Markdown"),
-          summary: gt(
-            "Turn a folder of notes into readable Markdown files without opening each page.",
-          ),
-          ...availability,
-          installed: !!state.markdownEnabled,
-          status: state.markdownEnabled
-            ? gt(
-                "Choose Export Markdown beside a page or space, or in Manage data for the whole workspace.",
-              )
-            : undefined,
-          abortable: true,
-          get: (signal) => enable(signal, "export-markdown"),
-          remove: async () => setState(await appflowySetMarkdown(false)),
-        },
-      ]
-    : [];
-  return <NativeMods appId="appflowy" mods={mods} busy={busy} />;
+  const remove = nativeRemoval("appflowy", setState);
+  const mods: NativeMod[] =
+    state || browse
+      ? [
+          {
+            id: "assistant",
+            name: gt("Ask an assistant about selected text"),
+            summary: gt(
+              "Select text in a page and press the assistant button in the toolbar. Only that selection and your question are sent. Other pages and your workspace stay in AppFlowy, and nothing is changed for you.",
+            ),
+            installed: !!state?.assistantEnabled,
+            ...availability,
+            detail: note ? <p className="text-sm text-muted-foreground">{note}</p> : null,
+            abortable: true,
+            get: (signal) => enable(signal),
+            remove: remove("assistant", "assistantEnabled", () => appflowySetAssistant(false)),
+          },
+          {
+            ...nativeDetailListing("appflowy", "agent-mentions", m),
+            ...availability,
+            installed: !!state?.mentionsEnabled,
+            abortable: true,
+            get: (signal) => enable(signal, "agent-mentions"),
+            remove: remove("agent-mentions", "mentionsEnabled", () => appflowySetMentions(false)),
+          },
+          {
+            ...nativeDetailListing("appflowy", "export-markdown", m),
+            ...availability,
+            installed: !!state?.markdownEnabled,
+            status: state?.markdownEnabled
+              ? gt(
+                  "Choose Export Markdown beside a page or space, or in Manage data for the whole workspace.",
+                )
+              : undefined,
+            abortable: true,
+            get: (signal) => enable(signal, "export-markdown"),
+            remove: remove("export-markdown", "markdownEnabled", () => appflowySetMarkdown(false)),
+          },
+        ]
+      : [];
+  return mods;
 }
 
 export function AppFlowySurface({ visible = true }: { readonly visible?: boolean } = {}) {
@@ -326,6 +340,7 @@ export function AppFlowySurface({ visible = true }: { readonly visible?: boolean
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const { assistants } = useAppFlowyBridge(state, setState);
+  const mods = useAppFlowyMods({ state, setState, assistants });
   useAppFlowySelection(visible && Boolean(state?.running));
 
   async function refresh() {
@@ -458,13 +473,15 @@ export function AppFlowySurface({ visible = true }: { readonly visible?: boolean
                   ))
                 )
                   return;
-                setState(await appflowyRemove());
+                const next = await appflowyRemoveLegacy();
+                setState(next);
+                if (next.legacyManaged) throw new Error(gt("Could not remove the old copy."));
                 setNotice(gt("Removed the old official copy."));
               })
             }
           />
         ) : null}
-        <AppFlowyCards state={state} setState={setState} busy={!!busy} assistants={assistants} />
+        <NativeMods appId="appflowy" mods={mods} busy={!!busy} />
       </div>
     </div>
   );

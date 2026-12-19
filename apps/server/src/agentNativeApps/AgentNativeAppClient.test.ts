@@ -209,6 +209,23 @@ describe("app calls", () => {
     });
   });
 
+  it.each([
+    ["truncated JSON", () => new Response('{"result":')],
+    ["empty success", () => new Response(null, { status: 204 })],
+    [
+      "empty SSE",
+      () => new Response(": ping", { headers: { "content-type": "text/event-stream" } }),
+    ],
+    ["gateway timeout", () => new Response(null, { status: 504 })],
+    ["null result", () => json({ result: null })],
+  ] as const)("keeps an inverse with %s in doubt", async (_name, reply) => {
+    await expect(
+      callAppTool(connection, "update-events", {}, fakeFetch(reply)),
+    ).rejects.toMatchObject({
+      outcomeUnknown: true,
+    });
+  });
+
   it("keeps a 403 denial distinct from an expired credential without retrying", async () => {
     let requests = 0;
     await expect(

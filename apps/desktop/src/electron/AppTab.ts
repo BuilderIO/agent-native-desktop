@@ -21,8 +21,11 @@ interface LocalServer {
   version: string;
   // The guest keeps its browser storage here and presents this token on every request.
   guest?: LocalGuest;
+  onLoaded?: (contents: Electron.WebContents) => Promise<void>;
   reviewReply?: (id: string, answer: string) => boolean;
   exited: Promise<void | string>;
+  /** Asks the server this launch started, and only it, whether it still answers. */
+  health?: () => Promise<"up" | "down">;
   stop(): Promise<void>;
 }
 
@@ -34,7 +37,6 @@ type TabApp =
     }
   | {
       id: LocalWebId;
-      originalProfile?: () => Promise<string | undefined>;
       name: string;
       actions?: readonly LocalWebAssistantAction[];
       start: (
@@ -44,7 +46,7 @@ type TabApp =
       remove: () => Promise<void>;
     }
   | {
-      id: "opendaw" | "pireel";
+      id: "actual-budget" | "opendaw" | "pireel";
       version?: string;
       remove?: () => Promise<void>;
       name: string;
@@ -114,13 +116,7 @@ export function createAppTab(app: TabApp) {
       });
       return true;
     }
-    const original =
-      "profile" in app
-        ? app.profile
-        : "originalProfile" in app
-          ? await app.originalProfile?.()
-          : undefined;
-    const server = !original && "start" in app ? await app.start(signal, forward) : undefined;
+    const server = "start" in app ? await app.start(signal, forward) : undefined;
     if (server) session.server = server;
     signal.throwIfAborted();
     const tab =
@@ -130,8 +126,8 @@ export function createAppTab(app: TabApp) {
           ? server.guest
             ? createLocalTab(server.origin, undefined, server.guest)
             : createLocalTab(server.origin)
-          : original
-            ? createDrawDBTab(original)
+          : "profile" in app
+            ? createDrawDBTab(app.profile)
             : createWorldMonitorTab();
     session.tab = tab;
     const contents = tab.view.webContents;
@@ -189,7 +185,12 @@ export function createAppTab(app: TabApp) {
     await tab.ready;
     signal.throwIfAborted();
     if (server) {
+      // Chromium can stall a startup view transition for four seconds in a zero-size view.
+      // Give the detached guest a viewport while it loads. Only layout() may attach it.
+      const window = Electron.BrowserWindow.fromWebContents(session.owner);
+      if (window) tab.view.setBounds({ ...window.getContentBounds(), x: 0, y: 0 });
       await loadLocalGuest(contents, server.url, { signal, ...(recovery && { recovery }) });
+      await server.onLoaded?.(contents);
     } else {
       await contents.loadURL(
         "createView" in app ? app.url : app.id === "drawdb" ? drawDBUrl : worldMonitorUrl,
@@ -255,6 +256,13 @@ export function createAppTab(app: TabApp) {
       if (!window || !current.tab?.isVisible(window)) return undefined;
       const contents = current.tab.view.webContents;
       return contents.isDestroyed() ? undefined : contents;
+    },
+    /** "unknown" unless this tab has a loaded guest whose own server can be asked. */
+    async health(): Promise<"up" | "down" | "unknown"> {
+      const session = current;
+      if (!session?.loaded || !session.server?.health) return "unknown";
+      const answer = await session.server.health();
+      return current === session ? answer : "unknown";
     },
     close,
     remove() {

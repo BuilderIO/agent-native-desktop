@@ -47,6 +47,9 @@
   "0e2c9b4aff11faa7": "Your installed editor stays available if setup fails.",
   "7607c3ebcdc47641": "Could not load the selected build of {name}.",
   "db038b047f9babbd": "The launcher will try an earlier build or the original app. Check your changes in Mods before continuing.",
+  "ee931401f9ec8c64": "Remove {mods} from {name} with an-mod?",
+  "3b7b6d35a30616cb": "This changes the mod stack and may run project code. Only continue if you trust this folder.",
+  "2c5674665579a329": "Remove",
   "922a86ed59b83b7c": "Open {name} with an-mod?",
   "3b7c0815044b7150": "This runs project code on your Mac. Only open it if you trust this folder.",
   "b2be70822d55f16a": "Open",
@@ -155,6 +158,7 @@
   "202e13f15a3dcd30": "Copy Link",
   "8af79268f2349f4c": "Copy Email Address",
   "a9f9254d458e49fe": "Copy Image",
+  "fd319d33a33bf62a": "Some chat images are not saved yet. Cancel to keep them, or discard them.",
   "29f4f1e09b04dced": "Download {name} on this Mac?",
   "7ab5b3b1a07fc87c": "Update to {name} on this Mac?",
   "b5157731215b2cb9": "Open {name} in the launcher?",
@@ -164,5 +168,9 @@
   "1d160d4ad1e53219": "Allow once",
   "83ba8980ee48938f": "A local process requested this change through the Claude Desktop connector.",
   "9c1b20fbc881de5d": "Desktop config",
-  "1b14230874f19eb9": "Images"
+  "1b14230874f19eb9": "Images",
+  "85e42bbd248fbeda": "An update is already in progress.",
+  "c14f06d3dd13e710": "Could not download the update.",
+  "fe8ed6127f1d8a28": "Try again",
+  "0eb77553a680cd7d": "Check your internet connection or try again later."
 }

@@ -1,11 +1,20 @@
+import { packageForPatch } from "@agent-native/shell/sourcePackages";
+import { useNavigateToLauncher } from "~/hooks/useNavigateToLauncher";
 import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { useGT } from "gt-react";
 import { ChevronRightIcon } from "lucide-react";
-import { type ReactNode, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  type ReactNode,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { useRouter } from "@tanstack/react-router";
-import { didReloadT3, t3App, useLibrary } from "./library";
+import { didReloadT3, requestStoreDetail, t3App, useLibrary } from "./library";
 import { reopenEditor } from "./reopenEditor";
 import { useLocalModRefresh } from "./localModRefresh";
 import {
@@ -16,16 +25,29 @@ import {
   type ModBatch,
 } from "./reviewedGetQueue";
 import { source } from "./sourceClient";
-import type { ReviewedMod } from "./useReviewedMods";
+import { ReviewedCard, sidebarListing } from "./SidebarModCard";
+import { ModCard } from "./ModCard";
+import { ModBatchRow } from "./ModManageMenu";
+import { useReviewedMods, type ReviewedMod, type ReviewedMods } from "./useReviewedMods";
 
 export type ModBatchEntry = {
   readonly id: string;
   readonly name: string;
-  readonly state: "pending" | "installing" | "installed" | "attention" | "paused" | "cancelled";
+  readonly link?: ReactNode;
+  readonly state:
+    | "pending"
+    | "installing"
+    | "removing"
+    | "stopping"
+    | "installed"
+    | "attention"
+    | "paused"
+    | "cancelled";
 };
 
 function isWorkingItem(item: ReviewedMod) {
   return (
+    !!item.stopping ||
     !!item.submitting ||
     item.phase === "waiting" ||
     item.phase === "preparing" ||
@@ -34,6 +56,8 @@ function isWorkingItem(item: ReviewedMod) {
 }
 
 function reviewedItemBatchState(item: ReviewedMod): ModBatchEntry["state"] {
+  if (item.stopping) return "stopping";
+  if (item.operation === "remove" && isWorkingItem(item)) return "removing";
   if (item.phase === "waiting") return "pending";
   if (isWorkingItem(item)) return "installing";
   if (item.phase === "failed") return "attention";
@@ -46,6 +70,7 @@ function resolveReviewedBatch(
   appId: string,
   queueBatch: ModBatch | undefined,
   items: readonly ReviewedMod[] | undefined,
+  renderMod: (item: ReviewedMod) => ReactNode,
 ): ModBatchEntry[] | undefined {
   const byId = new Map((items ?? []).filter((item) => item.appId === appId).map((i) => [i.id, i]));
   if (queueBatch) {
@@ -61,6 +86,7 @@ function resolveReviewedBatch(
           {
             ...entry,
             name: live.name || entry.name,
+            link: renderMod(live),
             state:
               live.phase === "idle" && !live.installed ? entry.state : reviewedItemBatchState(live),
           },
@@ -82,34 +108,80 @@ function resolveReviewedBatch(
     return candidates.map((item) => ({
       id: item.id,
       name: item.name,
+      link: renderMod(item),
       state: reviewedItemBatchState(item),
     }));
   }
   return undefined;
 }
 
+// The reopen prompt on an app tab has queue records but no catalog or detail pane.
+function QueuedMod({ entry }: { entry: ModBatchEntry }) {
+  const navigate = useNavigateToLauncher();
+  const [app, patch] = entry.id.split(":");
+  const promoId = (app && patch && packageForPatch(app, patch)?.id) || entry.id;
+  return (
+    <ModCard
+      batchRow
+      promoId={promoId}
+      name={entry.name}
+      summary=""
+      action={null}
+      onDetail={() => {
+        requestStoreDetail({ tab: "mods", localModId: promoId });
+        void navigate();
+      }}
+    />
+  );
+}
+
+function AppTabBatch({ appId }: { appId: string }) {
+  const controller = useReviewedMods(true, appId);
+  const navigate = useNavigateToLauncher();
+  return (
+    <ModReopenNotice
+      appId={appId}
+      controller={controller}
+      onSelect={(id) => {
+        const item = controller.items.find((row) => row.id === id);
+        if (!item) return;
+        requestStoreDetail({ tab: "mods", localModId: sidebarListing(item).promoId });
+        void navigate();
+      }}
+    />
+  );
+}
+
 export function ModBatchNotice({
   entries,
   reopenAction,
+  undo,
   note,
 }: {
   readonly entries: readonly ModBatchEntry[];
   readonly reopenAction?: ReactNode;
+  readonly undo?: ReactNode;
   readonly note?: string | undefined;
 }) {
   const gt = useGT();
+  const summaryId = useId();
   const [open, setOpen] = useState(false);
   const active = entries.filter((entry) => entry.state !== "cancelled");
   if (active.length < 2) return null;
   const working = active.filter(
-    (entry) => entry.state === "pending" || entry.state === "installing",
+    (entry) =>
+      entry.state === "pending" ||
+      entry.state === "installing" ||
+      entry.state === "removing" ||
+      entry.state === "stopping",
   );
   const installed = active.filter((entry) => entry.state === "installed");
   const attention = active.filter((entry) => entry.state === "attention");
   if (working.length === 0 && installed.length === 0 && attention.length === 0) return null;
 
-  const summary =
-    working.length > 0
+  const summary = working.some((entry) => entry.state === "removing")
+    ? gt("Removing…")
+    : working.length > 0
       ? gt("Installing {current} of {total}", {
           current: Math.min(active.length, active.length - working.length + 1),
           total: active.length,
@@ -135,6 +207,10 @@ export function ModBatchNotice({
         return gt("Installed");
       case "attention":
         return gt("Needs attention");
+      case "removing":
+        return gt("Removing…");
+      case "stopping":
+        return gt("Stopping…");
       case "installing":
         return gt("Installing…");
       case "pending":
@@ -147,35 +223,43 @@ export function ModBatchNotice({
   };
 
   return (
-    <div className="rounded-lg bg-muted px-3 py-2 text-sm text-foreground">
+    <div className="max-w-xl rounded-lg bg-muted/60 px-2 py-1.5 text-xs text-foreground">
       <Collapsible open={open} onOpenChange={setOpen}>
         <div className="flex flex-wrap items-center gap-2">
-          <p role="status" className="min-w-32 flex-1">
-            {note ? `${summary}. ${note}` : summary}
-          </p>
-          <CollapsibleTrigger className="group/batch inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-background/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70">
-            <ChevronRightIcon className="size-3.5 shrink-0 group-data-panel-open/batch:rotate-90" />
-            {open ? gt("Hide mods") : gt("Show mods")}
+          <CollapsibleTrigger
+            aria-describedby={summaryId}
+            aria-label={open ? gt("Hide mods") : gt("Show mods")}
+            className="group/batch inline-flex min-w-24 flex-1 items-center gap-1 rounded-md px-1 py-1.5 text-start font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+          >
+            <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground group-data-panel-open/batch:rotate-90" />
+            <span id={summaryId} role="status">
+              {note ? `${summary}. ${note}` : summary}
+            </span>
           </CollapsibleTrigger>
+          {undo}
           {working.length === 0 && reopenAction}
         </div>
         <CollapsiblePanel animate={false}>
           <ul
             aria-label={gt("Mods in this batch")}
-            className="mt-2 space-y-1 border-t border-border/60 pt-2 text-xs"
+            className="mt-1 max-h-64 space-y-1 overflow-y-auto border-t border-border/60 px-1 pt-1.5"
           >
             {active.map((entry) => (
               <li key={entry.id} className="flex items-center justify-between gap-2">
-                <span className="min-w-0 truncate text-foreground">{entry.name}</span>
-                <span
-                  className={
-                    entry.state === "attention"
-                      ? "shrink-0 text-destructive"
-                      : "shrink-0 text-muted-foreground"
-                  }
-                >
-                  {stateLabel(entry.state)}
-                </span>
+                <ModBatchRow value={{ queued: entry.state === "pending" }}>
+                  {entry.link ?? <QueuedMod entry={entry} />}
+                </ModBatchRow>
+                {!entry.link && (
+                  <span
+                    className={
+                      entry.state === "attention"
+                        ? "shrink-0 text-destructive"
+                        : "shrink-0 text-muted-foreground"
+                    }
+                  >
+                    {stateLabel(entry.state)}
+                  </span>
+                )}
               </li>
             ))}
           </ul>
@@ -189,6 +273,10 @@ type Props = {
   appId: string;
   fromChat?: boolean;
   items?: readonly ReviewedMod[];
+  controller?: ReviewedMods;
+  appName?: string;
+  onSelect?: (id: string) => void;
+  undo?: ReactNode;
   reopenRequired?: boolean | undefined;
 };
 
@@ -196,8 +284,18 @@ export function ModReopenNotice(props: Props) {
   return useModReopenNotice(props);
 }
 
-export function useModReopenNotice({ appId, items, reopenRequired, fromChat }: Props) {
+export function useModReopenNotice({
+  appId,
+  controller,
+  items: rows,
+  appName,
+  onSelect,
+  undo,
+  reopenRequired,
+  fromChat,
+}: Props) {
   const gt = useGT();
+  const items = controller?.items ?? rows;
   const router = useRouter();
   const { tabs } = useLibrary();
   const refreshing = useLocalModRefresh();
@@ -222,15 +320,32 @@ export function useModReopenNotice({ appId, items, reopenRequired, fromChat }: P
     };
   });
   const pending = !!required;
-  const needs = (tab: (typeof tabs)[number]) => pending || !!tab.pendingMods?.size;
   // Reopen only the tab this notice names. A photo copy keeps its only image in memory, so it
   // gets the reminder without a Reopen that would discard it.
   const stale =
-    tabs.find((tab) => tab.app.id === appId && needs(tab)) ??
-    (appId === "photocraft" ? tabs.find((tab) => tab.photo && needs(tab)) : undefined);
-  const batchEntries = fromChat ? undefined : resolveReviewedBatch(appId, queueBatch, items);
+    tabs.find((tab) => tab.app.id === appId && tab.pendingMods?.size) ??
+    (appId === "photocraft" ? tabs.find((tab) => tab.photo && tab.pendingMods?.size) : undefined) ??
+    (pending ? tabs.find((tab) => tab.app.id === appId) : undefined);
+  const batchEntries = fromChat
+    ? undefined
+    : resolveReviewedBatch(
+        appId,
+        queueBatch,
+        items,
+        (item) =>
+          controller && (
+            <ReviewedCard
+              item={item}
+              mods={controller}
+              appName={appName}
+              batchRow
+              onDetail={onSelect && (() => onSelect(item.id))}
+            />
+          ),
+      );
   const canReopen = !!stale && !(refreshing && stale.pendingMods === refreshing);
   if (batchEntries) {
+    if (!items) return <AppTabBatch appId={appId} />;
     const reopenAction = !canReopen ? undefined : isT3 ? (
       <ReopenT3Button onReopened={() => clearModBatch?.(appId)} />
     ) : stale.photo ? undefined : (
@@ -251,14 +366,22 @@ export function useModReopenNotice({ appId, items, reopenRequired, fromChat }: P
             app: "PhotoCraft",
           })
         : undefined;
-    return <ModBatchNotice entries={batchEntries} reopenAction={reopenAction} note={note} />;
+    return (
+      <ModBatchNotice entries={batchEntries} reopenAction={reopenAction} undo={undo} note={note} />
+    );
   }
-  if (!canReopen) return null;
+  if (!canReopen) return undo ?? null;
   // Another mod for this app is still installing, and its change may reload the app by itself.
   // Say nothing until the whole batch has settled.
   const working = (item: ReviewedMod) => item.appId === appId && isWorkingItem(item);
-  if (hasPendingGets(appId) || items?.some(working)) return null;
-  if (isT3) return <ReopenT3 fromChat={!!fromChat} />;
+  if (hasPendingGets(appId) || items?.some(working)) return undo ?? null;
+  if (isT3)
+    return (
+      <>
+        <ReopenT3 fromChat={!!fromChat} />
+        {undo}
+      </>
+    );
   const id = stale.app.id;
   const name = stale.photo ? "PhotoCraft" : stale.app.name;
   if (fromChat && !stale.photo)
@@ -278,6 +401,7 @@ export function useModReopenNotice({ appId, items, reopenRequired, fromChat }: P
           ? gt("Save your work, then close and reopen {app} to apply mod changes.", { app: name })
           : gt("Updates applied. Reopen {app} to use them.", { app: name })}
       </p>
+      {undo}
       {!stale.photo && (
         <Button size="sm" onClick={() => void reopenEditor(id, name, router, () => latest.current)}>
           {gt("Reopen")}

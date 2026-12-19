@@ -6,6 +6,7 @@ import { createReviewedJobStore } from "./ReviewedJobStore.ts";
 import { expect, it, vi } from "vite-plus/test";
 import { createReviewedInstaller, type ReviewedItem } from "./ReviewedInstaller.ts";
 import { ReviewedConflict, type ReviewedChange } from "./ReviewedTransaction.ts";
+import { withFailureEvidence } from "./ReviewedFailure.ts";
 
 function fixture(jobs?: ReturnType<typeof createReviewedJobStore>) {
   const items: ReviewedItem[] = ["t3:a", "t3:b", "editor:c"].map((id) => ({
@@ -185,24 +186,43 @@ it.each(["serial", "preparing", "building", "failed first", "cancel"] as const)(
   },
 );
 
-it.each(["setup", "compiler", "slow", "published", "denied"] as const)(
+it("finishes a healthy agent build even when compilation takes longer than five seconds", async () => {
+  const job = fixture();
+  const ids = ["squoosh:batch", "squoosh:crop-freely"];
+  ids.forEach((id, i) => Object.assign(job.items[i]!, { appId: "squoosh", id }));
+  const clock = new AbortController();
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  using _timeout = vi
+    .spyOn(AbortSignal, "timeout")
+    .mockImplementation((ms) => (ms === 5_000 ? clock.signal : timeout(ms)));
+  const apply = job.apply.getMockImplementation()!;
+  job.apply.mockImplementationOnce(async (app, change) => {
+    clock.abort();
+    await apply(app, change);
+  });
+  const accepted = (await job.handle("reviewedInstall", ids, undefined, true)).reviewedStatus;
+  await job.idle("squoosh");
+  const rows = (await job.handle("reviewedList")).reviewedStatus.items.slice(0, 2);
+  expect(job.apply).toHaveBeenCalledOnce();
+  for (const [i, row] of rows.entries()) {
+    expect(row).toMatchObject({
+      id: ids[i],
+      installed: true,
+      canAdapt: false,
+      attempt: { id: accepted.items[i]!.attempt!.id, requestedId: ids[i], phase: "committed" },
+    });
+  }
+  await job.close();
+});
+
+it.each(["setup", "compiler", "published", "denied"] as const)(
   "hands the complete explicit Get to one agent before publication (%s)",
   async (phase) => {
     const job = fixture();
     const ids = ["t3:a", "t3:b"];
-    const timer = new AbortController();
-    using _timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(timer.signal);
     if (phase === "setup") job.prepare.mockRejectedValueOnce(new Error("missing dependency"));
     job.apply.mockImplementationOnce(async (_, change) => {
-      if (phase === "slow") {
-        timer.abort();
-        change.signal.throwIfAborted();
-      }
-      if (phase === "published") {
-        change.beforePublish?.();
-        timer.abort();
-        expect(change.signal.aborted).toBe(false);
-      }
+      if (phase === "published") change.beforePublish?.();
       if (phase === "denied") throw new Error("build", { cause: new Error("permission denied") });
       throw new Error("compiler detail");
     });
@@ -1008,6 +1028,56 @@ it("persists the OS failure category without diagnostics, then clears it on canc
   await next.idle("t3");
   expect(await jobs.read()).toEqual([]);
   await next.close();
+});
+
+it("persists the failed step and cause with the reason, and drops them when the retry fails differently", async () => {
+  await using temp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "reviewed-job-"),
+  );
+  const jobs = createReviewedJobStore(temp.path);
+  const job = fixture(jobs);
+  job.apply.mockRejectedValueOnce(
+    new Error("private diagnostic /Users/someone", {
+      cause: withFailureEvidence(new Error("pnpm failed."), {
+        stage: "dependencies",
+        cause: "timeout",
+      }),
+    }),
+  );
+  await job.handle("reviewedInstall", ["t3:a"]);
+  await job.idle("t3");
+  const failure = { kind: "unknown", stage: "dependencies", cause: "timeout" };
+  expect(await jobs.read()).toEqual([
+    { id: "t3:a", attemptId: expect.any(String), phase: "failed", failure },
+  ]);
+  expect(JSON.stringify(await jobs.read())).not.toContain("someone");
+  await job.close();
+  // A restarted host reports the same evidence to the client.
+  const next = fixture(jobs);
+  expect((await next.handle("reviewedList")).reviewedStatus.items[0]?.failure).toEqual(failure);
+  next.apply.mockRejectedValueOnce(new Error("plain failure"));
+  await next.handle("reviewedRetry", ["t3:a"]);
+  await next.idle("t3");
+  expect((await next.handle("reviewedList")).reviewedStatus.items[0]?.failure).toEqual({
+    kind: "unknown",
+  });
+  await next.close();
+});
+
+it("keeps a typed review reason over the step that was running", async () => {
+  const job = fixture();
+  job.apply.mockRejectedValueOnce(
+    withFailureEvidence(
+      new ReviewedConflict({ message: "Conflicts with the other changes.", cause: new Error("x") }),
+      { stage: "patch", cause: "exit" },
+    ),
+  );
+  await job.handle("reviewedInstall", ["t3:a"]);
+  await job.idle("t3");
+  expect((await job.handle("reviewedList")).reviewedStatus.items[0]?.failure).toEqual({
+    kind: "conflict",
+  });
+  await job.close();
 });
 
 it("retains an update only while the exact replacement is still offered", async () => {

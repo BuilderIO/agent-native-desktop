@@ -14,6 +14,8 @@ import zedCompareSyntax from "../../../../../agent-native/mods/zed/zed-compare-s
 import zedOpenWorkspace from "../../../../../agent-native/mods/zed/zed-open-workspace/mod.json" with { type: "json" };
 import musescoreFindParallels from "../../../../../agent-native/mods/musescore/musescore-find-parallels/mod.json" with { type: "json" };
 import musescoreCheckPageTurns from "../../../../../agent-native/mods/musescore/musescore-check-page-turns/mod.json" with { type: "json" };
+import audacityDetectPlosives from "../../../../../agent-native/mods/audacity/audacity-detect-plosives/mod.json" with { type: "json" };
+import audacityTameSibilance from "../../../../../agent-native/mods/audacity/audacity-tame-sibilance/mod.json" with { type: "json" };
 import { descriptionFor } from "./storeDescriptions";
 import { immichModListings } from "./developerToolsCatalog";
 import { msg } from "gt-react";
@@ -61,6 +63,8 @@ packaged.set(zedCompareSyntax.id, zedCompareSyntax);
 packaged.set(zedOpenWorkspace.id, zedOpenWorkspace);
 packaged.set(musescoreFindParallels.id, musescoreFindParallels);
 packaged.set(musescoreCheckPageTurns.id, musescoreCheckPageTurns);
+packaged.set(audacityDetectPlosives.id, audacityDetectPlosives);
+packaged.set(audacityTameSibilance.id, audacityTameSibilance);
 
 function asset(manifest: { app: string; id: string }, path: string) {
   return packageMedia[
@@ -111,6 +115,10 @@ const summaries = new Map([
   ],
   ["figcraft-export-presets", msg("Three PNG sizes in one step")],
   [
+    "figcraft-pdf-page-order",
+    msg("Choose frames and set their order in one PDF without moving them on the canvas."),
+  ],
+  [
     "figcraft-merge-shades",
     msg("Turn six nearly identical grays into one consistent fill across the selection."),
   ],
@@ -131,6 +139,7 @@ const summaries = new Map([
     "pdfcraft-find-blanks",
     msg("Select likely blank backs in a duplex scan so you can review and delete them together."),
   ],
+  ["pdfcraft-find-duplicates", msg("Spot repeats in a merged PDF.")],
   [
     "pdfcraft-interleave-scans",
     msg("Combine a stack of fronts and a reversed stack of backs into one correctly ordered PDF."),
@@ -199,9 +208,7 @@ const summaries = new Map([
   ],
   [
     "gridcraft-unpivot-columns",
-    msg(
-      "Turn wide monthly columns into a clean normalized table on a new sheet with your source untouched.",
-    ),
+    msg("Turn columns into rows on a new sheet. Keep the original intact."),
   ],
   [
     "gridcraft-compare-sheets",
@@ -244,10 +251,7 @@ const summaries = new Map([
       "List shapes whose edges land between whole pixels at your export scale before you export.",
     ),
   ],
-  [
-    "lightcraft-focus-peaking",
-    msg("Highlight in-focus edges directly on your photo to judge sharpness at a glance."),
-  ],
+  ["lightcraft-focus-peaking", msg("Highlight sharp edges to check focus.")],
   [
     "lightcraft-blink-compare",
     msg(
@@ -292,6 +296,19 @@ const summaries = new Map([
   [
     "opendaw-strip-silence",
     msg("Cut the dead air between vocal takes while keeping every phrase on the beat."),
+  ],
+  [
+    "opendesign-check-tap-targets",
+    msg("Find small buttons and links at the current preview size."),
+  ],
+  ["presenton-flag-overflow", msg("Jump to slides with clipped text.")],
+  [
+    "actual-budget-check-balances",
+    msg("Compare YNAB account balances with transaction totals before importing a file."),
+  ],
+  [
+    "actual-budget-find-repeats",
+    msg("Review transactions with the same account, payee, date and amount."),
   ],
   ["pireel-import-captions", msg("Bring an SRT file onto the timeline as editable captions.")],
   [
@@ -432,6 +449,8 @@ const summaries = new Map([
     "ghostty-macos-comfort",
     msg("Use Option as Alt, copy-on-select, balanced padding and the Ctrl+` quick terminal."),
   ],
+  ["presenton-comments", msg("Ask @Claude to refine a slide.")],
+  ["opendesign-comments", msg("Mention @Claude in an OpenDesign comment.")],
   [
     "univer-agent-mentions",
     msg("Ask Claude or ChatGPT about a cell and get a reply in the same thread."),
@@ -518,6 +537,10 @@ const summaries = new Map([
     "openpencil-merge-shades",
     msg("Turn six nearly identical grays into one consistent fill across the selection."),
   ],
+  [
+    "openpencil-copy-all-text",
+    msg("Copy text from a frame or several layers in reading order, ready to paste anywhere."),
+  ],
   ["zen-agent-split-view", msg("Tile Zen beside your full Agent Native chat window.")],
   ["zen-ask-my-tabs", msg("Choose pages and edit exactly what goes to your assistant.")],
   ["zen-website-redesign", msg("Save a type size and contrast setting for one site.")],
@@ -560,9 +583,7 @@ const summaries = new Map([
   ["brave-ask-my-tabs", msg("Check the sources and wording before sharing a question.")],
   [
     "chrome-devtools-responsive-bar",
-    msg(
-      "Switch the inspected page between 390px mobile, 768px tablet and full width in one click.",
-    ),
+    msg("Find elements that push a local page past the edge of the viewport."),
   ],
   [
     "chrome-devtools-quick-ports",
@@ -574,12 +595,7 @@ const summaries = new Map([
     "storybook-story-jump",
     msg("Jump straight to any story from your local Storybook index directly from the top bar."),
   ],
-  [
-    "storybook-viewport-bar",
-    msg(
-      "Preview stories at 390px mobile, 768px tablet or full width right from the Storybook toolbar.",
-    ),
-  ],
+  ["storybook-viewport-bar", msg("Check whether a story spills past the selected width.")],
   [
     "musescore-find-parallels",
     msg("Step through parallel 5ths and octaves between two parts using native selection."),
@@ -588,6 +604,11 @@ const summaries = new Map([
     "musescore-check-page-turns",
     msg("Jump to part page breaks with too little rest to turn the page."),
   ],
+  [
+    "audacity-detect-plosives",
+    msg("Label the pops and thumps in a voice recording so you can fix each one."),
+  ],
+  ["audacity-tame-sibilance", msg("Soften harsh S and SH sounds in a voice recording.")],
   [
     "svgedit-select-matching-paint",
     msg(
@@ -627,18 +648,17 @@ const summaries = new Map([
 // Scope captures of app-specific tools to the app shown in the frame.
 const nativeKeys = new Map([
   ...staticEditorListings.map((m) => [m.appId + ":" + m.id, m.promoId] as const),
-  ["immich:library-shortcuts", "immich-library-shortcuts"],
   ...immichModListings.map((mod) => ["immich:" + mod.id, mod.promoId] as const),
-  ["immich:selection-focus", "immich-selection-focus"],
-  ["immich:thumbnail-privacy", "immich-thumbnail-privacy"],
   ["opencode", "opencode-review"],
+  ["presenton", "presenton-comments"],
+  ["opendesign", "opendesign-comments"],
   ["openslide", "openslide-agent-mentions"],
+  ["actual-budget", "actual-budget-check-balances"],
   ["pireel", "pireel-import-captions"],
   ["openpencil", "openpencil-agent-mentions"],
   ["opendaw", "opendaw-strip-silence"],
   ["appflowy:agent-mentions", appFlowyMentions.id],
   ["appflowy:export-markdown", appFlowyMarkdown.id],
-  ["appflowy:assistant", "appflowy-assistant"],
   ["dbeaver:compare-results", compareResults.id],
   ["dbeaver:copy-mermaid", copyMermaid.id],
   ["dbeaver:assistant", "dbeaver-assistant"],
@@ -647,60 +667,19 @@ const nativeKeys = new Map([
   ["mailspring:split-inbox", "mailspring-split-inbox"],
   ["mailspring:check-recipients", "mailspring-check-recipients"],
   ["mailspring:local-agents", "mailspring-agents"],
-  ["zen:arc-command-chrome", "zen-arc-command-chrome"],
   ["zed:cursor-mode", "zed-cursor-mode"],
   ["zed:compare-syntax", "zed-compare-syntax"],
   ["zed:open-workspace", "zed-open-workspace"],
-  ["zed:minimal-focus", "zed-minimal-focus"],
-  ["dbeaver:query-studio", "dbeaver-query-studio"],
-  ["lapce:modal-editing", "lapce-modal-editing"],
-  ["codeedit:focused-defaults", "codeedit-focused-defaults"],
-  ["compositor:navigator", "compositor-navigator"],
-  ["rustyfiles:adaptive-layout", "rustyfiles-adaptive-layout"],
-  ["zed:agent-tasks", "zed-agent-tasks"],
   ["zed:quiet-defaults", "zed-quiet-defaults"],
-  ["code-server:route-comments", "code-server-route-comments"],
-  ["code-server:ask-selection", "code-server-ask-selection"],
-  ["syncthing:test-ignores", "syncthing-test-ignores"],
-  ["memos:carry-unfinished", "memos-carry-unfinished"],
-  ["memos:split-headings", "memos-split-headings"],
-  ["comfyui:compare-workflows", "comfyui-compare-workflows"],
-  ["comfyui:trace-inputs", "comfyui-trace-inputs"],
-  ["syncthing:sync-help", "syncthing-sync-help"],
-  ["code-server:modern-workbench", "code-server-modern-workbench"],
-  ["code-server:vertical-tabs", "code-server-vertical-tabs"],
-  ["ghostty:toggle-tabs", "ghostty-toggle-tabs"],
   ["ghostty:assistant-handoff", "ghostty-assistant-handoff"],
-  ["ghostty:fix-this-error", "ghostty-fix-this-error"],
-  ["ghostty:natural-language-terminal", "ghostty-natural-language-terminal"],
   ["ghostty:macos-comfort", "ghostty-macos-comfort"],
+  ["opendesign:comments", "opendesign-comments"],
+  ["presenton:comments", "presenton-comments"],
   ["openpencil:comments", "openpencil-agent-mentions"],
-  ["zen:agent-split-view", "zen-agent-split-view"],
-  ["zen:ask-my-tabs", "zen-ask-my-tabs"],
-  ["zen:website-redesign", "zen-website-redesign"],
-  ["zen:tab-cleanup", "zen-tab-cleanup"],
-  ["zen:snooze-tabs", "zen-snooze-tabs"],
-  ["zen:link-scrolling", "zen-link-scrolling"],
-  ["zen:smart-history", "zen-smart-history"],
-  ["plannotator:check-overlaps", "plannotator-check-overlaps"],
-  ["plannotator:check-anchors", "plannotator-check-anchors"],
-  ["open-webui:compare-answers", "open-webui-compare-answers"],
-  ["open-webui:collect-code", "open-webui-collect-code"],
-  ["openclaw:prompt-preflight", "openclaw-prompt-preflight"],
-  ["openclaw:session-brief-export", "openclaw-session-brief-export"],
-  ["brave:ask-my-tabs", "brave-ask-my-tabs"],
-  ["chrome-devtools:responsive-bar", "chrome-devtools-responsive-bar"],
-  ["chrome-devtools:quick-ports", "chrome-devtools-quick-ports"],
-  ["storybook:story-jump", "storybook-story-jump"],
-  ["storybook:viewport-bar", "storybook-viewport-bar"],
   ["musescore:find-parallels", "musescore-find-parallels"],
   ["musescore:check-page-turns", "musescore-check-page-turns"],
-  ["svgedit:select-matching-paint", "svgedit-select-matching-paint"],
-  ["svgedit:merge-shades", "svgedit-merge-shades"],
-  ["graphviz:trace-branch", "graphviz-trace-branch"],
-  ["graphviz:shortest-route", "graphviz-shortest-route"],
-  ["jsoncrack:create-patch", "jsoncrack-create-patch"],
-  ["jsoncrack:find-outliers", "jsoncrack-find-outliers"],
+  ["audacity:detect-plosives", "audacity-detect-plosives"],
+  ["audacity:tame-sibilance", "audacity-tame-sibilance"],
 ]);
 
 function keyFor(id: string) {
@@ -710,6 +689,8 @@ function keyFor(id: string) {
     return id;
   const [app, tool, extra] = id.split(":");
   if (!app || extra !== undefined) return undefined;
+  const promo = app + "-" + tool;
+  if (tool && Object.hasOwn(artwork, "./mod-promo/" + promo + ".svg")) return promo;
   const packagedMod = tool && packageForPatch(app, tool);
   if (packagedMod) return packagedMod.id;
   if (tool === "agent-mentions" && (app === "figcraft" || app === "photocraft")) return tool;
@@ -779,25 +760,34 @@ export function modImages(id: string): readonly string[] {
   }
 }
 
+export function modIcon(id: string) {
+  const key = keyFor(id);
+  const manifest = key && packaged.get(key);
+  return manifest
+    ? asset(manifest, manifest.icon)
+    : key && artwork["./mod-promo/" + key.replace(":", "-") + ".svg"];
+}
+
 export function ModArtwork({
   id,
   small = false,
 }: {
   readonly id: string;
-  readonly small?: boolean;
+  readonly small?: boolean | "mini";
 }) {
-  const key = keyFor(id);
-  const manifest = key && packaged.get(key);
-  const icon = manifest
-    ? asset(manifest, manifest.icon)
-    : key && artwork["./mod-promo/" + key.replace(":", "-") + ".svg"];
   return (
     <img
       alt=""
       width={64}
       height={64}
-      className={small ? "size-11 shrink-0 rounded-xl" : "size-16 shrink-0 rounded-2xl"}
-      src={icon || custom}
+      className={
+        small === "mini"
+          ? "size-5 shrink-0 rounded-md"
+          : small
+            ? "size-11 shrink-0 rounded-xl"
+            : "size-16 shrink-0 rounded-2xl"
+      }
+      src={modIcon(id) || custom}
     />
   );
 }

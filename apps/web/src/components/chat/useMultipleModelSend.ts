@@ -126,6 +126,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
   }) => {
     const { attachments: attachmentsSnapshot } = sendSnapshot;
     const failedSelections: ModelSelection[] = [];
+    const failedKeys: string[] = [];
     let clearedDraft = false;
     let releasedComposer = false;
     let canRestoreDraft = () => false;
@@ -163,15 +164,17 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
       setThreadError(threadId, null);
       const starts = Promise.all(
         targets.map(async (target) => {
+          const retryKey = JSON.stringify([
+            routeThreadKey,
+            target.selection.instanceId,
+            target.selection.model,
+            sendSnapshot.messageText,
+            // Context IDs survive draft restoration and attachment re-uploads.
+            context?.records.map((record) => record.contextId) ?? [],
+          ]);
           const started = await startFanoutThread({
-            retryKey: JSON.stringify([
-              routeThreadKey,
-              target.selection.instanceId,
-              target.selection.model,
-              sendSnapshot.messageText,
-              // Context IDs survive draft restoration and attachment re-uploads.
-              context?.records.map((record) => record.contextId) ?? [],
-            ]),
+            draftTarget: composerDraftTarget,
+            retryKey,
             model: target.selection.model,
             uncertainSubmissions: uncertainSubmissionsRef.current,
             start: (targetThreadId) => {
@@ -223,7 +226,10 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
               }),
           });
           if (started) startedCount += 1;
-          else failedSelections.push(target.selection);
+          else {
+            failedSelections.push(target.selection);
+            failedKeys.push(retryKey);
+          }
         }),
       );
       sendInFlightRef.current = false;
@@ -256,6 +262,17 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
       appAtomRegistry.set(fanoutSelectionsAtom, failedSelections);
       if (clearedDraft) {
         restoreComposerDraft(composerDraftTarget, sendSnapshot);
+        // Reload must restore only the failed targets and keep their duplicate-send guard.
+        const [first, ...rest] = failedSelections;
+        if (first) {
+          useComposerDraftStore.getState().setFanoutRecovery(composerDraftTarget, {
+            selections: [first, ...rest],
+            uncertain: failedKeys.flatMap((key) => {
+              const id = uncertainSubmissionsRef.current.get(key);
+              return id ? [[key, id] as const] : [];
+            }),
+          });
+        }
         if (composerRef.current && currentRouteThreadKeyRef.current === routeThreadKey) {
           promptRef.current = sendSnapshot.draftText;
           composerRef.current.resetCursorState({

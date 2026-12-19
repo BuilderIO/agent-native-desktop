@@ -47,6 +47,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "pdfcraft-find-blanks": msg(
     "Select likely blank backs in a duplex scan so you can review and delete them together.",
   ),
+  "pdfcraft-find-duplicates": msg(
+    "Select repeated pages for review and keep the first copy of each.",
+  ),
   "pdfcraft-interleave-scans": msg(
     "Combine a stack of fronts and a reversed stack of backs into one correctly ordered PDF.",
   ),
@@ -96,7 +99,7 @@ const descriptions: Readonly<Record<string, string>> = {
     "Jump to the busiest spans and see which visible layers overlap.",
   ),
   "gridcraft-unpivot-columns": msg(
-    "Turn wide monthly columns into a clean normalized table on a new sheet with your source untouched.",
+    "Turn columns into rows on a new sheet. Keep the original intact.",
   ),
   "gridcraft-compare-sheets": msg(
     "Compare two sheets cell by cell and highlight changed, added, and removed values right on the grid.",
@@ -119,9 +122,7 @@ const descriptions: Readonly<Record<string, string>> = {
   "vectorcraft-flag-fractional-edges": msg(
     "List shapes whose edges land between whole pixels at your export scale before you export.",
   ),
-  "lightcraft-focus-peaking": msg(
-    "Highlight in-focus edges directly on your photo to judge sharpness at a glance.",
-  ),
+  "lightcraft-focus-peaking": msg("Highlight sharp edges to check focus."),
   "lightcraft-blink-compare": msg(
     "Flip between two shots at the exact same pan and zoom so small focus and exposure shifts stand out.",
   ),
@@ -151,6 +152,18 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   "opendaw-strip-silence": msg(
     "Cut the dead air between vocal takes while keeping every phrase on the beat.",
+  ),
+  "opendesign-check-tap-targets": msg(
+    "Choose 24 or 44 px, then step through the highlighted controls without changing your design.",
+  ),
+  "presenton-flag-overflow": msg(
+    "See which lines run past the edge of a slide or text box. Press Escape to return to your starting slide.",
+  ),
+  "actual-budget-check-balances": msg(
+    "Compare YNAB account balances with transaction totals before importing a file.",
+  ),
+  "actual-budget-find-repeats": msg(
+    "Review transactions with the same account, payee, date and amount.",
   ),
   "pireel-import-captions": msg("Bring an SRT file onto the timeline as editable captions."),
   "pireel-correct-all": msg(
@@ -217,6 +230,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "super-productivity-quick-capture": msg(
     "Type a task, date, #project and duration in one line. Press Enter to save.",
   ),
+  "figcraft-pdf-page-order": msg(
+    "Choose frames and set their order in one PDF without moving them on the canvas.",
+  ),
   "figcraft-merge-shades": msg(
     "Turn six nearly identical grays into one consistent fill across the selection.",
   ),
@@ -271,6 +287,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "openpencil-merge-shades": msg(
     "Turn six nearly identical grays into one consistent fill across the selection.",
   ),
+  "openpencil-copy-all-text": msg(
+    "Copy text from a frame or several layers in reading order, ready to paste anywhere.",
+  ),
   "openslide-agent-mentions": msg(
     "Tag @Claude or @ChatGPT in a slide comment for suggestions about the selected text or region.",
   ),
@@ -285,11 +304,23 @@ const descriptions: Readonly<Record<string, string>> = {
   "openslide-speaker-teleprompter": msg(
     "Read scrolling speaker notes while keeping the next slide and elapsed time in view.",
   ),
+  "opendesign-comments": msg(
+    "Pin a question to a design and tag @Claude. The answer appears beside the element you asked about.",
+  ),
+  "presenton-comments": msg(
+    "Review the slide text before sending your question to @Claude. Replies stay attached to that slide.",
+  ),
   openpencil: msg(
     "OpenPencil is an open-source alternative to Figma for interface design, components and design systems. Open and save .fig, .pen and .sketch files locally on your Mac with no account required, complete with auto layout, CSS Grid and Tailwind code export.",
   ),
+  opendesign: msg(
+    "Review a prototype and pin questions to individual elements. This unofficial local build uses OpenDesign’s Apache-2.0 source.",
+  ),
   openslide: msg(
     "Open Slide is an open-source presentation editor and an alternative to Keynote and PowerPoint where every slide is a real React component you can also edit visually. Arrange layouts on the canvas, add speaker notes and present full screen from a private local workspace.",
+  ),
+  presenton: msg(
+    "Build a slide deck by hand or generate one with a model you configure. This unofficial local build uses Presenton’s Apache-2.0 source.",
   ),
   "super-productivity": msg(
     "Super Productivity is an open-source daily planner, to-do list and time tracker, an alternative to Todoist and Things for focused work. Organize projects, timebox your day and track estimates against actuals with all data kept locally and no account required.",
@@ -411,6 +442,9 @@ const descriptions: Readonly<Record<string, string>> = {
   graphviz: msg(
     "Graphviz Online is an open-source graph visualizer that turns DOT text descriptions into structured diagrams for dependencies, networks and org charts. Write node relationships beside a live preview while the layout engine positions every shape automatically.",
   ),
+  drawio: msg(
+    "Draw flowcharts and network diagrams offline on an Apple silicon Mac. Save diagrams locally and share them as images or PDFs.",
+  ),
   excalidraw: msg(
     "Excalidraw is an open-source virtual whiteboard and an alternative to Miro and FigJam for sketching wireframes, architecture diagrams and workshop ideas. Its hand-drawn look keeps early plans loose, so teammates focus on the idea while it is still easy to change.",
   ),
@@ -510,6 +544,9 @@ const descriptions: Readonly<Record<string, string>> = {
   compositor: msg(
     "Compositor is a native macOS image editor with an infinite, zoomable canvas, an alternative to Photoshop and Pixelmator for layering and arranging images. It runs the verified official release in an isolated profile, so your personal Compositor files and settings stay untouched.",
   ),
+  bruno: msg(
+    "Build and test API requests in Bruno and keep collections in Git. Optional menu bar tools compare JSON exports locally.",
+  ),
   rustyfiles: msg(
     "RustyFiles is a native macOS file manager, an alternative to Finder with tiles, a path bar and fast folder browsing. This beta runs the verified official release in an isolated profile, with nearby sharing and automatic organization left off.",
   ),
@@ -524,6 +561,9 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   opendaw: msg(
     "openDAW is a free, open-source desktop digital audio workstation built as an alternative to Ableton Live, Logic Pro and GarageBand. Arrange multitrack clips, edit melodies in the piano roll, and mix built-in synthesizers, samplers and mastering effects with a 48 kHz WebAssembly AudioWorklet engine.",
+  ),
+  "actual-budget": msg(
+    "Give each category a monthly amount and see what rolls over. Import a YNAB budget or start with the built-in demo.",
   ),
   pireel: msg(
     "Pireel is an open-source video editor with a canvas, timeline, captions and asset library. Import clips, trim and arrange them, style captions, and export an MP4 or a timeline for Premiere and DaVinci Resolve, all on this Mac.",
@@ -704,7 +744,7 @@ const descriptions: Readonly<Record<string, string>> = {
     "Storybook connects directly to your running local Storybook server inside an isolated workspace tab, keeping your component stories, interactive controls and starter CSF3 examples right beside your coding agents. It verifies only the exact localhost URL you enter and never scans ports or executes project scripts automatically.",
   ),
   "chrome-devtools-responsive-bar": msg(
-    "Add 390px mobile, 768px tablet and full-width viewport controls right to the Chrome DevTools top bar. Resize the inspected localhost page cleanly inside the split pane without injecting scripts into your app, and turn the mod off anytime to return to stock full-split bounds.",
+    "Switch between phone, tablet and full width. Check the local page for sideways overflow and see which elements extend past the edge.",
   ),
   "chrome-devtools-quick-ports": msg(
     "Speed up local web debugging with one-click localhost port presets for Vite (:5173), Next.js (:3000), Astro (:4321) and Storybook (:6006) right on the Chrome DevTools Connect screen. Clicking a chip fills the URL field without scanning ports or probing background servers.",
@@ -722,10 +762,16 @@ const descriptions: Readonly<Record<string, string>> = {
     "Add a Quick Story Jump selector directly to the connected Storybook top bar, populated from your local Storybook's /index.json or /stories.json manifest. Switch between component stories in one click while keeping all navigation strictly locked to your localhost origin.",
   ),
   "storybook-viewport-bar": msg(
-    "Check how components behave across phone, tablet and desktop widths right inside the Storybook tab. Toggle 390px, 768px and Full viewport frames from the top bar without injecting scripts into your stories, and disable the mod anytime to restore stock full-width framing.",
+    "Choose a phone, tablet or full-width view and check the story for sideways overflow.",
   ),
   "musescore-find-parallels": msg(
     "Analyze two selected monophonic parts at shared note attacks to spot parallel 5ths, parallel octaves and parallel unisons without writing colors or text into your score. Open Plugins > Find parallels to step through each suspect pair with Previous and Next using MuseScore's native note selection. Turn it off anytime to remove the QML plugin cleanly.",
+  ),
+  "audacity-detect-plosives": msg(
+    "Select speech and choose Analyze > Nyquist > Agent Native > Detect plosives. Review the labels on likely pops without changing the audio. Undo removes the labels.",
+  ),
+  "audacity-tame-sibilance": msg(
+    "Select speech and choose Effect > Nyquist > Agent Native > Tame sibilance. Set the frequency, threshold and reduction, then apply. Undo restores the audio.",
   ),
   "musescore-check-page-turns": msg(
     "Inspect laid-out page boundaries across your score or instrumental part and flag every page turn that lacks enough trailing and leading rest (or has a note tied across the break). Open Plugins > Check page turns, pick your minimum rest in beats, and jump straight to each tight page break with native selection without editing the score. Turn it off anytime to remove the QML plugin cleanly.",
@@ -920,6 +966,13 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Layered titles and graphic overlays timed above video footage"),
     msg("Audio tracks for lining up background music and voice narration"),
     msg("Full-sequence playback preview and direct video file export"),
+  ],
+  drawio: [
+    msg("Shape libraries for flowcharts and networks"),
+    msg("Connectors that follow shapes as you move them"),
+    msg("Multiple pages in one diagram"),
+    msg("Import from Visio (.vsdx)"),
+    msg("Export to PNG, SVG and PDF"),
   ],
   excalidraw: [
     msg("Infinite hand-drawn canvas for freehand sketches, shapes, text and images"),
@@ -1128,6 +1181,12 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Isolated profile separate from your personal Compositor setup"),
     msg("Reversible starter mods for appearance and navigation"),
   ],
+  bruno: [
+    msg("Local collections and environments"),
+    msg("Postman and OpenAPI imports"),
+    msg("HTTP and GraphQL requests"),
+    msg("Optional comparisons from the Mac menu bar"),
+  ],
   rustyfiles: [
     msg("Fast folder browsing with list and tile layouts"),
     msg("Native macOS app for Apple silicon on macOS 26 or later"),
@@ -1243,6 +1302,18 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Build and test check statuses beside proposed changes"),
     msg("Thread tracking for unresolved feedback and merge readiness"),
   ],
+  opendesign: [
+    msg("View the prototype alongside its source code"),
+    msg("Compare typography and layout choices"),
+    msg("Reopen saved projects on the same Mac"),
+    msg("Ask @Claude about a pinned element with the optional Design feedback mod"),
+  ],
+  presenton: [
+    msg("Start from a presentation template"),
+    msg("Review the outline before generating slides"),
+    msg("Edit slide text and adjust layouts"),
+    msg("Get feedback from @Claude on a single slide with the optional Deck feedback mod"),
+  ],
   opendaw: [
     msg("Multitrack timeline arrangement, piano roll editing and clip automation"),
     msg("Built-in synthesizers, drum machines, samplers, reverb, EQ and mastering"),
@@ -1250,6 +1321,12 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Private local Desktop project storage with portable .odb bundle exports"),
     msg("Built locally from pinned AGPL-3.0-or-later source with zero telemetry"),
     msg("Optional Strip silence mod and direct agent edits"),
+  ],
+  "actual-budget": [
+    msg("Monthly envelopes with balances that carry forward"),
+    msg("Split purchases across categories and track transfers between accounts"),
+    msg("Compare spending over time in reports"),
+    msg("Import budgets from YNAB and export local backups"),
   ],
   pireel: [
     msg("Multi-track timeline with trimming, layering and a live preview canvas"),
@@ -1286,12 +1363,16 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Keep alternate takes and arrangement revisions with built-in versioning"),
     msg("Import and export standard MIDI files alongside lightweight .helio projects"),
     msg("Optional Custom scale mod adds an editable Studio Blues scale to the picker"),
+    msg(
+      "Optional Arpeggio patterns mod fills the Arpeggiate menu with five ready-to-play patterns",
+    ),
   ],
   audacity: [
     msg("Edit multitrack waveforms with non-destructive clip trimming and snapping"),
     msg("Import and export WAV, FLAC, MP3 and Ogg Vorbis audio locally"),
     msg("Apply built-in EQ, compression, noise reduction and pitch effects offline"),
     msg("Runs inside a macOS sandbox that keeps projects private and blocks network egress"),
+    msg("Optional mods label voice pops and soften harsh S sounds"),
   ],
   mixxx: [
     msg("Beatmatch across dual decks with scrolling waveforms, BPM detection and sync"),
@@ -1323,6 +1404,9 @@ const notes: Readonly<Record<string, string>> = {
   ),
   pireel: msg(
     "Unofficial local build from Pireel’s pinned AGPL-3.0-only source, not made or endorsed by Pireel’s authors. AI chat, transcription and generation are not included. Uploads are limited to 100 MiB each. Only a small set of Google Fonts loads offline, and sound effects, background removal and strong noise reduction are unavailable.",
+  ),
+  "actual-budget": msg(
+    "Unofficial local build of Actual Budget. Bank connections and server sync are unavailable. Export a backup before removing the app.",
   ),
   opencut: msg("This listing covers the OpenCut Classic editor."),
   openslide: msg(
@@ -1370,6 +1454,9 @@ const notes: Readonly<Record<string, string>> = {
   ),
   compositor: msg(
     "Runs the verified official release with no modified binary. Requires macOS 26 or later. Not endorsed by the Compositor author.",
+  ),
+  bruno: msg(
+    "Requires an Apple silicon Mac. The official app may register itself to open bruno:// links.",
   ),
   rustyfiles: msg(
     "Runs the verified official beta release with no modified binary. Requires macOS 26 or later. Not endorsed by the RustyFiles author.",
@@ -1429,6 +1516,8 @@ const summaries: Readonly<Record<string, string>> = {
   stay: msg("Keep working threads in the main sidebar list."),
   corners: msg("Give buttons and inputs tighter corners."),
   scrollbar: msg("Make scrollbars ten pixels wide."),
+  "opendesign-comments": msg("Mention @Claude in OpenDesign comments."),
+  "presenton-comments": msg("Ask @Claude about a slide in Presenton."),
   "openpencil-agent-mentions": msg("Apply layout and copy fixes from design comments."),
 };
 export function summaryFor(id: string) {

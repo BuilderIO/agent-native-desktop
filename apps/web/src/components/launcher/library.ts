@@ -1,7 +1,13 @@
+import { plannotatorHint } from "~/lib/plannotatorHint";
+import type { AppManageResult } from "@t3tools/contracts";
+import type { AnyRouter } from "@tanstack/react-router";
+import type { AppInstall } from "./installChat";
 import { defaultMods, runtimeModEnabled, runtimeMods } from "./runtimeMods";
+import { LABS_ORIGIN, LABS_WORKSPACE_ID, type ShellAppEntry } from "@agent-native/shell/appProfile";
+import { firstPartyStoreApps, isDesktopHostId } from "@t3tools/shared/storeLink";
+import type { StoreRequest } from "./storeLinks";
 import { editorShortcutHref } from "@t3tools/shared/appShortcutLink";
 import { macAppIcon } from "./macAppIcon";
-import type { StoreLink } from "@t3tools/shared/storeLink";
 import { T3_APP_ID, T3_APP_NAME } from "@agent-native/shell/appNames";
 import { setGetStage } from "./getProgress";
 import type { DraftId } from "~/composerDraftStore";
@@ -43,7 +49,7 @@ type Runtime = {
   readonly macToolsSupported?: boolean;
   readonly immichSupported?: boolean;
   onControl?(listener: (command: LauncherControl) => LauncherResult): () => void;
-  ensure(id: string, frequency: Schedule | "now"): Promise<Edition>;
+  ensure(id: string, frequency: Schedule | "now", closedVersion?: string): Promise<Edition>;
   appOpened?(id: string): Promise<void>;
   status?(id: string): Promise<{
     version?: string;
@@ -53,7 +59,7 @@ type Runtime = {
     sourceVersion?: string;
     rollbackBlockedReason?: string;
   }>;
-  rollback?(id: string): Promise<Edition>;
+  rollback?(id: string, expectedVersion: string): Promise<Edition>;
   remove(id: string): Promise<void>;
 };
 import { formatLauncherError } from "./launcherError";
@@ -112,6 +118,18 @@ const opendawApp: ArtcraftApp = {
   url: "",
   source: "https://github.com/andremichelle/openDAW",
 };
+const actualBudgetApp: ArtcraftApp = {
+  id: "actual-budget",
+  name: "Actual Budget",
+  get summary() {
+    return m(msg("Plan a monthly budget and track spending in local envelopes."));
+  },
+  get category() {
+    return m(msg("Finance"));
+  },
+  url: "",
+  source: "https://github.com/actualbudget/actual",
+};
 const pireelApp: ArtcraftApp = {
   id: "pireel",
   name: "Pireel",
@@ -159,15 +177,27 @@ const designApps: readonly ArtcraftApp[] = [
     id: "openpencil",
     name: "OpenPencil",
     get summary() {
-      return m(
-        msg("Turn Figma files into editable layouts, refine components and export React code."),
-      );
+      return m(msg("Design screens and .fig files on a local canvas."));
     },
     get category() {
       return m(msg("Design", { $context: "application category" }));
     },
     url: "",
     source: "https://github.com/open-pencil/open-pencil",
+  },
+  {
+    id: "opendesign",
+    name: "OpenDesign",
+    get summary() {
+      return m(
+        msg("Explore a prototype, inspect its code and pin questions to individual elements."),
+      );
+    },
+    get category() {
+      return m(msg("Design", { $context: "application category" }));
+    },
+    url: "",
+    source: "https://github.com/nexu-io/open-design",
   },
   {
     id: "openslide",
@@ -184,6 +214,18 @@ const designApps: readonly ArtcraftApp[] = [
     },
     url: "",
     source: "https://github.com/open-slide/open-slide",
+  },
+  {
+    id: "presenton",
+    name: "Presenton",
+    get summary() {
+      return m(msg("Edit slide content and layouts, then ask for feedback on a specific slide."));
+    },
+    get category() {
+      return m(msg("Presentations", { $context: "application category" }));
+    },
+    url: "",
+    source: "https://github.com/presenton/presenton",
   },
 ];
 // These apps have no packaged build. Each is built from its pinned source on this device.
@@ -206,6 +248,7 @@ const skylineApp: ArtcraftApp = {
 const plannotator: ArtcraftApp = {
   id: "plannotator",
   name: "Plannotator",
+  customizationHint: plannotatorHint,
   get summary() {
     return m(msg("Review a local Markdown plan and copy your notes."));
   },
@@ -241,10 +284,12 @@ const memosApp: ArtcraftApp = {
 };
 const codeServerApp: ArtcraftApp = {
   id: "code-server",
-  name: "VS Code (Open Source)",
+  name: "VS Code (OSS)",
   get summary() {
     return m(
-      msg("Open-source VS Code editor with a built-in terminal, Git and Open VSX extensions."),
+      msg(
+        "Open-source VS Code editor powered by code-server, with a built-in terminal, Git and Open VSX extensions.",
+      ),
     );
   },
   get category() {
@@ -257,7 +302,7 @@ const openclawApp: ArtcraftApp = {
   id: "openclaw",
   name: "OpenClaw",
   get summary() {
-    return m(msg("Run a private local OpenClaw agent workspace and Control UI on this Mac."));
+    return m(msg("Run an open-source AI assistant and its Control UI on this Mac."));
   },
   get category() {
     return m(msg("Developer tools"));
@@ -333,7 +378,7 @@ const mailspringApp: ArtcraftApp = {
   id: "mailspring",
   name: "Mailspring",
   get summary() {
-    return m(msg("Read mail from several accounts with a keyboard-first inbox."));
+    return m(msg("Read mail from several accounts in one fast inbox."));
   },
   get category() {
     return m(msg("Mail", { $context: "application category" }));
@@ -372,6 +417,7 @@ export const editors = [
   dbeaverApp,
   studioApp,
   opendawApp,
+  actualBudgetApp,
   pireelApp,
   plannotator,
   posthogApp,
@@ -389,9 +435,21 @@ export const editors = [
   comfyuiApp,
   ...openApps,
   ...artcraftCatalog.slice(2),
-];
+].filter((app) => !isDesktopHostId(app.id));
+
+// Only editors with a static web build can fall back to GitHub import.
+function isGitHubEditor(id: string) {
+  return (
+    isStaticEditor(id) ||
+    id === "svgedit" ||
+    id === "graphviz" ||
+    id === "jsoncrack" ||
+    id === "jspaint"
+  );
+}
+
 export function usesLocalWeb(id: string) {
-  return isLocalWebId(id) && (!isStaticEditor(id) || hasMacTools);
+  return isLocalWebId(id) && (hasMacTools || !isGitHubEditor(id));
 }
 
 export function isAppTab(id: string) {
@@ -408,6 +466,11 @@ export function isAppTab(id: string) {
 }
 export function canOpenSourceEdition(app: ArtcraftApp) {
   return !app.web && !isAppTab(app.id) && hasSource && isSourceEditableEditor(app.id);
+}
+export function canMakeMod(app: ArtcraftApp) {
+  return (
+    canLaunch(app) && (app.id === t3App.id ? hasT3 : hasSource && isSourceEditableEditor(app.id))
+  );
 }
 const hasMacTools = hasSource && (runtime?.macToolsSupported ?? hasT3);
 export function supportsStoreMods(appId: string) {
@@ -428,8 +491,6 @@ export function canLaunch(app: ArtcraftApp) {
 export function localPackage(app: ArtcraftApp) {
   return Boolean(runtime && app.web);
 }
-// Get must put something on this device: a package, a native or guest app, or a managed
-// source checkout. A hosted site that only opens a URL is a bookmark and never gets Get.
 export function canGet(app: ArtcraftApp) {
   // Keep existing copies openable and removable while these apps are off the Store.
   if (
@@ -438,17 +499,14 @@ export function canGet(app: ArtcraftApp) {
     (isExternalNativeApp(app) && !isExternalNativeStoreEnabled(app.id))
   )
     return false;
-  if (localPackage(app)) return true;
+  if (localPackage(app) || opensWebsite(app)) return true;
   if (app.id === t3App.id || isNativeApp(app)) return hasT3;
   if (usesLocalWeb(app.id)) return canLaunch(app);
   if (isAppTab(app.id)) return app.id !== "worldmonitor" && app.id !== "drawdb" && hasMacTools;
   return canOpenSourceEdition(app);
 }
-// The GitHub importer builds static sites only. Keep backend and native projects
-// out of this path, even when they have a hosted demo.
-const githubEditors = new Set(["drawdb", "mermaid", "stackedit", "jspaint"]);
 export function canImportEditor(app: ArtcraftApp) {
-  return hasSource && githubEditors.has(app.id) && !canGet(app) && !opensWebsite(app);
+  return hasSource && isGitHubEditor(app.id) && !canGet(app) && !opensWebsite(app);
 }
 // JS Paint opens its website when desktop source editing is unavailable and no release package
 // is pinned. It must work with no AI connection, so it never goes through the GitHub import.
@@ -460,13 +518,11 @@ type Library = {
   installed: Record<string, Install>;
   recent: string[];
   pins: string[];
-  // Workspace launches don't install a package. Keep membership beyond the 16 recent slots.
-  workspaceProfiles: string[];
-  // Built-in apps hidden from My Apps. Store > Installed lists them and shows them again.
-  hidden: string[];
+  installedProfiles: string[];
 };
 export type LocalApp = ArtcraftApp & {
   localId: string;
+  isPrivate?: boolean;
   cliMods?: readonly { id: string; name: string }[];
   saved: boolean;
   canRollback: boolean;
@@ -495,10 +551,13 @@ function localApp(id: string, name: string, saved: boolean, canRollback = false)
 export async function readLocalApps() {
   const { apps } = await source({ action: "localList" });
   if (!apps) throw new Error("Missing local app list");
-  return apps.map((app) => {
-    const entry = localApp(app.id, app.name, !app.draft, app.canRollback);
-    return app.cliMods ? { ...entry, name: app.name + " (an-mod)", cliMods: app.cliMods } : entry;
-  });
+  return apps
+    .filter((app) => !isDesktopHostId(app.id))
+    .map((app) => {
+      const entry = localApp(app.id, app.name, !app.draft, app.canRollback);
+      if (app.isPrivate) entry.isPrivate = true;
+      return app.cliMods ? { ...entry, name: app.name + " (an-mod)", cliMods: app.cliMods } : entry;
+    });
 }
 
 type Tab = {
@@ -531,6 +590,7 @@ type NewApp =
   | { tag: "Open"; id: string };
 
 type Session = {
+  appPublication?: "prepare" | { digest: string } | undefined;
   newApp?: NewApp;
   page: LauncherPage;
   visit: number;
@@ -539,7 +599,7 @@ type Session = {
   active: string | null;
   busy: string | null;
   getting: readonly string[];
-  storeOffer: ArtcraftApp | null;
+  cancelEditorGet: ReadonlyMap<string, () => void>;
   // The app whose Get is only waiting for the user's choice: nothing is running for it.
   choosing: string | null;
   error: string;
@@ -556,14 +616,17 @@ type Session = {
   modsBesideChat: boolean;
   requestedMod: SourceMod | null;
   // An app page the Store opens with, set by a link from outside the Store.
-  requestedDetail: string | StoreLink | null;
+  requestedDetail: StoreRequest;
   requestedModDigest?: string | undefined;
   // The "+" tab: an empty right pane that offers apps. Any navigation to an app or page closes it.
   pickerOpen: boolean;
   // The person hid the app pane to give the chat the whole window. The tab stays mounted.
   appPaneHidden: boolean;
   // A Recent restores its saved chat layout. Store Open has no chat until the app is ready.
-  opening: { id: string; name: string; chat?: boolean } | null;
+  opening:
+    | { app: ArtcraftApp; chat: boolean }
+    | { app: ArtcraftApp; chat?: undefined; dismiss: () => void }
+    | null;
 };
 const key = "agent-native:launcher-library:v1";
 function loadLibrary(): Library {
@@ -571,8 +634,7 @@ function loadLibrary(): Library {
     installed: {},
     recent: [],
     pins: [],
-    workspaceProfiles: [],
-    hidden: [],
+    installedProfiles: [],
   };
   try {
     const data = JSON.parse(localStorage.getItem(key) ?? "null");
@@ -583,6 +645,13 @@ function loadLibrary(): Library {
     for (const id of Object.keys(data.installed ?? {})) {
       if (!/^[a-z0-9-]+$/.test(id)) continue;
       const value = data.installed[id];
+      // The old website fallback recorded a visit as version "web", including JS Paint.
+      if (
+        value?.version === "web" &&
+        !value.mods?.length &&
+        editors.some((app) => app.id === id && app.url && !app.web && !isAppTab(id))
+      )
+        continue;
       if (
         typeof value?.version === "string" &&
         typeof value.checkedAt === "number" &&
@@ -591,16 +660,12 @@ function loadLibrary(): Library {
       )
         empty.installed[id] = value;
     }
-    const recent = strings(data.recent);
     return {
       ...empty,
       pins: strings(data.pins),
-      recent,
-      // Older libraries only recorded workspace profile IDs in recents.
-      workspaceProfiles: Array.isArray(data.workspaceProfiles)
-        ? strings(data.workspaceProfiles)
-        : recent.filter((id) => id.startsWith("anapp-")),
-      hidden: strings(data.hidden),
+      recent: strings(data.recent),
+      // Legacy workspaceProfiles included every launch. Only Get writes installedProfiles.
+      installedProfiles: strings(data.installedProfiles),
     };
   } catch {
     return empty;
@@ -614,7 +679,7 @@ let session: Session = {
   active: null,
   busy: null,
   getting: [],
-  storeOffer: null,
+  cancelEditorGet: new Map(),
   choosing: null,
   error: "",
   sideChat: false,
@@ -630,6 +695,9 @@ let session: Session = {
 };
 // A download may finish after the user switches tabs or goes back to their chats.
 let selection = 0;
+export function currentSelection() {
+  return selection;
+}
 const subscribers = new Set<() => void>();
 function subscribe(fn: () => void) {
   subscribers.add(fn);
@@ -637,6 +705,33 @@ function subscribe(fn: () => void) {
     subscribers.delete(fn);
   };
 }
+if (typeof window !== "undefined") {
+  window.addEventListener?.("storage", (event) => {
+    if (event.key !== key && event.key !== null) return;
+    session = { ...session, library: loadLibrary() };
+    for (const fn of subscribers) fn();
+  });
+}
+// Older versions counted a personal Ghostty installation as a Store copy.
+// Only retire that cached receipt if the native check still describes this entry.
+async function reconcileGhosttyInstall() {
+  const previous = session.library.installed.ghostty;
+  if (!previous || !hasT3) return;
+  const reply = await source({ action: "nativeExternalStatus", id: "ghostty" }).catch(() => null);
+  const status = reply?.nativeExternal;
+  if (
+    status?.id !== "ghostty" ||
+    !status.supported ||
+    status.installed !== false ||
+    session.library.installed.ghostty !== previous
+  )
+    return;
+  const installed = { ...session.library.installed };
+  delete installed.ghostty;
+  patch({ library: { ...session.library, installed } });
+}
+void reconcileGhosttyInstall();
+
 function snapshot() {
   return session;
 }
@@ -708,17 +803,22 @@ export function useLibrary() {
   return useSyncExternalStore(subscribe, snapshot);
 }
 function patch(next: Partial<Session>, options?: { requireSave: true }) {
+  // A new launcher visit supersedes a direct Open even if both use the index route.
+  if ("visit" in next && session.opening && session.opening.chat === undefined) {
+    selection++;
+    next.opening = null;
+  }
   if ("error" in next && !next.error) next.retry = undefined;
   if ("active" in next) {
     selection++;
-    next.storeOffer = null;
     next.styleWorkspace ??= null;
     next.sourceChat ??= false;
     next.composeMod = undefined;
+    if (session.active !== next.active) next.appPublication = undefined;
     next.pickerOpen ??= false;
     next.appPaneHidden ??= false;
     // A saved app keeps its placeholder until its own tab takes over.
-    if (session.opening && next.active !== session.opening.id) next.opening = null;
+    if (session.opening && next.active !== session.opening.app.id) next.opening = null;
     next.proposalMessage = undefined;
     next.proposalWorkspace = undefined;
   }
@@ -744,7 +844,13 @@ export function showModListing(workspace: string, messageId?: string, preparedAp
       ordinary ||
       (!messageId && session.proposalWorkspace === workspace))
   )
-    patch({ proposalMessage: messageId, proposalWorkspace: messageId ? workspace : undefined });
+    patch({
+      ...(messageId && session.panel === "mods" && session.modsBesideChat
+        ? { panel: "chat" as const }
+        : {}),
+      proposalMessage: messageId,
+      proposalWorkspace: messageId ? workspace : undefined,
+    });
 }
 export function selectSourceMod(mod: SourceMod | null, reviewedDigest?: string) {
   if (session.active === t3App.id)
@@ -794,13 +900,17 @@ export function restoreEditorTab(id: string, chat: boolean, hidden = false) {
     const app = editors.find((entry) => entry.id === id);
     if (!app || !session.library.installed[id]) return;
     if (isExternalNativeApp(app)) {
-      void acquire(app, "open");
+      // Restoring a conversation must never activate a different macOS window.
+      const { version } = session.library.installed[id];
+      patch({ tabs: [...session.tabs, { app, url: "", version }] });
+      setEditor(id, true);
+      if (hidden) setAppPaneHidden(true);
       return;
     }
     const opening = pendingRestore;
     pendingRestore = { id, selection, chat, hidden };
     // Show the saved layout now so the chat never fills the window while the app starts.
-    if (!hidden) patch({ opening: { id, name: app.name, chat } });
+    if (!hidden) patch({ opening: { app, chat } });
     if (opening) return;
 
     const requestedFrom = selection;
@@ -808,7 +918,7 @@ export function restoreEditorTab(id: string, chat: boolean, hidden = false) {
       const latest = pendingRestore;
       pendingRestore = undefined;
       const settled = () => {
-        if (session.opening?.id === id) patch({ opening: null });
+        if (session.opening?.app.id === id) patch({ opening: null });
       };
       if (!latest) return settled();
       if (latest.selection === requestedFrom) {
@@ -822,6 +932,16 @@ export function restoreEditorTab(id: string, chat: boolean, hidden = false) {
     });
     return;
   }
+  if (
+    chat &&
+    !hidden &&
+    session.active === id &&
+    session.panel === "mods" &&
+    !session.styleWorkspace
+  ) {
+    revealEditorChat();
+    return;
+  }
   // A Store launch can open its review before the scratch draft finishes routing.
   if (!chat && session.active === id && !session.sideChat && session.panel === "mods") {
     patch({ sideChat: true });
@@ -832,8 +952,16 @@ export function restoreEditorTab(id: string, chat: boolean, hidden = false) {
   else if (!chat) toggleEditorChat();
   if (session.opening) patch({ opening: null });
 }
-export async function openEditorMods(app: ArtcraftApp, intent?: "compose") {
-  await acquire(app, "open");
+export async function openEditorMods(app: ArtcraftApp, intent?: "compose", router?: AnyRouter) {
+  if (!isAppInstalled(app.id) && !liveTab(app.id) && canGet(app)) {
+    if (appBusy(app.id)) return;
+    const location = router?.state.location;
+    const current = () => router?.state.location === location;
+    const { startAppInstall } = await import("./installChat");
+    if (!current() || appBusy(app.id)) return;
+    const install = startAppInstall(app.id, current, { router });
+    if ((await acquire(app, { current, install })) || !install.current()) return;
+  } else await acquire(app, "open");
   if (session.active !== app.id) return;
   patch(intent === "compose" ? { panel: null, composeMod: "requested" } : { panel: "mods" });
 }
@@ -852,9 +980,7 @@ export function isChatShown(state: Pick<Session, "panel" | "modsBesideChat">) {
 /** Opens the Mods drawer if it is closed, keeping the chat as toggleDrawer does. */
 export function showModsDrawer() {
   if (session.panel !== "mods") toggleDrawer();
-}
-export function dismissStoreOffer() {
-  patch({ storeOffer: null });
+  else if (session.pickerOpen) patch({ pickerOpen: false });
 }
 export function toggleDrawer() {
   if (session.panel === "mods") {
@@ -862,7 +988,7 @@ export function toggleDrawer() {
     return;
   }
   // The conversation and its draft stay in view at every width.
-  patch({ panel: "mods", modsBesideChat: isChatShown(session) });
+  patch({ panel: "mods", modsBesideChat: isChatShown(session), pickerOpen: false });
 }
 export function openDrawingChat() {
   if (session.active !== excalidraw.id || session.appPaneHidden) return;
@@ -888,12 +1014,14 @@ export function revealEditorChat() {
 export function toggleEditorChat() {
   // Closing the chat must never leave the window with no pane at all.
   if (!session.sideChat || session.appPaneHidden) return;
+  selection++;
   // Opening the chat keeps an open Mods drawer, and closing it leaves the drawer.
   if (session.panel === "mods") patch({ modsBesideChat: !session.modsBesideChat });
   else patch({ panel: session.panel === "chat" ? null : "chat" });
 }
 export function setAppPaneHidden(hidden: boolean) {
   if (session.appPaneHidden === hidden) return;
+  selection++;
   // The chat fills the window while the app pane is hidden.
   patch({ appPaneHidden: hidden, ...(hidden && session.sideChat ? { panel: "chat" } : {}) });
 }
@@ -901,7 +1029,7 @@ export function selectLauncherPage(page: LauncherPage) {
   patch({ page, visit: session.visit + 1, error: "", pickerOpen: false, requestedDetail: null });
 }
 // The Store opens on this app's page. Navigating to the launcher index shows it.
-export function requestStoreDetail(id: string | StoreLink | null) {
+export function requestStoreDetail(id: StoreRequest) {
   patch({
     page: "store",
     visit: session.visit + 1,
@@ -914,8 +1042,9 @@ export function clearRequestedDetail() {
   if (session.requestedDetail !== null) patch({ requestedDetail: null });
 }
 export function setPickerOpen(open: boolean) {
-  if (session.pickerOpen && !open && (session.busy || session.getting.length)) selection++;
-  if (session.pickerOpen !== open) patch({ pickerOpen: open });
+  if (session.pickerOpen === open) return;
+  selection++;
+  patch({ pickerOpen: open });
 }
 export function clearError() {
   patch({ error: "" });
@@ -951,6 +1080,9 @@ export function closeEditor(id: string, error = "") {
     tabs: session.tabs.filter((t) => t.app.id !== id),
     ...(session.active === id ? { active: null, sideChat: false, panel: null, error } : {}),
   });
+  const app = closing?.photo ? editors.find((entry) => entry.id === "photocraft") : closing?.app;
+  if (app?.web && !error && !packageTab(session.tabs, app.id))
+    void schedulePackageUpdate(app).catch(() => {});
 }
 export async function createNewApp(chat: (workspace: string, prompt: string) => Promise<DraftId>) {
   const current = session.newApp;
@@ -1073,7 +1205,22 @@ async function loadLocalTab(app: LocalApp): Promise<Tab> {
   };
 }
 
-export async function openLocalApp(app: LocalApp) {
+export function canPublishApp(app: LocalApp) {
+  return app.saved && !app.cliMods && !app.isPrivate;
+}
+
+export function reviewAppListing(id: string, digest: string) {
+  if (visibleChatEditor() === id) patch({ appPublication: { digest } });
+}
+
+export function takeAppPublication(id: string) {
+  if (session.active !== id || !session.appPublication) return;
+  const intent = session.appPublication;
+  patch({ appPublication: undefined });
+  return intent;
+}
+
+export async function openLocalApp(app: LocalApp, publish = false) {
   if (session.busy) return;
   if (app.cliMods) {
     patch({ busy: app.id, error: "" });
@@ -1110,6 +1257,7 @@ export async function openLocalApp(app: LocalApp) {
   }
   recordLaunch(app.id, "local");
   setEditor(app.id);
+  if (publish && canPublishApp(app)) patch({ appPublication: "prepare" });
 }
 
 export function updateLocalApp(
@@ -1163,6 +1311,15 @@ function appKindFor(id: string): string {
   return "other";
 }
 
+/** Call once, after the host confirmed the removal. Failed and cancelled removals send nothing. */
+function trackAppRemoved(id: string | undefined, kind = appKindFor(id ?? "")) {
+  trackDesktopEvent("desktop.app.removed", {
+    ...(id ? { appId: id } : {}),
+    appKind: kind,
+    outcome: "succeeded",
+  });
+}
+
 export function recordLaunch(
   app: string | { readonly profileId: string },
   sourceKind = "launcher",
@@ -1182,10 +1339,6 @@ export function recordLaunch(
     library: {
       ...library,
       recent: [id, ...library.recent.filter((v) => v !== id)].slice(0, 16),
-      workspaceProfiles:
-        typeof app === "string" || library.workspaceProfiles.includes(id)
-          ? library.workspaceProfiles
-          : [...library.workspaceProfiles, id],
     },
   });
 }
@@ -1204,17 +1357,53 @@ export function togglePin(id: string) {
     },
   });
 }
-export function setAppHidden(id: string, hidden: boolean) {
+// The installer talks to the built-in Labs workspace. A connected app can share its name.
+export function isWorkspaceApp(app: ShellAppEntry) {
+  return (
+    app.workspaceId === LABS_WORKSPACE_ID &&
+    app.catalogId &&
+    app.url === `${LABS_ORIGIN}/${app.catalogId}`
+  );
+}
+
+export function isLauncherApp(app: ShellAppEntry) {
+  return (
+    app.appId !== "browser" &&
+    !(app.workspaceId === LABS_WORKSPACE_ID && app.catalogId === "dispatch") &&
+    !isDesktopHostId(app.appId) &&
+    !isDesktopHostId(app.catalogId)
+  );
+}
+
+export function isWorkspaceInstalled(app: { readonly profileId: string }) {
+  return session.library.installedProfiles.includes(app.profileId);
+}
+export function setWorkspaceInstalled(
+  app: { readonly profileId: string } | ShellAppEntry,
+  installed: boolean,
+) {
+  const { profileId } = app;
   const library = session.library;
-  patch({
-    library: {
-      ...library,
-      hidden: hidden
-        ? [...library.hidden.filter((v) => v !== id), id]
-        : library.hidden.filter((v) => v !== id),
-      pins: hidden ? library.pins.filter((v) => v !== id) : library.pins,
-    },
-  });
+  if (isWorkspaceInstalled({ profileId }) === installed) return true;
+  const withoutApp = (ids: string[]) => ids.filter((id) => id !== profileId);
+  const next = installed
+    ? { ...library, installedProfiles: [...library.installedProfiles, profileId] }
+    : {
+        ...library,
+        installedProfiles: withoutApp(library.installedProfiles),
+        pins: withoutApp(library.pins),
+        recent: withoutApp(library.recent),
+      };
+  patch({ library: next, error: "" }, { requireSave: true });
+  if (session.library !== next) return false;
+  // Only the bundled catalog ID is sent; a connected app's own name or path never is.
+  if (!installed) {
+    trackAppRemoved(
+      "catalogId" in app && isWorkspaceApp(app) ? app.catalogId : undefined,
+      "workspace",
+    );
+  }
+  return true;
 }
 export function preferences(id: string, change: Partial<Pick<Install, "mods" | "schedule">>) {
   const library = session.library,
@@ -1263,7 +1452,8 @@ function downloading<T>(id: string, work: Promise<T>) {
 }
 
 function rememberInstall(app: ArtcraftApp, result: Edition) {
-  patch({ library: withInstall(app.id, result.version, result.checkedAt) });
+  // A mod can join an ordinary Get. Both paths need a saved parent before enabling it.
+  patch({ library: withInstall(app.id, result.version, result.checkedAt) }, { requireSave: true });
 }
 
 // A mod can finish installing its app while a different app is opening.
@@ -1281,7 +1471,7 @@ function openTab(app: ArtcraftApp, result: Edition, openingJobs?: ReadonlySet<st
     active: app.id,
     requestedMod: null,
     requestedModDigest: undefined,
-    panel: session.storeOffer === app ? "mods" : null,
+    panel: null,
     modsBesideChat: false,
     sideChat: false,
   });
@@ -1428,24 +1618,38 @@ export function pendingAppSetup(appId: string, jobId?: string) {
   return opening?.promise;
 }
 
+// Cancel only this mod's wait. The Store and other selections still need the same download.
+export async function waitForAppSetup(opening: Promise<boolean>, signal: AbortSignal) {
+  if (signal.aborted) return false;
+  const cancelled = Promise.withResolvers<false>();
+  const stop = () => cancelled.resolve(false);
+  signal.addEventListener("abort", stop, { once: true });
+  try {
+    return (await Promise.race([opening, cancelled.promise])) && !signal.aborted;
+  } finally {
+    signal.removeEventListener("abort", stop);
+  }
+}
+
 // The Store holds the exact mod selection. Preparing its prerequisite never
 // switches tabs, even if the original Store view unmounts during the download.
-export async function acquireForMod(app: ArtcraftApp, signal: AbortSignal): Promise<boolean> {
+export async function acquireForMod(
+  app: ArtcraftApp,
+  signal: AbortSignal,
+  tool?: { authorized: true },
+): Promise<boolean> {
   if (signal.aborted || !canLaunch(app)) return false;
   if (app.id === "worldmonitor" || (app.id === "drawdb" && !hasMacTools)) return true;
-  if (session.library.installed[app.id]) return true;
-  const opening = pendingAppSetup(app.id);
-  if (opening) {
-    // A cancelled mod stops waiting without cancelling the shared Store download.
-    const cancelled = Promise.withResolvers<false>();
-    const stop = () => cancelled.resolve(false);
-    signal.addEventListener("abort", stop, { once: true });
-    try {
-      return (await Promise.race([opening, cancelled.promise])) && !signal.aborted;
-    } finally {
-      signal.removeEventListener("abort", stop);
-    }
+  const previous = session.library.installed[app.id];
+  if (previous) {
+    if (!isExternalNativeApp(app)) return true;
+    // A native app can be removed outside the launcher. A saved mod flag is not a receipt.
+    const status = await source({ action: "nativeExternalStatus", id: app.id });
+    if (signal.aborted) return false;
+    if (status.nativeExternal?.id === app.id && status.nativeExternal.installed) return true;
   }
+  const opening = pendingAppSetup(app.id);
+  if (opening) return waitForAppSetup(opening, signal);
   if (appBusy(app.id)) {
     await new Promise<void>((resolve) => {
       const done = () => {
@@ -1458,13 +1662,30 @@ export async function acquireForMod(app: ArtcraftApp, signal: AbortSignal): Prom
       });
       signal.addEventListener("abort", done, { once: true });
     });
-    return acquireForMod(app, signal);
+    return acquireForMod(app, signal, tool);
+  }
+  if (!tool) {
+    const { startAppInstall } = await import("./installChat");
+    if (signal.aborted) return false;
+    const install = startAppInstall(app.id, () => false);
+    signal.addEventListener("abort", install.cancel, { once: true });
+    try {
+      return await runStoreInstall(
+        app.id,
+        install,
+        (visible) => acquireCatalogApp(app, "get", visible, install.signal),
+        () => isAppInstalled(app.id),
+      );
+    } finally {
+      signal.removeEventListener("abort", install.cancel);
+    }
   }
   prerequisiteErrors.delete(app.id);
   const action = app.url && canOpenSourceEdition(app) ? "open" : "get";
   await acquire(app, action, undefined, false, undefined, signal);
   if (signal.aborted) return false;
-  if (session.library.installed[app.id]) return true;
+  if (session.library.installed[app.id] && session.library.installed[app.id] !== previous)
+    return true;
   // Source-only apps without a published stock archive defer their first build to
   // ReviewedInstaller so mod Get runs one checksum-pinned build with no modal prompt.
   return !app.web && !app.url && canOpenSourceEdition(app) && !prerequisiteErrors.has(app.id);
@@ -1499,8 +1720,9 @@ export function onStoreOpen(capture: (appId: string) => () => void) {
   };
 }
 
+const changingPackages = new Set<string>();
 function appBusy(id: string) {
-  return session.busy === id || session.getting.includes(id);
+  return changingPackages.has(id) || session.busy === id || session.getting.includes(id);
 }
 
 async function dockIcon(id: string) {
@@ -1516,6 +1738,40 @@ export async function acquireById(
   action: AppAcquireAction,
   visible: () => boolean = () => true,
 ) {
+  if ([...firstPartyStoreApps].some(([catalogId, slug]) => id === catalogId || id === slug)) {
+    const { workspaceAppEntries, openWorkspaceApp } = await import("@agent-native/shell");
+    const app = workspaceAppEntries().find(
+      (entry) =>
+        isWorkspaceApp(entry) &&
+        entry.catalogId &&
+        (entry.catalogId === id || firstPartyStoreApps.get(entry.catalogId) === id),
+    );
+    if (
+      action === "pin_to_dock" ||
+      !app?.catalogId ||
+      (action === "open" && !isWorkspaceInstalled(app))
+    )
+      return { status: "unavailable" as const };
+    const finishGet =
+      action === "get" ? measureGet({ appId: app.catalogId, appKind: "workspace" }) : undefined;
+    let outcome: "installed" | "unverified" = "unverified";
+    try {
+      if (action === "get" && !setWorkspaceInstalled(app, true))
+        return { status: "failed" as const, detail: session.error };
+      if (!visible()) {
+        outcome = "installed";
+        return { status: "superseded" as const, detail: app.displayName };
+      }
+      const opened = await openWorkspaceApp(app, "panel", { persist: false }).catch(() => null);
+      if (!opened)
+        return { status: "failed" as const, detail: m(msg("Could not open this app. Try again.")) };
+      recordLaunch(app, "agent");
+      outcome = "installed";
+      return { status: "opened" as const, detail: app.displayName, workspace: true };
+    } finally {
+      finishGet?.(outcome);
+    }
+  }
   if (action === "open" && hasSource && /^app-[a-f0-9]{24}$/.test(id)) {
     const requestedFrom = selection;
     const projects = await readLocalApps().catch(() => []);
@@ -1529,6 +1785,33 @@ export async function acquireById(
       ? { status: "opened" as const, detail: project.name }
       : { status: "superseded" as const, detail: project.name };
   }
+  if (action === "open" && hasSource && (id === "an-mod" || /^cli-[a-f0-9]{64}$/.test(id))) {
+    const requestedFrom = selection;
+    const projects = await readLocalApps().catch(() => null);
+    if (!projects) return { status: "failed" as const };
+    if (!visible()) return { status: "unavailable" as const };
+    if (id === "an-mod") {
+      const choices = projects
+        .filter((item) => item.saved && item.cliMods)
+        .map((item) => ({ id: item.localId, name: item.name }));
+      return { status: choices.length ? ("choose" as const) : ("none" as const), choices };
+    }
+    const project = projects.find((item) => item.localId === id && item.saved && item.cliMods);
+    if (!project) return { status: "unavailable" as const };
+    if (session.busy) return { status: "busy" as const };
+    if (selection !== requestedFrom) return { status: "superseded" as const, detail: project.name };
+    const opened = await openLocalApp(project);
+    if (session.error) return { status: "failed" as const, detail: session.error };
+    if (opened === undefined)
+      return {
+        status: "failed" as const,
+        // oxlint-disable-next-line t3code/no-untranslated-copy -- A tool response for the agent.
+        detail: "This an-mod project has no launch command. Its folder was revealed in Finder.",
+      };
+    return opened
+      ? { status: "opened" as const, detail: project.name, external: true }
+      : { status: "declined" as const, detail: project.name };
+  }
   const app = editors.find((entry) => entry.id === id);
   return acquireCatalogApp(app, action, visible);
 }
@@ -1537,7 +1820,7 @@ async function acquireCatalogApp(
   app: ArtcraftApp | undefined,
   action: AppAcquireAction,
   visible: () => boolean,
-  continuing = false,
+  signal?: AbortSignal,
 ) {
   if (!app || !canLaunch(app) || (action === "get" && !canGet(app)))
     return { status: "unavailable" as const };
@@ -1561,24 +1844,21 @@ async function acquireCatalogApp(
     }
   }
   let issue: string | undefined;
-  const outcome = await acquire(
-    app,
-    action === "get"
-      ? {
-          current: visible,
-          continuing,
-          reportIssue: (message) => {
-            issue = message;
-          },
-        }
-      : action,
-  );
+  const outcome = await acquire(app, {
+    action,
+    current: visible,
+    signal,
+    reportIssue: (message) => {
+      issue = message;
+    },
+  });
+  if (signal?.aborted) return { status: "declined" as const, detail: app.name };
   if (outcome === "busy") return { status: "busy" as const };
   if (issue) return { status: "failed" as const, detail: issue };
   if (outcome === "superseded" || outcome === "declined")
     return { status: outcome, detail: app.name };
   if (
-    session.tabs.some((tab) => tab.app.id === app.id) ||
+    (session.active === app.id && !session.appPaneHidden && liveTab(app.id)) ||
     (isExternalNativeApp(app) && !!session.library.installed[app.id] && !session.error)
   )
     return { status: "opened" as const, detail: app.name };
@@ -1588,28 +1868,199 @@ async function acquireCatalogApp(
 
 // Private context for install turns. Only the localised summary is rendered.
 const installHints = {
+  dependencies:
+    "The managed app needs its pinned dependencies. Check the package manager and install the missing dependencies in its managed checkout before retrying.",
   rust: "The managed build needs Rust nightly, rust-src and the wasm32-unknown-unknown target.",
   space: "There is insufficient storage. Do not delete personal files.",
   download: "The download failed. Check connectivity and the managed download before retrying.",
   unknown: "The automatic install did not finish. Check the app’s current state first.",
 };
-function installIssue(detail: string) {
-  if (/rust nightly|rustup|rust-src|wasm32-unknown-unknown/i.test(detail)) return installHints.rust;
-  if (/not enough (?:free )?space|no space left|ENOSPC/i.test(detail)) return installHints.space;
-  if (/download|fetch failed|network|offline/i.test(detail)) return installHints.download;
-  return installHints.unknown;
+function installIssue(detail: string): keyof typeof installHints {
+  // Package managers and toolchains can wrap the host's disk guard.
+  if (/not enough (?:free )?space|disk is (?:almost )?full|no space left|ENOSPC/i.test(detail))
+    return "space";
+  if (
+    /missing .*dependencies|dependency install|yarn failed|pnpm failed|npm failed|node_modules/i.test(
+      detail,
+    )
+  )
+    return "dependencies";
+  if (/rust nightly|rustup|rust-src|wasm32-unknown-unknown/i.test(detail)) return "rust";
+  if (/download|fetch failed|network|offline/i.test(detail)) return "download";
+  return "unknown";
 }
 
 export type ContinueInstall = (visible: () => boolean) => ReturnType<typeof acquireCatalogApp>;
 
-type StoreInstall = {
-  current: () => boolean;
-  startInstallChat: (
-    issue: string,
-    current: () => boolean,
-    resume: ContinueInstall,
-  ) => Promise<boolean>;
-};
+type StoreInstall = { current: () => boolean; install: AppInstall };
+
+function measureGet(
+  app: { appId: string; appKind: string; modId?: string; source?: "store" },
+  startedAt = Date.now(),
+) {
+  trackDesktopEvent("desktop.app.install_started", app);
+  return (outcome: "installed" | "cancelled" | "unverified", errorCategory = "unknown") => {
+    const result = { ...app, durationMs: Math.max(0, Date.now() - startedAt) };
+    if (outcome === "installed") {
+      const version =
+        app.appKind === "workspace" ? undefined : session.library.installed[app.appId]?.version;
+      trackDesktopEvent("desktop.app.installed", { ...result, ...(version ? { version } : {}) });
+    } else if (outcome === "cancelled") {
+      trackDesktopEvent("desktop.app.install_cancelled", result);
+    } else {
+      trackDesktopEvent("desktop.app.install_failed", { ...result, action: "get", errorCategory });
+    }
+  };
+}
+
+// A click reserves progress only. Only the matching agent tool receives the installer.
+// A completed provider turn alone is never evidence that an app was installed.
+async function runStoreInstall(
+  id: string,
+  install: AppInstall,
+  run: ContinueInstall,
+  verified: () => boolean,
+): Promise<boolean> {
+  if (appBusy(id) || install.signal.aborted) {
+    install.finish("cancelled");
+    return false;
+  }
+  // One accepted selection includes connection, agent turns and any prerequisite repair.
+  const finishGet = measureGet({
+    appId: id,
+    appKind: firstPartyStoreApps.has(id) ? "workspace" : appKindFor(id),
+    source: "store",
+  });
+  let errorCategory: string | undefined;
+  const readiness = { ...Promise.withResolvers<boolean>(), jobs: new Set<string>() };
+  openingForMods.set(id, readiness);
+  ++selection;
+  patch({
+    getting: [...session.getting, id],
+    cancelEditorGet: new Map(session.cancelEditorGet).set(id, install.cancel),
+    error: "",
+  });
+  let receipt = false;
+  let declined = false;
+  let complete = false;
+  let running: ReturnType<ContinueInstall> | undefined;
+  try {
+    const claimed = await install.run(async (visible) => {
+      if (
+        running ||
+        install.signal.aborted ||
+        declined ||
+        receipt ||
+        openingForMods.get(id) !== readiness
+      )
+        return { status: "declined" as const, detail: id };
+      // Opening the install thread itself restores its tab. Only changes
+      // after the tool begins should invalidate this presentation.
+      const started = selection;
+      const current = () => started === selection && install.current() && visible();
+      running = run(current);
+      const result = await running;
+      running = undefined;
+      errorCategory = result.status === "failed" ? classifyErrorCategory(result.detail) : undefined;
+      if (errorCategory === "unknown" && result.status === "failed" && result.detail) {
+        // The agent receives a bounded hint instead of the original host diagnostic.
+        errorCategory =
+          Object.entries(installHints).find(([, hint]) => hint === result.detail)?.[0] ?? "unknown";
+      }
+      declined = result.status === "declined" || install.signal.aborted;
+      receipt =
+        !declined && (result.status === "opened" || result.status === "superseded") && verified();
+      // Registration is independent of whether the guest could take focus.
+      // Give the calling agent the same evidence the install chip uses.
+      if (receipt)
+        return {
+          ...result,
+          installed: true,
+          ...(result.status === "superseded" && !current() && { background: true }),
+        };
+      if (result.status === "opened")
+        return { status: "failed" as const, detail: installHints.unknown };
+      return result;
+    });
+    complete = claimed && receipt && !install.signal.aborted && verified();
+    return complete;
+  } catch (cause) {
+    errorCategory = classifyErrorCategory(cause);
+    return false;
+  } finally {
+    // A stopped turn may settle before its host IPC. Keep this app reserved until it drains.
+    if (running) await running.catch(() => undefined);
+    readiness.resolve(complete);
+    openingForMods.delete(id);
+    const cancelEditorGet = new Map(session.cancelEditorGet);
+    cancelEditorGet.delete(id);
+    patch({
+      getting: session.getting.filter((item) => item !== id),
+      cancelEditorGet,
+    });
+    const outcome = complete
+      ? "installed"
+      : declined || install.signal.aborted
+        ? "cancelled"
+        : "unverified";
+    finishGet(
+      install.failureCategory ? "unverified" : outcome,
+      install.failureCategory ?? errorCategory,
+    );
+    install.finish(outcome);
+  }
+}
+
+export function acquireWorkspace(
+  app: ShellAppEntry,
+  install: AppInstall,
+  open: () => void | Promise<boolean | void>,
+) {
+  if (!isWorkspaceApp(app) || !app.catalogId || !firstPartyStoreApps.has(app.catalogId)) {
+    install.finish("unverified");
+    return;
+  }
+  return runStoreInstall(
+    app.catalogId,
+    install,
+    async (visible) => {
+      if (!setWorkspaceInstalled(app, true))
+        return { status: "failed" as const, detail: session.error };
+      if (!visible()) return { status: "superseded" as const, detail: app.displayName };
+      if ((await open()) === false)
+        return { status: "failed" as const, detail: m(msg("Could not open this app. Try again.")) };
+      if (!visible()) return { status: "superseded" as const, detail: app.displayName };
+      return { status: "opened" as const, detail: app.displayName, workspace: true };
+    },
+    () => isWorkspaceInstalled(app),
+  );
+}
+
+// The request belongs to the acquisition, so closing and reopening the Store keeps
+// the same cancel action. The editor stays busy until the host drains the build.
+async function installEditor(id: string, signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  const requestId = randomUUID();
+  function clear() {
+    if (session.cancelEditorGet.get(id) !== cancel) return;
+    const remaining = new Map(session.cancelEditorGet);
+    remaining.delete(id);
+    patch({ cancelEditorGet: remaining });
+  }
+  function cancel() {
+    if (!signal && session.cancelEditorGet.get(id) !== cancel) return;
+    clear();
+    void source({ action: "cancelOpen", requestId }).catch(() => undefined);
+  }
+  if (signal) signal.addEventListener("abort", cancel, { once: true });
+  else patch({ cancelEditorGet: new Map(session.cancelEditorGet).set(id, cancel) });
+  try {
+    return await source({ action: "editorInstall", id, authorized: true, requestId });
+  } finally {
+    signal?.removeEventListener("abort", cancel);
+    clear();
+  }
+}
 
 export async function acquire(
   app: ArtcraftApp,
@@ -1619,28 +2070,51 @@ export async function acquire(
     | "storeOpen"
     | "check"
     | StoreInstall
-    | { reportIssue: (message: string) => void; current: () => boolean; continuing: boolean },
+    | {
+        action: "get" | "open";
+        reportIssue: (message: string) => void;
+        current: () => boolean;
+        signal?: AbortSignal | undefined;
+      },
   modId?: string,
   retryStartup = false,
   beforeOpen?: () => Promise<void>,
   prerequisite?: AbortSignal,
 ) {
-  const request = typeof input === "string" ? input : "reportIssue" in input ? "get" : "storeGet";
-  const action = request === "storeOpen" ? "open" : request === "storeGet" ? "get" : request;
-  const continuing = typeof input !== "string" && "continuing" in input && input.continuing;
+  if (typeof input !== "string" && "install" in input) {
+    const { install } = input;
+    const done = await runStoreInstall(
+      app.id,
+      install,
+      (visible) => acquireCatalogApp(app, "get", visible, install.signal),
+      () => isAppInstalled(app.id),
+    );
+    return done ? undefined : ("declined" as const);
+  }
+  const chatRequest = typeof input !== "string" ? input : undefined;
+  const request = typeof input === "string" ? input : input.action;
+  const action = request === "storeOpen" ? "open" : request;
+  const continuing = !!chatRequest?.signal;
+  const signal = chatRequest?.signal ?? prerequisite;
+  if (signal?.aborted) return "declined" as const;
   const parallel = action === "get" || !!prerequisite;
   if ((!continuing && appBusy(app.id)) || (!parallel && session.busy)) return "busy" as const;
   if (!canLaunch(app) || (action === "get" && !canGet(app))) return;
   const foreground = !prerequisite && (typeof input === "string" || input.current());
   const current = session.tabs.find((tab) => tab.app.id === app.id);
   if (!foreground && current) return "superseded" as const;
-  const rememberStore = request.startsWith("store") ? captureStore?.(app.id) : undefined;
+  const rememberStore = request === "storeOpen" || continuing ? captureStore?.(app.id) : undefined;
   // AppFlowy's external window can close independently of its retained launcher tab.
   const reopenAppFlowy = current && app.id === appflowyApp.id && action === "open";
   // A package update replaces the files behind a stable origin. Keep its open document intact.
-  if (current && !reopenAppFlowy) {
+  if (current && !reopenAppFlowy && !isExternalNativeApp(app)) {
+    if (action === "get" && opensWebsite(app)) {
+      rememberNativeInstall(app.id, "hosted");
+      if (isAppInstalled(app.id)) setEditor(app.id);
+      return;
+    }
     if (modId) toggleMod(app.id, modId, true);
-    if (action !== "open" && app.id !== t3App.id) return;
+    if (action !== "open" && app.id !== t3App.id && !chatRequest) return;
     rememberStore?.();
     recordLaunch(app.id);
     setEditor(app.id);
@@ -1648,74 +2122,63 @@ export async function acquire(
   }
   if (action === "check" && (isAppTab(app.id) || packageTab(session.tabs, app.id))) return;
   const requestedFrom =
-    foreground && (action === "get" || (action === "open" && session.getting.length))
+    !continuing && foreground && (action === "get" || (action === "open" && session.getting.length))
       ? ++selection
       : selection;
   const stillHere = () =>
-    foreground && selection === requestedFrom && (typeof input === "string" || input.current());
+    foreground &&
+    !signal?.aborted &&
+    selection === requestedFrom &&
+    (typeof input === "string" || input.current());
   const startedAt = Date.now();
   const kind = appKindFor(app.id);
-  if (action === "get" && !continuing) {
-    trackDesktopEvent("desktop.app.install_started", {
-      appId: app.id,
-      appKind: kind,
-      ...(modId ? { modId } : {}),
-    });
-  }
+  // A Store continuation is one attempt inside runStoreInstall, including any repair.
+  const finishGet =
+    action === "get" && !continuing
+      ? measureGet({ appId: app.id, appKind: kind, ...(modId ? { modId } : {}) }, startedAt)
+      : undefined;
+  let getOutcome: "installed" | "cancelled" | "unverified" = "cancelled";
+  let errorCategory: string | undefined;
   // Collect selections while stock downloads. The existing mod queue waits on this
   // acquisition instead of attempting a second Get or starting a source checkout.
-  const offer =
-    request === "storeGet" &&
-    !session.library.installed[app.id] &&
-    hasSource &&
-    !!editorSourceById(app.id)?.reviewedPatchSha256;
-  const readiness =
-    beforeOpen || request === "storeGet"
-      ? { ...Promise.withResolvers<boolean>(), jobs: new Set<string>() }
-      : null;
+  const readiness = beforeOpen
+    ? { ...Promise.withResolvers<boolean>(), jobs: new Set<string>() }
+    : null;
   if (readiness) openingForMods.set(app.id, readiness);
   const opening =
     request === "storeOpen" && !beforeOpen && !isNativeApp(app)
-      ? { id: app.id, name: app.name }
+      ? {
+          app,
+          dismiss() {
+            if (session.opening !== opening) return;
+            // Return to the mounted listing. A late guest must not reclaim the pane.
+            selection++;
+            patch({ opening: null });
+          },
+        }
       : null;
   if (!continuing)
     patch({
       ...(parallel ? { getting: [...session.getting, app.id] } : { busy: app.id }),
-      ...(foreground && { error: "", storeOffer: offer ? app : null }),
+      ...(foreground && { error: "" }),
       ...(opening && { opening }),
     });
   // Only a Store click can dispatch a turn. A tool invocation runs the installer
   // itself, so it cannot recursively open another conversation.
   // Only messages authored by the launcher may be rendered when chat is unavailable.
   let installSummary: string | undefined;
-  function installFailure(summary: string) {
+  function installFailure(summary: string, cause?: unknown) {
     installSummary = summary;
-    return new Error(summary);
-  }
-  let offered = false;
-  async function startInstall(issue: string) {
-    if (
-      typeof input === "string" ||
-      !("startInstallChat" in input) ||
-      offered ||
-      exploringWithoutAI()
-    )
-      return false;
-    offered = true;
-    return input
-      .startInstallChat(issue, stillHere, (visible) => acquireCatalogApp(app, "get", visible, true))
-      .catch(() => false);
+    return new Error(summary, { cause });
   }
   try {
     if (app.id === t3App.id && closingT3) await closingT3;
+    signal?.throwIfAborted();
     const old = session.library.installed[app.id];
     const appTab = isAppTab(app.id);
-    if (action === "get" && (isolatedSourceTabs.has(app.id) || app.id === appflowyApp.id)) {
-      if (await startInstall("Build the managed local edition.")) return;
-    }
     if (isolatedSourceTabs.has(app.id) && action === "get") {
-      const built = await source({ action: "editorInstall", id: app.id, authorized: true });
-      if (built.setupIssue === "cancelled" || prerequisite?.aborted) {
+      const built = await installEditor(app.id, signal);
+      if (built.setupIssue === "cancelled" || signal?.aborted) {
         return "declined" as const;
       }
       if (!built.saved || built.setupIssue) {
@@ -1727,6 +2190,7 @@ export async function acquire(
     }
     // A mod owns its initial package download. Use the same cancellable Get as guest apps.
     const rustPackage = prerequisite && app.web && editorSourceById(app.id)?.kind === "rust-trunk";
+    const background = prerequisite ?? (!stillHere() ? chatRequest?.signal : undefined);
     const guest =
       !stillHere() && isolatedSourceTabs.has(app.id)
         ? {
@@ -1735,14 +2199,14 @@ export async function acquire(
             cancelled: false,
             skippedOpen: true,
           }
-        : prerequisite &&
+        : background &&
             (rustPackage ||
               app.id === "hyperframes" ||
               app.id === "opencode" ||
               usesLocalWeb(app.id) ||
               app.id === "plannotator" ||
               app.id === t3App.id)
-          ? await prepareGuest(app, prerequisite)
+          ? await prepareGuest(app, background)
           : appTab
             ? await source({ action: "open", id: app.id })
             : app.id === t3App.id
@@ -1760,18 +2224,25 @@ export async function acquire(
     ) {
       return "declined" as const;
     }
+    if (chatRequest?.signal?.aborted) {
+      if (guest && !background && !("skippedOpen" in guest))
+        await source({ action: "close", ...(app.id !== t3App.id && { id: app.id }) }).catch(
+          () => undefined,
+        );
+      return "declined" as const;
+    }
+    if (chatRequest?.signal && guest && !guest.version) throw new Error("No installed version");
     if (guest?.setupIssue && action === "get") throw new Error("Setup failed");
-    if (!prerequisite && app.id === t3App.id)
+    if (!background && app.id === t3App.id)
       window.dispatchEvent(new Event("launcher-source-updated"));
     const appFlowyVersion =
       app.id === appflowyApp.id
         ? action === "check"
           ? await appflowyEditionVersion()
-          : await ensureAppFlowy(prerequisite)
+          : await ensureAppFlowy(signal)
         : undefined;
     // A declined native download returns the original uninstalled status.
     if (appFlowyVersion === null) {
-      trackDesktopEvent("desktop.app.install_cancelled", { appId: app.id, appKind: kind });
       return "declined" as const;
     }
     const nativeMailspring =
@@ -1780,19 +2251,32 @@ export async function acquire(
       app.id === dbeaverApp.id
         ? await source({ action: action === "get" ? "dbeaverInstall" : "dbeaverStatus" })
         : null;
+    if (action === "get" && nativeDBeaver && !nativeDBeaver.dbeaver?.installed)
+      throw new Error("No installed version");
     if (isExternalNativeApp(app)) {
       const listing = nativeExternalListing(app.id);
+      const present = (version: string) => {
+        rememberStore?.();
+        if (current) {
+          recordLaunch(app.id);
+          setEditor(app.id, !!chatRequest);
+        } else {
+          openTab(app, { url: "", version, checkedAt: Date.now() });
+          if (chatRequest) revealEditorChat();
+        }
+      };
       if (action === "check") {
         const reply = await source({ action: "nativeExternalStatus", id: app.id });
         const version = reply.nativeExternal?.version ?? old?.version ?? listing?.version ?? "";
-        if (reply.nativeExternal?.installed && version) {
+        if (reply.nativeExternal?.installed && reply.nativeExternal.id === app.id && version) {
           rememberInstall(app, { url: "", version, checkedAt: Date.now() });
         }
         return;
       }
       if (action === "get") {
         const installed = await source({ action: "nativeExternalInstall", id: app.id });
-        if (!installed.nativeExternal?.installed) {
+        if (signal?.aborted) return "declined" as const;
+        if (!installed.nativeExternal?.installed || installed.nativeExternal.id !== app.id) {
           throw new Error(m(msg("Could not install {name}. Try again."), { name: app.name }));
         }
         const version =
@@ -1805,31 +2289,26 @@ export async function acquire(
         if (stillHere()) {
           setGetStage(app.id, "opening");
           const launched = await source({ action: "nativeExternalLaunch", id: app.id });
-          if (!launched.nativeExternal?.installed) {
+          if (!launched.nativeExternal?.installed || launched.nativeExternal.id !== app.id) {
             throw new Error(m(msg("Could not open {name}. Try again."), { name: app.name }));
           }
+          signal?.throwIfAborted();
           rememberInstall(app, {
             url: "",
             version: launched.nativeExternal.version ?? version,
             checkedAt: Date.now(),
           });
-          if (stillHere()) recordLaunch(app.id);
         } else {
           rememberInstall(app, { url: "", version, checkedAt: Date.now() });
         }
-        trackDesktopEvent("desktop.app.installed", {
-          appId: app.id,
-          appKind: kind,
-          ...(version ? { version } : {}),
-          ...(modId ? { modId } : {}),
-          durationMs: Math.max(0, Date.now() - startedAt),
-        });
-        return stillHere() ? undefined : ("superseded" as const);
+        getOutcome = isAppInstalled(app.id) ? "installed" : "unverified";
+        if (!stillHere()) return "superseded" as const;
+        present(version);
+        return;
       }
-      // Separate native window: Open launches the app directly without creating a wrapper tab.
       setGetStage(app.id, "opening");
       const launched = await source({ action: "nativeExternalLaunch", id: app.id });
-      if (!launched.nativeExternal?.installed) {
+      if (!launched.nativeExternal?.installed || launched.nativeExternal.id !== app.id) {
         throw new Error(m(msg("Could not open {name}. Try again."), { name: app.name }));
       }
       rememberInstall(app, {
@@ -1842,7 +2321,7 @@ export async function acquire(
         checkedAt: Date.now(),
       });
       if (!stillHere()) return "superseded" as const;
-      recordLaunch(app.id);
+      present(launched.nativeExternal.version ?? listing?.version ?? "");
       return;
     }
     const sourceEditable = !rustPackage && canOpenSourceEdition(app);
@@ -1857,10 +2336,11 @@ export async function acquire(
         (action === "open" && (!app.url || (!old && releaseStockApps.has(app.id)))))
         ? // Fetches the pinned release build when there is one. A failed download stops
           // here with Retry: it never falls back to the website or to source setup.
-          await source({ action: "editorStock", id: app.id }).catch(() => {
-            throw installFailure(m(msg("Could not download {name}"), { name: app.name }));
+          await source({ action: "editorStock", id: app.id }).catch((cause: unknown) => {
+            throw installFailure(m(msg("Could not download {name}"), { name: app.name }), cause);
           })
         : null;
+    signal?.throwIfAborted();
     const stockReady = !!stockStatus?.editionUrl;
     if (!stockReady && prerequisite && sourceEditable && !app.web && !app.url) {
       return "declined" as const;
@@ -1871,21 +2351,19 @@ export async function acquire(
     const buildsEdition = action === "get" && (isLocalBuild(app) || (sourceEditable && !modId));
     let installedEdition: Awaited<ReturnType<typeof source>> | null = null;
     if (!stockReady && buildsEdition) {
-      if (await startInstall("Build the managed local edition.")) return;
       // The build can reject with compiler output containing local paths.
-      const installed = await source({
-        action: "editorInstall",
-        id: app.id,
-        authorized: true,
-      }).catch(() => {
+      const installed = await installEditor(app.id, signal).catch((cause: unknown) => {
+        if (chatRequest) throw cause;
         throw installFailure(
           m(msg("Could not prepare {name} source. Try again."), { name: app.name }),
+          cause,
         );
       });
       if (installed.setupIssue === "cancelled") {
-        trackDesktopEvent("desktop.app.install_cancelled", { appId: app.id, appKind: kind });
         return "declined" as const;
       }
+      if (!installed.editionUrl && installed.setupError && chatRequest)
+        throw new Error(installed.setupError);
       if (!installed.editionUrl)
         throw installFailure(
           m(
@@ -1908,7 +2386,6 @@ export async function acquire(
       });
       // Declining the desktop's setup prompt is a choice, not an error. Nothing is installed.
       if (prepared.setupIssue === "cancelled") {
-        trackDesktopEvent("desktop.app.install_cancelled", { appId: app.id, appKind: kind });
         return "declined" as const;
       }
       if (!prepared.workspace) throw new Error(m(msg("Could not set up this app. Try again.")));
@@ -1969,7 +2446,7 @@ export async function acquire(
           : app.web && runtime
             ? await downloading(
                 app.id,
-                runtime.ensure(app.id, action === "check" ? "now" : (old?.schedule ?? "weekly")),
+                runtime.ensure(app.id, action === "check" ? "now" : old ? "manual" : "weekly"),
               )
             : managedSourceEdition?.editionUrl
               ? {
@@ -1990,25 +2467,36 @@ export async function acquire(
       )
         throw new Error(m(msg("Could not open this app. Try again.")));
     }
-    rememberInstall(app, result);
-    if (action === "get") {
-      trackDesktopEvent("desktop.app.installed", {
-        appId: app.id,
-        appKind: kind,
-        ...(result.version ? { version: result.version } : {}),
-        ...(modId ? { modId } : {}),
-        durationMs: Math.max(0, Date.now() - startedAt),
-      });
+    signal?.throwIfAborted();
+    if (opensWebsite(app)) {
+      if (action === "get") {
+        rememberNativeInstall(app.id, "hosted");
+        if (!isAppInstalled(app.id)) {
+          getOutcome = "unverified";
+          return;
+        }
+      }
+    } else if (
+      old ||
+      action === "get" ||
+      result.url !== app.url ||
+      !app.url ||
+      modId ||
+      prerequisite
+    ) {
+      rememberInstall(app, result);
     }
+    getOutcome = isAppInstalled(app.id) ? "installed" : "unverified";
     if (prerequisite) return;
     if (modId) toggleMod(app.id, modId, true);
     if (!stillHere()) {
-      if (appTab && guest && !("skippedOpen" in guest))
+      if (!background && appTab && guest && !("skippedOpen" in guest))
         await source({ action: "close", id: app.id });
       return "superseded" as const;
     }
     const openAfterGet =
-      action === "get" && (localPackage(app) || isNativeApp(app) || appTab || sourceEditable);
+      action === "get" &&
+      (localPackage(app) || opensWebsite(app) || isNativeApp(app) || appTab || sourceEditable);
     if (action === "open" || openAfterGet || app.id === t3App.id) {
       rememberStore?.();
       if (reopenAppFlowy) {
@@ -2019,14 +2507,21 @@ export async function acquire(
       }
     }
   } catch (error) {
-    trackDesktopEvent(action === "get" ? "desktop.app.install_failed" : "desktop.app.open_failed", {
-      appId: app.id,
-      appKind: kind,
-      action,
-      ...(modId ? { modId } : {}),
-      durationMs: Math.max(0, Date.now() - startedAt),
-      errorCategory: classifyErrorCategory(error),
-    });
+    // The user-facing summary hides why it failed; the wrapped cause names the real category.
+    errorCategory = classifyErrorCategory(error);
+    if (errorCategory === "unknown" && error instanceof Error && error.cause)
+      errorCategory = classifyErrorCategory(error.cause);
+    getOutcome = signal?.aborted ? "cancelled" : "unverified";
+    if (action !== "get") {
+      trackDesktopEvent("desktop.app.open_failed", {
+        appId: app.id,
+        appKind: kind,
+        action,
+        ...(modId ? { modId } : {}),
+        durationMs: Math.max(0, Date.now() - startedAt),
+        errorCategory,
+      });
+    }
     if (prerequisite) {
       const reason = formatLauncherError(error, "");
       if (reason) prerequisiteErrors.set(app.id, reason);
@@ -2035,12 +2530,24 @@ export async function acquire(
     if (action === "get") {
       // Only known categories are safe for the model. Build logs may contain private paths.
       const detail = formatLauncherError(error, "");
-      const issue = installIssue(detail);
-      if (typeof input !== "string" && "reportIssue" in input) {
-        input.reportIssue(issue);
+      const category = installIssue(detail);
+      if (errorCategory === "unknown") errorCategory = category;
+      let issue = installHints[category];
+      if (
+        app.id === appflowyApp.id &&
+        /^(?:AppFlowy needs full Xcode with the macOS SDK\.|Open Xcode and finish its setup before getting AppFlowy\.)/.test(
+          detail,
+        )
+      ) {
+        installSummary = m(
+          msg("AppFlowy needs full Xcode with the macOS SDK. Open Xcode and finish its setup."),
+        );
+        issue = installSummary;
+      }
+      if (chatRequest) {
+        chatRequest.reportIssue(issue);
         return;
       }
-      if (await startInstall(issue)) return;
       if (!stillHere()) return;
       return patch({
         error: installSummary ?? m(msg("Could not install {name}. Try again."), { name: app.name }),
@@ -2058,11 +2565,11 @@ export async function acquire(
       retry: () => void acquire(app, input, modId, true),
     });
   } finally {
-    if (offer && session.storeOffer === app) dismissStoreOffer();
+    finishGet?.(getOutcome, errorCategory);
     if (opening && session.opening === opening) patch({ opening: null });
     setGetStage(app.id, null);
     if (readiness) {
-      readiness.resolve(request === "storeGet" && !!session.library.installed[app.id]);
+      readiness.resolve(false);
       openingForMods.delete(app.id);
     }
     if (!continuing)
@@ -2112,7 +2619,28 @@ export function trackFramePaint(appId: string) {
   };
 }
 
-/** The frame showing `url` painted, so the changes it reloaded for are on screen. */
+// What the loaded frame itself reported. A tab's address is only a request; a paint from the
+// exact frame the tab shows now (same address, same open) is the evidence that the guest is up.
+const paintReceipts = new Map<string, { generation: number; url: string }>();
+
+export function framePainted(appId: string, url: string) {
+  const receipt = paintReceipts.get(appId);
+  return !!receipt && receipt.generation === tabGeneration(appId) && receipt.url === url;
+}
+
+/** A new document is loading in the frame, so an earlier paint no longer vouches for it. */
+export function forgetFramePaint(appId: string) {
+  paintReceipts.delete(appId);
+}
+
+/** The guest answered that it painted. Only this, never a timeout, vouches for it. */
+export function noteGuestVerified(appId: string, url: string) {
+  // A late answer from a guest the tab has already left must not vouch for the one it shows now.
+  if (session.tabs.some((tab) => tab.app.id === appId && tab.url === url))
+    paintReceipts.set(appId, { generation: tabGeneration(appId), url });
+}
+
+/** The frame showing `url` is done loading, so the changes it reloaded for are on screen. */
 export function noteFramePainted(appId: string, url: string) {
   const tabs = session.tabs.map((tab) =>
     tab.app.id === appId && tab.url === url && tab.loadingMods?.size
@@ -2262,63 +2790,183 @@ export async function packageHistory(app: ArtcraftApp) {
   };
 }
 
-export async function restorePackage(app: ArtcraftApp, version: string, sourceVersion?: string) {
-  const { id } = app;
+type PackageResult = typeof AppManageResult.Type;
+const packageMessages = {
+  busy: "An open document or another operation is using this app. Do not close it.",
+  changed: "The requested version changed. Inspect its current state before continuing.",
+  blocked: "Saved edits or an active source change prevent switching versions. Keep them intact.",
+  verified: "Verified the installed package.",
+  failed: "The package could not be verified. Check the installed version and retained copy.",
+};
+
+async function schedulePackageUpdate(app: ArtcraftApp) {
+  const saved = session.library.installed[app.id];
+  if (!saved || !app.web || !runtime?.status || saved.schedule === "manual" || appBusy(app.id))
+    return;
+  const interval = (saved.schedule === "daily" ? 1 : 7) * 86_400_000;
+  if (Date.now() - saved.checkedAt < interval) return;
+  const status = await runtime.status(app.id).catch(() => null);
   if (
-    !version ||
-    !app.web ||
-    !runtime?.rollback ||
-    session.busy ||
-    session.getting.includes(id) ||
-    !session.library.installed[id] ||
-    packageTab(session.tabs, id)
+    !status?.version ||
+    saved !== session.library.installed[app.id] ||
+    status.version !== saved.version ||
+    status.skippedSha256 === app.web.sha256 ||
+    packageTab(session.tabs, app.id)
   )
     return;
-  patch({ busy: id, error: "" });
+  if (status.version === app.web.version && !status.skippedSha256) return;
+  await requestPackageChange(app, undefined, saved);
+}
+
+export async function confirmPackageRestore(
+  app: ArtcraftApp,
+  version: string,
+  sourceVersion?: string,
+) {
+  const { requestConfirmDialog } = await import("~/confirmDialog");
+  const values = { name: app.name, version };
+  return requestConfirmDialog(
+    sourceVersion
+      ? m(
+          msg(
+            "Restore {name} and your saved source build to {version}? This switches to the edits saved for that version.",
+          ),
+          values,
+        )
+      : m(
+          msg(
+            "Restore {name} to {version}? Your mod settings will stay in place. Use Check now to install this update again.",
+          ),
+          values,
+        ),
+    { variant: "default" },
+  );
+}
+
+type Restore = { version: string; sourceVersion?: string | undefined };
+export async function requestPackageChange(
+  app: ArtcraftApp,
+  restore?: Restore,
+  automatic?: Install,
+) {
+  const before = session.library.installed[app.id];
+  if (!before || appBusy(app.id) || packageTab(session.tabs, app.id)) return;
+  const { runBackgroundAction } = await import("./backgroundAction");
+  const result = await runBackgroundAction({
+    appId: app.id,
+    action: restore ? "restore" : "update",
+    title: restore
+      ? m(msg("Restore {version}"), { version: restore.version })
+      : m(msg("Update {name}"), { name: app.name }),
+    retryable: !restore,
+    execute: (signal) => applyPackageChange(app, signal, restore, automatic, before),
+  });
+  if (!automatic && result.status === "unavailable")
+    patch({
+      error:
+        globalThis.navigator?.onLine === false
+          ? m(msg("Check your connection."))
+          : m(msg("Connect AI to continue.")),
+      retry: undefined,
+    });
+  return result;
+}
+
+export async function applyPackageChange(
+  app: ArtcraftApp,
+  signal: AbortSignal,
+  restore?: Restore,
+  automatic?: Install,
+  before = session.library.installed[app.id],
+): Promise<PackageResult> {
+  const { id } = app;
+  const blocked = () => appBusy(id) || !!packageTab(session.tabs, id);
+  const stale = () =>
+    signal.aborted ||
+    !before ||
+    before !== session.library.installed[id] ||
+    (automatic && automatic !== before);
+  if (!app.web || !runtime?.status || stale())
+    return { status: "unavailable", message: packageMessages.changed };
+  if (blocked()) return { status: "busy", message: packageMessages.busy };
+  changingPackages.add(id);
+  if (!automatic) patch({ error: "" });
   try {
-    // A check can finish while the confirmation dialog is open.
-    const history = await packageHistory(app);
-    if (history?.rollbackBlockedReason || history?.mismatch) {
-      // The confirmation closes and Updates refreshes the inline recovery instructions.
-      patch({ busy: null });
-      return;
+    if (restore) {
+      const history = await packageHistory(app);
+      if (history?.rollbackBlockedReason || history?.mismatch)
+        return { status: "busy", message: packageMessages.blocked };
+      if (
+        !runtime.rollback ||
+        history?.previousVersion !== restore.version ||
+        history.sourceVersion !== restore.sourceVersion
+      )
+        return { status: "unavailable", message: packageMessages.changed };
     }
+    if (stale() || packageTab(session.tabs, id))
+      return { status: "busy", message: packageMessages.changed };
+    const result = restore
+      ? await runtime.rollback!(id, restore.version)
+      : await runtime.ensure(id, automatic?.schedule ?? "now", before!.version);
+    const after = await runtime.status(id);
+    const expected = restore?.version ?? app.web.version;
     if (
-      history?.previousVersion !== version ||
-      history.sourceVersion !== sourceVersion ||
-      packageTab(session.tabs, id)
-    ) {
-      patch({ busy: null, error: m(msg("The available version changed. Check Updates again.")) });
-      return;
-    }
-    const result = await runtime.rollback(id);
-    const { library } = session;
-    const restored = {
-      ...library.installed[id]!,
-      version: result.version,
-      checkedAt: result.checkedAt,
+      after.version !== result.version ||
+      result.version !== expected ||
+      (after.sourceVersion && after.sourceVersion !== expected) ||
+      !session.library.installed[id]
+    )
+      return { status: "failed", message: packageMessages.failed };
+    rememberInstall(app, result);
+    if (session.library.installed[id]?.version !== expected)
+      return { status: "failed", message: packageMessages.failed };
+    return {
+      status: "ok",
+      message: packageMessages.verified,
+      version: expected,
+      installed: true,
     };
-    patch({
-      busy: null,
-      library: { ...library, installed: { ...library.installed, [id]: restored } },
-    });
   } catch (error) {
-    patch({
-      busy: null,
-      error: formatLauncherError(
-        error,
-        m(msg("Could not restore the previous version. Your installed app is unchanged.")),
-      ),
-    });
+    const detail = formatLauncherError(error, "");
+    if (!automatic)
+      patch({
+        error: /^(Keep or discard |Could not merge saved |Source editing is pinned )/.test(detail)
+          ? detail
+          : restore
+            ? m(msg("Could not restore this version."))
+            : m(msg("Couldn’t update {name}"), { name: app.name }),
+        retry: undefined,
+      });
+    return {
+      status: "failed",
+      message: /merge|preview|edits/i.test(detail)
+        ? packageMessages.blocked
+        : packageMessages.failed,
+    };
+  } finally {
+    changingPackages.delete(id);
   }
 }
 
-export async function removeEditor(app: ArtcraftApp) {
-  if (session.busy || session.getting.includes(app.id)) return false;
-  closeEditor(app.id);
+// Hold the exact receipt the user confirmed. Another Get can replace it while
+// a dialog or a recovery chat is open, even at the same version.
+export function removalReceipt(id: string) {
+  return session.library.installed[id];
+}
+
+export async function removeEditor(app: ArtcraftApp, verify?: () => Promise<boolean>) {
+  const receipt = removalReceipt(app.id);
+  if (session.busy || appBusy(app.id)) return false;
   patch({ busy: app.id, error: "" });
+  // The host can refuse cleanup while the user has pending edits. Keep the
+  // live source document open until its removal has succeeded.
+  const sourceEditor = canOpenSourceEdition(app) && !opensWebsite(app);
+  if (!sourceEditor) closeEditor(app.id);
   try {
-    if (app.id === studioApp.id) await source({ action: "studioRemove" });
+    if (app.id === t3App.id) {
+      await closingT3;
+      await source({ action: "t3Remove" });
+    } else if (app.id === studioApp.id) await source({ action: "studioRemove" });
     else if (app.id === plannotator.id) await source({ action: "reviewRemove" });
     else if (app.id === opencodeApp.id) await source({ action: "opencodeRemove" });
     else if (usesLocalWeb(app.id)) await source({ action: "localWebRemove", id: app.id });
@@ -2328,20 +2976,35 @@ export async function removeEditor(app: ArtcraftApp) {
     else if (app.id === mailspringApp.id) await source({ action: "mailspringRemove" });
     else if (app.id === dbeaverApp.id) await source({ action: "dbeaverRemove" });
     else if (isExternalNativeApp(app)) await source({ action: "nativeExternalRemove", id: app.id });
-    else if (app.web && runtime) await runtime.remove(app.id);
+    else if (sourceEditor || app.web) {
+      if (!runtime) throw new Error(m(msg("Could not remove this app.")));
+      await runtime.remove(app.id);
+    }
     const library = session.library;
-    const installed = { ...library.installed };
+    if (library.installed[app.id] !== receipt || (verify && !(await verify())))
+      throw new Error(m(msg("Could not verify that all mods were removed. Try again.")));
+    // Another app can finish installing while its sibling is being checked.
+    const latest = session.library;
+    if (latest.installed[app.id] !== library.installed[app.id])
+      throw new Error(m(msg("This app changed. Try again.")));
+    const installed = { ...latest.installed };
     delete installed[app.id];
-    patch({
-      busy: null,
-      library: {
-        ...library,
-        installed,
-        pins: library.pins.filter((v) => v !== app.id),
-        recent: library.recent.filter((v) => v !== app.id),
+    patch(
+      {
+        busy: null,
+        library: {
+          ...latest,
+          installed,
+          pins: latest.pins.filter((v) => v !== app.id),
+          recent: latest.recent.filter((v) => v !== app.id),
+        },
       },
-    });
+      { requireSave: true },
+    );
+    if (isAppInstalled(app.id)) return false;
     window.dispatchEvent(new Event("launcher-mods-changed"));
+    if (sourceEditor) closeEditor(app.id);
+    if (receipt) trackAppRemoved(app.id);
     return true;
   } catch (error) {
     patch({
@@ -2363,7 +3026,7 @@ export async function openPhotoCopy(file: File) {
   )
     throw Error();
   const started = selection;
-  const { url, version } = await runtime.ensure(app.id, "weekly");
+  const { url, version } = await runtime.ensure(app.id, "manual");
   if (
     session.busy ||
     started !== selection ||

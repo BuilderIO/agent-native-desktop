@@ -13,3 +13,7 @@ Pinned official signed CodeEdit v0.3.6 (`CodeEditApp/CodeEdit`, MIT) integration
 - `CFFIXED_USER_HOME` isolates `FileManager.default.homeDirectoryForCurrentUser`, keeping `settings.json`, `Themes/`, `Extensions/`, and caches under `<profileDir>/home/Library/Application Support/CodeEdit` so personal CodeEdit settings are never modified.
 - macOS limitation note: macOS `cfprefsd` ignores `HOME`/`CFFIXED_USER_HOME` for `UserDefaults.standard`. Without modifying or re-signing the official bundle, CodeEdit's `AppDelegate`, Sparkle updater, and `RecentsStore` still read/write minor Cocoa/Sparkle preference keys in the user's `app.codeedit.CodeEdit` defaults domain (not `settings.json`).
 - Editable workspace is the clean sibling `../layout/layout.json` validated against an explicit allowlist of editor, navigation, and terminal comfort keys. Accounts, keychain items, LSP commands, and developer settings are rejected.
+
+## Review changes
+
+With the mod enabled, open Review changes from the menu bar while the Store copy is active. Choose a Git project and mark each change as reviewed. Next Unreviewed skips completed changes. Marks are scoped to the Store profile and project. Editing a hunk clears its mark. Requires the macOS Git command line tools.

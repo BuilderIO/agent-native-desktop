@@ -1,17 +1,10 @@
+import { AppOptionsMenu } from "./AppOptionsMenu";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { useGT } from "gt-react";
 import { useRef, useState } from "react";
-import { EllipsisIcon, RotateCwIcon } from "lucide-react";
+import { RotateCwIcon } from "lucide-react";
 import { Button } from "../ui/button";
-import {
-  Menu,
-  MenuCheckboxItem,
-  MenuItem,
-  MenuPopup,
-  MenuSeparator,
-  MenuTrigger,
-} from "../ui/menu";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { MenuCheckboxItem, MenuItem, MenuSeparator } from "../ui/menu";
 import { canReloadNativeApp } from "./NativeReloadBar";
 import { useNativeReload } from "./nativeReloadClient";
 import { AppTile } from "./StoreArt";
@@ -77,43 +70,29 @@ export function SeparateWindowCard({
         <Button variant={pending ? "outline" : "default"} onClick={shrink}>
           {gt("Shrink to chat")}
         </Button>
-        <Menu>
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <MenuTrigger
-                  render={<Button size="icon" variant="ghost" aria-label={gt("App options")} />}
-                />
-              }
-            >
-              <EllipsisIcon />
-            </TooltipTrigger>
-            <TooltipPopup>{gt("App options")}</TooltipPopup>
-          </Tooltip>
-          <MenuPopup align="end">
-            <MenuItem onClick={() => attempt(onBringToFront)}>{gt("Bring to front")}</MenuItem>
-            {onOpenHere ? (
-              <MenuItem onClick={() => attempt(onOpenHere)}>{gt("Open here")}</MenuItem>
-            ) : null}
-            {running ? (
-              <>
-                <MenuSeparator />
-                {!pending ? (
-                  <MenuItem disabled={busy} onClick={() => void reload()}>
-                    {gt("Reload {name}", { name: app.name })}
-                  </MenuItem>
-                ) : null}
-                <MenuCheckboxItem
-                  variant="switch"
-                  checked={!!status?.autoReload}
-                  onCheckedChange={(checked) => void setAutoReload(checked)}
-                >
-                  {gt("Auto-reload")}
-                </MenuCheckboxItem>
-              </>
-            ) : null}
-          </MenuPopup>
-        </Menu>
+        <AppOptionsMenu label={gt("App options")}>
+          <MenuItem onClick={() => attempt(onBringToFront)}>{gt("Bring to front")}</MenuItem>
+          {onOpenHere ? (
+            <MenuItem onClick={() => attempt(onOpenHere)}>{gt("Open here")}</MenuItem>
+          ) : null}
+          {running ? (
+            <>
+              <MenuSeparator />
+              {!pending ? (
+                <MenuItem disabled={busy} onClick={() => void reload()}>
+                  {gt("Reload {name}", { name: app.name })}
+                </MenuItem>
+              ) : null}
+              <MenuCheckboxItem
+                variant="switch"
+                checked={!!status?.autoReload}
+                onCheckedChange={(checked) => void setAutoReload(checked)}
+              >
+                {gt("Auto-reload")}
+              </MenuCheckboxItem>
+            </>
+          ) : null}
+        </AppOptionsMenu>
       </div>
       {blocked ? (
         <p role="alert" className="text-xs text-muted-foreground">

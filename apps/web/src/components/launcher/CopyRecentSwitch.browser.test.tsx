@@ -9,7 +9,6 @@ import { AppRoot } from "~/AppRoot";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { showThreadTab, useLauncherThreads } from "~/launcherThreadTabs";
 import { useComposerDraftStore } from "~/composerDraftStore";
-import { enableLauncherPreview } from "~/lib/appLauncher";
 import { getRouter } from "~/router";
 import { waitForProject } from "~/state/entities";
 import {
@@ -75,7 +74,6 @@ it("switches the editor pane when Recent selects another app while a copy is ope
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
   await page.viewport(1400, 900);
-  enableLauncherPreview();
   const creates = () => dispatchedCommands().filter((command) => command.type === "thread.create");
   const routed = (router: ReturnType<typeof getRouter>) => router.state.location.pathname;
   let copy = "";
@@ -144,7 +142,6 @@ it("switches the editor pane when Recent selects another app while a copy is ope
   } finally {
     if (copy) closeEditor(copy);
     setEditor(null);
-    localStorage.removeItem("agent-native:launcher-preview");
     useLauncherThreads.setState(new Map(), true);
   }
 });

@@ -171,7 +171,7 @@ it("runs the deterministic installer first and escalates a conflict in its own c
 });
 
 it.each(["app", "fresh", "store", "tool", "left", "environment"])(
-  "opens the repair once only on the initiating surface (%s)",
+  "keeps a repair available without changing the initiating surface (%s)",
   async (surface) => {
     const store = surface === "store" || surface === "tool" || surface === "left";
     const { enqueueGet, getQueueSnapshot, getRow } = await import("./reviewedGetQueue");
@@ -216,14 +216,9 @@ it.each(["app", "fresh", "store", "tool", "left", "environment"])(
         refresh: vi.fn(),
         latest: () => item,
       });
-      if (surface === "tool" || surface === "left" || surface === "environment")
-        expect(mocks.openModChat).not.toHaveBeenCalled();
-      else expect(mocks.openModChat).toHaveBeenCalledExactlyOnceWith(router, ref);
+      expect(mocks.openModChat).not.toHaveBeenCalled();
       if (surface === "fresh" || surface === "store")
-        expect(useLauncherThreads.getState().get("local:repair-" + surface)).toMatchObject({
-          active: "editor:figcraft",
-          chat: true,
-        });
+        expect(useLauncherThreads.getState().has("local:repair-" + surface)).toBe(false);
       expect(getRow(item, getQueueSnapshot())).toMatchObject({
         phase: "failed",
         adaptationChat: ref,
@@ -491,6 +486,16 @@ it("does not reject an unsubmitted Get on a stale idle poll, and isolates submis
   const observed = observeGets({ busy: false, canRetry: false, items: [first, second] });
   expect(observed.items.every((item) => item.phase !== "failed")).toBe(true);
 
+  modJobStore.observe(
+    observeGets({
+      snapshot: { sessionId: "other", sequence: 1 },
+      busy: false,
+      canRetry: false,
+      items: [{ ...first, phase: "installed", installed: true }, second],
+    }),
+  );
+  expect(modJobStore.latestInstall(first)?.status).toBe("running");
+
   // Failing the second submission must reject ONLY the second mod with its classified disk-space reason.
   rejectGetSubmission(second.id, "Not enough free space. Free space and retry this install.");
   secondGate.resolve();
@@ -682,6 +687,42 @@ it.each(["confirmed", "superseded", "cancelled", "disk", "ambiguous", "committed
     );
   },
 );
+
+it.each([
+  [{ kind: "unknown", stage: "build", cause: "timeout" } as const],
+  [{ kind: "disk-space", stage: "dependencies", cause: "exit" } as const],
+  [{ kind: "unknown" } as const],
+])("keeps the host's failed step with its reason on the job item (%j)", async (failure) => {
+  const { enqueueGet, observeGets, markGetSubmitted } = await import("./reviewedGetQueue");
+  const { rows, options } = burst(
+    "evidence-" + (failure.kind + ("stage" in failure ? failure.stage : "")),
+  );
+  const item = rows[0]!;
+  const attempt = {
+    id: "attempt",
+    requestedId: item.id,
+    operation: "install" as const,
+    phase: "failed" as const,
+  };
+  const failed: ReviewedMod = { ...item, attempt, phase: "failed", failure, canAdapt: false };
+  const install = vi.fn(async () => {
+    markGetSubmitted(item.id, attempt.id);
+    rows[0] = failed;
+    observeGets({ busy: false, canRetry: true, items: [failed] });
+  });
+  const refresh = vi.fn(async () => {
+    rows[0] = failed;
+  });
+  await enqueueGet({ ...options(item), install, refresh });
+  const job = modJobStore.list().find((j) => j.items[0]?.id === item.id);
+  expect(job?.status).toBe("failed");
+  expect(job?.items[0]).toMatchObject({
+    failure: failure.kind,
+    ...("stage" in failure && { failureEvidence: { stage: failure.stage, cause: failure.cause } }),
+  });
+  if (!("stage" in failure))
+    expect(job?.items[0]).not.toHaveProperty("failureEvidence", expect.anything());
+});
 
 it("tracks per-app batch progress and outcomes while keeping item-level cancellation", async () => {
   const { cancelGet, clearModBatch, enqueueGet, getModBatch, markGetSubmitted, observeGets } =
@@ -1107,4 +1148,29 @@ it("clears a failed PDFCraft Retry when its parent is uninstalled and keeps othe
   expect(queue.getModBatch(item.appId)).toBeUndefined();
   expect(modJobStore.get(failed.id)?.superseded).toBe(true);
   expect(modJobStore.resume([item.id], failed.id)).toBeUndefined();
+});
+
+it("keeps sidebar cancellation in Stopping until a chat-directed recovery settles", async () => {
+  const { enqueueGet, getRow, getQueueSnapshot, cancelGet } = await import("./reviewedGetQueue");
+  const { rows, options } = burst("cancel-recovery");
+  const item = { ...rows[0]!, canAdapt: true };
+  rows[0] = item;
+  const started = Promise.withResolvers<void>();
+  const stopped = Promise.withResolvers<void>();
+  mocks.applyReviewedGet.mockImplementationOnce(async () => {
+    started.resolve();
+    await stopped.promise;
+  });
+  const run = enqueueGet({ ...options(item), background: true });
+  try {
+    await started.promise;
+    expect(cancelGet(item.id)).toBe(true);
+    expect(getRow(item, getQueueSnapshot())).toMatchObject({ phase: "preparing", stopping: true });
+    expect(modJobStore.latestInstall(item)?.status).toBe("running");
+  } finally {
+    stopped.resolve();
+    await run;
+  }
+  expect(getRow(item, getQueueSnapshot()).phase).toBe("cancelled");
+  expect(modJobStore.latestInstall(item)?.status).toBe("cancelled");
 });

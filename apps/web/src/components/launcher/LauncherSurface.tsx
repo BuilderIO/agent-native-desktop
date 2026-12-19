@@ -1,10 +1,17 @@
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import type { ScopedThreadRef } from "@t3tools/contracts";
+import { showThreadTab, threadSelection, useLauncherThreads } from "~/launcherThreadTabs";
+import { sessionForThread, subscribeInstalls } from "./installSession";
+import { hasLocalWebMods } from "./LocalWebMods";
+import { isExternalNativeApp } from "./nativeExternalClient";
 import type { LauncherControl } from "@agent-native/shell/launcherControl";
 import { readPrimaryEnvironmentId } from "~/state/environments";
 import { ReviewMod } from "./CommunityMods";
-import { registerAppCaptureTarget } from "@agent-native/shell";
+import { currentAppCaptureTarget, registerAppCaptureTarget } from "@agent-native/shell";
 import { ModNotifications } from "./ModActivity";
 import {
   useLayoutEffect,
+  useSyncExternalStore,
   useEffect,
   useRef,
   useState,
@@ -15,7 +22,7 @@ import { useLocation } from "@tanstack/react-router";
 import { Button } from "../ui/button";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useGT } from "gt-react";
-import { isLocalWebId, isStaticEditor } from "@t3tools/shared/localWebApps";
+import { isLocalWebId } from "@t3tools/shared/localWebApps";
 import { isDeveloperToolApp } from "./developerToolsCatalog";
 import { activeWorkspaceNotes, useWorkspaceApp } from "@agent-native/shell";
 import { requestConfirmDialog } from "~/confirmDialog";
@@ -24,10 +31,13 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { observeResize } from "~/lib/observeResize";
 import { RightPanelResizeHandle } from "../preview/RightPanelResizeHandle";
 import { useRenderedAppearance } from "~/hooks/useTheme";
-import { isLauncherIndex, LauncherSideChatContext, useLauncherPreview } from "~/lib/appLauncher";
+import { isLauncherIndex, LauncherSideChatContext } from "~/lib/appLauncher";
 import { cn } from "~/lib/utils";
 import {
   closeEditor,
+  editors,
+  restoreEditorTab,
+  showModsDrawer,
   subscribeLauncherControl,
   canMatchTheme,
   isAppTab,
@@ -37,7 +47,9 @@ import {
   setPickerOpen,
   isChatShown,
   liveTab,
+  tabGeneration,
   setTabEdition,
+  toggleDrawer,
   useLibrary,
 } from "./library";
 import { AppPanePicker } from "./AppPanePicker";
@@ -48,19 +60,27 @@ import { AppFlowySurface } from "./AppFlowySurface";
 import { MailspringSurface } from "./MailspringSurface";
 import { DBeaverSurface } from "./DBeaverSurface";
 import { EditorModStore } from "./EditorModStore";
-import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
+import { editorSourceById, isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { EditorSourceMod, type EditionSwitchPending } from "./EditorSourceMod";
 import { EditorStyles } from "./EditorStyles";
-import { useLocalTab } from "./useLocalTab";
+import { localTabPlaced, useLocalTab } from "./useLocalTab";
 import { LocalWebAskDialog } from "./LocalWebAskDialog";
-import { handleAppReloads, trackAppRestart } from "./appRestarts";
+import { confirmEditorReopen } from "./reopenEditor";
+import {
+  handleAppReloads,
+  reportReloadPaint,
+  trackAppRestart,
+  waitForReloadPaint,
+  type ReloadOutcome,
+} from "./appRestarts";
 import { hasSource, source, subscribeToTabStop } from "./sourceClient";
 import { LocalAppEditor } from "./LocalAppEditor";
 import { CodeServerActions } from "./CodeServerActions";
 import { localWebMods } from "./localWebClient";
-import { LocalWebEditMenu } from "./LocalWebEditMenu";
 import { useLocalWebEditableProject } from "./useLocalWebEditableProject";
 import { EditorFrame } from "./FigcraftTabs";
+import { editorSaved, refreshPhotoCraft } from "./editorDirty";
+import { hasPendingGets } from "./reviewedGetQueue";
 import { ReviewedActivation } from "./ReviewedActivation";
 import { ExcalidrawEditions } from "./ExcalidrawEditions";
 import { T3Editor } from "./T3Editor";
@@ -217,7 +237,11 @@ function AppTab({
         ? gt("HyperFrames stopped. Reopen it to continue editing.")
         : id === "opencode"
           ? gt("OpenCode stopped. Reopen it to continue.")
-          : isLocalWebId(id) || id === "opendaw" || id === "pireel" || isDeveloperToolApp(id)
+          : isLocalWebId(id) ||
+              id === "actual-budget" ||
+              id === "opendaw" ||
+              id === "pireel" ||
+              isDeveloperToolApp(id)
             ? gt("{name} stopped. Reopen it to continue.", { name })
             : gt("Could not open this app. Try again."),
     ),
@@ -237,7 +261,7 @@ function AppTab({
         unsupportedReason: closedReason,
       });
     }
-    return registerAppCaptureTarget({
+    const unregister = registerAppCaptureTarget({
       key: "editor:" + id,
       appId: id,
       appName: name,
@@ -245,6 +269,12 @@ function AppTab({
       routeKind: hosted ? "hosted" : "local",
       token: `${id}:open`,
     });
+    const placed = localTabPlaced(id);
+    if (placed)
+      void placed.then((ok) => {
+        if (ok && localTabPlaced(id) === placed) reportReloadPaint(id);
+      });
+    return unregister;
   }, [visible, id, name, feedback, closedReason, hosted]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A failed native process must also close a hidden tab.
   useEffect(
@@ -261,7 +291,13 @@ function AppTab({
   return <div ref={slot} className="size-full" />;
 }
 
-export function LauncherSurface({ children }: { readonly children: ReactNode }) {
+export function LauncherSurface({
+  children,
+  thread,
+}: {
+  readonly children: ReactNode;
+  readonly thread?: ScopedThreadRef | null;
+}) {
   useLocalWebEditableProject();
   const {
     tabs,
@@ -275,11 +311,9 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
     proposalMessage,
     proposalWorkspace,
     opening,
-    storeOffer,
   } = useLibrary();
   const workspaceApp = useWorkspaceApp();
   const drawer = panel === "mods";
-  const enabled = useLauncherPreview();
   const appearance = useRenderedAppearance();
   const home = useLocation({ select: isLauncherIndex });
   const gt = useGT();
@@ -312,17 +346,69 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
   const [pendingSwitches, setPendingSwitches] = useState<
     Record<string, EditionSwitchPending & { readonly urlAtDecision: string }>
   >({});
-  const reloadEditionNow = async (id: string) => {
+  const reloadEditionNow = async (
+    id: string,
+    automatic?: ReadonlySet<string>,
+    agent?: () => boolean,
+  ): Promise<ReloadOutcome> => {
+    const currentTab = liveTab(id);
+    const generation = tabGeneration(id);
+    const target = () => currentAppCaptureTarget("editor:" + id);
+    const original = agent && target();
+    const current = () =>
+      liveTab(id) === currentTab &&
+      tabGeneration(id) === generation &&
+      (!agent || (agent() && !!original && target() === original && !hasPendingGets(id)));
+    if (!currentTab || !current()) return "blocked";
+    const verify = () => {
+      if (!agent) return "unverified";
+      const edition = liveTab(id);
+      return waitForReloadPaint(id, (frame) => {
+        const next = target();
+        return (
+          agent() &&
+          tabGeneration(id) === generation &&
+          !!next &&
+          next !== original &&
+          next.appId === id &&
+          liveTab(id)?.url === edition?.url &&
+          liveTab(id)?.version === edition?.version &&
+          (frame ? !!next.getElement?.()?.contains(frame) : next.kind === "app-tab")
+        );
+      });
+    };
+    const confirm = async () => {
+      if (id !== "figcraft" && !isAppTab(id) && (await editorSaved(id))) return current();
+      return current() && confirmEditorReopen(id, currentTab.app.name, current);
+    };
+    // Background activation may only remount the exact saved build the user
+    // left open. Never close a native tab, prompt to switch origins or replace
+    // an editor that became dirty while the status request was in flight.
+    if ((automatic && isAppTab(id)) || id.startsWith("photo-copy-")) return "blocked";
+    if (id === "photocraft") {
+      return (await refreshPhotoCraft(() => current() && !hasPendingGets(id)))
+        ? verify()
+        : "blocked";
+    }
     if (
       isAppTab(id) &&
       !["worldmonitor", "plannotator"].includes(id) &&
       (id !== "drawdb" || usesLocalWeb(id))
     ) {
+      if (agent && !(await confirm())) return current() ? "declined" : "blocked";
+      if (!current()) return "blocked";
+      let closed = false;
       try {
         await source({ action: "close", id });
+        closed = true;
+        if (!current()) return "blocked";
         const reply = await source({ action: "open", id });
+        if (!current()) return "blocked";
+        if (agent && (reply.cancelled || reply.setupIssue === "cancelled")) return "declined";
+        if (agent && (!reply.version || reply.setupIssue)) return "failed";
         if (reply.version) setTabEdition(id, "", reply.version);
       } catch {
+        if (!current() || (agent && !closed)) return "failed";
         closeEditor(
           id,
           id === "opencode"
@@ -333,19 +419,17 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                 })
               : gt("HyperFrames stopped. Reopen it to continue editing."),
         );
-        return;
+        return "failed";
       }
       setEditions((prev) => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }));
-      return;
+      return verify();
     }
-    // Read the live tab. A reload queued behind another runs after the first one changed the tab,
-    // and the render-time list would still show the old address.
-    const currentTab = liveTab(id);
-    if (currentTab && !currentTab.app.web && hasSource && isSourceEditableEditor(id)) {
+    if (!currentTab.app.web && hasSource && isSourceEditableEditor(id)) {
       let reply: Awaited<ReturnType<typeof source>>;
       try {
         reply = await source({ action: "editorStatus", id });
       } catch {
+        if (!current()) return "failed";
         setPendingSwitches((prev) => ({
           ...prev,
           [id]: {
@@ -355,8 +439,11 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
             urlAtDecision: currentTab.url,
           },
         }));
-        return;
+        return "failed";
       }
+      if (!current()) return "blocked";
+      if (agent && (reply.cancelled || reply.setupIssue === "cancelled")) return "declined";
+      if (agent && (reply.setupIssue || reply.setupError || reply.building)) return "blocked";
       const nextUrl = reply.editionUrl ?? currentTab.app.url;
       const nextVersion = reply.editionUrl
         ? (reply.activeVersion ?? reply.version ?? currentTab.version)
@@ -369,6 +456,14 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
         Boolean(currentTab.url) &&
         Boolean(nextUrl) &&
         originKey(currentTab.url) !== originKey(nextUrl);
+      if (
+        automatic &&
+        (originChanging ||
+          !(await editorSaved(id)) ||
+          liveTab(id)?.pendingMods !== automatic ||
+          hasPendingGets(id))
+      )
+        return "blocked";
       if (originChanging) {
         const toLocal = Boolean(reply.editionUrl);
         const host = new URL(toLocal ? currentTab.url : nextUrl).host;
@@ -397,6 +492,7 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
         } catch {
           approved = false;
         }
+        if (!current()) return "blocked";
         if (!approved) {
           setPendingSwitches((prev) => ({
             ...prev,
@@ -407,9 +503,10 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
               urlAtDecision: currentTab.url,
             },
           }));
-          return;
+          return "declined";
         }
-      }
+      } else if (agent && !(await confirm())) return current() ? "declined" : "blocked";
+      if (!current()) return "blocked";
       setPendingSwitches((prev) => {
         if (!(id in prev)) return prev;
         const next = { ...prev };
@@ -417,25 +514,38 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
         return next;
       });
       setTabEdition(id, nextUrl, nextVersion);
-    } else if (currentTab?.pendingMods?.size) {
-      setTabEdition(id, currentTab.url);
+    } else {
+      if (automatic) return "blocked";
+      if (agent && !(await confirm())) return current() ? "declined" : "blocked";
+      if (!current()) return "blocked";
+      if (currentTab.pendingMods?.size) setTabEdition(id, currentTab.url);
     }
     setEditions((prev) => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }));
+    return verify();
   };
   // A second reload that closes the app while the first is still starting aborts that start, and
   // the failed start would close the whole pane. Reload one at a time per app, and let a reload
   // queued behind a running one serve every later request, because it reads the latest folder.
   const reloadSlots = useRef(
-    new Map<string, { running?: Promise<void> | undefined; queued?: Promise<void> | undefined }>(),
+    new Map<
+      string,
+      { running?: Promise<ReloadOutcome> | undefined; queued?: Promise<ReloadOutcome> | undefined }
+    >(),
   );
-  const reloadEdition = (id: string): Promise<void> => trackAppRestart(id, () => queueReload(id));
-  const queueReload = (id: string): Promise<void> => {
+  const reloadEdition = (id: string, automatic?: ReadonlySet<string>): Promise<void> =>
+    trackAppRestart(id, () => queueReload(id, automatic)).then(() => undefined);
+  const queueReload = (
+    id: string,
+    automatic?: ReadonlySet<string>,
+    agent?: () => boolean,
+  ): Promise<ReloadOutcome> => {
     const slot = reloadSlots.current.get(id) ?? {};
     reloadSlots.current.set(id, slot);
     if (slot.queued) return slot.queued;
+    if (automatic && slot.running) return slot.running;
     const start = () => {
-      const run = reloadEditionNow(id)
-        .catch(() => {})
+      const run = reloadEditionNow(id, automatic, agent)
+        .catch(() => "failed" as const)
         .finally(() => {
           if (slot.running === run) slot.running = undefined;
         });
@@ -456,13 +566,86 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
   // A hidden app pane keeps its tabs mounted and gives the chat the whole window.
   // A saved app that is still starting already owns the saved split, so the chat never fills the window.
   const show =
-    enabled &&
-    ((!!tab && !appPaneHidden && !(sideChat && tab.buildDraft) && (home || sideChat)) || !!opening);
+    (!!tab && !appPaneHidden && !(sideChat && tab.buildDraft) && (home || sideChat)) || !!opening;
+  const session = useSyncExternalStore(subscribeInstalls, () =>
+    thread ? sessionForThread(thread)?.snapshot : undefined,
+  );
+  const request = session?.items.findLast((item) => !item.modId);
+  const app = session && editors.find((editor) => editor.id === session.appId);
+  const verified = request?.state === "installed";
+  const owner = thread && scopedThreadKey(thread);
+  const hasLayout = useLauncherThreads((threads) => !!owner && threads.has(owner));
+  const arriving = verified && !!app && !active && !hasLayout && !!library.installed[app.id];
+  const [dismissed, dismiss] = useState<AbortSignal>();
+  const offer =
+    !home &&
+    app &&
+    request &&
+    !workspaceApp &&
+    !pickerOpen &&
+    !opening &&
+    !appPaneHidden &&
+    (!active || active === app.id) &&
+    request.signal !== dismissed &&
+    (["queued", "starting", "installing", "connecting", "storage"].includes(request.state) ||
+      (arriving && isExternalNativeApp(app))) &&
+    hasSource &&
+    (isExternalNativeApp(app) ||
+      editorSourceById(app.id)?.reviewedPatchSha256 ||
+      hasLocalWebMods(app.id))
+      ? app
+      : null;
+  const preparing = show ? null : offer;
+  const installing = preparing;
+  const native =
+    show && tab && isExternalNativeApp(tab.app) && !pickerOpen && !listing ? tab : null;
+  const canOpenTabMods = (candidate: (typeof tabs)[number]) =>
+    !candidate.photo &&
+    !isLocalApp(candidate.app) &&
+    !isNativeApp(candidate.app) &&
+    (candidate.app.id === "t3" ||
+      canMatchTheme(candidate) ||
+      (hasSource &&
+        (isSourceEditableEditor(candidate.app.id) || hasLocalWebMods(candidate.app.id))) ||
+      (candidate.app.web &&
+        (hasSource || candidate.app.id === "figcraft") &&
+        candidate.url ===
+          window.location.protocol + "//" + candidate.app.id + ".artcraft.invalid/"));
+  const embeddedMods =
+    drawer &&
+    show &&
+    tab &&
+    !pickerOpen &&
+    !listing &&
+    !isLocalApp(tab.app) &&
+    !isNativeApp(tab.app) &&
+    (!isAppTab(tab.app.id) || isSourceEditableEditor(tab.app.id) || hasLocalWebMods(tab.app.id)) &&
+    tab.app.id !== "t3"
+      ? tab
+      : null;
+  const modsApp = installing ?? native?.app;
+  const guests = tabs.filter(({ app }) => !isExternalNativeApp(app));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a background install has no tab until its conversation is visited. Respect an explicitly hidden or closed pane.
+  useLayoutEffect(() => {
+    if (
+      home ||
+      !owner ||
+      owner !== threadSelection.current ||
+      !app ||
+      !arriving ||
+      opening ||
+      pickerOpen ||
+      workspaceApp ||
+      useLauncherThreads.getState().has(owner)
+    )
+      return;
+    showThreadTab(owner, `editor:${app.id}`, true, app.name);
+    restoreEditorTab(app.id, true);
+  }, [home, owner, app, arriving, opening, pickerOpen, workspaceApp]);
   const split = opening ? opening.chat !== undefined : sideChat;
   const chatHidden = opening ? !opening.chat : !isChatShown({ panel, modsBesideChat });
   const allowControl = useStableCallback(
     (command: LauncherControl) =>
-      enabled &&
       !listing &&
       document.visibilityState === "visible" &&
       readPrimaryEnvironmentId() === command.environmentId &&
@@ -477,7 +660,9 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
     () => subscribeLauncherControl(allowControl, activeWorkspaceNotes),
     [allowControl],
   );
-  const reloadForAgent = useStableCallback(reloadEdition);
+  const reloadForAgent = useStableCallback((id: string, current: () => boolean) =>
+    trackAppRestart(id, () => queueReload(id, undefined, current)),
+  );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Only the mounted launcher can reload the apps it shows.
   useEffect(() => handleAppReloads(reloadForAgent), [reloadForAgent]);
   return (
@@ -485,31 +670,55 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
       data-launcher-surface=""
       className="relative flex size-full min-h-0 min-w-0 overflow-hidden has-[[data-code-agents]]:[&>[data-app-split-chat]]:hidden [--launcher-pane:clamp(300px,25vw,360px)]"
     >
-      {enabled && <ModNotifications />}
-      {enabled && <LocalWebAskDialog />}
-      <LauncherChatPane right={modern} split={show && split} hidden={show && chatHidden}>
-        <LauncherSideChatContext value={enabled && (!!tab || !!opening) && split}>
+      <ModNotifications />
+      <LocalWebAskDialog />
+      <LauncherChatPane
+        right={modern}
+        split={!!installing || (show && split)}
+        hidden={show && chatHidden}
+      >
+        <LauncherSideChatContext value={!!installing || ((!!tab || !!opening) && split)}>
           {children}
         </LauncherSideChatContext>
       </LauncherChatPane>
-      {enabled && home && !show && storeOffer && <EditorModStore preparing={storeOffer} />}
 
       <section
         className={cn(
           "relative flex min-h-0 min-w-0 flex-1 flex-col bg-background",
-          !show && "hidden",
+          !show && !preparing && "hidden",
         )}
         aria-label={gt("Editor")}
       >
-        {show && !workspaceApp ? <LauncherTabs localAppActions={setLocalAppActions} /> : null}
+        {(show || installing) && !workspaceApp ? (
+          <LauncherTabs
+            localAppActions={setLocalAppActions}
+            reloadEdition={reloadEdition}
+            preparing={
+              installing
+                ? { app: installing, dismiss: () => dismiss(request?.signal) }
+                : opening && "dismiss" in opening
+                  ? opening
+                  : undefined
+            }
+          />
+        ) : null}
         <div className="relative flex min-h-0 flex-1">
-          {opening ? <AppLaunching id={opening.id} name={opening.name} /> : null}
+          {opening ? <AppLaunching id={opening.app.id} name={opening.app.name} /> : null}
           {listing && active && <ReviewMod key={proposalMessage} id={active} workspace={listing} />}
           <div
             className={cn("relative min-h-0 min-w-0 flex-1 overflow-hidden", listing && "hidden")}
           >
-            {tabs.map(
-              ({
+            {modsApp ? (
+              <div key={modsApp.id} data-style-tab={modsApp.id} className="absolute inset-0">
+                {installing ? (
+                  <EditorModStore fullPane preparing={installing} />
+                ) : native ? (
+                  <EditorModStore tab={native} />
+                ) : null}
+              </div>
+            ) : null}
+            {guests.map((guestTab) => {
+              const {
                 app,
                 url,
                 version,
@@ -518,7 +727,9 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                 buildDraft,
                 crossOriginIsolated,
                 downloads,
-              }) => (
+              } = guestTab;
+              const showingMods = embeddedMods?.app.id === app.id;
+              return (
                 <div
                   key={app.id}
                   data-style-tab={app.id}
@@ -533,101 +744,113 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                     <ReviewedActivation
                       appId={app.id}
                       pending={pendingMods}
-                      onReload={() => void reloadEdition(app.id)}
+                      onReload={() => void reloadEdition(app.id, pendingMods)}
                       notice={!drawer}
                     />
                   ) : null}
-                  {isLocalApp(app) ? (
-                    <LocalAppEditor
-                      actionsHost={localAppActions}
-                      buildDraft={buildDraft}
-                      app={app}
-                      url={url}
-                      crossOriginIsolated={crossOriginIsolated}
-                      downloads={downloads}
-                      visible={show && !listing && active === app.id}
-                      chatVisible={active === app.id && isChatShown({ panel, modsBesideChat })}
-                    />
-                  ) : isNativeApp(app) ? (
-                    app.id === "appflowy" ? (
-                      <AppFlowySurface visible={show && !listing && active === app.id} />
-                    ) : app.id === "mailspring" ? (
-                      <MailspringSurface visible={show && !listing && active === app.id} />
-                    ) : (
-                      <DBeaverSurface visible={show && !listing && active === app.id} />
-                    )
-                  ) : isAppTab(app.id) ? (
-                    <>
-                      {isLocalWebId(app.id) && !isStaticEditor(app.id) ? (
-                        <LocalWebEditMenu
-                          appId={app.id}
-                          name={app.name}
-                          actionsHost={localAppActions}
-                          visible={show && !listing && !pickerOpen && active === app.id}
-                          reload={() => reloadEdition(app.id)}
-                        />
-                      ) : null}
-                      {app.id === "code-server" ? (
-                        <CodeServerActions
-                          key={`code-actions-${codeEdition}`}
-                          modern={modern}
-                          actionsHost={localAppActions}
-                          visible={show && !listing && !pickerOpen && active === app.id}
-                          onReload={() => void reloadEdition(app.id)}
-                        />
-                      ) : null}
-                      <AppTab
-                        hosted={
-                          app.id === "worldmonitor" || (app.id === "drawdb" && version === "web")
-                        }
-                        key={editions[app.id] ?? 0}
-                        id={app.id}
-                        name={app.name}
-                        visible={show && !listing && !pickerOpen && active === app.id}
-                      />
-                    </>
-                  ) : app.id === "excalidraw" ? (
-                    <ExcalidrawEditions
-                      pending={pendingMods}
-                      url={url}
-                      edition={editions[app.id] ?? 0}
-                      visible={show && !listing && !pickerOpen && active === app.id}
-                    />
-                  ) : app.id === "t3" ? (
-                    <T3Editor
-                      visible={show && !listing && !pickerOpen && active === app.id}
-                      drawer={drawer}
-                      appearance={
-                        enabled && !library.installed.t3?.mods.includes("independent-theme")
-                          ? appearance
-                          : null
-                      }
-                    />
-                  ) : (
-                    <>
-                      <EditorFrame
-                        key={editions[app.id] ?? 0}
-                        visible={show && !listing && !pickerOpen && active === app.id}
-                        editorId={app.id}
-                        pending={pendingMods}
-                        photo={photo}
-                        name={app.name}
+                  <div
+                    inert={showingMods || undefined}
+                    className={cn(
+                      "absolute inset-0",
+                      app.id === "code-server" && "flex [&>div.size-full]:min-w-0",
+                    )}
+                  >
+                    {isLocalApp(app) ? (
+                      <LocalAppEditor
+                        actionsHost={localAppActions}
+                        buildDraft={buildDraft}
+                        app={app}
                         url={url}
-                        unified={
-                          app.id === "figcraft" &&
-                          !library.installed.figcraft?.mods.includes("original-tabs")
-                        }
+                        crossOriginIsolated={crossOriginIsolated}
+                        downloads={downloads}
+                        visible={show && !listing && active === app.id}
+                        chatVisible={active === app.id && isChatShown({ panel, modsBesideChat })}
+                      />
+                    ) : isNativeApp(app) ? (
+                      app.id === "appflowy" ? (
+                        <AppFlowySurface visible={show && !listing && active === app.id} />
+                      ) : app.id === "mailspring" ? (
+                        <MailspringSurface visible={show && !listing && active === app.id} />
+                      ) : (
+                        <DBeaverSurface visible={show && !listing && active === app.id} />
+                      )
+                    ) : isAppTab(app.id) ? (
+                      <>
+                        {app.id === "code-server" ? (
+                          <CodeServerActions
+                            key={`code-actions-${codeEdition}`}
+                            modern={modern}
+                            actionsHost={localAppActions}
+                            visible={
+                              show && !listing && !pickerOpen && !showingMods && active === app.id
+                            }
+                            onReload={() => void reloadEdition(app.id)}
+                          />
+                        ) : null}
+                        <AppTab
+                          hosted={
+                            app.id === "worldmonitor" || (app.id === "drawdb" && version === "web")
+                          }
+                          key={editions[app.id] ?? 0}
+                          id={app.id}
+                          name={app.name}
+                          visible={
+                            show && !listing && !pickerOpen && !showingMods && active === app.id
+                          }
+                        />
+                      </>
+                    ) : app.id === "excalidraw" ? (
+                      <ExcalidrawEditions
+                        pending={pendingMods}
+                        url={url}
+                        edition={editions[app.id] ?? 0}
+                        visible={show && !listing && !pickerOpen && active === app.id}
+                      />
+                    ) : app.id === "t3" ? (
+                      <T3Editor
+                        visible={show && !listing && !pickerOpen && active === app.id}
+                        drawer={drawer}
                         appearance={
-                          canMatchTheme({ app, url, version })
-                            ? enabled &&
-                              !library.installed[app.id]?.mods.includes("independent-theme")
-                              ? appearance
-                              : null
-                            : undefined
+                          !library.installed.t3?.mods.includes("independent-theme")
+                            ? appearance
+                            : null
                         }
                       />
-                    </>
-                  )}
+                    ) : (
+                      <>
+                        <EditorFrame
+                          key={editions[app.id] ?? 0}
+                          visible={show && !listing && !pickerOpen && active === app.id}
+                          editorId={app.id}
+                          pending={pendingMods}
+                          photo={photo}
+                          name={app.name}
+                          url={url}
+                          unified={
+                            app.id === "figcraft" &&
+                            !library.installed.figcraft?.mods.includes("original-tabs")
+                          }
+                          appearance={
+                            canMatchTheme({ app, url, version })
+                              ? !library.installed[app.id]?.mods.includes("independent-theme")
+                                ? appearance
+                                : null
+                              : undefined
+                          }
+                        />
+                      </>
+                    )}
+                  </div>
+                  {showingMods ? (
+                    <div className="absolute inset-0 z-10 bg-background">
+                      <EditorModStore
+                        fullPane
+                        key={app.id}
+                        tab={guestTab}
+                        onGoToApp={toggleDrawer}
+                      />
+                    </div>
+                  ) : null}
                   {!photo && (app.web || isSourceEditableEditor(app.id)) && hasSource ? (
                     isSourceEditableEditor(app.id) ? (
                       <EditorSourceMod
@@ -654,21 +877,19 @@ export function LauncherSurface({ children }: { readonly children: ReactNode }) 
                   ) : null}
                   {isNativeApp(app) ? <NativeSeparateWindow app={app} /> : null}
                 </div>
-              ),
-            )}
+              );
+            })}
           </div>
-          {drawer &&
-          show &&
-          tab &&
-          !isLocalApp(tab.app) &&
-          !isNativeApp(tab.app) &&
-          (!isAppTab(tab.app.id) || isSourceEditableEditor(tab.app.id)) &&
-          tab.app.id !== "t3" ? (
-            <EditorModStore key={tab.app.id} tab={tab} />
-          ) : null}
           {show && pickerOpen ? (
-            <div className="absolute inset-0 z-10 bg-background">
-              <AppPanePicker onDismiss={() => setPickerOpen(false)} />
+            <div className="absolute inset-0 z-20 bg-background">
+              <AppPanePicker
+                onDismiss={() => setPickerOpen(false)}
+                modsAction={
+                  tab && canOpenTabMods(tab)
+                    ? { name: tab.app.name, open: showModsDrawer }
+                    : undefined
+                }
+              />
             </div>
           ) : null}
         </div>

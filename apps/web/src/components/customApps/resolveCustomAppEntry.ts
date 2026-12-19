@@ -2,7 +2,7 @@ import { isElectron } from "~/env";
 import { readPrimaryEnvironmentId } from "~/state/environments";
 import {
   DESKTOP_ORIGIN_ALLOWLIST,
-  DESKTOP_WORKSPACES,
+  desktopWorkspaces,
   resolveWorkspaceApps,
   shellAppKey,
   type ShellAppEntry,
@@ -15,9 +15,8 @@ import { primaryServerSettingsAtom } from "~/state/server";
 import { customAppRecordId, customAppUrl, localPreviewAvailable } from "./customApp.logic";
 import { listCustomApps } from "./customAppsState";
 
-const apps = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
-
 export async function resolveCustomAppEntry(environmentId: EnvironmentId, entry: ShellAppEntry) {
+  const apps = resolveWorkspaceApps(desktopWorkspaces(), DESKTOP_ORIGIN_ALLOWLIST).entries;
   const prod = apps.find((app) => shellAppKey(app) === shellAppKey(entry)) ?? entry;
   const appId = customAppRecordId(prod);
   if (!appId) return entry;

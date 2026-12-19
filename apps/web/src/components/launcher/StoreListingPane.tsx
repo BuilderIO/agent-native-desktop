@@ -1,6 +1,6 @@
 import { ScreenshotGallery } from "./StoreGallery";
 import { useGT } from "gt-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { IconBrandGithub } from "@tabler/icons-react";
 import {
   CheckIcon,
@@ -29,20 +29,23 @@ import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { ModPatchReview, ModPatchSummary } from "./ModPatchReview";
 import { Input } from "../ui/input";
-import { editors } from "./library";
+import { submitPublication } from "./publication";
+import { editors, useLibrary } from "./library";
+import { sourceBaseline } from "./sourceTurn";
 import { formatLauncherError } from "./launcherError";
 import { ModCard } from "./ModCard";
 import { source, type ProposedMod, type AppListing, type ReviewReceipt } from "./sourceClient";
 
-type Draft = { digest: string } & (
-  | { kind: "app"; app: AppListing }
-  | { kind: "mod"; entry: ProposedMod }
-);
-type Props = { id: string; workspace?: string; close: () => void; generate?: ReactNode };
+type Draft = {
+  digest: string;
+  files?: string[] | undefined;
+  destination?: { account: string; name?: string; repo?: string } | undefined;
+} & ({ kind: "app"; app: AppListing } | { kind: "mod"; entry: ProposedMod });
+type Props = { preparing?: boolean; id: string; workspace?: string; close: () => void };
 export function StoreListingPane(props: Props) {
   return <Listing key={JSON.stringify([props.id, props.workspace])} {...props} />;
 }
-function Listing({ id, workspace, close, generate }: Props) {
+function Listing({ id, workspace, close, preparing }: Props) {
   const gt = useGT();
   const [draft, setDraft] = useState<Draft | null>();
   const [receipt, setReceipt] = useState<ReviewReceipt>();
@@ -51,18 +54,44 @@ function Listing({ id, workspace, close, generate }: Props) {
   const [editing, setEditing] = useState(false);
   const [operation, setOperation] = useState<"submit" | "withdraw" | "edit" | "refresh">();
   const busy = !!operation;
+  const { proposalMessage } = useLibrary();
+  const selectedChange =
+    workspace && proposalMessage
+      ? sourceBaseline(proposalMessage, id, workspace)?.selectedChange
+      : undefined;
 
   const load = useStableCallback(() => {
     let live = true;
     void source(
-      workspace ? { action: "modProposal", id, workspace } : { action: "communityPreview", id },
+      workspace
+        ? {
+            action: "modProposal",
+            id,
+            workspace,
+            includeDestination: true,
+            ...(selectedChange ? { selectedChange } : {}),
+          }
+        : { action: "communityPreview", id, includeDestination: true },
     ).then(
       (result) => {
         if (!live) return;
         setOperation(undefined);
         const digest = result.proposalDigest;
-        if (digest && result.modDraft) setDraft({ kind: "mod", entry: result.modDraft, digest });
-        else if (digest && result.listing) setDraft({ kind: "app", app: result.listing, digest });
+        if (digest && result.modDraft)
+          setDraft({
+            kind: "mod",
+            entry: result.modDraft,
+            destination: result.destination,
+            digest,
+          });
+        else if (digest && result.listing)
+          setDraft({
+            kind: "app",
+            app: result.listing,
+            destination: result.destination,
+            files: result.files,
+            digest,
+          });
         else setDraft(null);
         setReceipt(result.receipt);
         // Already submitted: offering Submit again could upload it twice.
@@ -88,7 +117,7 @@ function Listing({ id, workspace, close, generate }: Props) {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read the local listing and review receipt when this workspace opens.
   useEffect(load, [load]);
   const local = draft?.kind === "app" && !draft.app.repo;
-  const createRepo = local && receipt?.status === "approved";
+  const createRepo = local && receipt?.status === "approved" && !receipt.repo;
   const isMod = draft?.kind === "mod";
   const publishMod = isMod && receipt?.status === "approved" && !receipt.repo;
   async function saveDetails(data: FormData) {
@@ -98,6 +127,8 @@ function Listing({ id, workspace, close, generate }: Props) {
     try {
       const result = await source({
         action: "modProposal",
+        ...(selectedChange ? { selectedChange } : {}),
+        includeDestination: true,
         id,
         workspace,
         reviewedDigest: draft.digest,
@@ -108,7 +139,12 @@ function Listing({ id, workspace, close, generate }: Props) {
         },
       });
       if (result.proposalDigest && result.modDraft) {
-        setDraft({ kind: "mod", entry: result.modDraft, digest: result.proposalDigest });
+        setDraft({
+          kind: "mod",
+          entry: result.modDraft,
+          destination: result.destination,
+          digest: result.proposalDigest,
+        });
         setReceipt(result.receipt);
         setError(result.receiptError ?? "");
         setUnconfirmed(!!result.receiptError);
@@ -138,8 +174,7 @@ function Listing({ id, workspace, close, generate }: Props) {
           reviewedDigest: draft.digest,
           receiptId: receipt.id,
         });
-        if (result.receipt?.status === "withdrawn" && result.receipt.id === receipt.id)
-          setReceipt(result.receipt);
+        if (result.receipt?.status === "withdrawn" && result.receipt.id === receipt.id) load();
         else setError(gt("Could not confirm withdrawal. Try again."));
       }
     } catch (e) {
@@ -148,33 +183,37 @@ function Listing({ id, workspace, close, generate }: Props) {
     setOperation(undefined);
   }
   const checkLocal = local && receipt?.status === "pending" && !receipt.repo;
+  const destination = draft?.destination;
   const canSubmit =
+    !!destination &&
+    (!(publishMod || createRepo || (draft?.kind === "app" && draft.app.repo)) ||
+      !!destination.repo) &&
     !editing &&
     !unconfirmed &&
-    (!receipt || receipt.status === "withdrawn" || publishMod || createRepo || checkLocal);
-  async function submit() {
-    if (!draft || busy || !canSubmit) return;
+    (!receipt || receipt.status === "withdrawn" || publishMod || createRepo);
+  async function submit(button: HTMLButtonElement) {
+    if (!draft || !destination || preparing || busy || !canSubmit) return;
     setOperation("submit");
     setError("");
     try {
-      const reviewedDigest = draft.digest;
-      const result = await source(
+      const consent = {
+        reviewedDigest: draft.digest,
+        account: destination.account,
+        ...(destination.repo ? { repo: destination.repo } : {}),
+        ...((publishMod || createRepo) && receipt ? { receiptId: receipt.id } : {}),
+      };
+      const next = await submitPublication(
         workspace
-          ? { action: publishMod ? "modPublish" : "modSubmit", id, workspace, reviewedDigest }
+          ? { action: publishMod ? "modPublish" : "modSubmit", id, workspace, ...consent }
           : {
               action: local && !createRepo ? "communityDraft" : "communityPublish",
               id,
-              reviewedDigest,
+              ...consent,
             },
+        button,
       );
-      if (result.submission) {
-        setReceipt({
-          id: result.submission.repo,
-          status: "pending",
-          repo: result.submission.repo,
-        });
-      } else if (result.receipt) setReceipt(result.receipt);
-      else setError(gt("Could not confirm submission. Try again."));
+      if (next?.status === "approved" && !next.repo) load();
+      else if (next) setReceipt(next);
     } catch (e) {
       setError(formatLauncherError(e, gt("Submission failed. Try again.")));
     }
@@ -348,7 +387,6 @@ function Listing({ id, workspace, close, generate }: Props) {
                 : gt("Loading listing…")}
             </p>
           ) : null}
-          {!draft && (draft === null || error) && generate}
         </div>
       </div>
       {(draft || error || showRefresh) && (!editing || error) && (
@@ -398,18 +436,11 @@ function Listing({ id, workspace, close, generate }: Props) {
                     aria-label={refreshLabel}
                     title={refreshLabel}
                     onClick={() => {
-                      if (checkLocal) void submit();
-                      else {
-                        setOperation("refresh");
-                        load();
-                      }
+                      setOperation("refresh");
+                      load();
                     }}
                   >
-                    {operation === "refresh" || (checkLocal && operation === "submit") ? (
-                      <Spinner />
-                    ) : (
-                      <RefreshCwIcon />
-                    )}
+                    {operation === "refresh" ? <Spinner /> : <RefreshCwIcon />}
                   </Button>
                 )}
                 {isMod && (state === "pending" || state === "approved") && (
@@ -435,10 +466,24 @@ function Listing({ id, workspace, close, generate }: Props) {
                 <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
                   <p className="flex min-w-0 flex-[1_1_15rem] items-start gap-2 text-xs leading-4.5 text-muted-foreground">
                     <NoticeIcon className="mt-0.5 size-3.5 shrink-0" />
-                    {notice}
+                    <span className="min-w-0 wrap-anywhere">
+                      <span>{notice}</span>
+                      {destination && (
+                        <span className="mt-1 block select-text font-medium text-foreground">
+                          {gt("Store")} · {destination.name} #{destination.account.slice(0, 8)}
+                          {destination.repo && (
+                            <span className="block">github.com/{destination.repo}</span>
+                          )}
+                        </span>
+                      )}
+                    </span>
                   </p>
-                  {canSubmit && !checkLocal && (
-                    <Button size="multiline" disabled={busy} onClick={() => void submit()}>
+                  {canSubmit && (
+                    <Button
+                      size="multiline"
+                      disabled={preparing || busy}
+                      onClick={(event) => void submit(event.currentTarget)}
+                    >
                       {operation === "submit" ? (
                         <Spinner />
                       ) : publishing ? (
@@ -524,6 +569,21 @@ function ListingFiles({ draft, receipt }: { draft: Draft; receipt: ReviewReceipt
         )}
       </DialogHeader>
       <DialogPanel>
+        <p className="mb-2 text-xs text-muted-foreground wrap-anywhere select-text">
+          {[
+            ...(draft.kind === "mod"
+              ? [
+                  ...(receipt?.status === "approved"
+                    ? ["agent-native.json", "change.patch", "README.md"]
+                    : []),
+                  "mod.t3mod.json",
+                ]
+              : [...(draft.files ?? []), "app.yaml", "icon.png"]),
+            "listing.json",
+            "tile-1.png",
+            "tile-2.png",
+          ].join(" · ")}
+        </p>
         {draft.kind === "app" ? (
           <>
             <p className="text-sm wrap-anywhere select-text">

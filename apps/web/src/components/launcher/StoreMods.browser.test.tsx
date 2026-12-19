@@ -1,3 +1,4 @@
+import "../../../test/storeAgent";
 import { ModsStore } from "../mods/ModsPage";
 import "~/index.css";
 import { sha256 } from "@noble/hashes/sha2";
@@ -5,10 +6,11 @@ import { bytesToHex } from "@noble/hashes/utils";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
+import { sourcePackages } from "@agent-native/shell/sourcePackages";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { act, render } from "../../../test/render";
 import { modJobStore } from "./modJobs";
-import { featuredT3Mods, StoreMods } from "./StoreMods";
+import { BuiltInMods, featuredT3Mods, StoreMods } from "./StoreMods";
 import { reviewedT3Id } from "./T3ModCard";
 import type { ReviewedMod } from "./useReviewedMods";
 import {
@@ -18,6 +20,7 @@ import {
   removeEditor,
   setEditor,
   setTabEdition,
+  rememberNativeInstall,
   t3App,
 } from "./library";
 import { AppPreview, AppTile } from "./StoreArt";
@@ -64,8 +67,8 @@ it("fills Discover from eligible revisions and retains only the current visit’
   }));
   const picks = (started: string[]) =>
     featuredT3Mods(ranked, ["0"], items, started).map(({ mod }) => mod.patch);
-  expect(picks([])).toEqual(["5", "6", "7"]);
-  expect(picks([items[4]!.id])).toEqual(["4", "5", "6"]);
+  expect(picks([])).toEqual(["5", "6", "7", "8"]);
+  expect(picks([items[4]!.id])).toEqual(["4", "5", "6", "7", "8"]);
   expect(featuredT3Mods(ranked, ["0"], items.slice(0, 5), [])).toEqual([]);
 });
 
@@ -86,6 +89,114 @@ it("keeps local mentions available when the reviewed catalog fails and no patche
   await expect.element(get).toBeEnabled();
   await expect.element(screen.getByText("No results found.")).not.toBeVisible();
   await expect.element(screen.getByText("Agent mentions for FigCraft")).not.toBeInTheDocument();
+});
+
+it("opens a filtered-out mod from one batch and undoes only the app’s last change", async () => {
+  const items = (
+    [
+      ["excalidraw-code", "Code window"],
+      ["excalidraw-dark", "Fixed Dark Mode"],
+      ["excalidraw-slides", "Present frames"],
+    ] as const
+  ).map(([key, name]) => ({
+    id: "excalidraw:" + sourcePackages[key].patchId,
+    appId: "excalidraw",
+    name,
+    description: "Drawing tools",
+  }));
+  let installed = true;
+  source.mockReset().mockImplementation(async ({ action }) => {
+    if (action === "catalog")
+      return { base: "0".repeat(40), mods: [], editorPatches: ["excalidraw"] };
+    if (action === "reviewedUndo") installed = false;
+    return {
+      reviewedStatus: {
+        busy: false,
+        canRetry: false,
+        items: items.map((item, index) => ({
+          ...item,
+          canUndo: installed && index !== 1,
+          installed: installed && index !== 1,
+          reopenRequired: installed && index !== 1,
+          phase: installed ? (index === 1 ? "failed" : "installed") : "idle",
+        })),
+      },
+    };
+  });
+  const view = (query: string) => (
+    <GTProvider translations={{ en: {} }} locale="en">
+      <div className="h-96 overflow-y-auto">
+        <div className="h-32" />
+        <StoreMods query={query} onManage={vi.fn()} />
+        <div className="h-96" />
+      </div>
+    </GTProvider>
+  );
+  await using screen = await render(view("excalidraw"));
+  const toggle = screen.getByRole("button", { name: "Show mods" });
+  await expect.element(toggle).toBeVisible();
+  await screen.rerender(view("present frames"));
+  await toggle.click();
+  const batch = screen.getByRole("list", { name: "Mods in this batch" });
+  const code = batch.getByRole("button", { name: "Code window" });
+  const scroller = screen.container.firstElementChild!;
+  scroller.scrollTop = 100;
+  (code.element() as HTMLElement).focus({ preventScroll: true });
+  await userEvent.keyboard("{Enter}");
+  await expect.element(screen.getByRole("heading", { name: "Code window" })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Manage Code window" })).toBeVisible();
+  await screen.getByRole("button", { name: "Back to mods" }).click();
+  await expect.element(code).toHaveFocus();
+  expect(scroller.scrollTop).toBe(100);
+  await expect
+    .element(screen.getByRole("article", { name: "Code window" }))
+    .not.toBeInTheDocument();
+  await expect.element(batch.getByRole("button", { name: "Manage Code window" })).toBeEnabled();
+  const undo = screen.getByRole("button", { name: "Undo last change" });
+  await expect.element(undo).toHaveTextContent("Undo 2 mods");
+  await expect.element(undo).toHaveAccessibleDescription("Code window, Present frames");
+  await undo.click();
+  expect(source.mock.calls.filter(([request]) => request.action === "reviewedUndo")).toEqual([
+    [{ action: "reviewedUndo", ids: ["excalidraw"] }],
+  ]);
+  await expect.element(undo).not.toBeInTheDocument();
+});
+
+it("finds a mod from a natural request in the existing Store without starting a Get", async () => {
+  source.mockReset().mockImplementation(async ({ action }) => {
+    if (action === "catalog")
+      return { base: "0".repeat(40), mods: [], editorPatches: ["excalidraw"] };
+    if (action === "reviewedList")
+      return {
+        reviewedStatus: {
+          items: [
+            {
+              id: "excalidraw:" + sourcePackages["excalidraw-dark"].patchId,
+              appId: "excalidraw",
+              name: "Fixed Dark Mode",
+              description: "Keep ink and photo colors true.",
+              installed: false,
+              submitting: false,
+              reopenRequired: false,
+              canUndo: false,
+              phase: "idle",
+            },
+          ],
+          busy: false,
+          canRetry: false,
+        },
+      };
+    throw new Error("Unexpected catalog request");
+  });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <StoreMods query="make the canvas easier on my eyes at night" onManage={vi.fn()} />
+    </GTProvider>,
+  );
+  await expect.element(screen.getByText("Fixed Dark Mode", { exact: true })).toBeVisible();
+  expect(
+    source.mock.calls.every(([r]) => r.action === "catalog" || r.action === "reviewedList"),
+  ).toBe(true);
 });
 
 it("keeps refresh available when a search misses a newly reviewed mod", async () => {
@@ -374,7 +485,11 @@ it("narrows the Store to one source app from the app dropdown without syncing", 
   await expect.element(screen.getByRole("button", { name: "Get Welcome question" })).toBeVisible();
   await filter.click();
   await expect.element(page.getByRole("option", { name: "T3 Code", exact: true })).toBeVisible();
-  await page.getByRole("option", { name: "Squoosh", exact: true }).click();
+  await userEvent.keyboard("SqU");
+  await expect
+    .element(page.getByRole("option", { name: "T3 Code", exact: true }))
+    .not.toBeInTheDocument();
+  await userEvent.keyboard("{Enter}");
   await expect.element(filter).toHaveTextContent("Squoosh");
   await expect
     .element(screen.getByRole("button", { name: "Open Squoosh for Compress multiple images" }))
@@ -395,10 +510,7 @@ it("places installed apps before other downloads without starting setup", async 
   // Other browser suites can leave T3 in the persisted library.
   await removeEditor(t3App);
   const app = editors.find((item) => item.id === "squoosh")!;
-  const { web: _web, ...hosted } = app;
-  source.mockResolvedValueOnce({});
-  await acquire({ ...hosted, url: "about:blank" }, "open");
-  closeEditor(app.id);
+  rememberNativeInstall(app.id, "1");
   try {
     mockLocalCatalog();
     await using screen = await render(
@@ -725,4 +837,68 @@ it("manages installed local mods alongside workspace selections without installi
   expect(change).not.toHaveBeenCalled();
   expect(source.mock.calls.some(([req]) => req.action === "reviewedInstall")).toBe(false);
   await expect.element(filter).toHaveTextContent("All apps");
+});
+
+it.each(["opendesign-check-tap-targets", "presenton-flag-overflow"] as const)(
+  "opens the matching host listing and artwork for %s",
+  async (key) => {
+    const { app, title } = sourcePackages[key].manifest;
+    const items = [sourcePackages[key], sourcePackages["deckcraft-flag-overflow"]].map(
+      ({ manifest, patchId }) => ({
+        id: manifest.app + ":" + patchId,
+        appId: manifest.app,
+        name: manifest.title,
+        description: manifest.description,
+        phase: "idle",
+        installed: false,
+        canUndo: false,
+      }),
+    );
+    source.mockReset().mockImplementation(async ({ action }) => {
+      if (action === "catalog")
+        return { base: "0".repeat(40), mods: [], editorPatches: [app, "deckcraft"] };
+      return { reviewedStatus: { items, busy: false, canRetry: false } };
+    });
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <div className="group/store-mods bg-background text-foreground" style={{ width: 320 }}>
+          <BuiltInMods store catalogId={app} query={title} onManage={vi.fn()} />
+        </div>
+      </GTProvider>,
+    );
+    const card = screen.getByRole("article", { name: title });
+    await expect.element(card).toHaveAttribute("data-mod-card", key);
+    await card.getByRole("button", { name: title, exact: true }).click();
+    await expect.element(card.getByRole("heading", { name: title })).toBeVisible();
+    const listing = card.element();
+    expect(listing.scrollWidth).toBeLessThanOrEqual(listing.clientWidth);
+    const images = Array.from(listing.querySelectorAll("img"));
+    await Promise.all(images.map((image) => image.decode()));
+    expect(images.some((image) => image.naturalWidth >= 640)).toBe(true);
+  },
+);
+
+it.each([
+  ["AppFlowy", "Agent mentions", "appflowyStatus", "appflowy"],
+  ["DBeaver", "Compare results", "dbeaverStatus", "dbeaver"],
+])("finds %s mods by host name and reuses the native card", async (app, name, status, id) => {
+  source.mockReset().mockImplementation(async ({ action }) => {
+    if (action === status) return { [id]: { supported: true, installed: false } };
+    if (action === "catalog") return { base: "0".repeat(40), mods: [], editorPatches: [] };
+    return { items: [] };
+  });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <StoreMods query={app} onManage={vi.fn()} />
+    </GTProvider>,
+  );
+  await expect
+    .element(screen.getByRole("button", { name: "Get " + name, exact: true }))
+    .toBeEnabled();
+  expect(source.mock.calls.filter(([req]) => req.action === status)).toHaveLength(0);
+  expect(
+    source.mock.calls.some(
+      ([req]) => req.action === "dbeaverInstall" || req.action === "appflowyInstall",
+    ),
+  ).toBe(false);
 });

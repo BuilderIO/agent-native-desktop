@@ -9,7 +9,6 @@ import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { threadAppKeyForRoute } from "~/appChatStore";
 import { useThreadRouteTarget } from "~/hooks/useThreadRouteTarget";
 import { useLauncherThreads, type LauncherTabKey } from "~/launcherThreadTabs";
-import { useLauncherPreview } from "~/lib/appLauncher";
 import { useFigcraftTabs, type FigcraftDocument } from "./FigcraftTabs";
 import { editors, useLibrary } from "./library";
 
@@ -23,8 +22,7 @@ export function tabKey(app: ArtcraftApp | ShellAppEntry): LauncherTabKey {
 export function useLauncherTabOrder() {
   const { active, tabs, library, styleWorkspace } = useLibrary();
   const thread = useThreadRouteTarget();
-  const launcher = useLauncherPreview();
-  const owner = launcher && thread ? threadAppKeyForRoute(thread) : null;
+  const owner = thread ? threadAppKeyForRoute(thread) : null;
   const owned = useLauncherThreads((threads) => (owner ? threads.get(owner) : undefined));
   const selected = useWorkspaceApp();
   const cache = useWorkspaceAppCache();

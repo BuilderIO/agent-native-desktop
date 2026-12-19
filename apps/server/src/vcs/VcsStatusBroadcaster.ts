@@ -1162,7 +1162,8 @@ export const make = Effect.gen(function* () {
     const headDirectory = path.dirname(headPath);
     // Closing an FSEvents watch can synchronously block the server for minutes.
     // Git renames HEAD.lock over HEAD, so check file identity even for equal-size refs.
-    // Terminal commits replace the index and branch ref without touching HEAD.
+    // Terminal commits replace the index and branch ref without touching HEAD; soft resets
+    // update the branch ref (or reftable tables.list) without touching HEAD or index.
     const indexPath = path.join(headDirectory, "index");
     const stampFor = (file: string) =>
       fs.stat(file).pipe(
@@ -1172,13 +1173,37 @@ export const make = Effect.gen(function* () {
         ),
         Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(null)),
       );
+    const readTrimmed = (file: string) =>
+      fs.readFileString(file).pipe(
+        Effect.map((v) => v.trim()),
+        Effect.orElseSucceed(() => null),
+      );
     const pollHead = () =>
       Stream.tick("1 second").pipe(
         Stream.mapEffect(() =>
           Effect.gen(function* () {
             const head = yield* stampFor(headPath);
             if (head === null) return null;
-            return `${head}:${yield* stampFor(indexPath)}`;
+            const index = yield* stampFor(indexPath);
+            const headContent = yield* readTrimmed(headPath);
+            if (headContent === null || !headContent.startsWith("ref:")) {
+              return `${head}:${index}`;
+            }
+            const refName = headContent.slice("ref:".length).trim();
+            const common = yield* readTrimmed(path.join(headDirectory, "commondir"));
+            const commonDir = common ? path.resolve(headDirectory, common) : headDirectory;
+            if (refName === "refs/heads/.invalid") {
+              const headTable = yield* stampFor(
+                path.join(headDirectory, "reftable", "tables.list"),
+              );
+              const commonTable =
+                commonDir === headDirectory
+                  ? null
+                  : yield* stampFor(path.join(commonDir, "reftable", "tables.list"));
+              return `${head}:${index}:${headTable}:${commonTable}`;
+            }
+            const refStamp = yield* stampFor(path.resolve(commonDir, refName));
+            return `${head}:${index}:${refStamp}`;
           }),
         ),
         Stream.takeWhileEffect((stamp) =>
@@ -1191,23 +1216,90 @@ export const make = Effect.gen(function* () {
         Stream.as(undefined),
       );
     const watchDirectory = () =>
-      fs
-        .watch(headDirectory, {
-          onReady: () => Deferred.doneUnsafe(ready, Exit.void),
-        })
-        .pipe(
-          // On Windows a watch outlives its deleted directory and reports it ~150k times a second.
-          Stream.takeUntilEffect((event) =>
-            event._tag === "Remove"
-              ? fs.exists(headDirectory).pipe(Effect.map((exists) => !exists))
-              : Effect.succeed(false),
-          ),
-          Stream.filter((event) => {
-            const name = path.basename(event.path);
-            return name === "HEAD" || name === "index";
-          }),
-          Stream.as(undefined),
-        );
+      Stream.unwrap(
+        Effect.gen(function* () {
+          const isDir = (dir: string) =>
+            fs.stat(dir).pipe(
+              Effect.map((info) => info.type === "Directory"),
+              Effect.orElseSucceed(() => false),
+            );
+          const reftableDirs: Array<string> = [];
+          const headReftable = path.resolve(headDirectory, "reftable");
+          if (yield* isDir(headReftable)) {
+            reftableDirs.push(headReftable);
+            const common = yield* fs.readFileString(path.join(headDirectory, "commondir")).pipe(
+              Effect.map((v) =>
+                v.trim() ? path.resolve(headDirectory, v.trim(), "reftable") : null,
+              ),
+              Effect.orElseSucceed(() => null),
+            );
+            if (common && common !== headReftable && (yield* isDir(common)))
+              reftableDirs.push(common);
+          }
+          const readyDirs = new Set<string>();
+          const markReady = (dir: string) => {
+            readyDirs.add(dir);
+            if (readyDirs.size >= 1 + reftableDirs.length) Deferred.doneUnsafe(ready, Exit.void);
+          };
+          const watchReftable = (dir: string) =>
+            fs.watch(dir, { onReady: () => markReady(dir) }).pipe(
+              Stream.takeUntilEffect((e) =>
+                e._tag === "Remove"
+                  ? fs.exists(dir).pipe(Effect.map((ok) => !ok))
+                  : Effect.succeed(false),
+              ),
+              Stream.filter((e) => path.basename(e.path) === "tables.list" && e._tag !== "Remove"),
+              Stream.catchIf(
+                (e) => e.reason._tag === "NotFound",
+                () => Stream.empty,
+              ),
+              Stream.catchCause((cause) =>
+                Cause.hasInterruptsOnly(cause)
+                  ? Stream.failCause(cause)
+                  : Stream.drain(
+                      Stream.fromEffect(
+                        Effect.logWarning("VCS reftable watch failed", {
+                          cwdLength: cwd.length,
+                          ...remoteRefreshFailureDiagnostics(cause),
+                        }),
+                      ),
+                    ),
+              ),
+              Stream.ensuring(Effect.sync(() => markReady(dir))),
+            );
+          // Git replaces HEAD by renaming HEAD.lock, which a watch on the file itself would lose.
+          return fs
+            .watch(headDirectory, {
+              onReady: () => markReady(headDirectory),
+            })
+            .pipe(
+              // On Windows a watch outlives its deleted directory and reports it ~150k times a second.
+              Stream.takeUntilEffect((event) =>
+                event._tag === "Remove"
+                  ? fs.exists(headDirectory).pipe(Effect.map((exists) => !exists))
+                  : Effect.succeed(false),
+              ),
+              // Commits rewrite index; soft resets and other ref moves through HEAD unlink HEAD.lock
+              // after updating the branch ref (filtering to Remove avoids firing while the lock is held).
+              Stream.filter((event) => {
+                const name = path.basename(event.path);
+                return (
+                  name === "HEAD" ||
+                  name === "index" ||
+                  (name === "HEAD.lock" && event._tag === "Remove")
+                );
+              }),
+              // Reftable repos keep a static HEAD placeholder and replace tables.list (and commondir's in worktrees).
+              (headEvents) =>
+                reftableDirs.reduce(
+                  (merged, dir) =>
+                    Stream.merge(merged, watchReftable(dir), { haltStrategy: "left" }),
+                  headEvents,
+                ),
+              Stream.as(undefined),
+            );
+        }),
+      );
     const changes = platform === "darwin" ? pollHead() : watchDirectory();
     yield* changes.pipe(
       // On arrival: the cache keeps the old branch until reads below land, and they can retry.

@@ -5,6 +5,8 @@ description: Create, refine or package a change to an Agent-Native app’s inter
 
 # Create a mod
 
+When someone asks how a mod works, explain briefly in their own terms. For an editable app, “I can make a local copy of the app and change its code for you, from how it looks to how its features work. You can try the changes without changing the original app.” Tailor this to their request. Never promise a separate copy of their data. Explain any real limits, especially when hiding something differs from restricting access. Wait for permission to build if they only asked for an explanation.
+
 ## Check upstream first
 
 Before proposing or writing a mod, follow the workspace rules below and inspect the host app’s upstream source for the feature. Check menus, shortcuts, dialogs, canvas overlays and native settings. Never wrap a built-in capability. Drop a duplicate idea or pivot to a workflow gap upstream leaves unsolved.

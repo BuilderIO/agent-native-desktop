@@ -37,29 +37,30 @@ import {
   acquire,
   activeEditor,
   closeEditor,
+  isAppInstalled,
+  rememberNativeInstall,
   removeEditor,
   setEditor,
   toggleEditorChat,
   useLibrary,
 } from "./launcher/library";
 
-import {
-  enableLauncherPreview,
-  LauncherSideChatContext,
-  readLauncherPreview,
-} from "../lib/appLauncher";
+import { LauncherSideChatContext } from "../lib/appLauncher";
 
-function enableLauncher() {
-  const key = "agent-native:launcher-preview";
-  const previous = localStorage.getItem(key);
-  enableLauncherPreview();
-  return {
-    [Symbol.dispose]() {
-      if (previous === null) localStorage.removeItem(key);
-      else localStorage.setItem(key, previous);
-    },
-  };
-}
+const remove = vi.hoisted(() => {
+  const remove = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("launcherPackages", {
+    ensure: async (id: string) => ({
+      url: `${window.location.protocol}//${id}.artcraft.invalid/`,
+      version: "web",
+      checkedAt: 1000,
+    }),
+    remove,
+  });
+  return remove;
+});
+vi.unstubAllGlobals();
+
 vi.mock(import("./Sidebar"), () => ({ default: (() => null) as never }));
 
 function PaneProbe() {
@@ -79,7 +80,6 @@ function Shell() {
 }
 
 it("opens navigation over a half-screen window and restores the wide sidebar", async () => {
-  using _launcher = enableLauncher();
   const root = document.documentElement;
   const wasMac = root.classList.contains("electron-macos");
   root.classList.add("electron-macos");
@@ -105,32 +105,13 @@ it("opens navigation over a half-screen window and restores the wide sidebar", a
   }
 });
 
-it("defaults to desktop tabs without writing a preference and ignores a saved opt-out", async () => {
+it("shows desktop tabs without a saved preference or a native package bridge", async () => {
   await page.viewport(1280, 800);
-  const key = "agent-native:launcher-preview";
-  const previous = localStorage.getItem(key);
-  localStorage.removeItem(key);
-  vi.stubGlobal("launcherPackages", { ensure: vi.fn(), enabledByDefault: true });
-  try {
-    await using screen = await render(<Shell />, { router: "/" });
-    const sidebar = () => screen.container.querySelector("[data-app-sidebar]");
-    expect(sidebar()).not.toBeNull();
-    expect(readLauncherPreview()).toBe(true);
-    expect(localStorage.getItem(key)).toBeNull();
-    localStorage.setItem(key, "0");
-    await using existing = await render(<Shell />, { router: "/" });
-    expect(readLauncherPreview()).toBe(true);
-    expect(existing.container.querySelector("[data-app-sidebar]")).not.toBeNull();
-    expect(localStorage.getItem(key)).toBe("0");
-  } finally {
-    vi.unstubAllGlobals();
-    if (previous === null) localStorage.removeItem(key);
-    else localStorage.setItem(key, previous);
-  }
+  await using screen = await render(<Shell />, { router: "/" });
+  expect(screen.container.querySelector("[data-launcher] [data-app-sidebar]")).not.toBeNull();
 });
 
 it("keeps the sidebar through a split chat, returns to Apps, and opens Providers from Home", async () => {
-  using _launcher = enableLauncher();
   await page.viewport(1280, 800);
   await using screen = await render(<Shell />, { router: "/?newThread=true" });
   const sidebar = () => screen.container.querySelector("[data-app-sidebar]");
@@ -154,7 +135,6 @@ it("keeps the sidebar through a split chat, returns to Apps, and opens Providers
 });
 
 it("keeps unsaved guest content and built-in mods alive across Chat, Apps and reopen", async () => {
-  using _launcher = enableLauncher();
   const app = {
     id: "test-sketch",
     name: "Sketch fixture",
@@ -207,6 +187,7 @@ it("keeps unsaved guest content and built-in mods alive across Chat, Apps and re
     const workspace = screen.getByLabelText("Workspace draft");
     await workspace.fill("Unsent reply");
     await open.click();
+    expect(isAppInstalled(app.id)).toBe(false);
     const frame = screen.container.querySelector("iframe");
     const document = frame!.contentDocument!;
     const closeTab = screen.getByRole("button", { name: "Close Sketch fixture", exact: true });
@@ -253,6 +234,8 @@ it("keeps unsaved guest content and built-in mods alive across Chat, Apps and re
     await expect.element(screen.getByText("Docked")).toBeVisible();
 
     await act(async () => {
+      // The Store menu and persistent mod preferences belong to an installed editor.
+      rememberNativeInstall(themed.id, themed.web.version);
       await acquire(themed, "open");
       setEditor(themed.id, true);
     });
@@ -320,7 +303,9 @@ it("keeps unsaved guest content and built-in mods alive across Chat, Apps and re
     unregister();
     await act(async () => {
       closeEditor(themed.id);
-      await removeEditor(themed);
+      expect(await removeEditor(themed)).toBe(true);
+      expect(remove).toHaveBeenCalledWith(themed.id);
+      expect(isAppInstalled(themed.id)).toBe(false);
       closeEditor(app.id);
       await removeEditor(app);
     });
@@ -331,7 +316,6 @@ it("keeps unsaved guest content and built-in mods alive across Chat, Apps and re
 it.each([{ width: 1280 }, { width: 900 }])(
   "opening Mods at $width px keeps the chat open",
   async ({ width }) => {
-    using _launcher = enableLauncher();
     const app = {
       id: "test-sketch",
       name: "Sketch fixture",
@@ -383,7 +367,6 @@ it.each([{ width: 1280 }, { width: 900 }])(
 );
 
 it("offers visual changes only in the matching style workspace and returns to Mods after a reply", async () => {
-  using _enabled = enableLauncher();
   const app = {
     id: "style-test",
     name: "Draw",
@@ -436,7 +419,6 @@ it("offers visual changes only in the matching style workspace and returns to Mo
 });
 
 it("gives each Recent its own tabs and keeps a shared canvas when the copy closes its tab", async () => {
-  using _launcher = enableLauncher();
   await page.viewport(1280, 800);
   const project = {
     environmentId: EnvironmentId.make("local"),

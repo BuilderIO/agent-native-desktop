@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const mocks = vi.hoisted(() => ({
+  productionBuild: vi.fn(),
   source: vi.fn(),
   runT3Update: vi.fn(),
   confirm: vi.fn(),
@@ -9,6 +10,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("./sourceClient", () => ({
+  productionBuild: mocks.productionBuild,
   hasT3: true,
   hasT3Shortcut: true,
   source: (...args: unknown[]) => mocks.source(...args),
@@ -95,7 +97,7 @@ describe("manageApp", () => {
       expect(await manageApp({ target: "mac_app", action: "update" })).toMatchObject({
         status: "ok",
         updateAvailable: false,
-        message: "The Mac app is updated and open.",
+        message: "Verified the installed Mac app.",
       });
       mocks.source
         .mockReset()
@@ -103,8 +105,20 @@ describe("manageApp", () => {
         .mockResolvedValueOnce({ enabled: true })
         .mockResolvedValueOnce({ enabled: true, updatePending: true });
       const stale = await manageApp({ target: "mac_app", action: "update" });
-      expect(stale).toMatchObject({ status: "ok", updateAvailable: true });
+      expect(stale).toMatchObject({ status: "failed", updateAvailable: true });
       expect(stale.message).toContain("still older");
+    });
+
+    it("opens only the installed custom bundle and never starts a Desktop update", async () => {
+      mocks.source.mockReset().mockResolvedValue({ enabled: true, updatePending: false });
+      expect(await manageApp({ target: "desktop", action: "open" })).toMatchObject({
+        status: "unavailable",
+      });
+      expect(await manageApp({ target: "mac_app", action: "open" })).toMatchObject({
+        status: "ok",
+        installed: true,
+      });
+      expect(mocks.source).toHaveBeenNthCalledWith(2, { action: "standaloneOpen" });
     });
 
     it("updates through standaloneOpen and reports reopenBlocked while work is active", async () => {
@@ -115,13 +129,13 @@ describe("manageApp", () => {
         status: "busy",
         reopenBlocked: true,
       });
-      expect(mocks.source).toHaveBeenLastCalledWith({ action: "standaloneOpen" });
+      expect(mocks.source).toHaveBeenLastCalledWith({ action: "standaloneOpen", background: true });
     });
 
     it("never updates an app that is not installed", async () => {
       mocks.source.mockResolvedValue({ enabled: false });
       expect(await manageApp({ target: "mac_app", action: "update" })).toMatchObject({
-        status: "ok",
+        status: "unavailable",
         installed: false,
       });
       expect(mocks.source).toHaveBeenCalledOnce();
@@ -243,6 +257,16 @@ describe("manageApp", () => {
       expect(mocks.runT3Update).not.toHaveBeenCalled();
     });
 
+    it("does not report a failed reopen as a completed update", async () => {
+      mocks.source
+        .mockResolvedValueOnce({ available: null })
+        .mockResolvedValueOnce({ reopenRequired: true })
+        .mockResolvedValueOnce({ reopened: false });
+      expect(await manageApp({ target: "t3", action: "update" })).toMatchObject({
+        status: "failed",
+        updateReady: true,
+      });
+    });
     it("reopens a rebuilt edition when only a reopen is pending", async () => {
       mocks.source
         .mockResolvedValueOnce({ available: null })
@@ -254,6 +278,104 @@ describe("manageApp", () => {
       });
       expect(mocks.source).toHaveBeenLastCalledWith({ action: "reopenT3" });
     });
+  });
+
+  it("updates only installed T3 revisions and requires a committed replacement", async () => {
+    const row = { appId: "t3", id: "old", name: "Sidebar", installed: true, updateAvailable: true };
+    const list = {
+      reviewedStatus: {
+        items: [
+          row,
+          { ...row, id: "other", appId: "figcraft" },
+          { ...row, id: "new", installed: false },
+        ],
+      },
+    };
+    mocks.source.mockReset().mockResolvedValueOnce({ saved: true }).mockResolvedValueOnce(list);
+    expect(await manageApp({ target: "t3_mods", action: "check" })).toMatchObject({
+      status: "ok",
+      updateAvailable: true,
+    });
+    expect(mocks.source).toHaveBeenCalledTimes(2);
+    mocks.source
+      .mockResolvedValueOnce({ saved: true })
+      .mockResolvedValueOnce(list)
+      .mockResolvedValueOnce({
+        reviewedStatus: {
+          items: [
+            {
+              ...row,
+              attempt: { requestedId: "old", operation: "update", phase: "failed" },
+              failure: { kind: "conflict" },
+            },
+          ],
+        },
+      });
+    expect(await manageApp({ target: "t3_mods", action: "update" })).toMatchObject({
+      status: "failed",
+      message: expect.stringMatching(/conflict/),
+    });
+    mocks.source
+      .mockResolvedValueOnce({ saved: true })
+      .mockResolvedValueOnce(list)
+      .mockResolvedValueOnce({
+        reviewedStatus: {
+          items: [
+            {
+              ...row,
+              id: "new",
+              updateAvailable: false,
+              attempt: { requestedId: "old", operation: "update", phase: "committed" },
+            },
+          ],
+        },
+      });
+    expect(await manageApp({ target: "t3_mods", action: "update" })).toMatchObject({
+      status: "ok",
+      message: expect.stringContaining("Sidebar"),
+    });
+    expect(mocks.source).toHaveBeenLastCalledWith({
+      action: "reviewedUpdate",
+      ids: ["old"],
+      waitForCommit: true,
+    });
+  });
+
+  it("only reports an upstream replay after a saved publication and checks for deferred Mac work", async () => {
+    for (const applied of [false, true]) {
+      mocks.source
+        .mockReset()
+        .mockResolvedValueOnce({ version: "0.1.16" })
+        .mockResolvedValueOnce({ saved: true, updatePending: true })
+        .mockResolvedValueOnce({ enabled: true, reopenBlocked: true });
+      mocks.runT3Update.mockResolvedValueOnce({
+        declined: false,
+        failed: false,
+        status: { saved: true, applied },
+      });
+      const result = await manageApp({ target: "t3_upstream", action: "update" });
+      expect(result.status).toBe(applied ? "busy" : "failed");
+      expect(mocks.source).toHaveBeenCalledTimes(applied ? 3 : 2);
+      expect(mocks.productionBuild).not.toHaveBeenCalled();
+    }
+  });
+
+  it("never treats upstream discovery or a stale Mac bundle as a successful rebuild", async () => {
+    mocks.source.mockReset().mockRejectedValueOnce(new Error("Unverified release"));
+    expect(await manageApp({ target: "t3_upstream", action: "update" })).toMatchObject({
+      status: "failed",
+    });
+    expect(mocks.productionBuild).not.toHaveBeenCalled();
+    mocks.productionBuild.mockResolvedValue({ rebuildable: true, building: false });
+    mocks.source
+      .mockResolvedValueOnce({ version: "0.1.16" })
+      .mockResolvedValueOnce({ saved: true, prepared: true })
+      .mockResolvedValueOnce({ enabled: true, updatePending: true });
+    expect(await manageApp({ target: "t3_upstream", action: "update" })).toMatchObject({
+      status: "failed",
+      updateAvailable: true,
+    });
+    expect(mocks.productionBuild).toHaveBeenCalledWith("t3", "rebuild");
   });
 
   describe("desktop", () => {
@@ -290,6 +412,18 @@ describe("manageApp", () => {
       });
       expect(mocks.install).toHaveBeenCalledWith(expect.anything(), expect.anything(), "2.0.0");
       expect(mocks.download).not.toHaveBeenCalled();
+    });
+
+    it("reports a failed desktop check even when the updater accepted it", async () => {
+      const failure = desktopState({ status: "error", errorContext: "check", message: "Offline" });
+      const bridge = stubDesktop([failure]);
+      bridge.checkForUpdate.mockResolvedValue({ checked: true, state: failure });
+      for (const action of ["check", "status"] as const) {
+        expect(await manageApp({ target: "desktop", action })).toMatchObject({
+          status: "failed",
+          message: "Offline",
+        });
+      }
     });
 
     it("status and check never download or install", async () => {

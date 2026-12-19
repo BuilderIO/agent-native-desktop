@@ -35,18 +35,40 @@ export async function trackAppRestart<T>(id: string, run: () => Promise<T>): Pro
 }
 
 // The mounted launcher owns each open app's reload (edition, tab and frames); agent tools reach it here.
-let reloader: ((id: string) => Promise<void>) | null = null;
+export type ReloadOutcome = "reopened" | "declined" | "blocked" | "failed" | "unverified";
+type AppReloader = (id: string, current: () => boolean) => Promise<ReloadOutcome>;
+let reloader: AppReloader | null = null;
 
-export function handleAppReloads(run: (id: string) => Promise<void>) {
+export function handleAppReloads(run: AppReloader) {
   reloader = run;
   return () => {
     if (reloader === run) reloader = null;
   };
 }
 
-/** False when no launcher is mounted here, so no open app could reload. */
-export async function reloadApp(id: string) {
-  if (!reloader) return false;
-  await reloader(id);
-  return true;
+export async function reloadApp(id: string, current: () => boolean): Promise<ReloadOutcome> {
+  if (!reloader || !current() || isAppRestarting(id)) return "blocked";
+  return reloader(id, current).catch(() => "failed" as const);
+}
+
+// A remount request is not evidence of a successful reopen. Only the mounted
+// guest's paint (or a placed native child view) can acknowledge it.
+const painted = new Map<string, (frame?: HTMLIFrameElement) => void>();
+
+export function reportReloadPaint(id: string, frame?: HTMLIFrameElement) {
+  painted.get(id)?.(frame);
+}
+
+export function waitForReloadPaint(id: string, matches: (frame?: HTMLIFrameElement) => boolean) {
+  return new Promise<ReloadOutcome>((resolve) => {
+    function finish(outcome: ReloadOutcome) {
+      clearTimeout(timer);
+      painted.delete(id);
+      resolve(outcome);
+    }
+    const timer = setTimeout(() => finish("unverified"), 15_000);
+    painted.set(id, (frame) => {
+      if (matches(frame)) finish("reopened");
+    });
+  });
 }

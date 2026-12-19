@@ -1,4 +1,4 @@
-import { EnvironmentId, ThreadId, MessageId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId, MessageId, ProviderInstanceId } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 import type { useAdaptationHost } from "./useAdaptationHost";
 import type { ReviewedMod } from "./useReviewedMods";
@@ -9,6 +9,8 @@ const mocks = vi.hoisted(() => ({
   // Each state the Get's chat passes through, in order. Running out means the wait timed out.
   runs: [] as ((messageId: string) => Run[])[],
   messageId: "",
+  pinned: true,
+  preferred: vi.fn(() => ({ selection: { instanceId: "codex", model: "gpt" } })),
   follow: vi.fn(async (...args: unknown[]) => {
     mocks.messageId = String(args[5]);
   }),
@@ -33,7 +35,7 @@ vi.mock("~/state/entities", () => ({
   readProject: () => ({ workspaceRoot: "/private/tmp/get-copy" }),
   readThreadShell: () => ({
     projectId: "project",
-    modelSelection: { instanceId: "codex", model: "gpt" },
+    modelSelection: mocks.pinned ? { instanceId: "codex", model: "gpt" } : undefined,
     runtimeMode: "auto",
   }),
 }));
@@ -58,7 +60,7 @@ vi.mock("./modJobChat", () => ({
 }));
 vi.mock("./modJobGateway", () => ({ modJobGateway: {} }));
 vi.mock("./sourceAgent", () => ({
-  choices: () => [{ selection: { instanceId: "codex", model: "gpt" }, name: "ChatGPT" }],
+  preferredAppChoice: mocks.preferred,
   startBoundSourceTurn: mocks.follow,
   startSourceAgent: async (
     _host: unknown,
@@ -90,7 +92,9 @@ function makeHost(cancelled = true) {
   const cancelQueued = vi.fn(async () =>
     cancelled ? { _tag: "Success" as const } : { _tag: "Failure" as const },
   );
+  const interrupt = vi.fn(async () => ({ _tag: "Success" as const }));
   const host = {
+    interrupt,
     platform: "darwin",
     local: { ready: true },
     localId: "local",
@@ -98,7 +102,7 @@ function makeHost(cancelled = true) {
     source,
     cancelQueued,
   } as unknown as ReturnType<typeof useAdaptationHost>;
-  return { host, source, cancelQueued };
+  return { host, source, cancelQueued, interrupt };
 }
 
 const actions = (source: ReturnType<typeof makeHost>["source"]) =>
@@ -426,3 +430,124 @@ it.each([true, false])(
     expect(source).not.toHaveBeenCalled();
   },
 );
+
+it.each([
+  ["codex", "sol"],
+  ["claude", "sonnet"],
+  ["claude", "saved-model"],
+])(
+  "dispatches an unbound diagnosis with the selected %s project choice %s",
+  async (instance, model) => {
+    const { diagnoseReviewedGet } = await import("./reviewedGet");
+    const { host } = makeHost();
+    const instanceId = ProviderInstanceId.make(instance);
+    mocks.pinned = false;
+    mocks.preferred.mockReturnValueOnce({ selection: { instanceId, model } });
+    mocks.follow.mockClear();
+    try {
+      await diagnoseReviewedGet(
+        host,
+        { ...item, appId: "t3" },
+        [],
+        "job",
+        new AbortController().signal,
+        vi.fn(),
+        instanceId,
+      );
+      expect(mocks.preferred).toHaveBeenCalledWith(host.config, {
+        instanceId,
+        projectId: "project",
+      });
+      expect(mocks.follow.mock.calls[0]?.[1]).toMatchObject({
+        modelSelection: { instanceId, model },
+      });
+    } finally {
+      mocks.pinned = true;
+    }
+  },
+);
+
+it("does not switch a pinned diagnostic thread to a reconnected account", async () => {
+  const { diagnoseReviewedGet } = await import("./reviewedGet");
+  const { host } = makeHost();
+  mocks.follow.mockClear();
+  await expect(
+    diagnoseReviewedGet(
+      host,
+      { ...item, appId: "t3" },
+      [],
+      "job",
+      new AbortController().signal,
+      vi.fn(),
+      ProviderInstanceId.make("other"),
+    ),
+  ).rejects.toMatchObject({ kind: "needs-account" });
+  expect(mocks.follow).not.toHaveBeenCalled();
+});
+
+it.each(["running", "queued", "waiting"])(
+  "interrupts only the %s recovery on sidebar cancellation even before projection",
+  async (status) => {
+    const { applyReviewedGet } = await import("./reviewedGet");
+    const { host, source, interrupt, cancelQueued } = makeHost();
+    const cancel = new AbortController();
+    const own = (userMessageId: string, status: string) => ({
+      id: "repair",
+      userMessageId,
+      status,
+    });
+    mocks.runs = [
+      (id) => [own(id, status)],
+      (id) => [own(id, "running")],
+      (id) => [own(id, "waiting")],
+      (id) => [own(id, "interrupted")],
+    ];
+    await expect(
+      applyReviewedGet(host, item, null, cancel.signal, () => cancel.abort(), vi.fn()),
+    ).rejects.toThrow();
+    const command = { environmentId: "local", input: { threadId: "get", runId: "repair" } };
+    if (status === "queued") expect(cancelQueued).toHaveBeenCalledExactlyOnceWith(command);
+    else expect(cancelQueued).not.toHaveBeenCalled();
+    expect(interrupt).toHaveBeenCalledExactlyOnceWith(command);
+    expect(actions(source)).toEqual(["reviewedAdapt", "reviewedDiscard"]);
+  },
+);
+
+it("interrupts the running writer on abort and never publishes a racing completion", async () => {
+  const { applyReviewedGet } = await import("./reviewedGet");
+  const { host, source, interrupt } = makeHost();
+  const cancel = new AbortController();
+  mocks.runs = [
+    (userMessageId) => [{ id: "writer", userMessageId, status: "running" }],
+    (userMessageId) => {
+      cancel.abort();
+      expect(interrupt).toHaveBeenCalledExactlyOnceWith({
+        environmentId: "local",
+        input: { threadId: "get", runId: "writer" },
+      });
+      return [{ id: "writer", userMessageId, status: "completed" }];
+    },
+  ];
+  await expect(
+    applyReviewedGet(host, item, null, cancel.signal, vi.fn(), vi.fn()),
+  ).rejects.toThrow();
+  expect(actions(source)).toEqual(["reviewedAdapt", "reviewedDiscard"]);
+});
+
+it("leaves a subsequent ordinary turn and its work alone on late cancellation", async () => {
+  const { applyReviewedGet } = await import("./reviewedGet");
+  const { host, source, interrupt, cancelQueued } = makeHost();
+  const cancel = new AbortController();
+  mocks.runs = [
+    (userMessageId) => [
+      { id: "old", userMessageId, status: "completed" },
+      { id: "user", userMessageId: "ordinary", status: "running" },
+    ],
+  ];
+  await expect(
+    applyReviewedGet(host, item, null, cancel.signal, () => cancel.abort(), vi.fn()),
+  ).rejects.toThrow();
+  expect(interrupt).not.toHaveBeenCalled();
+  expect(cancelQueued).not.toHaveBeenCalled();
+  expect(actions(source)).toEqual(["reviewedAdapt"]);
+});

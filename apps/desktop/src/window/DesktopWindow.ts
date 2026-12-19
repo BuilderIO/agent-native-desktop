@@ -22,7 +22,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Electron from "electron";
 import { confirmDiscardUnsavedEditors, watchUnsavedEditors } from "./UnsavedEditors.ts";
 import { protectWorkspaceWindowClose, registerWorkspaceGuest } from "./WorkspaceAppClose.ts";
-import { forwardWorkspaceAppShortcuts } from "./WorkspaceAppShortcuts.ts";
+import { forwardWorkspaceAppShortcuts, registerPaletteHost } from "./WorkspaceAppShortcuts.ts";
 import { trackEditTarget } from "./EditTarget.ts";
 import { msg } from "gt-i18n";
 
@@ -80,8 +80,10 @@ import { m } from "../i18n/messages.ts";
 import * as DesktopRendererHistory from "../telemetry/DesktopRendererHistory.ts";
 import { makeQuitShortcutHandler } from "./QuitHold.ts";
 import { copyContextMenuImage } from "./ContextMenuImage.ts";
-import { posthogRequestGate } from "../electron/PosthogRequestGate.ts";
+import { openDesignRequestGate } from "../electron/OpenDesignRuntime.ts";
+import { posthogRequestGate, presentonRequestGate } from "../electron/PosthogRequestGate.ts";
 import { installMainWindowRemoteRequestHeaderPolicy } from "./RemoteRequestHeaders.ts";
+import { resolveSpellCheckerLanguages } from "./SpellCheckerLanguages.ts";
 
 const TITLEBAR_HEIGHT = 40;
 // Set by boot.ts for proof launches before any window opens.
@@ -755,6 +757,9 @@ export const make = Effect.gen(function* () {
           );
       }
       webPreferences.disableHtmlFullscreenWindowResize = true;
+      // Default mode keys zoom by host across the partition and resets it to app zoom on every
+      // cross-document commit; isolated keeps each tab's zoom on its own frame across navigations.
+      webPreferences.zoomMode = "isolated";
       if (!appPartition && previewPasskeys.bridgeEnabled) {
         webPreferences.additionalArguments = [
           ...(webPreferences.additionalArguments ?? []),
@@ -880,6 +885,7 @@ export const make = Effect.gen(function* () {
             window: ownerWindow,
             template: menuTemplate,
             ...(params.frame ? { frame: params.frame } : {}),
+            source: Option.some(params.menuSourceType),
           }),
         );
       });
@@ -889,6 +895,7 @@ export const make = Effect.gen(function* () {
     };
     installContextMenu(window, window.webContents);
     trackEditTarget(window.webContents, window.webContents);
+    if (launcherEnabled && environment.platform === "darwin") registerPaletteHost(window);
     window.webContents.on("did-attach-webview", (_event, contents) => {
       installContextMenu(window, contents, true);
       trackEditTarget(window.webContents, contents);
@@ -1193,6 +1200,16 @@ export const make = Effect.gen(function* () {
         callback(permission !== "openExternal" && !isPackageFrame(details.requestingUrl));
       },
     );
+    // macOS's native checker follows the system languages; elsewhere Chromium keeps en-US.
+    if (environment.platform !== "darwin") {
+      const session = window.webContents.session;
+      const spellCheckerLanguages = resolveSpellCheckerLanguages(
+        session.getSpellCheckerLanguages(),
+        yield* electronApp.preferredSystemLanguages,
+        session.availableSpellCheckerLanguages,
+      );
+      if (spellCheckerLanguages) session.setSpellCheckerLanguages(spellCheckerLanguages);
+    }
     window.webContents.on("will-navigate", (event, url) => {
       if (
         isSameOriginRendererNavigation({
@@ -1477,6 +1494,8 @@ export const make = Effect.gen(function* () {
         ),
         isDevelopment: environment.isDevelopment,
         posthogGate: posthogRequestGate,
+        openDesignGate: openDesignRequestGate,
+        presentonGate: presentonRequestGate,
       },
     );
     loadApplication();
@@ -1717,9 +1736,16 @@ export const make = Effect.gen(function* () {
       const window = yield* electronWindow.main;
       if (Option.isNone(window) || window.value.isDestroyed()) return;
       const webContents = window.value.webContents;
+      if (command === "toggleDevTools") {
+        webContents.toggleDevTools();
+        return;
+      }
+      const approved = yield* Effect.promise(() =>
+        confirmDiscardUnsavedEditors([window.value], "reload"),
+      );
+      if (!approved || window.value.isDestroyed() || webContents.isDestroyed()) return;
       if (command === "reload") webContents.reload();
-      else if (command === "forceReload") webContents.reloadIgnoringCache();
-      else webContents.toggleDevTools();
+      else webContents.reloadIgnoringCache();
     }),
     syncAppearance: Effect.gen(function* () {
       const shouldUseDarkColors = yield* electronTheme.shouldUseDarkColors;

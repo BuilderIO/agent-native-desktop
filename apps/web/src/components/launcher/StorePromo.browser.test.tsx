@@ -1,3 +1,5 @@
+import { shuffled, weightedShuffle } from "@agent-native/shell/storeShuffle";
+import { storePalettes } from "./storePalette";
 import { loadStoreFont } from "./storeTestFont";
 import "~/index.css";
 import { sourcePackages } from "@agent-native/shell/sourcePackages";
@@ -10,12 +12,13 @@ import { render } from "../../../test/render";
 import { applyThemeColorPreview, getDefaultThemeColors } from "~/themePalette";
 import { refreshTheme } from "~/hooks/useTheme";
 import { TooltipProvider } from "../ui/tooltip";
-import { FeaturedRail, PromoCard, shuffled } from "./FeaturedRail";
+import { FeaturedRail, PromoCard } from "./FeaturedRail";
+import { editors } from "./library";
 import { LauncherHome } from "./LauncherHome";
 import { hasOpenAppIcon } from "./openAppIcons";
 import { featureImage } from "./StoreArt";
 import { descriptionFor } from "./storeDescriptions";
-import { desktopPromoIds, featuredPitch } from "./storeFeatured";
+import { desktopPromoIds, featuredPitch, featuredStoreApps } from "./storeFeatured";
 import { galleryImages } from "./StoreGallery";
 
 const { source } = vi.hoisted(() => {
@@ -118,6 +121,46 @@ it("fits the longest word in a promo as the title, font and card width change", 
   }
 });
 
+it("gives creative and developer tools a modest lead without locking out other apps", () => {
+  const picks = ["creative", "development", "other"];
+  const leads = picks.map(() => 0);
+  for (let seed = 1; seed <= 3000; seed++) {
+    const first = weightedShuffle(picks, seed, (item) => (item === "other" ? 1 : 1.4))[0]!;
+    const index = picks.indexOf(first);
+    leads[index] = leads[index]! + 1;
+  }
+  for (const count of leads.slice(0, 2)) {
+    expect(count / leads[2]!).toBeGreaterThan(1.2);
+    expect(count / leads[2]!).toBeLessThan(1.6);
+  }
+});
+
+it("rotates featured membership across visits without moving tiles during a visit", () => {
+  const choose = (seed: number) => featuredStoreApps(editors, seed);
+  const seen = new Set<string>();
+  const pairs = new Set<string>();
+  for (let seed = 1; seed <= 24; seed++) {
+    const { hero, recommendations } = choose(seed);
+    expect(choose(seed)).toEqual({ hero, recommendations });
+    expect(hero).toHaveLength(8);
+    expect(hero.every((app) => !!featureImage(app.id))).toBe(true);
+    expect(recommendations.slice(0, 2)).toEqual(hero.slice(0, 2));
+    expect(new Set(recommendations.map((app) => app.id)).size).toBe(recommendations.length);
+    expect(
+      recommendations.some((app) => ["clips", "design", "mail-2", "calendar-2"].includes(app.id)),
+    ).toBe(false);
+    hero.forEach((app) => seen.add(app.id));
+    pairs.add(
+      hero
+        .slice(0, 2)
+        .map((app) => app.id)
+        .join(","),
+    );
+  }
+  expect(seen.size).toBeGreaterThan(8);
+  expect(pairs.size).toBeGreaterThan(1);
+});
+
 it("shuffles a start order from a seed without losing or repeating tiles", () => {
   const items = ["a", "b", "c", "d", "e", "f"];
   const order = shuffled(items, 7);
@@ -126,12 +169,12 @@ it("shuffles a start order from a seed without losing or repeating tiles", () =>
   expect(items).toEqual(["a", "b", "c", "d", "e", "f"]);
 });
 
-it.each([true, false])("rotates and wraps Featured (hero: %s)", async (hero) => {
-  await page.viewport(hero ? 1160 : 480, 400);
+it.each([1160, 480])("rotates and wraps Featured at %i pixels", async (width) => {
+  await page.viewport(width, 400);
   await using screen = await render(
     <div className="@container">
-      <FeaturedRail hero={hero} interval={500}>
-        {(hero ? ["one", "two"] : ["one", "two", "three"]).map((id) => (
+      <FeaturedRail interval={500}>
+        {["one", "two"].map((id) => (
           <PromoCard key={id} id={id} name={id} cta="View" onSelect={vi.fn()} />
         ))}
       </FeaturedRail>
@@ -144,8 +187,7 @@ it.each([true, false])("rotates and wraps Featured (hero: %s)", async (hero) => 
   // The accelerated clock can tick before Chromium finishes a full-width smooth
   // scroll. Exercise real snapping here and smooth navigation in the arrow test.
   rail.style.scrollBehavior = "auto";
-  if (hero)
-    await expect.element(screen.getByRole("button", { name: "Next featured app" })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Next featured app" })).toBeVisible();
   const firstSlot =
     rail.children[1]!.getBoundingClientRect().left - rail.children[0]!.getBoundingClientRect().left;
   expect(firstSlot).toBeGreaterThan(100);
@@ -153,18 +195,24 @@ it.each([true, false])("rotates and wraps Featured (hero: %s)", async (hero) => 
   await expect.poll(() => rail.scrollLeft, { timeout: 6000 }).toBe(0);
 });
 
-it("falls back to search when a featured listing is missing", async () => {
+it("keeps missing listings out of the picks and opens a native mod once", async () => {
   await page.viewport(1280, 800);
   pending();
   await using screen = await render(store("mods"));
   const rail = screen.getByRole("region", { name: "Featured" });
   await expect.element(rail).toBeVisible();
-  await expect.element(rail.getByText("Classic UI")).toBeVisible();
-  await rail.getByRole("button", { name: /Classic UI/ }).click();
-  await expect.element(screen.getByRole("searchbox")).toHaveValue("classic ui");
+  await expect.element(rail.getByText("Classic UI")).not.toBeInTheDocument();
+  const tile = rail.getByRole("button", { name: /Agent Split View/ });
+  await tile.click();
+  await expect.element(screen.getByRole("button", { name: "Back to mods" })).toBeVisible();
+  await screen.getByRole("button", { name: "Back to mods" }).click();
+  await expect.element(tile).toHaveFocus();
+  await expect
+    .element(screen.getByRole("article", { name: "Agent Split View" }))
+    .not.toBeInTheDocument();
 });
 
-it("opens the featured Darkroom install and its two photos from the Mods rail", async () => {
+it("opens the featured Darkroom install and its two photos from the Mods highlights", async () => {
   await page.viewport(1280, 800);
   const patch = editorSourceById("photocraft")!.additionalReviewedPatches!.find(
     (entry) => entry.name === "Darkroom Layout",
@@ -185,9 +233,10 @@ it("opens the featured Darkroom install and its two photos from the Mods rail", 
   const tile = rail.getByRole("button", { name: /Darkroom Layout/ });
   await expect.element(tile).toBeVisible();
   expect(rail.element().querySelector("article button")).toBe(tile.element());
-  expect(
-    rail.element().querySelectorAll("article [data-mod]")[1]?.getAttribute("data-mod"),
-  ).not.toMatch(/craft-/);
+  expect(rail.element().querySelectorAll("article [data-mod]")).toHaveLength(2);
+  await expect
+    .element(screen.getByRole("article", { name: "Darkroom Layout" }))
+    .not.toBeInTheDocument();
   await tile.click();
   await expect.element(screen.getByRole("button", { name: "Get Darkroom Layout" })).toBeEnabled();
   await expect.element(screen.getByRole("searchbox")).toHaveValue("");
@@ -207,11 +256,124 @@ it("opens the featured Darkroom install and its two photos from the Mods rail", 
   await (enlarged.element() as HTMLImageElement).decode();
 });
 
+it("reserves the whole Featured rail and each neighboring pair without changing the picks", () => {
+  const ids = ["excalidraw", "photocraft", "hyperframes", "figcraft"];
+  const featured = storePalettes(ids);
+  const families = featured.map((item) => item.family);
+  expect(new Set(families).size).toBe(ids.length);
+  expect(featured[1]).toEqual(storePalettes(["photocraft"])[0]);
+  for (const pair of [
+    ["lightcraft", "svgedit"],
+    ["design", "squoosh"],
+    ["materialcraft", "cadcraft"],
+  ]) {
+    const colors = storePalettes(pair, featured);
+    expect(new Set([...families, ...colors.map((item) => item.family)]).size).toBe(6);
+    expect(storePalettes(pair, featured.toReversed())).toEqual(colors);
+    const next = storePalettes(["opencode", "code-server"], colors);
+    expect(new Set([...next, ...colors].map((item) => item.family)).size).toBe(4);
+  }
+  expect(storePalettes(["zen:ask-my-tabs"])).toEqual(storePalettes(["zen-ask-my-tabs"]));
+  expect(storePalettes([])).toEqual([]);
+});
+
+it("keeps distinct Store palettes when moving between Discover, Apps and Mods", async () => {
+  await page.viewport(1160, 760);
+  pending();
+  await using screen = await render(store("store"));
+  const colors = (section: Element) =>
+    Array.from(
+      section.querySelectorAll<HTMLElement>("article [data-palette]"),
+      (card) => card.dataset.palette,
+    );
+  const category = () =>
+    screen.getByRole("region", { name: "Creative tools", exact: true }).element();
+  const hero = screen.getByRole("region", { name: "Featured", exact: true }).element();
+  const creative = colors(category());
+  expect(screen.container.querySelector('article [data-art="zen"]')).toBeTruthy();
+  expect(screen.container.querySelector('article [data-art="zed"]')).toBeTruthy();
+  expect(screen.container.querySelector('article [data-art="storybook"]')).toBeNull();
+  expect(creative).toHaveLength(2);
+  expect(new Set([...colors(hero), ...creative]).size).toBe(10);
+  await screen.getByRole("button", { name: "Next featured app" }).click();
+  expect(colors(category())).toEqual(creative);
+  await screen.getByRole("tab", { name: "Apps", exact: true }).click();
+  expect(colors(category())).toEqual(creative);
+  await screen.getByRole("tab", { name: "Mods", exact: true }).click();
+  // oracle-change(apps/web/src/components/launcher/StorePromo.browser.test.tsx): more pairs now appear between compact listings.
+  await expect.poll(() => colors(screen.container).length).toBeGreaterThan(2);
+  const tiles = colors(screen.container);
+  expect(tiles.length % 2).toBe(0);
+  for (let i = 0; i < tiles.length; i += 2) expect(tiles[i]).not.toBe(tiles[i + 1]);
+  const ids = Array.from(screen.container.querySelectorAll("article [data-mod]"), (tile) =>
+    tile.getAttribute("data-mod"),
+  );
+  expect(new Set(ids).size).toBe(ids.length);
+});
+
+it.each(["ltr", "rtl"])(
+  "renders high contrast artwork and action labels at narrow widths in %s",
+  async (dir) => {
+    await page.viewport(390, 800);
+    const cards = ["t3", "storybook", "photocraft", "svgedit", "orca", "excalidraw", "comfyui"];
+    await using screen = await render(
+      <div dir={dir}>
+        {cards.map((id) => (
+          <PromoCard
+            key={id}
+            id={id}
+            name={id}
+            pitch="A sample description"
+            image={featureImage(id)}
+            action={<button type="button">Get</button>}
+            cta="View app"
+            onSelect={vi.fn()}
+          />
+        ))}
+      </div>,
+    );
+    const rgb = (color: string) => color.match(/[\d.]+/g)!.map(Number);
+    function luminance(channels: number[]) {
+      const [r, g, b] = channels.map((value) => {
+        const v = value / 255;
+        return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * b! + 0.05;
+    }
+    function contrast(a: number[], b: number[]) {
+      const first = luminance(a),
+        second = luminance(b);
+      return Math.max(first / second, second / first);
+    }
+    const tiles = screen.container.querySelectorAll("[data-art]");
+    expect(tiles).toHaveLength(cards.length);
+    for (const tile of tiles) {
+      const ends = getComputedStyle(tile).backgroundImage.match(/rgb\([^)]+\)/g)!;
+      expect(ends).toHaveLength(2);
+      const action = getComputedStyle(tile.querySelector("button:last-child")!);
+      const pill = rgb(action.backgroundColor);
+      const alpha = pill[3] ?? 1;
+      for (const end of ends) {
+        const bg = rgb(end);
+        for (const label of tile.querySelectorAll("button:first-child > [id]")) {
+          const style = getComputedStyle(label);
+          expect(style.opacity).toBe("1");
+          expect(contrast(rgb(style.color), bg), label.textContent ?? "").toBeGreaterThanOrEqual(
+            4.5,
+          );
+        }
+        const button = bg.map((value, i) => value * (1 - alpha) + pill[i]! * alpha);
+        expect(contrast(rgb(action.color), button)).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  },
+);
+
 it("shows one full-width Discover hero with top-aligned artwork and working arrows", async () => {
   await page.viewport(1160, 510);
   pending();
   onTestFinished(() => refreshTheme());
-  applyThemeColorPreview(getDefaultThemeColors("dark"), "dark");
+  applyThemeColorPreview(getDefaultThemeColors("dark"), "dark", undefined);
   await using screen = await render(store("store"));
   await loadStoreFont();
   const rail = screen.getByRole("region", { name: "Featured", exact: true });
@@ -233,7 +395,7 @@ it("shows one full-width Discover hero with top-aligned artwork and working arro
     [360, "dark"],
   ] as const) {
     await page.viewport(width, width === 360 ? 540 : 510);
-    applyThemeColorPreview(getDefaultThemeColors(theme), theme);
+    applyThemeColorPreview(getDefaultThemeColors(theme), theme, undefined);
     await expect.poll(left).toBeLessThan(1);
     await page.screenshot({ element: main, path: `test-results/discover-${width}-${theme}.png` });
     const art = image.getBoundingClientRect();
@@ -276,7 +438,7 @@ it("keeps Featured app-only and shows Popular mods with their app icons below th
   expect(featured.element().querySelector('[data-mod], [data-art="t3"]')).toBeNull();
   const popular = screen.getByRole("region", { name: "Popular mods" });
   await expect.element(popular).toBeVisible();
-  const tile = popular.element().querySelector('[data-mod="photocraft-darkroom"]')!;
+  const tile = popular.element().querySelector('[data-mod="zen-agent-split-view"]')!;
   const [photo, icon] = tile.querySelectorAll("img");
   await Promise.all([photo!.decode(), icon!.decode()]);
   const bounds = photo!.getBoundingClientRect();
@@ -285,14 +447,16 @@ it("keeps Featured app-only and shows Popular mods with their app icons below th
   expect(badge.height / bounds.height).toBeCloseTo(0.15);
   expect(bounds.left - badge.left).toBeGreaterThan(0);
   expect(bounds.left - badge.left).toBeCloseTo(badge.bottom - bounds.bottom, 0);
-  await expect.element(popular.getByRole("button", { name: "View Darkroom Layout" })).toBeVisible();
+  await expect
+    .element(popular.getByRole("button", { name: "View Agent Split View" }))
+    .not.toBeInTheDocument();
   await popular.getByRole("button", { name: "View all mods" }).click();
   await expect
     .element(screen.getByRole("tab", { name: "Mods" }))
     .toHaveAttribute("aria-selected", "true");
 });
 
-it("keeps installed and queued mods off Discover and Mods promo rails", async () => {
+it("keeps installed and queued mods off Discover and Mods highlights", async () => {
   await page.viewport(1280, 800);
   pending(
     [sourcePackages["excalidraw-code"], sourcePackages["excalidraw-dark"]].map<ReviewedMod>(
@@ -313,14 +477,14 @@ it("keeps installed and queued mods off Discover and Mods promo rails", async ()
   for (const name of ["Popular mods", "Featured"]) {
     if (name === "Featured") await screen.getByRole("tab", { name: "Mods", exact: true }).click();
     const rail = screen.getByRole("region", { name, exact: true });
-    await expect.element(rail.getByText("Darkroom Layout", { exact: true }).first()).toBeVisible();
+    await expect.element(rail.getByText("Agent Split View", { exact: true }).first()).toBeVisible();
     await expect
       .poll(() => screen.container.querySelectorAll("article [data-mod^=excalidraw-]").length)
       .toBe(0);
   }
 });
 
-it("mixes Craft apps with other editors across the category promos", async () => {
+it("shows two fixed picks and complete wrapping categories in Apps", async () => {
   await page.viewport(1280, 800);
   pending();
   await using screen = await render(store("store"));
@@ -330,25 +494,24 @@ it("mixes Craft apps with other editors across the category promos", async () =>
     const tiles = Array.from(section.element().querySelectorAll("article [data-art]"), (tile) =>
       tile.getAttribute("data-art")!,
     );
-    expect(tiles.length).toBeGreaterThanOrEqual(2);
-    expect(tiles.some((id, i) => id.endsWith("craft") && tiles[i + 1]?.endsWith("craft"))).toBe(
-      false,
-    );
+    expect(tiles).toHaveLength(2);
+    expect(section.element().querySelector(".overflow-x-auto")).toBeNull();
+    expect(tiles).not.toContain("helio");
+    expect(tiles).not.toContain("musescore");
   }
 });
 
-it.each(["openpencil", "openslide", "zen", "brave"])(
-  "opens %s from its Discover promo with a three-image gallery",
+it.each(["openpencil", "opendesign", "openslide", "presenton", "zen", "brave"])(
+  "opens %s from Discover with a three-image gallery",
   async (id) => {
     await page.viewport(1280, 800);
     pending();
     await using screen = await render(store("store"));
-    const rail = screen.getByRole("region", { name: "Featured", exact: true });
-    const tile = rail.element().querySelector<HTMLElement>('[data-art="' + id + '"]')!;
-    expect(tile, id).toBeTruthy();
-    tile.scrollIntoView({ block: "nearest", inline: "center", behavior: "instant" });
-    await Promise.all([...tile.querySelectorAll("img")].map((img) => img.decode()));
-    tile.querySelector("button")!.click();
+    const app = editors.find((entry) => entry.id === id)!;
+    await screen
+      .getByRole("button", { name: new RegExp("^" + app.name + " ") })
+      .first()
+      .click();
     const photos = screen.getByRole("group", { name: "Screenshots" });
     await expect.element(photos).toBeVisible();
     const imgs = Array.from(photos.element().querySelectorAll("img"));

@@ -1,7 +1,6 @@
 import {
   setLauncherChatStyle,
   useLauncherChatStyle,
-  useLauncherPreview,
   type LauncherChatStyle,
 } from "../../lib/appLauncher";
 import { APP_BASE_NAME, IS_AGENT_NATIVE } from "../../branding";
@@ -57,11 +56,10 @@ import { AlwaysOnSettingsRows } from "../alwaysOn/AlwaysOnSettingsRows";
 /** Features still settling in. */
 export function LabsSettingsPanel() {
   const gt = useGT();
-  const launcher = useLauncherPreview();
   return (
     <SettingsPageContainer>
       <SettingsSection id="beta" title={gt("Beta")}>
-        {IS_AGENT_NATIVE && launcher ? <LauncherChatStyleRow /> : null}
+        {IS_AGENT_NATIVE ? <LauncherChatStyleRow /> : null}
         <AlwaysOnSettingsRows />
         {isElectron ? <AiBrowserRow /> : null}
         {IS_AGENT_NATIVE ? <WorkspaceConnectionsRow /> : null}
@@ -370,7 +368,7 @@ function LocalAppEditingRow() {
       serverScoped
       {...searchableSetting("local-app-editing-beta")}
       settingKeys={["localAppEditingEnabled"]}
-      description={gt("Edit and preview built-in app code on this desktop.")}
+      description={gt("Edit app code on this desktop.")}
       control={
         <ScopedSwitch
           settingKeys={["localAppEditingEnabled"]}
@@ -425,7 +423,7 @@ function BoringSidebarMultilineRow() {
       devicePreference
       className="px-0 py-2 sm:px-0"
       description={gt(
-        "Show folder threads on two lines: the title, then the branch, pull request, and agent.",
+        "Show folder threads on two lines: the title, then the items you place on the sidebar thread card in Appearance.",
       )}
       control={
         <Switch

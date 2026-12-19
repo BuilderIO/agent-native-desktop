@@ -1,4 +1,4 @@
-import { FLUSH_EDITORS_EVENT } from "@agent-native/shell/unsavedEditors";
+import { FLUSH_EDITORS_EVENT, reloadEditorFrame } from "@agent-native/shell/unsavedEditors";
 
 const TIMEOUT_MS = 400;
 let syncCount = 0;
@@ -28,6 +28,67 @@ export function connectEditorDirty(
   origin: string,
   channel: string,
 ): () => void {
+  const probe = dirtyProbe(host, frame, origin, channel);
+  const onFlush = (event: Event) => {
+    (event as CustomEvent<{ pending: Promise<boolean>[] }>).detail.pending.push(probe.sync());
+  };
+  host.addEventListener(FLUSH_EDITORS_EVENT, onFlush);
+  return () => {
+    probe.disconnect();
+    host.removeEventListener(FLUSH_EDITORS_EVENT, onFlush);
+    frame.removeAttribute("data-unsaved-changes");
+  };
+}
+
+// Ask exactly the frame about to be remounted, including a hidden tab from
+// another conversation. Never trust an earlier flush or a different frame.
+export async function editorSaved(id: string) {
+  return !!(await savedFrame(id));
+}
+
+async function savedFrame(id: string) {
+  const frames = () =>
+    [...document.querySelectorAll<HTMLIFrameElement>("iframe[data-editor-id]")].filter(
+      (frame) => frame.dataset.editorId === id,
+    );
+  const [frame, other] = frames();
+  if (!frame || other || (id !== "photocraft" && frame.dataset.unsavedChanges === "true"))
+    return false;
+  const src = frame.src;
+  const url = URL.parse(src);
+  if (!url || url.origin === "null") return false;
+  const probe = dirtyProbe(
+    window,
+    frame,
+    url.origin,
+    dirtyChannel(id, false) ?? "agent-native:dirty",
+  );
+  try {
+    if (!(await probe.sync())) return false;
+    const current = frames();
+    return (
+      current.length === 1 &&
+      current[0] === frame &&
+      frame.src === src &&
+      frame.dataset.unsavedChanges === "false" &&
+      frame
+    );
+  } catch {
+    return false;
+  } finally {
+    probe.disconnect();
+  }
+}
+
+// Keep the iframe (and its beforeunload handler) intact. A copy is never a reload target.
+export async function refreshPhotoCraft(current: () => boolean) {
+  const frame = await savedFrame("photocraft");
+  if (!frame || !current()) return false;
+  reloadEditorFrame(frame);
+  return true;
+}
+
+function dirtyProbe(host: Window, frame: HTMLIFrameElement, origin: string, channel: string) {
   const waiting = new Map<number, (dirty: boolean) => void>();
   const onMessage = (event: MessageEvent) => {
     const data = event.data as { channel?: unknown; syncId?: unknown; dirty?: unknown } | null;
@@ -57,14 +118,9 @@ export function connectEditorDirty(
       if (guest) guest.postMessage({ channel, syncId }, origin);
       else settle(undefined);
     });
-  const onFlush = (event: Event) => {
-    (event as CustomEvent<{ pending: Promise<boolean>[] }>).detail.pending.push(sync());
-  };
   host.addEventListener("message", onMessage as EventListener);
-  host.addEventListener(FLUSH_EDITORS_EVENT, onFlush);
-  return () => {
-    host.removeEventListener("message", onMessage as EventListener);
-    host.removeEventListener(FLUSH_EDITORS_EVENT, onFlush);
-    frame.removeAttribute("data-unsaved-changes");
+  return {
+    sync,
+    disconnect: () => host.removeEventListener("message", onMessage as EventListener),
   };
 }

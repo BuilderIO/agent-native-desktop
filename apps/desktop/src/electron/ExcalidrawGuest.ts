@@ -1,5 +1,5 @@
 import type { WebContents } from "electron";
-import type { EditorContent } from "@t3tools/contracts";
+import type { EditorContent, EditorSceneUpdate } from "@t3tools/contracts";
 
 // Serialized once into a direct editor frame. All content travels as structured
 // data on the port, never as script, clipboard writes or access to Electron.
@@ -48,6 +48,7 @@ function installDrawing(origin: string, url: string) {
     strokeColor?: string;
     backgroundColor?: string;
     originalText?: string;
+    locked?: boolean;
     fontSize?: number;
     fontFamily?: number;
     lineHeight?: number;
@@ -215,7 +216,7 @@ function installDrawing(origin: string, url: string) {
   let sceneApi:
     | {
         read(): { available: true; background?: string | undefined; elements: object[] };
-        update(changes: SceneChange[]): boolean;
+        update(changes: EditorSceneUpdate[]): boolean;
         // True while the person is typing in one of these elements or in a label inside one:
         // Excalidraw's open text editor writes its own text back when it closes.
         editing(ids: string[]): boolean;
@@ -224,14 +225,14 @@ function installDrawing(origin: string, url: string) {
         background(color: string): boolean;
       }
     | undefined;
-  type SceneChange = {
-    id: string;
-    find?: string;
-    text?: string;
-    strokeColor?: string;
-    backgroundColor?: string;
-    customData?: Record<string, unknown>;
-  };
+  const textControls = {
+    fontSize: "changeFontSize",
+    textAlign: "changeTextAlign",
+    verticalAlign: "changeVerticalAlign",
+  } as const;
+  const controlKeys = Object.keys(textControls) as (keyof typeof textControls)[];
+  const hasTextControl = (change: EditorSceneUpdate) =>
+    controlKeys.some((key) => change[key] !== undefined);
   let anchors: ReturnType<typeof uniqueAnchors> | undefined;
   type Anchor = Box & { id: string; version: number };
   type RelativeInsert = {
@@ -311,7 +312,15 @@ function installDrawing(origin: string, url: string) {
   function connectBoard(root: HTMLElement) {
     // Both editors lack a public integration API. Only adapt the component owning this board.
     type Position = { x: number; y: number };
-    type Shortcut = { keyTest?: (event: KeyboardEvent, ...args: unknown[]) => boolean };
+    type Shortcut = {
+      keyTest?: (event: KeyboardEvent, ...args: unknown[]) => boolean;
+      perform?(
+        elements: SceneElement[],
+        state: object,
+        value: number | string,
+        app: object,
+      ): { elements?: SceneElement[] } | undefined;
+    };
     type Editor = {
       onChangeEmitter?: { once?(callback: () => void): void; on?(callback: () => void): unknown };
       actionManager?: { actions?: Record<string, Shortcut> };
@@ -474,6 +483,11 @@ function installDrawing(origin: string, url: string) {
                   type: bound.type,
                 })),
               }),
+              ...(item.type === "text" && {
+                fontSize: item.fontSize,
+                textAlign: item.textAlign,
+                ...(item.containerId && { verticalAlign: item.verticalAlign }),
+              }),
               strokeColor: item.strokeColor,
               backgroundColor: item.backgroundColor,
               ...(item.customData && { customData: clean(item.customData) }),
@@ -505,7 +519,18 @@ function installDrawing(origin: string, url: string) {
           for (const change of changes) {
             const item = byId.get(change.id);
             if (!item || next.has(change.id)) return false;
-            if (change.text !== undefined && item.type !== "text") return false;
+            if ((change.text !== undefined || hasTextControl(change)) && item.type !== "text")
+              return false;
+            if (hasTextControl(change)) {
+              const parent = item.containerId ? byId.get(item.containerId) : undefined;
+              if (
+                item.locked ||
+                parent?.locked ||
+                (item.containerId && !parent) ||
+                (change.verticalAlign !== undefined && (!parent || parent.type === "arrow"))
+              )
+                return false;
+            }
             // Reads stop at 10,000 characters, so longer text cannot be rewritten without losing its end.
             if (change.text !== undefined && (item.originalText ?? item.text ?? "").length > 10000)
               return false;
@@ -528,7 +553,7 @@ function installDrawing(origin: string, url: string) {
           // After every change is known, so a shape restyled in the same call keeps its new style.
           for (const change of changes) {
             const text = next.get(change.id);
-            if (change.text === undefined || !text?.fontSize) continue;
+            if (change.text === undefined || !text?.fontSize || hasTextControl(change)) continue;
             const lineHeight = text.fontSize * (text.lineHeight ?? 1.25);
             const box = text.containerId
               ? (next.get(text.containerId) ?? byId.get(text.containerId))
@@ -576,6 +601,43 @@ function installDrawing(origin: string, url: string) {
                 : text.verticalAlign === "bottom"
                   ? spareY
                   : spareY / 2);
+          }
+          // Run the same actions as the text palette. They can resize containers and
+          // move bound arrows in place, so stage them away from the live drawing.
+          // Use the requested IDs, never a selection changed since the prompt.
+          const styled = changes.filter(hasTextControl);
+          if (styled.length) {
+            let staged = structuredClone(live.map((item) => next.get(item.id) ?? item));
+            for (const change of styled) {
+              for (const key of controlKeys) {
+                const value = change[key];
+                if (value === undefined) continue;
+                const action = editor.actionManager?.actions?.[textControls[key]];
+                const map = new Map(staged.map((el) => [el.id, el]));
+                const result = action?.perform?.(
+                  staged,
+                  {
+                    ...editor.state,
+                    selectedElementIds: { [change.id]: true },
+                    editingTextElement: null,
+                  },
+                  value,
+                  {
+                    scene: {
+                      getContainerElement: (el: SceneElement) =>
+                        el.containerId ? map.get(el.containerId) : null,
+                      getNonDeletedElementsMap: () => map,
+                    },
+                  },
+                );
+                if (result?.elements?.find((el) => el.id === change.id)?.[key] !== value)
+                  return false;
+                staged = result.elements;
+              }
+            }
+            for (const item of staged) {
+              if (item.version !== byId.get(item.id)?.version) next.set(item.id, item);
+            }
           }
           // Deleted elements stay in the scene array so Undo and collaboration keep working.
           const all = (
@@ -643,6 +705,13 @@ function installDrawing(origin: string, url: string) {
             count: picked.length,
             types: clip([...new Set(picked.map((el) => el.type ?? "element"))].join(","), 256),
             elementIds: clip(ids.join(","), 256),
+            ...(picked.length === 1 &&
+              first.type === "text" && {
+                fontSize: first.fontSize,
+                textAlign: first.textAlign,
+                strokeColor: first.strokeColor,
+                ...(first.containerId && { verticalAlign: first.verticalAlign }),
+              }),
             ...(text && { text: clip(text, 256) }),
             bounds: [left, top, right - left, bottom - top].map(Math.round).join(","),
           },

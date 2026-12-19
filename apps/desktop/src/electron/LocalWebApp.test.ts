@@ -7,6 +7,7 @@ import * as NodePath from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import {
   createLocalWebApp,
+  createLocalWebModStore,
   installLocalWebRuntime,
   localWebEnv,
   privateSocketDirectory,
@@ -31,7 +32,9 @@ const http = require("node:http");
 const at = process.argv.indexOf("--unix-sock");
 if (process.argv.includes("--helper")) require("node:fs").writeFileSync("helper.pid", String(require("node:child_process").spawn(process.execPath, ["-e", "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000);"], { stdio: "ignore" }).pid));
 http.createServer((req, res) => {
-  if (req.url === "/healthz") return res.end("ok");
+  if (req.url === "/healthz") { if (globalThis.sick) { res.writeHead(502); return res.end("bad gateway"); } return res.end("ok"); }
+  if (req.url === "/sick") { globalThis.sick = true; return res.end("sick"); }
+  if (req.url === "/well") { globalThis.sick = false; return res.end("well"); }
   if (req.url === "/exit") process.exit(1);
   res.writeHead(200, { "content-type": "text/html" });
   res.end("<html><head></head><body>" + JSON.stringify({ cookie: req.headers.cookie ?? "", home: process.env.HOME, args: process.argv.slice(2), env: Object.keys(process.env).sort() }) + "</body></html>");
@@ -98,6 +101,7 @@ const start = (app = createLocalWebApp(base, manifest)) =>
           allowedReadOrigins?: readonly string[];
         };
         exited: Promise<void>;
+        health: () => Promise<"up" | "down">;
         stop(): Promise<void>;
       }>;
     }
@@ -210,6 +214,20 @@ it("starts on a private socket behind the token gateway and cleans up on stop", 
   delete process.env.MEMOS_PORT;
 });
 
+it("reports the health of the server it launched: down on a 502 while alive, up on recovery, down after exit", async () => {
+  const server = await start();
+  const ask = (path: string) => fetch(server.origin + path, { headers: server.guest.headers });
+  expect(await server.health()).toBe("up");
+  await ask("/sick");
+  expect(await server.health()).toBe("down");
+  await ask("/well");
+  expect(await server.health()).toBe("up");
+  await ask("/exit").catch(() => undefined);
+  await server.exited;
+  expect(await server.health()).toBe("down");
+  await server.stop();
+});
+
 it("force-stops an app that ignores the stop signal and still removes its private socket", async () => {
   const stuck: LocalWebManifest = {
     ...manifest,
@@ -292,6 +310,19 @@ it("adds a mod only after it is turned on, and turning it off restores the stock
   await expect(app.setMod("nope", true)).rejects.toThrow("Unknown mod.");
 });
 
+it("persists sibling choices submitted together and recovers the exact set after restart", async () => {
+  const catalog = async () =>
+    ["check-anchors", "check-overlaps"].map((id) => ({ id, name: id, description: "" }));
+  const store = createLocalWebModStore(base, catalog);
+  await Promise.all([store.setMod("check-anchors", true), store.setMod("check-overlaps", true)]);
+  expect((await createLocalWebModStore(base, catalog).enabled()).map((mod) => mod.id)).toEqual([
+    "check-anchors",
+    "check-overlaps",
+  ]);
+  await store.setMod("check-anchors", false);
+  expect((await store.enabled()).map((mod) => mod.id)).toEqual(["check-overlaps"]);
+});
+
 it("offers changes written to the app's custom folder as one more mod", async () => {
   const app = createLocalWebApp(base, manifest);
   const custom = NodePath.join(base, "custom");
@@ -320,20 +351,24 @@ it("removes only the installed release, never the notes", async () => {
   expect(await NodeFSP.readFile(NodePath.join(profile, "notes.db"), "utf8")).toBe("notes");
 });
 
-it("refuses a socket path too long for the platform", async () => {
+it("falls back to a short private folder when the temporary folder is too long for a socket", async () => {
   const long = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "l-"));
   const deep = NodePath.join(long, "x".repeat(60), "y".repeat(60));
   await NodeFSP.mkdir(deep, { recursive: true });
   const saved = process.env.TMPDIR;
   process.env.TMPDIR = deep;
+  let folder: string | undefined;
   try {
-    await expect(privateSocketDirectory()).rejects.toThrow(
-      "The temporary folder path is too long for a private socket.",
-    );
+    const result = await privateSocketDirectory();
+    folder = result.folder;
+    expect(result.socket.startsWith("/tmp/anw-")).toBe(true);
+    expect(Buffer.byteLength(result.socket)).toBeLessThanOrEqual(90);
+    expect((await NodeFSP.stat(folder)).mode & 0o777).toBe(0o700);
     expect(await NodeFSP.readdir(deep)).toEqual([]);
   } finally {
     if (saved === undefined) delete process.env.TMPDIR;
     else process.env.TMPDIR = saved;
+    if (folder) await NodeFSP.rm(folder, { recursive: true, force: true });
     await NodeFSP.rm(long, { recursive: true, force: true });
   }
 });

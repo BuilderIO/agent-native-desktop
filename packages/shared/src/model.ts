@@ -99,13 +99,8 @@ function canonicalModelSelectionOptions(
         selection.value,
       ],
     ),
-    (
-      [leftId, leftValue]: readonly [id: string, value: string | boolean],
-      [rightId, rightValue]: readonly [id: string, value: string | boolean],
-    ) => {
-      const idOrder = leftId.localeCompare(rightId);
-      return idOrder !== 0 ? idOrder : String(leftValue).localeCompare(String(rightValue));
-    },
+    // Stable sort: readers use the first entry for an id, so same-id order must survive.
+    ([leftId], [rightId]) => (leftId < rightId ? -1 : leftId > rightId ? 1 : 0),
   );
 }
 
@@ -128,12 +123,13 @@ export function modelSelectionsEqual(left: ModelSelection, right: ModelSelection
  * `fastMode: false` for models with a fast toggle while mobile omits it, so off counts as unset.
  */
 export function draftModelPickMatchesThread(pick: ModelSelection, thread: ModelSelection): boolean {
-  const withoutFastModeOff = (selection: ModelSelection) =>
-    createModelSelection(
-      selection.instanceId,
-      selection.model,
-      selection.options?.filter((option) => option.id !== "fastMode" || option.value !== false),
-    );
+  const withoutFastModeOff = (selection: ModelSelection) => {
+    const fastMode = selection.options?.find((option) => option.id === "fastMode");
+    return createModelSelection(selection.instanceId, selection.model, [
+      ...(selection.options?.filter((option) => option.id !== "fastMode") ?? []),
+      ...(fastMode !== undefined && fastMode.value !== false ? [fastMode] : []),
+    ]);
+  };
   return modelSelectionsEqual(withoutFastModeOff(pick), withoutFastModeOff(thread));
 }
 
@@ -640,24 +636,4 @@ export function modelChatStyle(
     if (driver && ["codex", "codex-acp", "openai", "chatgpt"].includes(driver)) return "chatgpt";
   }
   return undefined;
-}
-
-// Filter suggestions only. A stored thread must still describe exactly what it ran.
-export function isCurrentChatModel(slug: string, label?: string): boolean {
-  const id = slug.toLowerCase();
-  if (/(?:^|[/:. (])(?:o[134]|(?:chat)?gpt-?4o|claude[- ][1-4])(?:$|[-.:@ )])/.test(id))
-    return false;
-  const match =
-    /(?:^|[/:. (])(?:(chatgpt|gpt)[- ]?|(?:claude[- ])?(opus|sonnet|haiku)[- ])(\d+)(?:[.-](\d{1,2})(?!\d))?/.exec(
-      id,
-    );
-  if (match) {
-    const major = Number(match[3]);
-    const minor = Number(match[4] ?? 0);
-    return match[1]
-      ? major > 6 || (major === 6 && minor >= 2)
-      : major > 5 || (major === 5 && minor >= 5);
-  }
-  if (label && label !== slug) return isCurrentChatModel(label);
-  return true;
 }

@@ -1,5 +1,6 @@
 // @effect-diagnostics globalFetch:off -- The synthetic pane stub approves the mocked device endpoint.
 // @effect-diagnostics globalFetchInEffect:off -- The synthetic pane stub approves the mocked device endpoint.
+import { ManagedProjectFolders } from "../project/ManagedProjectFolders.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
@@ -294,6 +295,7 @@ function buildHarness(options: {
 
   return McpHttpServer.layerAgentNativeAppsToolkit.pipe(
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+    Layer.provide(Layer.mock(ManagedProjectFolders)({ namedProjectsRoot: "/projects" })),
     Layer.provideMerge(AgentNativeApps.layer),
     Layer.provideMerge(AppActionApprovalState.layer),
     Layer.provideMerge(paneLayer),
@@ -331,6 +333,44 @@ function buildHarness(options: {
 }
 
 describe("workspace account switch isolation through real handlers", () => {
+  it.live(
+    "opens live Decks panes by either id without granting data tools or caching access",
+    () => {
+      const secrets = new Map<string, Uint8Array>();
+      return Effect.gen(function* () {
+        const apps = yield* AgentNativeApps.AgentNativeApps;
+        const input = { apps: [{ path: "/mail-2", name: "Mail" }], account: "first" };
+        expect(apps.findPane("slides")).toBeUndefined();
+        yield* apps.setCatalog({
+          ...input,
+          sessionPanePaths: ["/decks-2", "/brain-2", "/other-2", "/dispatch/../decks-2"],
+        });
+        for (const app of ["slides", "decks-2", "Decks"]) {
+          const opened = yield* tool("agent_native_app_open", { app });
+          expect(opened.isError).not.toBe(true);
+          expect(opened.structuredContent).toMatchObject({
+            app: "slides",
+            url: "https://labs.agent-native.com/decks-2",
+          });
+          expect(apps.find(app)).toBeUndefined();
+        }
+        expect(apps.list().map((app) => app.app)).toEqual(["mail"]);
+        expect(apps.findPane("brain")?.app).toBe("brain");
+        expect(apps.findPane("analytics")).toBeUndefined();
+        expect(apps.findPane("other")).toBeUndefined();
+        const stored = new TextDecoder().decode(secrets.get("agent-native-desktop-catalog"));
+        expect(stored).toContain("/mail-2");
+        expect(stored).not.toContain("decks-2");
+        expect(stored).not.toContain("brain-2");
+        yield* apps.setCatalog({ ...input, account: null });
+        expect((yield* tool("agent_native_app_open", { app: "slides" })).isError).toBe(true);
+        expect(apps.findPane("brain")).toBeUndefined();
+        yield* apps.setCatalog({ ...input, account: "second" });
+        expect(apps.findPane("decks-2")).toBeUndefined();
+      }).pipe(Effect.provide(buildHarness({ secrets })), Effect.scoped);
+    },
+  );
+
   it.live(
     "isolates pending old read and tool approvals across disconnect, delayed completion, and new-account actions",
     () =>

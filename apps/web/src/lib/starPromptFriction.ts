@@ -3,6 +3,13 @@ const FRICTION_AT_KEY = "t3code:github-star-prompt:friction-at";
 export const STAR_PROMPT_FRICTION_COOLDOWN_MS = 15 * 60_000;
 
 let lastFrictionAt = 0;
+const listeners = new Set<() => void>();
+
+/** Lets a visible star request withdraw itself when something goes wrong after it appears. */
+export function onStarPromptFriction(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
 
 function readStoredFrictionAt(): number {
   try {
@@ -25,6 +32,7 @@ export function recordStarPromptFriction(now = Date.now()): void {
       window.localStorage?.setItem(FRICTION_AT_KEY, String(lastFrictionAt));
     }
   } catch {}
+  for (const listener of listeners) listener();
 }
 
 export function isStarPromptFrictionCoolingDown(now = Date.now()): boolean {

@@ -1,3 +1,4 @@
+import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeUtil from "node:util";
 import { AgentScope } from "@t3tools/shared/AgentScope";
@@ -477,7 +478,10 @@ function piApprovalRequestKind(title: string): "command" | "file-change" | "perm
   ) {
     return "file-change";
   }
-  if (toolName !== undefined && /^mcp__t3[-_]code__agent_native_/.test(toolName)) {
+  if (
+    toolName !== undefined &&
+    /^mcp__t3[-_]code__(?:agent_native_|app_install_mod$)/.test(toolName)
+  ) {
     return "permission";
   }
   return "command";
@@ -3519,7 +3523,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             images.push({
               type: "image",
               data: Buffer.from(bytes).toString("base64"),
-              mimeType: attachment.mimeType,
+              mimeType: imageMimeTypeFromBytes(bytes) ?? attachment.mimeType,
             });
           }
         }

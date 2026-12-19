@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Isolated developer tool preferences and UI assets live in Electron main.
 import * as Electron from "electron";
+import { attachAppView } from "../window/WorkspaceAppShortcuts.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
@@ -26,6 +27,7 @@ import {
   startDeveloperToolControllerServer,
   type DeveloperToolControllerServer,
   type DeveloperToolControllerState,
+  type DeveloperToolViewportCheckEntry,
 } from "./DeveloperToolsControllerServer.ts";
 import {
   UNPRIVILEGED_WEB_PREFERENCES,
@@ -317,6 +319,98 @@ function applyViewportBounds(
   return { x, y: area.y, width, height: area.height };
 }
 
+const VIEWPORT_CHECK_WORLD_ID = 1999;
+const VIEWPORT_CHECK_ORDER: readonly DeveloperToolViewportPreset[] = [
+  "mobile",
+  "tablet",
+  "desktop",
+];
+
+// Runs in an isolated world. Waits until the page is laid out at the expected CSS width, then
+// reports sideways overflow in the page and in same-origin child frames (Storybook renders
+// stories in a preview iframe). Anything it cannot read comes back as checked:false with a
+// reason, never as a pass. Cross-origin frames are never touched: contentDocument is null.
+function viewportCheckScript(expectedWidth: number): string {
+  return `(async () => {
+  const expected = ${JSON.stringify(Math.round(expectedWidth))};
+  const root = document.documentElement;
+  const frame = () => new Promise((resolve) => {
+    const timer = setTimeout(resolve, 100);
+    requestAnimationFrame(() => { clearTimeout(timer); resolve(); });
+  });
+  const deadline = Date.now() + 800;
+  let steady = 0;
+  while (Date.now() < deadline && steady < 2) {
+    await frame();
+    steady = Math.abs(root.clientWidth - expected) <= 1 ? steady + 1 : 0;
+  }
+  const width = root.clientWidth;
+  const unchecked = (reason) => ({ width, overflowPx: 0, offenders: [], checked: false, reason });
+  if (Math.abs(width - expected) > 1) return unchecked("The page did not resize");
+  if (document.readyState !== "complete" || !document.body) return unchecked("The page is still loading");
+  const label = (el) => {
+    const id = el.id ? "#" + CSS.escape(el.id) : "";
+    const cls = typeof el.className === "string" ? el.className.trim().split(/\\s+/).filter(Boolean).slice(0, 2) : [];
+    return (el.localName + id + cls.map((c) => "." + CSS.escape(c)).join("")).slice(0, 80);
+  };
+  const measure = (doc, prefix) => {
+    const win = doc.defaultView;
+    const docWidth = doc.documentElement.clientWidth;
+    const clipped = (el) => {
+      for (let p = el.parentElement; p; p = p.parentElement) {
+        if (win.getComputedStyle(p).overflowX !== "visible") return true;
+      }
+      return false;
+    };
+    const all = doc.body.querySelectorAll("*");
+    const found = [];
+    let content = 0;
+    for (let i = 0; i < Math.min(all.length, 4000); i++) {
+      const el = all[i];
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0 && !/^(script|style|link|meta|noscript)$/.test(el.localName)) content++;
+      if (r.width === 0 || r.right <= docWidth + 1) continue;
+      if (win.getComputedStyle(el).position === "fixed" || clipped(el)) continue;
+      found.push({ selector: prefix + label(el), overflowPx: Math.ceil(r.right - docWidth) });
+    }
+    return { docWidth, content, overflowPx: Math.max(0, doc.documentElement.scrollWidth - docWidth), offenders: found };
+  };
+  const top = measure(document, "");
+  if (top.content === 0) return unchecked("The page has no visible content");
+  let overflowPx = top.overflowPx;
+  let offenders = top.offenders;
+  let frameWidth;
+  const area = width * root.clientHeight;
+  for (const f of document.querySelectorAll("iframe")) {
+    const box = f.getBoundingClientRect();
+    if (box.width === 0 || box.height === 0) continue;
+    const main = box.width * box.height >= area * 0.25;
+    let doc = null;
+    try { doc = f.contentDocument; } catch { doc = null; }
+    if (!doc || !doc.documentElement || !doc.body) {
+      if (main) return unchecked("The main frame is not readable from here");
+      continue;
+    }
+    if (doc.readyState !== "complete") {
+      if (main) return unchecked("The main frame is still loading");
+      continue;
+    }
+    const cls = doc.body.classList;
+    if (cls.contains("sb-show-errordisplay")) return unchecked("The story failed to render");
+    if (cls.contains("sb-show-preparing-story") || cls.contains("sb-show-preparing-docs")) {
+      return unchecked("The story is still loading");
+    }
+    const inner = measure(doc, "preview ");
+    if (main && inner.content === 0) return unchecked("The story frame has no visible content");
+    if (main) frameWidth = inner.docWidth;
+    overflowPx = Math.max(overflowPx, inner.overflowPx);
+    offenders = offenders.concat(inner.offenders);
+  }
+  offenders.sort((a, b) => b.overflowPx - a.overflowPx);
+  return { width, ...(frameWidth === undefined ? {} : { frameWidth }), overflowPx, offenders: offenders.slice(0, 5), checked: true };
+})()`;
+}
+
 interface InternalDeveloperToolTab extends DeveloperToolTabHandle {
   mods(): Promise<readonly DeveloperToolModState[]>;
   setMod(modId: string, enabled: boolean): Promise<readonly DeveloperToolModState[]>;
@@ -367,7 +461,7 @@ function createDeveloperToolTab(
   function ensureChildView(window: Electron.BrowserWindow, view: Electron.WebContentsView): void {
     const children = window.contentView.children ?? [];
     if (!children.includes(view)) {
-      window.contentView.addChildView(view);
+      attachAppView(window, view);
     }
   }
 
@@ -908,6 +1002,44 @@ function createDeveloperToolTab(
             session.viewport = viewport;
             layout(session);
             return controllerStateOf(session);
+          }),
+        onViewportCheck: () =>
+          runTargetOp(session, async () => {
+            if (!session.enabledMods.includes(viewportModIdFor(id))) {
+              throw new Error("Enable the Responsive Viewport Bar mod to check the layout.");
+            }
+            const target = session.activeTarget;
+            const view = target?.targetView;
+            if (!target || !view || view.webContents.isDestroyed()) {
+              throw new Error("Open a page in a tab to check its layout.");
+            }
+            const original = session.viewport;
+            const check: DeveloperToolViewportCheckEntry[] = [];
+            try {
+              for (const viewport of VIEWPORT_CHECK_ORDER) {
+                // A disconnect, tab change or window close mid-check must not report on another page.
+                if (
+                  session.activeTarget !== target ||
+                  session.controller.signal.aborted ||
+                  view.webContents.isDestroyed()
+                ) {
+                  throw new Error("The page changed while checking. Try again.");
+                }
+                session.viewport = viewport;
+                layout(session);
+                const zoom = view.webContents.getZoomFactor();
+                const expectedWidth = view.getBounds().width / (zoom > 0 ? zoom : 1);
+                const measured = (await view.webContents.executeJavaScriptInIsolatedWorld(
+                  VIEWPORT_CHECK_WORLD_ID,
+                  [{ code: viewportCheckScript(expectedWidth) }],
+                )) as Omit<DeveloperToolViewportCheckEntry, "viewport">;
+                check.push({ viewport, ...measured });
+              }
+            } finally {
+              session.viewport = original;
+              if (current === session) layout(session);
+            }
+            return { state: controllerStateOf(session), check };
           }),
         ...(id === "chrome-devtools"
           ? {

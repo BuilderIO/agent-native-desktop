@@ -1,3 +1,5 @@
+import { registerAppCaptureTarget } from "@agent-native/shell";
+import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
 import { EnvironmentId } from "@t3tools/contracts";
 import { DateTime } from "effect";
 import { Atom, AsyncResult } from "effect/reactivity";
@@ -13,6 +15,15 @@ import { SourceTurnStatus } from "./SourceTurnStatus";
 import "~/index.css";
 
 const source = vi.hoisted(() => vi.fn());
+vi.mock("./library", async (original) => {
+  const library = await original<typeof import("./library")>();
+  return {
+    ...library,
+    liveTab: (id: string) =>
+      library.liveTab(id) ??
+      (library.visibleChatEditor() === id ? { url: "about:blank" } : undefined),
+  };
+});
 vi.mock("./sourceTurn", async (original) => {
   const module = await original<typeof import("./sourceTurn")>();
   return { ...module, settledSourceTurns: vi.fn(module.settledSourceTurns) };
@@ -141,14 +152,47 @@ async function preparedChat() {
   return host;
 }
 
-async function applySource(visibleThreadId: string, threadId: string, requestId: string) {
+async function applySource(
+  visibleThreadId: string,
+  threadId: string,
+  requestId: string,
+  appId = app,
+) {
+  const runId = "run:" + requestId;
+  const projectId = "project";
+  const shell = Atom.make({
+    projectId,
+    runtime: { activeRunId: runId },
+    interactionMode: "default",
+    runtimeMode: "auto",
+  });
+  const detail = Atom.make({ projection: { messages: [{ id: requestId, runId, role: "user" }] } });
+  using _shell = vi
+    .spyOn(environmentThreadShells, "threadShellAtom")
+    .mockReturnValue(shell as never);
+  using _detail = vi
+    .spyOn(environmentThreadDetails, "quietThreadAtom")
+    .mockReturnValue(detail as never);
+  using _target = {
+    [Symbol.dispose]: registerAppCaptureTarget({
+      key: "editor:" + appId,
+      appId,
+      appName: appId,
+      kind: "editor-frame",
+      token: requestId,
+    }),
+  };
   using _bridge = stubGlobal("desktopBridge", { getClientPlatform: () => "darwin" });
   commands.mockClear();
   pending.requests = Atom.make(
     AsyncResult.success({
       type: "request",
       connectionId: "connection",
-      request: { requestId, threadId, input: { operation: "applySource" } },
+      request: {
+        requestId,
+        threadId,
+        input: { operation: "applySource", projectId, appId, runId, messageId: requestId },
+      },
     }),
   );
   await using _view = await render(
@@ -177,7 +221,7 @@ it.each(["tool", "completion"])(
       if (flow === "tool") {
         expect(await applySource("chat", "chat", flow)).toEqual({
           applied: false,
-          reason: "changed",
+          reason: "baseline",
         });
       } else {
         await using screen = await render(status(flow, "chat"));
@@ -325,7 +369,7 @@ it("keeps Review for a source chat turn whose late baseline read finds edits", a
     released.resolve();
     expect(await applySource("chat", "chat", "late")).toEqual({
       applied: false,
-      reason: "changed",
+      reason: "baseline",
     });
     expect(host.patches).toEqual([]);
     expect(host.dirty).toBe(added);
@@ -349,7 +393,7 @@ it("builds nothing when the tab closes while the build waits on a late baseline 
     setEditor(null);
     host.lock = undefined;
     released.resolve();
-    expect(await reply).toEqual({ applied: false, reason: "failed" });
+    expect(await reply).toEqual({ applied: false, reason: "stale" });
     expect(sourceBaseline("late", app, checkout)?.digest).toBe("");
     expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "editorReview" }));
     expect(host.patches).toEqual([]);
@@ -513,7 +557,7 @@ it("reports a save as not yet loaded while the open app still shows the old buil
     await using tab = await render(<PendingTab />);
     dirty = added;
     using _timers = fakeTimers();
-    const reply = applySource("qa", "qa", "save");
+    const reply = applySource("qa", "qa", "save", posthogApp.id);
     await vi.waitFor(() => expect(saves).toBe(1));
     await vi.waitFor(() =>
       expect(tab.container.querySelector("output")?.dataset.pending).toBe("1"),

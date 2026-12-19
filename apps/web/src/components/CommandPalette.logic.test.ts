@@ -5,6 +5,8 @@ import type { Thread } from "../types";
 import { makeThreadFixture } from "../test-fixtures";
 import {
   groupIsScratchOnly,
+  mergeLauncherGroups,
+  type CommandPaletteGroup,
   newThreadNoProjectIndex,
   buildNestedSearchItems,
   resolveCommandPaletteProject,
@@ -1047,5 +1049,34 @@ describe("groupIsScratchOnly", () => {
     expect(
       groupIsScratchOnly({ memberProjectRefs: [], displayName: "acme" }, isScratch, "No project"),
     ).toBe(false);
+  });
+});
+
+describe("Agent-Native search", () => {
+  function group(value: string, title: string): CommandPaletteGroup {
+    return {
+      value,
+      label: value,
+      items: [{ kind: "action", value, title, icon: null, searchTerms: [], run: async () => {} }],
+    };
+  }
+  const mine = group("my-apps", "Excalidraw");
+  const store = group("store-apps", "Editor");
+  const mods = group("store-mods", "Excalidraw Shapes");
+  const actions = group("actions", "Settings");
+  it("keeps installed matches first and ranks mod titles ahead of incidental Store matches", () => {
+    expect(mergeLauncherGroups([mine, store, mods], [actions], "excali")).toEqual([
+      mine,
+      mods,
+      store,
+      actions,
+    ]);
+  });
+  it("keeps matching commands ahead of incidental Store matches", () => {
+    expect(mergeLauncherGroups([store, mods], [actions], "settings")).toEqual([
+      actions,
+      store,
+      mods,
+    ]);
   });
 });

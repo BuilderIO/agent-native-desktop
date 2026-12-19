@@ -278,7 +278,7 @@ export async function deliverCodeServerMention(
     deliveryId,
     source: {
       conversationId: `code-server:${folder}`,
-      label: m(msg("VS Code (Open Source) · {name}"), { name: assistant.name }),
+      label: m(msg("VS Code (OSS) · {name}"), { name: assistant.name }),
     },
   });
   return target.deliver("code-server", CODE_SERVER_APP_KEY, {

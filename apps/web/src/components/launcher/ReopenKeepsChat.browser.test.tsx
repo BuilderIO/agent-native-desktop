@@ -14,7 +14,6 @@ import {
 import { AppRoot } from "~/AppRoot";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { useLauncherThreads } from "~/launcherThreadTabs";
-import { enableLauncherPreview } from "~/lib/appLauncher";
 import { getRouter } from "~/router";
 import { waitForProject } from "~/state/entities";
 import {
@@ -30,6 +29,7 @@ import { readThreadLayout, rememberThreadLayout } from "~/appChatStore";
 import { showThreadTab } from "~/launcherThreadTabs";
 import {
   acquire,
+  rememberNativeInstall,
   activeEditor,
   closeEditor,
   editors,
@@ -114,7 +114,6 @@ it("returns to the editor's own chat after Reopen from the Store", async () => {
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
-  enableLauncherPreview();
   const creates = () => dispatchedCommands().filter((command) => command.type === "thread.create");
   const board = editors.find((app) => app.id === "excalidraw")!;
   try {
@@ -123,6 +122,7 @@ it("returns to the editor's own chat after Reopen from the Store", async () => {
     await using _app = await render(<AppRoot router={router} />, { router: false });
     const scratch = await waitForProject(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID));
     const ref = await appThread(scratch, "editor:excalidraw", board.name, null);
+    rememberNativeInstall(board.id, "hosted");
     await acquire({ ...board, url: "about:blank" }, "open");
     showThreadTab(scopedThreadKey(ref), "editor:excalidraw", true, board.name);
     await router.navigate({ to: "/$environmentId/$threadId", params: ref });
@@ -137,7 +137,6 @@ it("returns to the editor's own chat after Reopen from the Store", async () => {
   } finally {
     closeEditor(board.id);
     setEditor(null);
-    localStorage.removeItem("agent-native:launcher-preview");
     useLauncherThreads.setState(new Map(), true);
   }
 });
@@ -148,13 +147,13 @@ it("starts the editor's first chat after Reopen when it has none yet", async () 
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
-  enableLauncherPreview();
   const board = editors.find((app) => app.id === "excalidraw")!;
   try {
     const router = getRouter(createMemoryHistory({ initialEntries: ["/"] }));
     await router.load();
     await using _app = await render(<AppRoot router={router} />, { router: false });
     await waitForProject(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID));
+    rememberNativeInstall(board.id, "hosted");
     await acquire({ ...board, url: "about:blank" }, "open");
     const reopened = reopenEditor(board.id, board.name, router, () => "required");
     await answer(true);
@@ -166,7 +165,6 @@ it("starts the editor's first chat after Reopen when it has none yet", async () 
   } finally {
     closeEditor(board.id);
     setEditor(null);
-    localStorage.removeItem("agent-native:launcher-preview");
     useLauncherThreads.setState(new Map(), true);
   }
 });
@@ -177,7 +175,6 @@ it("keeps the other tabs of a saved chat strip when reopening one editor", async
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
-  enableLauncherPreview();
   const board = editors.find((app) => app.id === "excalidraw")!;
   try {
     const router = getRouter(createMemoryHistory({ initialEntries: ["/"] }));
@@ -193,6 +190,7 @@ it("keeps the other tabs of a saved chat strip when reopening one editor", async
       chat: true,
     });
     useLauncherThreads.setState(new Map(), true);
+    rememberNativeInstall(board.id, "hosted");
     await acquire({ ...board, url: "about:blank" }, "open");
     const reopened = reopenEditor(board.id, board.name, router, () => "required");
     await answer(true);
@@ -206,7 +204,6 @@ it("keeps the other tabs of a saved chat strip when reopening one editor", async
   } finally {
     closeEditor(board.id);
     setEditor(null);
-    localStorage.removeItem("agent-native:launcher-preview");
     useLauncherThreads.setState(new Map(), true);
   }
 });
@@ -216,7 +213,6 @@ async function mount() {
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
-  enableLauncherPreview();
   const router = getRouter(createMemoryHistory({ initialEntries: ["/"] }));
   await router.load();
   const app = await render(<AppRoot router={router} />, { router: false });
@@ -228,7 +224,6 @@ function cleanup(...ids: string[]) {
   for (const id of ids) closeEditor(id);
   setEditor(null);
   figcraft.saved = false;
-  localStorage.removeItem("agent-native:launcher-preview");
   useLauncherThreads.setState(new Map(), true);
 }
 
@@ -389,3 +384,54 @@ it("reopens for a reviewed change that is still pending after the confirmation",
     cleanup("photocraft");
   }
 });
+
+it.each([true, undefined])(
+  "keeps the live PhotoCraft document when Reopen gets dirty=%s",
+  async (dirty) => {
+    using _environment = installFakeEnvironment([], { providers: [], acceptCommands: true });
+    const url = URL.createObjectURL(new Blob(["<body>Unsaved work</body>"], { type: "text/html" }));
+    try {
+      const { app } = await mount();
+      await using _app = app;
+      await acquire({ ...photo, url: "about:blank" }, "open");
+      const live = liveTab("photocraft");
+      await using screen = await render(
+        <>
+          {notice(reviewed(true))}
+          <iframe
+            sandbox="allow-same-origin"
+            title="PhotoCraft"
+            data-editor-id="photocraft"
+            src={url}
+          />
+        </>,
+      );
+      const frame = screen.container.querySelector("iframe")!;
+      await vi.waitFor(() => expect(frame.contentDocument?.body.textContent).toBe("Unsaved work"));
+      const original = frame.contentDocument;
+      frame.dataset.unsavedChanges = "false";
+      const probe = vi.spyOn(frame.contentWindow!, "postMessage").mockImplementation((message) => {
+        if (dirty !== undefined)
+          window.dispatchEvent(
+            new MessageEvent("message", {
+              source: frame.contentWindow,
+              origin: location.origin,
+              data: { ...message, dirty },
+            }),
+          );
+      });
+      await screen.getByRole("button", { name: "Reopen" }).click();
+      await vi.mocked(reopenEditor).mock.results.at(-1)?.value;
+      expect(probe).toHaveBeenCalledWith(
+        { channel: "photocraft:dirty", syncId: expect.any(Number) },
+        location.origin,
+      );
+      expect(liveTab("photocraft")).toBe(live);
+      expect(frame.contentDocument).toBe(original);
+      expect(readConfirmDialogState().status).toBe("idle");
+    } finally {
+      URL.revokeObjectURL(url);
+      cleanup("photocraft");
+    }
+  },
+);

@@ -31,7 +31,7 @@ import { AppRoot } from "~/AppRoot";
 // The route loads ChatView lazily, and its first transform (React Compiler over ~4k lines)
 // takes 6-11s; importing it here keeps that out of the test's timeout.
 import "~/components/ChatView";
-import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
+import { DraftId, readComposerDraftPrompt, useComposerDraftStore } from "~/composerDraftStore";
 import { selectThreadDiffPanelSelection, useDiffPanelStore } from "~/diffPanelStore";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import stylesheet from "~/index.css?inline";
@@ -68,22 +68,31 @@ const PNG = Uint8Array.from(
 );
 
 /** Accepts every attachment upload without sending its bytes, until disposed. */
-function acceptAttachmentUploads(): Disposable {
-  const mint = answerRpc(WS_METHODS.attachmentsCreateUploadUrl, () =>
-    Effect.succeed({ attachmentId: "upload-1", relativeUrl: "/upload", expiresAt: 0 }),
-  );
+function acceptAttachmentUploads() {
+  const bytes = new Map<string, Blob>();
+  let index = 0;
+  const mint = answerRpc(WS_METHODS.attachmentsCreateUploadUrl, () => {
+    const attachmentId = `upload-${++index}`;
+    return Effect.succeed({ attachmentId, relativeUrl: `/${attachmentId}`, expiresAt: 0 });
+  });
   // Sending verifies each ready upload still exists on the server.
   const verify = answerRpc(WS_METHODS.assetsCreateUrl, () =>
     Effect.succeed({ relativeUrl: "/upload-1", expiresAt: 0 }),
   );
   const status = vi.spyOn(XMLHttpRequest.prototype, "status", "get").mockReturnValue(200);
+  const open = vi.spyOn(XMLHttpRequest.prototype, "open");
   const send = vi.spyOn(XMLHttpRequest.prototype, "send").mockImplementation(function (
     this: XMLHttpRequest,
+    body,
   ) {
+    const url = open.mock.calls[open.mock.contexts.indexOf(this)]?.[1];
+    if (body instanceof Blob && url) bytes.set(new URL(url).pathname.slice(1), body);
     queueMicrotask(() => this.dispatchEvent(new ProgressEvent("load")));
   });
   return {
+    bytes,
     [Symbol.dispose]: () => {
+      open.mockRestore();
       send.mockRestore();
       status.mockRestore();
       mint[Symbol.dispose]();
@@ -201,7 +210,13 @@ it("opens a linked Linear issue from an inactive thread's sidebar badge", async 
       createdAt: issue.linkedAt,
       updatedAt: issue.linkedAt,
       closedAt: null,
-      assignees: [],
+      assignees: isCompleted
+        ? []
+        : ["Alex Chen", "Jules Park", "Maya Ito", "Kit Ross"].map((name) => ({
+            login: name.split(" ")[0]!.toLowerCase(),
+            name,
+            avatarUrl: null,
+          })),
       labels: [],
       commentCount: 3,
       projectTitle: "render",
@@ -274,6 +289,8 @@ it("opens a linked Linear issue from an inactive thread's sidebar badge", async 
     .element(page.getByRole("link", { name: "PR #124, status pending" }))
     .not.toBeInTheDocument();
   const groupedBadge = page.getByRole("button", { name: "2 linked issues" });
+  // A bare count would read as the issue number of a single linked issue.
+  await expect.element(groupedBadge).toHaveTextContent("+2");
   await vi.waitFor(() =>
     expect(groupedBadge.element().querySelector("span")).toHaveClass(/text-emerald-600/),
   );
@@ -290,6 +307,17 @@ it("opens a linked Linear issue from an inactive thread's sidebar badge", async 
     .getByRole("region", { name: "Linked issues" })
     .getByRole("link", { name: issueName });
   await expect.element(issueRow.getByRole("img", { name: "Open" })).toBeVisible();
+  await expect
+    .element(
+      issueRow.getByRole("img", {
+        name: "Assignees: Alex Chen, Jules Park, Maya Ito, and Kit Ross",
+      }),
+    )
+    .toBeVisible();
+  await issueRow.getByRole("img", { name: /^Assignees:/ }).hover();
+  await expect
+    .element(page.getByText("Assignees: Alex Chen, Jules Park, Maya Ito, and Kit Ross"))
+    .toBeVisible();
   await expect.element(issueRow.getByRole("img", { name: "3 comments" })).toBeVisible();
   await expect.element(issueRow.getByRole("img", { name: "Linear" })).toBeVisible();
   await expect.element(issueRow.getByText(issue.scope, { exact: true })).toBeVisible();
@@ -310,13 +338,11 @@ it("opens a linked Linear issue from an inactive thread's sidebar badge", async 
   await vi.waitFor(() => expect(issueScroller().scrollTop).toBe(issueScrollTop));
   await act(() => useRightPanelStore.getState().close(scopeThreadRef(ENVIRONMENT_ID, linked.id)));
   await expect
-    .element(
-      page.getByRole("region", { name: "Thread details" }).getByRole("link", {
-        name: issueName,
-        exact: true,
-      }),
-    )
-    .toBeVisible();
+    .element(page.getByRole("region", { name: "Thread details" }))
+    .not.toBeInTheDocument();
+  await userEvent.click(badge);
+  await expect.element(issueRow).toBeVisible();
+  await expect.element(issueRow).toHaveAttribute("href", issue.url);
 });
 
 it("a machine chip stashed in one thread restores with its machine in another", async () => {
@@ -603,58 +629,153 @@ it.each(["text", "image"] as const)(
   },
 );
 
-it("a failed image-only first send of a new thread keeps the new draft", async () => {
-  using _environment = installFakeEnvironment([]);
-  __setClientSettingsForTests({
-    ...DEFAULT_CLIENT_SETTINGS,
-    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
-  });
-  const draftId = DraftId.make("draft-image-only-interrupted");
-  useComposerDraftStore
-    .getState()
-    .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
-      threadId: ThreadId.make("thread-image-only-interrupted"),
+it.each(["image only", "text with an image"] as const)(
+  "a failed first send (%s) keeps the new draft and lets the user copy any failed message text",
+  async (kind) => {
+    using _environment = installFakeEnvironment([]);
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
     });
-  // A refusal fails at once; an interrupted launch would wait for a reconnect and be resent.
-  using launch = holdRpc(
-    ORCHESTRATION_V2_WS_METHODS.launchThread,
-    Effect.fail(
-      new OrchestrationDispatchCommandError({
-        message: "Launch refused",
-        bootstrapThreadDisposition: "deleted",
-      }),
-    ),
-  );
-  const router = getRouter(createMemoryHistory({ initialEntries: [`/draft/${draftId}`] }));
-  await router.load();
-  await using _app = await render(<AppRoot router={router} />, {
-    // AppRoot brings its own router.
-    router: false,
-  });
-  using _uploads = acceptAttachmentUploads();
-  const editor = page.getByTestId("composer-editor");
-  await expect.element(editor).toBeVisible();
-  // The send needs the project, which arrives with the shell snapshot.
-  await waitForProject(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID));
+    const slug = kind.replaceAll(" ", "-");
+    const draftId = DraftId.make(`draft-${slug}-refused`);
+    useComposerDraftStore
+      .getState()
+      .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
+        threadId: ThreadId.make(`thread-${slug}-refused`),
+      });
+    // A refusal fails at once; an interrupted launch would wait for a reconnect and be resent.
+    using launch = holdRpc(
+      ORCHESTRATION_V2_WS_METHODS.launchThread,
+      Effect.fail(
+        new OrchestrationDispatchCommandError({
+          message: "Launch refused",
+          bootstrapThreadDisposition: "deleted",
+        }),
+      ),
+    );
+    const router = getRouter(createMemoryHistory({ initialEntries: [`/draft/${draftId}`] }));
+    await router.load();
+    await using _app = await render(<AppRoot router={router} />, {
+      // AppRoot brings its own router.
+      router: false,
+    });
+    using _uploads = acceptAttachmentUploads();
+    const editor = page.getByTestId("composer-editor");
+    await expect.element(editor).toBeVisible();
+    // The send needs the project, which arrives with the shell snapshot.
+    await waitForProject(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID));
 
-  await userEvent.click(editor);
-  const clipboardData = new DataTransfer();
-  clipboardData.items.add(new File([PNG], "shot.png", { type: "image/png" }));
-  editor
-    .element()
-    .dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
-  await expect.element(page.getByRole("img", { name: "shot.png" })).toBeVisible();
-  await userEvent.keyboard("{Enter}");
-  await vi.waitFor(() => expect(launch.calls).toHaveLength(1));
-  await userEvent.keyboard("next draft");
-  await expect.element(editor).toHaveTextContent("next draft");
-  launch.release();
+    // Each case starts blank, so the pasted image sits beside the text rather than inline.
+    expect(editor.element().textContent).toBe("");
+    await userEvent.click(editor);
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File([PNG], "shot.png", { type: "image/png" }));
+    editor
+      .element()
+      .dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+      );
+    await expect.element(page.getByRole("img", { name: "shot.png" })).toBeVisible();
+    if (kind === "text with an image") await insertText("Describe this");
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() => expect(launch.calls).toHaveLength(1));
+    await userEvent.keyboard("next draft");
+    await expect.element(editor).toHaveTextContent("next draft");
+    launch.release();
 
-  await expect.element(page.getByText("Message not sent")).toBeVisible();
-  await expect.element(editor).toHaveTextContent("next draft");
-  // With no text there is nothing to copy.
-  expect(page.getByText("Copy message", { exact: true }).query()).toBeNull();
-});
+    await expect.element(page.getByText("Message not sent")).toBeVisible();
+    await expect.element(editor).toHaveTextContent("next draft");
+    if (kind === "image only") {
+      // With no text there is nothing to copy.
+      expect(page.getByText("Copy message", { exact: true }).query()).toBeNull();
+      return;
+    }
+
+    const copied = new DataTransfer();
+    using _copyText = vi
+      .spyOn(navigator.clipboard, "writeText")
+      .mockImplementation(async (text) => {
+        copied.setData("text/plain", text);
+      });
+    using _copy = vi.spyOn(navigator.clipboard, "write").mockImplementation(async (items) => {
+      for (const item of items) {
+        for (const type of item.types) {
+          const blob = await item.getType(type);
+          if (type.startsWith("image/")) copied.items.add(new File([blob], "shot.png", { type }));
+          else copied.setData(type, await blob.text());
+        }
+      }
+    });
+    await page.getByRole("button", { name: "Copy message", exact: true }).click();
+    await vi.waitFor(() => expect(copied.getData("text/plain")).toContain("Describe this"));
+    await editor.click();
+    await act(() =>
+      editor
+        .element()
+        .dispatchEvent(
+          new ClipboardEvent("paste", { clipboardData: copied, bubbles: true, cancelable: true }),
+        ),
+    );
+    expect(editor.element().textContent).toContain("Describe this");
+    await vi.waitFor(() =>
+      expect(page.getByRole("img", { name: "shot.png" }).elements()).toHaveLength(1),
+    );
+  },
+);
+
+const PASTED_PICTURE = '<img src="https://example.com/shot.png">';
+it.each([
+  { kind: "beside the picture", html: "thread-and-picture" },
+  { kind: "and only the picture in its HTML", html: "picture" },
+] as const)(
+  "pasting a chat message with a thread link $kind keeps the text, chip and picture",
+  async ({ html }) => {
+    const thread = threadWithHistory(`paste-${html}-target`, 1);
+    const linked = threadWithHistory(`paste-${html}-source`, 1);
+    using _environment = installFakeEnvironment([thread, linked]);
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    });
+    const router = getRouter(
+      createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+    );
+    await router.load();
+    await using _app = await render(<AppRoot router={router} />, {
+      // AppRoot brings its own router.
+      router: false,
+    });
+    using _uploads = acceptAttachmentUploads();
+    await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+
+    const editor = page.getByTestId("composer-editor");
+    await userEvent.click(editor);
+    const url = `https://labs.agent-native.com/threads/${ENVIRONMENT_ID}/${linked.id}`;
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", `See ${url}`);
+    clipboardData.setData(
+      "text/html",
+      html === "picture"
+        ? PASTED_PICTURE
+        : `<p>See <a href="${url}">${linked.title}</a></p>${PASTED_PICTURE}`,
+    );
+    clipboardData.items.add(new File([PNG], "shot.png", { type: "image/png" }));
+    editor
+      .element()
+      .dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+      );
+
+    await vi.waitFor(() => expect(editor.element().textContent).toMatch(/^See \S/));
+    await expect
+      .element(editor.getByRole("link"))
+      .toHaveAttribute("href", `/${ENVIRONMENT_ID}/${linked.id}`);
+    const preview = page.getByRole("button", { name: "Preview shot.png", exact: true });
+    await vi.waitFor(() => expect(preview.elements()).toHaveLength(1));
+    await expect.element(preview).toBeEnabled();
+  },
+);
 
 it.each(["new", "existing"] as const)(
   "Enter while an image compresses shows a cancellable banner, cancels on edit or Esc, and still sends after leaving a %s thread",
@@ -870,6 +991,67 @@ it("retains each thread's diff selection when returning from another thread or S
     kind: "turn",
     turnId: a.runs[0]!.id,
   });
+});
+
+it.each(["picker", "stash"])("delivers both same-name files from the %s", async (route) => {
+  const thread = threadWithHistory("same-name-" + route, 1);
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  using uploads = acceptAttachmentUploads();
+  const editor = page.getByTestId("composer-editor");
+  await expect.element(editor).toBeVisible();
+  await waitForProject(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID));
+  await userEvent.click(editor);
+  const pick = (text: string) => {
+    const input = document.querySelector<HTMLInputElement>(
+      'form[data-chat-composer-form] input[type="file"]',
+    )!;
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([text], "report.csv", { type: "text/csv" }));
+    input.files = transfer.files;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  const first = "qty\n101\n";
+  const second = "qty\n202\n";
+  const files = () =>
+    useComposerDraftStore.getState().getComposerDraft(scopeThreadRef(ENVIRONMENT_ID, thread.id))
+      ?.files;
+  pick(first);
+  await vi.waitFor(() => expect(files()?.[0]?.uploadedAttachmentId).toBe("upload-1"));
+  if (route === "stash") {
+    await userEvent.keyboard("{ControlOrMeta>}s{/ControlOrMeta}");
+    await expect.element(page.getByRole("button", { name: /^Stashed prompts/ })).toBeVisible();
+  }
+  pick(second);
+  if (route === "stash") {
+    await vi.waitFor(() => expect(files()?.[0]?.uploadedAttachmentId).toBe("upload-2"));
+    await userEvent.click(page.getByRole("button", { name: /^Stashed prompts/ }));
+    await userEvent.click(page.getByRole("button", { name: /^Restore stashed prompt/ }));
+    await vi.waitFor(() => expect(usePromptStashStore.getState().entries).toEqual([]));
+  }
+  editor.element().focus();
+  await userEvent.keyboard("{End}Compare{Enter}");
+  const sent = () => dispatchedCommands().find((cmd) => cmd.type === "message.dispatch");
+  await vi.waitFor(() => expect(sent()).toBeDefined());
+  const attachments = sent()?.attachments ?? [];
+  expect(sent()?.context?.records).toEqual(
+    attachments.map(({ id }) => expect.objectContaining({ kind: "file", attachmentId: id })),
+  );
+  const delivered = await Promise.all(
+    attachments.map((file) => uploads.bytes.get(file.id)?.text()),
+  );
+  expect(delivered).toEqual(route === "stash" ? [second, first] : [first, second]);
 });
 
 it("a stashed prompt ending in a file chip restores with the chip", async () => {
@@ -1274,9 +1456,13 @@ it("a shortcut conditioned on rightPanelOpen sees the thread's open right panel"
   });
   const composer = page.getByTestId("composer-editor");
   const toggle = page.getByRole("button", { name: "Toggle right panel", exact: true });
-  await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
-  await toggle.click();
-  await page.getByRole("button", { name: /^Files/ }).click();
+  const openApp = page.getByRole("button", { name: "Open app pane", exact: true });
+  await expect.element(openApp).toBeVisible();
+  await expect.element(toggle).not.toBeInTheDocument();
+  await act(() =>
+    useRightPanelStore.getState().open(scopeThreadRef(ENVIRONMENT_ID, thread.id), "files"),
+  );
+  await expect.element(page.getByRole("button", { name: "Files", exact: true })).toBeVisible();
   await composer.click();
   await userEvent.keyboard("{Meta>}t{/Meta}");
   await expect.element(page.getByRole("menuitem", { name: /Files/ })).toBeVisible();
@@ -1630,11 +1816,7 @@ it("keeps the app and drafts when switching, closing and reopening chat tabs", a
     source: "",
     url: "about:blank",
   };
-  const key = "agent-native:launcher-preview";
-  const previous = localStorage.getItem(key);
-  const { enableLauncherPreview } = await import("~/lib/appLauncher");
   const { acquire, setEditor, closeEditor, setAppPaneHidden } = await import("./launcher/library");
-  enableLauncherPreview();
   try {
     const router = getRouter(
       createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
@@ -1711,8 +1893,6 @@ it("keeps the app and drafts when switching, closing and reopening chat tabs", a
   } finally {
     setAppPaneHidden(false);
     closeEditor(app.id);
-    if (previous === null) localStorage.removeItem(key);
-    else localStorage.setItem(key, previous);
   }
 });
 
@@ -1727,18 +1907,12 @@ it("keeps empty chat tabs routable through the app picker and restores a hidden 
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
-  const { enableLauncherPreview } = await import("~/lib/appLauncher");
-  const { setPickerOpen } = await import("./launcher/library");
-  const { hideWorkspaceApp } = await import("@agent-native/shell");
-  const key = "agent-native:launcher-preview";
-  const previous = localStorage.getItem(key);
-  enableLauncherPreview();
+  const { setPickerOpen, setWorkspaceInstalled } = await import("./launcher/library");
+  const { hideWorkspaceApp, workspaceAppEntries } = await import("@agent-native/shell");
   using cleanup = new DisposableStack();
   cleanup.defer(() => {
     setPickerOpen(false);
     hideWorkspaceApp();
-    if (previous === null) localStorage.removeItem(key);
-    else localStorage.setItem(key, previous);
   });
   const draftId = DraftId.make("empty-launcher");
   useComposerDraftStore
@@ -1780,7 +1954,12 @@ it("keeps empty chat tabs routable through the app picker and restores a hidden 
   await expect.element(open).toBeVisible();
   await open.click();
   await expect.element(picker).toBeVisible();
-  await picker.getByRole("button", { name: /Docs$/ }).first().click();
+  const docsTile = picker.getByRole("button", { name: /Docs$/ });
+  await expect.element(docsTile).not.toBeInTheDocument();
+  const entry = workspaceAppEntries().find((app) => app.catalogId === "content-2")!;
+  cleanup.defer(() => setWorkspaceInstalled(entry, false));
+  await act(() => setWorkspaceInstalled(entry, true));
+  await docsTile.click();
   await expect.element(picker).not.toBeInTheDocument();
   const docs = page.getByRole("navigation", { name: "Open apps" }).getByText(/Docs$/).first();
   await expect.element(docs).toBeVisible();
@@ -1809,7 +1988,8 @@ it("keeps empty chat tabs routable through the app picker and restores a hidden 
   expect(router.state.location.pathname).toBe(original);
 });
 
-it("a new thread on a branch with changes opens them from thread details", async () => {
+it("a new thread on a branch with changes opens them from the diff shortcut", async () => {
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
   using _environment = installFakeEnvironment([]);
   using _status = answerRpc(WS_METHODS.subscribeVcsStatus, () =>
     Stream.concat(
@@ -1842,17 +2022,263 @@ it("a new thread on a branch with changes opens them from thread details", async
       worktreePath: "/workspace/render-43905",
     });
 
+  await page.viewport(1400, 900);
   const router = getRouter(createMemoryHistory({ initialEntries: [`/draft/${draftId}`] }));
   await router.load();
   await using _app = await render(<AppRoot router={router} />, {
     // AppRoot brings its own router.
     router: false,
   });
-  const changesRow = page.getByRole("button", { name: /^Changes\s*vs main\s*\+150/ });
-  // The row already shows the branch's totals, so it has to open them.
-  await expect.element(changesRow).toBeEnabled();
-
-  await changesRow.click();
+  await page.getByTestId("composer-editor").click();
+  await userEvent.keyboard("{Meta>}d{/Meta}");
   // The panel reads the draft's checkout; without one it asks for a thread instead.
   await expect.element(page.getByText("Loading changes...")).toBeVisible();
+});
+
+async function renderRunningThread(name: string) {
+  const thread = threadWithHistory(name, 1);
+  const environment = installFakeEnvironment([thread], { acceptCommands: true });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  const app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  const running = { ...thread.runs[0]!, status: "running" as const, completedAt: null };
+  await act(() => emitThreadEvent(thread.id, { type: "run.updated", payload: running }));
+  await expect.element(page.getByRole("button", { name: "Stop generation" })).toBeVisible();
+  return {
+    editor: page.getByTestId("composer-editor"),
+    [Symbol.asyncDispose]: async () => {
+      await app[Symbol.asyncDispose]();
+      environment[Symbol.dispose]();
+    },
+  };
+}
+
+it("/clear after an unresolved context reference shows plain send during a running turn", async () => {
+  await using view = await renderRunningThread("clear-dangling-reference");
+  await userEvent.click(view.editor);
+  const clipboardData = new DataTransfer();
+  clipboardData.setData("text/plain", "[Reply](t3-context://v1/response/response_gone) ");
+  view.editor
+    .element()
+    .dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  await insertText("/clear ");
+
+  // Enter strips the reference and runs `/clear` locally, so it must not offer to steer.
+  await expect.element(page.getByRole("button", { name: "Submit message" })).toBeVisible();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(page.getByText("Your next message starts a fresh session")).toBeVisible();
+});
+
+it("/clear with a still-compressing image offers to steer or queue during a running turn", async () => {
+  await using view = await renderRunningThread("clear-compressing-image");
+  const compressed = Promise.withResolvers<void>();
+  compression.gate = compressed.promise;
+  using _compression = { [Symbol.dispose]: () => (compression.gate = null) };
+  using _uploads = acceptAttachmentUploads();
+  await userEvent.click(view.editor);
+  await insertText("/clear ");
+  const clipboardData = new DataTransfer();
+  clipboardData.items.add(new File([PNG], "shot.png", { type: "image/png" }));
+  view.editor
+    .element()
+    .dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+
+  // Enter waits for the image and sends `/clear` with it to the agent, not as a local command.
+  await expect.element(page.getByRole("button", { name: /^(Steer|Queue) message$/ })).toBeVisible();
+  compressed.resolve();
+});
+
+it("the alternate steer shortcut sends the first queued message from an empty composer", async () => {
+  const history = threadWithHistory("steer-first-queued", 3);
+  const [active, first, second] = history.runs;
+  const thread = {
+    ...history,
+    runs: [
+      { ...active!, status: "starting" as const, startedAt: null, completedAt: null },
+      ...[first!, second!].map((run) => ({
+        ...run,
+        status: "queued" as const,
+        startedAt: null,
+        completedAt: null,
+      })),
+    ],
+    items: history.items.filter((item) => item.type === "user_message"),
+  };
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    followUpBehavior: "queue",
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  await expect.element(page.getByRole("button", { name: "Send now" }).first()).toBeEnabled();
+  await page.getByTestId("composer-editor").click();
+  await userEvent.keyboard("{ControlOrMeta>}{Enter}{/ControlOrMeta}");
+
+  await vi.waitFor(() => {
+    expect(
+      dispatchedCommands().filter((command) => command.type === "queued-message.promote-to-steer"),
+    ).toEqual([
+      expect.objectContaining({
+        threadId: thread.id,
+        queuedRunId: first!.id,
+        targetRunId: active!.id,
+      }),
+    ]);
+  });
+});
+
+it("keeps an edited queued message open when moving it to the stash fails", async () => {
+  const name = "stash-queued-edit-refused";
+  const history = threadWithHistory(name, 2);
+  const thread = {
+    ...history,
+    runs: [
+      { ...history.runs[0]!, status: "running" as const, completedAt: null },
+      { ...history.runs[1]!, status: "queued" as const, startedAt: null, completedAt: null },
+    ],
+    items: history.items.filter((item) => item.id !== `${name}-assistant-1`),
+  };
+  using _environment = installFakeEnvironment([thread], {
+    acceptCommands: true,
+    holdCommand: (command) => command.type === "queued-run.cancel",
+  });
+  using _stash = {
+    [Symbol.dispose]: () => {
+      for (const entry of usePromptStashStore.getState().entries) {
+        usePromptStashStore.getState().takeEntry(entry.id);
+      }
+    },
+  };
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  await page.getByRole("button", { name: "Edit queued message" }).click();
+  const editor = page.getByTestId("composer-editor");
+  await editor.click();
+  await userEvent.keyboard("{ControlOrMeta>}a{/ControlOrMeta}");
+  await insertText("Send this version instead");
+  await userEvent.keyboard("{ControlOrMeta>}s{/ControlOrMeta}");
+  await vi.waitFor(() =>
+    expect(dispatchedCommands().some((command) => command.type === "queued-run.cancel")).toBe(true),
+  );
+  await act(() => rejectPendingCommand("The queued message could not be canceled."));
+
+  expect(page.getByRole("button", { name: /^Stashed prompts/ }).elements().length).toBe(0);
+  expect(editor.element().textContent).toContain("Send this version instead");
+  await expect
+    .element(page.getByText("Could not move the queued message to the stash"))
+    .toBeInTheDocument();
+});
+
+it("picking /clear while editing a queued message does not arm a fresh session", async () => {
+  const name = "clear-queued-edit";
+  const history = threadWithHistory(name, 2);
+  const thread = {
+    ...history,
+    runs: [
+      { ...history.runs[0]!, status: "running" as const, completedAt: null },
+      { ...history.runs[1]!, status: "queued" as const, startedAt: null, completedAt: null },
+    ],
+    items: history.items.filter((item) => item.id !== `${name}-assistant-1`),
+  };
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  await page.getByRole("button", { name: "Edit queued message" }).click();
+  await expect.element(page.getByText("Editing in the composer")).toBeVisible();
+  const editor = page.getByTestId("composer-editor");
+  await userEvent.click(editor);
+  await userEvent.keyboard("{ControlOrMeta>}a{/ControlOrMeta}");
+  await insertText("/");
+  await expect.element(page.getByRole("option", { name: /^\/model/ })).toBeVisible();
+
+  // The queued edit owns the composer, as on mobile, so /clear must not arm the next send.
+  expect(page.getByRole("option", { name: /^\/clear/ }).query()).toBeNull();
+  await expect.element(page.getByText("Editing in the composer")).toBeVisible();
+  await expect
+    .element(page.getByText("Your next message starts a fresh session"))
+    .not.toBeInTheDocument();
+});
+
+it("a sent message keeps its prompt in the saved draft until its file finishes uploading", async () => {
+  const thread = threadWithHistory("thread-56383", 1);
+  const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  using _mint = answerRpc(WS_METHODS.attachmentsCreateUploadUrl, () =>
+    Effect.succeed({ attachmentId: "upload-1", relativeUrl: "/upload", expiresAt: 0 }),
+  );
+  // The upload never finishes, as on a slow link when the page reloads.
+  using _send = vi.spyOn(XMLHttpRequest.prototype, "send").mockImplementation(() => {});
+  const editor = page.getByTestId("composer-editor");
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  await userEvent.click(editor);
+  const input = document.querySelector<HTMLInputElement>(
+    'form[data-chat-composer-form] input[type="file"]',
+  );
+  const files = new DataTransfer();
+  files.items.add(new File(["step 1 took 9s\n"], "build.log", { type: "text/plain" }));
+  input!.files = files.files;
+  input!.dispatchEvent(new Event("change", { bubbles: true }));
+  await expect.element(page.getByText("build.log").first()).toBeVisible();
+
+  await userEvent.click(editor);
+  await insertText("Summarise the slowest steps");
+  await userEvent.keyboard("{Enter}");
+  await expect.element(page.getByText("Sending…").first()).toBeVisible();
+
+  expect(dispatchedCommands().map((sent) => sent.type)).not.toContain("message.dispatch");
+  // The composer is empty again; a reload must still bring back the unsent prompt.
+  expect(readComposerDraftPrompt(threadRef)).toBe("");
+  window.dispatchEvent(new Event("beforeunload"));
+  await useComposerDraftStore.persist.rehydrate();
+  expect(readComposerDraftPrompt(threadRef)).toContain("Summarise the slowest steps");
 });

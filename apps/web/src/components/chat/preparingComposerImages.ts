@@ -1,3 +1,4 @@
+import { CHECK_CHAT_IMAGES_EVENT } from "@agent-native/shell/unsavedEditors";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import * as Equal from "effect/Equal";
@@ -33,6 +34,24 @@ const NO_PREPARING_IMAGES: ReadonlyArray<PreparingComposerImage> = [];
 const usePreparingComposerImageStore = create<{
   readonly byTargetKey: Readonly<Record<string, ReadonlyArray<PreparingComposerImage>>>;
 }>(() => ({ byTargetKey: {} }));
+
+if (typeof window !== "undefined") {
+  window.addEventListener(CHECK_CHAT_IMAGES_EVENT, (event) => {
+    // Preparation outlives the mounted composer. Its tile disappears before the draft's
+    // data URL is saved, so check both sides of the handoff across every target.
+    const preparing = Object.values(usePreparingComposerImageStore.getState().byTargetKey);
+    const drafts = Object.values(useComposerDraftStore.getState().draftsByThreadKey);
+    if (
+      preparing.some((images) => images.length > 0) ||
+      drafts.some((draft) =>
+        draft.images.some(
+          (image) => !draft.persistedAttachments.some((saved) => saved.id === image.id),
+        ),
+      )
+    )
+      event.preventDefault();
+  });
+}
 
 const movedImageThreads = new WeakMap<PreparingComposerImage, ScopedThreadRef>();
 
@@ -272,35 +291,55 @@ export function cancelPreparingComposerImages(targetKey: string): void {
 /**
  * Holds a send made while the target still has images compressing, and runs it once they finish,
  * so the turn includes them. Returns false when nothing is compressing and the caller should send.
+ * The held send drops when `revision` (the content it would carry) changes, or when an attachment
+ * is added or a ready one removed; `attachmentIds` are the draft's own attachments.
  */
-export function useSubmitAfterPreparingImages(targetKey: string, blocked = false) {
+export function useSubmitAfterPreparingImages(
+  targetKey: string,
+  blocked: boolean,
+  revision: string,
+  attachmentIds: ReadonlyArray<string>,
+) {
   const preparing = usePreparingComposerImages(targetKey);
   const pendingRef = useRef<{
     readonly targetKey: string;
     readonly cancelGeneration: number;
+    readonly revision: string;
+    readonly readyAttachmentIds: Set<string>;
+    readonly attachmentIds: ReadonlySet<string>;
     readonly submit: () => void;
   } | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- sends only after the render where the compressed images joined the draft
   useEffect(() => {
     const pending = pendingRef.current;
     if (!pending) return;
+    const current = new Set([...attachmentIds, ...preparing.map((image) => image.id)]);
     if (
       pending.targetKey !== targetKey ||
-      pending.cancelGeneration !== (cancelGenerations.get(targetKey) ?? 0)
+      pending.revision !== revision ||
+      pending.cancelGeneration !== (cancelGenerations.get(targetKey) ?? 0) ||
+      [...current].some((id) => !pending.attachmentIds.has(id)) ||
+      [...pending.readyAttachmentIds].some((id) => !current.has(id))
     ) {
       pendingRef.current = null;
       return;
     }
+    // An image that joins the draft while the send waits counts as ready, so removing it drops it.
+    for (const id of attachmentIds) pending.readyAttachmentIds.add(id);
     if (preparing.length > 0 || blocked) return;
     pendingRef.current = null;
     // After the composer's later effects have synced its draft refs to this render.
     queueMicrotask(pending.submit);
-  }, [preparing, targetKey, blocked]);
+  }, [preparing, targetKey, blocked, revision, attachmentIds]);
   return useStableCallback((submit: () => void) => {
-    if (countPreparingComposerImages(targetKey) === 0) return false;
+    const preparingNow = getPreparingComposerImages(targetKey);
+    if (preparingNow.length === 0) return false;
     pendingRef.current = {
       targetKey,
       cancelGeneration: cancelGenerations.get(targetKey) ?? 0,
+      revision,
+      readyAttachmentIds: new Set(attachmentIds),
+      attachmentIds: new Set([...attachmentIds, ...preparingNow.map((image) => image.id)]),
       submit,
     };
     return true;

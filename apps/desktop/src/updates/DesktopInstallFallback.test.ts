@@ -42,6 +42,7 @@ vi.mock("electron-updater", async (load) => {
   const lib = await load<typeof import("electron-updater")>();
   return {
     AppImageUpdater: lib.AppImageUpdater,
+    DebUpdater: lib.DebUpdater,
     MacUpdater: lib.MacUpdater,
     get autoUpdater() {
       return updater;
@@ -98,6 +99,48 @@ it.effect(
     }).pipe(Effect.scoped, Effect.provide(harness.layer));
   },
 );
+
+it.effect("withdraws a failed Mac stage before restart and allows a fresh download", () => {
+  const harness = makeMacHarness();
+  return Effect.gen(function* () {
+    const adapter = yield* ElectronUpdater.ElectronUpdater;
+    yield* adapter.on("error", (error: Error) => harness.emit("error", error));
+    const updates = yield* DesktopUpdates.DesktopUpdates;
+    yield* updates.configure;
+    harness.emit("update-downloaded", { version: "1.2.4" });
+    yield* flushCallbacks;
+    harness.emit("error", new Error("unrelated feed error"));
+    yield* flushCallbacks;
+    assert.equal((yield* updates.getState).downloadedVersion, "1.2.4");
+    const refusal = new Error("staging refused");
+    native.emit("error", refusal);
+    yield* flushCallbacks;
+    const failed = yield* updates.getState;
+    assert.isNull(failed.downloadedVersion);
+    assert.equal(failed.status, "available");
+    assert.equal(failed.availableVersion, "1.2.4");
+    assert.equal(failed.errorContext, "download");
+    assert.isTrue(failed.canRetry);
+    assert.isFalse((yield* updates.install).accepted);
+    assert.isEmpty(harness.installSteps);
+
+    // A rejection before the proxy finishes is also forwarded by downloadUpdate.
+    harness.emit("error", refusal);
+    yield* flushCallbacks;
+    assert.isTrue((yield* updates.download).accepted);
+    harness.emit("update-downloaded", { version: "1.2.4" });
+    native.emit("update-downloaded");
+    yield* flushCallbacks;
+    assert.isTrue((yield* updates.install).accepted);
+    assert.equal(native.quitAndInstall.mock.calls.length, 1);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(ElectronUpdater.layer),
+    Effect.provideService(HostProcess.Platform, "darwin"),
+    Effect.provideService(HostProcess.Architecture, "arm64"),
+    Effect.provide(harness.layer),
+  );
+});
 
 it.effect("hands off once when native staging finishes during the wait", () => {
   const harness = makeMacHarness();

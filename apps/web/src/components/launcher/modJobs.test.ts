@@ -47,6 +47,51 @@ const gateway = (over: Partial<ModJobGateway> = {}): ModJobGateway => ({
   ...over,
 });
 
+describe("mod jobs across windows", () => {
+  it("creates just one chat when independent windows start the same job together", async () => {
+    // Each renderer has its own in-flight map. Hold the first creation before it can save.
+    vi.resetModules();
+    const other = await import("./modJobChat");
+    expect(other.attachModJobChat).not.toBe(attachModJobChat);
+    const storage = memory();
+    const first = createModJobStore(storage);
+    const job = first.begin(["t3:shared"], [item({ id: "t3:shared" })])!;
+    const second = createModJobStore(storage);
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const gate = gateway();
+    vi.mocked(gate.createThread).mockImplementationOnce(async () => {
+      started.resolve();
+      await release.promise;
+      return { environmentId: "env", threadId: "original" };
+    });
+    const a = attachModJobChat(first, job.id, gate, "user");
+    await started.promise;
+    const b = other.attachModJobChat(second, job.id, gate, "user");
+    release.resolve();
+    const results = await Promise.all([a, b]);
+    expect(gate.createThread).toHaveBeenCalledTimes(1);
+    expect(results[0]?.threadId).toBe("original");
+    expect(results[1]).toEqual(results[0]);
+    expect(createModJobStore(storage).get(job.id)?.thread).toEqual(results[0]);
+  });
+
+  it("reuses the chat another window already bound instead of creating a second one", async () => {
+    const storage = memory();
+    const first = createModJobStore(storage);
+    const row = item({ id: "t3:shared" });
+    const job = first.begin([row.id], [row])!;
+    const second = createModJobStore(storage);
+    const gate = gateway();
+    await attachModJobChat(first, job.id, gate, "user");
+    await attachModJobChat(second, job.id, gate, "user");
+    await askModJobAgent(second, job.id, "why?", gate);
+    expect(gate.createThread).toHaveBeenCalledTimes(1);
+    expect(second.get(job.id)?.thread).toEqual(first.get(job.id)?.thread);
+    expect(gate.sendTurn).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("mod jobs", () => {
   it("reattaches to the same attempt after reload and keeps the chat across a retry", () => {
     const storage = memory();
@@ -64,7 +109,17 @@ describe("mod jobs", () => {
       busy: false,
       items: [{ ...row, phase: "failed", attempt: { ...attempt, phase: "failed" } }],
     });
+    const delayedRetry = createModJobStore(storage);
     expect(restored.resume([row.id])?.id).toBe(job.id);
+    // The original window can still receive the last failure before the new host acknowledgement.
+    store.observe({
+      busy: false,
+      items: [{ ...row, phase: "failed", attempt: { ...attempt, phase: "failed" } }],
+    });
+    expect(createModJobStore(storage).get(job.id)).toMatchObject({
+      status: "running",
+      items: [{ phase: "waiting" }],
+    });
     restored.observe({
       busy: false,
       items: [
@@ -99,6 +154,8 @@ describe("mod jobs", () => {
       items: [{ ...row, phase: "failed", attempt: { ...attempt, phase: "failed" } }],
     });
     expect(stale.get(job.id)?.status).toBe("succeeded");
+    expect(delayedRetry.resume([row.id], job.id)).toBeUndefined();
+    expect(createModJobStore(storage).get(job.id)?.status).toBe("succeeded");
   });
 
   it("uses the typed host failure even when diagnostic text suggests a different cause", () => {
@@ -681,4 +738,42 @@ it("derives failure recovery copy from whether a repair chat owns recovery", () 
   expect(
     modFailureMessage(undefined, "The requested edit did not finish.", { hasChat: true }),
   ).not.toMatch(/retry/i);
+});
+
+it("keeps the original install conversation when another window polls before reopening", () => {
+  const storage = memory();
+  const owner = createModJobStore(storage);
+  const row = item({ id: "t3:bound" });
+  const job = owner.begin([row.id], [row])!;
+  const other = createModJobStore(storage);
+  const thread = { environmentId: "local", threadId: "install" };
+  owner.patch(job.id, (current) => ({ ...current, thread, chat: "ready", installChat: true }));
+  other.observe({ busy: true, items: [{ ...row, phase: "building" }] });
+  expect(createModJobStore(storage).get(job.id)).toMatchObject({ thread, installChat: true });
+});
+
+it("does not let a late building poll resurrect a completed job after restart", () => {
+  const storage = memory();
+  const owner = createModJobStore(storage);
+  const row = item({ id: "t3:late" });
+  const job = owner.begin([row.id], [row])!;
+  const other = createModJobStore(storage);
+  owner.observe({ busy: false, items: [{ ...row, installed: true, phase: "installed" }] });
+  other.observe({ busy: true, items: [{ ...row, phase: "building" }] });
+  expect(other.get(job.id)?.status).toBe("succeeded");
+  expect(createModJobStore(storage).get(job.id)?.status).toBe("succeeded");
+});
+
+it("retains the local conversation if storage fills before the next poll", () => {
+  const storage = memory();
+  const owner = createModJobStore(storage);
+  const row = item({ id: "t3:quota" });
+  const job = owner.begin([row.id], [row])!;
+  const thread = { environmentId: "local", threadId: "quota" };
+  using _write = vi.spyOn(storage, "setItem").mockImplementationOnce(() => {
+    throw new Error("Quota");
+  });
+  owner.patch(job.id, (current) => ({ ...current, thread, chat: "ready" }));
+  owner.observe({ busy: false, items: [{ ...row, installed: true, phase: "installed" }] });
+  expect(createModJobStore(storage).get(job.id)).toMatchObject({ thread, status: "succeeded" });
 });

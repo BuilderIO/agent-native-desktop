@@ -3,14 +3,17 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import type {
-  EnvironmentId,
-  OrchestrationMessageContext,
-  RuntimeRequestId,
-} from "@t3tools/contracts";
+import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
+import { isRuntimeModeAbove, type EnvironmentId, type RuntimeRequestId } from "@t3tools/contracts";
 
+import { readAppLaunch, readThreadLayout, rememberAppLaunch } from "~/appChatStore";
+import { composerDraftHasUserContent, useComposerDraftStore } from "~/composerDraftStore";
+import { editableAppProject } from "~/lib/editableAppProject";
+import { isLiveAppChat } from "~/lib/appChat.logic";
 import { addAgentChatTab, captureAgentChatOrigin } from "~/chatSidebarTabs";
-import { readThreadShell } from "~/state/entities";
+import { showThreadTab, useLauncherThreads, visitThreadTabs } from "~/launcherThreadTabs";
+import { readThreadShell, readThreadShells } from "~/state/entities";
 import { newMessageId, newThreadId } from "~/lib/utils";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { readPrimaryEnvironmentId } from "../../state/environments";
@@ -31,22 +34,94 @@ const ref = (thread: { environmentId: string; threadId: string }) => ({
   input: { threadId: thread.threadId as ReturnType<typeof newThreadId> },
 });
 
-/**
- * The real chat APIs, driven without touching the router: a job's thread is created without
- * navigating and opens as a chat tab beside the active app; the visible route never changes and nothing runs on a model
- * until the user asks.
- */
+function lastEditorChat(environmentId: EnvironmentId, editor: string) {
+  const active = `editor:${editor}` as const;
+  let latest: { from: string; active: typeof active; visited: number } | null = null;
+  for (const shell of readThreadShells()) {
+    if (shell.environmentId !== environmentId || !isLiveAppChat(shell)) continue;
+    const from = scopedThreadKey({ environmentId, threadId: shell.id });
+    const launch = readAppLaunch(from);
+    if (!launch || !("editor" in launch) || launch.editor !== editor) continue;
+    const saved = readThreadLayout(from);
+    const live = useLauncherThreads.getState().get(from);
+    if (saved?.closed || (live ?? saved)?.active !== active) continue;
+    const visited = Math.max(
+      live?.visitedAt ?? 0,
+      Date.parse(shell.lastVisitedAt ?? shell.updatedAt),
+    );
+    if (!latest || visited > latest.visited) latest = { from, active, visited };
+  }
+  return latest;
+}
+
+// The selected app tab can belong to a completely unrelated conversation.
+// Only the launch identity can authorize reuse, never the displayed tab alone.
+function installOrigin(
+  origin: ReturnType<typeof captureAgentChatOrigin>,
+  environmentId: EnvironmentId,
+) {
+  if (!origin?.active?.startsWith("editor:")) return;
+  const ref = parseScopedThreadKey(origin.from);
+  if (ref?.environmentId !== environmentId) return;
+  const editor = origin.active.slice("editor:".length);
+  const launch = readAppLaunch(origin.from);
+  const shell = readThreadShell(ref);
+  const drafts = useComposerDraftStore.getState();
+  const draft = drafts.getComposerDraft(ref);
+  const unsent = drafts.getDraftSessionByRef(ref);
+  const mode = shell?.runtimeMode ?? unsent?.runtimeMode ?? "approval-required";
+  const ceiling =
+    draft?.runtimeMode && isRuntimeModeAbove(mode, draft.runtimeMode) ? draft.runtimeMode : mode;
+  const reusable =
+    launch &&
+    "editor" in launch &&
+    launch.editor === editor &&
+    !readThreadLayout(origin.from)?.closed &&
+    (useLauncherThreads.getState().get(origin.from) ?? readThreadLayout(origin.from))?.active ===
+      origin.active &&
+    shell &&
+    isLiveAppChat(shell) &&
+    !shell.originApp &&
+    !shell.branch &&
+    !shell.worktreePath &&
+    !shell.lineage.parentThreadId &&
+    !shell.delegatedFrom &&
+    !shell.workflowRun &&
+    !shell.source.activeRunId &&
+    !shell.source.pendingRuntimeRequest &&
+    !threadRuntimeIsActive(shell.runtime) &&
+    (!shell.latestRun || shell.latestRun.status === "completed") &&
+    !shell.hasPendingApprovals &&
+    !shell.hasPendingUserInput &&
+    !shell.hasActionableProposedPlan &&
+    !shell.pendingBackgroundTasks.length &&
+    !shell.limitRecovery &&
+    shell.interactionMode === "default" &&
+    draft?.interactionMode !== "plan" &&
+    (!unsent || unsent.promotedTo) &&
+    !composerDraftHasUserContent(draft) &&
+    (!draft?.activeProvider || draft.activeProvider === shell.modelSelection.instanceId) &&
+    ceiling === shell.runtimeMode;
+  return { ref, editor, ceiling, shell: reusable ? shell : null };
+}
+
+/** Background jobs create and run ordinary chat turns without changing the visible route. */
 export const modJobGateway: ModJobGateway = {
   async createThread(title, origin = captureAgentChatOrigin(), install) {
     const environmentId = readPrimaryEnvironmentId();
     if (!environmentId) return null;
-    // Keep job chats in the app's scratch workspace, never in the user's active repo.
-    const opened = await runAtomCommand(
-      appAtomRegistry,
-      projectEnvironment.openScratch,
-      { environmentId, input: {} },
-      options,
-    );
+    const editor = install?.editor;
+    if (editor && !origin) origin = lastEditorChat(environmentId, editor);
+    const initial = install && installOrigin(origin, environmentId);
+    const bound = editor ? await editableAppProject(environmentId, `editor:${editor}`) : null;
+    const opened = bound
+      ? { _tag: "Success" as const, value: bound.project }
+      : await runAtomCommand(
+          appAtomRegistry,
+          projectEnvironment.openScratch,
+          { environmentId, input: {} },
+          options,
+        );
     if (
       opened._tag === "Failure" ||
       (install &&
@@ -56,6 +131,24 @@ export const modJobGateway: ModJobGateway = {
     )
       return null;
     const project = opened.value;
+    const current = initial && installOrigin(origin, environmentId);
+    const shell = current?.shell;
+    if (
+      install &&
+      initial?.shell &&
+      shell &&
+      shell.projectId === project.id &&
+      shell.modelSelection.instanceId === install.modelSelection.instanceId &&
+      shell.modelSelection.model === install.modelSelection.model &&
+      shell.latestRun?.runId === initial.shell.latestRun?.runId &&
+      !isRuntimeModeAbove(shell.runtimeMode, initial.ceiling)
+    )
+      return current.ref;
+    const defaults = launcherThreadDefaults(project);
+    let runtimeMode = defaults.runtimeMode;
+    for (const ceiling of [initial?.ceiling, current?.ceiling]) {
+      if (ceiling && isRuntimeModeAbove(runtimeMode, ceiling)) runtimeMode = ceiling;
+    }
     const threadId = newThreadId();
     settle(
       await runAtomCommand(
@@ -67,7 +160,8 @@ export const modJobGateway: ModJobGateway = {
             threadId,
             projectId: project.id,
             title,
-            ...launcherThreadDefaults(project),
+            ...defaults,
+            runtimeMode,
             ...(install && { modelSelection: install.modelSelection }),
             interactionMode: "default",
             branch: null,
@@ -78,10 +172,20 @@ export const modJobGateway: ModJobGateway = {
         options,
       ),
     );
+    if (install && (install.signal.aborted || readPrimaryEnvironmentId() !== environmentId))
+      return null;
+    if (editor) {
+      const key = scopedThreadKey({ environmentId, threadId });
+      rememberAppLaunch(key, { editor });
+      const saved = origin && readThreadLayout(origin.from);
+      if (origin && saved && !saved.closed && !useLauncherThreads.getState().has(origin.from))
+        visitThreadTabs(origin.from, saved);
+      if (!origin) showThreadTab(key, `editor:${editor}`, true);
+    }
     addAgentChatTab({ environmentId, threadId }, origin);
     return { environmentId, threadId };
   },
-  async sendTurn(thread, text, context?: OrchestrationMessageContext) {
+  async sendTurn(thread, text, context, install) {
     const pending = ref(thread);
     settle(
       await runAtomCommand(
@@ -91,8 +195,10 @@ export const modJobGateway: ModJobGateway = {
           environmentId: pending.environmentId,
           input: {
             threadId: pending.input.threadId,
+            ...(install && { modelSelection: install.modelSelection }),
+            ...(install && !install.diagnostic && { dispatchMode: "queue" as const }),
             message: {
-              messageId: newMessageId(),
+              messageId: install?.messageId ?? newMessageId(),
               role: "user",
               text,
               attachments: [],
@@ -102,8 +208,11 @@ export const modJobGateway: ModJobGateway = {
               readThreadShell({
                 environmentId: pending.environmentId,
                 threadId: pending.input.threadId,
-              })?.runtimeMode ?? appAtomRegistry.get(primaryServerSettingsAtom).defaultRuntimeMode,
-            interactionMode: "default",
+              })?.runtimeMode ??
+              (install && !install.diagnostic
+                ? "approval-required"
+                : appAtomRegistry.get(primaryServerSettingsAtom).defaultRuntimeMode),
+            interactionMode: install?.diagnostic ? "plan" : "default",
             createdAt: new Date().toISOString(),
           },
         },

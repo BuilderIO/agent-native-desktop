@@ -4,9 +4,24 @@ import { supportsStoreMods } from "./library";
 import { modImages, modSummary } from "./ModArtwork";
 import { sidebarListing } from "./SidebarModCard";
 import { isPending, type ReviewedMod } from "./useReviewedMods";
-import type { useStarterModInstaller } from "../mods/useStarterModInstaller";
-import { modStatus, storeStarterMods } from "../mods/modState";
 import type { MessageResolver } from "~/i18n/messages";
+
+export const inlineModIds = [
+  "figcraft-classic",
+  "excalidraw-code",
+  "squoosh-batch",
+  "zen-agent-split-view",
+  "zen-ask-my-tabs",
+  "figcraft-compare-gaps",
+  "excalidraw-dark",
+  "comfyui-trace-inputs",
+  "photocraft-darkroom",
+  "pdfcraft-find-blanks",
+  "comfyui-compare-workflows",
+  "chrome-devtools-responsive-bar",
+  "svgedit-select-matching-paint",
+  "zen-tab-cleanup",
+];
 
 // Artwork uses a slug. Native and developer tool listings use app-scoped IDs.
 const picks = [
@@ -46,6 +61,12 @@ const picks = [
     appId: "pdfcraft",
     name: msg("Find blanks"),
     search: "find blanks",
+  },
+  {
+    id: "pdfcraft-find-duplicates",
+    appId: "pdfcraft",
+    name: msg("Find duplicate pages"),
+    search: "find duplicate pages remove repeated PDF pages",
   },
   {
     id: "pdfcraft-interleave-scans",
@@ -358,6 +379,30 @@ const picks = [
     search: "compare selected tabs",
   },
   {
+    id: "opendesign-check-tap-targets",
+    appId: "opendesign",
+    name: msg("Check tap targets"),
+    search: "check tap targets opendesign",
+  },
+  {
+    id: "presenton-flag-overflow",
+    appId: "presenton",
+    name: msg("Flag overflow"),
+    search: "flag overflow presenton",
+  },
+  {
+    id: "actual-budget-check-balances",
+    appId: "actual-budget",
+    name: msg("Check balances"),
+    search: "ynab json import verify account balances",
+  },
+  {
+    id: "actual-budget-find-repeats",
+    appId: "actual-budget",
+    name: msg("Find possible duplicates"),
+    search: "find duplicate payments transactions",
+  },
+  {
     id: "pireel-import-captions",
     appId: "pireel",
     name: msg("Import captions"),
@@ -436,6 +481,12 @@ const picks = [
     appId: "openpencil",
     name: msg("Merge shades"),
     search: "merge shades",
+  },
+  {
+    id: "openpencil-copy-all-text",
+    appId: "openpencil",
+    name: msg("Copy all text"),
+    search: "copy all text",
   },
   {
     id: "univer-agent-mentions",
@@ -637,6 +688,12 @@ const picks = [
     name: msg("Find outliers"),
     search: "find outliers",
   },
+  {
+    id: "squoosh-batch",
+    appId: "squoosh",
+    name: msg("Compress multiple images"),
+    search: "compress multiple images",
+  },
   { id: "figcraft-classic", appId: "figcraft", name: msg("Classic UI"), search: "classic ui" },
   {
     id: "figcraft-compare-gaps",
@@ -649,6 +706,12 @@ const picks = [
     appId: "figcraft",
     name: msg("Stress test text", { $context: "FigCraft Text menu command" }),
     search: "stress test text",
+  },
+  {
+    id: "figcraft-pdf-page-order",
+    appId: "figcraft",
+    name: msg("PDF page order"),
+    search: "pdf page order export selected frames",
   },
   {
     id: "figcraft-check-tap-zones",
@@ -672,56 +735,25 @@ const picks = [
     name: msg("Check fringes", { $context: "PhotoCraft Select and Mask View Mode command" }),
     search: "check fringes",
   },
-  {
-    id: "mail-priority-inbox",
-    appId: "mail-2",
-    name: msg("Priority Inbox"),
-    search: "priority inbox",
-    starter: true,
-  },
-  {
-    id: "calendar-conflict-preview",
-    appId: "calendar-2",
-    name: msg("Conflict Preview"),
-    search: "conflict",
-    starter: true,
-  },
 ] as const;
-
-type StarterState = Pick<
-  ReturnType<typeof useStarterModInstaller>,
-  "state" | "activity" | "resolved"
->;
-
-export function starterInUse(workspace: StarterState, id: string) {
-  return (
-    modStatus(workspace.state, id) !== "available" ||
-    !!workspace.activity?.some(
-      (item) => item.id === id && (item.phase === "queued" || item.phase === "saving"),
-    )
-  );
-}
 
 // Mods that can run on this device and have a real screenshot to show.
 export function featuredMods(
   resolve: MessageResolver,
   items: readonly ReviewedMod[],
-  workspace: StarterState,
+  shuffle: <T>(items: readonly T[]) => readonly T[],
+  listings: ReadonlySet<string>,
 ) {
-  const unavailable = new Set(
+  const eligible = new Set(
     items
-      .filter((item) => item.installed || item.reopenRequired || isPending(item))
+      .filter((item) => !item.installed && !item.reopenRequired && !isPending(item))
       .map((item) => sidebarListing(item).promoId),
   );
-  const starter = new Set(
-    storeStarterMods.filter((mod) => !mod.requiresCatalog).map((mod) => mod.id),
-  );
-  return picks.flatMap((pick) => {
-    if (unavailable.has(pick.id)) return [];
-    // An unresolved starter can already be enabled by default in the workspace.
-    if ("starter" in pick && (!workspace.resolved || starterInUse(workspace, pick.id))) return [];
+  return shuffle(picks).flatMap((pick) => {
+    if (pick.appId === "t3") return [];
+    if ("listingId" in pick ? !listings.has(pick.listingId) : !eligible.has(pick.id)) return [];
     const image = modImages(pick.id)[0];
-    const runnable = "starter" in pick ? starter.has(pick.id) : supportsStoreMods(pick.appId);
+    const runnable = supportsStoreMods(pick.appId);
     return image && runnable
       ? [
           {

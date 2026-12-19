@@ -12,13 +12,17 @@ description: Use when changing Agent-Native app actions, chat tools, install flo
 
 ## Installs
 
-Keep verified instant installs fast. For a local build, work requiring judgment, or the first failed automatic check, start an install turn in a normal chat. An empty conversation, a prefilled prompt or a Retry button does not complete the handoff. Respect Explore without AI, explicit cancellation and approvals. Never let an agent tool invocation recursively create an agent. Show actionable blockers in plain language, keep raw logs private and verify the installed result.
+Keep browsing and opening installed apps available without AI. Route every app and mod install through a connected agent, whether requested by `Get`, `Add`, the command palette or plain language. Use one installation chat per app and environment. Only the matching agent tool call may start the fast installer. Never start downloads, checkouts, builds or registration before that call, or open a second chat from the tool.
 
-From the Store, start a new chat and open the app beside it when ready. From an open app, create a sibling chat while preserving the app and draft. For multiple mods, carry every selection into the job. Prepare independent work in parallel, combine overlapping changes against the current source, validate the combined result, and keep the last working version if validation fails.
+If disconnected, keep the selections while **Connect AI** is open. Resume each pending item exactly once on connection. Dismissal cancels the request. A later connection must never revive it.
+
+Show compact live progress even for quick installs. Queue same-app items visibly and let users cancel them individually. Keep other apps independent. Preserve drafts, focus and unsaved edits. Open the app beside its chat when ready if the user is still there. From an open app, preserve the current conversation and use a sibling chat for installation.
+
+Have the agent resolve missing dependencies in chat and ask for sign-in or system consent only when needed. Avoid Retry prompts and error toasts for recoverable steps. Keep raw logs private. Combine overlapping mods against the current source and retain the last working edition if validation fails. Verify each result before counting it or offering **Use app**, **Edit app** or relevant mod actions. Never count cancelled items.
 
 ## Regression prompts
 
-- “Get openDAW.” Start from a clean profile without a Rust toolchain. Check the studio opens, makes sound where supported and survives a restart.
-- “Install these three mods and keep my changes.” Choose two that edit the same file. Start a fourth action from another app. Verify each behavior and remove just one mod.
+- “Get openDAW.” Start disconnected without a Rust toolchain. Dismiss **Connect AI** and check that connecting later starts no work. In a separate run, connect from the prompt and verify one install in one chat without a second click. Check the Studio opens, plays audio where supported and survives a restart.
+- “Install these three mods and keep my changes.” Choose two that edit the same file. Queue them visibly for the same app and cancel one without stopping the other. Start a fourth action from another app and check it runs independently. Verify each behavior, the install count, and remove just one mod.
 - “Update my T3 mods and rebuild my custom app from the latest upstream.” Verify revision, retained edits, saved build and exact launch target. Explain any version constraint.
 - “Install Ghostty with the chat shortcut and pin it to my Dock.” Verify the actual shortcut and managed app identity. Test pinning twice in an isolated Dock fixture. Never change a user's Dock for QA.

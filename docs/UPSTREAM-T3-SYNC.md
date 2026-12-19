@@ -69,6 +69,10 @@ Use this procedure when resolving upstream drift:
     - Builder release & CI workflows: `.github/workflows/desktop-team-dmg.yml`, `.github/workflows/sync-main-into-team-dmg.yml`, `.github/workflows/pr-required.yml`, `.github/workflows/sync-upstream.yml`
     - `scripts/brand-url-guard.mjs` and deploy host configs (`apps/web/vercel.ts`, `apps/marketing/vercel.ts`)
   - **Adopt upstream improvements** across core orchestration, provider adapters, terminal/git/diff performance, and shared client runtime, re-applying Builder hooks only where needed.
+- [ ] **Trace conflicts back to the shared revision.** Compare each side with the merge base, including renamed files. Keep upstream's implementation when a fix has since arrived in both histories. Retain app-specific behavior at the launcher, app context or driver boundary. Record any remaining core override and the failing case it protects in the PR.
+  - For chat, keep the send guard around asynchronous app context reads. Hold a read while typing and pressing Enter again. Reload during an upload in both an existing chat and a new one. Verify the prompt survives, a newer draft wins and removing one environment leaves other drafts alone.
+  - For providers, change only the model list during a run, then separately change accounts under the same provider ID. Verify the first turn can finish and that the next turn uses the new account. Exercise local and SSH sign-in, cancellation and retry. Preserve managed executable discovery when adopting an upstream driver.
+  - For SQLite, compare migration names and bodies as well as numbers. Desktop already recorded its own migrations 112–121 and mapped T3's 112–124 to 122–134. Preserve shipped ledger entries, assign fresh IDs to new migrations and update the migration head. Exercise a populated older database, a second open, a missing row and a conflicting entry using disposable copies.
 - [ ] **Run local verification before pushing:**
 
   ```bash

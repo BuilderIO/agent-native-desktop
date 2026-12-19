@@ -97,6 +97,7 @@ import {
 } from "../preview/GuestProtocol.ts";
 import * as PreviewManager from "../preview/Manager.ts";
 import * as PreviewPasskeys from "../preview/Passkeys.ts";
+import { setUnsavedEditorsDeps } from "./UnsavedEditors.ts";
 import { registerAppSession } from "@agent-native/shell/authPolicy";
 
 const environmentInput = {
@@ -160,12 +161,17 @@ function makeFakeBrowserWindow() {
     id: 1,
     session: {
       setPermissionRequestHandler: vi.fn(),
+      availableSpellCheckerLanguages: ["en-GB", "en-US"],
+      getSpellCheckerLanguages: vi.fn(() => ["en-US"]),
+      setSpellCheckerLanguages: vi.fn(),
       webRequest: {
         onBeforeSendHeaders: vi.fn(),
       },
     },
     copyImageAt: vi.fn(),
-    executeJavaScript: vi.fn(() => Promise.resolve()),
+    executeJavaScript: vi.fn<() => Promise<unknown>>(() =>
+      Promise.resolve({ synced: true, frames: [] }),
+    ),
     focus: vi.fn(),
     isDestroyed: vi.fn(() => false),
     getURL: vi.fn(() => "t3code-dev://app/"),
@@ -1033,7 +1039,7 @@ describe("DesktopWindow", () => {
     }),
   );
 
-  it.effect("routes menu commands to the main window even when a popup has focus", () =>
+  it.effect("protects main-window editors on reload even when a popup has focus", () =>
     Effect.gen(function* () {
       const fakeWindow = makeFakeBrowserWindow();
       const popup = makeFakeBrowserWindow();
@@ -1050,9 +1056,32 @@ describe("DesktopWindow", () => {
         const desktopWindow = yield* DesktopWindow.DesktopWindow;
         yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
 
-        yield* desktopWindow.runMainContentsCommand("reload");
-        yield* desktopWindow.runMainContentsCommand("forceReload");
-        yield* desktopWindow.runMainContentsCommand("toggleDevTools");
+        const dirty = {
+          synced: true,
+          frames: [
+            { id: "gridcraft", title: "GridCraft", unsaved: "true" },
+            { id: "wordcraft", title: "WordCraft", unsaved: null },
+          ],
+        };
+        const showMessageBox = vi.fn(async () => ({ response: 0, checkboxChecked: false }));
+        setUnsavedEditorsDeps({ showMessageBox });
+        try {
+          fakeWindow.executeJavaScript.mockResolvedValueOnce(dirty);
+          yield* desktopWindow.runMainContentsCommand("forceReload");
+          assert.equal(fakeWindow.reloadIgnoringCache.mock.calls.length, 0);
+          fakeWindow.executeJavaScript.mockResolvedValueOnce(dirty);
+          yield* desktopWindow.runMainContentsCommand("reload");
+          assert.equal(fakeWindow.reload.mock.calls.length, 0);
+          yield* desktopWindow.runMainContentsCommand("toggleDevTools");
+          yield* desktopWindow.runMainContentsCommand("reload");
+          assert.equal(showMessageBox.mock.calls.length, 2);
+          showMessageBox.mockResolvedValueOnce({ response: 1, checkboxChecked: false });
+          fakeWindow.executeJavaScript.mockResolvedValueOnce(dirty);
+          yield* desktopWindow.runMainContentsCommand("forceReload");
+          assert.equal(showMessageBox.mock.calls.length, 3);
+        } finally {
+          setUnsavedEditorsDeps(undefined);
+        }
         yield* desktopWindow.dispatchMenuAction("open-settings");
 
         assert.deepEqual(fakeWindow.send.mock.calls, [["desktop:menu-action", "open-settings"]]);
@@ -1774,6 +1803,7 @@ describe("DesktopWindow", () => {
 
           assert.deepEqual(webPreferences.additionalArguments, expected);
           assert.isTrue(webPreferences.contextIsolation);
+          assert.equal(webPreferences.zoomMode, "isolated");
           assert.equal(
             webPreferences.preload,
             "/repo/apps/desktop/dist-electron/preview-pick-preload.cjs",
@@ -2357,6 +2387,46 @@ describe("DesktopWindow", () => {
         assert.isFalse(yield* Effect.promise(() => ask(figcraft, { focused: false })));
         // A FigCraft frame in a background tab cannot write while another frame has focus.
         assert.isFalse(yield* Effect.promise(() => ask(figcraft, { focusedUrl: excalidraw })));
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("opens the edit context menu as a keyboard menu when the keyboard opened it", () =>
+    Effect.gen(function* () {
+      const fakeWindow = makeFakeBrowserWindow();
+      const createCount = yield* Ref.make(0);
+      const mainWindow = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
+      const popup = yield* Deferred.make<ElectronMenu.ElectronMenuTemplateInput>();
+      const layer = layerTest({
+        window: fakeWindow.window,
+        createCount,
+        mainWindow,
+        onPopupTemplate: (input) => Deferred.succeed(popup, input),
+      });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+
+        const contextMenu = fakeWindow.webContentsListeners.get("context-menu");
+        if (!contextMenu) {
+          return yield* Effect.die("context-menu listener was not registered");
+        }
+        contextMenu(
+          { preventDefault: vi.fn() },
+          {
+            linkURL: "",
+            misspelledWord: "",
+            dictionarySuggestions: [],
+            mediaType: "none",
+            menuSourceType: "keyboard",
+            editFlags: { canCut: true, canCopy: true, canPaste: true, canSelectAll: true },
+          },
+        );
+
+        const input = yield* Deferred.await(popup);
+        // Electron's popup() selects the first item only when sourceType says the keyboard opened it.
+        assert.deepEqual(Reflect.get(input, "source"), Option.some("keyboard"));
       }).pipe(Effect.provide(layer));
     }),
   );

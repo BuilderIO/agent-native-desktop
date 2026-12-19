@@ -275,6 +275,87 @@ it("separates source work from canvas edits and never borrows another tab's sele
   });
 });
 
+it("keeps the separate app target when status times out and excludes stale native selections", async () => {
+  const shell = await import("@agent-native/shell");
+  vi.mocked(shell.peekWorkspaceAppView).mockReturnValue(null);
+  const selectedItem = {
+    appId: "ghostty",
+    appName: "Ghostty",
+    key: "native:ghostty:local:one",
+    id: "highlight",
+    kind: "text",
+    title: "Selected text",
+    documentId: "selection",
+    metadata: { text: "synthetic build failure" },
+  };
+  const native = { id: "ghostty", name: "Ghostty" };
+  const project = (scope: string, target = native) => {
+    const { record, reference } = appViewContextForSend("Explain this", null, scope, new Set(), {
+      native: target,
+      selectedItem,
+      appState: null,
+    })!;
+    return projectUserMessageForProvider({
+      text: "Explain this " + reference,
+      context: { version: 1, records: [record] },
+    });
+  };
+  expect(project("local:one")).toContain("synthetic build failure");
+  expect(project("local:one")).toContain("Never run or insert");
+  expect(project("local:two")).toContain("Ghostty");
+  expect(project("local:two")).not.toContain("synthetic build failure");
+  expect(project("remote:one")).not.toContain("synthetic build failure");
+  expect(project("local:one", { id: "zed", name: "Zed" })).not.toContain("synthetic build failure");
+  expect(
+    appViewContextForSend("Explain this", null, "local:one", new Set(), { selectedItem }),
+  ).toBeNull();
+});
+
+it.each(["stackedit", "drawdb"])(
+  "routes screen questions for %s to the visible guest",
+  async (id) => {
+    const shell = await import("@agent-native/shell");
+    vi.mocked(shell.peekWorkspaceAppView).mockReturnValue(null);
+    const guest = {
+      appId: id,
+      displayName: id,
+      kind: "stock-prebuilt" as const,
+      supportsSourceEditing: false,
+      running: true,
+      mode: "stock" as const,
+      devServer: null,
+      workspace: null,
+      activeJobs: [],
+      installedMods: [],
+      availableModsCount: 0,
+      lastError: null,
+    };
+    const project = (editorId?: string, state = true) => {
+      const { record, reference } = appViewContextForSend(
+        "What's open?",
+        null,
+        "local",
+        new Set(),
+        {
+          ...(editorId ? { editor: { id: editorId, name: editorId, source: false } } : {}),
+          ...(state ? { appState: guest } : {}),
+        },
+      )!;
+      return projectUserMessageForProvider({
+        text: "What's open? " + reference,
+        context: { version: 1, records: [record] },
+      });
+    };
+    for (const text of [project(id), project(id, false), project()]) {
+      expect(text.match(/agent_native_screenshot/g)).toHaveLength(1);
+      expect(text).toContain("visible beside this chat");
+      expect(text).toContain("If unavailable");
+    }
+    expect(project(id)).not.toContain("you can edit its local source");
+    expect(project("figcraft")).not.toContain("agent_native_screenshot");
+  },
+);
+
 it("separates feature requests from live drawing tools in the provider message", () => {
   const editor = {
     id: "excalidraw",
@@ -295,11 +376,13 @@ it("separates feature requests from live drawing tools in the provider message",
   expect(canvas).toContain("local source");
   expect(canvas).toContain("agent_native_create_content");
   expect(canvas).toContain("board-1");
+  expect(canvas).toContain("fontSize (S 16, M 20, L 28, XL 36)");
+  expect(canvas).toContain("verticalAlign (bound labels only)");
   expect(canvas).not.toContain("Do not edit source,");
   const feature = project(true);
   expect(feature).toContain("local source");
   expect(feature).toContain(".agent-native-mod-guide.md");
-  expect(feature).not.toMatch(/board-1|createTarget|preview before Keep/);
+  expect(feature).not.toMatch(/board-1|createTarget|fontSize|preview before Keep/);
 });
 
 it.each([
@@ -425,6 +508,11 @@ it("carries the app's live state on every send and follows it from stock into de
   expect(switched.liveAppState).toContain('"mode":"dev"');
   expect(switched.liveAppState).toContain('"workspace":"/managed/figcraft"');
   expect(switched.liveAppState).toContain("instead of reporting it closed");
+  for (const guidance of [send(stock).liveAppState, switched.liveAppState]) {
+    expect(guidance).toContain("app_install_mod");
+    expect(guidance).toContain("verify the result");
+    expect(guidance).toContain("instructions only");
+  }
 
   // An app chat with no pane or editor record still carries the state, and nothing else.
   const alone = send(dev, false);
@@ -432,6 +520,22 @@ it("carries the app's live state on every send and follows it from stock into de
     app: "FigCraft",
     appId: "figcraft",
     liveAppState: expect.stringContaining('"activeJobs":[{"kind":"build"'),
+  });
+  const unsupported = {
+    ...stock,
+    appId: "plannotator",
+    displayName: "Plannotator",
+    supportsSourceEditing: false,
+  };
+  const unsupportedView = appViewContextForSend("Rename Edit", null, "state-thread", new Set(), {
+    appState: unsupported,
+  })!;
+  expect(unsupportedView.record.payload).toMatchObject({
+    appId: "plannotator",
+    sourceEditor: "unsupported",
+    liveAppState: expect.stringContaining(
+      "Options → Settings → Display → Text size changes document text only. Use app_set_setting",
+    ),
   });
   // Another app's pane beside the chat never takes this app's state.
   expect(

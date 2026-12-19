@@ -1,6 +1,15 @@
 import { assert, describe, it } from "@effect/vitest";
 
-import { createPosthogRequestGate, POSTHOG_FRAME_HEADER } from "../electron/PosthogRequestGate.ts";
+import {
+  createOpenDesignRequestGate,
+  OPENDESIGN_FRAME_HEADER,
+} from "../electron/OpenDesignRuntime.ts";
+import {
+  presentonRequestGate,
+  PRESENTON_FRAME_HEADER,
+  createPosthogRequestGate,
+  POSTHOG_FRAME_HEADER,
+} from "../electron/PosthogRequestGate.ts";
 import {
   installMainWindowRemoteRequestHeaderPolicy,
   mainWindowRequestHeaders,
@@ -81,6 +90,32 @@ describe("RemoteRequestHeaders", () => {
         },
       });
       assert.isUndefined(headers);
+    }
+  });
+
+  it("keeps Origin only for exact HTTPS PostHog Cloud hosts, so replay config passes CORS", () => {
+    const send = (url: string) =>
+      mainWindowRequestHeaders(packagedPolicy, {
+        url,
+        webContentsId: 42,
+        frame: { parent: null },
+        requestHeaders: { Origin: "t3code://app", "Sec-Fetch-Mode": "cors" },
+      });
+    for (const url of [
+      "https://us-assets.i.posthog.com/array/phc_test/config",
+      "https://us.i.posthog.com/s/?ver=1",
+      "https://EU.i.posthog.com./flags/",
+    ]) {
+      assert.isUndefined(send(url), url);
+    }
+    for (const url of [
+      "http://us.i.posthog.com/s/",
+      "https://us.i.posthog.com:8443/s/",
+      "https://evil.us.i.posthog.com/s/",
+      "https://us.i.posthog.com.evil.test/s/",
+      "https://app.posthog.com/s/",
+    ]) {
+      assert.deepEqual(send(url), {}, url);
     }
   });
 
@@ -186,6 +221,37 @@ describe("RemoteRequestHeaders", () => {
         },
       }),
     );
+  });
+
+  it("authorizes only the owning design or deck frame in the main window", () => {
+    const openDesignGate = createOpenDesignRequestGate();
+    const policy = { ...packagedPolicy, openDesignGate, presentonGate: presentonRequestGate };
+    for (const [host, header] of [
+      ["opendesign", OPENDESIGN_FRAME_HEADER],
+      ["presenton", PRESENTON_FRAME_HEADER],
+    ] as const) {
+      const guest = "t3code://" + host + ".artcraft.invalid/";
+      const url = guest + "api/projects";
+      for (const [webContentsId, frameUrl, allowed] of [
+        [42, guest, true],
+        [43, guest, false],
+        [42, "t3code://other.artcraft.invalid/", false],
+      ] as const) {
+        const headers = mainWindowRequestHeaders(policy, {
+          url,
+          method: "POST",
+          webContentsId,
+          frame: { parent: {}, url: frameUrl },
+          requestHeaders: { [header]: "forged" },
+        });
+        const request = new Request(url, { headers: headers ?? {} });
+        const authorized =
+          host === "presenton"
+            ? presentonRequestGate.authorize(request)
+            : openDesignGate.authorize(request) === "editor";
+        assert.strictEqual(authorized, allowed);
+      }
+    }
   });
 
   describe("PostHog frame stamp", () => {

@@ -64,18 +64,54 @@ it("shows the Store's featured apps, opens an app's page and opens Discover with
   const composer = screen.getByRole("textbox", { name: "Message" });
   await composer.click();
   await expect.element(screen.getByRole("heading", { name: "Featured apps" })).toBeVisible();
-  const featured = screen.getByRole("button", { name: /^View / });
+  const rail = screen.getByRole("region", { name: "Featured apps" });
+  const tiles = rail.element().querySelectorAll("[data-art]");
+  expect(tiles).toHaveLength(8);
+  await page.screenshot({ element: rail.element(), path: "test-results/featured-pair.png" });
+  const [left, right] = Array.from(tiles, (el) => el.getBoundingClientRect());
+  expect(left!.y).toEqual(right!.y);
+  expect(left!.right).toBeLessThan(right!.left);
+  const rows = rail.element().querySelectorAll("[data-app-summary]");
+  expect(rows).toHaveLength(6);
+  expect(rail.element().textContent).toContain("Open source Figma alternative");
+  expect(tiles[1]!.textContent).toContain("Open source Adobe Photoshop alternative");
+  expect(rows[0]!.getBoundingClientRect().y).toBeGreaterThan(left!.bottom);
+  const names = [...tiles, ...rows].map(
+    (item) =>
+      item.closest("button")?.querySelector("span")?.textContent ??
+      item.querySelector("button span")?.textContent,
+  );
+  expect(new Set(names).size).toBe(14);
+  expect(rail.element().textContent).not.toContain("Agent-Native");
+  const featured = screen.getByRole("button", { name: /View app$/ });
   await expect.element(featured.first()).toBeVisible();
-  expect(featured.elements().length).toBeLessThanOrEqual(4);
+  expect(featured.elements()).toHaveLength(8);
   await expect.element(composer).toHaveFocus();
   await expect.element(composer).toHaveTextContent("draft text");
 
-  await screen.getByRole("button", { name: "Discover" }).click();
+  const track = tiles[0]!.closest("article")!.parentElement!;
+  const at = (index: number) =>
+    Math.abs(tiles[index]!.getBoundingClientRect().left - track.getBoundingClientRect().left);
+  const next = rail.getByRole("button", { name: "Next featured app" });
+  for (const index of [2, 4, 6]) {
+    await next.click();
+    await expect.poll(() => at(index)).toBeLessThan(1);
+  }
+  await expect.element(next).toHaveAttribute("aria-disabled", "true");
+  await rail.getByRole("button", { name: "Previous featured app" }).click();
+  await expect.poll(() => at(4)).toBeLessThan(1);
+  await page.viewport(390, 720);
+  track.scrollTo({ left: 0, behavior: "instant" });
+  await expect.poll(() => at(0)).toBeLessThan(1);
+  await next.click();
+  await expect.poll(() => at(1)).toBeLessThan(1);
+  await expect.element(composer).toHaveTextContent("draft text");
+  await screen.getByRole("button", { name: "See all" }).click();
   await expect.element(screen.getByTestId("probe")).toHaveTextContent("store:none");
   expect(screen.router?.state.location.pathname).toBe("/");
 
   await screen
-    .getByRole("button", { name: /^View / })
+    .getByRole("button", { name: /View app$/ })
     .first()
     .click();
   await vi.waitFor(() =>
@@ -108,7 +144,7 @@ function Gate({ enabled = true }: { readonly enabled?: boolean }) {
   return useStorePreview(enabled).showStorePreview ? <StorePreview /> : <output>No preview</output>;
 }
 
-it("shows with only the bundled apps, steps aside after the first install and returns after the last is removed", async () => {
+it("shows when nothing is installed, steps aside after the first install and returns after the last is removed", async () => {
   const app = editors.find((editor) => editor.id === "figcraft")!;
   ensure.mockResolvedValueOnce({
     url: "t3code://figcraft.artcraft.invalid/",
@@ -205,11 +241,11 @@ it("stays out of the way of a custom local app", async () => {
 });
 
 // Last: the shell keeps the signed-in catalog for the rest of the session.
-it("stays out of the way of a real workspace catalog", async () => {
+it("never treats a signed-in catalog as an installation", async () => {
   applyDispatchCatalog({ apps: [{ path: "/mail-2", name: "Mail" }] });
   try {
     await using screen = await render(withProviders(<Gate />));
-    await expect.element(screen.getByText("No preview")).toBeVisible();
+    await expect.element(screen.getByRole("heading", { name: "Featured apps" })).toBeVisible();
   } finally {
     applyDispatchCatalog(null);
   }

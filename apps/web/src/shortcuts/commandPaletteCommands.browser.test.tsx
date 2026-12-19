@@ -197,3 +197,44 @@ describe("openCommandPalette", () => {
     });
   });
 });
+
+it("opens launcher shortcuts ahead of a focused editor without consuming composition or modified keys", async () => {
+  setup();
+  await using screen = await render(
+    <>
+      <MountedPalette />
+      <input
+        aria-label="Editor"
+        defaultValue="Unsent"
+        onKeyDown={(event) => event.stopPropagation()}
+      />
+    </>,
+    { router: "/" },
+  );
+  using commands = new DisposableStack();
+  commands.defer(installCommandPaletteCommands(screen.router!, { keybindings: () => keybindings }));
+  const input = screen.getByRole("textbox");
+  await input.click();
+  for (const key of ["i", "p", "k"]) {
+    const press = (options: KeyboardEventInit = {}) =>
+      input.element().dispatchEvent(
+        new KeyboardEvent("keydown", {
+          bubbles: true,
+          cancelable: true,
+          metaKey: true,
+          key,
+          ...options,
+        }),
+      );
+    expect(press({ isComposing: true })).toBe(true);
+    expect(press({ keyCode: 229 })).toBe(true);
+    expect(press({ shiftKey: true })).toBe(true);
+    expect(press({ altKey: true })).toBe(true);
+    expect(useCommandPaletteStore.getState().open).toBe(false);
+    expect(press()).toBe(false);
+    expect(press({ repeat: true })).toBe(false);
+    expect(useCommandPaletteStore.getState()).toMatchObject({ open: true, mode: "command" });
+    dispatchCommandPalette({ _tag: "SetOpen", open: false });
+  }
+  await expect.element(input).toHaveValue("Unsent");
+});

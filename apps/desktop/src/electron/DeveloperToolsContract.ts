@@ -30,7 +30,7 @@ export const DEVELOPER_TOOL_MODS: Readonly<
       id: "responsive-bar",
       name: "Responsive Viewport Bar",
       description:
-        "Switch the inspected page between 390px mobile, 768px tablet, and full width from the top bar.",
+        "Switch the inspected page between 390px mobile, 768px tablet, and full width from the top bar, and check whether the page overflows sideways.",
     },
     {
       id: "quick-ports",
@@ -44,13 +44,13 @@ export const DEVELOPER_TOOL_MODS: Readonly<
       id: "story-jump",
       name: "Quick Story Jump",
       description:
-        "Jump straight to any story from your local Storybook index directly from the top bar.",
+        "Jump straight to any story from your local Storybook index directly from the top bar, and check whether the page overflows sideways.",
     },
     {
       id: "viewport-bar",
       name: "Responsive Viewport Bar",
       description:
-        "Preview stories at 390px mobile, 768px tablet, or full width directly from the Storybook top bar.",
+        "Preview stories at 390px mobile, 768px tablet, or full width from the Storybook top bar, and check whether a story overflows sideways.",
     },
   ],
 };

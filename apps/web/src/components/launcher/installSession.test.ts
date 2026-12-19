@@ -1,0 +1,406 @@
+import {
+  EnvironmentId,
+  ProviderInstanceId,
+  ThreadId,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
+import { expect, it, vi } from "vite-plus/test";
+import { closeConnectAi, completeConnectAi, readConnectAi } from "~/lib/connectAi";
+import { acquireFromChat, claimInstallMod, isInstallThread, startAppInstall } from "./installChat";
+import { sessionForThread, subscribeInstalls } from "./installSession";
+
+const api = vi.hoisted(() => ({
+  connected: false,
+  notice: vi.fn(),
+  profileId: "original",
+  createThread: vi.fn(),
+  sendTurn: vi.fn(),
+  acquireById: vi.fn(),
+}));
+vi.mock("~/components/ui/toast", () => ({ toastManager: { add: api.notice } }));
+vi.mock("~/appChatStore", () => ({ rememberAppLaunch: vi.fn() }));
+vi.mock("./modJobGateway", () => ({ modJobGateway: api }));
+vi.mock("./modAppChat", () => ({ openModChat: vi.fn() }));
+vi.mock("./library", () => ({ editors: [], acquireById: api.acquireById }));
+vi.mock("./sourceAgent", () => ({
+  preferredAppChoice: () =>
+    api.connected
+      ? { selection: { instanceId: "codex", model: "test" }, auth: { profileId: api.profileId } }
+      : undefined,
+}));
+vi.mock("~/lib/appLauncher", () => ({
+  exploringWithoutAI: () => false,
+  setExploringWithoutAI: vi.fn(),
+}));
+vi.mock("~/launcherThreadTabs", () => ({ threadSelection: { current: null } }));
+vi.mock("~/state/environments", () => ({ readPrimaryEnvironmentId: () => "local" }));
+vi.mock("~/rpc/atomRegistry", () => ({
+  appAtomRegistry: {
+    subscribe: () => () => {},
+    get: () =>
+      new Map([
+        [
+          "local",
+          {
+            settings: {},
+            providers: [{ instanceId: "codex", enabled: true, auth: { status: "authenticated" } }],
+          },
+        ],
+      ]),
+  },
+}));
+vi.mock("~/state/server", () => ({ environmentServerConfigsAtom: "accounts" }));
+vi.mock("~/state/threads", () => ({
+  environmentThreadShells: { quietThreadShellAtom: () => "shell" },
+  environmentThreadDetails: { quietThreadAtom: () => "detail" },
+}));
+vi.mock("~/state/waitForAtomValue", () => ({ waitForAtomValue: async () => true }));
+vi.mock("./useLocalTab", () => ({ localTabPlaced: vi.fn() }));
+vi.mock("./nativeExternalClient", () => ({ isExternalNativeApp: () => false }));
+
+const scope = (id: string) => ({
+  environmentId: EnvironmentId.make("local"),
+  threadId: ThreadId.make(id),
+});
+const here = () => true;
+
+it("withdraws the entire pending selection on dismiss before any tool or thread starts", async () => {
+  api.connected = false;
+  api.notice.mockClear();
+  const resume = vi.fn();
+  const first = startAppInstall("art", here);
+  const sibling = startAppInstall("art", here, { modId: "color" });
+  expect(readConnectAi()).toBeTruthy();
+  const running = first.run(resume);
+  closeConnectAi();
+  expect(await running).toBe(false);
+  expect(sibling.signal.aborted).toBe(true);
+  expect(resume).not.toHaveBeenCalled();
+  expect(api.notice).not.toHaveBeenCalled();
+  expect(api.createThread).not.toHaveBeenCalled();
+});
+
+it("reports a missing model once for a shared sign-in without dispatching or replaying Get", async () => {
+  api.connected = false;
+  api.notice.mockClear();
+  const before = api.createThread.mock.calls.length;
+  const app = startAppInstall("whiteboard", here);
+  const mod = startAppInstall("video", here, { modId: "grid" });
+  const resume = vi.fn();
+  const turns = [app.run(resume), mod.run()];
+  completeConnectAi("chatgpt", null, readConnectAi(), ProviderInstanceId.make("codex"));
+  expect(await Promise.all(turns)).toEqual([false, false]);
+  api.connected = true;
+  expect(api.notice).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ type: "error", title: "No models are available for this provider." }),
+  );
+  expect(api.createThread.mock.calls.length).toBe(before);
+  expect(resume).not.toHaveBeenCalled();
+  expect(app.signal.aborted && mod.signal.aborted).toBe(true);
+  expect(readConnectAi()).toBeNull();
+});
+
+it("resumes once after connection, serializes exact claims and never transfers an old finish", async () => {
+  const thread = scope("new");
+  api.createThread.mockResolvedValueOnce(thread);
+  api.connected = false;
+  const seen = vi.fn();
+  const unsubscribe = subscribeInstalls(seen);
+  const app = startAppInstall("art", here);
+  const mod = startAppInstall("art", here, { modId: "color" });
+  const resume = vi.fn(async () => ({ status: "superseded" as const, detail: "Art" }));
+  api.sendTurn
+    .mockImplementationOnce(async (ref: ScopedThreadRef) => {
+      expect(ref).toEqual(thread);
+      expect(await acquireFromChat(ref, "other", "get", here)).toMatchObject({
+        status: "unavailable",
+      });
+      expect(await acquireFromChat(ref, "art", "get", here)).toMatchObject({
+        status: "superseded",
+      });
+      expect(await acquireFromChat(ref, "art", "get", here)).toMatchObject({
+        status: "unavailable",
+      });
+    })
+    .mockImplementationOnce(async () => {
+      expect(claimInstallMod(thread, "art", "other")).toBe(false);
+      expect(claimInstallMod(thread, "art", "color")).toBe(true);
+      expect(claimInstallMod(thread, "art", "color")).toBe(false);
+    });
+  const a = app.run(resume);
+  const b = mod.run();
+  expect(app.thread).toBe(mod.thread);
+  expect(api.sendTurn).not.toHaveBeenCalled();
+  api.connected = true;
+  completeConnectAi("chatgpt", { instanceId: ProviderInstanceId.make("codex"), model: "test" });
+  expect(await a).toBe(true);
+  app.finish("installed");
+  expect(await b).toBe(true);
+  expect(isInstallThread(thread)).toBe(true);
+  expect(sessionForThread(thread)?.items).toHaveLength(2);
+  mod.finish("installed");
+  expect(claimInstallMod(thread, "art", "color")).toBe(false);
+  expect(api.acquireById).not.toHaveBeenCalled();
+  expect(api.sendTurn).toHaveBeenCalledTimes(2);
+  expect(resume).toHaveBeenCalledOnce();
+  api.createThread.mockResolvedValueOnce(scope("later"));
+  const later = startAppInstall("art", here);
+  app.finish("cancelled");
+  expect(startAppInstall("art", here, { modId: "next" }).thread).toBe(later.thread);
+  expect(await later.thread).toEqual(scope("later"));
+  for (const item of sessionForThread(scope("later"))!.items) item.cancel();
+  expect(seen).toHaveBeenCalled();
+  expect(sessionForThread(thread)?.snapshot?.items.map((item) => item.state)).toEqual([
+    "installed",
+    "installed",
+  ]);
+  unsubscribe();
+});
+
+it("shares a completed sign-in across independent apps without a second picker", async () => {
+  api.connected = false;
+  const a = startAppInstall("alpha", here);
+  const b = startAppInstall("beta", here);
+  api.createThread.mockResolvedValueOnce(scope("alpha")).mockResolvedValueOnce(scope("beta"));
+  api.connected = true;
+  completeConnectAi("chatgpt", { instanceId: ProviderInstanceId.make("codex"), model: "test" });
+  expect(await a.thread).toBeTruthy();
+  expect(await b.thread).toBeTruthy();
+  expect(readConnectAi()).toBeNull();
+  a.cancel();
+  b.cancel();
+});
+
+it("checks the account again between turns and when a stale tool attempts a claim", async () => {
+  const thread = scope("expired");
+  api.connected = true;
+  api.createThread.mockResolvedValueOnce(thread);
+  const a = startAppInstall("stencil", here, { modId: "a" });
+  const b = startAppInstall("stencil", here, { modId: "b" });
+  const wait = Promise.withResolvers<void>();
+  const count = api.sendTurn.mock.calls.length;
+  api.sendTurn.mockImplementationOnce(async () => {
+    expect(claimInstallMod(thread, "stencil", "a")).toBe(true);
+    await wait.promise;
+  });
+  const first = a.run();
+  const next = b.run();
+  await vi.waitFor(() => expect(api.sendTurn).toHaveBeenCalledTimes(count + 1));
+  api.connected = false;
+  wait.resolve();
+  expect(await first).toBe(true);
+  a.finish("installed");
+  await vi.waitFor(() => expect(sessionForThread(thread)?.items[1]?.state).toBe("connecting"));
+  expect(api.sendTurn).toHaveBeenCalledTimes(count + 1);
+  expect(claimInstallMod(thread, "stencil", "b")).toBe(false);
+  sessionForThread(thread)?.items[1]?.proceed?.();
+  await vi.waitFor(() => expect(readConnectAi()).toBeTruthy());
+  api.connected = true;
+  api.sendTurn.mockImplementationOnce(async () => {
+    api.connected = false;
+    expect(claimInstallMod(thread, "stencil", "b")).toBe(false);
+    api.connected = true;
+    expect(claimInstallMod(thread, "stencil", "b")).toBe(true);
+  });
+  completeConnectAi("chatgpt", { instanceId: ProviderInstanceId.make("codex"), model: "test" });
+  expect(await next).toBe(true);
+  b.finish("installed");
+  expect(api.sendTurn).toHaveBeenCalledTimes(count + 2);
+});
+
+it("withdraws two mods and another app together when the shared picker is dismissed", async () => {
+  api.connected = false;
+  const count = api.createThread.mock.calls.length;
+  const a = startAppInstall("art", here, { modId: "grid" });
+  const b = startAppInstall("art", here, { modId: "color" });
+  const c = startAppInstall("video", here);
+  const picker = readConnectAi();
+  const turns = [a.run(), b.run(), c.run(vi.fn())];
+  closeConnectAi();
+  api.connected = true;
+  completeConnectAi(
+    "chatgpt",
+    { instanceId: ProviderInstanceId.make("codex"), model: "test" },
+    picker,
+  );
+  expect(await Promise.all(turns)).toEqual([false, false, false]);
+  expect([a, b, c].every((h) => h.signal.aborted)).toBe(true);
+  expect(api.createThread.mock.calls.length).toBe(count);
+  expect(readConnectAi()).toBeNull();
+});
+
+it("keeps a shared picker open for a second app when the first selection is cancelled", async () => {
+  api.connected = false;
+  const a = startAppInstall("art", here, { modId: "grid" });
+  const b = startAppInstall("video", here);
+  const picker = readConnectAi();
+  a.cancel();
+  expect(readConnectAi()).toBe(picker);
+  api.connected = true;
+  api.createThread.mockResolvedValueOnce(scope("video"));
+  completeConnectAi(
+    "chatgpt",
+    { instanceId: ProviderInstanceId.make("codex"), model: "test" },
+    picker,
+  );
+  expect(await a.thread).toBeNull();
+  expect(await b.thread).toEqual(scope("video"));
+  b.cancel();
+});
+
+it.each(["cancelled", "unverified"] as const)(
+  "withdraws dependent mods when setup is %s, while a second app runs independently",
+  async (outcome) => {
+    api.connected = true;
+    const parent = scope("parent-" + outcome);
+    const other = scope("other-" + outcome);
+    api.createThread.mockResolvedValueOnce(parent).mockResolvedValueOnce(other);
+    const app = startAppInstall("draw", here);
+    const first = startAppInstall("draw", here, { modId: "grid" });
+    const duplicate = startAppInstall("draw", here, { modId: "grid" });
+    const second = startAppInstall("draw", here, { modId: "guide" });
+    const player = startAppInstall("music", here, { modId: "notes" });
+    const gate = Promise.withResolvers<void>();
+    const turns: ScopedThreadRef[] = [];
+    api.sendTurn.mockImplementation(async (ref: ScopedThreadRef) => {
+      turns.push(ref);
+      if (ref === parent) await gate.promise;
+      else claimInstallMod(ref, "music", "notes");
+    });
+    const started = app.run(vi.fn());
+    const pending = [first.run(), duplicate.run(), second.run()];
+    try {
+      expect(await player.run()).toBe(true);
+      expect(await first.thread).toBe(parent);
+      expect(sessionForThread(parent)?.items.map((i) => i.modId)).toEqual([
+        undefined,
+        "grid",
+        "guide",
+      ]);
+      expect(duplicate.signal.aborted).toBe(true);
+      gate.resolve();
+      await started;
+      app.finish(outcome);
+      expect(await Promise.all(pending)).toEqual([false, false, false]);
+      expect(first.signal.aborted && second.signal.aborted).toBe(true);
+      expect(turns).toEqual([parent, other]);
+    } finally {
+      gate.resolve();
+      for (const handle of [app, first, duplicate, second, player]) handle.cancel();
+      api.sendTurn.mockReset();
+    }
+  },
+);
+
+it("releases a failed thread creation and lets a new click start cleanly", async () => {
+  api.connected = true;
+  api.createThread
+    .mockRejectedValueOnce(new Error("interrupted"))
+    .mockResolvedValueOnce(scope("restart"));
+  const failed = startAppInstall("paint", here, { modId: "color" });
+  expect(await failed.thread).toBeNull();
+  expect(failed.signal.aborted).toBe(true);
+  const retry = startAppInstall("paint", here, { modId: "color" });
+  expect(await retry.thread).toEqual(scope("restart"));
+  failed.cancel();
+  expect(retry.signal.aborted).toBe(false);
+  retry.cancel();
+});
+
+it.each(["connect", "dismiss"])(
+  "keeps a second selection independent when cancelling during reconnect (%s)",
+  async (outcome) => {
+    api.connected = true;
+    const thread = scope("picker-" + outcome);
+    api.createThread.mockResolvedValueOnce(thread);
+    const a = startAppInstall("brush", here, { modId: "a" });
+    const b = startAppInstall("brush", here, { modId: "b" });
+    await a.thread;
+    api.connected = false;
+    const first = a.run();
+    const next = b.run();
+    const item = sessionForThread(thread)!.items[0]!;
+    await vi.waitFor(() => expect(item.state).toBe("connecting"));
+    item.proceed!();
+    await vi.waitFor(() => expect(readConnectAi()).toBeTruthy());
+    a.cancel();
+    expect(b.signal.aborted).toBe(false);
+    const claim = vi.fn(() => claimInstallMod(thread, "brush", "b"));
+    api.sendTurn.mockImplementation(async () => claim());
+    try {
+      if (outcome === "connect") {
+        api.connected = true;
+        completeConnectAi("chatgpt", {
+          instanceId: ProviderInstanceId.make("codex"),
+          model: "test",
+        });
+      } else closeConnectAi();
+      expect(await first).toBe(false);
+      expect(await next).toBe(outcome === "connect");
+      expect(b.signal.aborted).toBe(outcome === "dismiss");
+      expect(claim).toHaveBeenCalledTimes(outcome === "connect" ? 1 : 0);
+    } finally {
+      b.cancel();
+      api.sendTurn.mockReset();
+      closeConnectAi();
+    }
+  },
+);
+
+it("does not carry a pending Get to a replacement account on the same provider", async () => {
+  api.connected = true;
+  const opening = Promise.withResolvers<ScopedThreadRef>();
+  api.createThread.mockReturnValueOnce(opening.promise);
+  const handle = startAppInstall("board", here, { modId: "grid" });
+  const turn = handle.run();
+  const ref = scope("switched");
+  api.profileId = "replacement";
+  try {
+    opening.resolve(ref);
+    expect(await handle.thread).toBeNull();
+    expect(await turn).toBe(false);
+    expect(handle.signal.aborted).toBe(true);
+    expect(claimInstallMod(ref, "board", "grid")).toBe(false);
+    expect(sessionForThread(ref)).toBeUndefined();
+  } finally {
+    api.profileId = "original";
+    handle.cancel();
+  }
+});
+
+it.each(["installed", "cancelled", "unverified"] as const)(
+  "keeps the chat free for source repair until the first mod finishes (%s)",
+  async (outcome) => {
+    api.connected = true;
+    const thread = scope("source-" + outcome);
+    const unrelated = scope("other-" + outcome);
+    api.createThread.mockResolvedValueOnce(thread).mockResolvedValueOnce(unrelated);
+    const first = startAppInstall("squoosh", here, { modId: "batch", sourceMod: true });
+    const second = startAppInstall("squoosh", here, { modId: "crop", sourceMod: true });
+    await first.thread;
+    const other = startAppInstall("reader", here, { modId: "links", sourceMod: true });
+    const claims: string[] = [];
+    api.sendTurn.mockImplementation(async (ref: ScopedThreadRef) => {
+      const reader = ref.threadId === unrelated.threadId;
+      const id = reader ? "links" : claims.includes("batch") ? "crop" : "batch";
+      if (claimInstallMod(ref, reader ? "reader" : "squoosh", id)) claims.push(id);
+    });
+    const started = first.run();
+    const queued = second.run();
+    try {
+      expect(await started).toBe(true);
+      // The tool turn ended, but the same chat is about to diagnose or repair it.
+      expect(await other.run()).toBe(true);
+      other.finish("installed");
+      expect(claims).toEqual(["batch", "links"]);
+      first.finish(outcome);
+      expect(await queued).toBe(true);
+      expect(claims).toEqual(["batch", "links", "crop"]);
+    } finally {
+      first.cancel();
+      second.cancel();
+      other.cancel();
+      api.sendTurn.mockReset();
+    }
+  },
+);

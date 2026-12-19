@@ -9,6 +9,7 @@ import { m } from "../i18n/messages";
 import { getLocalStorageItem, setLocalStorageItem } from "../hooks/useLocalStorage";
 import {
   isStarPromptFrictionCoolingDown,
+  onStarPromptFriction,
   recordStarPromptFriction,
 } from "../lib/starPromptFriction";
 import { readLocalApi } from "../localApi";
@@ -19,6 +20,11 @@ import { toastManager } from "./ui/toast";
 
 const DISMISSED_KEY = "t3code:github-star-prompt:dismissed";
 const STORAGE_PROBE_KEY = "t3code:github-star-prompt:writable";
+const WINS_KEY = "t3code:github-star-prompt:clean-wins";
+// One clean save is activity; the second is a habit worth asking about.
+const WINS_BEFORE_ASKING = 2;
+// Late errors from the save's own follow-up checks land inside this window.
+export const STAR_PROMPT_SETTLE_MS = 4_000;
 const REPOSITORY = "BuilderIO/agent-native";
 
 let shownThisSession = false;
@@ -44,37 +50,52 @@ function storageWritable(): boolean {
   }
 }
 
-function hasVisibleErrorAlert(): boolean {
+function hasVisibleBlocker(): boolean {
   if (typeof document === "undefined" || typeof document.querySelectorAll !== "function") {
     return false;
   }
-  const alerts = document.querySelectorAll('[role="alert"]');
-  for (const node of alerts) {
-    if (!node.textContent?.trim()) continue;
+  const blockers = document.querySelectorAll(
+    '[role="alert"], [role="alertdialog"], [role="dialog"], dialog[open]',
+  );
+  for (const node of blockers) {
+    if (node.getAttribute("role") === "alert" && !node.textContent?.trim()) continue;
     if (typeof node.getClientRects === "function" && node.getClientRects().length === 0) continue;
     return true;
   }
   return false;
 }
 
-function hasRunningTurn(): boolean {
+function hasUnfinishedWork(): boolean {
   try {
-    return readThreadShells().some((thread) => threadRuntimeIsActive(thread.runtime));
+    return readThreadShells().some(
+      (thread) =>
+        threadRuntimeIsActive(thread.runtime) ||
+        thread.hasPendingApprovals ||
+        thread.hasPendingUserInput ||
+        thread.pendingSubagentRequest != null ||
+        thread.blockedOnThreadWait,
+    );
   } catch {
-    return false;
+    return true;
   }
 }
 
 function canShowPromptNow(): boolean {
   if (typeof document !== "undefined" && !document.hasFocus()) return false;
   if (isStarPromptFrictionCoolingDown()) return false;
-  if (hasVisibleErrorAlert()) return false;
-  if (hasRunningTurn()) return false;
+  if (hasVisibleBlocker()) return false;
+  if (hasUnfinishedWork()) return false;
   return true;
 }
 
 // Every close path, including both buttons, runs `onClose`, which saves the dismissal.
 function showStarPrompt(environmentId: EnvironmentId) {
+  let withdrawn = false;
+  // An error after the request appears pulls it back without recording a dismissal.
+  const stopWatching = onStarPromptFriction(() => {
+    withdrawn = true;
+    toastManager.close(id);
+  });
   const close = () => toastManager.close(id);
   const openInBrowser = () => {
     close();
@@ -109,7 +130,10 @@ function showStarPrompt(environmentId: EnvironmentId) {
     title: m(msg("Enjoying Agent-Native?")),
     description: m(msg("Give us a star on GitHub to let us know!")),
     timeout: 0,
-    onClose: dismiss,
+    onClose: () => {
+      stopWatching();
+      if (!withdrawn) dismiss();
+    },
     actionProps: { children: m(msg("Star on GitHub")), onClick: () => void starInPlace() },
     data: {
       actionLayout: "stacked-end",
@@ -167,16 +191,35 @@ async function starRepository(environmentId: EnvironmentId) {
   return result._tag === "Success" && result.value;
 }
 
-/**
- * Triggers the GitHub star prompt only after a genuine positive delight moment (such as keeping a
- * verified app or applying a mod), and never during friction cooldown, while an error alert is
- * visible, or while an agent turn is running.
- */
+function readCleanWins(): number {
+  try {
+    return getLocalStorageItem(WINS_KEY, Schema.Number) ?? 0;
+  } catch {
+    return 0;
+  }
+}
+
+// A clean win is an explicit Keep or Save that changed something, with no friction in the
+// cooldown before it, nothing running, and no blocker. It never reads chat text or analytics.
+function countCleanWin(): boolean {
+  const wins = readCleanWins() + 1;
+  try {
+    setLocalStorageItem(WINS_KEY, wins, Schema.Number);
+  } catch {
+    return false;
+  }
+  return wins >= WINS_BEFORE_ASKING;
+}
+
+const settle = () => new Promise<void>((resolve) => setTimeout(resolve, STAR_PROMPT_SETTLE_MS));
+
+// Only an explicit Keep or Save qualifies. Background builds can finish mid-recovery.
 export async function recordPositiveMoment(
   environmentId: EnvironmentId | null | undefined,
 ): Promise<void> {
   if (!environmentId || shownThisSession || checkInFlight) return;
   if (!canShowPromptNow() || !storageWritable()) return;
+  if (!countCleanWin()) return;
   checkInFlight = true;
   try {
     const starred = await alreadyStarred(environmentId);
@@ -186,6 +229,8 @@ export async function recordPositiveMoment(
       dismiss();
       return;
     }
+    // Let follow-up failures from this same save surface before deciding to ask.
+    await settle();
     try {
       // Another tab can dismiss while the star check runs.
       if (getLocalStorageItem(DISMISSED_KEY, Schema.Boolean)) return;

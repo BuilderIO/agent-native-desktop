@@ -1,4 +1,4 @@
-import { editorSourceById } from "@agent-native/shell/editorSources";
+import { registerReviewedModUpdate, runBackgroundAction } from "./backgroundAction";
 import type {
   ReviewedAttempt,
   ReviewedCommand,
@@ -8,13 +8,15 @@ import type {
 } from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
 import { readPrimaryEnvironmentId } from "~/state/environments";
+import { removeWithRecovery, type RemovalStatus } from "./removalRecovery";
 import { useAdaptationHost } from "./useAdaptationHost";
-import { connected, diagnoseReviewedGet } from "./reviewedGet";
+import { diagnoseReviewedGet } from "./reviewedGet";
 import {
   cancelGet,
   cancelUpdate,
   enqueueGet,
   enqueueUpdate,
+  forgetModGet,
   getQueueSnapshot,
   getRow,
   hasGet,
@@ -26,6 +28,7 @@ import {
 } from "./reviewedGetQueue";
 
 export type ReviewedMod = {
+  installChat?: boolean;
   adaptationChat?: ScopedThreadRef;
   diagnosisThread?: ScopedThreadRef;
   connectAI?: boolean;
@@ -83,8 +86,8 @@ export type ReviewedMods = {
 import { useEffect, useSyncExternalStore } from "react";
 import { msg, useMessages } from "gt-react";
 import { m as message } from "~/i18n/messages";
-import { didReloadT3, noteModChanges, useLibrary } from "./library";
-import { editorPatchIdea } from "./SourceModIdeas";
+import { didReloadT3, editionTabs, noteModChanges, useLibrary } from "./library";
+import { reviewedEditorIdea } from "./reviewedEditorIdea";
 import { hasSource, source } from "./sourceClient";
 import { attachModJobChat } from "./modJobChat";
 import { modJobGateway, resumeModJobs } from "./modJobGateway";
@@ -156,13 +159,14 @@ function lostContact(error: unknown) {
   contact = count < 5 ? { phase: "retrying", last, count } : { phase: "unavailable", last };
   update({ ...state, busy: state.busy || last.busy, loading: false, error: String(error) });
   clearTimeout(timer);
-  if (state.busy || idleWaiters.size || subscribers.size)
+  if (state.busy || idleWaiters.size || subscribers.size || updateObservers.size)
     timer = setTimeout(() => void refresh(), Math.min(600 * 2 ** (count - 1), 4800));
 }
 
 let timer: ReturnType<typeof setTimeout> | undefined;
 function update(next: ReviewedStatus) {
   state = next;
+  for (const notify of updateObservers) notify();
   for (const notify of subscribers) notify();
 }
 function subscribe(notify: () => void) {
@@ -180,29 +184,40 @@ function subscribe(notify: () => void) {
   return () => {
     subscribers.delete(notify);
     if (!subscribers.size) {
-      if (!state.busy && !idleWaiters.size) clearTimeout(timer);
+      if (!state.busy && !idleWaiters.size && !updateObservers.size) clearTimeout(timer);
       window.removeEventListener("launcher-source-updated", refresh);
       window.removeEventListener("launcher-mods-changed", refresh);
     }
   };
 }
-const trackedFinishedJobs = new Set<string>();
+// One finished event per item per attempt. A retry reopens only the items it retries, so siblings
+// that already finished are not counted a second time.
+const trackedFinishedItems = new Set<string>();
+const finishedKey = (jobId: string, itemId: string) => `${jobId}\n${itemId}`;
 
 function trackFinishedModJobs(before: readonly ModJob[], after: readonly ModJob[]) {
   const wasRunning = new Set(before.filter((job) => job.status === "running").map((job) => job.id));
   for (const job of after) {
-    if (job.status === "running" || !wasRunning.has(job.id) || trackedFinishedJobs.has(job.id)) {
-      continue;
-    }
-    trackedFinishedJobs.add(job.id);
+    if (job.status === "running" || !wasRunning.has(job.id)) continue;
     const durationMs = Math.max(0, job.updatedAt - job.createdAt);
+    // A job-level reason is the only reason when no item carries its own. Otherwise it is one
+    // sibling's, and copying it to the rest would blame them for it.
+    const jobOwnsReason = job.status === "failed" && !job.items.some((item) => item.failure);
     for (const item of job.items) {
+      const key = finishedKey(job.id, item.id);
+      if (trackedFinishedItems.has(key)) continue;
+      trackedFinishedItems.add(key);
       const outcome =
         item.phase === "installed"
           ? "succeeded"
           : item.phase === "failed" || item.phase === "cancelled"
             ? item.phase
             : job.status;
+      const category =
+        item.failure ??
+        (jobOwnsReason && item.phase !== "installed" && item.phase !== "cancelled"
+          ? job.failure
+          : undefined);
       trackDesktopEvent("desktop.mod.install_finished", {
         modId: item.id,
         appId: item.appId,
@@ -210,7 +225,14 @@ function trackFinishedModJobs(before: readonly ModJob[], after: readonly ModJob[
         jobKind: job.kind,
         modCount: job.items.length,
         outcome,
-        ...(item.failure ? { errorCategory: item.failure } : {}),
+        ...(category ? { errorCategory: category } : {}),
+        // The step and cause are closed values; `errorName` carries the cause on this event.
+        ...(item.failure && item.failureEvidence?.stage
+          ? { stage: item.failureEvidence.stage }
+          : {}),
+        ...(item.failure && item.failureEvidence?.cause
+          ? { errorName: item.failureEvidence.cause }
+          : {}),
         durationMs,
       });
     }
@@ -224,6 +246,13 @@ async function request(
   onAccepted?: (status: ReviewedStatus) => void,
 ) {
   if (!hasSource) return;
+  // Before acknowledgement the catalog may name a different window's retry.
+  if (
+    action === "reviewedCancel" &&
+    ids.length === 1 &&
+    getQueueSnapshot().get(ids[0]!)?.attempt?.phase === "submitting"
+  )
+    return;
   if (
     (action === "reviewedInstall" || action === "reviewedRetry" || action === "reviewedUpdate") &&
     ids.length &&
@@ -249,7 +278,12 @@ async function request(
   if (job) {
     // A retry reuses the failed job ID, but its new attempt has its own outcome.
     const retry = action === "reviewedRetry" || queuedJob?.retry;
-    if (retry) trackedFinishedJobs.delete(job.id);
+    if (retry) {
+      const retried = ids.length
+        ? ids
+        : job.items.filter((item) => item.phase === "waiting").map((item) => item.id);
+      for (const id of retried) trackedFinishedItems.delete(finishedKey(job.id, id));
+    }
     if (!queuedJob) void attachModJobChat(modJobStore, job.id, modJobGateway);
     for (const item of job.items) {
       trackDesktopEvent("desktop.mod.install_started", {
@@ -318,12 +352,11 @@ async function request(
       for (const id of ids) rejectGetSubmission(id, "The install status could not be verified.");
     }
     if (action === "reviewedInstall") {
-      // A Cancel clicked while this request was still on its way found nothing to cancel on the
-      // host. Now that the host has the Get, cancel it there.
+      // A Stop during submission belongs to the attempt in this reply.
       const cancelled = ids.filter((id) =>
         markGetSubmitted(id, reviewedStatus?.items.find((item) => item.id === id)?.attempt?.id),
       );
-      if (cancelled.length) {
+      if (cancelled.length && reviewedStatus) {
         // An acknowledgement can arrive after another window has already retried this Get.
         const attemptId = reviewedStatus?.items.find((item) => item.id === cancelled[0])?.attempt
           ?.id;
@@ -350,7 +383,8 @@ async function request(
           : token < snapshotRequest)
       ) {
         // The newer snapshot may have arrived before Get was acknowledged.
-        if (action === "reviewedInstall" && contact.phase === "live") observeGets(contact.snapshot);
+        if (action === "reviewedInstall" && contact.phase === "live")
+          modJobStore.observe({ ...observeGets(contact.snapshot), interrupted });
         if (state.busy || contact.phase !== "live") {
           clearTimeout(timer);
           timer = setTimeout(() => void refresh(), 600);
@@ -381,7 +415,8 @@ async function request(
     }
     // T3 can activate each saved edition before the rest of the queue settles.
     if (reviewedStatus.t3Current) didReloadT3();
-    if (state.busy) {
+    // An idle list can arrive before the host registers an outstanding mutation.
+    if (state.busy || submitting > 0) {
       const previous = new Map(state.items.map((item) => [item.id, item]));
       const prior = (item: ReviewedMod) => previous.get(item.attempt?.requestedId ?? item.id);
       const updated = (before: ReviewedMod | undefined, item: ReviewedMod) =>
@@ -517,62 +552,217 @@ function failedUpdate(item: ReviewedMod) {
   );
 }
 
+type UpdateResult = Awaited<ReturnType<typeof runBackgroundAction>>;
+type UpdateReceipt = {
+  appId: string;
+  attemptId: string;
+  handled: boolean;
+  thread: ScopedThreadRef;
+  drained: Promise<void>;
+};
+const updateReceipts = new Map<string, UpdateReceipt>();
+const updateObservers = new Set<() => void>();
+const unavailable: UpdateResult = {
+  status: "unavailable",
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- Scoped agent tool receipt.
+  message: "The selected update is no longer available.",
+};
+const notVerified: UpdateResult = {
+  status: "failed",
+  message:
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- Scoped agent tool receipt.
+    "The selected update was not verified. Preserve the current edition. Do not repeat this action.",
+};
+
+async function applyUpdate(
+  selected: ReviewedMod,
+  thread: ScopedThreadRef,
+  signal: AbortSignal,
+  receipt?: { admitted: () => void; drained: Promise<void> },
+): Promise<UpdateResult> {
+  const { id, appId } = selected;
+  const current = () => !signal.aborted && thread.environmentId === readPrimaryEnvironmentId();
+  const matching = (row: ReviewedMod) => row.appId === appId && row.id === id;
+  const durable = !!state.hostUpdates;
+  let accepted: string | undefined;
+  const submit = async () => {
+    const before = state.items.find(matching);
+    if (
+      !current() ||
+      !before?.installed ||
+      !before.updateAvailable ||
+      before.disabledReason ||
+      isPending(before) ||
+      before.attempt?.id !== selected.attempt?.id ||
+      durable !== !!state.hostUpdates
+    )
+      return;
+    await request("reviewedUpdate", [id], undefined, (status) => {
+      const attempt = status.items.find(
+        (row) => row.appId === appId && row.attempt?.requestedId === id,
+      )?.attempt;
+      if (!attempt || attempt.operation !== "update" || attempt.id === before.attempt?.id) return;
+      accepted = attempt.id;
+      if (receipt)
+        updateReceipts.set(id, {
+          appId,
+          attemptId: attempt.id,
+          handled: false,
+          thread,
+          drained: receipt.drained,
+        });
+    });
+  };
+  if (durable) {
+    await submit();
+    receipt?.admitted();
+  } else {
+    const cancel = () => cancelUpdate(id);
+    signal.addEventListener("abort", cancel, { once: true });
+    try {
+      await enqueueUpdate(id, whenIdle, submit);
+    } finally {
+      signal.removeEventListener("abort", cancel);
+    }
+  }
+  if (!accepted) return notVerified;
+  const exact = () =>
+    state.items.find(
+      (row) =>
+        row.appId === appId &&
+        row.attempt?.requestedId === id &&
+        row.attempt.operation === "update" &&
+        row.attempt.id === accepted,
+    );
+  const done = Promise.withResolvers<void>();
+  const settle = () => {
+    const row = exact();
+    if (
+      !current() ||
+      contact.phase === "unavailable" ||
+      !row ||
+      row.phase === "cancelled" ||
+      row.attempt?.phase !== "pending"
+    )
+      done.resolve();
+  };
+  updateObservers.add(settle);
+  signal.addEventListener("abort", settle, { once: true });
+  try {
+    settle();
+    await done.promise;
+  } finally {
+    signal.removeEventListener("abort", settle);
+    updateObservers.delete(settle);
+  }
+  const row = exact();
+  if (!current() || row?.phase === "cancelled") {
+    if (
+      signal.aborted &&
+      row?.attempt?.phase === "pending" &&
+      row.phase !== "cancelled" &&
+      thread.environmentId === readPrimaryEnvironmentId()
+    )
+      await request("reviewedCancel", [id]);
+    return {
+      status: "declined",
+      // oxlint-disable-next-line t3code/no-untranslated-copy -- Scoped agent tool receipt.
+      message: "The update stopped. Check the current edition before continuing.",
+    };
+  }
+  if (
+    !state.error &&
+    row?.installed &&
+    !row.updateAvailable &&
+    (row.attempt?.phase === "committed" || row.attempt?.phase === "activated")
+  ) {
+    const reload = editionTabs(appId).some(
+      (tab) => tab.pendingMods?.has(row.id) || tab.loadingMods?.has(row.id),
+    );
+    return {
+      status: "ok",
+      message: reload
+        ? // oxlint-disable-next-line t3code/no-untranslated-copy -- Scoped agent tool receipt.
+          "The update was saved. A live tab still needs to reload. Preserve unsaved work."
+        : // oxlint-disable-next-line t3code/no-untranslated-copy -- Scoped agent tool receipt.
+          "The selected mod update was verified.",
+    };
+  }
+  if (!durable && row && failedUpdate(row)) await refresh();
+  return notVerified;
+}
+
+async function updateReviewedModFromChat(
+  appId: string,
+  id: string,
+  thread: ScopedThreadRef,
+  signal: AbortSignal,
+): Promise<UpdateResult> {
+  if (signal.aborted || thread.environmentId !== readPrimaryEnvironmentId()) return unavailable;
+  await refresh();
+  const selected = state.items.find((row) => row.id === id && row.appId === appId);
+  if (state.error || !selected?.installed || !selected.updateAvailable || selected.disabledReason)
+    return unavailable;
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- Scoped agent tool receipt.
+  if (isPending(selected)) return { status: "busy", message: "An update is already in progress." };
+  return applyUpdate(selected, thread, signal);
+}
+registerReviewedModUpdate(updateReviewedModFromChat);
+
 async function updateMod(
   host: ReturnType<typeof useAdaptationHost>,
   id: string,
   router: ReturnType<typeof useRouter>,
 ) {
   const selected = state.items.find((row) => row.id === id);
-  if (!selected?.installed || !selected.updateAvailable) return;
-  const matches = (row: ReviewedMod) => row.id === id && row.appId === selected.appId;
-  if (state.hostUpdates) {
-    // The host can admit a new app while another builds, and orders same-app successors.
-    if (isPending(selected) || selected.disabledReason) return;
-    await request("reviewedUpdate", [id], undefined, (status) => {
-      const attempt = status.items.find(matches)?.attempt;
-      if (
-        status.hostUpdates &&
-        attempt?.operation === "update" &&
-        attempt.requestedId === id &&
-        attempt.id !== selected.attempt?.id &&
-        (attempt.phase === "pending" || attempt.phase === "failed")
-      ) {
-        updateReceipts.set(id, { appId: selected.appId, attemptId: attempt.id, handled: false });
-      }
+  if (
+    !selected?.installed ||
+    !selected.updateAvailable ||
+    selected.disabledReason ||
+    isPending(selected)
+  )
+    return;
+  const admitted = Promise.withResolvers<void>();
+  const drained = Promise.withResolvers<void>();
+  let thread: ScopedThreadRef | undefined;
+  const run = runBackgroundAction({
+    appId: selected.appId,
+    modId: id,
+    action: "update",
+    title: selected.name,
+    retryable: false,
+    onThread: (ref) => {
+      thread = ref;
+    },
+    execute: (signal) =>
+      thread
+        ? applyUpdate(selected, thread, signal, {
+            admitted: admitted.resolve,
+            drained: drained.promise,
+          })
+        : Promise.resolve(unavailable),
+  })
+    .then(async (result) => {
+      drained.resolve();
+      const receipt = updateReceipts.get(id);
+      if (!receipt || receipt.thread !== thread || result.status !== "failed") return;
+      const failed = state.items.find(
+        (row) =>
+          row.id === id &&
+          row.appId === selected.appId &&
+          row.attempt?.id === receipt.attemptId &&
+          failedUpdate(row),
+      );
+      if (!failed?.canDiagnose || state.error) return;
+      if (state.hostUpdates) await explainUpdates(host, router);
+      else await explainUpdate(host, failed, false, undefined, receipt.thread);
+    })
+    .finally(() => {
+      drained.resolve();
+      admitted.resolve();
     });
-    return explainUpdates(host, router);
-  }
-  return enqueueUpdate(
-    id,
-    whenIdle,
-    async (accept) => {
-      const before = state.items.find(matches);
-      if (!before?.installed || !before.updateAvailable || before.submitting) return;
-      await request("reviewedUpdate", [id], undefined, (status) => {
-        const attempt = status.items.find(matches)?.attempt;
-        if (
-          attempt?.operation === "update" &&
-          attempt.requestedId === id &&
-          attempt.id !== before.attempt?.id
-        )
-          accept(attempt.id);
-      });
-    },
-    async (accepted) => {
-      const failed = () =>
-        state.items.find(
-          (row) => matches(row) && row.attempt?.id === accepted && failedUpdate(row),
-        );
-      const previous = failed();
-      if (!previous) return;
-
-      // Only the host can verify that the original revision and replacement still match.
-      await refresh();
-      const row = failed();
-      if (!row?.canDiagnose || row === previous || state.error || state.hostUpdates) return;
-      await explainUpdate(host, row, false);
-    },
-  );
+  if (state.hostUpdates) await Promise.race([run, admitted.promise]);
+  else await run;
 }
 
 function updateJob(row: ReviewedMod, jobs: readonly ModJob[]) {
@@ -589,7 +779,7 @@ function updateJob(row: ReviewedMod, jobs: readonly ModJob[]) {
 
 // A legacy renderer could send a plan without recording a claim. Only the renderer
 // that received a fresh Update acknowledgement may request an automatic explanation.
-const updateReceipts = new Map<string, { appId: string; attemptId: string; handled: boolean }>();
+
 async function explainUpdates(
   host: ReturnType<typeof useAdaptationHost>,
   router: ReturnType<typeof useRouter>,
@@ -609,8 +799,20 @@ async function explainUpdates(
     const receipt = updateReceipts.get(row.id);
     if (receipt?.appId === row.appId && receipt.attemptId === row.attempt.id) {
       if (receipt.handled) continue;
-      receipt.handled = true;
-      pending.push(explainUpdate(host, row, true, router));
+      pending.push(
+        receipt.drained.then(async () => {
+          if (receipt.handled || updateReceipts.get(row.id) !== receipt || state.error) return;
+          const live = state.items.find(
+            (item) =>
+              item.appId === row.appId &&
+              item.id === row.id &&
+              item.attempt?.id === receipt.attemptId,
+          );
+          if (!live || !failedUpdate(live) || !live.canDiagnose || live.diagnosisThread) return;
+          receipt.handled = true;
+          await explainUpdate(host, live, true, router, receipt.thread);
+        }),
+      );
     } else {
       // Without a receipt, expose the existing Ask agent for help action in an
       // empty job chat. Never infer permission to send from missing local history.
@@ -628,12 +830,14 @@ async function explainUpdate(
   row: ReviewedMod,
   durable: boolean,
   router?: ReturnType<typeof useRouter>,
+  thread?: ScopedThreadRef,
 ) {
   const attemptId = row.attempt?.id;
   if (!attemptId) return;
   const job =
     modJobStore.recordFailedUpdate(row) ?? (durable && updateJob(row, modJobStore.list()));
-  if (!job || job.asked) return;
+  if (!job || job.asked || !thread || thread.environmentId !== readPrimaryEnvironmentId()) return;
+  modJobStore.patch(job.id, (value) => ({ ...value, thread, chat: "ready" }));
   const controller = new AbortController();
   let claiming: ScopedThreadRef | undefined;
   const guard = () => {
@@ -654,7 +858,9 @@ async function explainUpdate(
     )
       controller.abort();
   };
-  const claim = async (thread: ScopedThreadRef) => {
+  const claim = async (candidate: ScopedThreadRef) => {
+    if (candidate.environmentId !== thread.environmentId || candidate.threadId !== thread.threadId)
+      return false;
     claiming = thread;
     try {
       const reply = await source({
@@ -676,7 +882,8 @@ async function explainUpdate(
       catalog: state.items,
       host,
       router,
-      update: { job, claim },
+      background: true,
+      update: { job, claim, thread },
       latest: () => state.items.find((item) => item.id === row.id),
       refresh,
     });
@@ -702,8 +909,79 @@ async function explainUpdate(
   }
 }
 
+// A successful IPC reply can be only a queue acknowledgement. Observe this
+// mod until its host operation settles, even if the original card unmounts.
+async function removeReviewed(id: string, fromChat = false, expectedApp?: string) {
+  const selected = state.items.find((item) => item.id === id);
+  if (expectedApp && selected?.appId !== expectedApp) return false;
+  if (!selected?.installed || isPending(selected)) return false;
+  const { appId } = selected;
+  const read = () => state.items.find((item) => item.id === id && item.appId === appId);
+  let attempt = selected.attempt?.id;
+  // Older hosts only report membership. A receipt, when present, must be ours.
+  const verified = (row: ReviewedMod) =>
+    !row.installed &&
+    row.attempt?.id === attempt &&
+    (!row.attempt ||
+      (row.attempt.operation === "remove" &&
+        row.attempt.requestedId === id &&
+        (row.attempt.phase === "committed" || row.attempt.phase === "activated")));
+  async function remove(signal?: AbortSignal): Promise<RemovalStatus> {
+    if (signal) await refresh();
+    const current = read();
+    if (
+      signal?.aborted ||
+      !current ||
+      (signal && current.phase === "cancelled") ||
+      current.disabledReason
+    )
+      return "declined";
+    if (signal && (contact.phase !== "live" || state.error)) return "unavailable";
+    if (isPending(current) || current.attempt?.id !== attempt) return "busy";
+    if (!current.installed) return verified(current) ? "ok" : "failed";
+    let accepted: ReviewedAttempt | undefined;
+    await request("reviewedRemove", [id], undefined, (reply) => {
+      accepted = reply.items.find((item) => item.id === id && item.appId === appId)?.attempt;
+    });
+    if (
+      accepted &&
+      (accepted.operation !== "remove" || accepted.requestedId !== id || accepted.id === attempt)
+    )
+      return "busy";
+    if (accepted) attempt = accepted.id;
+    const pending = () => {
+      const row = read();
+      return contact.phase === "live" && row && isPending(row) && row.attempt?.id === attempt;
+    };
+    if (pending()) {
+      const settled = Promise.withResolvers<void>();
+      const observe = () => {
+        if (!pending()) settled.resolve();
+      };
+      const off = subscribe(observe);
+      try {
+        await settled.promise;
+      } finally {
+        off();
+      }
+    }
+    const row = read();
+    if (row?.phase === "cancelled") return "declined";
+    // A different window can remove the same mod while our request is in flight.
+    if (row && row.attempt?.id !== attempt) return "busy";
+    if (!row || contact.phase !== "live" || state.error || isPending(row)) return "failed";
+    return verified(row) ? "ok" : "failed";
+  }
+  const result = fromChat ? await remove() : await removeWithRecovery({ appId, modId: id }, remove);
+  if (result !== "ok") return false;
+  forgetModGet(appId, id);
+  return true;
+}
+
 const actions = {
-  remove: (id: string) => request("reviewedRemove", [id]),
+  remove: async (id: string) => {
+    await removeReviewed(id);
+  },
   undo: (id: string) => request("reviewedUndo", [id]),
 };
 
@@ -730,7 +1008,9 @@ async function installMods(
         item,
         catalog: items,
         appId,
-        ...(background && { background }),
+        ...(background
+          ? { background }
+          : { cancelNative: () => void request("reviewedCancel", [id]) }),
         router,
         host,
         latest: () => state.items.find((row) => row.id === id),
@@ -743,7 +1023,7 @@ async function installMods(
           return request("reviewedInstall", [selected], {
             id: jobId,
             retry,
-            agent: connected(host, null),
+            agent: true,
           });
         },
         refresh,
@@ -756,17 +1036,31 @@ async function installMods(
   );
 }
 
+function withStoreCopy(item: ReviewedMod, m: typeof message) {
+  const idea = reviewedEditorIdea(item.appId, item.id);
+  return idea
+    ? { ...item, name: m(idea.name), description: m(idea.patchSummary) ?? item.description }
+    : item;
+}
+
 /** The installer for agent tools: a fresh catalog, and the same Get queue and Remove as the Store. */
 export const reviewedModsForAgent = {
   async read(): Promise<ReviewedStatus> {
     if (!subscribers.size || contact.phase !== "live") await refresh();
-    return state;
+    const queue = getQueueSnapshot();
+    return {
+      ...state,
+      items: state.items.map((item) => withStoreCopy(getRow(item, queue), message)),
+    };
   },
   /** Queues the Gets and returns at once; installs finish in the background like a Store Get. */
   install(ids: readonly string[], context: Omit<GetContext, "appId">) {
     void installMods(ids, state.items, { ...context, background: true });
   },
-  remove: actions.remove,
+  async remove(id: string, appId?: string) {
+    if (!(await removeReviewed(id, true, appId)))
+      throw new Error("Mod removal could not be verified.");
+  },
 };
 const skip = () => () => {};
 export function useReviewedMods(enabled = true, appId?: string): ReviewedMods {
@@ -805,18 +1099,7 @@ export function useReviewedMods(enabled = true, appId?: string): ReviewedMods {
             ...(stale && { reopenRequired: true }),
           }
         : saved;
-    const spec = editorSourceById(item.appId);
-    const pinned = spec?.reviewedPatchSha256;
-    const digest = item.id.startsWith(item.appId + ":") ? item.id.slice(item.appId.length + 1) : "";
-    const idea =
-      pinned && digest === pinned
-        ? editorPatchIdea(item.appId)
-        : spec?.additionalReviewedPatches?.some((p) => p.sha256 === digest)
-          ? editorPatchIdea(item.appId, digest)
-          : undefined;
-    return idea
-      ? { ...item, name: m(idea.name), description: m(idea.patchSummary) ?? item.description }
-      : item;
+    return withStoreCopy(item, m);
   });
   const install = (ids: readonly string[], retry = false) =>
     installMods(ids, items, { appId, router, host }, retry);
@@ -860,11 +1143,10 @@ export function useReviewedMods(enabled = true, appId?: string): ReviewedMods {
     retry: (id?: string) => {
       const row = id && state.items.find((item) => item.id === id);
       if (row && row.operation === "update" && row.installed) {
-        // Older hosts retain the replacement behind their own Retry command.
-        return row.attempt?.operation === "update"
-          ? updateMod(host, row.id, router)
-          : request("reviewedRetry", [row.id]);
+        return updateMod(host, row.id, router);
       }
+      if (row && !row.installed && (!row.operation || row.operation === "install"))
+        return install([row.id], true);
       return id && hasGet(id) ? install([id], true) : request("reviewedRetry", id ? [id] : []);
     },
   };

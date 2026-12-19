@@ -25,6 +25,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { readProviderAuthCallbackMode } from "./providerSignInRouting";
 import { SettingsRow } from "./settingsLayout";
 import { RedactedSensitiveText } from "./RedactedSensitiveText";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -106,7 +107,11 @@ export function ProviderAuthenticationSection({
   const disabled = readOnly || pending || query.error !== null || isDiscovering;
   const draftId = `${auth?.flowId ?? ""}:${interaction?.id ?? ""}`;
   const values = draft.id === draftId ? draft.values : {};
-  const usesSignInCode = provider.driver === "claudeAgent";
+  // Hosts predating callbackKind only identified Claude's code by the driver.
+  const usesSignInCode =
+    interaction?.type === "browser" && interaction.callbackKind !== undefined
+      ? interaction.callbackKind === "code"
+      : provider.driver === "claudeAgent";
   const url =
     usesSignInCode && auth?.phase !== "waiting"
       ? null
@@ -316,6 +321,7 @@ export function ProviderAuthenticationSection({
                       environmentId,
                       input: {
                         instanceId,
+                        callbackMode: readProviderAuthCallbackMode(environmentId),
                         ...(methodId && auth?.methods?.some((method) => method.id === methodId)
                           ? { methodId }
                           : {}),

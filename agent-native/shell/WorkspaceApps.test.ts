@@ -2211,6 +2211,15 @@ describe("slow app pages", () => {
     expect(app.useWorkspaceAppError()).toBeNull();
   });
 
+  it("does not verify a custom version from a guest still showing production", async () => {
+    const { app, entry } = await slowMail(() => ({ screen: rows, busy: false }));
+    const { setWorkspaceAppUrlOverrides } = await import("./useWorkspaceAppEntries");
+    setWorkspaceAppUrlOverrides(new Map([[entry.profileId, "http://127.0.0.1:4321/mail-2"]]));
+    const result = await app.readWorkspaceAppPane({ app: "mail", baseUrl: entry.url });
+    expect(result).toMatchObject({ status: "error", code: "navigation_failed" });
+    expect(result).not.toHaveProperty("screen");
+  });
+
   it("returns visible rows that are still busy as partial, not failed", async () => {
     const { app, entry } = await slowMail(() => ({ screen: rows, busy: true }));
     const result = await app.readWorkspaceAppPane({ app: "mail", baseUrl: entry.url });
@@ -2534,7 +2543,18 @@ describe("server error document recovery", () => {
     expect(result).toMatchObject({ status: "error", code: "navigation_failed" });
   });
 
-  it("showWorkspaceAppBesideChat reloads via loadURL when the guest reports a server error", async () => {
+  it.each([
+    "server error",
+    "interrupted navigation",
+    "visible pane tool",
+    "already arrived",
+    "user navigated",
+    "still broken",
+    "wrong page",
+    "signed out",
+    "unsaved changes",
+    "cancelled",
+  ] as const)("verifies a single scoped guest recovery after %s", async (reason) => {
     vi.doMock("./workspaceAppUiCapability", async (importOriginal) => ({
       ...(await importOriginal<typeof import("./workspaceAppUiCapability")>()),
       workspaceAppCapabilitySettled: async () => {},
@@ -2549,9 +2569,25 @@ describe("server error document recovery", () => {
       getBoundingClientRect: () => ({ width: 800 }),
       closest: () => null,
       loadURL: vi.fn(async (href: string) => {
-        url = href;
+        if (reason !== "wrong page") url = href;
       }),
-      executeJavaScript: vi.fn(async () => "server_error"),
+      executeJavaScript: vi.fn(async (code: string) => {
+        if (code.includes("beforeunload")) return reason === "unsaved changes";
+        if (!guest.loadURL.mock.calls.length && code.includes("history.pushState")) {
+          if (reason === "already arrived") url = target;
+          if (reason === "user navigated") url = entry.url + "/different";
+          if (reason === "server error") return "server_error";
+          if (reason === "cancelled") app.hideWorkspaceApp();
+          throw new Error("navigation interrupted");
+        }
+        return {
+          url,
+          screen: "Usable recording and transcript".repeat(4),
+          busy: false,
+          serverError: reason === "still broken",
+          signIn: reason === "signed out",
+        };
+      }),
     };
     vi.stubGlobal("window", { ...window, setTimeout, clearTimeout });
     vi.stubGlobal("document", {
@@ -2560,8 +2596,29 @@ describe("server error document recovery", () => {
       ],
       removeEventListener: vi.fn(),
     });
-    expect(await app.showWorkspaceAppBesideChat(entry, target)).toBe(true);
-    expect(guest.loadURL).toHaveBeenCalledExactlyOnceWith(target);
+    if (reason === "visible pane tool") {
+      const result = await app.readWorkspaceAppPane({
+        app: "clips",
+        baseUrl: entry.url,
+        path: target,
+        show: true,
+      });
+      expect(result).toMatchObject({
+        app: "clips",
+        url: target,
+        screen: expect.stringContaining("Usable recording"),
+      });
+      expect(guest.loadURL).toHaveBeenCalledExactlyOnceWith(target);
+      return;
+    }
+    expect(await app.showWorkspaceAppBesideChat(entry, target)).toBe(
+      reason === "server error" ||
+        reason === "interrupted navigation" ||
+        reason === "already arrived",
+    );
+    if (["cancelled", "unsaved changes", "already arrived", "user navigated"].includes(reason))
+      expect(guest.loadURL).not.toHaveBeenCalled();
+    else expect(guest.loadURL).toHaveBeenCalledExactlyOnceWith(target);
   });
 });
 
@@ -2586,3 +2643,54 @@ it("Retry reloads a failed page once, then leaves a failing restored deep link f
     ),
   ).toBe("reload");
 });
+
+it.each(["did-navigate", "did-navigate-in-page", "timeout"])(
+  "releases the Installed mods check on Dispatch %s",
+  async (event) => {
+    const { readWorkspaceStarterSetups } = await setup();
+    const { EnvironmentId } = await import("@t3tools/contracts");
+    const environment = EnvironmentId.make("local");
+    let finish!: (reply: unknown) => void;
+    const late = new Promise<unknown>((resolve) => {
+      finish = resolve;
+    });
+    const guest = Object.assign(new EventTarget(), {
+      setAttribute: vi.fn(),
+      remove: vi.fn(),
+      executeJavaScript: vi.fn(() => late),
+    });
+    vi.stubGlobal("desktopBridge", {
+      preview: {
+        getPreviewConfig: async () => ({
+          partition: "persist:t3code-preview-agent-native-app-test",
+        }),
+      },
+    });
+    vi.stubGlobal("window", { setTimeout, clearTimeout });
+    vi.stubGlobal("document", {
+      querySelectorAll: () => [],
+      createElement: () => guest,
+      body: { append: () => guest.dispatchEvent(new Event("dom-ready")) },
+    });
+    vi.useFakeTimers();
+    try {
+      const pending = readWorkspaceStarterSetups(environment);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(guest.executeJavaScript).toHaveBeenCalledOnce();
+      if (event === "timeout") await vi.runOnlyPendingTimersAsync();
+      else
+        guest.dispatchEvent(
+          Object.assign(new Event(event), {
+            url: "https://labs.agent-native.com/dispatch/sign-in",
+          }),
+        );
+      finish({ status: "ready", overrides: {} });
+      await expect(pending).resolves.toEqual({
+        status: event === "timeout" ? "unavailable" : "sign-in-required",
+      });
+      expect(guest.remove).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);

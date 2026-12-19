@@ -1,3 +1,4 @@
+import { guestModListings } from "@t3tools/shared/storeModListings";
 import { GUEST_STARTER_APPS } from "@agent-native/shell";
 import { msg } from "gt-react";
 
@@ -7,7 +8,7 @@ export type StarterModKind = "ai" | "ui";
 
 export const MOD_PUBLISHER = "Agent-Native";
 export const ASSISTANT_MENTIONS_MOD = "local-assistant-mentions";
-export const MOD_COMPATIBILITY = msg("Built-in Agent-Native apps");
+export const MOD_COMPATIBILITY = msg("Agent-Native apps");
 
 export interface StarterModOption {
   readonly featured?: boolean;
@@ -25,8 +26,6 @@ export interface StarterModOption {
   readonly kind: StarterModKind;
   readonly title: MsgText;
   readonly tagline: MsgText;
-  readonly defaultSelected?: boolean;
-  readonly defaultEnabled?: boolean;
 }
 
 export const STARTER_MODS: ReadonlyArray<StarterModOption> = [
@@ -36,8 +35,8 @@ export const STARTER_MODS: ReadonlyArray<StarterModOption> = [
     appName: msg("Clips"),
     appIcon: "clips",
     kind: "ui",
-    title: msg("Copy chapters"),
-    tagline: msg("Preview and copy edited chapters as YouTube timestamps."),
+    title: guestModListings["clips-copy-chapters"].name,
+    tagline: guestModListings["clips-copy-chapters"].summary,
     permissions: {
       data: msg("Chapter titles and edited times"),
       actions: msg("Preview and copy edited chapters as YouTube timestamps."),
@@ -50,8 +49,8 @@ export const STARTER_MODS: ReadonlyArray<StarterModOption> = [
     appName: msg("Clips"),
     appIcon: "clips",
     kind: "ui",
-    title: msg("Loop selection"),
-    tagline: msg("Replay a selected transcript passage until you press Escape."),
+    title: guestModListings["clips-loop-selection"].name,
+    tagline: guestModListings["clips-loop-selection"].summary,
     permissions: {
       data: msg("Transcript timing and playback"),
       actions: msg("Replay a selected transcript passage until you press Escape."),
@@ -64,8 +63,8 @@ export const STARTER_MODS: ReadonlyArray<StarterModOption> = [
     appName: msg("Design"),
     appIcon: "design",
     kind: "ui",
-    title: msg("Stress text"),
-    tagline: msg("Expand labels by 35% without changing the design."),
+    title: guestModListings["design-stress-text"].name,
+    tagline: guestModListings["design-stress-text"].summary,
     permissions: {
       data: msg("Selected screen"),
       actions: msg("Expand labels by 35% without changing the design."),
@@ -78,8 +77,8 @@ export const STARTER_MODS: ReadonlyArray<StarterModOption> = [
     appName: msg("Design"),
     appIcon: "design",
     kind: "ui",
-    title: msg("Check tap zones"),
-    tagline: msg("Highlight small or overlapping touch targets."),
+    title: guestModListings["design-check-tap-zones"].name,
+    tagline: guestModListings["design-check-tap-zones"].summary,
     permissions: {
       data: msg("Selected screen"),
       actions: msg("Highlight small or overlapping touch targets."),
@@ -155,7 +154,6 @@ export const STARTER_MODS: ReadonlyArray<StarterModOption> = [
     title: msg("Priority Inbox"),
     tagline: msg("See the conversations that need your attention first."),
     featured: true,
-    defaultEnabled: true,
     permissions: {
       data: msg("Inbox conversations and their importance"),
       actions: msg("Show the priority inbox"),
@@ -199,7 +197,6 @@ export const STARTER_MODS: ReadonlyArray<StarterModOption> = [
     title: msg("Priority Feed"),
     tagline: msg("Sort unread team activity by importance."),
     featured: true,
-    defaultEnabled: true,
     permissions: {
       data: msg("Your unread team activity and its importance"),
       actions: msg("Show the priority feed"),

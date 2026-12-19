@@ -65,16 +65,20 @@ const layerElectronApp = Layer.succeed(ElectronApp.ElectronApp, {
 interface MenuServices {
   readonly exportedDiagnostics?: Deferred.Deferred<void>;
   readonly checkResult?: DesktopUpdateCheckResult;
+  readonly respond?: (options: Electron.MessageBoxOptions) => number;
   readonly shownMessageBox?: Deferred.Deferred<Electron.MessageBoxOptions>;
 }
 
-const layerElectronDialog = ({ shownMessageBox }: MenuServices) =>
+const layerElectronDialog = ({ shownMessageBox, respond }: MenuServices) =>
   Layer.succeed(ElectronDialog.ElectronDialog, {
     pickFolder: () => Effect.succeedNone,
     pickFiles: () => Effect.succeed([]),
     showMessageBox: (options) =>
       (shownMessageBox ? Deferred.succeed(shownMessageBox, options) : Effect.void).pipe(
-        Effect.as({ response: options.cancelId ?? 0, checkboxChecked: false }),
+        Effect.as({
+          response: respond?.(options) ?? options.cancelId ?? 0,
+          checkboxChecked: false,
+        }),
       ),
     showSaveDialog: () => Effect.succeedNone,
     showErrorBox: () => Effect.void,
@@ -172,7 +176,11 @@ const configureMenu = (
     ),
   );
 
-const checkForUpdatesFromMacMenu = (state: Partial<DesktopUpdateState>) =>
+const checkForUpdatesFromMacMenu = (
+  state: Partial<DesktopUpdateState>,
+  checked = true,
+  respond?: MenuServices["respond"],
+) =>
   Effect.gen(function* () {
     const applicationMenuTemplate =
       yield* Deferred.make<readonly Electron.MenuItemConstructorOptions[]>();
@@ -183,7 +191,7 @@ const checkForUpdatesFromMacMenu = (state: Partial<DesktopUpdateState>) =>
       { platform: "darwin" },
       {
         checkResult: {
-          checked: true,
+          checked,
           state: {
             ...createInitialDesktopUpdateState(
               "0.1.5",
@@ -195,6 +203,7 @@ const checkForUpdatesFromMacMenu = (state: Partial<DesktopUpdateState>) =>
           },
         },
         shownMessageBox,
+        ...(respond && { respond }),
       },
     );
 
@@ -451,6 +460,39 @@ describe("DesktopApplicationMenu", () => {
       assert.equal(yield* Deferred.await(selectedAction), "workspaceApp.reload");
     }),
   );
+  it.effect("acknowledges a menu click while another check is running", () =>
+    Effect.gen(function* () {
+      const dialog = yield* checkForUpdatesFromMacMenu({ status: "checking" }, false);
+      assert.include(dialog.message, "Checking");
+    }),
+  );
+
+  it.effect("offers a retry for a failed check and keeps the track mismatch instructions", () =>
+    Effect.gen(function* () {
+      const state = {
+        status: "error",
+        errorContext: "check",
+        canRetry: true,
+        message: "Offline",
+      } as const;
+      const tryOnce = vi
+        .fn((options: Electron.MessageBoxOptions) => options.cancelId ?? 0)
+        .mockReturnValueOnce(0);
+      const failed = yield* checkForUpdatesFromMacMenu(state, true, tryOnce);
+      assert.equal(tryOnce.mock.calls.length, 2);
+      assert.equal(failed.detail, "Offline");
+      assert.deepEqual(failed.buttons, ["Try again", "Cancel"]);
+      assert.equal(failed.cancelId, 1);
+
+      const blocked = yield* checkForUpdatesFromMacMenu({
+        ...state,
+        trackMismatch: { buildChannel: "nightly" },
+      });
+      assert.include(blocked.detail ?? "", "Switch the update track");
+      assert.deepEqual(blocked.buttons, ["OK"]);
+    }),
+  );
+
   it.effect("tells the user which update the menu check found", () =>
     Effect.gen(function* () {
       const dialog = yield* checkForUpdatesFromMacMenu({

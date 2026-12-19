@@ -2,12 +2,38 @@ import "~/index.css";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
-import { render } from "../../../test/render";
+import { act, render } from "../../../test/render";
 import { page } from "vite-plus/test/browser";
 import { SidebarModCard, sidebarListing } from "./SidebarModCard";
-import { modJobStore } from "./modJobs";
+import { createModJobStore, modJobStore } from "./modJobs";
+import { markChatTabClosed, rememberThreadLayout } from "~/appChatStore";
 import { ReviewedAction } from "./ReviewedAction";
+import { trackModInstall } from "./modInstallProgress";
 import type { ReviewedMod, ReviewedMods } from "./useReviewedMods";
+
+vi.mock("~/state/environments", async (original) => ({
+  ...(await original<typeof import("~/state/environments")>()),
+  readPrimaryEnvironmentId: () => "local",
+  usePrimaryEnvironmentId: () => "local",
+}));
+
+const shells = vi.hoisted(
+  () =>
+    new Map<string, { archivedAt: string | null; deletedAt?: string; settledOverride?: string }>(),
+);
+vi.mock("~/state/entities", async (original) => ({
+  ...(await original<typeof import("~/state/entities")>()),
+  readThreadShell: (ref: { threadId: string }) => shells.get(ref.threadId) ?? null,
+  useQuietThreadShell: (ref: { threadId: string } | null) =>
+    ref ? (shells.get(ref.threadId) ?? null) : null,
+}));
+
+const saved = vi.hoisted(() => ({
+  hasBackgroundAction: vi.fn(() => false),
+  openBackgroundAction: vi.fn(),
+  registerReviewedModUpdate: vi.fn(),
+}));
+vi.mock("./backgroundAction", () => saved);
 
 const openModChat = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("./modAppChat", () => ({ openModChat }));
@@ -154,11 +180,9 @@ it("offers Update, not Get, for an installed older version, and Get only when no
   await expect.element(fresh.getByRole("button", { name: "Get Code window" })).toBeVisible();
 });
 
-it("identifies the installer wait beside the spinner without a ticking timer", async () => {
+it("identifies the queued item on the spinner without a ticking timer", async () => {
   await using screen = await render(view({ ...base, phase: "waiting" }));
-  const spinner = screen.getByRole("progressbar").element().getBoundingClientRect();
-  const label = screen.getByText("Next in line", { exact: true }).element().getBoundingClientRect();
-  expect(label.left).toBeGreaterThanOrEqual(spinner.right);
+  await expect.element(screen.getByRole("progressbar", { name: "Queued Dark" })).toBeVisible();
   expect(screen.getByText(/\d+s/).query()).toBeNull();
 });
 
@@ -272,6 +296,16 @@ it("states unavailable Undo directly without offering a Retry button", async () 
   expect(screen.getByRole("button", { name: /Continue in chat|View chat/ }).query()).toBeNull();
 });
 
+it("restores Manage instead of retrying a cancelled uninstall", async () => {
+  const item = { ...base, installed: true, operation: "remove" as const };
+  await using screen = await render(sidebar(item, 360));
+  await screen.getByRole("button", { name: "Cancel Dark" }).click();
+  expect(controller.cancel).toHaveBeenCalledWith(item.id);
+  await screen.rerender(sidebar({ ...item, phase: "cancelled" }, 360));
+  expect(screen.getByRole("button", { name: "Retry Dark" }).query()).toBeNull();
+  await expect.element(screen.getByRole("button", { name: "Manage Dark" })).toBeVisible();
+});
+
 it("shows Get cancellation immediately and offers Retry only after confirmation", async () => {
   const item = { ...base, name: "Slides sidebar", phase: "preparing" as const };
   const card = (row: ReviewedMod) => sidebar(row, 360);
@@ -285,15 +319,190 @@ it("shows Get cancellation immediately and offers Retry only after confirmation"
   await screen.getByRole("button", { name: "Cancel Slides sidebar" }).click();
   await screen.rerender(card({ ...item, stopping: true }));
   expect(screen.getByRole("button", { name: /Cancel|Retry/ }).query()).toBeNull();
-  await expect.element(screen.getByText("Stopping…")).toBeVisible();
   await expect
     .element(screen.getByRole("progressbar", { name: "Stopping… Slides sidebar" }))
     .toBeVisible();
   await capture("stopping");
   await screen.rerender(card({ ...item, phase: "building", applying: true }));
-  await expect.element(screen.getByText("Building app")).toBeVisible();
+  await expect
+    .element(screen.getByRole("progressbar"))
+    .toHaveAttribute("aria-description", "Building app");
   expect(screen.getByRole("button", { name: /Cancel|Retry/ }).query()).toBeNull();
   await screen.rerender(card({ ...item, phase: "cancelled" }));
   await expect.element(screen.getByRole("button", { name: "Retry Slides sidebar" })).toBeVisible();
   await capture("retry");
+});
+
+it("opens the saved update chat without starting another update", async () => {
+  saved.hasBackgroundAction.mockReturnValue(true);
+  try {
+    await using screen = await render(
+      view({
+        ...base,
+        installed: true,
+        updateAvailable: true,
+        operation: "update",
+        phase: "failed",
+      }),
+    );
+    expect(screen.getByRole("button", { name: /Retry/ }).query()).toBeNull();
+    await screen.getByRole("button", { name: "Continue in chat" }).click();
+    expect(saved.openBackgroundAction).toHaveBeenCalledWith(
+      { appId: base.appId, modId: base.id, action: "update" },
+      screen.router,
+    );
+  } finally {
+    saved.hasBackgroundAction.mockReturnValue(false);
+  }
+});
+
+it("opens the same Store conversation after a reviewed mod finishes and its row remounts", async () => {
+  openModChat.mockClear();
+  const item = { ...base, id: "excalidraw:progress", installChat: true };
+  trackModInstall(item.appId, item.id, Promise.resolve(chat), new AbortController().signal);
+  await using screen = await render(view(item));
+  await screen.getByRole("button", { name: "View progress" }).click();
+  expect(openModChat).toHaveBeenCalledExactlyOnceWith(screen.router, chat, {
+    progressFor: item.appId,
+  });
+  openModChat.mockClear();
+  await screen.rerender(<div />);
+  await screen.rerender(view({ ...item, installed: true, phase: "installed" }));
+  expect(openModChat).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "View chat" }).click();
+  expect(openModChat).toHaveBeenCalledExactlyOnceWith(screen.router, chat, {
+    progressFor: item.appId,
+  });
+});
+
+it("keeps the sidebar open and links the mod conversation during and after Get", async () => {
+  openModChat.mockClear();
+  const item = { ...base, id: "excalidraw:sidebar-progress", installChat: true };
+  trackModInstall(item.appId, item.id, Promise.resolve(chat), new AbortController().signal);
+  await using screen = await render(sidebar(item, 320));
+  const progress = screen.getByRole("button", { name: "View progress" });
+  await expect.element(progress).toBeVisible();
+  expect(openModChat).not.toHaveBeenCalled();
+  await progress.click();
+  expect(openModChat).toHaveBeenCalledExactlyOnceWith(screen.router, chat, {
+    progressFor: item.appId,
+  });
+  await screen.rerender(sidebar({ ...item, installed: true, phase: "installed" }, 320));
+  const card = screen.getByRole("article").element();
+  expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
+  await screen.getByRole("button", { name: "View chat" }).click();
+  expect(openModChat).toHaveBeenCalledTimes(2);
+  expect(openModChat).toHaveBeenLastCalledWith(screen.router, chat, { progressFor: item.appId });
+});
+
+it("restores an installed mod's exact chat from history after restart, including the sidebar", async () => {
+  const item = { ...base, id: "excalidraw:frames", phase: "installed" as const, installed: true };
+  const thread = { ...chat, threadId: ThreadId.make("first-install") };
+  const original = createModJobStore();
+  const job = original.begin([item.id], [{ ...item, installed: false, phase: "idle" }])!;
+  original.patch(job.id, (j) => ({
+    ...j,
+    chat: "ready",
+    installChat: true,
+    thread,
+    status: "succeeded",
+    items: j.items.map((row) => ({ ...row, phase: "installed", attemptId: "saved" })),
+  }));
+  const restored = createModJobStore();
+  using _latest = vi.spyOn(modJobStore, "latestInstall").mockImplementation(restored.latestInstall);
+  openModChat.mockClear();
+  await using screen = await render(view(item));
+  const link = screen.getByRole("button", { name: "View chat" });
+  expect(link.query()).toBeNull();
+  shells.set(thread.threadId, { archivedAt: null });
+  await screen.rerender(view({ ...item }));
+  await expect.element(link).toBeVisible();
+  expect(openModChat).not.toHaveBeenCalled();
+  await link.click();
+  expect(openModChat).toHaveBeenCalledExactlyOnceWith(screen.router, thread, {
+    progressFor: item.appId,
+  });
+  await screen.rerender(sidebar(item, 320));
+  await expect.element(link).toBeVisible();
+  await screen.rerender(view({ ...item, appId: "other" }));
+  expect(link.query()).toBeNull();
+  await screen.rerender(
+    view({
+      ...item,
+      attempt: {
+        requestedId: item.id,
+        id: "new",
+        phase: "activated",
+        operation: "install",
+      },
+    }),
+  );
+  expect(link.query()).toBeNull();
+  await screen.rerender(view({ ...item }));
+  await expect.element(link).toBeVisible();
+  shells.delete(thread.threadId);
+  await link.click();
+  expect(openModChat).toHaveBeenCalledTimes(1);
+  for (const hidden of [
+    { archivedAt: "2026-12-18" },
+    { archivedAt: null, deletedAt: "2026-12-18" },
+    { archivedAt: null, settledOverride: "settled" },
+  ]) {
+    shells.set(thread.threadId, hidden);
+    await screen.rerender(view({ ...item }));
+    expect(link.query()).toBeNull();
+  }
+  shells.set(thread.threadId, { archivedAt: null });
+  rememberThreadLayout("local:first-install", { tabs: [], active: null, chat: true });
+  markChatTabClosed("local:first-install");
+  await screen.rerender(view({ ...item }));
+  expect(link.query()).toBeNull();
+});
+
+it("never looks past a newer Get to a stale chat for an installed mod", async () => {
+  const item = { ...base, id: "excalidraw:brush" };
+  const thread = { ...chat, threadId: ThreadId.make("stale") };
+  shells.set(thread.threadId, { archivedAt: null });
+  const job = modJobStore.begin([item.id], [item])!;
+  modJobStore.patch(job.id, (j) => ({
+    ...j,
+    chat: "ready",
+    installChat: true,
+    thread,
+    createdAt: 1,
+    status: "succeeded",
+    items: j.items.map((row) => ({ ...row, phase: "installed" })),
+  }));
+  await using screen = await render(view({ ...item, installed: true, phase: "installed" }));
+  const link = screen.getByRole("button", { name: "View chat" });
+  await expect.element(link).toBeVisible();
+  modJobStore.patch(job.id, (j) => ({ ...j, thread: { ...thread, environmentId: "other" } }));
+  await expect.element(link).not.toBeInTheDocument();
+  modJobStore.patch(job.id, (j) => ({ ...j, thread }));
+  await expect.element(link).toBeVisible();
+  const newer = modJobStore.begin([item.id], [item])!;
+  await expect.element(link).not.toBeInTheDocument();
+  for (const state of [
+    { status: "cancelled" },
+    { status: "failed" },
+    { status: "succeeded", superseded: true },
+    { status: "succeeded", installChat: false },
+  ] as const) {
+    await act(async () =>
+      modJobStore.patch(newer.id, (j) => ({
+        ...j,
+        thread,
+        chat: "ready",
+        installChat: true,
+        superseded: false,
+        items: j.items.map((row) => ({ ...row, phase: "installed" })),
+        ...state,
+      })),
+    );
+    expect(link.query()).toBeNull();
+  }
+  modJobStore.patch(newer.id, (j) => ({ ...j, installChat: true }));
+  await expect.element(link).toBeVisible();
+  modJobStore.observe({ busy: false, items: [{ ...item, phase: "idle", installed: false }] });
+  await expect.element(link).not.toBeInTheDocument();
 });

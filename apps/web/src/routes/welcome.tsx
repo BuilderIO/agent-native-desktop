@@ -1,3 +1,4 @@
+import { rememberModelChoice } from "../modelPreference";
 import { markStoreStep } from "~/lib/storeMilestones";
 import { trackDesktopEvent } from "../lib/analytics";
 import { useAtomValue } from "@effect/atom-react";
@@ -9,9 +10,8 @@ import * as Schema from "effect/Schema";
 import { FirstRunLoading } from "../components/onboarding/FirstRunGate";
 import { NoProjectsHero } from "../components/NoProjectsHero";
 import { SimpleOnboardingPage } from "../components/onboarding/SimpleOnboardingPage";
-import { useComposerDraftStore } from "../composerDraftStore";
 import { useUpdateEnvironmentSettings } from "../hooks/useSettings";
-import { setExploringWithoutAI, finishStoreOnboarding } from "../lib/appLauncher";
+import { setExploringWithoutAI, hasDesktopStore } from "../lib/appLauncher";
 import { completeOnboarding } from "../onboarding/firstRun";
 import type { OnboardingChoice } from "../onboarding/simpleOnboarding.logic";
 import { getDefaultProviderInstanceModel } from "../providerInstances";
@@ -40,6 +40,7 @@ function WelcomeRouteView() {
     : undefined;
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const { environments, isReady } = useEnvironments();
+  // Trust the id only once the catalog has it.
   const waitingForCatalog =
     !isReady && (resumeEnvironmentId !== undefined || primaryEnvironmentId === null);
   const resumeKnown =
@@ -82,14 +83,14 @@ function WelcomeEnvironmentView({ environmentId }: { readonly environmentId: Env
         (fallbackModel ? { instanceId: choice.instanceId, model: fallbackModel } : null);
       if (selection) {
         updateEnvironmentSettings({ defaultModelSelection: selection });
-        useComposerDraftStore.getState().setStickyModelSelection(selection);
+        rememberModelChoice(selection);
       }
     }
-    await navigate({ to: "/", hash: finishStoreOnboarding() ? "store" : "", replace: true });
+    await navigate({ to: "/", hash: hasDesktopStore() ? "store" : "", replace: true });
     if (saved) {
       trackDesktopEvent(
         "onboarding.completed",
-        choice ? { plan: choice.plan, exploredWithoutAi: false } : { exploredWithoutAi: true },
+        { source: "welcome", ...(choice && { plan: choice.plan }), exploredWithoutAi: !choice },
         environmentId,
       );
     }

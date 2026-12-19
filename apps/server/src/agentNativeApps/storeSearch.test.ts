@@ -1,12 +1,36 @@
+import {
+  localWebModListings,
+  guestModListings,
+  nativeToolListings,
+} from "@t3tools/shared/storeModListings";
+import { GUEST_STARTER_APPS } from "@agent-native/shell/appProfile";
 import { describe, expect, it } from "vite-plus/test";
 
-import { searchGitHubApps, searchStoreApps, storeSearchCatalog } from "./storeSearch.ts";
+import {
+  searchGitHubApps,
+  searchStoreApps,
+  storeSearchCatalog,
+  suggestStoreMods,
+} from "./storeSearch.ts";
 
 const names = (query: string) => searchStoreApps(query, undefined).map((app) => app.name);
 const ids = (query?: string) => searchStoreApps(query, undefined).map((app) => app.id);
 
 describe("store search", () => {
+  it("keeps the suggested mod on its own host and respects category filters", () => {
+    const results = suggestStoreMods("mic pop finder", undefined);
+    expect(results).toHaveLength(1);
+    expect(results[0]?.id).toBe("audacity");
+    expect(results[0]?.mods).toEqual([expect.stringMatching(/^Detect plosives:/)]);
+    expect(suggestStoreMods("mic pop finder", "Drawing")).toEqual([]);
+    expect(suggestStoreMods("export my timeline captions as an SRT file", undefined)).toEqual([]);
+    expect(suggestStoreMods("snooze a T3 chat until tomorrow morning", undefined)).toEqual([]);
+  });
   it.each([
+    ["pivot table", "univer"],
+    ["latex", "excalidraw"],
+    ["double sided scans", "pdfcraft"],
+    ["acronym checker", "wordcraft"],
     ["t3", "t3"],
     ["t3 cod", "t3"],
     ["T3 Code", "t3"],
@@ -42,19 +66,54 @@ describe("store search", () => {
     ["link scrolling", "zen"],
     ["smart history", "zen"],
     ["compare selected tabs", "brave"],
+    ["Route comments", "code-server"],
+    ["Compare answers", "open-webui"],
+    ["Collect code", "open-webui"],
     ["prompt preflight", "openclaw"],
     ["redacted summary", "openclaw"],
     ["edit .xlsx", "gridcraft"],
     ["youtube timestamps", "filmcraft"],
+    ["Graphviz Shortest route", "graphviz"],
+    ["shortest-route", "graphviz"],
+    ["Clips Loop selection", "clips"],
+    ["clips-loop-selection", "clips"],
+    ["SVG-Edit Merge shades", "svgedit"],
     ["zoom clicks", "filmcraft"],
     ["midi every other note", "soundcraft"],
     ["strum chords", "soundcraft"],
     ["estimate pacing", "deckcraft"],
-    ["flag overflow", "deckcraft"],
+    ["DeckCraft flag overflow", "deckcraft"],
+    ["Presenton flag overflow", "presenton"],
+    ["OpenDesign check tap targets", "opendesign"],
     ["find repeats", "wordcraft"],
     ["check acronyms", "wordcraft"],
   ])("ranks %s first for the intended task", (query, id) => {
     expect(ids(query)[0]).toBe(id);
+  });
+
+  it("returns both hosts before partial matches for the shared Flag overflow title", () => {
+    expect(ids("flag overflow").slice(0, 2).sort()).toEqual(["deckcraft", "presenton"]);
+  });
+
+  it("finds each local and guest mod once on its own host by ID", () => {
+    const rows = [
+      ...localWebModListings,
+      ...nativeToolListings,
+      ...Object.entries(GUEST_STARTER_APPS).map(([id, appId]) => ({
+        appId,
+        id,
+        name: guestModListings[id as keyof typeof guestModListings].name,
+      })),
+    ];
+    for (const { appId, id, name } of rows) {
+      const app = storeSearchCatalog.find((entry) => entry.id === appId);
+      const key = appId + ":" + id;
+      expect(
+        app?.mods.filter((mod) => mod.id === id),
+        key,
+      ).toEqual([expect.objectContaining({ title: name })]);
+      expect(ids(key)[0], key).toBe(appId);
+    }
   });
 
   it("ranks every eligible full name first and never expands the selected category", () => {
@@ -122,6 +181,39 @@ describe("store search", () => {
     expect(names("edit excel spreadsheet")[0]).toBe("GridCraft");
   });
 
+  it.each([
+    ["Cursor mode", "zed"],
+    ["Compare syntax", "zed"],
+    ["Compare results", "dbeaver"],
+    ["Copy Mermaid", "dbeaver"],
+    ["Export Markdown", "appflowy"],
+    ["AppFlowy Agent mentions", "appflowy"],
+  ])("offers the Store mod %s on its own app", (query, id) => {
+    expect(ids(query)[0]).toBe(id);
+  });
+
+  it.each([
+    ["Fig Craft", "figcraft"],
+    ["Photo Craft", "photocraft"],
+    ["Open Pencil", "openpencil"],
+    ["Open Web UI", "open-webui"],
+    ["Zen Browser", "zen"],
+    ["Mermaid Live Editor", "mermaid"],
+    ["Super Productivity", "super-productivity"],
+    ["excaldiraw", "excalidraw"],
+  ])("finds %s despite spacing or a slip of the fingers", (query, id) => {
+    expect(ids(query)[0]).toBe(id);
+  });
+
+  it("finds every Store app when its name is written with its spaces removed or added", () => {
+    const strip = (name: string) => name.replace(/[\s-]+/g, "");
+    const split = (name: string) => name.replace(/([a-z])([A-Z])/g, "$1 $2");
+    for (const { id, name } of storeSearchCatalog) {
+      for (const variant of [strip(name), split(name)])
+        expect(ids(variant), `${name} written as "${variant}"`).toContain(id);
+    }
+  });
+
   it("returns reviewed mods and honors the category filter", () => {
     const [excalidraw] = searchStoreApps("excalidraw", undefined);
     expect(excalidraw?.mods.join()).toContain("Fixed Dark Mode");
@@ -159,8 +251,18 @@ describe("store search", () => {
     ]) {
       expect(allIds.has(liveId), liveId).toBe(true);
     }
-    for (const alias of ["VS Code", "vscode", "Visual Studio Code", "Code OSS"]) {
-      expect(ids(alias)[0], alias).toBe("code-server");
+    for (const alias of [
+      "VS Code",
+      "vscode",
+      "VS Code OSS",
+      "VS Code (OSS)",
+      "Visual Studio Code",
+      "Code OSS",
+      "VS Code (Open Source)",
+    ]) {
+      const [first] = searchStoreApps(alias, undefined);
+      expect(first?.id, alias).toBe("code-server");
+      expect(first?.name, alias).toBe("VS Code (OSS)");
     }
     for (const alias of ["Ableton Live", "Logic Pro", "GarageBand", "openDAW"]) {
       expect(ids(alias)[0], alias).toBe("opendaw");
@@ -177,22 +279,34 @@ describe("store search", () => {
     expect(searchStoreApps("musescore", undefined)[0]?.mods.join()).toContain("Find parallels");
     expect(searchStoreApps("musescore", undefined)[0]?.mods.join()).toContain("Check page turns");
     expect(searchStoreApps("helio", undefined)[0]?.mods.join()).toContain("Custom scale");
-    expect(searchStoreApps("audacity", undefined)[0]?.mods).toEqual([]);
+    expect(searchStoreApps("audacity", undefined)[0]?.mods.join()).toContain("Detect plosives");
+    expect(searchStoreApps("audacity", undefined)[0]?.mods.join()).toContain("Tame sibilance");
+    expect(ids("de-esser")[0]).toBe("audacity");
+    expect(ids("label microphone thumps")[0]).toBe("audacity");
     expect(searchStoreApps("opendaw", undefined)[0]?.mods.join()).toContain("Strip silence");
+    expect(ids("ynab")[0]).toBe("actual-budget");
+    expect(searchStoreApps("actual budget", undefined)[0]?.mods.join()).toContain("Check balances");
+    expect(ids("find possible duplicates")[0]).toBe("actual-budget");
     expect(ids("pireel")[0]).toBe("pireel");
     expect(ids("import srt")[0]).toBe("pireel");
     expect(searchStoreApps("pireel", undefined)[0]?.mods.join()).toContain("Import captions");
     expect(searchStoreApps("pireel", undefined)[0]?.mods.join()).toContain("Find and replace");
     expect(names("vertical tabs browser")).toContain("Zen Browser");
     expect(names("block trackers browser")).toContain("Brave Browser");
-    expect(searchStoreApps("zen", undefined)[0]?.mods.join()).toContain("Compact sidebar");
-    expect(searchStoreApps("brave", undefined)[0]?.mods.join()).toContain("Vertical tabs");
-    expect(searchStoreApps("zed", undefined)[0]?.mods.join()).toContain("Focused editor defaults");
-    expect(searchStoreApps("ghostty", undefined)[0]?.mods.join()).toContain("macOS comfort");
-    expect(searchStoreApps("lapce", undefined)[0]?.mods.join()).toContain("Vim controls");
-    expect(searchStoreApps("codeedit", undefined)[0]?.mods.join()).toContain("Option as Meta");
-    expect(searchStoreApps("compositor", undefined)[0]?.mods.join()).toContain("Show Navigator");
-    expect(searchStoreApps("rustyfiles", undefined)[0]?.mods.join()).toContain("Solid windows");
+    for (const [id, active, retired] of [
+      ["zen", "Snooze tabs", "Compact sidebar"],
+      ["brave", "Compare selected tabs", "Vertical tabs"],
+      ["zed", "Ask from Zed", "Focused editor defaults"],
+      ["ghostty", "Toggle tabs", "macOS comfort"],
+      ["lapce", "Review changes", "Vim controls"],
+      ["codeedit", "Review changes", "Option as Meta"],
+      ["compositor", "Compare edits", "Match Mac appearance"],
+      ["rustyfiles", "Compare folders", "Solid windows"],
+    ] as const) {
+      const offers = searchStoreApps(id, undefined)[0]?.mods.join();
+      expect(offers, id).toContain(active);
+      expect(offers, id).not.toContain(retired);
+    }
     expect(searchStoreApps("univer", undefined)[0]?.mods.join()).toContain("Formula Helper");
     expect(searchStoreApps("Google Photos", "Photography")[0]).toMatchObject({
       id: "immich",
@@ -200,6 +314,8 @@ describe("store search", () => {
         expect.stringContaining("Library shortcuts"),
         expect.stringContaining("Selection focus"),
         expect.stringContaining("Blur thumbnails"),
+        expect.stringContaining("Rank sharpness"),
+        expect.stringContaining("Compare details"),
       ],
     });
   });
@@ -291,5 +407,11 @@ describe("store search", () => {
         importHint: "Import from GitHub in the Store: acme/notes",
       },
     ]);
+  });
+
+  it("rejects when GitHub is unreachable so no match is never confused with a failed search", async () => {
+    const down = (async () =>
+      new Response("rate limited", { status: 403 })) as unknown as typeof fetch;
+    await expect(searchGitHubApps("notes", down, 1_765_000_000_000)).rejects.toThrow("403");
   });
 });

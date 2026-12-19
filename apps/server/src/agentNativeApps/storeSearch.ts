@@ -1,7 +1,12 @@
-import { rankStore } from "@t3tools/shared/storeSearch";
+import {
+  localWebModListings,
+  guestModListings,
+  nativeToolListings,
+} from "@t3tools/shared/storeModListings";
+import { rankStore, relatedStoreMods } from "@t3tools/shared/storeSearch";
 import * as DateTime from "effect/DateTime";
 import { firstPartyAppName, T3_APP_ID, T3_APP_NAME } from "@agent-native/shell/appNames";
-import { DESKTOP_WORKSPACES } from "@agent-native/shell/appProfile";
+import { DESKTOP_WORKSPACES, GUEST_STARTER_APPS } from "@agent-native/shell/appProfile";
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
 import { editorSourceSpecs, isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { sourcePackages } from "@agent-native/shell/sourcePackages";
@@ -32,10 +37,16 @@ const workspaceMeta: Readonly<Record<string, readonly [category: string, tagline
 };
 
 const workspaceMods: Readonly<Record<string, readonly string[]>> = {
-  appflowy: ["Ask an assistant about selected text: Ask about a selection on a page."],
+  appflowy: [
+    "Ask an assistant about selected text: Ask about a selection on a page.",
+    "Agent mentions: Get answers beside your notes.",
+    "Export Markdown: Keep headings, checklists, tables and code.",
+  ],
   dbeaver: [
     "Ask an assistant about SQL: Ask about selected SQL in the editor.",
     "Query studio: See more of your SQL and results with fewer toolbar buttons and compact, striped rows.",
+    "Compare results: Find added, removed and changed cells across two open SQL results.",
+    "Copy Mermaid: Paste an editable database relationship diagram straight into a README.",
   ],
   "mail-2": [
     "Priority Inbox: See the conversations that need your attention first.",
@@ -48,59 +59,17 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
     "Pre-Meeting Briefs: Generate a private prep brief directly from a calendar event.",
     "Conflict Preview: See overlapping events and preview a new time before you save.",
   ],
-  "code-server": [
-    "Ask about selected code: Copy selected code and its file name for chat from the context menu or Command Palette.",
-  ],
-  drawdb: [
-    "Copy join: Select two tables and choose Edit > Copy join to preview SQL through their foreign keys.",
-    "Find unindexed keys: Open Problems to find foreign keys missing an index that starts with the same columns in order.",
-  ],
-  stackedit: [
-    "Paste table: Paste a range of spreadsheet cells into the editor to make a Markdown table.",
-    "Check anchors: Right-click a heading link in the preview to find broken links and jump to their Markdown.",
-  ],
-  mermaid: [
-    "Rename node: Right-click a node ID in Code to rename its references without changing labels.",
-    "Number edges: Right-click the preview to see linkStyle numbers. Pick one to jump to its source, then press Escape to return.",
-  ],
-  plannotator: [
-    "Check overlaps: Jump between edits that touch the same words before you send feedback.",
-    "Check anchors: Jump from a link that goes nowhere to its place in the Markdown.",
-  ],
-  syncthing: [
-    "Copy a sync report: Check the report in Help before copying it without folder names, paths or device IDs.",
-    "Test ignores: Paste relative paths in Ignore Patterns to see the first matching rule before saving.",
-  ],
   zed: [
+    "Cursor mode: Style Zed in matte Cursor Dark Midnight and Light with VS Code and Cursor keybindings.",
+    "Compare syntax: See the one expression that changed inside a file full of formatting edits.",
     "Open workspace: Open a VS Code workspace file in Zed.",
     "Ask from Zed: Save selected code with its file name and line number from Zed’s task runner.",
-    "Focused editor defaults: Turns off telemetry, hides the minimap and enables autosave, format on save and Git tab status in Zed's isolated profile.",
-    "Minimal focus workspace: Hide tabs, breadcrumbs and extra panels for focused editing.",
   ],
   ghostty: [
     "Suggest commands: natural-language-terminal opens AI chat for shell commands with ⌘I. ⌘K still clears the terminal.",
     "Fix errors: fix-this-error opens help for a selected error with ⇧⌘I.",
     "Toggle tabs: toggle-tabs switches between the two most recent tabs with ⌘B.",
     "Assistant scrollback & screen handoff: assistant-handoff binds Cmd+Shift+A and Cmd+Option+A to export terminal output for an assistant with an isolated handoff helper.",
-    "macOS comfort & quick terminal: macos-comfort sets Option as Alt, copy-on-select, balanced padding, subtle opacity and the Ctrl+` drop-down terminal in Ghostty's isolated config.",
-  ],
-  lapce: [
-    "Focused editor defaults: Enables autosave, format on save, colored bracket pairs and whitespace guides in Lapce's isolated profile.",
-    "Vim controls: Switches between normal and insert modes with Vim keybindings.",
-    "Quiet workspace: Hides breadcrumbs, sticky headers and the open editors list.",
-  ],
-  codeedit: [
-    "Focused editor defaults: Hides the minimap, dims inactive splits and shows an 80-column guide.",
-    "Quiet workspace: Hides the jump bar and uses compact navigation with monochrome icons.",
-    "Option as Meta: Uses Option as Meta in the terminal and keeps autosave on.",
-  ],
-  compositor: [
-    "Match Mac appearance: Switches the editor between light and dark with macOS.",
-    "Show Navigator: Shows a map of the canvas at 300% zoom or higher.",
-  ],
-  rustyfiles: [
-    "Solid windows: Uses an opaque window background for better contrast.",
-    "Media folders as tiles: Switches to tiles in folders that mostly contain photos or videos.",
   ],
   zen: [
     "Agent Split View: Open Zen beside your full Agent Native chat window with one click.",
@@ -110,43 +79,27 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
     "Find a past visit: Search a site within a date range from your keyboard.",
     "Snooze tabs: Send a research tab away until tomorrow morning and have it reopen in its workspace.",
     "Link scrolling: Scroll two versions of a document together in split view.",
-    "Compact sidebar: Hide the sidebar until you hover over it. Keep the address bar visible.",
-    "Right-hand tabs: Move the tab sidebar to the right edge of the window.",
-    "Separate address bar: Give the full address its own toolbar above the page.",
-    "Arc-style command bar: Float the address bar and hide the sidebar until needed.",
   ],
-  brave: [
-    "Compare selected tabs: Check the sources and wording before sharing a question.",
-    "Vertical tabs: Move tabs to the left and show a button to switch layouts.",
-    "Quiet toolbar and new tab: Hide promotional cards and the Rewards, Wallet, VPN and Leo shortcuts. Keep Shields visible.",
-    "Compact tabs and bookmarks: Use smaller horizontal tabs and keep bookmarks in view.",
-  ],
+  brave: ["Compare selected tabs: Check the sources and wording before sharing a question."],
   univer: [
     "Ask about selection: Ask your agent about the cells you selected. You see exactly what is shared before it is sent.",
-  ],
-  openclaw: [
-    "Check before sending: Spot a risky action in your prompt before it runs.",
-    "Copy a handoff: Take a clean summary of this session into another workspace.",
   ],
   immich: [
     "Library shortcuts: Open Photos, Albums or Favorites with Alt + Shift + 1, 2 or 3.",
     "Selection focus: Dim unselected thumbnails while choosing photos.",
     "Blur thumbnails: Reveal a thumbnail by pointing at it or focusing it with the keyboard.",
   ],
-  "chrome-devtools": [
-    "Responsive Viewport Bar: Switch the inspected page between 390px mobile, 768px tablet and full width in one click.",
-    "Quick Dev Server Presets: Fill common localhost ports (Vite, Next.js, Astro, Storybook) in one click without scanning.",
-  ],
-  storybook: [
-    "Quick Story Jump: Jump straight to any story from your local Storybook index directly from the top bar.",
-    "Responsive Viewport Bar: Preview stories at 390px mobile, 768px tablet or full width right from the Storybook toolbar.",
-  ],
   musescore: [
     "Find parallels: Step through parallel 5ths and octaves between two parts using native selection.",
     "Check page turns: Jump to part page breaks with too little rest to turn the page.",
   ],
+  audacity: [
+    "Detect plosives: Label the pops and thumps in a voice recording so you can fix each one.",
+    "Tame sibilance: Soften harsh S and SH sounds in a voice recording.",
+  ],
   helio: [
     "Custom scale: Add a blues scale you can edit. Use this if you haven’t added custom scales yet.",
+    "Arpeggio patterns: Try five arpeggio patterns on selected chords.",
   ],
 };
 
@@ -171,7 +124,7 @@ const curatedExtraApps: readonly BaseStoreApp[] = toBaseApps([
     "ghostty",
     "Ghostty",
     "Developer tools",
-    "Run a fast native macOS terminal with an isolated Agent-Native config.",
+    "Run a fast, GPU-accelerated macOS terminal with a native interface and an isolated Agent-Native config.",
   ],
   [
     "lapce",
@@ -186,10 +139,22 @@ const curatedExtraApps: readonly BaseStoreApp[] = toBaseApps([
     "Edit projects in a native Swift editor with an isolated profile.",
   ],
   [
+    "drawio",
+    "draw.io Desktop",
+    "Design",
+    "Draw flowcharts and diagrams offline. Import Visio (.vsdx) files on an Apple silicon Mac.",
+  ],
+  [
     "compositor",
     "Compositor",
     "Design",
     "Edit images on a zoomable canvas. Needs macOS 26 or later.",
+  ],
+  [
+    "bruno",
+    "Bruno",
+    "Developer tools",
+    "Test APIs and keep collections in local files alongside your code.",
   ],
   [
     "rustyfiles",
@@ -201,25 +166,37 @@ const curatedExtraApps: readonly BaseStoreApp[] = toBaseApps([
     "zen",
     "Zen Browser",
     "Productivity",
-    "Browse in workspaces with vertical tabs and split views.",
+    "Browse with workspaces and split views in a Firefox-based browser.",
   ],
   [
     "brave",
     "Brave Browser",
     "Productivity",
-    "Block trackers and ask Leo about the page you’re reading.",
+    "Block ads and trackers for faster, more private browsing.",
   ],
   [
     "openpencil",
     "OpenPencil",
     "Design",
-    "Turn Figma files into editable layouts, refine components and export React code.",
+    "Design screens and .fig files on a local canvas, refine components and export React code.",
+  ],
+  [
+    "opendesign",
+    "OpenDesign",
+    "Design",
+    "Explore a prototype, inspect its code and pin questions to individual elements.",
   ],
   [
     "openslide",
     "Open Slide",
     "Presentations",
     "Build interactive decks in React, refine individual slides and present from the same project.",
+  ],
+  [
+    "presenton",
+    "Presenton",
+    "Presentations",
+    "Edit slide content and layouts, then ask for feedback on a specific slide.",
   ],
   [
     "appflowy",
@@ -238,6 +215,12 @@ const curatedExtraApps: readonly BaseStoreApp[] = toBaseApps([
     "HyperFrames",
     "Video",
     "Edit video on a timeline and play it back on your device.",
+  ],
+  [
+    "actual-budget",
+    "Actual Budget",
+    "Finance",
+    "Plan a monthly budget and track spending in local envelopes.",
   ],
   [
     "pireel",
@@ -329,9 +312,9 @@ const localWebApps: readonly BaseStoreApp[] = toBaseApps([
   ],
   [
     "code-server",
-    "VS Code (Open Source)",
+    "VS Code (OSS)",
     "Developer tools",
-    "Open-source VS Code editor with a built-in terminal, Git and Open VSX extensions.",
+    "Open-source VS Code editor powered by code-server, with a built-in terminal, Git and Open VSX extensions.",
   ],
   [
     "syncthing",
@@ -383,14 +366,15 @@ const liveArtcraftApps: readonly BaseStoreApp[] = artcraftCatalog
   .filter((app) => app.web || isSourceEditableEditor(app.id))
   .map(({ id, name, category, summary }) => ({ id, name, category, tagline: summary }));
 
+const guestIds = Object.keys(GUEST_STARTER_APPS) as Array<keyof typeof GUEST_STARTER_APPS>;
 function modsFor(id: string) {
   const seen = new Set<string>();
-  const mods: { title: string; summary: string }[] = [];
-  const add = (title: string, summary: string) => {
+  const mods: { id?: string; title: string; summary: string }[] = [];
+  const add = (title: string, summary: string, modId?: string) => {
     const key = title.toLowerCase();
     if (seen.has(key)) return;
     seen.add(key);
-    mods.push({ title, summary });
+    mods.push({ ...(modId && { id: modId }), title, summary });
   };
   for (const pkg of Object.values(sourcePackages)) {
     if (pkg.manifest.app === id) add(pkg.manifest.title, pkg.manifest.summary);
@@ -402,6 +386,17 @@ function modsFor(id: string) {
   for (const mod of workspaceMods[id] ?? []) {
     const [title = mod, ...rest] = mod.split(": ");
     add(title, rest.join(": "));
+  }
+  for (const mod of nativeToolListings) {
+    if (mod.appId === id) add(mod.name, mod.summary, mod.id);
+  }
+  for (const mod of localWebModListings) {
+    if (mod.appId === id) add(mod.name, mod.summary, mod.id);
+  }
+  for (const modId of guestIds) {
+    if (GUEST_STARTER_APPS[modId] !== id) continue;
+    const mod = guestModListings[modId];
+    add(mod.name, mod.summary, modId);
   }
   return mods;
 }
@@ -434,7 +429,9 @@ const listings = storeSearchCatalog.map(({ mods, ...app }) => {
     listing,
     id: app.id,
     name: app.name,
-    text: [app.id, app.tagline, app.category, ...listing.mods].join(" "),
+    text: [app.id, app.tagline, app.category, ...listing.mods, ...mods.map((mod) => mod.id)].join(
+      " ",
+    ),
     mods: mods.map((mod) => mod.title),
   };
 });
@@ -445,6 +442,26 @@ export function searchStoreApps(query: string | undefined, category: string | un
     ? listings.filter(({ listing }) => listing.category.toLowerCase() === wanted)
     : listings;
   return rankStore(pool, query ?? "", (row) => row).map((row) => row.listing);
+}
+
+// Only fall back after an empty search. Keep the mod and its actual host together,
+// and show only the matching capability to the agent.
+export function suggestStoreMods(query: string, category: string | undefined): StoreApp[] {
+  const wanted = category?.trim().toLowerCase();
+  const candidates = storeSearchCatalog.flatMap((app) =>
+    wanted && app.category.toLowerCase() !== wanted ? [] : app.mods.map((mod) => ({ app, mod })),
+  );
+  const matches = relatedStoreMods(candidates, query, ({ app, mod }) => ({
+    name: mod.title,
+    modFor: app.id,
+    text: app.name + " " + mod.summary,
+  }));
+  const hosts = new Map<string, StoreApp>();
+  for (const { app, mod } of matches) {
+    const prior = hosts.get(app.id);
+    hosts.set(app.id, { ...app, mods: [...(prior?.mods ?? []), mod.title + ": " + mod.summary] });
+  }
+  return [...hosts.values()];
 }
 
 interface GitHubSearchResponse {
@@ -459,7 +476,11 @@ interface GitHubSearchResponse {
   }>;
 }
 
-/** Active, well-starred open-source repos for the request, newest push first among equals. */
+/**
+ * Active, well-starred open-source repos for the request, newest push first among equals. Sends
+ * `query` to GitHub: call it only with terms the person approved. Rejects when GitHub is unreachable
+ * so "nothing found" is never confused with "could not search".
+ */
 export async function searchGitHubApps(
   query: string,
   fetchImpl: typeof fetch,
@@ -472,7 +493,7 @@ export async function searchGitHubApps(
     headers: { Accept: "application/vnd.github+json", "User-Agent": "agent-native-desktop" },
     signal: AbortSignal.timeout(8000),
   });
-  if (!response.ok) return [];
+  if (!response.ok) throw new Error(`GitHub search failed (${response.status})`);
   const body = (await response.json()) as GitHubSearchResponse;
   return (body.items ?? [])
     .filter(

@@ -1,4 +1,8 @@
+import "../../../test/storeAgent";
 import "~/index.css";
+import sidebarPatch from "../../../../../agent-native/mods/t3/simple-sidebar/changes.patch?raw";
+import pickerPatch from "../../../../../agent-native/mods/t3/browser-element-picker/changes.patch?raw";
+import { sourcePackages } from "@agent-native/shell/sourcePackages";
 import {
   DESKTOP_WORKSPACES,
   DESKTOP_ORIGIN_ALLOWLIST,
@@ -21,8 +25,9 @@ import {
   closeEditor,
   editors,
   removeEditor,
-  recordLaunch,
+  setWorkspaceInstalled,
   requestStoreDetail,
+  rememberNativeInstall,
   t3App,
 } from "./library";
 
@@ -37,7 +42,7 @@ vi.mock("./library", async (load) => ({
   ...(await load<typeof import("./library")>()),
   acquireForMod: async () => true,
 }));
-// These retry cases have no configured agent. AppInstallChat covers a connected provider.
+// The fixture controls tool callbacks. AppInstallChat covers the provider lifecycle.
 vi.mock("./modJobGateway", () => ({
   resumeModJobs: vi.fn(),
   modJobGateway: { createThread: async () => null },
@@ -96,14 +101,8 @@ it("retries the same editor after a failed first download without installing ext
     const progress = screen.getByText("Downloading FigCraft…").element().getBoundingClientRect();
     expect(progress.top).toBeGreaterThanOrEqual(list.getBoundingClientRect().top);
     pending.reject(new Error("Editor download interrupted"));
-    await expect.element(screen.getByText("Could not install FigCraft. Try again.")).toBeVisible();
     expect(screen.container.textContent).not.toContain("Editor download interrupted");
-    const retry = screen.getByRole("button", { name: "Retry", exact: true });
-    const bounds = retry.element().getBoundingClientRect();
-    expect(bounds.top).toBeGreaterThanOrEqual(list.getBoundingClientRect().top);
-    expect(bounds.bottom).toBeLessThanOrEqual(list.getBoundingClientRect().bottom);
-    expect(activeEditor()).toBeNull();
-    await retry.click();
+    expect(screen.getByRole("button", { name: "Retry", exact: true }).query()).toBeNull();
     await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
     expect(ensure.mock.calls).toEqual([
       [app.id, "weekly"],
@@ -284,7 +283,12 @@ it("gets Excalidraw by building its local edition, then labels it by its live ed
     await expect.element(dialog).not.toBeInTheDocument();
     await get.click();
     await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
-    expect(source).toHaveBeenCalledWith({ action: "editorInstall", id: app.id, authorized: true });
+    expect(source).toHaveBeenCalledWith({
+      action: "editorInstall",
+      id: app.id,
+      authorized: true,
+      requestId: expect.any(String),
+    });
     const open = screen.getByRole("button", { name: "Open Excalidraw", exact: true });
     await expect.element(open).toHaveTextContent("Open");
     await expect.element(screen.getByRole("button", { name: /website/i })).not.toBeInTheDocument();
@@ -307,9 +311,16 @@ it("gets Excalidraw by building its local edition, then labels it by its live ed
     await open.click();
     await expect.element(screen.getByText("Local app", { exact: true })).toBeVisible();
     await expect.element(open).toBeVisible();
-    await act(() => closeEditor(app.id));
     await expect.element(hosted).not.toBeInTheDocument();
     await expect.element(open).toBeVisible();
+    remove.mockRejectedValueOnce(new Error("Finish editing before uninstalling."));
+    confirmRemoval.mockResolvedValueOnce(true);
+    await screen.getByRole("button", { name: "Uninstall" }).click();
+    await vi.waitFor(() => expect(remove).toHaveBeenCalledWith(app.id));
+    await expect.element(screen.getByRole("button", { name: "Uninstall" })).toBeEnabled();
+    expect(installedIds()).toContain(app.id);
+    expect(activeEditor()).toBe(app.id);
+
     confirmRemoval.mockResolvedValueOnce(true);
     await screen.getByRole("button", { name: "Uninstall" }).click();
     expect(confirmRemoval).toHaveBeenCalledWith(
@@ -318,7 +329,21 @@ it("gets Excalidraw by building its local edition, then labels it by its live ed
     );
     await expect.element(screen.getByRole("button", { name: "Uninstall" })).not.toBeInTheDocument();
     expect(ensure).not.toHaveBeenCalled();
-    expect(remove).not.toHaveBeenCalled();
+    expect(remove).toHaveBeenCalledTimes(2);
+    expect(installedIds()).not.toContain(app.id);
+    expect(activeEditor()).not.toBe(app.id);
+    await expect.element(get).toBeVisible();
+    source.mockImplementation(async ({ action }) =>
+      action === "editorInstall"
+        ? { editionUrl: "t3code://excalidraw.artcraft.invalid/", activeVersion: "0.18.1" }
+        : { apps: [] },
+    );
+    await get.click();
+    await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
+    expect(installedIds()).toContain(app.id);
+    expect(
+      source.mock.calls.filter(([request]) => request.action === "editorInstall"),
+    ).toHaveLength(2);
     expect(
       source.mock.calls.every(
         ([request]) =>
@@ -345,7 +370,7 @@ it.each([
   let attempts = 0;
   source.mockImplementation(async ({ action, id }) => {
     if (action === "open" && id === app.id) {
-      if (++attempts === 1) throw new Error("App unavailable");
+      if (++attempts === 1) throw new Error("Download failed");
       return { version };
     }
     return { apps: [] };
@@ -360,12 +385,8 @@ it.each([
     );
     await screen.getByRole("tab", { name: "Apps" }).click();
     await screen.getByRole("button", { name: button, exact: true }).click();
-    await expect
-      .element(screen.getByText("Could not install " + app.name + ". Try again."))
-      .toBeVisible();
-    expect(screen.container.textContent).not.toContain("App unavailable");
-    expect(activeEditor()).toBeNull();
-    await screen.getByRole("button", { name: "Retry", exact: true }).click();
+    expect(screen.container.textContent).not.toContain("Download failed");
+    expect(screen.getByRole("button", { name: "Retry", exact: true }).query()).toBeNull();
     await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
     expect(attempts).toBe(2);
   } finally {
@@ -415,15 +436,14 @@ it.each(["Mailspring", "Skyline", "Telegram"])("omits %s from Store search", asy
     </GTProvider>,
   );
   await screen.getByRole("searchbox", { name: "Search" }).fill(name);
-  await expect.element(screen.getByText("No apps found matching your search")).toBeVisible();
+  await expect.element(screen.getByText("No results found.")).toBeVisible();
 });
 
 it.each(["pixelorama", "readest", "marimo"])(
   "keeps a saved %s out of Store browsing but openable from search with its project links",
   async (id) => {
     const app = editors.find((entry) => entry.id === id)!;
-    await acquire(app, "open");
-    closeEditor(app.id);
+    rememberNativeInstall(app.id, "hosted");
     try {
       await using screen = await render(
         <GTProvider translations={{ en: {} }} locale="en">
@@ -495,9 +515,14 @@ it.each([
       .getByRole("button", { name: "Get " + app.name, exact: true })
       .first()
       .click();
-    if (error) await expect.element(screen.getByText(error)).toBeVisible();
+    if (error) await expect.element(screen.getByText(error)).not.toBeInTheDocument();
     await vi.waitFor(() =>
-      expect(source).toHaveBeenCalledWith({ action: "editorInstall", id, authorized: true }),
+      expect(source).toHaveBeenCalledWith({
+        action: "editorInstall",
+        id,
+        authorized: true,
+        requestId: expect.any(String),
+      }),
     );
     await expect
       .element(screen.getByRole("button", { name: "Get " + app.name, exact: true }).first())
@@ -576,7 +601,10 @@ it("shows progress on the launching My Apps tile through failure, retry and canc
   const { entries } = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST);
   const launch = Promise.withResolvers<never>();
   const retry = Promise.withResolvers<{ version: string }>();
-  recordLaunch(entries.find((entry) => entry.catalogId === "content-2")!);
+  setWorkspaceInstalled(
+    entries.find((entry) => entry.catalogId === "content-2")!,
+    true,
+  );
   const workspace = Promise.withResolvers<null>();
   const open = vi.fn().mockReturnValueOnce(workspace.promise);
   await acquire(t3App, "get");
@@ -631,7 +659,7 @@ it.each([
   [
     "Discover",
     /^PhotoCraft View app/,
-    /^Retouch photos/,
+    /^Open source Adobe Photoshop alternative/,
     /Mods run in a local copy of the web app/,
   ],
   [
@@ -801,12 +829,29 @@ it("shows the reviewed T3 cards before Get without expanding or syncing the cata
 });
 
 function mockReviewedStore() {
-  const first = "t3:first";
-  const second = "t3:second";
+  const first = "t3:" + sourcePackages["simple-sidebar"].patchId;
+  const second = "t3:" + sourcePackages["browser-element-picker"].patchId;
   const photo = "photocraft:" + editorSourceById("photocraft")!.reviewedPatchSha256;
   const phases = new Map<string, string>();
   const commands: [string, string][] = [];
   source.mockImplementation(async ({ action, ids }: { action: string; ids?: string[] }) => {
+    if (action === "catalog") {
+      const mods = (
+        [
+          ["simple-sidebar", sidebarPatch],
+          ["browser-element-picker", pickerPatch],
+        ] as const
+      ).map(([slug, patch]) => {
+        const { manifest } = sourcePackages[slug];
+        return {
+          name: manifest.title,
+          base: manifest.base,
+          patch,
+          instructions: manifest.description,
+        };
+      });
+      return { base: mods[0]!.base, mods };
+    }
     if (!action.startsWith("reviewed")) return { apps: [] };
     const id = ids?.[0];
     if (id) {
@@ -925,7 +970,18 @@ it("lists the T3 Code guest but keeps the host out of Discover, Apps and search"
       for (const query of ["t3", "t3 cod", "T3 Code"]) {
         await search.fill(query);
         await expect.element(get).toBeVisible();
-        await expect.element(screen.getByRole("button", { name: "View mods" })).toBeVisible();
+        const viewMods = screen.getByRole("button", { name: "View mods" });
+        if (tab === "Apps") {
+          await expect.element(viewMods).toBeVisible();
+        } else {
+          await expect
+            .element(screen.getByRole("button", { name: "Get Simple Sidebar" }))
+            .toBeVisible();
+          await expect.element(viewMods).not.toBeInTheDocument();
+          await expect
+            .element(screen.getByRole("button", { name: "Get Browser Element Picker" }))
+            .toBeVisible();
+        }
       }
       await search.fill("Agent Native");
       expect(host.query()).toBeNull();
@@ -994,12 +1050,13 @@ it("queues Gets from uninstalled Store entries and restores progress on return",
     await using screen = await renderStore("store");
     const button = (name: string | RegExp) => screen.getByRole("button", { name, exact: true });
     const tab = screen.getByRole("tab", { name: "Mods" });
-    await act(() => requestStoreDetail("t3"));
-    await tab.click();
+    const search = screen.getByRole("searchbox");
+    await search.fill("t3 cod");
     expect(commands).toEqual([]);
     await button("Get Simple Sidebar").click();
     await button("Get Browser Element Picker").click();
-    await button("Back").click();
+    await expect.element(button("Cancel Browser Element Picker")).toBeVisible();
+    await search.fill("");
     await button(/PhotoCraft View app/).click();
     await tab.click();
     await button("History wipe").click();
@@ -1016,7 +1073,7 @@ it("queues Gets from uninstalled Store entries and restores progress on return",
     await act(() => requestStoreDetail("t3"));
     await tab.click();
     await button("Cancel Browser Element Picker").click();
-    await expect.element(button("Retry Browser Element Picker")).toBeEnabled();
+    await expect.element(button("Get Browser Element Picker")).toBeEnabled();
     expect(commands.some(([, id]) => id === second)).toBe(false);
     phases.set(first, "failed");
     await act(() => {
@@ -1024,13 +1081,17 @@ it("queues Gets from uninstalled Store entries and restores progress on return",
     });
     const sidebar = screen.getByRole("article", { name: "Simple Sidebar" });
     await expect
-      .element(screen.getByText("Couldn’t verify the installation. Try again."))
-      .toBeVisible();
+      .element(sidebar.getByText("Couldn’t verify the installation. Try again."))
+      .not.toBeInTheDocument();
     expect(screen.container.textContent).not.toContain("Local build failed");
-    await button("Retry Simple Sidebar").click();
+    await button("Get Simple Sidebar").click();
     await expect
       .element(sidebar.getByRole("button", { name: "Manage Simple Sidebar" }))
       .toBeVisible();
+    // A mod receipt alone cannot authorize opening a missing parent.
+    await expect.element(button("Get T3 Code")).toBeEnabled();
+    await expect.element(button("Open T3 Code")).not.toBeInTheDocument();
+    await act(() => rememberNativeInstall(t3App.id, "1"));
     await expect.element(button("Open T3 Code")).toBeVisible();
     await expect.element(button("Get T3 Code")).not.toBeInTheDocument();
     await button("Back").click();
@@ -1038,7 +1099,7 @@ it("queues Gets from uninstalled Store entries and restores progress on return",
     await expect.element(button("Open T3 Code")).toBeVisible();
     await act(() => requestStoreDetail("t3"));
     await tab.click();
-    await button("Retry Browser Element Picker").click();
+    await button("Get Browser Element Picker").click();
     await vi.waitFor(() => expect(phases.get(second)).toBe("building"));
     await expect
       .element(sidebar.getByRole("button", { name: "Manage Simple Sidebar" }))
@@ -1072,7 +1133,7 @@ it("only counts stars for apps with a repository", () => {
   expect(starCount()).toBeUndefined();
 });
 
-it("features real workspace previews and drills into the chosen app category", async () => {
+it("keeps first-party apps searchable and out of category highlights", async () => {
   const { entries } = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST);
   await using screen = await renderStore("store", entries);
   const featured = () => [...screen.container.querySelectorAll("article [data-art]")].slice(0, 2);
@@ -1098,13 +1159,14 @@ it("features real workspace previews and drills into the chosen app category", a
   await expect.element(mail).toBeVisible();
   await screen.getByRole("searchbox").fill("");
   expect(featured().map((card) => card.getAttribute("data-art"))).toEqual([
-    "calendar-2",
-    "excalidraw",
+    "openpencil",
+    "opendesign",
   ]);
+  for (const id of ["mail-2", "calendar-2", "design", "clips"]) {
+    expect(screen.container.querySelector(`[data-art="${id}"]`)).toBeNull();
+  }
   await expect
-    .element(
-      screen.getByText("Fully customizable calendar that syncs with Google Calendar.").first(),
-    )
+    .element(screen.getByRole("button", { name: "Get Agent-Native Calendar" }))
     .toBeVisible();
   for (const name of [
     "Productivity",
@@ -1116,7 +1178,7 @@ it("features real workspace previews and drills into the chosen app category", a
   ]) {
     await expect.element(screen.getByRole("heading", { name, exact: true })).toBeVisible();
   }
-  for (const id of ["appflowy", "stackedit", "super-productivity", "opencode"]) {
+  for (const id of ["stackedit", "opencode"]) {
     const app = editors.find((entry) => entry.id === id)!;
     const row = screen.getByRole("button", {
       name: new RegExp("^" + app.name + " .*GitHub stars"),
@@ -1153,7 +1215,7 @@ it("ranks newly listed tools without surfacing excluded workspace apps", async (
   await using screen = await renderStore("store", entries);
   const search = screen.getByRole("searchbox");
   for (const [query, name] of [
-    ["vscode", "VS Code (Open Source)"],
+    ["vscode", "VS Code (OSS)"],
     ["terminal emulator", "Ghostty"],
     ["folder sync", "Syncthing"],
     ["make slides", "DeckCraft"],
@@ -1164,7 +1226,7 @@ it("ranks newly listed tools without surfacing excluded workspace apps", async (
       .toHaveAccessibleName("Get " + name);
   }
   await search.fill("Agent-Native Forms");
-  await expect.element(screen.getByText("No apps found matching your search")).toBeVisible();
+  await expect.element(screen.getByText("No results found.")).toBeVisible();
 });
 
 it("searches eligible apps by intent and clears a carried query on the Mods tab", async () => {
@@ -1289,7 +1351,7 @@ it("lists Super Productivity with Get, its mod limits and both remaining mod car
       .element(screen.getByRole("button", { name: "Get Super Productivity", exact: true }))
       .toBeVisible();
     await screen
-      .getByRole("button", { name: new RegExp("^" + app.name + " .*GitHub stars") })
+      .getByRole("button", { name: new RegExp("^" + app.name + " ") })
       .first()
       .click();
     await expect
@@ -1321,6 +1383,7 @@ it("lists Super Productivity with Get, its mod limits and both remaining mod car
     expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "reviewedInstall" }));
     expect(source).toHaveBeenCalledWith({
       action: "editorInstall",
+      requestId: expect.any(String),
       id: "super-productivity",
       authorized: true,
     });
@@ -1383,10 +1446,9 @@ it("shares an app from its My Apps right-click menu instead of a header button",
       .element(screen.getByRole("button", { name: "Share", exact: true }))
       .not.toBeInTheDocument();
     await screen.getByRole("button", { name: "FigCraft", exact: true }).click({ button: "right" });
-    await screen.getByRole("menuitem", { name: "Share..." }).click();
-    await expect
-      .element(page.getByRole("dialog", { name: "App sharing is coming soon" }))
-      .toBeVisible();
+    await expect.element(screen.getByRole("menuitem", { name: "Copy Store link" })).toBeVisible();
+    expect(screen.getByRole("menuitem", { name: "Publish app" }).query()).toBeNull();
+    await userEvent.keyboard("{Escape}");
   } finally {
     closeEditor(app.id);
     await removeEditor(app);
@@ -1434,7 +1496,12 @@ it("offers JS Paint as a local static edition Get that needs no AI connection or
     await expect.element(screen.getByText(/Connect ChatGPT or Claude/)).not.toBeInTheDocument();
     await get.click();
     await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
-    expect(source).toHaveBeenCalledWith({ action: "editorInstall", id: app.id, authorized: true });
+    expect(source).toHaveBeenCalledWith({
+      action: "editorInstall",
+      id: app.id,
+      authorized: true,
+      requestId: expect.any(String),
+    });
   } finally {
     source.mockResolvedValue({ apps: [] });
     closeEditor(app.id);
@@ -1522,5 +1589,36 @@ it("manages an installed mod in the Store and returns to the same search", async
     await userEvent.keyboard("{Escape}");
   } finally {
     source.mockResolvedValue({ apps: [] });
+  }
+});
+
+it("delivers a palette Get once to the matching Store row and never runs a search link", async () => {
+  const { requestStoreGet } = await import("./storeGet");
+  const app = editors.find((entry) => entry.id === "figcraft")!;
+  const before = ensure.mock.calls.length;
+  ensure.mockResolvedValueOnce({
+    url: "t3code://figcraft.artcraft.invalid/",
+    version: app.web!.version,
+    checkedAt: 1000,
+  });
+  try {
+    requestStoreDetail({ tab: "apps", query: "FigCraft", filter: null });
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <LauncherHome entries={[]} initialPage="store" onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
+        </TooltipProvider>
+      </GTProvider>,
+    );
+    await expect
+      .element(screen.getByRole("button", { name: "Get FigCraft" }).first())
+      .toBeVisible();
+    expect(ensure.mock.calls.length).toBe(before);
+    await act(() => requestStoreGet("apps", "FigCraft", app.id));
+    await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
+    expect(ensure.mock.calls.length).toBe(before + 1);
+  } finally {
+    closeEditor(app.id);
+    await removeEditor(app);
   }
 });

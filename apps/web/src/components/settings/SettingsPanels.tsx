@@ -1,6 +1,4 @@
 import { IS_AGENT_NATIVE } from "../../branding";
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { m as resolveMessage } from "~/i18n/messages";
 import { useAtomValue } from "@effect/atom-react";
 import { ConnectAgentSettingsSection } from "./ConnectAgentSettingsSection";
 import { NotificationSettings } from "./NotificationSettings";
@@ -86,6 +84,7 @@ import {
   usePrimaryEnvironmentId,
 } from "../../state/environments";
 import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
+import { usePrimarySettings, useUpdatePrimarySettings } from "../../hooks/useSettings";
 import { Button } from "../ui/button";
 import { DraftInput } from "../ui/draft-input";
 import { Input } from "../ui/input";
@@ -128,7 +127,7 @@ import { environmentIdsKey } from "~/state/environmentAtomList";
 import { environmentSessionStatesAtom } from "~/state/session";
 import { useCheckProviderUpdates } from "../ProviderUpdatesAction";
 import { canUpdateServer } from "../ServerUpdateAction";
-import { desktopUpdateTooltip, readyWhenIdle } from "../desktopUpdate.toast";
+import { checkLocalUpdate, desktopUpdateTooltip, readyWhenIdle } from "../desktopUpdate.toast";
 import { downloadLocalUpdate, restartLocalUpdate } from "../sidebar/SidebarUpdatePill";
 import { useUpdateEverythingRun } from "../sidebar/updateEverythingRun";
 import { awaitsTrackSwitch, channelSwitchLabel } from "../sidebar/updateEverything.logic";
@@ -241,34 +240,7 @@ function AboutVersionSection() {
 
     if (typeof bridge.checkForUpdate !== "function") return;
     void checkProviderUpdates();
-    void bridge
-      .checkForUpdate()
-      .then((result) => {
-        if (!result.checked) {
-          toastManager.add(
-            stackedThreadToast({
-              type: "error",
-              title: gt("Could not check for updates"),
-              description:
-                updatesDenial ??
-                result.state.message ??
-                gt("Automatic updates are not available in this build."),
-            }),
-          );
-        }
-      })
-      .catch((error: unknown) => {
-        toastManager.add(
-          stackedThreadToast({
-            type: "error",
-            title: gt("Could not check for updates"),
-            description:
-              error instanceof Error
-                ? (thrownErrorMessage(error, resolveMessage) ?? error.message)
-                : gt("Update check failed."),
-          }),
-        );
-      });
+    void checkLocalUpdate(bridge, updatesDenial);
   };
 
   const action = updateState ? resolveDesktopUpdateButtonAction(updateState) : "none";
@@ -1899,6 +1871,7 @@ export function ThreadsSettingsPanel() {
   const textGenerationModelSelection = resolveAppModelSelectionState(
     settings,
     textGenerationProviders,
+    textGenerationTargets.entries,
   );
   const textGenInstanceId = textGenerationModelSelection.instanceId;
   const textGenModel = textGenerationModelSelection.model;
@@ -2215,6 +2188,7 @@ export function ThreadsSettingsPanel() {
                           ),
                         },
                         textGenerationProviders,
+                        textGenerationTargets.entries,
                       ),
                     });
                   }}
@@ -2240,6 +2214,7 @@ export function ThreadsSettingsPanel() {
                             ),
                           },
                           textGenerationProviders,
+                          textGenerationTargets.entries,
                         ),
                       });
                     }}
@@ -2458,6 +2433,34 @@ export function MaintenanceSettingsPanel() {
   );
 }
 
+function SessionReplaySettingsRow({ telemetryOff }: { telemetryOff: string | undefined }) {
+  const setting = useSearchableSetting();
+  const gt = useGT();
+  const optedIn = usePrimarySettings((settings) => settings.sessionReplayOptIn);
+  const updateSettings = useUpdatePrimarySettings();
+  const blocked = telemetryOff !== undefined;
+  return (
+    <SettingsRow
+      {...setting("session-replay")}
+      description={
+        blocked
+          ? gt("Session replay is off. {telemetryOff}", { telemetryOff })
+          : gt(
+              "Off by default. When on, the Agent-Native window sends a replay of layout, clicks, and scrolling to PostHog (US) with an anonymous install ID, to help us fix bugs. All text (including chats and code), inputs, images, and labels are masked, embedded apps are blocked, page addresses keep only the screen name, and no network data or console logs are recorded. Turning it off stops recording at once.",
+            )
+      }
+      control={
+        <Switch
+          checked={optedIn && !blocked}
+          disabled={blocked}
+          onCheckedChange={(checked) => updateSettings({ sessionReplayOptIn: Boolean(checked) })}
+          aria-label={gt("Share masked session replays")}
+        />
+      }
+    />
+  );
+}
+
 export function AboutSettingsPanel() {
   const setting = useSearchableSetting();
   const gt = useGT();
@@ -2532,6 +2535,7 @@ export function AboutSettingsPanel() {
             </Button>
           }
         />
+        {isElectron ? <SessionReplaySettingsRow telemetryOff={telemetryOff} /> : null}
         <SettingsRow
           {...setting("open-source-licenses")}
           description={gt(

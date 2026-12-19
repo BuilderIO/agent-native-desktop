@@ -3,8 +3,7 @@ import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { randomUUID } from "~/lib/utils";
 import { toastManager } from "../ui/toast";
-import { recordPositiveMoment, recordStarPromptFriction } from "../GitHubStarPrompt";
-import { readPrimaryEnvironmentId } from "~/state/environments";
+import { recordStarPromptFriction } from "~/lib/starPromptFriction";
 import { noteModChanges } from "./library";
 import { source } from "./sourceClient";
 import { noteSourceSuccess } from "./sourceRecovery";
@@ -18,11 +17,20 @@ export async function applySourceDraft(
   id: string,
   workspace: string,
   reviewedPatch: string,
+  digest: string,
   owner?: string,
   request = source,
   onFailure?: (error: unknown) => void,
 ) {
-  const saved = await saveSourceDraft(id, workspace, reviewedPatch, owner, request, onFailure);
+  const saved = await saveSourceDraft(
+    id,
+    workspace,
+    reviewedPatch,
+    digest,
+    owner,
+    request,
+    onFailure,
+  );
   return "changeId" in saved ? saved.changeId : undefined;
 }
 
@@ -30,6 +38,7 @@ async function saveSourceDraft(
   id: string,
   workspace: string,
   reviewedPatch: string,
+  digest: string,
   owner?: string,
   request = source,
   onFailure?: (error: unknown) => void,
@@ -58,13 +67,12 @@ async function saveSourceDraft(
       });
     return { rejected, detail };
   }
-  noteSourceOutcome(owner, "saved");
+  noteSourceOutcome(owner, "saved", digest);
   // Preserve live documents and conversations. The existing reopen notice names affected tabs.
   const changeId = randomUUID();
   noteSourceSuccess(id, workspace, changeId);
   noteModChanges([{ appId: id, id: changeId }]);
   window.dispatchEvent(new Event("launcher-source-updated"));
-  void recordPositiveMoment(readPrimaryEnvironmentId());
   return { changeId };
 }
 
@@ -83,7 +91,7 @@ export async function readReview(id: string, workspace: string, digest: string) 
 export type SourceBuild =
   // owner is the turn whose build saved. A caller that joined another turn's build is not it.
   | { applied: true; changeId: string; owner: string | undefined }
-  | { applied: false; reason: "clean" | "changed" | "rejected" }
+  | { applied: false; reason: "clean" | "changed" | "rejected" | "stale" }
   // detail is the build's error, for the agent to fix.
   | { applied: false; reason: "failed"; detail?: string };
 
@@ -102,6 +110,7 @@ export async function buildSourceEdits(
   workspace: string,
   expected?: string,
   owner?: string,
+  stillCurrent: () => boolean = () => true,
 ): Promise<SourceBuild> {
   const key = JSON.stringify([id, workspace]);
   for (let running = building.get(key); running; running = building.get(key)) {
@@ -112,13 +121,15 @@ export async function buildSourceEdits(
   const digest = readSourceDigest(id, workspace).then((result) => result?.digest);
   const run = (async (): Promise<SourceBuild> => {
     const current = await digest;
+    if (!stillCurrent()) return { applied: false, reason: "stale" };
     if (current === "") return { applied: false, reason: "clean" };
     if (!current) return { applied: false, reason: "failed" };
     if (expected !== undefined && current !== expected)
       return { applied: false, reason: "changed" };
     const patch = await readReview(id, workspace, current).catch(() => undefined);
+    if (!stillCurrent()) return { applied: false, reason: "stale" };
     if (!patch) return { applied: false, reason: "changed" };
-    const saved = await saveSourceDraft(id, workspace, patch, owner);
+    const saved = await saveSourceDraft(id, workspace, patch, current, owner);
     if ("changeId" in saved) return { applied: true, changeId: saved.changeId, owner };
     return saved.rejected
       ? { applied: false, reason: "rejected" }

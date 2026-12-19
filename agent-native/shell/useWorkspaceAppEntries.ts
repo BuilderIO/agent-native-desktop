@@ -59,8 +59,6 @@ function readCachedCatalog(): WorkspaceDescriptor | null {
 
 const cachedCatalog = readCachedCatalog();
 setDesktopCatalog(cachedCatalog);
-// True once a signed-in Dispatch list (live or cached) replaces the apps that ship with Desktop.
-let dispatchCatalogApplied = cachedCatalog !== null;
 const labsEntries = () =>
   resolveWorkspaceApps(withDispatchPane(desktopWorkspaces()), DESKTOP_ORIGIN_ALLOWLIST).entries;
 const smokeOverrides =
@@ -123,7 +121,6 @@ export function applyDispatchCatalog(value: unknown): WorkspaceDescriptor | null
   const current = desktopWorkspaces()[0]!;
   if (!workspace && !current.apps.some((app) => isBuilderOnlyLabsApp(app.catalogId))) return null;
   setDesktopCatalog(workspace ?? withoutBuilderOnlyLabsApps(current));
-  dispatchCatalogApplied = workspace !== null;
   try {
     if (workspace)
       globalThis.localStorage?.setItem(CATALOG_CACHE_KEY, JSON.stringify(storedRows(workspace)));
@@ -155,6 +152,9 @@ export function currentWorkspaceCatalogInput() {
   const labsAccount = getWorkspaceAccount(LABS_ORIGIN);
   return {
     apps: currentCatalogRows(),
+    sessionPanePaths: desktopWorkspaces()[0]!
+      .apps.filter((app) => isBuilderOnlyLabsApp(app.catalogId))
+      .map((app) => app.startPath),
     ...(labsAccount === undefined ? {} : { account: labsAccount }),
     workspaces: getConnectedWorkspaces().map((workspace) => {
       const account = getWorkspaceAccount(workspace.origin);
@@ -220,10 +220,6 @@ export function setWorkspaceAppUrlOverrides(overrides: ReadonlyMap<string, strin
 }
 const listeners = new Set<() => void>();
 setWorkspaceAppUrlOverrides(urlOverrides);
-// Local workspace apps arrive after the first paint. Without a desktop bridge there is nothing to wait for.
-let observed = !(
-  globalThis as typeof globalThis & { desktopBridge?: { workspaces?: WorkspaceBridge } }
-).desktopBridge?.workspaces;
 let stop: (() => void) | undefined;
 export function workspaceAppEntries(): readonly ShellAppEntry[] {
   return entries;
@@ -264,7 +260,6 @@ export function subscribeWorkspaceApps(listener: () => void): () => void {
         }
       localEntries = local;
       baseEntries = [...defaults, ...filterObservedWorkspaceApps(local)];
-      observed = true;
       setWorkspaceAppUrlOverrides(urlOverrides);
     });
   return () => {
@@ -277,19 +272,6 @@ export function subscribeWorkspaceApps(listener: () => void): () => void {
 }
 export function useWorkspaceAppEntries(): readonly ShellAppEntry[] {
   return useSyncExternalStore(subscribeWorkspaceApps, workspaceAppEntries, workspaceAppEntries);
-}
-
-/**
- * True once the desktop has reported its local apps and the only apps listed are the ones that ship
- * with it: no Dispatch catalog, no connected workspace and no local workspace app.
- */
-export function useBundledWorkspaceAppsOnly(): boolean {
-  const read = () =>
-    observed &&
-    !dispatchCatalogApplied &&
-    localEntries.length === 0 &&
-    getConnectedWorkspaces().length === 0;
-  return useSyncExternalStore(subscribeWorkspaceApps, read, read);
 }
 
 export function useInstalledWorkspaceAppEntries(): readonly ShellAppEntry[] {

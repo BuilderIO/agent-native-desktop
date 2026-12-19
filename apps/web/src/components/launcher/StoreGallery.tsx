@@ -38,6 +38,8 @@ import queryGrid from "./mod-promo/dbeaver-query-studio/preview-1.webp";
 import queryWorkspace from "./mod-promo/dbeaver-query-studio/preview-2.webp";
 import blanksMenu from "../../../../../agent-native/mods/pdfcraft/pdfcraft-find-blanks/assets/preview-1.webp";
 import blanksSelection from "../../../../../agent-native/mods/pdfcraft/pdfcraft-find-blanks/assets/preview-2.webp";
+import duplicateMatches from "../../../../../agent-native/mods/pdfcraft/pdfcraft-find-duplicates/assets/preview-1.webp";
+import duplicatePages from "../../../../../agent-native/mods/pdfcraft/pdfcraft-find-duplicates/assets/preview-2.webp";
 import interleaveDialog from "../../../../../agent-native/mods/pdfcraft/pdfcraft-interleave-scans/assets/preview-1.webp";
 import interleaveMenu from "../../../../../agent-native/mods/pdfcraft/pdfcraft-interleave-scans/assets/preview-2.webp";
 import splitSpreadsDialog from "../../../../../agent-native/mods/pdfcraft/pdfcraft-split-spreads/assets/preview-1.webp";
@@ -125,6 +127,7 @@ const galleries = new Map<string, string[]>([
   ["hyperframes-copy-chapters", [chapters1, chapters2]],
   ["hyperframes-narration", [narrationDetail, narrationStudio]],
   ["pdfcraft-find-blanks", [blanksMenu, blanksSelection]],
+  ["pdfcraft-find-duplicates", [duplicateMatches, duplicatePages]],
   ["pdfcraft-interleave-scans", [interleaveDialog, interleaveMenu]],
   ["pdfcraft-split-spreads", [splitSpreadsDialog, splitSpreadsResult]],
   ["jspaint-mirror-brush", [jspaintMirrorBrush1, jspaintMirrorBrush2]],
@@ -267,12 +270,16 @@ export function ScreenshotGallery({
       role="group"
       aria-label={gt("Screenshots")}
     >
-      <h2 className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-lg font-semibold tracking-tight text-balance">
-        <StoreTitle>{heading ?? gt("Screenshots")}</StoreTitle>
-        <span className="text-sm font-normal whitespace-nowrap text-muted-foreground tabular-nums">
-          {heading && gt("Screenshots")} ({images.length})
-        </span>
-      </h2>
+      {(!mod || heading) && (
+        <h2 className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-lg font-semibold tracking-tight text-balance">
+          <StoreTitle>{heading ?? gt("Screenshots")}</StoreTitle>
+          {!mod && (
+            <span className="text-sm font-normal whitespace-nowrap text-muted-foreground tabular-nums">
+              {heading && gt("Screenshots")} ({images.length})
+            </span>
+          )}
+        </h2>
+      )}
       <Dialog>
         <div
           className={cn(
@@ -317,7 +324,7 @@ export function ScreenshotGallery({
                   stacked ? "h-auto w-full" : "h-full w-auto max-w-none",
                 )}
               />
-              {badge}
+              {i === 0 && badge}
               <span className="absolute right-3 bottom-3 rounded-full bg-black/70 p-2 text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
                 <Maximize2Icon className="size-4" />
               </span>

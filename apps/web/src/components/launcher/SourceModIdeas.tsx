@@ -92,6 +92,15 @@ const ideas = new Map(
         instructions: sourcePackages["figcraft-export-presets"].manifest.metadata.intent,
       },
       {
+        name: msg("PDF page order"),
+        patchSha256: sourcePackages["figcraft-pdf-page-order"].patchId,
+        patchSummary: msg(
+          "Choose frames and set their order in one PDF without moving them on the canvas.",
+        ),
+        icon: Rows3Icon,
+        instructions: sourcePackages["figcraft-pdf-page-order"].manifest.metadata.intent,
+      },
+      {
         name: msg("Merge shades"),
         patchSha256: sourcePackages["figcraft-merge-shades"].patchId,
         patchSummary: msg(
@@ -176,7 +185,7 @@ const ideas = new Map(
       {
         name: msg("Darkroom Layout"),
         capture: "photocraft-darkroom" as const,
-        patchSha256: "ba3550b99850438fc8c00ebf0ae41ba035b07a67be2d74eff78221f603653e7b",
+        patchSha256: "0f623def90cec591777470524e8c3c1876a0da2f9cb6178bac42efe303e54729",
         patchSummary: msg(
           "Edge-to-edge canvas under a compact dark header, translucent info bar, floating frosted Layers and Color Adjustments cards, and a separate far-right tool rail.",
         ),
@@ -224,6 +233,14 @@ const ideas = new Map(
         ),
         icon: FileSearchIcon,
         instructions: sourcePackages["pdfcraft-find-blanks"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Find duplicate pages"),
+        capture: "pdfcraft-find-duplicates" as const,
+        patchSha256: sourcePackages["pdfcraft-find-duplicates"].patchId,
+        patchSummary: msg("Select repeated pages for review and keep the first copy of each."),
+        icon: LayersIcon,
+        instructions: sourcePackages["pdfcraft-find-duplicates"].manifest.metadata.intent,
       },
       {
         name: msg("Interleave scans"),
@@ -392,9 +409,7 @@ const ideas = new Map(
       {
         name: msg("Unpivot columns"),
         capture: "gridcraft-unpivot-columns" as const,
-        patchSummary: msg(
-          "Turn wide monthly columns into a clean normalized table on a new sheet with your source untouched.",
-        ),
+        patchSummary: msg("Turn columns into rows on a new sheet. Keep the original intact."),
         icon: TableIcon,
         instructions: editorPatchIntents.gridcraft,
       },
@@ -476,9 +491,7 @@ const ideas = new Map(
       {
         name: msg("Focus peaking"),
         capture: "lightcraft-focus-peaking" as const,
-        patchSummary: msg(
-          "Highlight in-focus edges directly on your photo to judge sharpness at a glance.",
-        ),
+        patchSummary: msg("Highlight sharp edges to check focus."),
         icon: FocusIcon,
         instructions: editorPatchIntents.lightcraft,
       },
@@ -593,6 +606,23 @@ const ideas = new Map(
         instructions: sourcePackages["opendaw-select-alternates"].manifest.metadata.intent,
       },
     ],
+    "actual-budget": [
+      {
+        name: msg("Check balances"),
+        patchSummary: msg(
+          "Compare YNAB account balances with transaction totals before importing a file.",
+        ),
+        icon: FileSearchIcon,
+        instructions: editorPatchIntents["actual-budget"],
+      },
+      {
+        name: msg("Find possible duplicates"),
+        patchSummary: msg("Review transactions with the same account, payee, date and amount."),
+        icon: FileSearchIcon,
+        instructions: sourcePackages["actual-budget-find-repeats"].manifest.metadata.intent,
+        patchSha256: sourcePackages["actual-budget-find-repeats"].patchId,
+      },
+    ],
     pireel: [
       {
         name: msg("Import captions"),
@@ -681,6 +711,32 @@ const ideas = new Map(
         icon: PaletteIcon,
         instructions: sourcePackages["openpencil-merge-shades"].manifest.metadata.intent,
       },
+      {
+        name: msg("Copy all text"),
+        patchSha256: sourcePackages["openpencil-copy-all-text"].patchId,
+        patchSummary: msg(
+          "Copy text from a frame or several layers in reading order, ready to paste anywhere.",
+        ),
+        icon: CopyIcon,
+        instructions: sourcePackages["openpencil-copy-all-text"].manifest.metadata.intent,
+      },
+    ],
+    opendesign: [
+      {
+        name: msg("Design feedback"),
+        patchSummary: msg(
+          "Tag @Claude in a comment to get feedback on your work without leaving the design.",
+        ),
+        icon: MessageCircleIcon,
+        instructions: editorPatchIntents.opendesign,
+      },
+      {
+        name: msg("Check tap targets"),
+        patchSha256: sourcePackages["opendesign-check-tap-targets"].patchId,
+        patchSummary: msg("Find small buttons and links at the current preview size."),
+        icon: ScanLineIcon,
+        instructions: sourcePackages["opendesign-check-tap-targets"].manifest.metadata.intent,
+      },
     ],
     openslide: [
       {
@@ -731,6 +787,23 @@ const ideas = new Map(
         ),
         icon: ScanTextIcon,
         instructions: sourcePackages["openslide-speaker-teleprompter"].manifest.metadata.intent,
+      },
+    ],
+    presenton: [
+      {
+        name: msg("Deck feedback"),
+        patchSummary: msg(
+          "Ask @Claude to tighten a slide or clarify its main point in a comment thread.",
+        ),
+        icon: MessageCircleIcon,
+        instructions: editorPatchIntents.presenton,
+      },
+      {
+        name: msg("Flag overflow"),
+        patchSha256: sourcePackages["presenton-flag-overflow"].patchId,
+        patchSummary: msg("Jump to slides with clipped text."),
+        icon: ScanTextIcon,
+        instructions: sourcePackages["presenton-flag-overflow"].manifest.metadata.intent,
       },
     ],
     univer: [

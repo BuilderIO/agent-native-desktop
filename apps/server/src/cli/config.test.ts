@@ -591,7 +591,7 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
     }),
   );
 
-  it.effect("reports the desktop bootstrap as the source of endpoints it supplied", () =>
+  it.effect("keeps the original launcher PID and endpoint sources from the desktop bootstrap", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const baseDir = yield* fs.makeTempDirectoryScoped({
@@ -599,6 +599,7 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
       });
       const fd = yield* openBootstrapFd(
         makeDesktopBootstrap({
+          desktopLauncherPid: 4100,
           otlpTracesUrl: "http://localhost:4318/v1/traces",
           otlpMetricsUrl: "http://localhost:4318/v1/metrics",
           otlpLogsUrl: "http://localhost:4318/v1/logs",
@@ -618,6 +619,7 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
       );
 
       expect(resolved).toMatchObject({
+        desktopLauncherPid: 4100,
         otlpTracesUrl: "http://localhost:4318/v1/traces",
         otlpTracesSource: "bootstrap",
         otlpMetricsSource: "bootstrap",

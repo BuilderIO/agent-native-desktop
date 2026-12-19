@@ -2,19 +2,23 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import { githubDestination } from "./StorePublication.ts";
 import { proposalHash } from "./CommunityModReview.ts";
 import { defaultRun, type CommandRunner } from "./CommunityApps.ts";
 
+export const modSlug = (app: string, digest: string) =>
+  "store-mod-" + app + "-" + digest.slice(0, 12);
 export async function publishModRepository(
   proposal: Parameters<typeof proposalHash>[0],
   digest: string,
   run: CommandRunner = defaultRun,
+  destination?: string,
 ) {
   if (proposalHash(proposal) !== digest)
     throw new Error("The mod changed. Review it again before saving to GitHub.");
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "store-mod-"));
   const { listing, mod } = proposal;
-  const slug = "store-mod-" + mod.app + "-" + digest.slice(0, 12);
+  const slug = modSlug(mod.app, digest);
   const tiles = ["tile-1.png", "tile-2.png"];
   const manifest = {
     version: 1,
@@ -41,14 +45,9 @@ export async function publishModRepository(
       write(name, Buffer.from(listing.screenshots[i]?.split(",")[1] ?? "", "base64")),
     ),
   ]);
-  const owner = (
-    await run("gh", ["api", "--hostname", "github.com", "user", "--jq", ".login"], tmp.path).catch(
-      () => "",
-    )
-  ).trim();
-  if (!/^[a-z0-9][a-z0-9-]{0,38}$/i.test(owner))
-    throw new Error("Sign in to GitHub CLI to publish a mod.");
-  const repo = owner + "/" + slug;
+  const repo = await githubDestination(slug, tmp.path, run);
+  if (destination && repo !== destination)
+    throw new Error("The GitHub account changed. Review the listing again.");
   await run("git", ["init", "-q", "-b", "main"], tmp.path);
   await run(
     "git",

@@ -1,25 +1,35 @@
+import { weightedShuffle } from "@agent-native/shell/storeShuffle";
+import { featuredWeight } from "./storeCollections";
+import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
+import type { MessageResolver } from "~/i18n/messages";
+import { featureImage } from "./StoreArt";
 import { msg } from "gt-react";
 
 import { canGet, canImportEditor, canLaunch, editors } from "./library";
 
-export const emptyDiscoverIds = ["excalidraw", "photocraft", "hyperframes", "figcraft"] as const;
+import { canHighlight, mixCraft } from "./storeMix";
+
+export const featuredCount = 8;
+const starterIds = ["excalidraw", "photocraft", "hyperframes", "figcraft", "code-server"];
 
 const desktopPitches = {
   memos: msg("Capture an idea now. Find it later by tag."),
   comfyui: msg("Build an image workflow one node at a time."),
-  zen: msg("Compare two pages side by side."),
+  zen: msg("A Firefox-based browser with workspaces and split views."),
   openpencil: msg("Design screens and .fig files on a local canvas."),
-  univer: msg("Turn a range of cells into a formula."),
-  "code-server": msg("Edit code and run a terminal in one tab."),
+  univer: msg("Edit spreadsheets built on an open-source engine."),
+  "code-server": msg("Run VS Code in a browser tab."),
   openslide: msg("Build React slide decks with your coding agent."),
-  openclaw: msg("Follow your agent from prompt to tool call."),
-  ghostty: msg("Split your terminal into panes."),
-  brave: msg("Read the page without the ads."),
+  openclaw: msg("An open-source AI assistant that runs on your own computer."),
+  ghostty: msg("A fast, GPU-accelerated terminal with a native interface."),
+  opendesign: msg("Make design prototypes with your own coding agent."),
+  brave: msg("Block ads and trackers for faster, more private browsing."),
   syncthing: msg("Sync folders directly between your devices."),
   "open-webui": msg("Chat with models you run on your Mac."),
-  zed: msg("Edit several files in a single view."),
-  musescore: msg("Start a new score and pick your instruments at launch."),
-  helio: msg("Sketch melodies with Studio Blues in your scale picker."),
+  presenton: msg("Make editable slide decks from a prompt."),
+  zed: msg("A high-performance, open-source code editor."),
+  musescore: msg("Free, open-source software for writing sheet music."),
+  helio: msg("Open-source music sequencer with exotic scales."),
   audacity: msg("Edit and record multitrack audio offline."),
 };
 
@@ -34,22 +44,39 @@ const pitches: Readonly<Record<string, string | undefined>> = {
   "merge-2": msg("Fully customizable code review for your GitHub pull requests."),
   clips: msg("Record your screen and share a walkthrough."),
   design: msg("Build apps on an infinite canvas."),
-  excalidraw: msg("Sketch a diagram and share it with your team."),
+  excalidraw: msg("Sketch diagrams on a whiteboard with a hand-drawn look."),
   t3: msg("Run coding agents side by side in one workspace."),
-  photocraft: msg("Retouch photos and edit layered PSD files."),
   hyperframes: msg("Preview motion graphics built with HTML."),
-  figcraft: msg("Design screens with reusable components."),
 };
+
+export function editorTagline(app: ArtcraftApp, resolve: MessageResolver) {
+  return app.alternative
+    ? resolve(msg("Open source {product} alternative"), { product: app.alternative })
+    : app.summary;
+}
 
 // Resolve with `useMessages()` so the copy follows the UI language.
 export const featuredPitch = (id: string) => pitches[id];
 
-const PREVIEW_COUNT = 4;
-
-// The Store's own picks, limited to what Get can install on this device.
-export function featuredStoreApps() {
-  return emptyDiscoverIds
-    .flatMap((id) => editors.find((app) => app.id === id) ?? [])
-    .filter((app) => (canGet(app) || canImportEditor(app)) && canLaunch(app))
-    .slice(0, PREVIEW_COUNT);
+// Shuffle the whole eligible pool before picking a shelf. Reusing the visit's seed
+// preserves the cards and their order when the user returns from a detail page.
+export function featuredStoreApps(available: readonly ArtcraftApp[] = editors, seed?: number) {
+  const eligible = available.filter(
+    (app) => canHighlight(app.id) && (canGet(app) || canImportEditor(app)) && canLaunch(app),
+  );
+  const byId = new Map(eligible.map((app) => [app.id, app]));
+  const starters = starterIds.flatMap((id) => byId.get(id) ?? []);
+  const ranked =
+    seed === undefined
+      ? [...starters, ...eligible.filter((app) => !starterIds.includes(app.id))]
+      : weightedShuffle(eligible, seed, featuredWeight);
+  const illustrated = mixCraft(
+    ranked.filter((app) => featureImage(app.id)),
+    (app) => app.id,
+  );
+  const hero = illustrated.slice(0, featuredCount);
+  return {
+    hero,
+    recommendations: [...hero, ...ranked.filter((app) => !hero.includes(app))],
+  };
 }

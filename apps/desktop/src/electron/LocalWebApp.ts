@@ -8,6 +8,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 import { bindAppGateway } from "./AppGateway.ts";
+import { createLiveMods, trackedAssets } from "./localWeb/liveMods.ts";
 import { startCodeReviews } from "./localWeb/codeServerReviews.ts";
 import { createAppTab } from "./AppTab.ts";
 import { LOCAL_WEB_TOKEN_HEADER, startLocalWebGateway } from "./LocalWebGateway.ts";
@@ -349,14 +350,16 @@ export async function seedStarterFiles(profile: string, files: Readonly<Record<s
 }
 
 export async function privateSocketDirectory() {
-  const folder = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "anw-"));
-  await NodeFSP.chmod(folder, 0o700);
-  const socket = NodePath.join(folder, "s");
-  if (Buffer.byteLength(socket) > SOCKET_PATH_LIMIT) {
+  // A profile-relative TMPDIR (QA proof roots, deep user folders) can leave no room for a socket
+  // name. The socket folder is private (0700) and short-lived, so a short system folder is safe.
+  for (const base of [NodeOS.tmpdir(), "/tmp"]) {
+    const folder = await NodeFSP.mkdtemp(NodePath.join(base, "anw-"));
+    await NodeFSP.chmod(folder, 0o700);
+    const socket = NodePath.join(folder, "s");
+    if (Buffer.byteLength(socket) <= SOCKET_PATH_LIMIT) return { folder, socket };
     await NodeFSP.rm(folder, { recursive: true, force: true });
-    throw new Error("The temporary folder path is too long for a private socket.");
   }
-  return { folder, socket };
+  throw new Error("The temporary folder path is too long for a private socket.");
 }
 
 type UpstreamTarget = { readonly socket: string } | { readonly port: number };
@@ -500,10 +503,11 @@ export function createLocalWebApp(
           ...(manifest.run.folders ?? []).map((folder) => inside(profile, folder)),
         ].map(directory),
       );
-      // A mod change closes and reopens the tab, so the choice is read once per launch.
+      // Startup hooks and guest permissions belong to this exact launch.
       const catalog = await modsFor(root, manifest);
       const enabled = await readEnabled(root, catalog);
       const active = catalog.filter((mod) => enabled.has(mod.id));
+      const assets = trackedAssets(active);
       const downloadFilenames = active.flatMap((mod) =>
         mod.downloadFilename ? [mod.downloadFilename] : [],
       );
@@ -591,7 +595,7 @@ export function createLocalWebApp(
                 ...(manifest.pageFix
                   ? [{ id: "app-fix", name: "", description: "", script: manifest.pageFix }]
                   : []),
-                ...active,
+                ...assets,
               ],
             }),
           );
@@ -603,6 +607,12 @@ export function createLocalWebApp(
             url: gateway.url.slice(0, -1) + (manifest.run.startPath?.(context) ?? "/"),
             version: manifest.version,
             exited: serverProcess.exited,
+            health: async () =>
+              !serverProcess.hasExited() &&
+              (await ping(target, manifest.run.ready, readyHeaders, AbortSignal.timeout(3000)))
+                ? "up"
+                : "down",
+            onLoaded: store.live.open(signal, gateway.origin, active),
             guest: {
               storage,
               headers: { [LOCAL_WEB_TOKEN_HEADER]: token },
@@ -643,7 +653,10 @@ export function createLocalWebModStore(
   base: string,
   catalogOf: (root: string) => Promise<readonly LocalWebMod[]>,
 ) {
+  const live = createLiveMods();
+  let writes = Promise.resolve();
   return {
+    live,
     async mods() {
       const root = await directory(base);
       const catalog = await catalogOf(root);
@@ -653,19 +666,27 @@ export function createLocalWebModStore(
         name: mod.name,
         description: mod.description,
         enabled: enabled.has(mod.id),
+        ...live.state(mod, enabled.has(mod.id)),
       }));
     },
-    async setMod(id: string, enabled: boolean) {
-      const root = await directory(base);
-      const catalog = await catalogOf(root);
-      if (!catalog.some((mod) => mod.id === id)) throw new Error("Unknown mod.");
-      const next = await readEnabled(root, catalog);
-      if (enabled) next.add(id);
-      else next.delete(id);
-      const file = NodePath.join(root, MODS_FILE);
-      const temp = `${file}.${NodeCrypto.randomUUID()}.tmp`;
-      await NodeFSP.writeFile(temp, JSON.stringify([...next]), { mode: 0o600 });
-      await NodeFSP.rename(temp, file);
+    setMod(id: string, enabled: boolean) {
+      // Different windows may submit siblings concurrently. Serialize the read/modify/write
+      // and its live acknowledgement so neither selection can discard the other.
+      const result = writes.then(async () => {
+        const root = await directory(base);
+        const catalog = await catalogOf(root);
+        if (!catalog.some((mod) => mod.id === id)) throw new Error("Unknown mod.");
+        const next = await readEnabled(root, catalog);
+        if (enabled) next.add(id);
+        else next.delete(id);
+        const file = NodePath.join(root, MODS_FILE);
+        const temp = `${file}.${NodeCrypto.randomUUID()}.tmp`;
+        await NodeFSP.writeFile(temp, JSON.stringify([...next]), { mode: 0o600 });
+        await NodeFSP.rename(temp, file);
+        await live.refresh();
+      });
+      writes = result.catch(() => {});
+      return result;
     },
     async enabled(): Promise<readonly LocalWebMod[]> {
       const root = await directory(base);

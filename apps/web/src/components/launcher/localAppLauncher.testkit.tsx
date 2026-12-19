@@ -6,7 +6,6 @@ import * as Effect from "effect/Effect";
 import { expect } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import { applyDispatchCatalog, DESKTOP_WORKSPACES } from "@agent-native/shell";
-import { enableLauncherPreview } from "~/lib/appLauncher";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { useLauncherThreads } from "~/launcherThreadTabs";
 import "~/index.css";
@@ -51,7 +50,6 @@ export async function renderLocalApp(saved?: FakeThread) {
       }),
     ),
   );
-  enableLauncherPreview();
   stack.defer(() => {
     if (saved) {
       useComposerDraftStore
@@ -61,7 +59,6 @@ export async function renderLocalApp(saved?: FakeThread) {
     closeEditor("local:reading");
     applyDispatchCatalog(null);
     useLauncherThreads.setState(new Map(), true);
-    localStorage.removeItem("agent-native:launcher-preview");
   });
   applyDispatchCatalog({
     builder: true,

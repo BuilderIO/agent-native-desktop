@@ -1,6 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Native desktop app verification and isolated launch run inside Electron main.
 // @effect-diagnostics globalDate:off -- Imperative Electron install and launch record timestamps.
 // @effect-diagnostics globalTimers:off -- Launch startup liveness check uses a short bounded grace timer.
+import { BRUNO_NATIVE_MANIFEST } from "./BrunoSupport.ts";
+import { createStoreTool } from "./StoreTool.ts";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -16,6 +18,7 @@ import {
 } from "./GhosttyAgent.ts";
 import {
   createGhosttyHud,
+  readGhosttySelection,
   type GhosttyHudBackendBridge,
   type GhosttyHudController,
 } from "./GhosttyHud.ts";
@@ -75,7 +78,9 @@ export type NativeExternalAppId =
   | "brave"
   | "lapce"
   | "codeedit"
+  | "drawio"
   | "compositor"
+  | "bruno"
   | "rustyfiles"
   | "musescore"
   | "helio"
@@ -88,6 +93,7 @@ export interface NativeExternalLaunchOptions {
 }
 
 export interface NativeExternalModSpec {
+  readonly menuBar?: boolean;
   readonly id: string;
   readonly name: string;
   readonly summary: string;
@@ -107,6 +113,8 @@ export interface NativeExternalAppStatus {
   readonly profileDir: string;
   readonly editableWorkspace: string;
   readonly canRollbackEdit: boolean;
+  readonly profileEditId?: string;
+  readonly restoredEditId?: string;
   readonly enabledMods: readonly string[];
   readonly mods: ReadonlyArray<NativeExternalModSpec & { readonly enabled: boolean }>;
 }
@@ -141,6 +149,8 @@ export interface NativeExternalStoredState {
   themesDirCreated?: boolean | undefined;
   managedFileCreated?: boolean | undefined;
   canRollbackEdit?: boolean | undefined;
+  profileEditId?: string | undefined;
+  restoredEditId?: string | undefined;
   installedAt?: number | undefined;
   source?: "managed" | "system" | undefined;
   version?: string | undefined;
@@ -219,6 +229,7 @@ export interface NativeExternalSpawnedProcess {
 }
 
 export interface NativeExternalRunner {
+  readonly createStoreTool?: typeof createStoreTool;
   readonly ghosttyTabs?: ReturnType<typeof createGhosttyToggleTabs>;
   readonly ghosttyHud?: GhosttyHudController;
   readonly execFile: (
@@ -277,6 +288,7 @@ export function defaultNativeExternalRunner(
   return {
     ...defaultRunner,
     onStage,
+    createStoreTool,
     ghosttyTabs: createGhosttyToggleTabs(),
     ghosttyHud: createGhosttyHud(ghosttyHudBackend),
   };
@@ -410,6 +422,16 @@ function zedAgentTasks(profileDir: string) {
     },
   ] as const;
 }
+
+// Launch Services can select a personal window when the same app has several profiles.
+const activateProfileWindow = `
+ObjC.import("AppKit");
+function run([pid, executable]) {
+  const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(Number(pid));
+  if (!app || ObjC.unwrap(app.executableURL.path) !== executable ||
+      !app.activateWithOptions($.NSApplicationActivateIgnoringOtherApps))
+    throw new Error("Could not activate the custom app window.");
+}`;
 
 function ghosttyHandoffScriptPath(profileDir: string): string {
   return NodePath.join(profileDir, "bin", "an-ghostty-handoff.sh");
@@ -2285,7 +2307,8 @@ export const NATIVE_EXTERNAL_APP_MANIFESTS: Readonly<
     teamId: "24VZTF6M5V",
     license: "MIT",
     sourceUrl: "https://github.com/ghostty-org/ghostty",
-    systemAppNames: ["Ghostty.app"],
+    // A personal Ghostty is not the Store edition. Get must provision a separate bundle.
+    systemAppNames: [],
     editableRelativeDir: ".",
     editableFiles: ["user.ghostty"],
     editPrompt: (workspaceDir) =>
@@ -2326,7 +2349,52 @@ export const NATIVE_EXTERNAL_APP_MANIFESTS: Readonly<
       },
     }),
   },
+  drawio: {
+    id: "drawio",
+    name: "draw.io Desktop",
+    version: "32.8.8",
+    minCompatibleVersion: "32.8.8",
+    minDarwinMajor: 22,
+    sha256: "a805769fcf5bf8a219dc2b042b960f12c7beef1f5c0f8ff9ed28c67d28698260",
+    bytes: 155_607_509,
+    maxDownloadBytes: 155_607_509,
+    urls: [
+      "https://github.com/jgraph/drawio-desktop/releases/download/v32.8.8/draw.io-arm64-32.8.8.dmg",
+    ],
+    bundleName: "draw.io.app",
+    executableName: "draw.io",
+    bundleId: "com.jgraph.drawio.desktop",
+    teamId: "UZEUFB4N53",
+    license: "GPL-3.0-only",
+    sourceUrl: "https://github.com/jgraph/drawio-desktop",
+    systemAppNames: [],
+    guardWhileRunning: true,
+    verifyGatekeeper: true,
+    stripCopyMetadataPreserveQuarantine: true,
+    editableRelativeDir: "data",
+    editableFiles: [],
+    mods: [
+      {
+        id: "loose-connectors",
+        name: "Check loose connectors",
+        summary: "Find loose ends near shapes in a saved diagram.",
+        menuBar: true,
+      },
+      {
+        id: "compare-revisions",
+        name: "Compare revisions",
+        summary: "Review changes to labels and connections across two saved diagrams.",
+        menuBar: true,
+      },
+    ],
+    syncProfile: async (_, __, state) => state,
+    buildLaunch: (profile, env) => ({
+      args: ["--user-data-dir=" + NodePath.join(profile, "data"), "--disable-update"],
+      env,
+    }),
+  },
   compositor: COMPOSITOR_NATIVE_MANIFEST,
+  bruno: BRUNO_NATIVE_MANIFEST,
   rustyfiles: RUSTYFILES_NATIVE_MANIFEST,
   ...NATIVE_CODE_EDITOR_MANIFESTS,
   audacity: AUDACITY_NATIVE_MANIFEST,
@@ -2550,9 +2618,17 @@ function createSingleNativeExternalApp(
   const launchedFilePath = NodePath.join(runtimeDir, "launched.json");
   const ghosttyTabs = manifest.id === "ghostty" ? runner.ghosttyTabs : undefined;
   const ghosttyHud = manifest.id === "ghostty" ? runner.ghosttyHud : undefined;
+  const menuTools = new Map(
+    manifest.mods
+      .filter((mod) => mod.menuBar)
+      .map(
+        (mod) => [mod.id, runner.createStoreTool?.(manifest.bundleId, profileDir, mod.id)] as const,
+      ),
+  );
   const validModIds = new Set(manifest.mods.map((mod) => mod.id));
-  const systemSearchPaths =
-    runner.systemSearchPaths?.[manifest.id] ?? defaultSystemSearchPaths(manifest);
+  const systemSearchPaths = manifest.systemAppNames.length
+    ? (runner.systemSearchPaths?.[manifest.id] ?? defaultSystemSearchPaths(manifest))
+    : [];
   const signatureCache = new Map<
     string,
     { mtimeMs: number; verified: boolean; teamId: string | null }
@@ -2603,6 +2679,9 @@ function createSingleNativeExternalApp(
         managedFileCreated:
           typeof parsed.managedFileCreated === "boolean" ? parsed.managedFileCreated : undefined,
         canRollbackEdit: parsed.canRollbackEdit === true,
+        profileEditId: typeof parsed.profileEditId === "string" ? parsed.profileEditId : undefined,
+        restoredEditId:
+          typeof parsed.restoredEditId === "string" ? parsed.restoredEditId : undefined,
         installedAt: typeof parsed.installedAt === "number" ? parsed.installedAt : undefined,
         source:
           parsed.source === "managed" || parsed.source === "system" ? parsed.source : undefined,
@@ -2708,7 +2787,8 @@ function createSingleNativeExternalApp(
           return null;
         }
       } else if (manifest.id === "ghostty") {
-        const executable = NodePath.join(parsed.appPath, "Contents/MacOS/ghostty");
+        if (parsed.source !== "managed" || parsed.appPath !== managedAppPath) return null;
+        const executable = NodePath.join(managedAppPath, "Contents/MacOS/ghostty");
         const config = NodePath.join(profileDir, "config.ghostty");
         if (
           line.slice(firstSpace + 1).trimStart() !==
@@ -2751,6 +2831,8 @@ function createSingleNativeExternalApp(
       profileDir,
       editableWorkspace: manifest.editPrompt ? editableWorkspace : "",
       canRollbackEdit: Boolean(manifest.editPrompt && state.canRollbackEdit && backupExists),
+      ...(state.profileEditId && { profileEditId: state.profileEditId }),
+      ...(state.restoredEditId && { restoredEditId: state.restoredEditId }),
       enabledMods: state.enabledMods,
       mods: manifest.mods.map((mod) => ({ ...mod, enabled: enabledSet.has(mod.id) })),
     };
@@ -2901,6 +2983,36 @@ function createSingleNativeExternalApp(
     });
   }
 
+  // prepare() can prompt for macOS Accessibility. Only ask when attaching to a managed
+  // process, never while saving a preference for a closed Ghostty.
+  async function attachLaunchTools(
+    pid: number,
+    appPath: string,
+    mods: readonly string[],
+    changedMod?: string,
+  ) {
+    for (const [id, menuTool] of menuTools) {
+      if (!mods.includes(id)) continue;
+      if (!menuTool) throw new Error("Menu bar tools require Agent Native Desktop.");
+      await menuTool.start(pid, appPath);
+    }
+    if (
+      ghosttyTabs &&
+      (changedMod === undefined || changedMod === "toggle-tabs") &&
+      mods.includes("toggle-tabs")
+    ) {
+      await ghosttyTabs.prepare();
+      await ghosttyTabs.start(pid, appPath);
+    }
+    if (ghosttyHud && changedMod !== "toggle-tabs") {
+      const modes = enabledGhosttyAgentModes(mods);
+      if (modes.length > 0) {
+        await ghosttyHud.prepare();
+        await ghosttyHud.sync(pid, appPath, modes, profileDir);
+      }
+    }
+  }
+
   async function setMod(modId: string, enabled: boolean): Promise<NativeExternalAppStatus> {
     if (!supported) {
       throw new Error(`${manifest.name} mods require an Apple silicon Mac.`);
@@ -2909,37 +3021,51 @@ function createSingleNativeExternalApp(
       throw new Error(`Unknown ${manifest.name} mod.`);
     }
     return serialize(async () => {
+      const state = await readState();
+      const nextMods = enabled
+        ? [...new Set([...state.enabledMods, modId])]
+        : state.enabledMods.filter((id) => id !== modId);
+      if (menuTools.has(modId)) {
+        const menuTool = menuTools.get(modId);
+        if (!menuTool) throw new Error("Menu bar tools require Agent Native Desktop.");
+        if (enabled) {
+          const installed = await detectInstall();
+          if (!installed) throw new Error(`Install ${manifest.name} before enabling this tool.`);
+          await menuTool.prepare();
+          const running = await readRunningLaunch();
+          if (running && running.appPath === installed.appPath) {
+            await menuTool.start(running.pid, running.appPath);
+          }
+        }
+        try {
+          await writeState({ ...state, enabledMods: nextMods });
+        } catch (cause) {
+          if (!state.enabledMods.includes(modId)) menuTool.stop();
+          throw cause;
+        }
+        if (!enabled) menuTool.stop();
+        return statusImpl();
+      }
       if (manifest.guardWhileRunning && (await readRunningLaunch())) {
         throw new Error(
           `Quit the running isolated ${manifest.name} instance before changing layout settings.`,
         );
       }
-      const state = await readState();
-      const nextMods = enabled
-        ? [...new Set([...state.enabledMods, modId])]
-        : state.enabledMods.filter((id) => id !== modId);
+      const isGhosttyHudMod = GHOSTTY_AGENT_MOD_SPECS.some((mod) => mod.id === modId);
+      const activateShortcut =
+        manifest.id === "ghostty" && enabled && (modId === "toggle-tabs" || isGhosttyHudMod);
+      const installed = activateShortcut ? await detectInstall() : null;
+      if (activateShortcut && !installed) {
+        throw new Error("Install Ghostty before enabling shortcuts.");
+      }
       const synced = await manifest.syncProfile(profileDir, new Set(nextMods), {
         ...state,
         enabledMods: nextMods,
       });
-      const isGhosttyHudMod = modId === "natural-language-terminal" || modId === "fix-this-error";
-      if (modId === "toggle-tabs" && enabled && ghosttyTabs) {
-        await ghosttyTabs.prepare();
+      if (installed) {
         const running = await readRunningLaunch();
-        if (running && running.appPath === (await detectInstall())?.appPath) {
-          await ghosttyTabs.start(running.pid, running.appPath);
-        }
-      }
-      if (isGhosttyHudMod && enabled && ghosttyHud) {
-        await ghosttyHud.prepare();
-        const running = await readRunningLaunch();
-        if (running && running.appPath === (await detectInstall())?.appPath) {
-          await ghosttyHud.sync(
-            running.pid,
-            running.appPath,
-            enabledGhosttyAgentModes(nextMods),
-            profileDir,
-          );
+        if (running && running.appPath === installed.appPath) {
+          await attachLaunchTools(running.pid, running.appPath, nextMods, modId);
         }
       }
       try {
@@ -3034,7 +3160,8 @@ function createSingleNativeExternalApp(
         fileSnapshots.push({ file, content });
       }
 
-      const stagedBackup = NodePath.join(base, `.edit-backup-${NodeCrypto.randomUUID()}`);
+      const profileEditId = NodeCrypto.randomUUID();
+      const stagedBackup = NodePath.join(base, `.edit-backup-${profileEditId}`);
       await NodeFSP.mkdir(stagedBackup, { recursive: true, mode: 0o700 });
       try {
         const entries: Array<{ readonly file: string; readonly existed: boolean }> = [];
@@ -3060,6 +3187,7 @@ function createSingleNativeExternalApp(
         await atomicWriteFile(
           NodePath.join(stagedBackup, "manifest.json"),
           JSON.stringify({
+            profileEditId,
             files: entries,
             directories,
             managedKeys: synced.managedKeys,
@@ -3094,7 +3222,12 @@ function createSingleNativeExternalApp(
         await NodeFSP.rm(stagedBackup, { recursive: true, force: true }).catch(() => {});
         throw error;
       }
-      await writeState({ ...synced, canRollbackEdit: true });
+      await writeState({
+        ...synced,
+        canRollbackEdit: true,
+        profileEditId,
+        restoredEditId: undefined,
+      });
 
       return {
         status: await statusImpl(),
@@ -3104,7 +3237,7 @@ function createSingleNativeExternalApp(
     });
   }
 
-  async function rollbackEdit(): Promise<NativeExternalAppStatus> {
+  async function rollbackEdit(expectedEditId?: string): Promise<NativeExternalAppStatus> {
     if (!manifest.editPrompt) throw new Error(`${manifest.name} has no editable profile settings.`);
     if (!supported) {
       throw new Error(`${manifest.name} customization requires an Apple silicon Mac.`);
@@ -3118,6 +3251,7 @@ function createSingleNativeExternalApp(
       const raw = await NodeFSP.readFile(backupManifestPath, "utf8").catch(() => undefined);
       if (!raw) throw new Error(`No saved ${manifest.name} snapshot to restore.`);
       const parsed = JSON.parse(raw) as {
+        profileEditId?: string;
         files?: ReadonlyArray<{ readonly file: string; readonly existed: boolean }>;
         directories?: ReadonlyArray<{ readonly name: string; readonly existed: boolean }>;
         managedKeys?: Record<string, ManagedJsonKeyRecord>;
@@ -3129,10 +3263,32 @@ function createSingleNativeExternalApp(
         managedThemes?: Record<string, string>;
         themesDirCreated?: boolean;
       };
+      const state = await readState();
+      if (
+        !state.canRollbackEdit ||
+        state.profileEditId !== parsed.profileEditId ||
+        (expectedEditId !== undefined && expectedEditId !== (state.profileEditId ?? "legacy"))
+      ) {
+        throw new Error("The saved profile changed. Review the current backup before restoring.");
+      }
       if (manifest.preserveLiveManagedStateOnRollback) {
         await inspectDirectoryRoot(editableWorkspace, `${manifest.name} layout`);
       }
       const files = Array.isArray(parsed.files) ? parsed.files : [];
+      const directories = parsed.directories ?? [];
+      const editableDirs = manifest.editableDirs ?? [];
+      if (
+        files.length !== manifest.editableFiles.length ||
+        !manifest.editableFiles.every((file) =>
+          files.some((entry) => entry.file === file && typeof entry.existed === "boolean"),
+        ) ||
+        directories.length !== editableDirs.length ||
+        !editableDirs.every((name) =>
+          directories.some((entry) => entry.name === name && typeof entry.existed === "boolean"),
+        )
+      ) {
+        throw new Error("The saved profile is incomplete.");
+      }
       const fileRestores: Array<{
         readonly target: string;
         readonly content: string | null;
@@ -3156,7 +3312,7 @@ function createSingleNativeExternalApp(
         readonly staged: string | null;
       }> = [];
       try {
-        for (const entry of parsed.directories ?? []) {
+        for (const entry of directories) {
           if (!manifest.editableDirs?.includes(entry.name)) continue;
           const target = NodePath.join(editableWorkspace, entry.name);
           const targetKind = await inspectDirectoryRoot(target, `${manifest.name} ${entry.name}`);
@@ -3214,7 +3370,7 @@ function createSingleNativeExternalApp(
           if (item.content !== null) {
             await atomicWriteFile(item.target, item.content);
           } else {
-            await NodeFSP.rm(item.target, { force: true }).catch(() => {});
+            await NodeFSP.rm(item.target, { force: true });
           }
         }
         for (const item of dirRestores) {
@@ -3237,7 +3393,6 @@ function createSingleNativeExternalApp(
             swappedDirs.push({ target: item.target, prevBackup, replaced: false });
           }
         }
-        const state = await readState();
         const synced = await manifest.syncProfile(
           profileDir,
           new Set(state.enabledMods),
@@ -3259,7 +3414,12 @@ function createSingleNativeExternalApp(
                 canRollbackEdit: false,
               },
         );
-        await writeState({ ...synced, canRollbackEdit: false });
+        await writeState({
+          ...synced,
+          canRollbackEdit: false,
+          profileEditId: undefined,
+          restoredEditId: state.profileEditId,
+        });
       } catch (error) {
         for (const live of prevLiveFiles) {
           if (live.content !== null) {
@@ -3322,18 +3482,24 @@ function createSingleNativeExternalApp(
           `Quit the running isolated ${manifest.name} instance before launching with opt-in local WebExtensions.`,
         );
       }
-      if (running && running.source === "managed" && running.appPath === detected.appPath) {
+      const isolatedProfile = ["ghostty", "zed", "zen", "brave", "bruno"].includes(manifest.id);
+      if (
+        running &&
+        (running.source === "managed" || isolatedProfile) &&
+        running.appPath === detected.appPath
+      ) {
         const currentState = await readState();
-        if (ghosttyTabs && currentState.enabledMods.includes("toggle-tabs")) {
-          await ghosttyTabs.start(running.pid, running.appPath);
-        }
-        const hudModes = enabledGhosttyAgentModes(currentState.enabledMods);
-        if (ghosttyHud && hudModes.length > 0) {
-          await ghosttyHud.sync(running.pid, running.appPath, hudModes, profileDir);
-        }
+        await attachLaunchTools(running.pid, running.appPath, currentState.enabledMods);
         // A bare Launch Services retry can race process exit and reopen the personal profile.
-        if (["zed", "ghostty", "zen", "brave"].includes(manifest.id)) {
-          await runner.execFile("/usr/bin/open", ["-a", detected.appPath]).catch(() => {});
+        if (isolatedProfile) {
+          await runner.execFile("/usr/bin/osascript", [
+            "-l",
+            "JavaScript",
+            "-e",
+            activateProfileWindow,
+            String(running.pid),
+            detected.execPath,
+          ]);
         }
         return statusImpl();
       }
@@ -3378,7 +3544,7 @@ function createSingleNativeExternalApp(
       }
       if (startup.kind === "exited") {
         await NodeFSP.rm(launchedFilePath, { force: true }).catch(() => {});
-        if (startup.code !== 0 || startup.signal !== null) {
+        if (manifest.id === "ghostty" || startup.code !== 0 || startup.signal !== null) {
           const reason =
             startup.signal !== null
               ? `signal ${startup.signal}`
@@ -3398,13 +3564,7 @@ function createSingleNativeExternalApp(
             appPath: detected.appPath,
           }),
         );
-        if (synced.enabledMods.includes("toggle-tabs")) {
-          await ghosttyTabs?.start(child.pid, detected.appPath);
-        }
-        const hudModes = enabledGhosttyAgentModes(synced.enabledMods);
-        if (hudModes.length > 0) {
-          await ghosttyHud?.sync(child.pid, detected.appPath, hudModes, profileDir);
-        }
+        await attachLaunchTools(child.pid, detected.appPath, synced.enabledMods);
       }
       return statusImpl();
     });
@@ -3418,6 +3578,7 @@ function createSingleNativeExternalApp(
       const state = await readState();
       ghosttyTabs?.stop();
       ghosttyHud?.stop();
+      for (const tool of menuTools.values()) tool?.stop();
       let cleanupErrors: readonly string[] = [];
       let remainingState: StoredState = { enabledMods: [] };
       if (
@@ -3482,10 +3643,10 @@ function createSingleNativeExternalApp(
     rollbackEdit,
     remove,
     profileDir,
-    runningPid: async () => (await readRunningLaunch())?.pid,
+    readRunningLaunch,
     /** Changes when a mod or an editable profile file changes, which a running instance has not loaded. */
     reloadFingerprint: async () => {
-      const parts = [...(await readState()).enabledMods].sort();
+      const parts = (await readState()).enabledMods.filter((id) => !menuTools.has(id)).sort();
       for (const file of manifest.editableFiles) {
         const content = await NodeFSP.readFile(NodePath.join(editableWorkspace, file)).catch(
           () => undefined,
@@ -3530,10 +3691,18 @@ export function createNativeExternalApps(
     setMod: (id: NativeExternalAppId, modId: string, enabled: boolean) =>
       resolve(id).setMod(modId, enabled),
     prepareEdit: (id: NativeExternalAppId) => resolve(id).prepareEdit(),
-    rollbackEdit: (id: NativeExternalAppId) => resolve(id).rollbackEdit(),
+    rollbackEdit: (id: NativeExternalAppId, expectedEditId?: string) =>
+      resolve(id).rollbackEdit(expectedEditId),
     remove: (id: NativeExternalAppId) => resolve(id).remove(),
     profileDir: (id: NativeExternalAppId) => resolve(id).profileDir,
-    runningPid: (id: NativeExternalAppId) => resolve(id).runningPid(),
+    runningPid: async (id: NativeExternalAppId) => (await resolve(id).readRunningLaunch())?.pid,
+    async ghosttySelection(read = readGhosttySelection) {
+      const ghostty = resolve("ghostty");
+      const running = supported && (await ghostty.readRunningLaunch());
+      if (!running) return "";
+      const text = await read(running.pid, running.appPath).catch(() => "");
+      return text && (await ghostty.readRunningLaunch())?.pid === running.pid ? text : "";
+    },
     reloadFingerprint: (id: NativeExternalAppId) => resolve(id).reloadFingerprint(),
   };
 }

@@ -88,10 +88,9 @@ describe("focusGuestFrame", () => {
 });
 
 describe("isShellChromeTarget", () => {
-  it("covers sidebar rows, tabs, the app rail and the app header only", () => {
+  it("covers sidebar rows, tabs and the app header only", () => {
     expect(isShellChromeTarget(sidebarRow)).toBe(true);
     expect(isShellChromeTarget(element("tablist"))).toBe(true);
-    expect(isShellChromeTarget(element("collapsed-app-rail"))).toBe(true);
     expect(isShellChromeTarget(element("data-workspace-app-header"))).toBe(true);
     expect(isShellChromeTarget(element("data-opens-chat", "data-workspace-app-header"))).toBe(
       false,

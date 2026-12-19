@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Run the actual mod scripts with isolated editor state.
 import * as NodeVM from "node:vm";
 import { expect, it, vi } from "vite-plus/test";
+import { mods as drawdb, updateDrawMods } from "./drawdbMods.ts";
 import { mods as mermaid } from "./mermaidMods.ts";
 import { mods as stackedit } from "./stackeditMods.ts";
 
@@ -20,6 +21,27 @@ function page() {
   });
   return doc;
 }
+
+it("updates drawDB commands without replacing the open diagram or its selection", () => {
+  const doc = page();
+  const diagram = { tables: [{ name: "unsaved" }] };
+  const selection = { selectedElement: { id: 1 } };
+  const guest = Object.assign(new EventTarget(), {
+    anDiagram: diagram,
+    anSelection: selection,
+  });
+  const update = (active: typeof drawdb) =>
+    NodeVM.runInNewContext(updateDrawMods(active), { window: guest, document: doc, Event });
+  update(drawdb);
+  expect(guest).toMatchObject({ anJoin: expect.any(Function), anKeys: expect.any(Function) });
+  update(drawdb.slice(1));
+  expect(guest).not.toHaveProperty("anJoin");
+  expect(guest).toHaveProperty("anKeys");
+  update([]);
+  expect(guest).not.toHaveProperty("anKeys");
+  expect(guest.anDiagram).toBe(diagram);
+  expect(guest.anSelection).toBe(selection);
+});
 
 it("uses rendered destinations and jumps to the broken fragment in Markdown", () => {
   const doc = page();
@@ -87,6 +109,14 @@ it("renames only parsed references as one undoable edit and consumes Enter", () 
     input.dispatchEvent(new Event("input"));
     expect(doc.querySelector<HTMLButtonElement>("footer button")!.disabled).toBe(value === "B");
   }
+  const rows = doc.querySelectorAll(".an-line");
+  expect(rows).toHaveLength(1);
+  expect(rows[0]?.querySelector("code")?.textContent).toBe("Source[A] --> B --> Source");
+  expect([...doc.querySelectorAll("mark")].map((mark) => mark.textContent)).toEqual([
+    "Source",
+    "Source",
+  ]);
+  expect(editor.executeEdits).not.toHaveBeenCalled();
   expect(
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true })),
   ).toBe(false);

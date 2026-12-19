@@ -1,10 +1,19 @@
+import { environmentThreadDetails } from "~/state/threads";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { environmentServerConfigsAtom } from "~/state/server";
+import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
+import { importForInstall, sessionForThread } from "./installSession";
+import { claimModTool } from "./modInstall";
+import { ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
 import { t3Guest } from "@agent-native/shell/t3Guest";
 import { editorSourceById } from "@agent-native/shell/editorSources";
+import { appControl } from "./liveAppState";
+import type { publicationTurn } from "./publicationChat";
 import { ModCollection } from "./ModCard";
 import { ReviewMod, CommunityMods } from "./CommunityMods";
 import "~/index.css";
 import { GTProvider } from "gt-react";
-import { expect, it, vi } from "vite-plus/test";
+import { expect, it, onTestFinished, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { StrictMode } from "react";
 import { RegistryContext } from "@effect/atom-react";
@@ -21,14 +30,8 @@ import { LauncherNavigation } from "./LauncherNavigation";
 import { LauncherHome } from "./LauncherHome";
 import { completeConnectAi, readConnectAi, closeConnectAi } from "~/lib/connectAi";
 import { useAdaptationHost } from "./useAdaptationHost";
-import {
-  activeEditor,
-  selectLauncherPage,
-  closeEditor,
-  removeEditor,
-  t3App,
-  useLibrary,
-} from "./library";
+import { activeEditor, selectLauncherPage, closeEditor, requestStoreDetail } from "./library";
+import { requestStoreGet } from "./storeGet";
 import icon from "./icons/figcraft.png";
 import first from "./gallery/figcraft-1.webp";
 import second from "./gallery/figcraft-2.webp";
@@ -37,11 +40,55 @@ import second from "./gallery/figcraft-2.webp";
 vi.hoisted(() => {
   vi.stubGlobal("launcherPackages", { macToolsSupported: false });
 });
+const destination = { account: "d".repeat(64), name: "Designer" };
+const background = vi.hoisted(() => vi.fn());
+vi.mock("./backgroundAction", async (original) => ({
+  ...(await original<typeof import("./backgroundAction")>()),
+  useBackgroundAction: () => null,
+  runBackgroundAction: background,
+}));
 const { source, nav } = vi.hoisted(() => ({
   source: vi.fn(),
   nav: vi.fn(),
 }));
 vi.unstubAllGlobals();
+vi.mock("./publicationChat", () => ({
+  publicationTurn: (async (id, _workspace, button, _title, instructions, register) => {
+    const threadKey = "local:publisher";
+    const confirmation = "clicked";
+    const { confirmPublication } = await import("./publication");
+    const invoke = (app: string, key: string) =>
+      id.startsWith("local:")
+        ? confirmPublication(key, app, confirmation)
+        : appControl(
+            { action: "publish", app, confirmation },
+            {
+              threadKey: key,
+              threadId: "publisher",
+              current: () => true,
+              installReviewed: vi.fn(),
+            },
+          );
+    expect(instructions(confirmation)).toContain(
+      id.startsWith("local:") ? "app_open_publish_app" : "app_open_publish_mod",
+    );
+    const release = register!(threadKey, confirmation, () => button.isConnected);
+    try {
+      expect((await invoke(id, "local:other")).status).toBe("unavailable");
+      expect((await invoke("other", threadKey)).status).toBe("unavailable");
+      const result = invoke(id, threadKey);
+      expect((await invoke(id, threadKey)).status).toBe("unavailable");
+      expect((await result).status).toBe("ok");
+      return "completed";
+    } finally {
+      release();
+    }
+  }) satisfies typeof publicationTurn,
+}));
+vi.mock("./library", async (original) => ({
+  ...(await original<typeof import("./library")>()),
+  acquireForMod: async () => true,
+}));
 vi.mock("./useAdaptationHost", () => ({ useAdaptationHost: vi.fn() }));
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
 vi.mock("./sourceClient", async (original) => ({
@@ -68,6 +115,38 @@ vi.mock("@t3tools/client-runtime/state/runtime", async (original) => ({
     return { _tag: "Success", value: undefined };
   },
 }));
+const { makeChat, send } = vi.hoisted(() => ({ makeChat: vi.fn(), send: vi.fn() }));
+vi.mock("./modJobGateway", () => ({
+  modJobGateway: { createThread: makeChat, sendTurn: send },
+  resumeModJobs: vi.fn(),
+}));
+vi.mock("./modAppChat", async (original) => ({
+  ...(await original<typeof import("./modAppChat")>()),
+  openModChat: async (_router: unknown, ref: ScopedThreadRef) =>
+    nav({ to: "/$environmentId/$threadId", params: ref }),
+}));
+vi.mock("~/state/waitForAtomValue", () => ({ waitForAtomValue: async () => true }));
+let number = 0;
+let currentConfig: unknown;
+function setupAccount() {
+  // Reconnecting updates the same fixture within a test.
+  if (currentConfig) return;
+  const read = appAtomRegistry.get.bind(appAtomRegistry);
+  const account = vi.spyOn(appAtomRegistry, "get").mockImplementation((atom) => {
+    if (atom === primaryEnvironmentIdAtom) return "local";
+    if (atom === environmentServerConfigsAtom) return new Map([["local", currentConfig]]);
+    return read(atom);
+  });
+  makeChat.mockImplementation(async () => ({
+    environmentId: "local",
+    threadId: ThreadId.make("import-" + ++number),
+  }));
+  send.mockClear();
+  onTestFinished(() => {
+    account.mockRestore();
+    currentConfig = undefined;
+  });
+}
 const listing = {
   name: "Studio",
   description: "Sketch layouts, refine typography and export your designs locally.",
@@ -84,9 +163,15 @@ function setup(
   additional: "chatgpt" | { work: "ready" | "empty" | "legacy" } | null = null,
   provider = { instanceId: "claude", driver: "claudeAgent", displayName: "Claude" },
 ) {
+  setupAccount();
   source.mockReset().mockImplementation(async ({ action }) => {
     if (action === "communityList") return { listings: [listing] };
-    if (action === "communityPreview") return { listing, proposalDigest: "b".repeat(64) };
+    if (action === "communityPreview")
+      return {
+        listing,
+        destination: { ...destination, repo: listing.repo },
+        proposalDigest: "b".repeat(64),
+      };
     if (action === "communityPublish")
       return { submission: { repo: listing.repo, status: "pending" } };
     if (action === "githubImport")
@@ -141,10 +226,27 @@ function setup(
       projectSettingsOverrides: {},
     },
   };
-  const start = vi.fn(async () => ({ _tag: "Success" }));
+  currentConfig = config;
+  const start = vi.fn(async (_input?: unknown) => ({ _tag: "Success" }));
+  send.mockImplementation(async (ref: ScopedThreadRef, text, context, install) => {
+    const session = sessionForThread(ref)!;
+    if (session.repository) {
+      await start({
+        input: { modelSelection: install.modelSelection, message: { text, context } },
+      });
+      await importForInstall(ref, session.repository.repo);
+    } else if (session.active?.modId) {
+      await claimModTool(ref, {
+        operation: "appControl",
+        action: "installMod",
+        app: session.appId,
+        mods: [session.active.modId],
+      });
+    }
+  });
   vi.mocked(useAdaptationHost).mockReturnValue({
     localId: "local",
-    platform: "darwin",
+    platform: "linux",
     config,
     currentConfig: () => config,
     start,
@@ -174,11 +276,24 @@ it("only opens the latest chat import when two requests name the same repository
   const start = setup();
   nav.mockClear();
   broker.respond.mockClear();
+  const detail = Atom.make({
+    projection: {
+      runs: [{ id: "import", userMessageId: "request", status: "running" }],
+      messages: [{ id: "request", role: "user", runId: "import" }],
+    },
+  });
+  using _detail = vi
+    .spyOn(environmentThreadDetails, "quietThreadAtom")
+    .mockReturnValue(detail as never);
   const request = (requestId: string, repo = listing.repo) =>
     AsyncResult.success({
       type: "request",
       connectionId: "connection",
-      request: { requestId, threadId: "chat", input: { operation: "importGithubApp", repo } },
+      request: {
+        requestId,
+        threadId: "chat",
+        input: { operation: "importGithubApp", installRunId: "import", repo },
+      },
     });
   const requests = Atom.make(request("invalid", "example/.."));
   broker.requests = requests;
@@ -234,7 +349,7 @@ it("offers a GitHub import for an unmatched app and keeps a pasted repository UR
   await using screen = await render(<Store />);
   const search = screen.getByRole("searchbox", { name: "Search" });
   await search.fill("ardour");
-  await expect.element(screen.getByText("No apps found matching your search")).toBeVisible();
+  await expect.element(screen.getByText("No results found.")).toBeVisible();
   const action = screen.getByRole("button", { name: "Import from GitHub" });
   await expect.element(action).toBeVisible();
   expect(action.element().querySelector("svg.tabler-icon-brand-github")).toBeTruthy();
@@ -285,27 +400,21 @@ it("puts Import mod in the Mods tab and keeps a pasted mod link", async () => {
   await expect.element(screen.getByRole("button", { name: "Import", exact: true })).toBeVisible();
 });
 
-it("keeps the URL and shows a missing model instead of looping after Continue", async () => {
+it("keeps the URL but withdraws the import when account setup is dismissed", async () => {
   setup(null);
   await using screen = await render(<Store />);
-  try {
-    await screen.getByRole("button", { name: "Import", exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: "Import from GitHub" });
-    const url = dialog.getByRole("textbox", { name: "GitHub repository URL" });
-    await url.fill("Ardour/ardour");
-    await dialog.getByRole("button", { name: "Connect AI" }).click();
-    await act(async () => completeConnectAi("claude"));
-    await expect.element(url).toHaveValue("Ardour/ardour");
-    await expect
-      .element(dialog.getByRole("status"))
-      .toHaveTextContent("No models are available for this provider.");
-    await expect
-      .element(dialog.getByRole("button", { name: "Connect AI" }))
-      .not.toBeInTheDocument();
-    expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "githubImport" }));
-  } finally {
-    closeConnectAi();
-  }
+  await screen.getByRole("button", { name: "Import", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Import from GitHub" });
+  const url = dialog.getByRole("textbox", { name: "GitHub repository URL" });
+  await url.fill("Ardour/ardour");
+  await dialog.getByRole("button", { name: "Connect AI" }).click();
+  expect(readConnectAi()).toBeTruthy();
+  await act(() => closeConnectAi());
+  setup();
+  completeConnectAi("claude");
+  await expect.element(url).toHaveValue("Ardour/ardour");
+  expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "githubImport" }));
+  expect(send).not.toHaveBeenCalled();
 });
 
 it("continues GitHub import with a newly connected Claude without requiring Sonnet", async () => {
@@ -320,9 +429,12 @@ it("continues GitHub import with a newly connected Claude without requiring Sonn
     await dialog.getByRole("button", { name: "Connect AI" }).click();
     expect(readConnectAi()).not.toBeNull();
     const start = setup("claude-opus-5-5", "chatgpt");
-    await act(async () => completeConnectAi("claude"));
-    await expect.element(url).toHaveValue(repo);
-    await dialog.getByRole("button", { name: "Import", exact: true }).click();
+    await act(async () =>
+      completeConnectAi("claude", {
+        instanceId: ProviderInstanceId.make("claude"),
+        model: "claude-opus-5-5",
+      }),
+    );
     await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
     expect(source).toHaveBeenCalledWith({ action: "githubImport", repo: "Ardour/ardour" });
     expect(start).toHaveBeenCalledWith(
@@ -348,7 +460,6 @@ it.each(["ready", "empty", "legacy"] as const)(
       await screen.getByRole("button", { name: "Import", exact: true }).click();
       const dialog = page.getByRole("dialog", { name: "Import from GitHub" });
       const url = dialog.getByRole("textbox", { name: "GitHub repository URL" });
-      const submit = dialog.getByRole("button", { name: "Import", exact: true });
       const instanceId = ProviderInstanceId.make("claude-work");
       const model = "claude-opus-5-5";
       await url.fill("example/studio");
@@ -358,21 +469,15 @@ it.each(["ready", "empty", "legacy"] as const)(
       const selection = work === "ready" ? { instanceId, model } : null;
       await act(() => completeConnectAi("claude", selection, request, instanceId));
 
-      if (selection) {
-        await expect.element(dialog.getByText("Claude Work", { exact: true })).toBeVisible();
+      if (!selection) {
+        await expect.element(url).toHaveValue("example/studio");
+        expect(source).not.toHaveBeenCalledWith(
+          expect.objectContaining({ action: "githubImport" }),
+        );
+        expect(initial).not.toHaveBeenCalled();
+        return;
       }
-      // The chosen account either disappeared or has no usable models. The first is still ready.
-      const unavailable = selection ? setup(model) : initial;
-      await url.fill("example/studio.git");
-      await expect.element(submit).toBeDisabled();
-      await userEvent.keyboard("{Enter}");
-      expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "githubImport" }));
-      expect(unavailable).not.toHaveBeenCalled();
-
-      const start = setup(model, { work: "ready" });
-      await url.fill("example/studio");
-      await expect.element(submit).toBeEnabled();
-      await submit.click();
+      const start = initial;
       await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
       expect(start).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -453,7 +558,9 @@ it.each(["My Apps", "Store"])(
       await expect.element(submit).toBeEnabled();
       if (destination === "Store") await submit.click();
       else await userEvent.keyboard("{Enter}");
-      await vi.waitFor(() => expect(activeEditor()).toBe("local:studio"));
+      await vi.waitFor(() =>
+        expect(source).toHaveBeenCalledWith({ action: "githubImport", repo: "example/studio" }),
+      );
       await expect.element(dialog).not.toBeInTheDocument();
       expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "localImport" }));
       expect(source.mock.calls.filter(([request]) => request.action === "githubImport")).toEqual([
@@ -463,8 +570,7 @@ it.each(["My Apps", "Store"])(
       expect(start).toHaveBeenCalledWith(
         expect.objectContaining({
           input: expect.objectContaining({
-            runtimeMode: "auto",
-            message: expect.objectContaining({ text: "Build the local app." }),
+            message: expect.objectContaining({ text: expect.stringContaining("example/studio") }),
           }),
         }),
       );
@@ -478,9 +584,22 @@ it.each(["My Apps", "Store"])(
     }
   },
 );
-it("retries an unavailable GitHub update after reopening the saved app", async () => {
-  const start = setup();
-  let available = false;
+it("keeps an upstream update in its background conversation while staging the exact revision", async () => {
+  setup();
+  nav.mockClear();
+  let staged = false;
+  const target = "b".repeat(40);
+  const receipt = Promise.withResolvers<{
+    message: string;
+    status: string;
+    updateAvailable: boolean;
+  }>();
+  background.mockImplementationOnce(async ({ execute }) => {
+    expect(staged).toBe(false);
+    const result = await execute(new AbortController().signal);
+    receipt.resolve(result);
+    return result;
+  });
   source.mockImplementation(async ({ action }) => {
     if (action === "githubStatus")
       return {
@@ -488,11 +607,12 @@ it("retries an unavailable GitHub update after reopening the saved app", async (
           repo: listing.repo,
           revision: listing.revision,
           isPrivate: false,
-          retryUpdate: true,
+          ...(staged ? { pending: target } : { update: target }),
         },
       };
+    if (action === "localWorkspace") return { workspace: "/local/studio" };
     if (action === "githubUpdate") {
-      if (!available) throw new Error("Repository unavailable");
+      staged = true;
       return { workspace: "/local/studio", prompt: "Review the restored revision." };
     }
     return {};
@@ -511,20 +631,14 @@ it("retries an unavailable GitHub update after reopening the saved app", async (
   );
   try {
     await screen.getByRole("button", { name: "App options" }).click();
-    await page.getByRole("menuitem", { name: "Retry update" }).click();
-    await page.getByRole("button", { name: "Continue" }).click();
-    await expect.element(page.getByRole("alert")).toHaveTextContent("Repository unavailable");
-    expect(start).not.toHaveBeenCalled();
-    available = true;
-    await page.getByRole("button", { name: "Retry", exact: true }).click();
-    await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
-    expect(start).toHaveBeenCalledWith(
-      expect.objectContaining({
-        input: expect.objectContaining({
-          message: expect.objectContaining({ text: "Review the restored revision." }),
-        }),
-      }),
-    );
+    await page.getByRole("menuitem", { name: "Update from GitHub" }).click();
+    expect(await receipt.promise).toMatchObject({
+      status: "ok",
+      updateAvailable: true,
+      message: expect.stringContaining("Review the restored revision."),
+    });
+    expect(nav).not.toHaveBeenCalled();
+    expect(page.getByRole("dialog").query()).toBeNull();
   } finally {
     closeEditor("local:studio");
   }
@@ -547,7 +661,7 @@ it("installs the reviewed revision from Community", async () => {
     closeEditor("local:studio");
   }
 });
-it("offers generation for a missing listing and distinguishes a malformed listing on refresh", async () => {
+it("uses chat for a missing listing and distinguishes a malformed listing on refresh", async () => {
   setup();
   const prefix = "Error invoking remote method 'desktop:launcher-source': LauncherPackageError: ";
   source
@@ -564,16 +678,14 @@ it("offers generation for a missing listing and distinguishes a malformed listin
     .element(screen.getByRole("status"))
     .toHaveTextContent("Ask your agent to prepare a Store listing.");
   await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
-  await generate.click();
-  await expect.element(page.getByRole("dialog", { name: "Generate Store listing" })).toBeVisible();
-  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect.element(generate).not.toBeInTheDocument();
   const refresh = screen.getByRole("button", { name: "Refresh" });
   await refresh.click();
   await expect
     .element(screen.getByRole("alert"))
     .toHaveTextContent("listing.json must be valid JSON.");
   await refresh.click();
-  await expect.element(generate).toBeEnabled();
+  await expect.element(generate).not.toBeInTheDocument();
   await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
 });
 
@@ -652,7 +764,7 @@ it("shows both public listing screenshots and explains who receives them before 
       extras: { icon: "🎯" },
     },
   };
-  source.mockReset().mockResolvedValue({ modDraft, proposalDigest: "a".repeat(64) });
+  source.mockReset().mockResolvedValue({ modDraft, destination, proposalDigest: "a".repeat(64) });
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
       <ReviewMod id="figcraft" workspace="/local/studio" />
@@ -677,6 +789,7 @@ it("shows both public listing screenshots and explains who receives them before 
     .toBeVisible();
   expect(source).toHaveBeenCalledExactlyOnceWith({
     action: "modProposal",
+    includeDestination: true,
     id: "figcraft",
     workspace: "/local/studio",
   });
@@ -737,7 +850,7 @@ it("requires review of the selected change and shows a blocked submission", asyn
   };
   source
     .mockReset()
-    .mockResolvedValueOnce({ modDraft, proposalDigest: "a".repeat(64) })
+    .mockResolvedValueOnce({ modDraft, destination, proposalDigest: "a".repeat(64) })
     .mockResolvedValueOnce({
       receipt: { id: "one", status: "blocked", reason: "Remove private content." },
     });
@@ -753,8 +866,10 @@ it("requires review of the selected change and shows a blocked submission", asyn
   expect(source).toHaveBeenCalledTimes(1);
   expect(page.getByRole("button", { name: "Share with team" }).query()).toBeNull();
   await submit.click();
+  await expect.element(page.getByText(/Remove private content/)).toBeVisible();
   expect(source).toHaveBeenLastCalledWith({
     action: "modSubmit",
+    account: destination.account,
     id: "figcraft",
     workspace: "/local/studio",
     reviewedDigest: "a".repeat(64),
@@ -797,8 +912,8 @@ it("saves local details, then submits exactly the updated mod once for private r
   const reviewedDigest = "b".repeat(64);
   source
     .mockReset()
-    .mockResolvedValueOnce({ modDraft, proposalDigest: "a".repeat(64) })
-    .mockResolvedValueOnce({ modDraft: revised, proposalDigest: reviewedDigest })
+    .mockResolvedValueOnce({ modDraft, destination, proposalDigest: "a".repeat(64) })
+    .mockResolvedValueOnce({ modDraft: revised, destination, proposalDigest: reviewedDigest })
     .mockResolvedValueOnce({ receipt: { id: "review-001", status: "pending" } });
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
@@ -815,6 +930,7 @@ it("saves local details, then submits exactly the updated mod once for private r
   await expect.element(screen.getByText(listingEdit.title)).toBeVisible();
   expect(source).toHaveBeenLastCalledWith({
     action: "modProposal",
+    includeDestination: true,
     id: "posthog",
     workspace,
     reviewedDigest: "a".repeat(64),
@@ -825,6 +941,7 @@ it("saves local details, then submits exactly the updated mod once for private r
   expect(source).toHaveBeenCalledTimes(3);
   expect(source).toHaveBeenLastCalledWith({
     action: "modSubmit",
+    account: destination.account,
     id: "posthog",
     workspace,
     reviewedDigest,
@@ -857,6 +974,21 @@ it("withdraws the displayed Store receipt only after confirmation and allows fre
       receipt: { id: "one", status: "approved", repo: listing.repo, revision: listing.revision },
     })
     .mockResolvedValueOnce({ receipt: { id: "one", status: "withdrawn" } })
+    .mockResolvedValueOnce({
+      modDraft: {
+        mod: { app: "figcraft", base: listing.revision, patch: "+ Show selected panel" },
+        listing: {
+          title: "Focus mode",
+          summary: "Keep the current panel in view.",
+          screenshots: listing.tiles,
+          extras: { icon: "🎯" },
+        },
+      },
+      proposalDigest: digest,
+      destination,
+      receipt: { id: "one", status: "withdrawn" },
+    })
+
     .mockResolvedValueOnce({ receipt: { id: "two", status: "pending" } });
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
@@ -879,7 +1011,7 @@ it("withdraws the displayed Store receipt only after confirmation and allows fre
   await withdraw.click();
   await page.getByRole("button", { name: "Confirm", exact: true }).click();
   await expect.element(screen.getByText("Withdrawn")).toBeVisible();
-  expect(source).toHaveBeenLastCalledWith({
+  expect(source).toHaveBeenCalledWith({
     action: "modWithdraw",
     reviewedDigest: digest,
     receiptId: "one",
@@ -905,9 +1037,20 @@ it("keeps local drafts private until approval and a separate explicit GitHub act
     .mockResolvedValueOnce({
       listing: { ...listing, repo: undefined, revision: undefined },
       proposalDigest: "c".repeat(64),
+      destination,
     })
     .mockResolvedValueOnce({ receipt: { id: "one", status: "pending" } })
-    .mockResolvedValueOnce({ receipt: { id: "one", status: "approved" } })
+    .mockResolvedValueOnce({
+      listing: { ...listing, repo: undefined, revision: undefined },
+      proposalDigest: "c".repeat(64),
+      receipt: { id: "one", status: "pending" },
+    })
+    .mockResolvedValueOnce({
+      listing: { ...listing, repo: undefined, revision: undefined },
+      proposalDigest: "c".repeat(64),
+      destination: { ...destination, repo: "example/studio" },
+      receipt: { id: "one", status: "approved" },
+    })
     .mockResolvedValueOnce({ submission: { repo: "example/studio", status: "pending" } });
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
@@ -919,16 +1062,34 @@ it("keeps local drafts private until approval and a separate explicit GitHub act
   await expect.element(page.getByRole("dialog").getByText(listing.recipe)).toBeVisible();
   await userEvent.keyboard("{Escape}");
   await screen.getByRole("button", { name: "Submit for review" }).click();
+  await expect.element(screen.getByRole("button", { name: "Check review status" })).toBeVisible();
   expect(source).toHaveBeenLastCalledWith({
     id: "studio",
     action: "communityDraft",
+    account: destination.account,
     reviewedDigest: "c".repeat(64),
   });
   await screen.getByRole("button", { name: "Check review status" }).click();
+  await screen.getByRole("button", { name: "Check review status" }).click();
+  expect(source).toHaveBeenLastCalledWith({
+    action: "communityPreview",
+    id: "studio",
+    includeDestination: true,
+  });
+  expect(
+    source.mock.calls.filter(([request]) => request.action === "communityPreview"),
+  ).toHaveLength(3);
+  expect(source.mock.calls.filter(([request]) => request.action === "communityDraft")).toHaveLength(
+    1,
+  );
   expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "communityPublish" }));
   await expect.element(screen.getByText(/stay public if you withdraw/)).toBeVisible();
   await screen.getByRole("button", { name: "Publish on GitHub" }).click();
-  expect(source).toHaveBeenLastCalledWith(expect.objectContaining({ action: "communityPublish" }));
+  await vi.waitFor(() =>
+    expect(source).toHaveBeenLastCalledWith(
+      expect.objectContaining({ action: "communityPublish" }),
+    ),
+  );
   await expect
     .element(screen.getByRole("link", { name: /View source on GitHub/ }))
     .toHaveAttribute("href", "https://github.com/example/studio");
@@ -968,20 +1129,25 @@ it("gets a catalog repository with a connected Builder.io account without asking
 });
 
 it.each([
-  ["drawDB", "drawdb-io/drawdb"],
-  ["Mermaid Live Editor", "mermaid-js/mermaid-live-editor"],
-  ["StackEdit", "benweet/stackedit"],
+  ["drawDB", "drawdb-io/drawdb", "Copy join"],
+  ["Mermaid Live Editor", "mermaid-js/mermaid-live-editor", "Number edges"],
+  ["StackEdit", "benweet/stackedit", "Check anchors"],
+  ["SVG-Edit", "SVG-Edit/svgedit", "Merge shades"],
+  ["Graphviz Online", "dreampuf/GraphvizOnline", "Trace branch"],
+  ["JSON Crack", "AykutSarac/jsoncrack.com", "Create patch"],
 ] as const)(
   "offers the %s repository from Store details and waits for confirmation",
-  async (name, repo) => {
+  async (name, repo, localMod) => {
     const start = setup();
     await using screen = await render(<Store />);
-    await screen.getByRole("searchbox", { name: "Search" }).fill(name);
-    await screen
-      .getByRole("button", { name: new RegExp("^" + name + " ") })
-      .first()
-      .click();
-    await expect.element(screen.getByText("Hosted app")).not.toBeInTheDocument();
+    const search = screen.getByRole("searchbox", { name: "Search" });
+    const result = screen.getByRole("button", { name: new RegExp("^" + name + " ") }).first();
+    await search.fill(localMod);
+    await expect.element(result).not.toBeInTheDocument();
+    await search.fill(name);
+    await result.click();
+    await expect.element(screen.getByText("Import from GitHub", { exact: true })).toBeVisible();
+    await expect.element(screen.getByText("No mods yet.")).toBeInTheDocument();
     await screen.getByRole("button", { name: `Get ${name}`, exact: true }).click();
     await expect.element(page.getByText(repo, { exact: true })).toBeVisible();
     expect(page.getByRole("textbox", { name: "GitHub repository URL" }).query()).toBeNull();
@@ -1011,7 +1177,12 @@ it("requires a separate public action for approved mods and links the pinned sou
   const github = { repo: "designer/focus", revision: listing.revision };
   source
     .mockReset()
-    .mockResolvedValueOnce({ modDraft, proposalDigest: digest, receipt })
+    .mockResolvedValueOnce({
+      modDraft,
+      proposalDigest: digest,
+      receipt,
+      destination: { ...destination, repo: github.repo },
+    })
     .mockResolvedValueOnce({ receipt: { ...receipt, ...github } });
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
@@ -1021,6 +1192,7 @@ it("requires a separate public action for approved mods and links the pinned sou
   const publish = page.getByRole("button", { name: "Publish on GitHub" });
   await expect.element(publish).toBeEnabled();
   expect(source).toHaveBeenCalledTimes(1);
+  await expect.element(page.getByText("github.com/designer/focus")).toBeVisible();
   await expect.element(page.getByText(/mod, listing and screenshots go public/)).toBeVisible();
   const files = page.getByRole("button", { name: "View files" });
   files.element().focus();
@@ -1033,8 +1205,12 @@ it("requires a separate public action for approved mods and links the pinned sou
   await expect.element(files).toHaveFocus();
   expect(source).toHaveBeenCalledTimes(1);
   await publish.click();
+  await expect.element(page.getByRole("link", { name: /View source on GitHub/ })).toBeVisible();
   expect(source).toHaveBeenLastCalledWith({
     action: "modPublish",
+    account: destination.account,
+    receiptId: receipt.id,
+    repo: github.repo,
     id: "figcraft",
     workspace: "/saved",
     reviewedDigest: digest,
@@ -1068,8 +1244,32 @@ it("requires a separate public action for approved mods and links the pinned sou
 
 it("keeps failed Community search retryable and shows the empty state only for no matches", async () => {
   setup();
+  const directory = Promise.withResolvers<void>();
   let offline = true;
   source.mockImplementation(async ({ action }) => {
+    if (action === "modDirectory") {
+      await directory.promise;
+      return {
+        publicMods: [
+          {
+            repo: "example/compact",
+            revision: listing.revision,
+            digest: "compact",
+            listing: {
+              title: "Compact labels",
+              summary: "Shorten the label",
+              screenshots: [],
+              extras: {},
+            },
+            mod: {
+              app: "squoosh",
+              base: editorSourceById("squoosh")!.revision,
+              name: "Compact labels",
+            },
+          },
+        ],
+      };
+    }
     if (action !== "communityList") return { apps: [] };
     if (offline) throw new Error("offline");
     return { listings: [listing] };
@@ -1077,7 +1277,7 @@ it("keeps failed Community search retryable and shows the empty state only for n
   await page.viewport(540, 780);
   await using screen = await render(<Store />);
   const search = screen.getByRole("searchbox", { name: "Search" });
-  const empty = screen.getByText("No apps found matching your search");
+  const empty = screen.getByText("No results found.");
   const main = screen.getByRole("main").element();
   expect(main.scrollWidth).toBeLessThanOrEqual(main.clientWidth);
   await search.fill("example/studio");
@@ -1091,6 +1291,12 @@ it("keeps failed Community search retryable and shows the empty state only for n
     .toBeVisible();
   await expect.element(empty).not.toBeInTheDocument();
   await expect.element(search).toHaveValue("example/studio");
+  await search.fill("compact labels");
+  await expect.element(screen.getByText("Loading mods…")).toBeVisible();
+  await expect.element(empty).not.toBeVisible();
+  directory.resolve();
+  await expect.element(screen.getByRole("button", { name: "Get Compact labels" })).toBeVisible();
+  await expect.element(empty).not.toBeVisible();
   await search.fill("nonexistent-app-999");
   await expect.element(empty).toBeVisible();
   await search.fill("Excalidraw");
@@ -1145,11 +1351,13 @@ it("offers Get only for eligible Community mods and ignores a late result after 
   await expect.element(get).toHaveLength(1);
   await expect.element(get).toHaveAttribute("data-store-action", "get");
   await get.click();
-  expect(source).toHaveBeenCalledWith({
-    action: "editorStageCommunity",
-    id: "squoosh",
-    reviewedDigest: "squoosh",
-  });
+  await vi.waitFor(() =>
+    expect(source).toHaveBeenCalledWith({
+      action: "editorStageCommunity",
+      id: "squoosh",
+      reviewedDigest: "squoosh",
+    }),
+  );
   await expect.element(get).not.toBeInTheDocument();
   await expect
     .element(screen.getByRole("progressbar", { name: /Preparing.*Compact/ }))
@@ -1206,6 +1414,34 @@ it("retries an offline Community mod directory without losing the search or show
     .not.toBeInTheDocument();
 });
 
+it("sends only the selected community mod to the install chat when titles match", async () => {
+  setup();
+  const title = "Compact inbox";
+  const publicMods = ["first", "second"].map((digest) => ({
+    digest,
+    repo: "example/" + digest,
+    revision: listing.revision,
+    listing: { title, summary: "Shorten labels", screenshots: [], extras: {} },
+    mod: { app: "t3", base: t3Guest.revision, name: title, patch: digest },
+  }));
+  source
+    .mockReset()
+    .mockImplementation(async ({ action }) =>
+      action === "modDirectory" ? { publicMods } : { apps: [] },
+    );
+  using cleanup = new DisposableStack();
+  cleanup.defer(() => requestStoreDetail(null));
+  requestStoreGet("mods", title, "community:second");
+  await using screen = await render(<Store />);
+  const applications = () =>
+    source.mock.calls.map(([request]) => request).filter((request) => request.action === "apply");
+  await vi.waitFor(() =>
+    expect(applications()).toEqual([{ action: "apply", reviewedDigest: "second" }]),
+  );
+  await expect.element(screen.getByRole("button", { name: "Get Compact inbox" })).toHaveLength(2);
+  expect(applications()).toHaveLength(1);
+});
+
 it("rechecks the displayed T3 listing and opens only a current revision for review", async () => {
   setup();
   const entry = {
@@ -1219,53 +1455,30 @@ it("rechecks the displayed T3 listing and opens only a current revision for revi
   source
     .mockReset()
     .mockResolvedValueOnce(directory)
-    .mockResolvedValueOnce({ publicMods: [{ ...entry, digest: "new" }] })
-    .mockResolvedValueOnce(directory)
-    .mockResolvedValueOnce({})
-    .mockResolvedValueOnce({ publicMods: [] })
-    .mockResolvedValueOnce(directory)
-    .mockResolvedValueOnce(directory)
-    .mockResolvedValue({});
-  function ReviewProbe() {
-    const { panel, requestedMod } = useLibrary();
-    return <output>{panel === "mods" ? requestedMod?.name : ""}</output>;
-  }
-  try {
-    await using screen = await render(
-      <GTProvider translations={{ en: {} }} locale="en">
-        <ModCollection>
-          <CommunityMods query="" />
-        </ModCollection>
-        <ReviewProbe />
-      </GTProvider>,
-    );
-    await screen.getByRole("button", { name: "Compact inbox", exact: true }).click();
-    const get = screen.getByRole("button", { name: "Get Compact inbox" });
-    await get.click();
-    await expect.element(screen.getByText(/Couldn’t finish this step/)).toBeVisible();
-    expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "open" }));
-    await screen.getByRole("button", { name: "Back to mods" }).click();
-    await get.click();
-    await vi.waitFor(() => expect(source).toHaveBeenCalledTimes(5));
-    await expect.element(screen.getByText(/Couldn’t finish this step/)).toBeVisible();
-    expect(screen.container.querySelector("output")?.textContent).toBe("");
-    await get.click();
-    await vi.waitFor(() =>
-      expect(screen.container.querySelector("output")?.textContent).toBe("Compact inbox"),
-    );
-    expect(source.mock.calls.map(([request]) => request.action)).toEqual([
-      "modDirectory",
-      "modDirectory",
-      "modDirectory",
-      "open",
-      "modDirectory",
-      "modDirectory",
-      "modDirectory",
-    ]);
-  } finally {
-    closeEditor(t3App.id);
-    await removeEditor(t3App);
-  }
+    .mockRejectedValueOnce(new Error("Listing changed"))
+    .mockResolvedValueOnce({ patch: entry.mod.patch });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ModCollection>
+        <CommunityMods query="" />
+      </ModCollection>
+    </GTProvider>,
+  );
+  await screen.getByRole("button", { name: "Compact inbox", exact: true }).click();
+  const get = screen.getByRole("button", { name: "Get Compact inbox" });
+  await get.click();
+  await vi.waitFor(() =>
+    expect(source).toHaveBeenCalledWith({ action: "apply", reviewedDigest: entry.digest }),
+  );
+  await screen.getByRole("button", { name: "Back to mods" }).click();
+  await get.click();
+  await vi.waitFor(() =>
+    expect(source.mock.calls.map(([request]) => request)).toEqual([
+      { action: "modDirectory" },
+      { action: "apply", reviewedDigest: entry.digest },
+      { action: "apply", reviewedDigest: entry.digest },
+    ]),
+  );
 });
 
 it("keeps the offline retry button in view when another request fails", async () => {

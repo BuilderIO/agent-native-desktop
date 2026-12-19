@@ -1,4 +1,4 @@
-import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
+import { useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { ChevronDownIcon, PlusIcon } from "lucide-react";
 import { Fragment } from "react";
@@ -13,18 +13,15 @@ import {
   MenuPopup,
   MenuTrigger,
 } from "../ui/menu";
-import { canLaunch, editors, openEditorMods, t3App, useLibrary } from "./library";
-import { hasSource, hasT3 } from "./sourceClient";
+import { canMakeMod, editors, openEditorMods, useLibrary } from "./library";
 import { AppTile } from "./StoreArt";
-
-const moddable = (app: (typeof editors)[number]) =>
-  canLaunch(app) && (app.id === t3App.id ? hasT3 : hasSource && isSourceEditableEditor(app.id));
 
 export function MakeModButton({ active }: { active: string }) {
   const gt = useGT();
+  const router = useRouter();
   const { busy, library } = useLibrary();
   const apps = editors
-    .filter(moddable)
+    .filter(canMakeMod)
     .sort(
       (a, b) =>
         Number(!!library.installed[b.id]) - Number(!!library.installed[a.id]) ||
@@ -40,7 +37,7 @@ export function MakeModButton({ active }: { active: string }) {
         size="sm"
         disabled={!!busy}
         aria-label={gt("Make a mod for {name}", { name: chosen.name })}
-        onClick={() => void openEditorMods(chosen, "compose")}
+        onClick={() => void openEditorMods(chosen, "compose", router)}
       >
         <PlusIcon />
         {gt("Make a mod")}
@@ -62,7 +59,7 @@ export function MakeModButton({ active }: { active: string }) {
           {apps.map((app, index) => (
             <Fragment key={app.id}>
               {index > 0 && index === firstDownload && <MenuSeparator />}
-              <MenuItem onClick={() => void openEditorMods(app, "compose")}>
+              <MenuItem onClick={() => void openEditorMods(app, "compose", router)}>
                 <AppTile app={app} small />
                 {app.name}
                 {!library.installed[app.id] && (

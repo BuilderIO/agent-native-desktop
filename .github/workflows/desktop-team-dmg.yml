@@ -26,14 +26,19 @@ on:
     branches:
       - team-dmg
 
-# Coalesce pending work per editor and architecture without cancelling running builds.
-# A slow Intel build must not hold up this or the next Apple silicon release.
+# One whole run per ref at a time, never cancelling the running one. GitHub keeps only the
+# newest queued run and cancels older queued runs, so every platform of a build comes from the
+# same commit and a merge cannot cancel a release in progress. The publish jobs keep their own
+# groups below, and a build older than the published feed still never replaces it.
+concurrency:
+  group: desktop-team-dmg-run-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
 jobs:
   editors:
-    concurrency: desktop-editor-${{ github.ref }}-${{ matrix.app }}
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     permissions:
@@ -58,17 +63,32 @@ jobs:
         env:
           RUSTUP_TOOLCHAIN: "1.100.0"
         run: bash agent-native/mods/build.sh "${{ matrix.app }}"
+      - name: Archive the patched editor for on-demand installation
+        working-directory: apps/desktop/prod-resources/editor-defaults/${{ matrix.app }}
+        run: |
+          set -euo pipefail
+          test -s index.html
+          test -s agent-native.js
+          test -s ./*.wasm
+          grep -q 'agent-native.js' index.html
+          if [[ "${{ matrix.app }}" == photocraft ]]; then
+            test -s fonts/biz-ud-pgothic/BIZUDPGothic-Regular.ttf
+            grep -q 'fonts/biz-ud-pgothic/BIZUDPGothic-Regular.ttf' fonts/manifest.txt
+          fi
+          # Stable metadata avoids downloading identical bytes on the next Desktop update.
+          export TZ=UTC LC_ALL=C
+          find . -type f -exec touch -t 200001010000 {} +
+          find . -type f -printf '%P\n' | sort | zip -q -X "$RUNNER_TEMP/${{ matrix.app }}.zip" -@
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: editor-${{ matrix.app }}
-          path: apps/desktop/prod-resources/editor-defaults/${{ matrix.app }}
+          path: ${{ runner.temp }}/${{ matrix.app }}.zip
           if-no-files-found: error
           retention-days: 1
 
   arm64:
     name: dmg (arm64)
     needs: editors
-    concurrency: desktop-arm64-${{ github.ref }}
     permissions: &build-permissions
       contents: read
       pull-requests: read
@@ -93,7 +113,8 @@ jobs:
 
       # The vendored .repos tree holds orphaned gitlinks that actions/checkout's
       # credential cleanup fails on, so this fetches with a one-shot header.
-      - name: Checkout
+      - &release-checkout-source
+        name: Checkout
         shell: bash
         env:
           TOKEN: ${{ github.token }}
@@ -102,8 +123,18 @@ jobs:
           set -euo pipefail
           git init .
           git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
-          header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64)"
-          git -c "http.extraheader=$header" fetch --no-tags --depth=2 origin "$GITHUB_SHA"
+          # GNU base64 wraps at 76 columns and a newline breaks the header; macOS never wraps.
+          header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
+          fetch_commit() {
+            AUTH_HEADER="$header" git --config-env=http.extraheader=AUTH_HEADER fetch --no-tags --depth=2 origin "$GITHUB_SHA"
+          }
+          if ! failure=$(fetch_commit 2>&1); then
+            printf '%s\n' "$failure" >&2
+            # Retry interrupted transfers once. A bad ref or denied access must fail immediately.
+            grep -Eq 'RPC failed; curl (18|28|52|55|56|92) ' <<< "$failure" || exit 1
+            sleep 5
+            fetch_commit
+          fi
           git sparse-checkout set --no-cone '/*' '!/.repos/'
           git -c checkout.workers=0 checkout --detach FETCH_HEAD
 
@@ -229,14 +260,15 @@ jobs:
           git -C "$source" submodule update -q --init --depth 1 --recursive
           echo "AGENT_NATIVE_VOICE_RUNTIME_SOURCE=$source" >> "$GITHUB_ENV"
 
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - &editor-downloads
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          name: editor-figcraft
-          path: apps/desktop/prod-resources/editor-defaults/figcraft
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: editor-photocraft
-          path: apps/desktop/prod-resources/editor-defaults/photocraft
+          pattern: editor-*
+          path: ${{ runner.temp }}/editors
+          merge-multiple: true
+      - name: Pin the patched editors to this public Desktop release
+        if: github.ref == 'refs/heads/team-dmg' && github.event_name != 'pull_request' && !inputs.background_proof && steps.signing.outputs.signed == 'true'
+        run: &pin-editors node .github/scripts/pin-editor-downloads.mjs "$RUNNER_TEMP/editors" "0.2.$GITHUB_RUN_NUMBER"
       - name: Build DMG
         shell: bash
         env:
@@ -249,6 +281,9 @@ jobs:
           # LSUIElement) when this is true, so the screen-recording permission flow can be proven from
           # a clean TCC state without ever resetting Steve's com.agentnative.app entry.
           AGENT_NATIVE_BACKGROUND_PROOF: ${{ github.event_name == 'workflow_dispatch' && inputs.background_proof && 'true' || 'false' }}
+          # Closed analytics provenance; telemetryChannel stays as is and keeps controlling policy.
+          # team-dmg: a non-PR run on the team-dmg branch; proof: a background-proof dispatch; local: anything else.
+          AGENT_NATIVE_BUILD_ORIGIN: ${{ github.repository == 'BuilderIO/agent-native-desktop' && (github.event_name == 'workflow_dispatch' && inputs.background_proof && 'proof' || github.ref == 'refs/heads/team-dmg' && github.event_name != 'pull_request' && 'team-dmg') || 'local' }}
           # Public project ingest keys, embedded in the server bundle at build time; empty leaves the sink off.
           AGENT_NATIVE_POSTHOG_API_KEY: ${{ secrets.AGENT_NATIVE_POSTHOG_API_KEY }}
           AGENT_NATIVE_AMPLITUDE_API_KEY: ${{ secrets.AGENT_NATIVE_AMPLITUDE_API_KEY }}
@@ -294,15 +329,11 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$app"
           # Validate the files the installed app reads outside app.asar, including hashed chunks.
           resources="$app/Contents/Resources"
+          test ! -e "$resources/editor-defaults"
           for editor in figcraft photocraft; do
             mods="$resources/editor-mods/$editor"
-            dist="$resources/editor-defaults/$editor"
             test -s "$mods/001-native.patch"
-            test -s "$dist/index.html"
-            test -s "$dist/agent-native.js"
-            test -s "$dist"/*.wasm
             diff -rq "agent-native/mods/$editor" "$mods"
-            diff -rq "apps/desktop/prod-resources/editor-defaults/$editor" "$dist"
           done
           test -s "$resources/editor-mods/mailspring/001-standalone.patch"
           test -s "$resources/editor-mods/mailspring/keyboard-triage/mod.json"
@@ -361,7 +392,6 @@ jobs:
     name: dmg (x64)
     if: ${{ !inputs.background_proof }}
     needs: editors
-    concurrency: desktop-x64-${{ github.ref }}
     permissions: *build-permissions
     outputs: *build-outputs
     runs-on: macos-26-intel
@@ -406,8 +436,9 @@ jobs:
           fi
           node --experimental-strip-types .github/scripts/assemble-team-dmg.mjs builds release "0.2.$GITHUB_RUN_NUMBER"
 
-      - name: Publish to the team-latest download
-        id: team
+      - *editor-downloads
+      - name: Check the team update version
+        id: eligible
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -433,24 +464,11 @@ jobs:
               exit 0
             fi
           fi
-          notes="Newest notarized team build: version 0.2.${GITHUB_RUN_NUMBER}, commit ${GITHUB_SHA::10}, run ${GITHUB_RUN_ID}, $(date -u +%Y-%m-%dT%H:%MZ)."
-          if gh release view team-latest >/dev/null 2>&1; then
-            gh release edit team-latest --notes "$notes"
-          else
-            gh release create team-latest --prerelease --target "$GITHUB_SHA" --title "Agent-Native team build" --notes "$notes"
-          fi
-          gh release upload team-latest release/*.zip release/*.dmg release/*.blockmap --clobber
-          gh release upload team-latest release/latest-mac.yml --clobber
           echo "current=true" >> "$GITHUB_OUTPUT"
-          # Keep the previous files until the new manifest is in place.
-          stale_ids=$(gh api "repos/$GH_REPO/releases/tags/team-latest" --jq ".assets[] | select(.name | startswith(\"Agent-Native-0.2.\") and (startswith(\"Agent-Native-0.2.$current_build-\") | not)) | .id" || true)
-          for asset_id in $stale_ids; do
-            gh api -X DELETE "repos/$GH_REPO/releases/assets/$asset_id" || true
-          done
 
       - name: Mint public release feed token
         id: releases-token
-        if: steps.team.outputs.current == 'true'
+        if: steps.eligible.outputs.current == 'true'
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510
         with: &release-token
           app-id: ${{ secrets.BUILDER_BOT_FOR_LINT_APP_ID }}
@@ -461,7 +479,8 @@ jobs:
 
       # electron-updater reads this public release feed; keep it on the same notarized tip.
       - name: Publish to the public auto-updater feed
-        if: steps.team.outputs.current == 'true'
+        id: public
+        if: steps.eligible.outputs.current == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ steps.releases-token.outputs.token }}
@@ -470,13 +489,25 @@ jobs:
           version="0.2.$GITHUB_RUN_NUMBER"
           current_build=$GITHUB_RUN_NUMBER
           tag="v$version"
-          assets=(release/*)
+          editors=("$RUNNER_TEMP"/editors/{figcraft,photocraft}.zip)
+          assets=(release/* "${editors[@]}")
 
           repo=BuilderIO/agent-native-desktop-releases
           latest_tag=$(gh api "repos/$repo/releases/latest" --jq .tag_name)
           if [[ "$latest_tag" =~ ^v?0\.2\.([0-9]+)$ ]]; then
             published_build=${BASH_REMATCH[1]}
-            if (( published_build >= current_build )); then
+            if (( published_build == current_build )); then
+              # A retry after public promotion can finish team-latest only with identical editor bytes.
+              release=$(gh release view "$tag" --repo "$repo" --json assets)
+              for file in "${editors[@]}"; do
+                sha=$(shasum -a 256 "$file" | awk '{print $1}')
+                jq -e --arg name "${file##*/}" --arg digest "sha256:$sha" \
+                  'any(.assets[]; .name == $name and .state == "uploaded" and .digest == $digest)' <<<"$release" >/dev/null
+              done
+              echo "ready=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            if (( published_build > current_build )); then
               echo "$repo is already published at $latest_tag; this build is $version."
               exit 0
             fi
@@ -502,6 +533,32 @@ jobs:
           done
           test "$(jq '.assets | length' <<<"$release")" = "${#assets[@]}"
           gh release edit "$tag" --repo "$repo" --draft=false --prerelease=false --latest
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Publish to the team-latest download
+        id: team
+        if: steps.public.outputs.ready == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          current_build=$GITHUB_RUN_NUMBER
+          notes="Newest notarized team build: version 0.2.${GITHUB_RUN_NUMBER}, commit ${GITHUB_SHA::10}, run ${GITHUB_RUN_ID}, $(date -u +%Y-%m-%dT%H:%MZ)."
+          if gh release view team-latest >/dev/null 2>&1; then
+            gh release edit team-latest --notes "$notes"
+          else
+            gh release create team-latest --prerelease --target "$GITHUB_SHA" --title "Agent-Native team build" --notes "$notes"
+          fi
+          gh release upload team-latest release/*.zip release/*.dmg release/*.blockmap --clobber
+          gh release upload team-latest release/latest-mac.yml --clobber
+          echo "current=true" >> "$GITHUB_OUTPUT"
+          # Keep the previous files until the new manifest is in place.
+          stale_ids=$(gh api "repos/$GH_REPO/releases/tags/team-latest" --jq ".assets[] | select(.name | startswith(\"Agent-Native-0.2.\") and (startswith(\"Agent-Native-0.2.$current_build-\") | not)) | .id" || true)
+          for asset_id in $stale_ids; do
+            gh api -X DELETE "repos/$GH_REPO/releases/assets/$asset_id" || true
+          done
 
   attach-intel:
     needs: [publish, intel]
@@ -538,7 +595,6 @@ jobs:
     name: AppImage (${{ matrix.arch }})
     if: ${{ !inputs.background_proof }}
     needs: editors
-    concurrency: desktop-linux-${{ matrix.arch }}-${{ github.ref }}
     permissions:
       contents: read
     strategy:
@@ -554,21 +610,7 @@ jobs:
     env:
       ARCH: ${{ matrix.arch }}
     steps:
-      # Same one-shot fetch as the Mac jobs: the vendored .repos tree breaks actions/checkout's cleanup.
-      - name: Checkout
-        shell: bash
-        env:
-          TOKEN: ${{ github.token }}
-          GIT_TERMINAL_PROMPT: "0"
-        run: |
-          set -euo pipefail
-          git init .
-          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
-          # GNU base64 wraps at 76 columns and a newline breaks the header; macOS never wraps.
-          header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
-          git -c "http.extraheader=$header" fetch --no-tags --depth=2 origin "$GITHUB_SHA"
-          git sparse-checkout set --no-cone '/*' '!/.repos/'
-          git -c checkout.workers=0 checkout --detach FETCH_HEAD
+      - *release-checkout-source
 
       - uses: ./.github/actions/setup-apt-mirrors
 
@@ -602,20 +644,19 @@ jobs:
             ~/.cache/electron-builder/7zip@*/7zip-linux-*.tar.gz
           key: electron-builder-linux-tools-${{ matrix.arch }}-${{ hashFiles('node_modules/.pnpm/app-builder-lib@*/node_modules/app-builder-lib/out/toolsets/linux.js', 'node_modules/.pnpm/app-builder-lib@*/node_modules/app-builder-lib/out/toolsets/7zip.js') }}
 
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: editor-figcraft
-          path: apps/desktop/prod-resources/editor-defaults/figcraft
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: editor-photocraft
-          path: apps/desktop/prod-resources/editor-defaults/photocraft
+      - *editor-downloads
+      - name: Pin the patched editors to this public Desktop release
+        if: github.ref == 'refs/heads/team-dmg' && github.event_name != 'pull_request' && !inputs.background_proof
+        run: *pin-editors
 
       # No T3CODE_DESKTOP_UPDATE_REPOSITORY: Linux has no update feed yet, so the app reports
       # updates as unavailable and electron-builder keeps its versioned file name.
       - name: Build AppImage
         shell: bash
         env:
+          # Closed analytics provenance; telemetryChannel stays as is and keeps controlling policy.
+          # team-dmg: a non-PR run on the team-dmg branch; proof: a background-proof dispatch; local: anything else.
+          AGENT_NATIVE_BUILD_ORIGIN: ${{ github.repository == 'BuilderIO/agent-native-desktop' && (github.event_name == 'workflow_dispatch' && inputs.background_proof && 'proof' || github.ref == 'refs/heads/team-dmg' && github.event_name != 'pull_request' && 'team-dmg') || 'local' }}
           AGENT_NATIVE_POSTHOG_API_KEY: ${{ secrets.AGENT_NATIVE_POSTHOG_API_KEY }}
           AGENT_NATIVE_AMPLITUDE_API_KEY: ${{ secrets.AGENT_NATIVE_AMPLITUDE_API_KEY }}
         run: |
@@ -635,7 +676,7 @@ jobs:
           (cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE/${appimages[0]}" --appimage-extract >/dev/null)
           app="$RUNNER_TEMP/squashfs-root"
           test "$(ELECTRON_RUN_AS_NODE=1 "$app/t3code" -p process.arch)" = "$ARCH"
-          ls "$app/resources"
+          test ! -e "$app/resources/editor-defaults"
           node scripts/brand-url-guard.mjs "$app/resources/app.asar"
           xvfb-run -a node scripts/smoke-desktop-app.ts --artifacts-dir "$RUNNER_TEMP/desktop-smoke" --executable "$app/t3code"
           mkdir linux-release

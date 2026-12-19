@@ -1,3 +1,4 @@
+import "../../../test/storeAgent";
 import "~/index.css";
 import { sha256 } from "@noble/hashes/sha2";
 import { bytesToHex } from "@noble/hashes/utils";
@@ -100,7 +101,7 @@ it.each(["slow", "failed"])(
       await screen.getByRole("combobox", { name: "Filter by app" }).click();
       await page.getByRole("option", { name, exact: true }).click();
     };
-    const login = screen.getByText(/Sign in to a built-in app/);
+    const login = screen.getByText(/Sign in to the app/);
     try {
       await expect.element(login).toBeVisible();
       await expect.element(button("Get Old patch")).toBeVisible();
