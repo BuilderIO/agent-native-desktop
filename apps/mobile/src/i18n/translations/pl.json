@@ -73,7 +73,6 @@
   "031c40bcf99edc3f": "Ładowanie PDF...",
   "032c2af56f844329": "{tokens} zapisów cache",
   "03382d081d7b67d2": "Wygenerowany klucz publiczny DPoP nie jest nieskompresowanym punktem P-256.",
-  "033b171a794d21df": "{count, plural, other {Otwórz kolejkę, {count} wiadomości}}",
   "0356ab8716efe1e5": "Ponowne uruchamianie i łączenie…",
   "035aab5e99159bd8": "{count, plural, one {… {hidden} znak w środku nie jest wyświetlany.} few {… {hidden} znaki w środku nie są wyświetlane.} many {… {hidden} znaków w środku nie jest wyświetlanych.} other {… {hidden} znaków w środku nie jest wyświetlanych.}} Tekst kończy się na:",
   "035b0115bf807d00": "Przenieś w górę",
@@ -1097,7 +1096,6 @@
   "2a3d2dc0ad92f7ce": "{count, plural, one {Próbowano zażądać {count} scalenia kontekstu} few {Próbowano zażądać {count} scaleń kontekstów} many {Próbowano zażądać {count} scaleń kontekstów} other {Próbowano zażądać {count} scaleń kontekstów}}",
   "2a4a08bcab31209e": "O konkretnej godzinie",
   "2a546119bf3879ee": "Archiwum",
-  "2a57181a9d128463": "{share} kosztu · {tokens} tokenów",
   "2a61b633ec5035a5": "Brak agentów",
   "2a6969164260cdee": "Pull requesty są niedostępne dla tego projektu.",
   "2a708b0c5ffe07fe": "Odczyt diagnostyki procesów, historii zasobów i sum użycia.",
@@ -1763,28 +1761,6 @@
   "456cf23af9550082": "{provider} nie listuje już {model}. Dyktowanie pozostaje wyłączone, aż wybierzesz inny model.",
   "457d2ebc7383f495": "Draft {name}",
   "458aef45fdb57186": "Kliknij prawym przyciskiem myszy dowolny węzeł na diagramie, aby przyciemnić nieosiągalne węzły bez zmiany kodu DOT. Naciśnij Escape, aby usunąć wyróżnienie.",
-  "459a156e0efc23f2": {
-    "t": "Plural",
-    "i": 1,
-    "d": {
-      "b": {
-        "singular": "Jedno urządzenie otwarte",
-        "other": {
-          "t": "C2",
-          "i": 2,
-          "c": [
-            {
-              "i": 3,
-              "k": "_gt_value_3",
-              "v": "v"
-            },
-            " otwartych urządzeń"
-          ]
-        }
-      },
-      "t": "p"
-    }
-  },
   "45a94c724845ec1d": "Inne",
   "45aad6c8f5cc2158": "Uruchomienia trafiają do",
   "45ab2f1cbdc47569": "Wyświetlanie wyjścia terminala.",
@@ -2070,7 +2046,6 @@
   "5138b228d63979fe": "Etykieta",
   "5142b3a21348886f": "Wejście",
   "5180a62fd93aac38": "Już niesparowane",
-  "518ca475a032d313": "Powiązane {terms}",
   "519cca2b702035a8": "Anulowana",
   "51a11a609473c784": "Odrzucić zmiany?",
   "51a1a709a4972f7e": "Uśpij do resetu",
@@ -4137,28 +4112,6 @@
   "a1fcc064a5cece14": "Kopiuj wątek",
   "a20b495b9e6f82b9": "Uruchamianie…",
   "a20d82a1341680de": "Przełącz model",
-  "a210f8081a5d0e42": {
-    "t": "Plural",
-    "i": 1,
-    "d": {
-      "b": {
-        "singular": "Jedna karta otwarta",
-        "other": {
-          "t": "C2",
-          "i": 2,
-          "c": [
-            {
-              "i": 3,
-              "k": "_gt_value_3",
-              "v": "v"
-            },
-            " otwartych kart"
-          ]
-        }
-      },
-      "t": "p"
-    }
-  },
   "a22bd02596f10c6c": "Nie udało się zapisać konta {provider}.",
   "a242fe71fb5f579e": "{count} KB",
   "a250feff5c1708bf": "Nie udało się przywrócić szkicu",
@@ -4805,7 +4758,6 @@
   "bb1e06f3b02886cf": "Waiting for your approval",
   "bb20729cac117bf8": "Akcja kontroli wersji ''{action}'' nie powiodła się podczas wykonania.",
   "bb2392ace5755e54": "Połączenie zerwało się, zanim to się zakończyło.",
-  "bb24a2960c689a20": "Ten wątek nie jest dostępny w bieżącym snapshotcie mobilnym.",
   "bb279676d02c9773": "Ukończone nagrania będą wysyłane do {destination} do transkrypcji. W każdej chwili możesz wrócić do To urządzenie.",
   "bb34eaf6ddc55a72": "To konto nie ma limitów subskrypcji.",
   "bb440431dcc15aa0": [
@@ -5194,7 +5146,6 @@
   "ca66dfd18b39496e": "Nowe zaplanowane zadanie",
   "ca91bde751481f6e": "Nie znaleziono trasy",
   "ca958433a5eefdb2": "Nowy wątek w…",
-  "ca97b6934f016952": "Jego CPU jest przeciążony (obciążenie {load} na {cpuCount} rdzeni).",
   "caabad88e067f9ef": "Przeszukiwanie plików…",
   "cab70ed0237438ef": "Ładowanie kroku…",
   "cad38c8893ab98e4": "Klucz API",
@@ -6420,7 +6371,6 @@
   "fa401f0a8315a530": "Ścieżka webhooka",
   "fa4dba951ad2aa73": "Nieobsługiwany katalog ZIP64.",
   "fa7ad42d8043440e": "Wróć na stronę główną",
-  "fa8c94215417c702": "brak znanych stawek · {tokens} tokenów",
   "fa9012d7acfe1205": "Rozwiąż konflikty",
   "fa9fb00d3981d2f0": "Żądany model nie jest dostępny, więc używany jest Twój domyślny.",
   "fa9fc13564228265": "Edytuj opis",
@@ -6597,5 +6547,109 @@
   "0875af5f1a48aa7d": "Check before sending",
   "27572907170f35af": "Spot a risky action in your prompt before it runs.",
   "6f0fdc65e5dde6ab": "Copy a handoff",
-  "f6436a51797a6926": "Take a clean summary of this session into another workspace."
+  "f6436a51797a6926": "Take a clean summary of this session into another workspace.",
+  "08b9f06856f3c309": "Jego CPU jest przeciążony (obciążenie {load} na {cpuCount, plural, one {{cpuCount} rdzeń} few {{cpuCount} rdzenie} many {{cpuCount} rdzeni} other {{cpuCount} rdzenia}}).",
+  "be8cbe3b104ce8c6": {
+    "t": "Branch",
+    "i": 1,
+    "d": {
+      "b": {
+        "singular": "Jedna karta otwarta",
+        "other": {
+          "t": "C2",
+          "i": 2,
+          "c": [
+            {
+              "i": 3,
+              "k": "_gt_value_3",
+              "v": "v"
+            },
+            " otwartych kart"
+          ]
+        }
+      },
+      "t": "b"
+    }
+  },
+  "bf40ed08f61a3624": {
+    "t": "Branch",
+    "i": 1,
+    "d": {
+      "b": {
+        "singular": "Jedno urządzenie otwarte",
+        "other": {
+          "t": "C2",
+          "i": 2,
+          "c": [
+            {
+              "i": 3,
+              "k": "_gt_value_3",
+              "v": "v"
+            },
+            " otwartych urządzeń"
+          ]
+        }
+      },
+      "t": "b"
+    }
+  },
+  "8b07116d3502d01d": "Nie dodano środowiska",
+  "01b15b01b63e66c4": "Dodaj je, aby otworzyć ten wątek.",
+  "8a9fd44539c96376": "{environment} jest wyłączone",
+  "cc4f72bc59354e2e": "Nie znaleziono wątku",
+  "ef9ea9003dc0a8db": "Włącz je, aby otworzyć ten wątek.",
+  "7016fc23e61e3575": "Mógł zostać usunięty albo nie ma go na {environment}.",
+  "1acc1aa4f6d58bd2": "Włącz",
+  "64f95b70a04aef95": "Łączenie z {environment}",
+  "d1c609a7014144ce": "Nie można połączyć się z {environment}",
+  "e23ad820b25becae": "Wątek otworzy się po nawiązaniu połączenia.",
+  "c8d660336f72b272": "Ponawianie…",
+  "ef04b61d1fb828c5": "{count, plural, other {Otwórz kolejkę, {count} wiadomości}}",
+  "1f72a25fddc7ab59": "{share} kosztu · {tokens} {n, plural, one {token} few {tokeny} many {tokenów} other {tokena}}",
+  "dcd7939cdfa2b1d1": "brak znanych stawek · {tokens} {n, plural, one {token} few {tokeny} many {tokenów} other {tokena}}",
+  "bf1d7ee7d6d7cea7": "Kontynuuj na innym komputerze",
+  "cc93bcdd28a2223e": "Nie udało się anulować przeniesienia",
+  "8f46ca44db8b107b": "Przeniesienie na {machine} po zakończeniu tej tury",
+  "e7ba3939542e8ee1": "Przenoszenie na {machine}…",
+  "c3f86e567586e075": "Ten wątek jest kontynuowany na {machine}",
+  "7417d72c5c18c78f": "Nie udało się przenieść na {machine}",
+  "b3da0064b6c4d977": "Wysłanie wiadomości zostawi go tutaj.",
+  "6de54bd779ddbea2": "Ta kopia jest tylko do odczytu.",
+  "44c60318d5f90913": "Jeszcze niepowiązany",
+  "63b5ce60561d68ac": "To urządzenie nie może utworzyć powiązania na {machine}. Powiąż go w Ustawieniach na urządzeniu, które może.",
+  "8a86ede7e9633733": "Ten komputer nie jest jeszcze powiązany z {machine}. Przeniesienie wątku najpierw je powiąże, używając kodu, który to urządzenie tam utworzy. Wybierz, co agenci stąd mogą tam robić.",
+  "e4e02a383f25eee8": "Powiąż i przenieś",
+  "9f122f4c410241c0": "Przenieś",
+  "26aeccb614ec69f1": "Zaakceptowano",
+  "71b73be0c5a65a98": "Zaakceptowano dla {machine}",
+  "7f7f6116f1c8f3a9": "Zamknięto",
+  "b06ef4b2859a190c": "Przenieś ten wątek",
+  "f857fb59247dda45": "Przenieść ten wątek na inny komputer?",
+  "6b2743e5e1d65c18": "Tylko osoba, która może uruchamiać agentów na tym komputerze, może go przenieść lub odmówić.",
+  "b3cfe4fe095a5725": "Wiadomość z tego urządzenia nadal czeka na wysłanie. Najpierw ją wyślij lub odrzuć.",
+  "16f8dc3158c3bb13": "Ten komputer nie ma powiązanych komputerów.",
+  "fcfb0114ed50457b": "Przenosi się z rozmową i kodem, łącznie z niezatwierdzonymi zmianami. Ta kopia staje się tylko do odczytu.",
+  "f5845b85e968be0a": "Łączenie z {machine}…",
+  "b5ff56c423bb517c": "Wątek przeniesiony",
+  "df81ee52b275f2cb": "Wątek przeniesiony z",
+  "fa7716793d9cd5e6": "z innego komputera",
+  "00de64d19d985ed3": "Zostaw tutaj",
+  "6ef05430a4278089": "Otwórz na {machine}",
+  "af227160f4ea1d2a": "Nie udało się przenieść wątku.",
+  "3f20afb36f9e7ad5": "Odpytywanie powiązanych komputerów…",
+  "f174b5d3c91658f9": "Wątek przenosi się z rozmową i kodem, łącznie z niewypchniętymi commitami i niezatwierdzonymi zmianami. Ta kopia staje się tylko do odczytu.",
+  "a87c05459518cd4a": "Wiadomość z tego urządzenia nadal czeka na wysłanie. Najpierw ją wyślij lub odrzuć.",
+  "7fa8a4d836b4d075": "Ten komputer nie ma powiązanych komputerów. Powiąż jeden w Ustawieniach w aplikacji na komputer lub w przeglądarce.",
+  "4a791f69eb18bcd7": "Ten wątek został tu przeniesiony przez ograniczone powiązanie",
+  "50f243621ea03356": "Jego agent może zmieniać tylko to, co {origin} tutaj uruchomił, i nie może używać powiązań tego komputera, dopóki nie zmienisz go w zwykły wątek.",
+  "c9df28d0ed60a48e": "Nie udało się zmienić go w zwykły wątek",
+  "028a5f6cf861a4da": "Zmień w zwykły wątek",
+  "5aa50c97d1573919": "Nie udało się rozpocząć klonowania.",
+  "38785e57e9d383b9": "Dodaj projekt i przenieś",
+  "ebf7cdb4da8f6c59": "Na tej maszynie nie ma dostępnego projektu.",
+  "a0e0e2640219f1b0": "Wybierz projekt",
+  "f8cfb0a4af931a49": "Ulubione",
+  "47d674b1232b75b5": "{count, plural, =1 {Wyszukano pull requesty} other {Wyszukano pull requesty {count} razy}}",
+  "bd9130b2a7ca2500": "{count, plural, =1 {Podjęto próbę wyszukania pull requestów} few {Podjęto {count} próby wyszukania pull requestów} other {Podjęto {count} prób wyszukania pull requestów}}",
+  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Wyszukiwanie pull requestów} completed {Wyszukano pull requesty} failed {Nie udało się wyszukać pull requestów} declined {Odrzucono wyszukiwanie pull requestów} stopped {Przerwano wyszukiwanie pull requestów} other {Wyszukiwanie pull requestów}}"
 }

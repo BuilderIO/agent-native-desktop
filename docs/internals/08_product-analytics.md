@@ -37,9 +37,15 @@ visiting hosted web without an authenticated connection does not count as produc
 - The sole exception is opt-in `agent.feedback`, which
   [`FeedbackService`](../../apps/server/src/feedback/FeedbackService.ts) scrubs of paths, private
   values, and secret-shaped strings, and only attaches bounded conversation traces when the user
-  explicitly previews and sends them. Reports without a preview carry only categories. Each
-  destination receives each report in its own request with a fresh event ID and no installation ID,
-  session linkage or host properties.
+  explicitly previews and sends them. Each report is sent under its own id without `installId` or
+  host properties, in a request of its own to each destination with a fresh event ID, so it links
+  to no install or other report; reports sent without a preview carry only their categories and the
+  closed code of the tool failure they follow. With no install to count, the machine dedupes
+  instead: it sends one such report per subject and code a day and keeps repeats local, so a day's
+  reports of a problem count machines.
+- A declared tool failure reaches the MCP result as its message alone. Its code is only known where
+  the handler fails, so [`ToolFailures.ts`](../../apps/server/src/mcp/ToolFailures.ts) carries it
+  to `mcp.tool.invoked` and to feedback; reading it from the result reports `unknown`.
 - Delivery ([`AnalyticsService.ts`](../../apps/server/src/telemetry/AnalyticsService.ts)) fans each
   event out independently to Agent-Native Analytics (`analytics.agent-native.com/track`) and, when
   configured via env or build-time defines, Builder's production PostHog (`AGENT_NATIVE_POSTHOG_API_KEY`
