@@ -1892,13 +1892,14 @@ describe("agent_native_app_open", () => {
               const result = yield* call("app_switch_to_dev_mode", { app: "excalidraw" });
               expect(result.structuredContent).toMatchObject({
                 prepared: false,
-                message: expect.stringContaining("open the named app's own chat or tab"),
+                message: expect.stringContaining("agent_native_tabs"),
+                state: { appId: "excalidraw" },
               });
-              expect(
-                invocations.some(
-                  (request) => appControlInput(request).operation === "prepareSource",
-                ),
-              ).toBe(false);
+              expect(text(result)).toContain("confirm");
+              expect(invocations.map((request) => appControlInput(request).action)).toEqual([
+                "state",
+                "state",
+              ]);
             }),
           [],
           scope,

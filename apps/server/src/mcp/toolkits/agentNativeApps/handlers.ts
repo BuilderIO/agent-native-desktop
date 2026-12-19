@@ -1142,13 +1142,12 @@ const prepareSource = Effect.fn("AgentNativeApps.prepareSource")(function* (
     };
   const turn = yield* appTurn({ caller, threads }, scope, "prepare");
   const target = turn?.target;
-  // A change to another app belongs in that app's own chat. Say so, so the request can finish
-  // there instead of ending in a bare stop.
+  // Focusing a tab cannot transfer the current turn's permission to edit another app.
   if (target && expectedApp !== undefined && expectedApp !== target.appId)
     return {
       prepared: false,
       message:
-        "This chat is attached to a different app than the one you named. Leave both unchanged. Tell the person to open the named app's own chat or tab and ask for the change there.",
+        "This request started in another app. Leave both unchanged. If the intended app is unclear, ask which one. Otherwise use agent_native_tabs to list and activate the exact requested tab if needed. Summarize the pending change and ask the person to confirm it here. Only prepare files on a new turn attached to that app.",
     };
   if (!target) return unavailable;
   if (turn.sourceEditor === "unsupported") return unsupportedSource;
