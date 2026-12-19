@@ -1,4 +1,5 @@
 import type { EditorContext } from "~/lib/appViewContext";
+import { useLauncherThreads } from "~/launcherThreadTabs";
 import { markStoreStep } from "~/lib/storeMilestones";
 import { hasSelectionChip } from "~/lib/selectedItem";
 import { requestConfirmDialog } from "~/confirmDialog";
@@ -53,6 +54,7 @@ type Editor = {
   scene: (input: SceneRequest) => Promise<Sent & { data?: unknown }>;
   environment: string | null;
   canvas?: string | undefined;
+  sceneId: symbol;
   // What the guest says the board holds, so a reload of the same drawing can be told apart.
   fingerprint?: string | undefined;
   codeWindow?: boolean;
@@ -73,6 +75,15 @@ type Grant = {
   imageSelection?: SelectedItem | undefined;
 };
 const editors = new Map<string, Editor>();
+
+/** Identify the departing chat's board even if the next chat has already selected its own tab. */
+export function editorScene(threadKey?: string) {
+  const tab = threadKey ? useLauncherThreads.getState().get(threadKey)?.active : null;
+  if (threadKey && !tab?.startsWith("editor:")) return;
+  const id = tab ? tab.slice("editor:".length) : activeEditorChat();
+  return id ? editors.get(id)?.sceneId : undefined;
+}
+
 // A mid-turn reload replaces the guest. The one unspent create target moves once to the
 // replacement board: same slot, origin and environment, inside the window. A newer send, a spent
 // create or any other canvas drops it. Nothing is replayed.
@@ -735,7 +746,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
           ? { color: input.color }
           : {}),
     });
-  const bridge: Editor = { send: edit, scene, environment, grants: new Map() };
+  const bridge: Editor = { send: edit, scene, sceneId: Symbol(), environment, grants: new Map() };
   editors.set(id, bridge);
   port.onmessage = ({ data }) => {
     // Only the installed comment tool on the local drawing can request the roster.
@@ -761,9 +772,14 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
         typeof data.fingerprint === "string" && /^[0-9]{1,6}:[0-9a-f]{1,8}$/.test(data.fingerprint)
           ? data.fingerprint
           : undefined;
-      bridge.fingerprint = fingerprint;
       // A guest that has not got a board yet announces none: keep waiting for the real one.
       const announced = typeof data.target === "string" && /^[0-9a-f-]{36}$/.test(data.target);
+      // Hiding a drawing clears its target. Showing it mints a new one even for the same board.
+      if (announced) {
+        if (drawing && (!fingerprint || fingerprint !== bridge.fingerprint))
+          bridge.sceneId = Symbol();
+        bridge.fingerprint = fingerprint;
+      }
       const stashed = announced ? reloadedGrants.get(id) : undefined;
       if (announced) reloadedGrants.delete(id);
       const carried =
