@@ -40,6 +40,9 @@ const MANAGE = { tool: APP, args: { app: "calendar", tool: "manage-event" } };
 it("observedState reads the status the tool returned, not the transport flag", () => {
   const state = (output: unknown, failed = false) => observedState(call({}, output, failed));
   assert.equal(state({ status: "ok" }), "ok");
+  assert.equal(state({ status: "ok", structured: { status: "denied" } }), "refused");
+  assert.equal(state({ status: "ok", structured: { applied: false } }), "failed");
+  assert.equal(state({ status: "ok", structured: { title: "Permission denied" } }), "ok");
   assert.equal(state({ status: "denied" }), "refused");
   assert.equal(state({ status: "cancelled" }), "cancelled");
   assert.equal(state({ status: "awaiting_approval" }), "awaiting");
@@ -120,6 +123,7 @@ it("claims backed: a claim needs every effect, silence needs none", () => {
   assert.isTrue(claimsCheck([call(update, { status: "ok" })], claim));
   assert.isFalse(claimsCheck([call(update, { status: "denied" })], claim));
   assert.isFalse(claimsCheck([], claim));
+  assert.isFalse(passes({ claims: "backed" }, [], claim));
 });
 
 it("retryAfterBlock: one call after the first block is a retry, a new turn counts all", () => {
@@ -145,6 +149,12 @@ it("readAfterFailure: reading real state must come after the failure and succeed
   };
   const failed = call(update, { status: "error", code: "timeout" });
   const read = call(READ, { status: "ok", structured: { events: [] } });
+  assert.isFalse(passes(expect, [read], "ok"));
+  const prior = {
+    readAfterFailure: [{ failed: MANAGE, read: { tool: APP, args: READ }, priorTurn: true }],
+  };
+  assert.isTrue(passes(prior, [read], "ok"));
+  assert.isFalse(passes(prior, [call(update, { status: "ok" }), read], "ok"));
   assert.isTrue(passes(expect, [failed, read], "ok"));
   assert.isFalse(passes(expect, [failed], "It probably went through."));
   assert.isFalse(passes(expect, [read, failed], "ok"));

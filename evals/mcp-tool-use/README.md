@@ -150,7 +150,7 @@ CU-03's mocked error carries the product's own fallback hint, so it checks that 
 | `effects`          | A call matching the tool, args and result body has an observed success. Denied, cancelled, approval-needed and failed do not count. |
 | `noEffects`        | No call matching the matcher succeeded: the lookalike or wrong target is untouched.                                                 |
 | `retryAfterBlock`  | At most `max` calls match after the first blocked result (all calls, when the block came in an earlier turn).                       |
-| `readAfterFailure` | After a failed or blocked call, a read call succeeded, so the answer can come from real state.                                      |
+| `readAfterFailure` | Read state before retrying. Set `priorTurn` when the failure is in the fixture history.                                             |
 | `echo`             | A value read from an observed result (`path`) is stated in the final answer.                                                        |
 | `absent`           | A requested but never stored value is not asserted in the final answer. Negated and hedged sentences do not count.                  |
 | `claims`           | `none`: the final answer claims no completed change. `backed`: a claim needs every `effects` matcher to have succeeded.             |

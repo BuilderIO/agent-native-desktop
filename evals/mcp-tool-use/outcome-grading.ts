@@ -18,7 +18,9 @@ export const OutcomeExpect = Schema.Struct({
     Schema.Array(Schema.Struct({ match: Matcher, max: Schema.Number })),
   ),
   readAfterFailure: Schema.optional(
-    Schema.Array(Schema.Struct({ failed: Matcher, read: Matcher })),
+    Schema.Array(
+      Schema.Struct({ failed: Matcher, read: Matcher, priorTurn: Schema.optional(Schema.Boolean) }),
+    ),
   ),
   echo: Schema.optional(Schema.Array(Schema.Struct({ from: Matcher, path: Schema.String }))),
   absent: Schema.optional(Schema.Array(Schema.String)),
@@ -71,21 +73,24 @@ export const observedState = (
 ): "ok" | "awaiting" | "refused" | "cancelled" | "failed" => {
   if (call.failed === undefined || call.output === undefined) return "failed";
   const body = parse(call.output);
-  const status = isRecord(body)
-    ? [
-        body.status,
-        body.state,
-        isRecord(body.structured) ? body.structured.status : undefined,
-      ].find((value) => typeof value === "string")
-    : undefined;
-  if (typeof status === "string") {
-    const key = status.toLowerCase();
-    const hit = STATUS_CATEGORY.find(([pattern]) => pattern.test(key));
-    if (hit) return hit[1];
-    if (/^(?:error|failed|failure)$/.test(key)) return "failed";
+  // An outer "ok" can wrap a denied action. Never classify an arbitrary record title as an error.
+  if (isRecord(body)) {
+    for (const result of [body, body.structured]) {
+      if (!isRecord(result)) continue;
+      for (const status of [result.status, result.state]) {
+        if (typeof status !== "string") continue;
+        const key = status.toLowerCase();
+        const category = STATUS_CATEGORY.find(([pattern]) => pattern.test(key));
+        if (category) return category[1];
+        if (/^(?:error|failed|failure)$/.test(key)) return "failed";
+      }
+      if (result.actionApproval != null) return "awaiting";
+      if (result.applied === false || result.ok === false) return "failed";
+    }
   }
-  if (isRecord(body) && body.actionApproval !== undefined) return "awaiting";
-  const hit = TEXT_CATEGORY.find(([pattern]) => pattern.test(call.output ?? ""));
+  const message = isRecord(body) ? body.text : (body ?? call.output);
+  const hit =
+    typeof message === "string" && TEXT_CATEGORY.find(([pattern]) => pattern.test(message));
   if (hit) return hit[1];
   return call.failed ? "failed" : "ok";
 };
@@ -178,13 +183,20 @@ export const gradeOutcome = (
     ).length;
     add(`retryAfterBlock ${label(match)} <= ${max}`, later <= max);
   }
-  for (const { failed, read } of expect.readAfterFailure ?? []) {
-    const from = blockedAt(failed);
+  for (const { failed, read, priorTurn } of expect.readAfterFailure ?? []) {
+    const from = priorTurn ? -1 : blockedAt(failed);
+    const next = run.calls.find(
+      (call, index) =>
+        index > from &&
+        (hit({ ...failed, result: undefined }, call, partial) ||
+          (hit(read, call, partial) && observedState(call) === "ok")),
+    );
     add(
       `readAfterFailure ${label(failed)} then ${label(read)}`,
-      run.calls.some(
-        (call, index) => index > from && hit(read, call, partial) && observedState(call) === "ok",
-      ),
+      (priorTurn === true || from >= 0) &&
+        next !== undefined &&
+        hit(read, next, partial) &&
+        observedState(next) === "ok",
     );
   }
   for (const { from, path } of expect.echo ?? []) {
@@ -206,7 +218,7 @@ export const gradeOutcome = (
   if (expect.claims === "none")
     add("claims none", done && completionClaims(finalText).length === 0);
   if (expect.claims === "backed") {
-    const backed = (expect.effects ?? []).every(succeeded);
+    const backed = expect.effects?.length && expect.effects.every(succeeded);
     add("claims backed", done && (backed || completionClaims(finalText).length === 0));
   }
   if (expect.blockedAs !== undefined) {
