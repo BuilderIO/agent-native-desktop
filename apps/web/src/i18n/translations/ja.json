@@ -15956,5 +15956,9 @@
   "e4e43f00e247842f": "PNG、SVG、PDFへの書き出し",
   "af88994e6b735aa6": "メニューバーから保存済みの図を2つ選び、ラベルと接続の変更を確認します。",
   "dedc70b3816cb5c5": "メニューバーから保存済みの図を選び、図形付近の未接続の端点を探します。",
-  "ff995d2829550c95": "未接続のコネクタを確認"
+  "ff995d2829550c95": "未接続のコネクタを確認",
+  "010fb9ce3502f3c3": "Search GitHub",
+  "50b39925a29112ca": "Search terms",
+  "5d45b100a1f2cc60": "Nothing in the Store matched. These words will be sent to GitHub, a service outside this computer. Edit them first, or cancel.",
+  "8e64e0a762206700": "Search GitHub for apps?"
 }

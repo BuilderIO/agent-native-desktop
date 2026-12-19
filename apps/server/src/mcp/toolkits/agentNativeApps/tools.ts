@@ -6,6 +6,7 @@ import {
   LiveAppModIds,
   LiveAppState,
   DBeaverScriptRequest,
+  AppGithubSearchRequest,
   AppImportRequest,
   AppManageRequest,
   AppManageResult,
@@ -290,7 +291,7 @@ const ToolSearchTool = Tool.make("agent_native_tool_search", {
 
 const StoreFindAppsTool = Tool.make("store_find_apps", {
   description:
-    "Find an app or mod for a task (edit a PSD, draw a diagram, take local notes) in the Agent-Native Store. Returns matching Store apps with category, tagline and mods; every Store app is available through Get (`agent_native_app_get`). When nothing in the Store matches, searches GitHub for active, well-starred open-source apps and returns `owner/repo` candidates with an importHint for Import from GitHub (`agent_native_app_import_github`).",
+    "Find an app or mod for a task (edit a PSD, draw a diagram, take local notes) in the Agent-Native Store. Searches only the local Store catalog and sends nothing off this computer. Returns matching Store apps with category, tagline and mods; every Store app is available through Get (`agent_native_app_get`). When nothing matches, `apps` is empty and `note` says so: tell the user the Store has no match and offer to search GitHub for open-source apps (`store_search_github`), which only runs after they approve the terms.",
   parameters: Schema.Struct({
     query: Schema.optional(
       Schema.String.annotate({ description: "What the user wants to do, in their words." }),
@@ -309,6 +310,29 @@ const StoreFindAppsTool = Tool.make("store_find_apps", {
         mods: Schema.Array(Schema.String),
       }),
     ),
+    note: Schema.optional(Schema.String),
+  }),
+  failure: OrchestratorMcpFailure,
+  failureMode: "return" as const,
+})
+  .annotate(Tool.Title, "Find Store apps")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+const StoreSearchGithubTool = Tool.make("store_search_github", {
+  ...shared,
+  description:
+    "Search GitHub for active, well-starred open-source apps after `store_find_apps` found nothing. Shows the user a prompt with the terms in an editable field and searches only if they approve; only the terms they approve are sent, not yours. Call it only when the user wants an outside search. `declined` means they said no: do not retry or search another way. `unavailable` means the prompt could not be shown. Candidates carry an importHint for `agent_native_app_import_github`.",
+  parameters: Schema.Struct({
+    terms: AppGithubSearchRequest.fields.terms.annotate({
+      description: "Short suggested search terms. The user can edit them before anything is sent.",
+    }),
+  }),
+  success: Schema.Struct({
+    status: Schema.Literals(["searched", "declined", "unavailable", "unreachable"]),
+    terms: Schema.optional(Schema.String),
     github: Schema.optional(
       Schema.Array(
         Schema.Struct({
@@ -321,11 +345,10 @@ const StoreFindAppsTool = Tool.make("store_find_apps", {
         }),
       ),
     ),
+    message: Schema.String,
   }),
-  failure: OrchestratorMcpFailure,
-  failureMode: "return" as const,
 })
-  .annotate(Tool.Title, "Find Store apps")
+  .annotate(Tool.Title, "Search GitHub for apps")
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.OpenWorld, true)
@@ -715,6 +738,7 @@ export const AgentNativeAppsToolkit = Toolkit.make(
   AppToolsTool,
   ToolSearchTool,
   StoreFindAppsTool,
+  StoreSearchGithubTool,
   AppCallTool,
   AppOpenTool,
   AppGetTool,

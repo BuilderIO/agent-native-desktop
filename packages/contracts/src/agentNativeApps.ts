@@ -699,6 +699,23 @@ export const AppImportRequest = Schema.Struct({
   installRunId: Schema.optionalKey(RunId),
   repo: Schema.String.check(Schema.isPattern(/^[a-z\d][a-z\d-]{0,38}\/[\w.-]{1,100}$/i)),
 });
+/** Longest search the person can approve to send to GitHub. */
+export const GITHUB_SEARCH_TERMS_MAX = 120;
+/**
+ * Asks the person, in the visible chat, whether to search GitHub for open-source apps. `terms` is
+ * only the suggestion shown in an editable field; what may be sent is the `terms` in the answer.
+ */
+export const AppGithubSearchRequest = Schema.Struct({
+  operation: Schema.Literal("searchGithubApps"),
+  terms: Schema.String.check(Schema.isMaxLength(GITHUB_SEARCH_TERMS_MAX)),
+});
+export const AppGithubSearchAnswer = Schema.Union([
+  Schema.Struct({
+    status: Schema.Literal("approved"),
+    terms: Schema.String.check(Schema.isMaxLength(GITHUB_SEARCH_TERMS_MAX)),
+  }),
+  Schema.Struct({ status: Schema.Literals(["declined", "unavailable"]) }),
+]);
 /** Snapshots and verifies the thread's imported local app workspace in a disposable Electron view. */
 export const AppVerifyImportRequest = Schema.Struct({
   operation: Schema.Literal("verifyImport"),

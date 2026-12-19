@@ -3,6 +3,7 @@ import { ManagedProjectFolders } from "../../../project/ManagedProjectFolders.ts
 import * as NodePath from "node:path";
 import {
   type AppAcquireRequest,
+  AppGithubSearchAnswer,
   type AppImportRequest,
   type AppManageRequest,
   AppManageResult,
@@ -1509,6 +1510,68 @@ const acquireApp = (input: Omit<typeof AppAcquireRequest.Type, "operation">) =>
 const importGithubApp = (input: Omit<typeof AppImportRequest.Type, "operation">) =>
   launcherRequest({ ...input, operation: "importGithubApp" });
 
+const decodeGithubSearchAnswer = Schema.decodeUnknownOption(AppGithubSearchAnswer);
+
+/**
+ * Searches GitHub only with terms the person approved in the visible chat. The model's terms are
+ * a suggestion shown in an editable field; nothing is sent unless the launcher answers `approved`.
+ */
+const searchGithubForApps = Effect.fn("AgentNativeApps.searchGithubForApps")(function* (
+  suggested: string,
+) {
+  const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
+    Effect.mapError(openFailure({ name: "Launcher", url: "side chat" })),
+  );
+  const answer = yield* PreviewAutomationBroker.PreviewAutomationBroker.pipe(
+    Effect.flatMap((broker) =>
+      broker.invoke<unknown>({
+        scope,
+        operation: "workspaceApp",
+        input: { operation: "searchGithubApps", terms: suggested.trim().slice(0, 120) },
+        // The person may take a while to decide.
+        timeoutMs: 10 * 60 * 1000,
+        updateCurrentTab: false,
+      }),
+    ),
+    Effect.map((raw) => decodeGithubSearchAnswer(raw)),
+    // A dialog that could not be shown or answered is never consent.
+    Effect.catch(() => Effect.succeed(Option.none<typeof AppGithubSearchAnswer.Type>())),
+  );
+  const decision = Option.getOrUndefined(answer);
+  if (decision?.status === "declined")
+    return {
+      status: "declined" as const,
+      message: "The user chose not to search GitHub. Do not search another way or ask again.",
+    };
+  const terms = decision?.status === "approved" ? decision.terms.trim() : "";
+  if (decision?.status !== "approved" || terms === "")
+    return {
+      status: "unavailable" as const,
+      message:
+        "The search prompt could not be shown or answered, so nothing was sent. Tell the user it did not run.",
+    };
+  const nowMs = yield* Clock.currentTimeMillis;
+  const found = yield* Effect.tryPromise(() => searchGitHubApps(terms, fetch, nowMs)).pipe(
+    Effect.option,
+  );
+  if (Option.isNone(found))
+    return {
+      status: "unreachable" as const,
+      terms,
+      message:
+        "GitHub could not be reached, so this is not a no-match result. Tell the user the search did not complete.",
+    };
+  return {
+    status: "searched" as const,
+    terms,
+    github: found.value,
+    message:
+      found.value.length === 0
+        ? "GitHub returned no active, licensed open-source matches for those terms."
+        : "Offer up to three candidates. Importing one is a separate step the user must ask for.",
+  };
+});
+
 const openRecentApp = (input: {
   readonly query?: string | undefined;
   readonly id?: string | undefined;
@@ -2014,20 +2077,22 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
     ),
   ),
   store_find_apps: McpToolAccess.reads(({ query, category }) =>
-    Effect.gen(function* () {
+    Effect.sync(() => {
       const matches = searchStoreApps(query, category);
       // A ranked search keeps its best few. Browsing one category lists all of it: no query ranks
       // them, so a cut would drop apps in catalog order and nothing would tell the model.
       const browsing = !query?.trim() && !!category?.trim();
       const apps = browsing ? matches : matches.slice(0, 8);
-      if (apps.length > 0 || !query?.trim()) return { apps };
-      const nowMs = yield* Clock.currentTimeMillis;
-      const github = yield* Effect.promise(() =>
-        searchGitHubApps(query, fetch, nowMs).catch(() => []),
-      );
-      return { apps, github };
+      // Local only: nothing leaves this computer. An outside search needs the person's approval.
+      return apps.length > 0 || !query?.trim()
+        ? { apps }
+        : {
+            apps,
+            note: "No Store app or mod matches. This searched only the local Store catalog. If the user wants more options, offer to search GitHub with store_search_github: they review and approve the terms first.",
+          };
     }),
   ),
+  store_search_github: McpToolAccess.actsAsCaller(({ terms }) => searchGithubForApps(terms)),
   agent_native_tool_search: McpToolAccess.actsAsCaller(({ query }) =>
     Effect.gen(function* () {
       const apps = yield* AgentNativeApps.AgentNativeApps;

@@ -36,6 +36,7 @@ import { captureVisibleApp } from "./captureVisibleApp";
 import { applyVisibleSource } from "./applyVisibleSource";
 import { createShownChats, holdForShownChat } from "./shownChats";
 import { ChatGitHubImport } from "../launcher/CommunityApps";
+import { GithubSearchConsent } from "../launcher/GithubSearchConsent";
 import { reopenRecentApp } from "../launcher/reopenRecent";
 import { prepareAttachedSource, setVisibleAppSetting } from "../launcher/prepareAttachedSource";
 import { acquireAppForMessage } from "../chat/composerApps";
@@ -72,6 +73,8 @@ import {
   AppSettingRequest,
   AppRecentRequest,
   ChatTabsRequest,
+  type AppGithubSearchAnswer,
+  AppGithubSearchRequest,
   AppImportRequest,
   AppManageRequest,
   AppVerifyImportRequest,
@@ -105,6 +108,7 @@ const decodeInput = Schema.decodeUnknownSync(
     AppSettingRequest,
     AppRecentRequest,
     ChatTabsRequest,
+    AppGithubSearchRequest,
     AppImportRequest,
     AppManageRequest,
     AppVerifyImportRequest,
@@ -161,6 +165,18 @@ export function WorkspaceAppAutomation({
     repo: string;
     settle: (result: { status: "opened" | "failed"; detail?: string }) => void;
   } | null>(null);
+  const [githubSearch, setGithubSearch] = useState<{
+    requestId: string;
+    environmentId: EnvironmentId;
+    threadId: string;
+    suggested: string;
+    controller: AbortController;
+    answer: (answer: typeof AppGithubSearchAnswer.Type) => void;
+  } | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A pending search prompt is declined when its originating chat is no longer visible.
+  useEffect(() => {
+    if (githubSearch && githubSearch.threadId !== visibleThreadId) githubSearch.controller.abort();
+  }, [githubSearch, visibleThreadId]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Stop a pending desktop request when its originating chat is no longer visible.
   useEffect(() => {
     if (githubImport && githubImport.threadId !== visibleThreadId) githubImport.cancelIfPending();
@@ -195,6 +211,7 @@ export function WorkspaceAppAutomation({
     const atom = previewEnvironment.workspaceAppRequests({ environmentId, input: { clientId } });
     let disposed = false;
     let cancelImport: (() => void) | undefined;
+    let cancelGithubSearch: (() => void) | undefined;
     const handled = new Set<string>();
     const closed = new AbortController();
     const unsubscribe = registry.subscribe(
@@ -449,6 +466,37 @@ export function WorkspaceAppAutomation({
                   };
                 }
               }
+            } else if (input.operation === "searchGithubApps") {
+              // Consent is a visible choice in the originating chat; anywhere else nothing is sent.
+              response = isVisible(request.threadId)
+                ? await new Promise<typeof AppGithubSearchAnswer.Type>((settle) => {
+                    cancelGithubSearch?.();
+                    const controller = new AbortController();
+                    const answer = (result: typeof AppGithubSearchAnswer.Type) => {
+                      if (controller.signal.aborted && result.status === "approved") return;
+                      cancelGithubSearch = undefined;
+                      settle(result);
+                      setGithubSearch((current) =>
+                        current?.controller === controller ? null : current,
+                      );
+                    };
+                    // Leaving the chat or a newer request declines this one: it never authorizes.
+                    controller.signal.addEventListener(
+                      "abort",
+                      () => answer({ status: "declined" }),
+                      { once: true },
+                    );
+                    cancelGithubSearch = () => controller.abort();
+                    setGithubSearch({
+                      requestId: request.requestId,
+                      environmentId,
+                      threadId: request.threadId,
+                      suggested: input.terms,
+                      controller,
+                      answer,
+                    });
+                  })
+                : { status: "unavailable" };
             } else if (input.operation === "importGithubApp") {
               const origin = { environmentId, threadId: ThreadId.make(request.threadId) };
               response = isInstallThread(origin)
@@ -606,6 +654,7 @@ export function WorkspaceAppAutomation({
       disposed = true;
       closed.abort();
       cancelImport?.();
+      cancelGithubSearch?.();
       unsubscribe();
       stopSync();
       sync.dispose();
@@ -613,16 +662,32 @@ export function WorkspaceAppAutomation({
       stopPreferences();
     };
   }, [registry, environmentId, router, chats]);
-  return githubImport &&
-    githubImport.environmentId === environmentId &&
-    githubImport.threadId === visibleThreadId &&
-    !githubImport.signal.aborted ? (
-    <ChatGitHubImport
-      key={githubImport.requestId}
-      signal={githubImport.signal}
-      repo={githubImport.repo}
-      onSettled={githubImport.settle}
-      close={() => setGithubImport((current) => (current === githubImport ? null : current))}
-    />
-  ) : null;
+  const searching =
+    githubSearch &&
+    githubSearch.environmentId === environmentId &&
+    githubSearch.threadId === visibleThreadId &&
+    !githubSearch.controller.signal.aborted;
+  return (
+    <>
+      {searching ? (
+        <GithubSearchConsent
+          key={githubSearch.requestId}
+          suggested={githubSearch.suggested}
+          onAnswer={githubSearch.answer}
+        />
+      ) : null}
+      {githubImport &&
+      githubImport.environmentId === environmentId &&
+      githubImport.threadId === visibleThreadId &&
+      !githubImport.signal.aborted ? (
+        <ChatGitHubImport
+          key={githubImport.requestId}
+          signal={githubImport.signal}
+          repo={githubImport.repo}
+          onSettled={githubImport.settle}
+          close={() => setGithubImport((current) => (current === githubImport ? null : current))}
+        />
+      ) : null}
+    </>
+  );
 }
