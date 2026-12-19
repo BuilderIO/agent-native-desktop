@@ -2779,6 +2779,8 @@ export function createSourceLauncher(
           await reviewApp.setMod(modId, enabled);
           return { localWebMods: await reviewApp.mods() };
         }
+        if (action === "localWebHealth") return { localWebHealth: await review.health() };
+        if (action !== "localWebRemove") throw new Error("Unsupported request.");
         await review.close();
         await review.remove();
         return {};
@@ -2790,6 +2792,9 @@ export function createSourceLauncher(
             throw new Error("Choose a mod and an enabled state.");
           return { localWebMods: await developerTools.setMod(id, modId, enabled) };
         }
+        // Reads never reach the removal below.
+        if (action === "localWebHealth") return { localWebHealth: "unknown" as const };
+        if (action !== "localWebRemove") throw new Error("Unsupported request.");
         const tool = developerTools.tabs.get(id)!;
         await tool.close();
         await tool.remove();
