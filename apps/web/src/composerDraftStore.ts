@@ -2993,6 +2993,18 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
     (setBase, get) => {
       const set = setBase;
 
+      // Desktop can destroy the window without an unload event. Commit a saved image change
+      // before releasing its previous preview, keeping the live draft intact if storage fails.
+      const flushImageChange = (threadKey: string, previous: ComposerThreadDraftState) => {
+        try {
+          composerDebouncedStorage.flush();
+          return true;
+        } catch {
+          set({ draftsByThreadKey: { ...get().draftsByThreadKey, [threadKey]: previous } });
+          return false;
+        }
+      };
+
       return {
         draftsByThreadKey: {},
         draftThreadsByThreadKey: {},
@@ -3844,9 +3856,6 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             return;
           }
           const removedImage = existing.images.find((image) => image.id === imageId);
-          if (removedImage) {
-            revokeObjectPreviewUrl(removedImage.previewUrl);
-          }
           set((state) => {
             const current = state.draftsByThreadKey[threadKey];
             if (!current) {
@@ -3872,6 +3881,13 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             }
             return { draftsByThreadKey: nextDraftsByThreadKey };
           });
+          if (
+            existing.persistedAttachments.some((attachment) => attachment.id === imageId) &&
+            !flushImageChange(threadKey, existing)
+          ) {
+            return;
+          }
+          if (removedImage) revokeObjectPreviewUrl(removedImage.previewUrl);
         },
         replaceImageFile: async (threadRef, imageId, file) => {
           const threadKey = resolveComposerDraftKey(get(), threadRef);
@@ -3907,10 +3923,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               },
             },
           });
-          try {
-            composerDebouncedStorage.flush();
-          } catch {
-            set({ draftsByThreadKey: { ...get().draftsByThreadKey, [threadKey]: current } });
+          if (!flushImageChange(threadKey, current)) {
             revokeObjectPreviewUrl(replacement.previewUrl);
             return false;
           }
