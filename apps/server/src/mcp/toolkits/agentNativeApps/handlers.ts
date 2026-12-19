@@ -1,3 +1,6 @@
+import { ManagedProjectFolders } from "../../../project/ManagedProjectFolders.ts";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Compare the parent with the same native path rules as ManagedProjectFolders without adding a Path service to every app tool.
+import * as NodePath from "node:path";
 import {
   type AppAcquireRequest,
   type AppImportRequest,
@@ -1646,7 +1649,6 @@ const setAppSetting = Effect.fn("AgentNativeApps.setAppSetting")(function* (chan
     !caller?.activeRunId ||
     caller.linkOrigin ||
     caller.delegatedFrom ||
-    caller.worktreePath ||
     scope.thread.subagent ||
     (scope.thread.originatingRunId && scope.thread.originatingRunId !== caller.activeRunId) ||
     limits.interactionMode !== "default" ||
@@ -1654,6 +1656,17 @@ const setAppSetting = Effect.fn("AgentNativeApps.setAppSetting")(function* (chan
     isRuntimeModeAbove("auto", scope.runtimeModeCeiling)
   )
     return unavailable;
+  // A new app chat gets its own managed scratch directory in the worktree field.
+  if (caller.worktreePath) {
+    const folders = yield* ManagedProjectFolders;
+    const root = yield* folders.scratchRoot;
+    if (
+      Option.isNone(root) ||
+      NodePath.dirname(caller.worktreePath) !== root.value ||
+      !(yield* folders.isScratchProject(caller.projectId))
+    )
+      return unavailable;
+  }
   const messages = yield* currentUserMessages(threads, caller).pipe(Effect.orElseSucceed(() => []));
   const views = messages.flatMap((message) =>
     (message.context?.records ?? []).filter((record) => record.kind === "app-view"),

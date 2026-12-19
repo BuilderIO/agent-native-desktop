@@ -5,7 +5,7 @@ import {
   type AppSettingRequest,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
-import { isAbsolutePath } from "@t3tools/shared/path";
+import { isAbsolutePath, workspaceRelativeFilePath } from "@t3tools/shared/path";
 import { useLauncherThreads } from "~/launcherThreadTabs";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { readProject, readThreadShell } from "~/state/entities";
@@ -57,7 +57,12 @@ const decisions = new Map<
   }
 >();
 
-function attachedAppTurn(ref: ScopedThreadRef, appId: string, runId: AppSettingRequest["runId"]) {
+function attachedAppTurn(
+  ref: ScopedThreadRef,
+  appId: string,
+  runId: AppSettingRequest["runId"],
+  operation: "setAppSetting" | "prepareSource",
+) {
   const key = scopedThreadKey(ref);
   const tab = useLauncherThreads.getState().get(key);
   return () => {
@@ -71,11 +76,16 @@ function attachedAppTurn(ref: ScopedThreadRef, appId: string, runId: AppSettingR
       chat?.runtime?.activeRunId !== runId ||
       chat.linkOrigin ||
       chat.delegatedFrom ||
-      chat.worktreePath ||
       chat.interactionMode !== "default" ||
       (chat.runtimeMode !== "auto" && chat.runtimeMode !== "full-access")
     )
       return null;
+    if (chat.worktreePath) {
+      if (operation !== "setAppSetting") return null;
+      const project = readProject({ environmentId: ref.environmentId, projectId: chat.projectId });
+      const child = workspaceRelativeFilePath(chat.worktreePath, project?.workspaceRoot);
+      if (!project?.isScratch || !child || child === "." || child.includes("/")) return null;
+    }
     return chat;
   };
 }
@@ -86,7 +96,7 @@ export async function setVisibleAppSetting(
   visible: () => boolean,
 ) {
   const { change, runId } = input;
-  const attached = attachedAppTurn(ref, change.app, runId);
+  const attached = attachedAppTurn(ref, change.app, runId, input.operation);
   const current = () => visible() && activeEditorChat() === change.app && !!attached();
   if (!current()) return false;
   const result = await source({ action: "setAppSetting", change });
@@ -99,7 +109,7 @@ export async function prepareAttachedSource(
   visible: () => boolean,
 ) {
   const { appId, projectId, runId, messageId } = input;
-  const attached = attachedAppTurn(ref, appId, runId);
+  const attached = attachedAppTurn(ref, appId, runId, input.operation);
   const key = scopedThreadKey(ref);
   const project = { environmentId: ref.environmentId, projectId };
   const root = readProject(project)?.workspaceRoot;

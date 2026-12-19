@@ -28,6 +28,7 @@ import * as TurnGrants from "../../../agentNativeApps/TurnGrants.ts";
 import * as AgentNativeApps from "../../../agentNativeApps/AgentNativeApps.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import { AgentNativeAppError } from "../../../agentNativeApps/AgentNativeAppClient.ts";
+import { ManagedProjectFolders } from "../../../project/ManagedProjectFolders.ts";
 import * as ServerConfig from "../../../config.ts";
 import * as McpHttpServer from "../../McpHttpServer.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -113,6 +114,8 @@ const run = <A, E>(
     readonly runtimeMode?: "approval-required" | "auto-accept-edits" | "auto" | "full-access";
     readonly editorTurn?: {
       appId: string;
+      worktreePath?: string;
+      scratch?: boolean;
       prompt: string;
       runId: RunId;
       provider?: string;
@@ -390,11 +393,19 @@ const run = <A, E>(
                       ),
                     }
                   : {}),
+                worktreePath: appsOverrides.editorTurn?.worktreePath ?? null,
                 latestUserAuthoredMessageAt: appsOverrides.latestUserAuthoredMessageAt?.() ?? null,
               })),
           }),
         ),
         Layer.provide(layerApps),
+        Layer.provide(
+          Layer.mock(ManagedProjectFolders)({
+            namedProjectsRoot: "/projects",
+            isScratchProject: () => Effect.succeed(appsOverrides.editorTurn?.scratch === true),
+            scratchRoot: Effect.succeedSome("/scratch"),
+          }),
+        ),
         Layer.provide(Layer.succeed(TurnGrants.TurnGrants, { prepare: () => Effect.undefined })),
         Layer.provide(
           Layer.mock(ActionReceipts.ActionReceipts)({
@@ -1629,6 +1640,9 @@ describe("agent_native_app_open", () => {
       const change = { app: "plannotator", setting: "textSize", value: 19 };
       for (const [editorTurn, ceiling, allowed] of [
         [turn, "auto", true],
+        [{ ...turn, worktreePath: "/scratch/plan", scratch: true }, "auto", true],
+        [{ ...turn, worktreePath: "/work/plan", scratch: true }, "auto", false],
+        [{ ...turn, worktreePath: "/scratch/plan" }, "auto", false],
         [turn, "approval-required", false],
         [{ ...turn, appId: "figcraft" }, "auto", false],
         [

@@ -1,3 +1,4 @@
+import { ManagedProjectFolders } from "../../../project/ManagedProjectFolders.ts";
 import {
   AppAcquireRequest,
   AppControlResult,
@@ -601,6 +602,10 @@ const appTool = <const Name extends string, Parameters extends Schema.Struct.Fie
 ) =>
   Tool.make(name, {
     ...shared,
+    dependencies:
+      name === "app_set_setting"
+        ? [...shared.dependencies, ManagedProjectFolders]
+        : shared.dependencies,
     description,
     parameters: Schema.Struct(parameters),
     success: AppControlResult,

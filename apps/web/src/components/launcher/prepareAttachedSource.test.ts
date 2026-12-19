@@ -19,7 +19,7 @@ vi.mock("./library", () => ({
 vi.mock("~/composerDraftStore", () => ({}));
 vi.mock("~/state/entities", () => ({
   readThreadShell: state.shell,
-  readProject: () => ({ workspaceRoot: "/chat" }),
+  readProject: () => ({ workspaceRoot: "/chat", isScratch: true }),
 }));
 vi.mock("~/rpc/atomRegistry", () => ({ appAtomRegistry: { get: state.local } }));
 vi.mock("~/state/primaryEnvironment", () => ({ localEnvironmentIdAtom: {} }));
@@ -254,6 +254,9 @@ it("only changes a setting for this run's visible local app tab", async () => {
   const set = (shown = true) => setVisibleAppSetting(ref, input, () => shown);
   open("plannotator");
   state.source.mockResolvedValue({ applied: true });
+  state.shell.mockReturnValueOnce({ ...shell, worktreePath: "/work/plan" });
+  expect(await set()).toBe(false);
+  state.shell.mockReturnValue({ ...shell, worktreePath: "/chat/plan" });
   expect(await set(false)).toBe(false);
   state.local.mockReturnValueOnce("remote");
   expect(await set()).toBe(false);

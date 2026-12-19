@@ -479,6 +479,14 @@ it("carries the app's live state on every send and follows it from stock into de
     availableModsCount: 2,
     lastError: null,
   };
+  const plan = appViewContextForSend("Make this larger", null, "plan-thread", new Set(), {
+    appState: { ...stock, appId: "plannotator", displayName: "Plannotator" },
+  });
+  expect(plan?.record.payload).toMatchObject({
+    liveAppState: expect.stringContaining(
+      "Options → Settings → Display → Text size changes document text only. Use app_set_setting",
+    ),
+  });
   const dev = {
     ...stock,
     kind: "local-source-dev" as const,

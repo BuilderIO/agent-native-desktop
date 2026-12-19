@@ -1,5 +1,6 @@
 // @effect-diagnostics globalFetch:off -- The synthetic pane stub approves the mocked device endpoint.
 // @effect-diagnostics globalFetchInEffect:off -- The synthetic pane stub approves the mocked device endpoint.
+import { ManagedProjectFolders } from "../project/ManagedProjectFolders.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
@@ -294,6 +295,7 @@ function buildHarness(options: {
 
   return McpHttpServer.layerAgentNativeAppsToolkit.pipe(
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+    Layer.provide(Layer.mock(ManagedProjectFolders)({ namedProjectsRoot: "/projects" })),
     Layer.provideMerge(AgentNativeApps.layer),
     Layer.provideMerge(AppActionApprovalState.layer),
     Layer.provideMerge(paneLayer),

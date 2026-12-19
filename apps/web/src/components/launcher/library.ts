@@ -1,3 +1,4 @@
+import { plannotatorHint } from "~/lib/plannotatorHint";
 import type { AppManageResult } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
 import type { AppInstall } from "./installChat";
@@ -235,9 +236,7 @@ const skylineApp: ArtcraftApp = {
 const plannotator: ArtcraftApp = {
   id: "plannotator",
   name: "Plannotator",
-  customizationHint:
-    // oxlint-disable-next-line t3code/no-untranslated-copy -- Capability fact for the model, never displayed as UI.
-    "Settings → Display → Text size changes document text only. For requested changes use app_set_setting with app plannotator, setting textSize and value 13, 15 (default), 17, 19 or 21.",
+  customizationHint: plannotatorHint,
   get summary() {
     return m(msg("Review a local Markdown plan and copy your notes."));
   },
