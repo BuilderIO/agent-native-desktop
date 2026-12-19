@@ -244,7 +244,7 @@ it("opens the managed Ghostty chat once and shares only a requested selection", 
       selection = "synthetic build failed";
       await attach.click();
       await expect.element(page.getByText(selection)).toBeVisible();
-      applyThemeColorPreview(getDefaultThemeColors("dark"), "dark");
+      applyThemeColorPreview(getDefaultThemeColors("dark"), "dark", undefined);
       await page.viewport(780, 650);
       await page.screenshot({ path: "test-results/ghostty-selection.png" });
       refreshTheme();
