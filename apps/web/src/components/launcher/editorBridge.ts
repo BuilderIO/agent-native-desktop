@@ -46,6 +46,8 @@ type SceneRequest =
   | Omit<typeof EditorSceneUpdateRequest.Type, "confirm">
   | Omit<typeof EditorBackgroundRequest.Type, "confirm">
   | typeof EditorSceneReadRequest.Type;
+const refused = (reason: CanvasCreateReason) => ({ applied: false, reason });
+
 type Sent = { ok: boolean; reason?: CanvasCreateReason | undefined };
 // A guest reply is untrusted: only a listed reason passes, anything else is "unknown".
 const isCreateReason = Schema.is(CanvasCreateReason);
@@ -230,7 +232,6 @@ export async function createVisibleContent(
   environment: string,
   visible: () => boolean,
 ): Promise<{ applied: boolean; reason?: CanvasCreateReason }> {
-  const refused = (reason: CanvasCreateReason) => ({ applied: false, reason });
   const id = activeEditorChat();
   const bridge = id && editors.get(id);
   if (!bridge) return refused("frame-hidden");
@@ -328,7 +329,7 @@ export async function createVisibleContent(
   if (sent.ok && groups.length && bridge.canvas === canvas) {
     bridge.lastFrames = { threadId, groups, awaitingCanvas: true };
   }
-  return sent.ok ? { applied: true } : sent.reason ? refused(sent.reason) : { applied: false };
+  return editResult(sent);
 }
 
 // A mention on a chart lets the chat it opens read that chart back, only while the same chart
@@ -404,21 +405,20 @@ const pendingSelectionEdits = new WeakSet<SelectedItem>();
 
 export async function editVisibleSelection(input: SelectionEdit, visible: () => boolean) {
   const id = activeEditorChat();
-  if (!id || !visible()) return false;
+  if (!id || !visible()) return refused("frame-hidden");
   const send = editors.get(id)?.send;
   const item = currentAppSelection("editor:" + id);
   const frame = visibleEditorFrame("editor:" + id);
+  if (!send || !frame) return refused("frame-hidden");
   if (
-    !send ||
-    !frame ||
     !item ||
     !hasSelectionChip(item) ||
     item.metadata.count !== 1 ||
     item.metadata.editTarget !== input.target
   )
-    return false;
-  if (input.fill !== undefined && id !== "figcraft") return false;
-  if (pendingSelectionEdits.has(item)) return false;
+    return refused("guest-stale-target");
+  if (input.fill !== undefined && id !== "figcraft") return refused("input-refused");
+  if (pendingSelectionEdits.has(item)) return refused("dialog-busy");
   pendingSelectionEdits.add(item);
   try {
     if (input.confirm) {
@@ -431,20 +431,22 @@ export async function editVisibleSelection(input: SelectionEdit, visible: () => 
         .filter(Boolean)
         .join(" · ");
       const approved = await requestConfirmDialog(item.appName + "\n" + details);
-      if (!approved || Date.now() > expires) return false;
+      if (!approved) return refused("dialog-declined");
+      if (Date.now() > expires) return refused("grant-expired");
     }
+    const currentFrame = visibleEditorFrame(item.key);
+    if (!visible() || !currentFrame) return refused("frame-hidden");
     if (
-      !visible() ||
       id !== activeEditorChat() ||
       send !== editors.get(id)?.send ||
-      frame !== visibleEditorFrame(item.key) ||
+      frame !== currentFrame ||
       !hasSelectionChip(item) ||
       item !== currentAppSelection(item.key)
     )
-      return false;
-    const applied = (await send(input)).ok;
-    if (applied) markStoreStep("selection-applied");
-    return applied;
+      return refused("capture-changed");
+    const sent = await send(input);
+    if (sent.ok) markStoreStep("selection-applied");
+    return editResult(sent);
   } finally {
     pendingSelectionEdits.delete(item);
   }
@@ -463,8 +465,7 @@ export type SceneUnavailable =
   | "unsupported"
   | "no-bridge"
   | "hidden"
-  | "no-canvas"
-  | "declined";
+  | "no-canvas";
 type SceneResult = {
   ok: boolean;
   data?: unknown;
@@ -495,7 +496,8 @@ async function sceneRequest(
   if (confirm) {
     const expires = Date.now() + 50000;
     const approved = await requestConfirmDialog((craftNames[id] ?? "Excalidraw") + "\n" + summary);
-    if (!approved || Date.now() > expires) return { ok: false, reason: "declined" };
+    if (!approved) return { ok: false, reason: "dialog-declined" };
+    if (Date.now() > expires) return { ok: false, reason: "grant-expired" };
   }
   if (
     !visible() ||
@@ -505,6 +507,16 @@ async function sceneRequest(
   )
     return { ok: false, reason: "hidden" };
   return bridge.scene(input);
+}
+
+function editResult(sent: SceneResult) {
+  if (sent.ok) return { applied: true };
+  if (isCreateReason(sent.reason)) return refused(sent.reason);
+  if (sent.reason === "unsupported") return refused("input-refused");
+  if (sent.reason === "no-bridge" || sent.reason === "no-canvas")
+    return refused("guest-unavailable");
+  if (sent.reason) return refused("frame-hidden");
+  return { applied: false };
 }
 
 export async function updateVisibleScene(
@@ -521,7 +533,7 @@ export async function updateVisibleScene(
         item.verticalAlign !== undefined,
     )
   )
-    return { applied: false };
+    return refused("input-refused");
   const count = request.elements.length;
   const sent = await sceneRequest(
     request,
@@ -529,12 +541,7 @@ export async function updateVisibleScene(
     confirm,
     count === 1 ? "Update 1 element" : "Update " + count + " elements",
   );
-  // Only a guest's own refusal reaches the model here, as before.
-  return sent.ok
-    ? { applied: true }
-    : isCreateReason(sent.reason)
-      ? { applied: false, reason: sent.reason }
-      : { applied: false };
+  return editResult(sent);
 }
 
 export async function setVisibleBackground(
@@ -542,8 +549,9 @@ export async function setVisibleBackground(
   visible: () => boolean,
 ) {
   const { confirm, ...request } = input;
-  const { ok } = await sceneRequest(request, visible, confirm, "Canvas background " + input.color);
-  return ok;
+  return editResult(
+    await sceneRequest(request, visible, confirm, "Canvas background " + input.color),
+  );
 }
 
 /** Reading changes nothing, so it needs no approval; only the visible, current board answers. */
