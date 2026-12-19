@@ -666,7 +666,17 @@ try {
   if (await priorityRow.isVisible().catch(() => false)) {
     await priorityRow.click();
     const backToMods = activeSession.page.getByRole("button", { name: /Back to mods/i }).first();
-    await backToMods.waitFor({ state: "visible", timeout: 10_000 });
+    await backToMods.click({ trial: true, timeout: 10_000 });
+    await activeSession.page
+      .waitForFunction(
+        () =>
+          Array.from(document.querySelectorAll<HTMLImageElement>("main img")).every(
+            (image) => image.complete || image.getBoundingClientRect().top >= innerHeight,
+          ),
+        undefined,
+        { timeout: 3_000 },
+      )
+      .catch(() => skip("mods:detail-images", "Mod artwork was still loading during capture."));
     await captureScreenshot(activeSession.page, "04-store-mod-detail");
     const detailText = await activeSession.page.evaluate(() => document.body.innerText);
     modDetailChecked = detailText.includes("Priority Inbox");
@@ -953,19 +963,17 @@ try {
     const myApps = activeSession.page.getByRole("button", { name: "My Apps", exact: true }).first();
     await welcome.or(myApps).first().waitFor({ state: "visible" });
     const welcomeReappeared = await welcome.isVisible();
-    if (!welcomeReappeared) {
-      await activeSession.page
-        .getByRole("button", { name: "New chat", exact: true })
-        .first()
-        .waitFor({ state: "visible" });
-    }
+    // Observe for replay from the first usable frame, before taking the landing screenshot.
+    const replayOnBoot =
+      welcomeReappeared || authenticatedInstall
+        ? null
+        : await watchForReplay(activeSession.page, 4_000);
     await captureScreenshot(activeSession.page, "09-cold-reopen-landing");
     if (welcomeReappeared) {
       throw new Error("Onboarding reappeared on cold reopen");
     }
     if (!authenticatedInstall) {
       activeSession.setStep("cold-reopen-no-replay");
-      const replayOnBoot = await watchForReplay(activeSession.page, 4_000);
       await activeSession.page.getByRole("button", { name: "Store", exact: true }).first().click();
       await NodeTimersPromises.setTimeout(800);
       await activeSession.page.getByRole("tab", { name: "Installed", exact: true }).first().click();
