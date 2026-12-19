@@ -36,7 +36,13 @@ import { getStageLabel, useGetStages } from "./getProgress";
 import { STARTER_MODS, type StarterModOption } from "../onboarding/starterCatalog";
 import { ModAction } from "./ModListing";
 import { guestCrops, StoreModArt } from "./StoreModArt";
-import { modStatus, discoverMods, storeStarterMods } from "../mods/modState";
+import {
+  modStatus,
+  discoverMods,
+  storeStarterMods,
+  isGuestStarter,
+  starterAvailable,
+} from "../mods/modState";
 import { useStarterModInstaller } from "../mods/useStarterModInstaller";
 import { editorPatchIdea } from "./SourceModIdeas";
 import {
@@ -718,7 +724,7 @@ function WorkspaceModAction({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const blocked = !mods.ready || !mods.resolved || mods.checking || !!mods.error;
+  const blocked = !mods.ready || !starterAvailable(mod.id, mods);
   const disabled = blocked || mods.saving;
   const status = modStatus(mods.state, mod.id);
   const name = m(mod.title);
@@ -734,7 +740,9 @@ function WorkspaceModAction({
       label={activity.status === "installed" ? gt("Installing…") : gt("Updating…")}
       name={name}
     />
-  ) : activity?.phase === "failed" && activity.status !== "installed" && !mods.error ? (
+  ) : activity?.phase === "failed" &&
+    activity.status !== "installed" &&
+    (!mods.error || isGuestStarter(mod.id)) ? (
     <div className="flex flex-wrap items-center justify-end gap-2">
       <span role="status" className="text-xs text-destructive">
         {gt("Could not save")}
@@ -950,7 +958,7 @@ export function BuiltInMods({
           )}
         </p>
       ) : null}
-      {mods.error ? (
+      {mods.error && (!catalog.length || catalog.some((mod) => !isGuestStarter(mod.id))) ? (
         <div
           role="status"
           className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground"

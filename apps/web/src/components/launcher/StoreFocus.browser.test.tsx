@@ -148,11 +148,11 @@ it("keeps the signed-out notice in place during a returning Mods check until rec
     render(
       <GTProvider translations={{ en: {} }} locale="en">
         <TooltipProvider>
-          <StoreMods query="export" onManage={vi.fn()} />
+          <StoreMods query="Priority Inbox" onManage={vi.fn()} />
         </TooltipProvider>
       </GTProvider>,
     );
-  const row = page.getByRole("button", { name: "Copy chapters", exact: true });
+  const row = page.getByRole("button", { name: "Priority Inbox", exact: true });
   let top: number;
   {
     await using first = await visit();
@@ -174,7 +174,45 @@ it("keeps the signed-out notice in place during a returning Mods check until rec
   await expect.element(retry).toBeEnabled();
   await act(() => window.dispatchEvent(new Event("focus")));
   await expect.element(second.getByRole("status")).not.toBeInTheDocument();
-  await expect.element(second.getByRole("button", { name: "Get Copy chapters" })).toBeEnabled();
+  await expect.element(second.getByRole("button", { name: "Get Priority Inbox" })).toBeEnabled();
+});
+
+it.each([
+  ["Check tap zones", "design-check-tap-zones", "sign-in-required"],
+  ["Copy chapters", "clips-copy-chapters", "unavailable"],
+])("installs %s locally while the hosted catalog is inaccessible", async (title, id, status) => {
+  const held = Promise.withResolvers<{ status: string }>();
+  read.mockReset().mockReturnValue(held.promise);
+  onGuest.mockReturnValue(() => {});
+  apply.mockReset();
+  persist
+    .mockReset()
+    .mockImplementation(async ({ input }) => ({ _tag: "Success", value: input.patch }));
+  using _config = vi.spyOn(appAtomRegistry, "get").mockReturnValue({
+    settings: { enabledStarterMods: ["mail-priority-inbox"], pausedStarterMods: [] },
+  });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TooltipProvider>
+        <StoreMods query={title} onManage={vi.fn()} />
+      </TooltipProvider>
+    </GTProvider>,
+  );
+  const get = screen.getByRole("button", { name: "Get " + title });
+  try {
+    await expect.element(get).toBeEnabled();
+    if (status === "unavailable") await get.click();
+  } finally {
+    await act(async () => held.resolve({ status }));
+  }
+  await expect.element(screen.getByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+  if (status === "sign-in-required") await get.click();
+  await vi.waitFor(() => expect(persist).toHaveBeenCalledOnce());
+  expect(persist.mock.calls[0]![0].input.patch.enabledStarterMods).toEqual([
+    "mail-priority-inbox",
+    id,
+  ]);
+  expect(apply).not.toHaveBeenCalled();
 });
 
 it("keeps an uninstall confirmed after a refresh starts when its stale reply arrives last", async () => {
