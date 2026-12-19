@@ -2063,6 +2063,184 @@ describe("agent_native_app_open", () => {
       ),
   );
 
+  describe("GitHub search consent", () => {
+    const MARKER = "zqxmarker7731";
+    /** Replaces global fetch with a recorder so a test can prove what left the machine. */
+    const withFetch = <A, E, R>(
+      reply: () => Promise<Response>,
+      body: (urls: string[]) => Effect.Effect<A, E, R>,
+    ) =>
+      Effect.suspend(() => {
+        const original = globalThis.fetch;
+        const urls: string[] = [];
+        globalThis.fetch = (input) => {
+          urls.push(String(input));
+          return reply();
+        };
+        return body(urls).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              globalThis.fetch = original;
+            }),
+          ),
+        );
+      });
+    const repoJson = () =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            items: [
+              {
+                full_name: "acme/notes",
+                stargazers_count: 4200,
+                license: { spdx_id: "MIT" },
+                pushed_at: "2026-12-01T00:00:00Z",
+                description: "Local-first notes",
+              },
+            ],
+          }),
+        ),
+      );
+    const search = (answer: unknown, terms = "model words") =>
+      withFetch(repoJson, (urls) =>
+        run(
+          ["preview"],
+          (call, invocations) =>
+            Effect.gen(function* () {
+              const result = yield* call("store_search_github", { terms });
+              return {
+                content: result.structuredContent as Record<string, unknown>,
+                urls,
+                invocations,
+              };
+            }),
+          [],
+          undefined,
+          { paneResponse: () => answer },
+        ),
+      );
+
+    it.effect("never sends an unmatched search to GitHub on its own", () =>
+      withFetch(repoJson, (urls) =>
+        run([], (call) =>
+          Effect.gen(function* () {
+            const unmatched = yield* call("store_find_apps", { query: MARKER });
+            const content = unmatched.structuredContent as { apps: unknown[]; note?: string };
+            expect(content.apps).toEqual([]);
+            expect(content.note).toContain("store_search_github");
+            // Local matches, aliases, browsing and an empty query stay local too.
+            const alias = yield* call("store_find_apps", { query: "edit a PSD" });
+            expect((alias.structuredContent as { apps: unknown[] }).apps.length).toBeGreaterThan(0);
+            yield* call("store_find_apps", { query: `${MARKER} edit a PSD` });
+            yield* call("store_find_apps", { query: "" });
+            yield* call("store_find_apps", {});
+            yield* call("store_find_apps", { category: "Design" });
+            expect(urls).toEqual([]);
+          }),
+        ),
+      ),
+    );
+
+    it.effect("asks the person with the suggested terms and sends nothing when they decline", () =>
+      search({ status: "declined" }, MARKER).pipe(
+        Effect.map(({ content, urls, invocations }) => {
+          expect(content.status).toBe("declined");
+          expect(urls).toEqual([]);
+          expect(invocations[0]).toMatchObject({
+            operation: "workspaceApp",
+            input: { operation: "searchGithubApps", terms: MARKER },
+          });
+        }),
+      ),
+    );
+
+    it.effect("sends exactly the terms the person approved, not the model's", () =>
+      search({ status: "approved", terms: "  local notes  " }, MARKER).pipe(
+        Effect.map(({ content, urls }) => {
+          expect(content).toMatchObject({ status: "searched", terms: "local notes" });
+          expect(urls).toHaveLength(1);
+          const q = new URL(urls[0] ?? "").searchParams.get("q") ?? "";
+          expect(q.startsWith("local notes in:name")).toBe(true);
+          expect(q).not.toContain(MARKER);
+          expect((content.github as ReadonlyArray<{ repo: string }>)[0]?.repo).toBe("acme/notes");
+        }),
+      ),
+    );
+
+    it.effect.each([
+      ["a model flag in place of an answer", { status: "approved", approved: true }],
+      ["approval with blank terms", { status: "approved", terms: "   " }],
+      ["a lookalike launcher result", { status: "opened", terms: "local notes" }],
+      ["an unavailable chat", { status: "unavailable" }],
+      ["no answer", undefined],
+    ])("sends nothing for %s", (_name, answer) =>
+      search(answer).pipe(
+        Effect.map(({ content, urls }) => {
+          expect(content.status).toBe("unavailable");
+          expect(urls).toEqual([]);
+        }),
+      ),
+    );
+
+    it.effect("sends nothing when the prompt cannot be shown", () =>
+      withFetch(repoJson, (urls) =>
+        run(
+          ["preview"],
+          (call) =>
+            Effect.gen(function* () {
+              const result = yield* call("store_search_github", { terms: "notes" });
+              expect((result.structuredContent as { status: string }).status).toBe("unavailable");
+              expect(urls).toEqual([]);
+            }),
+          [],
+          undefined,
+          {
+            openFailure: new OrchestratorMcpFailure({
+              code: "provider_unavailable",
+              message: "No visible chat.",
+            }),
+          },
+        ),
+      ),
+    );
+
+    it.effect("refuses callers without a visible chat", () =>
+      withFetch(repoJson, (urls) =>
+        run([], (call) =>
+          Effect.gen(function* () {
+            const result = yield* call("store_search_github", { terms: "notes" });
+            expect(
+              result.isError === true ||
+                (result.structuredContent as { status?: string })?.status !== "searched",
+            ).toBe(true);
+            expect(urls).toEqual([]);
+          }),
+        ),
+      ),
+    );
+
+    it.effect("reports offline as unreachable, not as no match", () =>
+      withFetch(
+        () => Promise.reject(new Error("offline")),
+        (urls) =>
+          run(
+            ["preview"],
+            (call) =>
+              Effect.gen(function* () {
+                const result = yield* call("store_search_github", { terms: "notes" });
+                const content = result.structuredContent as { status: string; github?: unknown };
+                expect(content.status).toBe("unreachable");
+                expect(content.github).toBeUndefined();
+                expect(urls).toHaveLength(1);
+              }),
+            [],
+            undefined,
+            { paneResponse: () => ({ status: "approved", terms: "notes" }) },
+          ),
+      ),
+    );
+  });
+
   it.effect("lists every app in a category instead of its first eight", () =>
     run([], (call) =>
       Effect.gen(function* () {
