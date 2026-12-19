@@ -38,6 +38,8 @@ import queryGrid from "./mod-promo/dbeaver-query-studio/preview-1.webp";
 import queryWorkspace from "./mod-promo/dbeaver-query-studio/preview-2.webp";
 import blanksMenu from "../../../../../agent-native/mods/pdfcraft/pdfcraft-find-blanks/assets/preview-1.webp";
 import blanksSelection from "../../../../../agent-native/mods/pdfcraft/pdfcraft-find-blanks/assets/preview-2.webp";
+import duplicateMatches from "../../../../../agent-native/mods/pdfcraft/pdfcraft-find-duplicates/assets/preview-1.webp";
+import duplicatePages from "../../../../../agent-native/mods/pdfcraft/pdfcraft-find-duplicates/assets/preview-2.webp";
 import interleaveDialog from "../../../../../agent-native/mods/pdfcraft/pdfcraft-interleave-scans/assets/preview-1.webp";
 import interleaveMenu from "../../../../../agent-native/mods/pdfcraft/pdfcraft-interleave-scans/assets/preview-2.webp";
 import splitSpreadsDialog from "../../../../../agent-native/mods/pdfcraft/pdfcraft-split-spreads/assets/preview-1.webp";
@@ -125,6 +127,7 @@ const galleries = new Map<string, string[]>([
   ["hyperframes-copy-chapters", [chapters1, chapters2]],
   ["hyperframes-narration", [narrationDetail, narrationStudio]],
   ["pdfcraft-find-blanks", [blanksMenu, blanksSelection]],
+  ["pdfcraft-find-duplicates", [duplicateMatches, duplicatePages]],
   ["pdfcraft-interleave-scans", [interleaveDialog, interleaveMenu]],
   ["pdfcraft-split-spreads", [splitSpreadsDialog, splitSpreadsResult]],
   ["jspaint-mirror-brush", [jspaintMirrorBrush1, jspaintMirrorBrush2]],

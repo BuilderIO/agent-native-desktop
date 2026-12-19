@@ -64,6 +64,7 @@
   "openslide/openslide-speaker-teleprompter": "a0e08b8d804836fd0133b18920606dc05924ee35bbb7f332812d4125023ab2c0",
   "pdfcraft/pdfcraft-agent-mentions": "dca02ef440e4d135ff745e3ba7a58bd2c259b3844c3943ece07101d78012e154",
   "pdfcraft/pdfcraft-find-blanks": "e2a9b8742cec74d4f24942d57ffe3bd5cab2d78334b35a4c6958712c7847e41c",
+  "pdfcraft/pdfcraft-find-duplicates": "c5906bc68be4843b40348eca5f76fa52464c012a049c93114f2729d776751104",
   "pdfcraft/pdfcraft-interleave-scans": "4957fb8faeaa9f98b9b93629a913c952d3ee856aa86f7989b86f243b237ebc01",
   "pdfcraft/pdfcraft-ocr": "69d9330a64e4905d73b29cb3e29c0e190caa01bc62d3c334607fa7d9f76867b1",
   "pdfcraft/pdfcraft-split-spreads": "920df1d2b5e1ae68196272e3f56edbdc8983edaf2bcda6e2ff8a63ad66e9eac0",

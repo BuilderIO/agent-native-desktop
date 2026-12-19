@@ -29,6 +29,7 @@ const captures = [
   "pdfcraft-agent-mentions",
   "pdfcraft-ocr",
   "pdfcraft-find-blanks",
+  "pdfcraft-find-duplicates",
   "pdfcraft-interleave-scans",
   "pdfcraft-split-spreads",
   "jspaint-mirror-brush",
@@ -120,6 +121,7 @@ export function modScreenshots(id: string): readonly string[] {
     id === "openpencil-remap-fonts" ||
     id === "browser-element-picker" ||
     id === "pdfcraft-find-blanks" ||
+    id === "pdfcraft-find-duplicates" ||
     id === "pdfcraft-interleave-scans" ||
     id === "pdfcraft-split-spreads" ||
     id === "jspaint-mirror-brush" ||

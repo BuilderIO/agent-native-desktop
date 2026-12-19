@@ -226,6 +226,14 @@ const ideas = new Map(
         instructions: sourcePackages["pdfcraft-find-blanks"].manifest.metadata.intent,
       },
       {
+        name: msg("Find duplicate pages"),
+        capture: "pdfcraft-find-duplicates" as const,
+        patchSha256: sourcePackages["pdfcraft-find-duplicates"].patchId,
+        patchSummary: msg("Select repeated pages for review and keep the first copy of each."),
+        icon: LayersIcon,
+        instructions: sourcePackages["pdfcraft-find-duplicates"].manifest.metadata.intent,
+      },
+      {
         name: msg("Interleave scans"),
         capture: "pdfcraft-interleave-scans" as const,
         patchSha256: sourcePackages["pdfcraft-interleave-scans"].patchId,

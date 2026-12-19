@@ -47,6 +47,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "pdfcraft-find-blanks": msg(
     "Select likely blank backs in a duplex scan so you can review and delete them together.",
   ),
+  "pdfcraft-find-duplicates": msg(
+    "Select repeated pages for review and keep the first copy of each.",
+  ),
   "pdfcraft-interleave-scans": msg(
     "Combine a stack of fronts and a reversed stack of backs into one correctly ordered PDF.",
   ),

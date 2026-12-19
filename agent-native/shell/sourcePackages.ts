@@ -47,6 +47,7 @@ import photocraftCheckFringes from "../mods/photocraft/photocraft-check-fringes/
 import pdfcraftAgentMentions from "../mods/pdfcraft/pdfcraft-agent-mentions/mod.json" with { type: "json" };
 import pdfcraftOcr from "../mods/pdfcraft/pdfcraft-ocr/mod.json" with { type: "json" };
 import pdfcraftFindBlanks from "../mods/pdfcraft/pdfcraft-find-blanks/mod.json" with { type: "json" };
+import pdfcraftFindDuplicates from "../mods/pdfcraft/pdfcraft-find-duplicates/mod.json" with { type: "json" };
 import pdfcraftInterleaveScans from "../mods/pdfcraft/pdfcraft-interleave-scans/mod.json" with { type: "json" };
 import pdfcraftSplitSpreads from "../mods/pdfcraft/pdfcraft-split-spreads/mod.json" with { type: "json" };
 import deckcraftEstimatePacing from "../mods/deckcraft/deckcraft-estimate-pacing/mod.json" with { type: "json" };
@@ -326,6 +327,10 @@ export const sourcePackages = {
   "pdfcraft-find-blanks": {
     manifest: pdfcraftFindBlanks,
     patchId: "eb832618d879fbe08bbfefb0589389af28b59149058cefd9608d6775ef74acd3",
+  },
+  "pdfcraft-find-duplicates": {
+    manifest: pdfcraftFindDuplicates,
+    patchId: "c425043513ea890093539fddb28cc6c7f9efe514aa1574359f3a8d472cb35e11",
   },
   "pdfcraft-interleave-scans": {
     manifest: pdfcraftInterleaveScans,
