@@ -12,7 +12,12 @@ const PRODUCT = "agent-native-desktop";
 
 type PosthogClient = Pick<
   PostHog,
-  "init" | "register" | "startSessionRecording" | "stopSessionRecording" | "opt_out_capturing"
+  | "init"
+  | "register"
+  | "reset"
+  | "startSessionRecording"
+  | "stopSessionRecording"
+  | "opt_out_capturing"
 > &
   Pick<PostHog, "opt_in_capturing">;
 export type PosthogLoader = () => Promise<PosthogClient>;
@@ -65,14 +70,33 @@ export function sessionRecordingInitConfig(
 
 let client: PosthogClient | null = null;
 let activeKey: string | null = null;
-let starting: Promise<void> | null = null;
+// posthog-js ignores a second `init`, so one client can only ever serve one project and host.
+let boundProject: string | null = null;
+// Bumped by every apply and stop; work that finds it changed after an await is stale and quits.
+let generation = 0;
+let queue: Promise<void> = Promise.resolve();
 
-/** Starts, keeps or stops recording to match the server's answer. `null` stops it at once. */
-export async function applyRecordingConfig(
+/**
+ * Starts, keeps or stops recording to match the server's answer. `null` stops it at once.
+ * Calls run one at a time and the newest wins, so overlapping applies never build two recorders.
+ */
+export function applyRecordingConfig(
   config: TelemetryRecordingConfig | null,
   loader: PosthogLoader = loadPosthog,
 ): Promise<void> {
-  if (starting !== null) await starting;
+  const mine = ++generation;
+  if (config === null) stopSessionRecording();
+  const run = queue.then(() => reconcile(config, loader, mine));
+  queue = run;
+  return run;
+}
+
+async function reconcile(
+  config: TelemetryRecordingConfig | null,
+  loader: PosthogLoader,
+  mine: number,
+): Promise<void> {
+  if (mine !== generation) return;
   if (config === null) {
     stopSessionRecording();
     return;
@@ -80,43 +104,44 @@ export async function applyRecordingConfig(
   const key = `${config.apiKey}|${config.host}|${config.distinctId}`;
   if (activeKey === key) return;
   stopSessionRecording();
-  starting = (async () => {
-    try {
-      const posthog = client ?? (await loader());
-      if (client === null) {
-        posthog.init(config.apiKey, {
-          ...sessionRecordingInitConfig(config),
-          loaded: (instance) => {
-            instance.register({
-              product: PRODUCT,
-              app_name: PRODUCT,
-              app_surface: "desktop",
-              client_platform: "electron",
-            });
-          },
-        });
-        client = posthog;
-      } else {
-        posthog.opt_in_capturing();
-      }
-      activeKey = key;
-      client.startSessionRecording();
-    } catch {
-      // Session recording is best-effort and must never throw into the app.
-      client = null;
-      activeKey = null;
-    }
-  })();
+  const project = `${config.apiKey}|${config.host}`;
+  if (boundProject !== null && boundProject !== project) return;
   try {
-    await starting;
-  } finally {
-    starting = null;
+    const posthog = client ?? (await loader());
+    if (mine !== generation) return;
+    if (client === null) {
+      posthog.init(config.apiKey, {
+        ...sessionRecordingInitConfig(config),
+        loaded: (instance) => {
+          instance.register({
+            product: PRODUCT,
+            app_name: PRODUCT,
+            app_surface: "desktop",
+            client_platform: "electron",
+          });
+        },
+      });
+      client = posthog;
+      boundProject = project;
+    } else {
+      // Same project, new local identity: a new distinct id and session, before consent returns.
+      posthog.reset({ bootstrap: { distinctID: config.distinctId } });
+      posthog.opt_in_capturing();
+    }
+    activeKey = key;
+    client.startSessionRecording();
+  } catch {
+    // Session recording is best-effort and must never throw into the app.
+    stopSessionRecording();
+    client = null;
+    boundProject = null;
   }
 }
 
 function stopSessionRecording(): void {
+  const wasActive = activeKey !== null;
   activeKey = null;
-  if (client === null) return;
+  if (client === null || !wasActive) return;
   try {
     client.stopSessionRecording();
     client.opt_out_capturing();
@@ -128,7 +153,9 @@ function stopSessionRecording(): void {
 export function resetSessionRecordingForTest(): void {
   client = null;
   activeKey = null;
-  starting = null;
+  boundProject = null;
+  generation = 0;
+  queue = Promise.resolve();
 }
 
 /**
@@ -147,11 +174,16 @@ export function startSessionRecordingSync(options: {
   const tick = async () => {
     const environmentId = options.getEnvironmentId();
     let next = options.retryMs ?? 2_000;
-    if (environmentId !== null) {
+    if (environmentId === null) {
+      // Without an environment nothing vouches for consent, so stop what an earlier one started.
+      await applyRecordingConfig(null);
+    } else {
       next = options.intervalMs ?? 60_000;
       try {
         const config = await options.fetchConfig(environmentId);
-        if (!stopped) await applyRecordingConfig(config, options.loader);
+        if (!stopped && options.getEnvironmentId() === environmentId) {
+          await applyRecordingConfig(config, options.loader);
+        }
       } catch {
         // Keep the current state; the next tick asks again.
       }
@@ -162,6 +194,6 @@ export function startSessionRecordingSync(options: {
   return () => {
     stopped = true;
     if (timer !== undefined) clearTimeout(timer);
-    stopSessionRecording();
+    void applyRecordingConfig(null);
   };
 }

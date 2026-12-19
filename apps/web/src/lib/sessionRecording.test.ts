@@ -23,7 +23,16 @@ function fakePosthog() {
     stopSessionRecording: vi.fn(),
     opt_out_capturing: vi.fn(),
     opt_in_capturing: vi.fn(),
+    reset: vi.fn(),
   };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
 }
 
 describe("desktop session recording", () => {
@@ -132,6 +141,114 @@ describe("desktop session recording", () => {
     });
     await vi.advanceTimersByTimeAsync(2_000);
     expect(fetchConfig).not.toHaveBeenCalled();
+    stop();
+  });
+
+  it("starts nothing when stopped while the SDK is still loading", async () => {
+    const posthog = fakePosthog();
+    const gate = deferred<typeof posthog>();
+    const applying = applyRecordingConfig(CONFIG, () => gate.promise as never);
+    await applyRecordingConfig(null);
+    gate.resolve(posthog);
+    await applying;
+    expect(posthog.init).not.toHaveBeenCalled();
+    expect(posthog.startSessionRecording).not.toHaveBeenCalled();
+  });
+
+  it("never stops the recorder only to start it again when stop races a slow load", async () => {
+    const posthog = fakePosthog();
+    const gate = deferred<typeof posthog>();
+    const stop = startSessionRecordingSync({
+      getEnvironmentId: () => EnvironmentId.make("env-recording"),
+      fetchConfig: async () => CONFIG,
+      loader: () => gate.promise as never,
+      intervalMs: 60_000,
+    });
+    await Promise.resolve();
+    stop();
+    gate.resolve(posthog);
+    await vi.waitFor(() => expect(posthog.init).not.toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 0));
+    expect(posthog.startSessionRecording).not.toHaveBeenCalled();
+  });
+
+  it("creates one recorder when applies overlap", async () => {
+    const posthog = fakePosthog();
+    const gate = deferred<typeof posthog>();
+    const loader = vi.fn(() => gate.promise as never);
+    const first = applyRecordingConfig(CONFIG, loader);
+    const second = applyRecordingConfig(CONFIG, loader);
+    const third = applyRecordingConfig({ ...CONFIG, distinctId: "other-install" }, loader);
+    gate.resolve(posthog);
+    await Promise.all([first, second, third]);
+    expect(posthog.init).toHaveBeenCalledTimes(1);
+  });
+
+  it("moves a live recorder to a new local identity instead of keeping the old one", async () => {
+    const posthog = fakePosthog();
+    await applyRecordingConfig(CONFIG, async () => posthog as never);
+    await applyRecordingConfig(
+      { ...CONFIG, distinctId: "other-install" },
+      async () => posthog as never,
+    );
+    expect(posthog.init).toHaveBeenCalledTimes(1);
+    expect(posthog.reset).toHaveBeenCalledWith({ bootstrap: { distinctID: "other-install" } });
+    expect(posthog.reset.mock.invocationCallOrder[0]).toBeLessThan(
+      posthog.opt_in_capturing.mock.invocationCallOrder[0]!,
+    );
+    expect(posthog.startSessionRecording).toHaveBeenCalledTimes(2);
+  });
+
+  it("stays stopped rather than sending to the old project when the key or host changes", async () => {
+    const posthog = fakePosthog();
+    await applyRecordingConfig(CONFIG, async () => posthog as never);
+    await applyRecordingConfig(
+      { ...CONFIG, apiKey: "other_project_key" },
+      async () => posthog as never,
+    );
+    expect(posthog.opt_out_capturing).toHaveBeenCalledTimes(1);
+    expect(posthog.startSessionRecording).toHaveBeenCalledTimes(1);
+    await applyRecordingConfig(
+      { ...CONFIG, host: "https://other.example.test" },
+      async () => posthog as never,
+    );
+    expect(posthog.startSessionRecording).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops recording when the environment is lost", async () => {
+    vi.useFakeTimers();
+    const posthog = fakePosthog();
+    let environmentId: EnvironmentId | null = EnvironmentId.make("env-recording");
+    const stop = startSessionRecordingSync({
+      getEnvironmentId: () => environmentId,
+      fetchConfig: async () => CONFIG,
+      loader: async () => posthog as never,
+      retryMs: 500,
+      intervalMs: 1_000,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(posthog.startSessionRecording).toHaveBeenCalledTimes(1);
+    environmentId = null;
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(posthog.opt_out_capturing).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
+  it("drops a config fetched for an environment that is no longer current", async () => {
+    vi.useFakeTimers();
+    const posthog = fakePosthog();
+    const gate = deferred<TelemetryRecordingConfig | null>();
+    let environmentId: EnvironmentId | null = EnvironmentId.make("env-old");
+    const stop = startSessionRecordingSync({
+      getEnvironmentId: () => environmentId,
+      fetchConfig: () => gate.promise,
+      loader: async () => posthog as never,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    environmentId = EnvironmentId.make("env-new");
+    gate.resolve(CONFIG);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(posthog.startSessionRecording).not.toHaveBeenCalled();
     stop();
   });
 });
