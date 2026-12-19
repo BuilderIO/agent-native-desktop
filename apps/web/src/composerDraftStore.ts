@@ -272,6 +272,15 @@ const composerDebouncedStorage = createDeferredStorage<StorageValue<ComposerPers
   COMPOSER_PERSIST_DEBOUNCE_MS,
 );
 
+export function flushComposerDrafts(): boolean {
+  try {
+    composerDebouncedStorage.flush();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const composerPersistStorage: PersistStorage<ComposerPersistState> = {
   getItem: (name) => {
     const raw = composerDebouncedStorage.getItem(name);
@@ -1021,12 +1030,6 @@ function composerDraftContent({
   ...content
 }: ComposerThreadDraftState) {
   return content;
-}
-
-export function composerFileDedupKey(
-  file: Pick<ComposerFileAttachment, "mimeType" | "sizeBytes" | "name">,
-): string {
-  return `${file.mimeType}\u0000${file.sizeBytes}\u0000${file.name}`;
 }
 
 export function composerFileMatchesReattachMarker(
@@ -3939,31 +3942,27 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
           set((state) => {
             const existing = state.draftsByThreadKey[threadKey] ?? createEmptyThreadDraft();
             const knownIds = new Set(existing.files.map((file) => file.id));
-            const knownFiles = new Map<string, ComposerFileAttachment>(
-              existing.files.map((file) => [composerFileDedupKey(file), file]),
-            );
+            const knownUploads = new Set(existing.files.map((file) => file.uploadedAttachmentId));
             const accepted: ComposerFileAttachment[] = [];
             const replacements = new Map<string, ComposerFileAttachment>();
             for (const file of files) {
-              const key = composerFileDedupKey(file);
-              if (knownIds.has(file.id)) {
-                continue;
+              if (knownIds.has(file.id)) continue;
+              if (file.uploadedAttachmentId && !options?.allowDuplicates) {
+                if (knownUploads.has(file.uploadedAttachmentId)) continue;
+                knownUploads.add(file.uploadedAttachmentId);
               }
-              const duplicate = options?.allowDuplicates
+              // Matching name, size and MIME type only identify a slot that needs reattachment.
+              const marker = options?.allowDuplicates
                 ? undefined
-                : (knownFiles.get(key) ??
-                  existing.files.find(
+                : existing.files.find(
                     (candidate) =>
                       composerFileNeedsReattach(candidate) &&
                       !replacements.has(candidate.id) &&
                       composerFileMatchesReattachMarker(candidate, file),
-                  ));
-              if (duplicate) {
-                if (composerFileNeedsReattach(duplicate) && !replacements.has(duplicate.id)) {
-                  replacements.set(duplicate.id, file);
-                  knownIds.add(file.id);
-                  knownFiles.set(key, file);
-                }
+                  );
+              if (marker) {
+                replacements.set(marker.id, file);
+                knownIds.add(file.id);
                 continue;
               }
               if (
@@ -3974,7 +3973,6 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               }
               accepted.push(file);
               knownIds.add(file.id);
-              knownFiles.set(key, file);
             }
             if (accepted.length === 0 && replacements.size === 0) {
               return state;
