@@ -80,16 +80,17 @@ function fixture(defaultRuntimeMode?: string, projectMode?: string) {
     requestConfirmDialog: confirm,
     config,
     localId: environmentId,
+    openScratch: vi.fn(async () => ({ _tag: "Success", value: { id: projectId, environmentId } })),
     currentConfig: () => config,
     platform: "darwin",
     start,
     source,
     local: {
       ready: true,
-      open: async (_request: unknown, send: (ids: object) => Promise<unknown>) => {
+      open: vi.fn(async (_request: unknown, send: (ids: object) => Promise<unknown>) => {
         await send({ environmentId, projectId });
         return { ok: true };
-      },
+      }),
     },
   } as unknown as ReturnType<typeof useAdaptationHost>;
   const controller = new AbortController();
@@ -296,6 +297,14 @@ it("sends a verification correction to the exact source thread without another b
     },
   });
   expect(f.start.mock.calls[1]![0]).not.toHaveProperty("input.bootstrap");
+  for (const [request] of f.start.mock.calls) {
+    expect(request).toHaveProperty(
+      "input.message.context.records.0.payload.instructions",
+      expect.stringMatching(
+        /this edit turn only.*Do not use live app or preview tools.*after installation.*running app/i,
+      ),
+    );
+  }
   expect(f.source).toHaveBeenLastCalledWith({
     action: "reviewedApply",
     id: item.id,
@@ -368,3 +377,39 @@ it.each([true, false])(
     );
   },
 );
+
+it("keeps the FigCraft chat usable when Desktop removes the temporary edit copy", async () => {
+  const f = fixture();
+  f.finish.resolve();
+  await f.run(false);
+  expect(f.host.local.open).not.toHaveBeenCalled();
+  expect(f.host.openScratch).toHaveBeenCalledExactlyOnceWith({ environmentId, input: {} });
+  expect(f.start).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      input: expect.objectContaining({
+        bootstrap: { createThread: expect.objectContaining({ projectId, worktreePath: null }) },
+        message: expect.objectContaining({
+          text: expect.not.stringContaining(workspace),
+          context: {
+            version: 1,
+            records: [
+              expect.objectContaining({
+                payload: { mod: true, instructions: expect.stringContaining(workspace) },
+              }),
+            ],
+          },
+        }),
+      }),
+    }),
+  );
+});
+
+it("never falls back to the disposable copy when opening a scratch project fails", async () => {
+  const f = fixture();
+  vi.mocked(f.host.openScratch).mockRejectedValueOnce(new Error("Disconnected"));
+  f.finish.resolve();
+  await expect(f.run(false)).rejects.toThrow();
+  expect(f.host.local.open).not.toHaveBeenCalled();
+  expect(f.start).not.toHaveBeenCalled();
+  expect(f.source).toHaveBeenLastCalledWith({ action: "reviewedDiscard", id: item.id, workspace });
+});

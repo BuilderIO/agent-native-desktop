@@ -6,7 +6,7 @@
   "description": "Correct a name or phrase across captions without changing their timing.",
   "summary": "Correct a name or phrase across captions without changing their timing.",
   "base": "f5a06e00da77573c52b324864a3742f5ca706aa5",
-  "version": 1,
+  "version": 2,
   "defaultOn": false,
   "icon": "assets/icon.svg",
   "promoTile": "assets/preview-1.webp",

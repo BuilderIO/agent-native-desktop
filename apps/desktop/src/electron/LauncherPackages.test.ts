@@ -705,13 +705,13 @@ it("keeps the working version intact when a new update is incompatible, conflict
 
 it("serves verified built source editions with matching MIME types and never falls back to stock index.html", async () => {
   await using cache = await tempCache();
-  const stock = zip({ "index.html": "<body>stock</body>", "stock.wasm": "stock-wasm" });
+  const stock = zip({ "index.html": "<body>stock ↓69%</body>", "stock.wasm": "stock-wasm" });
   const app = { id: "figcraft", web: pin(stock, "0.20.0") };
   const editionDir = NodePath.join(cache.path, "built-edition");
   await NodeFSP.mkdir(editionDir, { recursive: true });
   await NodeFSP.writeFile(
     NodePath.join(editionDir, "index.html"),
-    `<body><canvas id="figcraft_canvas"></canvas>custom-build</body>`,
+    `<body><canvas id="figcraft_canvas"></canvas>custom-build ↓69%</body>`,
   );
   await NodeFSP.writeFile(NodePath.join(editionDir, "figcraft-web.js"), "export const v = 1;");
   await NodeFSP.writeFile(NodePath.join(editionDir, "figcraft-web_bg.wasm"), "wasm-bytes");
@@ -725,9 +725,9 @@ it("serves verified built source editions with matching MIME types and never fal
     const { url } = await packages.ensure("figcraft", "manual");
     const html = await packages.serve(new Request(url));
     expect(html.status).toBe(200);
-    expect(html.headers.get("Content-Type")).toContain("text/html");
+    expect(html.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
     const htmlText = await html.text();
-    expect(htmlText).toContain("custom-build");
+    expect(htmlText).toContain("custom-build ↓69%");
     expect(htmlText).toContain("<script>");
     expect(htmlText).not.toContain("stock");
 
@@ -743,7 +743,9 @@ it("serves verified built source editions with matching MIME types and never fal
     expect((await packages.serve(new Request(url + "../installed.json"))).status).toBe(404);
 
     active = undefined;
-    expect(await (await packages.serve(new Request(url))).text()).toContain("stock");
+    const stockHtml = await packages.serve(new Request(url));
+    expect(stockHtml.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
+    expect(await stockHtml.text()).toContain("stock ↓69%");
   } finally {
     packages.close();
   }

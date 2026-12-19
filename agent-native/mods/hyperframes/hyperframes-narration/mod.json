@@ -6,7 +6,7 @@
   "description": "Listen to a new take and update the audio and caption together.",
   "summary": "Replace a caption and its audio together.",
   "base": "929059f380980ee733dcf44edc1784ac25eabab1",
-  "version": 2,
+  "version": 3,
   "defaultOn": false,
   "icon": "assets/icon.svg",
   "promoTile": "assets/promo.png",

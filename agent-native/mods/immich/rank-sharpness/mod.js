@@ -78,18 +78,23 @@
         const scores = [];
         for (const [index, image] of images.entries()) {
           if (!row.isConnected) return;
-          await image.decode();
-          scores.push({ index, score: sharpness(image, context) });
+          // A photo that will not load ranks last instead of cancelling the whole group.
+          const score = await image
+            .decode()
+            .then(() => sharpness(image, context))
+            .catch(() => -Infinity);
+          scores.push({ index, score });
         }
         if (!row.isConnected || images.some((image) => !row.contains(image))) return;
         scores
           .sort((a, b) => b.score - a.score)
-          .forEach(({ index }, rank) => {
+          .forEach(({ index, score }, rank) => {
             const badge = document.createElement("span");
             badge.dataset.rank = "";
             badge.className =
               "absolute inset-s-2 top-1/2 rounded-xl bg-black/40 px-3 py-1 text-sm font-medium text-white";
-            badge.textContent = rank === 0 ? "1 · Sharpest" : String(rank + 1);
+            badge.textContent =
+              rank === 0 && Number.isFinite(score) ? "1 · Sharpest" : String(rank + 1);
             images[index].parentElement.append(badge);
             cards[index].style.order = rank;
           });

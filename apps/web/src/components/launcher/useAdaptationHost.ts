@@ -7,6 +7,8 @@ import { localEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import { environmentServerConfigsAtom } from "~/state/server";
 import { threadEnvironment } from "~/state/threads";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
+import { projectEnvironment } from "~/state/projects";
+import { useAtomCommand } from "~/state/use-atom-command";
 import { source } from "./sourceClient";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 
@@ -15,6 +17,7 @@ export function useAdaptationHost(ref: ScopedThreadRef | null) {
   const local = useOpenLocalWorkspace();
   const localId = useAtomValue(localEnvironmentIdAtom);
   const configs = useAtomValue(environmentServerConfigsAtom);
+  const openScratch = useAtomCommand(projectEnvironment.openScratch, { reportFailure: false });
   const start = useOrchestrationCommand(threadEnvironment.startTurn, { reportFailure: false });
   const interrupt = useOrchestrationCommand(threadEnvironment.interruptTurn, {
     reportFailure: false,
@@ -27,6 +30,7 @@ export function useAdaptationHost(ref: ScopedThreadRef | null) {
     thread,
     local,
     localId,
+    openScratch,
     start,
     cancelQueued,
     interrupt,

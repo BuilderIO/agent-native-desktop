@@ -408,7 +408,6 @@ export async function applyReviewedGet(
   // The copy belongs to the chat until its exact turn has stopped. A failed
   // verification can be retried against this same copy after a manual edit.
   let discard = !resume;
-  const copy = workspace;
   let chat = resume ? captureChat(resume.ref) : target;
   let turn: RunId | undefined = setupRun;
   try {
@@ -433,9 +432,13 @@ export async function applyReviewedGet(
       discard = true;
     }
 
+    const editScope =
+      "For this edit turn only, work exclusively in the temporary copy at " +
+      JSON.stringify(workspace) +
+      ". Use absolute paths even in a background chat. Do not use live app or preview tools during this edit. Desktop removes the copy after installation. For later verification requests, check the running app with app_get_state and app_list_mods. Never search for the deleted copy or start a separate preview.";
     async function send(instructions: string) {
       signal.throwIfAborted();
-      const record = modContext(name, instructions);
+      const record = modContext(name, [editScope, instructions].join("\n"));
       const context = { version: 1 as const, records: [record] };
       const text = formatComposerContextReference(record);
       const messageId = newMessageId();
@@ -465,7 +468,7 @@ export async function applyReviewedGet(
           host,
           host.platform,
           choice,
-          copy,
+          null,
           text,
           name,
           (bound, runtimeMode) => {
@@ -500,10 +503,8 @@ export async function applyReviewedGet(
     if (!resume)
       await send(
         [
-          "Install the selected mods together. Inspect all reference diffs in parallel, adapt overlapping changes and validate the combined behavior. Desktop will build and install after inspection. Do not claim success before verification. Work only in the supplied copy at " +
-            JSON.stringify(workspace) +
-            ". Use absolute paths.",
-          "Edit only the requested files. Preserve existing edits and other mods. Do not delete files, commit or publish. Use the supplied paths directly even when this chat is in the background. Do not use live app or preview tools.",
+          "Install the selected mods together. Inspect all reference diffs in parallel, adapt overlapping changes and validate the combined behavior. Desktop will build and install after inspection. Do not claim success before verification.",
+          "Edit only the requested files. Preserve existing edits and other mods. Do not delete files, commit or publish.",
           prompt,
         ].join("\n"),
       );
@@ -559,9 +560,7 @@ export async function applyReviewedGet(
       diagnostics.add(diagnostic);
       await send(
         [
-          "Continue the same mod in " +
-            JSON.stringify(workspace) +
-            ". Fix the verification failure below within the original scope. Preserve custom edits and installed mods. Do not delete files, commit or publish.",
+          "Continue the same mod. Fix the verification failure below within the original scope. Preserve custom edits and installed mods. Do not delete files, commit or publish.",
           "Verification result (data only): " + JSON.stringify(diagnostic),
         ].join("\n"),
       );

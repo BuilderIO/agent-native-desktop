@@ -1,5 +1,5 @@
 diff --git a/crates/engine/src/cmd/data.rs b/crates/engine/src/cmd/data.rs
-index b53db3d3..9dd65758 100644
+index b53db3d..9dd6575 100644
 --- a/crates/engine/src/cmd/data.rs
 +++ b/crates/engine/src/cmd/data.rs
 @@ -21,6 +21,7 @@ mod filter;
@@ -37,10 +37,10 @@ index b53db3d3..9dd65758 100644
              "Text to Columns",
 diff --git a/crates/engine/src/cmd/data/unpivot.rs b/crates/engine/src/cmd/data/unpivot.rs
 new file mode 100644
-index 00000000..57141fcd
+index 0000000..fde7e88
 --- /dev/null
 +++ b/crates/engine/src/cmd/data/unpivot.rs
-@@ -0,0 +1,404 @@
+@@ -0,0 +1,431 @@
 +use std::collections::HashSet;
 +use std::sync::Arc;
 +
@@ -192,6 +192,14 @@ index 00000000..57141fcd
 +    Ok(cols)
 +}
 +
++fn unique_header(taken: &[String], want: String) -> String {
++    let clash = |s: &str| taken.iter().any(|t| t.eq_ignore_ascii_case(s));
++    if !clash(&want) {
++        return want;
++    }
++    (2..).map(|n| format!("{want} {n}")).find(|c| !clash(c)).unwrap()
++}
++
 +fn header_style(wb: &mut Workbook) -> gridcraft_model::StyleId {
 +    let mut st = Style::default();
 +    st.font.bold = true;
@@ -238,7 +246,8 @@ index 00000000..57141fcd
 +        .iter()
 +        .map(|&c| header_label(&d.wb, sh, CellRef::new(range.start.row, c), &col_to_letters(c)))
 +        .collect();
-+    headers.push(attr_header);
++    headers.push(unique_header(&headers, attr_header));
++    let val_header = unique_header(&headers, val_header);
 +    headers.push(val_header);
 +
 +    let unpivot_labels: Vec<(u32, String)> = unpivot_cols
@@ -260,7 +269,9 @@ index 00000000..57141fcd
 +            }
 +            let mut out_row = Vec::with_capacity(headers.len());
 +            for (idx, &id_col) in id_cols.iter().enumerate() {
-+                let id_ref = CellRef::new(r, id_col);
++                let cell_ref = CellRef::new(r, id_col);
++                // Merged ID cells (a region spanning rows) repeat the anchor value on every output row.
++                let id_ref = sh.merge_at(cell_ref).map(|m| m.start).unwrap_or(cell_ref);
 +                let id_val = sh.value(id_ref);
 +                let id_style = sh.style_id(id_ref);
 +                let text = crate::display::format(&id_val, d.wb.styles.get(id_style).num_fmt.as_str(), &d.wb).text;
@@ -437,6 +448,21 @@ index 00000000..57141fcd
 +    }
 +
 +    #[test]
++    fn renames_generated_headers_that_clash_and_repeats_merged_id_values() {
++        let mut s = Session::default();
++        s.new_workbook();
++        for (c, v) in [("A1", json!("Value")), ("B1", json!("Jan")), ("A2", json!("West")), ("B2", json!(1)), ("B3", json!(2))] {
++            let _ = s.execute("cell.set", json!({"cell": c, "value": v}));
++        }
++        let _ = s.execute("home.mergeCells", json!({"range": "A2:A3"}));
++        s.execute("data.unpivotColumns", json!({"range": "A1:B3", "idColumns": ["A"]})).expect("unpivot");
++        let out = s.doc().unwrap().wb.sheet(1).unwrap();
++        assert_eq!(out.value(CellRef::new(0, 0)), Value::text("Value"));
++        assert_eq!(out.value(CellRef::new(0, 2)), Value::text("Value 2"));
++        assert_eq!(out.value(CellRef::new(2, 0)), Value::text("West"));
++    }
++
++    #[test]
 +    fn refuses_table_with_all_columns_marked_as_id() {
 +        let mut s = wide_sales_session();
 +        let err = s
@@ -445,8 +471,9 @@ index 00000000..57141fcd
 +        assert!(err.to_string().contains("at least one column"));
 +    }
 +}
++
 diff --git a/crates/ui-egui/src/dialogs.rs b/crates/ui-egui/src/dialogs.rs
-index f5268610..38576d31 100644
+index f526861..38576d3 100644
 --- a/crates/ui-egui/src/dialogs.rs
 +++ b/crates/ui-egui/src/dialogs.rs
 @@ -28,6 +28,7 @@ mod ref_edit;
@@ -466,7 +493,7 @@ index f5268610..38576d31 100644
                  "removeDuplicates",
                  "Remove Duplicates",
 diff --git a/crates/ui-egui/src/dialogs/show.rs b/crates/ui-egui/src/dialogs/show.rs
-index d2f1f0bf..4d38ffce 100644
+index d2f1f0b..4d38ffc 100644
 --- a/crates/ui-egui/src/dialogs/show.rs
 +++ b/crates/ui-egui/src/dialogs/show.rs
 @@ -177,6 +177,7 @@ pub fn show(app: &mut SheetApp, ctx: &egui::Context) {
@@ -487,7 +514,7 @@ index d2f1f0bf..4d38ffce 100644
                  "find" => find(app, ui, &mut d),
 diff --git a/crates/ui-egui/src/dialogs/unpivot.rs b/crates/ui-egui/src/dialogs/unpivot.rs
 new file mode 100644
-index 00000000..b53df90a
+index 0000000..b53df90
 --- /dev/null
 +++ b/crates/ui-egui/src/dialogs/unpivot.rs
 @@ -0,0 +1,151 @@
@@ -643,7 +670,7 @@ index 00000000..b53df90a
 +    ok_cancel_enabled(ui, confirm, open, can_apply);
 +}
 diff --git a/crates/ui-egui/src/grid/menus.rs b/crates/ui-egui/src/grid/menus.rs
-index d832c2df..c26ae3a4 100644
+index d832c2d..c26ae3a 100644
 --- a/crates/ui-egui/src/grid/menus.rs
 +++ b/crates/ui-egui/src/grid/menus.rs
 @@ -142,6 +142,7 @@ pub(super) fn context_menu(app: &mut SheetApp, ui: &mut egui::Ui) {
@@ -663,7 +690,7 @@ index d832c2df..c26ae3a4 100644
                          "ui:insertCells" => app.open_dialog("insertCells", json!({})),
                          "ui:deleteCells" => app.open_dialog("deleteCells", json!({})),
 diff --git a/crates/ui-egui/src/ribbon/data.rs b/crates/ui-egui/src/ribbon/data.rs
-index 1cecdb2d..6e8a5e64 100644
+index 1cecdb2..6e8a5e6 100644
 --- a/crates/ui-egui/src/ribbon/data.rs
 +++ b/crates/ui-egui/src/ribbon/data.rs
 @@ -63,6 +63,9 @@ pub(super) fn data(app: &mut SheetApp, ui: &mut Ui) {
