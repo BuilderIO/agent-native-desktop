@@ -44,7 +44,12 @@ async function studio(
       if (event === "desktop.app.install_failed") failures.push({ ...properties });
     },
   });
-  return { library, events, failures, actions: () => source.mock.calls.map(([request]) => request.action) };
+  return {
+    library,
+    events,
+    failures,
+    actions: () => source.mock.calls.map(([request]) => request.action),
+  };
 }
 
 it("builds the curated openDAW edition before opening its own tab and reuses it", async () => {
@@ -91,14 +96,17 @@ it.each([
   ["connect ECONNREFUSED 127.0.0.1", "network"],
   ["EACCES: permission denied", "permission"],
   ["Request timed out", "timeout"],
-])("reports the real cause %j of a failed release download as %s on every Get", async (stockError, errorCategory) => {
-  const { library, failures } = await studio({ stockError }, "squoosh");
-  const app = library.editors.find((item) => item.id === "squoosh")!;
-  await library.acquire(app, "get");
-  await library.acquire(app, "get");
-  expect(failures).toHaveLength(2);
-  for (const failure of failures) expect(failure).toMatchObject({ errorCategory, action: "get" });
-});
+])(
+  "reports the real cause %j of a failed release download as %s on every Get",
+  async (stockError, errorCategory) => {
+    const { library, failures } = await studio({ stockError }, "squoosh");
+    const app = library.editors.find((item) => item.id === "squoosh")!;
+    await library.acquire(app, "get");
+    await library.acquire(app, "get");
+    expect(failures).toHaveLength(2);
+    for (const failure of failures) expect(failure).toMatchObject({ errorCategory, action: "get" });
+  },
+);
 
 it("builds the curated Pireel edition before opening its own tab and reuses it", async () => {
   const { library, actions } = await studio({ saved: true }, "pireel");
