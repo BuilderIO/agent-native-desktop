@@ -45,6 +45,14 @@ const known: Record<string, string[]> = {
   squoosh: [
     "squoosh-choose-background squoosh-presets src/client/lazy-app/Compress/Options/style.css",
   ],
+  opencode: [
+    "opencode-diff-bookmarks opencode-review packages/gui-plugins/src/review/i18n/en.ts",
+    "opencode-diff-bookmarks opencode-review packages/gui-plugins/src/review/panel.tsx",
+    "opencode-diff-bookmarks opencode-review packages/gui-plugins/src/review/renderer.tsx",
+  ],
+  posthog: [
+    "posthog-pin-baseline posthog-rotate-dashboards products/dashboards/frontend/DashboardSceneMenuBar.tsx",
+  ],
   figcraft: [
     "figcraft-simulate-colorblindness figcraft-stress-test-text crates/engine/src/cmd/view.rs",
   ],
@@ -57,6 +65,8 @@ it.each([
   "materialcraft",
   "effectcraft",
   "squoosh",
+  "opencode",
+  "posthog",
   "figcraft",
   "pdfcraft",
   "notecraft",
