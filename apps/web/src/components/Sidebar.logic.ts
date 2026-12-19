@@ -62,8 +62,10 @@ import { selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
 export function shouldDismissWorkspaceAppForSidebarClick(target: Element | null): boolean {
   return (
     target !== null &&
-    target.closest('[data-slot="app-catalog"], [data-opens-chat]') === null &&
-    target.closest('[data-thread-item], [data-slot="sidebar-menu-button"]') !== null
+    // A repeated click, a modifier click or a row action may never change routes.
+    // The launcher restores the destination layout when navigation commits.
+    target.closest("[data-thread-item], [data-sidebar-row], [data-opens-chat]") === null &&
+    target.closest('[data-slot="sidebar-menu-button"]') !== null
   );
 }
 

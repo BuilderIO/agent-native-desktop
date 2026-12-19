@@ -17,7 +17,7 @@ const OPEN_OVERLAY = [
   .map((selector) => `${selector}${NOT_CLOSING}`)
   .join(", ");
 const SHELL_CHROME =
-  '[data-slot="sidebar-container"], [data-slot="sidebar-rail"], [data-slot^="collapsed-app-rail"], [data-workspace-app-header], [role="tablist"], [role="tab"]';
+  '[data-slot="sidebar-container"], [data-slot="sidebar-rail"], [data-workspace-app-header], [role="tablist"], [role="tab"]';
 
 export interface FocusElement {
   closest(selector: string): unknown;
@@ -54,7 +54,7 @@ export function appFocusBlock(
   return null;
 }
 
-/** Sidebar rows, tabs, the app rail and the app header: clicks there return the keyboard to the app. */
+/** Clicking a sidebar row, tab or app header returns the keyboard to the app. */
 export function isShellChromeTarget(target: FocusElement | null): boolean {
   // The header's "Open chat" button is there to start typing in the composer it reveals.
   if (target?.closest("[data-opens-chat]")) return false;

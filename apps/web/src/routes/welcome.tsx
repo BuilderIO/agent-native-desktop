@@ -11,7 +11,7 @@ import { FirstRunLoading } from "../components/onboarding/FirstRunGate";
 import { NoProjectsHero } from "../components/NoProjectsHero";
 import { SimpleOnboardingPage } from "../components/onboarding/SimpleOnboardingPage";
 import { useUpdateEnvironmentSettings } from "../hooks/useSettings";
-import { setExploringWithoutAI, finishStoreOnboarding } from "../lib/appLauncher";
+import { setExploringWithoutAI, hasDesktopStore } from "../lib/appLauncher";
 import { completeOnboarding } from "../onboarding/firstRun";
 import type { OnboardingChoice } from "../onboarding/simpleOnboarding.logic";
 import { getDefaultProviderInstanceModel } from "../providerInstances";
@@ -86,7 +86,7 @@ function WelcomeEnvironmentView({ environmentId }: { readonly environmentId: Env
         rememberModelChoice(selection);
       }
     }
-    await navigate({ to: "/", hash: finishStoreOnboarding() ? "store" : "", replace: true });
+    await navigate({ to: "/", hash: hasDesktopStore() ? "store" : "", replace: true });
     if (saved) {
       trackDesktopEvent(
         "onboarding.completed",

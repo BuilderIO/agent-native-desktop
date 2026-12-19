@@ -5,11 +5,9 @@
 @source "../../../agent-native/shell/settings/AppShortcuts.tsx";
 @source "../../../agent-native/shell/settings/browserControl.tsx";
 @source "../../../agent-native/shell/WorkspaceApps.tsx";
-@source "../../../agent-native/shell/AppRail.tsx";
 @source "../../../agent-native/shell/AppsLauncher.tsx";
 @source "../../../agent-native/shell/AppIcon.tsx";
 @source "../../../agent-native/shell/ChatAppReopen.tsx";
-@source "../../../agent-native/shell/SidebarApps.tsx";
 @source "../../../agent-native/shell/SidebarSectionTitle.tsx";
 @source "../../../agent-native/shell/settings/WorkspacesSettingsCard.tsx";
 @source "../../../agent-native/shell/AppTagChips.tsx";
@@ -2831,30 +2829,7 @@ code {
   }
 }
 
-/* Steve 11/5: "when left sidebar is collapsed the traffic lights look a bit funky ... make the top bar go to the edge
-   in this format so there isn't a divider breaking up the traffic lights". The rail's own right border used to run the
-   full window height, so the traffic lights sat in a narrow column walled off from the title bar. Then a strip in the
-   bar's background covered the rail's top, which left a square of one gray on top of the rail's other gray behind the
-   traffic lights. The rail now takes the bar's background outright, so the title-bar row and the rail are one surface
-   with no corner; the divider begins below the row and nothing vertical crosses the row the window controls live in. */
-[data-slot="collapsed-app-rail"] {
-  position: relative;
-  border-right-width: 0;
-  background-color: var(--background);
-}
-[data-slot="collapsed-app-rail"]::after {
-  content: "";
-  position: absolute;
-  top: var(--workspace-topbar-height);
-  right: 0;
-  bottom: 0;
-  width: 1px;
-  background: var(--sidebar-border);
-  pointer-events: none;
-}
-
-/* Adopt the active guest app's canvas colour across the app header and collapsed app rail so the
-   chrome directly above and beside the app forms one seamless surface with readable polarity. */
+/* Adopt the active guest app's canvas colour across its header. */
 [data-guest-surface] [data-workspace-app-header] {
   background-color: var(--shell-app-surface);
   border-color: var(--shell-app-hairline, var(--border));
@@ -2868,17 +2843,7 @@ code {
   background-color: var(--shell-app-hairline, var(--accent));
   color: var(--shell-app-on-surface, var(--foreground));
 }
-[data-guest-surface] [data-slot="collapsed-app-rail"] {
-  background-color: var(--shell-app-surface);
-  color: var(--shell-app-on-surface, var(--foreground));
-}
-[data-guest-surface] [data-slot="collapsed-app-rail"]::after {
-  background: var(--shell-app-hairline, var(--sidebar-border));
-}
-
-/* When the left sidebar is collapsed and chat is open beside an app, keep the chat top bar on the
-   same chrome surface and bottom hairline as the collapsed rail and app header so the top chrome
-   stays unified across both panes. */
+/* Match the chat top bar to the app header when the sidebar is collapsed. */
 [data-sidebar-state="collapsed"]
   .workspace-app-layout:has(> [data-app-split-chat])
   [data-chat-header] {
@@ -2900,12 +2865,6 @@ code {
   [data-chat-header]
   [aria-current="page"] {
   color: var(--shell-app-on-surface, var(--foreground));
-}
-
-[data-guest-surface]
-  [data-sidebar-state="collapsed"]:has(> [data-slot="collapsed-app-rail"])
-  > [data-sidebar-control] {
-  --control-icon-color: var(--shell-app-on-surface-muted, var(--muted-foreground));
 }
 
 [data-guest-surface]

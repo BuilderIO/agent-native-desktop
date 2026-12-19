@@ -24,7 +24,6 @@ function makeUiState(overrides: Partial<UiState> = {}): UiState {
     threadLastVisitedAtById: {},
     defaultAdvertisedEndpointKey: null,
     pullRequestMergeMethod: "merge",
-    appsSectionCollapsed: false,
     chatsSectionCollapsed: false,
     agentsSectionCollapsed: false,
     ...overrides,
@@ -123,17 +122,9 @@ describe("parsePersistedState", () => {
       defaultAdvertisedEndpointKey: "desktop-core:lan:http",
       sidebarProjectScopeKeys: [],
       pullRequestMergeMethod: "merge",
-      appsSectionCollapsed: false,
       chatsSectionCollapsed: false,
       agentsSectionCollapsed: false,
     });
-  });
-
-  it("keeps a collapsed apps section across a reload", () => {
-    expect(parsePersistedState({ appsSectionCollapsed: true }).appsSectionCollapsed).toBe(true);
-    expect(parsePersistedState({ appsSectionCollapsed: "yes" as never }).appsSectionCollapsed).toBe(
-      false,
-    );
   });
 
   it("keeps a collapsed chats section across a reload", () => {
@@ -215,7 +206,6 @@ describe("uiStateStore persistence", () => {
         "environment:thread-1": "2026-02-25T12:35:00.000Z",
       },
       defaultAdvertisedEndpointKey: "desktop-core:lan:http",
-      appsSectionCollapsed: true,
     });
 
     persistState(state);
@@ -235,7 +225,6 @@ describe("uiStateStore persistence", () => {
       sidebarProjectScopeKeys: [],
       sidebarProjectScopeKey: null,
       pullRequestMergeMethod: "merge",
-      appsSectionCollapsed: true,
       chatsSectionCollapsed: false,
       agentsSectionCollapsed: false,
     });

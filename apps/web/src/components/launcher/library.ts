@@ -1353,14 +1353,6 @@ export function isLauncherApp(app: ShellAppEntry) {
   );
 }
 
-// Connected workspaces are explicitly linked by the user. The Labs catalog comes with every profile.
-export function useSidebarAppFilter() {
-  const { library } = useLibrary();
-  return (app: ShellAppEntry) =>
-    isLauncherApp(app) &&
-    (app.workspaceId !== LABS_WORKSPACE_ID || library.installedProfiles.includes(app.profileId));
-}
-
 export function isWorkspaceInstalled(app: { readonly profileId: string }) {
   return session.library.installedProfiles.includes(app.profileId);
 }

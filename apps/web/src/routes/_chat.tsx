@@ -18,7 +18,6 @@ import {
   closeWorkspaceApp,
   cancelWorkspaceAppRouting,
   selectedWorkspaceAppKey,
-  setOpenAppChatHandler,
   workspaceAppEntries,
   workspaceAppLinkEntries,
   workspaceRpcAppId,
@@ -60,7 +59,6 @@ import {
   type LauncherTabKey,
 } from "~/launcherThreadTabs";
 import { chatTabsFor, useChatSidebarTabs } from "~/chatSidebarTabs";
-import { readLauncherPreview, useLauncherPreview } from "~/lib/appLauncher";
 import { resolveAppShortcutThread } from "~/lib/appShortcutThread";
 import { handleAppShortcutOpen } from "~/lib/appShortcutOpen";
 import { handleNativeOpenApp } from "~/lib/chatNativeOpenApp";
@@ -71,7 +69,6 @@ import {
   rememberThreadLayout,
   rememberAppChatForRoute,
   rememberThreadApp,
-  reopenAppChat,
   threadAppKeyForRoute,
 } from "../appChatStore";
 import { AlwaysOnAppReveal } from "../components/alwaysOn/AlwaysOnAppReveal";
@@ -97,12 +94,10 @@ import { SidebarInset } from "../components/ui/sidebar";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { PrimaryEnvironmentHttpClient } from "../environments/primary/httpClient";
 import { isElectron } from "../env";
-import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { launchTab } from "~/components/launcher/appThread";
 import { usePrimarySettings } from "../hooks/useSettings";
 import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
 import { useStableCallback } from "../hooks/useStableCallback";
-import { resolveThreadActionProjectRef } from "../lib/chatThreadActions";
 import { resolveOriginAppLabel, resolveThreadAppSelection } from "../lib/originAppLabel";
 import { runPrimaryHttp } from "../lib/runtime";
 import { activeLegacyWorkspaceAppSurface, useRightPanelStore } from "../rightPanelStore";
@@ -136,18 +131,14 @@ function shortcutDestination(
 function ShortcutSelection({
   appKey,
   threadKey,
-  launcher,
 }: {
   appKey: string | null;
   threadKey: string | null;
-  launcher: boolean;
 }) {
-  const threads = useThreadShells(launcher && !!appKey);
+  const threads = useThreadShells(!!appKey);
   const environmentId = readPrimaryEnvironmentId();
   const preferred =
-    launcher && appKey && environmentId
-      ? shortcutDestination(appKey, environmentId, threads)
-      : null;
+    appKey && environmentId ? shortcutDestination(appKey, environmentId, threads) : null;
   const selection = preferred && preferred.key !== threadKey ? null : appKey;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Mirror the active shortcut destination to the native window controller.
   useEffect(() => {
@@ -167,15 +158,11 @@ const getWorkspaceAppConfig = (environmentId: EnvironmentId, profileId: string) 
   return bridge.getPreviewConfig(environmentId, profileId);
 };
 
-function useAppAssistantMentions(
-  environmentId: EnvironmentId | null,
-  enabled: boolean,
-  editors: boolean,
-) {
+function useAppAssistantMentions(environmentId: EnvironmentId | null, enabled: boolean) {
   const router = useRouter();
   const providers = useAtomValue(primaryServerProvidersAtom);
   const defaultEnabled = usePrimarySettings((settings) => settings.alwaysOnAgentEnabled);
-  const activeEnvironmentId = (enabled || editors) && isElectron ? environmentId : null;
+  const activeEnvironmentId = isElectron ? environmentId : null;
   const { data: state } = useAlwaysOnStateForEnvironment(activeEnvironmentId);
   const deliver = useEffectEvent(
     async (
@@ -224,22 +211,21 @@ function useAppAssistantMentions(
   useEffect(() => {
     if (!activeEnvironmentId || !state) return;
     const assistants = state.bots.flatMap((bot) =>
-      (!bot.isDefault || (editors && defaultEnabled)) && bot.handle
+      (!bot.isDefault || defaultEnabled) && bot.handle
         ? [{ handle: bot.handle, name: bot.name }]
         : [],
     );
     return registerWorkspaceAppAssistantMentions({
       environmentId: activeEnvironmentId,
       assistants,
-      editorRecipients: editors ? editorRecipients(providers, state.bots) : [],
+      editorRecipients: editorRecipients(providers, state.bots),
       editorsOnly: !enabled,
       deliver: (appId, appKey, mention) => deliver(appId, appKey, mention),
     });
-  }, [activeEnvironmentId, state, enabled, editors, defaultEnabled, providers]);
+  }, [activeEnvironmentId, state, enabled, defaultEnabled, providers]);
 }
 
 function ChatRouteLayout() {
-  const launcher = useLauncherPreview();
   const enabledStarterMods = usePrimarySettings((settings) => settings.enabledStarterMods);
   const pausedStarterMods = usePrimarySettings((settings) => settings.pausedStarterMods);
   const starterMods = activeStarterModsByApp({
@@ -259,41 +245,12 @@ function ChatRouteLayout() {
     styleWorkspace,
     appPaneHidden,
   } = useLibrary();
-  const editorChatOpen = sideChat && launcher;
+  const editorChatOpen = sideChat;
   const workspaceAppCache = useWorkspaceAppCache();
   const appMode = useWorkspaceAppMode();
-  const newThreadContext = useHandleNewThread();
-  const { handleNewThread } = newThreadContext;
-  const appChatProjectRef = resolveThreadActionProjectRef({
-    ...newThreadContext,
-    activeThread: newThreadContext.activeThread ?? undefined,
-  });
   const router = useRouter();
   // Render both routes here so draft promotion keeps the same ChatView mounted.
   const { shownTarget, modalOpen } = useShownThreadRouteTarget();
-  const chooseChatForApp = useEffectEvent((appKey: string) => {
-    // The launcher owns a thread per Recent, including while its scratch project is opening.
-    // Toggling the pane must never start a second draft or jump to another Recent.
-    if (launcher) return;
-    const currentChat =
-      shownTarget === null
-        ? null
-        : shownTarget.kind === "server"
-          ? ({ kind: "thread", ...shownTarget.threadRef } as const)
-          : ({ kind: "draft", draftId: shownTarget.draftId } as const);
-    void reopenAppChat({
-      appKey,
-      currentChat,
-      router,
-      projectRef: appChatProjectRef,
-      handleNewThread,
-    });
-  });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the shell's chat button tied to this route's thread actions
-  useEffect(() => {
-    setOpenAppChatHandler((appKey) => chooseChatForApp(appKey));
-    return () => setOpenAppChatHandler(null);
-  }, []);
   const workspaceAppError = useWorkspaceAppError();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   useCustomWorkspaceApps(primaryEnvironmentId);
@@ -301,7 +258,6 @@ function ChatRouteLayout() {
     primaryEnvironmentId,
     enabledStarterMods.includes(ASSISTANT_MENTIONS_MOD) &&
       !pausedStarterMods.includes(ASSISTANT_MENTIONS_MOD),
-    launcher,
   );
 
   const visibleWorkspaceApp =
@@ -316,7 +272,7 @@ function ChatRouteLayout() {
       ? workspaceApp
       : null;
   const showWorkspacePicker =
-    launcher && pickerOpen && !modalOpen && (!!visibleWorkspaceApp || (!!shownTarget && !active));
+    pickerOpen && !modalOpen && (!!visibleWorkspaceApp || (!!shownTarget && !active));
   const paneVisible = (!!visibleWorkspaceApp && !modalOpen) || showWorkspacePicker;
   const besideChat = paneVisible && (!visibleWorkspaceApp || appMode === "panel");
   // Per-app chats: a draft carries its app until it becomes a thread; a thread carries it for good.
@@ -338,7 +294,6 @@ function ChatRouteLayout() {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- finish a cold restore when the local catalog arrives after the route
   useEffect(() => {
     if (
-      !launcher ||
       modalOpen ||
       !shownThreadAppKey ||
       threadSelection.restore !== shownThreadAppKey ||
@@ -362,15 +317,7 @@ function ChatRouteLayout() {
     if (layout) visitThreadTabs(shownThreadAppKey, layout);
     else if (tab) showThreadTab(shownThreadAppKey, tab, true);
     restoreThreadTab(shownThreadAppKey, tab ?? null, layout?.chat ?? true, layout?.hiddenTab);
-  }, [
-    launcher,
-    modalOpen,
-    shownThreadAppKey,
-    shownTarget,
-    primaryEnvironmentId,
-    installedApps,
-    active,
-  ]);
+  }, [modalOpen, shownThreadAppKey, shownTarget, primaryEnvironmentId, installedApps, active]);
   const visiblePaneThread =
     !modalOpen && shownThreadAppKey ? parseScopedThreadKey(shownThreadAppKey) : null;
   const legacyAppSurface = useRightPanelStore((state) =>
@@ -422,7 +369,6 @@ function ChatRouteLayout() {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- record the committed guest only for its current route, including picker and keyboard opens
   useLayoutEffect(() => {
     if (
-      !launcher ||
       modalOpen ||
       !shownThreadAppKey ||
       threadSelection.current !== shownThreadAppKey ||
@@ -440,7 +386,6 @@ function ChatRouteLayout() {
       showThreadTab(shownThreadAppKey, selectedTab, chatVisible, selectedName);
     }
   }, [
-    launcher,
     modalOpen,
     shownThreadAppKey,
     selectedAppKey,
@@ -454,9 +399,9 @@ function ChatRouteLayout() {
   );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- persist the route's own strip, including an explicitly closed pane
   useLayoutEffect(() => {
-    if (launcher && shownThreadAppKey && layout && threadSelection.current === shownThreadAppKey)
+    if (shownThreadAppKey && layout && threadSelection.current === shownThreadAppKey)
       rememberThreadLayout(shownThreadAppKey, layout);
-  }, [launcher, shownThreadAppKey, layout]);
+  }, [shownThreadAppKey, layout]);
 
   const recordedAppKey = useRef(selectedAppKey);
   // Only an app change is recorded: right after a thread switch the previous thread's app is still shown.
@@ -517,7 +462,7 @@ function ChatRouteLayout() {
         entries: workspaceAppLinkEntries(),
         appKeyOf: shellAppKey,
         releaseEditor: () => setEditor(null),
-        ...(launcher ? { openThread: openShortcutThread } : {}),
+        openThread: openShortcutThread,
         openApp: openWorkspaceApp,
         focusApp: focusWorkspaceAppFromShortcut,
         closeApp: closeWorkspaceApp,
@@ -637,7 +582,6 @@ function ChatRouteLayout() {
     <WorkspaceAppLauncherProvider value={workspaceAppLauncher}>
       <>
         <ShortcutSelection
-          launcher={launcher}
           appKey={modalOpen ? null : selectedAppKey}
           threadKey={shownThreadAppKey}
         />
@@ -668,7 +612,7 @@ function ChatRouteLayout() {
             visiblePaneThread?.environmentId === primaryEnvironmentId ? visiblePaneThread : null
           }
         >
-          <WorkspaceAppLayout compactChat={launcher}>
+          <WorkspaceAppLayout compactChat>
             <div
               // The chat pane beside an app keys its composer gaps to its own width (index.css), so
               // a narrow side pane never inherits the wide-window padding.
@@ -695,16 +639,14 @@ function ChatRouteLayout() {
               className={
                 paneVisible
                   ? besideChat
-                    ? launcher
-                      ? "relative flex h-full min-w-0 flex-1 flex-col border-l border-border"
-                      : "relative flex h-full min-w-[770px] flex-1 flex-col border-l border-border"
+                    ? "relative flex h-full min-w-0 flex-1 flex-col border-l border-border"
                     : "relative flex h-full min-w-0 flex-1 flex-col"
                   : "pointer-events-none absolute inset-0 flex flex-col overflow-hidden opacity-0"
               }
               inert={!paneVisible}
             >
               {/* The right-pane header: app tabs, "+", Mods and the pane close. Library editors mount their own in LauncherSurface, never both. */}
-              {launcher && paneVisible ? <LauncherTabs /> : null}
+              {paneVisible ? <LauncherTabs /> : null}
               <div className="relative min-h-0 flex-1">
                 {showWorkspacePicker ? (
                   <div className="absolute inset-0 z-10 bg-background">
@@ -715,7 +657,7 @@ function ChatRouteLayout() {
                   </div>
                 ) : null}
                 <WorkspaceAppHost
-                  showHeader={!launcher}
+                  showHeader={false}
                   environmentId={primaryEnvironmentId}
                   getConfig={getWorkspaceAppConfig}
                   mode={appMode}
@@ -817,7 +759,7 @@ function handleThreadRouteSelection(
       ? useComposerDraftStore.getState().getDraftThreadByRef(target.threadRef)?.originApp
       : null);
   if (target) rememberAppChatForRoute(originApp, target);
-  if (readLauncherPreview() && target && key) {
+  if (target && key) {
     const saved = useLauncherThreads.getState().get(key) ?? readThreadLayout(key);
     const local =
       (target.kind === "server" ? target.threadRef.environmentId : thread?.environmentId) ===

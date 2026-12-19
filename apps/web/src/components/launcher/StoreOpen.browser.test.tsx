@@ -58,10 +58,6 @@ vi.mock("./sourceClient", async (load) => ({
   hasSource: true,
   subscribeToTabStop: () => () => {},
 }));
-vi.mock("~/lib/appLauncher", async (load) => ({
-  ...(await load<typeof import("~/lib/appLauncher")>()),
-  useLauncherPreview: () => true,
-}));
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
 vi.mock("~/hooks/useScratchProject", () => ({ useScratchProject: () => ({}) }));
 

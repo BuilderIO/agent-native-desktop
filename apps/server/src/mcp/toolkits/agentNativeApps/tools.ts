@@ -656,7 +656,7 @@ const AppRemoveModTool = appTool(
 const AppRebuildTool = appTool(
   "app_rebuild_and_reload",
   "Rebuild and reload app",
-  "Rebuild the app's saved changes and reload it; a separate-window native app relaunches. For unsaved source edits use agent_native_apply_source.",
+  "Rebuild and reload saved changes. Native reloads can be blocked or pending. Ghostty is manual only. For unsaved source edits use agent_native_apply_source.",
   { app: LauncherApp },
   false,
 );
@@ -680,7 +680,7 @@ const AppPublishAppTool = appTool(
 const AppDevModeTool = Tool.make("app_switch_to_dev_mode", {
   ...shared,
   description:
-    "Switch a supported app to its local source (dev mode) for a requested UI or behavior change. Skip when supportsSourceEditing is false. Returns the workspace and live state. Edit only that folder, then call agent_native_apply_source. If not prepared, stop.",
+    "Prepare dev mode for a requested app change. Skip if supportsSourceEditing is false. Stop unless prepared. Edit only the returned workspace. For native profiles follow the returned instructions. For local source call agent_native_apply_source.",
   parameters: Schema.Struct({ app: LauncherApp }),
   success: Schema.Struct({
     prepared: Schema.Boolean,

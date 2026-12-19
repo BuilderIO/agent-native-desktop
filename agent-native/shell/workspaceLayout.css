@@ -63,14 +63,3 @@
 [data-sidebar-state="collapsed"] [data-app-mode="fullPage"] [data-workspace-app-header] {
   padding-inline-start: var(--workspace-titlebar-content-left);
 }
-
-/* Titlebar content is relative to the pane beside the collapsed rail. */
-[data-sidebar-state="collapsed"]:has(> [data-slot="collapsed-app-rail"]) .workspace-app-layout {
-  --workspace-titlebar-content-left: max(
-    calc(
-      var(--workspace-controls-left) + var(--workspace-titlebar-control-size) +
-        var(--workspace-titlebar-control-gap) - 3.5rem
-    ),
-    var(--workspace-gutter-start)
-  );
-}

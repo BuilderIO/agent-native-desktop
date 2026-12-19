@@ -1,7 +1,6 @@
 import {
   setLauncherChatStyle,
   useLauncherChatStyle,
-  useLauncherPreview,
   type LauncherChatStyle,
 } from "../../lib/appLauncher";
 import { APP_BASE_NAME, IS_AGENT_NATIVE } from "../../branding";
@@ -57,11 +56,10 @@ import { AlwaysOnSettingsRows } from "../alwaysOn/AlwaysOnSettingsRows";
 /** Features still settling in. */
 export function LabsSettingsPanel() {
   const gt = useGT();
-  const launcher = useLauncherPreview();
   return (
     <SettingsPageContainer>
       <SettingsSection id="beta" title={gt("Beta")}>
-        {IS_AGENT_NATIVE && launcher ? <LauncherChatStyleRow /> : null}
+        {IS_AGENT_NATIVE ? <LauncherChatStyleRow /> : null}
         <AlwaysOnSettingsRows />
         {isElectron ? <AiBrowserRow /> : null}
         {IS_AGENT_NATIVE ? <WorkspaceConnectionsRow /> : null}
