@@ -53,3 +53,26 @@ it("leaves the update failure selectable in Settings and keeps the retry button 
   expect(window.getSelection()?.toString()).toBe("Download");
   await expect.element(screen.getByRole("button", { name: "Download" })).toBeEnabled();
 });
+
+it("shows session replay off by default with a disclosure of what it would record", async () => {
+  using _bridge = stubGlobal("desktopBridge", {
+    getUpdateState: async () => null,
+    onUpdateState: () => () => {},
+    getLocalEnvironmentEnabled: () => true,
+    getLocalEnvironmentBootstraps: () => [],
+  });
+  const registry = AtomRegistry.make();
+  using _registry = { [Symbol.dispose]: () => registry.dispose() };
+  await using screen = await render(
+    <RegistryContext.Provider value={registry}>
+      <AboutSettingsPanel />
+    </RegistryContext.Provider>,
+  );
+
+  const toggle = screen.getByRole("switch", { name: "Share masked session replays" });
+  await expect.element(toggle).not.toBeChecked();
+  await expect.element(toggle).toBeEnabled();
+  await expect
+    .element(screen.getByText(/Off by default\. .*PostHog \(US\).* are masked/))
+    .toBeVisible();
+});
