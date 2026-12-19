@@ -62,7 +62,12 @@ vi.mock("./publicationChat", () => ({
         ? confirmPublication(key, app, confirmation)
         : appControl(
             { action: "publish", app, confirmation },
-            { threadKey: key, threadId: "publisher", installReviewed: vi.fn() },
+            {
+              threadKey: key,
+              threadId: "publisher",
+              current: () => true,
+              installReviewed: vi.fn(),
+            },
           );
     expect(instructions(confirmation)).toContain(
       id.startsWith("local:") ? "app_open_publish_app" : "app_open_publish_mod",

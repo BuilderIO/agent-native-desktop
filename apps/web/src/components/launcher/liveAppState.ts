@@ -1,3 +1,4 @@
+import { currentAppCaptureTarget } from "@agent-native/shell";
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import { readPrimaryEnvironmentId } from "~/state/environments";
 import { isInstallThread } from "./installSession";
@@ -38,6 +39,7 @@ import {
   type NativeExternalAppId,
   type NativeExternalAppStatus,
 } from "./nativeExternalClient";
+import { reloadNativeApp } from "./nativeReloadClient";
 import { removeCliMods } from "./useLocalApps";
 import { runtimeModEnabled, runtimeMods } from "./runtimeMods";
 import { hasSource, productionBuild, source, supportsProductionBuild } from "./sourceClient";
@@ -50,6 +52,7 @@ type SourceReply = Awaited<ReturnType<typeof source>>;
 export type AppControlContext = {
   readonly threadId: string;
   readonly threadKey: string;
+  readonly current: () => boolean;
   /** Queues Store Gets with the launcher's own router and adaptation host. */
   readonly installReviewed: (ids: readonly string[]) => boolean | void;
 };
@@ -326,6 +329,7 @@ async function setMods(
   const pending: string[] = [];
   const refused: string[] = [];
   for (const id of ids) {
+    if (!install && !context.current()) return staleRequest();
     const runtime = Object.values(runtimeMods).find((mod) => mod.id === id && mod.supports(appId));
     if (runtime) {
       ((await changeRuntimeMod(appId, id, install)) ? done : refused).push(id);
@@ -348,13 +352,19 @@ async function setMods(
     } else if (install && row.disabledReason && !row.canAdapt) refused.push(id);
     else if (install) queued.push(id);
     else {
-      await reviewedModsForAgent.remove(id);
+      await reviewedModsForAgent.remove(id, appId);
       done.push(id);
     }
   }
   if (queued.length && context.installReviewed(queued) === false)
     return result("unavailable", "This installation is no longer pending.", current);
   const after = await snapshot(appId, context.threadId);
+  if (!install && done.some((id) => after?.mods.some((mod) => mod.id === id && mod.enabled)))
+    return result(
+      "failed",
+      "The app still reports an enabled mod. Check its state before retrying.",
+      after,
+    );
   const parts = [
     queued.length
       ? `Installing ${queued.join(", ")} in the background, like Get in the Store; check app_get_state for progress.`
@@ -370,7 +380,18 @@ async function setMods(
   return result(refused.length ? "busy" : "ok", parts.join(" "), after ?? current);
 }
 
-async function rebuild(current: Snapshot, threadId: string): Promise<AppControlResult> {
+const staleRequest = () =>
+  result(
+    "unavailable",
+    "The original app or turn is no longer available. Stop and check its state before making further changes.",
+  );
+
+async function rebuild(
+  current: Snapshot,
+  context: AppControlContext,
+  sameTab: () => boolean,
+): Promise<AppControlResult> {
+  const { threadId } = context;
   const { appId, displayName } = current.state;
   if (appId === "t3") {
     // Publication already reloads the embedded guest when idle and syncs the saved Mac app.
@@ -384,19 +405,40 @@ async function rebuild(current: Snapshot, threadId: string): Promise<AppControlR
   if (current.native) {
     if (!current.native.installed)
       return result("unavailable", `${displayName} is not installed. Get it first.`, current);
-    await source({ action: "nativeExternalLaunch", id: appId });
+    if (current.native.source !== "managed" || !current.native.verified)
+      return result("unavailable", "Only a verified managed app can be reopened here.", current);
+    const status = await reloadNativeApp(appId);
+    const after = await snapshot(appId, threadId);
+    if (
+      !context.current() ||
+      !status.running ||
+      status.changesPending ||
+      !after?.native?.running ||
+      (status.reload !== "reloaded" && status.reload !== "opened" && status.reload !== "applied")
+    )
+      return result(
+        "busy",
+        `Could not confirm the change in ${displayName}. Keep the session open. Do not retry automatically.`,
+        after,
+      );
     return result(
       "ok",
-      `Relaunched ${displayName} with its enabled mods.`,
-      await snapshot(appId, threadId),
+      status.reload === "applied"
+        ? `Applied the changes in ${displayName}.`
+        : status.reload === "opened"
+          ? `Opened ${displayName}.`
+          : `Reloaded ${displayName}.`,
+      after,
     );
   }
   let built = false;
   if (supportsProductionBuild(appId)) {
     const status = await productionBuild(appId, "status").catch(() => null);
-    if (status?.building)
+    if (!status) return result("failed", `Could not check the build for ${displayName}.`, current);
+    if (!context.current() || !sameTab()) return staleRequest();
+    if (status.building)
       return result("busy", `${displayName} is already building. Check again shortly.`, current);
-    if (status?.rebuildable) {
+    if (status.rebuildable) {
       try {
         await productionBuild(appId, "rebuild");
         built = true;
@@ -409,23 +451,35 @@ async function rebuild(current: Snapshot, threadId: string): Promise<AppControlR
       }
     }
   }
-  const reloaded = current.state.running && (await reloadApp(appId));
+  const outcome =
+    current.state.running && context.current() && sameTab()
+      ? await reloadApp(appId, context.current)
+      : "blocked";
+  const reopened = currentAppCaptureTarget("editor:" + appId);
   const after = await snapshot(appId, threadId);
-  if (appId === "photocraft" && current.state.running && !reloaded)
+  if (
+    outcome === "reopened" &&
+    after?.state.running &&
+    context.current() &&
+    currentAppCaptureTarget("editor:" + appId) === reopened
+  )
     return result(
-      "busy",
-      "PhotoCraft stayed open to protect your work. Save your changes before reloading.",
+      "ok",
+      built ? `Rebuilt ${displayName} and reloaded it.` : `Reloaded ${displayName}.`,
       after,
     );
+  const saved = built ? `Rebuilt ${displayName}. ` : "";
+  const reason =
+    outcome === "declined"
+      ? "Reopen was declined."
+      : outcome === "failed"
+        ? "Reopen failed."
+        : outcome === "blocked"
+          ? "Reopen was blocked. Save your changes before reopening."
+          : "Could not verify that the new version opened.";
   return result(
-    built || reloaded ? "ok" : "unavailable",
-    built
-      ? reloaded
-        ? `Rebuilt ${displayName} and reloaded it.`
-        : `Rebuilt ${displayName}. It loads the new build the next time it opens.`
-      : reloaded
-        ? `Reloaded ${displayName}. Nothing saved needed a rebuild.`
-        : `${displayName} is not open here and has nothing saved to rebuild. Open it with agent_native_app_get.`,
+    outcome === "failed" ? "failed" : outcome === "declined" ? "unavailable" : "busy",
+    saved + reason + " Do not retry automatically.",
     after,
   );
 }
@@ -590,6 +644,8 @@ async function control(
   }
   if (!hasSource) return result("unavailable", "Apps are managed only in Agent-Native Desktop.");
   if (input.action === "publishApp") return publishApp(context.threadKey, input.confirmation);
+  const guarded = input.action === "removeMod" || input.action === "rebuild";
+  if (guarded && (!input.app || !context.current())) return staleRequest();
   const app = input.app?.toLowerCase() === "t3" ? "t3" : (input.app ?? chatApp(context.threadKey));
   if (!app) return result("failed", "This chat belongs to no app. Pass app.");
   if (/^cli-[a-f0-9]{64}$/.test(app)) {
@@ -610,13 +666,19 @@ async function control(
       return result("unavailable", "Manage this installation with an-mod.");
     if (!input.mods?.length || input.mods.some((id) => !mods.some((mod) => mod.id === id)))
       return result("failed", "Choose installed mod ids from app_list_mods.");
+    if (!context.current()) return staleRequest();
     return (await removeCliMods(app, input.mods))
       ? result("ok", "Removed the selected mods with an-mod.")
       : result("unavailable", "Removal was declined. Do not retry unless asked.");
   }
   if (input.action === "publish" && input.confirmation !== undefined)
     return confirmPublication(context.threadKey, app, input.confirmation);
+  const tab = input.action === "rebuild" ? liveTab(app) : undefined;
+  const target = () => currentAppCaptureTarget("editor:" + app);
+  const original = tab && target();
+  const sameTab = () => liveTab(app) === tab && (!tab || target() === original);
   const current = await snapshot(app, context.threadId);
+  if (guarded && !context.current()) return staleRequest();
   if (!current) return result("unavailable", `No app "${app}" on this desktop.`);
   switch (input.action) {
     case "state":
@@ -635,7 +697,8 @@ async function control(
       if (!input.mods?.length) return result("failed", "Name at least one mod id.", current);
       return setMods(current, input.mods, input.action === "installMod", context);
     case "rebuild":
-      return rebuild(current, context.threadId);
+      if (!sameTab()) return staleRequest();
+      return rebuild(current, context, sameTab);
     case "publish":
       return publish(current, context.threadId);
     case "dev": {

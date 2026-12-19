@@ -25,6 +25,7 @@ vi.mock("~/rpc/atomRegistry", () => ({ appAtomRegistry: { get: state.local } }))
 vi.mock("~/state/primaryEnvironment", () => ({ localEnvironmentIdAtom: {} }));
 vi.mock("~/state/session", () => ({ readEnvironmentScope: () => true }));
 vi.mock("@agent-native/shell", () => ({
+  currentAppCaptureTarget: () => null,
   effectiveWorkspaceAppMode: () => "panel",
   peekWorkspaceAppView: () => null,
 }));

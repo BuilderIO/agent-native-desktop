@@ -30,6 +30,9 @@ async function request(
   return reply.nativeReload as NativeReloadStatus & { readonly reload?: NativeReloadOutcome };
 }
 
+export const reloadNativeApp = (appId: string, background = false) =>
+  request("nativeReload", appId, undefined, background);
+
 const POLL_MS = 3000;
 
 /**
@@ -52,7 +55,7 @@ export function useNativeReload(
     if (working.current) return;
     working.current = true;
     setBusy(true);
-    const result = await request("nativeReload", appId, undefined, background).catch(() => null);
+    const result = await reloadNativeApp(appId, background).catch(() => null);
     if (result) {
       setStatus(result);
       const left = result.reload === "blocked" || result.reload === "pending";

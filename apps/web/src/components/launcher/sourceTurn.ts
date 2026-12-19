@@ -1,3 +1,4 @@
+import { currentAppCaptureTarget, type AppCaptureTarget } from "@agent-native/shell";
 import { DateTime } from "effect";
 import { activeSourceChat, subscribeActiveEditor, visibleChatEditor } from "./library";
 import { source } from "./sourceClient";
@@ -10,6 +11,7 @@ const baselines = new Map<
   SourceDigest & {
     id: string;
     prepared: boolean;
+    document?: WeakRef<AppCaptureTarget>;
     workspace: string;
     thread: string | undefined;
     at: number;
@@ -59,6 +61,7 @@ export async function rememberSourceDraft(
   const fromSource = preparedApp ? null : activeSourceChat(workspace);
   const id = preparedApp ?? fromSource ?? (followUp ? editor : null);
   if (!id) return;
+  const target = currentAppCaptureTarget("editor:" + id);
   const checkout = fromSource || !followUp ? workspace : followUp;
   const prepared = !!preparedApp || (!fromSource && !!followUp);
   if (preparedApp) {
@@ -76,6 +79,7 @@ export async function rememberSourceDraft(
       id,
       workspace: checkout,
       prepared,
+      ...(target && { document: new WeakRef(target) }),
       listingRequested,
       ...(selectedChange ? { selectedChange } : {}),
       digest: digest?.digest ?? null,
