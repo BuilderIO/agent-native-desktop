@@ -2,7 +2,11 @@ import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 
 import { act, render } from "../../../test/render";
-import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
+import {
+  COMPOSER_DRAFT_STORAGE_KEY,
+  DraftId,
+  useComposerDraftStore,
+} from "../../composerDraftStore";
 import { removeLocalStorageItem } from "../../hooks/useLocalStorage";
 import { isMacPlatform } from "../../lib/utils";
 import {
@@ -253,33 +257,54 @@ it("leaves an edited queued message alone when the stash cannot hold all of it",
   expect(promptRef.current).toBe("Queued follow-up with a screenshot");
 });
 
-it("restores a stashed code fragment with its first-line indentation", async () => {
-  const target = DraftId.make("stash-leading-indent");
-  using _draft = {
-    [Symbol.dispose]: () => useComposerDraftStore.getState().clearComposerContent(target),
-  };
-  using _stash = {
-    [Symbol.dispose]: () => {
-      writePromptStashStorageForTest("");
-      removeLocalStorageItem(PROMPT_STASH_STORAGE_KEY);
-    },
-  };
-  const original = '    if ready:\n        print("go")';
-  const promptRef = { current: original };
-  await using _screen = await render(<Harness input={queuedEditInput(target, promptRef)} />);
+it.each(["saved", "rejected"])(
+  "preserves a stashed code fragment when the draft write is %s",
+  async (write) => {
+    const target = DraftId.make("stash-leading-indent");
+    using _draft = {
+      [Symbol.dispose]: () => useComposerDraftStore.getState().clearComposerContent(target),
+    };
+    using _stash = {
+      [Symbol.dispose]: () => {
+        writePromptStashStorageForTest("");
+        removeLocalStorageItem(PROMPT_STASH_STORAGE_KEY);
+      },
+    };
+    const original = '    if ready:\n        print("go")';
+    const promptRef = { current: original };
+    await using _screen = await render(<Harness input={queuedEditInput(target, promptRef)} />);
 
-  await act(pressStashShortcut);
-  await vi.waitFor(() => {
-    expect(usePromptStashStore.getState().entries.map((entry) => entry.prompt)).toEqual([original]);
-  });
-  expect(promptRef.current).toBe("");
+    await act(pressStashShortcut);
+    await vi.waitFor(() => {
+      expect(usePromptStashStore.getState().entries.map((entry) => entry.prompt)).toEqual([
+        original,
+      ]);
+    });
+    expect(promptRef.current).toBe("");
 
-  await act(pressStashShortcut);
-  await vi.waitFor(() => {
-    expect(usePromptStashStore.getState().entries).toEqual([]);
-  });
-  expect(promptRef.current).toBe(original);
-});
+    const setItem = Storage.prototype.setItem;
+    let draftSaved = false;
+    let removedBeforeSave = false;
+    using _writes = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
+      this: Storage,
+      key,
+      value,
+    ) {
+      if (key.endsWith(COMPOSER_DRAFT_STORAGE_KEY) && value.includes(JSON.stringify(original))) {
+        if (write === "rejected") throw new DOMException("Full", "QuotaExceededError");
+        draftSaved = true;
+      }
+      if (key === PROMPT_STASH_STORAGE_KEY && !draftSaved) removedBeforeSave = true;
+      setItem.call(this, key, value);
+    });
+    await act(pressStashShortcut);
+    await vi.waitFor(() => expect(promptRef.current).toBe(original));
+    expect(removedBeforeSave).toBe(false);
+    expect(usePromptStashStore.getState().entries.map((entry) => entry.prompt)).toEqual(
+      write === "saved" ? [] : [original],
+    );
+  },
+);
 
 function RestoreHarness({ input }: { input: StashInput }) {
   const { restoreStashEntryStable, stashQueue } = useComposerStash(input);

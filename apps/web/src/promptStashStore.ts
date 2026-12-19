@@ -238,6 +238,12 @@ export const usePromptStashStore = create<PromptStashStoreState>()((set, get) =>
   }
 }
 
+export function readPromptStashEntry(entryId: string) {
+  return latestEntries(usePromptStashStore.getState().entries).find(
+    (entry) => entry.id === entryId,
+  );
+}
+
 export function writePromptStashStorageForTest(raw: string): void {
   baseStashStorage.setItem(PROMPT_STASH_STORAGE_KEY, raw);
   usePromptStashStore.setState({ entries: readPersistedEntries() ?? [] });
