@@ -154,9 +154,12 @@ test("each Desktop version pins both standalone editor archives without followin
     assert.equal(second[app].url, first[app].url.replace("v0.2.100", "v0.2.101"));
   }
   const catalog = join(dir, "agent-native/shell/artcraftCatalog.ts");
-  const publisher = join(__dirname, "../../agent-native/shell/artcraftCatalog.ts");
+  copyFileSync(join(__dirname, "../../agent-native/shell/artcraftCatalog.ts"), catalog);
+  // A signed build has already replaced the checkout's editorDownloads.ts with team pins.
+  const publisher = join(dir, "artcraftCatalog.ts");
+  copyFileSync(catalog, publisher);
+  writeFileSync(join(dir, "editorDownloads.ts"), "export const editorDownloads = {};\n");
   const upstream = (await import(pathToFileURL(publisher).href)).artcraftCatalog;
-  copyFileSync(publisher, catalog);
   const { artcraftCatalog } = await import(pathToFileURL(catalog).href);
   for (const id of apps) {
     const { url, sha256, version } = artcraftCatalog.find((app) => app.id === id).web;
