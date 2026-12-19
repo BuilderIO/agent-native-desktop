@@ -385,6 +385,18 @@ const picks = [
     search: "flag overflow presenton",
   },
   {
+    id: "actual-budget-check-balances",
+    appId: "actual-budget",
+    name: msg("Check balances"),
+    search: "ynab json import verify account balances",
+  },
+  {
+    id: "actual-budget-find-repeats",
+    appId: "actual-budget",
+    name: msg("Find possible duplicates"),
+    search: "find duplicate payments transactions",
+  },
+  {
     id: "pireel-import-captions",
     appId: "pireel",
     name: msg("Import captions"),

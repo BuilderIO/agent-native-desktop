@@ -124,7 +124,14 @@ const collections = [
   {
     id: "productivity",
     title: msg("Productivity"),
-    apps: ["calendar-2", "super-productivity", "forms-2", "meeting-notes-2", "voice-2"],
+    apps: [
+      "calendar-2",
+      "actual-budget",
+      "super-productivity",
+      "forms-2",
+      "meeting-notes-2",
+      "voice-2",
+    ],
   },
 ];
 

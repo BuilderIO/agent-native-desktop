@@ -16003,5 +16003,18 @@
   "e4e43f00e247842f": "Exportación a PNG, SVG y PDF",
   "af88994e6b735aa6": "Revisa los cambios de etiquetas y conexiones entre dos diagramas guardados desde la barra de menús.",
   "dedc70b3816cb5c5": "Busca extremos sueltos cerca de formas en un diagrama guardado desde la barra de menús.",
-  "ff995d2829550c95": "Revisar conectores sueltos"
+  "ff995d2829550c95": "Revisar conectores sueltos",
+  "45774e9667b1a19f": "Buscar posibles duplicados",
+  "5610145652e71d24": "Comprobar saldos",
+  "78b2f3023534bd66": "Asigna un importe mensual a cada categoría y consulta el saldo que pasa al mes siguiente. Importa un presupuesto de YNAB o prueba la demo.",
+  "9e222c38e6fd7b93": "Versión local no oficial de Actual Budget. Sin conexión bancaria ni sincronización con el servidor. Exporta una copia de seguridad antes de eliminar la aplicación.",
+  "da581cd11230459e": "Planifica un presupuesto mensual y controla tus gastos por sobres en tu dispositivo.",
+  "dc83f028e94e77b2": "Los presupuestos se guardan localmente en esta pestaña. No hay conexión bancaria ni sincronización con el servidor.",
+  "e9eb69880216ce55": "Compara los saldos de YNAB con los totales de las transacciones antes de importar el archivo.",
+  "f10ddd7a3f19cc00": "Revisa transacciones con la misma cuenta, destinatario, fecha e importe.",
+  "f879b14001421a68": "Finanzas",
+  "40da38fce54819d2": "Sobres mensuales con saldos que pasan al mes siguiente",
+  "12720be43b55ae1e": "Divide compras entre categorías y controla transferencias entre cuentas",
+  "259eee82089144c2": "Compara los gastos a lo largo del tiempo en informes",
+  "8aeccb70817b8e8c": "Importa presupuestos de YNAB y exporta copias locales"
 }

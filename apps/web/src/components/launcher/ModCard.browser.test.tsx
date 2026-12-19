@@ -11,23 +11,29 @@ import { ModCard } from "./ModCard";
 import { galleryImages, ScreenshotGallery } from "./StoreGallery";
 import "~/index.css";
 
-it("shows distinct, readable Pireel artwork for the editor and each caption mod", async () => {
-  const studio = galleryImages("pireel") ?? [];
-  const imported = modImages("pireel-import-captions");
-  const corrected = modImages("pireel-correct-all");
-  expect(modImages("pireel")).toEqual(imported);
-  expect(studio).toHaveLength(3);
-  expect(imported).toHaveLength(2);
-  expect(corrected).toHaveLength(2);
-  const images = new Set([...studio, ...imported, ...corrected]);
-  expect(images.size).toBe(7);
-  for (const url of images) {
-    const image = new Image();
-    image.src = url;
-    await image.decode();
-    expect(image.naturalWidth).toBeGreaterThanOrEqual(640);
-  }
-});
+it.each([
+  ["pireel", "pireel-import-captions", "pireel-correct-all", 3],
+  ["actual-budget", "actual-budget-check-balances", "actual-budget-find-repeats", 2],
+] as const)(
+  "shows distinct, readable artwork for %s and its mods",
+  async (id, first, second, count) => {
+    const studio = galleryImages(id) ?? [];
+    const imported = modImages(first);
+    const corrected = modImages(second);
+    expect(modImages(id)).toEqual(imported);
+    expect(studio).toHaveLength(count);
+    expect(imported).toHaveLength(2);
+    expect(corrected).toHaveLength(2);
+    const images = new Set([...studio, ...imported, ...corrected]);
+    expect(images.size).toBe(count + 4);
+    for (const url of images) {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      expect(image.naturalWidth).toBeGreaterThanOrEqual(640);
+    }
+  },
+);
 
 it("keeps Get, cancellation and removal separate from opening a mod", async () => {
   const get = vi.fn();

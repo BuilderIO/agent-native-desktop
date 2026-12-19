@@ -598,6 +598,23 @@ const ideas = new Map(
         instructions: sourcePackages["opendaw-select-alternates"].manifest.metadata.intent,
       },
     ],
+    "actual-budget": [
+      {
+        name: msg("Check balances"),
+        patchSummary: msg(
+          "Compare YNAB account balances with transaction totals before importing a file.",
+        ),
+        icon: FileSearchIcon,
+        instructions: editorPatchIntents["actual-budget"],
+      },
+      {
+        name: msg("Find possible duplicates"),
+        patchSummary: msg("Review transactions with the same account, payee, date and amount."),
+        icon: FileSearchIcon,
+        instructions: sourcePackages["actual-budget-find-repeats"].manifest.metadata.intent,
+        patchSha256: sourcePackages["actual-budget-find-repeats"].patchId,
+      },
+    ],
     pireel: [
       {
         name: msg("Import captions"),

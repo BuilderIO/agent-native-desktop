@@ -16009,5 +16009,18 @@
   "e4e43f00e247842f": "Export als PNG, SVG und PDF",
   "af88994e6b735aa6": "Über die Menüleiste Änderungen an Beschriftungen und Verbindungen in zwei gespeicherten Diagrammen prüfen.",
   "dedc70b3816cb5c5": "Über die Menüleiste lose Enden nahe Formen in einem gespeicherten Diagramm finden.",
-  "ff995d2829550c95": "Lose Verbinder prüfen"
+  "ff995d2829550c95": "Lose Verbinder prüfen",
+  "45774e9667b1a19f": "Mögliche Duplikate finden",
+  "5610145652e71d24": "Kontostände prüfen",
+  "78b2f3023534bd66": "Weise jeder Kategorie einen Monatsbetrag zu und prüfe den Übertrag. Importiere ein YNAB-Budget oder probiere die Demo aus.",
+  "9e222c38e6fd7b93": "Inoffizielle lokale Version von Actual Budget. Bankverbindungen und Serversynchronisierung sind nicht verfügbar. Exportiere vor dem Entfernen der App eine Sicherung.",
+  "da581cd11230459e": "Plane dein Monatsbudget und verfolge Ausgaben lokal mit der Umschlagmethode.",
+  "dc83f028e94e77b2": "Budgets bleiben im lokalen Speicher dieses Tabs. Bankverbindungen und Serversynchronisierung sind nicht verfügbar.",
+  "e9eb69880216ce55": "Vergleiche vor dem Import die YNAB-Kontostände mit den Buchungssummen.",
+  "f10ddd7a3f19cc00": "Prüfe Buchungen mit gleichem Konto, Zahlungsempfänger, Datum und Betrag.",
+  "f879b14001421a68": "Finanzen",
+  "40da38fce54819d2": "Monatsumschläge mit Restbeträgen für den Folgemonat",
+  "12720be43b55ae1e": "Käufe nach Kategorien aufteilen und Umbuchungen zwischen Konten verfolgen",
+  "259eee82089144c2": "Ausgaben im Zeitverlauf in Berichten vergleichen",
+  "8aeccb70817b8e8c": "YNAB-Budgets importieren und lokale Sicherungen exportieren"
 }

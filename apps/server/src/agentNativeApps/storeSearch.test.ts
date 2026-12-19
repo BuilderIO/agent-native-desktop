@@ -266,6 +266,9 @@ describe("store search", () => {
     expect(ids("de-esser")[0]).toBe("audacity");
     expect(ids("label microphone thumps")[0]).toBe("audacity");
     expect(searchStoreApps("opendaw", undefined)[0]?.mods.join()).toContain("Strip silence");
+    expect(ids("ynab")[0]).toBe("actual-budget");
+    expect(searchStoreApps("actual budget", undefined)[0]?.mods.join()).toContain("Check balances");
+    expect(ids("find possible duplicates")[0]).toBe("actual-budget");
     expect(ids("pireel")[0]).toBe("pireel");
     expect(ids("import srt")[0]).toBe("pireel");
     expect(searchStoreApps("pireel", undefined)[0]?.mods.join()).toContain("Import captions");

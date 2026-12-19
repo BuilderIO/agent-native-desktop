@@ -26,6 +26,7 @@ import { createBackgroundGets, type GetStage } from "./BackgroundGet.ts";
 import { installStudioRuntime } from "./HyperFramesRuntime.ts";
 import { installOpenCodeRuntime } from "./OpenCodeRuntime.ts";
 import { createHyperFrames } from "./HyperFrames.ts";
+import { createActualBudget } from "./ActualBudgetApp.ts";
 import { createPireel } from "./PireelApp.ts";
 import { createOpenDaw } from "./OpenDawApp.ts";
 import { createOpenCode } from "./OpenCode.ts";
@@ -924,6 +925,12 @@ export function createSourceLauncher(
     tabs.set("hyperframes", studio);
     tabs.set("plannotator", review);
     tabs.set("opencode", opencode);
+    tabs.set(
+      "actual-budget",
+      createActualBudget(NodePath.join(root, "actual-budget"), () =>
+        editorEditions.activeDist("actual-budget"),
+      ),
+    );
     tabs.set(
       "pireel",
       createPireel(NodePath.join(root, "pireel"), () => editorEditions.activeDist("pireel")),

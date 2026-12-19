@@ -301,6 +301,14 @@ const summaries = new Map([
     msg("Find small buttons and links at the current preview size."),
   ],
   ["presenton-flag-overflow", msg("Jump to slides with clipped text.")],
+  [
+    "actual-budget-check-balances",
+    msg("Compare YNAB account balances with transaction totals before importing a file."),
+  ],
+  [
+    "actual-budget-find-repeats",
+    msg("Review transactions with the same account, payee, date and amount."),
+  ],
   ["pireel-import-captions", msg("Bring an SRT file onto the timeline as editable captions.")],
   [
     "pireel-correct-all",
@@ -644,6 +652,7 @@ const nativeKeys = new Map([
   ["presenton", "presenton-comments"],
   ["opendesign", "opendesign-comments"],
   ["openslide", "openslide-agent-mentions"],
+  ["actual-budget", "actual-budget-check-balances"],
   ["pireel", "pireel-import-captions"],
   ["openpencil", "openpencil-agent-mentions"],
   ["opendaw", "opendaw-strip-silence"],

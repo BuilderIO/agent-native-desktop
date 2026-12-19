@@ -156,6 +156,12 @@ const descriptions: Readonly<Record<string, string>> = {
   "presenton-flag-overflow": msg(
     "See which lines run past the edge of a slide or text box. Press Escape to return to your starting slide.",
   ),
+  "actual-budget-check-balances": msg(
+    "Compare YNAB account balances with transaction totals before importing a file.",
+  ),
+  "actual-budget-find-repeats": msg(
+    "Review transactions with the same account, payee, date and amount.",
+  ),
   "pireel-import-captions": msg("Bring an SRT file onto the timeline as editable captions."),
   "pireel-correct-all": msg(
     "Correct a name or phrase across captions without changing their timing.",
@@ -549,6 +555,9 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   opendaw: msg(
     "openDAW is a free, open-source desktop digital audio workstation built as an alternative to Ableton Live, Logic Pro and GarageBand. Arrange multitrack clips, edit melodies in the piano roll, and mix built-in synthesizers, samplers and mastering effects with a 48 kHz WebAssembly AudioWorklet engine.",
+  ),
+  "actual-budget": msg(
+    "Give each category a monthly amount and see what rolls over. Import a YNAB budget or start with the built-in demo.",
   ),
   pireel: msg(
     "Pireel is an open-source video editor with a canvas, timeline, captions and asset library. Import clips, trim and arrange them, style captions, and export an MP4 or a timeline for Premiere and DaVinci Resolve, all on this Mac.",
@@ -1301,6 +1310,12 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Built locally from pinned AGPL-3.0-or-later source with zero telemetry"),
     msg("Optional Strip silence mod and direct agent edits"),
   ],
+  "actual-budget": [
+    msg("Monthly envelopes with balances that carry forward"),
+    msg("Split purchases across categories and track transfers between accounts"),
+    msg("Compare spending over time in reports"),
+    msg("Import budgets from YNAB and export local backups"),
+  ],
   pireel: [
     msg("Multi-track timeline with trimming, layering and a live preview canvas"),
     msg("Editable captions you can restyle and time against your footage"),
@@ -1377,6 +1392,9 @@ const notes: Readonly<Record<string, string>> = {
   ),
   pireel: msg(
     "Unofficial local build from Pireel’s pinned AGPL-3.0-only source, not made or endorsed by Pireel’s authors. AI chat, transcription and generation are not included. Uploads are limited to 100 MiB each. Only a small set of Google Fonts loads offline, and sound effects, background removal and strong noise reduction are unavailable.",
+  ),
+  "actual-budget": msg(
+    "Unofficial local build of Actual Budget. Bank connections and server sync are unavailable. Export a backup before removing the app.",
   ),
   opencut: msg("This listing covers the OpenCut Classic editor."),
   openslide: msg(

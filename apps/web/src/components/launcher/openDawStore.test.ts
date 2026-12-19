@@ -108,15 +108,18 @@ it.each([
   },
 );
 
-it("builds the curated Pireel edition before opening its own tab and reuses it", async () => {
-  const { library, actions } = await studio({ saved: true }, "pireel");
-  expect(await library.acquireById("pireel", "get")).toMatchObject({ status: "opened" });
-  expect(actions()).toEqual(["editorInstall", "open"]);
-  expect(library.activeEditor()).toBe("pireel");
-  library.closeEditor("pireel");
-  expect(await library.acquireById("pireel", "open")).toMatchObject({ status: "opened" });
-  expect(actions().slice(2)).toEqual(["close", "open"]);
-});
+it.each(["pireel", "actual-budget"])(
+  "builds the curated %s edition before opening its own tab and reuses it",
+  async (appId) => {
+    const { library, actions } = await studio({ saved: true }, appId);
+    expect(await library.acquireById(appId, "get")).toMatchObject({ status: "opened" });
+    expect(actions()).toEqual(["editorInstall", "open"]);
+    expect(library.activeEditor()).toBe(appId);
+    library.closeEditor(appId);
+    expect(await library.acquireById(appId, "open")).toMatchObject({ status: "opened" });
+    expect(actions().slice(2)).toEqual(["close", "open"]);
+  },
+);
 
 it("keeps Pireel closed if its setup is cancelled", async () => {
   const { library, actions } = await studio({ setupIssue: "cancelled" }, "pireel");

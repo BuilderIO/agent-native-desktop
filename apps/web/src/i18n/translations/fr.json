@@ -16007,5 +16007,18 @@
   "e4e43f00e247842f": "Exportation en PNG, SVG et PDF",
   "af88994e6b735aa6": "Depuis la barre des menus, comparez les libellés et les connexions de deux diagrammes enregistrés.",
   "dedc70b3816cb5c5": "Repérez les extrémités libres près des formes d’un diagramme enregistré depuis la barre des menus.",
-  "ff995d2829550c95": "Vérifier les connecteurs libres"
+  "ff995d2829550c95": "Vérifier les connecteurs libres",
+  "45774e9667b1a19f": "Repérer les doublons possibles",
+  "5610145652e71d24": "Vérifier les soldes",
+  "78b2f3023534bd66": "Attribuez un montant mensuel à chaque catégorie et vérifiez le report. Importez un budget YNAB ou essayez la démo intégrée.",
+  "9e222c38e6fd7b93": "Version locale non officielle d’Actual Budget. Aucune connexion bancaire ni synchronisation serveur. Exportez une sauvegarde avant de supprimer l’application.",
+  "da581cd11230459e": "Planifiez votre budget mensuel et suivez vos dépenses par enveloppe en local.",
+  "dc83f028e94e77b2": "Les budgets restent dans le stockage local de cet onglet. La connexion bancaire et la synchronisation serveur sont indisponibles.",
+  "e9eb69880216ce55": "Comparez les soldes YNAB aux totaux des opérations avant d’importer un fichier.",
+  "f10ddd7a3f19cc00": "Vérifiez les opérations ayant le même compte, bénéficiaire, date et montant.",
+  "f879b14001421a68": "Finances",
+  "40da38fce54819d2": "Enveloppes mensuelles avec report des soldes",
+  "12720be43b55ae1e": "Répartissez les achats par catégorie et suivez les virements entre comptes",
+  "259eee82089144c2": "Comparez les dépenses dans le temps grâce aux rapports",
+  "8aeccb70817b8e8c": "Importez des budgets YNAB et exportez des sauvegardes locales"
 }

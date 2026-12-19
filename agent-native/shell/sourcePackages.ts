@@ -3,6 +3,8 @@ import opendesignCheckTapTargets from "../mods/opendesign/opendesign-check-tap-t
 import presentonComments from "../mods/presenton/presenton-comments/mod.json" with { type: "json" };
 import opendesignComments from "../mods/opendesign/opendesign-comments/mod.json" with { type: "json" };
 import posthogPinBaseline from "../mods/posthog/posthog-pin-baseline/mod.json" with { type: "json" };
+import actualBalances from "../mods/actual-budget/actual-budget-check-balances/mod.json" with { type: "json" };
+import actualRepeats from "../mods/actual-budget/actual-budget-find-repeats/mod.json" with { type: "json" };
 import pireelImport from "../mods/pireel/pireel-import-captions/mod.json" with { type: "json" };
 import pireelCorrect from "../mods/pireel/pireel-correct-all/mod.json" with { type: "json" };
 import opendawSelectAlternates from "../mods/opendaw/opendaw-select-alternates/mod.json" with { type: "json" };
@@ -130,6 +132,14 @@ export const sourcePackages = {
   "posthog-pin-baseline": {
     manifest: posthogPinBaseline,
     patchId: "c0bf3b2cc66cce6614f5a8297dba2c780c9254a6375b98bd25bcb0cc32ec30bf",
+  },
+  "actual-budget-check-balances": {
+    manifest: actualBalances,
+    patchId: "c42a80178c1620773e8999547eb90455bbbfa1d30ea64eb1c543aaf62f4ee528",
+  },
+  "actual-budget-find-repeats": {
+    manifest: actualRepeats,
+    patchId: "5cd5d1f24c7e41a5e26d9ac0f2ebc981f10f4576ab6d547863b1d616d5d47ca0",
   },
   "pireel-import-captions": {
     manifest: pireelImport,

@@ -116,6 +116,7 @@ const artwork: Readonly<Record<string, StorePalette | undefined>> = {
   presenton: themes.purple,
   openslide: themes.melon,
   opendaw: themes.charcoal,
+  "actual-budget": themes.plum,
   pireel: themes.plum,
   "chrome-devtools": themes.cobalt,
   storybook: themes.berry,

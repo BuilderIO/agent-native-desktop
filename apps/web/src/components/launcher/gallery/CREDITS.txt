@@ -2413,3 +2413,7 @@ MIT license of this repository.
 draw.io Desktop 32.8.8, https://github.com/jgraph/drawio-desktop/releases/tag/v32.8.8
 Local captures of the bundled editor in Chromium with our synthetic Northstar diagrams.
 Store and mod icons are original. No affiliation or endorsement is implied.
+
+Actual Budget v26.12.0, https://github.com/actualbudget/actual (MIT)
+The icon is the pinned web client's android-chrome-512x512.png. See agent-native/mods/actual-budget/LICENSE.
+The screenshots show the local web client with a fictional household based on Actual's YNAB demo fixture.

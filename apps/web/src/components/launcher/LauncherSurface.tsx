@@ -237,7 +237,11 @@ function AppTab({
         ? gt("HyperFrames stopped. Reopen it to continue editing.")
         : id === "opencode"
           ? gt("OpenCode stopped. Reopen it to continue.")
-          : isLocalWebId(id) || id === "opendaw" || id === "pireel" || isDeveloperToolApp(id)
+          : isLocalWebId(id) ||
+              id === "actual-budget" ||
+              id === "opendaw" ||
+              id === "pireel" ||
+              isDeveloperToolApp(id)
             ? gt("{name} stopped. Reopen it to continue.", { name })
             : gt("Could not open this app. Try again."),
     ),

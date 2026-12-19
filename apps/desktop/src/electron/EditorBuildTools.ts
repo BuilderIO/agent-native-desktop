@@ -1035,21 +1035,28 @@ export function createEditorBuildTools(
       return;
     }
 
-    if (spec.kind === "node-vite" || spec.kind === "node-rollup" || spec.kind === "node-angular") {
+    if (
+      spec.kind === "yarn-workspace" ||
+      spec.kind === "node-vite" ||
+      spec.kind === "node-rollup" ||
+      spec.kind === "node-angular"
+    ) {
       const withNpm = spec.kind === "node-rollup" || spec.kind === "node-angular";
       const [git, node] = await Promise.all([
         findGit("probe", signal),
         findNode(spec.nodeMajor, withNpm),
       ]);
-      const yarn = withNpm ? undefined : await findYarn(spec.yarnVersion, spec.nodeMajor, node);
+      const bundledYarn = spec.kind === "yarn-workspace";
+      const yarn =
+        withNpm || bundledYarn ? undefined : await findYarn(spec.yarnVersion, spec.nodeMajor, node);
       const missing: Array<"git" | "node" | "yarn"> = [];
       if (!git) missing.push("git");
       if (!node) missing.push("node");
-      if (!withNpm && !yarn) missing.push("yarn");
+      if (!withNpm && !bundledYarn && !yarn) missing.push("yarn");
       if (!missing.length && !checkout) return;
       if (missing.length && !canAutoInstall()) {
         throw new Error(
-          `Install ${missing.join(", ")} (Node.js ${spec.nodeMajor}.x and ${withNpm ? "npm" : "Yarn " + spec.yarnVersion}) to edit ${spec.name} source on this platform.`,
+          `Install ${missing.join(", ")} (Node.js ${spec.nodeMajor}.x and ${withNpm ? "npm" : bundledYarn ? "bundled Yarn" : "Yarn " + spec.yarnVersion}) to edit ${spec.name} source on this platform.`,
         );
       }
       const titles: Record<(typeof missing)[number], string> = {
@@ -1329,7 +1336,7 @@ export function createEditorBuildTools(
         };
         return { program: program === "bun" ? bun : node, env: sharedEnv };
       }
-      if (spec.kind !== "node-vite" || program === "bun") {
+      if ((spec.kind !== "node-vite" && spec.kind !== "yarn-workspace") || program === "bun") {
         throw new Error(`${program} is not used for ${spec.name}.`);
       }
       const node = await findNode(spec.nodeMajor);
@@ -1349,6 +1356,7 @@ export function createEditorBuildTools(
       if (program === "node") {
         return { program: node, env: sharedEnv };
       }
+      if (spec.kind === "yarn-workspace") throw new Error("Use Yarn from the pinned checkout.");
       const yarn = await findYarn(spec.yarnVersion, spec.nodeMajor, node);
       if (!yarn) {
         throw new Error(`Set up ${spec.name} source editing to finish installing build tools.`);

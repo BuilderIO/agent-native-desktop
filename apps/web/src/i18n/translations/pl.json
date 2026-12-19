@@ -16014,5 +16014,18 @@
   "e4e43f00e247842f": "Eksport do PNG, SVG i PDF",
   "af88994e6b735aa6": "Z paska menu sprawdź zmiany etykiet i połączeń między dwoma zapisanymi diagramami.",
   "dedc70b3816cb5c5": "Z paska menu znajdź wolne końce linii przy kształtach w zapisanym diagramie.",
-  "ff995d2829550c95": "Sprawdź luźne łączniki"
+  "ff995d2829550c95": "Sprawdź luźne łączniki",
+  "45774e9667b1a19f": "Znajdź możliwe duplikaty",
+  "5610145652e71d24": "Sprawdź salda",
+  "78b2f3023534bd66": "Przydziel każdej kategorii kwotę na miesiąc i sprawdź, ile przechodzi na kolejny. Zaimportuj budżet YNAB lub wypróbuj demo.",
+  "9e222c38e6fd7b93": "Nieoficjalna lokalna wersja Actual Budget. Brak połączeń bankowych i synchronizacji z serwerem. Przed usunięciem aplikacji wyeksportuj kopię zapasową.",
+  "da581cd11230459e": "Zaplanuj miesięczny budżet i śledź wydatki lokalnie metodą kopertową.",
+  "dc83f028e94e77b2": "Budżety są przechowywane lokalnie w tej karcie. Połączenia bankowe i synchronizacja z serwerem są niedostępne.",
+  "e9eb69880216ce55": "Przed importem pliku porównaj salda kont YNAB z sumami transakcji.",
+  "f10ddd7a3f19cc00": "Sprawdź transakcje z tym samym kontem, odbiorcą, datą i kwotą.",
+  "f879b14001421a68": "Finanse",
+  "40da38fce54819d2": "Miesięczne koperty z saldem przenoszonym na następny miesiąc",
+  "12720be43b55ae1e": "Dziel zakupy między kategorie i śledź przelewy między kontami",
+  "259eee82089144c2": "Porównuj wydatki w czasie w raportach",
+  "8aeccb70817b8e8c": "Importuj budżety YNAB i eksportuj lokalne kopie zapasowe"
 }

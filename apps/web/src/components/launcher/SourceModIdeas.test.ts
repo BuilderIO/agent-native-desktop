@@ -72,6 +72,7 @@ it("gives each FigCraft, PDFCraft, Squoosh and openDAW mod its own card", () => 
     ["opendaw", ["Strip silence", "Select alternates"]],
     ["opendesign", ["Design feedback", "Check tap targets"]],
     ["presenton", ["Deck feedback", "Flag overflow"]],
+    ["actual-budget", ["Check balances", "Find possible duplicates"]],
     ["pireel", ["Import captions", "Find and replace"]],
     [
       "squoosh",

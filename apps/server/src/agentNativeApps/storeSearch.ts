@@ -211,6 +211,12 @@ const curatedExtraApps: readonly BaseStoreApp[] = toBaseApps([
     "Edit video on a timeline and play it back on your device.",
   ],
   [
+    "actual-budget",
+    "Actual Budget",
+    "Finance",
+    "Plan a monthly budget and track spending in local envelopes.",
+  ],
+  [
     "pireel",
     "Pireel",
     "Video",
